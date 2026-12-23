@@ -1,0 +1,19 @@
+{
+  "repository": "github.com/nvpro-samples/vk_mini_samples",
+  "revision": "af5c0a6b63095bb7b84b59dd4f88b718c28206a8",
+  "needs": {
+    "github.com/nvpro-samples/nvpro_core2": "ae972e7d7d18aa6bfa1955ba2b72266f0147edbe"
+  },
+  "files": "\\.slang$",
+  "options": [
+    "-I",
+    "{root}/github.com/nvpro-samples/vk_mini_samples/common/shaders",
+    "-I",
+    "{root}/github.com/nvpro-samples/vk_mini_samples",
+    "-I",
+    "{root}/github.com/nvpro-samples/nvpro_core2/nvshaders",
+    "-I",
+    "{root}/github.com/nvpro-samples/nvpro_core2",
+    "-fvk-use-entrypoint-name"
+  ]
+}

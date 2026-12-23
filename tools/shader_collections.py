@@ -1,0 +1,173 @@
+"""Compiles public collections of shaders with slag and with upstream's compiler, and compares what comes out.
+
+    python3 tools/shader_collections.py --root FOLDER --slangc PATH --out FOLDER [--slagc PATH] [--target NAME ...] [COLLECTION ...]
+
+Each file in `tools/shader-collections` describes one collection: its repositories with their revisions, which files hold programs, and how those are compiled.
+`--root` holds the repositories as `HOST/OWNER/NAME`, as `ghq` arranges them. Nothing is fetched here.
+A program counts for a target when upstream compiles it and the validators of `tools/validate.py` accept that code.
+Then slag has to compile it too, the validators have to accept the code of slag, and both have to describe the same parameters and layouts.
+`--out` keeps the code, the messages and a table with all results. The answers of upstream there are used again the next time.
+Without `--slagc` the path comes from the variable SLAGC, as `tools/device.py record` sets it.
+The exit code is 1 when a program that counts fails.
+"""
+
+import argparse
+import collections
+import concurrent.futures
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+import validate
+
+FOLDER = pathlib.Path(__file__).resolve().parent / "shader-collections"
+# What may stand between a marked function's attribute and its name: further attributes, words and the type of its result.
+BETWEEN = r"\s*(?:\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*(?:(?:public|func)\s+)*(?:[\w:]+(?:<[^>]*>)?\s+)?(\w+)\s*(?:<[^>]*>\s*)?\("
+MARKED = re.compile(r'\[\s*shader\s*\(\s*"(\w+)"\s*\)\s*\]' + BETWEEN)
+COMPUTE = re.compile(r"\[\s*numthreads\s*\([^)]*\)\s*\]" + BETWEEN, re.IGNORECASE)
+MAIN = re.compile(r"^[ \t]*(?:\[[^\]]*\]\s*)*[\w<>:]+\s+(main|[vgp]sMain\w*)\s*\(", re.MULTILINE)
+COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+STAGES = {"vs": "vertex", "gs": "geometry", "ps": "fragment"}
+
+
+def entry_points(text, stage):
+    """The functions of a file that a host would ask for, with their stages. `stage` is that of a function `main` without a mark."""
+    code = COMMENT.sub("", text)
+    found = {name: stage for stage, name in MARKED.findall(code)}
+    for name in COMPUTE.findall(code):
+        found.setdefault(name, "compute")
+    if not found and stage:
+        found = {name: STAGES.get(name[:2], stage) for name in MAIN.findall(code)}
+    return found.items()
+
+
+def programs(collection, root):
+    """Every program of a collection: the path of the file, the entry point, its stage and the options."""
+    top = root / collection["repository"] / collection.get("below", "")
+    options = [w.replace("{root}", str(root)) for w in collection["options"]]
+    found = []
+    for path in sorted(top.rglob("*")):
+        named = re.search(collection["files"], path.name)
+        if not named or not path.is_file():
+            continue
+        defines = {}
+        for part, more in collection.get("defines", {}).items():
+            if part in path.relative_to(top).as_posix():
+                defines.update(more)
+        stage = collection.get("stages", {}).get(named.groups()[0] if named.groups() else None)
+        for entry, stage in entry_points(path.read_text(errors="replace"), stage):
+            found.append((path, entry, stage, options + [f"-D{k}={v}" for k, v in defines.items()]))
+    return found
+
+
+def first_error(text):
+    lines = [l for l in text.splitlines() if re.match(r"(fatal )?error", l)] or text.splitlines() or [""]
+    return lines[0].strip()[:300]
+
+
+def compile_one(compiler, program, target, out):
+    """Compiles one program and lets the validator judge the code. Gives a state and what explains it."""
+    path, entry, stage, options = program
+    command = [compiler, str(path), *options, "-target", target, "-entry", entry, "-stage", stage]
+    code, layout = out.with_suffix("." + validate.TARGETS[target][0]), out.with_suffix(".json")
+    for old in (code, layout):
+        old.unlink(missing_ok=True)
+    try:
+        status, text = validate.run(command + ["-o", str(code), "-reflection-json", str(layout)])
+    except subprocess.TimeoutExpired:
+        return "refused", "it takes too long"
+    out.with_suffix(".log").write_text(text)
+    if status == 77:
+        return "unsupported", first_error(text)
+    if status != 0 or not code.exists():
+        return "refused", first_error(text) or f"exit code {status}"
+    judge = validate.judge_of(target)
+    if judge:
+        status, text = validate.judged(judge, code, entry, stage)
+        if status != 0:
+            return "invalid", " ".join(text.split())[:300]
+    return "fine", ""
+
+
+def difference(a, b, path=""):
+    """The first place at which two descriptions differ, or nothing."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        for key in [*a, *(k for k in b if k not in a)]:
+            if (key in a) != (key in b):
+                return f"{path}.{key} is only {'in slag' if key in a else 'upstream'}"
+            if found := difference(a[key], b[key], f"{path}.{key}"):
+                return found
+        return None
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return f"{path} has {len(a)} instead of {len(b)} parts"
+        return next((d for x, y in zip(a, b) if (d := difference(x, y, path + "[]"))), None)
+    return None if a == b and type(a) is type(b) else f"{path} is {a} instead of {b}"
+
+
+def compare(job):
+    args, version, program, target = job
+    path, entry, stage, options = program
+    key = hashlib.sha256("\0".join([version, str(path), entry, stage, target, *options]).encode()).hexdigest()
+    out = args.out / f"{path.name.split('.')[0]}-{entry}-{key[:12]}-{target}"
+    theirs, ours = out.with_name(out.name + "-upstream"), out.with_name(out.name + "-slag")
+    known = theirs.with_suffix(".state")
+    if not known.exists():
+        known.write_text("\n".join(compile_one(args.slangc, program, target, theirs)))
+    upstream, _, why = known.read_text().partition("\n")
+    slag, message = compile_one(args.slagc, program, target, ours)
+    if slag == upstream == "fine":
+        read = [json.loads(p.with_suffix(".json").read_text()) for p in (ours, theirs)]
+        if found := difference(*read):
+            slag, message = "another layout", found
+    return target, path.name, entry, stage, slag, message, upstream, why
+
+
+def main():
+    names = sorted(p.stem for p in FOLDER.glob("*.json"))
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--root", type=pathlib.Path, required=True)
+    parser.add_argument("--slangc", required=True)
+    parser.add_argument("--slagc", default=os.environ.get("SLAGC", str(validate.ROOT / "target/release/slagc")))
+    parser.add_argument("--out", type=pathlib.Path, required=True)
+    parser.add_argument("--target", action="append", choices=list(validate.TARGETS))
+    parser.add_argument("--jobs", type=int, default=os.cpu_count())
+    parser.add_argument("collections", nargs="*", metavar="COLLECTION", help=", ".join(names))
+    args = parser.parse_args()
+    validate.use_compiler(args.slangc)
+    version = validate.run([args.slangc, "-v"])[1].strip()
+    targets = args.target or ["spirv", "metal", "wgsl"]
+    has_failed = False
+    top = args.out
+    for name in args.collections or names:
+        collection = json.loads((FOLDER / f"{name}.json").read_text())
+        for repository, revision in {collection["repository"]: collection["revision"], **collection.get("needs", {})}.items():
+            found = validate.run(["git", "-C", str(args.root / repository), "rev-parse", "HEAD"])[1].strip()
+            if found != revision:
+                sys.exit(f"{args.root / repository} has to be at {revision}, but is at {found}")
+        args.out = top / name
+        args.out.mkdir(parents=True, exist_ok=True)
+        jobs = [(args, version, p, t) for t in targets for p in programs(collection, args.root)]
+        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+            results = list(pool.map(compare, jobs))
+        (args.out / "results.tsv").write_text("".join("\t".join(r) + "\n" for r in results))
+        for target in targets:
+            judge = validate.judge_of(target)
+            print(f"{name} {target} ({judge[0] if judge else 'no validator here'})")
+            for state in ("fine", "invalid", "refused"):
+                counts = collections.Counter(r[4] for r in results if r[0] == target and r[6] == state)
+                if counts:
+                    print(f"  {state} upstream: " + ", ".join(f"{n} {s}" for s, n in counts.most_common()))
+        failed = [r for r in results if r[6] == "fine" and r[4] != "fine"]
+        for (state, message), n in collections.Counter((r[4], r[5]) for r in failed).most_common(20):
+            print(f"  {n:4} {state}: {message}")
+        has_failed |= bool(failed)
+    sys.exit(1 if has_failed else 0)
+
+
+if __name__ == "__main__":
+    main()

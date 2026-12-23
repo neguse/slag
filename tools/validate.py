@@ -11,6 +11,7 @@ The exit code is 1 when a shader does not compile or a validator rejects its cod
 
 import argparse
 import concurrent.futures
+import functools
 import os
 import pathlib
 import shutil
@@ -21,8 +22,9 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # For each target the ending of its files, and the commands that judge one file. The first one that exists is used.
+# Programs may ask for scalar layouts and for sizes of groups that are chosen later. A host has to switch both on.
 TARGETS = {
-    "spirv": ("spv", [["spirv-val", "--target-env", "vulkan1.3"]]),
+    "spirv": ("spv", [["spirv-val", "--target-env", "vulkan1.4", "--scalar-block-layout", "--allow-localsizeid"]]),
     "metal": ("metal", [["metal-check"], ["xcrun", "metal", "-fsyntax-only"]]),
     "wgsl": ("wgsl", [["naga"], ["tint", "--format", "none"]]),
     "glsl": ("glsl", [["glslangValidator", "-V", "--target-env", "vulkan1.3", "-o", os.devnull]]),
@@ -31,12 +33,33 @@ TARGETS = {
 
 
 def run(command):
-    done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=120)
     return done.returncode, done.stdout + done.stderr
 
 
-def judged(command, out):
-    """naga wants shaders to switch arrays of resources on. The other compilers of WGSL do not know that word, so the code does not have it."""
+# How upstream's compiler reads generated code, where the compiler of the platform is missing. It has to know the entry point.
+UPSTREAM = {
+    "glsl": "-pass-through glslang -emit-spirv-via-glsl -profile glsl_460 -target spirv -entry main -stage {stage} -o {out}.spv",
+    "hlsl": "-lang hlsl -target spirv -entry {entry} -stage {stage} -o {out}.spv",
+}
+
+
+def use_compiler(slangc):
+    """Lets upstream's compiler judge the languages that it can read, after the compilers of the platforms."""
+    for target, options in UPSTREAM.items():
+        TARGETS[target][1].append([slangc, *options.split()])
+
+
+@functools.cache
+def judge_of(target):
+    """The first command for a target that this machine has."""
+    return next((c for c in TARGETS[target][1] if available(c)), None)
+
+
+def judged(command, out, entry="", stage=""):
+    """Whether a command accepts a file, as an exit code and what it says."""
+    command = [w.format(entry=entry, stage=stage, out=out) for w in command]
+    # naga wants shaders to switch arrays of resources on. The other compilers of WGSL do not know that word, so the code does not have it.
     if command[0] == "naga":
         text = out.read_text()
         if "binding_array<" in text:
@@ -59,7 +82,7 @@ def main():
     parser.add_argument("files", nargs="*")
     args = parser.parse_args()
     files = args.files or sorted(map(str, ROOT.glob("crates/slag/tests/targets/*.slang")))
-    judges = {t: next((c for c in commands if available(c)), None) for t, (_, commands) in TARGETS.items()}
+    judges = {t: judge_of(t) for t in TARGETS}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-validate-"))
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -90,4 +113,5 @@ def main():
     sys.exit(1 if bad else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

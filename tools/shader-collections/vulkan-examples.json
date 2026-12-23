@@ -1,0 +1,10 @@
+{
+  "repository": "github.com/SaschaWillems/Vulkan",
+  "revision": "4415c09b08f3042d12c018944cc6641e1cca07d3",
+  "below": "shaders/slang",
+  "files": "\\.slang$",
+  "options": [
+    "-I",
+    "{root}/github.com/SaschaWillems/Vulkan/shaders/slang"
+  ]
+}
