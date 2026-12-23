@@ -3,6 +3,7 @@
 use super::emit::Emitter;
 use super::func::Body;
 use super::names::{built_in, capability, decoration, memory_access, op, storage_class};
+use crate::flags;
 use slag_base::{List, text};
 use slag_ir::rays::COMMITTED;
 use slag_ir::*;
@@ -114,6 +115,23 @@ pub fn capability_of(v: RayValue, in_query: bool) -> Option<u32> {
 }
 
 impl Body<'_, '_> {
+    /// Names the features that the flags of a new ray belong to.
+    pub fn ray_flags(&mut self, id: InstId) {
+        let flags = flags::of(self.e.m, self.b, id);
+        if flags & flags::SKIPS != 0 {
+            // Queries and stages can both do it, and a module may have only one of them.
+            let extension = match self.b.insts[id].op {
+                Op::RayQuery => "SPV_KHR_ray_query",
+                _ => "SPV_KHR_ray_tracing",
+            };
+            let c = capability::RayTraversalPrimitiveCullingKHR;
+            self.e.w.capability_by(c, extension);
+        }
+        if flags & flags::MICROMAPS != 0 {
+            let c = capability::RayTracingOpacityMicromapKHR;
+            self.e.w.capability_by(c, "SPV_EXT_opacity_micromap");
+        }
+    }
     /// One step of a search.
     pub fn ray_query(&mut self, i: &Inst, args: &[Val]) {
         let step = RayStep::from_bits(i.data);

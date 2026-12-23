@@ -599,6 +599,7 @@ impl<'a> Body<'_, 'a> {
         let b = self.b;
         let i = &b.insts[id];
         let args = b.args(id);
+        self.ray_flags(id);
         match i.op {
             Op::TexSample
             | Op::TexGather

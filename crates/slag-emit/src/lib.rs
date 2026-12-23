@@ -5,6 +5,7 @@
 pub mod spirv;
 pub mod text;
 
+mod flags;
 mod formats;
 mod hits;
 mod pushed;

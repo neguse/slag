@@ -101,6 +101,8 @@ struct Emitter<'a> {
     namer: Namer,
     /// Lines that have to stand before everything else.
     heads: Set<Text>,
+    /// Whether some ray leaves out a kind of primitives, which a file of GLSL says once for all of them.
+    skips_primitives: bool,
     /// Whether something in the file exists only since version 4.60 of GLSL, whatever extensions a compiler has.
     is_glsl_460: bool,
     /// Where the file has its hit objects from, once it needs them.
@@ -193,6 +195,7 @@ impl<'a> Emitter<'a> {
             depth: 0,
             namer: Namer::default(),
             heads: Set::new(),
+            skips_primitives: false,
             is_glsl_460: false,
             hits_of: None,
             mesh_blocks: Default::default(),
@@ -301,6 +304,9 @@ impl<'a> Emitter<'a> {
         for h in self.heads.iter() {
             t.push_str(h);
             t.push('\n');
+        }
+        if self.skips_primitives {
+            t.push_str("layout(primitive_culling);\n");
         }
         if !t.is_empty() {
             t.push('\n');

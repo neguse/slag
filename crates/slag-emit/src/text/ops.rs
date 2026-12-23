@@ -596,6 +596,7 @@ impl Emitter<'_> {
             .map(|&a| self.val_type(body, a))
             .collect();
         let t = result.map_or(Type::Void, |t| self.m.ty(t));
+        self.ray_flags(i);
         match inst.op {
             Op::Load => self.load(&args[0], result.expect("a load has a result")),
             Op::FieldPtr => {

@@ -292,6 +292,10 @@ fn rays_that_a_shader_follows_itself() {
     );
     check("query_extras", &[("main", Stage::Compute)]);
     check("ray_addresses", &[("main", Stage::Compute)]);
+    check(
+        "ray_flags",
+        &[("ask", Stage::Compute), ("start", Stage::RayGeneration)],
+    );
 }
 
 #[test]
@@ -1215,6 +1219,39 @@ fn hits_that_a_shader_keeps() {
             ("moving", Stage::RayGeneration),
         ],
     );
+}
+
+/// Direct3D wants the type of a query to say that it can meet micromaps, and only later versions of the type can.
+#[test]
+fn micromaps_belong_to_the_type_of_a_query() {
+    let compile = |of_type: &str, of_ray: &str, version: (u8, u8)| {
+        let source = format!(
+            "RaytracingAccelerationStructure scene;
+[shader(\"fragment\")] float4 main() : SV_Target
+{{
+    RayQuery<{of_type}> query;
+    RayDesc ray = {{ float3(0), 0, float3(1), 1 }};
+    query.TraceRayInline(scene, {of_ray}, 255, ray);
+    return query.CommittedRayT();
+}}"
+        );
+        let mut r = request_for("m.slang", &[("main", Stage::Fragment)], &[Lang::Hlsl]);
+        let Target::Code(t) = &mut r.targets[0] else {
+            unreachable!()
+        };
+        t.layout.platform.version = version;
+        session(&[("m.slang", source.as_str())]).compile(&r)
+    };
+    let flag = "RAY_FLAG_FORCE_OMM_2_STATE";
+    let code = code_of(&compile(flag, "0", (6, 9)), 0);
+    let ty = "RayQuery<1024U, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> query_0;";
+    assert!(code.contains(ty), "{code}");
+    let said = pages(&compile(flag, "0", (6, 8)));
+    let what = "opacity micromaps in hlsl before version 6.9";
+    assert!(said.contains(what), "{said}");
+    let said = pages(&compile("RAY_FLAG_NONE", flag, (6, 9)));
+    let what = "for a query whose type does not have it";
+    assert!(said.contains(what), "{said}");
 }
 
 /// D3D has hit objects from two sides, and the ones of the language come with its version.

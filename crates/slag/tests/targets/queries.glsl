@@ -159,6 +159,8 @@ void main()
 
 #version 460
 #extension GL_EXT_ray_query : require
+#extension GL_EXT_ray_flags_primitive_culling : require
+layout(primitive_culling);
 
 layout(location = 0) in vec3 place_0;
 

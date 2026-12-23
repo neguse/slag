@@ -5,6 +5,7 @@
 ; Schema: 0
                OpCapability Shader
                OpCapability RayQueryKHR
+               OpCapability RayTraversalPrimitiveCullingKHR
                OpExtension "SPV_KHR_ray_query"
          %13 = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450

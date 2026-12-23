@@ -2,6 +2,7 @@
 
 use super::expr::{Expr, Prec};
 use super::*;
+use crate::flags;
 use crate::hits::location;
 use slag_ir::rays::COMMITTED;
 
@@ -257,7 +258,38 @@ impl Emitter<'_> {
                 "rayQueryEXT".into()
             }
             Lang::Metal => METAL_QUERY.into(),
+            _ if flags & flags::MICROMAPS != 0 => {
+                self.need_version((6, 9), "opacity micromaps");
+                text!("RayQuery<{flags}U, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS>")
+            }
             _ => text!("RayQuery<{flags}U>"),
+        }
+    }
+    /// Says what the flags of a new ray need besides the ray itself.
+    pub fn ray_flags(&mut self, id: InstId) {
+        let body = self.body();
+        let flags = flags::of(self.m, body, id);
+        match self.lang {
+            Lang::Glsl if flags & flags::SKIPS != 0 => {
+                self.extension("GL_EXT_ray_flags_primitive_culling");
+                self.skips_primitives = true;
+            }
+            Lang::Hlsl if flags & flags::MICROMAPS != 0 => {
+                let Type::Ptr { to, .. } = self.val_type(body, body.args(id)[0]) else {
+                    return;
+                };
+                // Direct3D wants to know it from the type of the query, not only when the ray starts.
+                if let Type::RayQuery { flags } = self.m.ty(to)
+                    && flags & flags::MICROMAPS == 0
+                {
+                    let what = "RAY_FLAG_FORCE_OMM_2_STATE for a query whose type does not have it in hlsl";
+                    self.diags.push(
+                        Diag::unsupported(self.span, what)
+                            .help("write 'RayQuery<RAY_FLAG_FORCE_OMM_2_STATE>'"),
+                    );
+                }
+            }
+            _ => {}
         }
     }
     /// The type of an array of queries in MSL, where `array` cannot hold them, because it is a struct.

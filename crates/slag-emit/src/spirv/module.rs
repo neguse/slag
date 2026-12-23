@@ -109,6 +109,13 @@ impl Writer {
         self.capabilities.push(c);
         Ok(())
     }
+    /// The same for a capability that several extensions have, when not the first of them is the one that devices know.
+    pub fn capability_by(&mut self, c: u32, extension: &'static str) {
+        self.extension(extension);
+        if !self.capabilities.contains(&c) {
+            self.capabilities.push(c);
+        }
+    }
     pub fn has_capability(&self, c: u32) -> bool {
         self.capabilities.contains(&c)
     }
