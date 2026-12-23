@@ -339,9 +339,16 @@ impl World {
             return Ok(TermId::ERROR);
         };
         let inside = self.inside(interface, ty, proof);
+        if let Some((how, base)) = self.origin(req) {
+            let t = self.known_answer(proof, owner, base)?;
+            return self.derive(how, t.unwrap_or(TermId::ERROR));
+        }
         let data = self.syms[req];
         match data.kind {
-            Kind::Assoc => self.find_assoc(cx, ty, owner, req, inside),
+            Kind::Assoc => match self.find_assoc(cx, ty, owner, req, inside)? {
+                TermId::ERROR => self.made_answer(owner, cx, ty, req, inside),
+                t => Ok(t),
+            },
             Kind::Base | Kind::Constraint => {
                 let Some(c) = self.claim(req)? else {
                     return Ok(TermId::ERROR);
@@ -386,7 +393,10 @@ impl World {
                 };
                 Ok(self.terms.add(Term::Ref { sym, args }))
             }
-            _ => self.find_member(cx, ty, owner, req, None, inside),
+            _ => match self.find_member(cx, ty, owner, req, None, inside)? {
+                TermId::ERROR => self.made_answer(owner, cx, ty, req, inside),
+                t => Ok(t),
+            },
         }
     }
     /// Where the members of a type are that can fulfil what `owner` claims.
@@ -845,6 +855,8 @@ impl World {
             this: None,
             this_type: TermId::ERROR,
             variadic: false,
+            no_diff_result: false,
+            no_diff_this: false,
         });
         self.sigs.insert(s, Fact::Done(id));
         self.value_functions.insert((owner, index), s);

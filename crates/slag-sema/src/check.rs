@@ -3,6 +3,7 @@
 //! The same code reads types, because a type is an expression whose result is a type.
 
 use crate::access::Access;
+use crate::diff::Derived;
 use crate::fold::Folded;
 use crate::tree::*;
 use crate::world::*;
@@ -2041,6 +2042,8 @@ impl<'w> Fx<'w> {
                 let n = self.value(*e)?;
                 self.get_address(n, *e, span)
             }
+            (Special::FwdDiff, [e]) => self.derivative(Derived::Forward, *e, span),
+            (Special::BwdDiff, [e]) => self.derivative(Derived::Backward, *e, span),
             _ => Ok(self.unsupported(span, "this built-in function")),
         }
     }

@@ -392,9 +392,6 @@ extension<T : __BuiltinFloatingPointType, let N : int> vector<T, N> : IFloat
     [__op("cast")] __init(This value);
     [OverloadRank(-1)] __init(int v) { this = vector<T, N>(__cast<T>(v)); }
     [OverloadRank(-1)] __init(float v) { this = vector<T, N>(__cast<T>(v)); }
-    typealias Differential = vector<T, N>;
-    static This dzero() { return vector<T, N>(__cast<T>(0)); }
-    static This dadd(This a, This b) { return a + b; }
 }
 
 extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : MatrixLayoutMode> matrix<T, N, M, L> : IFloat
@@ -415,9 +412,6 @@ extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : Matr
     [__op("cast")] __init(This value);
     [OverloadRank(-1)] __init(int v) { this = matrix<T, N, M, L>(__cast<T>(v)); }
     [OverloadRank(-1)] __init(float v) { this = matrix<T, N, M, L>(__cast<T>(v)); }
-    typealias Differential = matrix<T, N, M, L>;
-    static This dzero() { return matrix<T, N, M, L>(__cast<T>(0)); }
-    static This dadd(This a, This b) { return a + b; }
 }
 
 // A matrix is made from all its elements, from its rows, from a larger matrix by leaving something out,

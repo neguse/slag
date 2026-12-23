@@ -16,6 +16,7 @@ mod classes;
 mod conform;
 mod contents;
 mod convert;
+mod diff;
 mod dyn_rules;
 mod dynamic;
 mod ends;
@@ -52,6 +53,7 @@ mod walk;
 pub mod world;
 
 pub use check::Fx;
+pub use diff::{Derived, Role};
 pub use entry::{EntryPoint, Inside};
 pub use link::Links;
 pub use need::{options_for, shortage};

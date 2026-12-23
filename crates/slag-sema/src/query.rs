@@ -1050,12 +1050,19 @@ impl World {
         })
     }
     fn make_sig(&mut self, s: Sym) -> Res<Sig> {
+        if let Some((how, f)) = self.origin(s) {
+            return self.derived_sig(how, f);
+        }
         let data = self.syms[s];
         if data.kind.is_accessor() {
             // An accessor has the parameters of the property or subscript around it.
             let outer = self.sig(data.parent)?;
             let mut sig = self.sig_table[outer].clone();
             sig.this = self.object_pass(self.this_pass(s), sig.this_type);
+            sig.no_diff_this = self
+                .ast_of(s)
+                .attr(data.decl, self.attrs.no_diff_this)
+                .is_some();
             if data.kind == Kind::Set {
                 let decl = self.decl(s);
                 let ast = self.ast_of(s);
@@ -1069,10 +1076,16 @@ impl World {
                     pass: Pass::In,
                     is_shared: false,
                     has_default: false,
+                    no_diff: sig.no_diff_result
+                        || ast
+                            .members(decl.params)
+                            .first()
+                            .is_some_and(|&p| ast.has(p, Word::NoDiff)),
                     span: data.span,
                     decl: None,
                 });
                 sig.result = TermId::VOID;
+                sig.no_diff_result = false;
             }
             return Ok(sig);
         }
@@ -1103,6 +1116,7 @@ impl World {
                 pass,
                 is_shared: is_shared(ast.mods(p)),
                 has_default: d.init.is_some(),
+                no_diff: ast.has(p, Word::NoDiff) || crate::diff::is_no_diff(&ast, d.ty),
                 span: d.name_span,
                 decl: Some(p),
             });
@@ -1117,6 +1131,9 @@ impl World {
             sig.this_type = self.this_type(owner)?;
         }
         sig.this = self.object_pass(self.this_pass(s), sig.this_type);
+        sig.no_diff_this = ast.attr(data.decl, self.attrs.no_diff_this).is_some();
+        sig.no_diff_result =
+            ast.has(data.decl, Word::NoDiff) || crate::diff::is_no_diff(&ast, decl.ty);
         sig.result = match decl.ty {
             _ if data.kind == Kind::Ctor => sig.this_type,
             Some(e) => {
@@ -1289,6 +1306,8 @@ impl Sig {
             this: None,
             this_type: TermId::ERROR,
             variadic: false,
+            no_diff_result: false,
+            no_diff_this: false,
         }
     }
 }

@@ -17,6 +17,7 @@ macro_rules! files {
 /// The files that make up the module `core`. Each is read on its own, so macros of one do not reach another.
 pub const CORE: &[File] = files![
     "core.slang",
+    "diff.slang",
     "math.slang",
     "buffer.slang",
     "size.slang",

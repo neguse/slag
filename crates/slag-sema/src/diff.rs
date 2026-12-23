@@ -1,0 +1,530 @@
+//! What automatic differentiation adds to the declarations of a program.
+//!
+//! `fwd_diff(f)` names a declaration of its own, which this file makes when somebody asks for it.
+//! It has the generic parameters of `f` and a signature that follows from that of `f`, so overload resolution, inference and proofs treat it like any other function.
+//! Its body is made when the program is expanded, because only then all types are known.
+
+use crate::check::Fx;
+use crate::tree::*;
+use crate::world::*;
+use slag_base::{Diag, List, Name, Range, Span, text};
+use slag_ir::{ListId, Pass, Sym, Term, TermId};
+use slag_syntax::{Ast, Expr, ExprId, ModKind, Word};
+
+/// What is made from a function.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum Derived {
+    /// `fwd_diff(f)`: computes the result together with its derivative.
+    Forward,
+    /// `bwd_diff(f)`: computes the derivatives of the inputs from that of the result.
+    Backward,
+}
+
+/// How a parameter or result takes part in a derivative.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Role {
+    /// It has no derivative.
+    Plain,
+    /// It is a value with a derivative.
+    Value { proof: TermId, differential: TermId },
+    /// It refers to memory, and its derivative to other memory.
+    Pointer { proof: TermId, differential: TermId },
+}
+
+/// Whether the type of a declaration is written with `no_diff`.
+pub(crate) fn is_no_diff(ast: &Ast, ty: Option<ExprId>) -> bool {
+    let Some(Expr::ModType { mods, .. }) = ty.map(|e| ast.exprs[e]) else {
+        return false;
+    };
+    let mods = ast.mods.slice(mods);
+    mods.iter().any(|m| m.kind == ModKind::Word(Word::NoDiff))
+}
+
+impl World {
+    /// What a derived declaration was made from.
+    pub fn origin(&self, s: Sym) -> Option<(Derived, Sym)> {
+        match self.made.get(&s) {
+            Some(&Made::Derived(how, f)) => Some((how, f)),
+            _ => None,
+        }
+    }
+    /// The declaration that stands for a derivative of `f`.
+    pub fn derived(&mut self, how: Derived, f: Sym) -> Res<Sym> {
+        if let Some(&s) = self.derived.get(&(how, f)) {
+            return Ok(s);
+        }
+        let g = self.generics(f)?;
+        let d = self.syms[f];
+        // It is no child of its parent, so that no name can mean it.
+        let s = self.syms.push(SymData {
+            kind: Kind::Func,
+            flags: d.flags & !(flag::MUTATING | flag::CONST_REF | flag::BY_REF)
+                | flag::MADE
+                | flag::STATIC,
+            ..d
+        });
+        self.made.insert(s, Made::Derived(how, f));
+        self.generics.insert(s, Some(g));
+        self.derived.insert((how, f), s);
+        Ok(s)
+    }
+    /// The term for the derivative of the function that a term means.
+    pub fn derive(&mut self, how: Derived, t: TermId) -> Res<TermId> {
+        Ok(match self.terms.get(t) {
+            Term::Ref { sym, args } => {
+                let sym = self.derived(how, sym)?;
+                self.terms.add(Term::Ref { sym, args })
+            }
+            Term::Proj { witness, req, args } => {
+                let req = self.derived(how, req)?;
+                self.terms.add(Term::Proj { witness, req, args })
+            }
+            _ => TermId::ERROR,
+        })
+    }
+
+    // Types.
+
+    fn interface(&mut self, s: Sym) -> TermId {
+        self.terms.reference(s, &[])
+    }
+    /// The type of the derivative of a value, and the proof that there is one.
+    pub fn differential(&mut self, cx: GenericsId, ty: TermId) -> Res<Option<(TermId, TermId)>> {
+        let interface = self.library_type("differentiable", |k| k.differentiable);
+        self.differential_by(cx, ty, interface)
+    }
+    fn differential_by(
+        &mut self,
+        cx: GenericsId,
+        ty: TermId,
+        interface: Sym,
+    ) -> Res<Option<(TermId, TermId)>> {
+        if ty.is_error() || interface.is_none() {
+            return Ok(None);
+        }
+        let i = self.interface(interface);
+        let Some(proof) = self.find_proof(cx, ty, i)? else {
+            return Ok(None);
+        };
+        let Some(&req) = self.named_in(interface, self.attrs.differential).first() else {
+            return Ok(None);
+        };
+        let t = self.terms.add(Term::Proj {
+            witness: proof,
+            req,
+            args: ListId::EMPTY,
+        });
+        let t = self.norm(t)?;
+        Ok((!t.is_error()).then_some((proof, t)))
+    }
+    /// How a value of this type takes part in a derivative.
+    pub fn role(&mut self, cx: GenericsId, ty: TermId, no_diff: bool) -> Res<Role> {
+        if no_diff || ty == TermId::VOID {
+            return Ok(Role::Plain);
+        }
+        if let Some((proof, differential)) = self.differential(cx, ty)? {
+            return Ok(Role::Value {
+                proof,
+                differential,
+            });
+        }
+        let pointer = self.library_type("differentiable_ptr", |k| k.differentiable_ptr);
+        if let Some((proof, differential)) = self.differential_by(cx, ty, pointer)? {
+            return Ok(Role::Pointer {
+                proof,
+                differential,
+            });
+        }
+        Ok(Role::Plain)
+    }
+    /// The type of a value together with its derivative. `None` for a value without one.
+    pub fn pair_type(&mut self, ty: TermId, role: Role) -> Option<TermId> {
+        let (sym, proof) = match role {
+            Role::Plain => return None,
+            Role::Value { proof, .. } => (self.library_type("pair", |k| k.pair), proof),
+            Role::Pointer { proof, .. } => (self.library_type("ptr_pair", |k| k.ptr_pair), proof),
+        };
+        Some(self.terms.reference(sym, &[ty, proof]))
+    }
+
+    // Signatures.
+
+    /// The parameters of a function as its derivatives see them: `this` is an ordinary one, in front of the others.
+    pub fn params_with_this(&mut self, f: Sym) -> Res<List<Param>> {
+        let sig = self.sig(f)?;
+        let sig = self.sig_table[sig].clone();
+        let mut out = List::new();
+        if let Some(pass) = sig.this {
+            out.push(Param {
+                name: self.attrs.this,
+                ty: sig.this_type,
+                pass,
+                is_shared: false,
+                has_default: false,
+                no_diff: sig.no_diff_this,
+                span: self.syms[f].span,
+                decl: None,
+            });
+        }
+        out.extend(sig.params);
+        Ok(out)
+    }
+    pub(crate) fn derived_sig(&mut self, how: Derived, f: Sym) -> Res<Sig> {
+        let cx = self.generics(f)?;
+        let params = self.params_with_this(f)?;
+        let sig = self.sig(f)?;
+        let sig = self.sig_table[sig].clone();
+        let mut out = Sig {
+            params: List::new(),
+            result: TermId::VOID,
+            throws: sig.throws,
+            this: None,
+            this_type: TermId::ERROR,
+            variadic: sig.variadic,
+            no_diff_result: false,
+            no_diff_this: false,
+        };
+        let back = how == Derived::Backward;
+        for (i, p) in params.iter().enumerate() {
+            let is_this = i == 0 && sig.this.is_some();
+            let role = self.role(cx, p.ty, p.no_diff)?;
+            let pair = match p.pass {
+                Pass::Ref if !is_this => None,
+                _ => self.pair_type(p.ty, role),
+            };
+            let pass = match (p.pass, pair) {
+                (Pass::ConstRef, _) if is_this => Pass::In,
+                (Pass::Ref, _) if is_this => Pass::InOut,
+                (Pass::InOut, None) if back && !is_this => Pass::In,
+                (p, _) => p,
+            };
+            let mut new = Param {
+                ty: pair.unwrap_or(p.ty),
+                pass,
+                has_default: false,
+                no_diff: pair.is_none(),
+                decl: None,
+                ..*p
+            };
+            if back {
+                match (p.pass, role) {
+                    // The caller gives the derivative of what the function would have written.
+                    (Pass::Out, Role::Value { differential, .. }) => {
+                        new.ty = differential;
+                        new.pass = Pass::In;
+                    }
+                    (Pass::Out, _) => continue,
+                    // The derivative of an input is a result, for which the caller gives the place.
+                    (_, Role::Value { .. }) if new.pass == Pass::In => new.pass = Pass::InOut,
+                    _ => {}
+                }
+            }
+            out.params.push(new);
+        }
+        let role = self.role(cx, sig.result, sig.no_diff_result)?;
+        if back {
+            if let Role::Value { differential, .. } = role {
+                out.params.push(Param {
+                    name: self.attrs.result_gradient,
+                    ty: differential,
+                    pass: Pass::In,
+                    is_shared: false,
+                    has_default: false,
+                    no_diff: false,
+                    span: self.syms[f].span,
+                    decl: None,
+                });
+            }
+        } else {
+            let pair = self.pair_type(sig.result, role);
+            out.result = pair.unwrap_or(sig.result);
+            out.no_diff_result = pair.is_none();
+        }
+        Ok(out)
+    }
+
+    // What the checker writes for a struct that claims to be differentiable and says no more.
+
+    /// The answer for a requirement of `IDifferentiable` to which the type itself has none.
+    pub(crate) fn made_answer(
+        &mut self,
+        owner: Sym,
+        cx: GenericsId,
+        ty: TermId,
+        req: Sym,
+        inside: ListId,
+    ) -> Res<TermId> {
+        if self.syms[req].parent != self.known.differentiable {
+            return Ok(TermId::ERROR);
+        }
+        let name = self.syms[req].name;
+        if name == self.attrs.differential {
+            return self.made_differential(owner, cx, ty);
+        }
+        let made = if name == self.attrs.dzero {
+            Made::Zero(ty)
+        } else if name == self.attrs.dadd {
+            Made::Sum(ty)
+        } else {
+            return Ok(TermId::ERROR);
+        };
+        if self.struct_of(ty).is_none() {
+            return Ok(TermId::ERROR);
+        }
+        let sig = self.sig(req)?;
+        let mut sig = self.fill_sig(sig, inside)?;
+        for p in sig.params.iter_mut() {
+            p.decl = None;
+        }
+        let d = self.syms[owner];
+        let s = self.syms.push(SymData {
+            kind: Kind::Func,
+            name,
+            parent: owner,
+            flags: d.flags & flag::LIBRARY | flag::MADE | flag::STATIC,
+            ..d
+        });
+        self.made.insert(s, made);
+        self.generics.insert(s, Some(cx));
+        let id = self.sig_table.push(sig);
+        self.sigs.insert(s, Fact::Done(id));
+        let n = self.generics_table[cx].params.len() as u32;
+        let args = self.terms.identity(n);
+        Ok(self.terms.add(Term::Ref { sym: s, args }))
+    }
+    fn struct_of(&mut self, ty: TermId) -> Option<(Sym, ListId)> {
+        self.head(ty)
+            .filter(|&(s, _)| self.kind(s) == Kind::Struct && !self.magic.contains_key(&s))
+    }
+    /// The fields of a struct with their types, and for those with a derivative also its type.
+    pub fn differentiable_fields(
+        &mut self,
+        cx: GenericsId,
+        ty: TermId,
+    ) -> Res<List<(Sym, TermId, Option<TermId>)>> {
+        let mut out = List::new();
+        let Some((s, args)) = self.head(ty) else {
+            return Ok(out);
+        };
+        for f in self.fields_of(s)? {
+            let t = self.type_of(f)?;
+            let t = self.fill(t, args)?;
+            let d = if self.says(f, Word::NoDiff) {
+                None
+            } else {
+                self.differential(cx, t)?.map(|(_, d)| d)
+            };
+            out.push((f, t, d));
+        }
+        Ok(out)
+    }
+    fn says(&self, s: Sym, word: Word) -> bool {
+        let d = &self.syms[s];
+        self.units[d.unit].ast.has(d.decl, word)
+    }
+    /// A struct with the derivatives of all fields that have one, or the struct itself when that would be the same.
+    fn made_differential(&mut self, owner: Sym, cx: GenericsId, ty: TermId) -> Res<TermId> {
+        let Some((s, _)) = self.struct_of(ty) else {
+            return Ok(TermId::ERROR);
+        };
+        if self.struct_base(s)?.is_some() {
+            let span = self.syms[s].span;
+            self.diags.push(Diag::unsupported(
+                span,
+                "the derivative of a struct that inherits from another one",
+            ));
+            return Ok(TermId::ERROR);
+        }
+        // Everything that may have to wait comes before the first new declaration.
+        let fields = self.differentiable_fields(cx, ty)?;
+        let mut is_same = true;
+        for &(_, t, d) in &fields {
+            is_same &= match d {
+                Some(d) => self.equal(cx, t, d)?,
+                None => false,
+            };
+        }
+        if is_same {
+            return Ok(ty);
+        }
+        let around = self.syms[owner];
+        let n = self.syms.push(SymData {
+            kind: Kind::Struct,
+            name: self.attrs.differential,
+            parent: s,
+            flags: around.flags & flag::LIBRARY | flag::MADE,
+            ..around
+        });
+        self.generics.insert(n, Some(cx));
+        let base = self.add_sym(SymData {
+            kind: Kind::Base,
+            name: Name::NONE,
+            parent: n,
+            index: u32::MAX,
+            flags: flag::MADE,
+            ..around
+        });
+        let i = self.interface(self.known.differentiable);
+        self.types.insert(base, Fact::Done(i));
+        let with = fields.iter().filter_map(|&(f, _, d)| Some((f, d?)));
+        for (i, (f, d)) in with.enumerate() {
+            let old = self.syms[f];
+            let new = self.add_sym(SymData {
+                parent: n,
+                index: i as u32,
+                flags: flag::MADE,
+                ..old
+            });
+            self.types.insert(new, Fact::Done(d));
+        }
+        let count = self.generics_table[cx].params.len() as u32;
+        let args = self.terms.identity(count);
+        Ok(self.terms.add(Term::Ref { sym: n, args }))
+    }
+    /// The field of the differential type that holds the derivative of a field.
+    pub fn derivative_field(&mut self, field: Sym, differential: TermId) -> Res<Option<Sym>> {
+        let Some((d, _)) = self.head(differential) else {
+            return Ok(None);
+        };
+        if self.syms[field].parent == d {
+            return Ok(Some(field));
+        }
+        let mut name = self.syms[field].name;
+        let ast = self.ast_of(field);
+        if let Some(m) = ast.attr(self.syms[field].decl, self.attrs.derivative_member)
+            && let Some(&e) = ast.args(m.args).first()
+            && let Expr::Member { name: other, .. } = ast.exprs[e]
+        {
+            name = other;
+        }
+        let found = self.named_in(d, name).iter().copied();
+        Ok(found.into_iter().find(|&f| self.kind(f) == Kind::Field))
+    }
+}
+
+impl Fx<'_> {
+    /// `fwd_diff(f)` or `bwd_diff(f)`.
+    pub(crate) fn derivative(&mut self, how: Derived, f: ExprId, span: Span) -> Res<NodeId> {
+        let n = self.expr(f)?;
+        if self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        let NodeKind::Overload(set) = self.t.nodes[n].kind else {
+            let what = self.describe(n);
+            self.error(
+                33070,
+                self.span(n),
+                text!("a derivative needs a function, but this is {what}"),
+            );
+            return Ok(self.error_node(span));
+        };
+        let mut out: List<Cand> = List::new();
+        let mut bound = None;
+        for c in List::from(self.t.cands(set)) {
+            if self.w.kind(c.sym) != Kind::Func {
+                continue;
+            }
+            let sig = self.w.sig(c.sym)?;
+            if self.w.sig_table[sig].this.is_some() && c.this.is_some() {
+                bound = Some(c.sym);
+                continue;
+            }
+            let sym = self.w.derived(how, c.sym)?;
+            out.push(Cand {
+                sym,
+                this: None,
+                ..c
+            });
+        }
+        if out.is_empty() {
+            let d = match bound {
+                Some(s) => {
+                    let name = text!("{}", self.w.sym_name(s));
+                    Diag::error(
+                        30098,
+                        self.span(n),
+                        text!("'{name}' belongs to a value, so it has no derivative on its own"),
+                    )
+                    .help(text!("name it through its type and give the value as the first argument, as in 'fwd_diff(Type::{name})(value, ...)'"))
+                }
+                None => Diag::error(33070, self.span(n), "a derivative needs a function"),
+            };
+            self.report(d);
+            return Ok(self.error_node(span));
+        }
+        let range = self.t.cands.extend(out);
+        let set = self.t.sets.push(range);
+        Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span))
+    }
+
+    /// The zero of a differential type, made from those of its fields.
+    pub(crate) fn made_zero(&mut self, ty: TermId, result: TermId, span: Span) -> Res<NodeId> {
+        if !self.w.same_type(ty, result) {
+            return self.differential_call(result, self.w.attrs.dzero, &[], span);
+        }
+        let mut items = List::new();
+        for (_, t, d) in self.w.differentiable_fields(self.cx, ty)? {
+            items.push(match d {
+                Some(_) => self.differential_call(t, self.w.attrs.dzero, &[], span)?,
+                None => self.node(NodeKind::Zero, t, span),
+            });
+        }
+        let items = self.refs(&items);
+        Ok(self.node(NodeKind::Make(items), result, span))
+    }
+    /// The sum of two values of a differential type, made from those of its fields.
+    pub(crate) fn made_sum(
+        &mut self,
+        ty: TermId,
+        result: TermId,
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<NodeId> {
+        let dadd = self.w.attrs.dadd;
+        if !self.w.same_type(ty, result) {
+            return self.differential_call(result, dadd, args, span);
+        }
+        let outer = self.w.head(ty).map_or(ListId::EMPTY, |(_, a)| a);
+        let mut items = List::new();
+        for (f, t, d) in self.w.differentiable_fields(self.cx, ty)? {
+            if d.is_none() {
+                items.push(self.node(NodeKind::Zero, t, span));
+                continue;
+            }
+            let mut parts = List::new();
+            for &a in args {
+                parts.push(self.field(a, f, outer, span)?);
+            }
+            items.push(self.differential_call(t, dadd, &parts, span)?);
+        }
+        let items = self.refs(&items);
+        Ok(self.node(NodeKind::Make(items), result, span))
+    }
+    /// Calls `dzero` or `dadd` of a type.
+    fn differential_call(
+        &mut self,
+        ty: TermId,
+        name: Name,
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<NodeId> {
+        let interface = self.w.interface(self.w.known.differentiable);
+        let Some(proof) = self.w.find_proof(self.cx, ty, interface)? else {
+            return Ok(self.error_node(span));
+        };
+        let Some(&sym) = self.w.named_in(self.w.known.differentiable, name).first() else {
+            return Ok(self.error_node(span));
+        };
+        let outer = self.w.inside(interface, ty, proof);
+        let cand = Cand {
+            sym,
+            outer,
+            proof: Some(proof),
+            this: None,
+            given: Range::EMPTY,
+            free: false,
+            distance: 0,
+        };
+        self.resolve(List::from([cand]), args, span, span)
+    }
+}

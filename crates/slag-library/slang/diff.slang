@@ -1,0 +1,170 @@
+// Values with derivatives, and the derivatives of library functions that do not follow from their bodies.
+//
+// A function that stands for one instruction needs nothing here, because the compiler knows the derivative of each instruction.
+// Names, parameters, costs and ranks are those of upstream.
+
+/// Types that refer to memory, whose derivative is in other memory.
+[__magic("differentiable_ptr")]
+interface IDifferentiablePtrType
+{
+    associatedtype Differential : IDifferentiablePtrType;
+}
+
+/// A value together with its derivative.
+[__magic("pair")]
+struct DifferentialPair<T : IDifferentiable> : IDifferentiable
+{
+    typealias Differential = DifferentialPair<T.Differential>;
+    typealias DifferentialElementType = T.Differential;
+
+    private T primal;
+    private T.Differential differential;
+
+    [Differentiable] [__op("make")] __init(T _primal, T.Differential _differential);
+
+    property T p { [Differentiable] [__op("field.0")] get; }
+    property T v { [Differentiable] [__op("field.0")] get; }
+    property T.Differential d { [Differentiable] [__op("field.1")] get; }
+
+    T.Differential getDifferential() { return d; }
+    T getPrimal() { return p; }
+
+    [Differentiable]
+    static Differential dzero()
+    {
+        return Differential(T.dzero(), T.Differential.dzero());
+    }
+    [Differentiable]
+    static Differential dadd(Differential a, Differential b)
+    {
+        return Differential(T.dadd(a.p, b.p), T.Differential.dadd(a.d, b.d));
+    }
+}
+
+/// Something that refers to memory, together with what refers to the memory of its derivative.
+[__magic("ptr_pair")]
+struct DifferentialPtrPair<T : IDifferentiablePtrType> : IDifferentiablePtrType
+{
+    typealias Differential = DifferentialPtrPair<T.Differential>;
+    typealias DifferentialElementType = T.Differential;
+
+    private T primal;
+    private T.Differential differential;
+
+    [__op("make")] __init(T _primal, T.Differential _differential);
+
+    property T p { [__op("field.0")] get; }
+    property T v { [__op("field.0")] get; }
+    property T.Differential d { [__op("field.1")] get; }
+}
+
+[Differentiable] [__op("make")]
+DifferentialPair<T> diffPair<T : IDifferentiable>(T primal, T.Differential diff);
+
+[Differentiable]
+DifferentialPair<T> diffPair<T : IDifferentiable>(T primal)
+{
+    return diffPair(primal, T.dzero());
+}
+
+void updatePrimal<T : IDifferentiable>(inout DifferentialPair<T> p, T newPrimal)
+{
+    p = DifferentialPair<T>(newPrimal, p.d);
+}
+void updateDiff<T : IDifferentiable>(inout DifferentialPair<T> p, T.Differential newDiff)
+{
+    p = DifferentialPair<T>(p.p, newDiff);
+}
+void updatePair<T : IDifferentiable>(inout DifferentialPair<T> p, T newPrimal, T.Differential newDiff)
+{
+    p = DifferentialPair<T>(newPrimal, newDiff);
+}
+
+/// The same value with a derivative of zero.
+[__magic("detach")] [Differentiable] T detach<T : IDifferentiable>(T x) { return x; }
+
+// Types that are made of others.
+
+[__op("add")] T __internal_add<T>(T a, T b);
+[__op("splat")] vector<T, N> __splat<T, let N : int>(T value);
+[__op("splat")] matrix<T, N, M, L> __splat<T, let N : int, let M : int, let L : MatrixLayoutMode>(T value);
+
+extension<T : IDifferentiable, let N : int> vector<T, N> : IDifferentiable
+{
+    typealias Differential = vector<T, N>;
+    [Differentiable] static Differential dzero() { return __splat<T, N>(__cast<T>(T.dzero())); }
+    [Differentiable] static Differential dadd(Differential a, Differential b) { return __internal_add(a, b); }
+}
+
+extension<T : IDifferentiable, let N : int, let M : int, let L : MatrixLayoutMode> matrix<T, N, M, L> : IDifferentiable
+{
+    typealias Differential = matrix<T, N, M, L>;
+    [Differentiable] static Differential dzero() { return __splat<T, N, M, L>(__cast<T>(T.dzero())); }
+    [Differentiable] static Differential dadd(Differential a, Differential b) { return __internal_add(a, b); }
+}
+
+extension<T : IDifferentiable, let N : int> Array<T, N> : IDifferentiable
+{
+    typealias Differential = Array<T.Differential, N>;
+    [Differentiable]
+    static Differential dzero()
+    {
+        return makeArrayFromElement<T.Differential, N>(T.dzero());
+    }
+    [Differentiable]
+    static Differential dadd(Differential a, Differential b)
+    {
+        Array<T.Differential, N> result;
+        [ForceUnroll]
+        for (int i = 0; i < N; i++)
+            result[i] = T.dadd(a[i], b[i]);
+        return result;
+    }
+}
+
+extension<T : IDifferentiablePtrType, let N : int> Array<T, N> : IDifferentiablePtrType
+{
+    typealias Differential = Array<T.Differential, N>;
+}
+
+extension<T : IDifferentiable> Optional<T> : IDifferentiable
+{
+    typealias Differential = Optional<T.Differential>;
+    [Differentiable]
+    static Differential dzero()
+    {
+        return Optional<T.Differential>();
+    }
+    [Differentiable]
+    static Differential dadd(Differential a, Differential b)
+    {
+        if (!a.hasValue)
+            return b;
+        if (b.hasValue)
+            return T.dadd(a.value, b.value);
+        else
+            return a;
+    }
+}
+
+extension<T : IDifferentiablePtrType> Optional<T> : IDifferentiablePtrType
+{
+    typealias Differential = Optional<T.Differential>;
+}
+
+extension<T : IDifferentiable, let hasValue : bool> Conditional<T, hasValue> : IDifferentiable
+{
+    typealias Differential = Conditional<T.Differential, hasValue>;
+    [Differentiable]
+    static Differential dzero()
+    {
+        return Differential(T.dzero());
+    }
+    [Differentiable]
+    static Differential dadd(Differential a, Differential b)
+    {
+        if (hasValue)
+            return Differential(T.dadd(a.value, b.value));
+        return dzero();
+    }
+}

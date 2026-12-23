@@ -272,6 +272,8 @@ pub struct Param {
     /// It refers to `groupshared` memory.
     pub is_shared: bool,
     pub has_default: bool,
+    /// It takes no part in derivatives, although its type could.
+    pub no_diff: bool,
     pub span: Span,
     /// The declaration in the syntax tree of the unit. Parameters that the checker adds have none.
     pub decl: Option<DeclId>,
@@ -287,6 +289,8 @@ pub struct Sig {
     pub this: Option<slag_ir::Pass>,
     pub this_type: TermId,
     pub variadic: bool,
+    pub no_diff_result: bool,
+    pub no_diff_this: bool,
 }
 
 /// One place where the members of a type are found.
@@ -328,6 +332,12 @@ pub enum Made {
     Start(Sym),
     /// Makes a value of this struct, which has no fields, and calls it.
     Call(TermId),
+    /// Computes a derivative of this function. Its body is made when the program is expanded.
+    Derived(crate::diff::Derived, Sym),
+    /// Gives the zero of the differential type of this type.
+    Zero(TermId),
+    /// Adds two values of the differential type of this type.
+    Sum(TermId),
 }
 
 /// Declarations of the core library that the checker knows by name.
@@ -349,6 +359,9 @@ pub struct Known {
     /// `IFunc`, to which lambdas conform.
     pub func: Sym,
     pub differentiable: Sym,
+    pub differentiable_ptr: Sym,
+    pub pair: Sym,
+    pub ptr_pair: Sym,
     pub matrix_layout: Sym,
     /// The interface of [`slag_ir::Rules`] and the ones without padding.
     pub layout: Sym,
@@ -460,6 +473,8 @@ pub struct World {
     pub(crate) firsts: Map<Sym, Sym>,
     /// The functions of [`World::value_function`], by owner and parameter.
     pub(crate) value_functions: Map<(Sym, u32), Sym>,
+    /// The declarations that stand for derivatives.
+    pub(crate) derived: Map<(crate::diff::Derived, Sym), Sym>,
     /// The extensions by the declaration that they extend. [`Sym::NONE`] has those that extend a parameter.
     pub(crate) extensions: Map<Sym, List<Sym>>,
     /// Extensions whose target has not been looked at.
@@ -544,6 +559,11 @@ attr_names! {
     push_constant "vk::push_constant",
     glsl_push_constant "push_constant",
     differential "Differential",
+    dzero "dzero",
+    dadd "dadd",
+    result_gradient "resultGradient",
+    derivative_member "DerivativeMember",
+    no_diff_this "NoDiffThis",
     enum_tag "__Tag",
     require "require",
     indexing_64 "Shader64BitIndexing",
@@ -654,6 +674,7 @@ impl World {
             packing: Packing::default(),
             packed: Map::new(),
             bits: Map::new(),
+            derived: Map::new(),
             extensions: Map::new(),
             new_extensions: List::new(),
             has_classes: false,
@@ -1121,6 +1142,9 @@ impl World {
                     "enum" => Some(&mut k.enum_type),
                     "func" => Some(&mut k.func),
                     "differentiable" => Some(&mut k.differentiable),
+                    "differentiable_ptr" => Some(&mut k.differentiable_ptr),
+                    "pair" => Some(&mut k.pair),
+                    "ptr_pair" => Some(&mut k.ptr_pair),
                     "matrix_layout" => Some(&mut k.matrix_layout),
                     "layout" => Some(&mut k.layout),
                     "rules scalar" => Some(&mut k.scalar_layout),

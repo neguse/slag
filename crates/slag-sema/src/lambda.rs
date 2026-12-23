@@ -11,7 +11,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Range, Span, Table, Text, text};
 use slag_ir::{Pass, Sym, Term, TermId};
-use slag_syntax::{DeclId, ExprId, MemberId, StmtId};
+use slag_syntax::{DeclId, ExprId, MemberId, StmtId, Word};
 
 /// What belongs to the code around a lambda while the body of the lambda is checked.
 pub(crate) struct Around {
@@ -118,6 +118,8 @@ impl Fx<'_> {
             this: Some(Pass::In),
             this_type: ty,
             variadic: false,
+            no_diff_this: false,
+            no_diff_result: false,
         });
         self.w.sigs.insert(call, Fact::Done(sig));
         let checked = Checked {
@@ -201,6 +203,7 @@ impl Fx<'_> {
                 ty,
                 pass,
                 has_default: decl.init.is_some(),
+                no_diff: ast.has(d, Word::NoDiff) || crate::diff::is_no_diff(&ast, decl.ty),
                 is_shared: is_shared(ast.mods(d)),
                 span: decl.name_span,
                 decl: Some(d),
@@ -473,6 +476,7 @@ impl World {
             ty,
             pass: Pass::In,
             has_default: false,
+            no_diff: false,
             is_shared: false,
             span: data.span,
             decl: None,
@@ -484,6 +488,8 @@ impl World {
             this: None,
             this_type: TermId::ERROR,
             variadic: false,
+            no_diff_this: false,
+            no_diff_result: false,
         });
         self.sigs.insert(sym, Fact::Done(sig));
         self.callers.insert((cx, t, to), sym);
