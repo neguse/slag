@@ -23,6 +23,27 @@ pub fn scalar_name(lang: Lang, s: Scalar) -> &'static str {
     }
 }
 
+/// What messages call types that a language does not have.
+pub fn kind_name(t: Type) -> &'static str {
+    match t {
+        Type::Ptr {
+            space: Space::Device,
+            ..
+        } => "pointers to device memory",
+        Type::Ptr { .. } => "pointers to variables",
+        Type::Array { .. } => "arrays of arrays of resources",
+        Type::RuntimeArray { .. } => "arrays of resources without a length",
+        Type::StructuredBuffer { .. } => "structured buffers",
+        Type::ByteBuffer { .. } => "raw buffers",
+        Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => "constant buffers",
+        Type::Sampler { .. } => "samplers",
+        Type::AccelerationStructure => "acceleration structures",
+        Type::RayQuery { .. } => "ray queries",
+        Type::String => "strings",
+        _ => "such types",
+    }
+}
+
 /// The type of vectors in GLSL without the number of components.
 fn glsl_vector(s: Scalar) -> &'static str {
     match s {
@@ -240,7 +261,8 @@ impl Emitter<'_> {
             t if t.is_resource() => self.resource_type(t, None),
             t => {
                 self.unsupported(format_args!(
-                    "the type {t:?} in {} as a value",
+                    "{} as values in {}",
+                    kind_name(t),
                     self.lang.name()
                 ));
                 "int".into()

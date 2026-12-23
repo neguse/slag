@@ -5,7 +5,7 @@ use super::expr::{Expr, Prec};
 use super::literal;
 use super::memory::{Abi, Stored};
 use super::spelling::{DERIVATIVES, FUNCTIONS, For};
-use super::types::vector_name;
+use super::types::{kind_name, vector_name};
 use slag_base::{List, Table, Text, text};
 use slag_ir::*;
 
@@ -442,7 +442,7 @@ impl Emitter<'_> {
                 }
             }
             t => {
-                self.unsupported(format_args!("a value of all zeros for the type {t:?}"));
+                self.unsupported(format_args!("a value of all zeros for {}", kind_name(t)));
                 Expr::atom("0")
             }
         }

@@ -7,6 +7,7 @@ use super::Emitter;
 use super::expr::Expr;
 use super::memory::{Abi, Stored};
 use super::plan::all_insts;
+use super::types::kind_name;
 use slag_base::{List, Set, Table, Text, text};
 use slag_ir::*;
 
@@ -853,7 +854,7 @@ impl Emitter<'_> {
                 "accelerationStructureEXT".into()
             }
             (lang, t) => {
-                self.unsupported(format_args!("the resource type {t:?} in {}", lang.name()));
+                self.unsupported(format_args!("{} in {}", kind_name(t), lang.name()));
                 "int".into()
             }
         }
