@@ -1329,7 +1329,7 @@ impl Gen<'_> {
 
     /// A scalar taken out of something larger, or converted.
     fn taken(&mut self, t: TypeId, s: Scalar, depth: usize) -> Val {
-        if self.o.shader && self.r.chance(20) {
+        if self.o.shader && self.r.chance(40) {
             // An element of a value, which targets can only do in memory when the index is not constant.
             let from = self
                 .vals
@@ -1368,7 +1368,58 @@ impl Gen<'_> {
         self.b.val(Op::Swizzle, Swizzle::new(&[c]).0, &[v], t)
     }
 
+    /// A row of a matrix, a product with one, or an answer about all its elements.
+    fn part_of_matrix(&mut self, s: Scalar, n: u8) -> Val {
+        let other = 1 + self.r.below(3) as u8;
+        let major = [Major::Row, Major::Column][self.r.below(2)];
+        let of = |g: &mut Self, scalar, rows, cols| {
+            g.m.types.add(Type::Matrix {
+                scalar,
+                rows,
+                cols,
+                major,
+            })
+        };
+        let t = self.m.types.vector(s, n as u32);
+        if s == Scalar::Bool {
+            let of = match n {
+                1 => of(self, s, other, 3),
+                _ => t,
+            };
+            let x = self.value(of, 1);
+            return match n {
+                1 => self.b.val([Op::Any, Op::All][self.r.below(2)], 0, &[x], t),
+                _ => x,
+            };
+        }
+        let v = self.m.types.vector(s, other as u32);
+        // A product needs a vector on the other side, and a single number is none.
+        let products = other > 1 && n > 1;
+        match self.r.below(3) {
+            0 if products => {
+                let of = of(self, s, n, other);
+                let (m, v) = (self.value(of, 1), self.value(v, 1));
+                self.b.val(Op::MatMul, 0, &[m, v], t)
+            }
+            1 if products => {
+                let of = of(self, s, other, n);
+                let (v, m) = (self.value(v, 1), self.value(of, 1));
+                self.b.val(Op::MatMul, 0, &[v, m], t)
+            }
+            _ => {
+                let of = of(self, s, other, n);
+                let m = self.value(of, 1);
+                let i = self.index(other as u32);
+                self.b.val(Op::Elem, 0, &[m, i], t)
+            }
+        }
+    }
+
     fn arithmetic(&mut self, s: Scalar, t: TypeId, depth: usize) -> Val {
+        if self.o.shader && self.r.chance(8) {
+            let n = self.m.ty(t).width().expect("a number or a vector");
+            return self.part_of_matrix(s, n as u8);
+        }
         if s == Scalar::Bool {
             if self.r.chance(30) {
                 let x = self.value(t, depth - 1);

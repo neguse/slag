@@ -280,3 +280,31 @@ fn f(%0/x: int) -> int {
         "#,
     );
 }
+
+#[test]
+fn the_row_of_a_matrix_with_one_column_is_a_number() {
+    let text = clean_text(
+        r#"
+fn f(%0/x: float) -> float2 {
+  %1 = splat %0 : float2x1
+  %2 = elem %1, uint(1) : float
+  %3 = splat %0 : float2x3
+  %4 = elem %3, uint(0) : float3
+  %5 = swizzle.x %4 : float
+  %6 = add %5, float(1.0) : float
+  %7 = make %2, %6 : float2
+  return %7
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+        fn f(%0/x: float) -> float2 {
+          %1 = add %0, float(1.0) : float
+          %2 = make %0, %1 : float2
+          return %2
+        }
+        "#,
+    );
+}

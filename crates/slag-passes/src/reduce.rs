@@ -238,7 +238,11 @@ fn elem<P: Phase, F: Facts<P>>(
             Op::Splat if matches!(shape, Shape::Array(..)) => return Some(args[0]),
             Op::Splat => {
                 let x = args[0];
-                return Some(val(f, out, Op::Splat, 0, &[x], ty));
+                // The row of a matrix with one column is a single number.
+                return match f.shape(ty) {
+                    Shape::Scalar => Some(x),
+                    _ => Some(val(f, out, Op::Splat, 0, &[x], ty)),
+                };
             }
             Op::WithElem => match f.number(args[1]) {
                 Some(j) if j == i as u64 => return Some(args[2]),
