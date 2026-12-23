@@ -1,5 +1,7 @@
 //! Words before a declaration that describe memory which threads share, such as `globallycoherent`.
 
+use crate::check::Fx;
+use crate::tree::{NodeId, NodeKind};
 use crate::world::*;
 use slag_base::{Diag, List, Set, text};
 use slag_ir::{Sym, Term, TermId};
@@ -43,12 +45,12 @@ impl World {
         d: DeclId,
         is_local: bool,
     ) {
-        // GLSL has them at the members of blocks and at parameters, too.
-        if self.units[unit].options.glsl {
-            return;
-        }
         let kind = ast.decls[d].kind;
         let is_variable = matches!(kind, DeclKind::Var | DeclKind::Let);
+        // GLSL has them at the members of blocks and at parameters, too.
+        if self.units[unit].options.glsl && !(is_local && is_variable) {
+            return;
+        }
         let is_block = matches!(
             kind,
             DeclKind::CBuffer | DeclKind::TBuffer | DeclKind::Block
@@ -84,12 +86,14 @@ impl World {
     /// The same for a member of a type or of a block, which can only be coherent.
     pub(crate) fn check_memory_of_field(&mut self, s: Sym) {
         let unit = self.syms[s].unit;
-        if self.units[unit].options.glsl {
+        // In GLSL they belong to the members of a block, but not to those of a struct in it.
+        let is_glsl = self.units[unit].options.glsl;
+        if is_glsl && self.kind(self.syms[self.syms[s].parent].parent) != Kind::Block {
             return;
         }
         let ast = self.ast_of(s);
         for m in ast.mods(self.syms[s].decl) {
-            if let Some(w) = word_of(m).filter(|&w| !is_coherent(w)) {
+            if let Some(w) = word_of(m).filter(|&w| is_glsl || !is_coherent(w)) {
                 let what = text!("'{}' is not allowed at a member", w.text());
                 self.diags.push(
                     Diag::error(31201, m.span, what)
@@ -101,10 +105,7 @@ impl World {
     }
     /// Reports parameters whose words are only for images.
     pub(crate) fn check_memory_of_params(&mut self, s: Sym, sig: SigId) {
-        let unit = self.syms[s].unit;
-        if self.units[unit].options.glsl {
-            return;
-        }
+        let is_glsl = self.units[self.syms[s].unit].options.glsl;
         let ast = self.ast_of(s);
         for k in 0..self.sig_table[sig].params.len() {
             let p = &self.sig_table[sig].params[k];
@@ -116,7 +117,9 @@ impl World {
                 .and_then(|(s, _)| self.magic.get(&s))
                 .is_some_and(|&m| self.name(m) == "texture");
             for m in ast.mods(d) {
-                let word = word_of(m).filter(|&w| !is_coherent(w) && w != Word::Volatile);
+                // Outside of GLSL the others are wrong at every parameter, which is reported already.
+                let word =
+                    word_of(m).filter(|&w| is_glsl || !is_coherent(w) && w != Word::Volatile);
                 if let (Some(w), false) = (word, is_image) {
                     let what = text!(
                         "'{}' is allowed only at parameters that are images",
@@ -189,5 +192,53 @@ impl World {
                 );
             }
         }
+    }
+}
+
+impl Fx<'_> {
+    /// Reports what the declaration of an image says about its memory when a function of the program does not say it, too.
+    ///
+    /// The functions of the library work with all images, although upstream reports them as well.
+    pub(crate) fn check_memory_of_argument(&mut self, f: Sym, p: &Param, n: NodeId) -> Res<()> {
+        let Some(wanted) = p.decl.filter(|_| self.w.units[self.unit].options.glsl) else {
+            return Ok(());
+        };
+        if self.w.has(f, flag::LIBRARY) {
+            return Ok(());
+        }
+        let given = match self.t.nodes[n].kind {
+            NodeKind::Global(t) => match self.w.terms.get(t) {
+                Term::Ref { sym, .. } => Some((self.w.ast_of(sym), self.w.syms[sym].decl)),
+                _ => None,
+            },
+            NodeKind::Local(l) if self.t.locals[l].pass.is_some() => {
+                let own = self.w.sig(self.scope)?;
+                let at = self.t.locals[l].span;
+                let mut params = self.w.sig_table[own].params.iter();
+                let p = params.find(|p| p.span == at);
+                p.and_then(|p| Some((self.w.ast_of(self.scope), p.decl?)))
+            }
+            _ => None,
+        };
+        let Some((ast, d)) = given else {
+            return Ok(());
+        };
+        let theirs = self.w.ast_of(f);
+        for m in ast.mods(d) {
+            let Some(w) = word_of(m).filter(|&w| w != Word::Restrict) else {
+                continue;
+            };
+            let same = |o: Word| o == w || is_coherent(o) && is_coherent(w);
+            if theirs.mods(wanted).iter().filter_map(word_of).any(same) {
+                continue;
+            }
+            let (word, name) = (w.text(), text!("{}", self.w.name(p.name)));
+            let what = text!("this image is '{word}', but the parameter '{name}' is not");
+            let d = Diag::error(30048, self.span(n), what)
+                .note(p.span, "the parameter is declared here")
+                .help(text!("write '{word}' before the type of the parameter"));
+            self.report(d);
+        }
+        Ok(())
     }
 }

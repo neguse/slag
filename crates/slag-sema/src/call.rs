@@ -958,6 +958,7 @@ impl Fx<'_> {
             while let Some((p, _)) = wanted.next_if(|(_, d)| **d == i) {
                 entries.push(match given.next() {
                     Some(n) => {
+                        self.check_memory_of_argument(c.sym, p, n)?;
                         let value = if p.pass.writes() {
                             let n = self.boxed(n, p.ty);
                             if p.pass != Pass::Ref {

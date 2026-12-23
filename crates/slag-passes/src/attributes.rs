@@ -29,7 +29,7 @@ struct Found {
     /// The input as a whole: a load from a global, or a parameter or its member.
     input: ValueId,
     global: Option<GlobalId>,
-    /// The instructions that take a part of the input, the first one last.
+    /// The instructions that take a part of the input, or of its address, the first one last.
     parts: List<InstId>,
     interp: Interp,
     ty: TypeId,
@@ -129,6 +129,22 @@ impl Look<'_> {
             _ => None,
         }
     }
+    /// The input that a variable of the program stands for, as an `in` outside of functions does in GLSL.
+    ///
+    /// Only such a variable says how it is exchanged, and it gets its value once, at the start of the entry point.
+    fn stands_for(&self, variable: Val) -> Option<Val> {
+        let Const::Global(g) = *self.consts.get(variable.as_const()?) else {
+            return None;
+        };
+        if self.globals[g].kind != GlobalKind::Static || self.globals[g].io.is_none() {
+            return None;
+        }
+        let mut all = self.b.order.as_slice().iter();
+        let store = all.find(|&&i| {
+            self.b.insts[i].op == Op::Store && self.b.args(i).first() == Some(&variable)
+        });
+        self.b.args(*store?).get(1).copied()
+    }
     fn input(&self, v: Val) -> Option<Found> {
         let b = self.b;
         let mut v = v.as_value()?;
@@ -152,6 +168,19 @@ impl Look<'_> {
             let next = b.args(i).first()?;
             match b.insts[i].op {
                 Op::Load => {
+                    let mut place = *next;
+                    let mut inside = List::new();
+                    while let Some(p) = place.as_value().and_then(|p| self.defs[p])
+                        && matches!(b.insts[p].op, Op::FieldPtr | Op::ElemPtr)
+                    {
+                        inside.push(p);
+                        place = b.args(p)[0];
+                    }
+                    if let Some(value) = self.stands_for(place) {
+                        parts.extend(inside);
+                        v = value.as_value()?;
+                        continue;
+                    }
                     let g = self.global(*next)?;
                     return Some(Found {
                         parts,
@@ -173,6 +202,15 @@ impl Look<'_> {
                     }
                     parts.push(i);
                 }
+                // The members of a block are inputs of their own.
+                Op::Make if matches!(self.types.get(b.values[v]), Type::Struct(_)) => {
+                    let part = b.insts[parts.pop()?];
+                    if !matches!(part.op, Op::Field | Op::FieldPtr) {
+                        return None;
+                    }
+                    v = b.args(i).get(part.data as usize)?.as_value()?;
+                    continue;
+                }
                 Op::Swizzle | Op::Elem => parts.push(i),
                 _ => return None,
             }
@@ -191,7 +229,7 @@ struct Name<'a, 'b> {
 }
 
 impl Name<'_, '_> {
-    fn report(&mut self, loc: Loc, what: Attribute, is_input: bool) {
+    fn report(&mut self, loc: Loc, what: Attribute, is_input: bool, is_known: bool) {
         let at = Span::at(loc, 1);
         self.diags.push(if what == Attribute::Vertex {
             Diag::error(
@@ -203,6 +241,9 @@ impl Name<'_, '_> {
                 true => "add `nointerpolation` to the declaration of the input",
                 false => "pass a parameter of the entry point, or a member of one",
             })
+        } else if is_known {
+            let what = "a number that is no input cannot be computed for another place";
+            Diag::error(31208, at, what).help("pass an input of the fragment shader")
         } else {
             Diag::unsupported(at, "computing something that is not an input for another place")
                 .help("pass a parameter of the entry point, or a member of one")
@@ -231,7 +272,7 @@ impl Edit<Mono, Mono> for Name<'_, '_> {
         let place = args.get(1).map(|p| c.val(*p, self));
         let v = self.compute(c, i, what, args[0], place);
         let v = v.unwrap_or_else(|is_input| {
-            self.report(i.loc, what, is_input);
+            self.report(i.loc, what, is_input, args[0].as_value().is_none());
             Facts::<Mono>::undef(self.t, c.src.values[old])
         });
         c.map(old, v);
@@ -313,8 +354,14 @@ impl Name<'_, '_> {
         for &p in found.parts.iter().rev() {
             let mut args = List::from([v]);
             args.extend(c.src.args(p)[1..].iter().map(|a| c.val(*a, self)));
-            let ty = c.src.values[c.src.insts[p].results.at(0)];
-            v = c.out.val(c.src.insts[p].op, c.src.insts[p].data, &args, ty);
+            let part = c.src.insts[p];
+            let ty = c.src.values[part.results.at(0)];
+            let (op, ty) = match (part.op, self.t.types.get(ty)) {
+                (Op::FieldPtr, Type::Ptr { to, .. }) => (Op::Field, to),
+                (Op::ElemPtr, Type::Ptr { to, .. }) => (Op::Elem, to),
+                (op, _) => (op, ty),
+            };
+            v = c.out.val(op, part.data, &args, ty);
         }
         Ok(v)
     }

@@ -1,0 +1,80 @@
+error[E31201]: 'readonly' is not allowed at a member
+ --> glsl_images.slang:8:20
+  |
+8 |     struct Inner { readonly int value; } inner;
+  |                    ^^^^^^^^
+  |
+help: write it at a resource outside of the type
+
+error[E30048]: this image is 'readonly', but the parameter 'image' is not
+  --> glsl_images.slang:11:45
+   |
+11 | void reads(readonly uimage2D image) { plain(image); }
+   |                                             ^^^^^
+   |
+note: the parameter is declared here
+  --> glsl_images.slang:10:21
+   |
+10 | void plain(uimage2D image) {}
+   |                     -----
+   |
+help: write 'readonly' before the type of the parameter
+
+error[E31206]: 'writeonly' is allowed only at parameters that are images
+  --> glsl_images.slang:12:13
+   |
+12 | void number(writeonly int value) {}
+   |             ^^^^^^^^^
+   |
+help: remove the modifier
+
+error[E31201]: 'coherent' is about memory that other threads see at the same time, which a variable of a function is not
+  --> glsl_images.slang:16:5
+   |
+16 |     coherent int local = 0;
+   |     ^^^^^^^^
+   |
+help: remove the modifier
+
+error[E30048]: this image is 'coherent', but the parameter 'image' is not
+  --> glsl_images.slang:17:11
+   |
+17 |     plain(shared_image);
+   |           ^^^^^^^^^^^^
+   |
+note: the parameter is declared here
+  --> glsl_images.slang:10:21
+   |
+10 | void plain(uimage2D image) {}
+   |                     -----
+   |
+help: write 'coherent' before the type of the parameter
+
+error[E30048]: this image is 'readonly', but the parameter 'image' is not
+  --> glsl_images.slang:18:11
+   |
+18 |     plain(source);
+   |           ^^^^^^
+   |
+note: the parameter is declared here
+  --> glsl_images.slang:10:21
+   |
+10 | void plain(uimage2D image) {}
+   |                     -----
+   |
+help: write 'readonly' before the type of the parameter
+
+error[E30048]: this image is 'coherent', but the parameter 'image' is not
+  --> glsl_images.slang:21:11
+   |
+21 |     reads(shared_image);
+   |           ^^^^^^^^^^^^
+   |
+note: the parameter is declared here
+  --> glsl_images.slang:11:30
+   |
+11 | void reads(readonly uimage2D image) { plain(image); }
+   |                              -----
+   |
+help: write 'coherent' before the type of the parameter
+

@@ -20,9 +20,9 @@ fn replaced(lang: Lang, text: &str) -> Result<String, String> {
 fn the_content_is_the_first_element() {
     let source = r#"
 struct Totals { sum: float4, counts: int[4] }
-param @totals: storage<$Totals> in handle
+param @totals: storage<$Totals, rw> in handle
 fn main(%0/i: uint sys(SV_GroupIndex 0)) -> void {
-  %1 = load @totals : storage<$Totals>
+  %1 = load @totals : storage<$Totals, rw>
   %2 = const_ptr %1 : ptr<storage, $Totals>
   %3 = field_ptr.1 %2 : ptr<storage, int[4]>
   %4 = elem_ptr %3, %0 : ptr<storage, int>
@@ -44,6 +44,21 @@ entry compute "main" main threads 1 1 1
         replaced(Lang::Glsl, source)
             .unwrap()
             .contains("storage<$Totals")
+    );
+    // Only WGSL has a kind of buffer for what a shader reads that the host binds at the same place.
+    let source = source.replace(", rw>", ">");
+    let param = |lang: Lang| {
+        let text = replaced(lang, &source).unwrap();
+        let line = text.lines().find(|l| l.starts_with("param")).unwrap();
+        String::from(line)
+    };
+    assert_eq!(
+        param(Lang::Wgsl),
+        "param @totals: structured<$Totals, ro, target> in handle"
+    );
+    assert_eq!(
+        param(Lang::Metal),
+        "param @totals: structured<$Totals, rw, target> in handle"
     );
 }
 

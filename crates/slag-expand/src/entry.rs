@@ -360,7 +360,8 @@ impl Expansion {
         };
         let g = self.module.globals.push(global);
         self.globals.insert(key, g);
-        let has_start = is_special || kind == GlobalKind::Static;
+        // What a block has in that place is the name of its variable.
+        let has_start = data.kind != Kind::Block && (is_special || kind == GlobalKind::Static);
         if has_start && ast.decls[data.decl].init.is_some() {
             self.starts.push(crate::Start {
                 global: g,
@@ -814,6 +815,8 @@ impl Expansion {
                 let Global {
                     ty, name, io, note, ..
                 } = self.module.globals[g].clone();
+                // With this, passes find the input again when a function asks for it at another place.
+                _ = self.module.globals[g].io.get_or_insert_default();
                 types.push(match mode {
                     Mode::In => ty,
                     _ => self.module.types.ptr(ty, Space::Local),

@@ -29,19 +29,23 @@ pub fn replace(m: &mut Module<Mono>, lang: Lang, diags: &mut Diags) {
     for (id, t) in m.types.iter() {
         let Type::StructuredBuffer {
             elem,
+            access,
             rules,
             single: true,
-            ..
         } = t
         else {
             continue;
         };
         let (shape, elem) = shape_of(m, elem);
         shapes.insert(id, shape);
-        // Upstream takes no notice of `readonly` here, and the kind of the buffer decides where the host binds it.
+        // As in upstream, only WGSL takes notice of `readonly`. In HLSL the kind of the buffer decides where the host binds it.
+        let access = match (lang, access) {
+            (Lang::Wgsl, Access::Read) => Access::Read,
+            _ => Access::ReadWrite,
+        };
         let list = Type::StructuredBuffer {
             elem,
-            access: Access::ReadWrite,
+            access,
             rules,
             single: false,
         };

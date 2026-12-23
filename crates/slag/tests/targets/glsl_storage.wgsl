@@ -8,7 +8,7 @@ struct Item_0
     next_0 : i32,
 };
 
-@binding(1) @group(0) var<storage, read_write> items_0 : array<Item_0>;
+@binding(1) @group(0) var<storage, read> items_0 : array<Item_0>;
 
 @binding(3) @group(0) var<storage, read_write> Others_0 : array<f32>;
 

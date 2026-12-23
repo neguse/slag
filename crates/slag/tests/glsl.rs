@@ -188,3 +188,36 @@ void main()
         assert!(glsl.contains(&line), "{line} is not in\n{glsl}");
     }
 }
+
+/// An input stands outside of the functions that use it.
+#[test]
+fn inputs_are_computed_for_another_place() {
+    let source = r#"#version 450
+layout(location = 0) in vec4 color;
+layout(location = 1) in Block { flat int number; vec2 place; } more;
+layout(location = 0) out vec4 result;
+vec2 moved()
+{
+    return interpolateAtOffset(more.place, vec2(0.25));
+}
+void main()
+{
+    result = color + interpolateAtCentroid(color) + interpolateAtSample(color.xyxy, more.number) + moved().xyxy;
+}
+"#;
+    let glsl = code("a.frag", source, Stage::Fragment, Lang::Glsl);
+    for part in [
+        "interpolateAtCentroid(color",
+        "interpolateAtSample(color",
+        "interpolateAtOffset(",
+    ] {
+        assert!(glsl.contains(part), "{part} is not in\n{glsl}");
+    }
+    let answer = compile(
+        "a.frag",
+        &source.replace("AtCentroid(color)", "AtCentroid(1.0)"),
+        Stage::Fragment,
+        &[Lang::Spirv],
+    );
+    assert!(pages(&answer).contains("E31208"), "{}", pages(&answer));
+}
