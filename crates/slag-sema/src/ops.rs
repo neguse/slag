@@ -104,7 +104,7 @@ impl Fx<'_> {
                 builtin: true,
             });
         }
-        if !matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. }) {
+        if !self.is_abstract(t) {
             return Ok(Family::default());
         }
         let facets = self.w.facets(self.cx, t)?;
@@ -198,7 +198,14 @@ impl Fx<'_> {
         }
     }
     pub(crate) fn is_abstract(&self, t: TermId) -> bool {
-        matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. })
+        matches!(
+            self.w.terms.get(t),
+            Term::Param(_)
+                | Term::Proj { .. }
+                | Term::Each { .. }
+                | Term::End { .. }
+                | Term::Branch { .. }
+        )
     }
     /// Whether a type is only a name for another one, which nothing here can look into.
     pub(crate) fn is_hidden(&self, t: TermId) -> bool {

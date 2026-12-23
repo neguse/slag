@@ -1,0 +1,7 @@
+error[E30420]: '__shapeConcat' joins two shapes along the axis 0, but they differ in the dimension 1 too
+  --> pack_shapes.slang:15:24
+   |
+15 |     return concat<Axis>(a, b).x;
+   |                        ^
+   |
+

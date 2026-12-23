@@ -92,6 +92,8 @@ pub struct Expansion {
     major: Major,
     /// The place in the source that is being looked at.
     at: Span,
+    /// A type with dimensions that cannot be calculated has been reported.
+    has_bad_shape: bool,
     types: Map<TermId, TypeId>,
     structs: Map<TermId, StructId>,
     open_structs: List<types::OpenStruct>,
@@ -137,6 +139,7 @@ impl Expansion {
             links: None,
             module,
             at: Span::NONE,
+            has_bad_shape: false,
             types: Map::new(),
             structs: Map::new(),
             open_structs: List::new(),

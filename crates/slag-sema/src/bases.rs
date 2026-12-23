@@ -452,8 +452,12 @@ impl World {
         let has = self.sig_table[has_id].clone();
         let wanted_id = self.sig(r)?;
         let wanted = self.fill_sig(wanted_id, wanted_args)?;
-        if has.params.len() != wanted.params.len() {
-            let n = wanted.params.len();
+        let (has_params, wanted_params) = (
+            self.spread_params(&has.params),
+            self.spread_params(&wanted.params),
+        );
+        if has_params.len() != wanted_params.len() {
+            let n = wanted_params.len();
             return Ok(other(text!("'{name}' has to take {n} parameters")));
         }
         match (has.this, wanted.this) {
@@ -466,7 +470,7 @@ impl World {
             }
             _ => {}
         }
-        for (p, q) in has.params.iter().zip(wanted.params.iter()) {
+        for (p, q) in has_params.iter().zip(wanted_params.iter()) {
             let param = text!("{}", self.name(p.name));
             if !self.equal(cx, p.ty, q.ty)? {
                 let (a, b) = (self.show(p.ty), self.show(q.ty));

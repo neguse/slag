@@ -201,6 +201,9 @@ impl World {
                     .any(|p| matches!(p.kind, ParamKind::Equal { .. })))
     }
     fn find_canon(&mut self, cx: GenericsId, t: TermId) -> Res<TermId> {
+        if let Some(known) = self.canon_of_end(cx, t)? {
+            return Ok(known);
+        }
         let class = self.class_of(cx, t)?;
         let mut best = class[0];
         for &m in &class[1..] {

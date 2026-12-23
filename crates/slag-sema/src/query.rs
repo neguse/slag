@@ -262,6 +262,7 @@ impl World {
         // The number of proofs has to be known before the first constraint is read, because a constraint may name the declaration itself.
         // A value stands here for the expression that has to be read later.
         let mut todo: List<(usize, ExprId, Option<ExprId>)> = List::new();
+        let mut sizes = List::new();
         let proof = |g: &mut Generics, kind, subject, span| {
             g.params.push(GenericParam {
                 kind,
@@ -290,7 +291,20 @@ impl World {
                 WhereKind::Equal => ParamKind::Equal { optional },
                 WhereKind::Convert => ParamKind::Convert { implicit: false },
                 WhereKind::ConvertImplicit => ParamKind::Convert { implicit: true },
-                WhereKind::NonEmpty | WhereKind::SameCount | WhereKind::HasDiffInfo => {
+                WhereKind::NonEmpty | WhereKind::SameCount => {
+                    let kind = match w.kind {
+                        WhereKind::NonEmpty => ParamKind::NonEmpty,
+                        _ => ParamKind::Count,
+                    };
+                    let right = ast.args(w.right).first().copied();
+                    // Without a number it has been reported.
+                    if kind == ParamKind::NonEmpty || right.is_some() {
+                        let at = proof(&mut g, kind, TermId::ERROR, w.span);
+                        sizes.push((at, *w, right.unwrap_or(w.left)));
+                    }
+                    continue;
+                }
+                WhereKind::HasDiffInfo => {
                     self.diags.push(slag_base::Diag::unsupported(
                         w.span,
                         "this kind of generic constraint",
@@ -320,7 +334,12 @@ impl World {
         let id = self.generics_table.push(g);
         self.generics.insert(s, Some(id));
         self.filling.push(s);
-        let r = self.fill_generics(s, id, start, &todo);
+        let mut r = self.fill_generics(s, id, start, &todo);
+        for (at, w, right) in sizes {
+            if r.is_ok() {
+                r = self.read_size_constraint(s, id, at, w, right);
+            }
+        }
         self.filling.pop();
         r.map(|()| id)
     }
@@ -352,8 +371,25 @@ impl World {
                     _ => Fx::for_decl(self, s)?.value_type(left)?,
                 };
                 let t = match kind {
+                    ParamKind::Conforms { .. } if self.terms.is_pack_type(t) => {
+                        self.terms.pack(&[t])
+                    }
                     ParamKind::Conforms { .. } => t,
                     _ => self.each_of(id, t),
+                };
+                let t = match kind {
+                    ParamKind::Conforms { .. } if !self.can_be_promised(t) => {
+                        let shown = self.show_in(t, Some(&self.generics_table[id]));
+                        let what = text!(
+                            "nothing can be asked of '{shown}' here, because it is not a generic parameter or a part of one"
+                        );
+                        let span = ast.expr_spans[left];
+                        let token = self.sources.first_word(span);
+                        self.diags
+                            .push(slag_base::Diag::error(30402, span, what).token(token));
+                        TermId::ERROR
+                    }
+                    _ => t,
                 };
                 self.generics_table[id].params[at].subject = t;
             }
@@ -437,9 +473,16 @@ impl World {
         if let Some(&t) = self.builtin.get(&s) {
             return Ok(t);
         }
-        let n = self.generics_len(s)?;
-        let args = self.terms.identity(n);
-        Ok(self.terms.add(Term::Ref { sym: s, args }))
+        let g = self.generics(s)?;
+        let args: List<TermId> = (0..)
+            .zip(self.generics_table[g].params.iter())
+            .map(|(i, p)| match p.kind.is_plain_proof() {
+                // Whoever writes the type with its parameters finds the proof itself, and gets this one.
+                true => TermId::REFL,
+                false => self.terms.param(i),
+            })
+            .collect();
+        Ok(self.terms.reference(s, &args))
     }
 
     /// A function as an entry point. Nobody calls it, so its arrays without a length stay without one.

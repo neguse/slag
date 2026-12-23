@@ -11,7 +11,10 @@
 //! An interface adds one more level with two entries: the type that conforms, and the proof that it does.
 //! [`Term::Param`] is a position in this list, and the arguments of a [`Term::Ref`] fill exactly this list.
 
+mod ends;
 mod packs;
+
+pub use ends::{BadShape, Shape};
 
 use crate::types::Scalar;
 use slag_base::map::hash_of;
@@ -217,6 +220,27 @@ pub enum Term {
         pack: TermId,
         out: u8,
     },
+    /// The first or the last element of a pack.
+    End {
+        pack: TermId,
+        last: bool,
+    },
+    /// A pack without that element.
+    Trim {
+        pack: TermId,
+        last: bool,
+    },
+    /// The type `empty` when the pack has no elements, and otherwise `filled`. Proofs can be chosen in the same way.
+    Branch {
+        pack: TermId,
+        empty: TermId,
+        filled: TermId,
+    },
+    /// The dimensions of a tensor that an operation makes of others.
+    Shape {
+        op: Shape,
+        args: ListId,
+    },
     /// `unorm` or `snorm` on the element of a texture.
     Norm {
         signed: bool,
@@ -295,6 +319,8 @@ struct Info {
     opened: bool,
     /// There is a declaration that means something else in the finished program.
     late: bool,
+    /// There is a [`Term::Shape`].
+    shape: bool,
     /// How many expansions have to lie around the term, so that each [`Term::Each`] in it has its own.
     each: u8,
     /// How many terms lie in each other, the term itself included.
@@ -399,6 +425,7 @@ impl Terms {
                 Term::Each { out, .. } => out.saturating_add(1),
                 _ => 0,
             },
+            shape: matches!(t, Term::Shape { .. }),
             height: 1,
         };
         for x in self.parts(t) {
@@ -408,6 +435,7 @@ impl Terms {
             i.proj |= x.proj;
             i.opened |= x.opened;
             i.late |= x.late;
+            i.shape |= x.shape;
             i.each = i.each.max(x.each);
             i.height = i.height.max(x.height + 1);
         }
@@ -423,8 +451,13 @@ impl Terms {
     }
     /// The terms directly inside a term.
     pub fn parts(&self, t: Term) -> impl Iterator<Item = TermId> {
+        // The type for an empty pack comes first.
+        let first = match t {
+            Term::Branch { empty, .. } => Some(empty),
+            _ => None,
+        };
         let (list, a, b) = match t {
-            Term::Ref { args, .. } => (args, None, None),
+            Term::Ref { args, .. } | Term::Shape { args, .. } => (args, None, None),
             Term::Proj { witness, args, .. } => (args, Some(witness), None),
             Term::Func {
                 params,
@@ -438,11 +471,20 @@ impl Terms {
             Term::Calc { ty, args, .. } => (args, Some(ty), None),
             Term::Pack(items) => (items, None, None),
             Term::Expand { pattern, over } => (ListId::EMPTY, Some(pattern), Some(over)),
-            Term::Dyn(t) | Term::Each { pack: t, .. } => (ListId::EMPTY, Some(t), None),
+            Term::Dyn(t)
+            | Term::Each { pack: t, .. }
+            | Term::End { pack: t, .. }
+            | Term::Trim { pack: t, .. } => (ListId::EMPTY, Some(t), None),
+            Term::Branch { pack, filled, .. } => (ListId::EMPTY, Some(filled), Some(pack)),
             Term::Opened { interface, .. } => (ListId::EMPTY, Some(interface), None),
             _ => (ListId::EMPTY, None, None),
         };
-        self.list(list).iter().copied().chain(a).chain(b)
+        self.list(list)
+            .iter()
+            .copied()
+            .chain(first)
+            .chain(a)
+            .chain(b)
     }
     /// Whether some parameter in the term fulfils the condition.
     pub fn any_param(&self, t: TermId, f: &mut impl FnMut(u32) -> bool) -> bool {

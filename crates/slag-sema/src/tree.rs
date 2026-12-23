@@ -60,6 +60,16 @@ impl Picks {
     }
 }
 
+/// Which part of a pack is taken.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Take {
+    First,
+    Last,
+    WithoutFirst,
+    WithoutLast,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum NodeKind {
     /// Something that was wrong and has been reported.
@@ -115,6 +125,8 @@ pub enum NodeKind {
     Expand(NodeId),
     /// The element of a pack or tuple for which the innermost [`NodeKind::Expand`] around is computed.
     Each(NodeId),
+    /// A part of a pack or tuple.
+    Take(Take, NodeId),
     /// The only element of a pack. That it has exactly one can turn out later.
     Only(NodeId),
     /// `this` comes first for functions that have it. There is one argument for each parameter, also for a pack.

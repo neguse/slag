@@ -15,7 +15,10 @@ impl World {
     /// Whether a term can be the argument for a pack parameter, as far as its form says.
     pub(crate) fn may_be_pack(&self, t: TermId) -> bool {
         self.terms.is_pack_type(t)
-            || matches!(self.terms.get(t), Term::Param(_) | Term::Proj { .. })
+            || matches!(
+                self.terms.get(t),
+                Term::Param(_) | Term::Proj { .. } | Term::Trim { .. } | Term::Shape { .. }
+            )
     }
     /// Whether a term is a pack for the declaration with these generic parameters.
     pub(crate) fn is_pack(&self, cx: GenericsId, t: TermId) -> bool {
@@ -23,7 +26,9 @@ impl World {
         let mut t = t;
         loop {
             match self.terms.get(t) {
-                Term::Pack(_) | Term::Expand { .. } => return true,
+                Term::Pack(_) | Term::Expand { .. } | Term::Trim { .. } | Term::Shape { .. } => {
+                    return true;
+                }
                 // A proof about a pack is a pack of proofs, and has a pack of answers.
                 Term::Proj { witness, .. } => t = witness,
                 Term::Param(i) => match params.get(i as usize) {
@@ -97,6 +102,17 @@ impl World {
             )
             .help("remove this word, and return a tuple with the new values"),
         );
+    }
+    /// The parameters of a function with one for each element of the packs that are known.
+    pub(crate) fn spread_params(&self, params: &[Param]) -> List<Param> {
+        let mut out = List::new();
+        for p in params {
+            match self.elements(p.ty) {
+                Some(types) => out.extend(types.iter().map(|&ty| Param { ty, ..*p })),
+                None => out.push(*p),
+            }
+        }
+        out
     }
     /// The pack of the elements of a tuple.
     pub(crate) fn tuple_pack(&self, t: TermId) -> Option<TermId> {
@@ -194,7 +210,7 @@ impl Fx<'_> {
     fn length_of(&self, pack: TermId) -> Option<i64> {
         self.w.elements(pack).map(|items| items.len() as i64)
     }
-    fn names_type(&self, n: NodeId) -> bool {
+    pub(crate) fn names_type(&self, n: NodeId) -> bool {
         match self.t.nodes[n].kind {
             NodeKind::Type(_) => true,
             NodeKind::Overload(set) => self.w.kind(self.t.cands(set)[0].sym).is_type(),
@@ -202,7 +218,7 @@ impl Fx<'_> {
         }
     }
     /// The pack whose elements `each` gives for something of this type.
-    fn pack_in(&mut self, t: TermId) -> Option<TermId> {
+    pub(crate) fn pack_in(&mut self, t: TermId) -> Option<TermId> {
         if let Some(pack) = self.w.tuple_pack(t) {
             return Some(pack);
         }

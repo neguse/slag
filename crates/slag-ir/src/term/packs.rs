@@ -84,6 +84,29 @@ impl Terms {
                 let over = f(self, over, false);
                 self.expand(pattern, over)
             }
+            Term::End { pack, last } => {
+                let pack = f(self, pack, false);
+                self.end(pack, last)
+            }
+            Term::Trim { pack, last } => {
+                let pack = f(self, pack, false);
+                self.trim(pack, last)
+            }
+            Term::Branch {
+                pack,
+                empty,
+                filled,
+            } => {
+                let empty = f(self, empty, false);
+                let filled = f(self, filled, false);
+                let pack = f(self, pack, false);
+                self.branch(pack, empty, filled)
+            }
+            Term::Shape { op, args } => {
+                let args = self.rebuild_args(args, f);
+                let args = List::from(self.list(args));
+                self.shape(op, &args)
+            }
             Term::Opened {
                 id,
                 interface,
@@ -229,7 +252,7 @@ impl Terms {
     /// Replaces each [`Term::Each`] that belongs to an expansion around the term.
     ///
     /// `f` gets the pack, the distance to its expansion, and how many expansions inside of the term lie around the place.
-    fn map_each(
+    pub(super) fn map_each(
         &mut self,
         t: TermId,
         level: u8,
@@ -301,7 +324,7 @@ impl Terms {
         self.pack_type(&out)
     }
     /// The packs whose elements a pattern uses, as they are written outside of the expansion.
-    fn packs_of(
+    pub(super) fn packs_of(
         &mut self,
         t: TermId,
         level: u8,

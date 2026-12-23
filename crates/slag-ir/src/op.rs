@@ -145,6 +145,8 @@ ops! {
     Expand "expand" Control;
     /// `[pack or tuple] -> element`, the one for which the innermost `expand` around runs. With `data` 1 it is the only element, and the pack must not have others.
     Each "each" Pure;
+    /// `[pack or tuple] -> part`, the first or the last element for `data` 0 and 1, and a pack or tuple without it for 2 and 3.
+    Take "take" Pure;
 
     // Arithmetic, elementwise. Integers wrap around.
 

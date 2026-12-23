@@ -69,7 +69,17 @@ impl Replace<'_> {
         let t = self.caught(r).unwrap_or(TermId::ERROR);
         let r = self.known.replace(self.w, t);
         let t = self.caught(r).unwrap_or(TermId::ERROR);
-        self.at_element(t)
+        let t = self.at_element(t);
+        match self.w.check_shapes(t, self.x.at) {
+            Some(d) => {
+                // Everything that is made from it has the same mistake.
+                if !core::mem::replace(&mut self.x.has_bad_shape, true) {
+                    self.w.diags.push(d);
+                }
+                TermId::ERROR
+            }
+            None => t,
+        }
     }
     pub(crate) fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TypeId {
         match v.as_value() {

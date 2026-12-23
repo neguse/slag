@@ -969,6 +969,8 @@ impl<'w> Fx<'w> {
                         span,
                         text!("the generic type '{name}' needs arguments: '{name}<...>'"),
                     )
+                } else if let Some((number, why)) = self.w.size_message(e) {
+                    Diag::error(number, span, why)
                 } else {
                     let why = self.explain(g, e);
                     Diag::error(
@@ -1073,6 +1075,9 @@ impl<'w> Fx<'w> {
         };
         match e {
             Missing(i) => text!("nothing says what '{}' is", name(self, i)),
+            Empty | MaybeEmpty | OtherCount { .. } | AnyCount => {
+                self.w.size_message(e).map_or(Text::new(), |(_, text)| text)
+            }
             Conflict(i, a, b) => text!(
                 "'{}' would have to be both '{}' and '{}'",
                 name(self, i),
@@ -1933,6 +1938,19 @@ impl<'w> Fx<'w> {
                 Ok(self.constant_node(v, int, span))
             }
             (Special::CountOf, [e]) => self.count_of(*e, span),
+            (Special::First | Special::Last | Special::TrimFirst | Special::TrimLast, [e]) => {
+                self.end_of(what, *e, span)
+            }
+            (Special::PackBranch, &[pack, empty, filled]) => {
+                self.pack_branch([pack, empty, filled], span)
+            }
+            (
+                Special::ShapeConcat
+                | Special::ShapePermute
+                | Special::ShapeSwap
+                | Special::ShapeReduce,
+                args,
+            ) => self.shape_of(what, args, span),
             (Special::AddressOf, [e]) => {
                 let n = self.value(*e)?;
                 self.address_of(n, span)

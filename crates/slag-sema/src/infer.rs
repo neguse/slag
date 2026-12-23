@@ -44,6 +44,14 @@ pub enum Unsolved {
     NotEqual(TermId, TermId),
     /// `where` asks for a conversion from the second type to the first.
     NoConversion(TermId, TermId),
+    /// `where` asks for a pack with elements, and this one has none.
+    Empty,
+    /// Nothing says whether it has some.
+    MaybeEmpty,
+    /// `where` asks for a pack of another size.
+    OtherCount { wanted: i64, is: i64 },
+    /// Nothing says whether it has that size.
+    AnyCount,
 }
 
 pub struct Infer {
@@ -223,8 +231,24 @@ impl Infer {
                 let a = w.terms.calc(Calc::Cast, ty, &[a]);
                 self.bind(w, i as usize, a)
             }
+            (
+                Term::Trim { pack: x, last },
+                Term::Trim {
+                    pack: y,
+                    last: other,
+                },
+            ) if last == other => self.unify(w, cx, x, y),
             // Nothing can be learned from a computed value or an associated type. The result is compared at the end.
-            (Term::Calc { .. } | Term::Proj { .. } | Term::Value { .. }, _) => Ok(true),
+            (
+                Term::Calc { .. }
+                | Term::Proj { .. }
+                | Term::Value { .. }
+                | Term::End { .. }
+                | Term::Trim { .. }
+                | Term::Branch { .. }
+                | Term::Shape { .. },
+                _,
+            ) => Ok(true),
             _ => Ok(false),
         }
     }
@@ -623,6 +647,24 @@ impl Infer {
                     weak: false,
                 });
                 Ok(Ok(()))
+            }
+            ParamKind::NonEmpty | ParamKind::Count => {
+                if !self.ready(w, p.ty) {
+                    return Ok(match last {
+                        false => Ok(()),
+                        true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                    });
+                }
+                let (pack, size) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
+                let r = w.check_size(cx, p.kind, pack, size)?;
+                if r.is_ok() {
+                    self.found[i] = Some(Found {
+                        term: TermId::REFL,
+                        fixed: true,
+                        weak: false,
+                    });
+                }
+                Ok(r)
             }
             ParamKind::Convert { implicit } => {
                 if !self.ready(w, p.ty) {

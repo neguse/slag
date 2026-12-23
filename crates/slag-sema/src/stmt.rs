@@ -348,19 +348,20 @@ impl World {
             return Ok(false);
         }
         if let NodeKind::Call { func, .. } = fx.t.nodes[value].kind
-            && let slag_ir::Term::Ref { sym, .. } = fx.w.terms.get(func)
+            && let slag_ir::Term::Ref { sym, args } = fx.w.terms.get(func)
         {
             let has = fx.w.sig(sym)?;
-            let has = &fx.w.sig_table[has].params;
+            let has = fx.w.fill_sig(has, args)?;
+            let (has, wanted) = (
+                fx.w.spread_params(&has.params),
+                fx.w.spread_params(&sig.params),
+            );
             // A call hides that the member leaves a result unset, or changes something that the caller never sees.
-            let differs = has
-                .iter()
-                .zip(sig.params.iter())
-                .any(|(p, q)| match q.pass {
-                    Pass::Out => p.pass != Pass::Out,
-                    Pass::In | Pass::ConstRef => p.pass.writes(),
-                    Pass::InOut | Pass::Ref => false,
-                });
+            let differs = has.iter().zip(wanted.iter()).any(|(p, q)| match q.pass {
+                Pass::Out => p.pass != Pass::Out,
+                Pass::In | Pass::ConstRef => p.pass.writes(),
+                Pass::InOut | Pass::Ref => false,
+            });
             if differs {
                 return Ok(false);
             }
@@ -395,6 +396,9 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<NodeId> {
+        // One of the two may take a pack where the other one names each parameter.
+        let (args, _) = self.spread_values(args);
+        let args = &args[..];
         if name == self.w.attrs.ctor {
             return self.construct(ty, args, span);
         }

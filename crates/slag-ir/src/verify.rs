@@ -410,6 +410,7 @@ impl<P: Expanded> Verifier<'_, P> {
             | Op::OpenDyn
             | Op::Expand
             | Op::Each
+            | Op::Take
             | Op::IsDyn
             | Op::AsType
             | Op::CreateDyn

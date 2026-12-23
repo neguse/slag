@@ -820,6 +820,9 @@ impl Fx<'_> {
         };
         let func = self.member_ref(c, a.args)?;
         let result = self.w.fill(result, a.args)?;
+        if self.is_bad_shape(result, span) {
+            return Ok(self.error_node(span));
+        }
         if let Some(t) = self.unbound_argument(c.sym, a.args)? {
             self.not_static(c.sym, t, span);
         }
@@ -1020,6 +1023,30 @@ impl Fx<'_> {
                 let what = count_text("arguments", args.len(), least, most);
                 Diag::error(number, name, what)
             }
+            Problem::Unsolved(e) if let Some((number, why)) = self.w.size_message(e) => {
+                let g = self.w.generics(s)?;
+                let g = &self.w.generics_table[g];
+                let own = &g.params[g.outer as usize..(g.outer + g.own) as usize];
+                let singles = own.iter().filter(|p| !p.kind.is_pack()).count();
+                // A pack that the program writes is wrong where it is written, and one that comes from the arguments is wrong where they are.
+                let (number, at) = match (a.cand.given.len() > singles, e) {
+                    (true, _) => (number, name),
+                    (false, Unsolved::Empty | Unsolved::MaybeEmpty) => (30440, span),
+                    (false, _) => (number, span),
+                };
+                let token = match at == name {
+                    true => self.w.sources.first_word(name),
+                    false => self.token_of(at),
+                };
+                let d = Diag::error(number, at, why).token(token);
+                match number {
+                    30440 => {
+                        let asked = g.params.iter().find(|p| p.kind == ParamKind::NonEmpty);
+                        d.note(asked.map_or(name, |p| p.span), "the constraint is here")
+                    }
+                    _ => d,
+                }
+            }
             Problem::Unsolved(Unsolved::Conflict(i, x, y))
                 if let (Some(x), Some(y)) = (self.w.elements(x), self.w.elements(y))
                     && x.len() != y.len() =>
@@ -1121,6 +1148,7 @@ impl Fx<'_> {
         let d = match a.problem {
             Problem::NotAPlace(_) => d,
             Problem::GenericCount { .. } => d.token(self.token_of(name)),
+            _ if d.token.is_some() => d,
             // The arguments that the program wrote are looked at before the call.
             Problem::Unsolved(Unsolved::Proof(..)) if !a.cand.given.is_empty() => {
                 d.token(self.w.sources.first_word(name))

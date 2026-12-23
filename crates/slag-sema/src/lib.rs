@@ -16,6 +16,7 @@ mod contents;
 mod convert;
 mod dyn_rules;
 mod dynamic;
+mod ends;
 mod entry;
 mod equal;
 mod fold;

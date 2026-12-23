@@ -137,6 +137,31 @@ impl Replace<'_> {
                     }
                 }
             }
+            Op::Take => {
+                let from = src.args(id)[0];
+                let types = self.term_of(c, from);
+                let types = self.elements_of(types).unwrap_or_default();
+                let v = c.val(from, self);
+                let n = types.len();
+                let part = match i.data {
+                    2 => 1.min(n)..n,
+                    3 => 0..n.saturating_sub(1),
+                    // The checker lets only packs through that have elements.
+                    _ if n == 0 => {
+                        self.give_nothing(c, id);
+                        return true;
+                    }
+                    end => {
+                        let v = self.item(c, v, &types, if end == 0 { 0 } else { n - 1 });
+                        self.instead(c, id, v);
+                        return true;
+                    }
+                };
+                let parts = part.map(|k| self.item(c, v, &types, k)).collect();
+                let ty = self.result_type(c, id);
+                let v = self.make(c, parts, ty);
+                self.instead(c, id, v);
+            }
             // A pack stands for all of its elements.
             Op::Make | Op::Printf => {
                 let args = src.args(id);

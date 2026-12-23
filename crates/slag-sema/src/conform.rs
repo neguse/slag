@@ -201,6 +201,25 @@ impl World {
                 };
                 Some((self.terms.each(ty, out), interface))
             }
+            Term::End { pack, last } => {
+                let known = self.proven(cx, pack)?;
+                known.map(|(ty, interface)| (self.terms.end(ty, last), interface))
+            }
+            Term::Trim { pack, last } => {
+                let known = self.proven(cx, pack)?;
+                known.map(|(ty, interface)| (self.terms.trim(ty, last), interface))
+            }
+            Term::Branch {
+                pack,
+                empty,
+                filled,
+            } => {
+                let (a, b) = (self.proven(cx, empty)?, self.proven(cx, filled)?);
+                let (Some((empty, interface)), Some((filled, _))) = (a, b) else {
+                    return Ok(None);
+                };
+                Some((self.terms.branch(pack, empty, filled), interface))
+            }
             _ => None,
         })
     }
@@ -251,6 +270,10 @@ impl World {
                 }
             }
             return Ok(self.terms.pack(&out));
+        }
+        // Looking into both sides would not end for a type that uses itself with a smaller pack.
+        if let Term::Branch { .. } = self.terms.get(witness) {
+            return Ok(self.terms.add(Term::Proj { witness, req, args }));
         }
         if let Some(half) = self.half_of_both(witness, req) {
             return Ok(half);
@@ -616,6 +639,25 @@ impl World {
                     over: y,
                 },
             ) => self.same_type(a, b) && self.same_type(x, y),
+            (
+                Term::End { pack: x, last: a } | Term::Trim { pack: x, last: a },
+                Term::End { pack: y, last: b } | Term::Trim { pack: y, last: b },
+            ) => {
+                let is_end = |t| matches!(self.terms.get(t), Term::End { .. });
+                a == b && is_end(x) == is_end(y) && self.same_type(x, y)
+            }
+            (
+                Term::Branch {
+                    pack: p,
+                    empty: a,
+                    filled: x,
+                },
+                Term::Branch {
+                    pack: q,
+                    empty: b,
+                    filled: y,
+                },
+            ) => self.same_type(p, q) && self.same_type(a, b) && self.same_type(x, y),
             _ => false,
         }
     }
@@ -657,7 +699,11 @@ impl World {
                 let items = self.terms.list(items);
                 !items.is_empty() && items.iter().all(|&t| self.is_proof(t))
             }
-            Term::Each { pack: t, .. } | Term::Expand { pattern: t, .. } => self.is_proof(t),
+            Term::Each { pack: t, .. }
+            | Term::Expand { pattern: t, .. }
+            | Term::End { pack: t, .. }
+            | Term::Trim { pack: t, .. }
+            | Term::Branch { empty: t, .. } => self.is_proof(t),
             _ => false,
         }
     }
@@ -917,15 +963,31 @@ impl World {
         match self.terms.get(ty) {
             // An element of a pack conforms when the pack does.
             Term::Each { pack, out } => {
-                for j in 0..self.generics_table[cx].params.len() as u32 {
-                    let p = self.generics_table[cx].params[j as usize];
-                    if matches!(p.kind, ParamKind::Conforms { optional: false })
-                        && p.subject == pack
-                    {
-                        let proof = self.terms.param(j);
-                        let proof = self.terms.each(proof, out);
-                        self.add_interface(at, p.ty, ty, proof, 0)?;
-                    }
+                for (interface, proofs) in self.promises_about(cx, pack) {
+                    let proof = self.terms.each(proofs, out);
+                    self.add_interface(at, interface, ty, proof, 0)?;
+                }
+            }
+            Term::End { pack, last } => {
+                for (interface, proofs) in self.promises_about(cx, pack) {
+                    let proof = self.terms.end(proofs, last);
+                    self.add_interface(at, interface, ty, proof, 0)?;
+                }
+            }
+            // What both types can do does not depend on which one it is.
+            Term::Branch {
+                pack,
+                empty,
+                filled,
+            } => {
+                let of_empty = self.facets(cx, empty)?;
+                for f in of_empty.iter() {
+                    let Some(a) = f.proof else { continue };
+                    let Some(b) = self.find_proof(cx, filled, f.term)? else {
+                        continue;
+                    };
+                    let proof = self.terms.branch(pack, a, b);
+                    self.add_interface(at, f.term, ty, proof, 0)?;
                 }
             }
             Term::Opened {
@@ -1184,6 +1246,11 @@ impl World {
             Term::Each { pack, out } if self.terms.is_pack_type(pack) => {
                 let proof = self.find_proof(cx, pack, interface)?;
                 return Ok(proof.map(|p| self.terms.each(p, out)));
+            }
+            // So do the elements that are left when one is taken away.
+            Term::Trim { pack, last } => {
+                let proof = self.find_proof(cx, pack, interface)?;
+                return Ok(proof.map(|p| self.terms.trim(p, last)));
             }
             _ => {}
         }

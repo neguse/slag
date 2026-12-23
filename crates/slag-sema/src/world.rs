@@ -205,13 +205,31 @@ pub enum ParamKind {
     Convert {
         implicit: bool,
     },
+    /// A proof that the pack `subject` has elements.
+    NonEmpty,
+    /// A proof that the pack `subject` has `ty` elements, which is a number.
+    Count,
 }
 
 impl ParamKind {
     pub fn is_proof(self) -> bool {
         matches!(
             self,
-            ParamKind::Conforms { .. } | ParamKind::Equal { .. } | ParamKind::Convert { .. }
+            ParamKind::Conforms { .. }
+                | ParamKind::Equal { .. }
+                | ParamKind::Convert { .. }
+                | ParamKind::NonEmpty
+                | ParamKind::Count
+        )
+    }
+    /// Whether all proofs of this kind are [`TermId::REFL`], because it only matters that there is one.
+    pub fn is_plain_proof(self) -> bool {
+        matches!(
+            self,
+            ParamKind::Equal { optional: false }
+                | ParamKind::Convert { .. }
+                | ParamKind::NonEmpty
+                | ParamKind::Count
         )
     }
     pub fn is_pack(self) -> bool {
@@ -404,6 +422,8 @@ pub struct World {
     pub(crate) inside: Map<(Sym, u32), Inside>,
     pub(crate) syms_inside: Map<(UnitId, DeclId), Sym>,
     pub(crate) canons: Map<(GenericsId, TermId), Fact<TermId>>,
+    /// The packs that are not empty where a term is being read, because the term is only used then. A pack means something for its own parameters only.
+    pub(crate) filled_packs: List<(GenericsId, TermId)>,
     pub(crate) answers: Map<(TermId, Sym), Fact<TermId>>,
     /// Functions that the checker makes to fulfil a requirement.
     pub(crate) made: Map<Sym, Made>,
@@ -572,6 +592,7 @@ impl World {
             inside: Map::new(),
             syms_inside: Map::new(),
             canons: Map::new(),
+            filled_packs: List::new(),
             answers: Map::new(),
             made: Map::new(),
             firsts: Map::new(),

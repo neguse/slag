@@ -438,6 +438,7 @@ impl Lower<'_> {
             | NodeKind::Splat(a)
             | NodeKind::Each(a)
             | NodeKind::Only(a)
+            | NodeKind::Take(_, a)
             | NodeKind::And(a, _)
             | NodeKind::Or(a, _)
             | NodeKind::Comma(a, _) => Some(a),
@@ -579,6 +580,10 @@ impl Lower<'_> {
                     TermId::VOID => Val::constant(ty),
                     _ => self.b.val(Op::Each, 0, &[v], ty),
                 }
+            }
+            NodeKind::Take(take, a) => {
+                let v = self.value(a)?;
+                self.b.val(Op::Take, take as u32, &[v], ty)
             }
             NodeKind::Only(a) => {
                 let v = self.value(a)?;

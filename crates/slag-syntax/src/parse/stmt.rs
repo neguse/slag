@@ -2,7 +2,7 @@
 
 use super::modifier::Owner;
 use super::types::{Declarator, Wrap};
-use super::words::{Key, Start};
+use super::words::{Key, Start, Term};
 use super::{Guess, NameClass, Nesting, Parser, Place, Until};
 use crate::ast::*;
 use crate::token::Kind;
@@ -94,6 +94,12 @@ impl Parser<'_, '_> {
         }
         let key = self.keyword();
         match key {
+            // These can be types, and otherwise a call follows.
+            Key::Term(Term::Special(Special::First | Special::Last | Special::PackBranch))
+                if self.next_kind(1) == Kind::LParen =>
+            {
+                return self.declared_type_ahead().map(Some);
+            }
             Key::Catch | Key::SpirvAsm | Key::Term(_) => return None,
             // `new T(...)`, unless somebody has a type of that name.
             Key::New if self.next_kind(1) == Kind::Ident && !self.is_type() => return None,
