@@ -577,6 +577,16 @@ impl Fx<'_> {
         Ok(self.sequence(&[r]))
     }
     fn stmt_at(&mut self, s: StmtId, mods: &[Modifier], label: Name) -> Res<StepId> {
+        if !matches!(
+            self.ast.stmts[s],
+            Stmt::For { .. }
+                | Stmt::While { .. }
+                | Stmt::DoWhile { .. }
+                | Stmt::Label { .. }
+                | Stmt::Attributed { .. }
+        ) {
+            self.no_loop(mods);
+        }
         let span = self.ast.stmt_spans[s];
         match self.ast.stmts[s] {
             Stmt::Error | Stmt::Empty => Ok(self.nothing()),
@@ -867,6 +877,11 @@ impl Fx<'_> {
     fn is_hlsl(&self) -> bool {
         self.w.units[self.unit].options.hlsl
     }
+    fn no_loop(&mut self, mods: &[Modifier]) {
+        if !self.quiet {
+            self.w.check_loop_marks(mods);
+        }
+    }
     fn asks_to_unroll(&self, mods: &[Modifier]) -> u16 {
         let says = |name| {
             mods.iter()
@@ -888,14 +903,23 @@ impl Fx<'_> {
             self.w.attrs.unroll,
         ];
         let is_bound = |m: &&Modifier| m.kind == ModKind::Attribute && names.contains(&m.name);
-        let Some(&e) = mods
-            .iter()
-            .find(is_bound)
-            .and_then(|m| self.ast.args(m.args).first())
-        else {
+        let Some(m) = mods.iter().find(is_bound) else {
             return Ok(None);
         };
-        self.try_constant(e, TermId::scalar(slag_ir::Scalar::I32))
+        let int = TermId::scalar(Scalar::I32);
+        match self.ast.args(m.args).first() {
+            // HLSL has this one, and there it is only a wish.
+            Some(&e) if m.name == self.w.attrs.unroll => self.try_constant(e, int),
+            Some(&e) => self.constant(e, int).map(Some),
+            None if m.name == self.w.attrs.max_iters => {
+                let d = Diag::error(31001, self.w.mark_span(m), "'[MaxIters]' needs a number");
+                self.report(
+                    d.help("write how often the loop runs at most, such as '[MaxIters(8)]'"),
+                );
+                Ok(None)
+            }
+            None => Ok(None),
+        }
     }
     /// The `[MaxIters]` of a loop that runs less often than it says.
     fn spare_repetitions(
@@ -1205,6 +1229,8 @@ impl Fx<'_> {
         let decl = self.ast.decls[d];
         let is_var = matches!(decl.kind, DeclKind::Var | DeclKind::Let);
         if is_var && !self.ast.has(d, Word::Static) {
+            let ast = self.ast.clone();
+            self.no_loop(ast.mods(d));
             return self.local_var(d);
         }
         if decl.kind == DeclKind::Error {

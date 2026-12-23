@@ -1,0 +1,98 @@
+error[E39999]: the value of this expression has to be known while compiling
+ --> derivative_repetitions.slang:7:15
+  |
+7 |     [MaxIters(COUNT)] for (int i = 0; i < COUNT; i++) x *= x;
+  |               ^^^^^
+  |
+note: the host sets 'COUNT' when it makes a pipeline, which is later
+ --> derivative_repetitions.slang:2:34
+  |
+2 | [[vk::constant_id(0)]] const int COUNT = 3;
+  |                                  -----
+  |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> derivative_repetitions.slang:12:15
+   |
+12 |     [MaxIters(limit)] while (x < 10) x *= x;
+   |               ^^^^^
+   |
+note: 'limit' can change while the shader runs
+ --> derivative_repetitions.slang:3:12
+  |
+3 | static int limit = 4;
+  |            -----
+  |
+help: declare 'limit' with 'static const' if it never changes
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> derivative_repetitions.slang:13:18
+   |
+13 |     [ForceUnroll(n)] while (x < 20) x *= x;
+   |                  ^
+   |
+note: 'n' is a parameter, and its value comes with each call
+  --> derivative_repetitions.slang:10:47
+   |
+10 | [Differentiable] float of_values(float x, int n)
+   |                                               -
+   |
+help: make it a generic parameter, such as `let n : int`, if every call knows the value
+
+error[E31001]: '[MaxIters]' needs a number
+  --> derivative_repetitions.slang:14:6
+   |
+14 |     [MaxIters] while (x < 30) x *= x;
+   |      ^^^^^^^^
+   |
+help: write how often the loop runs at most, such as '[MaxIters(8)]'
+
+error[E31002]: '[MaxIters]' has no meaning here
+  --> derivative_repetitions.slang:26:2
+   |
+26 | [MaxIters(2)] struct Wrong { [ForceUnroll] int field; }
+   |  ^^^^^^^^
+   |
+help: write it in front of a loop
+
+error[E31002]: '[ForceUnroll]' has no meaning here
+  --> derivative_repetitions.slang:26:31
+   |
+26 | [MaxIters(2)] struct Wrong { [ForceUnroll] int field; }
+   |                               ^^^^^^^^^^^
+   |
+help: write it in front of a loop
+
+error[E31002]: '[ForceUnroll]' has no meaning here
+  --> derivative_repetitions.slang:27:2
+   |
+27 | [ForceUnroll] int misplaced([MaxIters(2)] int x)
+   |  ^^^^^^^^^^^
+   |
+help: write it in front of a loop
+
+error[E31002]: '[MaxIters]' has no meaning here
+  --> derivative_repetitions.slang:27:30
+   |
+27 | [ForceUnroll] int misplaced([MaxIters(2)] int x)
+   |                              ^^^^^^^^
+   |
+help: write it in front of a loop
+
+error[E31002]: '[MaxIters]' has no meaning here
+  --> derivative_repetitions.slang:29:6
+   |
+29 |     [MaxIters(2)] int y = x;
+   |      ^^^^^^^^
+   |
+help: write it in front of a loop
+
+error[E31002]: '[MaxIters]' has no meaning here
+  --> derivative_repetitions.slang:30:6
+   |
+30 |     [MaxIters(2)] if (y > 2) y = 2;
+   |      ^^^^^^^^
+   |
+help: write it in front of a loop
+

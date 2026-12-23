@@ -27,6 +27,7 @@ impl World {
         let d = self.syms[s].decl;
         let kind = self.kind(s);
         let is_function = matches!(kind, Kind::Func | Kind::Ctor) || kind.is_accessor();
+        self.check_loop_marks(ast.mods(d));
         if is_function || matches!(kind, Kind::Property | Kind::Subscript | Kind::Struct) {
             self.check_places(&ast, d, is_function);
         }
@@ -85,6 +86,16 @@ impl World {
             d.help("write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct"),
         );
         Ok(())
+    }
+    /// Reports the attributes that tell a derivative how often a loop runs, at something that is no loop.
+    pub(crate) fn check_loop_marks(&mut self, mods: &[Modifier]) {
+        for m in mods.iter().filter(|m| m.kind == ModKind::Attribute) {
+            if m.name == self.attrs.max_iters || m.name == self.attrs.force_unroll {
+                let what = text!("'[{}]' has no meaning here", self.name(m.name));
+                let d = Diag::error(31002, self.mark_span(m), what);
+                self.diags.push(d.help("write it in front of a loop"));
+            }
+        }
     }
     /// Attributes that ask for derivatives belong to functions, and some of them name another function.
     fn check_places(&mut self, ast: &Ast, d: DeclId, is_function: bool) {
