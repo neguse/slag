@@ -81,16 +81,7 @@ pub fn split<P: Expanded>(m: &mut Module<P>) -> (Tables<'_>, &mut Table<FuncId, 
 }
 
 pub fn has_resource(types: &Types, structs: &Structs, t: TypeId) -> bool {
-    match types.get(t) {
-        Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => {
-            has_resource(types, structs, elem)
-        }
-        Type::Struct(s) => structs[s]
-            .fields
-            .iter()
-            .any(|f| has_resource(types, structs, f.ty)),
-        t => t.is_resource(),
-    }
+    contains(types, structs, t, Type::is_resource)
 }
 
 impl<P: Phase<Ty = TypeId, Const = ConstId>> Facts<P> for Tables<'_> {
