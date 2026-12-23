@@ -1,7 +1,7 @@
 //! Textures and images.
 
 use super::func::Body;
-use super::names::{capability, image_format, image_operands, op, storage_class};
+use super::names::{capability, image_format, image_operands, memory_semantics, op, storage_class};
 use super::types::{like, vector};
 use slag_base::{List, text};
 use slag_ir::*;
@@ -414,7 +414,7 @@ impl Body<'_, '_> {
             self.mark_nonuniform(texel);
         }
         let values = self.ids(&args[2..]);
-        self.atomic_op(i, texel, t, &values)
+        self.atomic_op(i, texel, t, memory_semantics::ImageMemory, &values)
     }
 }
 

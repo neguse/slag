@@ -1,0 +1,167 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 99
+; Schema: 0
+               OpCapability Shader
+               OpCapability GroupNonUniformArithmetic
+               OpCapability GroupNonUniformBallot
+               OpCapability GroupNonUniformPartitionedEXT
+               OpExtension "SPV_EXT_shader_subgroup_partitioned"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %sets "sets" %gl_GlobalInvocationID
+               OpExecutionMode %sets LocalSize 64 1 1
+               OpSource Slang 1
+               OpName %WavePrefixBitXor "WavePrefixBitXor"
+               OpName %expr "expr"
+               OpName %GroupMemoryBarrierWithWaveMaskSync "GroupMemoryBarrierWithWaveMaskSync"
+               OpName %mask "mask"
+               OpName %sets "sets"
+               OpName %id "id"
+               OpName %i "i"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %keys "keys"
+               OpName %set "set"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %sums "sums"
+               OpName %x "x"
+               OpName %value "value"
+               OpName %bits "bits"
+               OpName %mask_0 "mask"
+               OpName %value_0 "value"
+               OpName %result "result"
+               OpName %i_0 "i"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %keys Binding 0
+               OpDecorate %keys DescriptorSet 0
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %sums Binding 1
+               OpDecorate %sums DescriptorSet 0
+               OpDecorate %bits Binding 2
+               OpDecorate %bits DescriptorSet 0
+       %uint = OpTypeInt 32 0
+          %5 = OpTypeFunction %uint %uint
+     %uint_3 = OpConstant %uint 3
+       %void = OpTypeVoid
+         %11 = OpTypeFunction %void %uint
+     %uint_2 = OpConstant %uint 2
+   %uint_264 = OpConstant %uint 264
+         %16 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%mat2v2float = OpTypeMatrix %v2float 2
+%_ptr_Function_mat2v2float = OpTypePointer Function %mat2v2float
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+       %keys = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %v4uint = OpTypeVector %uint 4
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+       %sums = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+    %float_2 = OpConstant %float 2
+       %bits = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+     %uint_1 = OpConstant %uint 1
+  %uint_2376 = OpConstant %uint 2376
+       %bool = OpTypeBool
+       %true = OpConstantTrue %bool
+     %uint_0 = OpConstant %uint 0
+      %int_2 = OpConstant %int 2
+%_ptr_Function_v2float = OpTypePointer Function %v2float
+     %uint_5 = OpConstant %uint 5
+         %90 = OpConstantComposite %v4uint %uint_5 %uint_0 %uint_0 %uint_0
+      %int_1 = OpConstant %int 1
+%WavePrefixBitXor = OpFunction %uint None %5
+       %expr = OpFunctionParameter %uint
+          %7 = OpLabel
+          %9 = OpGroupNonUniformBitwiseXor %uint %uint_3 ExclusiveScan %expr
+               OpReturnValue %9
+               OpFunctionEnd
+%GroupMemoryBarrierWithWaveMaskSync = OpFunction %void None %11
+       %mask = OpFunctionParameter %uint
+         %13 = OpLabel
+               OpControlBarrier %uint_3 %uint_3 %uint_264
+               OpReturn
+               OpFunctionEnd
+       %sets = OpFunction %void None %16
+         %17 = OpLabel
+         %22 = OpVariable %_ptr_Function_mat2v2float Function
+     %result = OpVariable %_ptr_Function_mat2v2float Function
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+          %i = OpCompositeExtract %uint %id 0
+         %35 = OpAccessChain %_ptr_StorageBuffer_uint %keys %int_0 %i
+         %36 = OpLoad %uint %35
+        %set = OpGroupNonUniformPartitionEXT %v4uint %36
+         %44 = OpAccessChain %_ptr_StorageBuffer_float %sums %int_0 %i
+          %x = OpLoad %float %44
+         %46 = OpGroupNonUniformFAdd %float %uint_3 PartitionedExclusiveScanEXT %x %set
+      %value = OpCompositeConstruct %v2float %x %float_2
+         %49 = OpGroupNonUniformFMul %v2float %uint_3 PartitionedInclusiveScanEXT %value %set
+         %50 = OpCompositeExtract %float %49 1
+         %51 = OpFAdd %float %46 %50
+         %52 = OpAccessChain %_ptr_StorageBuffer_float %sums %int_0 %i
+               OpStore %52 %51
+         %54 = OpGroupNonUniformBitwiseAnd %uint %uint_3 PartitionedExclusiveScanEXT %i %set
+         %55 = OpGroupNonUniformBitwiseOr %uint %uint_3 PartitionedInclusiveScanEXT %i %set
+         %56 = OpIAdd %uint %54 %55
+         %57 = OpAccessChain %_ptr_StorageBuffer_uint %bits %int_0 %i
+               OpStore %57 %56
+               OpControlBarrier %uint_3 %uint_3 %uint_2376
+         %60 = OpAccessChain %_ptr_StorageBuffer_uint %bits %int_0 %i
+         %61 = OpLoad %uint %60
+         %62 = OpFunctionCall %uint %WavePrefixBitXor %i
+         %65 = OpGroupNonUniformBallot %v4uint %uint_3 %true
+     %mask_0 = OpCompositeExtract %uint %65 0
+         %68 = OpCompositeConstruct %v4uint %mask_0 %uint_0 %uint_0 %uint_0
+         %69 = OpGroupNonUniformIAdd %uint %uint_3 PartitionedExclusiveScanEXT %i %68
+         %70 = OpIAdd %uint %62 %69
+         %71 = OpIAdd %uint %61 %70
+               OpStore %60 %71
+         %72 = OpFunctionCall %void %GroupMemoryBarrierWithWaveMaskSync %uint_3
+         %73 = OpAccessChain %_ptr_StorageBuffer_float %sums %int_0 %i
+         %74 = OpLoad %float %73
+         %75 = OpCompositeConstruct %v2float %x %x
+    %value_0 = OpCompositeConstruct %mat2v2float %75 %75
+               OpStore %22 %value_0
+               OpBranch %78
+         %78 = OpLabel
+         %81 = OpPhi %int %int_0 %17 %i_0 %80
+               OpLoopMerge %79 %80 None
+               OpBranch %82
+         %82 = OpLabel
+         %84 = OpSLessThan %bool %81 %int_2
+               OpSelectionMerge %85 None
+               OpBranchConditional %84 %85 %79
+         %85 = OpLabel
+         %87 = OpAccessChain %_ptr_Function_v2float %22 %81
+         %88 = OpLoad %v2float %87
+         %91 = OpGroupNonUniformFAdd %v2float %uint_3 PartitionedReduceEXT %88 %90
+         %92 = OpAccessChain %_ptr_Function_v2float %result %81
+               OpStore %92 %91
+               OpBranch %80
+         %80 = OpLabel
+        %i_0 = OpIAdd %int %81 %int_1
+               OpBranch %78
+         %79 = OpLabel
+         %95 = OpLoad %mat2v2float %result
+         %96 = OpCompositeExtract %v2float %95 1
+         %97 = OpCompositeExtract %float %96 0
+         %98 = OpFAdd %float %74 %97
+               OpStore %73 %98
+               OpReturn
+               OpFunctionEnd

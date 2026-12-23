@@ -36,10 +36,18 @@ const WAVES: &[WaveRow] = &[
     (Wave::PrefixAnd, ["", "", "", "subgroupExclusiveAnd"], "arithmetic"),
     (Wave::PrefixOr, ["", "", "", "subgroupExclusiveOr"], "arithmetic"),
     (Wave::PrefixXor, ["", "", "", "subgroupExclusiveXor"], "arithmetic"),
+    (Wave::InclusiveSum, ["simd_prefix_inclusive_sum", "subgroupInclusiveAdd", "", "subgroupInclusiveAdd"], "arithmetic"),
+    (Wave::InclusiveProduct, ["simd_prefix_inclusive_product", "subgroupInclusiveMul", "", "subgroupInclusiveMul"], "arithmetic"),
+    (Wave::InclusiveMin, ["", "", "", "subgroupInclusiveMin"], "arithmetic"),
+    (Wave::InclusiveMax, ["", "", "", "subgroupInclusiveMax"], "arithmetic"),
+    (Wave::InclusiveAnd, ["", "", "", "subgroupInclusiveAnd"], "arithmetic"),
+    (Wave::InclusiveOr, ["", "", "", "subgroupInclusiveOr"], "arithmetic"),
+    (Wave::InclusiveXor, ["", "", "", "subgroupInclusiveXor"], "arithmetic"),
     (Wave::ReadFirst, ["simd_broadcast_first", "subgroupBroadcastFirst", "WaveReadLaneFirst", "subgroupBroadcastFirst"], "ballot"),
     (Wave::ReadLane, ["simd_shuffle", "subgroupShuffle", "WaveReadLaneAt", "subgroupShuffle"], "shuffle"),
     (Wave::Shuffle, ["simd_shuffle", "subgroupShuffle", "WaveReadLaneAt", "subgroupShuffle"], "shuffle"),
-    (Wave::Match, ["", "", "WaveMatch", ""], ""),
+    (Wave::Rotate, ["simd_shuffle_rotate_down", "", "", "subgroupRotate"], "rotate"),
+    (Wave::Match, ["", "", "WaveMatch", "subgroupPartitionNV"], ""),
     (Wave::QuadReadX, ["", "quadSwapX", "QuadReadAcrossX", "subgroupQuadSwapHorizontal"], "quad"),
     (Wave::QuadReadY, ["", "quadSwapY", "QuadReadAcrossY", "subgroupQuadSwapVertical"], "quad"),
     (Wave::QuadReadDiagonal, ["", "quadSwapDiagonal", "QuadReadAcrossDiagonal", "subgroupQuadSwapDiagonal"], "quad"),
@@ -47,6 +55,42 @@ const WAVES: &[WaveRow] = &[
     (Wave::QuadAny, ["quad_any", "", "QuadAny", ""], ""),
     (Wave::QuadAll, ["quad_all", "", "QuadAll", ""], ""),
 ];
+
+/// Which threads of a wave an operation combines when it does not combine all.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Partly {
+    Set,
+    Clusters,
+}
+
+/// The function that combines only some threads. `whole` is the name of the one for all.
+fn partly_name(lang: Lang, w: Wave, whole: &str, partly: Partly) -> Option<Text> {
+    let glsl = whole.strip_prefix("subgroup");
+    match (lang, partly) {
+        (Lang::Glsl, Partly::Set) => Some(text!("subgroupPartitioned{}NV", glsl?)),
+        (Lang::Glsl, Partly::Clusters) if w.combination()?.part == Part::All => {
+            Some(text!("subgroupClustered{}", glsl?))
+        }
+        (Lang::Hlsl, Partly::Set) => Some(Text::from(match w {
+            Wave::PrefixSum => "WaveMultiPrefixSum",
+            Wave::PrefixProduct => "WaveMultiPrefixProduct",
+            Wave::PrefixAnd => "WaveMultiPrefixBitAnd",
+            Wave::PrefixOr => "WaveMultiPrefixBitOr",
+            Wave::PrefixXor => "WaveMultiPrefixBitXor",
+            Wave::PrefixCountTrue => "WaveMultiPrefixCountBits",
+            _ => return None,
+        })),
+        _ => None,
+    }
+}
+
+/// MSL has nothing between the weakest and the strongest order.
+fn metal_order(data: u32, k: usize) -> &'static str {
+    match Atomic::order(data, k) {
+        Order::Relaxed => "memory_order_relaxed",
+        _ => "memory_order_seq_cst",
+    }
+}
 
 /// The end of the names of atomic functions in MSL, WGSL, HLSL and GLSL.
 fn atomic_name(op: Atomic) -> [&'static str; 4] {
@@ -118,8 +162,8 @@ impl Emitter<'_> {
                             place,
                             text!("&{old}"),
                             args[1].text.clone(),
-                            "memory_order_relaxed".into(),
-                            "memory_order_relaxed".into(),
+                            metal_order(inst.data, 0).into(),
+                            metal_order(inst.data, 1).into(),
                         ],
                     );
                     (e.text, old.clone())
@@ -258,15 +302,21 @@ impl Emitter<'_> {
         match inst.op {
             Op::Barrier => self.barrier(Barrier::from_bits(inst.data)),
             Op::Wave => {
+                let w = Wave::from_bits(inst.data);
+                let second = types.get(1).copied().unwrap_or(Type::Void);
+                if !crate::size_is_known(w, body.args(i), second) {
+                    self.unsupported("clusters of a wave whose size is not a constant");
+                }
                 let lane = body.args(i).get(1);
                 let known = lane.is_some_and(|l| l.as_const::<ConstId>().is_some());
                 self.wave(Wave::from_bits(inst.data), args, known, types, t)
             }
-            _ => self.atomic(Atomic::from_bits(inst.data), args, types, t),
+            _ => self.atomic(inst.data, args, types, t),
         }
     }
 
-    fn atomic(&mut self, op: Atomic, args: &[Expr], types: &[Type], t: Type) -> Expr {
+    fn atomic(&mut self, data: u32, args: &[Expr], types: &[Type], t: Type) -> Expr {
+        let op = Atomic::from_bits(data);
         let lang = self.lang;
         let s = t.scalar().unwrap_or(Scalar::U32);
         let names = atomic_name(op);
@@ -279,7 +329,7 @@ impl Emitter<'_> {
                 }
                 let mut list = List::from([self.atomic_place(&args[0], types[0])]);
                 list.extend(args.get(1).map(|v| v.text.clone()));
-                list.push("memory_order_relaxed".into());
+                list.push(metal_order(data, 0).into());
                 Expr::call(&text!("atomic_{}_explicit", names[0]), &list)
             }
             Lang::Wgsl => {
@@ -346,7 +396,12 @@ impl Emitter<'_> {
                 }
                 // Only a barrier that waits exists for all versions. Waiting does no harm where the source does not ask for it,
                 // as long as all threads arrive, which the source has to ensure for the ordering to mean anything.
-                Expr::atom(text!("threadgroup_barrier({flags})"))
+                let who = if b.wave { "simdgroup" } else { "threadgroup" };
+                Expr::atom(text!("{who}_barrier({flags})"))
+            }
+            Lang::Wgsl if b.wave => {
+                self.unsupported("a barrier for the threads of a wave in wgsl");
+                Expr::atom("")
             }
             Lang::Wgsl => {
                 let mut calls: List<&str> = List::new();
@@ -371,10 +426,18 @@ impl Emitter<'_> {
                     (false, true) => "Device",
                     _ => "Group",
                 };
-                let sync = if b.sync { "WithGroupSync" } else { "" };
+                // The threads of a wave run together there, so nothing has to wait.
+                let sync = match b.sync && !b.wave {
+                    true => "WithGroupSync",
+                    false => "",
+                };
                 Expr::atom(text!("{what}MemoryBarrier{sync}()"))
             }
             _ => {
+                if b.wave {
+                    self.extension("GL_KHR_shader_subgroup_basic");
+                    return Expr::atom("subgroupBarrier()");
+                }
                 if !memory {
                     return Expr::atom("barrier()");
                 }
@@ -431,8 +494,24 @@ impl Emitter<'_> {
             self.lacks_operation(w.name());
             return Expr::atom("0");
         };
+        let partly = match types.get(1) {
+            _ if w.combination().is_none() && w != Wave::PrefixCountTrue => None,
+            Some(Type::Vector(..)) => Some(Partly::Set),
+            Some(_) => Some(Partly::Clusters),
+            None => None,
+        };
+        let extension = match (partly, w) {
+            (Some(Partly::Clusters), _) => "clustered",
+            (Some(Partly::Set), _) => "",
+            _ => extension,
+        };
+        if lang == Lang::Glsl && (w == Wave::Match || partly == Some(Partly::Set)) {
+            self.extension("GL_NV_shader_subgroup_partitioned");
+        }
         if lang == Lang::Glsl && !extension.is_empty() {
             self.extension(&text!("GL_KHR_shader_subgroup_{extension}"));
+        }
+        if lang == Lang::Glsl && (!extension.is_empty() || partly.is_some()) {
             let small = match types.first().and_then(|t| t.scalar()) {
                 Some(Scalar::I8 | Scalar::U8) => "int8",
                 Some(Scalar::I16 | Scalar::U16) => "int16",
@@ -443,6 +522,17 @@ impl Emitter<'_> {
             if !small.is_empty() {
                 self.extension(&text!("GL_EXT_shader_subgroup_extended_types_{small}"));
             }
+        }
+        if let Some(partly) = partly {
+            let Some(f) = partly_name(lang, w, names[slot], partly) else {
+                self.unsupported(format_args!(
+                    "the wave operation `{}` on some of the threads in {}",
+                    w.name(),
+                    lang.name()
+                ));
+                return Expr::atom("0");
+            };
+            return Expr::call(&f, &texts);
         }
         let boolean = matches!(types.first(), Some(Type::Scalar(Scalar::Bool)));
         match (lang, w) {
@@ -494,6 +584,16 @@ impl Emitter<'_> {
                     texts[0],
                     lane.primary()
                 ));
+            }
+            (Lang::Glsl, Wave::Rotate) if texts.len() > 2 => {
+                return Expr::call("subgroupClusteredRotate", &texts);
+            }
+            (Lang::Metal, Wave::Rotate) if texts.len() > 2 => {
+                self.unsupported("rotating within clusters of a wave in metal");
+                return args[0].clone();
+            }
+            (Lang::Metal, Wave::Rotate) => {
+                return Expr::atom(text!("{}({}, ushort({}))", names[0], texts[0], texts[1]));
             }
             (Lang::Metal, Wave::ReadLane | Wave::Shuffle | Wave::QuadReadLane) => {
                 let f = names[0];

@@ -800,14 +800,16 @@ impl<P: Expanded> Verifier<'_, P> {
                 let Type::Ptr { to, .. } = ty(self, 0)? else {
                     return Some(false);
                 };
-                let n = match Atomic::from_bits(i.data) {
-                    Atomic::Load => 1,
-                    Atomic::CompareExchange => 3,
-                    _ => 2,
-                };
-                args.len() == n && args[1..].iter().all(|&a| a == to) && results == [to]
+                let what = Atomic::from_bits(i.data);
+                let n = what.operands();
+                let orders = args.get(n..)?;
+                (orders.is_empty() || orders.len() == what.orders())
+                    && orders.iter().all(|&t| self.is_index(t))
+                    && args[1..n].iter().all(|&a| a == to)
+                    && results == [to]
             }
-            Op::Wave | Op::SystemValue => results.len() == 1,
+            Op::Wave => results.len() == 1 && self.is_wave(Wave::from_bits(i.data), args),
+            Op::SystemValue => results.len() == 1,
             Op::Call => {
                 let g = self.m.funcs.get(FuncId(i.data))?;
                 let params: List<TypeId> =
@@ -830,6 +832,27 @@ impl<P: Expanded> Verifier<'_, P> {
     }
     fn same(&self, args: &[TypeId], results: &[TypeId], n: usize) -> bool {
         args.len() == n && results.len() == 1 && args.iter().all(|&a| a == results[0])
+    }
+    fn is_wave(&self, w: Wave, args: &[TypeId]) -> bool {
+        let is_mask = |t: &TypeId| {
+            matches!(
+                self.m.ty(*t),
+                Type::Vector(Scalar::U32, 4) | Type::Scalar(Scalar::U32)
+            )
+        };
+        match w {
+            Wave::IsFirstLane | Wave::LaneCount | Wave::LaneIndex => args.is_empty(),
+            Wave::ReadLane | Wave::Shuffle | Wave::QuadReadLane => {
+                args.len() == 2 && self.is_index(args[1])
+            }
+            Wave::Rotate => {
+                matches!(args.len(), 2 | 3) && args[1..].iter().all(|&t| self.is_index(t))
+            }
+            _ if w.combination().is_some() || w == Wave::PrefixCountTrue => {
+                matches!(args.len(), 1 | 2) && args[1..].iter().all(is_mask)
+            }
+            _ => args.len() == 1,
+        }
     }
     fn is_index(&self, t: TypeId) -> bool {
         matches!(self.m.ty(t), Type::Scalar(s) if s.is_int())

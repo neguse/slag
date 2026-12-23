@@ -45,8 +45,8 @@ pub enum Slot {
 pub enum View {
     /// The hidden counter of a structured buffer.
     Counter,
-    /// A raw buffer as an array of another scalar than `uint`.
-    Elements(Scalar),
+    /// A raw buffer as an array of something else than `uint`: another scalar, or a vector of two or four.
+    Elements(Type),
 }
 
 /// What the functions of the module need, found before any of them is written.
@@ -750,12 +750,16 @@ impl<'a> Emitter<'a> {
         let g = &self.m.globals[id];
         let (t, lengths) = self.resource(g.ty);
         let name = self.names.get(g.name);
-        let (scalar, number, name) = match view {
-            View::Counter => (Scalar::U32, 1, text!("{name}_counter")),
-            View::Elements(s) => (s, 0, Text::from(name)),
+        let (elem, number, name) = match view {
+            View::Counter => (Type::Scalar(Scalar::U32), 1, text!("{name}_counter")),
+            View::Elements(t) => (t, 0, Text::from(name)),
         };
-        let elem = self.scalar(scalar);
-        let content = self.array(elem, 0, scalar.bits() / 8);
+        let size = elem.scalar().map_or(4, |s| s.bits() / 8) * elem.width().unwrap_or(1);
+        if elem.scalar().is_some_and(|s| s.bits() == 16) {
+            self.capability(capability::StorageBuffer16BitAccess);
+        }
+        let elem = self.ty(elem);
+        let content = self.array(elem, 0, size);
         let access = match t {
             Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => access,
             _ => Access::ReadWrite,

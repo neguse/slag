@@ -3,6 +3,7 @@
 #define NUMBER __BuiltinArithmeticType
 #define LOGICAL __BuiltinLogicalType
 #define ANY __BuiltinType
+#define COMMA ,
 
 #define MOST cuda_glsl_hlsl_metal_spirv_wgsl
 
@@ -66,15 +67,35 @@ OVER_THREADS(WavePrefixMax, "wave.prefix_max", NUMBER)
 #undef NEEDS
 #define NEEDS [require(glsl_spirv, subgroup_arithmetic)] [require(cuda_hlsl, subgroup_partitioned)]
 
-OVER_THREADS(WavePrefixBitAnd, "wave.prefix_and", LOGICAL)
-OVER_THREADS(WavePrefixBitOr, "wave.prefix_or", LOGICAL)
-OVER_THREADS(WavePrefixBitXor, "wave.prefix_xor", LOGICAL)
+// HLSL has these only for sets of threads.
+#define PREFIX_BITS_OF(TYPE, GENERICS, NAME, OP, IN_SET) \
+    [__op(OP)] TYPE __##NAME GENERICS(TYPE expr); \
+    NEEDS TYPE NAME GENERICS(TYPE expr) \
+    { \
+        __target_switch \
+        { \
+        case hlsl: \
+            return IN_SET(expr, WaveActiveBallot(true)); \
+        case cuda: \
+        case glsl: \
+        case spirv: \
+            return __##NAME(expr); \
+        } \
+    }
+#define PREFIX_BITS(NAME, OP, IN_SET) \
+    PREFIX_BITS_OF(T, <T : LOGICAL>, NAME, OP, IN_SET) \
+    PREFIX_BITS_OF(vector<T COMMA N>, <T : LOGICAL COMMA let N : int>, NAME, OP, IN_SET) \
+    OVER_THREADS_MATRIX(NAME, LOGICAL)
+
+PREFIX_BITS(WavePrefixBitAnd, "wave.prefix_and", WaveMultiPrefixBitAnd)
+PREFIX_BITS(WavePrefixBitOr, "wave.prefix_or", WaveMultiPrefixBitOr)
+PREFIX_BITS(WavePrefixBitXor, "wave.prefix_xor", WaveMultiPrefixBitXor)
 
 #undef NEEDS
 #define NEEDS [require(MOST, subgroup_ballot)]
 
 OVER_THREADS(WaveReadLaneFirst, "wave.read_first", ANY)
-FROM_THREAD(WaveBroadcastLaneAt, "wave.read_lane", int)
+FROM_THREAD(WaveBroadcastLaneAt, "wave.read_lane", constexpr int)
 
 #undef NEEDS
 #define NEEDS [require(MOST, subgroup_shuffle)]

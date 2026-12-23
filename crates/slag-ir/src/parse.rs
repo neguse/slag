@@ -1196,7 +1196,11 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
             let scope = words
                 .get(1)
                 .map_or(Some(Scope::Device), |w| Scope::from_name(w))?;
-            crate::Atomic::from_name(first?)? as u32 | (scope as u32) << 8
+            let mut data = crate::Atomic::from_name(first?)? as u32 | (scope as u32) << 8;
+            for (k, w) in words.iter().skip(2).take(2).enumerate() {
+                data = crate::Atomic::with_order(data, k, crate::Order::from_name(w)?);
+            }
+            data
         }
         Op::Load | Op::Store => {
             let mut u = MemoryUse::default();
@@ -1218,6 +1222,7 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
                 buffers: has("buffers"),
                 images: has("images"),
                 device: has("device"),
+                wave: has("wave"),
             }
             .to_bits()
         }

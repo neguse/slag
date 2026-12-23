@@ -57,6 +57,8 @@ fn code_of(a: &Answer, target: usize) -> String {
 /// The files are what every machine has to produce, byte for byte.
 /// `SLAG_BLESS=1` writes them anew.
 /// `tools/validate.py` lets the validators of the platforms judge the code for the same shaders, so run it after that.
+///
+/// A first line `// targets: spirv glsl` names the languages that have what the shader uses. Without it all have.
 fn check(name: &str, entries: &[(&str, Stage)]) {
     check_for(&LANGS, &format!("targets/{name}"), entries);
 }
@@ -65,6 +67,10 @@ fn check(name: &str, entries: &[(&str, Stage)]) {
 fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let source = std::fs::read_to_string(folder.join(name).with_extension("slang")).unwrap();
+    let named = source.lines().next().unwrap_or_default();
+    let named = named.strip_prefix("// targets: ");
+    let is_named = |l: &&(Lang, &str)| named.is_none_or(|n| n.split(' ').any(|n| n == l.0.name()));
+    let langs: Vec<(Lang, &str)> = langs.iter().filter(is_named).copied().collect();
     let targets: Vec<Lang> = langs.iter().map(|l| l.0).collect();
     let request = request_for("main.slang", entries, &targets);
     let answer = session(&[("main.slang", &source)]).compile(&request);
@@ -92,6 +98,17 @@ fn surface() {
             ("fragment_main", Stage::Fragment),
         ],
     );
+}
+
+#[test]
+fn waves() {
+    check("waves", &[("sets", Stage::Compute)]);
+    check("clusters", &[("clusters", Stage::Compute)]);
+}
+
+#[test]
+fn atomics() {
+    check("atomics", &[("orders", Stage::Compute)]);
 }
 
 #[test]

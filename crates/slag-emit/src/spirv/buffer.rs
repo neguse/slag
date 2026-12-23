@@ -124,16 +124,19 @@ impl Body<'_, '_> {
             (Op::ByteStore, _) => self.store_bytes(i, &h, args[1], args[2]),
             (Op::BytePtr, _) => {
                 let Type::Ptr { to, .. } = t else { return };
-                let scalar = match self.e.m.ty(to) {
-                    Type::Scalar(s) if s.bits() >= 32 => s,
+                let to_type = self.e.m.ty(to);
+                let size = match to_type {
+                    Type::Scalar(s) if s.bits() >= 16 => s.bits() / 8,
+                    Type::Vector(s, n @ (2 | 4)) if s.bits() >= 16 => s.bits() / 8 * n as u32,
                     _ => {
                         self.e
                             .unsupported("pointers to such parts of raw buffers in SPIR-V");
                         return;
                     }
                 };
-                let view = (scalar != Scalar::U32).then_some(View::Elements(scalar));
-                let at = self.word(args[1], if scalar.bits() == 64 { 3 } else { 2 });
+                let is_words = to_type == Type::Scalar(Scalar::U32);
+                let view = (!is_words).then_some(View::Elements(to_type));
+                let at = self.word(args[1], size.trailing_zeros());
                 let p = self.inside(&h, view, to, &[zero, at]);
                 self.set_place(i, p);
             }
@@ -359,16 +362,32 @@ impl Body<'_, '_> {
         let t = self.e.m.ty(p.to);
         let ptr = self.pointer(&p);
         let values = self.ids(&args[1..]);
-        let id = self.atomic_op(i, ptr, t, &values);
+        let memory = match self.type_of(args[0]) {
+            Type::Ptr {
+                space: Space::Shared,
+                ..
+            } => memory_semantics::WorkgroupMemory,
+            _ => memory_semantics::UniformMemory,
+        };
+        let id = self.atomic_op(i, ptr, t, memory, &values);
         self.set(i, 0, id);
     }
-    /// An atomic instruction on a pointer to a scalar of the type `t`.
-    pub fn atomic_op(&mut self, i: &Inst, ptr: u32, t: Type, values: &[u32]) -> u32 {
+    /// An atomic instruction on a pointer to a scalar of the type `t`. `memory` names the kind of memory in it, for the order of accesses.
+    pub fn atomic_op(&mut self, i: &Inst, ptr: u32, t: Type, memory: u32, values: &[u32]) -> u32 {
         let what = slag_ir::Atomic::from_bits(i.data);
-        let Type::Scalar(s) = t else {
-            self.e
-                .unsupported("atomic instructions on anything but a scalar in SPIR-V");
-            return 0;
+        let sums = matches!(what, slag_ir::Atomic::Add | slag_ir::Atomic::Sub);
+        let s = match t {
+            Type::Scalar(s) => s,
+            // The extension of NVIDIA has only sums for these.
+            Type::Vector(Scalar::F16, 2 | 4) if sums => {
+                self.e.capability(capability::AtomicFloat16VectorNV);
+                Scalar::F16
+            }
+            _ => {
+                self.e
+                    .unsupported("atomic instructions on anything but a scalar in SPIR-V");
+                return 0;
+            }
         };
         match s.bits() {
             64 if s.is_int() => self.e.capability(capability::Int64Atomics),
@@ -383,7 +402,18 @@ impl Body<'_, '_> {
             }
         }
         let scope = self.e.scope(Scope::from_bits(i.data >> 8));
-        let order = self.e.uint(memory_semantics::Relaxed);
+        let order = |k| {
+            use memory_semantics::*;
+            match slag_ir::Atomic::order(i.data, k) {
+                Order::Relaxed => Relaxed,
+                Order::Acquire => Acquire | memory,
+                Order::Release => Release | memory,
+                Order::AcquireRelease => AcquireRelease | memory,
+                Order::Sequential => SequentiallyConsistent | memory,
+            }
+        };
+        let order_else = order(1);
+        let order = self.e.uint(order(0));
         let float = s.is_float();
         let signed = s.is_signed();
         let mut values = List::from(values);
@@ -406,15 +436,18 @@ impl Body<'_, '_> {
                     );
                     return 0;
                 }
-                let words = [ptr, scope, order, order, values[0], values[1]];
+                let order_else = self.e.uint(order_else);
+                let words = [ptr, scope, order, order_else, values[0], values[1]];
                 return self.op(op::AtomicCompareExchange, t, &words);
             }
             slag_ir::Atomic::Add | slag_ir::Atomic::Sub if float => {
-                self.e.capability(by_width(
-                    capability::AtomicFloat16AddEXT,
-                    capability::AtomicFloat32AddEXT,
-                    capability::AtomicFloat64AddEXT,
-                ));
+                if matches!(t, Type::Scalar(_)) {
+                    self.e.capability(by_width(
+                        capability::AtomicFloat16AddEXT,
+                        capability::AtomicFloat32AddEXT,
+                        capability::AtomicFloat64AddEXT,
+                    ));
+                }
                 if what == slag_ir::Atomic::Sub {
                     values[0] = self.op(op::FNegate, t, &values[..1]);
                 }
@@ -463,7 +496,11 @@ impl Body<'_, '_> {
         } else {
             scope::Workgroup
         });
-        if b.sync {
+        if b.wave {
+            let wave = self.e.scope(Scope::Subgroup);
+            let order = self.e.uint(order);
+            self.stmt(op::ControlBarrier, &[wave, wave, order]);
+        } else if b.sync {
             let group = self.e.uint(scope::Workgroup);
             let order = self.e.uint(order);
             self.stmt(op::ControlBarrier, &[group, memory, order]);

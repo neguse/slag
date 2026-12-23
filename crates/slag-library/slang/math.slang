@@ -625,6 +625,22 @@ NEEDS half2 unpackHalf2x16ToHalf(uint packedValue) { return __cast<half2>(unpack
 NEEDS uint16_t4 unpackUint4x8ToUint16(uint packedValue) { return __cast<uint16_t4>(unpackUint4x8ToUint32(packedValue)); }
 NEEDS int16_t4 unpackInt4x8ToInt16(uint packedValue) { return __cast<int16_t4>(unpackInt4x8ToInt32(packedValue)); }
 
+typealias uint8_t4_packed = uint;
+typealias int8_t4_packed = uint;
+
+NEEDS [__op("pack.uint4x8")] uint8_t4_packed pack_u8(uint32_t4 unpackedValue);
+NEEDS [__op("pack.int4x8")] int8_t4_packed pack_s8(int32_t4 unpackedValue);
+NEEDS uint8_t4_packed pack_u8(uint16_t4 unpackedValue) { return packUint4x8(unpackedValue); }
+NEEDS int8_t4_packed pack_s8(int16_t4 unpackedValue) { return packInt4x8(unpackedValue); }
+NEEDS [__op("pack.clamp_u8")] uint8_t4_packed pack_clamp_u8(int32_t4 unpackedValue);
+NEEDS [__op("pack.clamp_s8")] int8_t4_packed pack_clamp_s8(int32_t4 unpackedValue);
+NEEDS uint8_t4_packed pack_clamp_u8(int16_t4 unpackedValue) { return packUint4x8Clamp(unpackedValue); }
+NEEDS int8_t4_packed pack_clamp_s8(int16_t4 unpackedValue) { return packInt4x8Clamp(unpackedValue); }
+NEEDS [__op("unpack.uint4x8")] uint32_t4 unpack_u8u32(uint8_t4_packed packed);
+NEEDS [__op("unpack.int4x8")] int32_t4 unpack_s8s32(int8_t4_packed packed);
+NEEDS uint16_t4 unpack_u8u16(uint8_t4_packed packed) { return unpackUint4x8ToUint16(packed); }
+NEEDS int16_t4 unpack_s8s16(int8_t4_packed packed) { return unpackInt4x8ToInt16(packed); }
+
 [require(ALL, sm_6_4)] uint dot4add_u8packed(uint x, uint y, uint acc)
 {
     return dot(unpackUint4x8ToUint32(x), unpackUint4x8ToUint32(y)) + acc;
@@ -708,4 +724,4 @@ NEEDS [__op("barrier.sync.shared")] void GroupMemoryBarrierWithGroupSync();
 
 [require(glsl_hlsl_spirv, nonuniformqualifier)] [require(cpp_cuda_metal_wgsl)]
 [__op("nonuniform")] T NonUniformResourceIndex SCALARS(NUMBER)(T index);
-T NonUniformResourceIndex<T>(T value) { return value; }
+[deprecated("NonUniformResourceIndex on a type other than uint/int is deprecated and has no effect")] T NonUniformResourceIndex<T>(T value) { return value; }

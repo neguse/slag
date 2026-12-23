@@ -84,6 +84,41 @@ fn reductions_and_prefixes() {
     assert_eq!(in_waves(0xff, "float", "wave.prefix_max %5")[..2], [0, 1]);
 }
 
+/// The values are 1 4 7 10 | 13 16 19 22.
+#[test]
+fn some_threads_of_a_wave() {
+    let all = |inst| in_waves(0xff, "uint", inst);
+    let some = |inst| in_waves(0b1101_1010, "uint", inst);
+    let x = 7777;
+    // Only the first and the third thread of each wave are in the set.
+    let first = |inst: &str| {
+        let set = "const<uint4>{uint(5), uint(0), uint(0), uint(0)}";
+        in_waves(0xff, "uint", &inst.replace("SET", set))
+    };
+    assert_eq!(first("wave.sum %2, SET")[..4], [8; 4]);
+    assert_eq!(
+        first("wave.prefix_sum %2, SET"),
+        [0, 1, 1, 8, 0, 13, 13, 32]
+    );
+    assert_eq!(first("wave.inclusive_sum %2, SET")[..4], [1, 1, 8, 8]);
+    assert_eq!(first("wave.prefix_count_true %4, SET")[..4], [0, 0, 0, 0]);
+    // Clusters of two threads.
+    assert_eq!(all("wave.sum %2, uint(2)"), [5, 5, 17, 17, 29, 29, 41, 41]);
+    assert_eq!(some("wave.max %2, uint(2)"), [x, 4, x, 10, 13, x, 22, 22]);
+    assert_eq!(all("wave.inclusive_product %2")[..4], [1, 4, 28, 280]);
+    assert_eq!(some("wave.inclusive_min %2")[4..], [13, x, 13, 13]);
+    assert_eq!(all("wave.inclusive_xor %2")[..4], [1, 5, 2, 8]);
+    assert_eq!(
+        all("wave.rotate %2, uint(1)"),
+        [4, 7, 10, 1, 16, 19, 22, 13]
+    );
+    assert_eq!(all("wave.rotate %2, uint(7)")[..4], [10, 1, 4, 7]);
+    assert_eq!(
+        all("wave.rotate %2, uint(3), uint(2)"),
+        [4, 1, 10, 7, 16, 13, 22, 19]
+    );
+}
+
 #[test]
 fn questions_about_a_wave() {
     let all = |ty, inst| in_waves(0xff, ty, inst);

@@ -23,7 +23,7 @@ pub const CORE: &[File] = files![
     "buffer.slang",
     "size.slang",
     "texture.slang",
-    "wave.slang",
+    "wave.slang", "wave_sets.slang",
 ];
 
 /// The modules that a program has to import, each with its files.

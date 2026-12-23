@@ -14,40 +14,27 @@ use slag_ir::*;
 pub const MAX_WAVE: u32 = 128;
 
 /// The value that changes nothing when it is combined with another one.
-fn neutral(op: Wave, s: Scalar) -> u64 {
+fn neutral(with: Op, s: Scalar) -> u64 {
     let ones = s.wrap(u64::MAX);
     let lowest = s.wrap(1 << (s.bits() - 1));
-    match op {
-        Wave::PrefixProduct => scalar::cast(Scalar::U32, s, 1),
-        Wave::PrefixMin | Wave::PrefixMax if s.is_float() => {
-            scalar::format(s).inf(op == Wave::PrefixMax)
-        }
-        Wave::PrefixMin if s.is_signed() => s.wrap(!lowest),
-        Wave::PrefixMin | Wave::PrefixAnd => ones,
-        Wave::PrefixMax if s.is_signed() => lowest,
+    match with {
+        Op::Mul => scalar::cast(Scalar::U32, s, 1),
+        Op::Min | Op::Max if s.is_float() => scalar::format(s).inf(with == Op::Max),
+        Op::Min if s.is_signed() => s.wrap(!lowest),
+        Op::Min | Op::BitAnd => ones,
+        Op::Max if s.is_signed() => lowest,
         _ => 0,
     }
 }
 
-/// The instruction that combines two values, and whether each thread gets only the result of those before it.
-fn combination(op: Wave) -> Option<(Op, bool)> {
-    Some(match op {
-        Wave::Sum => (Op::Add, false),
-        Wave::Product => (Op::Mul, false),
-        Wave::Min => (Op::Min, false),
-        Wave::Max => (Op::Max, false),
-        Wave::And => (Op::BitAnd, false),
-        Wave::Or => (Op::BitOr, false),
-        Wave::Xor => (Op::BitXor, false),
-        Wave::PrefixSum => (Op::Add, true),
-        Wave::PrefixProduct => (Op::Mul, true),
-        Wave::PrefixMin => (Op::Min, true),
-        Wave::PrefixMax => (Op::Max, true),
-        Wave::PrefixAnd => (Op::BitAnd, true),
-        Wave::PrefixOr => (Op::BitOr, true),
-        Wave::PrefixXor => (Op::BitXor, true),
-        _ => return None,
-    })
+/// Which threads of the wave take part in the operation.
+#[derive(Clone, Copy)]
+enum Chosen {
+    All,
+    /// Those of a set that the second operand holds.
+    Mask,
+    /// Those of a cluster. The slot holds how many threads are in one.
+    Cluster(usize),
 }
 
 impl Strand {
@@ -114,13 +101,32 @@ impl Strand {
             });
             same != 0 || x == y
         };
+        let slots_of = |k: usize| args.get(k).map_or(0, |&v| c.program.slots_of(c.body, v));
+        let chosen = match op {
+            Wave::Rotate if args.len() > 2 => Chosen::Cluster(self.slot(c, args[2])),
+            _ if op.combination().is_none() && op != Wave::PrefixCountTrue => Chosen::All,
+            _ => match slots_of(1) {
+                0 => Chosen::All,
+                1 => Chosen::Cluster(b),
+                _ => Chosen::Mask,
+            },
+        };
         let mut results: List<u64> = List::new();
         for &t in &all {
             let wave = (first + t) / size;
             let start = counted.partition_point(|&x| (first + x) / size < wave);
             let end = counted.partition_point(|&x| (first + x) / size <= wave);
-            let members = &counted[start..end];
             let lane = |x: usize| (first + x) % size;
+            let is_member = |x: usize| match chosen {
+                Chosen::All => true,
+                Chosen::Mask => self.get(b + lane(x) / 32, t) >> (lane(x) % 32) & 1 != 0,
+                Chosen::Cluster(slot) => {
+                    let size = self.get(slot, t).max(1) as usize;
+                    lane(x) / size == lane(t) / size
+                }
+            };
+            let members = counted[start..end].iter().copied();
+            let members: List<usize> = members.filter(|&x| is_member(x)).collect();
             // The thread with a number in the wave, if it takes part.
             let member = |l: usize| members.iter().copied().find(|&x| lane(x) == l);
             let flags = || members.iter().map(|&x| self.get(a, x) != 0);
@@ -135,6 +141,15 @@ impl Strand {
                 Wave::ReadLane | Wave::Shuffle | Wave::QuadReadLane => {
                     Some(usize::try_from(self.get(b, t)).ok().and_then(member))
                 }
+                Wave::Rotate => {
+                    let count = match chosen {
+                        Chosen::Cluster(slot) => (self.get(slot, t).max(1) as usize).min(size),
+                        _ => size,
+                    };
+                    let distance = (self.get(b, t) % count as u64) as usize;
+                    let start = lane(t) / count * count;
+                    Some(member(start + (lane(t) - start + distance) % count))
+                }
                 Wave::QuadReadX => Some(member(lane(t) ^ 1)),
                 Wave::QuadReadY => Some(member(lane(t) ^ 2)),
                 Wave::QuadReadDiagonal => Some(member(lane(t) ^ 3)),
@@ -147,7 +162,7 @@ impl Strand {
                 results.extend((0..slots).map(|k| from.map_or(0, |x| self.get(a + k, x))));
                 continue;
             }
-            if let Some((with, before)) = combination(op) {
+            if let Some(Combination { with, part }) = op.combination() {
                 let combine = scalar::binary(with, s);
                 let Some(combine) = combine.filter(|_| s != Scalar::Bool) else {
                     return Err(crate::compute::unsupported(
@@ -155,15 +170,16 @@ impl Strand {
                         "a wave operation on this type",
                     ));
                 };
-                let used = match before {
-                    true => &members[..members.partition_point(|&x| x < t)],
-                    false => members,
+                let used = match part {
+                    Part::Before => &members[..members.partition_point(|&x| x < t)],
+                    Part::UpTo => &members[..members.partition_point(|&x| x <= t)],
+                    Part::All => &members[..],
                 };
                 results.extend((0..slots).map(|k| {
                     let values = used.iter().map(|&x| self.get(a + k, x));
                     values
                         .reduce(|x, y| combine(s, x, y))
-                        .unwrap_or_else(|| neutral(op, s))
+                        .unwrap_or_else(|| neutral(with, s))
                 }));
                 continue;
             }

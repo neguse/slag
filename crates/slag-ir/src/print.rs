@@ -676,6 +676,9 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
         Op::Atomic | Op::TexAtomic => {
             w.add(true, crate::Atomic::from_bits(d).name());
             w.add(true, Scope::from_bits(d >> 8).name());
+            let [first, second] = [0, 1].map(|k| crate::Atomic::order(d, k));
+            w.add(d >> 16 != 0, first.name());
+            w.add(d >> 20 != 0, second.name());
         }
         Op::Load | Op::Store => {
             let u = MemoryUse::from_bits(d);
@@ -692,6 +695,7 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
             w.add(b.buffers, "buffers");
             w.add(b.images, "images");
             w.add(b.device, "device");
+            w.add(b.wave, "wave");
         }
         Op::Wave => w.add(true, Wave::from_bits(d).name()),
         Op::Pack | Op::Unpack => w.add(true, Packing::from_bits(d).name()),

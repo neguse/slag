@@ -935,11 +935,10 @@ impl Lower<'_> {
             if results.is_empty() {
                 results.extend(nodes.first().map(|&n| self.ty(n)));
             }
-            // The source names the value to compare with first.
-            if let (Atomic::CompareExchange, [.., compare, value]) =
-                (Atomic::from_bits(data), &mut vals[..])
-            {
-                core::mem::swap(compare, value);
+            // The source names the value to compare with first. A texel is a texture and a location.
+            let first = 1 + matches!(op, Some((Op::TexAtomic, _))) as usize;
+            if Atomic::from_bits(data) == Atomic::CompareExchange && vals.len() > first + 1 {
+                vals.swap(first, first + 1);
             }
         }
         if let Some((Op::Load | Op::Store, _)) = op {

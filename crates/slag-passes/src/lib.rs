@@ -12,6 +12,7 @@ pub mod draft;
 pub mod entry;
 pub mod facts;
 mod legalize;
+pub mod literals;
 pub mod memory;
 pub mod ops;
 pub mod pairs;

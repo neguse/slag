@@ -97,7 +97,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %1 = wave.match %0 : uint4
          %2 = swizzle.x %1 : uint
          store @sink, %2",
-        "metal wgsl glsl",
+        "metal wgsl",
         "E55204",
     ),
     (

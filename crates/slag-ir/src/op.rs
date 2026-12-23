@@ -526,7 +526,7 @@ macro_rules! names {
 }
 
 names! {
-    /// What an atomic instruction does. Bits 8 and up of `data` hold a [`Scope`].
+    /// What an atomic instruction does. Bits 8 to 15 of `data` hold a [`Scope`], and those above up to two [`Order`]s.
     Atomic {
         Load "load",
         Store "store",
@@ -539,6 +539,40 @@ names! {
         Xor "xor",
         Min "min",
         Max "max",
+    }
+}
+
+names! {
+    /// How an atomic instruction orders the accesses to other memory around it.
+    Order {
+        Relaxed "relaxed",
+        Acquire "acquire",
+        Release "release",
+        AcquireRelease "acquire_release",
+        Sequential "sequential",
+    }
+}
+
+impl Atomic {
+    /// How many operands the instruction has, with the address.
+    /// Until the target is known, constant [`Order`]s can follow: one, or two for `CompareExchange`, the second for a comparison that fails.
+    pub fn operands(self) -> usize {
+        match self {
+            Atomic::Load => 1,
+            Atomic::CompareExchange => 3,
+            _ => 2,
+        }
+    }
+    pub fn orders(self) -> usize {
+        1 + (self == Atomic::CompareExchange) as usize
+    }
+    /// Order `k` in the `data` of an instruction.
+    pub fn order(data: u32, k: usize) -> Order {
+        Order::from_bits(data >> (16 + 4 * k as u32) & 15)
+    }
+    pub fn with_order(data: u32, k: usize, order: Order) -> u32 {
+        let at = 16 + 4 * k as u32;
+        data & !(15 << at) | (order as u32) << at
     }
 }
 
@@ -608,6 +642,8 @@ names! {
         AllEqual "all_equal",
         Ballot "ballot",
         CountTrue "count_true",
+        /// An operation that combines the values of threads takes a second operand to combine fewer of them:
+        /// a mask of four words with the threads of the own set, or a constant with the size of clusters of neighbours.
         Sum "sum",
         Product "product",
         Min "min",
@@ -623,11 +659,21 @@ names! {
         PrefixAnd "prefix_and",
         PrefixOr "prefix_or",
         PrefixXor "prefix_xor",
+        /// These count the own value too.
+        InclusiveSum "inclusive_sum",
+        InclusiveProduct "inclusive_product",
+        InclusiveMin "inclusive_min",
+        InclusiveMax "inclusive_max",
+        InclusiveAnd "inclusive_and",
+        InclusiveOr "inclusive_or",
+        InclusiveXor "inclusive_xor",
         /// `[value] -> value` of the first thread.
         ReadFirst "read_first",
         /// `[value, lane] -> value` of that thread.
         ReadLane "read_lane",
         Shuffle "shuffle",
+        /// `[value, distance] -> value` of the thread at that distance, or `[value, distance, size]` within clusters of that size.
+        Rotate "rotate",
         Match "match",
         QuadReadX "quad_read_x",
         QuadReadY "quad_read_y",
@@ -638,11 +684,61 @@ names! {
     }
 }
 
+/// Which threads an operation over a wave combines, and which of them count for each thread.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Combination {
+    /// The instruction that combines two values.
+    pub with: Op,
+    pub part: Part,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    All,
+    /// The threads with a lower number.
+    Before,
+    /// The threads with a lower number and the thread itself.
+    UpTo,
+}
+
+impl Wave {
+    /// How the operation combines the values of threads, if that is what it does.
+    pub fn combination(self) -> Option<Combination> {
+        let (with, part) = match self {
+            Wave::Sum => (Op::Add, Part::All),
+            Wave::Product => (Op::Mul, Part::All),
+            Wave::Min => (Op::Min, Part::All),
+            Wave::Max => (Op::Max, Part::All),
+            Wave::And => (Op::BitAnd, Part::All),
+            Wave::Or => (Op::BitOr, Part::All),
+            Wave::Xor => (Op::BitXor, Part::All),
+            Wave::PrefixSum => (Op::Add, Part::Before),
+            Wave::PrefixProduct => (Op::Mul, Part::Before),
+            Wave::PrefixMin => (Op::Min, Part::Before),
+            Wave::PrefixMax => (Op::Max, Part::Before),
+            Wave::PrefixAnd => (Op::BitAnd, Part::Before),
+            Wave::PrefixOr => (Op::BitOr, Part::Before),
+            Wave::PrefixXor => (Op::BitXor, Part::Before),
+            Wave::InclusiveSum => (Op::Add, Part::UpTo),
+            Wave::InclusiveProduct => (Op::Mul, Part::UpTo),
+            Wave::InclusiveMin => (Op::Min, Part::UpTo),
+            Wave::InclusiveMax => (Op::Max, Part::UpTo),
+            Wave::InclusiveAnd => (Op::BitAnd, Part::UpTo),
+            Wave::InclusiveOr => (Op::BitOr, Part::UpTo),
+            Wave::InclusiveXor => (Op::BitXor, Part::UpTo),
+            _ => return None,
+        };
+        Some(Combination { with, part })
+    }
+}
+
 /// What a barrier waits for and which memory it orders.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Barrier {
     /// Threads wait until all threads of the group have arrived.
     pub sync: bool,
+    /// Only the threads of the same wave wait for each other, and only among them is memory ordered.
+    pub wave: bool,
     pub shared: bool,
     pub buffers: bool,
     pub images: bool,
@@ -657,6 +753,7 @@ impl Barrier {
             | (self.buffers as u32) << 2
             | (self.images as u32) << 3
             | (self.device as u32) << 4
+            | (self.wave as u32) << 5
     }
     pub fn from_bits(b: u32) -> Barrier {
         Barrier {
@@ -665,6 +762,7 @@ impl Barrier {
             buffers: b & 4 != 0,
             images: b & 8 != 0,
             device: b & 16 != 0,
+            wave: b & 32 != 0,
         }
     }
 }

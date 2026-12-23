@@ -3,6 +3,7 @@
 use super::func::Body;
 use super::names::{capability, group_operation, op};
 use super::types::{like, vector};
+use crate::size_is_known;
 use slag_base::{List, text};
 use slag_ir::*;
 
@@ -15,11 +16,18 @@ impl Body<'_, '_> {
         let t = self.e.m.ty(self.b.values[r]);
         let of = args.first().map_or(Type::Void, |&a| self.type_of(a));
         let ids = self.ids(args);
-        let id = self.wave_op(Wave::from_bits(i.data), t, of, &ids);
+        let w = Wave::from_bits(i.data);
+        let second = args.get(1).map_or(Type::Void, |&a| self.type_of(a));
+        if !size_is_known(w, args, second) {
+            self.e
+                .unsupported("clusters of a wave whose size is not a constant");
+            return;
+        }
+        let id = self.wave_op(w, t, (of, second), &ids);
         self.set(i, 0, id);
     }
     /// The operations take scalars and vectors, so a matrix or a struct is taken apart.
-    fn wave_op(&mut self, w: Wave, t: Type, of: Type, v: &[u32]) -> u32 {
+    fn wave_op(&mut self, w: Wave, t: Type, (of, second): (Type, Type), v: &[u32]) -> u32 {
         let parts: List<Type> = match of {
             Type::Matrix {
                 scalar, rows, cols, ..
@@ -38,7 +46,7 @@ impl Body<'_, '_> {
                 l.resize(len as usize, self.e.m.ty(elem));
                 l
             }
-            _ => return self.wave_numbers(w, t, of, v),
+            _ => return self.wave_numbers(w, t, (of, second), v),
         };
         if t != of {
             self.e.unsupported(format_args!(
@@ -52,11 +60,11 @@ impl Body<'_, '_> {
             let x = self.op(op::CompositeExtract, p, &[v[0], k as u32]);
             let mut words = List::from([x]);
             words.extend_from_slice(&v[1..]);
-            out.push(self.wave_op(w, p, p, &words));
+            out.push(self.wave_op(w, p, (p, second), &words));
         }
         self.op(op::CompositeConstruct, t, &out)
     }
-    fn wave_numbers(&mut self, w: Wave, t: Type, of: Type, v: &[u32]) -> u32 {
+    fn wave_numbers(&mut self, w: Wave, t: Type, (of, second): (Type, Type), v: &[u32]) -> u32 {
         use capability::*;
         let bool_ = Type::Scalar(Scalar::Bool);
         let mask = vector(Scalar::U32, 4);
@@ -94,29 +102,39 @@ impl Body<'_, '_> {
         let and = logic(op::GroupNonUniformLogicalAnd, op::GroupNonUniformBitwiseAnd);
         let or = logic(op::GroupNonUniformLogicalOr, op::GroupNonUniformBitwiseOr);
         let xor = logic(op::GroupNonUniformLogicalXor, op::GroupNonUniformBitwiseXor);
-        let reduce = |op| Some((op, group_operation::Reduce));
-        let scan = |op| Some((op, group_operation::ExclusiveScan));
-        let combined = match w {
-            Wave::Sum => reduce(sum),
-            Wave::Product => reduce(product),
-            Wave::Min => reduce(min),
-            Wave::Max => reduce(max),
-            Wave::And => reduce(and),
-            Wave::Or => reduce(or),
-            Wave::Xor => reduce(xor),
-            Wave::PrefixSum => scan(sum),
-            Wave::PrefixProduct => scan(product),
-            Wave::PrefixMin => scan(min),
-            Wave::PrefixMax => scan(max),
-            Wave::PrefixAnd => scan(and),
-            Wave::PrefixOr => scan(or),
-            Wave::PrefixXor => scan(xor),
-            _ => None,
-        };
         let scope = self.e.scope(Scope::Subgroup);
-        if let Some((op, how)) = combined {
-            self.e.capability(GroupNonUniformArithmetic);
-            return self.op(op, t, &[scope, how, v[0]]);
+        if let Some(Combination { with, part }) = w.combination() {
+            let op = match with {
+                Op::Add => sum,
+                Op::Mul => product,
+                Op::Min => min,
+                Op::Max => max,
+                Op::BitAnd => and,
+                Op::BitOr => or,
+                _ => xor,
+            };
+            let Some(&chosen) = v.get(1) else {
+                self.e.capability(GroupNonUniformArithmetic);
+                let how = match part {
+                    Part::All => group_operation::Reduce,
+                    Part::Before => group_operation::ExclusiveScan,
+                    Part::UpTo => group_operation::InclusiveScan,
+                };
+                return self.op(op, t, &[scope, how, v[0]]);
+            };
+            let how = if second.width() == Some(4) {
+                self.e.capability(GroupNonUniformPartitionedEXT);
+                match part {
+                    Part::All => group_operation::PartitionedReduceEXT,
+                    Part::Before => group_operation::PartitionedExclusiveScanEXT,
+                    Part::UpTo => group_operation::PartitionedInclusiveScanEXT,
+                }
+            } else {
+                self.e.capability(GroupNonUniformArithmetic);
+                self.e.capability(GroupNonUniformClustered);
+                group_operation::ClusteredReduce
+            };
+            return self.op(op, t, &[scope, how, v[0], chosen]);
         }
         match w {
             Wave::IsFirstLane => {
@@ -152,6 +170,11 @@ impl Body<'_, '_> {
                 let r = self.op(op::GroupNonUniformBallot, mask, &[scope, v[0]]);
                 self.convert(r, mask, t)
             }
+            Wave::PrefixCountTrue if v.len() > 1 => {
+                self.e
+                    .unsupported("counting the threads of a set in SPIR-V");
+                0
+            }
             Wave::CountTrue | Wave::PrefixCountTrue => {
                 self.e.capability(GroupNonUniformBallot);
                 let r = self.op(op::GroupNonUniformBallot, mask, &[scope, v[0]]);
@@ -170,6 +193,12 @@ impl Body<'_, '_> {
             Wave::ReadLane | Wave::Shuffle => {
                 self.e.capability(GroupNonUniformShuffle);
                 self.op(op::GroupNonUniformShuffle, t, &[scope, v[0], v[1]])
+            }
+            Wave::Rotate => {
+                self.e.capability(GroupNonUniformRotateKHR);
+                let mut words = List::from([scope]);
+                words.extend_from_slice(v);
+                self.op(op::GroupNonUniformRotateKHR, t, &words)
             }
             Wave::Match => {
                 self.e.capability(GroupNonUniformPartitionedEXT);

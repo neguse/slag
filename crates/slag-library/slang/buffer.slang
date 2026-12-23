@@ -297,24 +297,35 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     [require(ALL)] [__op("byte_store")] void Store<T>(uint address, T value); \
     [require(ALL)] void Store<T>(uint address, T value, constexpr uint alignment) { Store<T>(address, value); } \
     [require(ALL)] [__op("byte_store")] void StoreAligned<T>(uint address, T value); \
-    RAW_ATOMIC(InterlockedAdd, __atomicAdd) \
-    RAW_ATOMIC(InterlockedAnd, __atomicAnd) \
-    RAW_ATOMIC(InterlockedOr, __atomicOr) \
-    RAW_ATOMIC(InterlockedXor, __atomicXor) \
-    RAW_ATOMIC(InterlockedMin, __atomicMin) \
-    RAW_ATOMIC(InterlockedMax, __atomicMax) \
-    RAW_ATOMIC(InterlockedExchange, __atomicExchange) \
-    [require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)] void InterlockedAddF32(uint byteAddress, float valueToAdd, out float originalValue) { originalValue = __atomicAdd(__at<float>(byteAddress), valueToAdd); } \
-    [require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)] void InterlockedAddF32(uint byteAddress, float valueToAdd) { __atomicAdd(__at<float>(byteAddress), valueToAdd); } \
-    [require(cuda, cuda_sm_6_0)] [require(spirv, spvAtomicFloat64AddEXT)] void InterlockedAddF64(uint byteAddress, double valueToAdd, out double originalValue) { originalValue = __atomicAdd(__at<double>(byteAddress), valueToAdd); } \
-    [require(TWO_WORDS)] void InterlockedAddI64(uint byteAddress, int64_t valueToAdd, out int64_t originalValue) { originalValue = __atomicAdd(__at<int64_t>(byteAddress), valueToAdd); } \
-    [require(TWO_WORDS)] void InterlockedAddI64(uint byteAddress, int64_t valueToAdd) { __atomicAdd(__at<int64_t>(byteAddress), valueToAdd); } \
-    [require(WORDS)] void InterlockedCompareExchange(uint dest, uint compare_value, uint value, out uint original_value) { original_value = __atomicCompareExchange(__at<uint>(dest), compare_value, value); } \
-    [require(WORDS)] void InterlockedCompareStore(uint dest, uint compare_value, uint value) { __atomicCompareExchange(__at<uint>(dest), compare_value, value); } \
-    [require(TWO_WORDS)] void InterlockedCompareExchange64<T : __BuiltinInt64Type>(uint byteAddress, T compareValue, T value, out T outOriginalValue) { outOriginalValue = __atomicCompareExchange(__at<T>(byteAddress), compareValue, value); } \
-    [require(TWO_WORDS)] uint64_t InterlockedCompareExchangeU64(uint byteAddress, uint64_t compareValue, uint64_t value) { return __atomicCompareExchange(__at<uint64_t>(byteAddress), compareValue, value); } \
-    [require(TWO_WORDS)] void InterlockedCompareExchangeFloatBitwise(uint byteAddress, float compareValue, float value, out float outOriginalValue) { outOriginalValue = asfloat(__atomicCompareExchange(__at<uint>(byteAddress), asuint(compareValue), asuint(value))); } \
-    [require(TWO_WORDS)] void InterlockedCompareStoreFloatBitwise(uint byteAddress, float compareValue, float value) { __atomicCompareExchange(__at<uint>(byteAddress), asuint(compareValue), asuint(value)); }
+    RAW_ATOMIC(InterlockedAdd, __atomic_add) \
+    RAW_ATOMIC(InterlockedAnd, __atomic_and) \
+    RAW_ATOMIC(InterlockedOr, __atomic_or) \
+    RAW_ATOMIC(InterlockedXor, __atomic_xor) \
+    RAW_ATOMIC(InterlockedMin, __atomic_min) \
+    RAW_ATOMIC(InterlockedMax, __atomic_max) \
+    RAW_ATOMIC(InterlockedExchange, __atomic_exchange) \
+    [require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)] void InterlockedAddF32(uint byteAddress, float valueToAdd, out float originalValue) { originalValue = __atomic_add(__at<float>(byteAddress), valueToAdd); } \
+    [require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)] void InterlockedAddF32(uint byteAddress, float valueToAdd) { __atomic_add(__at<float>(byteAddress), valueToAdd); } \
+    [require(cuda, cuda_sm_6_0)] [require(spirv, spvAtomicFloat64AddEXT)] void InterlockedAddF64(uint byteAddress, double valueToAdd, out double originalValue) { originalValue = __atomic_add(__at<double>(byteAddress), valueToAdd); } \
+    [require(TWO_WORDS)] void InterlockedAddI64(uint byteAddress, int64_t valueToAdd, out int64_t originalValue) { originalValue = __atomic_add(__at<int64_t>(byteAddress), valueToAdd); } \
+    [require(TWO_WORDS)] void InterlockedAddI64(uint byteAddress, int64_t valueToAdd) { __atomic_add(__at<int64_t>(byteAddress), valueToAdd); } \
+    [require(WORDS)] void InterlockedCompareExchange(uint dest, uint compare_value, uint value, out uint original_value) { original_value = __atomic_compare_exchange(__at<uint>(dest), compare_value, value); } \
+    [require(WORDS)] void InterlockedCompareStore(uint dest, uint compare_value, uint value) { __atomic_compare_exchange(__at<uint>(dest), compare_value, value); } \
+    [require(TWO_WORDS)] void InterlockedCompareExchange64<T : __BuiltinInt64Type>(uint byteAddress, T compareValue, T value, out T outOriginalValue) { outOriginalValue = __atomic_compare_exchange(__at<T>(byteAddress), compareValue, value); } \
+    [require(TWO_WORDS)] uint64_t InterlockedCompareExchangeU64(uint byteAddress, uint64_t compareValue, uint64_t value) { return __atomic_compare_exchange(__at<uint64_t>(byteAddress), compareValue, value); } \
+    [require(TWO_WORDS)] void InterlockedCompareExchangeU64(uint byteAddress, uint64_t compareValue, uint64_t value, out uint64_t outOriginalValue) { outOriginalValue = __atomic_compare_exchange(__at<uint64_t>(byteAddress), compareValue, value); } \
+    [require(TWO_WORDS)] void InterlockedCompareStore64<T : __BuiltinInt64Type>(uint byteAddress, T compareValue, T value) { __atomic_compare_exchange(__at<T>(byteAddress), compareValue, value); } \
+    [require(TWO_WORDS)] void InterlockedExchangeFloat(uint byteAddress, float value, out float outOriginalValue) { outOriginalValue = __atomic_exchange(__at<float>(byteAddress), value); } \
+    [require(cuda_hlsl_spirv, sm_5_0)] void InterlockedAddF16(uint byteAddress, half value, out half originalValue) { originalValue = __atomic_add(__at<half>(byteAddress), value); } \
+    [require(cuda_hlsl_spirv, sm_5_0)] void InterlockedAddF16Emulated(uint byteAddress, half value, out half originalValue) \
+    { \
+        if ((byteAddress & 2) == 0) \
+            originalValue = __atomic_add(__at<half2>(byteAddress), half2(value, 0)).x; \
+        else \
+            originalValue = __atomic_add(__at<half2>(byteAddress & ~3u), half2(0, value)).y; \
+    } \
+    [require(TWO_WORDS)] void InterlockedCompareExchangeFloatBitwise(uint byteAddress, float compareValue, float value, out float outOriginalValue) { outOriginalValue = asfloat(__atomic_compare_exchange(__at<uint>(byteAddress), asuint(compareValue), asuint(value))); } \
+    [require(TWO_WORDS)] void InterlockedCompareStoreFloatBitwise(uint byteAddress, float compareValue, float value) { __atomic_compare_exchange(__at<uint>(byteAddress), asuint(compareValue), asuint(value)); }
 
 [__magic("bytes ro")] [require(ALL, byteaddressbuffer)]
 struct ByteAddressBuffer
@@ -345,49 +356,76 @@ struct RasterizerOrderedByteAddressBuffer
 [sealed] interface IArithmeticAtomicable : IAtomicable, IArithmetic {}
 [sealed] interface IBitAtomicable : IArithmeticAtomicable, IInteger {}
 
-#define ATOMIC(NAME, FUNCTION, OP, BOUND) \
-    [__op(OP)] T FUNCTION<T>(__ref T dest, T value); \
+// Every atomic operation. All others are made of these.
+#define ORDER MemoryOrder order = MemoryOrder.Relaxed
+#define ATOMIC(NAME, OP) [__op(OP)] T NAME<T>(__ref T val, T value, ORDER);
+
+ATOMIC(__atomic_exchange, "atomic.exchange")
+ATOMIC(__atomic_add, "atomic.add")
+ATOMIC(__atomic_sub, "atomic.sub")
+ATOMIC(__atomic_max, "atomic.max")
+ATOMIC(__atomic_min, "atomic.min")
+ATOMIC(__atomic_and, "atomic.and")
+ATOMIC(__atomic_or, "atomic.or")
+ATOMIC(__atomic_xor, "atomic.xor")
+[__op("atomic.compare_exchange")] T __atomic_compare_exchange<T>(__ref T val, T compareValue, T newValue, MemoryOrder successOrder = MemoryOrder.Relaxed, MemoryOrder failOrder = MemoryOrder.Relaxed);
+T __atomic_increment<T>(__ref T val, ORDER) { return __atomic_add(val, __cast<T>(1), order); }
+T __atomic_decrement<T>(__ref T val, ORDER) { return __atomic_sub(val, __cast<T>(1), order); }
+
+#define REDUCE(NAME, OP) [require(atomic_reduce)] [__op(OP)] void NAME<T>(__ref T val, T value, ORDER);
+
+REDUCE(__atomic_reduce_add, "atomic.add")
+REDUCE(__atomic_reduce_sub, "atomic.sub")
+REDUCE(__atomic_reduce_min, "atomic.min")
+REDUCE(__atomic_reduce_max, "atomic.max")
+REDUCE(__atomic_reduce_and, "atomic.and")
+REDUCE(__atomic_reduce_or, "atomic.or")
+REDUCE(__atomic_reduce_xor, "atomic.xor")
+[require(atomic_reduce)] void __atomic_reduce_inc<T>(__ref T val, ORDER) { __atomic_increment(val, order); }
+[require(atomic_reduce)] void __atomic_reduce_dec<T>(__ref T val, ORDER) { __atomic_decrement(val, order); }
+
+#define INTERLOCKED(NAME, FUNCTION, OP, BOUND) \
     [require(WORDS)] [__op(OP)] void NAME<T : BOUND>(__ref T dest, T value); \
     [require(WORDS)] [__op(OP)] void NAME<T : BOUND>(__ref T dest, T value, out T original_value); \
     [require(WORDS)] void NAME(__ref uint dest, int value) { FUNCTION(dest, __cast<uint>(value)); }
 
-ATOMIC(InterlockedAdd, __atomicAdd, "atomic.add", IArithmeticAtomicable)
-ATOMIC(InterlockedAnd, __atomicAnd, "atomic.and", IArithmeticAtomicable)
-ATOMIC(InterlockedOr, __atomicOr, "atomic.or", IArithmeticAtomicable)
-ATOMIC(InterlockedXor, __atomicXor, "atomic.xor", IArithmeticAtomicable)
-ATOMIC(InterlockedMax, __atomicMax, "atomic.max", IArithmeticAtomicable)
-ATOMIC(InterlockedMin, __atomicMin, "atomic.min", IArithmeticAtomicable)
-ATOMIC(InterlockedExchange, __atomicExchange, "atomic.exchange", IAtomicable)
+INTERLOCKED(InterlockedAdd, __atomic_add, "atomic.add", IArithmeticAtomicable)
+INTERLOCKED(InterlockedAnd, __atomic_and, "atomic.and", IArithmeticAtomicable)
+INTERLOCKED(InterlockedOr, __atomic_or, "atomic.or", IArithmeticAtomicable)
+INTERLOCKED(InterlockedXor, __atomic_xor, "atomic.xor", IArithmeticAtomicable)
+INTERLOCKED(InterlockedMax, __atomic_max, "atomic.max", IArithmeticAtomicable)
+INTERLOCKED(InterlockedMin, __atomic_min, "atomic.min", IArithmeticAtomicable)
+INTERLOCKED(InterlockedExchange, __atomic_exchange, "atomic.exchange", IAtomicable)
 
-[__op("atomic.sub")] T __atomicSub<T>(__ref T dest, T value);
-[__op("atomic.load")] T __atomicLoad<T>(__ref T dest);
-[__op("atomic.store")] void __atomicStore<T>(__ref T dest, T value);
-[__op("atomic.compare_exchange")] T __atomicCompareExchange<T>(__ref T dest, T compare_value, T value);
 [require(WORDS)] [__op("atomic.compare_exchange")] void InterlockedCompareExchange<T : IAtomicable>(__ref T dest, T compare_value, T value, out T original_value);
 [require(WORDS)] [__op("atomic.compare_exchange")] void InterlockedCompareStore<T : IAtomicable>(__ref T dest, T compare_value, T value);
-void InterlockedCompareExchangeFloatBitwise(__ref float dest, float compare_value, float value, out float original_value);
-void InterlockedCompareExchangeFloatBitwise(__ref float dest, float compare_value, float value);
-void InterlockedCompareStoreFloatBitwise<T : IAtomicable>(__ref T dest, T compare_value, T value);
+[__op("atomic.compare_exchange")] void InterlockedCompareExchangeFloatBitwise(__ref float dest, float compare_value, float value, out float original_value);
+[__op("atomic.compare_exchange")] void InterlockedCompareExchangeFloatBitwise(__ref float dest, float compare_value, float value);
+[__op("atomic.compare_exchange")] void InterlockedCompareStoreFloatBitwise<T : IAtomicable>(__ref T dest, T compare_value, T value);
+
+// Sums of small floats, of which a target may have only the one of two at once.
+// HLSL has them only in an extension of NVIDIA.
+[require(spirv)] void InterlockedAddF16Emulated(half* dest, half value, out half originalValue)
+{
+    half2* both = (half2*)(__cast<uint64_t>(dest) & ~3ULL);
+    if ((__cast<uint64_t>(dest) & 3) == 0)
+        originalValue = __atomic_add(*both, half2(value, 0)).x;
+    else
+        originalValue = __atomic_add(*both, half2(0, value)).y;
+}
+[require(spirv)] void InterlockedAddF16x2(half2* dest, half2 value, out half2 originalValue) { originalValue = __atomic_add(*dest, value); }
 
 // A number that can only be changed as a whole.
-// The methods with an order have no definition yet, so using one is an error instead of a weaker order.
-#define ATOMIC_METHOD(NAME, OP) \
-    [__op(OP)] [__ref] T NAME(T value); \
-    [__ref] T NAME(T value, MemoryOrder order);
-#define ATOMIC_REDUCE(NAME, METHOD) \
-    [require(atomic_reduce)] [__ref] void NAME(T value) { this.METHOD(value); } \
-    [require(atomic_reduce)] [__ref] void NAME(T value, MemoryOrder order);
+#define ATOMIC_METHOD(NAME, OP) [__op(OP)] [__ref] T NAME(T value, ORDER);
+#define ATOMIC_REDUCE(NAME, OP) [require(atomic_reduce)] [__op(OP)] [__ref] void NAME(T value, ORDER);
 
 [__magic("atomic")] [require(cuda_glsl_hlsl_metal_spirv_wgsl)]
 struct Atomic<T : IAtomicable>
 {
-    [__op("atomic.load")] [constref] T load();
-    [constref] T load(MemoryOrder order);
-    [__op("atomic.store")] [__ref] void store(T newValue);
-    [__ref] void store(T newValue, MemoryOrder order);
-    ATOMIC_METHOD(exchange, "atomic.exchange")
-    [__op("atomic.compare_exchange")] [__ref] T compareExchange(T compareValue, T newValue);
-    [__ref] T compareExchange(T compareValue, T newValue, MemoryOrder successOrder, MemoryOrder failOrder = MemoryOrder.Relaxed);
+    [__op("atomic.load")] [constref] T load(ORDER);
+    [__op("atomic.store")] [__ref] void store(T newValue, ORDER);
+    [__op("atomic.exchange")] [__ref] T exchange(T newValue, ORDER);
+    [__op("atomic.compare_exchange")] [__ref] T compareExchange(T compareValue, T newValue, MemoryOrder successOrder = MemoryOrder.Relaxed, MemoryOrder failOrder = MemoryOrder.Relaxed);
 }
 
 extension<T : IArithmeticAtomicable> Atomic<T>
@@ -396,10 +434,10 @@ extension<T : IArithmeticAtomicable> Atomic<T>
     ATOMIC_METHOD(sub, "atomic.sub")
     ATOMIC_METHOD(max, "atomic.max")
     ATOMIC_METHOD(min, "atomic.min")
-    ATOMIC_REDUCE(reduceAdd, add)
-    ATOMIC_REDUCE(reduceSub, sub)
-    ATOMIC_REDUCE(reduceMax, max)
-    ATOMIC_REDUCE(reduceMin, min)
+    ATOMIC_REDUCE(reduceAdd, "atomic.add")
+    ATOMIC_REDUCE(reduceSub, "atomic.sub")
+    ATOMIC_REDUCE(reduceMax, "atomic.max")
+    ATOMIC_REDUCE(reduceMin, "atomic.min")
 }
 
 extension<T : IBitAtomicable> Atomic<T>
@@ -407,17 +445,13 @@ extension<T : IBitAtomicable> Atomic<T>
     ATOMIC_METHOD(and, "atomic.and")
     ATOMIC_METHOD(or, "atomic.or")
     ATOMIC_METHOD(xor, "atomic.xor")
-    ATOMIC_REDUCE(reduceAnd, and)
-    ATOMIC_REDUCE(reduceOr, or)
-    ATOMIC_REDUCE(reduceXor, xor)
-    [__ref] T increment() { return this.add(__cast<T>(1)); }
-    [__ref] T increment(MemoryOrder order);
-    [__ref] T decrement() { return this.sub(__cast<T>(1)); }
-    [__ref] T decrement(MemoryOrder order);
-    [require(atomic_reduce)] [__ref] void reduceInc() { this.increment(); }
-    [require(atomic_reduce)] [__ref] void reduceInc(MemoryOrder order);
-    [require(atomic_reduce)] [__ref] void reduceDec() { this.decrement(); }
-    [require(atomic_reduce)] [__ref] void reduceDec(MemoryOrder order);
+    ATOMIC_REDUCE(reduceAnd, "atomic.and")
+    ATOMIC_REDUCE(reduceOr, "atomic.or")
+    ATOMIC_REDUCE(reduceXor, "atomic.xor")
+    [__ref] T increment(ORDER) { return this.add(__cast<T>(1), order); }
+    [__ref] T decrement(ORDER) { return this.sub(__cast<T>(1), order); }
+    [require(atomic_reduce)] [__ref] void reduceInc(ORDER) { this.increment(order); }
+    [require(atomic_reduce)] [__ref] void reduceDec(ORDER) { this.decrement(order); }
 }
 
 T operator+= <T : IArithmeticAtomicable>(__ref Atomic<T> v, T value) { return v.add(value) + value; }

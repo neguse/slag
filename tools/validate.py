@@ -4,6 +4,7 @@
 
 Without files it takes the shaders of `crates/slag/tests/targets`.
 The entry points are those with `[shader("...")]`.
+A first line `// targets: spirv glsl` names the targets that have what a shader uses.
 A validator that this machine does not have is left out, which the summary says.
 Without the Metal toolchain, build `tools/metal-check.m` and put it on the path.
 The exit code is 1 when a shader does not compile or a validator rejects its code.
@@ -90,6 +91,10 @@ def main():
     judges = {t: judge_of(t) for t in TARGETS}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-validate-"))
     folder.mkdir(parents=True, exist_ok=True)
+
+    def targets(file):
+        named = pathlib.Path(file).read_text().split("\n")[0].partition("// targets: ")[2].split()
+        return [t for t in TARGETS if not named or t in named]
 
     def check(job):
         number, file, target = job

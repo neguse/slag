@@ -4,3 +4,15 @@
 
 pub mod spirv;
 pub mod text;
+
+use slag_ir::{ConstId, Type, Val, Wave};
+
+/// Whether the size of the clusters is a constant, as every language wants it, or there are no clusters.
+pub(crate) fn size_is_known(w: Wave, args: &[Val], second: Type) -> bool {
+    let size = match w {
+        Wave::Rotate => args.get(2),
+        _ if w.combination().is_some() && second.width() == Some(1) => args.get(1),
+        _ => None,
+    };
+    size.is_none_or(|v| v.as_const::<ConstId>().is_some())
+}

@@ -497,6 +497,8 @@ impl Strand {
                     to += slots;
                 }
             }
+            // The threads of a wave are always at the same place.
+            Op::Barrier if Barrier::from_bits(i.data).wave => {}
             Op::Barrier if Barrier::from_bits(i.data).sync => {
                 if self.active.len() != self.count {
                     w.event(Event::SplitBarrier, i.loc);

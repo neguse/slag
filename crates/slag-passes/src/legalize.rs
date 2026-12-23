@@ -1,8 +1,8 @@
 //! The passes in their order.
 
 use crate::{
-    calls, clean, compact, constants, entry, memory, ops, pairs, pointers, resources, split,
-    statics, strings, structure, tidy, values,
+    calls, clean, compact, constants, entry, literals, memory, ops, pairs, pointers, resources,
+    split, statics, strings, structure, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -57,12 +57,14 @@ pub fn legalize(
     clean_all(&mut m, &order);
     let users = statics::users(&mut m, &order);
     let has_places = pointers::are_needed(&m);
+    let knowing = literals::users(&m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
         m.funcs[f].inline == Inline::Always
             || resources::needs_inlining(m, f)
             || strings::has_text(m, f)
             || users[f]
             || has_places && pointers::wants_inlining(m, f)
+            || knowing[f]
     })?;
     statics::make_local(&mut m);
     let order = calls::callees_first(&m, names, diags)?;
@@ -75,6 +77,7 @@ pub fn legalize(
         clean_all(&mut m, &order);
     }
     strings::hash_texts(&mut m, &order, names, diags)?;
+    literals::settle_orders(&mut m, &order, platform, diags)?;
 
     let shrunk = resources::split_resources(&mut m, platform, names, diags, layouts)?;
     // The pass has left out what nobody calls.
