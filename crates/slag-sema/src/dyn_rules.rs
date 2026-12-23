@@ -327,10 +327,19 @@ impl World {
             let Term::Ref { sym, .. } = w.terms.get(t) else {
                 return Ok(None);
             };
-            let is_atomic = w.magic.get(&sym).is_some_and(|&m| w.name(m) == "atomic");
+            let is_atomic = w.held_by_atomic(t).is_some();
             Ok((is_atomic || w.has_attr(sym, w.attrs.unique)).then_some(()))
         })?;
         Ok(found.is_some())
+    }
+    /// The type of the number in an `Atomic<T>`.
+    pub(crate) fn held_by_atomic(&self, t: TermId) -> Option<TermId> {
+        let Term::Ref { sym, args } = self.terms.get(t) else {
+            return None;
+        };
+        let magic = self.magic.get(&sym).copied()?;
+        let held = self.terms.list(args).first().copied();
+        held.filter(|_| self.name(magic) == "atomic")
     }
     fn obstacle(&mut self, t: TermId) -> Res<Option<Obstacle>> {
         self.search_type(t, |w, t| {

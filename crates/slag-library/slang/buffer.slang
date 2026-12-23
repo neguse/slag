@@ -468,6 +468,8 @@ extension<T : IBitAtomicable> Atomic<T>
     [require(atomic_reduce)] [__ref] void reduceDec(ORDER) { this.decrement(order); }
 }
 
+// The checker calls this for `v = value`, where the left side stays an atomic variable while the right side is a number.
+T __assignAtomic<T : IAtomicable>(__ref Atomic<T> v, T value) { v.store(value); return value; }
 T operator+= <T : IArithmeticAtomicable>(__ref Atomic<T> v, T value) { return v.add(value) + value; }
 T operator-= <T : IArithmeticAtomicable>(__ref Atomic<T> v, T value) { return v.sub(value) - value; }
 T operator&= <T : IBitAtomicable>(__ref Atomic<T> v, T value) { return v.and(value) & value; }

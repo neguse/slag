@@ -44,7 +44,7 @@ macro_rules! programs {
     };
 }
 
-programs! { address_numbers arrays bitfields bits calls choices classes classes_generic classes_made constraints control dialect dynamic_objects enums errors errors_dynamic extensions from_zero functions functions_as_values generics gradients_custom gradients_dynamic gradients_forward gradients_generic gradients_host gradients_library gradients_linking gradients_only_back gradients_packs gradients_pointers gradients_reverse gradients_shapes gradients_twice gradients_types interface_arguments interface_combinations interface_values interfaces lambdas library_functional linking named_instructions names numbers operators optional_constraints optional_from_list optionals pack_ends packs places pointers recursion replaced_defaults results sizes small_floats structs thrown_address tuple_values tuples types unsigned_words vectors }
+programs! { address_numbers arrays atomics bitfields bits calls choices classes classes_generic classes_made constraints control dialect dynamic_objects enums errors errors_dynamic extensions from_zero functions functions_as_values generics gradients_custom gradients_dynamic gradients_forward gradients_generic gradients_host gradients_library gradients_linking gradients_only_back gradients_packs gradients_pointers gradients_reverse gradients_shapes gradients_twice gradients_types interface_arguments interface_combinations interface_values interfaces lambdas library_functional linking named_instructions names numbers operators optional_constraints optional_from_list optionals pack_ends packs places pointers recursion replaced_defaults results sizes small_floats structs thrown_address tuple_values tuples types unsigned_words vectors }
 
 #[test]
 fn every_program_in_the_folder_has_a_test() {

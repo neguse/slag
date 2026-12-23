@@ -668,6 +668,10 @@ impl Fx<'_> {
         }
         let node = self.t.nodes[l];
         let Some(op) = op else {
+            if let Some(held) = self.w.held_by_atomic(node.ty) {
+                let v = self.convert(r, held, Site::Implicit)?;
+                return self.operator_call("__assignAtomic", &[l, v], span, 0);
+            }
             let v = self.convert(r, node.ty, Site::Implicit)?;
             if self.is_error(v) {
                 return Ok(self.error_node(span));
