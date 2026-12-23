@@ -1,0 +1,750 @@
+//! Addresses, loads and stores.
+//!
+//! The memory of the shader itself is one array for each scalar that a type has outside of arrays, because DXIL allows no array of arrays.
+//! `struct { float3 a; int b[4]; } x[10]` is an array of 30 floats and one of 40 integers.
+
+use super::build::{natural_alignment, stored};
+use super::emit::{Emitter, Known};
+use super::ir::{self as ll, Binary, Cast, Const as LlConst, Pred, Ty, TyId, Value};
+use super::resource::Handle;
+use slag_base::{List, Name, Text, text};
+use slag_ir::*;
+
+/// The most scalars in one variable.
+const MAX_NUMBERS: u64 = 1 << 20;
+/// Up to so many elements, a choice costs less than memory.
+const MAX_CHOICE: usize = 4;
+
+/// One array of a variable.
+#[derive(Clone, Copy, Debug)]
+pub struct Part {
+    pub scalar: Scalar,
+    pub len: u32,
+    pub ptr: Value,
+    /// The type of the array, or of the scalar if there is only one.
+    pub ty: TyId,
+}
+
+#[derive(Clone, Debug)]
+pub struct Object {
+    pub parts: List<Part>,
+    pub space: u32,
+}
+
+/// `base * mult + add` counts the scalars, or the groups of scalars that are not yet told apart.
+#[derive(Clone, Copy, Debug)]
+pub struct Index {
+    base: Option<Value>,
+    mult: u32,
+    add: u32,
+}
+
+impl Index {
+    const START: Index = Index {
+        base: None,
+        mult: 0,
+        add: 0,
+    };
+    /// Element `n` of `len` that each of the former elements has.
+    fn step(self, len: u32, n: u32) -> Index {
+        Index {
+            base: self.base,
+            mult: self.mult.wrapping_mul(len),
+            add: self.add.wrapping_mul(len).wrapping_add(n),
+        }
+    }
+}
+
+/// A number of bytes: a constant and products of values and constants.
+#[derive(Clone, Default, Debug)]
+pub struct Offset {
+    pub terms: List<(Value, u32)>,
+    pub add: u32,
+}
+
+/// Where an address points.
+#[derive(Clone, Debug)]
+pub enum Place {
+    /// Memory of the shader. `part` is the first array that belongs to the type of the place.
+    Memory {
+        object: u32,
+        part: u32,
+        at: Index,
+    },
+    Constant {
+        buffer: Handle,
+        at: Offset,
+    },
+    /// An element of a structured buffer, or a raw buffer without an index.
+    Buffer {
+        buffer: Handle,
+        index: Option<Value>,
+        at: Offset,
+    },
+    /// One of several resources in a global.
+    Bound {
+        global: GlobalId,
+        index: Value,
+        nonuniform: bool,
+    },
+}
+
+impl Emitter<'_> {
+    // Making memory.
+
+    /// The arrays that a type needs, each with the scalar and the length.
+    fn parts_of(&self, t: TypeId, count: u64, out: &mut List<(Scalar, u64)>) {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => {
+                self.parts_of(elem, count.saturating_mul(len as u64), out);
+            }
+            Type::Struct(s) => {
+                for f in &self.m.structs[s].fields {
+                    self.parts_of(f.ty, count, out);
+                }
+            }
+            ty => {
+                if let Some(s) = ty.scalar() {
+                    out.push((s, count.saturating_mul(self.leaf_count(t))));
+                }
+            }
+        }
+    }
+    fn part_count(&self, t: TypeId) -> u32 {
+        let mut parts = List::new();
+        self.parts_of(t, 1, &mut parts);
+        parts.len() as u32
+    }
+    fn layout(&mut self, t: TypeId) -> List<(Scalar, u32)> {
+        let mut parts = List::new();
+        self.parts_of(t, 1, &mut parts);
+        let all = parts.iter().fold(0, |n: u64, p| n.saturating_add(p.1));
+        if all > MAX_NUMBERS {
+            self.unsupported("variables with so many numbers in DXIL");
+            return List::new();
+        }
+        parts.iter().map(|&(s, n)| (s, n as u32)).collect()
+    }
+    fn memory_type(&mut self, s: Scalar, len: u32) -> TyId {
+        let t = self.t.scalar(stored(s));
+        match len {
+            1 => t,
+            _ => self.out.add_type(Ty::Array(len as u64, t)),
+        }
+    }
+    /// A variable of each thread, with undefined content.
+    pub fn make_variable(&mut self, t: TypeId, name: Name) -> u32 {
+        let mut parts = List::new();
+        for (scalar, len) in self.layout(t) {
+            let ty = self.memory_type(scalar, len);
+            let ptr = self.out.ptr(ty, 0);
+            let one = self.int(1);
+            let i = self.in_prologue(|e| e.raw(ll::Op::Alloca, ptr, &[one], 0));
+            let inst = &mut self.build.f.insts[i];
+            inst.inner = Some(ty);
+            inst.align = natural_alignment(self.out.ty(self.t.scalar(stored(scalar))));
+            if self.options.debug && name != Name::NONE {
+                let name = self.name_of(name);
+                self.build.f.names.insert(Value::Inst(i), name);
+            }
+            parts.push(Part {
+                scalar,
+                len,
+                ptr: Value::Inst(i),
+                ty,
+            });
+        }
+        self.objects.push(Object { parts, space: 0 });
+        self.objects.len() as u32 - 1
+    }
+    /// The memory of a global that is not a resource.
+    fn global_memory(&mut self, id: GlobalId) -> u32 {
+        if let Some(&o) = self.globals.get(&id) {
+            return o;
+        }
+        let g = &self.m.globals[id];
+        let object = match g.kind {
+            GlobalKind::Shared => self.shared(g),
+            GlobalKind::Const => {
+                let mut leaves = List::new();
+                if let Some(c) = g.init {
+                    self.constant(c, MAX_NUMBERS, &mut leaves);
+                }
+                let name = self.name_of(g.name);
+                self.table(g.ty, &leaves, &name)
+            }
+            GlobalKind::Static => {
+                let object = self.make_variable(g.ty, g.name);
+                if let Some(c) = g.init {
+                    let mut leaves = List::new();
+                    self.constant(c, super::emit::MAX_LEAVES, &mut leaves);
+                    self.in_prologue(|e| e.store_memory(object, 0, Index::START, g.ty, &leaves));
+                }
+                object
+            }
+            _ => {
+                self.internal(text!("a global of this kind has no memory in DXIL"));
+                self.objects.push(Object {
+                    parts: List::new(),
+                    space: 0,
+                });
+                self.objects.len() as u32 - 1
+            }
+        };
+        self.globals.insert(id, object);
+        object
+    }
+    fn shared(&mut self, g: &Global) -> u32 {
+        let mut parts = List::new();
+        let layout = self.layout(g.ty);
+        let many = layout.len() > 1;
+        for (n, (scalar, len)) in layout.into_iter().enumerate() {
+            let ty = self.memory_type(scalar, len);
+            let init = self.undef(ty);
+            let mut name = self.name_of(g.name);
+            if many {
+                name.push_str(&text!(".{n}"));
+            }
+            let v = self.variable(name, ty, scalar, ll::SHARED, false, init, ll::EXTERNAL);
+            parts.push(Part {
+                scalar,
+                len,
+                ptr: v,
+                ty,
+            });
+        }
+        self.objects.push(Object {
+            parts,
+            space: ll::SHARED,
+        });
+        self.objects.len() as u32 - 1
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn variable(
+        &mut self,
+        name: Text,
+        ty: TyId,
+        scalar: Scalar,
+        space: u32,
+        constant: bool,
+        init: Value,
+        linkage: u32,
+    ) -> Value {
+        let ptr = self.out.ptr(ty, space);
+        let align = natural_alignment(self.out.ty(self.t.scalar(stored(scalar))));
+        Value::Var(self.out.vars.push(ll::Var {
+            name,
+            ty,
+            ptr,
+            space,
+            constant,
+            init: Some(init),
+            linkage,
+            align,
+            unnamed_addr: constant,
+        }))
+    }
+    /// Constants in memory, where a value can index them.
+    fn table(&mut self, t: TypeId, leaves: &[Value], name: &str) -> u32 {
+        let layout = self.layout(t);
+        let mut contents: List<List<Value>> = List::new();
+        for &(scalar, len) in &layout {
+            let zero = self.scalar(stored(scalar), 0);
+            contents.push(List::from_iter((0..len).map(|_| zero)));
+        }
+        let mut places = List::new();
+        self.visit(t, 0, Index::START, &mut places);
+        for (&(part, at, s), &v) in places.iter().zip(leaves) {
+            let v = self.widen(s, v);
+            if let Some(slot) = contents[part as usize].get_mut(at.add as usize) {
+                *slot = v;
+            }
+        }
+        let mut parts = List::new();
+        let many = layout.len() > 1;
+        for (n, ((scalar, len), content)) in layout.into_iter().zip(contents).enumerate() {
+            let ty = self.memory_type(scalar, len);
+            let zero = self.scalar(stored(scalar), 0);
+            let init = if len == 1 {
+                content[0]
+            } else if content.iter().all(|&v| v == zero) {
+                self.out.add_const(LlConst::Null(ty))
+            } else {
+                self.out.add_const(LlConst::Aggregate(ty, content))
+            };
+            let mut name: Text = name.into();
+            if many {
+                name.push_str(&text!(".{n}"));
+            }
+            let v = self.variable(name, ty, scalar, 0, true, init, ll::INTERNAL);
+            parts.push(Part {
+                scalar,
+                len,
+                ptr: v,
+                ty,
+            });
+        }
+        self.objects.push(Object { parts, space: 0 });
+        self.objects.len() as u32 - 1
+    }
+
+    // Addresses.
+
+    pub fn global_of(&self, v: Val) -> Option<GlobalId> {
+        match v.operand() {
+            Operand::Const(c) => match self.m.consts.get(c) {
+                Const::Global(g) => Some(*g),
+                _ => None,
+            },
+            Operand::Value(_) => None,
+        }
+    }
+    /// The type that an address points to.
+    pub fn target_of(&self, v: Val) -> TypeId {
+        if let Some(g) = self.global_of(v) {
+            return self.m.globals[g].ty;
+        }
+        match self.ty(v) {
+            Type::Ptr { to, .. } => to,
+            _ => TypeId(0),
+        }
+    }
+    pub fn place(&mut self, v: Val) -> Option<Place> {
+        if let Some(g) = self.global_of(v) {
+            let global = &self.m.globals[g];
+            if self.m.has_resource(global.ty) {
+                let index = self.int(0);
+                return Some(Place::Bound {
+                    global: g,
+                    index,
+                    nonuniform: false,
+                });
+            }
+            return Some(Place::Memory {
+                object: self.global_memory(g),
+                part: 0,
+                at: Index::START,
+            });
+        }
+        if let Some(Known::Place(p)) = self.known(v) {
+            return Some(p.clone());
+        }
+        self.internal(text!("an operand that should be an address is not one"));
+        None
+    }
+    fn set_place(&mut self, i: &Inst, p: Place) {
+        if let Some(r) = i.results.first() {
+            self.set(r, Known::Place(p));
+        }
+    }
+    pub fn var(&mut self, i: &Inst) {
+        let Some(r) = i.results.first() else { return };
+        let Type::Ptr { to, .. } = self.m.ty(self.b.values[r]) else {
+            return;
+        };
+        let object = self.make_variable(to, Name(i.data));
+        self.set_place(
+            i,
+            Place::Memory {
+                object,
+                part: 0,
+                at: Index::START,
+            },
+        );
+    }
+    pub fn field_ptr(&mut self, i: &Inst, args: &[Val]) {
+        let Some(mut p) = self.place(args[0]) else {
+            return;
+        };
+        let m = self.m;
+        let Type::Struct(s) = m.ty(self.target_of(args[0])) else {
+            return;
+        };
+        let fields = &m.structs[s].fields;
+        match &mut p {
+            Place::Memory { part, .. } => {
+                for f in &fields[..i.data as usize] {
+                    *part += self.part_count(f.ty);
+                }
+            }
+            Place::Constant { at, .. } | Place::Buffer { at, .. } => {
+                at.add = at
+                    .add
+                    .wrapping_add(fields[i.data as usize].offset.unwrap_or(0));
+            }
+            Place::Bound { .. } => {}
+        }
+        self.set_place(i, p);
+    }
+    pub fn elem_ptr(&mut self, i: &Inst, args: &[Val]) {
+        let Some(mut p) = self.place(args[0]) else {
+            return;
+        };
+        let index = self.index(args[1]);
+        let whole = self.m.ty(self.target_of(args[0]));
+        let (len, stride) = match whole {
+            Type::Array { len, stride, .. } => (len, stride),
+            Type::RuntimeArray { stride, .. } => (0, stride),
+            Type::Vector(s, n) => (n as u32, s.bits() / 8),
+            Type::Matrix { rows, .. } => (rows as u32, 0),
+            _ => (1, 0),
+        };
+        match &mut p {
+            Place::Memory { at, .. } => *at = self.step(*at, len, index),
+            Place::Constant { at, .. } | Place::Buffer { at, .. } => match self.out.as_int(index) {
+                Some(n) => at.add = at.add.wrapping_add((n as u32).wrapping_mul(stride)),
+                None => at.terms.push((index, stride)),
+            },
+            Place::Bound {
+                index: to,
+                nonuniform,
+                ..
+            } => {
+                *to = index;
+                *nonuniform = self.nonuniform.contains(&index);
+            }
+        }
+        self.set_place(i, p);
+    }
+    fn step(&mut self, at: Index, len: u32, index: Value) -> Index {
+        if let Some(n) = self.out.as_int(index) {
+            return at.step(len, n as u32);
+        }
+        // The part that is a constant stays apart, so that neighbours can share the rest.
+        let next = at.step(len, 0);
+        let base = match next.base {
+            None => index,
+            Some(_) => {
+                let before = self.number(Index { add: 0, ..next });
+                self.bin(Binary::Add, before, index)
+            }
+        };
+        Index {
+            base: Some(base),
+            mult: 1,
+            add: next.add,
+        }
+    }
+    fn number(&mut self, at: Index) -> Value {
+        let add = self.int(at.add);
+        match at.base {
+            None => add,
+            Some(b) => {
+                let mult = self.int(at.mult);
+                let v = self.bin(Binary::Mul, b, mult);
+                self.bin(Binary::Add, v, add)
+            }
+        }
+    }
+    /// The bytes of an offset as a value.
+    pub fn bytes(&mut self, at: &Offset) -> Value {
+        let mut sum = self.int(0);
+        for &(v, stride) in &at.terms {
+            let stride = self.int(stride);
+            let v = self.bin(Binary::Mul, v, stride);
+            sum = self.bin(Binary::Add, sum, v);
+        }
+        let add = self.int(at.add);
+        self.bin(Binary::Add, sum, add)
+    }
+
+    // Memory of the shader.
+
+    /// Where each scalar of a value is, in the order of the scalars.
+    fn visit(&self, t: TypeId, part: u32, at: Index, out: &mut List<(u32, Index, Scalar)>) {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => {
+                for n in 0..len {
+                    self.visit(elem, part, at.step(len, n), out);
+                }
+            }
+            Type::Struct(s) => {
+                let mut part = part;
+                for f in &self.m.structs[s].fields {
+                    self.visit(f.ty, part, at, out);
+                    part += self.part_count(f.ty);
+                }
+            }
+            ty => {
+                let n = self.leaf_count(t) as u32;
+                if let Some(s) = ty.scalar() {
+                    out.extend((0..n).map(|k| (part, at.step(n, k), s)));
+                }
+            }
+        }
+    }
+    /// The address of one scalar.
+    fn address(&mut self, object: u32, part: u32, at: Index) -> (Value, Scalar) {
+        let o = &self.objects[object as usize];
+        let space = o.space;
+        let Some(&p) = o.parts.get(part as usize) else {
+            return (Value::Arg(0), Scalar::U32);
+        };
+        if p.len == 1 {
+            return (p.ptr, p.scalar);
+        }
+        let index = self.number(at);
+        let zero = self.int(0);
+        let elem = self.t.scalar(stored(p.scalar));
+        let ptr = self.out.ptr(elem, space);
+        let v = self.inst(ll::Op::Gep, ptr, &[p.ptr, zero, index], 0);
+        if let Value::Inst(i) = v {
+            self.build.f.insts[i].inner = Some(p.ty);
+        }
+        (v, p.scalar)
+    }
+    fn load_scalar(&mut self, object: u32, part: u32, at: Index) -> Value {
+        let (ptr, s) = self.address(object, part, at);
+        let ty = self.t.scalar(stored(s));
+        let align = natural_alignment(self.out.ty(ty));
+        let i = self.raw(ll::Op::Load, ty, &[ptr], 0);
+        self.build.f.insts[i].align = align;
+        self.narrow(s, Value::Inst(i))
+    }
+    fn store_scalar(&mut self, object: u32, part: u32, at: Index, v: Value) {
+        let (ptr, s) = self.address(object, part, at);
+        let v = self.widen(s, v);
+        let ty = self.t.scalar(stored(s));
+        let align = natural_alignment(self.out.ty(ty));
+        let i = self.raw(ll::Op::Store, self.t.void, &[ptr, v], 0);
+        self.build.f.insts[i].align = align;
+    }
+    /// A `bool` as it is in memory.
+    pub fn widen(&mut self, s: Scalar, v: Value) -> Value {
+        match s {
+            Scalar::Bool => {
+                let int = self.t.int;
+                self.cast(Cast::ZExt, v, int)
+            }
+            _ => v,
+        }
+    }
+    fn narrow(&mut self, s: Scalar, v: Value) -> Value {
+        match s {
+            Scalar::Bool => {
+                let zero = self.int(0);
+                self.cmp(Pred::Ne, v, zero)
+            }
+            _ => v,
+        }
+    }
+    fn store_memory(&mut self, object: u32, part: u32, at: Index, t: TypeId, leaves: &[Value]) {
+        let mut places = List::new();
+        self.visit(t, part, at, &mut places);
+        for (&(part, at, _), &v) in places.iter().zip(leaves) {
+            // An undefined value changes nothing that a program could rely on.
+            if !self.is_undef(v) {
+                self.store_scalar(object, part, at, v);
+            }
+        }
+    }
+    pub fn is_undef(&self, v: Value) -> bool {
+        matches!(v, Value::Const(c) if matches!(self.out.constant(c), LlConst::Undef(_)))
+    }
+
+    // Loads and stores of the IR.
+
+    pub fn load(&mut self, i: &Inst, from: Val) {
+        let Some(r) = i.results.first() else { return };
+        let t = self.b.values[r];
+        let Some(p) = self.place(from) else { return };
+        match p {
+            Place::Bound {
+                global,
+                index,
+                nonuniform,
+            } => {
+                if let Some(h) = self.handle(global, index, nonuniform) {
+                    self.set(r, Known::Handle(h));
+                }
+            }
+            Place::Memory { object, part, at } => {
+                if self.leaf_count(t) > super::emit::MAX_LEAVES {
+                    self.unsupported("values with so many numbers in DXIL");
+                    return;
+                }
+                let mut places = List::new();
+                self.visit(t, part, at, &mut places);
+                let mut leaves = List::new();
+                for (part, at, _) in places {
+                    leaves.push(self.load_scalar(object, part, at));
+                }
+                self.set_leaves(r, &leaves);
+            }
+            Place::Constant { buffer, at } => {
+                let v = self.load_constants(&buffer, &at, t);
+                self.set_leaves(r, &v);
+            }
+            Place::Buffer { buffer, index, at } => {
+                let told = MemoryUse::from_bits(i.data);
+                let v = self.load_buffer(&buffer, index, &at, t, told.align);
+                self.set_leaves(r, &v);
+            }
+        }
+    }
+    pub fn store(&mut self, i: &Inst, args: &[Val]) {
+        let leaves = self.leaves(args[1]);
+        let t = self.target_of(args[0]);
+        match self.place(args[0]) {
+            Some(Place::Memory { object, part, at }) => {
+                self.store_memory(object, part, at, t, &leaves);
+            }
+            Some(Place::Buffer { buffer, index, at }) => {
+                let told = MemoryUse::from_bits(i.data);
+                self.store_buffer(&buffer, index, &at, t, &leaves, told.align);
+            }
+            Some(_) => self.internal(text!("a store to something that is only read")),
+            None => {}
+        }
+    }
+    pub fn store_swizzle(&mut self, i: &Inst, args: &[Val]) {
+        let leaves = self.leaves(args[1]);
+        let Some(p) = self.place(args[0]) else { return };
+        let whole = self.m.ty(self.target_of(args[0]));
+        let (Some(s), Some(n)) = (whole.scalar(), whole.width()) else {
+            return;
+        };
+        for (c, &v) in Swizzle(i.data).iter().zip(&leaves) {
+            match &p {
+                Place::Memory { object, part, at } => {
+                    self.store_scalar(*object, *part, at.step(n, c), v);
+                }
+                Place::Buffer { buffer, index, at } => {
+                    let mut at = at.clone();
+                    at.add = at.add.wrapping_add(c * (s.bits() / 8));
+                    self.store_numbers(buffer, *index, &at, s, &[v], None);
+                }
+                _ => self.internal(text!("a store to something that is only read")),
+            }
+        }
+    }
+    /// The address of a scalar in memory that threads share, for an atomic instruction.
+    pub fn shared_address(&mut self, p: &Place) -> Option<Value> {
+        match *p {
+            Place::Memory { object, part, at } => Some(self.address(object, part, at).0),
+            _ => None,
+        }
+    }
+
+    // Values that are indexed by a value.
+
+    /// `values` has `len` elements of equal size. Gives the one with the number `index`.
+    pub fn choose(
+        &mut self,
+        source: Option<ValueId>,
+        values: &[Value],
+        len: usize,
+        index: Value,
+    ) -> List<Value> {
+        let size = values.len().checked_div(len).unwrap_or(0);
+        if let Some(n) = self.out.as_int(index) {
+            let n = n as usize;
+            return match values
+                .get(n.saturating_mul(size)..n.saturating_add(1).saturating_mul(size))
+            {
+                Some(l) => l.into(),
+                None => values
+                    .iter()
+                    .take(size)
+                    .map(|&v| self.type_of(v))
+                    .collect::<List<TyId>>()
+                    .iter()
+                    .map(|&t| self.undef(t))
+                    .collect(),
+            };
+        }
+        if len <= MAX_CHOICE {
+            let mut out: List<Value> = values[(len - 1) * size..].into();
+            for n in (0..len - 1).rev() {
+                let number = self.int(n as u32);
+                let hit = self.cmp(Pred::Eq, index, number);
+                for (k, v) in out.iter_mut().enumerate() {
+                    *v = self.select(hit, values[n * size + k], *v);
+                }
+            }
+            return out;
+        }
+        let object = self.spill(source, values, len, size);
+        let mut out = List::new();
+        let at = Index {
+            base: Some(index),
+            mult: 1,
+            add: 0,
+        };
+        for k in 0..size {
+            out.push(self.load_scalar(object, k as u32, at));
+        }
+        out
+    }
+    /// Memory with one array for each scalar of an element.
+    fn spill(&mut self, source: Option<ValueId>, values: &[Value], len: usize, size: usize) -> u32 {
+        let all_constant = values.iter().all(|v| matches!(v, Value::Const(_)));
+        if all_constant {
+            if let Some(&o) = self.tables.get(&List::from(values)) {
+                return o;
+            }
+        } else if let Some(s) = source
+            && let Some(&(_, o)) = self.spills.iter().find(|(v, _)| *v == s)
+        {
+            return o;
+        }
+        let mut parts = List::new();
+        for k in 0..size {
+            let scalar = self.scalar_from(self.type_of(values[k]));
+            let ty = self.memory_type(scalar, len as u32);
+            let ptr = if all_constant {
+                let content: List<Value> = (0..len)
+                    .map(|n| self.widen(scalar, values[n * size + k]))
+                    .collect();
+                let init = self.out.add_const(LlConst::Aggregate(ty, content));
+                let name = text!("table.{}", self.out.vars.len());
+                self.variable(name, ty, scalar, 0, true, init, ll::INTERNAL)
+            } else {
+                let ptr = self.out.ptr(ty, 0);
+                let one = self.int(1);
+                let i = self.in_prologue(|e| e.raw(ll::Op::Alloca, ptr, &[one], 0));
+                let align = natural_alignment(self.out.ty(self.t.scalar(stored(scalar))));
+                let inst = &mut self.build.f.insts[i];
+                inst.inner = Some(ty);
+                inst.align = align;
+                Value::Inst(i)
+            };
+            parts.push(Part {
+                scalar,
+                len: len as u32,
+                ptr,
+                ty,
+            });
+        }
+        self.objects.push(Object { parts, space: 0 });
+        let object = self.objects.len() as u32 - 1;
+        if all_constant {
+            self.tables.insert(values.into(), object);
+            return object;
+        }
+        for n in 0..len {
+            for k in 0..size {
+                let v = values[n * size + k];
+                if !self.is_undef(v) {
+                    self.store_scalar(object, k as u32, Index::START.step(len as u32, n as u32), v);
+                }
+            }
+        }
+        if let Some(s) = source {
+            self.spills.push((s, object));
+        }
+        object
+    }
+    /// A scalar of the IR that has the type. The sign does not matter in memory.
+    fn scalar_from(&self, t: TyId) -> Scalar {
+        match self.out.ty(t) {
+            Ty::Int(1) => Scalar::Bool,
+            Ty::Int(16) => Scalar::U16,
+            Ty::Int(64) => Scalar::U64,
+            Ty::Half => Scalar::F16,
+            Ty::Float => Scalar::F32,
+            Ty::Double => Scalar::F64,
+            _ => Scalar::U32,
+        }
+    }
+}

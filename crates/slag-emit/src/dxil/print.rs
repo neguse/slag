@@ -710,7 +710,7 @@ impl Printer<'_> {
             Op::Phi => {
                 self.out.push_str("phi ");
                 self.ty(i.ty);
-                for (n, pair) in args.chunks_exact(2).enumerate() {
+                for (n, pair) in args.as_chunks::<2>().0.iter().enumerate() {
                     self.out.push_str(if n > 0 { ", [ " } else { " [ " });
                     self.local(f, pair[0]);
                     self.out.push_str(", ");
@@ -821,7 +821,7 @@ impl Printer<'_> {
                 self.out.push_str("switch ");
                 self.list(f, &args[..2]);
                 self.out.push_str(" [\n");
-                for pair in args[2..].chunks_exact(2) {
+                for pair in args[2..].as_chunks::<2>().0 {
                     self.out.push_str("    ");
                     self.list(f, pair);
                     self.out.push('\n');

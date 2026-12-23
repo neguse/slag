@@ -170,7 +170,7 @@ codes! {
 }
 
 /// What an instruction does. Its operands are in `Inst::args`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Op {
     Binary(Binary),
     Cast(Cast),
@@ -503,9 +503,9 @@ impl Module {
     pub fn md_value(&mut self, t: TyId, v: Value) -> MdId {
         self.add_md(Md::Value(t, v))
     }
-    pub fn md_int(&mut self, bits: u32, n: u64) -> MdId {
+    pub fn md_int(&mut self, bits: u32, n: u32) -> MdId {
         let t = self.int(bits);
-        let v = self.int_const(bits, n);
+        let v = self.int_const(bits, n as u64);
         self.md_value(t, v)
     }
     pub fn add_named(&mut self, name: &str, node: MdId) {

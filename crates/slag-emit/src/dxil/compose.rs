@@ -1,0 +1,212 @@
+//! Sends each instruction to the code that writes it, and builds and takes apart values.
+
+use super::emit::{Emitter, Known};
+use super::ir::Value;
+use slag_base::{List, text};
+use slag_ir::*;
+
+impl Emitter<'_> {
+    pub fn instruction(&mut self, id: InstId) {
+        if self.control(id) {
+            return;
+        }
+        let i = &self.b.insts[id];
+        let args = self.b.args(id);
+        self.build.precise = i.flags & flags::PRECISE != 0 && !i.op.gives_address();
+        match i.op {
+            Op::Var => self.var(i),
+            Op::Load => {
+                self.note_coherence(i, args[0]);
+                self.load(i, args[0]);
+            }
+            Op::Store => {
+                self.note_coherence(i, args[0]);
+                self.store(i, args);
+            }
+            Op::StoreSwizzle => {
+                self.note_coherence(i, args[0]);
+                self.store_swizzle(i, args);
+            }
+            Op::FieldPtr => self.field_ptr(i, args),
+            Op::ElemPtr => self.elem_ptr(i, args),
+            Op::Atomic => {
+                self.build.precise = false;
+                self.atomic(i, args);
+            }
+            Op::NonUniform => {
+                let v = self.leaves(args[0]);
+                self.nonuniform.insert(v[0]);
+                self.give(i, &v);
+            }
+            Op::Call => {
+                self.internal(text!("a function is still called in a module for DXIL"));
+            }
+            Op::Printf => {
+                // Direct3D has nowhere to print to, and leaving it out would hide that from the user.
+                self.unsupported("printf in DXIL");
+            }
+            _ => {
+                let done = self.compose(i, args)
+                    || self.buffer_op(i, args)
+                    || self.texture_op(i, args)
+                    || self.thread_op(i, args)
+                    || self.arithmetic(i, args);
+                if !done {
+                    self.unsupported(text!("`{}` in DXIL", i.op.name()));
+                }
+            }
+        }
+        self.build.precise = false;
+        if self.has_failed() {
+            return;
+        }
+        if let Some(r) = i.results.first()
+            && self.known(Val::value(r)).is_none()
+        {
+            self.internal(text!("`{}` gives nothing in DXIL", i.op.name()));
+        }
+    }
+    /// Memory that other threads look at is marked at the resource, not at the access.
+    fn note_coherence(&mut self, i: &Inst, address: Val) {
+        if i.flags & flags::COHERENT != 0
+            && let Some(super::memory::Place::Buffer { buffer, .. }) = self.place(address)
+        {
+            self.record_mut(&buffer).coherent = true;
+        }
+    }
+    fn compose(&mut self, i: &Inst, args: &[Val]) -> bool {
+        let out = match i.op {
+            Op::Make => {
+                let mut out = List::new();
+                for &a in args {
+                    out.append(&mut self.leaves(a));
+                }
+                out
+            }
+            Op::Splat => {
+                let one = self.leaves(args[0]);
+                let n = i
+                    .results
+                    .first()
+                    .map_or(0, |r| self.leaf_count(self.b.values[r]));
+                if n > super::emit::MAX_LEAVES {
+                    self.unsupported("values with so many numbers in DXIL");
+                    return true;
+                }
+                one.iter().copied().cycle().take(n as usize).collect()
+            }
+            Op::Field => {
+                let all = self.leaves(args[0]);
+                let (at, n) = self.field_range(args[0], i.data);
+                all.get(at..at + n).unwrap_or(&[]).into()
+            }
+            Op::WithField => {
+                let mut all = self.leaves(args[0]);
+                let (at, _) = self.field_range(args[0], i.data);
+                let part = self.leaves(args[1]);
+                put(&mut all, at, &part);
+                all
+            }
+            Op::Elem => {
+                let all = self.leaves(args[0]);
+                let index = self.index(args[1]);
+                let len = self.length(args[0]);
+                self.choose(args[0].as_value(), &all, len, index)
+            }
+            Op::WithElem => {
+                let mut all = self.leaves(args[0]);
+                let index = self.index(args[1]);
+                let part = self.leaves(args[2]);
+                if let Some(n) = self.out.as_int(index) {
+                    put(&mut all, n as usize * part.len(), &part);
+                } else {
+                    for n in 0..self.length(args[0]) {
+                        let number = self.int(n as u32);
+                        let hit = self.cmp(super::ir::Pred::Eq, index, number);
+                        for (k, &new) in part.iter().enumerate() {
+                            let at = n * part.len() + k;
+                            all[at] = self.select(hit, new, all[at]);
+                        }
+                    }
+                }
+                all
+            }
+            Op::Swizzle => {
+                let all = self.leaves(args[0]);
+                Swizzle(i.data)
+                    .iter()
+                    .filter_map(|c| all.get(c as usize).copied())
+                    .collect()
+            }
+            Op::WithSwizzle => {
+                let mut all = self.leaves(args[0]);
+                let part = self.leaves(args[1]);
+                for (c, v) in Swizzle(i.data).iter().zip(part) {
+                    put(&mut all, c as usize, &[v]);
+                }
+                all
+            }
+            Op::Select => {
+                let conds = self.leaves(args[0]);
+                if self.leaf_count(self.type_id(args[1])) == 0 {
+                    self.unsupported("a choice between addresses in DXIL");
+                    return true;
+                }
+                let (a, b) = (self.leaves(args[1]), self.leaves(args[2]));
+                let mut out = List::new();
+                for (k, (&a, &b)) in a.iter().zip(&b).enumerate() {
+                    let c = conds.get(k).or(conds.first()).copied().unwrap_or(a);
+                    out.push(self.select(c, a, b));
+                }
+                out
+            }
+            _ => return false,
+        };
+        self.give(i, &out);
+        true
+    }
+    /// Where the scalars of a field are among those of the struct.
+    fn field_range(&self, v: Val, field: u32) -> (usize, usize) {
+        let Type::Struct(s) = self.ty(v) else {
+            return (0, 0);
+        };
+        let fields = &self.m.structs[s].fields;
+        let at = fields[..field as usize]
+            .iter()
+            .map(|f| self.leaf_count(f.ty) as usize)
+            .sum();
+        (at, self.leaf_count(fields[field as usize].ty) as usize)
+    }
+    /// How many parts an index can choose from.
+    fn length(&self, v: Val) -> usize {
+        match self.ty(v) {
+            Type::Array { len, .. } => len as usize,
+            Type::Vector(_, n) => n as usize,
+            Type::Matrix { rows, .. } => rows as usize,
+            _ => 1,
+        }
+    }
+    /// The type of the first result.
+    pub fn result_type(&self, i: &Inst) -> Type {
+        i.results
+            .first()
+            .map_or(Type::Void, |r| self.m.ty(self.b.values[r]))
+    }
+    /// The handle of a resource that an instruction works on.
+    pub fn handle_of(&mut self, v: Option<&Val>) -> Option<super::resource::Handle> {
+        if let Some(&v) = v
+            && let Some(&Known::Handle(h)) = self.known(v)
+        {
+            return Some(h);
+        }
+        self.internal(text!("an operand that should be a resource is not one"));
+        None
+    }
+}
+
+/// Replaces scalars from `at` on.
+fn put(all: &mut [Value], at: usize, part: &[Value]) {
+    if let Some(to) = all.get_mut(at..at.saturating_add(part.len())) {
+        to.copy_from_slice(part);
+    }
+}

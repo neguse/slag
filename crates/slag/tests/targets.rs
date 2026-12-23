@@ -4,6 +4,7 @@ mod common;
 
 use common::*;
 use slag::base::List;
+use slag::emit::dxil;
 use slag::emit::spirv::{HeapStride, HeapStrides};
 use slag::ir::{Cap, GlobalId, Lang, Platform, Stage};
 use slag::{
@@ -48,6 +49,10 @@ fn code_of(a: &Answer, target: usize) -> String {
             let options = slag::emit::spirv::TextOptions::default();
             let text = slag::emit::spirv::disassemble(words, options);
             text.unwrap().as_str().into()
+        }
+        Code::Dxil(bytes) => {
+            let module = dxil::read(dxil::container::bitcode(bytes).unwrap()).unwrap();
+            dxil::print(&module).as_str().into()
         }
     });
     texts.collect::<Vec<String>>().join("\n")
@@ -1452,7 +1457,7 @@ fn entry_points_can_be_written_one_by_one() {
     let a = s.compile(&r);
     let has = |target: usize, i: usize| match &a.outputs[target].code[i] {
         Code::Text(t) => [t.contains("void main("), t.contains("void other(")],
-        Code::Spirv(_) => unreachable!(),
+        _ => unreachable!(),
     };
     assert_eq!(a.outputs[0].code.len(), 1);
     assert_eq!(has(0, 0), [true, true]);

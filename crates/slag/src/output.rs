@@ -3,7 +3,7 @@
 use crate::Profile;
 use crate::{Runnable, Status};
 use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
-use slag_emit::{spirv, text};
+use slag_emit::{dxil, spirv, text};
 use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
 use slag_layout::reflect::Reflection;
 use slag_passes::Calls;
@@ -84,6 +84,8 @@ pub enum Lines {
 pub enum Code {
     Spirv(List<u32>),
     Text(Text),
+    /// A container with DXIL, as Direct3D 12 takes it.
+    Dxil(List<u8>),
 }
 
 impl Code {
@@ -92,6 +94,7 @@ impl Code {
         match self {
             Code::Spirv(words) => words.iter().flat_map(|w| w.to_le_bytes()).collect(),
             Code::Text(t) => t.as_str().bytes().collect(),
+            Code::Dxil(bytes) => bytes.clone(),
         }
     }
 }
@@ -203,6 +206,18 @@ pub(crate) fn write(
                 };
                 let words = spirv::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Spirv(words)
+            }
+            Lang::Dxil => {
+                let mut platform = *platform;
+                if target.profile.is_none() || platform.version < (6, 0) {
+                    // Nobody set a limit.
+                    platform.version = (6, dxil::NEWEST);
+                }
+                let options = dxil::Options {
+                    debug: target.lines != Lines::None,
+                };
+                let p = dxil::emit(&module, &platform, entries, &options, names, diags)?;
+                Code::Dxil(p.container)
             }
             _ => {
                 let lines = (target.lines != Lines::None).then_some(sources);

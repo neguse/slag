@@ -2,16 +2,35 @@
 //!
 //! DXIL is LLVM 3.7 bitcode in a container. Everything here is written for the part of LLVM that DXIL allows.
 
+mod arith;
 mod bits;
+mod buffer;
+mod build;
+mod compose;
 pub mod container;
 mod debug;
+mod depend;
+mod emit;
+mod flags;
+mod flow;
 mod hash;
+mod io;
 pub mod ir;
+mod memory;
+mod module;
+mod ops;
+mod parts;
 mod print;
 mod read;
+mod resource;
+mod signature;
 mod table;
+mod texture;
+mod threads;
+mod tidy;
 mod write;
 
+pub use emit::{NEWEST, Options, Program, emit};
 pub use print::print;
 pub use read::{Fault, read};
 pub use write::write;

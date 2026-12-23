@@ -1,0 +1,485 @@
+//! Writes a module of target IR as DXIL.
+//!
+//! DXIL knows no vectors, matrices or structs as values, so every value here is the list of its scalars.
+//! Vectors list their components, matrices their rows, arrays and structs their members.
+
+use super::build::{Build, Common};
+use super::ir::{self as ll, FnId, TyId, Value};
+use super::memory::{Object, Place};
+use super::resource::{Bound, Handle};
+use super::signature::Signature;
+use super::table::stage;
+use super::{module, tidy};
+use slag_base::*;
+use slag_ir::*;
+
+/// The most scalars that one value may have.
+pub const MAX_LEAVES: u64 = 1 << 14;
+/// The newest shader model that is known here.
+pub const NEWEST: u8 = 9;
+
+/// What the host asks for besides the platform.
+#[derive(Clone, Copy, Default)]
+pub struct Options {
+    /// Write names of values and places in the source.
+    pub debug: bool,
+}
+
+/// A finished shader.
+pub struct Program {
+    pub module: ll::Module,
+    /// The container with the bitcode of the module.
+    pub container: List<u8>,
+}
+
+/// What an instruction gave.
+#[derive(Clone, Debug)]
+pub enum Known {
+    /// The place in `Emitter::leaves` where the scalars start.
+    Leaves(u32),
+    Place(Place),
+    Handle(Handle),
+}
+
+pub struct Emitter<'a> {
+    pub m: &'a Module<Target>,
+    pub names: &'a Names,
+    pub options: &'a Options,
+    diags: &'a mut Diags,
+    /// The second number of the shader model that the output has: 6.`minor`.
+    pub minor: u8,
+    /// The lowest number that has everything that was used so far.
+    wants: u8,
+    limit: u8,
+    pub out: ll::Module,
+    pub t: Common,
+    /// The functions of `dx.op`, by their class and the type that they work on.
+    pub ops: Map<(&'static str, TyId), FnId>,
+    /// Those that give the same value wherever they are called.
+    pub repeatable: Set<FnId>,
+    pub entry: &'a EntryPoint,
+    pub func: &'a Func<Target>,
+    pub b: &'a Body<Target>,
+    pub build: Build,
+    pub frames: List<super::flow::Frame>,
+    pub depth: u32,
+    /// The place of the instruction that is being written.
+    pub loc: Loc,
+    known: Map<ValueId, Known>,
+    leaves: List<Value>,
+    shapes: Map<TypeId, List<Scalar>>,
+    /// Memory of the shader itself.
+    pub objects: List<Object>,
+    pub globals: Map<GlobalId, u32>,
+    /// Constants that are indexed by a value.
+    pub tables: Map<List<Value>, u32>,
+    /// Values that were copied to memory because a value indexes them. Only the code after the copy may use it.
+    pub spills: List<(ValueId, u32)>,
+    pub bound: Bound,
+    pub inputs: Signature,
+    pub outputs: Signature,
+    /// Some number has 16 bits.
+    pub native_16: bool,
+    /// Indices that the program marks as different between threads.
+    pub nonuniform: Set<Value>,
+    reported: Set<Text>,
+    failed: bool,
+}
+
+/// Writes a module with the given entry points.
+///
+/// The version of the platform is a limit. The program gets the lowest shader model that has everything it uses.
+/// Reports what cannot be expressed and gives nothing then.
+pub fn emit(
+    m: &Module<Target>,
+    platform: &Platform,
+    entries: &[EntryId],
+    options: &Options,
+    names: &Names,
+    diags: &mut Diags,
+) -> Option<Program> {
+    let [entry] = *entries else {
+        diags.push(Diag::unsupported(
+            Span::NONE,
+            "several entry points in one program of DXIL",
+        ));
+        return None;
+    };
+    let limit = platform.version.1.min(NEWEST);
+    let mut minor = 0;
+    // Some things are written in another way in later shader models, so a program that needs one is written again.
+    // The number only grows, so this ends.
+    loop {
+        let mut e = Emitter::new(m, entry, minor, limit, options, names, &mut *diags);
+        e.run();
+        if e.failed {
+            return None;
+        }
+        if e.wants == minor {
+            return module::finish(e);
+        }
+        minor = e.wants;
+    }
+}
+
+impl<'a> Emitter<'a> {
+    fn new(
+        m: &'a Module<Target>,
+        entry: EntryId,
+        minor: u8,
+        limit: u8,
+        options: &'a Options,
+        names: &'a Names,
+        diags: &'a mut Diags,
+    ) -> Emitter<'a> {
+        let mut out = ll::Module::new();
+        out.triple = "dxil-ms-dx".into();
+        for k in ll::FIXED_KINDS {
+            out.kind(k);
+        }
+        let t = Common::new(&mut out);
+        let entry = &m.entries[entry];
+        let func = &m.funcs[entry.func];
+        let ty = out.add_type(ll::Ty::Func {
+            ret: t.void,
+            params: List::new(),
+            varargs: false,
+        });
+        let ptr = out.ptr(ty, 0);
+        let f = ll::Function::new(names.get(entry.name).into(), ty, ptr);
+        Emitter {
+            m,
+            names,
+            options,
+            diags,
+            minor,
+            wants: minor,
+            limit,
+            out,
+            t,
+            ops: Map::new(),
+            repeatable: Set::new(),
+            entry,
+            func,
+            b: &func.body,
+            build: Build::new(f),
+            frames: List::new(),
+            depth: 0,
+            loc: Loc::NONE,
+            known: Map::new(),
+            leaves: List::new(),
+            shapes: Map::new(),
+            objects: List::new(),
+            globals: Map::new(),
+            tables: Map::new(),
+            spills: List::new(),
+            bound: Bound::default(),
+            inputs: Signature::default(),
+            outputs: Signature::default(),
+            native_16: false,
+            nonuniform: Set::new(),
+            reported: Set::new(),
+            failed: false,
+        }
+    }
+    fn run(&mut self) {
+        if !matches!(
+            self.entry.stage,
+            Stage::Vertex | Stage::Fragment | Stage::Compute
+        ) {
+            self.loc = self.func.span.start;
+            self.unsupported(format_args!("a {} shader in DXIL", self.entry.stage.name()));
+            return;
+        }
+        self.find_resources();
+        self.receive();
+        let result = self.whole_body();
+        self.loc = Loc::NONE;
+        if self.build.block.is_some() {
+            self.send(&result);
+            self.inst(ll::Op::Ret, self.t.void, &[], 0);
+        }
+        if !self.failed {
+            let empty = self.empty_function();
+            let f = core::mem::replace(&mut self.build, Build::new(empty));
+            let mut f = f.finish();
+            self.finish_properties(&mut f);
+            tidy::tidy(&mut f, &mut self.out);
+            self.build.f = f;
+        }
+    }
+    fn empty_function(&self) -> ll::Function {
+        ll::Function::new(Text::new(), self.t.void, self.t.void)
+    }
+
+    // Messages.
+
+    pub fn has_failed(&self) -> bool {
+        self.failed
+    }
+    pub fn span(&self) -> Span {
+        Span::at(self.loc, 1)
+    }
+    pub fn report(&mut self, d: Diag) {
+        self.failed = true;
+        if self.reported.insert(d.message.clone()) {
+            self.diags.push(d);
+        }
+    }
+    pub fn unsupported(&mut self, what: impl core::fmt::Display) {
+        self.report(Diag::unsupported(self.span(), what));
+    }
+    /// The module breaks a promise of [`slag_ir::target`].
+    pub fn internal(&mut self, what: Text) {
+        // Values are missing after an error, and only the error itself helps the user.
+        if !self.failed {
+            let d = Diag::new(Severity::Error, Code::INTERNAL, self.span(), what);
+            self.report(d);
+        }
+    }
+    /// Says that the program uses something that came with shader model 6.`minor`.
+    pub fn need(&mut self, minor: u8, what: &str) {
+        if minor > self.limit {
+            let limit = self.limit;
+            let d = Diag::error(
+                41013,
+                self.span(),
+                text!("{what} needs shader model 6.{minor}, but the target allows only 6.{limit}"),
+            )
+            .help(text!(
+                "compile for the profile `sm_6_{minor}` or a later one"
+            ));
+            self.report(d);
+        }
+        self.wants = self.wants.max(minor);
+    }
+    pub fn stage(&self) -> Stage {
+        self.entry.stage
+    }
+    /// The bit of the stage in the table of operations.
+    pub fn stage_bit(&self) -> u16 {
+        match self.entry.stage {
+            Stage::Vertex => stage::VERTEX,
+            Stage::Fragment => stage::PIXEL,
+            Stage::Compute => stage::COMPUTE,
+            _ => 0,
+        }
+    }
+
+    // Types.
+
+    /// The scalars of which a value consists.
+    pub fn scalars(&mut self, t: TypeId) -> List<Scalar> {
+        if let Some(l) = self.shapes.get(&t) {
+            return l.clone();
+        }
+        let mut out = List::new();
+        if self.leaf_count(t) > MAX_LEAVES {
+            self.unsupported("values with so many numbers in DXIL");
+            return out;
+        }
+        self.add_scalars(t, &mut out);
+        self.shapes.insert(t, out.clone());
+        out
+    }
+    fn add_scalars(&self, t: TypeId, out: &mut List<Scalar>) {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => {
+                for _ in 0..len {
+                    self.add_scalars(elem, out);
+                }
+            }
+            Type::Struct(s) => {
+                for f in &self.m.structs[s].fields {
+                    self.add_scalars(f.ty, out);
+                }
+            }
+            ty => {
+                if let Some(s) = ty.scalar() {
+                    out.resize(out.len() + scalars_of(ty) as usize, s);
+                }
+            }
+        }
+    }
+    /// How many scalars a value has.
+    pub fn leaf_count(&self, t: TypeId) -> u64 {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => self.leaf_count(elem).saturating_mul(len as u64),
+            Type::Struct(s) => self.m.structs[s]
+                .fields
+                .iter()
+                .fold(0, |n: u64, f| n.saturating_add(self.leaf_count(f.ty))),
+            ty => scalars_of(ty) as u64,
+        }
+    }
+    pub fn leaf_types(&mut self, t: TypeId) -> List<TyId> {
+        let scalars = self.scalars(t);
+        scalars.iter().map(|&s| self.t.scalar(s)).collect()
+    }
+    /// The type of an operand. Constants of globals have the type of the address, which has no meaning here.
+    pub fn type_id(&self, v: Val) -> TypeId {
+        match v.operand() {
+            Operand::Value(v) => self.b.values[v],
+            Operand::Const(c) => self.const_type(c),
+        }
+    }
+    pub fn ty(&self, v: Val) -> Type {
+        self.m.ty(self.type_id(v))
+    }
+    pub fn scalar_of(&self, v: Val) -> Option<Scalar> {
+        match v.operand() {
+            Operand::Const(c) => match self.m.consts.get(c) {
+                Const::Scalar(s, _) => Some(*s),
+                _ => self.m.ty(self.const_type(c)).scalar(),
+            },
+            Operand::Value(v) => self.m.ty(self.b.values[v]).scalar(),
+        }
+    }
+    fn const_type(&self, c: ConstId) -> TypeId {
+        let t = match self.m.consts.get(c) {
+            Const::Scalar(s, _) => self.m.types.find(&Type::Scalar(*s)),
+            Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => Some(*t),
+            Const::Calc { ty, .. } => Some(*ty),
+            Const::Global(g) => {
+                let g = &self.m.globals[*g];
+                self.m.types.find(&Type::Ptr {
+                    to: g.ty,
+                    space: g.space,
+                })
+            }
+            Const::String(_) => self.m.types.find(&Type::String),
+        };
+        // Every constant that code uses has a type in the module.
+        t.unwrap_or(TypeId(0))
+    }
+
+    // Values.
+
+    pub fn set_leaves(&mut self, v: ValueId, leaves: &[Value]) {
+        let at = self.leaves.len() as u32;
+        self.leaves.extend_from_slice(leaves);
+        self.known.insert(v, Known::Leaves(at));
+    }
+    pub fn set(&mut self, v: ValueId, k: Known) {
+        self.known.insert(v, k);
+    }
+    pub fn known(&self, v: Val) -> Option<&Known> {
+        match v.operand::<ConstId>() {
+            Operand::Value(v) => self.known.get(&v),
+            Operand::Const(_) => None,
+        }
+    }
+    /// The scalars of an operand.
+    pub fn leaves(&mut self, v: Val) -> List<Value> {
+        match v.operand() {
+            Operand::Const(c) => {
+                let mut out = List::new();
+                self.constant(c, MAX_LEAVES, &mut out);
+                out
+            }
+            Operand::Value(id) => {
+                let n = self.leaf_count(self.b.values[id]) as usize;
+                if let Some(&Known::Leaves(at)) = self.known.get(&id)
+                    && let Some(l) = self.leaves.get(at as usize..at as usize + n)
+                {
+                    return l.into();
+                }
+                self.internal(text!("a value of the type {:?} has no scalars", self.ty(v)));
+                let types = self.leaf_types(self.b.values[id]);
+                types.iter().map(|&t| self.undef(t)).collect()
+            }
+        }
+    }
+    /// The first scalar of an operand.
+    pub fn leaf(&mut self, v: Val) -> Value {
+        let l = self.leaves(v);
+        l.first().copied().unwrap_or(Value::Arg(0))
+    }
+    /// The first scalar of the first operand of an instruction.
+    pub fn first_leaf(&mut self, id: InstId) -> Value {
+        match self.b.args(id).first() {
+            Some(&v) => self.leaf(v),
+            None => Value::Arg(0),
+        }
+    }
+    /// Adds the scalars of a constant to a list.
+    pub fn constant(&mut self, c: ConstId, limit: u64, out: &mut List<Value>) {
+        match self.m.consts.get(c) {
+            Const::Scalar(s, bits) => out.push(self.scalar(*s, *bits)),
+            Const::Composite(_, parts) => {
+                for &p in parts {
+                    if out.len() as u64 > limit {
+                        self.unsupported("constants with so many numbers in DXIL");
+                        return;
+                    }
+                    self.constant(p, limit, out);
+                }
+            }
+            Const::Zero(t) | Const::Undef(t) => {
+                if self.leaf_count(*t).saturating_add(out.len() as u64) > limit {
+                    self.unsupported("constants with so many numbers in DXIL");
+                    return;
+                }
+                let is_undef = matches!(self.m.consts.get(c), Const::Undef(_));
+                let mut scalars = List::new();
+                self.add_scalars(*t, &mut scalars);
+                for s in scalars {
+                    let t = self.t.scalar(s);
+                    out.push(match is_undef {
+                        true => self.undef(t),
+                        false => self.scalar(s, 0),
+                    });
+                }
+            }
+            Const::Calc { .. } => {
+                self.internal(text!(
+                    "a constant that waits for the host is in a module for DXIL"
+                ));
+            }
+            Const::Global(_) | Const::String(_) => {
+                self.internal(text!("an address is used as a number"));
+            }
+        }
+    }
+    /// The results of an instruction, one after the other.
+    pub fn give(&mut self, i: &Inst, leaves: &[Value]) {
+        let mut at = 0;
+        for v in i.results.iter() {
+            let n = self.leaf_count(self.b.values[v]) as usize;
+            let Some(l) = leaves.get(at..at + n) else {
+                self.internal(text!("`{}` gives too few numbers", i.op.name()));
+                return;
+            };
+            self.set_leaves(v, l);
+            at += n;
+        }
+    }
+    /// The scalar type of the first result.
+    pub fn result_scalar(&self, i: &Inst) -> Scalar {
+        i.results
+            .first()
+            .and_then(|v| self.m.ty(self.b.values[v]).scalar())
+            .unwrap_or(Scalar::U32)
+    }
+
+    // Debug information.
+
+    pub fn place_of(&mut self, _: Loc) -> Option<ll::Loc> {
+        None
+    }
+    pub fn add_function(&mut self) -> Option<FnId> {
+        let empty = self.empty_function();
+        let f = core::mem::replace(&mut self.build.f, empty);
+        Some(self.out.funcs.push(f))
+    }
+}
+
+/// The scalars of a scalar, vector or matrix. Other types have none.
+fn scalars_of(t: Type) -> u32 {
+    match t {
+        Type::Scalar(_) => 1,
+        Type::Vector(_, n) => n as u32,
+        Type::Matrix { rows, cols, .. } => rows as u32 * cols as u32,
+        _ => 0,
+    }
+}

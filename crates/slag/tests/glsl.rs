@@ -27,7 +27,7 @@ fn code(file: &str, source: &str, stage: Stage, lang: Lang) -> String {
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
     match &answer.outputs[0].code[0] {
         Code::Text(t) => t.as_str().into(),
-        Code::Spirv(_) => panic!("SPIR-V is not text"),
+        Code::Spirv(_) | Code::Dxil(_) => panic!("the code is not text"),
     }
 }
 

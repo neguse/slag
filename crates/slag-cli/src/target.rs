@@ -52,6 +52,8 @@ pub fn form_of(name: &str) -> Option<(Lang, Form)> {
         "wgsl" => (Lang::Wgsl, Form::Code),
         "glsl" => (Lang::Glsl, Form::Code),
         "hlsl" => (Lang::Hlsl, Form::Code),
+        "dxil" => (Lang::Dxil, Form::Code),
+        "dxil-asm" | "dxil-assembly" => (Lang::Dxil, Form::Assembly),
         _ => return None,
     })
 }
@@ -243,7 +245,7 @@ impl TargetArgs {
         platform.lang = lang;
         // A profile for another family, such as `ps_6_0` for SPIR-V, says nothing about this version.
         platform.version = match self.version {
-            Some((l, v)) if l == lang => v,
+            Some((l, v)) if l == lang || l.is_d3d() && lang.is_d3d() => v,
             _ => newest(lang),
         };
         // A GLSL file has one `main`.
@@ -251,7 +253,7 @@ impl TargetArgs {
         if lang == Lang::Glsl || lang == Lang::Spirv && separate && !self.keep_names {
             t.entry_name = Some(Text::from("main"));
         }
-        if lang != Lang::Spirv {
+        if !matches!(lang, Lang::Spirv | Lang::Dxil) {
             t.lines = self.lines.unwrap_or(Lines::Lines);
         }
         t

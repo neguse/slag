@@ -408,7 +408,7 @@ fn constant(s: &mut State, code: u32, ty: TyId, f: &[u64]) -> Result<Option<Cons
         12 | 20 => {
             let odd = f.len() % 2;
             let mut args = list![];
-            for pair in f[odd..].chunks_exact(2) {
+            for pair in f[odd..].as_chunks::<2>().0 {
                 match known(pair[1])? {
                     Some(v) => args.push(v),
                     None => return Ok(None),
@@ -552,8 +552,8 @@ fn function(r: &mut Reader<'_>, s: &mut State, id: FnId) -> Result<(), Fault> {
                         if code != 11 {
                             continue;
                         }
-                        let own = r.fields.len() % 2 == 0;
-                        for p in r.fields[usize::from(!own)..].chunks_exact(2) {
+                        let own = r.fields.len().is_multiple_of(2);
+                        for p in r.fields[usize::from(!own)..].as_chunks::<2>().0 {
                             let (kind, node) = (p[0] as u32, MdId(p[1] as u32));
                             if own {
                                 f.own.push((kind, node));

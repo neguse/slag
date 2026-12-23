@@ -2,7 +2,7 @@
 
 use super::bits::Writer;
 use super::ir::*;
-use slag_base::{List, Table, list};
+use slag_base::{List, Map, Table, list};
 
 /// Numbers of blocks.
 pub mod block {
@@ -445,16 +445,17 @@ fn write_function(m: &Module, ids: &Ids, f: &Function, w: &mut Writer) {
             w.record(11, &own);
         }
         // Here instructions count from the start of the function, those without a result included.
-        let mut number = 0;
-        for &i in f.blocks.iter().flat_map(|(_, b)| b) {
-            let mut fields = list![number];
-            for (_, k, n) in f.attached.iter().filter(|a| a.0 == i) {
-                fields.extend([u64::from(*k), u64::from(n.0)]);
-            }
-            if fields.len() > 1 {
+        let mut attached: Map<InstId, List<u64>> = Map::new();
+        for &(i, k, n) in &f.attached {
+            let list = attached.get_or_insert_with(i, List::new);
+            list.extend([u64::from(k), u64::from(n.0)]);
+        }
+        for (number, &i) in f.blocks.iter().flat_map(|(_, b)| b).enumerate() {
+            if let Some(list) = attached.get(&i) {
+                let mut fields = list![number as u64];
+                fields.extend_from_slice(list);
                 w.record(11, &fields);
             }
-            number += 1;
         }
         w.exit();
     }
@@ -504,7 +505,7 @@ fn write_inst(m: &Module, f: &Function, l: &Local<'_>, inst: &Inst, w: &mut Writ
         }
         Op::Phi => {
             out.push(ty);
-            for pair in args.chunks_exact(2) {
+            for pair in args.as_chunks::<2>().0 {
                 let back = i64::from(l.now) - i64::from(l.absolute(pair[0]));
                 out.extend([signed(back), u64::from(l.absolute(pair[1]))]);
             }

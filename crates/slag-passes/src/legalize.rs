@@ -68,7 +68,9 @@ pub fn legalize(
     let computing = attributes::users(&m, &order);
     let ordering = interlock::users(&m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
-        m.funcs[f].inline == Inline::Always
+        // A program in DXIL is one function.
+        platform.lang == Lang::Dxil
+            || m.funcs[f].inline == Inline::Always
             || resources::needs_inlining(m, f)
             || strings::has_text(m, f)
             || users[f]

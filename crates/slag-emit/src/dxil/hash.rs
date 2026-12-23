@@ -47,8 +47,8 @@ fn round(state: &mut [u32; 4], block: &[u8; 64]) {
 
 fn bytes(state: [u32; 4]) -> [u8; 16] {
     let mut out = [0; 16];
-    for (o, s) in out.chunks_exact_mut(4).zip(state) {
-        o.copy_from_slice(&s.to_le_bytes());
+    for (o, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
+        *o = s.to_le_bytes();
     }
     out
 }

@@ -12,6 +12,7 @@ mod target;
 use args::{Action, Args, Bad};
 use slag::base::diag::render_rows;
 use slag::base::{Code, Diag, Names, Shared, Sources, Span, Text};
+use slag::emit::dxil;
 use slag::emit::spirv::{TextOptions, disassemble};
 use slag::{Answer, Missing, Runnable, Session, Status, interp, ir};
 use target::Form;
@@ -200,6 +201,14 @@ fn write<'a>(args: &'a Args, answer: &Answer, system: &mut dyn System) -> Result
                 slag::Code::Spirv(words) if t.form == Form::Assembly => {
                     let text = disassemble(words, TextOptions::default());
                     text.unwrap_or_else(|why| why).as_bytes().to_vec()
+                }
+                slag::Code::Dxil(bytes) if t.form == Form::Assembly => {
+                    let bitcode = dxil::container::bitcode(bytes).unwrap_or_default();
+                    let text = match dxil::read(bitcode) {
+                        Ok(module) => dxil::print(&module),
+                        Err(why) => slag::base::text!("{why:?}"),
+                    };
+                    text.as_bytes().to_vec()
                 }
                 _ => code.bytes().to_vec(),
             };
