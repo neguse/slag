@@ -7,11 +7,14 @@ name = "slag"
 version = "0.1.0"
 dependencies = [
  "slag-base",
+ "slag-emit",
  "slag-expand",
  "slag-interp",
  "slag-ir",
+ "slag-layout",
  "slag-library",
  "slag-lower",
+ "slag-passes",
  "slag-sema",
  "slag-syntax",
 ]

@@ -1,0 +1,183 @@
+//! From an expanded program to the code for one target.
+
+use crate::{Runnable, Status};
+use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
+use slag_emit::{spirv, text};
+use slag_ir::{EntryId, Lang, Module, Mono, Platform, Target as Fit};
+use slag_layout::reflect::Reflection;
+
+/// What to make of the program.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Target {
+    /// Nothing. The program is only checked.
+    None,
+    /// The form that the interpreter runs.
+    Interpreter,
+    /// Code in the language of a platform.
+    Code(CodeTarget),
+}
+
+impl Target {
+    /// The name that `slagc -target` has for it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Target::None => "none",
+            Target::Interpreter => "interpreter",
+            Target::Code(t) => t.layout.platform.lang.name(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct CodeTarget {
+    /// The language with its newest version, the layout rules, and how bindings get their numbers.
+    pub layout: slag_layout::Options,
+    /// A code for each entry point, instead of one for all.
+    pub separate: bool,
+    /// Only the reflection is wanted.
+    pub only_layout: bool,
+    pub lines: Lines,
+    /// How the entry points are called in the code. Without it they keep their names, if the language allows them.
+    pub entry_name: Option<Text>,
+}
+
+impl CodeTarget {
+    pub fn new(platform: Platform) -> CodeTarget {
+        CodeTarget {
+            layout: slag_layout::Options::new(platform),
+            separate: false,
+            only_layout: false,
+            lines: Lines::None,
+            entry_name: None,
+        }
+    }
+}
+
+/// How much the code tells about its source.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Lines {
+    #[default]
+    None,
+    /// Files and lines.
+    Lines,
+    /// Also the texts of the files, the functions and the variables, where the language has a form for them.
+    Full,
+}
+
+/// The code for one or all entry points.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Code {
+    Spirv(List<u32>),
+    Text(Text),
+}
+
+impl Code {
+    /// The bytes of a file with this code. SPIR-V has the least significant byte first.
+    pub fn bytes(&self) -> List<u8> {
+        match self {
+            Code::Spirv(words) => words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+            Code::Text(t) => t.as_str().bytes().collect(),
+        }
+    }
+}
+
+/// The parameters of the program and where they are bound.
+#[derive(Clone)]
+pub struct Reflected {
+    pub reflection: Reflection,
+    pub names: Shared<Names>,
+}
+
+impl Reflected {
+    /// The same JSON as that of `slangc -reflection-json`. `None` when it would be larger than hosts can take.
+    pub fn json(&self) -> Option<Text> {
+        slag_layout::json::write(&self.reflection, &self.names, &mut Diags::new())
+    }
+}
+
+/// What came out for one target.
+#[derive(Clone)]
+pub struct Output {
+    pub status: Status,
+    /// For the interpreter.
+    pub program: Option<Runnable>,
+    /// One code for all entry points, or one for each in the order of the request.
+    pub code: List<Code>,
+    pub reflection: Option<Reflected>,
+}
+
+impl Output {
+    pub(crate) fn empty(status: Status) -> Output {
+        Output {
+            status,
+            program: None,
+            code: List::new(),
+            reflection: None,
+        }
+    }
+}
+
+/// Writes the program for one target. The size of what was done is that of the module, which the caller counts.
+///
+/// Gives `None` when the diagnostics say why there is no code.
+pub(crate) fn write(
+    mut module: Module<Mono>,
+    target: &CodeTarget,
+    names: &mut Names,
+    sources: &Sources,
+    diags: &mut Diags,
+) -> Option<(List<Code>, Reflection)> {
+    let before = diags.errors();
+    let platform = &target.layout.platform;
+    let layouts = slag_layout::assign_with(&mut module, &target.layout, names, diags);
+    let mut reflection = Reflection::new(&module, layouts.clone(), names);
+    if diags.errors() > before {
+        return None;
+    }
+    if target.only_layout {
+        return Some((List::new(), reflection));
+    }
+    let mut module = slag_passes::legalize(module, &layouts, platform, names, diags)?;
+    debug_assert_eq!(slag_ir::verify(&module, names), List::new());
+    for (id, e) in module.entries.iter() {
+        reflection.record_uses(id, &module, e.func);
+    }
+    if let Some(name) = &target.entry_name {
+        let name = names.add(name);
+        rename(&mut module, name);
+    }
+    let all: List<EntryId> = module.entries.ids().collect();
+    let groups: List<&[EntryId]> = match target.separate {
+        true => all.chunks(1).collect(),
+        false => List::from([&all[..]]),
+    };
+    let mut out = List::new();
+    for entries in groups {
+        out.push(match platform.lang {
+            Lang::Spirv => {
+                let debug = match target.lines {
+                    Lines::None => spirv::Debug::None,
+                    Lines::Lines => spirv::Debug::Lines(sources),
+                    Lines::Full => spirv::Debug::Full(sources),
+                };
+                let options = spirv::Options { debug };
+                let words = spirv::emit(&module, platform, entries, &options, names, diags)?;
+                Code::Spirv(words)
+            }
+            _ => {
+                let lines = (target.lines != Lines::None).then_some(sources);
+                let options = text::Options { lines };
+                Code::Text(text::emit(
+                    &module, platform, entries, &options, names, diags,
+                )?)
+            }
+        });
+    }
+    (diags.errors() == before).then_some((out, reflection))
+}
+
+fn rename(module: &mut Module<Fit>, name: Name) {
+    for id in module.entries.ids().collect::<List<_>>() {
+        module.entries[id].name = name;
+    }
+}

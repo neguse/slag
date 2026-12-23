@@ -197,6 +197,32 @@ impl Diags {
         self.items.append(&mut other.items);
         other.errors = 0;
     }
+    /// Adds what was found for one target of a request with `count` of them.
+    ///
+    /// What several targets have in common is kept once with all their numbers, and what all have in common without any.
+    pub fn add_for_target(&mut self, found: Diags, target: u32, count: usize) {
+        for mut d in found.items {
+            let old = self.items.iter().position(|o| {
+                d.targets.clone_from(&o.targets);
+                *o == d
+            });
+            let Some(old) = old else {
+                d.targets = match count {
+                    0 | 1 => List::new(),
+                    _ => List::from([target]),
+                };
+                self.push(d);
+                continue;
+            };
+            let targets = &mut self.items[old].targets;
+            if !targets.is_empty() && !targets.contains(&target) {
+                targets.push(target);
+                if targets.len() == count {
+                    targets.clear();
+                }
+            }
+        }
+    }
     /// Forgets everything after the first `len` diagnostics.
     pub fn truncate(&mut self, len: usize) {
         self.items.truncate(len);

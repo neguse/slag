@@ -6,18 +6,22 @@
 #![forbid(unsafe_code)]
 
 mod load;
+mod output;
 mod path;
 
 use load::{Modules, Rules, Store};
-use slag_base::{Code, Diag, Diags, List, Names, Severity, Sources, Stop, Text, text};
+use slag_base::{Diag, Diags, List, Names, Severity, Shared, Sources, Stop, Text, text};
 use slag_expand::{Entry, Expansion, Program};
 use slag_ir::{Major, Module, Mono, Stage};
 use slag_lower::Bodies;
 use slag_sema::{EntryPoint, ModuleId, World};
 
+pub use output::{Code, CodeTarget, Lines, Output, Reflected, Target};
 pub use slag_base as base;
+pub use slag_emit as emit;
 pub use slag_interp as interp;
 pub use slag_ir as ir;
+pub use slag_layout as layout;
 
 /// The language of a source, when it is not the one of its file extension.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -89,15 +93,6 @@ pub struct EntryRequest {
     pub stage: Option<Stage>,
 }
 
-/// What to make of the program.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Target {
-    /// Nothing. The program is only checked.
-    None,
-    /// The form that the interpreter runs.
-    Interpreter,
-}
-
 /// One program and what the host wants to have of it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Request {
@@ -133,7 +128,8 @@ impl WarningRules {
         if *self == WarningRules::default() {
             return all;
         }
-        let listed = |l: &List<u32>, d: &Diag| l.iter().any(|&n| Code::upstream(n) == d.code);
+        let listed =
+            |l: &List<u32>, d: &Diag| l.iter().any(|&n| slag_base::Code::upstream(n) == d.code);
         let mut out = Diags::new();
         for d in all.iter() {
             let mut d = d.clone();
@@ -193,8 +189,8 @@ pub enum Status {
 #[derive(Clone)]
 pub struct Runnable {
     pub module: Module<Mono>,
-    pub names: Names,
-    sources: Sources,
+    pub names: Shared<Names>,
+    sources: Shared<Sources>,
 }
 
 impl Runnable {
@@ -205,15 +201,8 @@ impl Runnable {
             interp::Fault::Diag(found) => found.iter().for_each(|d| diags.push(d.clone())),
             interp::Fault::Stop(_) => {}
         }
-        messages(&diags, &self.sources)
+        messages(&diags, &self.sources, &[])
     }
-}
-
-/// What came out for one target.
-#[derive(Clone)]
-pub struct Output {
-    pub status: Status,
-    pub program: Option<Runnable>,
 }
 
 /// One message about the sources.
@@ -223,6 +212,8 @@ pub struct Message {
     /// The number, such as `E30019`.
     pub code: Text,
     pub text: Text,
+    /// The numbers of the targets for which it holds. Empty when it holds for all, or has nothing to do with targets.
+    pub targets: List<u32>,
     /// For people: the lines of the source with marks.
     pub page: Text,
     /// For programs: a line for each place, with fields that tabs separate.
@@ -260,8 +251,12 @@ struct Job {
     entries: Option<List<EntryPoint>>,
     /// The results so far, in the order of the targets.
     outputs: List<Output>,
-    /// The program for the target after those.
+    /// The program, as long as it is not complete.
     open: Option<Expansion>,
+    /// The complete program, which is the same for all targets. `None` inside when it has mistakes.
+    program: Option<Option<Module<Mono>>>,
+    names: Shared<Names>,
+    sources: Shared<Sources>,
     /// What is wrong with the entry points and the targets. Mistakes in modules stay with the modules, for the next request.
     messages: Diags,
 }
@@ -297,7 +292,7 @@ impl Session {
     }
     /// Messages about the core library itself, which has none unless it is broken.
     pub fn library_messages(&self) -> List<Message> {
-        messages(&self.library.diags, &self.library.sources)
+        messages(&self.library.diags, &self.library.sources, &[])
     }
     /// Gives a source, or replaces the one with the same path.
     ///
@@ -350,6 +345,9 @@ impl Session {
                     entries: None,
                     outputs: List::new(),
                     open: None,
+                    program: None,
+                    names: Shared::default(),
+                    sources: Shared::default(),
                     messages: Diags::new(),
                 }
             }
@@ -375,11 +373,7 @@ impl Session {
                 front.bodies = x.finish().1;
             }
             outputs = job.outputs;
-            let none = Output {
-                status,
-                program: None,
-            };
-            outputs.resize(request.targets.len(), none);
+            outputs.resize(request.targets.len(), Output::empty(status));
         }
         Answer {
             status,
@@ -387,7 +381,7 @@ impl Session {
             files: front.loaded.files(&front.world.sources),
             messages: match is_unfinished {
                 true => List::new(),
-                false => messages(&shown, &front.world.sources),
+                false => messages(&shown, &front.world.sources, &request.targets),
             },
             outputs,
         }
@@ -417,9 +411,16 @@ impl Front {
         if self.shown(job).has_errors() {
             return Ok(());
         }
-        while let Some(&t) = job.request.targets.get(job.outputs.len()) {
-            let output = self.output(job, t)?;
+        while let Some(t) = job.request.targets.get(job.outputs.len()).cloned() {
+            let output = match t {
+                Target::None => Output::empty(Status::Ok),
+                _ => {
+                    self.expand(job)?;
+                    self.output(job, &t)
+                }
+            };
             job.outputs.push(output);
+            self.world.meter.cut()?;
         }
         Ok(())
     }
@@ -507,12 +508,10 @@ impl Front {
         }
         Ok(out)
     }
-    fn output(&mut self, job: &mut Job, target: Target) -> Result<Output, Stop> {
-        if target == Target::None {
-            return Ok(Output {
-                status: Status::Ok,
-                program: None,
-            });
+    /// Makes the program that the entry points reach.
+    fn expand(&mut self, job: &mut Job) -> Result<(), Stop> {
+        if job.program.is_some() {
+            return Ok(());
         }
         let bodies = &mut self.bodies;
         let program = Program {
@@ -542,35 +541,70 @@ impl Front {
         let (module, bodies) = x.finish();
         self.bodies = bodies;
         let mut found = self.new_messages();
-        let failed = found.has_errors();
+        job.program = Some((!found.has_errors()).then_some(module));
         job.messages.append(&mut found);
-        if failed {
-            return Ok(Output {
-                status: Status::Failed,
-                program: None,
+        job.names = Shared::new(self.world.names.clone());
+        job.sources = Shared::new(self.world.sources.clone());
+        Ok(())
+    }
+    fn output(&mut self, job: &mut Job, target: &Target) -> Output {
+        let Some(Some(module)) = &job.program else {
+            return Output::empty(Status::Failed);
+        };
+        let target = match target {
+            Target::Code(t) => t,
+            _ => {
+                let mut out = Output::empty(Status::Ok);
+                out.program = Some(Runnable {
+                    module: module.clone(),
+                    names: job.names.clone(),
+                    sources: job.sources.clone(),
+                });
+                return out;
+            }
+        };
+        let size: usize = module.funcs.iter().map(|(_, f)| f.body.insts.len()).sum();
+        self.world.meter.work(size);
+        let mut names = Names::clone(&job.names);
+        let mut found = Diags::new();
+        let written = output::write(module.clone(), target, &mut names, &job.sources, &mut found);
+        let mut out = Output::empty(match written {
+            Some(_) => Status::Ok,
+            None => Status::Failed,
+        });
+        if let Some((code, reflection)) = written {
+            out.code = code;
+            out.reflection = Some(Reflected {
+                reflection,
+                names: Shared::new(names),
             });
         }
-        Ok(Output {
-            status: Status::Ok,
-            program: Some(Runnable {
-                module,
-                names: self.world.names.clone(),
-                sources: self.world.sources.clone(),
-            }),
-        })
+        let (this, all) = (job.outputs.len() as u32, job.request.targets.iter());
+        let count = all.filter(|t| **t != Target::None).count();
+        job.messages.add_for_target(found, this, count);
+        out
     }
 }
 
-fn messages(diags: &Diags, sources: &Sources) -> List<Message> {
+fn messages(diags: &Diags, sources: &Sources, targets: &[Target]) -> List<Message> {
     let mut out = List::new();
     for d in diags.iter() {
         let (mut rows, mut page) = (Text::new(), Text::new());
         slag_base::diag::render_rows(d, sources, &mut rows);
         slag_base::diag::render_page(d, sources, &mut page);
+        for (i, t) in d.targets.iter().enumerate() {
+            let before = if i == 0 { "note: only for " } else { ", " };
+            page.push_str(before);
+            page.push_str(targets.get(*t as usize).map_or("", Target::name));
+        }
+        if !d.targets.is_empty() {
+            page.push('\n');
+        }
         out.push(Message {
             severity: d.severity,
             code: text!("{}", d.code),
             text: d.message.clone(),
+            targets: d.targets.clone(),
             page,
             rows,
         });
@@ -602,7 +636,7 @@ mod tests {
         }
         let mut all = w.take_settled();
         all.append(&mut w.diags);
-        let found = messages(&all, &w.sources);
+        let found = messages(&all, &w.sources, &[]);
         for m in found.iter() {
             println!("{}", m.page);
         }

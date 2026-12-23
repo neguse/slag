@@ -1,0 +1,234 @@
+//! What a host gets for one or several targets.
+
+mod common;
+
+use common::*;
+use slag::base::List;
+use slag::ir::{GlobalId, Lang, Platform, Stage};
+use slag::{Answer, Code, CodeTarget, EntryRequest, Limits, Request, Status, Target};
+use std::path::Path;
+
+const LANGS: [(Lang, &str); 5] = [
+    (Lang::Spirv, "spvasm"),
+    (Lang::Metal, "metal"),
+    (Lang::Wgsl, "wgsl"),
+    (Lang::Glsl, "glsl"),
+    (Lang::Hlsl, "hlsl"),
+];
+
+fn target(lang: Lang) -> Target {
+    let mut t = CodeTarget::new(Platform::new(lang));
+    // A GLSL file has only one entry point.
+    t.separate = lang == Lang::Glsl;
+    Target::Code(t)
+}
+
+fn request_for(file: &str, entries: &[(&str, Stage)], langs: &[Lang]) -> Request {
+    let mut r = request(file);
+    for &(name, stage) in entries {
+        r.entries.push(EntryRequest {
+            module: 0,
+            name: text(name),
+            stage: Some(stage),
+        });
+    }
+    r.targets = langs.iter().map(|&l| target(l)).collect();
+    r
+}
+
+/// The code as text, one after the other when there are several.
+fn code_of(a: &Answer, target: usize) -> String {
+    let texts = a.outputs[target].code.iter().map(|c| match c {
+        Code::Text(t) => t.as_str().to_string(),
+        Code::Spirv(words) => {
+            let options = slag::emit::spirv::TextOptions::default();
+            let text = slag::emit::spirv::disassemble(words, options);
+            text.unwrap().as_str().into()
+        }
+    });
+    texts.collect::<Vec<String>>().join("\n")
+}
+
+/// Compares the code for all targets with the files next to the shader.
+///
+/// The files are what every machine has to produce, byte for byte.
+/// `SLAG_BLESS=1` writes them anew.
+/// `tools/validate.py` lets the validators of the platforms judge the code for the same shaders, so run it after that.
+fn check(name: &str, entries: &[(&str, Stage)]) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/targets");
+    let source = std::fs::read_to_string(folder.join(name).with_extension("slang")).unwrap();
+    let request = request_for("main.slang", entries, &LANGS.map(|l| l.0));
+    let answer = session(&[("main.slang", &source)]).compile(&request);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    let mut wrong = Vec::new();
+    for (i, (_, ending)) in LANGS.iter().enumerate() {
+        let now = code_of(&answer, i);
+        let path = folder.join(name).with_extension(ending);
+        if std::env::var_os("SLAG_BLESS").is_some() {
+            std::fs::write(&path, &now).unwrap();
+        }
+        if std::fs::read_to_string(&path).unwrap_or_default() != now {
+            wrong.push(path);
+        }
+    }
+    assert!(wrong.is_empty(), "these files differ: {wrong:#?}");
+}
+
+#[test]
+fn surface() {
+    check(
+        "surface",
+        &[
+            ("vertex_main", Stage::Vertex),
+            ("fragment_main", Stage::Fragment),
+        ],
+    );
+}
+
+#[test]
+fn particles() {
+    check("particles", &[("step_main", Stage::Compute)]);
+}
+
+#[test]
+fn the_reflection_tells_where_each_target_binds_the_parameters() {
+    let source = include_str!("targets/surface.slang");
+    let langs = [Lang::Spirv, Lang::Metal, Lang::Hlsl];
+    let entries = [("fragment_main", Stage::Fragment)];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &entries, &langs));
+    let places = |target: usize| -> Vec<String> {
+        let r = a.outputs[target].reflection.as_ref().unwrap();
+        let of = &r.reflection;
+        let one = |&p: &GlobalId| {
+            let b = &of.layouts.binding(p, &[])[0];
+            let name = r.names.get(of.globals[p].name.unwrap());
+            format!("{name} {:?} {}", b.class, b.index)
+        };
+        of.params.iter().map(one).collect()
+    };
+    assert_eq!(
+        places(0),
+        [
+            "Frame Descriptor 0",
+            "albedo Descriptor 1",
+            "linear_sampler Descriptor 2"
+        ]
+    );
+    assert_eq!(
+        places(1),
+        [
+            "Frame MetalBuffer 0",
+            "albedo MetalTexture 0",
+            "linear_sampler MetalSampler 0"
+        ]
+    );
+    assert_eq!(
+        places(2),
+        [
+            "Frame ConstantRegister 0",
+            "albedo ResourceRegister 0",
+            "linear_sampler SamplerRegister 0"
+        ]
+    );
+}
+
+const DOUBLE: &str = "RWStructuredBuffer<double> b;\n[numthreads(1, 1, 1)] void main() { b[0] *= 2; }\n[numthreads(1, 1, 1)] void other() { b[1] = 0; }";
+
+#[test]
+fn a_target_that_fails_does_not_hide_the_others() {
+    let main = [("main", Stage::Compute)];
+    let mut s = session(&[("m.slang", DOUBLE)]);
+    let a = s.compile(&request_for(
+        "m.slang",
+        &main,
+        &[Lang::Metal, Lang::Spirv, Lang::Wgsl],
+    ));
+    assert_eq!(a.status, Status::Failed);
+    let each: Vec<_> = a.outputs.iter().map(|o| (o.status, o.code.len())).collect();
+    assert_eq!(
+        each,
+        [(Status::Failed, 0), (Status::Ok, 1), (Status::Failed, 0)]
+    );
+    let targets: Vec<&[u32]> = a.messages.iter().map(|m| &m.targets[..]).collect();
+    assert_eq!(targets, [&[0][..], &[2]], "{}", pages(&a));
+    assert!(a.messages[0].page.contains("only for metal"));
+}
+
+#[test]
+fn what_holds_for_all_targets_is_said_once() {
+    let source =
+        "[numthreads(1, 1, 1)] void main() { int a[3]; a[0] = 1; printf(\"%d\", a[0] / 0); }";
+    let main = [("main", Stage::Compute)];
+    let langs = [Lang::Metal, Lang::Wgsl];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &langs));
+    for m in a.messages.iter() {
+        assert!(m.targets.is_empty(), "{}", m.page);
+    }
+}
+
+#[test]
+fn entry_points_can_be_written_one_by_one() {
+    let entries = [("main", Stage::Compute), ("other", Stage::Compute)];
+    let mut s = session(&[("m.slang", DOUBLE)]);
+    let mut r = request_for("m.slang", &entries, &[Lang::Hlsl, Lang::Hlsl]);
+    let Target::Code(t) = &mut r.targets[1] else {
+        unreachable!()
+    };
+    t.separate = true;
+    let a = s.compile(&r);
+    let has = |target: usize, i: usize| match &a.outputs[target].code[i] {
+        Code::Text(t) => [t.contains("void main("), t.contains("void other(")],
+        Code::Spirv(_) => unreachable!(),
+    };
+    assert_eq!(a.outputs[0].code.len(), 1);
+    assert_eq!(has(0, 0), [true, true]);
+    assert_eq!([has(1, 0), has(1, 1)], [[true, false], [false, true]]);
+}
+
+#[test]
+fn a_target_in_small_pieces_gives_the_same_code() {
+    let source = include_str!("targets/particles.slang");
+    let langs = [Lang::Spirv, Lang::Metal, Lang::Wgsl];
+    let request = request_for("m.slang", &[("step_main", Stage::Compute)], &langs);
+    let whole = session(&[("m.slang", source)]).compile(&request);
+    let mut pieces = request.clone();
+    pieces.limits = Limits {
+        work_per_call: Some(100),
+        ..Limits::default()
+    };
+    let mut s = session(&[("m.slang", source)]);
+    let mut calls = 0;
+    let last = loop {
+        let a = s.compile(&pieces);
+        calls += 1;
+        assert!(calls < 10_000, "the request does not come to an end");
+        if a.status != Status::Paused {
+            break a;
+        }
+    };
+    let code =
+        |a: &Answer| -> Vec<List<Code>> { a.outputs.iter().map(|o| o.code.clone()).collect() };
+    assert!(calls > 1);
+    assert_eq!(code(&last), code(&whole));
+}
+
+#[test]
+fn the_same_request_gives_the_same_bytes_after_others() {
+    let surface = include_str!("targets/surface.slang");
+    let files = [("m.slang", surface), ("d.slang", DOUBLE)];
+    let request = request_for(
+        "m.slang",
+        &[("fragment_main", Stage::Fragment)],
+        &[Lang::Spirv],
+    );
+    let other = request_for("d.slang", &[("main", Stage::Compute)], &[Lang::Spirv]);
+    let fresh = session(&files).compile(&request);
+    let mut used = session(&files);
+    used.compile(&other);
+    used.compile(&request);
+    used.compile(&other);
+    assert_eq!(
+        used.compile(&request).outputs[0].code,
+        fresh.outputs[0].code
+    );
+}
