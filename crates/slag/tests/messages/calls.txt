@@ -103,11 +103,11 @@ note: candidate: func get() -> int
   |                                                            ---
   |
 
-error[E39999]: 'larger' cannot be called with (Plain, Plain)
-  --> calls.slang:23:5
+error[E38029]: 'Plain' does not conform to 'IComparable', which the generic parameter asks for
+  --> calls.slang:20:5
    |
-23 |     larger(a, b);
-   |     ^^^^^^ 'Plain' does not conform to 'IComparable'
+20 |     larger(a, b);
+   |     ^^^^^^
    |
 note: candidate: func larger<T>(T, T) -> T
  --> calls.slang:6:3

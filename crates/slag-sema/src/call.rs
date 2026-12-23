@@ -66,6 +66,11 @@ struct Attempt {
 }
 
 impl World {
+    /// An operator of the library stands for one function per type, so naming the one that is written there would mislead.
+    fn is_operator(&self, s: Sym) -> bool {
+        let name = self.name(self.syms[s].name);
+        !name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+    }
     /// A number with which the library orders functions that fit equally well.
     fn overload_rank(&self, s: Sym) -> i64 {
         let d = &self.syms[s];
@@ -368,10 +373,18 @@ impl Fx<'_> {
                     Some(t) => self.wrong_components(t, args, span)?,
                     None => None,
                 };
+                let most = tried.iter().map(|a| a.stage).max();
+                let mut first = tried.iter().filter(|a| Some(a.stage) == most);
+                let only = first.next().filter(|a| {
+                    a.stage > Stage::Arity && !self.w.is_operator(a.cand.sym)
+                });
+                let only = only.filter(|_| first.next().is_none()).cloned();
                 if let Some(d) = wrong {
                     self.report(d);
                 } else if best.is_none() && tried.iter().any(|a| a.stage == Stage::Fits) {
                     self.report_ambiguous(&tried, args, span, name)?;
+                } else if let Some(a) = only {
+                    self.report_one(&a, args, span, name)?;
                 } else {
                     self.report_none(&tried, args, span, name)?;
                 }
@@ -983,6 +996,10 @@ impl Fx<'_> {
                 self.not_static(s, t, span);
                 return Ok(());
             }
+            Problem::Unsolved(Unsolved::Proof(t, i)) => {
+                let why = self.explain_proof(t, i);
+                Diag::error(38029, name, why)
+            }
             Problem::Unsolved(e) => {
                 let g = self.w.generics(s)?;
                 let why = self.explain(g, e);
@@ -1045,6 +1062,10 @@ impl Fx<'_> {
         let d = match a.problem {
             Problem::NotAPlace(_) => d,
             Problem::GenericCount { .. } => d.token(self.token_of(name)),
+            // The arguments that the program wrote are looked at before the call.
+            Problem::Unsolved(Unsolved::Proof(..)) if !a.cand.given.is_empty() => {
+                d.token(self.w.sources.first_word(name))
+            }
             _ => d.token(self.token_of(span)),
         };
         self.report(d.note_code(40011, at, text!("candidate: {sig}")));
@@ -1086,6 +1107,7 @@ impl Fx<'_> {
         order.sort_by(|&x, &y| tried[y].stage.cmp(&tried[x].stage).then(x.cmp(&y)));
         for &i in order.iter().take(LISTED) {
             let a = &tried[i];
+            let mut proof = None;
             let sig = self.w.signature(a.cand.sym, a.cand.outer)?;
             let why = match a.problem {
                 Problem::Argument { index, wanted } => text!(
@@ -1094,6 +1116,10 @@ impl Fx<'_> {
                     self.show(self.ty(args[index])),
                     self.show(wanted)
                 ),
+                Problem::Unsolved(Unsolved::Proof(t, i)) => {
+                    proof = Some(self.explain_proof(t, i));
+                    Text::new()
+                }
                 Problem::Unsolved(e) => {
                     let g = self.w.generics(a.cand.sym)?;
                     text!(": {}", self.explain(g, e))
@@ -1110,15 +1136,24 @@ impl Fx<'_> {
                 self.w.syms[a.cand.sym].span,
                 text!("candidate: {sig}{why}"),
             );
+            if let Some(why) = proof {
+                d = d.note_code(40022, self.token_of(span), why);
+            }
         }
         if order.len() > LISTED {
-            d = d.help(text!(
-                "{} more candidates are not shown",
-                order.len() - LISTED
-            ));
+            let left = order.len() - LISTED;
+            d = d.note_code(
+                40015,
+                self.token_of(span),
+                text!("{left} more candidates are not shown"),
+            );
         }
         self.report(d);
         Ok(())
+    }
+    fn explain_proof(&self, t: TermId, interface: TermId) -> Text {
+        let (t, i) = (self.show(t), self.show(interface));
+        text!("'{t}' does not conform to '{i}', which the generic parameter asks for")
     }
     fn report_ambiguous(
         &mut self,

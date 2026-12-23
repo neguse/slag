@@ -17,8 +17,10 @@ error[E39999]: no '+' takes arguments of type (T, T)
 7 | T sum<T>(T a, T b) { return a + b; }
   |                             ^^^^^
   |
-note: candidate: func +<T>(T, T) -> T: 'T' does not conform to 'IArithmetic'
-note: candidate: func +<T, TInt, A, S, L>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>: 'T' does not conform to '__BuiltinIntegerType'
+note: candidate: func +<T>(T, T) -> T
+note: 'T' does not conform to 'IArithmetic', which the generic parameter asks for
+note: candidate: func +<T, TInt, A, S, L>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
+note: 'T' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
 
 error[E39999]: 'first' cannot be called with (Whole, int)
   --> constraints.slang:11:5
@@ -33,11 +35,11 @@ note: candidate: func first<T, U>(T, U) -> int
   |     -----
   |
 
-error[E39999]: 'second' cannot be called with (Whole, float)
+error[E38029]: 'float' does not conform to 'INumber', which the generic parameter asks for
   --> constraints.slang:12:5
    |
 12 |     second(w, 2.0);
-   |     ^^^^^^ 'float' does not conform to 'INumber'
+   |     ^^^^^^
    |
 note: candidate: func second<T, U>(T, U) -> int
  --> constraints.slang:6:5

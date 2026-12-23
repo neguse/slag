@@ -345,7 +345,11 @@ pub fn render_page(d: &Diag, sources: &Sources, out: &mut Text) {
     for n in &d.notes {
         let _ = writeln!(out, "note: {}", n.message);
         let mut blocks = List::new();
-        add_mark(&mut blocks, sources, n.span, "", false);
+        // The lines of the primary place are above already.
+        let shown = d.span();
+        if n.span.start < shown.start || n.span.end > shown.end {
+            add_mark(&mut blocks, sources, n.span, "", false);
+        }
         for b in blocks.iter().filter(|b| !sources.get(b.source).is_library) {
             draw(b, sources, out);
         }

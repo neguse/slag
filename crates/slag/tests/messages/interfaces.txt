@@ -108,11 +108,11 @@ error[E30813]: an extension can add interfaces, but 'Base' is none
    |                    ^^^^
    |
 
-error[E39999]: 'use' cannot be called with (Base)
+error[E38029]: 'Base' does not conform to 'IShape', which the generic parameter asks for
   --> interfaces.slang:20:5
    |
 20 |     use(b);
-   |     ^^^ 'Base' does not conform to 'IShape'
+   |     ^^^
    |
 note: candidate: func use<T>(T) -> void
   --> interfaces.slang:16:6
@@ -121,11 +121,11 @@ note: candidate: func use<T>(T) -> void
    |      ---
    |
 
-error[E39999]: 'use' cannot be called with (int)
+error[E38029]: 'int' does not conform to 'IShape', which the generic parameter asks for
   --> interfaces.slang:21:5
    |
 21 |     use<int>(1);
-   |     ^^^^^^^^ 'int' does not conform to 'IShape'
+   |     ^^^^^^^^
    |
 note: candidate: func use<T>(T) -> void
   --> interfaces.slang:16:6
