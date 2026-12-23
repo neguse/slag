@@ -1,0 +1,205 @@
+error[E30201]: 'plain' already has a body
+ --> repeats.slang:4:5
+  |
+4 | int plain(int b) { return b + 1; }
+  |     ^^^^^
+  |
+note: the first body is here
+ --> repeats.slang:3:5
+  |
+3 | int plain(int a) { return a; }
+  |     -----
+  |
+help: remove one of them, or give the functions different parameters
+
+error[E30202]: 'changed' returns 'float' here, but it was declared with 'int'
+ --> repeats.slang:6:7
+  |
+6 | float changed(int a) { return a; }
+  |       ^^^^^^^
+  |
+note: 'changed' was declared here
+ --> repeats.slang:5:5
+  |
+5 | int changed(int a);
+  |     -------
+  |
+
+error[E30201]: 'both' already has a body
+ --> repeats.slang:8:6
+  |
+8 | void both(inout int a) { a = 2; }
+  |      ^^^^
+  |
+note: the first body is here
+ --> repeats.slang:7:6
+  |
+7 | void both(out int a) { a = 1; }
+  |      ----
+  |
+help: remove one of them, or give the functions different parameters
+
+error[E30200]: 'x' is already declared in this scope
+ --> repeats.slang:9:28
+  |
+9 | struct Pair { int x; float x; }
+  |                            ^
+  |
+note: 'x' was declared here
+ --> repeats.slang:9:19
+  |
+9 | struct Pair { int x; float x; }
+  |                   -
+  |
+
+error[E30200]: 'Pair' is already declared in this scope
+  --> repeats.slang:10:8
+   |
+10 | struct Pair { int y; }
+   |        ^^^^
+   |
+note: 'Pair' was declared here
+ --> repeats.slang:9:8
+  |
+9 | struct Pair { int x; float x; }
+  |        ----
+  |
+
+error[E30200]: 'Word' is already declared in this scope
+  --> repeats.slang:12:14
+   |
+12 | typedef uint Word;
+   |              ^^^^
+   |
+note: 'Word' was declared here
+  --> repeats.slang:11:13
+   |
+11 | typedef int Word;
+   |             ----
+   |
+
+error[E30200]: 'Red' is already declared in this scope
+  --> repeats.slang:13:26
+   |
+13 | enum Color { Red, Green, Red }
+   |                          ^^^
+   |
+note: 'Red' was declared here
+  --> repeats.slang:13:14
+   |
+13 | enum Color { Red, Green, Red }
+   |              ---
+   |
+
+error[E30200]: 'count' is already declared in this scope
+  --> repeats.slang:15:14
+   |
+15 | static float count;
+   |              ^^^^^
+   |
+note: 'count' was declared here
+  --> repeats.slang:14:12
+   |
+14 | static int count;
+   |            -----
+   |
+
+error[E30200]: 'same' is already declared in this scope
+  --> repeats.slang:17:6
+   |
+17 | void same() {}
+   |      ^^^^
+   |
+note: 'same' was declared here
+  --> repeats.slang:16:5
+   |
+16 | int same;
+   |     ----
+   |
+
+error[E30200]: 'a' is already declared in this scope
+  --> repeats.slang:18:25
+   |
+18 | void twice(int a, float a) {}
+   |                         ^
+   |
+note: 'a' was declared here
+  --> repeats.slang:18:16
+   |
+18 | void twice(int a, float a) {}
+   |                -
+   |
+
+error[E30200]: 'T' is already declared in this scope
+  --> repeats.slang:19:15
+   |
+19 | T most<T, let T : int>(T a) { return a; }
+   |               ^
+   |
+note: 'T' was declared here
+  --> repeats.slang:19:8
+   |
+19 | T most<T, let T : int>(T a) { return a; }
+   |        -
+   |
+
+warning[E30204]: 'size' is already declared in this scope
+  --> repeats.slang:23:24
+   |
+23 | cbuffer Settings { int size; }
+   |                        ^^^^
+   |
+note: 'size' was declared here
+  --> repeats.slang:22:18
+   |
+22 | static const int size = 1;
+   |                  ----
+   |
+
+warning[E30204]: 'first' is already declared in this scope
+  --> repeats.slang:25:5
+   |
+25 | let first = 2;
+   |     ^^^^^
+   |
+note: 'first' was declared here
+  --> repeats.slang:24:18
+   |
+24 | static const int first = 1;
+   |                  -----
+   |
+
+warning[E30203]: the case 'Mode' has the name of its enum
+  --> repeats.slang:26:28
+   |
+26 | [UnscopedEnum] enum Mode { Mode, Other }
+   |                            ^^^^
+   |
+help: the name means the enum or the case, depending on where it stands. Another name is clearer
+
+error[E30200]: 'a' is already declared in this scope
+  --> repeats.slang:31:9
+   |
+31 |     int a = 2;
+   |         ^
+   |
+note: 'a' was declared here
+  --> repeats.slang:30:9
+   |
+30 |     int a = 1;
+   |         -
+   |
+
+warning[E30204]: 'b' is already declared in this scope
+  --> repeats.slang:33:9
+   |
+33 |     let b = 2;
+   |         ^
+   |
+note: 'b' was declared here
+  --> repeats.slang:32:9
+   |
+32 |     let b = 1;
+   |         -
+   |
+

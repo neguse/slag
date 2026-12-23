@@ -2,6 +2,7 @@
 
 use crate::check::{Entry, Fx, Jump};
 use crate::convert::Site;
+use crate::repeat::{Repeat, conflict, infers_type};
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, text};
@@ -475,8 +476,13 @@ impl Fx<'_> {
                 Ok(self.step(Step::Expr(n)))
             }
             Stmt::Decl(decls) => {
+                let starts_loop = core::mem::take(&mut self.starts_loop);
                 let mut out = List::new();
                 for d in List::from(self.ast.members(decls)) {
+                    // In HLSL every variable of a loop hides those before it, even one of the same statement.
+                    if starts_loop && self.is_hlsl() {
+                        self.block_start = self.names.len();
+                    }
                     if let Some(s) = self.local_decl(d)? {
                         out.push(s);
                     }
@@ -506,10 +512,12 @@ impl Fx<'_> {
             } => {
                 let names = self.names.len();
                 self.block_start = names;
+                self.starts_loop = true;
                 let init = match init {
                     Some(i) => Some(self.stmt(i)?),
                     None => None,
                 };
+                self.starts_loop = false;
                 let cond = match cond {
                     Some(c) => Some(self.condition(c)?),
                     None => None,
@@ -792,9 +800,16 @@ impl Fx<'_> {
         let result = self.result;
         let value = match e {
             Some(e) => {
-                let n = self.value(e)?;
+                let mut n = self.value(e)?;
+                if self.w.kind(self.scope) == Kind::Ctor && self.ty(n) != TermId::VOID {
+                    // A constructor that returns a value makes it the new object.
+                    let place = self.this_node(span)?;
+                    let ty = self.ty(place);
+                    let value = self.convert(n, ty, Site::Implicit)?;
+                    n = self.node(NodeKind::Assign { place, value }, TermId::VOID, span);
+                }
                 if result == TermId::VOID && self.ty(n) == TermId::VOID {
-                    // `return f();` in a function without a result.
+                    // Such as `return f();` in a function without a result.
                     let s = self.step(Step::Expr(n));
                     let r = self.step(Step::Return(None));
                     return Ok(self.sequence(&[s, r]));
@@ -992,7 +1007,7 @@ impl Fx<'_> {
     }
     fn declare_inside(&mut self, d: DeclId) -> Res<Option<Sym>> {
         let decl = self.ast.decls[d];
-        self.conflict(decl.name, decl.name_span);
+        self.conflict(d);
         // Everything else is a declaration like outside, only that its name ends with the block.
         let unit = match self.body_unit {
             Some(u) => u,
@@ -1022,9 +1037,12 @@ impl Fx<'_> {
         Ok(Some(s))
     }
     /// Reports a second declaration of a name in the same block.
-    fn conflict(&mut self, name: Name, span: Span) {
+    fn conflict(&mut self, d: DeclId) {
+        let decl = self.ast.decls[d];
+        let (name, span) = (decl.name, decl.name_span);
         let old = self.names[self.block_start.min(self.names.len())..]
             .iter()
+            .rev()
             .find(|(n, _)| *n == name)
             .map(|&(_, e)| e);
         let at = match old {
@@ -1033,14 +1051,11 @@ impl Fx<'_> {
             _ => return,
         };
         let name = text!("{}", self.w.name(name));
-        self.report(
-            Diag::error(
-                30200,
-                span,
-                text!("'{name}' is already declared in this block"),
-            )
-            .note(at, text!("the first '{name}' is declared here")),
-        );
+        let how = match decl.kind {
+            DeclKind::Var | DeclKind::Let if infers_type(&self.ast, d) => Repeat::Warning,
+            _ => Repeat::Error,
+        };
+        self.report(conflict(&name, span, at, how));
     }
     fn local_var(&mut self, d: DeclId) -> Res<Option<StepId>> {
         let decl = self.ast.decls[d];
@@ -1082,7 +1097,7 @@ impl Fx<'_> {
         } else {
             init = self.implicit_value(ty, decl.name_span)?;
         }
-        self.conflict(decl.name, decl.name_span);
+        self.conflict(d);
         let constant = ast.has(d, Word::Const) || ast.has(d, Word::ConstExpr);
         let place = if constant || decl.kind == DeclKind::Let {
             Place::Fixed

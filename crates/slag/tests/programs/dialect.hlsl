@@ -19,4 +19,7 @@ void main()
     if (const float half_of = 0.5) printf("%g\n", half_of);
     if (static int kept = 0) printf("kept\n"); else { kept++; printf("%d\n", kept); }
     printf("%d %d\n", counted(), counted());
+    // The last variable of a loop counts, even when one with its name stands before it in the same statement.
+    for (int k = 0, k = 2; k < 4; ++k) sum += k;
+    printf("%d %d\n", k, sum);
 }

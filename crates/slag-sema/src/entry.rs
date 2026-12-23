@@ -193,7 +193,7 @@ impl World {
                     let Some(stage) = self.stage_of(s).or_else(|| self.implied_stage(s)) else {
                         continue;
                     };
-                    let func = self.self_ref(s)?;
+                    let func = self.entry_ref(s)?;
                     let e = EntryPoint { func, stage };
                     self.check_entry(e)?;
                     out.push(e);

@@ -499,22 +499,10 @@ impl Fx<'_> {
                 let quiet = core::mem::replace(&mut self.quiet, true);
                 let n = self.expr(e)?;
                 self.quiet = quiet;
-                let NodeKind::List(items) = self.t.nodes[n].kind else {
-                    return Ok(ty);
-                };
-                let args = List::from(self.t.args(items));
-                let (mut at, mut count) = (0, 0);
-                let quiet = core::mem::replace(&mut self.quiet, true);
-                while at < args.len() {
-                    let before = at;
-                    self.read_value(elem, &args, &mut at, Span::NONE)?;
-                    if at == before {
-                        break;
-                    }
-                    count += 1;
+                match self.t.nodes[n].kind {
+                    NodeKind::List(items) => self.count_elements(elem, items)?,
+                    _ => return Ok(ty),
                 }
-                self.quiet = quiet;
-                count
             }
             _ => {
                 let quiet = core::mem::replace(&mut self.quiet, true);
@@ -526,7 +514,22 @@ impl Fx<'_> {
                 });
             }
         };
-        let n = self.w.terms.value(TermId::scalar(Scalar::I32), n);
         Ok(self.w.array(elem, n))
+    }
+    /// How many elements of a type a list makes.
+    pub(crate) fn count_elements(&mut self, elem: TermId, items: Range<RefId>) -> Res<TermId> {
+        let args = List::from(self.t.args(items));
+        let (mut at, mut count) = (0, 0);
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        while at < args.len() {
+            let before = at;
+            self.read_value(elem, &args, &mut at, Span::NONE)?;
+            if at == before {
+                break;
+            }
+            count += 1;
+        }
+        self.quiet = quiet;
+        Ok(self.w.terms.value(TermId::scalar(Scalar::I32), count))
     }
 }

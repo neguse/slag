@@ -176,6 +176,8 @@ pub enum ParamKind {
     Value,
     TypePack,
     ValuePack,
+    /// The length of an array that a function takes without saying how long it is. Every call finds it, and no program can write it.
+    Length,
     /// The type that conforms to the interface around the declaration.
     This,
     /// A proof that `subject` conforms to `ty`.
@@ -368,6 +370,8 @@ pub struct World {
     pub(crate) answers: Map<(TermId, Sym), Fact<TermId>>,
     /// Functions that the checker makes to fulfil a requirement.
     pub(crate) made: Map<Sym, Made>,
+    /// The first declaration of every function whose name occurs more than once in its scope.
+    pub(crate) firsts: Map<Sym, Sym>,
     /// The functions of [`World::value_function`], by owner and parameter.
     pub(crate) value_functions: Map<(Sym, u32), Sym>,
     /// The extensions by the declaration that they extend. [`Sym::NONE`] has those that extend a parameter.
@@ -496,6 +500,7 @@ impl World {
             canons: Map::new(),
             answers: Map::new(),
             made: Map::new(),
+            firsts: Map::new(),
             value_functions: Map::new(),
             extensions: Map::new(),
             new_extensions: List::new(),

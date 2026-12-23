@@ -80,13 +80,13 @@ error[E30106]: a value is needed here, but 'Light' is a type
    |
 help: 'Light(...)' makes a value of this type
 
-error[E30200]: 'a' is already declared in this block
+error[E30200]: 'a' is already declared in this scope
   --> names.slang:16:9
    |
 16 |     int a = 2;
    |         ^
    |
-note: the first 'a' is declared here
+note: 'a' was declared here
   --> names.slang:15:9
    |
 15 |     int a = 1;

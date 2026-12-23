@@ -87,6 +87,31 @@ impl Replace<'_> {
             }
         }
     }
+    /// Converts every element of an array.
+    pub(crate) fn cast_array(&mut self, c: &mut Copying<'_>, v: Val, to: TypeId) -> Val {
+        let from = self.val_type(c, v);
+        let types = &self.x.module.types;
+        let (Type::Array { elem, len, .. }, Type::Array { elem: old, .. }) =
+            (types.get(to), types.get(from))
+        else {
+            return c.out.val(Op::Cast, 0, &[v], to);
+        };
+        if len as usize > MAX_LEAVES {
+            self.x.unsupported(
+                self.w,
+                text!("the conversion of an array of {len} elements"),
+            );
+            return Val::constant(self.x.module.consts.add(Const::Undef(to)));
+        }
+        let mut parts = List::new();
+        for i in 0..len {
+            let k = Const::Scalar(Scalar::U32, i as u64);
+            let k = Val::constant(self.x.module.consts.add(k));
+            let one = c.out.val(Op::Elem, 0, &[v, k], old);
+            parts.push(self.cast_array(c, one, elem));
+        }
+        c.out.val(Op::Make, 0, &parts, to)
+    }
     /// The size and the alignment of a type. `None` for one whose bits are not known.
     fn extent(&mut self, t: TypeId) -> Option<(u64, u64)> {
         let repeated = |(size, align): (u64, u64), n: u64| {

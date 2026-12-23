@@ -5,7 +5,7 @@ use crate::world::*;
 use slag_base::{List, Map, Name, Span, Stop, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
 use slag_syntax::{
-    Ast, BinaryOp, Decl, DeclKind, Expr, ExprId, ModKind, Modifier, WhereKind, Word,
+    Ast, BinaryOp, Decl, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, WhereKind, Word,
 };
 
 /// How deep questions may be nested. Every level takes a few kilobytes of the stack, and the stacks of threads on phones are small.
@@ -134,7 +134,9 @@ impl World {
         // The conditions after an associated type are those of the interface.
         let plain = matches!(data.kind, Kind::Base | Kind::Constraint | Kind::Assoc)
             || data.flags & flag::MADE != 0
-            || decl.generics.is_empty() && decl.wheres.is_empty();
+            || decl.generics.is_empty()
+                && decl.wheres.is_empty()
+                && self.open_arrays(s, &ast)?.is_empty();
         if plain {
             self.generics.insert(s, Some(outer));
             return Ok(outer);
@@ -144,6 +146,45 @@ impl World {
             self.generics.insert(s, None);
         }
         r
+    }
+    /// The parameters of a function that are arrays without a length, such as `int a[]`.
+    ///
+    /// They have to be found before any type can be read, because their lengths are among the parameters that types refer to.
+    fn open_arrays(&mut self, s: Sym, ast: &Ast) -> Res<List<DeclId>> {
+        let mut out = List::new();
+        let data = self.syms[s];
+        if !matches!(data.kind, Kind::Func | Kind::Ctor) {
+            return Ok(out);
+        }
+        let decl = ast.decls[data.decl];
+        for &p in ast.members(decl.params) {
+            let is_open = match ast.decls[p].ty.map(|e| ast.exprs[e]) {
+                Some(Expr::Index { args, .. }) => args.is_empty(),
+                // Another name for such a type. Those of the library say it directly.
+                Some(Expr::Name(n)) if data.flags & flag::LIBRARY == 0 => {
+                    let own = ast.members(decl.generics);
+                    !own.iter().any(|&g| ast.decls[g].name == n)
+                        && self.names_open_array(data.parent, n)?
+                }
+                _ => false,
+            };
+            if is_open {
+                out.push(p);
+            }
+        }
+        Ok(out)
+    }
+    fn names_open_array(&mut self, mut scope: Sym, name: Name) -> Res<bool> {
+        while !scope.is_none() {
+            if let &[s] = self.declared(scope, name) {
+                return Ok(self.kind(s) == Kind::Alias && {
+                    let t = self.type_of(s)?;
+                    self.is_unsized_array(t)
+                });
+            }
+            scope = self.syms[scope].parent;
+        }
+        Ok(false)
     }
     fn read_generics(&mut self, s: Sym, outer: GenericsId, ast: &Ast) -> Res<GenericsId> {
         let decl = ast.decls[self.syms[s].decl];
@@ -169,6 +210,17 @@ impl World {
             });
         }
         g.own = g.params.len() as u32 - start;
+        for p in self.open_arrays(s, ast)? {
+            g.params.push(GenericParam {
+                kind: ParamKind::Length,
+                name: Name::NONE,
+                subject: TermId::ERROR,
+                ty: TermId::scalar(Scalar::I32),
+                // An array of resources may have no end.
+                default: Some(TermId::UNSIZED),
+                span: ast.decls[p].name_span,
+            });
+        }
         // The number of proofs has to be known before the first constraint is read, because a constraint may name the declaration itself.
         // A value stands here for the expression that has to be read later.
         let mut todo: List<(usize, ExprId, Option<ExprId>)> = List::new();
@@ -337,6 +389,19 @@ impl World {
         let n = self.generics_len(s)?;
         let args = self.terms.identity(n);
         Ok(self.terms.add(Term::Ref { sym: s, args }))
+    }
+
+    /// A function as an entry point. Nobody calls it, so its arrays without a length stay without one.
+    pub(crate) fn entry_ref(&mut self, s: Sym) -> Res<TermId> {
+        let g = self.generics(s)?;
+        let args: List<TermId> = (0..)
+            .zip(self.generics_table[g].params.iter())
+            .map(|(i, p)| match p.kind {
+                ParamKind::Length => TermId::UNSIZED,
+                _ => self.terms.param(i),
+            })
+            .collect();
+        Ok(self.terms.reference(s, &args))
     }
 
     // Types.
@@ -816,6 +881,7 @@ impl World {
                 Some(e) => {
                     let t = Fx::for_decl(self, s)?.value_type(e)?;
                     let t = self.with_modifiers(t, &ast, p);
+                    let t = self.name_length(s, t, d.name_span)?;
                     self.spread(s, t)?
                 }
                 None => TermId::ERROR,
@@ -853,6 +919,24 @@ impl World {
         Ok(sig)
     }
 
+    /// The type of a parameter that is an array without a length, with the generic parameter that stands for the length.
+    fn name_length(&mut self, s: Sym, ty: TermId, at: Span) -> Res<TermId> {
+        let Some((elem, TermId::UNSIZED)) = self.as_array(ty) else {
+            return Ok(ty);
+        };
+        let g = self.generics(s)?;
+        let found = self.generics_table[g]
+            .params
+            .iter()
+            .position(|p| p.kind == ParamKind::Length && p.span == at);
+        Ok(match found {
+            Some(i) => {
+                let n = self.terms.param(i as u32);
+                self.array(elem, n)
+            }
+            None => ty,
+        })
+    }
     /// A parameter whose type is a pack takes one argument for each type in it, as if `expand each` stood there.
     fn spread(&mut self, s: Sym, ty: TermId) -> Res<TermId> {
         let Term::Param(i) = self.terms.get(ty) else {

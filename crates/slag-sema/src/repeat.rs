@@ -1,0 +1,248 @@
+//! Names that are declared more than once in one scope.
+//!
+//! Functions may share a name when their parameters differ. A function may also be announced before it is defined. All declarations with the same parameters are one function then, and the first of them stands for it in calls, so that its default arguments are the ones that count.
+
+use crate::world::*;
+use slag_base::{Diag, List, Span, text};
+use slag_ir::{Pass, Sym};
+use slag_syntax::{Ast, DeclId, Expr};
+
+/// What a name that is declared again means for the program.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Repeat {
+    Error,
+    /// Upstream has accepted this for a long time, so it only warns.
+    Warning,
+}
+
+/// Whether the type of a variable comes from its initial value, in whole or in part.
+pub(crate) fn infers_type(ast: &Ast, d: DeclId) -> bool {
+    let d = &ast.decls[d];
+    match d.ty.map(|e| ast.exprs[e]) {
+        None | Some(Expr::InferredType) => true,
+        Some(Expr::Index { args, .. }) => args.is_empty() && d.init.is_some(),
+        _ => false,
+    }
+}
+
+/// The message about a name that something else in the scope has already.
+pub(crate) fn conflict(name: &str, span: Span, before: Span, how: Repeat) -> Diag {
+    let what = text!("'{name}' is already declared in this scope");
+    let d = match how {
+        Repeat::Error => Diag::error(30200, span, what),
+        Repeat::Warning => Diag::warning(30204, span, what),
+    };
+    d.note(before, text!("'{name}' was declared here"))
+}
+
+impl World {
+    /// The first declaration of a function, which stands for all others with the same parameters.
+    pub(crate) fn first_of(&mut self, s: Sym) -> Res<Sym> {
+        let d = self.syms[s];
+        if d.kind != Kind::Func || d.flags & (flag::LIBRARY | flag::MADE) != 0 {
+            return Ok(s);
+        }
+        let all = self.named_in(d.parent, d.name);
+        if all.len() < 2 {
+            return Ok(s);
+        }
+        if let Some(&first) = self.firsts.get(&s) {
+            return Ok(first);
+        }
+        let mut first = s;
+        for t in List::from(all).into_iter().take_while(|&t| t != s) {
+            if self.is_same_function(t, s)? {
+                first = t;
+                break;
+            }
+        }
+        self.firsts.insert(s, first);
+        Ok(first)
+    }
+    /// The declaration of a function that has the body.
+    pub fn definition_of(&mut self, s: Sym) -> Res<Sym> {
+        let d = self.syms[s];
+        if d.kind != Kind::Func || self.decl(s).body.is_some() {
+            return Ok(s);
+        }
+        let first = self.first_of(s)?;
+        for t in List::from(self.named_in(d.parent, d.name)) {
+            if self.kind(t) == Kind::Func
+                && self.decl(t).body.is_some()
+                && self.first_of(t)? == first
+            {
+                return Ok(t);
+            }
+        }
+        Ok(s)
+    }
+    /// Whether two functions with one name in one scope cannot be told apart by a call.
+    fn is_same_function(&mut self, old: Sym, new: Sym) -> Res<bool> {
+        if self.kind(old) != Kind::Func || self.kind(new) != Kind::Func {
+            return Ok(false);
+        }
+        let fixity = flag::PREFIX | flag::POSTFIX;
+        if self.syms[old].flags & fixity != self.syms[new].flags & fixity
+            || self.has(old, flag::EXTERN) && self.has(new, flag::EXPORT)
+        {
+            return Ok(false);
+        }
+        let (g, h) = (self.generics(old)?, self.generics(new)?);
+        if g != h {
+            let (g, h) = (&self.generics_table[g], &self.generics_table[h]);
+            // The parameters of both have the same numbers, so their terms can be compared as they are.
+            let same = |(p, q): (&GenericParam, &GenericParam)| {
+                p.kind == q.kind
+                    && self.same_type(p.subject, q.subject)
+                    && self.same_type(p.ty, q.ty)
+            };
+            if g.outer != h.outer
+                || g.own != h.own
+                || g.params.len() != h.params.len()
+                || !g.params.iter().zip(h.params.iter()).all(same)
+            {
+                return Ok(false);
+            }
+        }
+        let (a, b) = (self.sig(old)?, self.sig(new)?);
+        let (a, b) = (&self.sig_table[a].params, &self.sig_table[b].params);
+        // No call can choose between `out` and `inout`.
+        let pass = |p: Pass| if p == Pass::Out { Pass::InOut } else { p };
+        Ok(a.len() == b.len()
+            && a.iter()
+                .zip(b.iter())
+                .all(|(p, q)| pass(p.pass) == pass(q.pass) && self.same_type(p.ty, q.ty)))
+    }
+
+    /// Reports a declaration whose name another one in the same scope has already.
+    pub(crate) fn check_name(&mut self, s: Sym) -> Res<()> {
+        let d = self.syms[s];
+        let is_named = d.kind.is_type()
+            || matches!(d.kind, Kind::Func | Kind::Case | Kind::Global | Kind::Field);
+        if !is_named || d.name.is_none() || d.flags & (flag::LIBRARY | flag::MADE) != 0 {
+            return Ok(());
+        }
+        let own = List::from(self.named_in(d.parent, d.name));
+        let before = own.iter().position(|&t| t == s).unwrap_or(0);
+        // What is only visible here, such as a member of a `cbuffer`, is compared with the nearest declaration instead.
+        let direct = |w: &World, t: Sym| w.syms[t].parent == d.parent || w.kind(t) == Kind::Case;
+        let mut is_new = true;
+        for &t in own[..before].iter().rev() {
+            if !direct(self, t) {
+                continue;
+            }
+            is_new = false;
+            let ast = self.ast_of(s);
+            let is_var = matches!(d.kind, Kind::Global | Kind::Field);
+            let how = match is_var && infers_type(&ast, d.decl) {
+                true => Repeat::Warning,
+                false => Repeat::Error,
+            };
+            if self.compare_names(t, s, how)? {
+                break;
+            }
+        }
+        if is_new && let Some(&t) = own[..before].last() {
+            self.compare_names(t, s, Repeat::Warning)?;
+        }
+        // The cases of some enums and the members of buffers are also visible outside of them.
+        let around = self.syms[d.parent].parent;
+        let is_case = d.kind == Kind::Case;
+        if is_case && self.is_unscoped(d.parent)
+            || d.kind == Kind::Field && self.kind(d.parent) == Kind::Block
+        {
+            if before > 0 {
+                return Ok(());
+            }
+            let all = List::from(self.named_in(around, d.name));
+            let at = all.iter().position(|&t| t == s).unwrap_or(0);
+            let beside = |&&t: &&Sym| self.syms[t].parent == around || self.kind(t) == Kind::Case;
+            let near = all[..at].iter().rev().find(beside).filter(|_| is_case);
+            if let Some(&t) = near.or(all[..at].last()) {
+                if t == d.parent {
+                    let name = text!("{}", self.name(d.name));
+                    let what = text!("the case '{name}' has the name of its enum");
+                    self.diags.push(Diag::warning(30203, d.span, what).help(
+                        "the name means the enum or the case, depending on where it stands. Another name is clearer",
+                    ));
+                } else {
+                    self.compare_names(t, s, Repeat::Warning)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Reports parameters and generic parameters of one declaration that share a name.
+    pub(crate) fn check_param_names(&mut self, s: Sym) {
+        let d = self.syms[s];
+        if d.flags & (flag::LIBRARY | flag::MADE) != 0 {
+            return;
+        }
+        let ast = self.ast_of(s);
+        let decl = ast.decls[d.decl];
+        for list in [decl.generics, decl.params] {
+            let all = ast.members(list);
+            for (i, &p) in all.iter().enumerate() {
+                let p = &ast.decls[p];
+                let old = all[..i]
+                    .iter()
+                    .rev()
+                    .find(|&&q| ast.decls[q].name == p.name);
+                if let (false, Some(&q)) = (p.name.is_none(), old) {
+                    let name = text!("{}", self.name(p.name));
+                    let before = ast.decls[q].name_span;
+                    self.diags
+                        .push(conflict(&name, p.name_span, before, Repeat::Error));
+                }
+            }
+        }
+    }
+    /// Reports what is wrong with two declarations of one name. Returns whether earlier ones do not have to be compared any more.
+    fn compare_names(&mut self, old: Sym, new: Sym, how: Repeat) -> Res<bool> {
+        let name = text!("{}", self.sym_name(new));
+        let (before, span) = (self.syms[old].span, self.syms[new].span);
+        if self.kind(old) != Kind::Func || self.kind(new) != Kind::Func {
+            self.diags.push(conflict(&name, span, before, how));
+            return Ok(true);
+        }
+        if !self.is_same_function(old, new)? {
+            return Ok(false);
+        }
+        let (a, b) = (self.sig(old)?, self.sig(new)?);
+        let (a, b) = (self.sig_table[a].result, self.sig_table[b].result);
+        if !self.same_type(a, b) {
+            let (a, b) = (self.show(a), self.show(b));
+            let d = Diag::error(
+                30202,
+                span,
+                text!("'{name}' returns '{b}' here, but it was declared with '{a}'"),
+            );
+            self.diags
+                .push(d.note(before, text!("'{name}' was declared here")));
+            return Ok(true);
+        }
+        if self.decl(new).body.is_none() {
+            return Ok(true);
+        }
+        let first = self.first_of(new)?;
+        let parent = self.syms[new].parent;
+        for t in List::from(self.named_in(parent, self.syms[new].name)) {
+            if t == new {
+                break;
+            }
+            if self.kind(t) == Kind::Func
+                && self.decl(t).body.is_some()
+                && self.first_of(t)? == first
+            {
+                let d = Diag::error(30201, span, text!("'{name}' already has a body"));
+                let at = self.syms[t].span;
+                self.diags.push(
+                    d.note_code(30201, at, text!("the first body is here"))
+                        .help("remove one of them, or give the functions different parameters"),
+                );
+                break;
+            }
+        }
+        Ok(true)
+    }
+}

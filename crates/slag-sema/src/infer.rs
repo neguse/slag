@@ -11,6 +11,9 @@ use slag_ir::{Calc, ListId, Scalar, Term, TermId};
 /// The cost of an optional constraint that does not hold, so that another function whose constraints all hold goes first.
 const UNFULFILLED: u32 = 150;
 
+/// The cost of passing an array whose length is known where any length is accepted.
+const LENGTH: u32 = 30;
+
 #[derive(Clone, Copy, Debug)]
 struct Found {
     term: TermId,
@@ -77,6 +80,18 @@ impl Infer {
             fixed: true,
             weak: false,
         });
+    }
+    /// The parameter that stands for the length of an array of any length.
+    pub fn length_of(&self, w: &World, p: TermId) -> Option<usize> {
+        let (_, n) = w.as_array(p)?;
+        let Term::Param(i) = w.terms.get(n) else {
+            return None;
+        };
+        let params = &w.generics_table[self.generics].params;
+        let is_length = params
+            .get(i as usize)
+            .is_some_and(|p| p.kind == ParamKind::Length);
+        is_length.then_some(i as usize)
     }
     fn ready(&self, w: &World, t: TermId) -> bool {
         !w.terms.any_param(t, &mut |n| {
@@ -444,6 +459,14 @@ impl Infer {
             }
         }
         self.cost += self.cost_of_free_types(w);
+        for (p, f) in w.generics_table[self.generics]
+            .params
+            .iter()
+            .zip(&self.found)
+        {
+            let is_known = f.is_some_and(|f| f.term != TermId::UNSIZED);
+            self.cost += LENGTH * (p.kind == ParamKind::Length && is_known) as u32;
+        }
         let args: List<TermId> = self
             .found
             .iter()

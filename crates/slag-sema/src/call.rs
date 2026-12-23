@@ -335,9 +335,18 @@ impl Fx<'_> {
         span: Span,
         name: Span,
     ) -> Res<NodeId> {
-        let cands = self.visible(cands, name)?;
+        let mut cands = self.visible(cands, name)?;
         if cands.is_empty() {
             return Ok(self.error_node(span));
+        }
+        if cands.len() > 1 {
+            // What announces a function again is not another function.
+            let all = core::mem::take(&mut cands);
+            for c in all {
+                if self.w.first_of(c.sym)? == c.sym {
+                    cands.push(c);
+                }
+            }
         }
         let mut tried = self.attempt_all(&cands, args)?;
         match self.best(&mut tried)? {
@@ -560,6 +569,23 @@ impl Fx<'_> {
             };
             rest = after;
             let t = self.arg_type(n);
+            if let Some(i) = infer.length_of(self.w, p.ty) {
+                // The length counts even when the elements have to be converted.
+                let n = match (self.w.as_array(t), self.t.nodes[n].kind) {
+                    (Some((_, n)), _) => Some(n),
+                    (None, NodeKind::List(items)) => {
+                        let elem = self.w.as_array(p.ty).map_or(TermId::ERROR, |(e, _)| e);
+                        match infer.preview(self.w, elem)? {
+                            Some(elem) => Some(self.count_elements(elem, items)?),
+                            None => None,
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(n) = n {
+                    infer.give(i, n);
+                }
+            }
             if matches!(
                 t,
                 TermId::INIT_LIST | TermId::NONE | TermId::NULL | TermId::OVERLOAD

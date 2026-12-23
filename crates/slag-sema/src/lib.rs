@@ -20,6 +20,7 @@ mod library;
 mod modifiers;
 mod ops;
 mod query;
+mod repeat;
 mod show;
 mod size;
 mod stmt;

@@ -53,6 +53,8 @@ pub struct Fx<'w> {
     /// Where the names of the innermost block start in `names`.
     pub(crate) block_start: usize,
     pub(crate) in_defer: bool,
+    /// The next declaration is that of a `for`.
+    pub(crate) starts_loop: bool,
     /// The unit for declarations inside the body, once there is one.
     pub(crate) body_unit: Option<UnitId>,
 }
@@ -80,6 +82,7 @@ impl<'w> Fx<'w> {
             statement: Loc::NONE,
             block_start: 0,
             in_defer: false,
+            starts_loop: false,
             body_unit: None,
         })
     }
@@ -110,6 +113,7 @@ impl<'w> Fx<'w> {
             statement: Loc::NONE,
             block_start: 0,
             in_defer: false,
+            starts_loop: false,
             body_unit: None,
         }
     }

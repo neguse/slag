@@ -24,6 +24,8 @@ impl World {
         let ast = self.units[unit].ast.clone();
         self.check_modifiers(unit, &ast, d);
         self.generics(s)?;
+        self.check_param_names(s);
+        self.check_name(s)?;
         if matches!(
             self.kind(s),
             Kind::Struct | Kind::Enum | Kind::Extension | Kind::Interface

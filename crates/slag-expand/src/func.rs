@@ -349,6 +349,11 @@ impl Edit<Generic, Mono> for Replace<'_> {
                     self.instead(c, id, Val::constant(zero));
                     return true;
                 }
+                if let Type::Array { .. } = self.x.module.types.get(to) {
+                    let v = self.cast_array(c, args[0], to);
+                    self.instead(c, id, v);
+                    return true;
+                }
                 self.emit(c, id, &args, to);
             }
             // The constant of an interface may be a variable for one type and a number for another.

@@ -333,14 +333,6 @@ impl Fx<'_> {
                 cost,
             )));
         }
-        // An array with a known length may be passed where any length is accepted.
-        if site == Site::Argument
-            && let (Some((a, _)), Some((b, TermId::UNSIZED))) =
-                (self.w.as_array(from), self.w.as_array(to))
-            && self.w.same_type(a, b)
-        {
-            return retype(self, 30);
-        }
         if from == TermId::NULL && self.w.pointee(to).is_some() {
             return Ok(Some((self.node(NodeKind::Zero, to, span), 150)));
         }
@@ -410,10 +402,7 @@ impl Fx<'_> {
                 )));
             }
         }
-        if let (Some([a, b, c, _]), Some([e, f, g, _])) =
-            (self.w.as_matrix(from), self.w.as_matrix(to))
-            && (a, b, c) == (e, f, g)
-        {
+        if self.differs_in_layout(from, to) {
             return retype(self, 5);
         }
         if let Term::Dyn(interface) = self.w.terms.get(to)
@@ -550,6 +539,17 @@ impl Fx<'_> {
         self.placed(NodeKind::Cast(n), to, node.span, Place::Value)
     }
 
+    /// Whether two types are the same matrix, or arrays of it with the same length, stored in another order.
+    fn differs_in_layout(&self, a: TermId, b: TermId) -> bool {
+        if let (Some((a, n)), Some((b, m))) = (self.w.as_array(a), self.w.as_array(b)) {
+            return n == m && self.w.terms.as_int(n).is_some() && self.differs_in_layout(a, b);
+        }
+        match (self.w.as_matrix(a), self.w.as_matrix(b)) {
+            (Some([a, b, c, _]), Some([e, f, g, _])) => (a, b, c) == (e, f, g),
+            _ => false,
+        }
+    }
+
     /// Conversions that a constructor of the target type declares.
     fn convert_by_constructor(
         &mut self,
@@ -615,6 +615,10 @@ impl Fx<'_> {
     pub(crate) fn cast(&mut self, to: TermId, n: NodeId, span: slag_base::Span) -> Res<NodeId> {
         if to.is_error() || self.is_error(n) {
             return Ok(self.error_node(span));
+        }
+        if to == TermId::VOID {
+            // The value is not needed, only what happens while it is calculated.
+            return Ok(self.node(NodeKind::Cast(n), to, span));
         }
         // `(Struct)0` sets every field to zero.
         if self.t.nodes[n].literal

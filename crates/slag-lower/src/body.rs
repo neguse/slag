@@ -112,6 +112,8 @@ struct Lower<'a> {
 
 /// Turns the body of a function into generic IR. `None` when it has none.
 pub fn lower_function(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
+    // Calls name the first declaration, and the body may be at another one.
+    let s = w.definition_of(s)?;
     let errors = w.diags.errors();
     let Some(checked) = w.check_body(s)? else {
         return Ok(None);
@@ -405,7 +407,10 @@ impl Lower<'_> {
             }
             NodeKind::Cast(a) => {
                 let v = self.value(a)?;
-                self.b.val(Op::Cast, 0, &[v], ty)
+                match ty {
+                    TermId::VOID => Val::constant(ty),
+                    _ => self.b.val(Op::Cast, 0, &[v], ty),
+                }
             }
             NodeKind::Splat(a) => {
                 let v = self.value(a)?;
