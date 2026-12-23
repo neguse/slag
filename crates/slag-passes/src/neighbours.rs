@@ -80,12 +80,16 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
                 None => Some(1),
             },
         });
-        if platform.lang == Lang::Hlsl {
-            // HLSL has no word for it and decides like this itself.
+        if platform.lang.is_d3d() {
+            // Direct3D has no word for it and decides like this itself.
             if looks.at_slopes && e.setup.fours.is_some_and(|f| f != natural) {
-                let what = "this order of the threads for derivatives in HLSL";
+                let what = "this order of the threads for derivatives in Direct3D";
                 diags.push(Diag::unsupported(place, what));
+                continue;
             }
+        }
+        // What HLSL says goes to a compiler that checks the numbers itself.
+        if platform.lang == Lang::Hlsl {
             continue;
         }
         // Metal has no rule for the size of a group that samples textures.

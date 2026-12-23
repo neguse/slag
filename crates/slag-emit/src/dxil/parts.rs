@@ -185,9 +185,13 @@ impl Emitter<'_> {
             _ => {}
         }
         out.extend_from_slice(&own);
-        // Any number of threads in a wave is fine.
-        word(&mut out, 0);
-        word(&mut out, u32::MAX);
+        // The fewest and the most lanes that a wave may have.
+        let (fewest, most) = match self.entry.setup.lanes {
+            0 => (0, u32::MAX),
+            n => (n, n),
+        };
+        word(&mut out, fewest);
+        word(&mut out, most);
         out.extend_from_slice(&[shader_kind(stage) as u8, uses_view as u8, 0, 0]);
         out.extend_from_slice(&[
             self.inputs.elements.len() as u8,

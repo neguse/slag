@@ -23,8 +23,6 @@ pub const NEWEST: u8 = 9;
 pub struct Options {
     /// Write names of values and places in the source.
     pub debug: bool,
-    /// The output has at least shader model 6.`oldest`, also when the program needs less.
-    pub oldest: u8,
 }
 
 /// A finished shader.
@@ -98,7 +96,7 @@ pub struct Emitter<'a> {
 
 /// Writes a module with the given entry points.
 ///
-/// The version of the platform is a limit. The program gets the lowest shader model that has everything it uses.
+/// The version of the platform is a limit. Without one the program gets the lowest shader model that has everything it uses.
 /// Reports what cannot be expressed and gives nothing then.
 pub fn emit(
     m: &Module<Target>,
@@ -125,8 +123,7 @@ pub fn emit(
         }
     }
     let m = whole.as_ref().unwrap_or(m);
-    let limit = platform.version.1.min(NEWEST);
-    let mut minor = options.oldest.min(limit);
+    let (mut minor, limit) = models(platform);
     // Some things are written in another way in later shader models, so a program that needs one is written again.
     // The number only grows, so this ends.
     loop {
@@ -139,6 +136,19 @@ pub fn emit(
             return module::finish(e);
         }
         minor = e.wants;
+    }
+}
+
+/// The first and the last shader model that the program may have, as 6.x.
+///
+/// A program has at least the one that the host chose, because the runtime treats some of them in another way.
+fn models(platform: &Platform) -> (u8, u8) {
+    let newest = (0..=NEWEST).rev().find(|&x| platform.allows((6, x)));
+    match newest {
+        // Without a choice the numbers of the version are zero.
+        Some(newest) => (platform.version.1.min(newest), newest),
+        // DXIL begins with 6.0, so a profile from before cannot be a limit.
+        None => (0, NEWEST),
     }
 }
 
@@ -234,6 +244,10 @@ impl<'a> Emitter<'a> {
             self.loc = self.func.span.start;
             self.unsupported("groups of threads whose size is a specialization constant in DXIL");
             return;
+        }
+        if self.entry.setup.lanes != 0 {
+            self.loc = self.func.span.start;
+            self.need(6, "a number of lanes for each wave");
         }
         self.find_resources();
         self.receive();

@@ -143,7 +143,9 @@ impl Platform {
         let version = match lang {
             Lang::Spirv => (1, 5),
             Lang::Glsl => (4, 50),
-            Lang::Hlsl | Lang::Dxil => (6, 0),
+            Lang::Hlsl => (6, 0),
+            // Each program says itself what it needs.
+            Lang::Dxil => (0, 0),
             Lang::Metal => (2, 4),
             Lang::Wgsl | Lang::Interp => (1, 0),
         };

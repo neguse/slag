@@ -257,3 +257,33 @@ fn what_direct3d_does_not_allow_is_reported() {
     let ordered = "RasterizerOrderedStructuredBuffer<uint> b;\n[numthreads(1, 1, 1)] void main() { b[0] = 1; }";
     assert_eq!(refused(ordered, Stage::Compute), limit(1));
 }
+
+#[test]
+fn a_shader_says_how_many_lanes_its_waves_have() {
+    let source = "
+RWStructuredBuffer<uint> output;
+[WaveSize(32)]
+[numthreads(64, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) { output[id.x] = WaveActiveSum(id.x); }
+";
+    let lanes = |minor| {
+        let (text, _) = accepted(source, Stage::Compute, minor);
+        let properties = text.lines().find(|l| l.contains(", i32 4, !")).unwrap();
+        let mut parts = properties.trim_end_matches('}').rsplit(", ");
+        let node = format!("{} = ", parts.next().unwrap());
+        let tag = parts.next().unwrap().to_string();
+        let node = text.lines().find_map(|l| l.strip_prefix(&node)).unwrap();
+        (model(&text).to_string(), tag, node.to_string())
+    };
+    let wanted = |minor, tag: &str, node: &str| {
+        let model = format!("!{{!\"cs\", i32 6, i32 {minor}}}");
+        (model, tag.to_string(), node.to_string())
+    };
+    assert_eq!(lanes(None), wanted(6, "i32 11", "!{i32 32}"));
+    assert_eq!(
+        lanes(Some(8)),
+        wanted(8, "i32 23", "!{i32 32, i32 0, i32 0}")
+    );
+    let old = compile(source, Stage::Compute, Some(5));
+    assert_eq!(old.messages[0].code.to_string(), "E41013");
+}

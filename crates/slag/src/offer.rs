@@ -138,7 +138,7 @@ impl CodeTarget {
     ///
     /// A profile for another language does not, although it also stands for features of this one: `sm_6_0` is what many command lines have for SPIR-V.
     /// With `strictly`, it counts as well.
-    pub(crate) fn is_limited(&self, strictly: bool) -> bool {
+    fn is_limited(&self, strictly: bool) -> bool {
         let lang = self.layout.platform.lang;
         let own = Need::of_lang(lang);
         let says = |c: Cap| match c.language() {

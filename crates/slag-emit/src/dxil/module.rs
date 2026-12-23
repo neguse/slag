@@ -173,6 +173,8 @@ impl Emitter<'_> {
     fn entry_node(&mut self, f: Value, resources: Option<MdId>, needs: &Needs) -> MdId {
         const FLAGS: u32 = 0;
         const THREADS: u32 = 4;
+        const LANES: u32 = 11;
+        const LANES_FROM_TO: u32 = 23;
         let (inputs, outputs) = (
             self.signature_metadata(false),
             self.signature_metadata(true),
@@ -192,6 +194,18 @@ impl Emitter<'_> {
             let size = self.group_size();
             let size = size.iter().map(|&n| Some(self.out.md_int(32, n))).collect();
             more.push(Some(self.out.md_node(size)));
+            let lanes = self.entry.setup.lanes;
+            if lanes != 0 {
+                // Shader model 6.8 has a range with a favourite, in which zeros stand for a single number.
+                let (tag, numbers): (u32, &[u32]) = match self.minor {
+                    8.. => (LANES_FROM_TO, &[lanes, 0, 0]),
+                    _ => (LANES, &[lanes]),
+                };
+                more.push(Some(self.out.md_int(32, tag)));
+                let numbers = numbers.iter().map(|&n| Some(self.out.md_int(32, n)));
+                let numbers = numbers.collect();
+                more.push(Some(self.out.md_node(numbers)));
+            }
         }
         let more = if more.is_empty() {
             None

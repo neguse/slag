@@ -147,7 +147,8 @@ fn random_shaders_compute_the_same_in_dxil() {
             ..Default::default()
         };
         let platform = Platform {
-            version: (6, dxil::NEWEST),
+            // Resources are used in another way from 6.6 on, and buffers from 6.2 on.
+            version: [(0, 0), (6, 2), (6, 3), (6, 6)][seed as usize / 6 % 4],
             ..Platform::new(Lang::Dxil)
         };
         let mut names = Names::new();
@@ -182,11 +183,7 @@ fn random_shaders_compute_the_same_in_dxil() {
         }
         let wanted = bound.written();
         let entries: Vec<EntryId> = new.entries.ids().collect();
-        let options = dxil::Options {
-            debug: false,
-            // Resources are used in another way from 6.6 on, and buffers from 6.2 on.
-            oldest: [0, 2, 3, 6][seed as usize / 6 % 4],
-        };
+        let options = dxil::Options { debug: false };
         let made = dxil::emit(
             &new,
             &platform,

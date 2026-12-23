@@ -208,18 +208,10 @@ pub(crate) fn write(
                 Code::Spirv(words)
             }
             Lang::Dxil => {
-                let mut platform = *platform;
-                let mut oldest = platform.version.1;
-                if !target.is_limited(false) || platform.version < (6, 0) {
-                    // Nobody chose a shader model, so it is the oldest one that has everything.
-                    platform.version = (6, dxil::NEWEST);
-                    oldest = 0;
-                }
                 let options = dxil::Options {
                     debug: target.lines != Lines::None,
-                    oldest,
                 };
-                let p = dxil::emit(&module, &platform, entries, &options, names, diags)?;
+                let p = dxil::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Dxil(p.container)
             }
             _ => {

@@ -100,8 +100,7 @@ fn mistake(
             "read the texel and compare it with '<'",
         ));
     }
-    let filters =
-        matches!(lang, Lang::Hlsl | Lang::Wgsl) && matches!(op, Op::TexSample | Op::TexLod);
+    let filters = (lang.is_d3d() || lang == Lang::Wgsl) && matches!(op, Op::TexSample | Op::TexLod);
     let fractions = matches!(elem, Some(Scalar::F16 | Scalar::F32));
     (filters && !fractions).then(|| {
         (
