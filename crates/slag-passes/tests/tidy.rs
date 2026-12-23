@@ -246,3 +246,37 @@ fn f(%0/v: float3) -> float2 {
             "#,
     );
 }
+
+#[test]
+fn a_region_that_no_value_selects_disappears() {
+    let text = clean_text(
+        r#"
+fn f(%0/x: int) -> int {
+  %1 = switch^0 %0 : int {
+    case { %2 = add %0, int(1) : int break^0 %2 }
+    case int(3) { fallthrough }
+    case { break^0 int(5) }
+    case { break^0 int(6) }
+    case default { break^0 int(7) }
+  }
+  return %1
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+        fn f(%0/x: int) -> int {
+          %1 = switch^0 %0 : int {
+            case int(3) {
+              break^0 int(5)
+            }
+            case default {
+              break^0 int(7)
+            }
+          }
+          return %1
+        }
+        "#,
+    );
+}

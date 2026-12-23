@@ -582,11 +582,21 @@ impl<F> Tidy<'_, F> {
         let results = self.kept_types(src, i.results);
         let dropped = i.results.len() - results.len();
         self.changes += dropped;
+        // Some languages have no way to write a region of a `switch` that no value selects.
+        let entered: List<usize> = (0..i.regions.len())
+            .filter(|&k| {
+                i.op != Op::Switch
+                    || src.cases_of(id)[k].default
+                    || !src.cases_of(id)[k].values.is_empty()
+                    || k > 0 && has_fallthrough(src, i.regions.at(k - 1))
+            })
+            .collect();
+        self.changes += i.regions.len() - entered.len();
         let new = match i.op {
             Op::Switch => {
-                let cases: List<(List<Val>, bool)> = src
-                    .cases_of(id)
+                let cases: List<(List<Val>, bool)> = entered
                     .iter()
+                    .map(|&k| src.cases_of(id)[k])
                     .map(|case| (c.vals(src.args.slice(case.values), self), case.default))
                     .collect();
                 let refs: List<(&[Val], bool)> = cases.iter().map(|(v, d)| (&v[..], *d)).collect();
@@ -606,7 +616,8 @@ impl<F> Tidy<'_, F> {
         };
         c.out.set_flags(new, i.flags);
         c.map_target(id, new);
-        for (k, r) in i.regions.iter().enumerate() {
+        for (k, &old) in entered.iter().enumerate() {
+            let r = i.regions.at(old);
             let params = src.regions[r].params;
             let tys = self.kept_types(src, params);
             self.changes += params.len() - tys.len();
