@@ -1388,7 +1388,10 @@ impl<'w> Fx<'w> {
                     Some(n) => n,
                     None => self.expr(base)?,
                 };
-                self.member(b, name, via, span)
+                match self.is_function(b) {
+                    true => self.member_of_function(b, name, span),
+                    false => self.member(b, name, via, span),
+                }
             }
             Expr::Index { base, args } => {
                 let b = self.expr(base)?;

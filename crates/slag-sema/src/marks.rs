@@ -531,7 +531,7 @@ impl World {
         Ok(())
     }
     /// Writes a type with the names that the generic parameters have where it is used.
-    fn show_there(&self, cx: GenericsId, t: TermId) -> Text {
+    pub(crate) fn show_there(&self, cx: GenericsId, t: TermId) -> Text {
         self.show_in(t, Some(&self.generics_table[cx]))
     }
     /// Every field with a derivative needs a place in a differential type that the program chose.

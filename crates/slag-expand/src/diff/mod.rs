@@ -324,13 +324,16 @@ impl<'a> Env<'a> {
     }
     /// Whether the program gives the way back of this function. If not, `next` gets the functions that it calls.
     fn calls_back(&mut self, func: TermId, next: &mut List<TermId>) -> Res<bool> {
+        let func = self.w.through(func)?;
         let Term::Ref { sym, .. } = self.w.terms.get(func) else {
             return Ok(false);
         };
         if self.w.is_library(sym) || self.treatment(func)? == Treatment::Constant {
             return Ok(false);
         }
-        if self.w.custom(Custom::Backward, func)?.is_some()
+        // Some type may have such a function.
+        if self.w.terms.has_opened(func)
+            || self.w.custom(Custom::Backward, func)?.is_some()
             || self.w.custom(Custom::Apply, func)?.is_some()
         {
             return Ok(true);

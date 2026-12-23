@@ -10,6 +10,8 @@ dyn interface IMembers
     This make();
     int pick<T>(T t);
     [mutating] void change();
+    [ForwardDifferentiable] float slope(float x);
+    [Differentiable] float both(float x);
 }
 dyn interface ISized { int get(); }
 

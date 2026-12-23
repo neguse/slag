@@ -56,7 +56,7 @@ impl Activity {
                     a.roots[i.results.at(0)] = base.and_then(|b| a.roots[b]);
                 }
                 Op::Call => {
-                    let func = TermId(i.data);
+                    let func = m.w.through(TermId(i.data))?;
                     let shape = m.env().shape(func)?;
                     let gives_pointer = shape.gives_pointer();
                     let shape = shape.of_values();

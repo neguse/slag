@@ -48,6 +48,9 @@ pub(crate) fn has_rule(op: Op) -> bool {
                 | Op::Cross
                 | Op::MatMul
                 | Op::Transpose
+                | Op::MakeDyn
+                | Op::OpenDyn
+                | Op::AsType
         )
 }
 
@@ -424,6 +427,15 @@ pub(crate) fn forward<'a>(
             let d = full(m, 0)?;
             m.b.val(op, inst.data, &[d], to)
         }
+        Op::MakeDyn => {
+            let d = full(m, 0)?;
+            let inner = m.differential(arg_types[0])?.unwrap_or(TermId::ERROR);
+            m.derivative_box(d, inner, to)?
+        }
+        Op::OpenDyn | Op::AsType => {
+            let d = full(m, 0)?;
+            m.derivative_inside(d, ty, to)?
+        }
         Op::Field => {
             let FieldDual::Field(at) = m.field_dual(arg_types[0], inst.data)? else {
                 return Ok(None);
@@ -601,6 +613,8 @@ pub(crate) fn backward<'a>(
             }
             Op::WithSwizzle => m.b.val(Op::Swizzle, inst.data, &[d], to),
             Op::Cast => m.op(Op::Cast, &[d], to),
+            Op::MakeDyn => m.derivative_inside(d, t, to)?,
+            Op::OpenDyn | Op::AsType => m.derivative_box(d, from, to)?,
             Op::Transpose => m.op(Op::Transpose, &[d], to),
             Op::Select => {
                 let c = v.arg(0)?;

@@ -341,7 +341,7 @@ impl Forward<'_, '_> {
     }
     fn call(&mut self, id: InstId) -> Res<()> {
         let i = self.old.body.insts[id];
-        let func = TermId(i.data);
+        let func = self.m.w.through(TermId(i.data))?;
         let olds = List::from(self.old.body.args(id));
         let Term::Ref { .. } = self.m.w.terms.get(func) else {
             if !func.is_error() {
@@ -362,6 +362,7 @@ impl Forward<'_, '_> {
         let is_constant = i.flags & flags::NO_DIFF != 0
             || self.is_trivial
             || self.m.env().treatment(func)? == Treatment::Constant
+            || all && self.m.w.only_goes_back(func)?
             || shape.params.len() != olds.len();
         if is_constant {
             self.old.copy(&mut self.m, id);

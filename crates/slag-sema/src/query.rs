@@ -1062,6 +1062,10 @@ impl World {
                     return self.derived_sig(how, sym, cx, Some(args));
                 }
             }
+            Some(&Made::Through(req)) => {
+                let sig = self.sig(req)?;
+                return Ok(self.sig_table[sig].clone());
+            }
             _ => {}
         }
         let data = self.syms[s];

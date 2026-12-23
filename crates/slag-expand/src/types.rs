@@ -233,6 +233,17 @@ impl Expansion {
                     self.module.types.get(id)
                 }
             },
+            // The context of a function that is known now.
+            "context_of" => {
+                let at = self.at.start;
+                match self.derivatives(w).split(arg(0), at)? {
+                    Some(s) => {
+                        let id = self.ty(w, s.context)?;
+                        self.module.types.get(id)
+                    }
+                    None => Type::Void,
+                }
+            }
             // The place matters, not the type: atomic operations take its address.
             "atomic" => {
                 let id = self.ty(w, arg(0))?;

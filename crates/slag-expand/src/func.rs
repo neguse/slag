@@ -852,7 +852,7 @@ impl Expansion {
         };
         fits && gives == result && operands.iter().all(|&t| t == first)
     }
-    fn derivatives<'a>(&'a mut self, w: &'a mut World) -> crate::diff::Env<'a> {
+    pub(crate) fn derivatives<'a>(&'a mut self, w: &'a mut World) -> crate::diff::Env<'a> {
         crate::diff::Env {
             w,
             bodies: &mut self.bodies,

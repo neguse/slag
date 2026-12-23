@@ -483,7 +483,6 @@ impl Fx<'_> {
                 sym: self.w.given(how, o.by)?,
                 outer,
                 proof: None,
-                this: None,
                 given: slag_base::Range::EMPTY,
                 ..c
             });

@@ -37,18 +37,34 @@ error[E33075]: a 'dyn' interface cannot have a [mutating] method
    |
 help: remove it, or declare 'IMembers' without 'dyn'
 
-error[E33080]: 'Texture' conforms to the 'dyn' interface 'IBase', but its field 't' has no bits
-  --> dyn_rules.slang:17:36
+error[E33076]: a 'dyn' interface cannot have a [Differentiable] method
+  --> dyn_rules.slang:13:35
    |
-17 | struct Texture : IBase { Texture2D t; int get() { return 0; } }
+13 |     [ForwardDifferentiable] float slope(float x);
+   |                                   ^^^^^
+   |
+help: remove it, or declare 'IMembers' without 'dyn'
+
+error[E33076]: a 'dyn' interface cannot have a [Differentiable] method
+  --> dyn_rules.slang:14:28
+   |
+14 |     [Differentiable] float both(float x);
+   |                            ^^^^
+   |
+help: remove it, or declare 'IMembers' without 'dyn'
+
+error[E33080]: 'Texture' conforms to the 'dyn' interface 'IBase', but its field 't' has no bits
+  --> dyn_rules.slang:19:36
+   |
+19 | struct Texture : IBase { Texture2D t; int get() { return 0; } }
    |                                    ^
    |
 help: remove the field, or declare the interface without 'dyn'
 
 error[E30524]: there is no empty value of the interface 'IBase'
-  --> dyn_rules.slang:23:19
+  --> dyn_rules.slang:25:19
    |
-23 |     IBase empty = {};
+25 |     IBase empty = {};
    |                   ^^
    |
 help: give it a value of a type that conforms to 'IBase', or leave out the initial value

@@ -579,6 +579,8 @@ pub(crate) struct Places {
     pub values: Table<ValueId, RegionId>,
     /// The loops around each region, the outermost first.
     pub loops: Table<RegionId, List<InstId>>,
+    /// The region around each region.
+    around: Table<RegionId, Option<RegionId>>,
 }
 
 impl Places {
@@ -587,10 +589,12 @@ impl Places {
             insts: Table::new(),
             values: Table::new(),
             loops: Table::new(),
+            around: Table::new(),
         };
         p.insts.resize(body.insts.len(), body.root);
         p.values.resize(body.values.len(), body.root);
         p.loops.resize(body.regions.len(), List::new());
+        p.around.resize(body.regions.len(), None);
         let mut open = List::from([body.root]);
         while let Some(r) = open.pop() {
             for &i in body.insts_of(r) {
@@ -604,10 +608,22 @@ impl Places {
                         loops.push(i);
                     }
                     p.loops[inner] = loops;
+                    p.around[inner] = Some(r);
                     open.push(inner);
                 }
             }
         }
         p
+    }
+    /// Whether a region is another one or around it.
+    pub fn encloses(&self, outer: RegionId, inner: RegionId) -> bool {
+        let mut at = Some(inner);
+        while let Some(r) = at {
+            if r == outer {
+                return true;
+            }
+            at = self.around[r];
+        }
+        false
     }
 }

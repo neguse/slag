@@ -367,34 +367,89 @@ impl Generator {
         }
     }
     fn function(&mut self, name: &str, params: &str, result: char) {
+        let text = signature(name, params, result);
+        self.body(&text, params, result, &[]);
+        self.known(name, params, result);
+    }
+    fn known(&mut self, name: &str, params: &str, result: char) {
+        self.functions.push(Function {
+            name: name.into(),
+            params: params.into(),
+            result,
+        });
+    }
+    /// A function that leaves its work to the method of one of two types behind an interface.
+    fn dispatched(&mut self, name: &str, params: &str, result: char) {
+        // Otherwise only the arguments of the method have derivatives.
+        let is_own = self.rng.chance(60);
+        let base = if is_own { " : IDifferentiable" } else { "" };
+        let call = signature("call", params, result);
+        self.open(&format!("interface I{name}{base}"));
+        self.line(&format!("[Differentiable] {call};"));
+        let grow = match is_own {
+            true => "[Differentiable] [mutating] void grow(R by)",
+            false => "[mutating] void grow(R by)",
+        };
+        self.line(&format!("{grow};"));
+        self.close();
+        for (i, (ty, fields)) in [("R", vec!["k"]), ("R2", vec!["k.x", "k.y"])]
+            .into_iter()
+            .enumerate()
+        {
+            self.open(&format!("struct {name}_{i} : I{name}"));
+            self.line(&format!("{ty} k;"));
+            if !is_own {
+                self.line("[NoDiffThis]");
+            }
+            self.body(&call, params, result, &fields);
+            let by = self.rng.pick(&["k * by", "k + by * 0.5", "sin(k) - by"]);
+            self.line(&format!("{grow} {{ k = {by}; }}"));
+            self.close();
+        }
+        self.line("[Differentiable]");
+        self.open(&signature(name, params, result));
+        let x = format!("p{}", 1 + params.find(['r']).unwrap());
+        let k = if is_own { x.as_str() } else { "0.7" };
+        self.line(&format!("I{name} o;"));
+        let limit = 1 + self.rng.below(8);
+        self.line(&format!(
+            "if ({x} > 0.{limit}) o = {name}_0(R({k})); else o = {name}_1(R2({k}, 0.3));"
+        ));
+        if self.rng.chance(60) {
+            let by = if is_own { "cos(p1x)" } else { "0.9" }.replace("p1x", &x);
+            match self.rng.chance(50) {
+                true => self.line(&format!("for (int i = 0; i < 2; i++) o.grow({by});")),
+                false => self.line(&format!("o.grow({by});")),
+            }
+        }
+        let args: Vec<String> = (1..=params.len()).map(|i| format!("p{i}")).collect();
+        let back = if result == 'v' { "" } else { "return " };
+        self.line(&format!("{back}o.call({});", args.join(", ")));
+        self.close();
+        self.known(name, params, result);
+    }
+    /// `fields` are further numbers that the function can read.
+    fn body(&mut self, text: &str, params: &str, result: char, fields: &[&str]) {
         (self.names, self.budget, self.result) = (0, 14, result);
         self.numbers.clear();
         self.structs.clear();
         self.integers.clear();
         self.arrays.clear();
-        let mut list = Vec::new();
         for p in params.chars() {
             let n = self.new_name("p");
-            list.push(match p {
-                's' => format!("S {n}"),
-                't' => format!("inout S {n}"),
-                'i' => format!("inout R {n}"),
-                'o' => format!("out R {n}"),
-                _ => format!("R {n}"),
-            });
             match p {
                 's' | 't' => self.structs.push(n),
                 'o' => {}
                 _ => self.numbers.push(n),
             }
         }
-        let word = match result {
-            's' => "S",
-            'v' => "void",
-            _ => "R",
-        };
         self.line("[Differentiable]");
-        self.open(&format!("{word} {name}({})", list.join(", ")));
+        self.open(text);
+        for f in fields {
+            let n = self.new_name("k");
+            self.line(&format!("R {n} = {f};"));
+            self.numbers.push(n);
+        }
         for (i, p) in params.chars().enumerate() {
             if p == 'o' {
                 // Nothing may read it before.
@@ -415,14 +470,10 @@ impl Generator {
             self.give();
         }
         self.close();
-        self.functions.push(Function {
-            name: name.into(),
-            params: params.into(),
-            result,
-        });
     }
     /// `is_twice` asks for the derivative of a function that computes a derivative itself.
-    fn program(mut self, is_twice: bool) -> String {
+    /// `is_dynamic` puts functions behind interfaces.
+    fn program(mut self, is_twice: bool, is_dynamic: bool) -> String {
         for i in 0..self.rng.below(4) {
             let (params, result) = *self.rng.pick(&[
                 ("rr", 'r'),
@@ -434,7 +485,10 @@ impl Generator {
                 ("rt", 'v'),
                 ("tri", 'v'),
             ]);
-            self.function(&format!("f{i}"), params, result);
+            match is_dynamic && self.rng.chance(70) {
+                true => self.dispatched(&format!("f{i}"), params, result),
+                false => self.function(&format!("f{i}"), params, result),
+            }
         }
         self.function("f", "rrr", 'r');
         self.out += if is_twice { TWICE } else { "" };
@@ -450,6 +504,27 @@ impl Generator {
         self.out
             .replace("// TESTS", if is_twice { SLOPE } else { VALUE })
     }
+}
+
+/// How a function starts. Its parameters are `p1`, `p2` and so on.
+fn signature(name: &str, params: &str, result: char) -> String {
+    let list: Vec<String> = params
+        .chars()
+        .enumerate()
+        .map(|(i, p)| match p {
+            's' => format!("S p{}", i + 1),
+            't' => format!("inout S p{}", i + 1),
+            'i' => format!("inout R p{}", i + 1),
+            'o' => format!("out R p{}", i + 1),
+            _ => format!("R p{}", i + 1),
+        })
+        .collect();
+    let word = match result {
+        's' => "S",
+        'v' => "void",
+        _ => "R",
+    };
+    format!("{word} {name}({})", list.join(", "))
 }
 
 const WRITTEN: [char; 3] = ['i', 'o', 't'];
@@ -495,12 +570,17 @@ void test(R x, R y, R z) {
 ";
 
 fn check(seed: u64) {
-    let source = Generator::new(seed).program(seed % 4 == 3);
+    let source = Generator::new(seed).program(seed % 4 == 3, seed % 3 == 2);
     let files = [("test.slang", source.as_str()), ("compare.slang", COMPARE)];
     let answer = common::session(&files).compile(&common::request_to_run("test.slang"));
     let fail = |why: &str| -> ! { panic!("program {seed}: {why}\n{source}") };
     if answer.status != slag::Status::Ok {
-        fail(&common::pages(&answer));
+        let pages = common::pages(&answer);
+        // Loops in loops can keep more for the way back than fits into a value of an interface.
+        if pages.matches("error[").count() == pages.matches("bytes, such as '__ContextOf").count() {
+            return;
+        }
+        fail(&pages);
     }
     let printed = std::panic::catch_unwind(|| common::run(&answer));
     let printed = printed.unwrap_or_else(|_| fail("it cannot run"));
@@ -584,9 +664,20 @@ fn derivatives_that_cannot_be_made_are_reported() {
             return r;
         }
         void main() { var p = diffPair(3.0f); bwd_diff(f)(p, 2, 1.0f); }";
+    let hidden = "interface IFoo { [Differentiable] float f(float x, int n); }
+        struct A : IFoo { [Differentiable] float f(float x, int n) { return x * x; } }
+        struct B : IFoo { [Differentiable] float f(float x, int n) { return g(n % 2, x * 0.5, n - 1); } }
+        [Differentiable] float g(int which, float x, int n)
+        {
+            IFoo o;
+            if (which == 0 || n <= 0) o = A(); else o = B();
+            return o.f(x, n);
+        }
+        void main() { var p = diffPair(3.0f); bwd_diff(g)(1, p, 5, 1.0f); }";
     for (code, source) in [
         ("E55201", recursion),
         ("E55201", circle),
+        ("E55201", hidden),
         ("E30510", negative),
         ("E30118", mixed),
         ("S0001", misfit),

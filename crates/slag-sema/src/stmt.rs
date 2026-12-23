@@ -343,7 +343,8 @@ impl World {
             | Made::Init(_)
             | Made::Start(_)
             | Made::Derived(..)
-            | Made::Given(..) => fx.error_node(span),
+            | Made::Given(..)
+            | Made::Through(_) => fx.error_node(span),
         };
         let root = if sig.result == TermId::VOID {
             fx.step(Step::Expr(value))

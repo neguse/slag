@@ -20,6 +20,10 @@ impl World {
         self.check_no_discard(s)?;
         match self.kind(d.parent) {
             Kind::Interface => self.check_asked(s),
+            // It repeats a variable that the type has, to say something about its derivative.
+            Kind::Extension if d.kind == Kind::Field && self.has(s, flag::EXTERN) => {
+                self.check_repeated(s)
+            }
             Kind::Extension if d.kind == Kind::Field => {
                 self.diags.push(
                     Diag::error(
@@ -67,6 +71,43 @@ impl World {
             }
             _ => {}
         }
+    }
+    fn check_repeated(&mut self, s: Sym) -> Res<()> {
+        let d = self.syms[s];
+        let extended = self.type_of(d.parent)?;
+        let Some((owner, args)) = self.head(extended) else {
+            return Ok(());
+        };
+        let name = text!("{}", self.sym_name(s));
+        let mut named = self.named_in(owner, d.name).iter().copied();
+        let Some(original) = named.find(|&f| self.kind(f) == Kind::Field) else {
+            let there = self.show(extended);
+            self.diags.push(
+                Diag::error(
+                    31143,
+                    d.span,
+                    text!("'{there}' has no variable '{name}' that this could repeat"),
+                )
+                .help("write the name of a variable of the type, or remove this"),
+            );
+            return Ok(());
+        };
+        let (new, old) = (self.type_of(s)?, self.type_of(original)?);
+        let old = self.fill(old, args)?;
+        if new != old && !new.is_error() && !old.is_error() {
+            let cx = self.generics(d.parent)?;
+            let (new, old) = (self.show_there(cx, new), self.show_there(cx, old));
+            self.diags.push(
+                Diag::error(
+                    31140,
+                    d.span,
+                    text!("'{name}' has the type '{new}' here, but the original has '{old}'"),
+                )
+                .note(self.syms[original].span, "this is the original")
+                .help(text!("give it the type '{old}'")),
+            );
+        }
+        Ok(())
     }
     /// `private` hides a member from what is outside of its type, so there has to be a type.
     fn check_private(&mut self, s: Sym) {

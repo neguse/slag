@@ -336,6 +336,9 @@ pub enum Made {
     Derived(crate::diff::Derived, Sym),
     /// Computes a derivative of the function that this `__func_extension` belongs to, for the arguments that it names.
     Given(crate::diff::Derived, Sym),
+    /// Calls whatever a type has for this requirement of an interface.
+    /// Only the interface says which derivatives it has, so a derivative of it looks the same for every type.
+    Through(Sym),
     /// Gives the zero of the differential type of this type.
     Zero(TermId),
     /// Adds two values of the differential type of this type.
@@ -365,6 +368,14 @@ pub struct Known {
     pub pair: Sym,
     pub ptr_pair: Sym,
     pub context: Sym,
+    /// The context of a function that depends on a value of an interface.
+    pub context_of: Sym,
+    /// The interface of the boxes that keep values whose types depend on a value of an interface.
+    pub kept: Sym,
+    /// The type that says what the derivative of a value of an interface is.
+    pub boxed: Sym,
+    pub null_differential: Sym,
+    pub derivative_inside: Sym,
     pub matrix_layout: Sym,
     /// The interface of [`slag_ir::Rules`] and the ones without padding.
     pub layout: Sym,
@@ -479,6 +490,7 @@ pub struct World {
     /// The declarations that stand for derivatives.
     pub(crate) derived: Map<(crate::diff::Derived, Sym), Sym>,
     pub(crate) given: Map<(crate::diff::Derived, Sym), Sym>,
+    pub(crate) through: Map<Sym, Sym>,
     /// Functions that say what other function they belong to, by the name of that other one.
     pub(crate) offers: Map<Name, List<crate::custom::Offer>>,
     /// What was found out about these and about functions that name others.
@@ -580,6 +592,8 @@ attr_names! {
     backward_differentiable "BackwardDifferentiable",
     maybe_differentiable "MaybeDifferentiable",
     treat_as_differentiable "TreatAsDifferentiable",
+    fwd_diff "fwd_diff",
+    bwd_diff "bwd_diff",
     has_trivial_forward "HasTrivialForwardDerivative",
     forward_derivative "ForwardDerivative",
     forward_derivative_of "ForwardDerivativeOf",
@@ -700,6 +714,7 @@ impl World {
             bits: Map::new(),
             derived: Map::new(),
             given: Map::new(),
+            through: Map::new(),
             offers: Map::new(),
             customs: Map::new(),
             extensions: Map::new(),
@@ -1144,7 +1159,10 @@ impl World {
             });
             let Some(text) = text else { continue };
             if m.name == self.attrs.magic {
-                self.magic.insert(s, text);
+                // These two are structs like any other, which are only asked for by what they are.
+                if !matches!(self.names.get(text), "null_differential" | "boxed") {
+                    self.magic.insert(s, text);
+                }
                 let term = match self.names.get(text) {
                     "void" => Some(TermId::VOID),
                     "string" => Some(TermId::STRING),
@@ -1180,6 +1198,11 @@ impl World {
                     "pair" => Some(&mut k.pair),
                     "ptr_pair" => Some(&mut k.ptr_pair),
                     "context" => Some(&mut k.context),
+                    "context_of" => Some(&mut k.context_of),
+                    "kept" => Some(&mut k.kept),
+                    "boxed" => Some(&mut k.boxed),
+                    "null_differential" => Some(&mut k.null_differential),
+                    "derivative_inside" => Some(&mut k.derivative_inside),
                     "matrix_layout" => Some(&mut k.matrix_layout),
                     "layout" => Some(&mut k.layout),
                     "rules scalar" => Some(&mut k.scalar_layout),

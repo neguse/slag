@@ -358,7 +358,8 @@ impl World {
         match data.kind {
             Kind::Assoc => match self.find_assoc(cx, ty, owner, req, inside)? {
                 TermId::ERROR => self.made_answer(owner, cx, ty, req, inside),
-                t => Ok(t),
+                // Whoever asks makes values of this type, and an interface as such has none.
+                t => Ok(self.as_value_type(t)),
             },
             Kind::Base | Kind::Constraint => {
                 let Some(c) = self.claim(req)? else {
@@ -1303,6 +1304,11 @@ impl World {
             if self.equal(cx, t, interface)? {
                 return Ok(Some(p));
             }
+        }
+        if let Term::Dyn(inner) = self.terms.get(ty)
+            && let Some(p) = self.prove_box(cx, inner, interface)?
+        {
+            return Ok(Some(p));
         }
         self.prove_both(cx, ty, interface)
     }

@@ -141,6 +141,8 @@ impl<'a> Make<'a> {
     pub fn zero_value(&mut self, ty: TermId) -> Res<Val> {
         let dzero = self.w.attrs.dzero;
         let own = match self.requirement(ty, dzero)? {
+            // Only the type inside of a value of an interface says which function this is.
+            Some(f) if self.w.terms.has_opened(f) => Some(f),
             Some(f) => {
                 let sym = slag_lower::callee_of(self.w, f);
                 // Those of the library and those that the checker made give zero in every part.
@@ -152,6 +154,38 @@ impl<'a> Make<'a> {
             Some(f) => self.b.val(Op::Call, f.0, &[], ty),
             None => self.zero(ty),
         })
+    }
+    /// A value as the context holds it, which must not depend on the type inside of a value of an interface.
+    pub fn boxed(&mut self, v: Val) -> Res<Val> {
+        let ty = self.ty(v)?;
+        if !self.w.terms.has_opened(ty) {
+            return Ok(v);
+        }
+        let to = self.w.kept_type(ty)?;
+        // Nothing is ever asked of the type inside, so there is nothing to prove.
+        Ok(self.b.val(Op::MakeDyn, TermId::REFL.0, &[v], to))
+    }
+    /// The opposite of [`Make::boxed`]. The value on whose type this one depends has to be open.
+    pub fn unboxed(&mut self, v: Val, ty: TermId) -> Val {
+        match self.w.terms.has_opened(ty) {
+            true => self.op(Op::AsType, &[v], ty),
+            false => v,
+        }
+    }
+    /// The derivative of a value in a box, given that of the box. It is zero when nobody has given one.
+    pub fn derivative_inside(&mut self, d: Val, ty: TermId, to: TermId) -> Res<Val> {
+        let Role::Value { proof, .. } = self.w.role(GenericsId(0), ty, false)? else {
+            return Ok(self.zero(to));
+        };
+        let f = self.w.derivative_inside(ty, proof);
+        Ok(self.b.val(Op::Call, f.0, &[d], to))
+    }
+    /// The derivative of a box, given that of the value inside. `ty` is the type of the derivative inside.
+    pub fn derivative_box(&mut self, d: Val, ty: TermId, to: TermId) -> Res<Val> {
+        match self.w.role(GenericsId(0), ty, false)? {
+            Role::Value { proof, .. } => Ok(self.b.val(Op::MakeDyn, proof.0, &[d], to)),
+            _ => Ok(self.zero(to)),
+        }
     }
     pub fn bool(&mut self, b: bool) -> Val {
         Val::constant(self.w.terms.bool(b))

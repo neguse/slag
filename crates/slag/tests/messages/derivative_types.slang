@@ -37,4 +37,14 @@ struct Sum : IDifferentiable
 struct Base { float a; }
 struct Derived : Base, IDifferentiable { float b; }
 
+// `extern` repeats a variable of the type to say where its derivative is.
+struct Plain { float a; float b; }
+extension Plain : IDifferentiable
+{
+    typealias Differential = Plain;
+    [DerivativeMember(Plain.a)] extern float a;
+    extern int b;
+    extern float c;
+}
+
 void main() { }

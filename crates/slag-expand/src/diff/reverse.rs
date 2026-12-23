@@ -18,7 +18,7 @@ use super::{Env, Shape, Split};
 use slag_base::{List, Map, Shared, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
-use slag_sema::{Custom, Derived, Res};
+use slag_sema::{Custom, Derived, Res, World};
 
 /// How many instructions are computed again instead of keeping their result.
 const CHEAP: u32 = 4;
@@ -69,6 +69,7 @@ struct Reverse<'a, 'b> {
     counters: List<(InstId, Val)>,
     /// Values that have been read from the context or computed again, with the region in which that happened.
     ready: Map<ValueId, (Val, u32)>,
+    opened: Opened,
     open: List<u32>,
     regions: u32,
     failed: bool,
@@ -127,6 +128,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     let places = Places::new(&f.body);
     let n = f.body.values.len();
     let context = m.b.param(0);
+    let opened = Opened::new(m.w, &f.body);
     let mut r = Reverse {
         m,
         body: &f.body,
@@ -141,6 +143,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         slot_of: Map::new(),
         counters: List::new(),
         ready: Map::new(),
+        opened,
         open: List::new(),
         regions: 0,
         failed: false,
@@ -200,6 +203,41 @@ fn spread(body: &Body<Generic>, places: &Places) -> Table<ValueId, bool> {
         }
     }
     out
+}
+
+/// Where a function opens values of interfaces.
+#[derive(Default)]
+struct Opened {
+    /// For the number of an opened type, the values that have it. All of them have the same type inside.
+    values: Map<u32, List<(ValueId, InstId)>>,
+}
+impl Opened {
+    fn new(w: &World, body: &Body<Generic>) -> Opened {
+        let mut out = Opened::default();
+        for id in body.walk() {
+            let i = &body.insts[id];
+            if i.op == Op::OpenDyn
+                && let Term::Opened { id: number, .. } = w.terms.get(body.values[i.results.at(0)])
+            {
+                let known = out.values.get_or_insert_with(number, List::new);
+                known.push((i.results.at(0), id));
+            }
+        }
+        out
+    }
+    fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+    /// The value with this opened type that is there whenever the region of an instruction has run.
+    ///
+    /// The instruction may come earlier, such as the variable for a value that is opened later.
+    fn around(&self, places: &Places, number: u32, at: InstId) -> Option<ValueId> {
+        let all = self.values.get(&number)?;
+        let found = all
+            .iter()
+            .find(|(_, id)| places.encloses(places.insts[*id], places.insts[at]));
+        found.map(|&(v, _)| v)
+    }
 }
 
 /// An instruction whose operands are asked for on the way back.
@@ -285,6 +323,7 @@ impl Reverse<'_, '_> {
                 let Some(d) = self.m.differential(ty)? else {
                     continue;
                 };
+                self.reopen(d, id)?;
                 let a = self.m.var(d);
                 let zero = self.m.zero_value(d)?;
                 self.m.store(a, zero);
@@ -388,6 +427,50 @@ impl Reverse<'_, '_> {
 
     // Values of the way there.
 
+    /// Opens the values of interfaces again on whose types a term depends, for something at the place of an instruction.
+    ///
+    /// Without that nobody could know which type it is.
+    fn reopen(&mut self, t: TermId, at: InstId) -> Res<()> {
+        if !self.m.w.terms.has_opened(t) {
+            return Ok(());
+        }
+        let mut ids: List<u32> = List::new();
+        self.m.w.replace_opened(t, &mut |w, id, interface, proof| {
+            ids.push(id);
+            w.terms.add(Term::Opened {
+                id,
+                interface,
+                proof,
+            })
+        })?;
+        for id in ids {
+            if let Some(v) = self.opened.around(&self.places, id, at) {
+                self.value(Val::value(v))?;
+            }
+        }
+        Ok(())
+    }
+    /// The same for everything in an instruction.
+    fn reopen_all(&mut self, id: InstId) -> Res<()> {
+        if self.opened.is_empty() {
+            return Ok(());
+        }
+        let i = self.body.insts[id];
+        let mut terms: List<TermId> = i.results.iter().map(|r| self.body.values[r]).collect();
+        for a in self.body.args(id) {
+            terms.push(match a.operand::<TermId>() {
+                Operand::Value(v) => self.body.values[v],
+                Operand::Const(t) => t,
+            });
+        }
+        if matches!(i.op, Op::Call | Op::MakeDyn | Op::IsDyn) {
+            terms.push(TermId(i.data));
+        }
+        for t in terms {
+            self.reopen(t, id)?;
+        }
+        Ok(())
+    }
     /// A value of the original function at the point that the way back has reached.
     fn value(&mut self, v: Val) -> Res<Val> {
         let Some(v) = v.as_value() else {
@@ -400,7 +483,18 @@ impl Reverse<'_, '_> {
         }
         let ty = self.body.values[v];
         let limit = if self.m.w.is_opaque(ty) { 64 } else { CHEAP };
+        let is_opening = self.defs[v].filter(|&id| self.body.insts[id].op == Op::OpenDyn);
+        if let Some(id) = self.defs[v]
+            && is_opening.is_none()
+        {
+            self.reopen(ty, id)?;
+        }
         let new = match self.defs[v] {
+            // The box is kept, and this only looks into it.
+            Some(id) if is_opening.is_some() => {
+                let b = self.value(self.body.args(id)[0])?;
+                self.m.b.val(Op::OpenDyn, 0, &[b], ty)
+            }
             // What is kept is not made again: its arguments may be gone.
             Some(id)
                 if !self.slot_of.contains_key(&What::Value(v))
@@ -416,7 +510,8 @@ impl Reverse<'_, '_> {
             _ => {
                 let loops = self.places.loops[self.places.values[v]].clone();
                 let a = self.slot(What::Value(v), ty, loops)?;
-                self.m.load(a)?
+                let kept = self.m.load(a)?;
+                self.m.unboxed(kept, ty)
             }
         };
         let here = self.open.last().copied().unwrap_or(0);
@@ -467,7 +562,10 @@ impl Reverse<'_, '_> {
         let n = match self.slot_of.get(&what) {
             Some(&n) => n,
             None => {
-                let mut whole = ty;
+                let mut whole = match self.m.w.terms.has_opened(ty) {
+                    true => self.m.w.kept_type(ty)?,
+                    false => ty,
+                };
                 for &l in loops.iter().rev() {
                     let n = self.bound(l);
                     whole = self.m.w.array(whole, n);
@@ -513,6 +611,7 @@ impl Reverse<'_, '_> {
     // Instructions.
 
     fn inst(&mut self, id: InstId) -> Res<()> {
+        self.reopen_all(id)?;
         let i = self.body.insts[id];
         let args = List::from(self.body.args(id));
         match i.op {
@@ -681,9 +780,16 @@ impl Reverse<'_, '_> {
         if let Some(by) = self.m.w.custom(Custom::Backward, info.func)? {
             return self.call_given(id, &info, by);
         }
-        let Some(split) = self.m.env().split(info.func, i.loc)? else {
-            self.failed = true;
-            return Ok(());
+        // Only the type inside of a value of an interface says what the function keeps.
+        let is_open = self.m.w.terms.has_opened(info.func);
+        let kept = if is_open {
+            self.m.w.context_of(info.func)
+        } else {
+            let Some(split) = self.m.env().split(info.func, i.loc)? else {
+                self.failed = true;
+                return Ok(());
+            };
+            split.context
         };
         let loops = self.places.loops[self.places.insts[id]].clone();
         let mut given = List::new();
@@ -719,7 +825,13 @@ impl Reverse<'_, '_> {
                 None => self.m.zero_value(d.ty)?,
             });
         }
-        let context = self.slot(What::Call(id), split.context, loops)?;
+        let mut context = self.slot(What::Call(id), kept, loops)?;
+        if is_open {
+            let v = self.m.load(context)?;
+            let v = self.m.unboxed(v, kept);
+            context = self.m.var(kept);
+            self.m.store(context, v);
+        }
         let mut all = List::from([context]);
         all.extend(given);
         let f = self.m.w.derive(Derived::Propagate, info.func)?;
@@ -776,7 +888,8 @@ impl Reverse<'_, '_> {
                 self.value(a)?
             } else {
                 let at = self.slot(What::Argument(id, n as u32), p.ty, loops.clone())?;
-                self.m.load(at)?
+                let kept = self.m.load(at)?;
+                self.m.unboxed(kept, p.ty)
             };
             let mut ty = p.ty;
             if let Some(d) = p.dual {
@@ -941,6 +1054,7 @@ impl Applying<'_, '_, '_> {
     }
     fn keep(&mut self, what: What, v: Val) -> Res<()> {
         if let Some(a) = self.slot(what)? {
+            let v = self.m.boxed(v)?;
             self.m.store(a, v);
         }
         Ok(())
@@ -976,6 +1090,7 @@ impl Applying<'_, '_, '_> {
                     if let Some(at) = self.slot(What::Argument(id, n as u32))? {
                         let a = self.old.val(a);
                         let v = self.m.load(a)?;
+                        let v = self.m.boxed(v)?;
                         self.m.store(at, v);
                     }
                 }
@@ -986,10 +1101,23 @@ impl Applying<'_, '_, '_> {
                 let CallInfo { func, .. } = self.plan.activity.calls[&id];
                 let f = self.m.w.derive(Derived::Apply, func)?;
                 let mut args = self.old.args(id);
-                args.push(context);
+                let is_open = self.m.w.terms.has_opened(func);
+                let place = match is_open {
+                    true => {
+                        let ty = self.m.w.context_of(func);
+                        self.m.var(ty)
+                    }
+                    false => context,
+                };
+                args.push(place);
                 let types = self.old.result_types(id);
                 let new = self.m.b.emit(Op::Call, f.0, &args, &types);
                 self.old.map_results(&mut self.m, id, new);
+                if is_open {
+                    let v = self.m.load(place)?;
+                    let v = self.m.boxed(v)?;
+                    self.m.store(context, v);
+                }
             }
             _ => _ = self.old.copy(&mut self.m, id),
         }

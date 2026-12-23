@@ -197,7 +197,11 @@ impl Expansion {
             seen: 0,
         };
         self.dynamic.boxes.insert(key, new);
-        Ok(self.dynamic.boxes.len() - 1)
+        let i = self.dynamic.boxes.len() - 1;
+        if let Some((ty, proof)) = w.null_differential(interface)? {
+            self.add_member(w, interface, ty, proof)?;
+        }
+        Ok(i)
     }
     fn new_struct(&mut self, w: &mut World, name: &str) -> StructId {
         self.module.structs.push(StructDef {
@@ -859,10 +863,24 @@ impl Expansion {
     }
     /// Gives each type its number.
     ///
+    /// A derivative that nobody has given has zeros in all its bits, so the type for that has the number 0.
+    ///
     /// The host can only know those of the types that it names, so these come first.
     /// The others follow in the order of their names, which does not depend on where they are used.
-    fn number_members(&mut self, w: &World) {
+    fn number_members(&mut self, w: &mut World) {
         for b in self.dynamic.boxes.values_mut() {
+            let null = b.members.iter().position(|m| w.is_null_differential(m.ty));
+            if let Some(n) = null {
+                let mut others = b.members.iter().enumerate().filter(|(i, _)| *i != n);
+                if others.any(|(_, m)| m.asked == Some(0)) {
+                    let d = Diag::unsupported(
+                        Span::NONE,
+                        "the number 0 for a type of a value of 'IDifferentiable', which is the one for no derivative",
+                    );
+                    w.diags.push(d);
+                }
+                b.members[n].asked = Some(0);
+            }
             let own = b.members.iter().filter(|m| m.is_requested).count();
             b.members[own..].sort_by_cached_key(|m| w.full_name(m.ty));
             let taken: List<u32> = b.members.iter().filter_map(|m| m.asked).collect();
@@ -961,6 +979,21 @@ impl Expansion {
             let mut circles = 0;
             for (t, found) in types {
                 if !found.iter().any(|&f| leads_to(f, i)) {
+                    continue;
+                }
+                if w.is_kept(interface) {
+                    // The second half of a reverse derivative would need something for each of the calls.
+                    let func = w.as_context_of(*t).unwrap_or(*t);
+                    let at = w.head(func).map(|(s, _)| w.syms[s].span);
+                    self.report_once(w, func, |f, used| {
+                        Diag::error(
+                            55201,
+                            at.unwrap_or(used),
+                            text!("'{f}' calls itself through a value of an interface, so there is no reverse derivative of it"),
+                        )
+                        .help("use a loop with '[MaxIters(n)]' instead")
+                    });
+                    any = true;
                     continue;
                 }
                 circles += 1;

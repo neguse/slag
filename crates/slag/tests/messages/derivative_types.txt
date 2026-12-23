@@ -115,3 +115,25 @@ warning[E30816]: structs that inherit from structs will go away
    |
 help: make a field of type 'Base' instead
 
+error[E31140]: 'b' has the type 'int' here, but the original has 'float'
+  --> derivative_types.slang:46:16
+   |
+46 |     extern int b;
+   |                ^
+   |
+note: this is the original
+  --> derivative_types.slang:41:31
+   |
+41 | struct Plain { float a; float b; }
+   |                               -
+   |
+help: give it the type 'float'
+
+error[E31143]: 'Plain' has no variable 'c' that this could repeat
+  --> derivative_types.slang:47:18
+   |
+47 |     extern float c;
+   |                  ^
+   |
+help: write the name of a variable of the type, or remove this
+

@@ -11,6 +11,7 @@ interface IDifferentiablePtrType
 }
 
 /// A derivative for types that have none of their own.
+[__magic("null_differential")]
 struct NullDifferential : IDifferentiable
 {
     typedef NullDifferential Differential;
@@ -23,6 +24,48 @@ struct NullDifferential : IDifferentiable
     [Differentiable]
     static Differential dadd(Differential, Differential) { return { 0.0f }; }
 }
+
+/// Says what the derivative of a value of an interface is: a value of `IDifferentiable` with the derivative of what is inside.
+///
+/// Zero is a `NullDifferential`, because it is not known which type the derivative would have.
+/// The compiler gives this type the number 0, so a value with zeros in all its bits is one.
+[__magic("boxed")]
+struct __Boxed : IDifferentiable
+{
+    typealias Differential = IDifferentiable;
+
+    [Differentiable]
+    static IDifferentiable dzero() { return NullDifferential(); }
+    [Differentiable]
+    static IDifferentiable dadd(IDifferentiable a, IDifferentiable b)
+    {
+        if (a is NullDifferential)
+            return b;
+        if (b is NullDifferential)
+            return a;
+        return __addInside(a, b);
+    }
+}
+/// Both values have the same type inside.
+[Differentiable]
+IDifferentiable __addInside<D : IDifferentiable>(D a, IDifferentiable b)
+{
+    let x = __slang_noop_cast<D.Differential>(a);
+    return D.dadd(x, __derivativeInside<D>(b));
+}
+/// The derivative of a value of type `T` that is inside of a value of an interface.
+[Differentiable] [__magic("derivative_inside")]
+T.Differential __derivativeInside<T : IDifferentiable>(IDifferentiable d)
+{
+    if (let x = d as T.Differential)
+        return x;
+    return T.dzero();
+}
+
+/// Values whose types depend on a value of an interface are kept in boxes for the reverse derivative. Each kind has its own.
+[__magic("kept")] interface __IKept<F> {}
+/// What the first half of the reverse derivative of a function keeps, when the function depends on a value of an interface.
+[__magic("context_of")] struct __ContextOf<F> {}
 
 /// A value together with its derivative.
 [__magic("pair")]

@@ -783,5 +783,6 @@ fn is_plain(op: Op) -> bool {
             | Op::Mul
             | Op::Div
             | Op::Rem
+            | Op::CreateDyn
     )
 }

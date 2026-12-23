@@ -24,10 +24,15 @@ struct Close<'a> {
 /// Fills in the arguments of a function. `None` for one without a body.
 pub(crate) fn closed(env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<GenericFunc>>> {
     let Env { w, bodies, d, at } = env;
-    let f = match bodies.get(w, sym)? {
-        Some(f) => f,
-        None if w.ops.contains_key(&sym) => Shared::new(calling(w, sym)?),
-        None => return Ok(None),
+    let f = if let Some(func) = w.requirement_of(sym)? {
+        Shared::new(calling(w, sym, func)?)
+    } else if let Some(f) = bodies.get(w, sym)? {
+        f
+    } else if w.ops.contains_key(&sym) {
+        let func = own_ref(w, sym)?;
+        Shared::new(calling(w, sym, func)?)
+    } else {
+        return Ok(None);
     };
     let mut params = List::new();
     for p in f.params.iter() {
@@ -62,8 +67,15 @@ pub(crate) fn closed(env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<
     })))
 }
 
-/// A body for a function that is an instruction. All it does is call the function.
-fn calling(w: &mut World, sym: Sym) -> Res<GenericFunc> {
+/// A function with its own parameters as arguments.
+fn own_ref(w: &mut World, sym: Sym) -> Res<TermId> {
+    let g = w.generics(sym)?;
+    let n = w.generics_table[g].params.len() as u32;
+    let args = w.terms.identity(n);
+    Ok(w.terms.add(Term::Ref { sym, args }))
+}
+/// A body for a function that has none. All it does is call `func` with its parameters.
+fn calling(w: &mut World, sym: Sym, func: TermId) -> Res<GenericFunc> {
     let sig = w.sig(sym)?;
     let result = w.sig_table[sig].result;
     let mut params = List::new();
@@ -80,10 +92,6 @@ fn calling(w: &mut World, sym: Sym) -> Res<GenericFunc> {
             ty,
         });
     }
-    let g = w.generics(sym)?;
-    let n = w.generics_table[g].params.len() as u32;
-    let args = w.terms.identity(n);
-    let func = w.terms.add(Term::Ref { sym, args });
     let span = w.syms[sym].span;
     let mut b: Builder<Generic> = Builder::new(&types);
     b.loc = span.start;
@@ -180,6 +188,7 @@ impl Close<'_> {
             (s.result, s.no_diff_result)
         };
         let result = self.w.role(cx, result, no_diff)? == Role::Plain;
+        let func = self.w.through(func)?;
         let shape = self.env().shape(func)?;
         let params: List<bool> = roles
             .iter()

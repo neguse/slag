@@ -134,6 +134,43 @@ impl World {
         self.given.insert((how, by), s);
         Ok(s)
     }
+    /// The declaration that stands for a requirement as those see it who call it through the interface.
+    ///
+    /// A type can promise more for its function than the interface does, and callers cannot know that.
+    /// `func` is the call of a requirement of a type that is not known. Any other function is given back.
+    pub fn through(&mut self, func: TermId) -> Res<TermId> {
+        let Term::Proj { witness, req, args } = self.terms.get(func) else {
+            return Ok(func);
+        };
+        let sym = match self.through.get(&req) {
+            Some(&s) => s,
+            None => {
+                let s = self.made_derivative(req, Made::Through(req))?;
+                self.through.insert(req, s);
+                s
+            }
+        };
+        let args = self.requirement_args(GenericsId(0), witness, args)?;
+        Ok(self.terms.add(Term::Ref { sym, args }))
+    }
+    /// The requirement for which [`World::through`] has made a declaration, with the parameters of the declaration as arguments.
+    pub fn requirement_of(&mut self, s: Sym) -> Res<Option<TermId>> {
+        let Some(&Made::Through(req)) = self.made.get(&s) else {
+            return Ok(None);
+        };
+        let g = self.generics(req)?;
+        let params = &self.generics_table[g].params;
+        let all = params.len() as u32;
+        // The proof that the type conforms follows the type, and then come those of the requirement itself.
+        let Some(this) = params.iter().position(|p| p.kind == ParamKind::This) else {
+            return Ok(None);
+        };
+        let proof = this as u32 + 1;
+        let own: List<TermId> = (proof + 1..all).map(|i| self.terms.param(i)).collect();
+        let args = self.terms.add_list(&own);
+        let witness = self.terms.param(proof);
+        Ok(Some(self.terms.add(Term::Proj { witness, req, args })))
+    }
     /// A declaration with the generic parameters of `f`.
     fn made_derivative(&mut self, f: Sym, made: Made) -> Res<Sym> {
         let g = self.generics(f)?;
@@ -221,6 +258,7 @@ impl World {
             // A derivative can be differentiated as often as the function that it was made from.
             Some(&Made::Derived(Derived::Forward, f)) => return self.level(f),
             Some(Made::Derived(..) | Made::Given(..)) => return Ok(Level::Forward),
+            Some(&Made::Through(req)) => return self.level(req),
             Some(_) => return Ok(Level::Both),
             None => {}
         }
@@ -251,6 +289,7 @@ impl World {
     pub fn is_differentiable(&mut self, f: Sym) -> Res<bool> {
         match self.made.get(&f) {
             Some(Made::Default(..) | Made::Init(_) | Made::Start(_)) => return Ok(false),
+            Some(&Made::Through(req)) => return self.is_differentiable(req),
             Some(_) => return Ok(true),
             None => {}
         }
@@ -284,6 +323,19 @@ impl World {
             }
         }
         Ok(false)
+    }
+    /// Whether the program only says how to go back through a function.
+    ///
+    /// Then going forward leaves its derivative out, even where one could be made from the body.
+    pub fn only_goes_back(&mut self, func: TermId) -> Res<bool> {
+        let Term::Ref { sym, .. } = self.terms.get(func) else {
+            return Ok(false);
+        };
+        Ok(!self.is_made(sym)
+            && !self.is_marked(sym)
+            && self.custom(Custom::Forward, func)?.is_none()
+            && (self.custom(Custom::Backward, func)?.is_some()
+                || self.custom(Custom::Apply, func)?.is_some()))
     }
     /// Whether this is the function of the library that gives its argument without a derivative.
     pub fn is_detach(&self, f: Sym) -> bool {
@@ -319,6 +371,34 @@ impl World {
         let pack = self.terms.add(Term::Pack(items));
         let context = self.library_type("context", |k| k.context);
         self.terms.reference(context, &[pack])
+    }
+    /// The type of what the first half keeps for the second when it depends on a value of an interface which function this is.
+    pub fn context_of(&mut self, func: TermId) -> TermId {
+        let context = self.library_type("context_of", |k| k.context_of);
+        self.terms.reference(context, &[func])
+    }
+    /// The type of the box for a value that is kept, when its type depends on a value of an interface.
+    ///
+    /// The context cannot depend on such a type itself, because it leaves the function in which this value is known.
+    pub fn kept_type(&mut self, ty: TermId) -> Res<TermId> {
+        // Values of one type get one box, whatever the value is whose type is open there.
+        let key = self.replace_opened(ty, &mut |w, _, interface, _| {
+            w.terms.add(Term::Dyn(interface))
+        })?;
+        let kept = self.library_type("kept", |k| k.kept);
+        let interface = self.terms.reference(kept, &[key]);
+        Ok(self.terms.add(Term::Dyn(interface)))
+    }
+    /// Whether an interface is one of those that [`World::kept_type`] makes.
+    pub fn is_kept(&self, interface: TermId) -> bool {
+        let kept = self.known.kept;
+        !kept.is_none() && self.head_read(interface).is_some_and(|(s, _)| s == kept)
+    }
+    /// The function in [`World::context_of`].
+    pub fn as_context_of(&self, ty: TermId) -> Option<TermId> {
+        let (s, args) = self.head_read(ty)?;
+        let func = self.terms.list(args).first().copied();
+        func.filter(|_| !s.is_none() && s == self.known.context_of)
     }
     /// Whether values of a type can only be used, not kept: textures, buffers and the like.
     pub fn is_opaque(&self, ty: TermId) -> bool {
@@ -393,6 +473,53 @@ impl World {
         });
         let t = self.norm(t)?;
         Ok((!t.is_error()).then_some((proof, t)))
+    }
+    /// The proof that a value of an interface has a derivative, because every value that it can hold has one.
+    ///
+    /// The derivative is a value of `IDifferentiable`, since each type has another type for its derivative.
+    pub(crate) fn prove_box(
+        &mut self,
+        cx: GenericsId,
+        inner: TermId,
+        interface: TermId,
+    ) -> Res<Option<TermId>> {
+        let wanted = self.head_read(interface).map(|(s, _)| s);
+        if wanted.is_none() || wanted != Some(self.known.differentiable) {
+            return Ok(None);
+        }
+        let inside = self.terms.add(Term::Opened {
+            id: u32::MAX,
+            interface: inner,
+            proof: false,
+        });
+        if self.find_proof(cx, inside, interface)?.is_none() {
+            return Ok(None);
+        }
+        let boxed = self.library_type("boxed", |k| k.boxed);
+        let boxed = self.interface(boxed);
+        self.find_proof(cx, boxed, interface)
+    }
+    /// The type that values of `IDifferentiable` have when there is no derivative, and its proof. `None` for other interfaces.
+    pub fn null_differential(&mut self, interface: TermId) -> Res<Option<(TermId, TermId)>> {
+        let is_it = self
+            .head_read(interface)
+            .is_some_and(|(s, _)| !s.is_none() && s == self.known.differentiable);
+        if !is_it {
+            return Ok(None);
+        }
+        let null = self.library_type("null_differential", |k| k.null_differential);
+        let null = self.interface(null);
+        let proof = self.find_proof(GenericsId(0), null, interface)?;
+        Ok(proof.map(|p| (null, p)))
+    }
+    pub fn is_null_differential(&self, ty: TermId) -> bool {
+        let null = self.known.null_differential;
+        !null.is_none() && self.head_read(ty).is_some_and(|(s, _)| s == null)
+    }
+    /// The library function that takes the derivative of a value of this type out of that of a box.
+    pub fn derivative_inside(&mut self, ty: TermId, proof: TermId) -> TermId {
+        let f = self.library_type("derivative_inside", |k| k.derivative_inside);
+        self.terms.reference(f, &[ty, proof])
     }
     /// How a value of this type takes part in a derivative.
     pub fn role(&mut self, cx: GenericsId, ty: TermId, no_diff: bool) -> Res<Role> {
@@ -808,7 +935,35 @@ impl Fx<'_> {
         let any = core::mem::replace(&mut self.sees_all, true);
         let n = self.function_name(f);
         self.sees_all = any;
-        let n = n?;
+        self.derivative_of(how, n?, span)
+    }
+    /// Whether an expression names functions, and not what they give.
+    pub(crate) fn is_function(&self, n: NodeId) -> bool {
+        match self.t.nodes[n].kind {
+            NodeKind::Overload(set) => self
+                .t
+                .cands(set)
+                .first()
+                .is_some_and(|c| self.w.kind(c.sym) == Kind::Func),
+            _ => false,
+        }
+    }
+    /// `f.fwd_diff` and `f.bwd_diff`, the only members that a function has.
+    pub(crate) fn member_of_function(&mut self, f: NodeId, name: Name, span: Span) -> Res<NodeId> {
+        let names = &self.w.attrs;
+        let how = match name {
+            n if n == names.fwd_diff => Derived::Forward,
+            n if n == names.bwd_diff => Derived::Backward,
+            _ => {
+                let (name, what) = (text!("{}", self.w.name(name)), self.describe(f));
+                let at = self.token_of(span);
+                self.error(30027, at, text!("'{name}' is not a member of {what}"));
+                return Ok(self.error_node(span));
+            }
+        };
+        self.derivative_of(how, f, span)
+    }
+    fn derivative_of(&mut self, how: Derived, n: NodeId, span: Span) -> Res<NodeId> {
         if self.is_error(n) {
             return Ok(self.error_node(span));
         }
@@ -857,11 +1012,7 @@ impl Fx<'_> {
             }
             self.check_promised(c.sym, at);
             let sym = self.w.derived(how, c.sym)?;
-            out.push(Cand {
-                sym,
-                this: None,
-                ..c
-            });
+            out.push(Cand { sym, ..c });
         }
         if out.is_empty() {
             let d = match (without.last(), bound) {
@@ -883,11 +1034,7 @@ impl Fx<'_> {
         // The arguments may mean one of those without a derivative, which a call has to say.
         for c in without {
             let sym = self.w.derived(how, c.sym)?;
-            out.push(Cand {
-                sym,
-                this: None,
-                ..c
-            });
+            out.push(Cand { sym, ..c });
         }
         let range = self.t.cands.extend(out);
         let set = self.t.sets.push(range);

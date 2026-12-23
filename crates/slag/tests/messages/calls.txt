@@ -143,11 +143,11 @@ error[E39999]: 'float3' takes 3 components, but the arguments have 2
    |                ^^^^^^^^^^^^
    |
 
-error[E30060]: a type is needed here, but this is the function 'main'
-  --> calls.slang:27:5
+error[E30027]: 'x' is not a member of the function 'main'
+  --> calls.slang:27:10
    |
 27 |     main.x;
-   |     ^^^^
+   |          ^
    |
 
 error[E39999]: too many generic arguments: 3 are given, and at most 2 are needed
