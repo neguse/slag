@@ -672,6 +672,9 @@ impl Gen<'_> {
         let packs = m.types.array(pack, 3);
         let bag = define(m, "Bag", &[("packs", packs), ("k", uint)]);
         let block_bag = block(m, bag);
+        let nothing = define(m, "Nothing", &[]);
+        let only = define(m, "Only", &[("r", raw), ("e", nothing)]);
+        let block_only = block(m, only);
         let cb_bag = m.types.add(Type::ConstantBuffer {
             elem: bag,
             rules: Rules::Target,
@@ -682,6 +685,7 @@ impl Gen<'_> {
             ("bag", bag, raw),
             ("cbBag", cb_bag, raw),
             ("blockBag", block_bag, raw),
+            ("blockOnly", block_only, raw),
             ("small", small, small),
             ("smalls", smalls, small),
             ("grid", grid, small),
