@@ -2,11 +2,14 @@
 //!
 //! The stages are: [`lex`] turns text into tokens, [`preprocess`] follows directives and expands macros, and [`parse`] builds the tree.
 //! None of them looks at the outside world. A missing source ends the stage with [`Stop::NeedSource`], and the host tries again.
+//!
+//! [`Stop::NeedSource`]: slag_base::Stop::NeedSource
 #![no_std]
 #![forbid(unsafe_code)]
 
 pub mod ast;
 pub mod lex;
+pub mod literal;
 pub mod parse;
 pub mod preprocess;
 pub mod token;
@@ -24,4 +27,14 @@ pub struct Context<'a> {
     pub sources: &'a mut Sources,
     pub diags: &'a mut Diags,
     pub meter: &'a mut Meter,
+}
+
+/// Problems that upstream has no number for.
+pub mod codes {
+    use slag_base::Code;
+
+    /// Parentheses, blocks, types or macro calls are nested more deeply than the stack allows.
+    pub const TOO_DEEP: Code = Code::own(100);
+    /// `/*` without `*/`.
+    pub const OPEN_COMMENT: Code = Code::own(101);
 }
