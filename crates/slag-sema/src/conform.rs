@@ -619,6 +619,7 @@ impl World {
         if a.params.len() != b.params.len()
             || a.this.is_some() != b.this.is_some()
             || writes(a) && !writes(b)
+            || a.gives_place != b.gives_place
             || !self.equal(cx, a.result, b.result)?
             || !self.equal(cx, a.throws, b.throws)?
         {
@@ -877,6 +878,7 @@ impl World {
             this: None,
             this_type: TermId::ERROR,
             variadic: false,
+            gives_place: false,
             no_diff_result: false,
             no_diff_this: false,
         });

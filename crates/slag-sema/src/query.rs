@@ -839,6 +839,17 @@ impl World {
     pub fn named_resource(&self, t: TermId) -> Option<TermId> {
         self.first_arg(t, &[self.known.descriptor_handle])
     }
+    /// Whether a call of this function is a place, like a variable.
+    pub fn gives_place(&mut self, s: Sym) -> Res<bool> {
+        Ok(match self.kind(s) {
+            Kind::RefGet => true,
+            Kind::Func => {
+                let sig = self.sig(s)?;
+                self.sig_table[sig].gives_place
+            }
+            _ => false,
+        })
+    }
     pub fn optional_content(&self, t: TermId) -> Option<TermId> {
         self.first_arg(t, &[self.known.optional])
     }
@@ -1191,6 +1202,11 @@ impl World {
             }
             None => TermId::VOID,
         };
+        if data.kind == Kind::Func
+            && let Some(t) = self.first_arg(sig.result, &[self.known.reference])
+        {
+            (sig.result, sig.gives_place) = (t, true);
+        }
         if let Some(e) = decl.throws {
             sig.throws = Fx::for_decl(self, s)?.value_type(e)?;
         }
@@ -1353,6 +1369,7 @@ impl Sig {
             this: None,
             this_type: TermId::ERROR,
             variadic: false,
+            gives_place: false,
             no_diff_result: false,
             no_diff_this: false,
         }

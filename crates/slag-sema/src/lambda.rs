@@ -26,6 +26,7 @@ pub(crate) struct Around {
     block_start: usize,
     in_defer: bool,
     starts_loop: bool,
+    wants_commas: bool,
     /// Where the names of the lambda begin. It has to take the variables before them with it.
     names: usize,
     /// The `=>` of the lambda.
@@ -83,6 +84,7 @@ impl Fx<'_> {
             block_start: core::mem::replace(&mut self.block_start, self.names.len()),
             in_defer: core::mem::take(&mut self.in_defer),
             starts_loop: core::mem::take(&mut self.starts_loop),
+            wants_commas: core::mem::take(&mut self.wants_commas),
             names: self.names.len(),
             arrow: self.token_of(span),
             owner,
@@ -109,6 +111,7 @@ impl Fx<'_> {
         self.block_start = around.block_start;
         self.in_defer = around.in_defer;
         self.starts_loop = around.starts_loop;
+        self.wants_commas = around.wants_commas;
 
         let ty = self.w.self_ref(owner)?;
         let result = self.lambda_result(around.result.unwrap_or(TermId::VOID), span)?;
@@ -125,8 +128,9 @@ impl Fx<'_> {
             this: Some(Pass::In),
             this_type: ty,
             variadic: false,
-            no_diff_this: false,
+            gives_place: false,
             no_diff_result: false,
+            no_diff_this: false,
         });
         self.w.sigs.insert(call, Fact::Done(sig));
         let checked = Checked {
@@ -495,8 +499,9 @@ impl World {
             this: None,
             this_type: TermId::ERROR,
             variadic: false,
-            no_diff_this: false,
+            gives_place: false,
             no_diff_result: false,
+            no_diff_this: false,
         });
         self.sigs.insert(sym, Fact::Done(sig));
         self.callers.insert((cx, t, to), sym);

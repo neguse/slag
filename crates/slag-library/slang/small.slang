@@ -12,6 +12,16 @@ STORED(FloatE4M3, "stored FloatE4M3", spvFloat8EXT, cuda_sm_8_9)
 STORED(FloatE5M2, "stored FloatE5M2", spvFloat8EXT, cuda_sm_8_9)
 STORED(BFloat16, "stored BFloat16", spvBFloat16KHR, cuda_sm_8_0)
 
+BFloat16 dot<let N : int>(vector<BFloat16, N> x, vector<BFloat16, N> y)
+{
+    __target_switch
+    {
+    case spirv: return __storedDot(x, y);
+    case cuda: return __storedDot(x, y);
+    }
+}
+[__op("dot")] BFloat16 __storedDot<let N : int>(vector<BFloat16, N> x, vector<BFloat16, N> y);
+
 extension<T : __BuiltinFloatingPointType> T
 {
     [OverloadRank(-5)] [__op("cast")] __init(FloatE4M3 val);

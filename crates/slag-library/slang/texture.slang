@@ -273,7 +273,7 @@ struct __TextureMip<T : ITexelElement, Shape : __ITextureShape, let isArray : in
 {
     _Texture<T, Shape, isArray, 0, 0, 0, 0, isCombined, format> tex;
     int mip;
-    __subscript(TEXEL pos) -> T { get { return __textureLoad<T>(tex, pos, mip); } }
+    __subscript(vector<int, isArray + Shape.dimensions> pos) -> T { get { return __textureLoad<T>(tex, pos, mip); } }
 }
 struct __TextureMips<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isCombined : int, let format : int>
 {
@@ -289,7 +289,7 @@ struct __TextureSample<T : ITexelElement, Shape : __ITextureShape, let isArray :
 {
     _Texture<T, Shape, isArray, 1, 0, 0, 0, isCombined, format> tex;
     int sample;
-    __subscript(TEXEL pos) -> T { get { return __textureLoad<T>(tex, pos, this.sample); } }
+    __subscript(vector<int, isArray + Shape.dimensions> pos) -> T { get { return __textureLoad<T>(tex, pos, this.sample); } }
 }
 struct __TextureSampleMS<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isCombined : int, let format : int>
 {
@@ -432,6 +432,16 @@ SHADOW(2DMSArray, __Shape2D, 1, 1)
 SHADOW(3D, __Shape3D, 0, 0)
 SHADOW(Cube, __ShapeCube, 0, 0)
 SHADOW(CubeArray, __ShapeCube, 1, 0)
+
+typealias texture2D = Texture2D;
+
+extension<Shape : __ITextureShape1D2D3D, let format : int> _Texture<float, Shape, 0, 0, 0, 1, 0, 0, format>
+{
+    [require(glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)]
+    void InterlockedAddF32(vector<uint, Shape.dimensions> coord, float value, out float originalValue) { originalValue = __atomic_add(this[coord], value); }
+    [require(glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)]
+    float InterlockedAddF32(vector<uint, Shape.dimensions> coord, float value) { return __atomic_add(this[coord], value); }
+}
 
 // A texture with its own sampler and its two parts.
 extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isMS : int, let sampleCount : int, let isShadow : int, let format : int> _Texture<T, Shape, isArray, isMS, sampleCount, 0, isShadow, 1, format>

@@ -307,6 +307,8 @@ pub struct Sig {
     pub variadic: bool,
     pub no_diff_result: bool,
     pub no_diff_this: bool,
+    /// The result is a place that holds a value of the type `result`.
+    pub gives_place: bool,
 }
 
 /// One place where the members of a type are found.
@@ -376,6 +378,8 @@ pub struct Known {
     pub texture_buffer: Sym,
     pub parameter_block: Sym,
     pub descriptor_handle: Sym,
+    /// The result of a function that gives a place.
+    pub reference: Sym,
     pub int_ptr: Sym,
     pub uint_ptr: Sym,
     pub enum_type: Sym,
@@ -1229,6 +1233,7 @@ impl World {
                     "tbuffer" => Some(&mut k.texture_buffer),
                     "block" => Some(&mut k.parameter_block),
                     "descriptor" => Some(&mut k.descriptor_handle),
+                    "reference" => Some(&mut k.reference),
                     "intptr_t" => Some(&mut k.int_ptr),
                     "uintptr_t" => Some(&mut k.uint_ptr),
                     "enum" => Some(&mut k.enum_type),

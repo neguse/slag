@@ -521,6 +521,8 @@ MATRIX(4, 4, FROM_ALL4(4) FROM_ROWS4(4) ADD_ROW4(4))
     typealias T##4 = vector<T, 4>; \
     SHORT_ROWS(T, 1) SHORT_ROWS(T, 2) SHORT_ROWS(T, 3) SHORT_ROWS(T, 4)
 
+typealias UINT = uint;
+
 SHORT_NAMES(bool)
 SHORT_NAMES(int8_t)
 SHORT_NAMES(int16_t)
@@ -542,8 +544,17 @@ SHORT_NAMES(float64_t)
 // Text, and types that may have no value.
 
 [__magic("string")]
-struct String {}
+struct String
+{
+    __init() { this = ""; }
+    /// The number of bytes.
+    [require(cpp_llvm)] int64_t getLength();
+    property int length { [require(cpp_llvm)] get { return (int)getLength(); } }
+    /// The place of the first byte. A zero byte follows the last one.
+    [require(cpp_llvm)] Ptr<void> getBuffer();
+}
 typealias string = String;
+// Only a host has to know who frees the bytes, so there is one type for all texts.
 typealias NativeString = String;
 
 [__magic("null")]

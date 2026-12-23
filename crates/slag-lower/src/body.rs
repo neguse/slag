@@ -244,7 +244,7 @@ fn lower_checked(
     let sig = w.sig(s)?;
     let sig = w.sig_table[sig].clone();
     let ctor = w.kind(s) == Kind::Ctor;
-    let returns_place = w.kind(s) == Kind::RefGet;
+    let returns_place = w.gives_place(s)?;
 
     let mut list: List<GenericParam> = List::new();
     if let Some(pass) = sig.this {
@@ -645,7 +645,7 @@ impl Lower<'_> {
                 let args = self.args(args)?;
                 self.b.val(op, data, &args, ty)
             }
-            NodeKind::Call { func, .. } if self.gives_address(callee_of(self.w, func)) => {
+            NodeKind::Call { func, .. } if self.names_place(callee_of(self.w, func))? => {
                 let p = self.place(n)?;
                 self.load(&p)?
             }
@@ -1006,6 +1006,10 @@ impl Lower<'_> {
     fn gives_address(&self, s: Sym) -> bool {
         self.w.ops.get(&s).is_some_and(|(op, _)| op.gives_address())
     }
+    /// Whether a call of the function is a place.
+    fn names_place(&mut self, s: Sym) -> Res<bool> {
+        Ok(self.gives_address(s) || self.w.gives_place(s)?)
+    }
     /// The accessor that gives the address of what a property or subscript names.
     ///
     /// One that only reads can do that as well. Then a program reads just the part of the element that it uses.
@@ -1189,6 +1193,10 @@ impl Lower<'_> {
                     Some((op, data)) => at(Root::Address(self.b.val(op, data, &args, t))),
                     None => at(Root::Value(Val::constant(TermId::ERROR))),
                 }
+            }
+            NodeKind::Call { func, args } if self.w.gives_place(callee_of(self.w, func))? => {
+                let t = self.address_type(ty);
+                at(Root::Address(self.call(func, args, t, None)?))
             }
             NodeKind::Assign { place, value } => {
                 let p = self.place(place)?;

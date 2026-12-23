@@ -1,7 +1,8 @@
 //! Checks all declarations of a module, also those that nobody uses.
 
 use crate::world::*;
-use slag_ir::Sym;
+use slag_base::{Diag, text};
+use slag_ir::{Sym, Term, TermId};
 use slag_syntax::DeclKind;
 
 impl World {
@@ -39,6 +40,24 @@ impl World {
             self.check_declaration(s)?;
         }
         Ok(())
+    }
+    /// A reference has nothing to refer to when the struct around it is copied.
+    fn check_storage(&mut self, field: Sym, t: TermId) {
+        let magic = match self.terms.get(t) {
+            Term::Ref { sym, .. } => self.magic.get(&sym).copied(),
+            _ => None,
+        };
+        if magic.is_some_and(|m| matches!(self.name(m), "reference" | "reference_param")) {
+            let t = self.show(t);
+            self.diags.push(
+                Diag::error(
+                    30030,
+                    self.syms[field].span,
+                    text!("a field cannot have the type '{t}'"),
+                )
+                .help("only parameters and results of functions can be references"),
+            );
+        }
     }
     fn check_declaration(&mut self, s: Sym) -> Res<()> {
         let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
@@ -80,6 +99,7 @@ impl World {
                 let t = self.type_of(s)?;
                 self.check_coherent(s, t);
                 self.check_elements(s, t)?;
+                self.check_storage(s, t);
             }
             Kind::Global => {
                 self.check_constant(s);

@@ -727,6 +727,7 @@ impl World {
             variadic: f.variadic,
             no_diff_result: false,
             no_diff_this: false,
+            gives_place: false,
         };
         let back = how == Derived::Backward;
         for (i, p) in f.params.iter().enumerate() {
@@ -1126,6 +1127,13 @@ impl Fx<'_> {
             return Ok(true);
         };
         let at = self.w.sources.first_word(name);
+        if self.w.gives_place(of)? {
+            // A derivative gives values, and the place would be lost.
+            let what = "the derivative of a function that returns a place";
+            let d = Diag::unsupported(at, what);
+            self.report(d.help("return the value instead of a 'Ref'"));
+            return Ok(false);
+        }
         if self.w.has_mode(of, how != Derived::Forward)? {
             let sig = self.w.sig(f)?;
             let mut params = self.w.sig_table[sig].params.iter();

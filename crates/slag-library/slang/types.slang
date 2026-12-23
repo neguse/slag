@@ -80,3 +80,13 @@ extension<T, let N : int> Array<T, N> : IEnumerable<T>
         return this[cursor++];
     }
 }
+
+// Places that hold a value of the type `T`. Only parameters and results of functions can be references.
+
+[__magic("reference")] struct Ref<T, Access access = Access.ReadWrite, AddressSpace addrSpace = AddressSpace.Device> {}
+[__magic("reference_param")] struct OutParam<T> {}
+[__magic("reference_param")] struct BorrowInOutParam<T> {}
+[__magic("reference_param")] struct RefParam<T> {}
+[__magic("reference_param")] struct RefReadOnlyParam<T> {}
+[__magic("reference_param")] struct RefWriteOnlyParam<T> {}
+[__magic("reference_param")] struct BorrowInParam<T> {}
