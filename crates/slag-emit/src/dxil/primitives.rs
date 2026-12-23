@@ -12,6 +12,7 @@ use super::table::op;
 use slag_base::{List, Map, Set, Text, list, text};
 use slag_ir::*;
 
+const FEWER_POINTS: &str = "use fewer points, and say how many with `[outputcontrolpoints]`";
 /// The points or vertices that a patch or a stream can have.
 const POINTS: u32 = 32;
 const VERTICES: u32 = 1024;
@@ -98,6 +99,19 @@ impl Emitter<'_> {
         if !made {
             self.points = self.points.max(len);
         }
+        if len > POINTS {
+            // The source chooses the length, so nothing may be done for each of them.
+            if self.stage() == Stage::Geometry {
+                self.exceeds(
+                    text!("a geometry shader receives {len} vertices, and no primitive has more than 6"),
+                    "write as many as the primitive has, such as 3 for `triangle`",
+                );
+            } else {
+                let what = self.too_many_points("receives", len);
+                self.exceeds(what, FEWER_POINTS);
+            }
+            return;
+        }
         let mut leaves = List::new();
         for n in 0..len {
             let n = self.int(n);
@@ -109,6 +123,12 @@ impl Emitter<'_> {
         if !self.has_failed() {
             self.set_leaves(v, &leaves);
         }
+    }
+    fn too_many_points(&self, does: &str, n: u32) -> Text {
+        let stage = self.stage().name();
+        text!(
+            "a {stage} shader {does} {n} points for each patch, and Direct3D allows from 1 to {POINTS}"
+        )
     }
     /// Reads the point with a number that is known only when the code runs, if the value is a parameter with points.
     pub fn point(&mut self, points: Val, index: Value) -> Option<List<Value>> {
@@ -396,10 +416,7 @@ impl Emitter<'_> {
         for (n, what) in [(self.points, "receives"), (s.vertices, "makes")] {
             let has_to = what == "makes" && is_hull;
             if n > POINTS || has_to && n == 0 {
-                found.push((
-                    text!("a {stage} shader {what} {n} points for each patch, and Direct3D allows from 1 to {POINTS}"),
-                    "use fewer points, and say how many with `[outputcontrolpoints]`",
-                ));
+                found.push((self.too_many_points(what, n), FEWER_POINTS));
             }
         }
         if let Some(most) = s.max_factor

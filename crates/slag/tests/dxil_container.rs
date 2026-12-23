@@ -457,6 +457,19 @@ void main(uint i : SV_GroupIndex) {{ t.a[i] = 1; DispatchMesh(1, 1, 1, t); }}"
     ] {
         refused(&hull(factors, 4), Stage::Hull);
     }
+    let points = hull(FACTORS, 4).replace("float4, 4>", "float4, 1073741824>");
+    refused(&points, Stage::Hull);
+    let vertices = "[maxvertexcount(3)] void main(point float4 v[1073741824] : A, inout PointStream<float4> s) {}";
+    refused(vertices, Stage::Geometry);
+    for inputs in [
+        "float4 a[1073741824] : A",
+        "pervertex float4 a[1073741824] : A",
+    ] {
+        let source = format!("float4 main({inputs}) : SV_Target {{ return a[1]; }}");
+        refused(&source, Stage::Fragment);
+    }
+    let targets = "struct O { float4 a[1073741824]; };\nvoid main(out O o) { o.a[1] = 1; }";
+    refused(targets, Stage::Fragment);
 }
 
 #[test]

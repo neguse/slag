@@ -136,8 +136,32 @@ impl Emitter<'_> {
         let v = self.dx_call(op, llvm, &args);
         self.convert(from, spot.scalar, v)
     }
+    /// Whether a value could ever go from one stage to the next, and an error if not.
+    ///
+    /// The source chooses the length of an array, so this has to come before anything that is done for each number.
+    fn can_pass(&mut self, t: TypeId) -> bool {
+        let n = self.leaf_count(t);
+        if n > MOST_NUMBERS as u64 {
+            self.exceeds(
+                text!("a value that goes into or out of a stage has {n} numbers, and Direct3D passes 128 at most"),
+                "pass less, or put it into a buffer",
+            );
+        }
+        n <= MOST_NUMBERS as u64
+    }
     /// The values at each corner of the triangle, without interpolation.
     fn receive_corners(&mut self, t: TypeId, len: u32, io: &Io, out: &mut List<Value>) {
+        const CORNERS: u32 = 3;
+        if len > CORNERS {
+            self.exceeds(
+                text!("this input has {len} values, and a triangle has {CORNERS} corners"),
+                "write 3 as the length of the array",
+            );
+            return;
+        }
+        if !self.can_pass(t) {
+            return;
+        }
         let Some(shape) = self.shape(t) else {
             self.unsupported("a parameter of the entry point with this type in DXIL");
             return;
@@ -488,6 +512,9 @@ impl Emitter<'_> {
                 }
             }
             (_, Some(mut io)) => {
+                if !self.can_pass(t) {
+                    return;
+                }
                 if io.system.is_none() && (self.stage(), side) == (Stage::Fragment, Side::Output) {
                     // Nothing else receives it, so it goes to the render target of its location, as in the other languages.
                     io.index = io.location.unwrap_or(io.index);
