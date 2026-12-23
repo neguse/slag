@@ -531,26 +531,35 @@ impl Emitter<'_> {
         }
     }
     /// Forgets the resources that no code uses any more, so that the host need not bind them.
-    pub fn drop_resources(&mut self, f: &mut Function) {
-        let mut used: slag_base::Set<u32> = slag_base::Set::new();
-        let mut handles: List<LlInst> = List::new();
-        for &i in f.blocks.iter().flat_map(|b| b.1) {
-            if let Some(&r) = self.bound.made.get(&i) {
+    /// Finds the resources that the shader still uses.
+    pub fn drop_resources(&mut self, f: &Function) {
+        let mut used = match &self.before {
+            Some(before) => before.used.clone(),
+            None => slag_base::Set::new(),
+        };
+        for i in f.blocks.iter().flat_map(|b| b.1) {
+            if let Some(&r) = self.bound.made.get(i) {
                 used.insert(r);
-                handles.push(i);
             }
         }
         for (k, r) in self.bound.records.iter_mut().enumerate() {
             r.is_used = used.contains(&(k as u32));
         }
         self.count_resources();
-        // Before shader model 6.6 each handle names the number.
-        if self.minor < 6 && !self.options.library {
-            for i in handles {
-                let r = &self.bound.records[self.bound.made[&i] as usize];
-                if !r.in_heap {
-                    f.args[f.insts[i].args.0 as usize + 2] = self.int(r.id);
-                }
+    }
+    /// Writes the numbers of resources into their handles, which have them before shader model 6.6.
+    pub fn number_handles(&mut self, f: &mut Function) {
+        if self.minor >= 6 || self.options.library {
+            return;
+        }
+        let used: List<LlInst> = f.blocks.iter().flat_map(|b| b.1).copied().collect();
+        for i in used {
+            if let Some(&r) = self.bound.made.get(&i)
+                && let r = &self.bound.records[r as usize]
+                && !r.in_heap
+            {
+                let id = r.id;
+                f.args[f.insts[i].args.0 as usize + 2] = self.int(id);
             }
         }
     }

@@ -5,41 +5,105 @@
 
 use super::emit::Emitter;
 use super::ir::{BlockId, Function, InstId, Op, Value};
-use super::signature::Element;
+use super::module::side_of;
+use super::signature::{Element, STREAMS, Side};
 use super::table::op;
 use slag_base::{Id, List, Map, Set, Table, list};
+use slag_ir::Stage;
 
-/// Inputs and outputs are counted by component: four for each register.
+/// Which of some outputs depend on which of some inputs. Both are counted by component: four for each register.
 #[derive(Default, Debug)]
-pub struct Dependencies {
-    pub inputs: u32,
-    pub outputs: u32,
+pub struct Reach {
+    inputs: u32,
+    outputs: u32,
     /// The outputs that depend on the number of the view.
     pub on_view: List<u32>,
     /// For each input the outputs that depend on it.
     pub on_inputs: List<List<u32>>,
 }
 
+impl Reach {
+    fn new(inputs: u32, outputs: u32) -> Reach {
+        let mut none = List::new();
+        none.resize(outputs.div_ceil(32) as usize, 0);
+        let mut on_inputs = List::new();
+        on_inputs.resize(inputs as usize, none.clone());
+        Reach {
+            inputs,
+            outputs,
+            on_view: none,
+            on_inputs,
+        }
+    }
+    fn add_view(&mut self, output: u32) {
+        if let Some(w) = self.on_view.get_mut(output as usize / 32) {
+            *w |= 1 << (output % 32);
+        }
+    }
+    fn add(&mut self, input: u32, output: u32) {
+        if let Some(l) = self.on_inputs.get_mut(input as usize)
+            && let Some(w) = l.get_mut(output as usize / 32)
+        {
+            *w |= 1 << (output % 32);
+        }
+    }
+    fn has(words: &[u32], output: u32) -> bool {
+        let word = words.get(output as usize / 32);
+        word.is_some_and(|w| w & 1 << (output % 32) != 0)
+    }
+}
+
+#[derive(Default, Debug)]
+pub struct Dependencies {
+    /// For each stream that the stage can have, how its outputs depend on the inputs.
+    pub outputs: List<Reach>,
+    /// How what a hull shader gives for the patch depends on the inputs, or the outputs of a domain shader on what it gets for the patch.
+    pub patch: Option<Reach>,
+    /// The values of the patch are inputs.
+    takes_patch: bool,
+}
+
 impl Dependencies {
     /// The numbers as metadata has them.
     pub fn words(&self, uses_view: bool) -> List<u32> {
-        let mut out = list![self.inputs, self.outputs];
-        if uses_view {
-            out.extend_from_slice(&self.on_view);
+        let mut out = List::new();
+        out.extend(self.outputs.first().map(|r| r.inputs));
+        for r in &self.outputs {
+            out.push(r.outputs);
+            if uses_view {
+                out.extend_from_slice(&r.on_view);
+            }
+            r.on_inputs.iter().for_each(|i| out.extend_from_slice(i));
         }
-        for i in &self.on_inputs {
-            out.extend_from_slice(i);
+        if let Some(p) = &self.patch {
+            out.push(if self.takes_patch {
+                p.inputs
+            } else {
+                p.outputs
+            });
+            if uses_view && !self.takes_patch {
+                out.extend_from_slice(&p.on_view);
+            }
+            p.on_inputs.iter().for_each(|i| out.extend_from_slice(i));
         }
         out
     }
 }
 
 /// The components up to the last one that has a place.
-fn count(elements: &[Element]) -> u32 {
+fn count(elements: &[Element], stream: u8) -> u32 {
     let ends = elements
         .iter()
+        .filter(|e| e.stream == stream)
         .filter_map(|e| Some((e.row? + e.rows - 1) * 4 + e.col as u32 + e.cols as u32));
     ends.max().unwrap_or(0)
+}
+
+/// Something that comes into a shader.
+enum Source {
+    View,
+    /// A component of a side.
+    Of(Side, u32),
 }
 
 /// The variable behind an address.
@@ -184,29 +248,77 @@ impl Emitter<'_> {
         let (&number, args) = f.args(i).split_first()?;
         Some((self.out.as_int(number)? as u16, args))
     }
-    /// The place of a component among all that go through a call of `loadInput` or `storeOutput`.
-    fn component_of(&self, elements: &[Element], args: &[Value]) -> Option<u32> {
-        let e = elements.get(self.out.as_int(args[0])? as usize)?;
+    /// The stream and the place of the component that an operation of [`side_of`] reads or writes.
+    fn component_of(&self, side: Side, args: &[Value]) -> Option<(u8, u32)> {
+        let e = self
+            .side(side)
+            .elements
+            .get(self.out.as_int(args[0])? as usize)?;
         let [row, col] = [args[1], args[2]].map(|v| self.out.as_int(v));
-        Some((e.row? + row? as u32) * 4 + e.col as u32 + col? as u32)
+        let n = (e.row? + row? as u32) * 4 + e.col as u32 + col? as u32;
+        Some((e.stream, n))
     }
-    /// Finds out what the outputs of the finished function depend on.
-    pub fn dependencies(&self, f: &Function) -> Dependencies {
-        let mut out = Dependencies {
-            inputs: count(&self.inputs.elements),
-            outputs: count(&self.outputs.elements),
-            ..Dependencies::default()
+    /// Finds out what the outputs of the finished shader depend on.
+    pub fn dependencies(&self) -> Dependencies {
+        let stage = self.stage();
+        let streams = match stage {
+            Stage::Geometry => STREAMS as u8,
+            _ => 1,
         };
-        let words = out.outputs.div_ceil(32) as usize;
-        out.on_view.resize(words, 0);
-        let mut none = List::new();
-        none.resize(words, 0);
-        out.on_inputs.resize(out.inputs as usize, none);
-
+        let inputs = count(&self.inputs.elements, 0);
+        let mut outputs: List<Reach> = (0..streams)
+            .map(|n| Reach::new(inputs, count(&self.outputs.elements, n)))
+            .collect();
+        let values = count(&self.patch.elements, 0);
+        let takes_patch = stage == Stage::Domain;
+        let mut patch = match stage {
+            Stage::Hull => Some(Reach::new(inputs, values)),
+            Stage::Domain => Some(Reach::new(values, outputs[0].outputs)),
+            _ => None,
+        };
+        let before = self.before.as_ref().map(|b| &b.code);
+        for f in before.into_iter().chain([&self.build.f]) {
+            self.follow(f, |to, from| match (to, from) {
+                ((Side::Patch, _, to), from) => {
+                    let Some(patch) = &mut patch else { return };
+                    let points = &outputs[0];
+                    match from {
+                        Source::View => patch.add_view(to),
+                        Source::Of(Side::Output, n) => {
+                            // What the first function put into a point comes from the inputs too.
+                            if Reach::has(&points.on_view, n) {
+                                patch.add_view(to);
+                            }
+                            for (i, reached) in (0..).zip(&points.on_inputs) {
+                                if Reach::has(reached, n) {
+                                    patch.add(i, to);
+                                }
+                            }
+                        }
+                        Source::Of(_, n) => patch.add(n, to),
+                    }
+                }
+                ((_, stream, to), Source::View) => outputs[stream as usize].add_view(to),
+                ((_, _, to), Source::Of(Side::Patch, n)) => {
+                    if let Some(patch) = &mut patch {
+                        patch.add(n, to);
+                    }
+                }
+                ((_, stream, to), Source::Of(_, n)) => outputs[stream as usize].add(n, to),
+            });
+        }
+        Dependencies {
+            outputs,
+            patch,
+            takes_patch,
+        }
+    }
+    /// Tells for each output that a function writes, given by its side, its stream and its number, what it depends on.
+    fn follow(&self, f: &Function, mut tell: impl FnMut((Side, u8, u32), Source)) {
         let deciders = deciders(f);
         let mut block_of: Map<InstId, BlockId> = Map::new();
         let mut stores: Map<Value, List<InstId>> = Map::new();
-        let mut writes: List<(u32, InstId)> = List::new();
+        let mut writes: List<((Side, u8, u32), InstId)> = List::new();
         for (b, block) in f.blocks.iter() {
             for &i in block {
                 block_of.insert(i, b);
@@ -222,15 +334,16 @@ impl Emitter<'_> {
                     }
                     _ => {}
                 }
-                if let Some((op::STORE_OUTPUT, args)) = self.operation(f, i)
-                    && let Some(n) = self.component_of(&self.outputs.elements, args)
+                if let Some((op @ (op::STORE_OUTPUT | op::STORE_PATCH_CONSTANT), args)) =
+                    self.operation(f, i)
+                    && let Some(side) = side_of(op)
+                    && let Some((stream, n)) = self.component_of(side, args)
                 {
-                    writes.push((n, i));
+                    writes.push(((side, stream, n), i));
                 }
             }
         }
         for (output, write) in writes {
-            let (word, bit) = (output as usize / 32, 1 << (output % 32));
             let mut seen: Set<InstId> = Set::new();
             let mut todo = list![write];
             seen.insert(write);
@@ -247,21 +360,16 @@ impl Emitter<'_> {
                         }
                     }
                 };
-                match self.operation(f, i) {
-                    Some((
-                        op::LOAD_INPUT
-                        | op::ATTRIBUTE_AT_VERTEX
-                        | op::EVAL_CENTROID
-                        | op::EVAL_SAMPLE_INDEX
-                        | op::EVAL_SNAPPED,
-                        args,
-                    )) => {
-                        if let Some(n) = self.component_of(&self.inputs.elements, args) {
-                            out.on_inputs[n as usize][word] |= bit;
-                        }
+                if let Some((op, args)) = self.operation(f, i) {
+                    let is_write = matches!(op, op::STORE_OUTPUT | op::STORE_PATCH_CONSTANT);
+                    if op == op::VIEW_ID {
+                        tell(output, Source::View);
+                    } else if !is_write
+                        && let Some(side) = side_of(op)
+                        && let Some((_, n)) = self.component_of(side, args)
+                    {
+                        tell(output, Source::Of(side, n));
                     }
-                    Some((op::VIEW_ID, _)) => out.on_view[word] |= bit,
-                    _ => {}
                 }
                 for &a in f.args(i) {
                     match a {
@@ -290,6 +398,5 @@ impl Emitter<'_> {
                 }
             }
         }
-        out
     }
 }

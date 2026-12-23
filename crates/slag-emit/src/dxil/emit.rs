@@ -4,9 +4,11 @@
 //! Vectors list their components, matrices their rows, arrays and structs their members.
 
 use super::build::{Build, Common};
+use super::io::Spot;
 use super::ir::{self as ll, FnId, TyId, Value};
 use super::memory::{Object, Place};
 use super::module::Finished;
+use super::primitives::{Before, Points, Stream};
 use super::resource::{Bound, Handle};
 use super::signature::Signature;
 use super::source::Told;
@@ -86,10 +88,20 @@ pub struct Emitter<'a> {
     pub bound: Bound,
     pub inputs: Signature,
     pub outputs: Signature,
+    /// What a hull shader gives and a domain shader receives once for the patch.
+    pub patch: Signature,
+    /// The parameters that hold several points.
+    pub points_of: Map<ValueId, Points>,
+    /// How many points the shader receives.
+    pub points: u32,
+    /// The parameters that take vertices, by the number of the stream.
+    pub streams: List<Stream>,
+    /// The first function of a hull shader, while this is the second one.
+    pub before: Option<Before>,
     /// What loads from buffers give, with their status, while somebody asks for it.
     pub rows: Option<List<Value>>,
-    /// For each number of the result its output, and the row and the column there.
-    pub sent: List<(u32, u32, u32)>,
+    /// For each number of the result its output.
+    pub sent: List<Spot>,
     /// Some number has 16 bits.
     pub native_16: bool,
     /// Indices that the program marks as different between threads.
@@ -173,7 +185,8 @@ fn emit_for(
     let (&first, others) = entries.split_first()?;
     let mut others = others.iter();
     let mut made = List::new();
-    let mut e = Emitter::new(m, first, models, options, names, diags);
+    let entry = &m.entries[first];
+    let mut e = Emitter::new(m, (entry, entry.func), models, options, names, diags);
     loop {
         e.run();
         if e.failed {
@@ -182,12 +195,19 @@ fn emit_for(
         if e.wants != models.0 {
             return Some(Err(e.wants));
         }
+        if let (Stage::Hull, false, Some(fold)) = (e.stage(), e.is_fold(), e.entry.setup.patch) {
+            e = e.start_fold(fold);
+            continue;
+        }
         if !options.library {
             return module::finish(e).map(Ok);
         }
         made.push(e.finish_function()?);
         match others.next() {
-            Some(&entry) => e = e.next(entry),
+            Some(&entry) => {
+                let entry = &m.entries[entry];
+                e = e.next(entry, entry.func);
+            }
             None => return library::finish(e, made).map(Ok),
         }
     }
@@ -223,7 +243,7 @@ fn missing_types(m: &Module<Target>) -> List<Scalar> {
 impl<'a> Emitter<'a> {
     fn new(
         m: &'a Module<Target>,
-        entry: EntryId,
+        (entry, func): (&'a EntryPoint, FuncId),
         (minor, limit): (u8, u8),
         options: &'a Options<'a>,
         names: &'a Names,
@@ -235,8 +255,7 @@ impl<'a> Emitter<'a> {
             out.kind(k);
         }
         let t = Common::new(&mut out);
-        let entry = &m.entries[entry];
-        let func = &m.funcs[entry.func];
+        let func = &m.funcs[func];
         let f = new_function(&mut out, names.get(entry.name));
         Emitter {
             m,
@@ -269,6 +288,11 @@ impl<'a> Emitter<'a> {
             bound: Bound::default(),
             inputs: Signature::default(),
             outputs: Signature::default(),
+            patch: Signature::default(),
+            points_of: Map::new(),
+            points: 0,
+            streams: List::new(),
+            before: None,
             rows: None,
             sent: List::new(),
             native_16: false,
@@ -279,15 +303,31 @@ impl<'a> Emitter<'a> {
         }
     }
     /// Goes on with the next function of the same module.
-    fn next(mut self, entry: EntryId) -> Emitter<'a> {
+    fn next(mut self, entry: &'a EntryPoint, func: FuncId) -> Emitter<'a> {
         let models = (self.minor, self.limit);
         let shared = self.leave_function();
-        let mut e = Emitter::new(self.m, entry, models, self.options, self.names, self.diags);
-        e.build = Build::new(new_function(&mut self.out, self.names.get(e.entry.name)));
+        let (m, options, names) = (self.m, self.options, self.names);
+        let mut e = Emitter::new(m, (entry, func), models, options, names, self.diags);
+        e.build = Build::new(new_function(&mut self.out, names.get(entry.name)));
         (e.out, e.t, e.ops, e.repeatable) = (self.out, self.t, self.ops, self.repeatable);
         (e.objects, e.globals, e.tables) = shared;
         (e.bound, e.told) = (self.bound, self.told);
         (e.native_16, e.reported) = (self.native_16, self.reported);
+        e
+    }
+    /// Goes on with the function of a hull shader that runs once for the patch.
+    fn start_fold(mut self, func: FuncId) -> Emitter<'a> {
+        let before = self.leave_first();
+        let (inputs, outputs) = (
+            core::mem::take(&mut self.inputs),
+            core::mem::take(&mut self.outputs),
+        );
+        let points = self.points;
+        let entry = self.entry;
+        let mut e = self.next(entry, func);
+        e.build.f.name = e.free_name(e.name_of(e.func.name));
+        (e.inputs, e.outputs, e.points) = (inputs, outputs, points);
+        e.before = Some(before);
         e
     }
     fn run(&mut self) {
@@ -297,10 +337,21 @@ impl<'a> Emitter<'a> {
         }
         if !matches!(
             self.entry.stage,
-            Stage::Vertex | Stage::Fragment | Stage::Compute
+            Stage::Vertex
+                | Stage::Fragment
+                | Stage::Compute
+                | Stage::Geometry
+                | Stage::Hull
+                | Stage::Domain
         ) {
             self.loc = self.func.span.start;
-            self.unsupported(format_args!("a {} shader in DXIL", self.entry.stage.name()));
+            let stage = self.entry.stage.name();
+            self.unsupported(format_args!("a shader of the stage `{stage}` in DXIL"));
+            return;
+        }
+        if self.stage() == Stage::Hull && self.options.library {
+            self.loc = self.func.span.start;
+            self.unsupported("a hull shader in a library of DXIL");
             return;
         }
         let is_open = |n: &Count| !matches!(n, Count::Known(_));
@@ -319,6 +370,7 @@ impl<'a> Emitter<'a> {
         self.loc = Loc::NONE;
         if self.build.block.is_some() {
             self.send(&result);
+            self.close_streams();
             self.inst(ll::Op::Ret, self.t.void, &[], 0);
         }
         if !self.failed {
@@ -327,7 +379,8 @@ impl<'a> Emitter<'a> {
             let mut f = f.finish();
             self.finish_properties(&mut f);
             tidy::tidy(&mut f, &mut self.out);
-            self.drop_resources(&mut f);
+            self.drop_resources(&f);
+            self.number_handles(&mut f);
             if let Some(op) = check::check(&self.out, &f) {
                 self.internal(text!("`{op}` in DXIL has operands of other types"));
             }
@@ -389,6 +442,9 @@ impl<'a> Emitter<'a> {
             Stage::Vertex => stage::VERTEX,
             Stage::Fragment => stage::PIXEL,
             Stage::Compute => stage::COMPUTE,
+            Stage::Geometry => stage::GEOMETRY,
+            Stage::Hull => stage::HULL,
+            Stage::Domain => stage::DOMAIN,
             _ => 0,
         }
     }
@@ -486,8 +542,10 @@ impl<'a> Emitter<'a> {
         let at = self.leaves.len() as u32;
         self.leaves.extend_from_slice(leaves);
         self.known.insert(v, Known::Leaves(at));
+        // The hardware finds a point by a number that is known only when the code runs, so it needs no copy in memory.
         if let Some(&len) = self.indexed.get(&v)
             && self.build.block.is_some()
+            && self.points_of.get(&v).is_none()
         {
             // Memory that is filled only where the value is read would be filled again in each round of a loop.
             self.spill(Some(v), leaves, len, leaves.len() / len);
@@ -593,12 +651,6 @@ impl<'a> Emitter<'a> {
             .first()
             .and_then(|v| self.m.ty(self.b.values[v]).scalar())
             .unwrap_or(Scalar::U32)
-    }
-
-    pub fn add_function(&mut self) -> Option<FnId> {
-        let empty = self.empty_function();
-        let f = core::mem::replace(&mut self.build.f, empty);
-        Some(self.out.funcs.push(f))
     }
 }
 

@@ -90,7 +90,7 @@ impl Emitter<'_> {
         // Only this flag is one of the function's own properties.
         let mut properties = self.flag_property(flags & flag::EARLY_DEPTH);
         properties.extend([KIND, kind].map(|n| Some(self.out.md_int(32, n))));
-        self.add_properties(&mut properties);
+        self.add_properties(None, &mut properties);
         let lines = self.options.lines;
         let empty = self.empty_function();
         let code = core::mem::replace(&mut self.build.f, empty);
@@ -225,7 +225,7 @@ impl Emitter<'_> {
         (Value::Var(v), one)
     }
     /// A name that no function and no other variable has. The host finds entry points by their names, so these keep theirs.
-    fn free_name(&self, name: Text) -> Text {
+    pub fn free_name(&self, name: Text) -> Text {
         let mut whole = name.clone();
         let mut n = 0;
         let is_taken = |name: &Text| {

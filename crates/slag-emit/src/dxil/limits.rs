@@ -31,11 +31,15 @@ impl Emitter<'_> {
         let same = |a: &Element, b: &Element| {
             let end = |e: &Element| e.index as u64 + e.rows as u64;
             let meets = (a.index as u64) < end(b) && (b.index as u64) < end(a);
-            meets && a.name.as_str().eq_ignore_ascii_case(b.name.as_str())
+            meets && a.stream == b.stream && a.name.as_str().eq_ignore_ascii_case(b.name.as_str())
         };
         let to_targets = self.stage() == Stage::Fragment;
         let mut found: List<(Text, &str)> = List::new();
-        for (what, s) in [("inputs", &self.inputs), ("outputs", &self.outputs)] {
+        for (what, s) in [
+            ("inputs", &self.inputs),
+            ("outputs", &self.outputs),
+            ("values of a patch", &self.patch),
+        ] {
             for (k, e) in s.elements.iter().enumerate() {
                 let name = text!("{}{}", e.name, e.index);
                 if e.name.len() > SEMANTIC {
@@ -119,6 +123,7 @@ impl Emitter<'_> {
         self.check_registers();
         self.loc = self.func.span.start;
         self.check_semantics();
+        self.check_primitives();
         if self.stage() == Stage::Compute {
             self.check_threads();
         }

@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // Triangles that a function gives one vertex at a time, once for each of two layers.
 
 struct Corner

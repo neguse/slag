@@ -23,6 +23,7 @@ mod memory;
 mod module;
 mod ops;
 mod parts;
+mod primitives;
 mod print;
 mod read;
 mod resource;

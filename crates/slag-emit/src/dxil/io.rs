@@ -2,7 +2,7 @@
 
 use super::emit::Emitter;
 use super::ir::Value;
-use super::signature::{Element, Placing, interpolation, kind, meaning, mode};
+use super::signature::{Element, Placing, Side, interpolation, kind, meaning, mode};
 use super::table::op;
 use slag_base::{List, list, text};
 use slag_ir::*;
@@ -19,10 +19,38 @@ struct Shape {
     places: List<(u32, u32)>,
 }
 
+impl Shape {
+    /// Puts the numbers of a vector into registers one after the other.
+    fn upright(self) -> Shape {
+        match self.rows {
+            1 => Shape {
+                rows: self.cols as u32,
+                cols: 1,
+                places: self.places.iter().map(|&(_, col)| (col, 0)).collect(),
+                ..self
+            },
+            _ => self,
+        }
+    }
+}
+
+/// Where one number of an input or output is.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    /// The number of the element in its signature.
+    pub id: u32,
+    pub row: u32,
+    pub col: u32,
+    pub scalar: Scalar,
+}
+
 impl Emitter<'_> {
     /// Gives the parameters of the entry point their values.
     pub fn receive(&mut self) {
-        for (v, p) in self.b.params().iter().zip(&self.func.params) {
+        for (k, (v, p)) in (0..).zip(self.b.params().iter().zip(&self.func.params)) {
+            if self.receive_primitive(k, v, p.io) {
+                continue;
+            }
             let mut out = List::new();
             self.receive_value(self.b.values[v], p.io, &mut out);
             if !self.has_failed() {
@@ -30,10 +58,13 @@ impl Emitter<'_> {
             }
         }
         self.introduce(self.b.params());
-        if self.stage() == Stage::Fragment || self.stage() == Stage::Vertex {
-            let t = self.func.result;
-            self.declare_outputs(t, self.func.result_io);
-        }
+        let side = match self.is_fold() {
+            true => Side::Patch,
+            false => Side::Output,
+        };
+        let mut sent = List::new();
+        self.enlist(self.func.result, self.func.result_io, side, &mut sent);
+        self.sent = sent;
     }
     fn receive_value(&mut self, t: TypeId, io: Option<Io>, out: &mut List<Value>) {
         let ty = self.m.ty(t);
@@ -56,29 +87,45 @@ impl Emitter<'_> {
             return;
         }
         if let Some(s) = io.system
-            && !self.is_element(s, false)
+            && !self.is_element(s)
         {
             out.append(&mut self.system_value(s, ty));
             return;
         }
-        let Some(shape) = self.shape(t) else {
-            self.unsupported("a parameter of the entry point with this type in DXIL");
-            return;
+        // What a domain shader has besides the points belongs to the whole patch.
+        let (side, op) = match self.stage() {
+            Stage::Domain => (Side::Patch, op::LOAD_PATCH_CONSTANT),
+            _ => (Side::Input, op::LOAD_INPUT),
         };
-        let id = self.add_element(&shape, &io, false);
-        if io.system == Some(System::SampleIndex) {
-            // The element only says that the shader runs for each sample.
-            out.append(&mut self.system_value(System::SampleIndex, ty));
+        let mut spots = List::new();
+        self.enlist(t, Some(io), side, &mut spots);
+        if let Some(s) = io.system
+            && matches!(
+                (self.stage(), s),
+                (Stage::Fragment, System::SampleIndex) | (Stage::Geometry, System::PrimitiveId)
+            )
+        {
+            // The element only says that the shader asks for the value.
+            out.append(&mut self.system_value(s, ty));
             return;
         }
-        let from = self.exchanged(shape.scalar);
-        let llvm = self.t.scalar(from);
-        let (id, axis) = (self.int(id), self.undef(self.t.int));
-        for &(row, col) in &shape.places {
-            let (row, col) = (self.int(row), self.byte(col));
-            let v = self.dx_call(op::LOAD_INPUT, llvm, &[id, row, col, axis]);
-            out.push(self.convert(from, shape.scalar, v));
+        // No vertex is meant where there is only one.
+        let more = match side {
+            Side::Input => list![self.undef(self.t.int)],
+            _ => List::new(),
+        };
+        for spot in spots {
+            out.push(self.receive_number(op, spot, &more));
         }
+    }
+    /// Reads one number of an input. `more` are the operands that say of which vertex it is.
+    pub fn receive_number(&mut self, op: u16, spot: Spot, more: &[Value]) -> Value {
+        let from = self.exchanged(spot.scalar);
+        let llvm = self.t.scalar(from);
+        let mut args = list![self.int(spot.id), self.int(spot.row), self.byte(spot.col)];
+        args.extend_from_slice(more);
+        let v = self.dx_call(op, llvm, &args);
+        self.convert(from, spot.scalar, v)
     }
     /// The values at each corner of the triangle, without interpolation.
     fn receive_corners(&mut self, t: TypeId, len: u32, io: &Io, out: &mut List<Value>) {
@@ -86,7 +133,7 @@ impl Emitter<'_> {
             self.unsupported("a parameter of the entry point with this type in DXIL");
             return;
         };
-        let id = self.add_element(&shape, io, false);
+        let id = self.add_element(&shape, io, Side::Input);
         for corner in 0..len {
             for &place in &shape.places {
                 out.push(self.at_corner(id, place, corner, shape.scalar));
@@ -234,10 +281,10 @@ impl Emitter<'_> {
             }
         }
     }
-    /// Whether the value is listed in the signature. The others have operations of their own.
-    fn is_element(&self, s: System, output: bool) -> bool {
-        match (self.stage(), output) {
-            (Stage::Vertex, false) => !matches!(
+    /// Whether a parameter is listed in a signature. The others have operations of their own.
+    fn is_element(&self, s: System) -> bool {
+        match self.stage() {
+            Stage::Vertex => !matches!(
                 s,
                 System::ViewId
                     | System::StartVertex
@@ -246,7 +293,7 @@ impl Emitter<'_> {
                     | System::WaveLaneIndex
                     | System::QuadLaneIndex
             ),
-            (Stage::Fragment, false) => !matches!(
+            Stage::Fragment => !matches!(
                 s,
                 System::ViewId
                     | System::Coverage
@@ -255,16 +302,34 @@ impl Emitter<'_> {
                     | System::WaveLaneIndex
                     | System::QuadLaneIndex
             ),
-            (Stage::Vertex | Stage::Fragment, true) => true,
+            Stage::Geometry => s == System::PrimitiveId,
+            Stage::Domain => !matches!(
+                s,
+                System::DomainLocation
+                    | System::PrimitiveId
+                    | System::ViewId
+                    | System::WaveLaneCount
+                    | System::WaveLaneIndex
+                    | System::QuadLaneIndex
+            ),
             _ => false,
         }
     }
-    fn placing(&mut self, io: &Io, output: bool) -> Placing {
+    fn placing(&mut self, io: &Io, side: Side) -> Placing {
         let Some(s) = io.system else {
             return Placing::Free;
         };
-        let known = match (self.stage(), output) {
-            (Stage::Vertex, false) => match s {
+        let stage = self.stage();
+        let is_input = side == Side::Input;
+        // Where the hardware makes a triangle, it knows things that no vertex has.
+        let of_triangle = match stage {
+            Stage::Fragment => is_input,
+            Stage::Geometry => !is_input,
+            _ => false,
+        };
+        let to_pixels = stage == Stage::Fragment && is_input;
+        let known = match (stage, side) {
+            (Stage::Vertex, Side::Input) => match s {
                 System::VertexId | System::InstanceId => Some(Placing::System),
                 // To the hardware that reads vertices, these are only names.
                 System::Position
@@ -274,7 +339,17 @@ impl Emitter<'_> {
                 | System::CullDistance => Some(Placing::Free),
                 _ => None,
             },
-            (Stage::Vertex, true) | (Stage::Fragment, false) => match s {
+            (Stage::Hull | Stage::Domain, Side::Patch) => match s {
+                System::TessFactor | System::InsideTessFactor => Some(Placing::Factor),
+                System::Position
+                | System::RenderTargetArrayIndex
+                | System::ViewportArrayIndex
+                | System::ClipDistance
+                | System::CullDistance => Some(Placing::Free),
+                _ => None,
+            },
+            (Stage::Vertex | Stage::Hull | Stage::Domain | Stage::Geometry, _)
+            | (Stage::Fragment, Side::Input) => match s {
                 System::Position | System::RenderTargetArrayIndex | System::ViewportArrayIndex => {
                     Some(Placing::System)
                 }
@@ -284,15 +359,18 @@ impl Emitter<'_> {
                     self.need(4, "the shading rate as a semantic");
                     Some(Placing::System)
                 }
-                System::PrimitiveId | System::IsFrontFace if !output => Some(Placing::Generated),
-                System::SampleIndex if !output => Some(Placing::None),
-                System::Barycentrics if !output => {
+                System::PrimitiveId | System::IsFrontFace if of_triangle => {
+                    Some(Placing::Generated)
+                }
+                System::PrimitiveId if stage == Stage::Geometry => Some(Placing::None),
+                System::SampleIndex if to_pixels => Some(Placing::None),
+                System::Barycentrics if to_pixels => {
                     self.need(1, "`SV_Barycentrics`");
                     Some(Placing::None)
                 }
                 _ => None,
             },
-            (_, true) => match s {
+            (Stage::Fragment, _) => match s {
                 System::Target => Some(Placing::Target),
                 System::Depth
                 | System::DepthLessEqual
@@ -304,8 +382,8 @@ impl Emitter<'_> {
             _ => None,
         };
         known.unwrap_or_else(|| {
-            let what = if output { "output" } else { "input" };
-            let stage = self.stage().name();
+            let what = if is_input { "input" } else { "output" };
+            let stage = stage.name();
             self.unsupported(text!(
                 "`{}` as an {what} of a {stage} shader in DXIL",
                 s.name()
@@ -314,9 +392,9 @@ impl Emitter<'_> {
         })
     }
     /// Lists a value in the signature and gives its number.
-    fn add_element(&mut self, shape: &Shape, io: &Io, output: bool) -> u32 {
+    fn add_element(&mut self, shape: &Shape, io: &Io, side: Side) -> u32 {
         let scalar = shape.scalar;
-        let placing = self.placing(io, output);
+        let placing = self.placing(io, side);
         let system = io.system.filter(|_| {
             // As a mere name, a semantic of the hardware has no meaning.
             placing != Placing::Free
@@ -325,7 +403,7 @@ impl Emitter<'_> {
             Some(s) => s.name().into(),
             None => self.name_of(io.semantic),
         };
-        let own = if output { &self.outputs } else { &self.inputs };
+        let own = self.side(side);
         let mut index = io.index;
         if io.system == Some(System::Barycentrics) {
             // With and without perspective they are two inputs, which the source need not number.
@@ -337,11 +415,13 @@ impl Emitter<'_> {
                 index = index.wrapping_add(1);
             }
         }
-        let from_buffers = self.stage() == Stage::Vertex && !output;
-        let to_targets = self.stage() == Stage::Fragment && output;
-        let mode = match from_buffers || to_targets {
-            true => mode::UNDEFINED,
-            false => interpolation(io.interp, scalar, system),
+        let mode = match (self.stage(), side) {
+            // Nothing is between these and the memory, the patch or the program that reads them.
+            (Stage::Vertex, Side::Input)
+            | (Stage::Fragment, Side::Output)
+            | (Stage::Hull | Stage::Domain, Side::Patch) => mode::UNDEFINED,
+            (Stage::Geometry, Side::Input) if placing == Placing::None => mode::UNDEFINED,
+            _ => interpolation(io.interp, scalar, system),
         };
         let scalar = match system {
             // The runtime wants this one as a whole word, although other values of the type `bool` keep it.
@@ -360,57 +440,80 @@ impl Emitter<'_> {
             row: None,
             col: 0,
             used: 0,
+            stream: match side {
+                Side::Output => self.streams.len() as u8,
+                _ => 0,
+            },
         };
-        let s = if output {
-            &mut self.outputs
-        } else {
-            &mut self.inputs
-        };
+        if let Some(id) = self.known_element(side, &e) {
+            return id;
+        }
+        let s = self.side_mut(side);
         s.elements.push(e);
         s.elements.len() as u32 - 1
     }
-    fn declare_outputs(&mut self, t: TypeId, io: Option<Io>) {
+    /// Lists a value in a signature, and tells the place of each of its numbers.
+    pub fn enlist(&mut self, t: TypeId, io: Option<Io>, side: Side, out: &mut List<Spot>) {
         let m = self.m;
         match (m.ty(t), io) {
             (Type::Void, _) => {}
             (Type::Struct(s), None) => {
                 for f in &m.structs[s].fields {
-                    self.declare_outputs(f.ty, f.io);
+                    self.enlist(f.ty, f.io, side, out);
                 }
             }
             (_, Some(io)) => {
                 let Some(mut shape) = self.shape(t) else {
-                    self.unsupported("a result of the entry point with this type in DXIL");
+                    self.unsupported("an input or output with this type in DXIL");
                     return;
                 };
+                if let Some(System::TessFactor | System::InsideTessFactor) = io.system {
+                    // The hardware reads one factor from each register, also where the source has a vector.
+                    shape = shape.upright();
+                }
                 // Each render target is an element of its own.
-                let is_target = io.system == Some(System::Target);
-                let targets = if is_target { shape.rows } else { 1 };
-                shape.rows /= targets;
-                let first = self.outputs.elements.len() as u32;
-                for k in 0..targets {
+                // Distances are if there are many, because the hardware has two registers for them, and an array takes one for each number.
+                let is_split = match io.system {
+                    Some(System::Target) => true,
+                    Some(System::ClipDistance | System::CullDistance) => shape.rows > 2,
+                    _ => false,
+                };
+                let parts = if is_split { shape.rows } else { 1 };
+                shape.rows /= parts;
+                let mut ids = List::new();
+                for k in 0..parts {
                     let index = io.index.wrapping_add(k);
-                    self.add_element(&shape, &Io { index, ..io }, true);
+                    ids.push(self.add_element(&shape, &Io { index, ..io }, side));
                 }
                 for &(row, col) in &shape.places {
-                    self.sent.push(match is_target {
-                        true => (first + row, 0, col),
-                        false => (first, row, col),
+                    let (id, row) = match is_split {
+                        true => (ids[row as usize], 0),
+                        false => (ids[0], row),
+                    };
+                    out.push(Spot {
+                        id,
+                        row,
+                        col,
+                        scalar: shape.scalar,
                     });
                 }
             }
-            (_, None) => self.internal(text!("a result of the entry point has no semantic")),
+            (_, None) => self.internal(text!("an input or output has no semantic")),
         }
     }
     /// Writes the results of the entry point.
     pub fn send(&mut self, values: &[Value]) {
-        for (k, &v) in values.iter().enumerate() {
-            let Some(&(id, row, col)) = self.sent.get(k) else {
-                return;
-            };
-            let Some(s) = self.outputs.elements.get(id as usize).map(|e| e.scalar) else {
-                return;
-            };
+        let op = match self.is_fold() {
+            true => op::STORE_PATCH_CONSTANT,
+            false => op::STORE_OUTPUT,
+        };
+        let sent = core::mem::take(&mut self.sent);
+        self.send_numbers(op, &sent, values);
+        self.sent = sent;
+    }
+    pub fn send_numbers(&mut self, op: u16, to: &[Spot], values: &[Value]) {
+        for (spot, &v) in to.iter().zip(values) {
+            let s = spot.scalar;
             let to = self.exchanged(s);
             let ty = self.t.scalar(to);
             let v = if self.is_undef(v) {
@@ -419,8 +522,8 @@ impl Emitter<'_> {
                 v
             };
             let v = self.convert(s, to, v);
-            let (id, row, col) = (self.int(id), self.int(row), self.byte(col));
-            self.dx_call(op::STORE_OUTPUT, ty, &[id, row, col, v]);
+            let (id, row, col) = (self.int(spot.id), self.int(spot.row), self.byte(spot.col));
+            self.dx_call(op, ty, &[id, row, col, v]);
         }
     }
     /// A value that the hardware defines and that has an operation of its own.
@@ -444,6 +547,19 @@ impl Emitter<'_> {
                     })
                     .collect();
             }
+            System::DomainLocation => {
+                let float = self.t.float;
+                return (0..n)
+                    .map(|c| {
+                        let c = self.byte(c);
+                        let v = self.dx_call(op::DOMAIN_LOCATION, float, &[c]);
+                        self.convert(Scalar::F32, to, v)
+                    })
+                    .collect();
+            }
+            System::PrimitiveId => (op::PRIMITIVE_ID, int),
+            System::GsInstanceId => (op::GS_INSTANCE_ID, int),
+            System::OutputControlPointId => (op::OUTPUT_CONTROL_POINT_ID, int),
             System::GroupIndex => (op::FLATTENED_THREAD_ID_IN_GROUP, int),
             System::SampleIndex => (op::SAMPLE_INDEX, int),
             System::Coverage => (op::COVERAGE, int),

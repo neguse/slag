@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // A patch whose factors a function of its own computes from both the received and the given points.
 
 struct Received

@@ -105,8 +105,10 @@ impl Emitter<'_> {
                 }
             }
         }
+        let stage = self.stage();
         for e in &self.inputs.elements {
             match e.kind {
+                4 | 5 if stage == Stage::Geometry => flags |= flag::VIEWPORT_ARRAY,
                 28 => flags |= flag::BARYCENTRICS,
                 29 => flags |= flag::SHADING_RATE,
                 _ => {}
@@ -114,7 +116,7 @@ impl Emitter<'_> {
         }
         for e in &self.outputs.elements {
             match e.kind {
-                4 | 5 => flags |= flag::VIEWPORT_ARRAY,
+                4 | 5 if stage != Stage::Geometry => flags |= flag::VIEWPORT_ARRAY,
                 20 => flags |= flag::STENCIL_REF,
                 29 => flags |= flag::SHADING_RATE,
                 _ => {}
@@ -124,8 +126,7 @@ impl Emitter<'_> {
             flags |= flag::EARLY_DEPTH;
         }
         for r in self.bound.records.iter().filter(|r| r.is_used && r.in_heap) {
-            if r.class == Class::Unordered && self.stage() == Stage::Vertex && !self.options.library
-            {
+            if r.class == Class::Unordered && self.is_early() {
                 flags |= flag::UNORDERED_AT_EVERY_STAGE;
             }
             flags |= match r.class {
@@ -155,13 +156,18 @@ impl Emitter<'_> {
         if unordered > FEW_UNORDERED {
             flags |= flag::MANY_UNORDERED;
         }
-        if unordered > 0 && self.stage() == Stage::Vertex && !self.options.library {
+        if unordered > 0 && self.is_early() {
             flags |= flag::UNORDERED_AT_EVERY_STAGE;
         }
         Needs {
             flags,
             features: feature_bits(flags),
         }
+    }
+    /// Whether the shader runs before the triangles become pixels, where not every hardware can write to resources.
+    fn is_early(&self) -> bool {
+        let is_late = matches!(self.stage(), Stage::Fragment | Stage::Compute);
+        !is_late && !self.options.library
     }
     /// Whether numbers of 16 bits have exactly that size, which is the only way in which they are written here.
     pub fn uses_native_16(&self) -> bool {

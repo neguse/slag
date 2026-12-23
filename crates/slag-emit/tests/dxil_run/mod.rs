@@ -1,10 +1,12 @@
-//! Runs compute shaders in DXIL, to see whether they do what they should.
+//! Runs shaders in DXIL, to see whether they do what they should.
 //!
 //! It knows what a program without textures needs: numbers, control flow, buffers, memory of a group, barriers and waves.
 //! Everything else is an error, so that no test passes because something was left out.
 
 // Each test uses a part of it.
 #![allow(dead_code)]
+
+pub mod stages;
 
 use slag_base::{Id, float};
 use slag_emit::dxil::ir::*;
@@ -81,6 +83,7 @@ struct Machine<'a> {
     size: [u32; 3],
     /// Instructions that may still run.
     left: u64,
+    exchange: stages::Exchange,
 }
 
 /// What memory holds before the first write.
@@ -116,28 +119,7 @@ fn bits_of(bits: u32, x: f64) -> u64 {
 
 /// Runs the last entry point of a module for groups of threads.
 pub fn run(m: &Module, groups: [u32; 3], buffers: &mut Buffers) -> R<()> {
-    let mut entries = m.named.iter().filter(|n| n.0.as_str() == "dx.entryPoints");
-    let entry = entries.next().and_then(|n| n.1.last()).copied();
-    let function = match entry.map(|e| &m.metadata[e]) {
-        Some(Md::Node { items, .. }) => items[0].map(|f| &m.metadata[f]),
-        _ => None,
-    };
-    let Some(&Md::Value(_, Value::Func(f))) = function else {
-        return Err("there is no entry point".into());
-    };
-    let mut machine = Machine {
-        m,
-        f: &m.funcs[f],
-        entry,
-        buffers,
-        shapes: BTreeMap::new(),
-        bound: BTreeMap::new(),
-        memory: Vec::new(),
-        vars: Vec::new(),
-        group: [0; 3],
-        size: [1; 3],
-        left: 1 << 26,
-    };
+    let mut machine = Machine::new(m, buffers)?;
     machine.read_metadata()?;
     for z in 0..groups[2] {
         for y in 0..groups[1] {
@@ -151,6 +133,31 @@ pub fn run(m: &Module, groups: [u32; 3], buffers: &mut Buffers) -> R<()> {
 }
 
 impl<'a> Machine<'a> {
+    fn new(m: &'a Module, buffers: &'a mut Buffers) -> R<Machine<'a>> {
+        let mut entries = m.named.iter().filter(|n| n.0.as_str() == "dx.entryPoints");
+        let entry = entries.next().and_then(|n| n.1.last()).copied();
+        let function = match entry.map(|e| &m.metadata[e]) {
+            Some(Md::Node { items, .. }) => items[0].map(|f| &m.metadata[f]),
+            _ => None,
+        };
+        let Some(&Md::Value(_, Value::Func(f))) = function else {
+            return Err("there is no entry point".into());
+        };
+        Ok(Machine {
+            m,
+            f: &m.funcs[f],
+            entry,
+            buffers,
+            shapes: BTreeMap::new(),
+            bound: BTreeMap::new(),
+            memory: Vec::new(),
+            vars: Vec::new(),
+            group: [0; 3],
+            size: [1; 3],
+            left: 1 << 26,
+            exchange: Default::default(),
+        })
+    }
     fn bits(&self, t: TyId) -> R<u32> {
         Ok(match self.m.ty(t) {
             Ty::Int(n) => *n,
@@ -570,6 +577,9 @@ impl<'a> Machine<'a> {
         let a = &args[1..];
         if let Some(v) = self.mathematics(t, op, a)? {
             return Ok(Done::Value(V::Bits(v)));
+        }
+        if let Some(done) = self.exchange(t, op, a)? {
+            return Ok(done);
         }
         let lane = t.id[0] + self.size[0] * (t.id[1] + self.size[1] * t.id[2]);
         let out = match op {

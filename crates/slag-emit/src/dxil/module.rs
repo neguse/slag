@@ -2,7 +2,8 @@
 
 use super::emit::Emitter;
 use super::flags::Needs;
-use super::ir::{Const, Function, MdId, Module, Ty, Value};
+use super::ir::{Const, FnId, Function, MdId, Module, Ty, Value};
+use super::signature::Side;
 use super::table::op;
 use super::{container, hash, parts, tidy, write};
 use slag_base::{List, list};
@@ -32,19 +33,25 @@ pub struct Finished {
 
 pub fn finish(mut e: Emitter) -> Option<Finished> {
     e.place_signatures()?;
-    let needs = {
-        let f = &e.build.f;
-        e.needs(e.function_needs(f))
-    };
+    let own = e.function_needs(&e.build.f);
+    let needs = e.needs(own | e.before.as_ref().map_or(0, |b| b.flags));
     let uses_view = needs.flags & super::flags::flag::VIEW_ID != 0;
-    let depends = {
-        let f = &e.build.f;
-        e.dependencies(f)
+    let depends = e.dependencies();
+    let (before, told) = match e.join_first() {
+        Some(b) => (Some(b.code), b.told),
+        None => (None, None),
     };
-    tidy::drop_globals(core::slice::from_mut(&mut e.build.f), &mut e.out);
+    // The function that the host starts is the first one.
+    let empty = e.empty_function();
+    let mut all: List<Function> = before.into_iter().collect();
+    all.push(core::mem::replace(&mut e.build.f, empty));
+    tidy::drop_globals(&mut all, &mut e.out);
     let resources = e.describe_module(match e.stage() {
         Stage::Vertex => "vs",
         Stage::Fragment => "ps",
+        Stage::Geometry => "gs",
+        Stage::Hull => "hs",
+        Stage::Domain => "ds",
         _ => "cs",
     });
     if e.stage() != Stage::Compute {
@@ -54,27 +61,48 @@ pub fn finish(mut e: Emitter) -> Option<Finished> {
             e.out.add_named("dx.viewIdState", node);
         }
     }
-    let f = e.add_function()?;
-    let entry = e.entry_node(Value::Func(f), resources, &needs);
+    let functions: List<FnId> = all.into_iter().map(|f| e.out.funcs.push(f)).collect();
+    let fold = functions.get(1).map(|&f| Value::Func(f));
+    let entry = e.entry_node(Value::Func(functions[0]), fold, resources, &needs);
     e.out.add_named("dx.entryPoints", entry);
     if e.options.lines.is_some() {
         let program = e.program();
-        e.finish_debug(&[(program, f)]);
+        let programs: List<(MdId, FnId)> =
+            told.into_iter().chain([program]).zip(functions).collect();
+        e.finish_debug(&programs);
     }
 
     let (code, hash) = e.code_parts(parts::shader_kind(e.stage()));
-    let parts = list![
+    let domain = e.entry.setup.domain;
+    let mut parts = list![
         (*b"SFI0", needs.features.to_le_bytes()[..].into()),
-        (*b"ISG1", parts::signature(&e.inputs, false)),
-        (*b"OSG1", parts::signature(&e.outputs, true)),
-        (*b"PSV0", e.validation_part(&depends, uses_view)),
-        hash,
-        code,
+        (*b"ISG1", parts::signature(&e.inputs, false, domain)),
+        (*b"OSG1", parts::signature(&e.outputs, true, domain)),
     ];
+    if !e.patch.elements.is_empty() {
+        let is_output = e.stage() == Stage::Hull;
+        parts.push((*b"PSG1", parts::signature(&e.patch, is_output, domain)));
+    }
+    parts.push((*b"PSV0", e.validation_part(&depends, uses_view)));
+    parts.extend([hash, code]);
     Some(Finished {
         module: e.out,
         parts,
     })
+}
+
+/// The list of values that an operation reads from or writes to.
+pub fn side_of(op: u16) -> Option<Side> {
+    match op {
+        op::LOAD_INPUT
+        | op::ATTRIBUTE_AT_VERTEX
+        | op::EVAL_CENTROID
+        | op::EVAL_SAMPLE_INDEX
+        | op::EVAL_SNAPPED => Some(Side::Input),
+        op::STORE_OUTPUT | op::LOAD_OUTPUT_CONTROL_POINT => Some(Side::Output),
+        op::STORE_PATCH_CONSTANT | op::LOAD_PATCH_CONSTANT => Some(Side::Patch),
+        _ => None,
+    }
 }
 
 impl Emitter<'_> {
@@ -82,7 +110,8 @@ impl Emitter<'_> {
     pub fn place_signatures(&mut self) -> Option<()> {
         let from_buffers = self.stage() == Stage::Vertex;
         let placed = self.inputs.place(from_buffers);
-        if let Err(what) = placed.and_then(|()| self.outputs.place(false)) {
+        let placed = placed.and_then(|()| self.outputs.place(false));
+        if let Err(what) = placed.and_then(|()| self.patch.place(false)) {
             self.loc = self.func.span.start;
             self.exceeds(
                 what.into(),
@@ -156,53 +185,36 @@ impl Emitter<'_> {
             _ => 1,
         })
     }
-    /// Notes which components the function reads and writes.
+    /// Notes which components the shader reads and writes.
     fn count_used(&mut self) {
         let mut found = List::new();
-        let f: &Function = &self.build.f;
-        for (_, block) in f.blocks.iter() {
-            for &i in block {
+        let before = self.before.as_ref().map(|b| &b.code);
+        for f in before.into_iter().chain([&self.build.f]) {
+            for &i in f.blocks.iter().flat_map(|b| b.1) {
                 let Some((op, args)) = self.operation(f, i) else {
                     continue;
                 };
-                if !matches!(
-                    op,
-                    op::LOAD_INPUT
-                        | op::ATTRIBUTE_AT_VERTEX
-                        | op::EVAL_CENTROID
-                        | op::EVAL_SAMPLE_INDEX
-                        | op::EVAL_SNAPPED
-                        | op::STORE_OUTPUT
-                ) {
+                let Some(side) = side_of(op) else {
                     continue;
-                }
+                };
                 if let (Some(id), Some(col)) = (self.out.as_int(args[0]), self.out.as_int(args[2]))
                 {
-                    found.push((op == op::STORE_OUTPUT, id as usize, 1 << col));
+                    found.push((side, id as usize, 1 << col));
                 }
             }
         }
-        for (is_output, id, bit) in found {
-            let s = if is_output {
-                &mut self.outputs
-            } else {
-                &mut self.inputs
-            };
-            if let Some(e) = s.elements.get_mut(id) {
+        for (side, id, bit) in found {
+            if let Some(e) = self.side_mut(side).elements.get_mut(id) {
                 e.used |= bit;
             }
         }
     }
     /// The node with the inputs and outputs, if there are any.
     pub fn signatures(&mut self) -> Option<MdId> {
-        let (inputs, outputs) = (
-            self.signature_metadata(false),
-            self.signature_metadata(true),
-        );
-        match (inputs, outputs) {
-            (None, None) => None,
-            _ => Some(self.out.md_node(list![inputs, outputs, None])),
-        }
+        let sides = [Side::Input, Side::Output, Side::Patch];
+        let nodes: List<Option<MdId>> = sides.map(|s| self.signature_metadata(s)).into();
+        let has_any = nodes.iter().any(|n| n.is_some());
+        has_any.then(|| self.out.md_node(nodes))
     }
     /// The property with the flags, if any is set.
     pub fn flag_property(&mut self, flags: u64) -> List<Option<MdId>> {
@@ -214,10 +226,16 @@ impl Emitter<'_> {
         let flags = self.out.int_const(64, flags);
         list![Some(tag), Some(self.out.md_value(self.t.long, flags))]
     }
-    fn entry_node(&mut self, f: Value, resources: Option<MdId>, needs: &Needs) -> MdId {
+    fn entry_node(
+        &mut self,
+        f: Value,
+        fold: Option<Value>,
+        resources: Option<MdId>,
+        needs: &Needs,
+    ) -> MdId {
         let signatures = self.signatures();
         let mut more = self.flag_property(needs.flags);
-        self.add_properties(&mut more);
+        self.add_properties(fold, &mut more);
         let more = match more.is_empty() {
             true => None,
             false => Some(self.out.md_node(more)),
@@ -234,7 +252,10 @@ impl Emitter<'_> {
         self.out.md_node(items)
     }
     /// Adds what is special about the stage: pairs of a tag and a value.
-    pub fn add_properties(&mut self, more: &mut List<Option<MdId>>) {
+    pub fn add_properties(&mut self, fold: Option<Value>, more: &mut List<Option<MdId>>) {
+        if let Some((tag, node)) = self.primitive_properties(fold) {
+            more.extend([Some(self.out.md_int(32, tag)), Some(node)]);
+        }
         const THREADS: u32 = 4;
         const LANES: u32 = 11;
         const LANES_FROM_TO: u32 = 23;

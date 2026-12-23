@@ -88,14 +88,17 @@ fn descriptors_from_the_heaps_are_taken_by_their_numbers() {
     assert_eq!(common::codes(&answer), ["E41013"]);
 }
 
-/// The elements of a signature: the semantic with its number, the register, and the mask of the components.
 fn signature(source: &str, stage: Stage, output: bool) -> Vec<String> {
+    elements(source, stage, if output { b"OSG1" } else { b"ISG1" })
+}
+
+/// The elements of a signature: the semantic with its number, the register, and the mask of the components.
+fn elements(source: &str, stage: Stage, name: &[u8; 4]) -> Vec<String> {
     let answer = compile(source, stage, None);
     let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
         panic!("{}", common::pages(&answer));
     };
     let parts = dxil::container::unpack(container).unwrap();
-    let name = if output { b"OSG1" } else { b"ISG1" };
     let part = parts.iter().find(|p| &p.0 == name).unwrap().1;
     let word = |at: usize| u32::from_le_bytes(part[at..at + 4].try_into().unwrap());
     let element = |k: u32| {
@@ -241,6 +244,50 @@ void main(uint3 id : SV_DispatchThreadID)
     );
 }
 
+/// A hull shader for `quad` whose function for the patch gives `Factors`.
+fn hull(factors: &str, points: u32) -> String {
+    format!(
+        r#"
+struct Factors {{ {factors} }};
+Factors divide() {{ return {{}}; }}
+[domain("quad")] [partitioning("integer")] [outputtopology("triangle_cw")]
+[outputcontrolpoints({points})] [patchconstantfunc("divide")]
+float4 main(InputPatch<float4, 4> from : PLACE, uint i : SV_OutputControlPointID) : PLACE {{ return from[i % 4]; }}"#
+    )
+}
+
+const FACTORS: &str = "float edges[4] : SV_TessFactor; float inside[2] : SV_InsideTessFactor;";
+
+#[test]
+fn factors_of_tessellation_stand_in_the_last_column() {
+    let more = "float3 a[2] : A; float2 b : B; float2 c : C; float4x2 d : D;";
+    let source = hull(&format!("{FACTORS} {more}"), 4);
+    // Values beside an array of factors must not go on in a register where the array does not.
+    let expected = [
+        "SV_TessFactor0 0 8",
+        "A0 0 7",
+        "SV_TessFactor1 1 8",
+        "A1 1 7",
+        "SV_TessFactor2 2 8",
+        "B0 2 3",
+        "SV_TessFactor3 3 8",
+        "C0 3 3",
+        "SV_InsideTessFactor0 4 8",
+        "SV_InsideTessFactor1 5 8",
+        "D0 6 f",
+        "D1 7 f",
+    ];
+    assert_eq!(elements(&source, Stage::Hull, b"PSG1"), expected);
+    let vector = hull(
+        "float4 edges : SV_TessFactor; float2 inside : SV_InsideTessFactor;",
+        4,
+    );
+    assert_eq!(
+        elements(&vector, Stage::Hull, b"PSG1"),
+        [0, 2, 4, 6, 8, 9].map(|k| expected[k])
+    );
+}
+
 #[test]
 fn what_direct3d_does_not_allow_is_reported() {
     let refused = |source: &str, stage| {
@@ -267,6 +314,20 @@ fn what_direct3d_does_not_allow_is_reported() {
     assert_eq!(refused(endless, Stage::Compute), limit(4));
     let ordered = "RasterizerOrderedStructuredBuffer<uint> b;\n[numthreads(1, 1, 1)] void main() { b[0] = 1; }";
     assert_eq!(refused(ordered, Stage::Compute), limit(1));
+    let few = "float edges[3] : SV_TessFactor; float inside[2] : SV_InsideTessFactor;";
+    assert_eq!(refused(&hull(few, 4), Stage::Hull), limit(6));
+    assert_eq!(refused(&hull(FACTORS, 33), Stage::Hull), limit(6));
+    let geometry = |count: u32, streams: &str| {
+        format!(
+            "struct V {{ float4 a : A; float4 b : SV_Position; }};
+[maxvertexcount({count})]
+void main(point V v[1], {streams}) {{ s.Append(v[0]); }}"
+        )
+    };
+    let one = "inout TriangleStream<V> s";
+    assert_eq!(refused(&geometry(129, one), Stage::Geometry), limit(3));
+    let two = "inout TriangleStream<V> s, inout PointStream<V> t";
+    assert_eq!(refused(&geometry(8, two), Stage::Geometry), limit(3));
 }
 
 #[test]

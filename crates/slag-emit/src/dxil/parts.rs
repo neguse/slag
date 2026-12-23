@@ -1,11 +1,11 @@
 //! The parts of the container that tell the runtime about the program without a look at its code.
 
-use super::depend::Dependencies;
+use super::depend::{Dependencies, Reach};
 use super::emit::Emitter;
 use super::resource::{Class, Detail, Record};
-use super::signature::{Element, Signature, meaning};
+use super::signature::{Element, Side, Signature, meaning};
 use slag_base::{List, Text, list};
-use slag_ir::{Scalar, Stage};
+use slag_ir::{Domain, Scalar, Stage};
 
 fn word(out: &mut List<u8>, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
@@ -35,8 +35,20 @@ fn number(s: Scalar) -> u8 {
 }
 
 /// The numbers that the signature has for the meanings of elements.
-fn system_value(kind: u8) -> u32 {
+///
+/// Those of the factors of tessellation depend on what is divided. The two factors of a line are different things.
+fn system_value(kind: u8, domain: Option<Domain>, row: u32) -> u32 {
     match kind {
+        meaning::TESS_FACTOR => match domain {
+            Some(Domain::Quad) => 11,
+            Some(Domain::Isoline) if row > 0 => 15,
+            Some(Domain::Isoline) => 16,
+            _ => 13,
+        },
+        meaning::INSIDE_TESS_FACTOR => match domain {
+            Some(Domain::Quad) => 12,
+            _ => 14,
+        },
         1 => 6,
         2 => 8,
         3 => 1,
@@ -71,7 +83,7 @@ fn intern(texts: &mut List<(Text, u32)>, end: &mut u32, name: &Text) -> u32 {
 }
 
 /// The part with one signature.
-pub fn signature(s: &Signature, output: bool) -> List<u8> {
+pub fn signature(s: &Signature, output: bool, domain: Option<Domain>) -> List<u8> {
     const HEADER: u32 = 8;
     const ELEMENT: u32 = 32;
     let mut out = list![];
@@ -90,10 +102,10 @@ pub fn signature(s: &Signature, output: bool) -> List<u8> {
         let used = if output { !used & 0xf } else { used };
         for k in 0..e.rows {
             let fields = [
-                0,
+                e.stream as u32,
                 name,
                 e.index.wrapping_add(k),
-                system_value(e.kind),
+                system_value(e.kind, domain, k),
                 number(e.scalar) as u32,
                 e.row.map_or(u32::MAX, |r| r + k),
             ];
@@ -124,6 +136,9 @@ pub const LIBRARY: u32 = 6;
 pub fn shader_kind(s: Stage) -> u32 {
     match s {
         Stage::Vertex => 1,
+        Stage::Geometry => 2,
+        Stage::Hull => 3,
+        Stage::Domain => 4,
         Stage::Compute => 5,
         _ => 0,
     }
@@ -153,6 +168,24 @@ fn resource(out: &mut List<u8>, r: &Record) {
     }
 }
 
+impl Reach {
+    /// What depends on the view, in masks that cover whole registers.
+    fn write_view(&self, rows: u32, out: &mut List<u8>) {
+        for k in 0..rows.div_ceil(8) as usize {
+            word(out, self.on_view.get(k).copied().unwrap_or(0));
+        }
+    }
+    /// What depends on each component of the registers that come in.
+    fn write_inputs(&self, (from, to): (u32, u32), out: &mut List<u8>) {
+        for i in 0..from as usize * 4 {
+            for k in 0..to.div_ceil(8) as usize {
+                let mask = self.on_inputs.get(i).and_then(|m| m.get(k));
+                word(out, mask.copied().unwrap_or(0));
+            }
+        }
+    }
+}
+
 impl Emitter<'_> {
     /// The part from which the runtime makes the state of a pipeline.
     pub fn validation_part(&self, d: &Dependencies, uses_view: bool) -> List<u8> {
@@ -163,7 +196,8 @@ impl Emitter<'_> {
         let mut texts: List<u8> = list![0];
         let mut indices: List<u32> = List::new();
         let mut elements: List<u8> = List::new();
-        for e in self.inputs.elements.iter().chain(&self.outputs.elements) {
+        let sides = [Side::Input, Side::Output, Side::Patch].map(|s| self.side(s));
+        for e in sides.iter().flat_map(|s| &s.elements) {
             describe(e, &mut texts, &mut indices, &mut elements);
         }
         let entry_name = texts.len() as u32;
@@ -175,8 +209,31 @@ impl Emitter<'_> {
         word(&mut out, INFO);
         // What only one kind of shader has.
         let mut own = [0u8; 16];
+        let has_position = self.outputs.has(&[meaning::POSITION]) as u8;
+        let shape = self.shape_of_stage();
+        let setup = &self.entry.setup;
+        let mut put = |numbers: &[u32]| {
+            for (to, n) in own.as_chunks_mut().0.iter_mut().zip(numbers) {
+                *to = n.to_le_bytes();
+            }
+        };
+        // One more number behind these is about vertices in a geometry shader, and about the patch in the others.
+        let mut more = [0u8; 2];
         match stage {
-            Stage::Vertex => own[0] = self.outputs.has(&[meaning::POSITION]) as u8,
+            Stage::Vertex => own[0] = has_position,
+            Stage::Geometry => {
+                let streams = (1 << self.streams.len()) - 1;
+                put(&[shape.takes, shape.streams, streams, has_position as u32]);
+                more = (setup.vertices as u16).to_le_bytes();
+            }
+            Stage::Hull => {
+                put(&[self.points(), setup.vertices, shape.divides, shape.divided]);
+                more[0] = self.patch.rows[0] as u8;
+            }
+            Stage::Domain => {
+                put(&[self.points(), has_position as u32, shape.divides]);
+                more[0] = self.patch.rows[0] as u8;
+            }
             Stage::Fragment => {
                 own[0] = self.outputs.has(&[
                     meaning::DEPTH,
@@ -195,17 +252,11 @@ impl Emitter<'_> {
         };
         word(&mut out, fewest);
         word(&mut out, most);
-        out.extend_from_slice(&[shader_kind(stage) as u8, uses_view as u8, 0, 0]);
-        out.extend_from_slice(&[
-            self.inputs.elements.len() as u8,
-            self.outputs.elements.len() as u8,
-            0,
-            self.inputs.rows as u8,
-            self.outputs.rows as u8,
-            0,
-            0,
-            0,
-        ]);
+        out.extend_from_slice(&[shader_kind(stage) as u8, uses_view as u8]);
+        out.extend_from_slice(&more);
+        out.extend(sides.map(|s| s.elements.len() as u8));
+        out.push(self.inputs.rows[0] as u8);
+        out.extend(self.outputs.rows.map(|n| n as u8));
         for n in self.group_size() {
             word(&mut out, n);
         }
@@ -236,20 +287,26 @@ impl Emitter<'_> {
             word(&mut out, ELEMENT);
             out.append(&mut elements);
         }
-        // The masks cover whole registers.
-        let words = self.outputs.rows.div_ceil(8) as usize;
+        let to_patch = stage == Stage::Hull;
+        let (inputs, outputs, patch) = (self.inputs.rows[0], self.outputs.rows, self.patch.rows[0]);
         if uses_view {
-            for k in 0..words {
-                word(&mut out, d.on_view.get(k).copied().unwrap_or(0));
+            for (r, &rows) in d.outputs.iter().zip(&outputs) {
+                r.write_view(rows, &mut out);
+            }
+            if let Some(p) = d.patch.as_ref().filter(|_| to_patch) {
+                p.write_view(patch, &mut out);
             }
         }
-        if words > 0 {
-            for i in 0..self.inputs.rows as usize * 4 {
-                for k in 0..words {
-                    let mask = d.on_inputs.get(i).and_then(|m| m.get(k));
-                    word(&mut out, mask.copied().unwrap_or(0));
-                }
-            }
+        for (r, &rows) in d.outputs.iter().zip(&outputs) {
+            r.write_inputs((inputs, rows), &mut out);
+        }
+        if let Some(p) = &d.patch {
+            let rows = if to_patch {
+                (inputs, patch)
+            } else {
+                (patch, outputs[0])
+            };
+            p.write_inputs(rows, &mut out);
         }
         out
     }
@@ -279,5 +336,6 @@ fn describe(e: &Element, texts: &mut List<u8>, indices: &mut List<u32>, out: &mu
         None => (0, 0),
     };
     out.extend_from_slice(&[e.rows as u8, row, e.cols | place, e.kind]);
-    out.extend_from_slice(&[number(e.scalar), e.mode, 0, 0]);
+    // The lower half of the byte for the stream is for components that are indexed.
+    out.extend_from_slice(&[number(e.scalar), e.mode, e.stream << 4, 0]);
 }

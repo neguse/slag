@@ -76,6 +76,7 @@ impl Emitter<'_> {
             | Op::TexSamplePosition
             | Op::TexAtomic => self.texture_op(i, args),
             Op::Attribute => self.attribute(i, args),
+            Op::EmitVertex | Op::EndStrip => self.stream_op(i, args),
             Op::Resident => {
                 // `status_of` has explained the status already.
                 let status = self.leaf(args[0]);
@@ -206,8 +207,6 @@ impl Emitter<'_> {
             | Op::DescriptorHeap
             | Op::Clock
             | Op::Interlock
-            | Op::EmitVertex
-            | Op::EndStrip
             | Op::OutletPtr
             | Op::OutletSet
             | Op::MeshCounts
@@ -306,8 +305,14 @@ impl Emitter<'_> {
                 all
             }
             Op::Elem => {
-                let all = self.leaves(args[0]);
                 let index = self.index(args[1]);
+                if !self.is_constant(index)
+                    && let Some(point) = self.point(args[0], index)
+                {
+                    self.give(i, &point);
+                    return;
+                }
+                let all = self.leaves(args[0]);
                 let len = self.length(args[0]);
                 self.choose(args[0].as_value(), &all, len, index)
             }

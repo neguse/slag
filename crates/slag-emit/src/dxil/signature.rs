@@ -13,6 +13,17 @@ pub mod meaning {
     pub const DEPTH: u8 = 17;
     pub const DEPTH_LESS_EQUAL: u8 = 18;
     pub const DEPTH_GREATER_EQUAL: u8 = 19;
+    pub const TESS_FACTOR: u8 = 25;
+    pub const INSIDE_TESS_FACTOR: u8 = 26;
+}
+
+/// The lists of values that a shader has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    Input,
+    Output,
+    /// What exists once for a patch, or for a primitive of a mesh.
+    Patch,
 }
 
 /// The numbers that DXIL has for the meanings of elements.
@@ -34,6 +45,8 @@ pub fn kind(s: Option<System>) -> u8 {
         Some(System::DepthLessEqual) => meaning::DEPTH_LESS_EQUAL,
         Some(System::DepthGreaterEqual) => meaning::DEPTH_GREATER_EQUAL,
         Some(System::StencilRef) => 20,
+        Some(System::TessFactor) => meaning::TESS_FACTOR,
+        Some(System::InsideTessFactor) => meaning::INSIDE_TESS_FACTOR,
         Some(System::Barycentrics) => 28,
         Some(System::ShadingRate) => 29,
         // Everything else is a value like any other.
@@ -80,6 +93,8 @@ pub enum Placing {
     Generated,
     /// Clip and cull distances, which share two registers.
     Distance,
+    /// The factors of tessellation. Several of them stand in the last column.
+    Factor,
     /// The register is the number of the render target.
     Target,
     /// It has no register.
@@ -104,13 +119,18 @@ pub struct Element {
     pub col: u8,
     /// The components that the code reads or writes.
     pub used: u8,
+    /// Which stream of a geometry shader has it.
+    pub stream: u8,
 }
+
+/// The streams that a geometry shader can have.
+pub const STREAMS: usize = 4;
 
 #[derive(Default, Debug)]
 pub struct Signature {
     pub elements: List<Element>,
-    /// Registers that are taken.
-    pub rows: u32,
+    /// Registers that are taken, in each stream.
+    pub rows: [u32; STREAMS],
 }
 
 const ROWS: usize = 32;
@@ -119,12 +139,21 @@ const FREE: u8 = 2;
 const SYSTEM: u8 = 4;
 const GENERATED: u8 = 8;
 const DISTANCE: u8 = 16;
+const FACTOR: u8 = 32;
+
+/// The column in which several factors of tessellation stand.
+const LAST: usize = 3;
 
 /// What one register holds.
 #[derive(Clone, Copy, Default)]
 struct Register {
     mode: u8,
     wide: Option<bool>,
+    /// Whether some element goes on in the register before or after this one, and whether that is settled.
+    ///
+    /// The hardware indexes whole registers, so everything beside an array has to allow it.
+    goes_on: u8,
+    settled: bool,
     /// For each component whether it is taken, and which elements cannot go there.
     flags: [u8; 4],
 }
@@ -134,14 +163,32 @@ fn flag(p: Placing) -> u8 {
         Placing::System => SYSTEM,
         Placing::Generated => GENERATED,
         Placing::Distance => DISTANCE,
+        Placing::Factor => FACTOR,
         _ => FREE,
     }
 }
 
+/// Whether an element with some rows goes on before and after one of them.
+fn neighbours(row: usize, rows: u32) -> u8 {
+    const BEFORE: u8 = 1;
+    const AFTER: u8 = 2;
+    let after = row + 1 < rows as usize;
+    (if row > 0 { BEFORE } else { 0 }) | if after { AFTER } else { 0 }
+}
+
 impl Register {
-    /// Whether the element can be at the column.
-    fn takes(&self, e: &Element, col: usize) -> bool {
+    /// Whether the row of the element can be at the column.
+    fn takes(&self, e: &Element, row: usize, col: usize) -> bool {
         let flag = flag(e.placing);
+        let next = neighbours(row, e.rows);
+        let all = self.goes_on | next;
+        let alone = matches!(flag, SYSTEM | GENERATED);
+        if self.goes_on != 0 && alone
+            || self.settled && all != self.goes_on
+            || flag == FACTOR && all != next
+        {
+            return false;
+        }
         let shares = self.flags.iter().any(|f| f & TAKEN != 0);
         if shares && (self.mode != e.mode || self.wide != Some(e.scalar.bits() == 16)) {
             return false;
@@ -150,14 +197,16 @@ impl Register {
             .iter()
             .all(|f| f & (TAKEN | flag) == 0)
     }
-    fn put(&mut self, e: &Element, col: usize) {
+    fn put(&mut self, e: &Element, row: usize, col: usize) {
         self.mode = e.mode;
         self.wide = Some(e.scalar.bits() == 16);
         let own = flag(e.placing);
+        self.goes_on |= neighbours(row, e.rows);
+        self.settled |= matches!(own, SYSTEM | GENERATED | FACTOR);
         // From left to right, a register has values of the program, then those of the hardware, then what it makes.
         let (left, right) = match own {
-            FREE => (SYSTEM | GENERATED | DISTANCE, 0),
-            GENERATED => (0, FREE | SYSTEM | DISTANCE),
+            FREE => (SYSTEM | GENERATED | DISTANCE | FACTOR, 0),
+            GENERATED => (0, FREE | SYSTEM | DISTANCE | FACTOR),
             _ => (GENERATED, FREE),
         };
         for (k, f) in self.flags.iter_mut().enumerate() {
@@ -237,15 +286,19 @@ impl Signature {
     /// A pixel shader may take only the first elements of what the vertex shader gives.
     /// So the elements are placed in their order, and none depends on what comes after it.
     pub fn place(&mut self, is_assembled: bool) -> Result<(), &'static str> {
+        (0..STREAMS as u8).try_for_each(|n| self.place_stream(n, is_assembled))
+    }
+    fn place_stream(&mut self, stream: u8, is_assembled: bool) -> Result<(), &'static str> {
         let mut registers = [Register::default(); ROWS];
         // The distances are placed among themselves first, in up to two registers that are theirs alone.
         let mut distances = Distances::default();
-        for e in self.elements.iter_mut() {
+        let rows = &mut self.rows[stream as usize];
+        for e in self.elements.iter_mut().filter(|e| e.stream == stream) {
             let place = match e.placing {
                 Placing::None => continue,
                 Placing::Target => Some((e.index as usize, 0)),
                 // What comes from vertex buffers has a register of its own.
-                _ if is_assembled => Some((self.rows as usize, 0)),
+                _ if is_assembled => Some((*rows as usize, 0)),
                 Placing::Distance => distances.put(e, &mut registers),
                 _ => {
                     let p = find(&registers, e);
@@ -264,7 +317,7 @@ impl Signature {
             };
             e.row = Some(row as u32);
             e.col = col as u8;
-            self.rows = self.rows.max(row as u32 + e.rows);
+            *rows = (*rows).max(row as u32 + e.rows);
         }
         Ok(())
     }
@@ -273,23 +326,29 @@ impl Signature {
 /// The first place where an element can be.
 fn find(registers: &[Register], e: &Element) -> Option<(usize, usize)> {
     let mut windows = registers.windows(e.rows as usize).enumerate();
+    let first = match e.placing {
+        Placing::Factor if e.rows > 1 => LAST,
+        _ => 0,
+    };
     windows.find_map(|(row, part)| {
-        let mut cols = 0..=4 - e.cols as usize;
-        let col = cols.find(|&c| part.iter().all(|r| r.takes(e, c)))?;
+        let mut cols = first..=4 - e.cols as usize;
+        let part = part.iter().enumerate();
+        let col = cols.find(|&c| part.clone().all(|(k, r)| r.takes(e, k, c)))?;
         Some((row, col))
     })
 }
 
 fn put(registers: &mut [Register], e: &Element, row: usize, col: usize) {
-    for r in registers.iter_mut().skip(row).take(e.rows as usize) {
-        r.put(e, col);
+    let own = registers.iter_mut().skip(row).take(e.rows as usize);
+    for (k, r) in own.enumerate() {
+        r.put(e, k, col);
     }
 }
 
 impl Emitter<'_> {
     /// The node with all elements, or none if there are none.
-    pub fn signature_metadata(&mut self, output: bool) -> Option<MdId> {
-        let s = if output { &self.outputs } else { &self.inputs };
+    pub fn signature_metadata(&mut self, side: Side) -> Option<MdId> {
+        let s = self.side(side);
         if s.elements.is_empty() {
             return None;
         }
@@ -301,7 +360,22 @@ impl Emitter<'_> {
             .collect();
         Some(self.out.md_node(nodes))
     }
+    pub fn side(&self, side: Side) -> &Signature {
+        match side {
+            Side::Input => &self.inputs,
+            Side::Output => &self.outputs,
+            Side::Patch => &self.patch,
+        }
+    }
+    pub fn side_mut(&mut self, side: Side) -> &mut Signature {
+        match side {
+            Side::Input => &mut self.inputs,
+            Side::Output => &mut self.outputs,
+            Side::Patch => &mut self.patch,
+        }
+    }
     fn element_node(&mut self, id: u32, e: &Element) -> MdId {
+        const STREAM: u32 = 0;
         const USED: u32 = 3;
         let indices = (0..e.rows)
             .map(|k| Some(self.out.md_int(32, e.index.wrapping_add(k))))
@@ -312,14 +386,15 @@ impl Emitter<'_> {
             Some(r) => (r, e.col as u32),
             None => (u32::MAX, u8::MAX as u32),
         };
-        let more = if e.used == 0 {
-            None
-        } else {
-            let (tag, used) = (
-                self.out.md_int(32, USED),
-                self.out.md_int(32, e.used as u32),
-            );
-            Some(self.out.md_node(list![Some(tag), Some(used)]))
+        let mut more = List::new();
+        for (tag, n) in [(STREAM, e.stream), (USED, e.used)] {
+            if n != 0 {
+                more.extend([tag, n as u32].map(|n| Some(self.out.md_int(32, n))));
+            }
+        }
+        let more = match more.is_empty() {
+            true => None,
+            false => Some(self.out.md_node(more)),
         };
         let items = list![
             Some(self.out.md_int(32, id)),
