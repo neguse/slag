@@ -33,6 +33,13 @@ enum Problem {
         least: usize,
         most: usize,
     },
+    /// More generic arguments are written than the declaration has parameters.
+    GenericCount {
+        given: usize,
+        most: usize,
+    },
+    /// The generic arguments are wrong by themselves.
+    Given,
     Unsolved(crate::infer::Unsolved),
     Argument {
         index: usize,
@@ -141,11 +148,17 @@ impl Fx<'_> {
         let own = cands.iter().any(|c| c.proof.is_none());
         if own {
             let cands: List<Cand> = cands.into_iter().filter(|c| c.proof.is_none()).collect();
-            // A type without a constructor for no arguments gives zeros.
             if args.is_empty() && !self.any_without_args(&cands)? {
-                return Ok(self.node(NodeKind::Zero, t, span));
+                return self.report_empty(t, span);
             }
-            return self.resolve(cands, args, span, span);
+            return self.choose(Some(t), cands, args, span, span);
+        }
+        // A type that only the caller knows has the constructors that its interfaces ask for.
+        if args.is_empty() && !cands.is_empty() && self.is_abstract(t) {
+            return match self.any_without_args(&cands)? {
+                true => self.resolve(cands, args, span, span),
+                false => self.report_empty(t, span),
+            };
         }
         let items = self.refs(args);
         let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
@@ -159,6 +172,56 @@ impl Fx<'_> {
             }
         }
         Ok(false)
+    }
+    /// Says that `Type()` has no meaning for a type.
+    fn report_empty(&mut self, t: TermId, span: Span) -> Res<NodeId> {
+        let name = self.show(t);
+        let mut d = Diag::error(
+            39999,
+            span,
+            text!("'{name}' has no constructor without arguments"),
+        );
+        let is_number = self
+            .w
+            .shape(t)
+            .is_some_and(|(_, e)| self.is_abstract(e) || e.as_scalar().is_some());
+        if is_number && !self.is_abstract(t) {
+            d = d.help(text!("'{name}(0)' is zero in all components"));
+            if t.as_scalar().is_some() {
+                d = Diag::error(39999, span, text!("'{name}()' has no value"))
+                    .help(text!("write '{name}(0)' for zero"));
+            }
+        }
+        self.report(d);
+        Ok(self.error_node(span))
+    }
+    /// The message for a vector that is made of too many or too few components, if that is what is wrong.
+    fn wrong_components(&mut self, t: TermId, args: &[NodeId], span: Span) -> Res<Option<Diag>> {
+        let Some((crate::convert::Shape::Vector(n), elem)) = self.w.shape(t) else {
+            return Ok(None);
+        };
+        let Some(needs) = self.w.terms.as_int(n) else {
+            return Ok(None);
+        };
+        let mut has = 0;
+        for &a in args {
+            let (count, from) = match self.w.shape(self.ty(a)) {
+                Some((crate::convert::Shape::Scalar, e)) => (Some(1), e),
+                Some((crate::convert::Shape::Vector(n), e)) => (self.w.terms.as_int(n), e),
+                _ => return Ok(None),
+            };
+            let Some(count) = count else { return Ok(None) };
+            if self.conversion_cost(from, elem, false)?.is_none() {
+                return Ok(None);
+            }
+            has += count;
+        }
+        if has == needs {
+            return Ok(None);
+        }
+        let name = self.show(t);
+        let what = text!("'{name}' takes {needs} components, but the arguments have {has}");
+        Ok(Some(Diag::error(39999, span, what)))
     }
     /// `Type(args)` without a message when it does not work.
     pub(crate) fn try_construct(
@@ -261,6 +324,17 @@ impl Fx<'_> {
         span: Span,
         name: Span,
     ) -> Res<NodeId> {
+        self.choose(None, cands, args, span, name)
+    }
+    /// The same. `made` is the type if the candidates are its constructors.
+    fn choose(
+        &mut self,
+        made: Option<TermId>,
+        cands: List<Cand>,
+        args: &[NodeId],
+        span: Span,
+        name: Span,
+    ) -> Res<NodeId> {
         let cands = self.visible(cands, name)?;
         if cands.is_empty() {
             return Ok(self.error_node(span));
@@ -271,17 +345,23 @@ impl Fx<'_> {
                 let a = tried[i].clone();
                 self.finish(&a, args, span)
             }
-            Some(i) if tried.len() == 1 || matches!(tried[i].stage, Stage::Places) => {
+            Some(i) if tried.iter().filter(|a| a.stage == tried[i].stage).count() == 1 => {
                 let a = tried[i].clone();
                 self.report_one(&a, args, span, name)?;
                 Ok(self.error_node(span))
             }
-            None if tried.iter().any(|a| a.stage == Stage::Fits) => {
-                self.report_ambiguous(&tried, args, span, name)?;
-                Ok(self.error_node(span))
-            }
-            _ => {
-                self.report_none(&tried, args, span, name)?;
+            best => {
+                let wrong = match made {
+                    Some(t) => self.wrong_components(t, args, span)?,
+                    None => None,
+                };
+                if let Some(d) = wrong {
+                    self.report(d);
+                } else if best.is_none() && tried.iter().any(|a| a.stage == Stage::Fits) {
+                    self.report_ambiguous(&tried, args, span, name)?;
+                } else {
+                    self.report_none(&tried, args, span, name)?;
+                }
                 Ok(self.error_node(span))
             }
         }
@@ -332,6 +412,7 @@ impl Fx<'_> {
         let total = self.w.generics_table[g].params.len();
         if total > self.w.terms.list(cand.outer).len() {
             let mut infer = Infer::new(self.w, g);
+            infer.in_call = true;
             for (i, &t) in List::from(self.w.terms.list(cand.outer)).iter().enumerate() {
                 infer.give(i, t);
             }
@@ -340,15 +421,18 @@ impl Fx<'_> {
             let start = table.outer as usize;
             let own = &table.params[start..start + table.own as usize];
             if given.len() > own.len() && !own.iter().any(|p| p.kind.is_pack()) {
-                a.problem = Problem::Count { least, most };
+                a.problem = Problem::GenericCount {
+                    given: given.len(),
+                    most: own.len(),
+                };
+                a.stage = Stage::Arity;
                 return Ok(a);
             }
             let quiet = core::mem::replace(&mut self.quiet, true);
-            // Without any the arguments of the call may still say what is in a pack.
             let ok = given.is_empty() || self.give_args(&mut infer, g, &given)?;
             self.quiet = quiet;
             if !ok {
-                a.problem = Problem::NoThis;
+                a.problem = Problem::Given;
                 a.stage = Stage::Arity;
                 return Ok(a);
             }
@@ -364,7 +448,11 @@ impl Fx<'_> {
                 }
             }
         } else if !cand.given.is_empty() {
-            a.problem = Problem::Count { least, most };
+            a.problem = Problem::GenericCount {
+                given: cand.given.len(),
+                most: 0,
+            };
+            a.stage = Stage::Arity;
             return Ok(a);
         }
 
@@ -381,7 +469,10 @@ impl Fx<'_> {
                 _ => a.params.push(Param { ty, ..*p }),
             }
         }
-        if args.len() > a.params.len() && !variadic {
+        // Only now it is known how many arguments the packs take.
+        let least = a.params.iter().filter(|p| !p.has_default).count();
+        let most = if variadic { most } else { a.params.len() };
+        if args.len() < least || args.len() > most {
             a.problem = Problem::Count { least, most };
             a.stage = Stage::Arity;
             return Ok(a);
@@ -789,7 +880,11 @@ impl Fx<'_> {
             sig.push_str(&self.show(f));
         }
         sig.push(')');
-        let mut d = Diag::error(39999, span, count_text(got, least, fields.len()));
+        let mut d = Diag::error(
+            39999,
+            span,
+            count_text("arguments", got, least, fields.len()),
+        );
         if let Some((s, _)) = self.w.head(t) {
             let at = self.w.syms[s].span;
             d = d.note_code(40011, at, text!("candidate: {sig}, one for each field"));
@@ -824,8 +919,24 @@ impl Fx<'_> {
                 self.convert(n, wanted, Site::Argument)?;
                 return Ok(());
             }
-            Problem::Count { least, most } => {
-                Diag::error(39999, name, count_text(args.len(), least, most))
+            Problem::Count { least, most } => Diag::error(
+                39999,
+                name,
+                count_text("arguments", args.len(), least, most),
+            ),
+            Problem::GenericCount { most: 0, .. } => {
+                Diag::error(39999, name, text!("'{fname}' is not generic"))
+                    .help("remove the arguments in '<...>'")
+            }
+            Problem::GenericCount { given, most } => {
+                let what = count_text("generic arguments", given, 0, most);
+                Diag::error(39999, name, what)
+            }
+            Problem::Given => {
+                let g = self.w.generics(s)?;
+                let given = List::from(self.t.args(a.cand.given));
+                self.give_args(&mut Infer::new(self.w, g), g, &given)?;
+                return Ok(());
             }
             Problem::Unsolved(e) => {
                 let g = self.w.generics(s)?;
@@ -875,6 +986,7 @@ impl Fx<'_> {
         };
         let d = match a.problem {
             Problem::NotAPlace(_) => d,
+            Problem::GenericCount { .. } => d.token(self.token_of(name)),
             _ => d.token(self.token_of(span)),
         };
         self.report(d.note_code(40011, at, text!("candidate: {sig}")));
@@ -895,12 +1007,19 @@ impl Fx<'_> {
             .first()
             .is_some_and(|a| self.w.kind(a.cand.sym) == Kind::Ctor);
         let types = self.arg_types(args);
-        let message = if ctor {
-            text!("no constructor takes arguments of type {types}")
+        let is_fixed = |a: &Attempt| matches!(a.problem, Problem::GenericCount { most: 0, .. });
+        let mut d = if tried.iter().all(is_fixed) {
+            Diag::error(39999, name, text!("no '{fname}' is generic"))
+                .token(self.token_of(name))
+                .help("remove the arguments in '<...>'")
         } else {
-            text!("no '{fname}' takes arguments of type {types}")
+            let message = if ctor {
+                text!("no constructor takes arguments of type {types}")
+            } else {
+                text!("no '{fname}' takes arguments of type {types}")
+            };
+            Diag::error(39999, name, message).token(self.token_of(span))
         };
-        let mut d = Diag::error(39999, name, message).token(self.token_of(span));
         // Those that came furthest are most likely what was meant. Another number of arguments is only worth a word when all have one.
         let most = tried.iter().map(|a| a.stage).max().unwrap_or(Stage::Arity);
         let mut order: List<usize> = (0..tried.len())
@@ -922,6 +1041,10 @@ impl Fx<'_> {
                     text!(": {}", self.explain(g, e))
                 }
                 Problem::Count { .. } => Text::from(": the number of arguments differs"),
+                Problem::GenericCount { most: 0, .. } => Text::from(": it is not generic"),
+                Problem::GenericCount { .. } => {
+                    Text::from(": the number of generic arguments differs")
+                }
                 _ => Text::new(),
             };
             d = d.note_code(
@@ -987,7 +1110,7 @@ impl Fx<'_> {
     }
 }
 
-fn count_text(got: usize, least: usize, most: usize) -> Text {
+fn count_text(what: &str, got: usize, least: usize, most: usize) -> Text {
     let (given, few) = (if got == 1 { "is" } else { "are" }, got < least);
     let bound = match (least == most, few) {
         (true, _) => "",
@@ -997,7 +1120,7 @@ fn count_text(got: usize, least: usize, most: usize) -> Text {
     let wanted = if few { least } else { most };
     let needed = if wanted == 1 { "is" } else { "are" };
     text!(
-        "too {} arguments: {got} {given} given, and {bound}{wanted} {needed} needed",
+        "too {} {what}: {got} {given} given, and {bound}{wanted} {needed} needed",
         if few { "few" } else { "many" }
     )
 }

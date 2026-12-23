@@ -51,6 +51,8 @@ pub struct Infer {
     pub exact: bool,
     /// The argument is written to, so its type has to stay.
     pub writes: bool,
+    /// The arguments of the call say what is in a pack, unless it is written. One that nothing speaks of is empty.
+    pub in_call: bool,
     cost: u32,
 }
 
@@ -64,6 +66,7 @@ impl Infer {
             conflict: None,
             exact: false,
             writes: false,
+            in_call: false,
             cost: 0,
         }
     }
@@ -415,11 +418,15 @@ impl Infer {
                         Err(e) => return Ok(Err(e)),
                     }
                 } else if last {
-                    let Some(d) = p.default.filter(|&d| self.ready(w, d)) else {
+                    let term = if self.in_call && p.kind.is_pack() {
+                        let nothing = w.terms.add_list(&[]);
+                        w.terms.add(Term::Pack(nothing))
+                    } else if let Some(d) = p.default.filter(|&d| self.ready(w, d)) {
+                        self.filled(w, d)?
+                    } else {
                         missing.get_or_insert(Unsolved::Missing(i as u32));
                         continue;
                     };
-                    let term = self.filled(w, d)?;
                     self.found[i] = Some(Found {
                         term,
                         fixed: false,

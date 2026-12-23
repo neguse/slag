@@ -27,3 +27,16 @@ float3 direction(float4 v, float3 w[2], float s)
     b = s + c > 0 ? w[0].xy : w[1].xy;
     return (v);
 }
+struct Sized { int n; __init(int x) { n = x; } }
+T empty<T : IFloat>() { return T(); }
+void build()
+{
+    float2 v2 = 0;
+    float3 a = float3(1, 2);
+    float4 b = float4(v2, v2, 1);
+    float2 c = float2(v2, 1);
+    float3 d = float3("a", 1, 2);
+    float e = float();
+    float3x3 f = float3x3();
+    Sized g = Sized();
+}

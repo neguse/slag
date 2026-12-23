@@ -961,7 +961,9 @@ impl<'w> Fx<'w> {
         let left = given.len().saturating_sub(own - packs);
         if packs > 0 && !left.is_multiple_of(packs) {
             let span = self.span(given[0]);
-            let message = text!("{left} arguments cannot be divided among {packs} packs");
+            let plural = if left == 1 { "" } else { "s" };
+            let message =
+                text!("{packs} packs cannot share {left} argument{plural} in equal parts");
             self.error(30075, span, message);
             return Ok(false);
         }
@@ -971,6 +973,9 @@ impl<'w> Fx<'w> {
             let p = self.w.generics_table[g].params[start + i];
             if at >= given.len() && !p.kind.is_pack() {
                 break;
+            }
+            if p.kind.is_pack() && share == 0 && infer.in_call {
+                continue;
             }
             let take = if p.kind.is_pack() { share } else { 1 };
             let mut items = List::new();

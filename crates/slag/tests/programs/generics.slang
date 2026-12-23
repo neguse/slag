@@ -49,6 +49,9 @@ namespace Near
     namespace Nearer { int pick<let N : int, let M : int>(int a[N]) { return 2; } int use() { int a[3]; return pick<3, 4>(a); } }
 }
 int sizes<each T, each U>() { return countof(T) * 10 + countof(U); }
+int tagged<let N : int, each T>() { return N * 10 + countof(T); }
+struct Start : IDefaultInitializable { int n = 6; }
+T fresh<T : IDefaultInitializable>() { return T(); }
 void main()
 {
     Square s = { 3 };
@@ -64,4 +67,5 @@ void main()
     printf("%g\n", r.total());
     printf("%d %d\n", sizes<int, float>(), sizes<int, int, float, float>());
     printf("%g %d\n", scaled(float2x2(1, 2, 3, 4), 2.0f)[1][0], Near.Nearer.use());
+    printf("%d %d %d\n", tagged<3>(), tagged<3, int, float>(), fresh<Start>().n);
 }
