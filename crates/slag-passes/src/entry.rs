@@ -63,32 +63,32 @@ pub fn legalize_entries(
 fn asked_systems(m: &Module<Mono>) -> Table<FuncId, List<System>> {
     let mut out: Table<FuncId, List<System>> = Table::new();
     out.resize(m.funcs.len(), List::new());
-    // Each round carries the values one call further.
-    let mut again = true;
-    while again {
-        again = false;
-        for (id, f) in m.funcs.iter() {
-            for &i in f.body.order.as_slice() {
-                let i = &f.body.insts[i];
-                let new: List<System> = match i.op {
-                    Op::SystemValue => list_of(System::ALL.get(i.data as usize)),
-                    Op::Call => out[FuncId(i.data)].clone(),
-                    _ => continue,
-                };
-                for s in new {
-                    if !out[id].contains(&s) {
-                        out[id].push(s);
-                        again = true;
-                    }
+    let mut callers: Table<FuncId, List<FuncId>> = Table::new();
+    callers.resize(m.funcs.len(), List::new());
+    let mut open: List<(FuncId, System)> = List::new();
+    for (id, f) in m.funcs.iter() {
+        for &i in f.body.order.as_slice() {
+            let i = &f.body.insts[i];
+            match i.op {
+                Op::SystemValue => {
+                    let s = System::ALL.get(i.data as usize);
+                    open.extend(s.map(|s| (id, *s)));
                 }
+                Op::Call => callers[FuncId(i.data)].push(id),
+                _ => {}
             }
         }
     }
+    // Each function hands what it asks for to its callers once.
+    let mut next = 0;
+    while let Some(&(f, s)) = open.get(next) {
+        next += 1;
+        if !out[f].contains(&s) {
+            out[f].push(s);
+            open.extend(callers[f].iter().map(|c| (*c, s)));
+        }
+    }
     out
-}
-
-fn list_of(s: Option<&System>) -> List<System> {
-    s.copied().into_iter().collect()
 }
 
 /// How a value of the source is made of values that the target passes.
