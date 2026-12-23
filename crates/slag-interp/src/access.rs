@@ -6,8 +6,8 @@ use crate::machine::{Code, Strand, World};
 use crate::memory::{self, NULL, Pointer, Tag, leaf_offset, slot_index};
 use crate::program::{Kind, Leaf, Program};
 use crate::regions;
-use crate::{Event, Fault};
-use slag_base::{List, Loc};
+use crate::{Event, Fault, limit};
+use slag_base::{List, Loc, Span};
 use slag_ir::*;
 
 impl<P: Expanded> Program<'_, P> {
@@ -64,6 +64,25 @@ impl<P: Expanded> Program<'_, P> {
 
 impl<P: Expanded> World<'_, P> {
     /// What it means that an access found nothing where a pointer points.
+    /// Memory for an object. It is never given back, so a program that makes objects without end reaches the limit.
+    fn allocate(&mut self, size: u64, loc: Loc) -> Result<Pointer, Fault> {
+        let at = self.regions.heap.len() as u64;
+        // Two objects are never the same one, even when they have no fields.
+        let size = size.max(1).next_multiple_of(regions::ALIGN);
+        let had = self.regions.heap.held() as u64;
+        let end = at.saturating_add(size);
+        // A list may grow to twice its length at once.
+        if 2 * end > had {
+            self.reserve((4 * end).saturating_sub(had))?;
+        }
+        self.meter.work(size as usize);
+        if end > u32::MAX as u64 {
+            return Err(limit(Span::at(loc, 0), "the objects of classes are too large").into());
+        }
+        self.regions.heap.resize(end as usize);
+        Ok(regions::in_heap(at))
+    }
+
     fn outside(&self, p: Pointer, event: Event) -> Event {
         let missing = match p.tag {
             Tag::Buffer => self.host.buffer(Handle(p.index as u64)).is_none(),
@@ -248,6 +267,16 @@ impl Strand {
                 self.set_pointer(out, t, p);
             }),
 
+            Op::Alloc => {
+                let size = match result.map(|t| c.program.module.types.get(t)) {
+                    Some(Type::Ptr { to, .. }) => c.program.own.types[to].size,
+                    _ => 0,
+                };
+                each!(self, t, {
+                    let p = w.allocate(size, i.loc)?;
+                    self.set_pointer(out, t, p);
+                });
+            }
             Op::PtrToInt => self.copy(a + 1, out, 1),
             Op::IntToPtr => each!(self, t, {
                 let p = Pointer::device(self.get(a, t));

@@ -1,0 +1,264 @@
+error[E30429]: '[mutating]' has no meaning in a class, whose functions get a reference to the object
+ --> classes.slang:7:6
+  |
+7 |     [mutating] void add() { value++; }
+  |      ^^^^^^^^
+  |
+help: remove it, because every function of a class can change the object
+
+error[E30832]: nothing can inherit from the class 'Counter'
+  --> classes.slang:10:17
+   |
+10 | class Derived : Counter { int more; }
+   |                 ^^^^^^^
+   |
+help: make a field of type 'Counter' instead
+
+error[E30822]: only the first base of a class can be a class
+  --> classes.slang:11:24
+   |
+11 | class Second : ICount, Counter { int get() { return 1; } }
+   |                        ^^^^^^^
+   |
+
+error[E30832]: nothing can inherit from the class 'Counter'
+  --> classes.slang:11:24
+   |
+11 | class Second : ICount, Counter { int get() { return 1; } }
+   |                        ^^^^^^^
+   |
+help: make a field of type 'Counter' instead
+
+error[E30814]: a class can only conform to interfaces, but 'int' is none
+  --> classes.slang:12:16
+   |
+12 | class Number : int {}
+   |                ^^^
+   |
+help: make a field of type 'int' instead
+
+error[E30811]: the struct 'Heir' cannot inherit from 'Counter', which is no interface
+  --> classes.slang:14:15
+   |
+14 | struct Heir : Counter { int more; }
+   |               ^^^^^^^
+   |
+
+error[E30832]: nothing can inherit from the class 'Counter'
+  --> classes.slang:14:15
+   |
+14 | struct Heir : Counter { int more; }
+   |               ^^^^^^^
+   |
+help: make a field of type 'Counter' instead
+
+error[E30446]: a class has only one '__deinit'
+  --> classes.slang:18:5
+   |
+18 |     __deinit { }
+   |     ^^^^^^^^
+   |
+note: the first one is declared here
+  --> classes.slang:17:5
+   |
+17 |     __deinit { }
+   |     --------
+   |
+help: put everything into one
+
+error[E30445]: '__deinit' is only for classes
+  --> classes.slang:20:16
+   |
+20 | struct NoEnd { __deinit { } }
+   |                ^^^^^^^^
+   |
+help: declare it in the body of the class whose objects it is about
+
+error[E30447]: '__deinit' runs on an object, so it cannot be 'static'
+  --> classes.slang:21:15
+   |
+21 | class Shown { static public __deinit { } }
+   |               ^^^^^^
+   |
+help: remove 'static'
+
+error[E30448]: no code can name '__deinit', so there is nobody to hide it from
+  --> classes.slang:21:22
+   |
+21 | class Shown { static public __deinit { } }
+   |                      ^^^^^^
+   |
+help: remove the word
+
+error[E41039]: the field 'counter' refers to an object, but 'Empty' has no constructor that gives it one
+  --> classes.slang:22:23
+   |
+22 | class Empty { Counter counter; Optional<Counter> spare; Optional<Counter> spares[2]; }
+   |                       ^^^^^^^
+   |
+help: write an initial value, or a constructor that sets the field
+
+error[E41039]: the field 'spares' refers to an object, but 'Empty' has no constructor that gives it one
+  --> classes.slang:22:75
+   |
+22 | class Empty { Counter counter; Optional<Counter> spare; Optional<Counter> spares[2]; }
+   |                                                                           ^^^^^^
+   |
+help: write an initial value, or a constructor that sets the field
+
+error[E30045]: 'global' has the type 'Counter', which refers to an object, and nothing says to which
+  --> classes.slang:25:16
+   |
+25 | static Counter global;
+   |                ^^^^^^
+   |
+help: write an initial value with 'new', or use 'Optional' if there may be no object
+
+error[E30044]: 'pair' has the type 'Optional<Counter>[2]', whose optional references have no value before something is written to them
+  --> classes.slang:26:26
+   |
+26 | static Optional<Counter> pair[2];
+   |                          ^^^^
+   |
+help: write an initial value, such as '{ none, none }'
+
+error[E31233]: the constant 'constant' cannot have the type 'Counter', because an object only exists while the program runs
+  --> classes.slang:27:22
+   |
+27 | static const Counter constant = new Counter();
+   |                      ^^^^^^^^
+   |
+help: remove 'const'
+
+error[E30400]: a value of the class 'Counter' is already a reference
+  --> classes.slang:28:1
+   |
+28 | Counter* pointer;
+   | ^^^^^^^^
+   |
+help: remove the '*'
+
+error[E30011]: the left side of '=' cannot be changed
+  --> classes.slang:33:5
+   |
+33 |     given = new Counter();
+   |     ^^^^^
+   |
+note: 'given' always refers to the same object; only the fields of the object can be changed
+
+error[E30066]: only 'new' can make an object of the class 'Counter'
+  --> classes.slang:37:17
+   |
+37 |     Counter a = Counter();
+   |                 ^^^^^^^^^
+   |
+help: write 'new Counter(...)'
+
+error[E30066]: only 'new' can make an object of the class 'Counter'
+  --> classes.slang:38:17
+   |
+38 |     Counter b = {};
+   |                 ^^
+   |
+help: write 'new Counter(...)'
+
+error[E30066]: only 'new' can make an object of the class 'Counter'
+  --> classes.slang:39:17
+   |
+39 |     Counter c = (Counter)1;
+   |                 ^^^^^^^^^^
+   |
+help: write 'new Counter(...)'
+
+error[E39999]: too many arguments: 1 is given, and 0 are needed
+  --> classes.slang:40:17
+   |
+40 |     Counter d = new Counter(4);
+   |                 ^^^^^^^^^^^^^^
+   |
+note: candidate: Counter()
+ --> classes.slang:3:7
+  |
+3 | class Counter : ICount
+  |       -------
+  |
+
+error[E39999]: 'Made' has no constructor without arguments
+  --> classes.slang:41:14
+   |
+41 |     Made e = new Made();
+   |              ^^^^^^^^^^
+   |
+
+error[E30065]: 'Plain' is no class, so 'new' cannot make one
+  --> classes.slang:42:15
+   |
+42 |     Plain f = new Plain();
+   |               ^^^^^^^^^^^
+   |
+help: write 'Plain(...)' without 'new'
+
+error[E39999]: too few values for 'Holder': the field 'counter' refers to an object and cannot be empty
+  --> classes.slang:43:16
+   |
+43 |     Holder g = {};
+   |                ^^
+   |
+note: candidate: Holder(Counter, int), one for each field
+  --> classes.slang:23:8
+   |
+23 | struct Holder { Counter counter; int count; }
+   |        ------
+   |
+help: write a value for 'counter', or declare it as 'Optional' if there may be none
+
+error[E39999]: too few values for 'Holder': the field 'counter' refers to an object and cannot be empty
+  --> classes.slang:44:19
+   |
+44 |     Holder h[2] = {};
+   |                   ^^
+   |
+note: candidate: Holder(Counter, int), one for each field
+  --> classes.slang:23:8
+   |
+23 | struct Holder { Counter counter; int count; }
+   |        ------
+   |
+help: write a value for 'counter', or declare it as 'Optional' if there may be none
+
+error[E30019]: a value of type 'Counter' is needed here, but this is a value of type 'nullptr'
+  --> classes.slang:45:17
+   |
+45 |     Counter i = nullptr;
+   |                 ^^^^^^^
+   |
+
+error[E30019]: a value of type 'Counter' is needed here, but this is a value of type 'none'
+  --> classes.slang:46:17
+   |
+46 |     Counter j = none;
+   |                 ^^^^
+   |
+
+error[E41047]: a part of the type 'Counter' gets no value here, but a reference to an object cannot be empty
+  --> classes.slang:47:20
+   |
+47 |     Counter k[2] = {};
+   |                    ^^
+   |
+help: write the value, or use 'Optional<Counter>' if there may be none
+
+error[E39999]: no '==' takes arguments of type (Counter, Counter)
+  --> classes.slang:48:14
+   |
+48 |     bool l = new Counter() == new Counter();
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: candidate: func ==<T>(Optional<T>, none) -> bool: nothing says what 'T' is
+note: candidate: func ==<T>(none, Optional<T>) -> bool: nothing says what 'T' is
+note: candidate: func ==<T>(T, T) -> bool
+note: 'Counter' does not conform to 'IComparable', which the generic parameter asks for
+note: candidate: func ==<E>(E, E) -> bool
+note: 'Counter' does not conform to '__EnumType', which the generic parameter asks for
+note: candidate: func ==<T, A, S, L>(Ptr<T, A, S, L>, Ptr<T, A, S, L>) -> bool: nothing says what 'T' is
+

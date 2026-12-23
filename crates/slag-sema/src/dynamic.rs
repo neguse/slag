@@ -112,6 +112,14 @@ impl Fx<'_> {
 
     /// Whether some value of an interface is left open when nothing in the type gets a value.
     pub(crate) fn needs_object(&mut self, ty: TermId) -> Res<bool> {
+        self.is_left_open(ty, |w, t| matches!(w.terms.get(t), Term::Dyn(_)))
+    }
+    /// Whether some part for which `is_it` holds is left open when nothing in the type gets a value.
+    pub(crate) fn is_left_open(
+        &mut self,
+        ty: TermId,
+        is_it: impl Fn(&World, TermId) -> bool,
+    ) -> Res<bool> {
         if self.w.is_endless(ty)? {
             return Ok(false);
         }
@@ -123,7 +131,7 @@ impl Fx<'_> {
                 continue;
             }
             self.w.meter.work(1);
-            if let Term::Dyn(_) = self.w.terms.get(ty) {
+            if is_it(self.w, ty) {
                 return Ok(true);
             }
             match self.parts(ty)? {

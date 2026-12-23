@@ -1,0 +1,160 @@
+error[E41046]: 'c' may refer to no object yet when it is used here
+  --> class_references.slang:27:15
+   |
+27 |     return use(c);
+   |               ^
+   |
+help: set 'c' before, on every way that leads here
+
+error[E41046]: 'c' may refer to no object yet when it is used here
+  --> class_references.slang:33:14
+   |
+33 |     return c.value;
+   |              ^^^^^
+   |
+help: set 'c' before, on every way that leads here
+
+error[E41046]: 'c' may refer to no object yet when it is used here
+  --> class_references.slang:39:14
+   |
+39 |     return c.value;
+   |              ^^^^^
+   |
+help: set 'c' before, on every way that leads here
+
+error[E41046]: 'p.second' may refer to no object yet when it is used here
+  --> class_references.slang:46:16
+   |
+46 |     return both(p) + p.second.value;
+   |                ^
+   |
+help: set 'p.second' before, on every way that leads here
+
+error[E41046]: 'p.second' may refer to no object yet when it is used here
+  --> class_references.slang:46:31
+   |
+46 |     return both(p) + p.second.value;
+   |                               ^^^^^
+   |
+help: set 'p.second' before, on every way that leads here
+
+error[E41044]: 'all' has no value yet, and a part of it cannot be set before the whole
+  --> class_references.slang:51:8
+   |
+51 |     all[0] = a;
+   |        ^
+   |
+help: write 'all = { ... }' with a value for every element
+
+error[E41046]: 'all' may refer to no object yet when it is used here
+  --> class_references.slang:52:15
+   |
+52 |     return all[1].value;
+   |               ^
+   |
+help: set 'all' before, on every way that leads here
+
+error[E41046]: 'c' may refer to no object yet when it is used here
+  --> class_references.slang:54:36
+   |
+54 | void changed() { Counter c; replace(c); }
+   |                                    ^
+   |
+help: set 'c' before, on every way that leads here
+
+error[E41042]: the function ends here, but the 'out' parameter 'c' may refer to no object yet
+  --> class_references.slang:55:50
+   |
+55 | void early(out Counter c, bool flag) { if (flag) return; c = new Counter(); }
+   |                                                  ^^^^^^
+   |
+help: set 'c' on every way through the function
+
+error[E41042]: the function ends here, but the 'out' parameter 'p.second' may refer to no object yet
+  --> class_references.slang:56:51
+   |
+56 | void never(out Pair p) { p.first = new Counter(); }
+   |                                                   ^
+   |
+help: set 'p.second' on every way through the function
+
+error[E41043]: the 'out' parameter 'c' may refer to no object yet when it is used here
+  --> class_references.slang:57:32
+   |
+57 | void reads(out Counter c) { use(c); c = new Counter(); }
+   |                                ^
+   |
+help: set 'c' before, on every way that leads here
+
+error[E41038]: the constructor ends here, but the field 'pair.first' may refer to no object yet
+  --> class_references.slang:64:35
+   |
+64 |     __init(bool flag) { if (flag) return; pair = { new Counter(), new Counter(), 0 }; counter = new Counter(); }
+   |                                   ^^^^^^
+   |
+help: set 'pair.first' on every way through the constructor
+
+error[E41038]: the constructor ends here, but the field 'pair.second' may refer to no object yet
+  --> class_references.slang:64:35
+   |
+64 |     __init(bool flag) { if (flag) return; pair = { new Counter(), new Counter(), 0 }; counter = new Counter(); }
+   |                                   ^^^^^^
+   |
+help: set 'pair.second' on every way through the constructor
+
+error[E41038]: the constructor ends here, but the field 'counter' may refer to no object yet
+  --> class_references.slang:64:35
+   |
+64 |     __init(bool flag) { if (flag) return; pair = { new Counter(), new Counter(), 0 }; counter = new Counter(); }
+   |                                   ^^^^^^
+   |
+help: set 'counter' on every way through the constructor
+
+error[E41038]: the constructor ends here, but the field 'pair.second' may refer to no object yet
+  --> class_references.slang:65:5
+   |
+65 |     __init(int n) { counter.value = n; counter = new Counter(); n = total(); pair.first = counter; }
+   |     ^^^^^^
+   |
+help: set 'pair.second' on every way through the constructor
+
+error[E41040]: the field 'counter' may refer to no object yet when it is used here
+  --> class_references.slang:65:29
+   |
+65 |     __init(int n) { counter.value = n; counter = new Counter(); n = total(); pair.first = counter; }
+   |                             ^^^^^
+   |
+help: set 'counter' before, on every way that leads here
+
+error[E41041]: 'this' is used here, although its field 'pair.first' may refer to no object yet
+  --> class_references.slang:65:74
+   |
+65 |     __init(int n) { counter.value = n; counter = new Counter(); n = total(); pair.first = counter; }
+   |                                                                          ^
+   |
+help: set 'pair.first' before, on every way that leads here
+
+error[E41041]: 'this' is used here, although its field 'pair.second' may refer to no object yet
+  --> class_references.slang:65:74
+   |
+65 |     __init(int n) { counter.value = n; counter = new Counter(); n = total(); pair.first = counter; }
+   |                                                                          ^
+   |
+help: set 'pair.second' before, on every way that leads here
+
+error[E41038]: the constructor ends here, but the field 'counter' may refer to no object yet
+  --> class_references.slang:73:5
+   |
+73 |     __init() { count = 1; count = get(); }
+   |     ^^^^^^
+   |
+help: set 'counter' on every way through the constructor
+
+error[E41041]: 'this' is used here, although its field 'counter' may refer to no object yet
+  --> class_references.slang:73:38
+   |
+73 |     __init() { count = 1; count = get(); }
+   |                                      ^
+   |
+help: set 'counter' before, on every way that leads here
+

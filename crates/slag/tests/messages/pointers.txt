@@ -12,6 +12,7 @@ error[E30047]: '&' needs a variable
 6 |     void read() { int* a = &x; }
   |                             ^
   |
+note: this belongs to 'this', which the function cannot change
 help: mark the function with [mutating] if it should change its value
 
 error[E31160]: '__getAddress' needs a variable, a field, or an element of an array, a pointer or an 'RWStructuredBuffer'

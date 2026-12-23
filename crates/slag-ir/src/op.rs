@@ -73,6 +73,9 @@ ops! {
 
     /// A variable with undefined content. Result: `ptr<local, T>`. `data` is the name of the source variable.
     Var "var" Writes;
+    /// Memory for a new object of a class, with undefined content. Result: a pointer of the source, which never is null.
+    /// Only a CPU has it.
+    Alloc "alloc" Writes;
     /// `[ptr] -> T`. `data` is a [`MemoryUse`].
     Load "load" Reads;
     /// `[ptr, value]`. `data` is a [`MemoryUse`].
@@ -699,7 +702,8 @@ impl Op {
     }
     /// Whether an unused instruction can be dropped.
     pub fn is_removable(self) -> bool {
-        matches!(self.effect(), Effect::Pure | Effect::Reads | Effect::Cross) || self == Op::Var
+        matches!(self.effect(), Effect::Pure | Effect::Reads | Effect::Cross)
+            || matches!(self, Op::Var | Op::Alloc)
     }
 }
 

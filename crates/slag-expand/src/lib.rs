@@ -100,6 +100,8 @@ pub struct Expansion {
     struct_depth: u32,
     /// The structs that stand for optionals. One of a pointer has nothing but the pointer.
     optionals: Set<StructId>,
+    /// The classes that have been reported because the target has no memory for objects.
+    refused: Set<Sym>,
     absent: Option<StructId>,
     globals: Map<TermId, GlobalId>,
     bodies: Bodies,
@@ -145,6 +147,7 @@ impl Expansion {
             open_structs: List::new(),
             struct_depth: 0,
             optionals: Set::new(),
+            refused: Set::new(),
             absent: None,
             globals: Map::new(),
             bodies,

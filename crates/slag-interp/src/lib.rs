@@ -6,6 +6,10 @@
 //! A [`Program`] is a prepared module. [`dispatch`] runs compute shaders and [`draw`] runs vertex and fragment shaders for given inputs.
 //! The host gives buffers, textures and samplers in a [`Host`], and finds there what the shader wrote.
 //!
+//! The objects of classes lie one after the other in memory that only grows and that is given back when the run ends.
+//! Upstream counts the references to an object and frees it with the last one. Here nothing counts them.
+//! The memory counts towards [`Options::max_memory`], so a program that makes objects without end stops with a diagnostic.
+//!
 //! Where the language leaves a result open, this interpreter chooses one, and it counts in the [`Report`] how often that happened.
 #![no_std]
 #![forbid(unsafe_code)]

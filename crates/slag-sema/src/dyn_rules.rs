@@ -221,7 +221,7 @@ impl World {
     /// Looks at a type and at everything that its values contain until `look` finds something.
     ///
     /// Each type is looked at once, because structs can contain the same ones very often.
-    fn search_type<R>(
+    pub(crate) fn search_type<R>(
         &mut self,
         t: TermId,
         mut look: impl FnMut(&mut World, TermId) -> Res<Option<R>>,

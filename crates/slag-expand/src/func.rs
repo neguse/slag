@@ -408,6 +408,7 @@ impl Replace<'_> {
                 self.address(c, id, i.op, i.data, &args, space);
             }
             Op::PtrCast => self.point(c, id),
+            Op::Alloc => return self.make_object(c, id),
             Op::PtrOffset => {
                 return self.step(c, id);
             }

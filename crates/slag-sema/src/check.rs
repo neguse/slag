@@ -74,6 +74,8 @@ pub struct Fx<'w> {
     pub(crate) in_defer: bool,
     /// The next declaration is that of a `for`.
     pub(crate) starts_loop: bool,
+    /// `new` stands in front of the type that is constructed next.
+    pub(crate) makes_object: bool,
     pub(crate) known_parts: Map<(crate::init::Asked, TermId), bool>,
     /// What [`Fx::fold`] has found out about the first nodes.
     pub(crate) folds: Table<NodeId, Folded>,
@@ -106,6 +108,7 @@ impl<'w> Fx<'w> {
             block_start: 0,
             in_defer: false,
             starts_loop: false,
+            makes_object: false,
             known_parts: Map::new(),
             folds: Table::new(),
         })
@@ -141,6 +144,7 @@ impl<'w> Fx<'w> {
             block_start: 0,
             in_defer: false,
             starts_loop: false,
+            makes_object: false,
             known_parts: Map::new(),
             folds: Table::new(),
         }
@@ -793,10 +797,15 @@ impl<'w> Fx<'w> {
     ) -> Res<NodeId> {
         let ty = self.w.type_of(field)?;
         let ty = self.w.fill(ty, outer)?;
-        let place = if self.w.has(field, flag::CONST) && self.t.nodes[base].place == Place::Var {
+        // An object can always be changed, whatever may be done with the reference to it.
+        let place = match self.w.is_class(self.ty(base)) {
+            true => Place::Var,
+            false => self.t.nodes[base].place,
+        };
+        let place = if self.w.has(field, flag::CONST) && place == Place::Var {
             Place::Fixed
         } else {
-            self.t.nodes[base].place
+            place
         };
         Ok(self.placed(NodeKind::Field { base, field }, ty, span, place))
     }
@@ -1392,11 +1401,20 @@ impl<'w> Fx<'w> {
                     _ => Ok(self.unsupported(span, "'each' of a value")),
                 }
             }
-            Expr::New { .. } => Ok(self.unsupported(span, "'new'")),
+            Expr::New { ty, args } => self.new_object(ty, args, span),
             Expr::SpirvAsm { .. } => Ok(self.unsupported(span, "'spirv_asm'")),
             Expr::Let(d) => self.let_condition(d, span),
             Expr::PtrType(e) => {
                 let t = self.value_type(e)?;
+                if self.w.is_class(t) {
+                    let what = text!(
+                        "a value of the class '{}' is already a reference",
+                        self.show(t)
+                    );
+                    let d = Diag::error(30400, span, what).token(self.token_of(span));
+                    self.report(d.help("remove the '*'"));
+                    return Ok(self.error_node(span));
+                }
                 let t = self.w.pointer(t)?;
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }

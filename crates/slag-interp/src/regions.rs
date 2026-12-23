@@ -14,6 +14,8 @@ use slag_ir::GlobalId;
 const STACKS: u32 = 0x4000_0000;
 const SHARED: u32 = 0x5000_0000;
 const TABLES: u32 = 0x5800_0000;
+/// The objects of classes, one after the other.
+const HEAP: u32 = 0x6000_0000;
 /// The memory of a parameter. The number of the global is added.
 const PARAMS: u32 = 0x7000_0000;
 
@@ -66,6 +68,8 @@ pub struct Regions {
     pub stacks: List<Bytes>,
     pub shared: Bytes,
     pub tables: Bytes,
+    /// It only grows, because nothing says when an object is no longer needed.
+    pub heap: Bytes,
 }
 
 /// The address of a byte in the variables of a strand.
@@ -77,6 +81,10 @@ pub fn in_shared(at: u64) -> Pointer {
 }
 pub fn in_tables(at: u64) -> Pointer {
     Pointer::device((TABLES as u64) << 32 | at)
+}
+
+pub fn in_heap(at: u64) -> Pointer {
+    Pointer::device((HEAP as u64) << 32 | at)
 }
 
 /// The number of the region and the place in it.
@@ -114,6 +122,7 @@ impl Regions {
             _ if p.tag != Tag::Device => None,
             SHARED => Some(&self.shared),
             TABLES => Some(&self.tables),
+            HEAP => Some(&self.heap),
             n => self.stacks.get(n.checked_sub(STACKS)? as usize),
         }
     }
@@ -121,6 +130,7 @@ impl Regions {
         match split(p).0 {
             _ if p.tag != Tag::Device => None,
             SHARED => Some(&mut self.shared),
+            HEAP => Some(&mut self.heap),
             n => self.stacks.get_mut(n.checked_sub(STACKS)? as usize),
         }
     }

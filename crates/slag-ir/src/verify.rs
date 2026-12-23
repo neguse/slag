@@ -276,6 +276,7 @@ impl<P: Expanded> Verifier<'_, P> {
                         }
                     )
             }
+            Op::Alloc => args.is_empty() && self.is_pointer(*results.first()?),
             Op::Load => match ty(self, 0)? {
                 Type::Ptr { to, .. } => one(1) && results[0] == to,
                 _ => false,

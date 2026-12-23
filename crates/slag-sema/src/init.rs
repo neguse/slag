@@ -16,7 +16,7 @@ const MAX_FILLED: u32 = 1 << 16;
 
 /// What is left of a list whose values are given to the parts of a type one after the other.
 #[derive(Default)]
-struct Rest<'a> {
+pub(crate) struct Rest<'a> {
     args: &'a [NodeId],
     at: usize,
     /// How many parts have got a value that the list does not mention.
@@ -110,6 +110,9 @@ impl Fx<'_> {
         let args = List::from(self.t.args(items));
         if args.iter().any(|&n| self.is_error(n)) {
             return Ok(Some(self.error_node(span)));
+        }
+        if self.w.is_class(to) {
+            return self.needs_new(to, span).map(Some);
         }
         if let &[n] = &args[..]
             && self.w.optional_content(to).is_some()
@@ -505,7 +508,7 @@ impl Fx<'_> {
         self.convert(next, ty, Site::Implicit)
     }
     /// What a field gets when a list does not mention it.
-    fn field_default(
+    pub(crate) fn field_default(
         &mut self,
         owner: TermId,
         field: Sym,
@@ -514,6 +517,9 @@ impl Fx<'_> {
         span: Span,
     ) -> Res<NodeId> {
         if self.w.decl(field).init.is_none() {
+            if !self.quiet && self.w.has_classes && self.needs_reference(ty)? {
+                return self.missing_field(owner, field, span);
+            }
             // The declaration of the field says best why a list that does not mention it is wrong.
             let is_missing = self.needs_object(ty)?;
             let at = if is_missing {
@@ -544,7 +550,12 @@ impl Fx<'_> {
         if !self.quiet && self.needs_object(ty)? && self.no_object(ty, span)? {
             return Ok(self.error_node(span));
         }
-        if !self.has_defaults(ty)? {
+        // Reading the type part by part finds the reference that is missing.
+        let is_missing = !self.quiet && self.w.has_classes && self.needs_reference(ty)?;
+        if is_missing && self.w.is_class(ty) {
+            return self.no_reference(ty, span);
+        }
+        if !is_missing && !self.has_defaults(ty)? {
             return Ok(self.node(NodeKind::Zero, ty, span));
         }
         let parts = self.parts(ty)?;
@@ -558,6 +569,11 @@ impl Fx<'_> {
             return Ok(None);
         }
         self.fill_from_list(Range::EMPTY, ty, span)
+    }
+    /// Whether a type declares a constructor that needs no arguments.
+    pub(crate) fn has_empty_ctor(&mut self, ty: TermId) -> Res<bool> {
+        let cands = self.members(ty, None, self.w.attrs.ctor)?;
+        self.any_without_args(&cands)
     }
     fn call_empty_ctor(&mut self, ty: TermId, span: Span) -> Res<Option<NodeId>> {
         if self.w.shape(ty).is_some() || self.w.as_array(ty).is_some() {

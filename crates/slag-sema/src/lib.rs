@@ -12,6 +12,7 @@ mod both;
 mod call;
 mod check;
 mod choice;
+mod classes;
 mod conform;
 mod contents;
 mod convert;

@@ -428,6 +428,8 @@ pub struct World {
     pub(crate) extensions: Map<Sym, List<Sym>>,
     /// Extensions whose target has not been looked at.
     pub(crate) new_extensions: List<Sym>,
+    /// Whether the program declares a class. Programs without one need no search for references to objects.
+    pub has_classes: bool,
     pub(crate) kept: crate::promise::Kept,
     /// The program that [`World::in_program`] is about.
     pub(crate) links: crate::link::Links,
@@ -607,6 +609,7 @@ impl World {
             bits: Map::new(),
             extensions: Map::new(),
             new_extensions: List::new(),
+            has_classes: false,
             kept: Map::new(),
             links: crate::link::Links::default(),
             is_linked: false,
@@ -846,6 +849,12 @@ impl World {
                 name = self.attrs.ctor;
                 Kind::Ctor
             }
+            DeclKind::Deinit => {
+                if !self.may_end_objects(unit, d, parent) {
+                    return None;
+                }
+                Kind::Func
+            }
             DeclKind::Subscript => {
                 name = self.attrs.subscript;
                 Kind::Subscript
@@ -911,6 +920,7 @@ impl World {
         });
         match kind {
             Kind::Extension => self.new_extensions.push(s),
+            Kind::Class => self.has_classes = true,
             // The cases of an enum without a name, or of one that asks for it, are found like variables beside it.
             Kind::Case if self.is_unscoped(parent) => {
                 let around = self.syms[parent].parent;

@@ -896,7 +896,7 @@ impl World {
             // An accessor has the parameters of the property or subscript around it.
             let outer = self.sig(data.parent)?;
             let mut sig = self.sig_table[outer].clone();
-            sig.this = self.this_pass(s);
+            sig.this = self.object_pass(self.this_pass(s), sig.this_type);
             if data.kind == Kind::Set {
                 let decl = self.decl(s);
                 let ast = self.ast_of(s);
@@ -953,7 +953,7 @@ impl World {
         if let Some(owner) = self.owner(s) {
             sig.this_type = self.this_type(owner)?;
         }
-        sig.this = self.this_pass(s);
+        sig.this = self.object_pass(self.this_pass(s), sig.this_type);
         sig.result = match decl.ty {
             _ if data.kind == Kind::Ctor => sig.this_type,
             Some(e) => {

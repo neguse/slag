@@ -89,6 +89,7 @@ impl Fx<'_> {
                     return head.is_some_and(|(s, _)| self.w.has(s, flag::SHARED));
                 }
                 NodeKind::Local(l) => return self.t.locals[l].is_shared,
+                NodeKind::Field { base, .. } if self.w.is_class(self.ty(base)) => return false,
                 NodeKind::Field { base, .. } | NodeKind::Super(base) => base,
                 NodeKind::Index { base, .. } if self.w.pointee(self.ty(base)).is_none() => base,
                 NodeKind::Swizzle { base, mask } if mask.len() == 1 => base,

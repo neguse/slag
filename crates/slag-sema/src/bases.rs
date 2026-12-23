@@ -149,6 +149,7 @@ impl World {
                 text!("the struct '{name}' cannot inherit from the struct '{base}'"),
             )
             .help(text!("make a field of type '{base}' instead")),
+            Kind::Class => return Ok(self.check_class_base(b, at, t)),
             Kind::Struct => Diag::error(
                 30811,
                 span,
@@ -178,6 +179,9 @@ impl World {
             _ => return Ok(true),
         };
         self.diags.push(d);
+        if self.is_class(t) {
+            self.refuse_class(span, t);
+        }
         Ok(false)
     }
     /// Checks the requirements of an interface and of those that it inherits from.

@@ -60,12 +60,15 @@ impl World {
         self.check_place_in_type(s)?;
         if matches!(
             self.kind(s),
-            Kind::Struct | Kind::Enum | Kind::Extension | Kind::Interface
+            Kind::Struct | Kind::Class | Kind::Enum | Kind::Extension | Kind::Interface
         ) {
             self.check_bases(s)?;
         }
         if self.kind(s) == Kind::Struct {
             self.check_cycle(s)?;
+        }
+        if matches!(self.kind(s), Kind::Struct | Kind::Class) {
+            self.check_reference_fields(s)?;
         }
         match self.kind(s) {
             Kind::RefGet => self.check_place_accessor(s)?,
@@ -82,6 +85,7 @@ impl World {
                 self.check_coherent(s, t);
                 self.check_elements(s, t)?;
                 self.is_endless(t)?;
+                self.check_reference(s, t)?;
             }
             Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property | Kind::Get | Kind::Set => {
                 self.sig(s)?;

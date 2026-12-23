@@ -144,6 +144,9 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let t = self.w.as_value_type(t);
+        if let Some(n) = self.construct_object(t, args, span)? {
+            return Ok(n);
+        }
         if let &[n] = args {
             // The list has the parts of the value inside, unlike one that an optional variable starts with.
             if let NodeKind::List(items) = self.t.nodes[n].kind
@@ -186,7 +189,7 @@ impl Fx<'_> {
         let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
         self.convert(list, t, Site::Explicit)
     }
-    fn any_without_args(&mut self, cands: &[Cand]) -> Res<bool> {
+    pub(crate) fn any_without_args(&mut self, cands: &[Cand]) -> Res<bool> {
         for c in cands {
             let sig = self.w.sig(c.sym)?;
             if self.w.sig_table[sig].params.iter().all(|p| p.has_default) {
@@ -196,7 +199,7 @@ impl Fx<'_> {
         Ok(false)
     }
     /// Says that `Type()` has no meaning for a type.
-    fn report_empty(&mut self, t: TermId, span: Span) -> Res<NodeId> {
+    pub(crate) fn report_empty(&mut self, t: TermId, span: Span) -> Res<NodeId> {
         let name = self.show(t);
         let mut d = Diag::error(
             39999,
@@ -252,6 +255,10 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<Option<NodeId>> {
+        // Only `new` makes an object, so nothing that is made without it can call a constructor of a class.
+        if self.w.is_class(t) {
+            return Ok(None);
+        }
         let any = self.is_abstract(t) || self.is_hidden(t);
         let cands: List<Cand> = self
             .members(t, None, self.w.attrs.ctor)?
@@ -277,7 +284,7 @@ impl Fx<'_> {
         }
     }
     /// `Generic(args)`, where the arguments decide the generic arguments.
-    fn construct_generic(
+    pub(crate) fn construct_generic(
         &mut self,
         c: Cand,
         args: &[NodeId],
@@ -350,7 +357,7 @@ impl Fx<'_> {
         self.choose(None, cands, args, span, name)
     }
     /// The same. `made` is the type if the candidates are its constructors.
-    fn choose(
+    pub(crate) fn choose(
         &mut self,
         made: Option<TermId>,
         cands: List<Cand>,
@@ -983,7 +990,12 @@ impl Fx<'_> {
         );
         if let Some((s, _)) = self.w.head(t) {
             let at = self.w.syms[s].span;
-            d = d.note_code(40011, at, text!("candidate: {sig}, one for each field"));
+            let each = if fields.is_empty() {
+                ""
+            } else {
+                ", one for each field"
+            };
+            d = d.note_code(40011, at, text!("candidate: {sig}{each}"));
         }
         let d = self.hint_at_bits(d, t)?;
         self.report(d);

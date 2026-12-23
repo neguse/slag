@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod body;
+mod references;
 
 pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, lower_function, passes};
 

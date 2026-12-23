@@ -557,13 +557,24 @@ impl Fx<'_> {
         }
         let root = self.root_of(n);
         match self.t.nodes[root].kind {
+            NodeKind::This if root == n && self.w.is_class(node.ty) => {
+                d = self.fixed_reference(d, n, "this");
+            }
             NodeKind::This if node.place == Place::Fixed => {
+                let at = self.w.sources.word_at(node.at);
+                d = d.note_code(
+                    30049,
+                    at,
+                    "this belongs to 'this', which the function cannot change",
+                );
                 d = d.help("mark the function with [mutating] if it should change its value");
             }
             NodeKind::Local(l) => {
                 let v = self.t.locals[l];
                 let name = text!("{}", self.w.name(v.name));
-                if v.place == Place::Fixed {
+                if root == n && v.pass == Some(slag_ir::Pass::In) && self.w.is_class(v.ty) {
+                    d = self.fixed_reference(d, n, &name);
+                } else if v.place == Place::Fixed {
                     d = d.note(
                         v.span,
                         text!("'{name}' is declared here and cannot be changed"),
@@ -590,6 +601,7 @@ impl Fx<'_> {
         let mut n = n;
         loop {
             n = match self.t.nodes[n].kind {
+                NodeKind::Field { base, .. } if self.w.is_class(self.ty(base)) => return n,
                 NodeKind::Field { base, .. }
                 | NodeKind::Index { base, .. }
                 | NodeKind::Swizzle { base, .. }

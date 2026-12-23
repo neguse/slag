@@ -5,6 +5,7 @@
 mod bits;
 mod errors;
 
+use crate::references::{Exit, Outline, Told, check_references};
 use errors::Tried;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Set, Span, Table, text};
 use slag_ir::{
@@ -160,6 +161,10 @@ struct Lower<'a> {
     declared_in: Table<LocalId, u32>,
     /// Variables that are used outside of the region of their declaration, such as in another `case`.
     escaping: &'a mut Set<LocalId>,
+    exits: List<Exit>,
+    told: Told,
+    /// A constructor of a class gives another object than the one that it has made.
+    replaces_object: bool,
 }
 
 /// Turns the body of a function into generic IR. `None` when it has none.
@@ -180,7 +185,13 @@ pub fn lower_function(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
         let known = escaping.len();
         let f = lower_checked(w, s, &checked, &mut escaping)?;
         if escaping.len() == known {
-            return Ok(f);
+            let Some((f, outline)) = f else {
+                return Ok(None);
+            };
+            if !w.has(s, slag_sema::flag::LIBRARY) {
+                check_references(w, &f, &outline)?;
+            }
+            return Ok(Some(f));
         }
     }
 }
@@ -218,7 +229,7 @@ fn lower_checked(
     s: Sym,
     checked: &Checked,
     escaping: &mut Set<LocalId>,
-) -> Res<Option<GenericFunc>> {
+) -> Res<Option<(GenericFunc, Outline)>> {
     let Checked {
         tree, params, root, ..
     } = checked;
@@ -284,6 +295,9 @@ fn lower_checked(
         region_count: 1,
         declared_in,
         escaping,
+        exits: List::new(),
+        told: Told::default(),
+        replaces_object: false,
     };
     let span = l.w.syms[s].span;
     l.b.loc = span.start;
@@ -301,6 +315,12 @@ fn lower_checked(
     } else if ctor {
         l.start_constructor(sig.this_type)?;
     }
+    let made = match l.this {
+        // Which object is meant by `this` is not followed further when it changes.
+        _ if l.replaces_object => None,
+        Some(Slot::Value(v) | Slot::Var(v)) if ctor => v.as_value(),
+        _ => None,
+    };
     for (i, local) in params.iter().enumerate() {
         let v = l.b.param(first + i);
         let p = list[first + i];
@@ -326,6 +346,9 @@ fn lower_checked(
     if !l.b.ended() {
         if ctor || sig.result == TermId::VOID {
             l.leave_function(None)?;
+            if let Some(e) = l.exits.last_mut() {
+                e.is_end = true;
+            }
         } else if !sig.result.is_error() {
             let name = text!("{}", l.w.sym_name(s));
             l.w.diags.push(
@@ -343,12 +366,30 @@ fn lower_checked(
         false if returns_place => l.address_type(sig.result),
         false => l.w.returned(sig.result, sig.throws),
     };
-    Ok(Some(GenericFunc {
+    let outline = Outline {
+        this: made,
+        exits: core::mem::take(&mut l.exits),
+        told: core::mem::take(&mut l.told),
+        end: match ctor {
+            true => span.start,
+            false => end_of(l.w, s).unwrap_or(span.start),
+        },
+    };
+    let f = GenericFunc {
         params: list,
         result,
         body: l.b.finish(),
         span,
-    }))
+    };
+    Ok(Some((f, outline)))
+}
+
+/// The place of the brace that closes the body of a function.
+fn end_of(w: &World, s: Sym) -> Option<Loc> {
+    let d = &w.syms[s];
+    let unit = &w.units[d.unit];
+    let last = unit.ast.decls[d.decl].body?.iter().last()?;
+    Some(unit.tokens[last].loc)
 }
 
 /// How each argument of a call is passed, `this` included.
@@ -431,6 +472,12 @@ impl Lower<'_> {
                     self.written[l] = true;
                     return;
                 }
+                NodeKind::This if self.w.is_class(self.ty(n)) => {
+                    self.replaces_object = true;
+                    return;
+                }
+                // The object changes, and what refers to it stays the same.
+                NodeKind::Field { base, .. } if self.w.is_class(self.ty(base)) => return,
                 NodeKind::Field { base, .. }
                 | NodeKind::Index { base, .. }
                 | NodeKind::Swizzle { base, .. }
@@ -458,6 +505,12 @@ impl Lower<'_> {
             NodeKind::Assign { place, value } => {
                 let loc = core::mem::replace(&mut self.b.loc, self.t.nodes[n].span.start);
                 self.assign(place, value)?;
+                if self.w.has_classes
+                    && let Some((id, i)) = self.b.body().insts.iter().last()
+                    && i.op == Op::Store
+                {
+                    self.told.stores.insert(id, self.t.nodes[n].at);
+                }
                 self.b.loc = loc;
             }
             _ => _ = self.value(n)?,
@@ -560,6 +613,13 @@ impl Lower<'_> {
             NodeKind::Splat(a) => {
                 let v = self.value(a)?;
                 self.b.val(Op::Splat, 0, &[v], ty)
+            }
+            NodeKind::Make(items) if self.w.is_class(ty) => {
+                let object = self.b.val(Op::Alloc, 0, &[], ty);
+                for (i, v) in self.args(items)?.into_iter().enumerate() {
+                    self.set_field(object, i as u32, v, self.ty(self.t.args(items)[i]));
+                }
+                object
             }
             NodeKind::Make(items) => {
                 let args = self.args(items)?;
@@ -914,7 +974,14 @@ impl Lower<'_> {
             NodeKind::This => at(slot(self.this)),
             NodeKind::Global(t) => at(Root::Address(Val::constant(t))),
             NodeKind::Field { base, field } => {
-                let mut p = self.place(base)?;
+                let mut p = match self.w.is_class(self.ty(base)) {
+                    true => {
+                        let object = self.value(base)?;
+                        self.told.use_at(object, node.at);
+                        at(Root::Address(object))
+                    }
+                    false => self.place(base)?,
+                };
                 let bits = self.w.bits_of(field)?;
                 let within = bits.map_or(field, |b| b.within);
                 let i = self.w.field_position(within)?;
@@ -1426,9 +1493,22 @@ impl Lower<'_> {
     }
     /// Gives `this` the defaults of its fields before the body of a constructor runs.
     fn start_constructor(&mut self, ty: TermId) -> Res<()> {
-        let name = self.w.names.add("this");
-        let a = self.variable(name, ty);
-        self.this = Some(Slot::Var(a));
+        let a = if self.w.is_class(ty) {
+            let object = self.b.val(Op::Alloc, 0, &[], ty);
+            self.this = Some(Slot::Value(object));
+            if self.replaces_object {
+                let name = self.w.names.add("this");
+                let a = self.variable(name, ty);
+                self.b.emit(Op::Store, 0, &[a, object], &[]);
+                self.this = Some(Slot::Var(a));
+            }
+            object
+        } else {
+            let name = self.w.names.add("this");
+            let a = self.variable(name, ty);
+            self.this = Some(Slot::Var(a));
+            a
+        };
         let Some((sym, args)) = self.w.head(ty) else {
             return Ok(());
         };
@@ -1445,11 +1525,14 @@ impl Lower<'_> {
                 true => 0,
                 false => self.w.field_position(part)?,
             };
-            let at = self.address_type(t);
-            let p = self.b.val(Op::FieldPtr, i, &[a], at);
-            self.b.emit(Op::Store, 0, &[p, v], &[]);
+            self.set_field(a, i, v, t);
         }
         Ok(())
+    }
+    fn set_field(&mut self, object: Val, field: u32, v: Val, ty: TermId) {
+        let at = self.address_type(ty);
+        let p = self.b.val(Op::FieldPtr, field, &[object], at);
+        self.b.emit(Op::Store, 0, &[p, v], &[]);
     }
     fn break_out(&mut self, i: InstId) {
         if !self.b.ended() {
@@ -1469,19 +1552,28 @@ impl Lower<'_> {
     }
     fn leave_function(&mut self, value: Option<Val>) -> Res<()> {
         self.run_defers(0)?;
+        let first = self.b.body().insts.len();
+        self.give_back(value);
+        self.exits.push(Exit {
+            insts: first..self.b.body().insts.len(),
+            is_end: false,
+        });
+        Ok(())
+    }
+    fn give_back(&mut self, value: Option<Val>) {
         if self.throws != TermId::VOID {
             self.return_value(value);
-            return Ok(());
+            return;
         }
         let value = match (self.makes, self.this) {
             (Some(ty), Some(Slot::Var(a))) => Some(self.b.val(Op::Load, 0, &[a], ty)),
+            (Some(_), Some(Slot::Value(object))) => Some(object),
             _ => value,
         };
         match value {
             Some(v) if self.result != TermId::VOID => _ = self.b.emit(Op::Return, 0, &[v], &[]),
             _ => _ = self.b.emit(Op::Return, 0, &[], &[]),
         }
-        Ok(())
     }
     /// The value of a condition that is known while compiling.
     fn known(&self, n: NodeId) -> Option<bool> {
@@ -1523,7 +1615,11 @@ impl Lower<'_> {
                     Some(n) => Some(self.value(n)?),
                     None => None,
                 };
-                let loc = core::mem::replace(&mut self.b.loc, self.t.locals[local].span.start);
+                let start = self.t.locals[local].span.start;
+                if let Some(v) = v.filter(|_| self.w.has_classes) {
+                    self.told.use_at(v, start);
+                }
+                let loc = core::mem::replace(&mut self.b.loc, start);
                 self.declare(local, v);
                 self.b.loc = loc;
             }

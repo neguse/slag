@@ -576,7 +576,7 @@ impl Fx<'_> {
         to: TermId,
         site: Site,
     ) -> Res<Option<(NodeId, u32)>> {
-        if self.w.head(to).is_none() && !self.is_abstract(to) {
+        if self.w.head(to).is_none() && !self.is_abstract(to) || self.w.is_class(to) {
             return Ok(None);
         }
         if site == Site::Explicit {
@@ -638,6 +638,12 @@ impl Fx<'_> {
         if to == TermId::VOID {
             // The value is not needed, only what happens while it is calculated.
             return Ok(self.node(NodeKind::Cast(n), to, span));
+        }
+        if self.w.is_class(to) {
+            return match self.w.same_type(self.ty(n), to) {
+                true => Ok(self.node(NodeKind::Retype(n), to, span)),
+                false => self.needs_new(to, span),
+            };
         }
         // `(Struct)0` sets every field to zero.
         if self.t.nodes[n].literal

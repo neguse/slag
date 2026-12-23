@@ -36,6 +36,21 @@ impl Expansion {
         }
         self.ty(w, to)
     }
+    /// Reports a class on a target that has no memory for objects.
+    pub(crate) fn check_objects(&mut self, w: &mut World, class: Sym) {
+        if self.is_for_cpu() || !self.refused.insert(class) {
+            return;
+        }
+        let name = text!("{}", w.sym_name(class));
+        let d = Diag::error(
+            55219,
+            w.syms[class].span,
+            text!("only a CPU has memory for the objects of the class '{name}'"),
+        );
+        let d = d.note(self.at, "it is used here");
+        w.diags
+            .push(d.help("use a struct in the code for this target"));
+    }
 }
 
 impl Replace<'_> {
@@ -166,6 +181,20 @@ impl Replace<'_> {
         if let Some(r) = i.results.first() {
             c.map(r, c.out.result(new, 0));
         }
+    }
+
+    /// Checks that nothing has to happen when the new object goes away. The instruction itself stays as it is.
+    pub(crate) fn make_object(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let made = c.src.insts[id].results.first();
+        let class = made.map(|v| self.w.terms.get(c.src.values[v]));
+        if let Some(Term::Ref { sym, .. }) = class
+            && self.w.ends_with_code(sym)
+        {
+            let name = text!("{}", self.w.sym_name(sym));
+            let what = text!("an object of the class '{name}', which has a '__deinit'");
+            self.x.unsupported(self.w, what);
+        }
+        false
     }
 
     fn borrow(&mut self, c: &mut Copying<'_>, id: InstId, place: Val) {

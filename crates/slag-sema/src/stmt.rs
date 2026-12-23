@@ -462,7 +462,9 @@ impl Fx<'_> {
         let start = self.t.locals.len() as u32;
         let ast = self.w.ast_of(s);
         for p in sig.params.iter() {
-            let fixed = p.pass == Pass::ConstRef || p.decl.is_some_and(|d| ast.has(d, Word::Const));
+            let fixed = p.pass == Pass::ConstRef
+                || p.pass == Pass::In && self.w.is_class(p.ty)
+                || p.decl.is_some_and(|d| ast.has(d, Word::Const));
             let place = if fixed { Place::Fixed } else { Place::Var };
             let l = self.declare_local(p.name, p.ty, p.span, place, None);
             self.t.locals[l].pass = Some(p.pass);

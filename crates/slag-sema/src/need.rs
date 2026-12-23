@@ -895,6 +895,13 @@ impl World {
             return d.note(Span::NONE, text!("'{name}' of the core library has {says}"));
         }
         let d = d.note(self.syms[s].span, text!("'{name}' is declared here"));
+        let d = match self.kind(s) {
+            Kind::Class => d.note(
+                self.syms[s].span,
+                text!("'{name}' is a class, whose objects need the memory of a CPU; a struct works on other targets"),
+            ),
+            _ => d,
+        };
         match first {
             Some(at) => d.note(at, text!("this says what '{name}' needs")),
             None => d,

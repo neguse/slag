@@ -233,7 +233,17 @@ impl Expansion {
                     let tag = w.tag_type(sym)?;
                     Type::Scalar(self.scalar_of(w, tag)?)
                 }
-                Kind::Struct | Kind::Class | Kind::Block => Type::Struct(self.struct_of(w, t)?),
+                Kind::Struct | Kind::Block => Type::Struct(self.struct_of(w, t)?),
+                // A value of a class is the address of the object.
+                Kind::Class => {
+                    let id = self.struct_of(w, t)?;
+                    self.check_objects(w, sym);
+                    let object = Type::Struct(id);
+                    Type::Ptr {
+                        to: self.module.types.add(object),
+                        space: Space::Device,
+                    }
+                }
                 _ => {
                     let name = w.show(t);
                     self.unsupported(w, text!("a value of type '{name}'"));
