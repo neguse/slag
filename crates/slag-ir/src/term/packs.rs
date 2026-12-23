@@ -174,6 +174,10 @@ impl Terms {
         {
             return one;
         }
+        if entries.len() > Terms::MAX_PACK {
+            self.was_too_long = true;
+            return TermId::ERROR;
+        }
         let items = self.add_list(entries);
         self.add(Term::Pack(items))
     }
@@ -320,6 +324,10 @@ impl Terms {
             });
             let part = self.expand(part, over);
             out.extend(self.entries(part));
+            // The rest would not change that the pack is too long.
+            if out.len() > Terms::MAX_PACK {
+                break;
+            }
         }
         self.pack_type(&out)
     }
@@ -352,13 +360,13 @@ impl Terms {
             self.packs_of(x, level + is_pattern as u8, out, seen);
         }
     }
-    /// Whether the entries of a pack stand for as many elements as those of another one, each by itself.
+    /// Whether a pack has an element of its own for each one of another pack, entry by entry. Elements after those are never used.
     fn is_aligned(&self, pack: TermId, with: &[TermId]) -> bool {
         let Term::Pack(items) = self.get(pack) else {
             return false;
         };
         let items = self.list(items);
-        items.len() == with.len()
+        items.len() >= with.len()
             && items
                 .iter()
                 .zip(with)

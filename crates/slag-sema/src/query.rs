@@ -32,6 +32,12 @@ pub(crate) fn pass_of(mods: &[Modifier]) -> Pass {
     }
 }
 
+/// Says that a pack at this place has more elements than [`Terms::MAX_PACK`].
+pub fn too_long(at: Span) -> Diag {
+    let most = Terms::MAX_PACK;
+    Diag::unsupported(at, text!("a pack with more than {most} elements"))
+}
+
 impl World {
     /// Calculates a fact once. A question that leads back to itself gets the answer of `cycle`.
     pub(crate) fn once<V: Copy>(
@@ -95,6 +101,9 @@ impl World {
             let d = Diag::error(39997, at, "the type here is nested too deeply")
                 .help(text!("types may lie in each other {most} levels deep"));
             self.diags.push(d);
+        }
+        if self.terms.take_too_long() {
+            self.diags.push(too_long(at));
         }
     }
     /// All messages of finished calculations since the last call.

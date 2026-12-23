@@ -337,6 +337,7 @@ pub struct Terms {
     was_too_high: bool,
     /// Declarations that only the finished program gives a meaning, such as `extern` constants.
     late: Set<Sym>,
+    was_too_long: bool,
 }
 
 impl Default for Terms {
@@ -351,6 +352,10 @@ impl Terms {
     /// Whoever looks into a term calls itself for the terms inside, and the stacks of threads on phones are small.
     /// Generic code can make a larger type out of each type, so without a limit this would not end either.
     pub const MAX_HEIGHT: u8 = 128;
+    /// How many elements a pack may have.
+    ///
+    /// Generic code can make a pack that is twice as long out of each pack, so a short program could fill the memory.
+    pub const MAX_PACK: usize = 1 << 16;
 
     pub fn new() -> Terms {
         let mut t = Terms {
@@ -359,6 +364,7 @@ impl Terms {
             cache: Map::new(),
             was_too_high: false,
             late: Set::new(),
+            was_too_long: false,
         };
         t.lists.add(&[]);
         // The constants in `TermId` name these by position.
@@ -513,6 +519,10 @@ impl Terms {
     /// Whether a term has had too many levels since the last call.
     pub fn take_too_high(&mut self) -> bool {
         core::mem::take(&mut self.was_too_high)
+    }
+    /// Whether a pack has had too many elements since the last call. It has become [`Term::Error`].
+    pub fn take_too_long(&mut self) -> bool {
+        core::mem::take(&mut self.was_too_long)
     }
     pub fn reference(&mut self, sym: Sym, args: &[TermId]) -> TermId {
         let args = self.add_list(args);

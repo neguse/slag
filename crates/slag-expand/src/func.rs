@@ -34,6 +34,8 @@ pub(crate) struct Replace<'a> {
     pub chosen: Map<TermId, Val>,
     /// The elements for which the `expand` around are copied, the innermost last.
     pub elements: List<Element>,
+    /// How many copies the `expand` of this function have made.
+    pub copies: u32,
 }
 
 impl<'a> Replace<'a> {
@@ -50,6 +52,7 @@ impl<'a> Replace<'a> {
             unset: Map::new(),
             chosen: Map::new(),
             elements: List::new(),
+            copies: 0,
         }
     }
 }

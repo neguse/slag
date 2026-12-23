@@ -114,6 +114,9 @@ impl World {
         }
         out
     }
+    pub fn is_tuple(&self, t: TermId) -> bool {
+        self.tuple_pack(t).is_some()
+    }
     /// The pack of the elements of a tuple.
     pub(crate) fn tuple_pack(&self, t: TermId) -> Option<TermId> {
         match self.terms.get(t) {

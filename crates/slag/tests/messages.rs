@@ -42,7 +42,7 @@ macro_rules! messages {
     };
 }
 
-messages! { calls capabilities capabilities_of_values circles com constraint_types constraints core_words dyn_rules endless indices instructions interface_contents interface_values interfaces link_time linking literals modules names numbers objects pack_ends pack_lengths pack_shapes packs repeats statements values }
+messages! { calls capabilities capabilities_of_values circles com constraint_types constraints core_words dyn_rules endless indices instructions interface_contents interface_values interfaces link_time linking literals modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs repeats statements values }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

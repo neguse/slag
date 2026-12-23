@@ -259,36 +259,45 @@ impl Infer {
         x: &[TermId],
         y: &[TermId],
     ) -> Res<bool> {
-        let Some(at) = x
+        let packs = x
             .iter()
-            .position(|&p| matches!(w.terms.get(p), Term::Expand { .. }))
-        else {
-            if x.len() != y.len() {
-                return Ok(false);
-            }
-            for (&p, &a) in x.iter().zip(y) {
-                if !self.unify(w, cx, p, a)? {
-                    return Ok(false);
-                }
-            }
-            return Ok(true);
-        };
-        // One expansion takes everything that the entries around it leave.
-        let after = x.len() - at - 1;
-        if y.len() < at + after {
-            return Ok(false);
-        }
-        let (middle, end) = (&y[at..y.len() - after], &y[y.len() - after..]);
-        for (&p, &a) in x[..at].iter().zip(y).chain(x[at + 1..].iter().zip(end)) {
-            if !self.unify(w, cx, p, a)? {
-                return Ok(false);
-            }
-        }
-        let Term::Expand { pattern, .. } = w.terms.get(x[at]) else {
+            .filter(|&&p| matches!(w.terms.get(p), Term::Expand { .. }))
+            .count();
+        // The packs take everything that the other entries leave, each of them the same number.
+        let Some(left) = y.len().checked_sub(x.len() - packs) else {
             return Ok(false);
         };
+        let each = left.checked_div(packs).unwrap_or(0);
+        if each * packs != left {
+            return Ok(false);
+        }
+        let mut y = y;
+        for &p in x {
+            let (now, rest) = match w.terms.get(p) {
+                Term::Expand { .. } => y.split_at(each),
+                _ => y.split_at(1),
+            };
+            y = rest;
+            let is_equal = match w.terms.get(p) {
+                Term::Expand { pattern, .. } => self.unify_elements(w, cx, pattern, now)?,
+                _ => self.unify(w, cx, p, now[0])?,
+            };
+            if !is_equal {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    /// Makes the pattern of an expansion equal to each of these entries.
+    fn unify_elements(
+        &mut self,
+        w: &mut World,
+        cx: GenericsId,
+        pattern: TermId,
+        entries: &[TermId],
+    ) -> Res<bool> {
         let mut packs: Map<u32, List<TermId>> = Map::new();
-        for &a in middle {
+        for &a in entries {
             let (element, over) = match w.terms.get(a) {
                 Term::Expand { pattern, over } => (pattern, Some(over)),
                 _ => (a, None),
@@ -311,7 +320,7 @@ impl Infer {
                 }
             }
         }
-        if middle.is_empty() {
+        if entries.is_empty() {
             w.terms.any_param(pattern, &mut |n| {
                 packs.insert(n, List::new());
                 false

@@ -143,7 +143,7 @@ ops! {
 
     /// The type of the result is a pack. Runs its region for each element, in order, and `break` gives the element.
     Expand "expand" Control;
-    /// `[pack or tuple] -> element`, the one for which the innermost `expand` around runs. With `data` 1 it is the only element, and the pack must not have others.
+    /// `[pack or tuple] -> element`, the one for which the innermost `expand` around runs. With bit 0 of `data` it is the only element, and the pack must not have others. The next 15 bits say how many elements at the start do not count, and the upper half how many at the end.
     Each "each" Pure;
     /// `[pack or tuple] -> part`, the first or the last element for `data` 0 and 1, and a pack or tuple without it for 2 and 3.
     Take "take" Pure;

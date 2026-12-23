@@ -38,6 +38,9 @@ impl Expansion {
                 .help(text!("types may lie in each other {most} levels deep")),
             );
         }
+        if w.terms.take_too_long() {
+            w.diags.push(slag_sema::too_long(self.at));
+        }
     }
     pub(crate) fn void(&mut self) -> TypeId {
         self.module.types.add(Type::Void)
@@ -317,11 +320,18 @@ impl Expansion {
             Term::Ref { sym, .. } => (Text::from(w.sym_name(sym)), w.syms[sym].span),
             _ => (Text::new(), slag_base::Span::NONE),
         };
+        // The host sees a tuple without the types of its elements.
+        let note = w.is_tuple(t).then(|| {
+            self.note(Note {
+                name: Some(w.names.add(&plain)),
+                ..Note::default()
+            })
+        });
         let id = self.module.structs.push(StructDef {
             name,
             fields: List::new(),
             memory: None,
-            note: None,
+            note,
             span,
         });
         self.structs.insert(key, id);
@@ -375,6 +385,10 @@ impl Expansion {
                     Some(Term::Pack(items)) => List::from(w.terms.list(items)),
                     _ => List::new(),
                 };
+                let unnamed = self.note(Note {
+                    name: Some(w.names.add("")),
+                    ..Note::default()
+                });
                 for (i, t) in items.into_iter().enumerate() {
                     let ty = match t {
                         // Nothing has no size, but its place among the others counts.
@@ -384,7 +398,10 @@ impl Expansion {
                         }
                         _ => self.ty(w, t)?,
                     };
-                    out.push(Field::new(w.names.add(&text!("value{i}")), ty));
+                    out.push(Field {
+                        note: Some(unnamed),
+                        ..Field::new(w.names.add(&text!("value{i}")), ty)
+                    });
                 }
                 return Ok(out);
             }

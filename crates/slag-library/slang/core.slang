@@ -152,6 +152,7 @@ struct void : __BuiltinType {}
 [__magic("bool")]
 struct bool : __BuiltinLogicalType
 {
+    [__op("cast")] __implicit_conversion(450) __init<E : __EnumType>(E value);
     [__op("eq")] bool equals(This other);
     bool lessThan(This other) { return !this & other; }
     bool lessThanOrEquals(This other) { return !this | other; }
@@ -567,9 +568,61 @@ extension<T> Optional<T>
 }
 
 [__magic("tuple")]
-struct Tuple<each T> {}
+struct Tuple<each T>
+{
+    [__op("make")] __init(expand each T values);
+}
 
 [__op("make")] Tuple<expand each T> makeTuple<each T>(expand each T values);
+
+Tuple<expand each T, expand each U> concat<each T, each U>(Tuple<expand each T> t, Tuple<expand each U> u)
+{
+    return makeTuple(expand each t, expand each u);
+}
+
+// The first elements that differ decide which tuple is smaller.
+
+[__unsafeForceInlineEarly]
+void __tupleLess<T : IComparable>(inout bool result, inout bool isDecided, T a, T b)
+{
+    if (isDecided)
+        return;
+    result = a.lessThan(b);
+    isDecided = result || !a.equals(b);
+}
+
+[__unsafeForceInlineEarly]
+void __tupleGreater<T : IComparable>(inout bool result, inout bool isDecided, T a, T b)
+{
+    if (isDecided)
+        return;
+    result = !a.lessThanOrEquals(b);
+    isDecided = result || !a.equals(b);
+}
+
+extension<each T : IComparable> Tuple<expand each T> : IComparable
+{
+    bool lessThan(Tuple<expand each T> other)
+    {
+        bool result = false;
+        bool isDecided = false;
+        expand __tupleLess(result, isDecided, each this, each other);
+        return result;
+    }
+    bool lessThanOrEquals(Tuple<expand each T> other)
+    {
+        bool result = false;
+        bool isDecided = false;
+        expand __tupleGreater(result, isDecided, each this, each other);
+        return !result;
+    }
+    bool equals(Tuple<expand each T> other)
+    {
+        bool result = true;
+        expand result = result && (each this).equals(each other);
+        return result;
+    }
+}
 
 // Operators for types that are no numbers. Those for numbers are part of the checker.
 

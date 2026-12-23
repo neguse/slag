@@ -6,6 +6,9 @@ use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, text};
 use slag_ir::*;
 
+/// How many copies the `expand` of one function may make. Those that lie in each other multiply.
+const MAX_COPIES: u32 = 1 << 16;
+
 /// An `expand` that is being copied for one of its elements.
 #[derive(Clone, Copy)]
 pub(crate) struct Element {
@@ -108,12 +111,14 @@ impl Replace<'_> {
                 let from = src.args(id)[0];
                 let types = self.term_of(c, from);
                 let v = c.val(from, self);
-                let index = match i.data {
-                    0 => self.elements.last().map_or(0, |e| e.index),
-                    _ => 0,
+                let is_only = i.data & 1 != 0;
+                let (skipped, left_out) = (i.data as u16 as usize >> 1, i.data as usize >> 16);
+                let index = match is_only {
+                    false => self.elements.last().map_or(0, |e| e.index) + skipped,
+                    true => 0,
                 };
                 match self.elements_of(types) {
-                    Some(types) if i.data != 0 && types.len() != 1 => {
+                    Some(types) if is_only && types.len() != 1 => {
                         self.w.diags.push(
                             Diag::error(
                                 41202,
@@ -127,7 +132,7 @@ impl Replace<'_> {
                         );
                         self.give_nothing(c, id);
                     }
-                    Some(types) if index < types.len() => {
+                    Some(types) if index + left_out < types.len() => {
                         let v = self.item(c, v, &types, index);
                         self.instead(c, id, v);
                     }
@@ -260,6 +265,21 @@ impl Replace<'_> {
         };
         let mut parts = List::new();
         for index in 0..types.len() {
+            if self.copies >= MAX_COPIES {
+                // All `expand` around this one stop as well, but only the first one says why.
+                if self.copies == MAX_COPIES {
+                    self.copies += 1;
+                    self.x.unsupported(
+                        self.w,
+                        text!(
+                            "more than {MAX_COPIES} copies of what 'expand' repeats in a function"
+                        ),
+                    );
+                }
+                self.give_nothing(c, id);
+                return;
+            }
+            self.copies += 1;
             self.w.meter.work(1);
             self.elements.push(Element {
                 inst: id,

@@ -9,7 +9,7 @@ use slag_ir::{
 };
 use slag_sema::{
     Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, Picks, RefId, Res, Step, StepId,
-    Tree, World,
+    Take, Tree, World,
 };
 
 /// A function whose generic parameters are still open.
@@ -436,12 +436,12 @@ impl Lower<'_> {
             NodeKind::Retype(a)
             | NodeKind::Cast(a)
             | NodeKind::Splat(a)
-            | NodeKind::Each(a)
             | NodeKind::Only(a)
             | NodeKind::Take(_, a)
             | NodeKind::And(a, _)
             | NodeKind::Or(a, _)
             | NodeKind::Comma(a, _) => Some(a),
+            NodeKind::Each(a) => Some(self.untrimmed(a).0),
             NodeKind::Op { args, .. } => self.t.args(args).first().copied(),
             NodeKind::Call { func, args } => {
                 let callee = callee_of(self.w, func);
@@ -575,10 +575,11 @@ impl Lower<'_> {
                 self.b.result(i, 0)
             }
             NodeKind::Each(a) => {
+                let (a, data) = self.untrimmed(a);
                 let v = self.value(a)?;
                 match ty {
                     TermId::VOID => Val::constant(ty),
-                    _ => self.b.val(Op::Each, 0, &[v], ty),
+                    _ => self.b.val(Op::Each, data, &[v], ty),
                 }
             }
             NodeKind::Take(take, a) => {
@@ -598,6 +599,21 @@ impl Lower<'_> {
         };
         self.b.loc = loc;
         Ok(v)
+    }
+    /// The pack of which some elements at the ends are left out, and how [`Op::Each`] says how many.
+    ///
+    /// Each copy of what `expand` repeats would make the shorter pack again.
+    fn untrimmed(&self, pack: NodeId) -> (NodeId, u32) {
+        let (mut pack, mut data) = (pack, 0);
+        while let NodeKind::Take(take, whole) = self.t.nodes[pack].kind {
+            data += match take {
+                Take::WithoutFirst => 1 << 1,
+                Take::WithoutLast => 1 << 16,
+                Take::First | Take::Last => break,
+            };
+            pack = whole;
+        }
+        (pack, data)
     }
     fn zero(&mut self, ty: TermId) -> Val {
         // A constant without parts is zero in every part.

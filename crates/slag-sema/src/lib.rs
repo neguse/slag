@@ -44,5 +44,6 @@ pub use check::Fx;
 pub use entry::{EntryPoint, Inside};
 pub use link::Links;
 pub use need::{options_for, shortage};
+pub use query::too_long;
 pub use tree::*;
 pub use world::*;

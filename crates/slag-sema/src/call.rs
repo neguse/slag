@@ -198,11 +198,20 @@ impl Fx<'_> {
         self.convert(list, t, Site::Explicit)
     }
     fn any_without_args(&mut self, cands: &[Cand]) -> Res<bool> {
-        for c in cands {
+        'cands: for c in cands {
             let sig = self.w.sig(c.sym)?;
-            if self.w.sig_table[sig].params.iter().all(|p| p.has_default) {
-                return Ok(true);
+            for p in self.w.sig_table[sig].params.clone() {
+                if p.has_default {
+                    continue;
+                }
+                // A pack takes no argument when it is empty.
+                let is_pack = self.w.terms.is_pack_type(p.ty);
+                let ty = self.w.fill(p.ty, c.outer)?;
+                if !is_pack || self.w.elements(ty).is_some_and(|items| !items.is_empty()) {
+                    continue 'cands;
+                }
             }
+            return Ok(true);
         }
         Ok(false)
     }
