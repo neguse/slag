@@ -151,6 +151,33 @@ IColor pick(uint i) { if (i == 0) return Image(image); return Plain(1); }
     assert_eq!(refused.unwrap().targets[..], [1]);
 }
 
+/// A call for which only one type is possible at its place costs nothing, and the report names only the others.
+#[test]
+fn calls_choose_only_where_several_types_are_possible() {
+    let source = "interface IShape { float area(); }
+struct Box : IShape { float2 s; float area() { return s.x * s.y; } }
+struct Disc : IShape { float r; float area() { return 3 * r * r; } }
+float of(IShape s) { return s.area(); }
+IShape pick(uint i) { if (i == 0) return Disc(2); return Box(float2(2, 3)); }
+RWStructuredBuffer<float> b;
+[numthreads(1, 1, 1)] void known(uint3 i : SV_DispatchThreadID) { b[0] = of(Box(b[1])); }
+[numthreads(1, 1, 1)] void chosen(uint3 i : SV_DispatchThreadID) { b[0] = pick(i.x).area(); }";
+    let report = |entry| {
+        let entries = [(entry, Stage::Compute)];
+        let mut r = request_for("m.slang", &entries, &[Lang::Metal]);
+        r.report_sites = true;
+        session(&[("m.slang", source)]).compile(&r)
+    };
+    let known = report("known");
+    assert!(known.messages.is_empty(), "{}", pages(&known));
+    let code = code_of(&known, 0);
+    assert!(!code.contains("switch") && !code.contains("if ("), "{code}");
+    let chosen = report("chosen");
+    let codes: Vec<&str> = chosen.messages.iter().map(|m| m.code.as_str()).collect();
+    assert_eq!(codes, ["E50102"], "{}", pages(&chosen));
+    assert!(pages(&chosen).contains("'Box, Disc'"), "{}", pages(&chosen));
+}
+
 const DOUBLE: &str = "RWStructuredBuffer<double> b;\n[numthreads(1, 1, 1)] void main() { b[0] *= 2; }\n[numthreads(1, 1, 1)] void other() { b[1] = 0; }";
 
 #[test]
