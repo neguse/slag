@@ -6,7 +6,7 @@ Each file in `tools/shader-collections` describes one collection: its repositori
 `--root` holds the repositories as `HOST/OWNER/NAME`, as `ghq` arranges them. Nothing is fetched here.
 A program counts for a target when upstream compiles it and the validators of `tools/validate.py` accept that code.
 Then slag has to compile it too, the validators have to accept the code of slag, and both have to describe the same parameters and layouts.
-`--out` keeps the code, the messages and a table with all results. The answers of upstream there are used again the next time.
+`--out` keeps the code, the messages and a table with all results. The answers of upstream there are used again the next time, unless another judge or `tools/validate.py` has changed since.
 Without `--slagc` the path comes from the variable SLAGC, as `tools/device.py record` sets it.
 The exit code is 1 when a program that counts fails.
 """
@@ -25,6 +25,8 @@ import sys
 import validate
 
 FOLDER = pathlib.Path(__file__).resolve().parent / "shader-collections"
+# How the judges are called, which changes what they say as much as the choice of the judge does.
+JUDGING = pathlib.Path(validate.__file__).read_text()
 # What may stand between a marked function's attribute and its name: further attributes, words and the type of its result.
 BETWEEN = r"\s*(?:\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*(?:(?:public|func)\s+)*(?:[\w:]+(?:<[^>]*>)?\s+)?(\w+)\s*(?:<[^>]*>\s*)?\("
 MARKED = re.compile(r'\[\s*shader\s*\(\s*"(\w+)"\s*\)\s*\]' + BETWEEN)
@@ -138,7 +140,9 @@ def without_more_texts(ours, theirs):
 def compare(job):
     args, version, program, target = job
     path, entry, stage, options = program
-    key = hashlib.sha256("\0".join([version, str(path), entry, stage, target, *options]).encode()).hexdigest()
+    # What another judge has said about upstream's code would not compare with what this one says about slag's.
+    judge = [*(validate.judge_of(target) or ["no judge"]), JUDGING]
+    key = hashlib.sha256("\0".join([version, str(path), entry, stage, target, *options, *judge]).encode()).hexdigest()
     out = args.out / f"{path.name.split('.')[0]}-{entry}-{key[:12]}-{target}"
     theirs, ours = out.with_name(out.name + "-upstream"), out.with_name(out.name + "-slag")
     known = theirs.with_suffix(".state")
