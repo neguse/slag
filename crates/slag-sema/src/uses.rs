@@ -41,6 +41,12 @@ pub(crate) fn uses_of(w: &World, checked: &Checked) -> List<Use> {
         seen: Set::new(),
         out: List::new(),
     };
+    for &u in checked.tree.unused.iter() {
+        match u {
+            Unused::Constant(t, span) => c.member(t, span),
+            Unused::Value(n) => c.node(n),
+        }
+    }
     if let Some(s) = checked.root {
         c.step(s);
     }
@@ -191,6 +197,9 @@ impl Collector<'_> {
                 self.node(no);
             }
             NodeKind::Make(args) => {
+                if let Some((s, _)) = self.w.head_read(ty) {
+                    self.add(What::Decl(s), span);
+                }
                 self.term(ty, span);
                 self.nodes(args);
             }

@@ -298,13 +298,19 @@ impl World {
     fn used_need(&mut self, s: Sym) -> Res<Need> {
         let mut need = Need::default();
         let place = Place::Decl(s);
-        let sig = self.sig(s)?;
-        for p in self.sig_table[sig].params.clone().iter() {
-            let uses = uses_of_type(self, p.ty, p.span);
-            self.add_uses(&mut need, &uses, place)?;
-        }
+        let around = self.uses_around(s)?;
         let uses = self.body_uses(s)?;
         self.add_uses(&mut need, &uses, place)?;
+        self.add_uses(&mut need, &around, place)?;
+        Ok(need)
+    }
+    /// What a function uses outside of its body: the types of its parameters, and the type that it belongs to.
+    fn uses_around(&mut self, s: Sym) -> Res<List<Use>> {
+        let mut out = List::new();
+        let sig = self.sig(s)?;
+        for p in self.sig_table[sig].params.iter() {
+            out.extend(uses_of_type(self, p.ty, p.span));
+        }
         if self.has_this(s)
             && let Some(owner) = self.owner(s)
             && matches!(
@@ -312,13 +318,12 @@ impl World {
                 Kind::Struct | Kind::Class | Kind::Enum | Kind::Interface
             )
         {
-            let used = Use {
+            out.push(Use {
                 what: What::Decl(owner),
                 span: self.syms[s].span,
-            };
-            self.add_uses(&mut need, &[used], place)?;
+            });
         }
-        Ok(need)
+        Ok(out)
     }
     /// What the body of a function uses. Bodies are checked before anybody asks what they need, except for those that nobody wrote.
     fn body_uses(&mut self, s: Sym) -> Res<Shared<List<Use>>> {
@@ -422,7 +427,7 @@ impl World {
             };
             let both = case.and(&body);
             if both.is_impossible() && !body.is_impossible() {
-                self.report_wrong_case(c.bodies[i].0, l.span, &case, &body);
+                self.report_wrong_case(f, c.bodies[i].0, l.span, &case, &body);
             }
             match sum.or_weaker(&both, c.by_stage) {
                 Ok(n) => sum = n,
@@ -538,7 +543,7 @@ impl World {
             let name = self.title(t);
             let d = Diag::error(
                 36100,
-                self.syms[s].span,
+                self.sources.first_word(self.syms[s].span),
                 text!(
                     "{what} is only for {}, which '{name}' excludes",
                     own.places()
@@ -728,8 +733,6 @@ impl World {
                     .push(d.help("choose a profile without a stage, such as 'sm_6_0'"));
             }
         }
-        let sig = self.sig(sym)?;
-        let sig = self.fill_sig(sig, args)?;
         let mut uses = List::from([Use {
             what: What::Decl(sym),
             span: place,
@@ -738,21 +741,7 @@ impl World {
         for t in List::from(self.terms.list(args)) {
             uses.extend(uses_of_type(self, t, place));
         }
-        for (t, span) in sig
-            .params
-            .iter()
-            .map(|p| (p.ty, p.span))
-            .chain([(sig.result, place)])
-        {
-            if let Some((s, _)) = self.head(t)
-                && self.kind(s) == Kind::Struct
-            {
-                uses.push(Use {
-                    what: What::Decl(s),
-                    span,
-                });
-            }
-        }
+        uses.extend(self.uses_of_signature(sym, args)?);
         let mut need = Need::default();
         for u in &uses {
             let one = self.need_of_use(&u.what, Place::Decl(sym))?;
@@ -779,6 +768,51 @@ impl World {
         self.diags.push(d);
         Ok(())
     }
+    /// The types that the parameters and the result of an entry point are made of.
+    ///
+    /// The target has to lay them out, so the types of fields count too, although no code may ever touch them.
+    fn uses_of_signature(&mut self, f: Sym, args: slag_ir::ListId) -> Res<List<Use>> {
+        // A type can contain itself with other arguments without an end.
+        const MOST: usize = 1000;
+        let sig = self.sig(f)?;
+        let sig = self.fill_sig(sig, args)?;
+        let decl = self.decl(f);
+        let mut all = List::new();
+        for p in sig.params.iter() {
+            let ty = p.decl.and_then(|d| self.ast_of(f).decls[d].ty);
+            all.push((p.ty, ty, p.span));
+        }
+        all.push((sig.result, decl.ty, self.syms[f].span));
+        let mut out = List::new();
+        for (t, written, span) in all {
+            let ast = self.ast_of(f);
+            let span = written.map_or(span, |e| ast.expr_tokens[named_part(&ast, e)]);
+            let mut seen = Set::new();
+            let mut open = List::from([t]);
+            while let Some(t) = open.pop().filter(|_| seen.len() < MOST) {
+                if !seen.insert(t) {
+                    continue;
+                }
+                let term = self.terms.get(t);
+                open.extend(self.terms.parts(term));
+                let Term::Ref { sym, args } = term else {
+                    continue;
+                };
+                if self.kind(sym) != Kind::Struct {
+                    continue;
+                }
+                out.push(Use {
+                    what: What::Decl(sym),
+                    span,
+                });
+                for field in self.fields_of(sym) {
+                    let ty = self.type_of(field)?;
+                    open.push(self.fill(ty, args)?);
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 // Messages.
@@ -788,11 +822,11 @@ impl World {
     fn title(&self, s: Sym) -> Text {
         let d = &self.syms[s];
         match d.kind {
-            Kind::Ctor => text!("{}.__init", self.sym_name(d.parent)),
-            Kind::Subscript => text!("{}.__subscript", self.sym_name(d.parent)),
+            Kind::Ctor => text!("{}.__init", self.title(d.parent)),
+            Kind::Subscript => text!("{}.__subscript", self.title(d.parent)),
             Kind::Get | Kind::Set | Kind::RefGet => self.title(d.parent),
-            // This stands for what a type inherits from.
-            Kind::Base => match self.types.get(&s) {
+            // These stand for what a type inherits from, and for the type that is extended.
+            Kind::Base | Kind::Extension => match self.types.get(&s) {
                 Some(&Fact::Done(t)) => match self.head_read(t) {
                     Some((above, _)) => self.title(above),
                     None => Text::from(self.sym_name(d.parent)),
@@ -802,23 +836,24 @@ impl World {
             _ => Text::from(self.sym_name(s)),
         }
     }
-    /// Points at a declaration and repeats what it says about its needs.
+    /// Points at a declaration and at what it says about its needs.
     fn note_decl(&mut self, d: Diag, s: Sym) -> Diag {
         let name = self.title(s);
-        let says = self.requires_as_written(s);
+        let (says, first) = self.requires_as_written(s);
         // The library has no place that a user could change.
         if self.has(s, flag::LIBRARY) {
             return d.note(Span::NONE, text!("'{name}' of the core library has {says}"));
         }
-        let text = match says.is_empty() {
-            true => text!("'{name}' is declared here"),
-            false => text!("'{name}' is declared here with {says}"),
-        };
-        d.note(self.syms[s].span, text)
+        let d = d.note(self.syms[s].span, text!("'{name}' is declared here"));
+        match first {
+            Some(at) => d.note(at, text!("this says what '{name}' needs")),
+            None => d,
+        }
     }
-    /// The nearest `[require(...)]`s around a declaration, with short names instead of what they stand for.
-    fn requires_as_written(&self, s: Sym) -> Text {
+    /// The nearest `[require(...)]`s around a declaration, with short names instead of what they stand for, and the place of the first.
+    fn requires_as_written(&self, s: Sym) -> (Text, Option<Span>) {
         let mut out = Text::new();
+        let mut first = None;
         let mut at = s;
         while !at.is_none() && out.is_empty() {
             let d = &self.syms[at];
@@ -834,6 +869,7 @@ impl World {
                         _ => None,
                     });
                     let names: List<&str> = names.collect();
+                    first = first.or_else(|| Some(self.sources.first_word(m.span)));
                     out.push_str(if out.is_empty() { "'" } else { " " });
                     out.push_str(&text!("[require({})]", names.join(", ")));
                 }
@@ -841,7 +877,7 @@ impl World {
             at = d.parent;
         }
         out.push_str(if out.is_empty() { "" } else { "'" });
-        out
+        (out, first)
     }
     /// The word that stands for a use in the body of a function, such as the name of what it calls.
     fn word_of_use(&mut self, f: Sym, span: Span) -> Res<Span> {
@@ -925,7 +961,7 @@ impl World {
         let d = self.note_decl(d, f);
         self.diags.push(d);
     }
-    fn report_wrong_case(&mut self, body: Loc, label: Span, case: &Need, need: &Need) {
+    fn report_wrong_case(&mut self, f: Sym, body: Loc, label: Span, case: &Need, need: &Need) {
         let word = self.sources.word_at(body);
         let (case, need) = (case.places(), need.places());
         let d = Diag::error(
@@ -935,6 +971,7 @@ impl World {
         )
         .label(label, text!("this is for {case}"))
         .help("move the code into a case for a target that has what it needs");
+        let d = self.note_decl(d, f);
         self.diags.push(d);
     }
     fn report_case_conflict(&mut self, span: Span, cap: Option<Cap>, new: &Need, old: &Need) {
@@ -1083,12 +1120,8 @@ impl World {
         if !self.has_body(s) {
             return Ok(None);
         }
-        let mut uses = List::new();
-        let sig = self.sig(s)?;
-        for p in self.sig_table[sig].params.iter() {
-            uses.extend(uses_of_type(self, p.ty, p.span));
-        }
-        uses.extend(self.body_uses(s)?.iter().cloned());
+        let mut uses = List::from(&self.body_uses(s)?[..]);
+        uses.extend(self.uses_around(s)?);
         for u in uses {
             if matches!(&u.what, What::Decl(s) if seen.contains(s)) {
                 continue;

@@ -4,11 +4,17 @@ error[E36100]: 'onlySpirv' is only for 'spirv', which the rest of 'both' exclude
 8 | int both() { return between() + onlySpirv(); }
   |                                 ^^^^^^^^^ the rest is only for 'hlsl'
   |
-note: 'onlySpirv' is declared here with '[require(spirv)]'
+note: 'onlySpirv' is declared here
  --> capabilities.slang:5:5
   |
 5 | int onlySpirv() { return 2; }
   |     ---------
+  |
+note: this says what 'onlySpirv' needs
+ --> capabilities.slang:4:2
+  |
+4 | [require(spirv)]
+  |  -------
   |
 help: move code for different targets into the cases of a '__target_switch'
 
@@ -30,11 +36,17 @@ note: 'onlyHlsl' is used here
 6 | int between() { return onlyHlsl(); }
   |                        --------
   |
-note: 'onlyHlsl' is declared here with '[require(hlsl)]'
+note: 'onlyHlsl' is declared here
  --> capabilities.slang:3:5
   |
 3 | int onlyHlsl() { return 1; }
   |     --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities.slang:2:2
+  |
+2 | [require(hlsl)]
+  |  -------
   |
 help: take 'spirv' out of the '[require]' of 'forTwo', or use a '__target_switch' with a case for 'spirv'
 
@@ -50,11 +62,17 @@ note: 'late' is used here
 17 | public int early() { return late(); }
    |                             ----
    |
-note: 'late' is declared here with '[require(sm_6_6)]'
+note: 'late' is declared here
   --> capabilities.slang:15:5
    |
 15 | int late() { return 3; }
    |     ----
+   |
+note: this says what 'late' needs
+  --> capabilities.slang:14:2
+   |
+14 | [require(sm_6_6)]
+   |  -------
    |
 help: add 'sm_6_6' to the '[require]' of 'early'
 
@@ -65,6 +83,12 @@ error[E36101]: the code of this case is only for 'hlsl', which the case excludes
    |          ----- this is for 'spirv'
 24 |         return onlyHlsl();
    |         ^^^^^^
+   |
+note: 'choose' is declared here
+  --> capabilities.slang:19:5
+   |
+19 | int choose()
+   |     ------
    |
 help: move the code into a case for a target that has what it needs
 
@@ -94,11 +118,17 @@ error[E36110]: 'area' needs 'sm_6_6', which 'IShape' does not allow
 42 |     int area() { return 1; }
    |         ^^^^
    |
-note: 'area' is declared here with '[require(hlsl)]'
+note: 'area' is declared here
   --> capabilities.slang:37:9
    |
 37 |     int area();
    |         ----
+   |
+note: this says what 'area' needs
+  --> capabilities.slang:36:6
+   |
+36 |     [require(hlsl)]
+   |      -------
    |
 help: add 'sm_6_6' to the '[require]' of the requirement, or do without it
 
@@ -108,11 +138,17 @@ error[E36119]: 'area' is not available for 'hlsl', which 'IShape' asks for
 47 |     int area() { return 1; }
    |         ^^^^
    |
-note: 'area' is declared here with '[require(hlsl)]'
+note: 'area' is declared here
   --> capabilities.slang:37:9
    |
 37 |     int area();
    |         ----
+   |
+note: this says what 'area' needs
+  --> capabilities.slang:36:6
+   |
+36 |     [require(hlsl)]
+   |      -------
    |
 help: add 'hlsl' to the '[require]' of 'area', or take it out of that of the requirement
 
@@ -122,11 +158,17 @@ error[E36100]: this extension is only for 'spirv', which 'OfHlsl' excludes
 53 | extension OfHlsl
    |           ^^^^^^ 'OfHlsl' is only for 'hlsl'
    |
-note: 'OfHlsl' is declared here with '[require(hlsl)]'
+note: 'OfHlsl' is declared here
   --> capabilities.slang:51:8
    |
 51 | struct OfHlsl { int x; }
    |        ------
+   |
+note: this says what 'OfHlsl' needs
+  --> capabilities.slang:50:2
+   |
+50 | [require(hlsl)]
+   |  -------
    |
 help: add the targets of 'OfHlsl' to the '[require]', or take it out
 
@@ -183,11 +225,17 @@ error[E36114]: 'NeedsMore' needs 'sm_6_6', and 'IOnlyHlsl' does not
 74 | struct NeedsMore : IOnlyHlsl {}
    |        ^^^^^^^^^
    |
-note: 'IOnlyHlsl' is declared here with '[require(hlsl)]'
+note: 'IOnlyHlsl' is declared here
   --> capabilities.slang:72:11
    |
 72 | interface IOnlyHlsl {}
    |           ---------
+   |
+note: this says what 'IOnlyHlsl' needs
+  --> capabilities.slang:71:2
+   |
+71 | [require(hlsl)]
+   |  -------
    |
 help: add 'sm_6_6' to the '[require]' of 'IOnlyHlsl', or take it out of that of 'NeedsMore'
 
@@ -197,11 +245,17 @@ error[E36118]: 'Elsewhere' is not available for 'hlsl'
 76 | struct Elsewhere : IOnlyHlsl {}
    |        ^^^^^^^^^ 'IOnlyHlsl' is available there, so 'Elsewhere' has to be, too
    |
-note: 'IOnlyHlsl' is declared here with '[require(hlsl)]'
+note: 'IOnlyHlsl' is declared here
   --> capabilities.slang:72:11
    |
 72 | interface IOnlyHlsl {}
    |           ---------
+   |
+note: this says what 'IOnlyHlsl' needs
+  --> capabilities.slang:71:2
+   |
+71 | [require(hlsl)]
+   |  -------
    |
 help: add 'hlsl' to the '[require]' of 'Elsewhere', or take it out of that of 'IOnlyHlsl'
 
@@ -211,11 +265,17 @@ error[E36108]: 'InMorePlaces' is available for the target 'spirv', and 'IOnlyHls
 79 | struct InMorePlaces : IOnlyHlsl {}
    |        ^^^^^^^^^^^^
    |
-note: 'IOnlyHlsl' is declared here with '[require(hlsl)]'
+note: 'IOnlyHlsl' is declared here
   --> capabilities.slang:72:11
    |
 72 | interface IOnlyHlsl {}
    |           ---------
+   |
+note: this says what 'IOnlyHlsl' needs
+  --> capabilities.slang:71:2
+   |
+71 | [require(hlsl)]
+   |  -------
    |
 help: take 'spirv' out of the '[require]' of 'InMorePlaces', or add it to that of 'IOnlyHlsl'
 
@@ -225,11 +285,17 @@ error[E36102]: 'onlySpirv' is only for 'spirv', which the rest of this case excl
 90 |         return b ? onlyHlsl() : onlySpirv();
    |                                 ^^^^^^^^^ the rest is only for 'hlsl'
    |
-note: 'onlySpirv' is declared here with '[require(spirv)]'
+note: 'onlySpirv' is declared here
  --> capabilities.slang:5:5
   |
 5 | int onlySpirv() { return 2; }
   |     ---------
+  |
+note: this says what 'onlySpirv' needs
+ --> capabilities.slang:4:2
+  |
+4 | [require(spirv)]
+  |  -------
   |
 help: move code for different targets into the cases of a '__target_switch'
 
@@ -247,11 +313,17 @@ error[E36101]: the '[require]' of 'narrow' excludes the case 'spirv'
 103 |     case spirv: return 2;
     |          ^^^^^ 'narrow' is only for 'hlsl'
     |
-note: 'narrow' is declared here with '[require(hlsl)]'
+note: 'narrow' is declared here
   --> capabilities.slang:98:5
    |
 98 | int narrow()
    |     ------
+   |
+note: this says what 'narrow' needs
+  --> capabilities.slang:97:2
+   |
+97 | [require(hlsl)]
+   |  -------
    |
 help: remove the case, or add '[require(spirv)]' to 'narrow'
 

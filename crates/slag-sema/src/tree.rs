@@ -261,7 +261,17 @@ pub struct Tree {
     pub jumps: u32,
     /// What the cases stand for of those switches that are decided while the program is compiled.
     pub choices: List<Choice>,
+    pub unused: List<Unused>,
     pub labels: Table<LabelId, Label>,
+}
+
+/// Something that is named in the source and never runs. The code still needs what it needs.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Unused {
+    /// A constant, where its value stands in the tree instead.
+    Constant(TermId, Span),
+    /// A value through which a static member is named.
+    Value(NodeId),
 }
 
 /// A `__target_switch` or `__stage_switch`.

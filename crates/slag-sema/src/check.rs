@@ -639,6 +639,7 @@ impl<'w> Fx<'w> {
             Kind::Global => {
                 let ty = self.w.type_of(c.sym)?;
                 let ty = self.w.fill(ty, c.outer)?;
+                self.t.unused.extend(c.this.map(Unused::Value));
                 if let Some(witness) = c.proof {
                     let t = self.w.terms.add(Term::Proj {
                         witness,
@@ -653,6 +654,13 @@ impl<'w> Fx<'w> {
                     return Ok(self.placed(NodeKind::Global(t), ty, span, Place::Fixed));
                 }
                 if let Some(v) = self.w.value_of(c.sym)? {
+                    if !self.w.has(c.sym, flag::LIBRARY) {
+                        let t = self.w.terms.add(Term::Ref {
+                            sym: c.sym,
+                            args: c.outer,
+                        });
+                        self.t.unused.push(Unused::Constant(t, span));
+                    }
                     let v = self.w.fill(v, c.outer)?;
                     return Ok(self.constant_node(v, ty, span));
                 }
