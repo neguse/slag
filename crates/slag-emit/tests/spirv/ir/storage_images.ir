@@ -1,0 +1,147 @@
+// Storage images: loads, stores, sizes and atomic instructions, with and without formats.
+input @id: uint3 in input sys(SV_DispatchThreadID 0)
+param @i0: tex<1d, float4, rw, format rgba8> in handle bind(descriptor 0 0)
+param @i1: tex<1d, float4, array, rw> in handle bind(descriptor 0 1)
+param @i2: tex<2d, float, rw, format r32f> in handle bind(descriptor 0 2)
+param @i3: tex<2d, float, rw> in handle bind(descriptor 0 3)
+param @i4: tex<2d, half2, array, rw, format rg16f> in handle bind(descriptor 0 4)
+param @i5: tex<3d, uint4, rw, format rgba32ui> in handle bind(descriptor 0 5)
+param @i6: tex<2d, int, rw, format r32i> in handle bind(descriptor 0 6)
+param @i7: tex<buffer, uint, rw> in handle bind(descriptor 0 7)
+param @i8: tex<buffer, float4, rw, format rgba16f> in handle bind(descriptor 0 8)
+param @i9: tex<2d, float3, rw, format r11f_g11f_b10f> in handle bind(descriptor 0 9)
+param @i10: tex<2d, uint16_t2, rw, format rg16ui> in handle bind(descriptor 0 10)
+param @wo: tex<2d, float4, wo> in handle bind(descriptor 0 11)
+param @a12: tex<2d, uint, rw> in handle bind(descriptor 0 12)
+param @a13: tex<2d, uint, rw, format r32ui> in handle bind(descriptor 0 13)
+param @a14: tex<2d, int, rw> in handle bind(descriptor 0 14)
+param @a15: tex<2d, int, rw, format r32i> in handle bind(descriptor 0 15)
+fn main() -> void {
+  %0 = load @id : uint3
+  %1 = load @i0 : tex<1d, float4, rw, format rgba8>
+  %2 = swizzle.x %0 : uint
+  %3 = tex_load %1, %2 : float4
+  %4 = add %3, %3 : float4
+  tex_store %1, %2, %4
+  %5 = tex_size %1 : uint
+  tex_store %1, %5, %4
+  %6 = load @i1 : tex<1d, float4, array, rw>
+  %7 = swizzle.xy %0 : uint2
+  %8 = tex_load %6, %7 : float4
+  %9 = add %8, %8 : float4
+  tex_store %6, %7, %9
+  %10 = tex_size %6 : uint2
+  tex_store %6, %10, %9
+  %11 = load @i2 : tex<2d, float, rw, format r32f>
+  %12 = swizzle.xy %0 : uint2
+  %13 = tex_load %11, %12 : float
+  %14 = add %13, %13 : float
+  tex_store %11, %12, %14
+  %15 = tex_size %11 : uint2
+  tex_store %11, %15, %14
+  %16 = load @i3 : tex<2d, float, rw>
+  %17 = swizzle.xy %0 : uint2
+  %18 = tex_load %16, %17 : float
+  %19 = add %18, %18 : float
+  tex_store %16, %17, %19
+  %20 = tex_size %16 : uint2
+  tex_store %16, %20, %19
+  %21 = load @i4 : tex<2d, half2, array, rw, format rg16f>
+  %22 = swizzle.xyz %0 : uint3
+  %23 = tex_load %21, %22 : half2
+  %24 = add %23, %23 : half2
+  tex_store %21, %22, %24
+  %25 = tex_size %21 : uint3
+  tex_store %21, %25, %24
+  %26 = load @i5 : tex<3d, uint4, rw, format rgba32ui>
+  %27 = swizzle.xyz %0 : uint3
+  %28 = tex_load %26, %27 : uint4
+  %29 = add %28, %28 : uint4
+  tex_store %26, %27, %29
+  %30 = tex_size %26 : uint3
+  tex_store %26, %30, %29
+  %31 = load @i6 : tex<2d, int, rw, format r32i>
+  %32 = swizzle.xy %0 : uint2
+  %33 = tex_load %31, %32 : int
+  %34 = add %33, %33 : int
+  tex_store %31, %32, %34
+  %35 = tex_size %31 : uint2
+  tex_store %31, %35, %34
+  %36 = load @i7 : tex<buffer, uint, rw>
+  %37 = swizzle.x %0 : uint
+  %38 = tex_load %36, %37 : uint
+  %39 = add %38, %38 : uint
+  tex_store %36, %37, %39
+  %40 = tex_size %36 : uint
+  tex_store %36, %40, %39
+  %41 = load @i8 : tex<buffer, float4, rw, format rgba16f>
+  %42 = swizzle.x %0 : uint
+  %43 = tex_load %41, %42 : float4
+  %44 = add %43, %43 : float4
+  tex_store %41, %42, %44
+  %45 = tex_size %41 : uint
+  tex_store %41, %45, %44
+  %46 = load @i9 : tex<2d, float3, rw, format r11f_g11f_b10f>
+  %47 = swizzle.xy %0 : uint2
+  %48 = tex_load %46, %47 : float3
+  %49 = add %48, %48 : float3
+  tex_store %46, %47, %49
+  %50 = tex_size %46 : uint2
+  tex_store %46, %50, %49
+  %51 = load @i10 : tex<2d, uint16_t2, rw, format rg16ui>
+  %52 = swizzle.xy %0 : uint2
+  %53 = tex_load %51, %52 : uint16_t2
+  %54 = add %53, %53 : uint16_t2
+  tex_store %51, %52, %54
+  %55 = tex_size %51 : uint2
+  tex_store %51, %55, %54
+  %56 = load @wo : tex<2d, float4, wo>
+  %57 = swizzle.xy %0 : uint2
+  tex_store %56, %57, zero<float4>
+  %58 = load @a12 : tex<2d, uint, rw>
+  %59 = tex_atomic.add.device %58, %57, uint(3) : uint
+  %60 = tex_atomic.sub.device %58, %57, uint(3) : uint
+  %61 = tex_atomic.and.device %58, %57, uint(3) : uint
+  %62 = tex_atomic.or.device %58, %57, uint(3) : uint
+  %63 = tex_atomic.xor.device %58, %57, uint(3) : uint
+  %64 = tex_atomic.min.device %58, %57, uint(3) : uint
+  %65 = tex_atomic.max.device %58, %57, uint(3) : uint
+  %66 = tex_atomic.exchange.device %58, %57, uint(3) : uint
+  %67 = tex_atomic.compare_exchange.device %58, %57, %66, uint(4) : uint
+  tex_store %58, %57, %67
+  %68 = load @a13 : tex<2d, uint, rw, format r32ui>
+  %69 = tex_atomic.add.device %68, %57, uint(3) : uint
+  %70 = tex_atomic.sub.device %68, %57, uint(3) : uint
+  %71 = tex_atomic.and.device %68, %57, uint(3) : uint
+  %72 = tex_atomic.or.device %68, %57, uint(3) : uint
+  %73 = tex_atomic.xor.device %68, %57, uint(3) : uint
+  %74 = tex_atomic.min.device %68, %57, uint(3) : uint
+  %75 = tex_atomic.max.device %68, %57, uint(3) : uint
+  %76 = tex_atomic.exchange.device %68, %57, uint(3) : uint
+  %77 = tex_atomic.compare_exchange.device %68, %57, %76, uint(4) : uint
+  tex_store %68, %57, %77
+  %78 = load @a14 : tex<2d, int, rw>
+  %79 = tex_atomic.add.device %78, %57, int(3) : int
+  %80 = tex_atomic.sub.device %78, %57, int(3) : int
+  %81 = tex_atomic.and.device %78, %57, int(3) : int
+  %82 = tex_atomic.or.device %78, %57, int(3) : int
+  %83 = tex_atomic.xor.device %78, %57, int(3) : int
+  %84 = tex_atomic.min.device %78, %57, int(3) : int
+  %85 = tex_atomic.max.device %78, %57, int(3) : int
+  %86 = tex_atomic.exchange.device %78, %57, int(3) : int
+  %87 = tex_atomic.compare_exchange.device %78, %57, %86, int(4) : int
+  tex_store %78, %57, %87
+  %88 = load @a15 : tex<2d, int, rw, format r32i>
+  %89 = tex_atomic.add.device %88, %57, int(3) : int
+  %90 = tex_atomic.sub.device %88, %57, int(3) : int
+  %91 = tex_atomic.and.device %88, %57, int(3) : int
+  %92 = tex_atomic.or.device %88, %57, int(3) : int
+  %93 = tex_atomic.xor.device %88, %57, int(3) : int
+  %94 = tex_atomic.min.device %88, %57, int(3) : int
+  %95 = tex_atomic.max.device %88, %57, int(3) : int
+  %96 = tex_atomic.exchange.device %88, %57, int(3) : int
+  %97 = tex_atomic.compare_exchange.device %88, %57, %96, int(4) : int
+  tex_store %88, %57, %97
+  return
+}
+entry compute "main" main threads 8 8 1

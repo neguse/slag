@@ -1,0 +1,50 @@
+// Atomic instructions on 64-bit integers and on floats.
+param @b: structured<int64_t, rw, std430> in handle bind(descriptor 0 0)
+param @raw: bytes<rw> in handle bind(descriptor 0 1)
+param @ffloat: structured<float, rw, std430> in handle bind(descriptor 0 2)
+param @fdouble: structured<double, rw, std430> in handle bind(descriptor 0 3)
+param @fhalf: structured<half, rw, std430> in handle bind(descriptor 0 4)
+fn main() -> void {
+  %0 = load @b : structured<int64_t, rw, std430>
+  %1 = load @raw : bytes<rw>
+  %2 = load @ffloat : structured<float, rw, std430>
+  %3 = buf_ptr %2, uint(1) : ptr<storage, float>
+  %4 = load @fdouble : structured<double, rw, std430>
+  %5 = buf_ptr %4, uint(1) : ptr<storage, double>
+  %6 = load @fhalf : structured<half, rw, std430>
+  %7 = buf_ptr %6, uint(1) : ptr<storage, half>
+  %8 = buf_ptr %0, uint(1) : ptr<storage, int64_t>
+  %9 = byte_ptr %1, uint(16) : ptr<storage, uint64_t>
+  %10 = atomic.load.device %8 : int64_t
+  %11 = atomic.add.device %8, %10 : int64_t
+  %12 = atomic.min.device %8, %11 : int64_t
+  %13 = atomic.max.device %8, %12 : int64_t
+  %14 = atomic.exchange.device %8, %13 : int64_t
+  %15 = atomic.compare_exchange.device %8, %14, int64_t(4) : int64_t
+  %16 = atomic.load.device %9 : uint64_t
+  %17 = atomic.add.device %9, %16 : uint64_t
+  %18 = atomic.min.device %9, %17 : uint64_t
+  %19 = atomic.max.device %9, %18 : uint64_t
+  %20 = atomic.exchange.device %9, %19 : uint64_t
+  %21 = atomic.compare_exchange.device %9, %20, uint64_t(4) : uint64_t
+  %22 = atomic.load.device %3 : float
+  %23 = atomic.add.device %3, %22 : float
+  %24 = atomic.sub.device %3, %23 : float
+  %25 = atomic.min.device %3, %24 : float
+  %26 = atomic.max.device %3, %25 : float
+  %27 = atomic.exchange.device %3, %26 : float
+  %28 = atomic.load.device %5 : double
+  %29 = atomic.add.device %5, %28 : double
+  %30 = atomic.sub.device %5, %29 : double
+  %31 = atomic.min.device %5, %30 : double
+  %32 = atomic.max.device %5, %31 : double
+  %33 = atomic.exchange.device %5, %32 : double
+  %34 = atomic.load.device %7 : half
+  %35 = atomic.add.device %7, %34 : half
+  %36 = atomic.sub.device %7, %35 : half
+  %37 = atomic.min.device %7, %36 : half
+  %38 = atomic.max.device %7, %37 : half
+  %39 = atomic.exchange.device %7, %38 : half
+  return
+}
+entry compute "main" main threads 8 8 1

@@ -1,0 +1,185 @@
+// Operations over the threads of a wave and of a quad.
+// needs 1.3
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+input @id: uint3 in input sys(SV_DispatchThreadID 0)
+fn main() -> void {
+  %0 = load @dst : bytes<rw>
+  %1 = load @id : uint3
+  %2 = swizzle.x %1 : uint
+  %3 = cast %1 : float3
+  %4 = swizzle.xy %1 : uint2
+  %5 = cast %4 : int2
+  %6 = eq %2, uint(1) : bool
+  %7 = wave.is_first_lane : bool
+  %8 = cast %7 : uint
+  byte_store.0 %0, uint(0), %8
+  %9 = wave.lane_count : uint
+  byte_store.0 %0, uint(16), %9
+  %10 = wave.lane_index : uint
+  byte_store.0 %0, uint(32), %10
+  %11 = system_value.SV_WaveLaneIndex : uint
+  byte_store.0 %0, uint(48), %11
+  %12 = system_value.SV_WaveLaneCount : uint
+  byte_store.0 %0, uint(64), %12
+  %13 = system_value.SV_QuadLaneIndex : uint
+  byte_store.0 %0, uint(80), %13
+  %14 = wave.any_true %6 : bool
+  %15 = cast %14 : uint
+  byte_store.0 %0, uint(96), %15
+  %16 = wave.all_true %6 : bool
+  %17 = cast %16 : uint
+  byte_store.0 %0, uint(112), %17
+  %18 = wave.quad_any %6 : bool
+  %19 = cast %18 : uint
+  byte_store.0 %0, uint(128), %19
+  %20 = wave.quad_all %6 : bool
+  %21 = cast %20 : uint
+  byte_store.0 %0, uint(144), %21
+  %22 = wave.count_true %6 : uint
+  byte_store.0 %0, uint(160), %22
+  %23 = wave.prefix_count_true %6 : uint
+  byte_store.0 %0, uint(176), %23
+  %24 = wave.ballot %6 : uint4
+  byte_store.0 %0, uint(192), %24
+  %25 = wave.all_equal %2 : bool
+  %26 = cast %25 : uint
+  byte_store.0 %0, uint(208), %26
+  %27 = wave.all_equal %3 : bool3
+  %28 = cast %27 : uint3
+  byte_store.0 %0, uint(224), %28
+  %29 = wave.sum %2 : uint
+  byte_store.0 %0, uint(240), %29
+  %30 = wave.product %2 : uint
+  byte_store.0 %0, uint(256), %30
+  %31 = wave.min %2 : uint
+  byte_store.0 %0, uint(272), %31
+  %32 = wave.max %2 : uint
+  byte_store.0 %0, uint(288), %32
+  %33 = wave.prefix_sum %2 : uint
+  byte_store.0 %0, uint(304), %33
+  %34 = wave.prefix_product %2 : uint
+  byte_store.0 %0, uint(320), %34
+  %35 = wave.prefix_min %2 : uint
+  byte_store.0 %0, uint(336), %35
+  %36 = wave.prefix_max %2 : uint
+  byte_store.0 %0, uint(352), %36
+  %37 = wave.read_first %2 : uint
+  byte_store.0 %0, uint(368), %37
+  %38 = wave.quad_read_x %2 : uint
+  byte_store.0 %0, uint(384), %38
+  %39 = wave.quad_read_y %2 : uint
+  byte_store.0 %0, uint(400), %39
+  %40 = wave.quad_read_diagonal %2 : uint
+  byte_store.0 %0, uint(416), %40
+  %41 = wave.read_lane %2, %2 : uint
+  byte_store.0 %0, uint(432), %41
+  %42 = wave.shuffle %2, %2 : uint
+  byte_store.0 %0, uint(448), %42
+  %43 = wave.quad_read_lane %2, %2 : uint
+  byte_store.0 %0, uint(464), %43
+  %44 = wave.and %2 : uint
+  byte_store.0 %0, uint(480), %44
+  %45 = wave.or %2 : uint
+  byte_store.0 %0, uint(496), %45
+  %46 = wave.xor %2 : uint
+  byte_store.0 %0, uint(512), %46
+  %47 = wave.prefix_and %2 : uint
+  byte_store.0 %0, uint(528), %47
+  %48 = wave.prefix_or %2 : uint
+  byte_store.0 %0, uint(544), %48
+  %49 = wave.prefix_xor %2 : uint
+  byte_store.0 %0, uint(560), %49
+  %50 = wave.sum %3 : float3
+  byte_store.0 %0, uint(576), %50
+  %51 = wave.product %3 : float3
+  byte_store.0 %0, uint(592), %51
+  %52 = wave.min %3 : float3
+  byte_store.0 %0, uint(608), %52
+  %53 = wave.max %3 : float3
+  byte_store.0 %0, uint(624), %53
+  %54 = wave.prefix_sum %3 : float3
+  byte_store.0 %0, uint(640), %54
+  %55 = wave.prefix_product %3 : float3
+  byte_store.0 %0, uint(656), %55
+  %56 = wave.prefix_min %3 : float3
+  byte_store.0 %0, uint(672), %56
+  %57 = wave.prefix_max %3 : float3
+  byte_store.0 %0, uint(688), %57
+  %58 = wave.read_first %3 : float3
+  byte_store.0 %0, uint(704), %58
+  %59 = wave.quad_read_x %3 : float3
+  byte_store.0 %0, uint(720), %59
+  %60 = wave.quad_read_y %3 : float3
+  byte_store.0 %0, uint(736), %60
+  %61 = wave.quad_read_diagonal %3 : float3
+  byte_store.0 %0, uint(752), %61
+  %62 = wave.read_lane %3, %2 : float3
+  byte_store.0 %0, uint(768), %62
+  %63 = wave.shuffle %3, %2 : float3
+  byte_store.0 %0, uint(784), %63
+  %64 = wave.quad_read_lane %3, %2 : float3
+  byte_store.0 %0, uint(800), %64
+  %65 = wave.sum %5 : int2
+  byte_store.0 %0, uint(816), %65
+  %66 = wave.product %5 : int2
+  byte_store.0 %0, uint(832), %66
+  %67 = wave.min %5 : int2
+  byte_store.0 %0, uint(848), %67
+  %68 = wave.max %5 : int2
+  byte_store.0 %0, uint(864), %68
+  %69 = wave.prefix_sum %5 : int2
+  byte_store.0 %0, uint(880), %69
+  %70 = wave.prefix_product %5 : int2
+  byte_store.0 %0, uint(896), %70
+  %71 = wave.prefix_min %5 : int2
+  byte_store.0 %0, uint(912), %71
+  %72 = wave.prefix_max %5 : int2
+  byte_store.0 %0, uint(928), %72
+  %73 = wave.read_first %5 : int2
+  byte_store.0 %0, uint(944), %73
+  %74 = wave.quad_read_x %5 : int2
+  byte_store.0 %0, uint(960), %74
+  %75 = wave.quad_read_y %5 : int2
+  byte_store.0 %0, uint(976), %75
+  %76 = wave.quad_read_diagonal %5 : int2
+  byte_store.0 %0, uint(992), %76
+  %77 = wave.read_lane %5, %2 : int2
+  byte_store.0 %0, uint(1008), %77
+  %78 = wave.shuffle %5, %2 : int2
+  byte_store.0 %0, uint(1024), %78
+  %79 = wave.quad_read_lane %5, %2 : int2
+  byte_store.0 %0, uint(1040), %79
+  %80 = wave.and %5 : int2
+  byte_store.0 %0, uint(1056), %80
+  %81 = wave.or %5 : int2
+  byte_store.0 %0, uint(1072), %81
+  %82 = wave.xor %5 : int2
+  byte_store.0 %0, uint(1088), %82
+  %83 = wave.prefix_and %5 : int2
+  byte_store.0 %0, uint(1104), %83
+  %84 = wave.prefix_or %5 : int2
+  byte_store.0 %0, uint(1120), %84
+  %85 = wave.prefix_xor %5 : int2
+  byte_store.0 %0, uint(1136), %85
+  %86 = wave.and %6 : bool
+  %87 = cast %86 : uint
+  byte_store.0 %0, uint(1152), %87
+  %88 = wave.or %6 : bool
+  %89 = cast %88 : uint
+  byte_store.0 %0, uint(1168), %89
+  %90 = wave.xor %6 : bool
+  %91 = cast %90 : uint
+  byte_store.0 %0, uint(1184), %91
+  %92 = wave.read_first %6 : bool
+  %93 = cast %92 : uint
+  byte_store.0 %0, uint(1200), %93
+  %94 = wave.quad_read_x %6 : bool
+  %95 = cast %94 : uint
+  byte_store.0 %0, uint(1216), %95
+  %96 = make %3, %3 : float2x3
+  %97 = wave.sum %96 : float2x3
+  %98 = elem %97, int(1) : float3
+  byte_store.0 %0, uint(1232), %98
+  return
+}
+entry compute "main" main threads 8 8 1

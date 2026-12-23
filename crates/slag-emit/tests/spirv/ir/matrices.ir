@@ -1,0 +1,447 @@
+// Matrices: products, rows and columns, and what is done row by row.
+param @src: bytes<ro> in handle bind(descriptor 0 0)
+param @dst: bytes<rw> in handle bind(descriptor 0 1)
+fn main() -> void {
+  %0 = load @src : bytes<ro>
+  %1 = load @dst : bytes<rw>
+  %2 = byte_load.0 %0, uint(32) : float4
+  %3 = byte_load.0 %0, uint(64) : float4
+  %4 = byte_load.0 %0, uint(96) : float4
+  %5 = make %2, %3, %4 : float3x4
+  %6 = byte_load.0 %0, uint(128) : float2
+  %7 = byte_load.0 %0, uint(160) : float2
+  %8 = byte_load.0 %0, uint(192) : float2
+  %9 = byte_load.0 %0, uint(224) : float2
+  %10 = make %6, %7, %8, %9 : float4x2
+  %11 = byte_load.0 %0, uint(256) : float3
+  %12 = byte_load.0 %0, uint(288) : float3
+  %13 = byte_load.0 %0, uint(320) : float3
+  %14 = make %11, %12, %13 : float3x3
+  %15 = byte_load.0 %0, uint(352) : float4
+  %16 = byte_load.0 %0, uint(384) : float3
+  %17 = matmul %5, %10 : float3x2
+  %18 = elem %17, int(0) : float2
+  byte_store.0 %1, uint(416), %18
+  %19 = elem %17, int(1) : float2
+  byte_store.0 %1, uint(448), %19
+  %20 = elem %17, int(2) : float2
+  byte_store.0 %1, uint(480), %20
+  %21 = matmul %5, %15 : float3
+  byte_store.0 %1, uint(512), %21
+  %22 = matmul %16, %5 : float4
+  byte_store.0 %1, uint(544), %22
+  %23 = transpose %5 : float4x3
+  %24 = elem %23, int(0) : float3
+  byte_store.0 %1, uint(576), %24
+  %25 = elem %23, int(1) : float3
+  byte_store.0 %1, uint(608), %25
+  %26 = elem %23, int(2) : float3
+  byte_store.0 %1, uint(640), %26
+  %27 = elem %23, int(3) : float3
+  byte_store.0 %1, uint(672), %27
+  %28 = determinant %14 : float
+  byte_store.0 %1, uint(704), %28
+  %29 = inverse %14 : float3x3
+  %30 = elem %29, int(0) : float3
+  byte_store.0 %1, uint(736), %30
+  %31 = elem %29, int(1) : float3
+  byte_store.0 %1, uint(768), %31
+  %32 = elem %29, int(2) : float3
+  byte_store.0 %1, uint(800), %32
+  %33 = byte_load.0 %0, uint(832) : float4
+  %34 = byte_load.0 %0, uint(864) : float4
+  %35 = byte_load.0 %0, uint(896) : float4
+  %36 = make %33, %34, %35 : float3x4
+  %37 = add %5, %36 : float3x4
+  %38 = elem %37, int(0) : float4
+  byte_store.0 %1, uint(928), %38
+  %39 = elem %37, int(1) : float4
+  byte_store.0 %1, uint(960), %39
+  %40 = elem %37, int(2) : float4
+  byte_store.0 %1, uint(992), %40
+  %41 = sub %5, %36 : float3x4
+  %42 = elem %41, int(0) : float4
+  byte_store.0 %1, uint(1024), %42
+  %43 = elem %41, int(1) : float4
+  byte_store.0 %1, uint(1056), %43
+  %44 = elem %41, int(2) : float4
+  byte_store.0 %1, uint(1088), %44
+  %45 = mul %5, %36 : float3x4
+  %46 = elem %45, int(0) : float4
+  byte_store.0 %1, uint(1120), %46
+  %47 = elem %45, int(1) : float4
+  byte_store.0 %1, uint(1152), %47
+  %48 = elem %45, int(2) : float4
+  byte_store.0 %1, uint(1184), %48
+  %49 = div %5, %36 : float3x4
+  %50 = elem %49, int(0) : float4
+  byte_store.0 %1, uint(1216), %50
+  %51 = elem %49, int(1) : float4
+  byte_store.0 %1, uint(1248), %51
+  %52 = elem %49, int(2) : float4
+  byte_store.0 %1, uint(1280), %52
+  %53 = min %5, %36 : float3x4
+  %54 = elem %53, int(0) : float4
+  byte_store.0 %1, uint(1312), %54
+  %55 = elem %53, int(1) : float4
+  byte_store.0 %1, uint(1344), %55
+  %56 = elem %53, int(2) : float4
+  byte_store.0 %1, uint(1376), %56
+  %57 = floor %5 : float3x4
+  %58 = elem %57, int(0) : float4
+  byte_store.0 %1, uint(1408), %58
+  %59 = elem %57, int(1) : float4
+  byte_store.0 %1, uint(1440), %59
+  %60 = elem %57, int(2) : float4
+  byte_store.0 %1, uint(1472), %60
+  %61 = byte_load.0 %0, uint(1504) : float
+  %62 = splat %61 : float3x4
+  %63 = mul %5, %62 : float3x4
+  %64 = elem %63, int(0) : float4
+  byte_store.0 %1, uint(1536), %64
+  %65 = elem %63, int(1) : float4
+  byte_store.0 %1, uint(1568), %65
+  %66 = elem %63, int(2) : float4
+  byte_store.0 %1, uint(1600), %66
+  %67 = byte_load.0 %0, uint(1632) : uint
+  %68 = elem %5, %67 : float4
+  byte_store.0 %1, uint(1664), %68
+  %69 = with_elem %5, %67, %15 : float3x4
+  %70 = elem %69, int(0) : float4
+  byte_store.0 %1, uint(1696), %70
+  %71 = elem %69, int(1) : float4
+  byte_store.0 %1, uint(1728), %71
+  %72 = elem %69, int(2) : float4
+  byte_store.0 %1, uint(1760), %72
+  %73 = with_elem %5, int(2), %15 : float3x4
+  %74 = elem %73, int(0) : float4
+  byte_store.0 %1, uint(1792), %74
+  %75 = elem %73, int(1) : float4
+  byte_store.0 %1, uint(1824), %75
+  %76 = elem %73, int(2) : float4
+  byte_store.0 %1, uint(1856), %76
+  %77 = byte_load.0 %0, uint(1888) : uint
+  %78 = cast %77 : bool
+  %79 = select %78, %5, %36 : float3x4
+  %80 = elem %79, int(0) : float4
+  byte_store.0 %1, uint(1920), %80
+  %81 = elem %79, int(1) : float4
+  byte_store.0 %1, uint(1952), %81
+  %82 = elem %79, int(2) : float4
+  byte_store.0 %1, uint(1984), %82
+  %83 = cast %5 : float3x4
+  %84 = elem %83, int(0) : float4
+  byte_store.0 %1, uint(2016), %84
+  %85 = elem %83, int(1) : float4
+  byte_store.0 %1, uint(2048), %85
+  %86 = elem %83, int(2) : float4
+  byte_store.0 %1, uint(2080), %86
+  %87 = var "m" : ptr<local, float3x4>
+  store %87, %5
+  %88 = elem_ptr %87, %67 : ptr<local, float4>
+  store %88, %15
+  %89 = elem_ptr %88, int(1) : ptr<local, float>
+  %90 = load %89 : float
+  byte_store.0 %1, uint(2112), %90
+  %91 = load %87 : float3x4
+  %92 = elem %91, int(0) : float4
+  byte_store.0 %1, uint(2144), %92
+  %93 = elem %91, int(1) : float4
+  byte_store.0 %1, uint(2176), %93
+  %94 = elem %91, int(2) : float4
+  byte_store.0 %1, uint(2208), %94
+  %95 = byte_load.0 %0, uint(2240) : half4
+  %96 = byte_load.0 %0, uint(2272) : half4
+  %97 = byte_load.0 %0, uint(2304) : half4
+  %98 = make %95, %96, %97 : half3x4
+  %99 = byte_load.0 %0, uint(2336) : half2
+  %100 = byte_load.0 %0, uint(2368) : half2
+  %101 = byte_load.0 %0, uint(2400) : half2
+  %102 = byte_load.0 %0, uint(2432) : half2
+  %103 = make %99, %100, %101, %102 : half4x2
+  %104 = byte_load.0 %0, uint(2464) : half3
+  %105 = byte_load.0 %0, uint(2496) : half3
+  %106 = byte_load.0 %0, uint(2528) : half3
+  %107 = make %104, %105, %106 : half3x3
+  %108 = byte_load.0 %0, uint(2560) : half4
+  %109 = byte_load.0 %0, uint(2592) : half3
+  %110 = matmul %98, %103 : half3x2
+  %111 = elem %110, int(0) : half2
+  byte_store.0 %1, uint(2624), %111
+  %112 = elem %110, int(1) : half2
+  byte_store.0 %1, uint(2656), %112
+  %113 = elem %110, int(2) : half2
+  byte_store.0 %1, uint(2688), %113
+  %114 = matmul %98, %108 : half3
+  byte_store.0 %1, uint(2720), %114
+  %115 = matmul %109, %98 : half4
+  byte_store.0 %1, uint(2752), %115
+  %116 = transpose %98 : half4x3
+  %117 = elem %116, int(0) : half3
+  byte_store.0 %1, uint(2784), %117
+  %118 = elem %116, int(1) : half3
+  byte_store.0 %1, uint(2816), %118
+  %119 = elem %116, int(2) : half3
+  byte_store.0 %1, uint(2848), %119
+  %120 = elem %116, int(3) : half3
+  byte_store.0 %1, uint(2880), %120
+  %121 = determinant %107 : half
+  byte_store.0 %1, uint(2912), %121
+  %122 = inverse %107 : half3x3
+  %123 = elem %122, int(0) : half3
+  byte_store.0 %1, uint(2944), %123
+  %124 = elem %122, int(1) : half3
+  byte_store.0 %1, uint(2976), %124
+  %125 = elem %122, int(2) : half3
+  byte_store.0 %1, uint(3008), %125
+  %126 = byte_load.0 %0, uint(3040) : half4
+  %127 = byte_load.0 %0, uint(3072) : half4
+  %128 = byte_load.0 %0, uint(3104) : half4
+  %129 = make %126, %127, %128 : half3x4
+  %130 = add %98, %129 : half3x4
+  %131 = elem %130, int(0) : half4
+  byte_store.0 %1, uint(3136), %131
+  %132 = elem %130, int(1) : half4
+  byte_store.0 %1, uint(3168), %132
+  %133 = elem %130, int(2) : half4
+  byte_store.0 %1, uint(3200), %133
+  %134 = sub %98, %129 : half3x4
+  %135 = elem %134, int(0) : half4
+  byte_store.0 %1, uint(3232), %135
+  %136 = elem %134, int(1) : half4
+  byte_store.0 %1, uint(3264), %136
+  %137 = elem %134, int(2) : half4
+  byte_store.0 %1, uint(3296), %137
+  %138 = mul %98, %129 : half3x4
+  %139 = elem %138, int(0) : half4
+  byte_store.0 %1, uint(3328), %139
+  %140 = elem %138, int(1) : half4
+  byte_store.0 %1, uint(3360), %140
+  %141 = elem %138, int(2) : half4
+  byte_store.0 %1, uint(3392), %141
+  %142 = div %98, %129 : half3x4
+  %143 = elem %142, int(0) : half4
+  byte_store.0 %1, uint(3424), %143
+  %144 = elem %142, int(1) : half4
+  byte_store.0 %1, uint(3456), %144
+  %145 = elem %142, int(2) : half4
+  byte_store.0 %1, uint(3488), %145
+  %146 = min %98, %129 : half3x4
+  %147 = elem %146, int(0) : half4
+  byte_store.0 %1, uint(3520), %147
+  %148 = elem %146, int(1) : half4
+  byte_store.0 %1, uint(3552), %148
+  %149 = elem %146, int(2) : half4
+  byte_store.0 %1, uint(3584), %149
+  %150 = floor %98 : half3x4
+  %151 = elem %150, int(0) : half4
+  byte_store.0 %1, uint(3616), %151
+  %152 = elem %150, int(1) : half4
+  byte_store.0 %1, uint(3648), %152
+  %153 = elem %150, int(2) : half4
+  byte_store.0 %1, uint(3680), %153
+  %154 = byte_load.0 %0, uint(3712) : half
+  %155 = splat %154 : half3x4
+  %156 = mul %98, %155 : half3x4
+  %157 = elem %156, int(0) : half4
+  byte_store.0 %1, uint(3744), %157
+  %158 = elem %156, int(1) : half4
+  byte_store.0 %1, uint(3776), %158
+  %159 = elem %156, int(2) : half4
+  byte_store.0 %1, uint(3808), %159
+  %160 = byte_load.0 %0, uint(3840) : uint
+  %161 = elem %98, %160 : half4
+  byte_store.0 %1, uint(3872), %161
+  %162 = with_elem %98, %160, %108 : half3x4
+  %163 = elem %162, int(0) : half4
+  byte_store.0 %1, uint(3904), %163
+  %164 = elem %162, int(1) : half4
+  byte_store.0 %1, uint(3936), %164
+  %165 = elem %162, int(2) : half4
+  byte_store.0 %1, uint(3968), %165
+  %166 = with_elem %98, int(2), %108 : half3x4
+  %167 = elem %166, int(0) : half4
+  byte_store.0 %1, uint(4000), %167
+  %168 = elem %166, int(1) : half4
+  byte_store.0 %1, uint(4032), %168
+  %169 = elem %166, int(2) : half4
+  byte_store.0 %1, uint(4064), %169
+  %170 = byte_load.0 %0, uint(4096) : uint
+  %171 = cast %170 : bool
+  %172 = select %171, %98, %129 : half3x4
+  %173 = elem %172, int(0) : half4
+  byte_store.0 %1, uint(4128), %173
+  %174 = elem %172, int(1) : half4
+  byte_store.0 %1, uint(4160), %174
+  %175 = elem %172, int(2) : half4
+  byte_store.0 %1, uint(4192), %175
+  %176 = cast %98 : float3x4
+  %177 = elem %176, int(0) : float4
+  byte_store.0 %1, uint(4224), %177
+  %178 = elem %176, int(1) : float4
+  byte_store.0 %1, uint(4256), %178
+  %179 = elem %176, int(2) : float4
+  byte_store.0 %1, uint(4288), %179
+  %180 = var "m" : ptr<local, half3x4>
+  store %180, %98
+  %181 = elem_ptr %180, %160 : ptr<local, half4>
+  store %181, %108
+  %182 = elem_ptr %181, int(1) : ptr<local, half>
+  %183 = load %182 : half
+  byte_store.0 %1, uint(4320), %183
+  %184 = load %180 : half3x4
+  %185 = elem %184, int(0) : half4
+  byte_store.0 %1, uint(4352), %185
+  %186 = elem %184, int(1) : half4
+  byte_store.0 %1, uint(4384), %186
+  %187 = elem %184, int(2) : half4
+  byte_store.0 %1, uint(4416), %187
+  %188 = byte_load.0 %0, uint(4448) : double4
+  %189 = byte_load.0 %0, uint(4480) : double4
+  %190 = byte_load.0 %0, uint(4512) : double4
+  %191 = make %188, %189, %190 : double3x4
+  %192 = byte_load.0 %0, uint(4544) : double2
+  %193 = byte_load.0 %0, uint(4576) : double2
+  %194 = byte_load.0 %0, uint(4608) : double2
+  %195 = byte_load.0 %0, uint(4640) : double2
+  %196 = make %192, %193, %194, %195 : double4x2
+  %197 = byte_load.0 %0, uint(4672) : double3
+  %198 = byte_load.0 %0, uint(4704) : double3
+  %199 = byte_load.0 %0, uint(4736) : double3
+  %200 = make %197, %198, %199 : double3x3
+  %201 = byte_load.0 %0, uint(4768) : double4
+  %202 = byte_load.0 %0, uint(4800) : double3
+  %203 = matmul %191, %196 : double3x2
+  %204 = elem %203, int(0) : double2
+  byte_store.0 %1, uint(4832), %204
+  %205 = elem %203, int(1) : double2
+  byte_store.0 %1, uint(4864), %205
+  %206 = elem %203, int(2) : double2
+  byte_store.0 %1, uint(4896), %206
+  %207 = matmul %191, %201 : double3
+  byte_store.0 %1, uint(4928), %207
+  %208 = matmul %202, %191 : double4
+  byte_store.0 %1, uint(4960), %208
+  %209 = transpose %191 : double4x3
+  %210 = elem %209, int(0) : double3
+  byte_store.0 %1, uint(4992), %210
+  %211 = elem %209, int(1) : double3
+  byte_store.0 %1, uint(5024), %211
+  %212 = elem %209, int(2) : double3
+  byte_store.0 %1, uint(5056), %212
+  %213 = elem %209, int(3) : double3
+  byte_store.0 %1, uint(5088), %213
+  %214 = determinant %200 : double
+  byte_store.0 %1, uint(5120), %214
+  %215 = inverse %200 : double3x3
+  %216 = elem %215, int(0) : double3
+  byte_store.0 %1, uint(5152), %216
+  %217 = elem %215, int(1) : double3
+  byte_store.0 %1, uint(5184), %217
+  %218 = elem %215, int(2) : double3
+  byte_store.0 %1, uint(5216), %218
+  %219 = byte_load.0 %0, uint(5248) : double4
+  %220 = byte_load.0 %0, uint(5280) : double4
+  %221 = byte_load.0 %0, uint(5312) : double4
+  %222 = make %219, %220, %221 : double3x4
+  %223 = add %191, %222 : double3x4
+  %224 = elem %223, int(0) : double4
+  byte_store.0 %1, uint(5344), %224
+  %225 = elem %223, int(1) : double4
+  byte_store.0 %1, uint(5376), %225
+  %226 = elem %223, int(2) : double4
+  byte_store.0 %1, uint(5408), %226
+  %227 = sub %191, %222 : double3x4
+  %228 = elem %227, int(0) : double4
+  byte_store.0 %1, uint(5440), %228
+  %229 = elem %227, int(1) : double4
+  byte_store.0 %1, uint(5472), %229
+  %230 = elem %227, int(2) : double4
+  byte_store.0 %1, uint(5504), %230
+  %231 = mul %191, %222 : double3x4
+  %232 = elem %231, int(0) : double4
+  byte_store.0 %1, uint(5536), %232
+  %233 = elem %231, int(1) : double4
+  byte_store.0 %1, uint(5568), %233
+  %234 = elem %231, int(2) : double4
+  byte_store.0 %1, uint(5600), %234
+  %235 = div %191, %222 : double3x4
+  %236 = elem %235, int(0) : double4
+  byte_store.0 %1, uint(5632), %236
+  %237 = elem %235, int(1) : double4
+  byte_store.0 %1, uint(5664), %237
+  %238 = elem %235, int(2) : double4
+  byte_store.0 %1, uint(5696), %238
+  %239 = min %191, %222 : double3x4
+  %240 = elem %239, int(0) : double4
+  byte_store.0 %1, uint(5728), %240
+  %241 = elem %239, int(1) : double4
+  byte_store.0 %1, uint(5760), %241
+  %242 = elem %239, int(2) : double4
+  byte_store.0 %1, uint(5792), %242
+  %243 = floor %191 : double3x4
+  %244 = elem %243, int(0) : double4
+  byte_store.0 %1, uint(5824), %244
+  %245 = elem %243, int(1) : double4
+  byte_store.0 %1, uint(5856), %245
+  %246 = elem %243, int(2) : double4
+  byte_store.0 %1, uint(5888), %246
+  %247 = byte_load.0 %0, uint(5920) : double
+  %248 = splat %247 : double3x4
+  %249 = mul %191, %248 : double3x4
+  %250 = elem %249, int(0) : double4
+  byte_store.0 %1, uint(5952), %250
+  %251 = elem %249, int(1) : double4
+  byte_store.0 %1, uint(5984), %251
+  %252 = elem %249, int(2) : double4
+  byte_store.0 %1, uint(6016), %252
+  %253 = byte_load.0 %0, uint(6048) : uint
+  %254 = elem %191, %253 : double4
+  byte_store.0 %1, uint(6080), %254
+  %255 = with_elem %191, %253, %201 : double3x4
+  %256 = elem %255, int(0) : double4
+  byte_store.0 %1, uint(6112), %256
+  %257 = elem %255, int(1) : double4
+  byte_store.0 %1, uint(6144), %257
+  %258 = elem %255, int(2) : double4
+  byte_store.0 %1, uint(6176), %258
+  %259 = with_elem %191, int(2), %201 : double3x4
+  %260 = elem %259, int(0) : double4
+  byte_store.0 %1, uint(6208), %260
+  %261 = elem %259, int(1) : double4
+  byte_store.0 %1, uint(6240), %261
+  %262 = elem %259, int(2) : double4
+  byte_store.0 %1, uint(6272), %262
+  %263 = byte_load.0 %0, uint(6304) : uint
+  %264 = cast %263 : bool
+  %265 = select %264, %191, %222 : double3x4
+  %266 = elem %265, int(0) : double4
+  byte_store.0 %1, uint(6336), %266
+  %267 = elem %265, int(1) : double4
+  byte_store.0 %1, uint(6368), %267
+  %268 = elem %265, int(2) : double4
+  byte_store.0 %1, uint(6400), %268
+  %269 = cast %191 : float3x4
+  %270 = elem %269, int(0) : float4
+  byte_store.0 %1, uint(6432), %270
+  %271 = elem %269, int(1) : float4
+  byte_store.0 %1, uint(6464), %271
+  %272 = elem %269, int(2) : float4
+  byte_store.0 %1, uint(6496), %272
+  %273 = var "m" : ptr<local, double3x4>
+  store %273, %191
+  %274 = elem_ptr %273, %253 : ptr<local, double4>
+  store %274, %201
+  %275 = elem_ptr %274, int(1) : ptr<local, double>
+  %276 = load %275 : double
+  byte_store.0 %1, uint(6528), %276
+  %277 = load %273 : double3x4
+  %278 = elem %277, int(0) : double4
+  byte_store.0 %1, uint(6560), %278
+  %279 = elem %277, int(1) : double4
+  byte_store.0 %1, uint(6592), %279
+  %280 = elem %277, int(2) : double4
+  byte_store.0 %1, uint(6624), %280
+  return
+}
+entry compute "main" main threads 8 1 1

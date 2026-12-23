@@ -1,0 +1,67 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 37
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %vs "vs" %gl_VertexIndex %gl_Position
+               OpEntryPoint Fragment %fs "fs" %gl_FragCoord %color
+               OpExecutionMode %fs OriginUpperLeft
+               OpSource Slang 1
+               OpName %read "read"
+               OpName %x "x"
+               OpName %t "t"
+               OpName %vs "vs"
+               OpName %fs "fs"
+               OpName %color "color"
+               OpDecorate %t Binding 0
+               OpDecorate %t DescriptorSet 0
+               OpDecorate %gl_VertexIndex BuiltIn VertexIndex
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %gl_FragCoord BuiltIn FragCoord
+               OpDecorate %color Location 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+        %int = OpTypeInt 32 1
+          %7 = OpTypeFunction %v4float %int
+      %int_0 = OpConstant %int 0
+      %v2int = OpTypeVector %int 2
+         %13 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_13 = OpTypePointer UniformConstant %13
+          %t = OpVariable %_ptr_UniformConstant_13 UniformConstant
+       %void = OpTypeVoid
+         %19 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_VertexIndex = OpVariable %_ptr_Input_uint Input
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position = OpVariable %_ptr_Output_v4float Output
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+%gl_FragCoord = OpVariable %_ptr_Input_v4float Input
+      %color = OpVariable %_ptr_Output_v4float Output
+       %read = OpFunction %v4float None %7
+          %x = OpFunctionParameter %int
+          %9 = OpLabel
+         %12 = OpCompositeConstruct %v2int %x %int_0
+         %16 = OpLoad %13 %t
+         %17 = OpImageFetch %v4float %16 %12 Lod %int_0
+               OpReturnValue %17
+               OpFunctionEnd
+         %vs = OpFunction %void None %19
+         %20 = OpLabel
+         %24 = OpLoad %uint %gl_VertexIndex
+         %25 = OpBitcast %int %24
+         %26 = OpFunctionCall %v4float %read %25
+               OpStore %gl_Position %26
+               OpReturn
+               OpFunctionEnd
+         %fs = OpFunction %void None %19
+         %29 = OpLabel
+         %32 = OpLoad %v4float %gl_FragCoord
+         %33 = OpCompositeExtract %float %32 0
+         %34 = OpConvertFToS %int %33
+         %35 = OpFunctionCall %v4float %read %34
+               OpStore %color %35
+               OpReturn
+               OpFunctionEnd

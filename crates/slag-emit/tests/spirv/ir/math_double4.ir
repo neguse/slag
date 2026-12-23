@@ -1,0 +1,113 @@
+// Mathematics on double4.
+param @src: bytes<ro> in handle bind(descriptor 0 0)
+param @dst: bytes<rw> in handle bind(descriptor 0 1)
+fn main() -> void {
+  %0 = load @src : bytes<ro>
+  %1 = load @dst : bytes<rw>
+  %2 = byte_load.0 %0, uint(32) : double4
+  %3 = byte_load.0 %0, uint(64) : double4
+  %4 = byte_load.0 %0, uint(96) : double4
+  %5 = neg %2 : double4
+  byte_store.0 %1, uint(128), %5
+  %6 = abs %2 : double4
+  byte_store.0 %1, uint(160), %6
+  %7 = sign %2 : double4
+  byte_store.0 %1, uint(192), %7
+  %8 = floor %2 : double4
+  byte_store.0 %1, uint(224), %8
+  %9 = ceil %2 : double4
+  byte_store.0 %1, uint(256), %9
+  %10 = round %2 : double4
+  byte_store.0 %1, uint(288), %10
+  %11 = trunc %2 : double4
+  byte_store.0 %1, uint(320), %11
+  %12 = frac %2 : double4
+  byte_store.0 %1, uint(352), %12
+  %13 = sqrt %2 : double4
+  byte_store.0 %1, uint(384), %13
+  %14 = rsqrt %2 : double4
+  byte_store.0 %1, uint(416), %14
+  %15 = rcp %2 : double4
+  byte_store.0 %1, uint(448), %15
+  %16 = saturate %2 : double4
+  byte_store.0 %1, uint(480), %16
+  %17 = add %2, %3 : double4
+  byte_store.0 %1, uint(512), %17
+  %18 = sub %2, %3 : double4
+  byte_store.0 %1, uint(544), %18
+  %19 = mul %2, %3 : double4
+  byte_store.0 %1, uint(576), %19
+  %20 = div %2, %3 : double4
+  byte_store.0 %1, uint(608), %20
+  %21 = rem %2, %3 : double4
+  byte_store.0 %1, uint(640), %21
+  %22 = min %2, %3 : double4
+  byte_store.0 %1, uint(672), %22
+  %23 = max %2, %3 : double4
+  byte_store.0 %1, uint(704), %23
+  %24 = step %2, %3 : double4
+  byte_store.0 %1, uint(736), %24
+  %25 = clamp %2, %3, %4 : double4
+  byte_store.0 %1, uint(768), %25
+  %26 = mad %2, %3, %4 : double4
+  byte_store.0 %1, uint(800), %26
+  %27 = fma %2, %3, %4 : double4
+  byte_store.0 %1, uint(832), %27
+  %28 = lerp %2, %3, %4 : double4
+  byte_store.0 %1, uint(864), %28
+  %29 = smoothstep %2, %3, %4 : double4
+  byte_store.0 %1, uint(896), %29
+  %30 = eq %2, %3 : bool4
+  %31 = cast %30 : uint4
+  byte_store.0 %1, uint(928), %31
+  %32 = ne %2, %3 : bool4
+  %33 = cast %32 : uint4
+  byte_store.0 %1, uint(960), %33
+  %34 = lt %2, %3 : bool4
+  %35 = cast %34 : uint4
+  byte_store.0 %1, uint(992), %35
+  %36 = le %2, %3 : bool4
+  %37 = cast %36 : uint4
+  byte_store.0 %1, uint(1024), %37
+  %38 = gt %2, %3 : bool4
+  %39 = cast %38 : uint4
+  byte_store.0 %1, uint(1056), %39
+  %40 = ge %2, %3 : bool4
+  %41 = cast %40 : uint4
+  byte_store.0 %1, uint(1088), %41
+  %42 = isnan %2 : bool4
+  %43 = cast %42 : uint4
+  byte_store.0 %1, uint(1120), %43
+  %44 = isinf %2 : bool4
+  %45 = cast %44 : uint4
+  byte_store.0 %1, uint(1152), %45
+  %46 = isfinite %2 : bool4
+  %47 = cast %46 : uint4
+  byte_store.0 %1, uint(1184), %47
+  %48, %49 = modf %2 : double4, double4
+  byte_store.0 %1, uint(1216), %48
+  byte_store.0 %1, uint(1248), %49
+  %50, %51 = frexp %2 : double4, int4
+  byte_store.0 %1, uint(1280), %50
+  byte_store.0 %1, uint(1312), %51
+  %52 = byte_load.0 %0, uint(1344) : int4
+  %53 = ldexp %2, %52 : double4
+  byte_store.0 %1, uint(1376), %53
+  %54 = length %2 : double
+  byte_store.0 %1, uint(1408), %54
+  %55 = dot %2, %3 : double
+  byte_store.0 %1, uint(1440), %55
+  %56 = distance %2, %3 : double
+  byte_store.0 %1, uint(1472), %56
+  %57 = normalize %2 : double4
+  byte_store.0 %1, uint(1504), %57
+  %58 = reflect %2, %3 : double4
+  byte_store.0 %1, uint(1536), %58
+  %59 = faceforward %2, %3, %4 : double4
+  byte_store.0 %1, uint(1568), %59
+  %60 = mul!1 %2, %3 : double4
+  %61 = add!1 %60, %4 : double4
+  byte_store.0 %1, uint(1600), %61
+  return
+}
+entry compute "main" main threads 8 1 1

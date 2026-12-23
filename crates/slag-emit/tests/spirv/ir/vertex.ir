@@ -1,0 +1,62 @@
+// Everything that a vertex shader receives and gives.
+input @p: float3 in input io(POSITION 0 loc 0)
+input @m: float4[4] in input io(MATRIX 0 loc 1)
+input @k: uint4 in input io(BLEND 0 loc 5)
+input @vid: uint in input sys(SV_VertexID 0)
+input @iid: int in input sys(SV_InstanceID 0)
+input @vk: uint in input sys(SV_VulkanVertexID 0)
+input @vki: uint in input sys(SV_VulkanInstanceID 0)
+input @first: uint in input sys(SV_StartVertexLocation 0)
+input @firsti: uint in input sys(SV_StartInstanceLocation 0)
+input @draw: uint in input sys(SV_DrawIndex 0)
+input @view: uint in input sys(SV_ViewID 0)
+output @pos: float4 in output sys(SV_Position 0)
+output @c: float4 in output io(COLOR 0 loc 0)
+output @flat: uint in output io(ID 0 loc 1 flat)
+output @size: float in output sys(SV_PointSize 0)
+output @clips: float[2] in output sys(SV_ClipDistance 0)
+output @clip4: float4 in output sys(SV_ClipDistance 1)
+output @cull: float in output sys(SV_CullDistance 0)
+output @layer: uint in output sys(SV_RenderTargetArrayIndex 0)
+output @port: uint in output sys(SV_ViewportArrayIndex 0)
+fn main() -> void {
+  %0 = load @p : float3
+  %1 = load @m : float4[4]
+  %2 = elem %1, int(0) : float4
+  %3 = elem_ptr @m, int(3) : ptr<input, float4>
+  %4 = load %3 : float4
+  %5 = make %0, float(1) : float4
+  %6 = add %2, %4 : float4
+  %7 = add %5, %6 : float4
+  store @pos, %7
+  store @c, %7
+  %8 = load @vid : uint
+  %9 = load @iid : int
+  %10 = cast %9 : uint
+  %11 = load @vk : uint
+  %12 = load @vki : uint
+  %13 = load @first : uint
+  %14 = load @firsti : uint
+  %15 = load @draw : uint
+  %16 = load @view : uint
+  %17 = add %8, %10 : uint
+  %18 = add %11, %12 : uint
+  %19 = add %13, %14 : uint
+  %20 = add %15, %16 : uint
+  %21 = add %17, %18 : uint
+  %22 = add %19, %20 : uint
+  %23 = add %21, %22 : uint
+  store @flat, %23
+  store @size, float(4)
+  %24 = make float(1), float(2) : float[2]
+  store @clips, %24
+  store @clip4, %7
+  store_swizzle.y @clip4, float(3)
+  %25 = elem_ptr @clip4, %8 : ptr<output, float>
+  store %25, float(5)
+  store @cull, float(6)
+  store @layer, %8
+  store @port, %8
+  return
+}
+entry vertex "main" main

@@ -1,0 +1,235 @@
+// Textures with other elements than four floats, combined textures, and loading and sizes.
+param @s: sampler in handle bind(descriptor 0 0)
+input @uv: float2 in input io(TEXCOORD 0 loc 0)
+param @t_float: tex<2d, float> in handle bind(descriptor 0 1)
+param @t_float2: tex<2d, float2> in handle bind(descriptor 0 2)
+param @t_float3: tex<2d, float3> in handle bind(descriptor 0 3)
+param @t_half4: tex<2d, half4> in handle bind(descriptor 0 4)
+param @t_half: tex<2d, half> in handle bind(descriptor 0 5)
+param @t_int4: tex<2d, int4> in handle bind(descriptor 0 6)
+param @t_uint2: tex<2d, uint2> in handle bind(descriptor 0 7)
+param @t_uint16_t: tex<2d, uint16_t> in handle bind(descriptor 0 8)
+param @t_int: tex<2d, int> in handle bind(descriptor 0 9)
+param @comb: tex<2d, float4, combined> in handle bind(descriptor 0 10)
+param @l1d00: tex<1d, float4> in handle bind(descriptor 0 11)
+param @l1d10: tex<1d, float4, array> in handle bind(descriptor 0 12)
+param @l2d00: tex<2d, float4> in handle bind(descriptor 0 13)
+param @l2d10: tex<2d, float4, array> in handle bind(descriptor 0 14)
+param @l3d00: tex<3d, float4> in handle bind(descriptor 0 15)
+param @l2d01: tex<2d, float4, ms> in handle bind(descriptor 0 16)
+param @l2d11: tex<2d, float4, array, ms> in handle bind(descriptor 0 17)
+param @lcube00: tex<cube, float4> in handle bind(descriptor 0 18)
+param @lcube10: tex<cube, float4, array> in handle bind(descriptor 0 19)
+param @lbuffer00: tex<buffer, float4> in handle bind(descriptor 0 20)
+output @color: float4 in output sys(SV_Target 0 loc 0)
+fn main() -> void {
+  %0 = load @s : sampler
+  %1 = load @uv : float2
+  %2 = cast %1 : int2
+  %3 = load @t_float : tex<2d, float>
+  %4 = tex_sample %3, %0, %1 : float
+  %5 = splat %4 : float4
+  %6 = add zero<float4>, %5 : float4
+  %7 = load @t_float2 : tex<2d, float2>
+  %8 = tex_sample %7, %0, %1 : float2
+  %9 = swizzle.xyxy %8 : float4
+  %10 = add %6, %9 : float4
+  %11 = load @t_float3 : tex<2d, float3>
+  %12 = tex_sample %11, %0, %1 : float3
+  %13 = swizzle.xyzx %12 : float4
+  %14 = add %10, %13 : float4
+  %15 = load @t_half4 : tex<2d, half4>
+  %16 = tex_sample %15, %0, %1 : half4
+  %17 = cast %16 : float4
+  %18 = add %14, %17 : float4
+  %19 = load @t_half : tex<2d, half>
+  %20 = tex_sample %19, %0, %1 : half
+  %21 = cast %20 : float
+  %22 = splat %21 : float4
+  %23 = add %18, %22 : float4
+  %24 = load @t_int4 : tex<2d, int4>
+  %25 = tex_load %24, %2, int(0) : int4
+  %26 = cast %25 : float4
+  %27 = add %23, %26 : float4
+  %28 = load @t_uint2 : tex<2d, uint2>
+  %29 = tex_load %28, %2, int(0) : uint2
+  %30 = cast %29 : float2
+  %31 = swizzle.xyxy %30 : float4
+  %32 = add %27, %31 : float4
+  %33 = load @t_uint16_t : tex<2d, uint16_t>
+  %34 = tex_load %33, %2, int(0) : uint16_t
+  %35 = cast %34 : float
+  %36 = splat %35 : float4
+  %37 = add %32, %36 : float4
+  %38 = load @t_int : tex<2d, int>
+  %39 = tex_load %38, %2, int(0) : int
+  %40 = cast %39 : float
+  %41 = splat %40 : float4
+  %42 = add %37, %41 : float4
+  %43 = load @comb : tex<2d, float4, combined>
+  %44 = tex_sample %43, %1 : float4
+  %45 = add %42, %44 : float4
+  %46 = tex_gather.green %43, %1 : float4
+  %47 = add %45, %46 : float4
+  %48 = tex_load %43, %2, int(1) : float4
+  %49 = add %47, %48 : float4
+  %50 = tex_size %43, int(0) : uint2
+  %51 = cast %50 : float2
+  %52 = swizzle.xyxy %51 : float4
+  %53 = add %49, %52 : float4
+  %54 = load @l1d00 : tex<1d, float4>
+  %55 = swizzle.x %2 : int
+  %56 = tex_load %54, %55, int(1) : float4
+  %57 = add %53, %56 : float4
+  %58 = tex_load.offset %54, %55, int(1), int(2) : float4
+  %59 = add %57, %58 : float4
+  %60 = tex_size %54 : uint
+  %61 = cast %60 : float
+  %62 = splat %61 : float4
+  %63 = add %59, %62 : float4
+  %64 = tex_size %54, uint(1) : uint
+  %65 = cast %64 : float
+  %66 = splat %65 : float4
+  %67 = add %63, %66 : float4
+  %68 = tex_levels %54 : uint
+  %69 = cast %68 : float
+  %70 = splat %69 : float4
+  %71 = add %67, %70 : float4
+  %72 = load @l1d10 : tex<1d, float4, array>
+  %73 = swizzle.xy %2 : int2
+  %74 = tex_load %72, %73, int(1) : float4
+  %75 = add %71, %74 : float4
+  %76 = tex_load.offset %72, %73, int(1), int(2) : float4
+  %77 = add %75, %76 : float4
+  %78 = tex_size %72 : uint2
+  %79 = cast %78 : float2
+  %80 = swizzle.xyxy %79 : float4
+  %81 = add %77, %80 : float4
+  %82 = tex_size %72, uint(1) : uint2
+  %83 = cast %82 : float2
+  %84 = swizzle.xyxy %83 : float4
+  %85 = add %81, %84 : float4
+  %86 = tex_levels %72 : uint
+  %87 = cast %86 : float
+  %88 = splat %87 : float4
+  %89 = add %85, %88 : float4
+  %90 = load @l2d00 : tex<2d, float4>
+  %91 = swizzle.xy %2 : int2
+  %92 = tex_load %90, %91, int(1) : float4
+  %93 = add %89, %92 : float4
+  %94 = tex_load.offset %90, %91, int(1), const<int2>{int(2), int(2)} : float4
+  %95 = add %93, %94 : float4
+  %96 = tex_size %90 : uint2
+  %97 = cast %96 : float2
+  %98 = swizzle.xyxy %97 : float4
+  %99 = add %95, %98 : float4
+  %100 = tex_size %90, uint(1) : uint2
+  %101 = cast %100 : float2
+  %102 = swizzle.xyxy %101 : float4
+  %103 = add %99, %102 : float4
+  %104 = tex_levels %90 : uint
+  %105 = cast %104 : float
+  %106 = splat %105 : float4
+  %107 = add %103, %106 : float4
+  %108 = load @l2d10 : tex<2d, float4, array>
+  %109 = swizzle.xyx %2 : int3
+  %110 = tex_load %108, %109, int(1) : float4
+  %111 = add %107, %110 : float4
+  %112 = tex_load.offset %108, %109, int(1), const<int2>{int(2), int(2)} : float4
+  %113 = add %111, %112 : float4
+  %114 = tex_size %108 : uint3
+  %115 = cast %114 : float3
+  %116 = swizzle.xyzx %115 : float4
+  %117 = add %113, %116 : float4
+  %118 = tex_size %108, uint(1) : uint3
+  %119 = cast %118 : float3
+  %120 = swizzle.xyzx %119 : float4
+  %121 = add %117, %120 : float4
+  %122 = tex_levels %108 : uint
+  %123 = cast %122 : float
+  %124 = splat %123 : float4
+  %125 = add %121, %124 : float4
+  %126 = load @l3d00 : tex<3d, float4>
+  %127 = swizzle.xyx %2 : int3
+  %128 = tex_load %126, %127, int(1) : float4
+  %129 = add %125, %128 : float4
+  %130 = tex_load.offset %126, %127, int(1), const<int3>{int(2), int(2), int(2)} : float4
+  %131 = add %129, %130 : float4
+  %132 = tex_size %126 : uint3
+  %133 = cast %132 : float3
+  %134 = swizzle.xyzx %133 : float4
+  %135 = add %131, %134 : float4
+  %136 = tex_size %126, uint(1) : uint3
+  %137 = cast %136 : float3
+  %138 = swizzle.xyzx %137 : float4
+  %139 = add %135, %138 : float4
+  %140 = tex_levels %126 : uint
+  %141 = cast %140 : float
+  %142 = splat %141 : float4
+  %143 = add %139, %142 : float4
+  %144 = load @l2d01 : tex<2d, float4, ms>
+  %145 = swizzle.xy %2 : int2
+  %146 = tex_load %144, %145, int(1) : float4
+  %147 = add %143, %146 : float4
+  %148 = tex_load.offset %144, %145, int(1), const<int2>{int(2), int(2)} : float4
+  %149 = add %147, %148 : float4
+  %150 = tex_size %144 : uint2
+  %151 = cast %150 : float2
+  %152 = swizzle.xyxy %151 : float4
+  %153 = add %149, %152 : float4
+  %154 = tex_samples %144 : uint
+  %155 = cast %154 : float
+  %156 = splat %155 : float4
+  %157 = add %153, %156 : float4
+  %158 = load @l2d11 : tex<2d, float4, array, ms>
+  %159 = swizzle.xyx %2 : int3
+  %160 = tex_load %158, %159, int(1) : float4
+  %161 = add %157, %160 : float4
+  %162 = tex_load.offset %158, %159, int(1), const<int2>{int(2), int(2)} : float4
+  %163 = add %161, %162 : float4
+  %164 = tex_size %158 : uint3
+  %165 = cast %164 : float3
+  %166 = swizzle.xyzx %165 : float4
+  %167 = add %163, %166 : float4
+  %168 = tex_samples %158 : uint
+  %169 = cast %168 : float
+  %170 = splat %169 : float4
+  %171 = add %167, %170 : float4
+  %172 = load @lcube00 : tex<cube, float4>
+  %173 = tex_size %172 : uint2
+  %174 = cast %173 : float2
+  %175 = swizzle.xyxy %174 : float4
+  %176 = add %171, %175 : float4
+  %177 = tex_size %172, uint(1) : uint2
+  %178 = cast %177 : float2
+  %179 = swizzle.xyxy %178 : float4
+  %180 = add %176, %179 : float4
+  %181 = tex_levels %172 : uint
+  %182 = cast %181 : float
+  %183 = splat %182 : float4
+  %184 = add %180, %183 : float4
+  %185 = load @lcube10 : tex<cube, float4, array>
+  %186 = tex_size %185 : uint3
+  %187 = cast %186 : float3
+  %188 = swizzle.xyzx %187 : float4
+  %189 = add %184, %188 : float4
+  %190 = tex_size %185, uint(1) : uint3
+  %191 = cast %190 : float3
+  %192 = swizzle.xyzx %191 : float4
+  %193 = add %189, %192 : float4
+  %194 = tex_levels %185 : uint
+  %195 = cast %194 : float
+  %196 = splat %195 : float4
+  %197 = add %193, %196 : float4
+  %198 = load @lbuffer00 : tex<buffer, float4>
+  %199 = swizzle.x %2 : int
+  %200 = tex_load %198, %199 : float4
+  %201 = add %197, %200 : float4
+  %202 = tex_size %198 : uint
+  %203 = cast %202 : float
+  %204 = splat %203 : float4
+  %205 = add %201, %204 : float4
+  store @color, %205
+  return
+}
+entry fragment "main" main

@@ -1,0 +1,155 @@
+// Arrays of resources, indexed by constants, by values and by values that differ between threads.
+input @ix: uint in input io(INDEX 0 loc 1 flat)
+input @uv: float2 in input io(TEXCOORD 0 loc 0)
+param @s: sampler in handle bind(descriptor 0 0)
+param @tex: tex<2d, float4>[8] in handle bind(descriptor 0 1)
+param @img: tex<2d, float4, rw, format rgba8>[8] in handle bind(descriptor 0 2)
+param @tbuf: tex<buffer, float4>[8] in handle bind(descriptor 0 3)
+param @ibuf: tex<buffer, float4, rw, format rgba8>[8] in handle bind(descriptor 0 4)
+param @sb: structured<float4, ro, std430>[8] in handle bind(descriptor 0 5)
+param @raw: bytes<rw>[8] in handle bind(descriptor 0 6)
+param @cb: cbuffer<float4, std140>[8] in handle bind(descriptor 0 7)
+param @ss: sampler[4] in handle bind(descriptor 0 8)
+param @t: tex<2d, float4> in handle bind(descriptor 0 9)
+output @color: float4 in output sys(SV_Target 0 loc 0)
+fn main() -> void {
+  %0 = load @ix : uint
+  %1 = load @uv : float2
+  %2 = load @s : sampler
+  %3 = nonuniform %0 : uint
+  %4 = add %3, uint(1) : uint
+  %5 = elem_ptr @tex, int(2) : ptr<handle, tex<2d, float4>>
+  %6 = load %5 : tex<2d, float4>
+  %7 = tex_sample %6, %2, %1 : float4
+  %8 = add zero<float4>, %7 : float4
+  %9 = elem_ptr @tex, %0 : ptr<handle, tex<2d, float4>>
+  %10 = load %9 : tex<2d, float4>
+  %11 = tex_sample %10, %2, %1 : float4
+  %12 = add %8, %11 : float4
+  %13 = elem_ptr @tex, %3 : ptr<handle, tex<2d, float4>>
+  %14 = load %13 : tex<2d, float4>
+  %15 = tex_sample %14, %2, %1 : float4
+  %16 = add %12, %15 : float4
+  %17 = elem_ptr @tex, %4 : ptr<handle, tex<2d, float4>>
+  %18 = load %17 : tex<2d, float4>
+  %19 = tex_sample %18, %2, %1 : float4
+  %20 = add %16, %19 : float4
+  %21 = elem_ptr @img, int(2) : ptr<handle, tex<2d, float4, rw, format rgba8>>
+  %22 = load %21 : tex<2d, float4, rw, format rgba8>
+  %23 = tex_load %22, zero<uint2> : float4
+  %24 = add %20, %23 : float4
+  %25 = elem_ptr @img, %0 : ptr<handle, tex<2d, float4, rw, format rgba8>>
+  %26 = load %25 : tex<2d, float4, rw, format rgba8>
+  %27 = tex_load %26, zero<uint2> : float4
+  %28 = add %24, %27 : float4
+  %29 = elem_ptr @img, %3 : ptr<handle, tex<2d, float4, rw, format rgba8>>
+  %30 = load %29 : tex<2d, float4, rw, format rgba8>
+  %31 = tex_load %30, zero<uint2> : float4
+  %32 = add %28, %31 : float4
+  %33 = elem_ptr @img, %4 : ptr<handle, tex<2d, float4, rw, format rgba8>>
+  %34 = load %33 : tex<2d, float4, rw, format rgba8>
+  %35 = tex_load %34, zero<uint2> : float4
+  %36 = add %32, %35 : float4
+  %37 = elem_ptr @tbuf, int(2) : ptr<handle, tex<buffer, float4>>
+  %38 = load %37 : tex<buffer, float4>
+  %39 = tex_load %38, uint(3) : float4
+  %40 = add %36, %39 : float4
+  %41 = elem_ptr @tbuf, %0 : ptr<handle, tex<buffer, float4>>
+  %42 = load %41 : tex<buffer, float4>
+  %43 = tex_load %42, uint(3) : float4
+  %44 = add %40, %43 : float4
+  %45 = elem_ptr @tbuf, %3 : ptr<handle, tex<buffer, float4>>
+  %46 = load %45 : tex<buffer, float4>
+  %47 = tex_load %46, uint(3) : float4
+  %48 = add %44, %47 : float4
+  %49 = elem_ptr @tbuf, %4 : ptr<handle, tex<buffer, float4>>
+  %50 = load %49 : tex<buffer, float4>
+  %51 = tex_load %50, uint(3) : float4
+  %52 = add %48, %51 : float4
+  %53 = elem_ptr @ibuf, int(2) : ptr<handle, tex<buffer, float4, rw, format rgba8>>
+  %54 = load %53 : tex<buffer, float4, rw, format rgba8>
+  %55 = tex_load %54, uint(3) : float4
+  %56 = add %52, %55 : float4
+  %57 = elem_ptr @ibuf, %0 : ptr<handle, tex<buffer, float4, rw, format rgba8>>
+  %58 = load %57 : tex<buffer, float4, rw, format rgba8>
+  %59 = tex_load %58, uint(3) : float4
+  %60 = add %56, %59 : float4
+  %61 = elem_ptr @ibuf, %3 : ptr<handle, tex<buffer, float4, rw, format rgba8>>
+  %62 = load %61 : tex<buffer, float4, rw, format rgba8>
+  %63 = tex_load %62, uint(3) : float4
+  %64 = add %60, %63 : float4
+  %65 = elem_ptr @ibuf, %4 : ptr<handle, tex<buffer, float4, rw, format rgba8>>
+  %66 = load %65 : tex<buffer, float4, rw, format rgba8>
+  %67 = tex_load %66, uint(3) : float4
+  %68 = add %64, %67 : float4
+  %69 = elem_ptr @sb, int(2) : ptr<handle, structured<float4, ro, std430>>
+  %70 = load %69 : structured<float4, ro, std430>
+  %71 = buf_ptr %70, uint(1) : ptr<storage, float4>
+  %72 = load %71 : float4
+  %73 = add %68, %72 : float4
+  %74 = elem_ptr @sb, %0 : ptr<handle, structured<float4, ro, std430>>
+  %75 = load %74 : structured<float4, ro, std430>
+  %76 = buf_ptr %75, uint(1) : ptr<storage, float4>
+  %77 = load %76 : float4
+  %78 = add %73, %77 : float4
+  %79 = elem_ptr @sb, %3 : ptr<handle, structured<float4, ro, std430>>
+  %80 = load %79 : structured<float4, ro, std430>
+  %81 = buf_ptr %80, uint(1) : ptr<storage, float4>
+  %82 = load %81 : float4
+  %83 = add %78, %82 : float4
+  %84 = elem_ptr @sb, %4 : ptr<handle, structured<float4, ro, std430>>
+  %85 = load %84 : structured<float4, ro, std430>
+  %86 = buf_ptr %85, uint(1) : ptr<storage, float4>
+  %87 = load %86 : float4
+  %88 = add %83, %87 : float4
+  %89 = elem_ptr @raw, int(2) : ptr<handle, bytes<rw>>
+  %90 = load %89 : bytes<rw>
+  %91 = byte_load.0 %90, uint(16) : float4
+  %92 = add %88, %91 : float4
+  %93 = elem_ptr @raw, %0 : ptr<handle, bytes<rw>>
+  %94 = load %93 : bytes<rw>
+  %95 = byte_load.0 %94, uint(16) : float4
+  %96 = add %92, %95 : float4
+  %97 = elem_ptr @raw, %3 : ptr<handle, bytes<rw>>
+  %98 = load %97 : bytes<rw>
+  %99 = byte_load.0 %98, uint(16) : float4
+  %100 = add %96, %99 : float4
+  %101 = elem_ptr @raw, %4 : ptr<handle, bytes<rw>>
+  %102 = load %101 : bytes<rw>
+  %103 = byte_load.0 %102, uint(16) : float4
+  %104 = add %100, %103 : float4
+  %105 = elem_ptr @cb, int(2) : ptr<handle, cbuffer<float4, std140>>
+  %106 = load %105 : cbuffer<float4, std140>
+  %107 = const_ptr %106 : ptr<uniform, float4>
+  %108 = load %107 : float4
+  %109 = add %104, %108 : float4
+  %110 = elem_ptr @cb, %0 : ptr<handle, cbuffer<float4, std140>>
+  %111 = load %110 : cbuffer<float4, std140>
+  %112 = const_ptr %111 : ptr<uniform, float4>
+  %113 = load %112 : float4
+  %114 = add %109, %113 : float4
+  %115 = elem_ptr @cb, %3 : ptr<handle, cbuffer<float4, std140>>
+  %116 = load %115 : cbuffer<float4, std140>
+  %117 = const_ptr %116 : ptr<uniform, float4>
+  %118 = load %117 : float4
+  %119 = add %114, %118 : float4
+  %120 = elem_ptr @cb, %4 : ptr<handle, cbuffer<float4, std140>>
+  %121 = load %120 : cbuffer<float4, std140>
+  %122 = const_ptr %121 : ptr<uniform, float4>
+  %123 = load %122 : float4
+  %124 = add %119, %123 : float4
+  %125 = load @t : tex<2d, float4>
+  %126 = elem_ptr @ss, %3 : ptr<handle, sampler>
+  %127 = load %126 : sampler
+  %128 = tex_sample %125, %127, %1 : float4
+  %129 = add %124, %128 : float4
+  %130 = elem_ptr @sb, %0 : ptr<handle, structured<float4, ro, std430>>
+  %131 = load %130 : structured<float4, ro, std430>
+  %132 = buf_len %131 : uint
+  %133 = cast %132 : float
+  %134 = splat %133 : float4
+  %135 = add %129, %134 : float4
+  store @color, %135
+  return
+}
+entry fragment "main" main

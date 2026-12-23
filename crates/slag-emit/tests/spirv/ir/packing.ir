@@ -1,0 +1,61 @@
+// Packing of small numbers.
+param @src: bytes<ro> in handle bind(descriptor 0 0)
+param @dst: bytes<rw> in handle bind(descriptor 0 1)
+fn main() -> void {
+  %0 = load @src : bytes<ro>
+  %1 = load @dst : bytes<rw>
+  %2 = byte_load.0 %0, uint(32) : float3
+  %3 = f32tof16 %2 : uint3
+  byte_store.0 %1, uint(64), %3
+  %4 = f16tof32 %3 : float3
+  byte_store.0 %1, uint(96), %4
+  %5 = byte_load.0 %0, uint(128) : float
+  %6 = f32tof16 %5 : uint
+  byte_store.0 %1, uint(160), %6
+  %7 = f16tof32 %6 : float
+  byte_store.0 %1, uint(192), %7
+  %8 = byte_load.0 %0, uint(224) : uint
+  %9 = byte_load.0 %0, uint(256) : float4
+  %10 = byte_load.0 %0, uint(288) : float2
+  %11 = pack.unorm4x8 %9 : uint
+  byte_store.0 %1, uint(320), %11
+  %12 = unpack.unorm4x8 %8 : float4
+  byte_store.0 %1, uint(352), %12
+  %13 = pack.snorm4x8 %9 : uint
+  byte_store.0 %1, uint(384), %13
+  %14 = unpack.snorm4x8 %8 : float4
+  byte_store.0 %1, uint(416), %14
+  %15 = pack.unorm2x16 %10 : uint
+  byte_store.0 %1, uint(448), %15
+  %16 = unpack.unorm2x16 %8 : float2
+  byte_store.0 %1, uint(480), %16
+  %17 = pack.snorm2x16 %10 : uint
+  byte_store.0 %1, uint(512), %17
+  %18 = unpack.snorm2x16 %8 : float2
+  byte_store.0 %1, uint(544), %18
+  %19 = pack.half2x16 %10 : uint
+  byte_store.0 %1, uint(576), %19
+  %20 = unpack.half2x16 %8 : float2
+  byte_store.0 %1, uint(608), %20
+  %21 = byte_load.0 %0, uint(640) : uint4
+  %22 = byte_load.0 %0, uint(672) : int4
+  %23 = byte_load.0 %0, uint(704) : int16_t4
+  %24 = pack.uint4x8 %21 : uint
+  byte_store.0 %1, uint(736), %24
+  %25 = pack.int4x8 %22 : uint
+  byte_store.0 %1, uint(768), %25
+  %26 = pack.int4x8 %23 : uint
+  byte_store.0 %1, uint(800), %26
+  %27 = pack.clamp_u8 %22 : uint
+  byte_store.0 %1, uint(832), %27
+  %28 = pack.clamp_s8 %23 : uint
+  byte_store.0 %1, uint(864), %28
+  %29 = unpack.uint4x8 %8 : uint4
+  byte_store.0 %1, uint(896), %29
+  %30 = unpack.int4x8 %8 : int4
+  byte_store.0 %1, uint(928), %30
+  %31 = unpack.int4x8 %8 : int16_t4
+  byte_store.0 %1, uint(960), %31
+  return
+}
+entry compute "main" main threads 8 1 1

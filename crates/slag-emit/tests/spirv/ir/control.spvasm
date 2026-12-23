@@ -1,0 +1,340 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 193
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability Int16
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID
+               OpExecutionMode %main LocalSize 8 8 1
+               OpSource Slang 1
+               OpName %put "put"
+               OpName %at "at"
+               OpName %value "value"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %out "out"
+               OpName %collatz "collatz"
+               OpName %n "n"
+               OpName %do_while "do_while"
+               OpName %n_0 "n"
+               OpName %do_while_plain "do_while_plain"
+               OpName %n_1 "n"
+               OpName %early "early"
+               OpName %n_2 "n"
+               OpName %forever "forever"
+               OpName %n_3 "n"
+               OpName %choose "choose"
+               OpName %n_4 "n"
+               OpName %nested "nested"
+               OpName %n_5 "n"
+               OpName %wide "wide"
+               OpName %n_6 "n"
+               OpName %main "main"
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %out Binding 0
+               OpDecorate %out DescriptorSet 0
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+       %void = OpTypeVoid
+       %uint = OpTypeInt 32 0
+         %13 = OpTypeFunction %void %uint %uint
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+        %out = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+         %25 = OpTypeFunction %uint %uint
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+       %bool = OpTypeBool
+     %uint_3 = OpConstant %uint 3
+     %uint_2 = OpConstant %uint 2
+    %uint_10 = OpConstant %uint 10
+     %uint_5 = OpConstant %uint 5
+         %93 = OpUndef %uint
+   %uint_100 = OpConstant %uint 100
+     %uint_7 = OpConstant %uint 7
+     %uint_4 = OpConstant %uint 4
+    %uint_20 = OpConstant %uint 20
+    %uint_99 = OpConstant %uint 99
+      %ulong = OpTypeInt 64 0
+       %long = OpTypeInt 64 1
+     %ushort = OpTypeInt 16 0
+      %short = OpTypeInt 16 1
+        %168 = OpTypeFunction %void
+      %v3int = OpTypeVector %int 3
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_6 = OpConstant %uint 6
+        %put = OpFunction %void None %13
+         %at = OpFunctionParameter %uint
+      %value = OpFunctionParameter %uint
+         %16 = OpLabel
+         %24 = OpAccessChain %_ptr_StorageBuffer_uint %out %int_0 %at
+               OpStore %24 %value
+               OpReturn
+               OpFunctionEnd
+    %collatz = OpFunction %uint None %25
+          %n = OpFunctionParameter %uint
+         %27 = OpLabel
+               OpBranch %29
+         %29 = OpLabel
+         %32 = OpPhi %uint %uint_0 %27 %50 %31
+         %33 = OpPhi %uint %n %27 %49 %31
+               OpLoopMerge %30 %31 DontUnroll
+               OpBranch %34
+         %34 = OpLabel
+         %37 = OpUGreaterThan %bool %33 %uint_1
+               OpSelectionMerge %38 None
+               OpBranchConditional %37 %39 %30
+         %39 = OpLabel
+         %40 = OpBitwiseAnd %uint %33 %uint_1
+         %41 = OpIEqual %bool %40 %uint_0
+               OpSelectionMerge %42 None
+               OpBranchConditional %41 %43 %44
+         %43 = OpLabel
+         %45 = OpShiftRightLogical %uint %33 %uint_1
+               OpBranch %42
+         %44 = OpLabel
+         %47 = OpIMul %uint %33 %uint_3
+         %48 = OpIAdd %uint %47 %uint_1
+               OpBranch %42
+         %42 = OpLabel
+         %49 = OpPhi %uint %45 %43 %48 %44
+               OpBranch %38
+         %38 = OpLabel
+               OpBranch %31
+         %31 = OpLabel
+         %50 = OpIAdd %uint %32 %uint_1
+               OpBranch %29
+         %30 = OpLabel
+               OpReturnValue %32
+               OpFunctionEnd
+   %do_while = OpFunction %uint None %25
+        %n_0 = OpFunctionParameter %uint
+         %52 = OpLabel
+               OpBranch %53
+         %53 = OpLabel
+         %56 = OpPhi %uint %uint_0 %52 %66 %55
+         %57 = OpPhi %uint %uint_0 %52 %65 %55
+               OpLoopMerge %54 %55 None
+               OpBranch %58
+         %58 = OpLabel
+               OpSelectionMerge %59 None
+               OpSwitch %uint_0 %60
+         %60 = OpLabel
+         %61 = OpUMod %uint %56 %uint_3
+         %62 = OpIEqual %bool %61 %uint_1
+               OpSelectionMerge %63 None
+               OpBranchConditional %62 %59 %63
+         %63 = OpLabel
+         %64 = OpIAdd %uint %57 %56
+               OpBranch %59
+         %59 = OpLabel
+         %65 = OpPhi %uint %57 %60 %64 %63
+         %66 = OpIAdd %uint %56 %uint_1
+         %67 = OpULessThan %bool %66 %n_0
+               OpSelectionMerge %68 None
+               OpBranchConditional %67 %68 %54
+         %68 = OpLabel
+               OpBranch %55
+         %55 = OpLabel
+               OpBranch %53
+         %54 = OpLabel
+               OpReturnValue %65
+               OpFunctionEnd
+%do_while_plain = OpFunction %uint None %25
+        %n_1 = OpFunctionParameter %uint
+         %70 = OpLabel
+               OpBranch %71
+         %71 = OpLabel
+         %74 = OpPhi %uint %uint_0 %70 %77 %73
+               OpLoopMerge %72 %73 Unroll
+               OpBranch %75
+         %75 = OpLabel
+         %77 = OpIAdd %uint %74 %uint_2
+         %78 = OpULessThan %bool %77 %n_1
+               OpSelectionMerge %79 Flatten
+               OpBranchConditional %78 %79 %72
+         %79 = OpLabel
+               OpBranch %73
+         %73 = OpLabel
+               OpBranch %71
+         %72 = OpLabel
+               OpReturnValue %77
+               OpFunctionEnd
+      %early = OpFunction %uint None %25
+        %n_2 = OpFunctionParameter %uint
+         %81 = OpLabel
+               OpBranch %82
+         %82 = OpLabel
+         %85 = OpPhi %uint %uint_0 %81 %93 %84
+               OpLoopMerge %83 %84 None
+               OpBranch %86
+         %86 = OpLabel
+         %88 = OpUGreaterThan %bool %n_2 %uint_10
+               OpSelectionMerge %89 None
+               OpBranchConditional %88 %90 %91
+         %90 = OpLabel
+               OpReturnValue %85
+         %91 = OpLabel
+               OpReturnValue %uint_5
+         %89 = OpLabel
+               OpUnreachable
+         %84 = OpLabel
+               OpBranch %82
+         %83 = OpLabel
+               OpUnreachable
+               OpFunctionEnd
+    %forever = OpFunction %uint None %25
+        %n_3 = OpFunctionParameter %uint
+         %95 = OpLabel
+               OpBranch %96
+         %96 = OpLabel
+         %99 = OpPhi %uint %n_3 %95 %106 %98
+               OpLoopMerge %97 %98 None
+               OpBranch %100
+        %100 = OpLabel
+        %102 = OpUGreaterThan %bool %99 %uint_100
+               OpSelectionMerge %103 DontFlatten
+               OpBranchConditional %102 %104 %103
+        %104 = OpLabel
+               OpReturnValue %99
+        %103 = OpLabel
+               OpBranch %98
+         %98 = OpLabel
+        %106 = OpIAdd %uint %99 %uint_7
+               OpBranch %96
+         %97 = OpLabel
+               OpUnreachable
+               OpFunctionEnd
+     %choose = OpFunction %uint None %25
+        %n_4 = OpFunctionParameter %uint
+        %108 = OpLabel
+               OpSelectionMerge %109 None
+               OpSwitch %n_4 %113 0 %110 1 %110 2 %111 3 %112
+        %110 = OpLabel
+               OpBranch %109
+        %111 = OpLabel
+        %115 = OpIEqual %bool %n_4 %uint_4
+               OpSelectionMerge %116 None
+               OpBranchConditional %115 %109 %116
+        %116 = OpLabel
+               OpBranch %109
+        %112 = OpLabel
+               OpReturnValue %uint_99
+        %113 = OpLabel
+               OpBranch %109
+        %109 = OpLabel
+        %119 = OpPhi %uint %uint_10 %110 %uint_3 %111 %uint_20 %116 %n_4 %113
+               OpSelectionMerge %120 None
+               OpSwitch %119 %120 10 %121
+        %121 = OpLabel
+        %122 = OpFunctionCall %void %put %uint_100 %119
+               OpBranch %120
+        %120 = OpLabel
+               OpReturnValue %119
+               OpFunctionEnd
+     %nested = OpFunction %uint None %25
+        %n_5 = OpFunctionParameter %uint
+        %124 = OpLabel
+               OpBranch %125
+        %125 = OpLabel
+        %128 = OpPhi %uint %uint_0 %124 %148 %127
+        %129 = OpPhi %uint %uint_0 %124 %137 %127
+               OpLoopMerge %126 %127 None
+               OpBranch %130
+        %130 = OpLabel
+        %131 = OpULessThan %bool %128 %n_5
+               OpSelectionMerge %132 None
+               OpBranchConditional %131 %132 %126
+        %132 = OpLabel
+               OpBranch %133
+        %133 = OpLabel
+        %136 = OpPhi %uint %uint_0 %132 %147 %135
+        %137 = OpPhi %uint %129 %132 %146 %135
+               OpLoopMerge %134 %135 None
+               OpBranch %138
+        %138 = OpLabel
+        %139 = OpULessThan %bool %136 %128
+               OpSelectionMerge %140 None
+               OpBranchConditional %139 %140 %134
+        %140 = OpLabel
+               OpSelectionMerge %141 None
+               OpSwitch %136 %143 1 %142
+        %142 = OpLabel
+               OpBranch %141
+        %143 = OpLabel
+               OpBranch %141
+        %141 = OpLabel
+        %144 = OpPhi %uint %uint_2 %142 %136 %143
+        %145 = OpIAdd %uint %137 %144
+        %146 = OpIMul %uint %145 %uint_3
+               OpBranch %135
+        %135 = OpLabel
+        %147 = OpIAdd %uint %136 %uint_1
+               OpBranch %133
+        %134 = OpLabel
+               OpBranch %127
+        %127 = OpLabel
+        %148 = OpIAdd %uint %128 %uint_1
+               OpBranch %125
+        %126 = OpLabel
+               OpReturnValue %129
+               OpFunctionEnd
+       %wide = OpFunction %uint None %25
+        %n_6 = OpFunctionParameter %uint
+        %150 = OpLabel
+        %152 = OpUConvert %ulong %n_6
+        %154 = OpBitcast %long %152
+               OpSelectionMerge %155 None
+               OpSwitch %154 %158 -1 %156 5000000000 %157
+        %156 = OpLabel
+               OpBranch %155
+        %157 = OpLabel
+               OpBranch %155
+        %158 = OpLabel
+               OpBranch %155
+        %155 = OpLabel
+        %159 = OpPhi %uint %uint_1 %156 %uint_2 %157 %uint_3 %158
+        %161 = OpUConvert %ushort %n_6
+        %163 = OpBitcast %short %161
+               OpSelectionMerge %164 None
+               OpSwitch %163 %166 -1 %165
+        %165 = OpLabel
+               OpBranch %164
+        %166 = OpLabel
+               OpBranch %164
+        %164 = OpLabel
+        %167 = OpPhi %uint %159 %165 %uint_3 %166
+               OpReturnValue %167
+               OpFunctionEnd
+       %main = OpFunction %void None %168
+        %169 = OpLabel
+        %174 = OpLoad %v3uint %gl_GlobalInvocationID
+        %175 = OpCompositeExtract %uint %174 0
+        %176 = OpFunctionCall %uint %collatz %175
+        %177 = OpFunctionCall %void %put %uint_0 %176
+        %178 = OpFunctionCall %uint %do_while %175
+        %179 = OpFunctionCall %void %put %uint_1 %178
+        %180 = OpFunctionCall %uint %do_while_plain %175
+        %181 = OpFunctionCall %void %put %uint_2 %180
+        %182 = OpFunctionCall %uint %early %175
+        %183 = OpFunctionCall %void %put %uint_3 %182
+        %184 = OpFunctionCall %uint %forever %175
+        %185 = OpFunctionCall %void %put %uint_4 %184
+        %186 = OpFunctionCall %uint %choose %175
+        %187 = OpFunctionCall %void %put %uint_5 %186
+        %188 = OpFunctionCall %uint %nested %175
+        %190 = OpFunctionCall %void %put %uint_6 %188
+        %191 = OpFunctionCall %uint %wide %175
+        %192 = OpFunctionCall %void %put %uint_7 %191
+               OpReturn
+               OpFunctionEnd

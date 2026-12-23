@@ -1,0 +1,346 @@
+// Every conversion between numbers.
+param @src: bytes<ro> in handle bind(descriptor 0 0)
+param @dst: bytes<rw> in handle bind(descriptor 0 1)
+fn main() -> void {
+  %0 = load @src : bytes<ro>
+  %1 = load @dst : bytes<rw>
+  %2 = byte_load.0 %0, uint(32) : uint
+  %3 = cast %2 : bool
+  %4 = cast %3 : bool
+  %5 = cast %4 : uint
+  byte_store.0 %1, uint(64), %5
+  %6 = cast %3 : half
+  byte_store.0 %1, uint(96), %6
+  %7 = cast %3 : float
+  byte_store.0 %1, uint(128), %7
+  %8 = cast %3 : double
+  byte_store.0 %1, uint(160), %8
+  %9 = cast %3 : int8_t
+  byte_store.0 %1, uint(192), %9
+  %10 = cast %3 : uint8_t
+  byte_store.0 %1, uint(224), %10
+  %11 = cast %3 : int16_t
+  byte_store.0 %1, uint(256), %11
+  %12 = cast %3 : uint16_t
+  byte_store.0 %1, uint(288), %12
+  %13 = cast %3 : int
+  byte_store.0 %1, uint(320), %13
+  %14 = cast %3 : uint
+  byte_store.0 %1, uint(352), %14
+  %15 = cast %3 : int64_t
+  byte_store.0 %1, uint(384), %15
+  %16 = cast %3 : uint64_t
+  byte_store.0 %1, uint(416), %16
+  %17 = byte_load.0 %0, uint(448) : half2
+  %18 = cast %17 : bool2
+  %19 = cast %18 : uint2
+  byte_store.0 %1, uint(480), %19
+  %20 = cast %17 : half2
+  byte_store.0 %1, uint(512), %20
+  %21 = cast %17 : float2
+  byte_store.0 %1, uint(544), %21
+  %22 = cast %17 : double2
+  byte_store.0 %1, uint(576), %22
+  %23 = cast %17 : int8_t2
+  byte_store.0 %1, uint(608), %23
+  %24 = cast %17 : uint8_t2
+  byte_store.0 %1, uint(640), %24
+  %25 = cast %17 : int16_t2
+  byte_store.0 %1, uint(672), %25
+  %26 = cast %17 : uint16_t2
+  byte_store.0 %1, uint(704), %26
+  %27 = cast %17 : int2
+  byte_store.0 %1, uint(736), %27
+  %28 = cast %17 : uint2
+  byte_store.0 %1, uint(768), %28
+  %29 = cast %17 : int64_t2
+  byte_store.0 %1, uint(800), %29
+  %30 = cast %17 : uint64_t2
+  byte_store.0 %1, uint(832), %30
+  %31 = byte_load.0 %0, uint(864) : float3
+  %32 = cast %31 : bool3
+  %33 = cast %32 : uint3
+  byte_store.0 %1, uint(896), %33
+  %34 = cast %31 : half3
+  byte_store.0 %1, uint(928), %34
+  %35 = cast %31 : float3
+  byte_store.0 %1, uint(960), %35
+  %36 = cast %31 : double3
+  byte_store.0 %1, uint(992), %36
+  %37 = cast %31 : int8_t3
+  byte_store.0 %1, uint(1024), %37
+  %38 = cast %31 : uint8_t3
+  byte_store.0 %1, uint(1056), %38
+  %39 = cast %31 : int16_t3
+  byte_store.0 %1, uint(1088), %39
+  %40 = cast %31 : uint16_t3
+  byte_store.0 %1, uint(1120), %40
+  %41 = cast %31 : int3
+  byte_store.0 %1, uint(1152), %41
+  %42 = cast %31 : uint3
+  byte_store.0 %1, uint(1184), %42
+  %43 = cast %31 : int64_t3
+  byte_store.0 %1, uint(1216), %43
+  %44 = cast %31 : uint64_t3
+  byte_store.0 %1, uint(1248), %44
+  %45 = byte_load.0 %0, uint(1280) : double4
+  %46 = cast %45 : bool4
+  %47 = cast %46 : uint4
+  byte_store.0 %1, uint(1312), %47
+  %48 = cast %45 : half4
+  byte_store.0 %1, uint(1344), %48
+  %49 = cast %45 : float4
+  byte_store.0 %1, uint(1376), %49
+  %50 = cast %45 : double4
+  byte_store.0 %1, uint(1408), %50
+  %51 = cast %45 : int8_t4
+  byte_store.0 %1, uint(1440), %51
+  %52 = cast %45 : uint8_t4
+  byte_store.0 %1, uint(1472), %52
+  %53 = cast %45 : int16_t4
+  byte_store.0 %1, uint(1504), %53
+  %54 = cast %45 : uint16_t4
+  byte_store.0 %1, uint(1536), %54
+  %55 = cast %45 : int4
+  byte_store.0 %1, uint(1568), %55
+  %56 = cast %45 : uint4
+  byte_store.0 %1, uint(1600), %56
+  %57 = cast %45 : int64_t4
+  byte_store.0 %1, uint(1632), %57
+  %58 = cast %45 : uint64_t4
+  byte_store.0 %1, uint(1664), %58
+  %59 = byte_load.0 %0, uint(1696) : int8_t
+  %60 = cast %59 : bool
+  %61 = cast %60 : uint
+  byte_store.0 %1, uint(1728), %61
+  %62 = cast %59 : half
+  byte_store.0 %1, uint(1760), %62
+  %63 = cast %59 : float
+  byte_store.0 %1, uint(1792), %63
+  %64 = cast %59 : double
+  byte_store.0 %1, uint(1824), %64
+  %65 = cast %59 : int8_t
+  byte_store.0 %1, uint(1856), %65
+  %66 = cast %59 : uint8_t
+  byte_store.0 %1, uint(1888), %66
+  %67 = cast %59 : int16_t
+  byte_store.0 %1, uint(1920), %67
+  %68 = cast %59 : uint16_t
+  byte_store.0 %1, uint(1952), %68
+  %69 = cast %59 : int
+  byte_store.0 %1, uint(1984), %69
+  %70 = cast %59 : uint
+  byte_store.0 %1, uint(2016), %70
+  %71 = cast %59 : int64_t
+  byte_store.0 %1, uint(2048), %71
+  %72 = cast %59 : uint64_t
+  byte_store.0 %1, uint(2080), %72
+  %73 = byte_load.0 %0, uint(2112) : uint8_t2
+  %74 = cast %73 : bool2
+  %75 = cast %74 : uint2
+  byte_store.0 %1, uint(2144), %75
+  %76 = cast %73 : half2
+  byte_store.0 %1, uint(2176), %76
+  %77 = cast %73 : float2
+  byte_store.0 %1, uint(2208), %77
+  %78 = cast %73 : double2
+  byte_store.0 %1, uint(2240), %78
+  %79 = cast %73 : int8_t2
+  byte_store.0 %1, uint(2272), %79
+  %80 = cast %73 : uint8_t2
+  byte_store.0 %1, uint(2304), %80
+  %81 = cast %73 : int16_t2
+  byte_store.0 %1, uint(2336), %81
+  %82 = cast %73 : uint16_t2
+  byte_store.0 %1, uint(2368), %82
+  %83 = cast %73 : int2
+  byte_store.0 %1, uint(2400), %83
+  %84 = cast %73 : uint2
+  byte_store.0 %1, uint(2432), %84
+  %85 = cast %73 : int64_t2
+  byte_store.0 %1, uint(2464), %85
+  %86 = cast %73 : uint64_t2
+  byte_store.0 %1, uint(2496), %86
+  %87 = byte_load.0 %0, uint(2528) : int16_t3
+  %88 = cast %87 : bool3
+  %89 = cast %88 : uint3
+  byte_store.0 %1, uint(2560), %89
+  %90 = cast %87 : half3
+  byte_store.0 %1, uint(2592), %90
+  %91 = cast %87 : float3
+  byte_store.0 %1, uint(2624), %91
+  %92 = cast %87 : double3
+  byte_store.0 %1, uint(2656), %92
+  %93 = cast %87 : int8_t3
+  byte_store.0 %1, uint(2688), %93
+  %94 = cast %87 : uint8_t3
+  byte_store.0 %1, uint(2720), %94
+  %95 = cast %87 : int16_t3
+  byte_store.0 %1, uint(2752), %95
+  %96 = cast %87 : uint16_t3
+  byte_store.0 %1, uint(2784), %96
+  %97 = cast %87 : int3
+  byte_store.0 %1, uint(2816), %97
+  %98 = cast %87 : uint3
+  byte_store.0 %1, uint(2848), %98
+  %99 = cast %87 : int64_t3
+  byte_store.0 %1, uint(2880), %99
+  %100 = cast %87 : uint64_t3
+  byte_store.0 %1, uint(2912), %100
+  %101 = byte_load.0 %0, uint(2944) : uint16_t4
+  %102 = cast %101 : bool4
+  %103 = cast %102 : uint4
+  byte_store.0 %1, uint(2976), %103
+  %104 = cast %101 : half4
+  byte_store.0 %1, uint(3008), %104
+  %105 = cast %101 : float4
+  byte_store.0 %1, uint(3040), %105
+  %106 = cast %101 : double4
+  byte_store.0 %1, uint(3072), %106
+  %107 = cast %101 : int8_t4
+  byte_store.0 %1, uint(3104), %107
+  %108 = cast %101 : uint8_t4
+  byte_store.0 %1, uint(3136), %108
+  %109 = cast %101 : int16_t4
+  byte_store.0 %1, uint(3168), %109
+  %110 = cast %101 : uint16_t4
+  byte_store.0 %1, uint(3200), %110
+  %111 = cast %101 : int4
+  byte_store.0 %1, uint(3232), %111
+  %112 = cast %101 : uint4
+  byte_store.0 %1, uint(3264), %112
+  %113 = cast %101 : int64_t4
+  byte_store.0 %1, uint(3296), %113
+  %114 = cast %101 : uint64_t4
+  byte_store.0 %1, uint(3328), %114
+  %115 = byte_load.0 %0, uint(3360) : int
+  %116 = cast %115 : bool
+  %117 = cast %116 : uint
+  byte_store.0 %1, uint(3392), %117
+  %118 = cast %115 : half
+  byte_store.0 %1, uint(3424), %118
+  %119 = cast %115 : float
+  byte_store.0 %1, uint(3456), %119
+  %120 = cast %115 : double
+  byte_store.0 %1, uint(3488), %120
+  %121 = cast %115 : int8_t
+  byte_store.0 %1, uint(3520), %121
+  %122 = cast %115 : uint8_t
+  byte_store.0 %1, uint(3552), %122
+  %123 = cast %115 : int16_t
+  byte_store.0 %1, uint(3584), %123
+  %124 = cast %115 : uint16_t
+  byte_store.0 %1, uint(3616), %124
+  %125 = cast %115 : int
+  byte_store.0 %1, uint(3648), %125
+  %126 = cast %115 : uint
+  byte_store.0 %1, uint(3680), %126
+  %127 = cast %115 : int64_t
+  byte_store.0 %1, uint(3712), %127
+  %128 = cast %115 : uint64_t
+  byte_store.0 %1, uint(3744), %128
+  %129 = byte_load.0 %0, uint(3776) : uint2
+  %130 = cast %129 : bool2
+  %131 = cast %130 : uint2
+  byte_store.0 %1, uint(3808), %131
+  %132 = cast %129 : half2
+  byte_store.0 %1, uint(3840), %132
+  %133 = cast %129 : float2
+  byte_store.0 %1, uint(3872), %133
+  %134 = cast %129 : double2
+  byte_store.0 %1, uint(3904), %134
+  %135 = cast %129 : int8_t2
+  byte_store.0 %1, uint(3936), %135
+  %136 = cast %129 : uint8_t2
+  byte_store.0 %1, uint(3968), %136
+  %137 = cast %129 : int16_t2
+  byte_store.0 %1, uint(4000), %137
+  %138 = cast %129 : uint16_t2
+  byte_store.0 %1, uint(4032), %138
+  %139 = cast %129 : int2
+  byte_store.0 %1, uint(4064), %139
+  %140 = cast %129 : uint2
+  byte_store.0 %1, uint(4096), %140
+  %141 = cast %129 : int64_t2
+  byte_store.0 %1, uint(4128), %141
+  %142 = cast %129 : uint64_t2
+  byte_store.0 %1, uint(4160), %142
+  %143 = byte_load.0 %0, uint(4192) : int64_t3
+  %144 = cast %143 : bool3
+  %145 = cast %144 : uint3
+  byte_store.0 %1, uint(4224), %145
+  %146 = cast %143 : half3
+  byte_store.0 %1, uint(4256), %146
+  %147 = cast %143 : float3
+  byte_store.0 %1, uint(4288), %147
+  %148 = cast %143 : double3
+  byte_store.0 %1, uint(4320), %148
+  %149 = cast %143 : int8_t3
+  byte_store.0 %1, uint(4352), %149
+  %150 = cast %143 : uint8_t3
+  byte_store.0 %1, uint(4384), %150
+  %151 = cast %143 : int16_t3
+  byte_store.0 %1, uint(4416), %151
+  %152 = cast %143 : uint16_t3
+  byte_store.0 %1, uint(4448), %152
+  %153 = cast %143 : int3
+  byte_store.0 %1, uint(4480), %153
+  %154 = cast %143 : uint3
+  byte_store.0 %1, uint(4512), %154
+  %155 = cast %143 : int64_t3
+  byte_store.0 %1, uint(4544), %155
+  %156 = cast %143 : uint64_t3
+  byte_store.0 %1, uint(4576), %156
+  %157 = byte_load.0 %0, uint(4608) : uint64_t4
+  %158 = cast %157 : bool4
+  %159 = cast %158 : uint4
+  byte_store.0 %1, uint(4640), %159
+  %160 = cast %157 : half4
+  byte_store.0 %1, uint(4672), %160
+  %161 = cast %157 : float4
+  byte_store.0 %1, uint(4704), %161
+  %162 = cast %157 : double4
+  byte_store.0 %1, uint(4736), %162
+  %163 = cast %157 : int8_t4
+  byte_store.0 %1, uint(4768), %163
+  %164 = cast %157 : uint8_t4
+  byte_store.0 %1, uint(4800), %164
+  %165 = cast %157 : int16_t4
+  byte_store.0 %1, uint(4832), %165
+  %166 = cast %157 : uint16_t4
+  byte_store.0 %1, uint(4864), %166
+  %167 = cast %157 : int4
+  byte_store.0 %1, uint(4896), %167
+  %168 = cast %157 : uint4
+  byte_store.0 %1, uint(4928), %168
+  %169 = cast %157 : int64_t4
+  byte_store.0 %1, uint(4960), %169
+  %170 = cast %157 : uint64_t4
+  byte_store.0 %1, uint(4992), %170
+  %171 = byte_load.0 %0, uint(5024) : float
+  %172 = bitcast %171 : uint
+  byte_store.0 %1, uint(5056), %172
+  %173 = byte_load.0 %0, uint(5088) : uint2
+  %174 = bitcast %173 : double
+  byte_store.0 %1, uint(5120), %174
+  %175 = byte_load.0 %0, uint(5152) : double
+  %176 = bitcast %175 : int2
+  byte_store.0 %1, uint(5184), %176
+  %177 = byte_load.0 %0, uint(5216) : half2
+  %178 = bitcast %177 : uint
+  byte_store.0 %1, uint(5248), %178
+  %179 = byte_load.0 %0, uint(5280) : int64_t
+  %180 = bitcast %179 : uint16_t4
+  byte_store.0 %1, uint(5312), %180
+  %181 = byte_load.0 %0, uint(5344) : float3
+  %182 = bitcast %181 : int3
+  byte_store.0 %1, uint(5376), %182
+  %183 = byte_load.0 %0, uint(5408) : uint
+  %184 = bitcast %183 : uint
+  byte_store.0 %1, uint(5440), %184
+  %185 = byte_load.0 %0, uint(5472) : half4
+  %186 = bitcast %185 : float2
+  byte_store.0 %1, uint(5504), %186
+  return
+}
+entry compute "main" main threads 8 1 1

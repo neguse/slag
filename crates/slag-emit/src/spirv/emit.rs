@@ -1,0 +1,776 @@
+//! Writes a module of target IR as SPIR-V.
+
+use super::func;
+use super::grammar::kind;
+use super::module::{Lacking, Writer};
+use super::names::{
+    capability, decoration, execution_mode, execution_model, op, scope, storage_class,
+};
+use super::read;
+use super::texture::atomic_format;
+use super::types::{Content, Marked};
+use slag_base::*;
+use slag_ir::*;
+
+/// What the host asks for besides the platform.
+#[derive(Clone, Copy, Default)]
+pub struct Options<'a> {
+    /// The texts of the shader. When they are given, the module says from which line each instruction comes.
+    pub debug: Option<&'a Sources>,
+}
+
+/// How a global appears in the module.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Slot {
+    /// A variable with the content of the global.
+    Variable { id: u32, class: u32 },
+    /// A constant. It has no address.
+    Constant(u32),
+    /// The components of the global are elements of an array, beginning with the one with the number `first`.
+    Spread { id: u32, class: u32, first: u32 },
+    /// A variable of another type, whose first components are converted by each load.
+    Convert { id: u32, ty: Type },
+    /// What the hardware counts from another start: the difference of two variables.
+    Difference { id: u32, start: u32, ty: Type },
+    /// The low two bits of a variable.
+    LowBits { id: u32, ty: Type },
+}
+
+/// A second variable for the memory or the counter of a buffer.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum View {
+    /// The hidden counter of a structured buffer.
+    Counter,
+    /// A raw buffer as an array of another scalar than `uint`.
+    Elements(Scalar),
+}
+
+/// What the functions of the module need, found before any of them is written.
+#[derive(Clone, Default)]
+pub struct FuncInfo {
+    pub id: u32,
+    /// The stages of the entry points that reach the function, as bits.
+    pub stages: u32,
+    globals: Set<GlobalId>,
+    calls: List<FuncId>,
+    /// Computes differences between neighbouring threads.
+    crosses: Option<Loc>,
+    /// The variables that the written function refers to, with their storage classes.
+    pub variables: List<(u32, u32)>,
+}
+
+pub struct Emitter<'a> {
+    pub m: &'a Module<Target>,
+    pub names: &'a Names,
+    pub options: &'a Options<'a>,
+    pub diags: &'a mut Diags,
+    pub w: Writer,
+    /// The place of the instruction that is being written.
+    pub loc: Loc,
+    pub depth: u32,
+    pub types: Map<Type, u32>,
+    pub marked: Map<Marked, u32>,
+    pub open_structs: List<StructId>,
+    /// Pointer types that are used before their target is complete: the id, the target and the stride.
+    pub waiting: List<(u32, TypeId, u32)>,
+    pub constants: Map<ConstId, u32>,
+    pub funcs: Table<FuncId, FuncInfo>,
+    pub slots: Map<GlobalId, Slot>,
+    pub built_ins: Map<(u32, u32, u32), u32>,
+    views: Map<(GlobalId, View), u32>,
+    bound_types: Map<GlobalId, u32>,
+    /// Variables for constants that are indexed by a value.
+    tables: Map<u32, u32>,
+    /// Storage images without a format that atomic instructions use.
+    atomic_images: Set<GlobalId>,
+    pub coherent: Set<u32>,
+    reported: Set<Text>,
+    failed: bool,
+}
+
+/// Writes a module with the given entry points.
+///
+/// The version of the platform is a limit. The module gets the lowest version that has everything it uses.
+/// Reports what cannot be expressed and gives nothing then.
+pub fn emit(
+    module: &Module<Target>,
+    platform: &Platform,
+    entries: &[EntryId],
+    options: &Options,
+    names: &Names,
+    diags: &mut Diags,
+) -> Option<List<u32>> {
+    let mut e = Emitter {
+        m: module,
+        names,
+        options,
+        diags,
+        w: Writer::new(platform.version),
+        loc: Loc::NONE,
+        depth: 0,
+        types: Map::new(),
+        marked: Map::new(),
+        open_structs: List::new(),
+        waiting: List::new(),
+        constants: Map::new(),
+        funcs: Table::new(),
+        slots: Map::new(),
+        built_ins: Map::new(),
+        views: Map::new(),
+        bound_types: Map::new(),
+        tables: Map::new(),
+        atomic_images: Set::new(),
+        coherent: Set::new(),
+        reported: Set::new(),
+        failed: false,
+    };
+    e.w.put(|s| &mut s.strings, op::Source, &[SLANG, 1]);
+    e.survey(entries);
+    for (f, _) in module.funcs.iter() {
+        if e.funcs[f].stages != 0 && !e.failed {
+            func::function(&mut e, f);
+        }
+    }
+    for &entry in entries {
+        if !e.failed {
+            e.entry(entry);
+        }
+    }
+    if e.w.overflow {
+        e.unsupported("an instruction with more than 65535 words in SPIR-V");
+    }
+    if e.failed {
+        return None;
+    }
+    let addresses =
+        e.w.has_capability(capability::PhysicalStorageBufferAddresses);
+    let addressing = if addresses { ADDRESSES } else { LOGICAL };
+    Some(e.w.finish(addressing, GLSL450))
+}
+
+/// The number of the language in `OpSource`.
+const SLANG: u32 = 11;
+const LOGICAL: u32 = 0;
+const ADDRESSES: u32 = 5348;
+const GLSL450: u32 = 1;
+
+impl<'a> Emitter<'a> {
+    // Messages.
+
+    fn span(&self) -> Span {
+        Span::at(self.loc, 1)
+    }
+    pub fn report(&mut self, d: Diag) {
+        self.failed = true;
+        if self.reported.insert(d.message.clone()) {
+            self.diags.push(d);
+        }
+    }
+    pub fn unsupported(&mut self, what: impl core::fmt::Display) {
+        self.report(Diag::unsupported(self.span(), what));
+    }
+    /// The module breaks a promise of [`slag_ir::target`]. Gives an id that nobody will see.
+    pub fn internal(&mut self, what: Text) -> u32 {
+        // Values are missing after an error, and only the error itself helps the user.
+        if self.failed {
+            return 0;
+        }
+        let d = Diag::new(Severity::Error, Code::INTERNAL, self.span(), what);
+        self.report(d);
+        0
+    }
+    /// Something needs a later version than the target allows.
+    pub fn lacking(&mut self, what: &str, needs: Lacking) {
+        let ((major, minor), (m, n)) = (needs.0, self.w.ceiling());
+        let d = Diag::error(
+            41013,
+            self.span(),
+            text!("{what} needs SPIR-V {major}.{minor}, but the target allows only {m}.{n}"),
+        )
+        .help(text!(
+            "compile for the profile `spirv_{major}_{minor}` or a later one"
+        ));
+        self.report(d);
+    }
+    /// Raises the version. Tells whether the target allows it.
+    pub fn need(&mut self, version: (u8, u8), what: &str) -> bool {
+        let r = self.w.need(version);
+        if let Err(l) = r {
+            self.lacking(what, l);
+        }
+        r.is_ok()
+    }
+    pub fn capability(&mut self, c: u32) {
+        if let Err(l) = self.w.capability(c) {
+            let name = read::enum_row(kind::Capability, c).map_or("", |r| r.name);
+            self.lacking(&text!("the capability {name}"), l);
+        }
+    }
+
+    // What is needed.
+
+    /// Finds the functions, the globals and the stages that belong together.
+    fn survey(&mut self, entries: &[EntryId]) {
+        let m = self.m;
+        for (_, f) in m.funcs.iter() {
+            let mut info = FuncInfo::default();
+            let b = &f.body;
+            let mut handles: Map<ValueId, GlobalId> = Map::new();
+            for &i in b.order.as_slice() {
+                let inst = &b.insts[i];
+                for a in b.args(i) {
+                    if let Some(Const::Global(g)) = a.as_const().map(|c| m.consts.get(c)) {
+                        info.globals.insert(*g);
+                        if let Some(v) = inst.results.first() {
+                            handles.insert(v, *g);
+                        }
+                    }
+                }
+                // A handle and the pointer it was loaded from lead back to the global.
+                let from = b.args(i).first().and_then(|a| a.as_value());
+                if let (Some(&g), Some(v)) =
+                    (from.and_then(|v| handles.get(&v)), inst.results.first())
+                    && matches!(inst.op, Op::Load | Op::ElemPtr)
+                {
+                    handles.insert(v, g);
+                }
+                match inst.op {
+                    Op::Call => info.calls.push(FuncId(inst.data)),
+                    Op::TexAtomic => {
+                        if let Some(&g) = from.and_then(|v| handles.get(&v)) {
+                            self.atomic_images.insert(g);
+                        }
+                    }
+                    Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexLod => {
+                        info.crosses.get_or_insert(inst.loc);
+                    }
+                    Op::TexSample => {
+                        let level = Sample::from_bits(inst.data).level;
+                        if matches!(level, Level::Implicit | Level::Bias) {
+                            info.crosses.get_or_insert(inst.loc);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            self.funcs.push(info);
+        }
+        for &e in entries {
+            let e = &m.entries[e];
+            for f in self.reached(e.func) {
+                self.funcs[f].stages |= 1 << e.stage as u32;
+            }
+        }
+        for f in m.funcs.ids() {
+            if self.funcs[f].stages != 0 {
+                self.funcs[f].id = self.w.id();
+            }
+        }
+        for &e in entries {
+            let called = |f: FuncId| self.funcs.iter().any(|(_, i)| i.calls.contains(&f));
+            let e = &m.entries[e];
+            if called(e.func) {
+                let name = self.names.get(e.name);
+                self.internal(text!("the entry point '{name}' is also called"));
+            }
+        }
+    }
+    /// The function and all that it calls, directly or not.
+    fn reached(&self, f: FuncId) -> List<FuncId> {
+        let mut seen = Set::new();
+        seen.insert(f);
+        let mut out = List::from([f]);
+        let mut at = 0;
+        while at < out.len() {
+            for &c in &self.funcs[out[at]].calls {
+                if seen.insert(c) {
+                    out.push(c);
+                }
+            }
+            at += 1;
+        }
+        out
+    }
+
+    // Entry points.
+
+    fn entry(&mut self, id: EntryId) {
+        let e = &self.m.entries[id];
+        self.loc = self.m.funcs[e.func].span.start;
+        let reached = self.reached(e.func);
+        let func = self.funcs[e.func].id;
+        let Some(model) = self.model(e.stage) else {
+            self.unsupported(format_args!("{} shaders in SPIR-V", e.stage.name()));
+            return;
+        };
+        self.modes(e, func, &reached);
+        let mut words = List::from([model, func]);
+        super::asm::push_string(&mut words, self.names.get(e.name));
+        // Up to version 1.3 the interface holds only what stages exchange, later it holds every variable.
+        let all = self.w.version() >= (1, 4);
+        let mut variables: List<u32> = List::new();
+        for f in &reached {
+            for &(id, class) in &self.funcs[*f].variables {
+                if all || class == storage_class::Input || class == storage_class::Output {
+                    variables.push(id);
+                }
+            }
+        }
+        variables.sort_unstable();
+        variables.dedup();
+        words.extend_from_slice(&variables);
+        self.w.put(|s| &mut s.entries, op::EntryPoint, &words);
+    }
+    fn model(&mut self, stage: Stage) -> Option<u32> {
+        Some(match stage {
+            Stage::Vertex => execution_model::Vertex,
+            Stage::Fragment => execution_model::Fragment,
+            Stage::Compute => execution_model::GLCompute,
+            _ => return None,
+        })
+    }
+    fn mode(&mut self, func: u32, mode: u32, words: &[u32]) {
+        let mut all = List::from([func, mode]);
+        all.extend_from_slice(words);
+        self.w.put(|s| &mut s.modes, op::ExecutionMode, &all);
+    }
+    fn modes(&mut self, e: &EntryPoint, func: u32, reached: &[FuncId]) {
+        use execution_mode::*;
+        if e.stage == Stage::Fragment {
+            self.mode(func, OriginUpperLeft, &[]);
+            if e.early_depth {
+                self.mode(func, EarlyFragmentTests, &[]);
+            }
+            for s in self.outputs(reached) {
+                match s {
+                    System::Depth => self.mode(func, DepthReplacing, &[]),
+                    System::DepthGreaterEqual => {
+                        self.mode(func, DepthReplacing, &[]);
+                        self.mode(func, DepthGreater, &[]);
+                    }
+                    System::DepthLessEqual => {
+                        self.mode(func, DepthReplacing, &[]);
+                        self.mode(func, DepthLess, &[]);
+                    }
+                    System::StencilRef => self.mode(func, StencilRefReplacingEXT, &[]),
+                    _ => {}
+                }
+            }
+            if self.is_ordered(reached) {
+                self.capability(capability::FragmentShaderPixelInterlockEXT);
+                self.mode(func, PixelInterlockOrderedEXT, &[]);
+            }
+        }
+        if e.stage == Stage::Compute {
+            let [x, y, z] = e.threads;
+            self.mode(func, LocalSize, &[x.max(1), y.max(1), z.max(1)]);
+        }
+        let crosses = reached.iter().find_map(|&f| self.funcs[f].crosses);
+        let Some(loc) = crosses.filter(|_| e.stage != Stage::Fragment) else {
+            return;
+        };
+        self.loc = loc;
+        let threads = e.threads.iter().fold(1u32, |a, &n| a.wrapping_mul(n));
+        if e.stage != Stage::Compute || !threads.is_multiple_of(4) {
+            let d = Diag::error(
+                36107,
+                self.span(),
+                text!(
+                    "entrypoint '{}' uses features that are not available in '{}' stage for 'spirv' compilation target.",
+                    self.names.get(e.name),
+                    e.stage.name()
+                ),
+            )
+            .here("this needs the difference to neighbouring threads")
+            .help(if e.stage == Stage::Compute {
+                "make the number of threads in a group a multiple of 4"
+            } else {
+                "name the mip level, for example with SampleLevel"
+            });
+            self.report(d);
+            return;
+        }
+        self.capability(capability::ComputeDerivativeGroupLinearKHR);
+        self.mode(func, DerivativeGroupLinearKHR, &[]);
+    }
+    /// The values for the hardware that the functions write.
+    fn outputs(&self, reached: &[FuncId]) -> List<System> {
+        let mut out = List::new();
+        for f in reached {
+            for g in self.funcs[*f].globals.iter() {
+                let g = &self.m.globals[*g];
+                if let (GlobalKind::Output, Some(s)) = (g.kind, g.io.and_then(|io| io.system))
+                    && !out.contains(&s)
+                {
+                    out.push(s);
+                }
+            }
+        }
+        out
+    }
+    /// Whether the functions use a resource whose accesses follow the order of the primitives.
+    fn is_ordered(&self, reached: &[FuncId]) -> bool {
+        reached.iter().any(|&f| {
+            self.funcs[f].globals.iter().any(|&g| {
+                let (t, _) = self.resource(self.m.globals[g].ty);
+                matches!(
+                    t,
+                    Type::Texture(Texture {
+                        access: Access::Ordered,
+                        ..
+                    }) | Type::StructuredBuffer {
+                        access: Access::Ordered,
+                        ..
+                    } | Type::ByteBuffer {
+                        access: Access::Ordered
+                    }
+                )
+            })
+        })
+    }
+    /// Whether the function has to bracket its code because of ordered resources. Only entry points do.
+    pub fn needs_interlock(&self, f: FuncId) -> bool {
+        self.m
+            .entries
+            .iter()
+            .any(|(_, e)| e.func == f && e.stage == Stage::Fragment)
+            && self.is_ordered(&self.reached(f))
+    }
+
+    // Globals.
+
+    /// What a global binds, and the lengths of the arrays around it, the outermost first. 0 stands for an unknown length.
+    pub fn resource(&self, t: TypeId) -> (Type, List<u32>) {
+        let mut lengths = List::new();
+        let mut t = self.m.ty(t);
+        loop {
+            t = match t {
+                Type::Array { elem, len, .. } => {
+                    lengths.push(len);
+                    self.m.ty(elem)
+                }
+                Type::RuntimeArray { elem, .. } => {
+                    lengths.push(0);
+                    self.m.ty(elem)
+                }
+                t => return (t, lengths),
+            }
+        }
+    }
+    /// The global in the module. Its variable is declared when it is first asked for.
+    pub fn slot(&mut self, id: GlobalId, stages: u32) -> Slot {
+        if let Some(s) = self.slots.get(&id) {
+            return *s;
+        }
+        let g = &self.m.globals[id];
+        let loc = self.loc;
+        if !g.span.is_none() {
+            self.loc = g.span.start;
+        }
+        let slot = match g.kind {
+            GlobalKind::Param => self.param(id),
+            GlobalKind::Static => self.variable(g, storage_class::Private),
+            GlobalKind::Shared => self.variable(g, storage_class::Workgroup),
+            GlobalKind::Const => match g.init {
+                Some(c) => Slot::Constant(self.constant(c)),
+                None => Slot::Constant(self.internal(text!("a constant has no value"))),
+            },
+            GlobalKind::Specialization(n) => Slot::Constant(self.specialization(g, n)),
+            GlobalKind::Input | GlobalKind::Output => self.varying(id, stages),
+        };
+        self.loc = loc;
+        self.slots.insert(id, slot);
+        slot
+    }
+    fn variable(&mut self, g: &Global, class: u32) -> Slot {
+        let ty = self.type_id(g.ty);
+        let init = g.init.map(|c| {
+            let zero = matches!(self.m.consts.get(c), Const::Zero(_));
+            if class == storage_class::Workgroup && !zero {
+                self.unsupported("groupshared variables with a value other than zero in SPIR-V");
+            }
+            self.constant(c)
+        });
+        Slot::Variable {
+            id: self.new_variable(class, ty, init, self.names.get(g.name)),
+            class,
+        }
+    }
+    pub fn new_variable(&mut self, class: u32, ty: u32, init: Option<u32>, name: &str) -> u32 {
+        let ptr = Some(self.pointer(class, ty));
+        let id = match init {
+            Some(c) => self.w.declare_new(op::Variable, ptr, &[class, c]),
+            None => self.w.declare_new(op::Variable, ptr, &[class]),
+        };
+        self.w.name(id, name);
+        id
+    }
+    /// A variable that holds a constant.
+    pub fn constant_variable(&mut self, c: u32, ty: u32) -> u32 {
+        if let Some(&id) = self.tables.get(&c) {
+            return id;
+        }
+        let id = self.new_variable(storage_class::Private, ty, Some(c), "");
+        self.tables.insert(c, id);
+        id
+    }
+    fn specialization(&mut self, g: &Global, number: u32) -> u32 {
+        let ty = Some(self.type_id(g.ty));
+        let bits = match g.init.map(|c| self.m.consts.get(c)) {
+            Some(Const::Scalar(_, bits)) => *bits,
+            None | Some(Const::Zero(_)) => 0,
+            _ => return self.internal(text!("a specialization constant is not a scalar")),
+        };
+        let id = match self.m.ty(g.ty) {
+            Type::Scalar(Scalar::Bool) if bits != 0 => {
+                self.w.declare_new(op::SpecConstantTrue, ty, &[])
+            }
+            Type::Scalar(Scalar::Bool) => self.w.declare_new(op::SpecConstantFalse, ty, &[]),
+            Type::Scalar(s) => {
+                let words = [bits as u32, (bits >> 32) as u32];
+                let len = if s.bits() == 64 { 2 } else { 1 };
+                self.w.declare_new(op::SpecConstant, ty, &words[..len])
+            }
+            _ => return self.internal(text!("a specialization constant is not a scalar")),
+        };
+        self.w.decorate(id, decoration::SpecId, &[number]);
+        self.w.name(id, self.names.get(g.name));
+        id
+    }
+    /// The class of storage buffers and the mark of their structs.
+    fn storage(&mut self) -> (u32, Content) {
+        if self.w.need((1, 3)).is_ok() {
+            (storage_class::StorageBuffer, Content::Whole)
+        } else {
+            (storage_class::Uniform, Content::OldStorage)
+        }
+    }
+    fn param(&mut self, id: GlobalId) -> Slot {
+        let g = &self.m.globals[id];
+        let (t, lengths) = self.resource(g.ty);
+        let pushed = |b: &Binding| b.class == BindClass::PushConstant;
+        let (class, ty) = match t {
+            Type::Texture(t) => {
+                let format = self.atomic_format_of(id, &t);
+                (
+                    storage_class::UniformConstant,
+                    self.texture_type(&t, format),
+                )
+            }
+            Type::Sampler { .. } => (storage_class::UniformConstant, self.ty(t)),
+            Type::StructuredBuffer {
+                elem,
+                rules,
+                access,
+            } => {
+                let (class, block) = self.storage();
+                let stride = self.stride(elem, rules);
+                self.small_storage(elem, class, block);
+                let elem = self.type_id(elem);
+                let content = self.array(elem, 0, stride);
+                (class, self.wrapper(content, block, buffer_name(access)))
+            }
+            Type::ByteBuffer { access } => {
+                let (class, block) = self.storage();
+                let uint = self.scalar(Scalar::U32);
+                let content = self.array(uint, 0, 4);
+                (class, self.wrapper(content, block, buffer_name(access)))
+            }
+            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                let class = if g.bindings.iter().any(pushed) || g.space == Space::Push {
+                    storage_class::PushConstant
+                } else {
+                    storage_class::Uniform
+                };
+                self.small_storage(elem, class, Content::Whole);
+                let ty = match self.m.ty(elem) {
+                    Type::Struct(s) => self.struct_type(s, Content::Whole),
+                    t => {
+                        let content = self.ty(t);
+                        self.wrapper(content, Content::Whole, "ConstantBuffer")
+                    }
+                };
+                (class, ty)
+            }
+            Type::AccelerationStructure => {
+                self.unsupported("ray tracing in SPIR-V");
+                return Slot::Constant(0);
+            }
+            _ => {
+                let name = self.names.get(g.name);
+                let id = self.internal(text!("the parameter '{name}' is not a resource"));
+                return Slot::Constant(id);
+            }
+        };
+        self.bound_types.insert(id, ty);
+        let id = self.bound_variable(g, class, ty, &lengths, 0, self.names.get(g.name));
+        let access = match t {
+            Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => Some(access),
+            Type::Texture(t) if t.is_storage() => Some(t.access),
+            _ => None,
+        };
+        match access {
+            Some(Access::Read) => self.w.decorate(id, decoration::NonWritable, &[]),
+            Some(Access::Write) => self.w.decorate(id, decoration::NonReadable, &[]),
+            _ => {}
+        }
+        Slot::Variable { id, class }
+    }
+    /// The type of one element of what a global binds. The global has a slot already.
+    pub fn bound_type(&self, id: GlobalId) -> u32 {
+        self.bound_types.get(&id).copied().unwrap_or(0)
+    }
+    /// The format that an image gets because of its atomic instructions, when the source does not name one.
+    fn atomic_format_of(&self, id: GlobalId, t: &Texture) -> Option<u32> {
+        if !self.atomic_images.contains(&id) || t.format != Format::UNKNOWN {
+            return None;
+        }
+        self.m.ty(t.elem).scalar().and_then(atomic_format)
+    }
+    /// Whether the module names a format for the image although the source does not.
+    pub fn has_atomic_format(&self, g: GlobalId) -> bool {
+        match self.resource(self.m.globals[g].ty).0 {
+            Type::Texture(t) => self.atomic_format_of(g, &t).is_some(),
+            _ => false,
+        }
+    }
+    /// Declares the variable of a resource, or of an array of them, with the binding of the given number.
+    fn bound_variable(
+        &mut self,
+        g: &Global,
+        class: u32,
+        mut ty: u32,
+        lengths: &[u32],
+        number: usize,
+        name: &str,
+    ) -> u32 {
+        for &len in lengths.iter().rev() {
+            if len == 0 {
+                self.capability(capability::RuntimeDescriptorArray);
+            }
+            ty = self.array(ty, len, 0);
+        }
+        let id = self.new_variable(class, ty, None, name);
+        if class == storage_class::PushConstant {
+            return id;
+        }
+        let mut found = g
+            .bindings
+            .iter()
+            .filter(|b| b.class == BindClass::Descriptor);
+        // A counter without a binding of its own has the number after that of its buffer.
+        let binding = match (found.clone().nth(number), found.next()) {
+            (Some(b), _) => *b,
+            (None, Some(b)) => Binding {
+                index: b.index + number as u32,
+                ..*b
+            },
+            _ => {
+                self.internal(text!("the parameter '{name}' has no binding"));
+                return id;
+            }
+        };
+        self.w.decorate(id, decoration::Binding, &[binding.index]);
+        self.w
+            .decorate(id, decoration::DescriptorSet, &[binding.set]);
+        id
+    }
+    /// The variable of another view of a buffer, with its storage class.
+    pub fn view(&mut self, id: GlobalId, view: View) -> (u32, u32) {
+        let (class, block) = self.storage();
+        if let Some(&id) = self.views.get(&(id, view)) {
+            return (id, class);
+        }
+        let g = &self.m.globals[id];
+        let (t, lengths) = self.resource(g.ty);
+        let name = self.names.get(g.name);
+        let (scalar, number, name) = match view {
+            View::Counter => (Scalar::U32, 1, text!("{name}_counter")),
+            View::Elements(s) => (s, 0, Text::from(name)),
+        };
+        let elem = self.scalar(scalar);
+        let content = self.array(elem, 0, scalar.bits() / 8);
+        let access = match t {
+            Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => access,
+            _ => Access::ReadWrite,
+        };
+        let ty = self.wrapper(content, block, buffer_name(access));
+        let var = self.bound_variable(g, class, ty, &lengths, number, &name);
+        if let View::Elements(_) = view {
+            // Both variables change the same memory, which compilers may otherwise assume not to happen.
+            if let Slot::Variable { id: first, .. } = self.slot(id, 0)
+                && !self
+                    .views
+                    .iter()
+                    .any(|((g, v), _)| *g == id && matches!(v, View::Elements(_)))
+            {
+                self.w.decorate(first, decoration::Aliased, &[]);
+            }
+            self.w.decorate(var, decoration::Aliased, &[]);
+        }
+        self.views.insert((id, view), var);
+        (var, class)
+    }
+    /// Declares what a class needs for memory that contains 8-bit or 16-bit numbers.
+    pub fn small_storage(&mut self, t: TypeId, class: u32, block: Content) {
+        let (mut has8, mut has16) = (false, false);
+        let mut seen = Set::new();
+        let mut open = List::from([t]);
+        while let Some(t) = open.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            match self.m.ty(t) {
+                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => open.push(elem),
+                Type::Struct(s) => open.extend(self.m.structs[s].fields.iter().map(|f| f.ty)),
+                t => {
+                    has8 |= t.scalar().is_some_and(|s| s.bits() == 8);
+                    has16 |= t.scalar().is_some_and(|s| s.bits() == 16);
+                }
+            }
+        }
+        let (c8, c16) = match class {
+            storage_class::PushConstant => (
+                Some(capability::StoragePushConstant8),
+                capability::StoragePushConstant16,
+            ),
+            storage_class::Input | storage_class::Output => {
+                (None, capability::StorageInputOutput16)
+            }
+            storage_class::Uniform if block == Content::Whole => (
+                Some(capability::UniformAndStorageBuffer8BitAccess),
+                capability::UniformAndStorageBuffer16BitAccess,
+            ),
+            _ => (
+                Some(capability::StorageBuffer8BitAccess),
+                capability::StorageBuffer16BitAccess,
+            ),
+        };
+        if has16 {
+            self.capability(c16);
+        }
+        if has8 {
+            match c8 {
+                Some(c) => self.capability(c),
+                None => self.unsupported("8-bit values between stages in SPIR-V"),
+            }
+        }
+    }
+    /// The width of the scope over which a wave operation or an atomic instruction acts.
+    pub fn scope(&mut self, s: Scope) -> u32 {
+        self.uint(match s {
+            Scope::Device => scope::Device,
+            Scope::QueueFamily => scope::QueueFamily,
+            Scope::Workgroup => scope::Workgroup,
+            Scope::Subgroup => scope::Subgroup,
+            Scope::Invocation => scope::Invocation,
+        })
+    }
+}
+
+fn buffer_name(access: Access) -> &'static str {
+    match access {
+        Access::Read => "StructuredBuffer",
+        _ => "RWStructuredBuffer",
+    }
+}

@@ -1,0 +1,93 @@
+// Arithmetic and bits on int.
+param @src: bytes<ro> in handle bind(descriptor 0 0)
+param @dst: bytes<rw> in handle bind(descriptor 0 1)
+fn main() -> void {
+  %0 = load @src : bytes<ro>
+  %1 = load @dst : bytes<rw>
+  %2 = byte_load.0 %0, uint(32) : int
+  %3 = byte_load.0 %0, uint(64) : int
+  %4 = byte_load.0 %0, uint(96) : int
+  %5 = byte_load.0 %0, uint(128) : uint
+  %6 = byte_load.0 %0, uint(160) : uint
+  %7 = abs %2 : int
+  byte_store.0 %1, uint(192), %7
+  %8 = sign %2 : int
+  byte_store.0 %1, uint(224), %8
+  %9 = neg %2 : int
+  byte_store.0 %1, uint(256), %9
+  %10 = bitnot %2 : int
+  byte_store.0 %1, uint(288), %10
+  %11 = reversebits %2 : int
+  byte_store.0 %1, uint(320), %11
+  %12 = add %2, %3 : int
+  byte_store.0 %1, uint(352), %12
+  %13 = sub %2, %3 : int
+  byte_store.0 %1, uint(384), %13
+  %14 = mul %2, %3 : int
+  byte_store.0 %1, uint(416), %14
+  %15 = div %2, %3 : int
+  byte_store.0 %1, uint(448), %15
+  %16 = rem %2, %3 : int
+  byte_store.0 %1, uint(480), %16
+  %17 = bitand %2, %3 : int
+  byte_store.0 %1, uint(512), %17
+  %18 = bitor %2, %3 : int
+  byte_store.0 %1, uint(544), %18
+  %19 = bitxor %2, %3 : int
+  byte_store.0 %1, uint(576), %19
+  %20 = shl %2, %3 : int
+  byte_store.0 %1, uint(608), %20
+  %21 = shr %2, %3 : int
+  byte_store.0 %1, uint(640), %21
+  %22 = min %2, %3 : int
+  byte_store.0 %1, uint(672), %22
+  %23 = max %2, %3 : int
+  byte_store.0 %1, uint(704), %23
+  %24 = shl %2, int(3) : int
+  byte_store.0 %1, uint(736), %24
+  %25 = clamp %2, %3, %4 : int
+  byte_store.0 %1, uint(768), %25
+  %26 = mad %2, %3, %4 : int
+  byte_store.0 %1, uint(800), %26
+  %27 = eq %2, %3 : bool
+  %28 = cast %27 : uint
+  byte_store.0 %1, uint(832), %28
+  %29 = ne %2, %3 : bool
+  %30 = cast %29 : uint
+  byte_store.0 %1, uint(864), %30
+  %31 = lt %2, %3 : bool
+  %32 = cast %31 : uint
+  byte_store.0 %1, uint(896), %32
+  %33 = le %2, %3 : bool
+  %34 = cast %33 : uint
+  byte_store.0 %1, uint(928), %34
+  %35 = gt %2, %3 : bool
+  %36 = cast %35 : uint
+  byte_store.0 %1, uint(960), %36
+  %37 = ge %2, %3 : bool
+  %38 = cast %37 : uint
+  byte_store.0 %1, uint(992), %38
+  %39 = countbits %2 : uint
+  byte_store.0 %1, uint(1024), %39
+  %40 = countbits %2 : int
+  byte_store.0 %1, uint(1056), %40
+  %41 = firstbithigh %2 : uint
+  byte_store.0 %1, uint(1088), %41
+  %42 = firstbithigh %2 : int
+  byte_store.0 %1, uint(1120), %42
+  %43 = firstbitlow %2 : uint
+  byte_store.0 %1, uint(1152), %43
+  %44 = firstbitlow %2 : int
+  byte_store.0 %1, uint(1184), %44
+  %45 = bitfield_extract %2, %5, %6 : int
+  byte_store.0 %1, uint(1216), %45
+  %46 = bitfield_insert %2, %3, %5, %6 : int
+  byte_store.0 %1, uint(1248), %46
+  %47 = dot %2, %3 : int
+  byte_store.0 %1, uint(1280), %47
+  %48, %49 = mul_wide %2, %3 : int, int
+  byte_store.0 %1, uint(1312), %48
+  byte_store.0 %1, uint(1344), %49
+  return
+}
+entry compute "main" main threads 8 1 1

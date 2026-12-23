@@ -1,0 +1,35 @@
+// A vertex shader that reads its vertices from a buffer and a matrix from a constant buffer.
+struct V [std430 size 32 align 16] { pos: float3 @0, pad0: float @12, color: float4 @16 }
+struct Uniforms [std140 size 64 align 16] { mvp: float4[4 by 16] @0 }
+param @verts: structured<$V, ro, std430> in handle bind(descriptor 0 1)
+param @u: cbuffer<$Uniforms, std140> in handle bind(descriptor 0 0)
+input @vid: uint in input sys(SV_VertexID 0)
+output @color: float4 in output io(COLOR 0 loc 0)
+output @position: float4 in output sys(SV_Position 0)
+fn vs_main() -> void {
+  %0 = load @vid : uint
+  %1 = load @verts : structured<$V, ro, std430>
+  %2 = buf_ptr %1, %0 : ptr<storage, $V>
+  %3 = field_ptr.0 %2 : ptr<storage, float3>
+  %4/pos = load %3 : float3
+  %5 = load @u : cbuffer<$Uniforms, std140>
+  %6 = const_ptr %5 : ptr<uniform, $Uniforms>
+  %7 = field_ptr.0 %6 : ptr<uniform, float4[4 by 16]>
+  %8 = elem_ptr %7, int(0) : ptr<uniform, float4>
+  %9 = load %8 : float4
+  %10 = elem_ptr %7, int(1) : ptr<uniform, float4>
+  %11 = load %10 : float4
+  %12 = elem_ptr %7, int(2) : ptr<uniform, float4>
+  %13 = load %12 : float4
+  %14 = elem_ptr %7, int(3) : ptr<uniform, float4>
+  %15 = load %14 : float4
+  %16/mvp = make %9, %11, %13, %15 : float4x4
+  %17 = make %4, float(1.0) : float4
+  %18 = matmul %16, %17 : float4
+  store @position, %18
+  %19 = field_ptr.2 %2 : ptr<storage, float4>
+  %20 = load %19 : float4
+  store @color, %20
+  return
+}
+entry vertex "main" vs_main

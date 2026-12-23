@@ -1,0 +1,25 @@
+// Differences between neighbouring threads in a compute shader.
+param @t: tex<2d, float4> in handle bind(descriptor 0 0)
+param @s: sampler in handle bind(descriptor 0 1)
+param @dst: tex<2d, float4, rw, format rgba8> in handle bind(descriptor 0 2)
+input @id: uint2 in input sys(SV_DispatchThreadID 0)
+input @g: int3 in input sys(SV_GroupID 0)
+input @gt: uint3 in input sys(SV_GroupThreadID 0)
+fn main() -> void {
+  %0 = load @id : uint2
+  %1 = cast %0 : float2
+  %2 = load @t : tex<2d, float4>
+  %3 = load @s : sampler
+  %4 = tex_sample %2, %3, %1 : float4
+  %5 = ddx %4 : float4
+  %6 = load @dst : tex<2d, float4, rw, format rgba8>
+  tex_store %6, %0, %5
+  %7 = load @g : int3
+  %8 = load @gt : uint3
+  %9 = cast %7 : uint3
+  %10 = add %8, %9 : uint3
+  %11 = swizzle.xy %10 : uint2
+  tex_store %6, %11, %5
+  return
+}
+entry compute "main" main threads 8 8 1

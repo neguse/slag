@@ -1,0 +1,86 @@
+// Structured buffers with every kind of access, hidden counters, and constant buffers of other types than structs.
+struct Item [scalar size 28 align 4] { a: float3 @0, b: uint @12, c: float[3 by 4] @16 }
+struct Small [scalar size 12 align 4] { h: half2 @0, i: int16_t @4, j: uint8_t @6, k: int8_t @7, l: uint @8 }
+param @ro: structured<$Item, ro, scalar> in handle bind(descriptor 0 0)
+param @rw: structured<$Item, rw, scalar> in handle bind(descriptor 0 1) bind(descriptor 0 2)
+param @app: structured<float2, append, std430> in handle bind(descriptor 0 3) bind(descriptor 0 4)
+param @con: structured<float2, consume, std430> in handle bind(descriptor 0 5)
+param @v3: structured<float3, rw, std430> in handle bind(descriptor 0 7)
+param @small: structured<$Small, rw, scalar> in handle bind(descriptor 0 8)
+param @cb: cbuffer<$Item, scalar> in handle bind(descriptor 1 0)
+param @plain: cbuffer<float4, std140> in handle bind(descriptor 1 1)
+param @block: block<$Item, scalar> in handle bind(descriptor 2 0)
+param @tiny: cbuffer<$Small, scalar> in handle bind(descriptor 1 2)
+param @push: cbuffer<$Item, scalar> in handle bind(push 0 0)
+input @id: uint in input sys(SV_GroupIndex 0)
+fn main() -> void {
+  %0/i = load @id : uint
+  %1 = load @ro : structured<$Item, ro, scalar>
+  %2 = load @rw : structured<$Item, rw, scalar>
+  %3 = buf_ptr %1, %0 : ptr<storage, $Item>
+  %4 = field_ptr.0 %3 : ptr<storage, float3>
+  %5 = load %4 : float3
+  %6 = buf_ptr %2, %0 : ptr<storage, $Item>
+  %7 = field_ptr.0 %6 : ptr<storage, float3>
+  store %7, %5
+  store_swizzle.zx %7, const<float2>{float(1), float(2)}
+  %8 = field_ptr.2 %6 : ptr<storage, float[3 by 4]>
+  %9 = elem_ptr %8, %0 : ptr<storage, float>
+  %10 = load!1 %9 : float
+  store!1 %9, %10
+  %11 = elem_ptr %7, %0 : ptr<storage, float>
+  store %11, %10
+  %12 = buf_len %1 : uint
+  %13 = buf_count.1 %2 : uint
+  %14 = buf_count.-1 %2 : uint
+  %15 = field_ptr.1 %6 : ptr<storage, uint>
+  %16 = add %12, %13 : uint
+  %17 = add %16, %14 : uint
+  store %15, %17
+  %18 = load @app : structured<float2, append, std430>
+  %19 = load @con : structured<float2, consume, std430>
+  %20 = buf_consume %19 : float2
+  buf_append %18, %20
+  %21 = load @cb : cbuffer<$Item, scalar>
+  %22 = const_ptr %21 : ptr<uniform, $Item>
+  %23 = field_ptr.0 %22 : ptr<uniform, float3>
+  %24 = load %23 : float3
+  %25 = load @plain : cbuffer<float4, std140>
+  %26 = const_ptr %25 : ptr<uniform, float4>
+  %27 = load %26 : float4
+  %28 = swizzle.xyz %27 : float3
+  %29 = add %24, %28 : float3
+  %30 = load @block : block<$Item, scalar>
+  %31 = const_ptr %30 : ptr<uniform, $Item>
+  %32 = field_ptr.2 %31 : ptr<uniform, float[3 by 4]>
+  %33 = elem_ptr %32, int(1) : ptr<uniform, float>
+  %34 = load %33 : float
+  %35 = splat %34 : float3
+  %36 = add %29, %35 : float3
+  %37 = load @push : cbuffer<$Item, scalar>
+  %38 = const_ptr %37 : ptr<uniform, $Item>
+  %39 = field_ptr.0 %38 : ptr<uniform, float3>
+  %40 = load %39 : float3
+  %41 = add %36, %40 : float3
+  %42 = load @v3 : structured<float3, rw, std430>
+  %43 = buf_ptr %42, uint(1) : ptr<storage, float3>
+  store %43, %41
+  %44 = load @small : structured<$Small, rw, scalar>
+  %45 = buf_ptr %44, %0 : ptr<storage, $Small>
+  %46 = load @tiny : cbuffer<$Small, scalar>
+  %47 = const_ptr %46 : ptr<uniform, $Small>
+  %48 = field_ptr.0 %47 : ptr<uniform, half2>
+  %49 = load %48 : half2
+  %50 = field_ptr.0 %45 : ptr<storage, half2>
+  store %50, %49
+  %51 = field_ptr.2 %47 : ptr<uniform, uint8_t>
+  %52 = load %51 : uint8_t
+  %53 = field_ptr.2 %45 : ptr<storage, uint8_t>
+  store %53, %52
+  %54 = field_ptr.1 %45 : ptr<storage, int16_t>
+  %55 = load %54 : int16_t
+  %56 = add %55, int16_t(-3) : int16_t
+  store %54, %56
+  return
+}
+entry compute "main" main threads 4 1 1

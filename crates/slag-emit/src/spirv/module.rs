@@ -1,0 +1,239 @@
+//! A module that is being written: its sections, its ids, and what it asks of the device.
+
+use super::asm::push_string;
+use super::grammar::CAPABILITIES;
+use super::names::{capability, op};
+use super::{HEADER, MAGIC, read};
+use slag_base::{List, Map};
+
+/// A version that a feature needs and the target does not allow.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Lacking(pub (u8, u8));
+
+/// Appends one instruction. Fails when it has more words than its first word can count.
+fn put(section: &mut List<u32>, op: u16, words: &[u32]) -> bool {
+    let len = words.len() + 1;
+    if len > 0xffff {
+        return false;
+    }
+    section.push((len as u32) << 16 | op as u32);
+    section.extend_from_slice(words);
+    true
+}
+
+/// The parts of a module, in the order in which the specification wants them.
+#[derive(Default)]
+pub struct Sections {
+    pub entries: List<u32>,
+    pub modes: List<u32>,
+    pub strings: List<u32>,
+    pub names: List<u32>,
+    pub annotations: List<u32>,
+    pub declarations: List<u32>,
+    pub functions: List<u32>,
+}
+
+pub struct Writer {
+    ceiling: (u8, u8),
+    version: (u8, u8),
+    ids: u32,
+    capabilities: List<u32>,
+    extensions: List<&'static str>,
+    sets: List<(&'static str, u32)>,
+    pub sections: Sections,
+    /// Declarations that have to exist only once, by their words without the result.
+    known: Map<List<u32>, u32>,
+    strings: Map<List<u32>, u32>,
+    /// Set when an instruction did not fit its format. The module is unusable then.
+    pub overflow: bool,
+}
+
+impl Writer {
+    pub fn new(ceiling: (u8, u8)) -> Writer {
+        Writer {
+            ceiling,
+            version: (1, 0),
+            ids: 0,
+            capabilities: List::from([capability::Shader]),
+            extensions: List::new(),
+            sets: List::new(),
+            sections: Sections::default(),
+            known: Map::new(),
+            strings: Map::new(),
+            overflow: false,
+        }
+    }
+    pub fn id(&mut self) -> u32 {
+        self.ids += 1;
+        self.ids
+    }
+    /// Whether the target allows a version. Asking does not raise the version of the module.
+    pub fn allows(&self, version: (u8, u8)) -> bool {
+        version <= self.ceiling
+    }
+    pub fn ceiling(&self) -> (u8, u8) {
+        self.ceiling
+    }
+    /// The version that the module needs so far.
+    pub fn version(&self) -> (u8, u8) {
+        self.version
+    }
+    pub fn need(&mut self, version: (u8, u8)) -> Result<(), Lacking> {
+        if !self.allows(version) {
+            return Err(Lacking(version));
+        }
+        self.version = self.version.max(version);
+        Ok(())
+    }
+    pub fn extension(&mut self, name: &'static str) {
+        if !self.extensions.contains(&name) {
+            self.extensions.push(name);
+        }
+    }
+    /// Declares a capability, and what makes it available.
+    ///
+    /// A version that the target allows is better than an extension: the host has promised the version, but not the extension.
+    pub fn capability(&mut self, c: u32) -> Result<(), Lacking> {
+        if self.capabilities.contains(&c) {
+            return Ok(());
+        }
+        let row = CAPABILITIES.iter().find(|r| r.0 as u32 == c);
+        let (core, extension) = row.map_or((10, ""), |r| (r.1, read::name(r.2)));
+        let core = (core / 10, core % 10);
+        if self.need(core).is_err() {
+            if extension.is_empty() {
+                return Err(Lacking(core));
+            }
+            self.extension(extension);
+        }
+        self.capabilities.push(c);
+        Ok(())
+    }
+    pub fn has_capability(&self, c: u32) -> bool {
+        self.capabilities.contains(&c)
+    }
+    /// An imported set of instructions.
+    pub fn set(&mut self, name: &'static str) -> u32 {
+        if let Some(s) = self.sets.iter().find(|s| s.0 == name) {
+            return s.1;
+        }
+        let id = self.id();
+        self.sets.push((name, id));
+        id
+    }
+    /// Appends an instruction to the section that `at` picks.
+    pub fn put(
+        &mut self,
+        at: impl FnOnce(&mut Sections) -> &mut List<u32>,
+        op: u16,
+        words: &[u32],
+    ) {
+        self.overflow |= !put(at(&mut self.sections), op, words);
+    }
+    /// The same for code that is not in its section yet.
+    pub fn put_in(&mut self, code: &mut List<u32>, op: u16, words: &[u32]) {
+        self.overflow |= !put(code, op, words);
+    }
+    /// Declares a type (without `ty`) or a constant that has no equal yet.
+    pub fn declare(&mut self, op: u16, ty: Option<u32>, words: &[u32]) -> u32 {
+        let mut key = List::from([op as u32, ty.unwrap_or(0)]);
+        key.extend_from_slice(words);
+        if let Some(&id) = self.known.get(&key) {
+            return id;
+        }
+        let id = self.declare_new(op, ty, words);
+        self.known.insert(key, id);
+        id
+    }
+    /// Declares something that is not the same as its equals, such as a variable or a type that gets decorations.
+    pub fn declare_new(&mut self, op: u16, ty: Option<u32>, words: &[u32]) -> u32 {
+        let id = self.id();
+        self.declare_as(id, op, ty, words);
+        id
+    }
+    /// Declares something under an id that is already in use.
+    pub fn declare_as(&mut self, id: u32, op: u16, ty: Option<u32>, words: &[u32]) {
+        let mut all = List::with_capacity(words.len() + 2);
+        all.extend(ty);
+        all.push(id);
+        all.extend_from_slice(words);
+        self.put(|s| &mut s.declarations, op, &all);
+    }
+    pub fn decorate(&mut self, id: u32, decoration: u32, words: &[u32]) {
+        let mut all = List::from([id, decoration]);
+        all.extend_from_slice(words);
+        self.put(|s| &mut s.annotations, op::Decorate, &all);
+    }
+    pub fn decorate_member(&mut self, id: u32, member: u32, decoration: u32, words: &[u32]) {
+        let mut all = List::from([id, member, decoration]);
+        all.extend_from_slice(words);
+        self.put(|s| &mut s.annotations, op::MemberDecorate, &all);
+    }
+    pub fn name(&mut self, id: u32, name: &str) {
+        if !name.is_empty() {
+            let mut all = List::from([id]);
+            push_string(&mut all, name);
+            self.put(|s| &mut s.names, op::Name, &all);
+        }
+    }
+    pub fn name_member(&mut self, id: u32, member: u32, name: &str) {
+        if !name.is_empty() {
+            let mut all = List::from([id, member]);
+            push_string(&mut all, name);
+            self.put(|s| &mut s.names, op::MemberName, &all);
+        }
+    }
+    pub fn string(&mut self, text: &str) -> u32 {
+        let mut words = List::new();
+        push_string(&mut words, text);
+        if let Some(&id) = self.strings.get(&words) {
+            return id;
+        }
+        let id = self.id();
+        let mut all = List::from([id]);
+        all.extend_from_slice(&words);
+        self.put(|s| &mut s.strings, op::String, &all);
+        self.strings.insert(words, id);
+        id
+    }
+    /// The finished binary.
+    pub fn finish(mut self, addressing: u32, memory: u32) -> List<u32> {
+        let mut out = List::from([
+            MAGIC,
+            (self.version.0 as u32) << 16 | (self.version.1 as u32) << 8,
+            0,
+            self.ids + 1,
+            0,
+        ]);
+        debug_assert!(out.len() == HEADER);
+        self.capabilities.sort_unstable();
+        self.extensions.sort_unstable();
+        for c in &self.capabilities {
+            put(&mut out, op::Capability, &[*c]);
+        }
+        for e in &self.extensions {
+            let mut words = List::new();
+            push_string(&mut words, e);
+            put(&mut out, op::Extension, &words);
+        }
+        for (name, id) in &self.sets {
+            let mut words = List::from([*id]);
+            push_string(&mut words, name);
+            put(&mut out, op::ExtInstImport, &words);
+        }
+        put(&mut out, op::MemoryModel, &[addressing, memory]);
+        let s = self.sections;
+        for part in [
+            s.entries,
+            s.modes,
+            s.strings,
+            s.names,
+            s.annotations,
+            s.declarations,
+            s.functions,
+        ] {
+            out.extend_from_slice(&part);
+        }
+        out
+    }
+}

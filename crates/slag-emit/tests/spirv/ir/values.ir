@@ -1,0 +1,114 @@
+// Structs, arrays, swizzles, static variables, constants of every kind, and functions that write to their arguments.
+struct Pair { a: float3, b: int[4] }
+struct Outer { p: $Pair, on: bool, m: float2x3 }
+const @table: float[5] in private = const<float[5]>{float(1), float(-0.0), float(0.5), float(1e10), float(0x7f800000)}
+static @count: int in private = int(3)
+static @scratch: $Outer in private
+spec 0 @many: int in private = int(8)
+spec 1 @flag: bool in private = true
+spec 7 @wide: double in private = double(2.5)
+shared @buckets: uint[8] in shared
+shared @cleared: uint[8] in shared = zero<uint[8]>
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+input @id: uint3 in input sys(SV_DispatchThreadID 0)
+fn update(%0/p: inout ptr<local, $Outer>, %1/x: float) -> bool noinline {
+  %2 = field_ptr.0 %0 : ptr<local, $Pair>
+  %3 = field_ptr.0 %2 : ptr<local, float3>
+  %4 = elem_ptr %3, int(1) : ptr<local, float>
+  store %4, %1
+  %5 = field_ptr.1 %0 : ptr<local, bool>
+  %6 = load %5 : bool
+  %7 = not %6 : bool
+  store %5, %7
+  return %7
+}
+fn forward(%0/p: inout ptr<local, $Outer>) -> bool inline {
+  %1 = call update(%0, float(2)) : bool
+  return %1
+}
+fn main() -> void {
+  %0 = load @id : uint3
+  %1/i = swizzle.x %0 : uint
+  %2 = load @dst : bytes<rw>
+  %3 = var "o" : ptr<local, $Outer>
+  store %3, zero<$Outer>
+  %4 = call forward(%3) : bool
+  %5 = load %3 : $Outer
+  %6 = field.0 %5 : $Pair
+  %7 = field.0 %6 : float3
+  byte_store.0 %2, uint(0), %7
+  %8 = field.1 %6 : int[4]
+  %9 = elem %8, %1 : int
+  byte_store.0 %2, uint(16), %9
+  %10 = with_elem %8, %1, int(5) : int[4]
+  %11 = with_elem %10, int(2), int(6) : int[4]
+  %12 = elem %11, int(2) : int
+  byte_store.0 %2, uint(20), %12
+  %13 = make %7, %11 : $Pair
+  %14 = with_field.0 %13, zero<float3> : $Pair
+  %15 = select %4, %13, %14 : $Pair
+  %16 = field.0 %15 : float3
+  %17 = with_swizzle.zx %16, const<float2>{float(8), float(9)} : float3
+  %18 = with_swizzle.y %17, float(4) : float3
+  %19 = with_elem %18, %1, float(3) : float3
+  %20 = elem %19, %1 : float
+  %21 = splat %20 : float4
+  %22 = make %18, %20 : float4
+  %23 = add %21, %22 : float4
+  byte_store.0 %2, uint(32), %23
+  %24 = load @count : int
+  %25 = add %24, int(1) : int
+  store @count, %25
+  %26 = elem_ptr @table, %1 : ptr<private, float>
+  %27 = load %26 : float
+  %28 = load @table : float[5]
+  %29 = elem %28, int(3) : float
+  %30 = add %27, %29 : float
+  byte_store.0 %2, uint(48), %30
+  %31 = elem const<int4>{int(4), int(3), int(2), int(1)}, %1 : int
+  %32 = elem const<int[3]>{int(4), int(3), int(2)}, %1 : int
+  %33 = load @many : int
+  %34 = add %31, %32 : int
+  %35 = mul %34, %33 : int
+  byte_store.0 %2, uint(52), %35
+  %36 = load @flag : bool
+  %37 = load @wide : double
+  %38 = select %36, %37, double(0.1) : double
+  byte_store.0 %2, uint(56), %38
+  %39 = splat int(7) : int[4]
+  %40 = select %36, %39, undef<int[4]> : int[4]
+  %41 = elem_ptr @buckets, %1 : ptr<shared, uint>
+  %42 = elem %40, int(1) : int
+  %43 = cast %42 : uint
+  store %41, %43
+  %44 = elem_ptr @cleared, uint(1) : ptr<shared, uint>
+  store %44, %43
+  %45 = field_ptr.2 @scratch : ptr<private, float2x3>
+  store %45, zero<float2x3>
+  %46 = elem_ptr %45, %1 : ptr<private, float3>
+  store_swizzle.yz %46, const<float2>{float(1), float(1)}
+  %47 = load %46 : float3
+  byte_store.0 %2, uint(64), %47
+  %48 = gt %47, zero<float3> : bool3
+  %49 = any %48 : bool
+  %50 = all %48 : bool
+  %51 = and %49, %50 : bool
+  %52 = or %51, %4 : bool
+  %53 = select %52, %47, zero<float3> : float3
+  %54 = select %48, %47, %53 : float3
+  byte_store.0 %2, uint(80), %54
+  %55 = any %52 : bool
+  %56 = ne %55, %4 : bool
+  %57 = eq %56, %51 : bool
+  %58 = cast %57 : uint
+  byte_store.0 %2, uint(96), %58
+  %59 = swizzle.xxx %20 : float3
+  %60 = swizzle.zyx %59 : float3
+  %61 = splat true : bool3
+  %62 = eq %61, %48 : bool3
+  %63 = select %62, %60, %59 : float3
+  byte_store.0 %2, uint(100), %63
+  printf "value %d is %f\n", %1, %20
+  return
+}
+entry compute "main" main threads 4 1 1

@@ -1,0 +1,283 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 138
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability Int16
+               OpCapability Int8
+               OpCapability StorageBuffer16BitAccess
+               OpCapability UniformAndStorageBuffer16BitAccess
+               OpCapability StorageBuffer8BitAccess
+               OpCapability UniformAndStorageBuffer8BitAccess
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_LocalInvocationIndex %ro %rw %rw_counter %con_counter %con %app_counter %app %cb %plain %block %push %v3 %small %tiny
+               OpExecutionMode %main LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %i "i"
+               OpName %Item "Item"
+               OpMemberName %Item 0 "a"
+               OpMemberName %Item 1 "b"
+               OpMemberName %Item 2 "c"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %ro "ro"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %rw "rw"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %rw_counter "rw_counter"
+               OpName %con_counter "con_counter"
+               OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_1 0 "__member0"
+               OpName %con "con"
+               OpName %app_counter "app_counter"
+               OpName %app "app"
+               OpName %Item_0 "Item"
+               OpMemberName %Item_0 0 "a"
+               OpMemberName %Item_0 1 "b"
+               OpMemberName %Item_0 2 "c"
+               OpName %cb "cb"
+               OpName %ConstantBuffer "ConstantBuffer"
+               OpMemberName %ConstantBuffer 0 "__member0"
+               OpName %plain "plain"
+               OpName %block "block"
+               OpName %push "push"
+               OpName %RWStructuredBuffer_2 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_2 0 "__member0"
+               OpName %v3 "v3"
+               OpName %Small "Small"
+               OpMemberName %Small 0 "h"
+               OpMemberName %Small 1 "i"
+               OpMemberName %Small 2 "j"
+               OpMemberName %Small 3 "k"
+               OpMemberName %Small 4 "l"
+               OpName %RWStructuredBuffer_3 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_3 0 "__member0"
+               OpName %small "small"
+               OpName %Small_0 "Small"
+               OpMemberName %Small_0 0 "h"
+               OpMemberName %Small_0 1 "i"
+               OpMemberName %Small_0 2 "j"
+               OpMemberName %Small_0 3 "k"
+               OpMemberName %Small_0 4 "l"
+               OpName %tiny "tiny"
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpDecorate %_arr_float_int_3 ArrayStride 4
+               OpMemberDecorate %Item 0 Offset 0
+               OpMemberDecorate %Item 1 Offset 12
+               OpMemberDecorate %Item 2 Offset 16
+               OpDecorate %_runtimearr_Item ArrayStride 28
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %ro Binding 0
+               OpDecorate %ro DescriptorSet 0
+               OpDecorate %ro NonWritable
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %rw Binding 1
+               OpDecorate %rw DescriptorSet 0
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %rw_counter Binding 2
+               OpDecorate %rw_counter DescriptorSet 0
+               OpDecorate %con_counter Binding 6
+               OpDecorate %con_counter DescriptorSet 0
+               OpDecorate %_runtimearr_v2float ArrayStride 8
+               OpMemberDecorate %RWStructuredBuffer_1 0 Offset 0
+               OpDecorate %RWStructuredBuffer_1 Block
+               OpDecorate %con Binding 5
+               OpDecorate %con DescriptorSet 0
+               OpDecorate %app_counter Binding 4
+               OpDecorate %app_counter DescriptorSet 0
+               OpDecorate %app Binding 3
+               OpDecorate %app DescriptorSet 0
+               OpMemberDecorate %Item_0 0 Offset 0
+               OpMemberDecorate %Item_0 1 Offset 12
+               OpMemberDecorate %Item_0 2 Offset 16
+               OpDecorate %Item_0 Block
+               OpDecorate %cb Binding 0
+               OpDecorate %cb DescriptorSet 1
+               OpMemberDecorate %ConstantBuffer 0 Offset 0
+               OpDecorate %ConstantBuffer Block
+               OpDecorate %plain Binding 1
+               OpDecorate %plain DescriptorSet 1
+               OpDecorate %block Binding 0
+               OpDecorate %block DescriptorSet 2
+               OpDecorate %_runtimearr_v3float ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer_2 0 Offset 0
+               OpDecorate %RWStructuredBuffer_2 Block
+               OpDecorate %v3 Binding 7
+               OpDecorate %v3 DescriptorSet 0
+               OpMemberDecorate %Small 0 Offset 0
+               OpMemberDecorate %Small 1 Offset 4
+               OpMemberDecorate %Small 2 Offset 6
+               OpMemberDecorate %Small 3 Offset 7
+               OpMemberDecorate %Small 4 Offset 8
+               OpDecorate %_runtimearr_Small ArrayStride 12
+               OpMemberDecorate %RWStructuredBuffer_3 0 Offset 0
+               OpDecorate %RWStructuredBuffer_3 Block
+               OpDecorate %small Binding 8
+               OpDecorate %small DescriptorSet 0
+               OpMemberDecorate %Small_0 0 Offset 0
+               OpMemberDecorate %Small_0 1 Offset 4
+               OpMemberDecorate %Small_0 2 Offset 6
+               OpMemberDecorate %Small_0 3 Offset 7
+               OpMemberDecorate %Small_0 4 Offset 8
+               OpDecorate %Small_0 Block
+               OpDecorate %tiny Binding 2
+               OpDecorate %tiny DescriptorSet 1
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+      %int_0 = OpConstant %int 0
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+      %int_3 = OpConstant %int 3
+%_arr_float_int_3 = OpTypeArray %float %int_3
+       %Item = OpTypeStruct %v3float %uint %_arr_float_int_3
+%_runtimearr_Item = OpTypeRuntimeArray %Item
+%StructuredBuffer = OpTypeStruct %_runtimearr_Item
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+         %ro = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_v3float = OpTypePointer StorageBuffer %v3float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Item
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+         %rw = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_Item = OpTypePointer StorageBuffer %Item
+    %v2float = OpTypeVector %float 2
+    %float_1 = OpConstant %float 1
+    %float_2 = OpConstant %float 2
+         %32 = OpConstantComposite %v2float %float_1 %float_2
+      %int_2 = OpConstant %int 2
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+ %rw_counter = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+%uint_4294967295 = OpConstant %uint 4294967295
+      %int_1 = OpConstant %int 1
+%con_counter = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_runtimearr_v2float = OpTypeRuntimeArray %v2float
+%RWStructuredBuffer_1 = OpTypeStruct %_runtimearr_v2float
+%_ptr_StorageBuffer_RWStructuredBuffer_1 = OpTypePointer StorageBuffer %RWStructuredBuffer_1
+        %con = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
+%_ptr_StorageBuffer_v2float = OpTypePointer StorageBuffer %v2float
+%app_counter = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+        %app = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
+     %Item_0 = OpTypeStruct %v3float %uint %_arr_float_int_3
+%_ptr_Uniform_Item_0 = OpTypePointer Uniform %Item_0
+         %cb = OpVariable %_ptr_Uniform_Item_0 Uniform
+%_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
+    %v4float = OpTypeVector %float 4
+%ConstantBuffer = OpTypeStruct %v4float
+%_ptr_Uniform_ConstantBuffer = OpTypePointer Uniform %ConstantBuffer
+      %plain = OpVariable %_ptr_Uniform_ConstantBuffer Uniform
+%_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
+      %block = OpVariable %_ptr_Uniform_Item_0 Uniform
+%_ptr_Uniform_float = OpTypePointer Uniform %float
+%_ptr_PushConstant_Item_0 = OpTypePointer PushConstant %Item_0
+       %push = OpVariable %_ptr_PushConstant_Item_0 PushConstant
+%_ptr_PushConstant_v3float = OpTypePointer PushConstant %v3float
+%_runtimearr_v3float = OpTypeRuntimeArray %v3float
+%RWStructuredBuffer_2 = OpTypeStruct %_runtimearr_v3float
+%_ptr_StorageBuffer_RWStructuredBuffer_2 = OpTypePointer StorageBuffer %RWStructuredBuffer_2
+         %v3 = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_2 StorageBuffer
+       %half = OpTypeFloat 16
+     %v2half = OpTypeVector %half 2
+      %short = OpTypeInt 16 1
+      %uchar = OpTypeInt 8 0
+       %char = OpTypeInt 8 1
+      %Small = OpTypeStruct %v2half %short %uchar %char %uint
+%_runtimearr_Small = OpTypeRuntimeArray %Small
+%RWStructuredBuffer_3 = OpTypeStruct %_runtimearr_Small
+%_ptr_StorageBuffer_RWStructuredBuffer_3 = OpTypePointer StorageBuffer %RWStructuredBuffer_3
+      %small = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_3 StorageBuffer
+%_ptr_StorageBuffer_Small = OpTypePointer StorageBuffer %Small
+    %Small_0 = OpTypeStruct %v2half %short %uchar %char %uint
+%_ptr_Uniform_Small_0 = OpTypePointer Uniform %Small_0
+       %tiny = OpVariable %_ptr_Uniform_Small_0 Uniform
+%_ptr_Uniform_v2half = OpTypePointer Uniform %v2half
+%_ptr_StorageBuffer_v2half = OpTypePointer StorageBuffer %v2half
+%_ptr_Uniform_uchar = OpTypePointer Uniform %uchar
+%_ptr_StorageBuffer_uchar = OpTypePointer StorageBuffer %uchar
+%_ptr_StorageBuffer_short = OpTypePointer StorageBuffer %short
+   %short_n3 = OpConstant %short -3
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+          %i = OpLoad %uint %gl_LocalInvocationIndex
+         %21 = OpAccessChain %_ptr_StorageBuffer_v3float %ro %int_0 %i %int_0
+         %22 = OpLoad %v3float %21
+         %27 = OpAccessChain %_ptr_StorageBuffer_Item %rw %int_0 %i
+         %28 = OpAccessChain %_ptr_StorageBuffer_v3float %27 %int_0
+               OpStore %28 %22
+         %33 = OpCompositeExtract %float %32 0
+         %36 = OpAccessChain %_ptr_StorageBuffer_float %28 %int_2
+               OpStore %36 %33
+         %37 = OpCompositeExtract %float %32 1
+         %38 = OpAccessChain %_ptr_StorageBuffer_float %28 %int_0
+               OpStore %38 %37
+         %39 = OpAccessChain %_ptr_StorageBuffer_float %27 %int_2 %i
+         %40 = OpLoad %float %39
+               OpStore %39 %40
+         %41 = OpAccessChain %_ptr_StorageBuffer_float %28 %i
+               OpStore %41 %40
+         %42 = OpArrayLength %uint %ro 0
+         %48 = OpAccessChain %_ptr_StorageBuffer_uint %rw_counter %int_0 %int_0
+         %51 = OpAtomicIAdd %uint %48 %uint_1 %uint_0 %uint_1
+         %52 = OpAccessChain %_ptr_StorageBuffer_uint %rw_counter %int_0 %int_0
+         %53 = OpAtomicISub %uint %52 %uint_1 %uint_0 %uint_1
+         %55 = OpIAdd %uint %53 %uint_4294967295
+         %57 = OpIAdd %uint %42 %51
+         %58 = OpIAdd %uint %57 %55
+         %59 = OpAccessChain %_ptr_StorageBuffer_uint %27 %int_1
+               OpStore %59 %58
+         %61 = OpAccessChain %_ptr_StorageBuffer_uint %con_counter %int_0 %int_0
+         %62 = OpAtomicISub %uint %61 %uint_1 %uint_0 %uint_1
+         %63 = OpIAdd %uint %62 %uint_4294967295
+         %69 = OpAccessChain %_ptr_StorageBuffer_v2float %con %int_0 %63
+         %70 = OpLoad %v2float %69
+         %72 = OpAccessChain %_ptr_StorageBuffer_uint %app_counter %int_0 %int_0
+         %73 = OpAtomicIAdd %uint %72 %uint_1 %uint_0 %uint_1
+         %75 = OpAccessChain %_ptr_StorageBuffer_v2float %app %int_0 %73
+               OpStore %75 %70
+         %80 = OpAccessChain %_ptr_Uniform_v3float %cb %int_0
+         %81 = OpLoad %v3float %80
+         %87 = OpAccessChain %_ptr_Uniform_v4float %plain %int_0
+         %88 = OpLoad %v4float %87
+         %89 = OpVectorShuffle %v3float %88 %88 0 1 2
+         %90 = OpFAdd %v3float %81 %89
+         %93 = OpAccessChain %_ptr_Uniform_float %block %int_2 %int_1
+         %94 = OpLoad %float %93
+         %95 = OpCompositeConstruct %v3float %94 %94 %94
+         %96 = OpFAdd %v3float %90 %95
+        %100 = OpAccessChain %_ptr_PushConstant_v3float %push %int_0
+        %101 = OpLoad %v3float %100
+        %102 = OpFAdd %v3float %96 %101
+        %107 = OpAccessChain %_ptr_StorageBuffer_v3float %v3 %int_0 %uint_1
+               OpStore %107 %102
+        %119 = OpAccessChain %_ptr_StorageBuffer_Small %small %int_0 %i
+        %124 = OpAccessChain %_ptr_Uniform_v2half %tiny %int_0
+        %125 = OpLoad %v2half %124
+        %127 = OpAccessChain %_ptr_StorageBuffer_v2half %119 %int_0
+               OpStore %127 %125
+        %129 = OpAccessChain %_ptr_Uniform_uchar %tiny %int_2
+        %130 = OpLoad %uchar %129
+        %132 = OpAccessChain %_ptr_StorageBuffer_uchar %119 %int_2
+               OpStore %132 %130
+        %134 = OpAccessChain %_ptr_StorageBuffer_short %119 %int_1
+        %135 = OpLoad %short %134
+        %137 = OpIAdd %short %135 %short_n3
+               OpStore %134 %137
+               OpReturn
+               OpFunctionEnd

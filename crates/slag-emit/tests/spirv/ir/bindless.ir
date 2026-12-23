@@ -1,0 +1,14 @@
+// An array of resources whose length only the host knows.
+input @ix: uint in input io(INDEX 0 loc 1)
+param @heap: tex<2d, float4>[] in handle bind(descriptor 0 0)
+output @color: float4 in output sys(SV_Target 0 loc 0)
+fn main() -> void {
+  %0 = load @ix : uint
+  %1 = nonuniform %0 : uint
+  %2 = elem_ptr @heap, %1 : ptr<handle, tex<2d, float4>>
+  %3 = load %2 : tex<2d, float4>
+  %4 = tex_load %3, zero<int2>, int(0) : float4
+  store @color, %4
+  return
+}
+entry fragment "main" main

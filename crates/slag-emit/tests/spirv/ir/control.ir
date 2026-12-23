@@ -1,0 +1,200 @@
+// Every form of a loop, a branch and a switch.
+struct Out [std430 size 16 align 16] { v: float4 @0 }
+param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0)
+input @id: uint3 in input sys(SV_DispatchThreadID 0)
+fn put(%0/at: uint, %1/value: uint) -> void {
+  %2 = load @out : structured<uint, rw, std430>
+  %3 = buf_ptr %2, %0 : ptr<storage, uint>
+  store %3, %1
+  return
+}
+fn collatz(%0/n: uint) -> uint {
+  // for (;;) with a condition before the body
+  %1/steps, %2 = loop^1!2 (%3/i: uint = uint(0), %4/x: uint = %0) : uint, uint {
+    %5 = gt %4, uint(1) : bool
+    %6 = if^2 %5 : uint {
+      %7 = bitand %4, uint(1) : uint
+      %8 = eq %7, uint(0) : bool
+      %9 = if^3 %8 : uint {
+        %10 = shr %4, uint(1) : uint
+        break^3 %10
+      } else {
+        %11 = mad %4, uint(3), uint(1) : uint
+        break^3 %11
+      }
+      break^2 %9
+    } else {
+      break^1 %3, %4
+    }
+    continue^1 %6
+  } step (%12: uint) {
+    %13 = add %3, uint(1) : uint
+    next^1 %13, %12
+  }
+  return %1
+}
+fn do_while(%0/n: uint) -> uint {
+  // The condition is tested after the body, and `continue` in the middle also goes there.
+  %1 = loop^1 (%2/i: uint = uint(0), %3/sum: uint = uint(0)) : uint {
+    %4 = rem %2, uint(3) : uint
+    %5 = eq %4, uint(1) : bool
+    if^2 %5 {
+      continue^1 %3
+    } else {
+      break^2
+    }
+    %6 = add %3, %2 : uint
+    continue^1 %6
+  } step (%7: uint) {
+    %8 = add %2, uint(1) : uint
+    %9 = lt %8, %0 : bool
+    if^3 %9 {
+      break^3
+    } else {
+      break^1 %7
+    }
+    next^1 %8, %7
+  }
+  return %1
+}
+fn do_while_plain(%0/n: uint) -> uint {
+  %1 = loop^1!1 (%2/i: uint = uint(0)) : uint {
+    %3 = add %2, uint(2) : uint
+    continue^1 %3
+  } step (%4: uint) {
+    %5 = lt %4, %0 : bool
+    if^3!2 %5 {
+      break^3
+    } else {
+      break^1 %4
+    }
+    next^1 %4
+  }
+  return %1
+}
+fn early(%0/n: uint) -> uint {
+  // The function returns from inside a loop, and nothing repeats the loop.
+  loop^1 (%1: uint = uint(0)) {
+    %2 = gt %0, uint(10) : bool
+    if^2 %2 {
+      return %1
+    } else {
+      return uint(5)
+    }
+    unreachable
+  } step () {
+    next^1 uint(1)
+  }
+  unreachable
+}
+fn forever(%0/n: uint) -> uint {
+  loop^1 (%1/i: uint = %0) {
+    %2 = gt %1, uint(100) : bool
+    if^2!1 %2 {
+      return %1
+    } else {
+      break^2
+    }
+    continue^1
+  } step () {
+    %3 = add %1, uint(7) : uint
+    next^1 %3
+  }
+  unreachable
+}
+fn choose(%0/n: uint) -> uint {
+  %1 = switch^1 %0 : uint {
+    case uint(0), uint(1) {
+      break^1 uint(10)
+    }
+    case uint(2) {
+      %2 = eq %0, uint(4) : bool
+      if^2 %2 {
+        break^1 uint(3)
+      } else {
+        break^2
+      }
+      break^1 uint(20)
+    }
+    case uint(3) {
+      return uint(99)
+    }
+    case default {
+      break^1 %0
+    }
+  }
+  switch^3 %1 {
+    case uint(10) {
+      call put(uint(100), %1)
+      break^3
+    }
+    case default {
+      break^3
+    }
+  }
+  return %1
+}
+fn nested(%0/n: uint) -> uint {
+  %1 = loop^1 (%2/y: uint = uint(0), %3/a: uint = uint(0)) : uint {
+    %4 = lt %2, %0 : bool
+    if^2 %4 { break^2 } else { break^1 %3 }
+    %5 = loop^3 (%6/x: uint = uint(0), %7/b: uint = %3) : uint {
+      %8 = lt %6, %2 : bool
+      if^4 %8 { break^4 } else { break^3 %7 }
+      %9 = switch^5 %6 : uint {
+        case uint(1) { break^5 uint(2) }
+        case default { break^5 %6 }
+      }
+      %10 = add %7, %9 : uint
+      %11 = block^6 : uint {
+        %12 = mul %10, uint(3) : uint
+        break^6 %12
+      }
+      continue^3 %11
+    } step (%13: uint) {
+      %14 = add %6, uint(1) : uint
+      next^3 %14, %13
+    }
+    continue^1 %5
+  } step (%15: uint) {
+    %16 = add %2, uint(1) : uint
+    next^1 %16, %15
+  }
+  return %1
+}
+fn wide(%0/n: uint) -> uint {
+  %1 = cast %0 : int64_t
+  %2 = switch^1 %1 : uint {
+    case int64_t(-1) { break^1 uint(1) }
+    case int64_t(5000000000) { break^1 uint(2) }
+    case default { break^1 uint(3) }
+  }
+  %3 = cast %0 : int16_t
+  %4 = switch^2 %3 : uint {
+    case int16_t(-1) { break^2 %2 }
+    case default { break^2 uint(3) }
+  }
+  return %4
+}
+fn main() -> void {
+  %0 = load @id : uint3
+  %1 = swizzle.x %0 : uint
+  %2 = call collatz(%1) : uint
+  call put(uint(0), %2)
+  %3 = call do_while(%1) : uint
+  call put(uint(1), %3)
+  %4 = call do_while_plain(%1) : uint
+  call put(uint(2), %4)
+  %5 = call early(%1) : uint
+  call put(uint(3), %5)
+  %6 = call forever(%1) : uint
+  call put(uint(4), %6)
+  %7 = call choose(%1) : uint
+  call put(uint(5), %7)
+  %8 = call nested(%1) : uint
+  call put(uint(6), %8)
+  %9 = call wide(%1) : uint
+  call put(uint(7), %9)
+  return
+}
+entry compute "main" main threads 8 8 1

@@ -1,0 +1,71 @@
+// Instructions that tell whether texels are in memory, and the smallest level to use.
+param @s: sampler in handle bind(descriptor 0 0)
+param @sc: sampler_cmp in handle bind(descriptor 0 1)
+param @t: tex<2d, float4> in handle bind(descriptor 0 2)
+param @d: tex<2d, float, depth> in handle bind(descriptor 0 3)
+param @i: tex<2d, float4, rw, format rgba8> in handle bind(descriptor 0 4)
+input @uv: float2 in input io(TEXCOORD 0 loc 0)
+output @color: float4 in output sys(SV_Target 0 loc 0)
+fn main() -> void {
+  %0 = load @s : sampler
+  %1 = load @sc : sampler_cmp
+  %2 = load @t : tex<2d, float4>
+  %3 = load @d : tex<2d, float, depth>
+  %4 = load @i : tex<2d, float4, rw, format rgba8>
+  %5 = load @uv : float2
+  %6 = cast %5 : int2
+  %7, %8 = tex_sample.status %2, %0, %5 : float4, bool
+  %9 = cast %8 : uint
+  %10 = add uint(0), %9 : uint
+  %11 = add zero<float4>, %7 : float4
+  %12 = tex_sample.min %2, %0, %5, float(1) : float4
+  %13 = add %11, %12 : float4
+  %14, %15 = tex_sample.min.status %2, %0, %5, float(1) : float4, bool
+  %16 = cast %15 : uint
+  %17 = add %10, %16 : uint
+  %18 = add %13, %14 : float4
+  %19 = tex_sample.offset.min %2, %0, %5, const<int2>{int(1), int(1)}, float(1) : float4
+  %20 = add %18, %19 : float4
+  %21, %22 = tex_sample.grad.min.status %2, %0, %5, %5, %5, float(1) : float4, bool
+  %23 = cast %22 : uint
+  %24 = add %17, %23 : uint
+  %25 = add %20, %21 : float4
+  %26, %27 = tex_sample.level.status %2, %0, %5, float(1) : float4, bool
+  %28 = cast %27 : uint
+  %29 = add %24, %28 : uint
+  %30 = add %25, %26 : float4
+  %31, %32 = tex_sample.compare.status %3, %1, %5, float(0.5) : float, bool
+  %33 = cast %32 : uint
+  %34 = add %29, %33 : uint
+  %35 = splat %31 : float4
+  %36 = add %30, %35 : float4
+  %37, %38 = tex_sample.zero.compare.status %3, %1, %5, float(0.5) : float, bool
+  %39 = cast %38 : uint
+  %40 = add %34, %39 : uint
+  %41 = splat %37 : float4
+  %42 = add %36, %41 : float4
+  %43, %44 = tex_gather.status.red %2, %0, %5 : float4, bool
+  %45 = cast %44 : uint
+  %46 = add %40, %45 : uint
+  %47 = add %42, %43 : float4
+  %48, %49 = tex_gather.compare.status.red %3, %1, %5, float(0.5) : float4, bool
+  %50 = cast %49 : uint
+  %51 = add %46, %50 : uint
+  %52 = add %47, %48 : float4
+  %53, %54 = tex_load.status %2, %6, int(0) : float4, bool
+  %55 = cast %54 : uint
+  %56 = add %51, %55 : uint
+  %57 = add %52, %53 : float4
+  %58, %59 = tex_load.status %4, %6 : float4, bool
+  %60 = cast %59 : uint
+  %61 = add %56, %60 : uint
+  %62 = add %57, %58 : float4
+  %63, %64 = tex_sample.status %2, %0, %5 : float4, uint
+  %65 = add %61, %64 : uint
+  %66 = cast %65 : float
+  %67 = splat %66 : float4
+  %68 = add %62, %67 : float4
+  store @color, %68
+  return
+}
+entry fragment "main" main

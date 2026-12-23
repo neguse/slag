@@ -1,0 +1,164 @@
+// Mathematics on float3.
+param @src: bytes<ro> in handle bind(descriptor 0 0)
+param @dst: bytes<rw> in handle bind(descriptor 0 1)
+fn main() -> void {
+  %0 = load @src : bytes<ro>
+  %1 = load @dst : bytes<rw>
+  %2 = byte_load.0 %0, uint(32) : float3
+  %3 = byte_load.0 %0, uint(64) : float3
+  %4 = byte_load.0 %0, uint(96) : float3
+  %5 = neg %2 : float3
+  byte_store.0 %1, uint(128), %5
+  %6 = abs %2 : float3
+  byte_store.0 %1, uint(160), %6
+  %7 = sign %2 : float3
+  byte_store.0 %1, uint(192), %7
+  %8 = floor %2 : float3
+  byte_store.0 %1, uint(224), %8
+  %9 = ceil %2 : float3
+  byte_store.0 %1, uint(256), %9
+  %10 = round %2 : float3
+  byte_store.0 %1, uint(288), %10
+  %11 = trunc %2 : float3
+  byte_store.0 %1, uint(320), %11
+  %12 = frac %2 : float3
+  byte_store.0 %1, uint(352), %12
+  %13 = sqrt %2 : float3
+  byte_store.0 %1, uint(384), %13
+  %14 = rsqrt %2 : float3
+  byte_store.0 %1, uint(416), %14
+  %15 = rcp %2 : float3
+  byte_store.0 %1, uint(448), %15
+  %16 = exp %2 : float3
+  byte_store.0 %1, uint(480), %16
+  %17 = exp2 %2 : float3
+  byte_store.0 %1, uint(512), %17
+  %18 = exp10 %2 : float3
+  byte_store.0 %1, uint(544), %18
+  %19 = log %2 : float3
+  byte_store.0 %1, uint(576), %19
+  %20 = log2 %2 : float3
+  byte_store.0 %1, uint(608), %20
+  %21 = log10 %2 : float3
+  byte_store.0 %1, uint(640), %21
+  %22 = sin %2 : float3
+  byte_store.0 %1, uint(672), %22
+  %23 = cos %2 : float3
+  byte_store.0 %1, uint(704), %23
+  %24 = tan %2 : float3
+  byte_store.0 %1, uint(736), %24
+  %25 = asin %2 : float3
+  byte_store.0 %1, uint(768), %25
+  %26 = acos %2 : float3
+  byte_store.0 %1, uint(800), %26
+  %27 = atan %2 : float3
+  byte_store.0 %1, uint(832), %27
+  %28 = sinh %2 : float3
+  byte_store.0 %1, uint(864), %28
+  %29 = cosh %2 : float3
+  byte_store.0 %1, uint(896), %29
+  %30 = tanh %2 : float3
+  byte_store.0 %1, uint(928), %30
+  %31 = asinh %2 : float3
+  byte_store.0 %1, uint(960), %31
+  %32 = acosh %2 : float3
+  byte_store.0 %1, uint(992), %32
+  %33 = atanh %2 : float3
+  byte_store.0 %1, uint(1024), %33
+  %34 = degrees %2 : float3
+  byte_store.0 %1, uint(1056), %34
+  %35 = radians %2 : float3
+  byte_store.0 %1, uint(1088), %35
+  %36 = saturate %2 : float3
+  byte_store.0 %1, uint(1120), %36
+  %37 = add %2, %3 : float3
+  byte_store.0 %1, uint(1152), %37
+  %38 = sub %2, %3 : float3
+  byte_store.0 %1, uint(1184), %38
+  %39 = mul %2, %3 : float3
+  byte_store.0 %1, uint(1216), %39
+  %40 = div %2, %3 : float3
+  byte_store.0 %1, uint(1248), %40
+  %41 = rem %2, %3 : float3
+  byte_store.0 %1, uint(1280), %41
+  %42 = pow %2, %3 : float3
+  byte_store.0 %1, uint(1312), %42
+  %43 = atan2 %2, %3 : float3
+  byte_store.0 %1, uint(1344), %43
+  %44 = min %2, %3 : float3
+  byte_store.0 %1, uint(1376), %44
+  %45 = max %2, %3 : float3
+  byte_store.0 %1, uint(1408), %45
+  %46 = step %2, %3 : float3
+  byte_store.0 %1, uint(1440), %46
+  %47 = clamp %2, %3, %4 : float3
+  byte_store.0 %1, uint(1472), %47
+  %48 = mad %2, %3, %4 : float3
+  byte_store.0 %1, uint(1504), %48
+  %49 = fma %2, %3, %4 : float3
+  byte_store.0 %1, uint(1536), %49
+  %50 = lerp %2, %3, %4 : float3
+  byte_store.0 %1, uint(1568), %50
+  %51 = smoothstep %2, %3, %4 : float3
+  byte_store.0 %1, uint(1600), %51
+  %52 = eq %2, %3 : bool3
+  %53 = cast %52 : uint3
+  byte_store.0 %1, uint(1632), %53
+  %54 = ne %2, %3 : bool3
+  %55 = cast %54 : uint3
+  byte_store.0 %1, uint(1664), %55
+  %56 = lt %2, %3 : bool3
+  %57 = cast %56 : uint3
+  byte_store.0 %1, uint(1696), %57
+  %58 = le %2, %3 : bool3
+  %59 = cast %58 : uint3
+  byte_store.0 %1, uint(1728), %59
+  %60 = gt %2, %3 : bool3
+  %61 = cast %60 : uint3
+  byte_store.0 %1, uint(1760), %61
+  %62 = ge %2, %3 : bool3
+  %63 = cast %62 : uint3
+  byte_store.0 %1, uint(1792), %63
+  %64 = isnan %2 : bool3
+  %65 = cast %64 : uint3
+  byte_store.0 %1, uint(1824), %65
+  %66 = isinf %2 : bool3
+  %67 = cast %66 : uint3
+  byte_store.0 %1, uint(1856), %67
+  %68 = isfinite %2 : bool3
+  %69 = cast %68 : uint3
+  byte_store.0 %1, uint(1888), %69
+  %70, %71 = modf %2 : float3, float3
+  byte_store.0 %1, uint(1920), %70
+  byte_store.0 %1, uint(1952), %71
+  %72, %73 = frexp %2 : float3, int3
+  byte_store.0 %1, uint(1984), %72
+  byte_store.0 %1, uint(2016), %73
+  %74 = ldexp %2, %3 : float3
+  byte_store.0 %1, uint(2048), %74
+  %75 = byte_load.0 %0, uint(2080) : int3
+  %76 = ldexp %2, %75 : float3
+  byte_store.0 %1, uint(2112), %76
+  %77 = length %2 : float
+  byte_store.0 %1, uint(2144), %77
+  %78 = dot %2, %3 : float
+  byte_store.0 %1, uint(2176), %78
+  %79 = distance %2, %3 : float
+  byte_store.0 %1, uint(2208), %79
+  %80 = normalize %2 : float3
+  byte_store.0 %1, uint(2240), %80
+  %81 = reflect %2, %3 : float3
+  byte_store.0 %1, uint(2272), %81
+  %82 = faceforward %2, %3, %4 : float3
+  byte_store.0 %1, uint(2304), %82
+  %83 = byte_load.0 %0, uint(2336) : float
+  %84 = refract %2, %3, %83 : float3
+  byte_store.0 %1, uint(2368), %84
+  %85 = cross %2, %3 : float3
+  byte_store.0 %1, uint(2400), %85
+  %86 = mul!1 %2, %3 : float3
+  %87 = add!1 %86, %4 : float3
+  byte_store.0 %1, uint(2432), %87
+  return
+}
+entry compute "main" main threads 8 1 1

@@ -39,7 +39,7 @@ KNOWN = [
     "LiteralInteger", "LiteralFloat", "LiteralString",
     "LiteralContextDependentNumber", "LiteralExtInstInteger", "LiteralSpecConstantOpInteger",
     "PairIdRefIdRef", "PairIdRefLiteralInteger", "PairLiteralIntegerIdRef",
-    "StorageClass", "BuiltIn",
+    "StorageClass", "BuiltIn", "Capability",
 ]
 
 # Kinds whose numbers the emitter needs.

@@ -1,0 +1,430 @@
+//! Textures and images.
+
+use super::func::Body;
+use super::names::{capability, image_format, image_operands, op, storage_class};
+use super::types::{like, vector};
+use slag_base::{List, text};
+use slag_ir::*;
+
+/// The optional operands of an image instruction. The specification orders them by the bits of their mask.
+#[derive(Default)]
+struct Extras {
+    mask: u32,
+    ids: List<u32>,
+}
+
+impl Extras {
+    fn add(&mut self, bit: u32, ids: &[u32]) {
+        debug_assert!(bit > self.mask);
+        self.mask |= bit;
+        self.ids.extend_from_slice(ids);
+    }
+    fn append_to(&self, words: &mut List<u32>) {
+        if self.mask != 0 {
+            words.push(self.mask);
+            words.extend_from_slice(&self.ids);
+        }
+    }
+}
+
+impl Body<'_, '_> {
+    fn texture_of(&mut self, v: Val) -> Option<(u32, Texture)> {
+        let Type::Texture(t) = self.type_of(v) else {
+            self.e
+                .internal(text!("a texture instruction has no texture"));
+            return None;
+        };
+        Some((self.bound(v), t))
+    }
+    /// Loads what the host has bound for a texture or a sampler.
+    fn bound(&mut self, v: Val) -> u32 {
+        let Some(h) = self.handle(v) else { return 0 };
+        // The same variable gives the same value anywhere in a block.
+        if h.path.is_empty()
+            && let Some(l) = self.loaded.iter().find(|l| l.0 == h.global)
+        {
+            return l.1;
+        }
+        let Some((p, ty)) = self.binding(v) else {
+            return 0;
+        };
+        let id = self.op_as(op::Load, ty, &[p]);
+        if h.path.is_empty() {
+            self.loaded.push((h.global, id));
+        }
+        if h.nonuniform {
+            self.mark_nonuniform(id);
+        }
+        id
+    }
+    /// The pointer to the place where a texture or a sampler is bound, and the type of what is there.
+    fn binding(&mut self, v: Val) -> Option<(u32, u32)> {
+        let h = self.handle(v)?;
+        let (id, class) = self.variable_of(h.global)?;
+        let ty = self.e.bound_type(h.global);
+        Some((self.chain(id, class, ty, &h.path, h.nonuniform), ty))
+    }
+    /// The image without the sampler that it may carry.
+    fn image(&mut self, v: Val) -> Option<(u32, Texture)> {
+        let (id, t) = self.texture_of(v)?;
+        if !t.combined {
+            return Some((id, t));
+        }
+        let ty = self.e.image_type(&t, None);
+        Some((self.op_as(op::Image, ty, &[id]), t))
+    }
+    fn float32(&mut self, v: Val) -> u32 {
+        let t = self.type_of(v);
+        let id = self.id(v);
+        self.convert(id, t, like(t, Scalar::F32))
+    }
+    /// The four 32-bit numbers that image instructions work with, as the element type of the texture.
+    fn texel_as(&mut self, v: u32, s: Scalar, n: u32, to: Type) -> u32 {
+        let want = to.width().unwrap_or(1);
+        let v = self.resize(v, vector(s, n), want);
+        self.convert(v, vector(s, want), to)
+    }
+    /// Appends an instruction that may also tell whether the texels are in memory. Gives the texel.
+    fn read(
+        &mut self,
+        i: &Inst,
+        plain: u16,
+        sparse: u16,
+        ty: Type,
+        words: &[u32],
+        differs: bool,
+    ) -> u32 {
+        if !Sample::from_bits(i.data).status {
+            let id = self.op(plain, ty, words);
+            if differs {
+                self.mark_nonuniform(id);
+            }
+            return id;
+        }
+        self.e.capability(capability::SparseResidency);
+        let int = Type::Scalar(Scalar::I32);
+        let parts = [self.e.ty(int), self.e.ty(ty)];
+        let pair = self.e.w.declare(op::TypeStruct, None, &parts);
+        let both = self.op_as(sparse, pair, words);
+        let code = self.op(op::CompositeExtract, int, &[both, 0]);
+        if let Some(v) = i.results.iter().nth(1) {
+            let t = self.e.m.ty(self.b.values[v]);
+            let status = if t.scalar() == Some(Scalar::Bool) {
+                self.op(op::ImageSparseTexelsResident, t, &[code])
+            } else {
+                self.convert(code, int, t)
+            };
+            self.set(i, 1, status);
+        }
+        self.op(op::CompositeExtract, ty, &[both, 1])
+    }
+    fn is_constant(v: Val) -> bool {
+        v.is_const()
+    }
+
+    pub fn texture(&mut self, i: &Inst, args: &[Val]) {
+        let t = i
+            .results
+            .first()
+            .map_or(Type::Void, |v| self.e.m.ty(self.b.values[v]));
+        let id = match i.op {
+            Op::TexSample => self.sample(i, args, t),
+            Op::TexGather => self.gather(i, args, t),
+            Op::TexLoad => self.texel(i, args, t),
+            Op::TexStore => {
+                self.write_texel(args);
+                return;
+            }
+            Op::TexSize => self.size(args, t),
+            Op::TexLevels | Op::TexSamples => {
+                self.e.capability(capability::ImageQuery);
+                let Some((image, _)) = self.image(args[0]) else {
+                    return;
+                };
+                let op = if i.op == Op::TexLevels {
+                    op::ImageQueryLevels
+                } else {
+                    op::ImageQuerySamples
+                };
+                self.op(op, t, &[image])
+            }
+            Op::TexLod => self.level(i, args, t),
+            _ => self.texel_atomic(i, args, t),
+        };
+        self.set(i, 0, id);
+    }
+    /// The image together with its sampler, and how many operands they took.
+    fn sampled(&mut self, args: &[Val]) -> Option<(u32, Texture, usize)> {
+        let (image, t) = self.texture_of(args[0])?;
+        if t.combined {
+            return Some((image, t, 1));
+        }
+        let sampler = self.bound(args[1]);
+        let ty = self.e.image_type(&t, None);
+        let ty = self.e.w.declare(op::TypeSampledImage, None, &[ty]);
+        let id = self.op_as(op::SampledImage, ty, &[image, sampler]);
+        if self.differs(args[0]) || self.differs(args[1]) {
+            self.mark_nonuniform(id);
+        }
+        Some((id, t, 2))
+    }
+    /// Whether the resource may be a different one for each thread.
+    fn differs(&mut self, v: Val) -> bool {
+        self.handle(v).is_some_and(|h| h.nonuniform)
+    }
+    fn sample(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
+        let s = Sample::from_bits(i.data);
+        let Some((image, tex, used)) = self.sampled(args) else {
+            return 0;
+        };
+        let mut rest = args[used..].iter().copied();
+        let mut next = || rest.next().unwrap_or(args[0]);
+        let mut words = List::from([image, self.float32(next())]);
+        if s.compare {
+            words.push(self.float32(next()));
+        }
+        let mut x = Extras::default();
+        match s.level {
+            Level::Implicit => {}
+            Level::Bias => x.add(image_operands::Bias, &[self.float32(next())]),
+            Level::Explicit => x.add(image_operands::Lod, &[self.float32(next())]),
+            Level::Gradient => {
+                let (dx, dy) = (next(), next());
+                let d = [self.float32(dx), self.float32(dy)];
+                x.add(image_operands::Grad, &d);
+            }
+            Level::Zero => {
+                let zero = self.e.float(Scalar::F32, 0.0);
+                x.add(image_operands::Lod, &[zero]);
+            }
+        }
+        if s.offset {
+            let v = next();
+            if !Self::is_constant(v) {
+                self.e
+                    .unsupported("an offset that is not a constant, when sampling in SPIR-V,");
+            }
+            x.add(image_operands::ConstOffset, &[self.id(v)]);
+        }
+        if s.min_level {
+            self.e.capability(capability::MinLod);
+            x.add(image_operands::MinLod, &[self.float32(next())]);
+        }
+        x.append_to(&mut words);
+        let implicit = matches!(s.level, Level::Implicit | Level::Bias);
+        let (plain, sparse) = match (s.compare, implicit) {
+            (false, true) => (op::ImageSampleImplicitLod, op::ImageSparseSampleImplicitLod),
+            (false, false) => (op::ImageSampleExplicitLod, op::ImageSparseSampleExplicitLod),
+            (true, true) => (
+                op::ImageSampleDrefImplicitLod,
+                op::ImageSparseSampleDrefImplicitLod,
+            ),
+            (true, false) => (
+                op::ImageSampleDrefExplicitLod,
+                op::ImageSparseSampleDrefExplicitLod,
+            ),
+        };
+        let scalar = self.e.texel_scalar(tex.elem);
+        let n = if s.compare { 1 } else { 4 };
+        let r = self.read(i, plain, sparse, vector(scalar, n), &words, false);
+        self.texel_as(r, scalar, n, t)
+    }
+    fn gather(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
+        let s = Sample::from_bits(i.data);
+        let Some((image, tex, used)) = self.sampled(args) else {
+            return 0;
+        };
+        let mut rest = args[used..].iter().copied();
+        let mut next = || rest.next().unwrap_or(args[0]);
+        let mut words = List::from([image, self.float32(next())]);
+        let (plain, sparse) = if s.compare {
+            words.push(self.float32(next()));
+            (op::ImageDrefGather, op::ImageSparseDrefGather)
+        } else {
+            words.push(self.e.int(s.component as i32));
+            (op::ImageGather, op::ImageSparseGather)
+        };
+        let scalar = self.e.texel_scalar(tex.elem);
+        let ty = vector(scalar, 4);
+        let offset = |b: &mut Self, v: Val| {
+            let mut x = Extras::default();
+            if Self::is_constant(v) {
+                x.add(image_operands::ConstOffset, &[b.id(v)]);
+            } else {
+                b.e.capability(capability::ImageGatherExtended);
+                x.add(image_operands::Offset, &[b.id(v)]);
+            }
+            x
+        };
+        if s.offsets {
+            let offsets = [next(), next(), next(), next()];
+            if offsets.iter().all(|&v| Self::is_constant(v)) {
+                self.e.capability(capability::ImageGatherExtended);
+                let ids = self.ids(&offsets);
+                let elem = self.type_of(offsets[0]);
+                let elem = self.e.ty(elem);
+                let array = self.e.array(elem, 4, 0);
+                let all = self.e.w.declare(op::ConstantComposite, Some(array), &ids);
+                let mut x = Extras::default();
+                x.add(image_operands::ConstOffsets, &[all]);
+                x.append_to(&mut words);
+                let r = self.read(i, plain, sparse, ty, &words, false);
+                return self.texel_as(r, scalar, 4, t);
+            }
+            // Each offset has a gather of its own, of which the texel at the offset itself is the last one.
+            let mut parts = List::new();
+            for v in offsets {
+                let mut words = words.clone();
+                offset(self, v).append_to(&mut words);
+                let r = self.read(i, plain, sparse, ty, &words, false);
+                parts.push(self.op(op::CompositeExtract, vector(scalar, 1), &[r, 3]));
+            }
+            let r = self.op(op::CompositeConstruct, ty, &parts);
+            return self.texel_as(r, scalar, 4, t);
+        }
+        if s.offset {
+            offset(self, next()).append_to(&mut words);
+        }
+        let r = self.read(i, plain, sparse, ty, &words, false);
+        self.texel_as(r, scalar, 4, t)
+    }
+    fn texel(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
+        let s = Sample::from_bits(i.data);
+        let Some((image, tex)) = self.image(args[0]) else {
+            return 0;
+        };
+        let storage = tex.is_storage();
+        let mut at = self.id(args[1]);
+        let mut rest = args[2..].iter().copied();
+        let mut x = Extras::default();
+        let level = (tex.multisample || !storage && tex.shape != TexShape::Buffer)
+            .then(|| rest.next())
+            .flatten();
+        if s.offset
+            && let Some(v) = rest.next()
+        {
+            // Not every instruction has an operand for it, but moving the coordinate does the same.
+            let (ct, ot) = (self.type_of(args[1]), self.type_of(v));
+            let o = self.id(v);
+            let o = self.convert(o, ot, like(ot, ct.scalar().unwrap_or(Scalar::I32)));
+            let o = self.resize(
+                o,
+                like(ot, ct.scalar().unwrap_or(Scalar::I32)),
+                ct.width().unwrap_or(1),
+            );
+            at = self.op(op::IAdd, ct, &[at, o]);
+        }
+        if let Some(l) = level {
+            let bit = if tex.multisample {
+                image_operands::Sample
+            } else {
+                image_operands::Lod
+            };
+            x.add(bit, &[self.id(l)]);
+        }
+        let mut words = List::from([image, at]);
+        x.append_to(&mut words);
+        let scalar = self.e.texel_scalar(tex.elem);
+        let (plain, sparse) = if storage {
+            if tex.format == Format::UNKNOWN && !self.has_format(args[0]) {
+                self.e.capability(capability::StorageImageReadWithoutFormat);
+            }
+            (op::ImageRead, op::ImageSparseRead)
+        } else {
+            (op::ImageFetch, op::ImageSparseFetch)
+        };
+        let r = self.read(i, plain, sparse, vector(scalar, 4), &words, false);
+        self.texel_as(r, scalar, 4, t)
+    }
+    /// Whether the module names a format for the image although the source does not.
+    fn has_format(&mut self, v: Val) -> bool {
+        self.handle(v)
+            .is_some_and(|h| self.e.has_atomic_format(h.global))
+    }
+    fn write_texel(&mut self, args: &[Val]) {
+        let Some((image, tex)) = self.image(args[0]) else {
+            return;
+        };
+        if tex.multisample {
+            self.e
+                .unsupported("writes to multisampled textures in SPIR-V");
+            return;
+        }
+        if tex.format == Format::UNKNOWN && !self.has_format(args[0]) {
+            self.e
+                .capability(capability::StorageImageWriteWithoutFormat);
+        }
+        let at = self.id(args[1]);
+        let from = self.type_of(args[2]);
+        let scalar = self.e.texel_scalar(tex.elem);
+        let v = self.id(args[2]);
+        let v = self.convert(v, from, like(from, scalar));
+        // The texel must not have fewer components than the format, which the host may choose.
+        let v = self.resize(v, like(from, scalar), 4);
+        self.stmt(op::ImageWrite, &[image, at, v]);
+    }
+    fn size(&mut self, args: &[Val], t: Type) -> u32 {
+        self.e.capability(capability::ImageQuery);
+        let Some((image, tex)) = self.image(args[0]) else {
+            return 0;
+        };
+        let has_levels = !tex.multisample && !tex.is_storage() && tex.shape != TexShape::Buffer;
+        if !has_levels {
+            return self.op(op::ImageQuerySize, t, &[image]);
+        }
+        let level = match args.get(1) {
+            Some(&l) => self.id(l),
+            None => self.e.uint(0),
+        };
+        self.op(op::ImageQuerySizeLod, t, &[image, level])
+    }
+    fn level(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
+        self.e.capability(capability::ImageQuery);
+        let Some((image, tex, used)) = self.sampled(args) else {
+            return 0;
+        };
+        // The array index does not matter for the level, and the instruction does not take it.
+        let at = self.float32(args[used]);
+        let have = self.type_of(args[used]).width().unwrap_or(1);
+        let at = self.resize(at, vector(Scalar::F32, have), tex.shape.coords().min(have));
+        let both = self.op(op::ImageQueryLod, vector(Scalar::F32, 2), &[image, at]);
+        // The first number is limited to the levels that exist, the second is not.
+        let one = Type::Scalar(Scalar::F32);
+        let r = self.op(op::CompositeExtract, one, &[both, (i.data != 0) as u32]);
+        self.convert(r, one, t)
+    }
+    fn texel_atomic(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
+        let Some((p, _)) = self.binding(args[0]) else {
+            return 0;
+        };
+        let differs = self.differs(args[0]);
+        let at = self.id(args[1]);
+        let elem = self.e.ty(t);
+        let ptr = self.e.pointer(storage_class::Image, elem);
+        let sample = self.e.uint(0);
+        let texel = self.op_as(op::ImageTexelPointer, ptr, &[p, at, sample]);
+        if differs {
+            self.mark_nonuniform(texel);
+        }
+        let values = self.ids(&args[2..]);
+        let id = self.atomic_op(i, texel, t, &values);
+        // The types agree, because only texels of one 32- or 64-bit number can be changed this way.
+        if t.width() != Some(1) {
+            self.e
+                .unsupported("atomic instructions on textures with vectors in SPIR-V");
+        }
+        id
+    }
+}
+
+/// The format that an image needs for atomic instructions on texels of the scalar.
+pub fn atomic_format(s: Scalar) -> Option<u32> {
+    match s {
+        Scalar::U32 => Some(image_format::R32ui),
+        Scalar::I32 => Some(image_format::R32i),
+        Scalar::F32 => Some(image_format::R32f),
+        Scalar::U64 => Some(image_format::R64ui),
+        Scalar::I64 => Some(image_format::R64i),
+        _ => None,
+    }
+}

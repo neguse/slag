@@ -1,13 +1,23 @@
 //! SPIR-V: the binary that Vulkan takes, and its text form.
 
+mod arith;
 mod asm;
+mod buffer;
 mod dis;
+mod emit;
+mod func;
 mod grammar;
+mod module;
 mod names;
 mod read;
+mod system;
+mod texture;
+mod types;
+mod wave;
 
 pub use asm::assemble;
 pub use dis::{TextOptions, disassemble};
+pub use emit::{Options, emit};
 
 /// The first word of a module.
 const MAGIC: u32 = 0x0723_0203;

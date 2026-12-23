@@ -1,0 +1,30 @@
+// Two entry points that share a function and a resource, each with its own interface.
+param @t: tex<2d, float4> in handle bind(descriptor 0 0)
+output @pos: float4 in output sys(SV_Position 0) entry 0
+input @vid: uint in input sys(SV_VulkanVertexID 0) entry 0
+input @frag: float4 in input sys(SV_Position 0) entry 1
+output @color: float4 in output sys(SV_Target 0 loc 0) entry 1
+static @unused: float in private
+fn read(%0/x: int) -> float4 {
+  %1 = load @t : tex<2d, float4>
+  %2 = make %0, int(0) : int2
+  %3 = tex_load %1, %2, int(0) : float4
+  return %3
+}
+fn vs() -> void {
+  %0 = load @vid : uint
+  %1 = cast %0 : int
+  %2 = call read(%1) : float4
+  store @pos, %2
+  return
+}
+fn fs() -> void {
+  %0 = load @frag : float4
+  %1 = swizzle.x %0 : float
+  %2 = cast %1 : int
+  %3 = call read(%2) : float4
+  store @color, %3
+  return
+}
+entry vertex "vs" vs
+entry fragment "fs" fs
