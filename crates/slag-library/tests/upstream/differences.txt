@@ -214,7 +214,8 @@ missing: __ResolveVaryingInputRef*
 missing: __GetPerVertexInputArray*
 missing: __GetAttributeAtVertex*
 missing: __subgroupBarrier*
-missing: __*Impl<*
+missing: __vector*Impl<*
+missing: __matrix*Impl<*
 missing: __copyObject*
 missing: __int_to_float_cast<*
 missing: __float_to_int_cast<*

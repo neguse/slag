@@ -286,6 +286,7 @@ RAW(RasterizerOrderedByteAddressBuffer, RasterizerOrdered)
 
 extension<T, L : IBufferDataLayout> ConstantBuffer<T, L> : __IDynamicResourceCastable<__DynamicResourceKind.General> { DESCRIPTOR(ConstantBuffer, Read) }
 extension<T> TextureBuffer<T> : __IDynamicResourceCastable<__DynamicResourceKind.General> { DESCRIPTOR(UniformTexelBuffer, Read) }
+extension<T, let isMS : int> __SubpassImpl<T, isMS> : __IDynamicResourceCastable<__DynamicResourceKind.General> { DESCRIPTOR(Texture, Read) }
 
 #define SAMPLER(TYPE) \
     extension TYPE : __IDynamicResourceCastable<__DynamicResourceKind.Sampler> \

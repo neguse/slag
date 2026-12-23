@@ -649,6 +649,10 @@ fn main() -> uint {
         }
         "#,
     );
+    let attachments = text.replace("tex<2d, float>", "tex<subpass, float>");
+    let attachments = attachments.replace("tex_load %6, zero<int2>, int(0)", "subpass_load %6");
+    let why = "slag does not support a subpass input that a number names in glsl yet";
+    assert_eq!(refused(Lang::Glsl, &attachments), format!("S0001: {why}\n"));
     let why = "slag does not support resources that a pair of numbers names in metal yet";
     assert!(refused(Lang::Metal, HEAPS).starts_with(&format!("S0001: {why}\n")));
 }

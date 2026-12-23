@@ -142,6 +142,12 @@ impl Declare<'_, '_> {
             let what = "a texture with its own sampler that a number names";
             return self.unsupported(i.loc, what, ty);
         }
+        let is_attachment =
+            matches!(self.t.types.get(elem), Type::Texture(t) if t.shape == TexShape::Subpass);
+        if is_attachment && lang == Lang::Glsl {
+            // The language wants the number of the attachment at the declaration.
+            return self.unsupported(i.loc, "a subpass input that a number names", ty);
+        }
         let binding = c.val(c.src.args(id)[0], self);
         let Some(binding) = Facts::<Mono>::number(self.t, binding) else {
             self.diags.push(

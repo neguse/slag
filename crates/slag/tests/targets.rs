@@ -383,6 +383,22 @@ void clear(RWTexture2D<float4> t) { t[uint2(0)] = 0; }
     assert_eq!(codes, ["E31101"]);
 }
 
+/// A handle is a number, and the array that it counts in has the type of the resource.
+#[test]
+fn handles_name_subpass_inputs() {
+    let source = "uniform SubpassInput<float4>.Handle a;
+[shader(\"fragment\")] float4 main(uint i : ID) : SV_Target
+{ SubpassInput<float4> b = ResourceDescriptorHeap[i]; return a.SubpassLoad() + b.SubpassLoad(); }";
+    let entries = [("main", Stage::Fragment)];
+    let langs = [Lang::Hlsl, Lang::Glsl];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &entries, &langs));
+    let hlsl = code_of(&a, 0);
+    let from_heap = "SubpassInput<float4>(ResourceDescriptorHeap[";
+    assert_eq!(hlsl.matches(from_heap).count(), 2, "{hlsl}");
+    let refused = a.messages.iter().find(|m| m.code.as_str() == "S0001");
+    assert_eq!(refused.unwrap().targets[..], [1]);
+}
+
 #[test]
 fn values_of_interfaces_hold_resources_only_where_variables_can() {
     let source = "interface IColor { float4 get(); }
