@@ -14,4 +14,8 @@ void main()
     numbers[1] = second(2);
     numbers[2] = fwd_diff(third)(x).d;
     numbers[3] = fwd_diff(fourth)(s, x).d;
+    Turned t = {};
+    numbers[4] = fifth(t);
+    Even e = {};
+    numbers[5] = sixthForward(e);
 }

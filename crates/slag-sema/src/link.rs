@@ -7,7 +7,7 @@
 use crate::custom::Custom;
 use crate::world::*;
 use core::cmp::Reverse;
-use slag_base::{Code, Diag, List, Map, Severity, Shared, Text, list, text};
+use slag_base::{Code, Diag, List, Map, Name, Severity, Shared, Text, list, text};
 use slag_ir::{Calc, ListId, Sym, Term, TermId};
 
 /// Several modules export the same name.
@@ -190,6 +190,8 @@ impl World {
         let parent = self.syms[s].parent;
         let found = if self.kind(s) == Kind::Base {
             return self.meant_proof(s, parent);
+        } else if self.has(s, flag::MADE) {
+            self.meant_answer(s, parent)?
         } else if self.terms.is_decided_later(parent) {
             self.meant_member(s, parent)?
         } else if self.has(s, flag::EXTERN) {
@@ -238,7 +240,10 @@ impl World {
             w.find_proof(cx, ty, interface)
         })?;
         if let Some(proof) = proof {
-            return Ok(proof);
+            return Ok(match self.has_same_derivative(owner, ty)? {
+                true => proof,
+                false => TermId::ERROR,
+            });
         }
         let name = text!("{}", self.sym_name(owner));
         let (ty, interface) = (self.show(ty), self.show(interface));
@@ -252,6 +257,67 @@ impl World {
             d = d.note(self.syms[by].span, text!("'{ty}' is declared here"));
         }
         self.diags.push(d);
+        Ok(TermId::ERROR)
+    }
+    /// Whether the derivative of a struct has the type that the module around it knows. If not, this is reported.
+    ///
+    /// The module has written that type into its code, so that a type with other fields would be read in the wrong way.
+    fn has_same_derivative(&mut self, owner: Sym, ty: TermId) -> Res<bool> {
+        if self.hides_type(owner) {
+            return Ok(true);
+        }
+        let cx = self.generics(owner)?;
+        let own = self.self_ref(owner)?;
+        let Some((_, own)) = self.seen_as(false, |w| w.differential(cx, own))? else {
+            return Ok(true);
+        };
+        let (own, other) = self.seen_as(true, |w| {
+            let own = w.norm(own)?;
+            Ok((own, w.differential(cx, ty)?))
+        })?;
+        let is_same = other.is_some_and(|(_, other)| self.same_type(own, other));
+        if !is_same && !own.is_error() {
+            self.report_other_answer(owner, self.attrs.differential);
+        }
+        Ok(is_same)
+    }
+    fn report_other_answer(&mut self, owner: Sym, name: Name) {
+        let (at, owner) = (self.syms[owner].span, self.sym_name(owner));
+        let name = self.name(name);
+        let what = text!("'{name}' of '{owner}' with other fields or parameters in another module");
+        self.diags.push(Diag::unsupported(at, what));
+    }
+    /// What the type that takes the place of a struct has for something that the compiler made for the struct, which is its derivative or a function for it.
+    fn meant_answer(&mut self, s: Sym, owner: Sym) -> Res<TermId> {
+        let ty = self.meaning(owner)?;
+        match self.terms.get(ty) {
+            Term::Error => return Ok(ty),
+            Term::Ref { sym, .. } if sym == owner => return self.self_ref(s),
+            _ => {}
+        }
+        let (cx, name) = (self.generics(owner)?, self.syms[s].name);
+        let interface = self.known.differentiable;
+        let requirement = self.named_in(interface, name).first().copied();
+        let found = self.seen_as(true, |w| {
+            let interface = w.self_ref(interface)?;
+            let proof = w.find_proof(cx, ty, interface)?;
+            let (Some(witness), Some(req)) = (proof, requirement) else {
+                return Ok(None);
+            };
+            let args = ListId::EMPTY;
+            let t = w.terms.add(Term::Proj { witness, req, args });
+            let t = w.norm(t)?;
+            let Term::Ref { sym, args } = w.terms.get(t) else {
+                return Ok(None);
+            };
+            let fits = w.kind(s) != Kind::Struct || w.has_same_fields(s, sym, args)?;
+            Ok(fits.then_some(t))
+        })?;
+        // A conformance in a generic extension has parameters of its own.
+        if let Some(t) = found.filter(|_| self.generics.get(&s) == Some(&Some(cx))) {
+            return Ok(t);
+        }
+        self.report_other_answer(owner, name);
         Ok(TermId::ERROR)
     }
     /// The member with the same name and parameters of the type that takes the place of a struct.

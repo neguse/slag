@@ -785,6 +785,9 @@ impl World {
             flags: d.flags & flag::LIBRARY | flag::MADE | flag::STATIC,
             ..d
         });
+        if self.terms.is_decided_later(owner) {
+            self.terms.decide_later(s);
+        }
         self.made.insert(s, made);
         self.generics.insert(s, Some(cx));
         let id = self.sig_table.push(sig);
@@ -856,7 +859,12 @@ impl World {
         if is_same {
             return Ok(ty);
         }
-        let around = self.syms[owner];
+        // An extension says that the struct has a derivative, but not what a struct looks like.
+        let around = SymData {
+            span: self.syms[owner].span,
+            flags: self.syms[owner].flags,
+            ..self.syms[s]
+        };
         // Whoever may use the struct or a field may also use its derivative.
         let access = |w: &World, s: Sym| match w.access_of(s) {
             Access::Public => flag::PUBLIC,
@@ -879,6 +887,11 @@ impl World {
             flags: flag::MADE,
             ..around
         });
+        // Another module can say what the struct is, and then its derivative is that of the other struct.
+        if self.terms.is_decided_later(s) {
+            self.terms.decide_later(n);
+            self.terms.decide_later(base);
+        }
         let i = self.interface(self.known.differentiable);
         self.types.insert(base, Fact::Done(i));
         let with = fields.iter().filter_map(|&(f, _, d)| Some((f, d?)));

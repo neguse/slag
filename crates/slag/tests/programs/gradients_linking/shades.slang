@@ -67,3 +67,39 @@ public DifferentialPair<float> steepForward(DifferentialPair<float> x)
 }
 [ForwardDifferentiable]
 public float hill(float x) { return steep(x) * x; }
+
+/// Both modules have the fields of these, so the derivatives have the same fields in both too.
+public extern struct Mixed : IDifferentiable
+{
+    public float x;
+    public int k;
+    public float2 y;
+}
+public extern struct Two<T : IFloat> : IDifferentiable
+{
+    public T a;
+    public T b;
+}
+[Differentiable]
+public float mix(Mixed s, float t) { return s.x * t + s.y.y * s.y.x * s.k; }
+public float mixForward(Mixed s, float t)
+{
+    Mixed.Differential d = {};
+    d.x = 2;
+    d.y = float2(1, 0);
+    return fwd_diff(mix)(diffPair(s, d), diffPair(t, 1.0)).d;
+}
+public Mixed.Differential mixBack(Mixed s, float t)
+{
+    var p = diffPair(s);
+    var q = diffPair(t);
+    bwd_diff(mix)(p, q, 1.0);
+    return p.d;
+}
+[Differentiable]
+public T join<T : IFloat>(Two<T> g)
+{
+    Two<T> h = g;
+    h.a = g.a * g.b;
+    return h.a * h.b;
+}

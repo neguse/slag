@@ -11,3 +11,16 @@ export public struct Shade
     float turn(float x) { return x; }
     DifferentialPair<float> turned(DifferentialPair<float> x) { return x; }
 }
+
+public struct Angle : IDifferentiable { public float angle; }
+export public struct Turned : IDifferentiable
+{
+    public typealias Differential = Angle;
+    [DerivativeMember(Angle.angle)] public float x;
+    public int n;
+}
+export public struct Even : IDifferentiable
+{
+    public typealias Differential = Angle;
+    [DerivativeMember(Angle.angle)] public float x;
+}

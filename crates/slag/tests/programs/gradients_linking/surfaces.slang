@@ -44,3 +44,16 @@ export public struct Knob : IKnob = Dial;
 export public static const int count = 3;
 export public [Differentiable] float curve(float x) { return x * x * x; }
 export public float steep(float x) { return x * 2; }
+
+export public struct Mixed
+{
+    public float x;
+    public int k;
+    public float2 y;
+}
+public extension Mixed : IDifferentiable {}
+export public struct Two<T : IFloat> : IDifferentiable
+{
+    public T a;
+    public T b;
+}

@@ -53,3 +53,17 @@ error[S0001]: slag does not support a derivative by name of 'kept', whose body h
    |                                                     ^
    |
 
+error[S0001]: slag does not support 'Differential' of 'Turned' with other fields or parameters in another module yet
+  --> wanted.slang:23:22
+   |
+23 | public extern struct Turned : IDifferentiable { public float x; public int n; }
+   |                      ^^^^^^
+   |
+
+error[S0001]: slag does not support 'Differential' of 'Even' with other fields or parameters in another module yet
+  --> wanted.slang:27:22
+   |
+27 | public extern struct Even : IDifferentiable { public float x; }
+   |                      ^^^^
+   |
+

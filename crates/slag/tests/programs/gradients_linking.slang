@@ -42,4 +42,15 @@ void main()
 
     printf("%f %f\n", slope(1.5), slopeBack(1.5));
     printf("%f\n", fwd_diff(hill)(one).d);
+
+    Mixed s = {};
+    s.x = 3;
+    s.k = 2;
+    s.y = float2(5, 7);
+    Mixed.Differential d = mixBack(s, 4);
+    printf("%f %f %f %f\n", mixForward(s, 4), d.x, d.y.x, d.y.y);
+    Two<float> t = { 2, 3 };
+    var pt = diffPair(t);
+    bwd_diff(join<float>)(pt, 1.0);
+    printf("%f %f\n", pt.d.a, pt.d.b);
 }
