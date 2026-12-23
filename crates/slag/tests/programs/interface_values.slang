@@ -98,6 +98,16 @@ struct Stack<let N : int> : IStack<N>
 }
 int popped<let N : int, T : IStack<N>>(T s) { return s.pop<2>().size(); }
 
+// Every enum is a number when the type behind it is one.
+interface INumber { uint number(); }
+extension int : INumber { uint number() { return asuint(this) + 1; } }
+extension<T : __EnumType> T : INumber where T.__Tag : INumber
+{
+    uint number() { return __slang_noop_cast<T.__Tag>(this).number(); }
+}
+enum Level : int { Low = 3, High = 20 }
+uint number_of(INumber n) { return n.number(); }
+
 void main()
 {
     int n = 0;
@@ -118,4 +128,5 @@ void main()
     d.d = 12;
     if (let b = d as Base)
         printf("%d\n", b.b);
+    printf("%d %d\n", number_of(Level.High), number_of(5));
 }

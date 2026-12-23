@@ -384,6 +384,8 @@ pub struct World {
     pub(crate) extensions: Map<Sym, List<Sym>>,
     /// Extensions whose target has not been looked at.
     pub(crate) new_extensions: List<Sym>,
+    /// How many extensions are being sorted right now. What is found out meanwhile may lack what they add.
+    pub(crate) unsorted: u32,
     pub attrs: AttrNames,
     /// `None` for a function whose answer has to be found again.
     pub(crate) needs: Map<Sym, Option<NeedId>>,
@@ -534,6 +536,7 @@ impl World {
             ignores_needs: false,
             extensions: Map::new(),
             new_extensions: List::new(),
+            unsorted: 0,
             attrs,
         }
     }

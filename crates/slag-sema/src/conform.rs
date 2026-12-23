@@ -817,6 +817,7 @@ impl World {
         self.open_facets.is_empty()
             && self.open_claims == 0
             && self.open_answers == 0
+            && self.unsorted == 0
             && self.filling.is_empty()
     }
     /// What to store of an answer. One that used something unfinished may be wrong, and is kept only when nothing is unfinished any more.
@@ -882,7 +883,7 @@ impl World {
         &self.open_facets[at].1
     }
     fn find_facets(&mut self, cx: GenericsId, ty: TermId, at: usize) -> Res<()> {
-        if self.is_being_filled(cx) {
+        if self.is_being_filled(cx) || self.unsorted > 0 {
             self.partial_reads += 1;
         }
         let head = self.head(ty);
@@ -1109,7 +1110,10 @@ impl World {
     /// Sorts new extensions by the declaration that they extend.
     fn settle_extensions(&mut self) -> Res<()> {
         while let Some(e) = self.new_extensions.pop() {
-            let head = match self.head_of_extension(e) {
+            self.unsorted += 1;
+            let head = self.head_of_extension(e);
+            self.unsorted -= 1;
+            let head = match head {
                 Ok(Some(head)) => head,
                 Ok(None) => continue,
                 Err(stop) => {
