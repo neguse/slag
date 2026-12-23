@@ -40,6 +40,14 @@ void bump(inout int x)
     x++;
 }
 
+// These names are words before a type elsewhere.
+int written(inout int vertices[2], inout Pair point)
+{
+    vertices[1] = 4;
+    point.pick(1) = vertices[1] + 1;
+    return vertices[0] + point.second;
+}
+
 void main()
 {
     Pair p = { 1, 2 };
@@ -47,6 +55,9 @@ void main()
     p.last() *= 5;
     p.pick(1) = 7;
     printf("%d %d %d\n", p.second, change(Row()), numbers[1]);
+
+    int both[2] = { 1, 2 };
+    printf("%d %d\n", written(both, p), both[1]);
 
     String s;
     printf("[%s]\n", s);

@@ -48,9 +48,10 @@ impl Around<'_> {
             return None;
         }
         let ast = &self.w.units[d.unit].ast;
-        let inner = ast.members(ast.decls[d.decl].members);
+        let decl = &ast.decls[d.decl];
+        let inner = ast.members(decl.members).iter();
         if inner
-            .iter()
+            .chain(ast.members(decl.params))
             .any(|&p| ast.decls[p].kind == DeclKind::Param && ast.decls[p].name == name)
         {
             return Some(NameClass::default());
