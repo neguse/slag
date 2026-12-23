@@ -285,6 +285,13 @@ fn stages_find_the_values_of_each_other_by_their_locations() {
 /// The variables of a stage belong to the program, and the built-in ones are not listed.
 #[test]
 fn the_reflection_lists_variables_between_stages() {
+    // Upstream finds the outputs that are used only in SPIR-V and GLSL.
+    for (lang, output) in [(Lang::Spirv, 1), (Lang::Wgsl, 0)] {
+        check_variables_between_stages(lang, output);
+    }
+}
+
+fn check_variables_between_stages(lang: Lang, output: u32) {
     let mut r = request("a.frag");
     r.entries.push(EntryRequest {
         module: 0,
@@ -292,7 +299,7 @@ fn the_reflection_lists_variables_between_stages() {
         stage: Some(Stage::Fragment),
         arguments: List::new(),
     });
-    let target = CodeTarget::new(Platform::new(Lang::Spirv));
+    let target = CodeTarget::new(Platform::new(lang));
     r.targets = [Target::Code(target)].into_iter().collect();
     let source = RECEIVING.replace("unknown.x", "gl_FragCoord.x");
     let answer = session(&[("a.frag", &source)]).compile(&r);
@@ -316,7 +323,7 @@ fn the_reflection_lists_variables_between_stages() {
         place("number", "varyingInput", 1, 1),
         place("unknown", "varyingInput", 2, 0),
         place("unused", "varyingOutput", 0, 0),
-        place("color", "varyingOutput", 1, 1),
+        place("color", "varyingOutput", 1, output),
     ] {
         assert!(bindings.contains(&row), "{row}\n{bindings}");
     }

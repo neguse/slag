@@ -478,8 +478,7 @@ impl Writer<'_> {
     }
     /// Whether upstream knows which outputs the code uses.
     fn knows_outputs(&self) -> bool {
-        let lang = self.r.layouts.options.platform.lang;
-        !lang.is_d3d() && lang != Lang::Metal
+        self.r.layouts.options.platform.lang.is_khronos()
     }
     /// Where something is. `entry` adds whether that entry point uses it.
     fn binding(
