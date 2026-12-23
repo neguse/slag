@@ -436,7 +436,7 @@ impl World {
         }
         Ok(None)
     }
-    fn interface(&mut self, s: Sym) -> TermId {
+    pub(crate) fn interface(&mut self, s: Sym) -> TermId {
         self.terms.reference(s, &[])
     }
     /// The type of the derivative of a value, and the proof that there is one.

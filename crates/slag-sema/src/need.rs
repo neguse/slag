@@ -869,7 +869,7 @@ impl World {
 
 impl World {
     /// How messages call a declaration.
-    fn title(&self, s: Sym) -> Text {
+    pub fn title(&self, s: Sym) -> Text {
         let d = &self.syms[s];
         match d.kind {
             Kind::Ctor => text!("{}.__init", self.title(d.parent)),

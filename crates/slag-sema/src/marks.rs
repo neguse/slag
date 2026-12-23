@@ -35,7 +35,14 @@ impl World {
                 self.check_both_kinds(s)?;
                 self.check_differential(s, s)
             }
-            Kind::Extension => self.check_differential(s, s),
+            Kind::Class => self.check_class(s),
+            Kind::Extension => {
+                let ty = self.type_of(s)?;
+                match self.head(ty) {
+                    Some((c, _)) if self.kind(c) == Kind::Class => self.check_class(s),
+                    _ => self.check_differential(s, s),
+                }
+            }
             Kind::Field | Kind::Global => self.check_member(s, &ast, d),
             _ if is_function => {
                 self.check_trivial(s, &ast, d);
@@ -48,6 +55,36 @@ impl World {
             }
             _ => Ok(()),
         }
+    }
+    /// The zero of what the compiler makes for a struct would have to be an object here, and nobody has made one.
+    fn check_class(&mut self, s: Sym) -> Res<()> {
+        let cx = self.generics(s)?;
+        let ty = match self.kind(s) {
+            Kind::Extension => self.type_of(s)?,
+            _ => self.self_ref(s)?,
+        };
+        let interface = self.interface(self.known.differentiable);
+        let Some(mut proof) = self.find_proof(cx, ty, interface)? else {
+            return Ok(());
+        };
+        while let Term::Proj { witness, .. } = self.terms.get(proof) {
+            proof = witness;
+        }
+        // The class and its extensions all come here, and only the one that makes the promise has the mistake.
+        let is_promised_here =
+            matches!(self.terms.get(proof), Term::Ref { sym, .. } if self.syms[sym].parent == s);
+        if !is_promised_here || self.differential(cx, ty)?.is_some() {
+            return Ok(());
+        }
+        let what = text!(
+            "the derivative of the class '{}' cannot be made from its variables",
+            self.show_there(cx, ty)
+        );
+        let d = Diag::error(41046, self.syms[s].span, what);
+        self.diags.push(
+            d.help("write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct"),
+        );
+        Ok(())
     }
     /// Attributes that ask for derivatives belong to functions, and some of them name another function.
     fn check_places(&mut self, ast: &Ast, d: DeclId, is_function: bool) {

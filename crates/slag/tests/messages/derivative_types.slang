@@ -51,4 +51,10 @@ extension Plain
     extern float b;
 }
 
+// The zero of a class would have to be an object.
+class Holder : IDifferentiable { float value; }
+interface INamed { int name(); }
+class Case : INamed { float value; int name() { return 1; } }
+extension Case : IDifferentiable { }
+
 void main() { }

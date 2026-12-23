@@ -153,3 +153,19 @@ error[E31143]: this repeats 'b' without saying where its derivative is
    |
 help: write '[DerivativeMember(Differential.name)]' in front of it, or remove it
 
+error[E41046]: the derivative of the class 'Holder' cannot be made from its variables
+  --> derivative_types.slang:55:7
+   |
+55 | class Holder : IDifferentiable { float value; }
+   |       ^^^^^^
+   |
+help: write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct
+
+error[E41046]: the derivative of the class 'Case' cannot be made from its variables
+  --> derivative_types.slang:58:11
+   |
+58 | extension Case : IDifferentiable { }
+   |           ^^^^
+   |
+help: write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct
+

@@ -574,7 +574,7 @@ impl Flow<'_> {
                     text!("call a function with '[Differentiable]' instead"),
                 )
             } else {
-                let name = text!("'{}'", self.w.sym_name(sym));
+                let name = text!("'{}'", self.w.title(sym));
                 let or = text!("mark {name} with '[Differentiable]'");
                 (name, or)
             };
