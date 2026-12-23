@@ -226,6 +226,47 @@ impl Finder<'_> {
     }
 }
 
+/// What says in which language a file is, before a line in it does.
+#[derive(Clone, Copy)]
+enum Asked {
+    Name,
+    Options(Language),
+    /// The first file of the module that the file is a part of. A line in that one may have chosen the language.
+    Module(Language, Option<Span>),
+}
+
+/// A line in a file chooses another language than the one that was expected.
+fn another_language(own: &slag_syntax::Language, expected: Language, asked: Asked) -> Diag {
+    let written = if own.glsl { "GLSL" } else { "Slang" };
+    let expected = match expected {
+        Language::Slang => "Slang",
+        Language::Hlsl => "HLSL",
+        Language::Glsl => "GLSL",
+    };
+    let begin = text!("this line makes the file one of {written}, although");
+    match asked {
+        Asked::Name => {
+            let what = text!("{begin} its name is that of a file of {expected}");
+            Diag::warning(120, own.span, what)
+                .help("rename the file, or say with '-lang' what it contains")
+        }
+        Asked::Options(_) => {
+            let what = text!("{begin} the options ask for {expected}");
+            Diag::warning(120, own.span, what).help(text!("ask for {written}, or remove the line"))
+        }
+        Asked::Module(_, chosen) => {
+            let what = text!("{begin} it is a part of a module in {expected}");
+            let help = "remove the line, or import the file as a module of its own";
+            match chosen {
+                Some(at) => Diag::error(121, own.span, what)
+                    .note(at, "the language of the module was chosen here"),
+                None => Diag::error(123, own.span, what),
+            }
+            .help(help)
+        }
+    }
+}
+
 fn typed(content: &str, t: &Typed) -> Text {
     let (before, after) = (content.get(..t.start), content.get(t.end..));
     let mut out = Text::from(before.unwrap_or(content));
@@ -267,6 +308,8 @@ pub(crate) struct Modules {
     found: Found,
     /// Files that have been read and do not belong to a module yet.
     read: Map<SourceId, Option<File>>,
+    /// In which language each file was read, and the line in it that chose that.
+    languages: Map<SourceId, (Language, Option<Span>)>,
     /// Files with mistakes that leave open what is declared in them. What they import is not needed before these are gone.
     broken: Set<SourceId>,
     /// By the identity of the first file.
@@ -360,7 +403,7 @@ impl Modules {
             open: List::new(),
         };
         for &id in ids.iter() {
-            match l.read(id, language) {
+            match l.read(id, language.map_or(Asked::Name, Asked::Options)) {
                 Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
                 r => r?,
             }
@@ -451,13 +494,15 @@ struct Loader<'a> {
 
 impl Loader<'_> {
     /// Reads a file, unless that has been done.
-    fn read(&mut self, id: SourceId, language: Option<Language>) -> Result<(), Stop> {
+    fn read(&mut self, id: SourceId, asked: Asked) -> Result<(), Stop> {
         if self.m.read.contains_key(&id) {
             return Ok(());
         }
         let ext = Text::from(path::extension(&self.w.sources.get(id).path));
-        let asked = language;
-        let language = language.unwrap_or(Language::of_extension(&ext));
+        let language = match asked {
+            Asked::Name => Language::of_extension(&ext),
+            Asked::Options(l) | Asked::Module(l, _) => l,
+        };
         let (store, reading) = (self.store, self.reading);
         let found = &mut self.m.found;
         // An earlier attempt may have stopped in the middle.
@@ -467,7 +512,7 @@ impl Loader<'_> {
             reading,
             found,
         };
-        let (file, warnings, macros, is_broken) = self.w.settle(|w| {
+        let (file, warnings, macros, read_as, is_broken) = self.w.settle(|w| {
             let mut cx = slag_syntax::Context {
                 names: &mut w.names,
                 sources: &mut w.sources,
@@ -489,24 +534,7 @@ impl Loader<'_> {
                 false => language != Language::Slang,
             };
             if let Some(l) = own.filter(is_other) {
-                let written = if l.glsl { "GLSL" } else { "Slang" };
-                let expected = match language {
-                    Language::Slang => "Slang",
-                    Language::Hlsl => "HLSL",
-                    Language::Glsl => "GLSL",
-                };
-                let (reason, help) = match asked {
-                    Some(_) => (
-                        text!("the options ask for {expected}"),
-                        text!("ask for {written}, or remove the line"),
-                    ),
-                    None => (
-                        text!("its name is that of a file of {expected}"),
-                        text!("rename the file, or say with '-lang' what it contains"),
-                    ),
-                };
-                let what = text!("this line makes the file one of {written}, although {reason}");
-                cx.diags.push(Diag::warning(120, l.span, what).help(help));
+                cx.diags.push(another_language(&l, language, asked));
             }
             let options = Options {
                 version: match own {
@@ -536,8 +564,16 @@ impl Loader<'_> {
                 tokens: unit.tokens,
                 options,
             };
-            Ok((file, unit.warnings, unit.macros, w.diags.has_errors()))
+            let read_as = match own {
+                Some(l) if l.glsl => Language::Glsl,
+                Some(_) => Language::Slang,
+                None => language,
+            };
+            let read_as = (read_as, own.map(|l| l.span));
+            let is_broken = w.diags.has_errors();
+            Ok((file, unit.warnings, unit.macros, read_as, is_broken))
         })?;
+        self.m.languages.insert(id, read_as);
         self.m.warnings.push(warnings);
         if reading.tolerant {
             self.m.macros.insert(id, Shared::new(macros));
@@ -589,10 +625,17 @@ impl Loader<'_> {
         let mut imports: List<(SourceId, Name, Span, bool)> = List::new();
         let (mut stop, mut is_broken) = (None, false);
         let mut i = 0;
+        let (named, mut asked) = (files.len(), language.map_or(Asked::Name, Asked::Options));
         while i < files.len() {
             let id = files[i];
+            // The files that others bring in follow the first one, which chose how the module is read.
+            if i == named
+                && let Some(&(language, chosen)) = self.m.languages.get(&files[0])
+            {
+                asked = Asked::Module(language, chosen);
+            }
             i += 1;
-            self.read(id, language)?;
+            self.read(id, asked)?;
             if self.m.broken.contains(&id) {
                 is_broken = true;
                 continue;

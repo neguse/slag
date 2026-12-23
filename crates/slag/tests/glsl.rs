@@ -333,3 +333,29 @@ fn check_variables_between_stages(lang: Lang, output: u32) {
     );
     assert!(!json.contains("gl_FragCoord"), "{json}");
 }
+
+/// A file that a module takes in is read like the first one of the module, and no line in it can change that.
+#[test]
+fn the_parts_of_a_module_are_in_one_language() {
+    let first = "#version 450\nmodule a;\n__include b;\nvoid main() { twice(1.0); }\n";
+    // `mat2 * vec2` multiplies components of the same place in Slang.
+    let part =
+        "implementing a;\nfloat twice(float x) { return (mat2(x, x, x, x) * vec2(1.0)).x; }\n";
+    let answer = session(&[("a.slang", first), ("b.slang", part)]).compile(&request("a.slang"));
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+
+    let part = format!("#version 450\n{part}");
+    for (first, code) in [
+        ("module a;\n__include b;\n", "error[E00123]"),
+        (
+            "#lang slang 2025\nmodule a;\n__include b;\n",
+            "error[E00121]",
+        ),
+    ] {
+        let answer =
+            session(&[("a.slang", first), ("b.slang", &part)]).compile(&request("a.slang"));
+        let found = pages(&answer);
+        assert!(found.starts_with(code), "{found}");
+        assert!(found.contains("b.slang:1:2"), "{found}");
+    }
+}
