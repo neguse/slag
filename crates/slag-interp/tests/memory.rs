@@ -646,3 +646,43 @@ entry compute \"main\" main threads 1 1 1";
     assert_eq!(out.words("out"), [1, 0xcdcd_cdcd]);
     assert_eq!(events(&out), [(Event::Undefined, 1)]);
 }
+
+#[test]
+fn a_pointer_that_outlives_its_variable_points_nowhere() {
+    let ir = "param @out: structured<uint, rw, c> in handle
+fn f() -> ptr<local, uint[100]> {
+  %0 = var : ptr<local, uint[100]>
+  return %0
+}
+fn main() -> void {
+  %0 = call f() : ptr<local, uint[100]>
+  %1 = elem_ptr %0, uint(99) : ptr<local, uint>
+  store %1, uint(5)
+  %2 = load %1 : uint
+  %3 = load @out : structured<uint, rw, c>
+  %4 = buf_ptr %3, uint(0) : ptr<storage, uint>
+  store %4, %2
+  return
+}
+entry compute \"main\" main threads 1 1 1";
+    let out = run(ir, [1; 3], &[("out", words(&[7]))]);
+    assert_eq!(out.words("out"), [0]);
+    let expected = [(Event::WriteOutside, 1), (Event::ReadOutside, 1)];
+    assert_eq!(events(&out), expected);
+}
+
+#[test]
+fn values_without_contents_take_no_time() {
+    let ir = "struct None { }
+param @out: structured<uint, rw, c> in handle
+fn main() -> void {
+  %0 = var : ptr<local, $None[4000000000]>
+  %1 = load %0 : $None[4000000000]
+  store %0, %1
+  store %0, zero<$None[4000000000]>
+  return
+}
+entry compute \"main\" main threads 1 1 1";
+    let out = run(ir, [1; 3], &[("out", words(&[7]))]);
+    assert_eq!(out.words("out"), [7]);
+}

@@ -116,6 +116,15 @@ impl Slots {
         self.data[at] = value;
         self.defined[at] = defined;
     }
+    /// The same for a place that comes from a pointer, which can outlive the call that its variable belonged to. Says whether the place exists.
+    #[inline]
+    pub fn try_put(&mut self, at: usize, value: u64, defined: bool) -> bool {
+        let inside = at < self.data.len();
+        if inside {
+            self.put(at, value, defined);
+        }
+        inside
+    }
 }
 
 /// How many bytes a component takes. The other half of a pointer has no place of its own.
@@ -154,6 +163,15 @@ pub fn write(bytes: &mut [u8], at: u64, kind: Kind, value: u64) -> bool {
         return true;
     }
     false
+}
+
+/// The slot of component `i` of what a pointer points to, for lane `t` of memory that is `width` lanes wide.
+pub fn slot_index(p: Pointer, i: usize, width: usize, t: usize) -> usize {
+    let at = p
+        .offset
+        .saturating_add(i as u64)
+        .saturating_mul(width as u64);
+    usize::try_from(at.saturating_add(t as u64)).unwrap_or(usize::MAX)
 }
 
 /// Where component `i` of a value lies, counted from the pointer.

@@ -5,7 +5,7 @@
 //! The stack of open constructs is data and not recursion, so deep nesting cannot overflow the stack of the host, and a strand can stop at a barrier and go on later.
 
 use crate::host::Host;
-use crate::memory::{Pointer, Slots, Tag};
+use crate::memory::{Pointer, Slots, Tag, slot_index};
 use crate::program::{FuncInfo, Leaf, Program, undefined};
 use crate::{Event, Fault, Options, Report, internal, limit};
 use slag_base::{List, Loc, Meter, Text};
@@ -259,8 +259,10 @@ impl Strand {
         bytes: u64,
         slots: u64,
     ) -> Result<usize, Fault> {
-        let len = len as u64 + slots * self.width as u64;
+        let more = slots * self.width as u64;
+        let len = len as u64 + more;
         w.reserve((len * bytes).saturating_sub(had as u64))?;
+        w.meter.work(more as usize);
         Ok(len as usize)
     }
 
@@ -377,6 +379,13 @@ impl Strand {
     fn step<P: Expanded>(&mut self, w: &mut World<P>, c: Code<P>, id: InstId) -> Result<(), Fault> {
         let i = &c.body.insts[id];
         let args = c.body.args(id);
+        // One instruction can move a value of millions of components, so each component counts as work.
+        let slots = i
+            .results
+            .iter()
+            .map(|v| c.program.types[c.body.values[v]].slots as usize)
+            .sum::<usize>();
+        w.meter.work(self.active.len() * slots);
         match i.op {
             Op::Block | Op::If => self.start_regions(c, id),
             Op::Loop => {
@@ -462,8 +471,8 @@ impl Strand {
             let p = self.pointer(slot, t);
             if p.tag == Tag::Local {
                 for (k, leaf) in leaves.iter().enumerate() {
-                    let at = (p.offset as usize + k) * self.width + t;
-                    self.locals.put(at, undefined(leaf.kind), false);
+                    let at = slot_index(p, k, self.width, t);
+                    self.locals.try_put(at, undefined(leaf.kind), false);
                 }
             }
         }

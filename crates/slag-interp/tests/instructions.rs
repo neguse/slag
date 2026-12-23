@@ -1,7 +1,7 @@
 //! Every instruction that computes a value from values.
 
 mod common;
-use common::table;
+use common::{room, run, table};
 
 #[test]
 fn integers_wrap_around() {
@@ -352,6 +352,36 @@ fn parts() {
         nonuniform uint(3) : uint = 3
         ",
     );
+}
+
+#[test]
+fn fields() {
+    let ir = "struct S { a: uint, b: uint3, c: float }
+param @out: structured<uint, rw, c> in handle
+fn main() -> void {
+  %0 = make uint(1), const<uint3>{uint(2), uint(3), uint(4)}, float(1.0) : $S
+  %1 = with_field.1 %0, const<uint3>{uint(7), uint(8), uint(9)} : $S
+  %2 = field.0 %1 : uint
+  %3 = field.1 %1 : uint3
+  %4 = field.2 %1 : float
+  %5 = field.1 %0 : uint3
+  %6 = bitcast %4 : uint
+  %7 = load @out : structured<uint, rw, c>
+  %8 = buf_ptr %7, uint(0) : ptr<storage, uint>
+  store %8, %2
+  %9 = buf_ptr %7, uint(1) : ptr<storage, uint>
+  %10 = swizzle.z %3 : uint
+  store %9, %10
+  %11 = buf_ptr %7, uint(2) : ptr<storage, uint>
+  store %11, %6
+  %12 = buf_ptr %7, uint(3) : ptr<storage, uint>
+  %13 = swizzle.z %5 : uint
+  store %12, %13
+  return
+}
+entry compute \"main\" main threads 1 1 1";
+    let out = run(ir, [1; 3], &[("out", room(4))]);
+    assert_eq!(out.words("out"), [1, 9, 0x3f80_0000, 4]);
 }
 
 #[test]

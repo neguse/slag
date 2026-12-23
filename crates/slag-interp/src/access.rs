@@ -3,7 +3,7 @@
 use crate::compute::{each, unsupported};
 use crate::host::Handle;
 use crate::machine::{Code, Strand, World};
-use crate::memory::{self, NULL, Pointer, Tag, leaf_offset};
+use crate::memory::{self, NULL, Pointer, Tag, leaf_offset, slot_index};
 use crate::program::{Kind, Leaf, Program};
 use crate::{Event, Fault};
 use slag_base::{List, Loc};
@@ -110,7 +110,8 @@ impl Strand {
                     _ => (&w.tables, 1, 0),
                 };
                 for k in 0..leaves.len() {
-                    let at = (p.offset as usize + k) * width + lane;
+                    let at = slot_index(p, k, width, lane);
+                    inside &= at < memory.data.len();
                     defined |= memory.defined.get(at).copied().unwrap_or(false);
                     put(k, memory.data.get(at).copied().unwrap_or(0));
                 }
@@ -146,20 +147,21 @@ impl Strand {
         if self.helper[t] && p.tag != Tag::Local {
             return;
         }
+        w.meter.work(leaves.len());
         let mut inside = true;
         match p.tag {
             Tag::Local => {
                 for k in 0..leaves.len() {
                     if let Some(v) = value(self, k) {
-                        self.locals
-                            .put((p.offset as usize + k) * self.width + t, v, true);
+                        let at = slot_index(p, k, self.width, t);
+                        inside &= self.locals.try_put(at, v, true);
                     }
                 }
             }
             Tag::Shared => {
                 for k in 0..leaves.len() {
                     if let Some(v) = value(self, k) {
-                        w.shared.put(p.offset as usize + k, v, true);
+                        inside &= w.shared.try_put(slot_index(p, k, 1, 0), v, true);
                     }
                 }
             }

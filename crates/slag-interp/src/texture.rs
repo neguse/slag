@@ -721,7 +721,7 @@ pub fn gather(
             Some(all) => ([0, 0], all[k]),
             None => ([[0, 1], [1, 1], [1, 0], [0, 0]][k], l.offset),
         };
-        let at = [0, 1].map(|i| first[i].saturating_add(step[i] + offset[i]));
+        let at = [0, 1].map(|i| first[i].saturating_add(step[i]).saturating_add(offset[i]));
         reader.texel(0, [at[0], at[1], 0])
     };
     let texels = [0, 1, 2, 3].map(corner);

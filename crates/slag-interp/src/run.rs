@@ -347,9 +347,10 @@ pub fn dispatch<P: Expanded>(
     w.threads = e.threads;
     w.size = size as usize;
     for v in &interface.inputs {
-        let known =
-            v.io.system
-                .is_some_and(|s| w.system_value(0, s, v.count - 1, v.scalar).is_some());
+        let known = v.io.system.is_some_and(|s| {
+            w.system_value(0, s, v.count.saturating_sub(1), v.scalar)
+                .is_some()
+        });
         if !known {
             let name = program.names.get(if v.io.semantic.is_none() {
                 v.name

@@ -222,6 +222,10 @@ impl<'a, P: Expanded> Program<'a, P> {
         // The depth of the stack is that of the type, not of the machine's own stack.
         while let Some((ty, at)) = open.pop() {
             let info = &self.types[ty];
+            if info.slots == 0 {
+                // An array of empty structs can be longer than anything that the limit on slots allows.
+                continue;
+            }
             match self.module.types.get(ty) {
                 Type::Struct(s) => {
                     let fields = &self.module.structs[s].fields;
@@ -358,6 +362,7 @@ impl<'a, P: Expanded> Program<'a, P> {
         while let Some(c) = open.pop() {
             match self.module.consts.get(c) {
                 Const::Scalar(_, bits) => out.push(*bits),
+                Const::Composite(t, _) if self.types[*t].slots == 0 => {}
                 Const::Composite(_, items) => open.extend(items.iter().rev().copied()),
                 Const::Zero(t) => {
                     let slots = self.types[*t].slots;

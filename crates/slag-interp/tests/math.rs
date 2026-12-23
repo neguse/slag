@@ -1,5 +1,7 @@
 //! The elementary functions against results that `tools/math_reference.py` computed with 80 digits.
 
+mod common;
+use common::{Bind, run};
 use slag_interp::math::*;
 
 fn format(name: &str) -> Format {
@@ -41,14 +43,9 @@ const UNARY: [(&str, Unary); 22] = [
 fn results_are_correctly_rounded() {
     let mut wrong = String::new();
     let mut lines = 0;
-    for line in include_str!("math.txt").lines() {
-        let words: Vec<&str> = line.split(' ').collect();
-        let f = format(words[1]);
-        let bits: Vec<u64> = words[2..]
-            .iter()
-            .map(|w| u64::from_str_radix(w, 16).unwrap())
-            .collect();
-        let (got, expected) = match words[0] {
+    for (name, f, bits) in samples() {
+        let f = format(f);
+        let (got, expected) = match name {
             "pow" => (pow(f, bits[0], bits[1]), bits[2]),
             "atan2" => (atan2(f, bits[0], bits[1]), bits[2]),
             "fma" => (fma(f, bits[0], bits[1], bits[2]), bits[3]),
@@ -59,11 +56,88 @@ fn results_are_correctly_rounded() {
         };
         lines += 1;
         if got != expected {
-            wrong += &format!("{line} but got {got:x}\n");
+            wrong += &format!("{name} {f:?} {bits:x?} but got {got:x}\n");
         }
     }
     assert!(lines > 1000);
     assert!(wrong.is_empty(), "\n{wrong}");
+}
+
+/// The lines of the file as a name, a type, the operands and the result.
+fn samples() -> impl Iterator<Item = (&'static str, &'static str, Vec<u64>)> {
+    include_str!("math.txt").lines().map(|line| {
+        let mut words = line.split(' ');
+        let (name, f) = (words.next().unwrap(), words.next().unwrap());
+        let bits = words.map(|w| u64::from_str_radix(w, 16).unwrap()).collect();
+        (name, f, bits)
+    })
+}
+
+#[test]
+fn shaders_get_the_same_results() {
+    let mut names: Vec<&str> = samples().map(|s| s.0).collect();
+    names.dedup();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), UNARY.len() + 3);
+    for name in names {
+        for (f, ty, size) in [
+            ("f16", "half", 2),
+            ("f32", "float", 4),
+            ("f64", "double", 8),
+        ] {
+            let rows: Vec<Vec<u64>> = samples()
+                .filter(|s| s.0 == name && s.1 == f)
+                .map(|s| s.2)
+                .collect();
+            let Some(first) = rows.first() else {
+                panic!("nothing to test {name} for {f} with");
+            };
+            let count = first.len() - 1;
+            let column = |k: usize| -> Vec<u8> {
+                let numbers = rows
+                    .iter()
+                    .flat_map(|r| r[k].to_le_bytes()[..size].to_vec());
+                numbers.collect()
+            };
+            let mut ir = format!("param @out: structured<{ty}, rw, c> in handle\n");
+            let mut body = String::new();
+            let mut binds = Vec::new();
+            let parameters: Vec<String> = (0..count).map(|k| format!("in{k}")).collect();
+            for (k, p) in parameters.iter().enumerate() {
+                ir += &format!("param @{p}: structured<{ty}, ro, c> in handle\n");
+                let v = k * 3 + 1;
+                body += &format!(
+                    "  %{v} = load @{p} : structured<{ty}, ro, c>\n  %{} = buf_ptr %{v}, %0 : ptr<storage, {ty}>\n  %{} = load %{} : {ty}\n",
+                    v + 1,
+                    v + 2,
+                    v + 1
+                );
+                binds.push((p.as_str(), Bind::Buffer(column(k))));
+            }
+            let args: Vec<String> = (0..count).map(|k| format!("%{}", k * 3 + 3)).collect();
+            let v = count * 3 + 1;
+            ir += &format!(
+                "fn main(%0/i: uint sys(SV_GroupIndex 0)) -> void {{\n{body}  %{v} = {name} {} : {ty}\n  %{} = load @out : structured<{ty}, rw, c>\n  %{} = buf_ptr %{}, %0 : ptr<storage, {ty}>\n  store %{}, %{v}\n  return\n}}\nentry compute \"main\" main threads {} 1 1\n",
+                args.join(", "),
+                v + 1,
+                v + 2,
+                v + 1,
+                v + 2,
+                rows.len()
+            );
+            binds.push((
+                "out",
+                Bind::Buffer(vec![0; (rows.len() * size).next_multiple_of(4)]),
+            ));
+            let out = run(&ir, [1; 3], &binds);
+            assert_eq!(
+                out.bytes("out")[..rows.len() * size],
+                column(count),
+                "{name} for {ty}"
+            );
+        }
+    }
 }
 
 #[test]
