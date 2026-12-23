@@ -136,6 +136,18 @@ impl Fx<'_> {
             return Ok(Some(t));
         }
         let ty = node.ty;
+        match node.kind {
+            NodeKind::Expand(a) => {
+                let over = self.w.terms.pack(&[ty]);
+                let v = self.fold(a)?;
+                return Ok(v.map(|v| self.w.terms.expand(v, over)));
+            }
+            NodeKind::Each(a) if self.w.terms.is_pack_type(self.ty(a)) => {
+                let v = self.fold(a)?;
+                return Ok(v.map(|v| self.w.terms.each(v, 0)));
+            }
+            _ => {}
+        }
         if !self.w.is_countable(self.w.innermost(ty)) {
             return Ok(None);
         }

@@ -209,6 +209,9 @@ impl Collector<'_> {
             | NodeKind::Cast(a)
             | NodeKind::Retype(a)
             | NodeKind::Open(a)
+            | NodeKind::Expand(a)
+            | NodeKind::Each(a)
+            | NodeKind::Only(a)
             | NodeKind::Splat(a)
             | NodeKind::Deref(a)
             | NodeKind::Let(_, a) => later(&[a]),

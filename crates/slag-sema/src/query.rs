@@ -226,6 +226,18 @@ impl World {
                 DeclKind::ValuePackParam => ParamKind::ValuePack,
                 _ => continue,
             };
+            let after_pack = g.params[start as usize..].iter().any(|p| p.kind.is_pack());
+            if after_pack && !kind.is_pack() {
+                let name = text!("{}", self.name(d.name));
+                self.diags.push(
+                    slag_base::Diag::error(
+                        30522,
+                        d.name_span,
+                        text!("the generic parameter '{name}' stands behind a pack, which takes all arguments that are left"),
+                    )
+                    .help("write it before the pack"),
+                );
+            }
             g.params.push(GenericParam {
                 kind,
                 name: d.name,
@@ -339,6 +351,10 @@ impl World {
                     ParamKind::Equal { .. } => Fx::for_decl(self, s)?.term_expr(left)?,
                     _ => Fx::for_decl(self, s)?.value_type(left)?,
                 };
+                let t = match kind {
+                    ParamKind::Conforms { .. } => t,
+                    _ => self.each_of(id, t),
+                };
                 self.generics_table[id].params[at].subject = t;
             }
             let ty = match kind {
@@ -346,8 +362,14 @@ impl World {
                     let bound = Fx::for_decl(self, s)?.type_expr(right)?;
                     self.as_constraint(s, bound, ast.expr_spans[right])
                 }
-                ParamKind::Equal { .. } => Fx::for_decl(self, s)?.term_expr(right)?,
-                _ => Fx::for_decl(self, s)?.value_type(right)?,
+                ParamKind::Equal { .. } => {
+                    let t = Fx::for_decl(self, s)?.term_expr(right)?;
+                    self.each_of(id, t)
+                }
+                _ => {
+                    let t = Fx::for_decl(self, s)?.value_type(right)?;
+                    self.each_of(id, t)
+                }
             };
             self.generics_table[id].params[at].ty = ty;
         }
@@ -515,6 +537,13 @@ impl World {
                 };
                 let ty = self.with_modifiers(ty, &ast, data.decl);
                 let ty = self.outside(ty, data.span)?;
+                let ty = match decl.ty {
+                    Some(e) => {
+                        let cx = self.generics(s)?;
+                        self.no_pack(cx, ty, ast.expr_spans[e])
+                    }
+                    None => ty,
+                };
                 match decl.init {
                     Some(e) if self.is_unsized_array(ty) => {
                         Fx::for_decl(self, s)?.complete_array(ty, e)
@@ -917,7 +946,7 @@ impl World {
         sig.variadic = decl.variadic;
         for &p in ast.members(decl.params) {
             let d = &ast.decls[p];
-            let pass = pass_of(ast.mods(p));
+            let mut pass = pass_of(ast.mods(p));
             let ty = match d.ty {
                 Some(e) => {
                     let t = Fx::for_decl(self, s)?.value_type(e)?;
@@ -928,6 +957,10 @@ impl World {
                 }
                 None => TermId::ERROR,
             };
+            if self.terms.is_pack_type(ty) {
+                self.check_pack_pass(pass, ast.mods(p), d.name_span);
+                pass = Pass::In;
+            }
             sig.params.push(Param {
                 name: d.name,
                 ty,
@@ -952,7 +985,8 @@ impl World {
             Some(e) => {
                 let t = Fx::for_decl(self, s)?.value_type(e)?;
                 let t = self.with_modifiers(t, &ast, data.decl);
-                self.outside(t, data.span)?
+                let t = self.outside(t, data.span)?;
+                self.spread(s, t)?
             }
             None => TermId::VOID,
         };
@@ -989,8 +1023,7 @@ impl World {
         if !self.generics_table[g].params[i as usize].kind.is_pack() {
             return Ok(ty);
         }
-        let each = self.terms.add(Term::Each(ty));
-        Ok(self.terms.add(Term::Expand(each)))
+        Ok(self.terms.entries(ty)[0])
     }
 
     // Values.

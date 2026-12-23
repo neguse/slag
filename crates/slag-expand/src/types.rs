@@ -105,6 +105,12 @@ impl Expansion {
                 space: Space::Local,
             },
             Term::Ref { sym, args } => self.declared(w, n, sym, args)?,
+            Term::Pack(_) => {
+                let tuple = w.library_type("tuple", |k| k.tuple);
+                let t = w.terms.reference(tuple, &[n]);
+                let id = self.ty(w, t)?;
+                self.module.types.get(id)
+            }
             Term::Error => Type::Void,
             _ => {
                 let name = w.show(n);
@@ -288,6 +294,12 @@ impl Expansion {
         self.absent = Some(id);
         id
     }
+    /// The value of a type that says nothing.
+    pub(crate) fn nothing(&mut self, w: &mut World) -> ConstId {
+        let s = self.absent(w);
+        let ty = self.module.types.add(Type::Struct(s));
+        self.zero(ty)
+    }
     pub(crate) fn is_absent(&self, t: TypeId) -> bool {
         matches!(self.module.types.get(t), Type::Struct(s) if Some(s) == self.absent)
     }
@@ -364,7 +376,14 @@ impl Expansion {
                     _ => List::new(),
                 };
                 for (i, t) in items.into_iter().enumerate() {
-                    let ty = self.ty(w, t)?;
+                    let ty = match t {
+                        // Nothing has no size, but its place among the others counts.
+                        TermId::VOID => {
+                            let s = self.absent(w);
+                            self.module.types.add(Type::Struct(s))
+                        }
+                        _ => self.ty(w, t)?,
+                    };
                     out.push(Field::new(w.names.add(&text!("value{i}")), ty));
                 }
                 return Ok(out);
@@ -417,6 +436,23 @@ impl Expansion {
                 self.module.consts.add(Const::Scalar(Scalar::I32, n as u64))
             }
             Term::Text(name) => self.module.consts.add(Const::String(name)),
+            Term::Pack(items) => {
+                let mut types = List::new();
+                let mut parts = List::new();
+                for t in List::from(w.terms.list(items)) {
+                    let Some(ty) = w.terms.type_of_value(t) else {
+                        return Ok(None);
+                    };
+                    let Some(c) = self.constant(w, t)? else {
+                        return Ok(None);
+                    };
+                    types.push(ty);
+                    parts.push(c);
+                }
+                let ty = w.terms.pack_type(&types);
+                let ty = self.ty(w, ty)?;
+                self.composite(ty, parts)
+            }
             Term::Void => {
                 let v = self.void();
                 self.module.consts.add(Const::Undef(v))

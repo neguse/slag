@@ -2,6 +2,7 @@
 
 use crate::bits::Order;
 use crate::known::Known;
+use crate::packs::Element;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
@@ -31,6 +32,8 @@ pub(crate) struct Replace<'a> {
     pub unset: Map<u32, ()>,
     /// What the constants of the instruction are that depend on the type of an opened value.
     pub chosen: Map<TermId, Val>,
+    /// The elements for which the `expand` around are copied, the innermost last.
+    pub elements: List<Element>,
 }
 
 impl<'a> Replace<'a> {
@@ -46,6 +49,7 @@ impl<'a> Replace<'a> {
             opened: Map::new(),
             unset: Map::new(),
             chosen: Map::new(),
+            elements: List::new(),
         }
     }
 }
@@ -64,7 +68,8 @@ impl Replace<'_> {
         let r = self.w.fill(t, self.args);
         let t = self.caught(r).unwrap_or(TermId::ERROR);
         let r = self.known.replace(self.w, t);
-        self.caught(r).unwrap_or(TermId::ERROR)
+        let t = self.caught(r).unwrap_or(TermId::ERROR);
+        self.at_element(t)
     }
     pub(crate) fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TypeId {
         match v.as_value() {
@@ -330,12 +335,12 @@ impl Edit<Generic, Mono> for Replace<'_> {
         self.w.meter.work(1);
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
         if !i.op.has_regions() {
-            return self.dynamic(c, id) || self.special(c, id);
+            return self.packs(c, id) || self.dynamic(c, id) || self.special(c, id);
         }
         self.choose_constants(c, id);
         // What a region opens cannot be used behind it, where the same number may have been opened before.
         let before = self.opened.clone();
-        if !self.special(c, id) {
+        if !self.packs(c, id) && !self.special(c, id) {
             c.copy(id, self);
         }
         self.opened = before;
@@ -549,7 +554,12 @@ impl Replace<'_> {
 
 impl Expansion {
     /// A constant from constant parts, if the result is one.
-    fn make_constant(&mut self, op: Op, ty: TypeId, parts: List<ConstId>) -> Option<ConstId> {
+    pub(crate) fn make_constant(
+        &mut self,
+        op: Op,
+        ty: TypeId,
+        parts: List<ConstId>,
+    ) -> Option<ConstId> {
         let wanted = match self.module.types.get(ty) {
             Type::Vector(_, n) => n as usize,
             Type::Matrix { rows, .. } => rows as usize,

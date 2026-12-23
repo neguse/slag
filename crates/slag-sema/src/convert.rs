@@ -334,6 +334,13 @@ impl Fx<'_> {
         if let NodeKind::Overload(set) = node.kind {
             return self.choose_function(set, to, span);
         }
+        if self.w.terms.is_pack_type(from) && self.w.terms.is_pack_type(to) {
+            return self.convert_pack(n, to, site);
+        }
+        if let Some(only) = self.only_element(n)? {
+            let r = self.try_convert(only, to, site)?;
+            return Ok(r.map(|(n, cost)| (n, cost + 200)));
+        }
         if let Term::Norm { ty, .. } = self.w.terms.get(from) {
             let inner = self.placed(NodeKind::Retype(n), ty, span, node.place);
             return self.try_convert(inner, to, site);

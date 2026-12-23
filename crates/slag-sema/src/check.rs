@@ -61,6 +61,8 @@ pub struct Fx<'w> {
     /// The next declaration is that of a `for`.
     pub(crate) starts_loop: bool,
     pub(crate) known_parts: Map<(crate::init::Asked, TermId), bool>,
+    /// The packs that each `expand` around has used so far, as they are written outside of it.
+    pub(crate) expansions: List<List<TermId>>,
     /// What [`Fx::fold`] has found out about the first nodes.
     pub(crate) folds: Table<NodeId, Folded>,
 }
@@ -91,6 +93,7 @@ impl<'w> Fx<'w> {
             in_defer: false,
             starts_loop: false,
             known_parts: Map::new(),
+            expansions: List::new(),
             folds: Table::new(),
         })
     }
@@ -124,6 +127,7 @@ impl<'w> Fx<'w> {
             in_defer: false,
             starts_loop: false,
             known_parts: Map::new(),
+            expansions: List::new(),
             folds: Table::new(),
         }
     }
@@ -247,7 +251,11 @@ impl<'w> Fx<'w> {
         let p = self.w.generics_table[self.cx].params[i as usize];
         let term = self.w.terms.param(i);
         match p.kind {
-            ParamKind::Value | ParamKind::ValuePack => self.constant_node(term, p.ty, span),
+            ParamKind::Value => self.constant_node(term, p.ty, span),
+            ParamKind::ValuePack => {
+                let ty = self.w.terms.expand(p.ty, term);
+                self.constant_node(term, ty, span)
+            }
             _ => self.node(NodeKind::Type(term), TermId::TYPE, span),
         }
     }
@@ -1030,7 +1038,11 @@ impl<'w> Fx<'w> {
             for &n in &given[at..at + take] {
                 let term = match p.kind {
                     ParamKind::Value | ParamKind::ValuePack => {
-                        let ty = infer.preview(self.w, p.ty)?.unwrap_or(p.ty);
+                        let mut ty = infer.preview(self.w, p.ty)?.unwrap_or(p.ty);
+                        if p.kind.is_pack() && self.w.terms.is_pack_type(self.ty(n)) {
+                            let given = self.w.terms.pack(&[self.ty(n)]);
+                            ty = self.w.terms.expand(ty, given);
+                        }
                         self.constant_of(n, ty)?
                     }
                     _ => {
@@ -1044,29 +1056,13 @@ impl<'w> Fx<'w> {
                 items.push(term);
             }
             at += take;
-            let term = if !p.kind.is_pack() {
-                items[0]
-            } else if let [one] = &items[..]
-                && self.is_pack_term(*one)
-            {
-                *one
-            } else {
-                let items = self.w.terms.add_list(&items);
-                self.w.terms.add(Term::Pack(items))
+            let term = match p.kind.is_pack() {
+                true => self.w.join_packs(self.cx, &items),
+                false => items[0],
             };
             infer.give(start + i, term);
         }
         Ok(true)
-    }
-    fn is_pack_term(&self, t: TermId) -> bool {
-        match self.w.terms.get(t) {
-            Term::Param(i) => self.w.generics_table[self.cx]
-                .params
-                .get(i as usize)
-                .is_some_and(|p| p.kind.is_pack()),
-            Term::Pack(_) => true,
-            _ => false,
-        }
     }
     /// Says why generic arguments could not be found.
     pub(crate) fn explain(&mut self, g: GenericsId, e: crate::infer::Unsolved) -> Text {
@@ -1303,6 +1299,11 @@ impl<'w> Fx<'w> {
                 for &a in List::from(self.ast.args(args)).iter() {
                     items.push(self.value(a)?);
                 }
+                let (items, before) = self.spread_values(&items);
+                if let Some(&n) = before.first() {
+                    let what = "a list with a call that gives a pack without elements";
+                    return Ok(self.unsupported(self.span(n), what));
+                }
                 let items = self.refs(&items);
                 Ok(self.node(NodeKind::List(items), TermId::INIT_LIST, span))
             }
@@ -1330,27 +1331,8 @@ impl<'w> Fx<'w> {
             }
             Expr::Try(_) => Ok(self.unsupported(span, "'try'")),
             Expr::NoDiff(e) => self.expr(e),
-            Expr::Expand(e) => {
-                let n = self.expr(e)?;
-                match self.t.nodes[n].kind {
-                    NodeKind::Type(t) => {
-                        let t = self.w.terms.add(Term::Expand(t));
-                        Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
-                    }
-                    NodeKind::Error => Ok(self.error_node(span)),
-                    _ => Ok(self.unsupported(span, "'expand' of values")),
-                }
-            }
-            Expr::Each(e) => {
-                let n = self.expr(e)?;
-                match self.t.nodes[n].kind {
-                    NodeKind::Type(t) => {
-                        let t = self.w.terms.add(Term::Each(t));
-                        Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
-                    }
-                    _ => Ok(self.unsupported(span, "'each' of a value")),
-                }
-            }
+            Expr::Expand(e) => self.expand(e, span),
+            Expr::Each(e) => self.each(e, span),
             Expr::New { .. } => Ok(self.unsupported(span, "'new'")),
             Expr::SpirvAsm { .. } => Ok(self.unsupported(span, "'spirv_asm'")),
             Expr::Let(d) => self.let_condition(d, span),
@@ -1573,16 +1555,13 @@ impl<'w> Fx<'w> {
     }
     /// `tuple._1` is an element, and `tuple._2_0` a new tuple of some of them.
     fn tuple_parts(&mut self, base: NodeId, name: Name, span: Span) -> Res<Option<NodeId>> {
-        let Term::Ref { sym, args } = self.w.terms.get(self.ty(base)) else {
+        let Some(pack) = self.w.tuple_pack(self.ty(base)) else {
             return Ok(None);
         };
-        if sym != self.w.known.tuple || sym.is_none() {
-            return Ok(None);
-        }
-        let Term::Pack(items) = self.w.terms.get(self.w.terms.list(args)[0]) else {
-            return Ok(None);
-        };
-        let types = List::from(self.w.terms.list(items));
+        // Nobody can say which element comes after a pack whose length is not known.
+        let mut types = self.w.terms.entries(pack);
+        let known = types.iter().position(|&t| self.w.terms.is_pack_type(t));
+        types.truncate(known.unwrap_or(types.len()));
         let Some(picks) = part_numbers(self.w.name(name)) else {
             return Ok(None);
         };
@@ -1602,7 +1581,9 @@ impl<'w> Fx<'w> {
             )));
         }
         let picked: List<TermId> = picks.iter().map(|&i| types[i as usize]).collect();
-        let ty = self.tuple_type(&picked);
+        let Some(ty) = self.tuple_of(&picked) else {
+            return Ok(None);
+        };
         // Two new values for one element would leave open which of them it gets.
         let is_distinct = (1..picks.len()).all(|i| !picks[..i].contains(&picks[i]));
         let place = match self.t.nodes[base].place {
@@ -1632,12 +1613,6 @@ impl<'w> Fx<'w> {
             init: None,
         });
         (l, self.placed(NodeKind::Local(l), ty, span, Place::Fixed))
-    }
-    fn tuple_type(&mut self, elements: &[TermId]) -> TermId {
-        let types = self.w.terms.add_list(elements);
-        let pack = self.w.terms.add(Term::Pack(types));
-        let tuple = self.w.library_type("tuple", |k| k.tuple);
-        self.w.terms.reference(tuple, &[pack])
     }
     fn no_member(&mut self, name: Name, ty: TermId, span: Span) -> Res<()> {
         if let Some(interface) = self.untested(ty, name)? {
@@ -1908,22 +1883,22 @@ impl<'w> Fx<'w> {
             && items
                 .iter()
                 .all(|&n| matches!(self.t.nodes[n].kind, NodeKind::Type(_)));
-        let tuple = self.w.library_type("tuple", |k| k.tuple);
-        if tuple.is_none() {
-            return Ok(self.unsupported(span, "a tuple"));
-        }
         let mut parts = List::new();
-        for &n in &items {
+        for n in items.iter_mut() {
             parts.push(if types {
-                let t = self.as_type(n)?;
+                let t = self.as_type(*n)?;
                 self.w.as_value_type(t)
             } else {
-                self.ty(n)
+                *n = self.need_value(*n)?;
+                self.natural_type(*n)
             });
         }
-        let parts = self.w.terms.add_list(&parts);
-        let pack = self.w.terms.add(Term::Pack(parts));
-        let t = self.w.terms.reference(tuple, &[pack]);
+        if parts.iter().any(|t| t.is_error()) {
+            return Ok(self.error_node(span));
+        }
+        let Some(t) = self.tuple_of(&parts) else {
+            return Ok(self.unsupported(span, "a tuple"));
+        };
         if types {
             return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
         }
@@ -1957,25 +1932,7 @@ impl<'w> Fx<'w> {
                 let v = self.w.norm(v)?;
                 Ok(self.constant_node(v, int, span))
             }
-            (Special::CountOf, [e]) => {
-                let n = self.expr(*e)?;
-                let t = match self.t.nodes[n].kind {
-                    NodeKind::Type(_) => self.as_type(n)?,
-                    NodeKind::Const(t) => t,
-                    _ => self.ty(n),
-                };
-                let v = match self.w.terms.get(t) {
-                    Term::Ref { sym, args } if sym == self.w.known.tuple => {
-                        let p = self.w.terms.list(args)[0];
-                        self.w.terms.calc(Calc::Count, int, &[p])
-                    }
-                    _ => match self.w.as_array(t).or_else(|| self.w.as_vector(t)) {
-                        Some((_, n)) => n,
-                        None => self.w.terms.calc(Calc::Count, int, &[t]),
-                    },
-                };
-                Ok(self.constant_node(v, int, span))
-            }
+            (Special::CountOf, [e]) => self.count_of(*e, span),
             (Special::AddressOf, [e]) => {
                 let n = self.value(*e)?;
                 self.address_of(n, span)

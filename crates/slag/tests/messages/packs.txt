@@ -1,0 +1,131 @@
+error[E30106]: 'expand each T' is a pack, and only a parameter can be declared as one
+ --> packs.slang:2:25
+  |
+2 | struct Fields<each T> { expand each T values; Tuple<expand each T> fine; }
+  |                         ^^^^^^^^^^^^^
+  |
+help: 'Tuple<expand each T>' is a type with these elements
+
+error[E30522]: the generic parameter 'U' stands behind a pack, which takes all arguments that are left
+ --> packs.slang:3:22
+  |
+3 | struct Order<each T, U> { }
+  |                      ^
+  |
+help: write it before the pack
+
+error[E30107]: a parameter that is a pack cannot be changed by the function
+ --> packs.slang:4:21
+  |
+4 | void change<each T>(inout expand each T a) { }
+  |                     ^^^^^
+  |
+help: remove this word, and return a tuple with the new values
+
+error[E30104]: 'each' stands for one element of a pack, which only makes sense inside of 'expand'
+ --> packs.slang:9:5
+  |
+9 |     each a;
+  |     ^^^^^^
+  |
+help: write 'expand' before the expression that is repeated
+
+error[E30105]: 'expand' repeats something for each element of a pack, but there is no pack in it
+  --> packs.slang:10:5
+   |
+10 |     expand printf("%d\n", b);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: write 'each' before the name of the pack
+
+error[E30103]: 'each' needs a pack or a tuple, but this is a value of type 'int'
+  --> packs.slang:11:27
+   |
+11 |     expand printf("%d\n", each b);
+   |                           ^^^^^^
+   |
+
+error[E30106]: 'expand each T' is a pack, and only a parameter can be declared as one
+  --> packs.slang:12:5
+   |
+12 |     expand each T kept = a;
+   |     ^^^^^^^^^^^^^
+   |
+help: 'Tuple<expand each T>' is a type with these elements
+
+error[E30083]: 'countof' needs a pack, a tuple or an array with a length, but this is 'int'
+  --> packs.slang:13:21
+   |
+13 |     int n = countof(b);
+   |                     ^
+   |
+
+error[E30104]: 'each' stands for one element of a pack, which only makes sense inside of 'expand'
+  --> packs.slang:14:16
+   |
+14 |     let sum = (each a) + 1;
+   |                ^^^^^^
+   |
+help: write 'expand' before the expression that is repeated
+
+error[E39999]: too few arguments: 1 is given, and 2 are needed
+  --> packs.slang:16:5
+   |
+16 |     two(expand each a);
+   |     ^^^
+   |
+note: candidate: func two(int, int) -> void
+ --> packs.slang:5:6
+  |
+5 | void two(int a, int b) { }
+  |      ---
+  |
+
+error[E30438]: too many arguments: 3 are given, and 2 are needed
+  --> packs.slang:24:5
+   |
+24 |     pairs(1, 2, 3);
+   |     ^^^^^
+   |
+note: candidate: func pairs<T>(expand each T, expand each T) -> void
+ --> packs.slang:6:6
+  |
+6 | void pairs<each T>(expand each T a, expand each T b) { }
+  |      -----
+  |
+
+error[E39999]: too many arguments: 3 are given, and 2 are needed
+  --> packs.slang:25:5
+   |
+25 |     two(expand each u);
+   |     ^^^
+   |
+note: candidate: func two(int, int) -> void
+ --> packs.slang:5:6
+  |
+5 | void two(int a, int b) { }
+  |      ---
+  |
+
+error[E30019]: a value of type 'int' is needed here, but this is 'int, int'
+  --> packs.slang:26:13
+   |
+26 |     int x = expand each t;
+   |             ^^^^^^^^^^^^^
+   |
+
+error[E39999]: the first pack in this 'expand' has 3 elements, but another one only 2
+  --> packs.slang:27:5
+   |
+27 |     expand two(each u, each t);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E30105]: 'expand' repeats something for each element of a pack, but there is no pack in it
+  --> packs.slang:28:20
+   |
+28 |     printf("%d\n", expand 1);
+   |                    ^^^^^^^^
+   |
+help: write 'each' before the name of the pack
+

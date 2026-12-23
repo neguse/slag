@@ -12,6 +12,7 @@ mod dynamic;
 mod entry;
 mod func;
 mod known;
+mod packs;
 mod sites;
 mod types;
 

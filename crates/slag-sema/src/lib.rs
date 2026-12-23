@@ -27,6 +27,7 @@ mod modifiers;
 mod need;
 mod nest;
 mod ops;
+mod packs;
 mod promise;
 mod query;
 mod repeat;

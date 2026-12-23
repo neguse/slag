@@ -132,7 +132,7 @@ impl Show<'_> {
                 let items = self.w.terms.list(items);
                 !items.is_empty() && items.iter().all(|&t| self.is_proof(t))
             }
-            Term::Each(t) | Term::Expand(t) => self.is_proof(t),
+            Term::Each { pack: t, .. } | Term::Expand { pattern: t, .. } => self.is_proof(t),
             _ => false,
         }
     }
@@ -319,11 +319,11 @@ impl Show<'_> {
             }
             Term::Calc { op, args, .. } => self.calc(op, args, out),
             Term::Pack(items) => self.list(items, out),
-            Term::Expand(t) => {
+            Term::Expand { pattern: t, .. } => {
                 out.push_str("expand ");
                 self.term(t, out);
             }
-            Term::Each(t) => {
+            Term::Each { pack: t, .. } => {
                 out.push_str("each ");
                 self.term(t, out);
             }

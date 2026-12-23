@@ -60,6 +60,8 @@ struct Attempt {
     args: ListId,
     /// The parameters after the generic arguments are filled in. A pack becomes several entries.
     params: List<Param>,
+    /// Which declared parameter each of them comes from.
+    declared: List<usize>,
     stage: Stage,
     problem: Problem,
     cost: u32,
@@ -98,18 +100,27 @@ impl Fx<'_> {
         for a in List::from(self.ast.args(args)) {
             given.push(self.value(a)?);
         }
-        let node = self.t.nodes[f];
         if self.is_error(f) || given.iter().any(|&n| self.is_error(n)) {
             return Ok(self.error_node(span));
         }
+        let (given, before) = self.spread_values(&given);
+        let mut n = self.call_with(f, &given, span)?;
+        for b in before.into_iter().rev() {
+            let node = self.t.nodes[n];
+            n = self.placed(NodeKind::Comma(b, n), node.ty, span, node.place);
+        }
+        Ok(n)
+    }
+    fn call_with(&mut self, f: NodeId, given: &[NodeId], span: Span) -> Res<NodeId> {
+        let node = self.t.nodes[f];
         match node.kind {
-            NodeKind::Type(t) => self.construct(t, &given, span),
+            NodeKind::Type(t) => self.construct(t, given, span),
             NodeKind::Overload(set) => {
                 let cands = List::from(self.t.cands(set));
                 if self.w.kind(cands[0].sym).is_type() {
-                    return self.construct_generic(cands[0], &given, span, node.span);
+                    return self.construct_generic(cands[0], given, span, node.span);
                 }
-                self.resolve(cands, &given, span, node.span)
+                self.resolve(cands, given, span, node.span)
             }
             NodeKind::Scope(_) => {
                 let what = self.describe(f);
@@ -131,7 +142,7 @@ impl Fx<'_> {
                     self.report(d.token(self.token_of(span)));
                     return Ok(self.error_node(span));
                 }
-                self.resolve(cands, &given, span, node.span)
+                self.resolve(cands, given, span, node.span)
             }
         }
     }
@@ -432,17 +443,18 @@ impl Fx<'_> {
             cand,
             args: cand.outer,
             params: List::new(),
+            declared: List::new(),
             stage: Stage::Arity,
             problem: Problem::None,
             cost: 0,
         };
         let packs = params
             .iter()
-            .filter(|p| matches!(self.w.terms.get(p.ty), Term::Expand(_)))
+            .filter(|p| self.w.terms.is_pack_type(p.ty))
             .count();
         let least = params
             .iter()
-            .filter(|p| !p.has_default && !matches!(self.w.terms.get(p.ty), Term::Expand(_)))
+            .filter(|p| !p.has_default && !self.w.terms.is_pack_type(p.ty))
             .count();
         let most = if packs > 0 || variadic {
             usize::MAX
@@ -503,17 +515,17 @@ impl Fx<'_> {
         }
 
         a.stage = Stage::Types;
-        for p in params.iter() {
+        for (i, p) in params.iter().enumerate() {
             let ty = self.w.fill(p.ty, a.args)?;
-            match self.w.terms.get(ty) {
-                Term::Pack(items) => {
-                    for ty in List::from(self.w.terms.list(items)) {
-                        a.params.push(Param { ty, ..*p });
-                    }
-                    a.cost += 500;
+            if self.w.terms.is_pack_type(ty) {
+                for ty in self.w.terms.entries(ty) {
+                    a.params.push(Param { ty, ..*p });
                 }
-                _ => a.params.push(Param { ty, ..*p }),
+                a.cost += 500;
+            } else {
+                a.params.push(Param { ty, ..*p });
             }
+            a.declared.resize(a.params.len(), i);
         }
         // Only now it is known how many arguments the packs take.
         let least = a.params.iter().filter(|p| !p.has_default).count();
@@ -586,7 +598,7 @@ impl Fx<'_> {
     }
     fn unify_args(&mut self, infer: &mut Infer, params: &[Param], args: &[NodeId]) -> Res<()> {
         // The packs share what the other parameters leave, in equal parts.
-        let is_pack = |w: &World, p: &Param| matches!(w.terms.get(p.ty), Term::Expand(_));
+        let is_pack = |w: &World, p: &Param| w.terms.is_pack_type(p.ty);
         let packs = params.iter().filter(|p| is_pack(self.w, p)).count();
         let left = args.len().saturating_sub(params.len() - packs);
         let share = left.checked_div(packs).unwrap_or(0);
@@ -596,8 +608,7 @@ impl Fx<'_> {
                 let (own, after) = rest.split_at(share.min(rest.len()));
                 rest = after;
                 let types: List<TermId> = own.iter().map(|&n| self.arg_type(n)).collect();
-                let items = self.w.terms.add_list(&types);
-                let t = self.w.terms.add(Term::Pack(items));
+                let t = self.w.terms.pack_type(&types);
                 infer.unify(self.w, self.cx, p.ty, t)?;
                 continue;
             }
@@ -803,9 +814,9 @@ impl Fx<'_> {
     fn finish(&mut self, a: &Attempt, args: &[NodeId], span: Span) -> Res<NodeId> {
         let c = a.cand;
         let sig = self.w.sig(c.sym)?;
-        let (this, result, throws) = {
+        let (this, result, throws, declared) = {
             let s = &self.w.sig_table[sig];
-            (s.this, s.result, s.throws)
+            (s.this, s.result, s.throws, s.params.clone())
         };
         let func = self.member_ref(c, a.args)?;
         let result = self.w.fill(result, a.args)?;
@@ -822,28 +833,33 @@ impl Fx<'_> {
         {
             all.push(n);
         }
-        for (i, &n) in args.iter().enumerate() {
-            let Some(p) = a.params.get(i) else {
-                all.push(n);
-                continue;
-            };
-            if p.pass.writes() {
-                let n = self.boxed(n, p.ty);
-                all.push(self.place_as(n, p.ty));
+        let mut given = args.iter().copied();
+        let mut wanted = a.params.iter().zip(&a.declared).peekable();
+        for (i, p) in declared.iter().enumerate() {
+            let is_pack = self.w.terms.is_pack_type(p.ty);
+            let mut entries = List::new();
+            while let Some((p, _)) = wanted.next_if(|(_, d)| **d == i) {
+                entries.push(match given.next() {
+                    Some(n) if p.pass.writes() => {
+                        let n = self.boxed(n, p.ty);
+                        self.place_as(n, p.ty)
+                    }
+                    Some(n) => self.convert(n, p.ty, Site::Argument)?,
+                    None => {
+                        let index = i as u32;
+                        self.node(NodeKind::DefaultArg { func, index }, p.ty, span)
+                    }
+                });
+            }
+            if is_pack && !entries.iter().any(|&n| self.is_error(n)) {
+                let ty = self.w.fill(p.ty, a.args)?;
+                all.push(self.make_pack(&entries, ty, span));
             } else {
-                all.push(self.convert(n, p.ty, Site::Argument)?);
+                all.extend(entries);
             }
         }
-        for (i, p) in a.params.iter().enumerate().skip(args.len()) {
-            all.push(self.node(
-                NodeKind::DefaultArg {
-                    func,
-                    index: i as u32,
-                },
-                p.ty,
-                span,
-            ));
-        }
+        // What `...` takes.
+        all.extend(given);
         if all.iter().any(|&n| self.is_error(n)) {
             return Ok(self.error_node(span));
         }
@@ -993,11 +1009,34 @@ impl Fx<'_> {
                 self.convert(n, wanted, Site::Argument)?;
                 return Ok(());
             }
-            Problem::Count { least, most } => Diag::error(
-                39999,
-                name,
-                count_text("arguments", args.len(), least, most),
-            ),
+            Problem::Count { least, most } => {
+                // The generic arguments come from the others, so with too many of those there is no function yet.
+                let g = self.w.generics(s)?;
+                let is_open = self.w.generics_table[g].own > 0 && a.cand.given.is_empty();
+                let number = match args.len() > most && is_open {
+                    true => 30438,
+                    false => 39999,
+                };
+                let what = count_text("arguments", args.len(), least, most);
+                Diag::error(number, name, what)
+            }
+            Problem::Unsolved(Unsolved::Conflict(i, x, y))
+                if let (Some(x), Some(y)) = (self.w.elements(x), self.w.elements(y))
+                    && x.len() != y.len() =>
+            {
+                let (x, y) = (x.len(), y.len());
+                let g = self.w.generics(s)?;
+                let pack = self.w.generics_table[g].params[i as usize].name;
+                let pack = text!("{}", self.w.name(pack));
+                Diag::error(
+                    30438,
+                    name,
+                    text!("'{fname}' cannot be called with {}", self.arg_types(args)),
+                )
+                .here(text!(
+                    "the arguments give the pack '{pack}' once {x} and once {y} elements"
+                ))
+            }
             Problem::GenericCount { most: 0, .. } => {
                 Diag::error(39999, name, text!("'{fname}' is not generic"))
                     .help("remove the arguments in '<...>'")

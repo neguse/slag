@@ -1170,7 +1170,8 @@ impl Fx<'_> {
         let mut ty = match written {
             Some(e) => {
                 let t = self.value_type(e)?;
-                self.w.with_modifiers(t, &ast, d)
+                let t = self.w.with_modifiers(t, &ast, d);
+                self.w.no_pack(self.cx, t, ast.expr_spans[e])
             }
             None => TermId::ERROR,
         };

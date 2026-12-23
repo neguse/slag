@@ -64,7 +64,7 @@ impl World {
         self.read_everywhere(Table::Extended, self.syms[of].name);
     }
     /// The declaration that [`Known`] has at this place, which `[__magic("...")]` marks in the library.
-    pub(crate) fn library_type(&mut self, magic: &str, place: impl Fn(&Known) -> Sym) -> Sym {
+    pub fn library_type(&mut self, magic: &str, place: impl Fn(&Known) -> Sym) -> Sym {
         if place(&self.known).is_none()
             && let Some(name) = self.names.lookup(magic)
         {

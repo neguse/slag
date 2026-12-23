@@ -317,16 +317,7 @@ pub fn passes(w: &mut World, callee: Sym, args: usize) -> Res<List<Pass>> {
     let sig = &w.sig_table[sig];
     let mut out: List<Pass> = List::new();
     out.extend(sig.this);
-    let this = out.len();
-    for p in sig.params.iter() {
-        // A pack takes all arguments that the other parameters leave.
-        let n = if matches!(w.terms.get(p.ty), Term::Expand(_)) {
-            (args + 1).saturating_sub(this + sig.params.len())
-        } else {
-            1
-        };
-        out.extend((0..n).map(|_| p.pass));
-    }
+    out.extend(sig.params.iter().map(|p| p.pass));
     // Extra arguments of `...` go by value.
     out.resize(args.max(out.len()), Pass::In);
     Ok(out)
@@ -445,6 +436,8 @@ impl Lower<'_> {
             NodeKind::Retype(a)
             | NodeKind::Cast(a)
             | NodeKind::Splat(a)
+            | NodeKind::Each(a)
+            | NodeKind::Only(a)
             | NodeKind::And(a, _)
             | NodeKind::Or(a, _)
             | NodeKind::Comma(a, _) => Some(a),
@@ -570,6 +563,26 @@ impl Lower<'_> {
                 let v = self.value(a)?;
                 self.declare(l, Some(v));
                 self.value(b)?
+            }
+            NodeKind::Expand(a) => {
+                let i = self.b.begin(Op::Expand, 0, &[], 1, &[ty]);
+                self.open(i, 0);
+                let v = self.value(a)?;
+                let given = (self.ty(a) != TermId::VOID) as usize;
+                self.b.jump(Op::Break, i, &[v][..given]);
+                self.close();
+                self.b.result(i, 0)
+            }
+            NodeKind::Each(a) => {
+                let v = self.value(a)?;
+                match ty {
+                    TermId::VOID => Val::constant(ty),
+                    _ => self.b.val(Op::Each, 0, &[v], ty),
+                }
+            }
+            NodeKind::Only(a) => {
+                let v = self.value(a)?;
+                self.b.val(Op::Each, 1, &[v], ty)
             }
             NodeKind::Func(_) => self.unsupported(node.span, "a function as a value"),
             NodeKind::Error

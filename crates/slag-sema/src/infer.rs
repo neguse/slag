@@ -192,12 +192,14 @@ impl Infer {
                 Ok(x == y && self.unify(w, cx, p, a)?)
             }
             (_, Term::Norm { ty, .. }) => self.unify(w, cx, p, ty),
-            (Term::Expand(x), Term::Expand(y)) => self.unify(w, cx, x, y),
-            (Term::Expand(_), Term::Pack(items)) => {
+            (Term::Expand { .. }, Term::Expand { .. }) => self.unify_lists(w, cx, &[p], &[a]),
+            (Term::Expand { .. }, Term::Pack(items)) => {
                 let y = List::from(w.terms.list(items));
                 self.unify_lists(w, cx, &[p], &y)
             }
-            (Term::Each(x), Term::Each(y)) => self.unify(w, cx, x, y),
+            (Term::Each { pack: x, out: o }, Term::Each { pack: y, out }) if o == out => {
+                self.unify(w, cx, x, y)
+            }
             (Term::Pack(x), Term::Pack(y)) => {
                 let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
                 self.unify_lists(w, cx, &x, &y)
@@ -235,7 +237,7 @@ impl Infer {
     ) -> Res<bool> {
         let Some(at) = x
             .iter()
-            .position(|&p| matches!(w.terms.get(p), Term::Expand(_)))
+            .position(|&p| matches!(w.terms.get(p), Term::Expand { .. }))
         else {
             if x.len() != y.len() {
                 return Ok(false);
@@ -258,18 +260,31 @@ impl Infer {
                 return Ok(false);
             }
         }
-        let Term::Expand(pattern) = w.terms.get(x[at]) else {
+        let Term::Expand { pattern, .. } = w.terms.get(x[at]) else {
             return Ok(false);
         };
-        if let [one] = middle
-            && let Term::Expand(q) = w.terms.get(*one)
-        {
-            return self.unify(w, cx, pattern, q);
-        }
         let mut packs: Map<u32, List<TermId>> = Map::new();
         for &a in middle {
-            if !self.unify_element(w, cx, pattern, a, &mut packs)? {
+            let (element, over) = match w.terms.get(a) {
+                Term::Expand { pattern, over } => (pattern, Some(over)),
+                _ => (a, None),
+            };
+            let mut found = Map::new();
+            if !self.unify_element(w, cx, pattern, element, &mut found)? {
                 return Ok(false);
+            }
+            for (&i, items) in found.iter() {
+                let all = packs.get_or_insert_with(i, List::new);
+                // What a pattern says about one element holds for as many as it stands for.
+                match over {
+                    Some(over) => {
+                        for &t in items {
+                            let t = w.terms.expand(t, over);
+                            all.extend(w.terms.entries(t));
+                        }
+                    }
+                    None => all.extend_from_slice(items),
+                }
             }
         }
         if middle.is_empty() {
@@ -283,8 +298,7 @@ impl Infer {
             if !self.is_pack(w, i) {
                 continue;
             }
-            let items = w.terms.add_list(&items);
-            let pack = w.terms.add(Term::Pack(items));
+            let pack = w.terms.pack(&items);
             if !self.bind(w, i as usize, pack)? {
                 return Ok(false);
             }
@@ -307,7 +321,7 @@ impl Infer {
         packs: &mut Map<u32, List<TermId>>,
     ) -> Res<bool> {
         match (w.terms.get(p), w.terms.get(a)) {
-            (Term::Each(q), _) => match w.terms.get(q) {
+            (Term::Each { pack: q, .. }, _) => match w.terms.get(q) {
                 Term::Param(i) => {
                     packs.get_or_insert_with(i, List::new).push(a);
                     Ok(true)
@@ -323,6 +337,8 @@ impl Infer {
                 }
                 Ok(true)
             }
+            // An element means nothing outside of its expansion.
+            _ if w.terms.has_each(a) => Ok(!w.terms.has_params(p) && p == a),
             _ => self.unify(w, cx, p, a),
         }
     }
@@ -352,13 +368,7 @@ impl Infer {
         let Some(p) = w.generics_table[self.generics].params.get(i).copied() else {
             return Ok(false);
         };
-        if p.kind.is_pack()
-            != matches!(
-                w.terms.get(a),
-                Term::Pack(_) | Term::Param(_) | Term::Expand(_)
-            )
-            && p.kind.is_pack()
-        {
+        if p.kind.is_pack() && !w.may_be_pack(a) || !p.kind.is_pack() && w.terms.is_pack_type(a) {
             return Ok(false);
         }
         let new = Found {
@@ -434,8 +444,7 @@ impl Infer {
                     }
                 } else if last {
                     let term = if self.in_call && p.kind.is_pack() {
-                        let nothing = w.terms.add_list(&[]);
-                        w.terms.add(Term::Pack(nothing))
+                        w.terms.pack(&[])
                     } else if let Some(d) = p.default.filter(|&d| self.ready(w, d)) {
                         self.filled(w, d)?
                     } else {
@@ -598,9 +607,12 @@ impl Infer {
                     });
                 }
                 let (a, b) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
-                let is_equal = w.equal(cx, a, b)?;
-                if !is_equal && !optional {
-                    return Ok(Err(Unsolved::NotEqual(a, b)));
+                let mut is_equal = true;
+                for (a, b) in w.pairs(a, b) {
+                    is_equal &= w.equal(cx, a, b)?;
+                    if !is_equal && !optional {
+                        return Ok(Err(Unsolved::NotEqual(a, b)));
+                    }
                 }
                 if !is_equal {
                     self.cost += UNFULFILLED;
@@ -620,11 +632,11 @@ impl Infer {
                     });
                 }
                 let (to, from) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
-                if Fx::for_types(w, cx)
-                    .conversion_cost(from, to, implicit)?
-                    .is_none()
-                {
-                    return Ok(Err(Unsolved::NoConversion(to, from)));
+                for (to, from) in w.pairs(to, from) {
+                    let mut fx = Fx::for_types(w, cx);
+                    if fx.conversion_cost(from, to, implicit)?.is_none() {
+                        return Ok(Err(Unsolved::NoConversion(to, from)));
+                    }
                 }
                 self.found[i] = Some(Found {
                     term: TermId::REFL,
