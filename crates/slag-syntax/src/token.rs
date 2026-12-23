@@ -10,6 +10,7 @@ macro_rules! tokens {
         #[repr(u8)]
         pub enum Kind { $($(#[$m])* $id),* }
         impl Kind {
+            pub const ALL: &'static [Kind] = &[$(Kind::$id),*];
             /// The characters of punctuation, or a description of the other kinds.
             pub fn text(self) -> &'static str {
                 match self { $(Kind::$id => $text),* }

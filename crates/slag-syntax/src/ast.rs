@@ -12,7 +12,7 @@
 //! The variables of one declaration share the node of their type, so a node can have more than one parent.
 
 use crate::token::TokenRange;
-use slag_base::{Name, Range, Span, Table, id};
+use slag_base::{List, Name, Range, Span, Table, id};
 
 id!(
     ExprId, StmtId, DeclId, ArgId, MemberId, ItemId, CaseId, ModId, WhereId
@@ -36,6 +36,8 @@ pub struct Ast {
     pub members: Table<MemberId, DeclId>,
     pub mods: Table<ModId, Modifier>,
     pub wheres: Table<WhereId, Where>,
+    /// What each statement of a module makes, in order. Empty for the tree of a body.
+    pub parts: List<ModulePart>,
     /// The declaration that contains all others. It is a [`DeclKind::Module`], or in the tree of a body a [`DeclKind::Scope`].
     pub root: Option<DeclId>,
     /// The language version of the module. A module of version 2018 that uses `public`, `module` or `__include` becomes one of 2025.
@@ -78,7 +80,16 @@ impl Ast {
             + self.members.bytes()
             + self.mods.bytes()
             + self.wheres.bytes()
+            + self.parts.bytes()
     }
+}
+
+/// A statement directly in a module, such as `int a, b;`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ModulePart {
+    pub tokens: TokenRange,
+    /// How many of the members of the module it declares. They follow those of the part before it.
+    pub members: u32,
 }
 
 /// How a member was selected.

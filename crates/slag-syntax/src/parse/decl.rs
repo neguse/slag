@@ -5,7 +5,7 @@ use super::modifier::Owner;
 use super::words::{Key, Start, Term};
 use super::{NameClass, Nesting, Parser, Until};
 use crate::ast::*;
-use crate::token::Kind;
+use crate::token::{Kind, TokenRange};
 use slag_base::{Diag, List, Name, Span, Text, text};
 
 /// The name of `__subscript` declarations. No identifier looks like this.
@@ -42,6 +42,7 @@ impl Parser<'_, '_> {
                 _ => {}
             }
             let start = self.place;
+            let made = self.members.len();
             if self.options.glsl && self.word() == Key::Precision {
                 // Precision has no effect on any target.
                 self.advance();
@@ -57,6 +58,12 @@ impl Parser<'_, '_> {
             if self.stopped.is_some() {
                 self.resume(start.at, Until::End);
                 self.step_over(start);
+            }
+            if open.is_none() {
+                self.ast.parts.push(ModulePart {
+                    tokens: TokenRange::new(start.at as u32, self.place.at as u32),
+                    members: (self.members.len() - made) as u32,
+                });
             }
         }
     }

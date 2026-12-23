@@ -383,7 +383,7 @@ impl World {
         match data.kind {
             Kind::Case => self.self_ref(data.parent),
             Kind::Base if data.flags & flag::MADE != 0 => {
-                let i = self.known.enum_type;
+                let i = self.library_type("enum", |k| k.enum_type);
                 if i.is_none() {
                     return Ok(TermId::ERROR);
                 }
@@ -459,7 +459,8 @@ impl World {
         };
         let mut a = List::from(self.terms.list(args));
         if sym == self.known.matrix && a.len() == 4 {
-            let ty = self.terms.reference(self.known.matrix_layout, &[]);
+            let ty = self.library_type("matrix_layout", |k| k.matrix_layout);
+            let ty = self.terms.reference(ty, &[]);
             a[3] = self.terms.value(ty, mode);
         } else if sym == self.known.array && a.len() == 2 {
             a[0] = self.with_layout(a[0], mode);
@@ -472,7 +473,7 @@ impl World {
     // Common types as terms.
 
     pub fn vector(&mut self, elem: TermId, n: TermId) -> TermId {
-        let v = self.known.vector;
+        let v = self.library_type("vector", |k| k.vector);
         self.terms.reference(v, &[elem, n])
     }
     pub fn vector_of(&mut self, s: Scalar, n: u32) -> TermId {
@@ -480,7 +481,7 @@ impl World {
         self.vector(TermId::scalar(s), n)
     }
     pub fn array(&mut self, elem: TermId, n: TermId) -> TermId {
-        let a = self.known.array;
+        let a = self.library_type("array", |k| k.array);
         self.terms.reference(a, &[elem, n])
     }
     /// The element type and the length.
@@ -574,24 +575,31 @@ impl World {
         })
     }
     pub fn constant_buffer(&mut self, content: TermId) -> Res<TermId> {
-        self.with_defaults(self.known.constant_buffer, content)
+        let buffer = self.library_type("cbuffer", |k| k.constant_buffer);
+        self.with_defaults(buffer, content)
     }
     pub fn pointer(&mut self, to: TermId) -> Res<TermId> {
-        self.with_defaults(self.known.ptr, to)
+        let ptr = self.library_type("ptr", |k| k.ptr);
+        self.with_defaults(ptr, to)
     }
     /// The declaration behind a type, with its arguments.
-    pub fn head(&self, t: TermId) -> Option<(Sym, ListId)> {
+    pub fn head(&mut self, t: TermId) -> Option<(Sym, ListId)> {
         match self.terms.get(t) {
-            Term::Ref { sym, args } => Some((sym, args)),
-            Term::Scalar(s) => {
-                let sym = self.known.scalar[s as usize];
-                (!sym.is_none()).then_some((sym, ListId::EMPTY))
-            }
-            Term::String => {
-                (!self.known.string.is_none()).then_some((self.known.string, ListId::EMPTY))
-            }
-            _ => None,
+            Term::Scalar(s) => _ = self.scalar_type(s),
+            Term::String => _ = self.library_type("string", |k| k.string),
+            _ => {}
         }
+        self.head_read(t)
+    }
+    /// The same, or `None` if the declaration has not been read.
+    pub(crate) fn head_read(&self, t: TermId) -> Option<(Sym, ListId)> {
+        let sym = match self.terms.get(t) {
+            Term::Ref { sym, args } => return Some((sym, args)),
+            Term::Scalar(s) => self.known.scalar[s as usize],
+            Term::String => self.known.string,
+            _ => Sym::NONE,
+        };
+        (!sym.is_none()).then_some((sym, ListId::EMPTY))
     }
     pub fn is_enum(&self, t: TermId) -> Option<Sym> {
         match self.terms.get(t) {

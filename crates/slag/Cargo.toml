@@ -13,6 +13,7 @@ slag-syntax = { path = "../slag-syntax" }
 slag-ir = { path = "../slag-ir" }
 slag-sema = { path = "../slag-sema" }
 slag-lower = { path = "../slag-lower" }
+slag-image = { path = "../slag-image" }
 slag-library = { path = "../slag-library" }
 slag-expand = { path = "../slag-expand" }
 slag-layout = { path = "../slag-layout" }

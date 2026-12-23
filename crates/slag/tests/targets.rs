@@ -232,3 +232,32 @@ fn the_same_request_gives_the_same_bytes_after_others() {
         fresh.outputs[0].code
     );
 }
+
+/// The library is read when a program needs it, so a session knows more of it after every request.
+#[test]
+fn what_other_entry_points_need_does_not_change_the_code() {
+    let source = "
+        Texture2D<float4> color; SamplerState smooth;
+        RWStructuredBuffer<float> numbers;
+        float4 paint(float2 uv : UV) : SV_Target
+        {
+            return color.Sample(smooth, uv) * float4(sin(uv), 1.5, 1);
+        }
+        [numthreads(4, 1, 1)] void count(uint3 id : SV_DispatchThreadID)
+        {
+            float2x2 turn = { 0, 1, -1, 0 };
+            numbers[id.x] = dot(mul(turn, float2(id.xy)), normalize(float2(1, 2)));
+        }";
+    let request = |entry| request_for("m.slang", &[entry], &LANGS.map(|l| l.0));
+    let paint = request(("paint", Stage::Fragment));
+    let count = request(("count", Stage::Compute));
+    let code = |a: Answer| -> Vec<String> {
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        (0..LANGS.len()).map(|i| code_of(&a, i)).collect()
+    };
+    let mut used = session(&[("m.slang", source)]);
+    for r in [&paint, &count, &paint] {
+        let alone = session(&[("m.slang", source)]).compile(r);
+        assert_eq!(code(used.compile(r)), code(alone));
+    }
+}

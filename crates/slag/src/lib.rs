@@ -280,18 +280,12 @@ impl Default for Session {
 
 impl Session {
     pub fn new() -> Session {
-        let mut library = World::new();
-        load::library(&mut library);
         Session {
             store: Store::default(),
-            library,
+            library: load::library(),
             front: None,
             job: None,
         }
-    }
-    /// Messages about the core library itself, which has none unless it is broken.
-    pub fn library_messages(&self) -> List<Message> {
-        messages(&self.library.diags, &self.library.sources, &[])
     }
     /// Gives a source, or replaces the one with the same path.
     ///
@@ -611,11 +605,11 @@ mod tests {
     /// Checks everything in the core library, also what no test uses.
     #[test]
     fn the_core_library_has_no_mistakes() {
-        let mut w = World::new();
-        load::library(&mut w);
+        let mut w = load::library();
         let mut bodies = Bodies::default();
         let mut stops = 0;
         for m in w.modules.ids().collect::<List<_>>() {
+            w.read_all(m);
             if w.run(|w| w.check_declarations(m)).is_err() {
                 stops += 1;
             }
@@ -624,6 +618,7 @@ mod tests {
                 stops += r.is_err() as usize;
             }
         }
+        println!("{} declarations, {} modules", w.syms.len(), w.modules.len());
         let mut all = w.take_settled();
         all.append(&mut w.diags);
         let found = messages(&all, &w.sources, &[]);

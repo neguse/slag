@@ -9,6 +9,7 @@ dependencies = [
  "slag-base",
  "slag-emit",
  "slag-expand",
+ "slag-image",
  "slag-interp",
  "slag-ir",
  "slag-layout",
@@ -69,6 +70,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "slag-image"
+version = "0.1.0"
+dependencies = [
+ "slag-base",
+ "slag-syntax",
+]
+
+[[package]]
 name = "slag-interp"
 version = "0.1.0"
 dependencies = [
@@ -94,6 +103,11 @@ dependencies = [
 [[package]]
 name = "slag-library"
 version = "0.1.0"
+dependencies = [
+ "slag-base",
+ "slag-image",
+ "slag-syntax",
+]
 
 [[package]]
 name = "slag-lower"
@@ -120,7 +134,9 @@ name = "slag-sema"
 version = "0.1.0"
 dependencies = [
  "slag-base",
+ "slag-image",
  "slag-ir",
+ "slag-library",
  "slag-syntax",
 ]
 

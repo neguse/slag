@@ -1,11 +1,21 @@
 [package]
 name = "slag-library"
-description = "The source of the core library"
+description = "The core library"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[build-dependencies]
+slag-base = { path = "../slag-base" }
+slag-image = { path = "../slag-image" }
+slag-syntax = { path = "../slag-syntax" }
+
+[dev-dependencies]
+slag-base = { path = "../slag-base" }
+slag-image = { path = "../slag-image" }
+slag-syntax = { path = "../slag-syntax" }
 
 [lints]
 workspace = true

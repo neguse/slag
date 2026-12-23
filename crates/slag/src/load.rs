@@ -559,55 +559,10 @@ impl Loader<'_> {
     }
 }
 
-/// The declarations of a module that is a part of the compiler.
-pub(crate) fn library(w: &mut World) {
-    let name = w.names.add("core");
-    let mut files = List::new();
-    for f in slag_library::CORE {
-        let id = w.sources.add_library(f.name, Text::from(f.text));
-        let mut cx = slag_syntax::Context {
-            names: &mut w.names,
-            sources: &mut w.sources,
-            diags: &mut w.diags,
-            meter: &mut w.meter,
-        };
-        let options = Options {
-            version: 2026,
-            glsl: false,
-            hlsl: false,
-            library: true,
-        };
-        // The library includes nothing, and it is never read under a limit, so neither of these can stop.
-        let Ok(unit) = slag_syntax::preprocess(id, &[], &mut NoFiles, &mut cx) else {
-            continue;
-        };
-        let Ok(ast) = slag_syntax::parse_module(&unit.tokens, options, &mut cx) else {
-            continue;
-        };
-        files.push(File {
-            ast,
-            tokens: unit.tokens,
-            options,
-        });
-    }
-    w.add_module(name, true, files, List::new(), List::new());
-}
-
-struct NoFiles;
-
-impl slag_syntax::Files for NoFiles {
-    fn include(
-        &mut self,
-        _: &str,
-        _: bool,
-        _: SourceId,
-        _: &mut slag_syntax::Context,
-    ) -> Result<Option<SourceId>, Stop> {
-        Ok(None)
-    }
-    fn identity(&self, source: SourceId) -> u64 {
-        source.0 as u64
-    }
+/// The modules that are a part of the compiler. Nothing of them has been read yet.
+pub(crate) fn library() -> World {
+    let image = slag_image::Image::open(slag_library::IMAGE);
+    image.map_or_else(World::new, World::with_library)
 }
 
 /// All code of a module in the order of the source: functions, and the initial values of variables, fields and parameters.

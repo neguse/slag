@@ -16,14 +16,14 @@ const MAX_REPEATED: i64 = 1 << 12;
 
 /// Answers the parser of a body from the names that are declared around it.
 pub(crate) struct Around<'a> {
-    w: &'a World,
-    scope: Sym,
+    pub(crate) w: &'a World,
+    pub(crate) scope: Sym,
     /// Expressions after which `<` compares.
-    comparisons: &'a [Span],
+    pub(crate) comparisons: &'a [Span],
 }
 
 impl Around<'_> {
-    fn class(&self, syms: &[Sym]) -> Option<NameClass> {
+    pub(crate) fn class(&self, syms: &[Sym]) -> Option<NameClass> {
         let mut found = None;
         for &s in syms {
             let (c, k) = (found.get_or_insert(NameClass::default()), self.w.kind(s));
@@ -35,6 +35,11 @@ impl Around<'_> {
                 );
         }
         found
+    }
+    /// What a scope declares under a name, whether somebody has read it or not.
+    fn declared(&self, s: Sym, name: Name) -> Option<NameClass> {
+        self.class(self.w.named_in(s, name))
+            .or_else(|| self.w.class_in_image(s, name))
     }
     fn param(&self, s: Sym, name: Name) -> Option<NameClass> {
         let d = &self.w.syms[s];
@@ -61,7 +66,7 @@ impl Around<'_> {
     }
     /// The members of a type, and those that it gets from elsewhere as far as that is known already.
     fn member(&self, s: Sym, name: Name, depth: u32) -> Option<NameClass> {
-        let direct = self.class(self.w.named_in(s, name));
+        let direct = self.declared(s, name);
         if direct.is_some() || depth == 0 {
             return direct;
         }
@@ -74,7 +79,7 @@ impl Around<'_> {
             .chain((self.w.kind(s) == Kind::Extension).then_some(s));
         for b in around {
             if let Some(Fact::Done(t)) = self.w.types.get(&b)
-                && let Some((head, _)) = self.w.head(*t)
+                && let Some((head, _)) = self.w.head_read(*t)
                 && head != s
                 && let Some(c) = self.member(head, name, depth - 1)
             {
@@ -97,7 +102,7 @@ impl Oracle for Around<'_> {
             }
             if let Some(Some(l)) = self.w.opened.get(&s) {
                 for &ns in l.iter() {
-                    if let Some(c) = self.class(self.w.named_in(ns, name)) {
+                    if let Some(c) = self.declared(ns, name) {
                         return Some(c);
                     }
                 }
@@ -109,7 +114,7 @@ impl Oracle for Around<'_> {
             .imported(from)
             .iter()
             .chain(self.w.libraries(from).iter())
-            .find_map(|&m| self.class(self.w.named_in(self.w.modules[m].root, name)))
+            .find_map(|&m| self.declared(self.w.modules[m].root, name))
     }
 }
 
@@ -121,10 +126,15 @@ impl World {
         comparisons: &[Span],
         parse: impl FnOnce(&mut Around, &mut slag_syntax::Context) -> Res<T>,
     ) -> Res<T> {
-        // What `using` opens has to be known before the parser asks for names.
+        // What `using` opens and what a type of the library contains has to be there before the parser asks for names.
         let mut p = scope;
         while !p.is_none() {
             self.opened_by(p)?;
+            if self.kind(p) == Kind::Extension
+                && let Some(&Fact::Done(t)) = self.types.get(&p)
+            {
+                self.head(t);
+            }
             p = self.syms[p].parent;
         }
         // The parser writes to these parts of the session while it reads the rest.

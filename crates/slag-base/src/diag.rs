@@ -368,11 +368,15 @@ fn macro_steps(sources: &Sources, span: Span) -> List<Span> {
 /// Marks that are shown together because they are in the same file.
 struct Block<'a> {
     source: crate::SourceId,
+    /// The name to show, which `#line` may have changed.
+    path: &'a str,
     marks: List<Mark<'a>>,
 }
 
 struct Mark<'a> {
     line: u32,
+    /// The number to show for the line.
+    shown: u32,
     column: u32,
     end: Option<u32>,
     text: &'a str,
@@ -381,7 +385,7 @@ struct Mark<'a> {
 
 fn add_mark<'a>(
     blocks: &mut List<Block<'a>>,
-    sources: &Sources,
+    sources: &'a Sources,
     span: Span,
     text: &'a str,
     primary: bool,
@@ -398,8 +402,10 @@ fn add_mark<'a>(
         .place(span.end)
         .filter(|b| b.source == a.source && b.line == a.line)
         .map(|b| b.column);
+    let (path, shown) = sources.shown(&a);
     let mark = Mark {
         line: a.line,
+        shown,
         column: a.column,
         end,
         text,
@@ -409,46 +415,34 @@ fn add_mark<'a>(
         Some(b) => b.marks.push(mark),
         None => blocks.push(Block {
             source: a.source,
+            path,
             marks: List::from([mark]),
         }),
     }
 }
 
 fn draw(block: &Block, sources: &Sources, out: &mut Text) {
-    // `#line` marks are looked up by position, so go from the line to its first character.
-    let shown = |line: u32| {
-        let whole = &sources.get(block.source).text;
-        let offset =
-            sources.line_text(block.source, line).as_ptr() as usize - whole.as_ptr() as usize;
-        match sources.place(sources.start_of(block.source).offset(offset)) {
-            Some(p) => {
-                let (path, line) = sources.shown(&p);
-                (Text::from(path), line)
-            }
-            None => (Text::new(), line),
-        }
-    };
-    let width = block
-        .marks
-        .iter()
-        .map(|m| digits(shown(m.line).1))
-        .max()
-        .unwrap_or(1);
-    let first = &block.marks[0];
-    let (path, line) = shown(first.line);
-    let _ = writeln!(out, "{:width$}--> {path}:{line}:{}", "", first.column);
+    let width = block.marks.iter().map(|m| digits(m.shown)).max();
+    let width = width.unwrap_or(1);
+    let (path, first) = (block.path, &block.marks[0]);
+    let (line, column) = (first.shown, first.column);
+    let _ = writeln!(out, "{:width$}--> {path}:{line}:{column}", "");
+    if sources.get(block.source).text.is_empty() {
+        // There is nothing to quote from the library, of which only the tokens are kept.
+        return;
+    }
     let _ = writeln!(out, "{:width$} |", "");
-    let mut lines: List<u32> = block.marks.iter().map(|m| m.line).collect();
+    let mut lines: List<(u32, u32)> = block.marks.iter().map(|m| (m.line, m.shown)).collect();
     lines.sort_unstable();
     lines.dedup();
     let mut last = 0;
-    for &line in &lines {
+    for &(line, shown) in &lines {
         if last != 0 && line > last + 1 {
             let _ = writeln!(out, "{:width$} ...", "");
         }
         last = line;
         let text = sources.line_text(block.source, line);
-        let _ = writeln!(out, "{:>width$} | {text}", shown(line).1);
+        let _ = writeln!(out, "{shown:>width$} | {text}");
         for m in block.marks.iter().filter(|m| m.line == line) {
             let _ = write!(out, "{:width$} | ", "");
             let at = (m.column as usize - 1).min(text.len());

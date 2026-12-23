@@ -846,7 +846,7 @@ impl World {
             _ => {}
         }
         // Extensions of anything that fulfils a constraint. One may need what another one adds.
-        let general = List::from(self.extensions.get(&Sym::NONE).map_or(&[][..], |l| l));
+        let general = self.extensions_of(Sym::NONE)?;
         loop {
             let mut more = false;
             for &e in &general {
@@ -874,7 +874,7 @@ impl World {
             proof: None,
             up,
         });
-        for e in List::from(self.extensions.get(&sym).map_or(&[][..], |l| l)) {
+        for e in self.extensions_of(sym)? {
             self.add_extension(cx, at, e, ty, up)?;
         }
         for b in List::from(self.children_of(sym)) {
@@ -997,20 +997,38 @@ impl World {
         }
         infer.solve(self, cx).map(|r| r.ok().map(|s| s.args))
     }
+    /// The extensions of a declaration. [`Sym::NONE`] stands for those that extend a generic parameter.
+    fn extensions_of(&mut self, sym: Sym) -> Res<List<Sym>> {
+        self.read_extensions(sym);
+        self.settle_extensions()?;
+        Ok(List::from(self.extensions.get(&sym).map_or(&[][..], |l| l)))
+    }
     /// Sorts new extensions by the declaration that they extend.
     fn settle_extensions(&mut self) -> Res<()> {
         while let Some(e) = self.new_extensions.pop() {
-            let head = match self.decl(e).ty {
-                Some(t) => crate::check::Fx::for_decl(self, e)?.head_of(t)?,
-                None => None,
+            let head = match self.head_of_extension(e) {
+                Ok(Some(head)) => head,
+                Ok(None) => continue,
+                Err(stop) => {
+                    self.new_extensions.push(e);
+                    return Err(stop);
+                }
             };
-            let Some(head) = head else { continue };
+            // The order of declaration decides between extensions, not the order in which they were read or sorted.
+            // Those of the library come first, although they may be read later.
+            let order = |s: Sym| (!self.has(s, flag::LIBRARY), s);
+            let old = self.extensions.get(&head).map_or(&[][..], |l| l);
+            let at = old.partition_point(|&o| order(o) < order(e));
             let l = self.extensions.get_or_insert_with(head, List::new);
-            // The order of declaration decides between extensions, not the order in which they were sorted.
-            let at = l.iter().position(|&o| o > e).unwrap_or(l.len());
             l.insert(at, e);
         }
         Ok(())
+    }
+    pub(crate) fn head_of_extension(&mut self, e: Sym) -> Res<Option<Sym>> {
+        match self.decl(e).ty {
+            Some(t) => crate::check::Fx::for_decl(self, e)?.head_of(t),
+            None => Ok(None),
+        }
     }
 
     /// The proof that a type conforms to an interface.

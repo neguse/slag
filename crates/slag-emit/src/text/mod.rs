@@ -93,6 +93,8 @@ struct Emitter<'a> {
     indent: u32,
     /// The line and file that the last `#line` directive has set.
     line: Option<(u32, Text)>,
+    /// The files in `#line` directives. GLSL names them by their position here.
+    files: List<Text>,
     /// The place in the source that the next line of the text comes from.
     place: Option<slag_base::Loc>,
 
@@ -166,6 +168,7 @@ impl<'a> Emitter<'a> {
             out: Text::new(),
             indent: 0,
             line: None,
+            files: List::new(),
             place: None,
             fields: Map::new(),
             forms: Map::new(),
@@ -367,8 +370,12 @@ impl<'a> Emitter<'a> {
             return;
         }
         let file = if self.lang == Lang::Glsl {
-            // GLSL names files by number.
-            text!("{}", slag_base::Id::index(place.source))
+            let old = self.files.iter().position(|f| &**f == path);
+            let number = old.unwrap_or_else(|| {
+                self.files.push(path.into());
+                self.files.len() - 1
+            });
+            text!("{number}")
         } else {
             let mut quoted = Text::from("\"");
             for c in path.chars() {

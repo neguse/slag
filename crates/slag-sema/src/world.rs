@@ -4,7 +4,9 @@
 //! There is no order in which declarations are checked, so a program may use a name before its declaration.
 //! A question that leads back to itself is an error of the program, and the fact that is being calculated says so.
 
-use slag_base::{Diags, List, Map, Meter, Name, Names, Shared, Sources, Span, Stop, Table, id};
+use slag_base::{
+    Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id,
+};
 use slag_ir::{Op, Scalar, Sym, TermId, Terms};
 use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Options, Tokens, WhereKind, Word};
 
@@ -147,6 +149,8 @@ pub struct Module {
     /// Those of the imports that a module importing this one sees as well.
     pub exports: List<ModuleId>,
     pub library: bool,
+    /// Where the declarations come from that nobody has asked for yet, with the number of the module there.
+    pub image: Option<(slag_image::Image, usize)>,
 }
 
 /// A question that others can wait for.
@@ -312,6 +316,8 @@ pub struct World {
     pub meter: Meter,
     pub units: Table<UnitId, Unit>,
     pub modules: Table<ModuleId, Module>,
+    /// The parts of the image of the library that are in the tables.
+    pub(crate) taken: Set<u32>,
     pub syms: Table<Sym, SymData>,
     /// The declarations directly inside another one, in the order of the source.
     pub children: Map<Sym, List<Sym>>,
@@ -431,7 +437,9 @@ impl Default for World {
 
 impl World {
     pub fn new() -> World {
-        let mut names = Names::new();
+        World::with_names(Names::new())
+    }
+    pub(crate) fn with_names(mut names: Names) -> World {
         let attrs = AttrNames::new(&mut names);
         let mut syms = Table::new();
         // Number 0 stands for "no declaration".
@@ -456,6 +464,7 @@ impl World {
             meter: Meter::unlimited(),
             units: Table::new(),
             modules: Table::new(),
+            taken: Set::new(),
             syms,
             children: Map::new(),
             named: Map::new(),
@@ -516,23 +525,25 @@ impl World {
         self.children.get(&s).map_or(&[], |l| l)
     }
     /// The scopes of imported modules that a module or namespace is one with: a namespace goes on in every module that opens it.
-    pub fn continued(&self, s: Sym) -> List<Sym> {
-        let data = &self.syms[s];
+    pub fn continued(&mut self, s: Sym) -> List<Sym> {
+        let data = self.syms[s];
         match data.kind {
             Kind::Module => {
                 let imported = self.imported(self.module_of(s));
                 imported.iter().map(|&m| self.modules[m].root).collect()
             }
             Kind::Namespace => {
-                let around = self.continued(data.parent);
-                let all = around.iter().flat_map(|&p| self.named_in(p, data.name));
-                all.copied()
-                    .filter(|&n| self.kind(n) == Kind::Namespace)
-                    .collect()
+                let mut out = List::new();
+                for p in self.continued(data.parent) {
+                    out.extend(self.declared(p, data.name).iter().copied());
+                }
+                out.retain(|&n| self.kind(n) == Kind::Namespace);
+                out
             }
             _ => List::new(),
         }
     }
+    /// The declarations directly inside a type or function, or what has been read of a module. [`World::declared`] reads the rest.
     pub fn named_in(&self, s: Sym, name: Name) -> &[Sym] {
         self.named.get(&(s, name)).map_or(&[], |l| l)
     }
@@ -596,17 +607,22 @@ impl World {
             imports,
             exports,
             library,
+            image: None,
         });
         for f in files {
-            let unit = self.units.push(Unit {
-                module,
-                ast: Shared::new(f.ast),
-                tokens: Shared::new(f.tokens),
-                options: f.options,
-            });
-            self.declare_unit(unit, root);
+            self.add_file(module, f);
         }
         module
+    }
+    /// Enters the declarations of a file into its module.
+    pub(crate) fn add_file(&mut self, module: ModuleId, f: File) {
+        let unit = self.units.push(Unit {
+            module,
+            ast: Shared::new(f.ast),
+            tokens: Shared::new(f.tokens),
+            options: f.options,
+        });
+        self.declare_unit(unit, self.modules[module].root);
     }
 
     /// Enters a declaration that the source does not contain.

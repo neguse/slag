@@ -327,16 +327,16 @@ impl<'w> Fx<'w> {
                 });
             }
         };
-        for &c in self.w.named_in(s, name) {
+        for &c in self.w.declared(s, name) {
             add(c);
         }
         for ns in self.w.opened_by(s)? {
-            for &c in self.w.named_in(ns, name) {
+            for &c in self.w.declared(ns, name) {
                 add(c);
             }
         }
         for other in self.w.continued(s) {
-            for &c in self.w.named_in(other, name) {
+            for &c in self.w.declared(other, name) {
                 add(c);
             }
         }
@@ -344,7 +344,7 @@ impl<'w> Fx<'w> {
     }
     pub(crate) fn named_in_library(&mut self, name: Name, out: &mut List<Cand>) {
         for m in self.w.libraries(self.w.units[self.unit].module) {
-            for &sym in self.w.named_in(self.w.modules[m].root, name) {
+            for &sym in self.w.declared(self.w.modules[m].root, name) {
                 out.push(Cand {
                     sym,
                     outer: ListId::EMPTY,
@@ -490,6 +490,9 @@ impl<'w> Fx<'w> {
         let wanted = self.w.name(name);
         let mut best: Option<(usize, Name)> = None;
         let mut look = |n: Name| {
+            if n.is_none() {
+                return;
+            }
             let t = self.w.name(n);
             // One mistake in a short name, two in a longer one.
             let limit = if wanted.len() < 5 { 1 } else { 2 };
@@ -502,8 +505,8 @@ impl<'w> Fx<'w> {
         self.names.iter().rev().for_each(|&(n, _)| look(n));
         let mut s = self.scope;
         while !s.is_none() {
-            for &c in self.w.children_of(s) {
-                look(self.w.syms[c].name);
+            for n in self.w.names_in(s) {
+                look(n);
             }
             s = self.w.syms[s].parent;
         }
@@ -514,8 +517,8 @@ impl<'w> Fx<'w> {
             .into_iter()
             .chain(self.w.libraries(from))
         {
-            for &c in self.w.children_of(self.w.modules[m].root) {
-                look(self.w.syms[c].name);
+            for n in self.w.names_in(self.w.modules[m].root) {
+                look(n);
             }
         }
         best.map(|(_, n)| n)
@@ -1057,9 +1060,9 @@ impl<'w> Fx<'w> {
             Expr::Generic { base, .. } | Expr::ModType { base, .. } | Expr::Paren(base) => {
                 return self.head_of(base);
             }
-            Expr::Index { .. } => Some(self.w.known.array),
-            Expr::PtrType(_) => Some(self.w.known.ptr),
-            Expr::Tuple { .. } => Some(self.w.known.tuple),
+            Expr::Index { .. } => Some(self.w.library_type("array", |k| k.array)),
+            Expr::PtrType(_) => Some(self.w.library_type("ptr", |k| k.ptr)),
+            Expr::Tuple { .. } => Some(self.w.library_type("tuple", |k| k.tuple)),
             Expr::Member { .. } => {
                 let quiet = core::mem::replace(&mut self.quiet, true);
                 let n = self.expr(e)?;
@@ -1604,7 +1607,8 @@ impl<'w> Fx<'w> {
     fn tuple_type(&mut self, elements: &[TermId]) -> TermId {
         let types = self.w.terms.add_list(elements);
         let pack = self.w.terms.add(Term::Pack(types));
-        self.w.terms.reference(self.w.known.tuple, &[pack])
+        let tuple = self.w.library_type("tuple", |k| k.tuple);
+        self.w.terms.reference(tuple, &[pack])
     }
     fn no_member(&mut self, name: Name, ty: TermId, span: Span) {
         let mut d = Diag::error(
@@ -1856,7 +1860,7 @@ impl<'w> Fx<'w> {
             && items
                 .iter()
                 .all(|&n| matches!(self.t.nodes[n].kind, NodeKind::Type(_)));
-        let tuple = self.w.known.tuple;
+        let tuple = self.w.library_type("tuple", |k| k.tuple);
         if tuple.is_none() {
             return Ok(self.unsupported(span, "a tuple"));
         }

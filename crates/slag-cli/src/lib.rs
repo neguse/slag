@@ -72,13 +72,6 @@ pub fn run(args: &[String], system: &mut dyn System) -> u8 {
     }
     let args = &args;
     let mut session = Session::new();
-    let broken = session.library_messages();
-    for m in broken.iter() {
-        system.print_error(&m.page);
-    }
-    if !broken.is_empty() {
-        return BROKEN;
-    }
     let answer = loop {
         let a = session.compile(&args.request);
         match a.status {

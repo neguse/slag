@@ -341,8 +341,11 @@ struct Escapes<'a, 'd> {
 
 impl<'a, 'd> Escapes<'a, 'd> {
     fn new(spelling: &'a str, span: Span, in_string: bool, diags: &'d mut Diags) -> Self {
-        let quote = spelling.chars().next().unwrap_or('"');
-        let text = match spelling[1..].strip_suffix(quote) {
+        // The tokens of a damaged image can have any text.
+        let is_quoted = spelling.starts_with(['"', '\'']);
+        let spelling = if is_quoted { spelling } else { "\"" };
+        let (quote, rest) = spelling.split_at(1);
+        let text = match rest.strip_suffix(quote) {
             // A quote after an odd number of backslashes does not close the literal.
             Some(t) if t.bytes().rev().take_while(|&c| c == b'\\').count() % 2 == 0 => {
                 &spelling[..t.len() + 1]

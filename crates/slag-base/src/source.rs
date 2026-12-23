@@ -150,10 +150,6 @@ impl Sources {
                 }
             }
         }
-        let digest = match kind {
-            SourceKind::File => digest(text.as_bytes()),
-            _ => Digest([0; 32]),
-        };
         self.items.push(Source {
             kind,
             base,
@@ -163,11 +159,31 @@ impl Sources {
             lines,
             is_library: false,
             marks: List::new(),
-            digest,
+            digest: Digest([0; 32]),
         })
     }
     pub fn add_file(&mut self, path: &str, text: Text) -> SourceId {
-        self.push(SourceKind::File, text.len(), Text::from(path), text)
+        let digest = digest(text.as_bytes());
+        let id = self.push(SourceKind::File, text.len(), Text::from(path), text);
+        self.items[id].digest = digest;
+        id
+    }
+    /// Reserves positions for a part of the library of which only the tokens are kept.
+    ///
+    /// Each mark says which line of which file the text from an offset on comes from.
+    pub fn add_part<'a>(
+        &mut self,
+        len: usize,
+        marks: impl Iterator<Item = (u32, &'a str, u32)>,
+    ) -> Loc {
+        let id = self.push(SourceKind::File, len, Text::new(), Text::new());
+        let s = &mut self.items[id];
+        s.is_library = true;
+        for (offset, path, line) in marks {
+            let path = Some(Text::from(path));
+            s.marks.push(LineMark { offset, line, path });
+        }
+        Loc(s.base)
     }
     pub fn add_library(&mut self, path: &str, text: Text) -> SourceId {
         let id = self.add_file(path, text);
@@ -268,11 +284,14 @@ impl Sources {
         let s = &self.items[source];
         let offset = loc.0 - s.base;
         let line = s.lines.partition_point(|&l| l <= offset).max(1);
+        let start = s.lines.get(line - 1).copied().unwrap_or(0);
+        // The offsets in a part of the library say nothing about its lines.
+        let has_columns = !(s.is_library && s.text.is_empty());
         Some(Place {
             source,
             offset,
             line: line as u32,
-            column: offset - s.lines.get(line - 1).copied().unwrap_or(0) + 1,
+            column: if has_columns { offset - start + 1 } else { 1 },
         })
     }
     /// The path and line to show, which `#line` may have changed.
@@ -348,6 +367,7 @@ impl Sources {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text;
 
     #[test]
     fn finds_lines_and_columns() {
@@ -388,6 +408,20 @@ mod tests {
         assert_eq!(s.shown(&p), ("b.h", 11));
         let p = s.place(start).unwrap();
         assert_eq!(s.shown(&p), ("a.slang", 1));
+    }
+
+    #[test]
+    fn a_part_without_text_has_places() {
+        let mut s = Sources::new();
+        let marks = [(0, "a.slang", 7), (8, "b.slang", 3)];
+        let start = s.add_part(12, marks.into_iter());
+        let shown = |s: &Sources, o: usize| {
+            let p = s.place(start.offset(o)).unwrap();
+            text!("{:?} {}", s.shown(&p), p.column)
+        };
+        assert_eq!(&*shown(&s, 4), "(\"a.slang\", 7) 1");
+        assert_eq!(&*shown(&s, 8), "(\"b.slang\", 3) 1");
+        assert_eq!(s.text(Span::at(start, 3)), "");
     }
 
     #[test]
