@@ -20,6 +20,10 @@ impl Locations for Layouts {
             .find(|c| var.offset(*c).is_some())?;
         let mut layout = var.layout;
         for &step in path {
+            // Each vertex of a stream has the same places.
+            while let Shape::Stream { vertex } = self.types[layout].shape {
+                layout = vertex;
+            }
             let t = &self.types[layout];
             match &t.shape {
                 Shape::Struct(_) => {

@@ -13,6 +13,7 @@ pub mod note;
 pub mod op;
 pub mod parse;
 pub mod print;
+pub mod setup;
 pub mod target;
 pub mod term;
 pub mod types;
@@ -25,10 +26,11 @@ pub use module::*;
 pub use note::*;
 pub use op::{
     Atomic, Attribute, Barrier, Combination, Effect, Level, MemoryUse, Op, Order, Packing, Part,
-    Precision, Sample, Scope, Swizzle, Wave, string_hash,
+    Precision, Sample, Scope, Swizzle, TessFactors, Wave, string_hash,
 };
 pub use parse::{parse, parse_ok};
 pub use print::print;
+pub use setup::*;
 pub use target::{Lang, Platform};
 pub use term::{BadShape, Calc, ListId, Pass, Shape, Sym, Term, TermId, Terms};
 pub use types::*;

@@ -64,7 +64,7 @@ impl World {
         })
     }
     /// The function of a module that the host names. `None` when there is none, or more than one.
-    fn function_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
+    pub fn function_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
         let Some((ast, e)) = self.read_text(m, code)? else {
             return Ok(None);
         };
@@ -509,6 +509,7 @@ impl World {
                 );
             }
         }
+        self.check_primitives(e, sym, &sig.params)?;
         Ok(())
     }
     /// Whether a value of this type contains a texture, buffer, sampler or something else without a size in bytes.

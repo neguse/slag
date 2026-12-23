@@ -85,7 +85,7 @@ pub fn split_resources(
     // Functions are copied when a call asks for them, so those that nobody calls are left out.
     let roots: List<FuncId> = match m.entries.is_empty() {
         true => old.ids().filter(|f| !uses_resources(m, &old[*f])).collect(),
-        false => m.entries.iter().map(|(_, e)| e.func).collect(),
+        false => m.roots(),
     };
     for &f in &roots {
         s.copy_of(&old, f, List::new());
@@ -98,7 +98,9 @@ pub fn split_resources(
         m.funcs.push(new);
     }
     for (_, e) in m.entries.iter_mut() {
-        e.func = s.copies[&(e.func, List::new())];
+        for f in core::iter::once(&mut e.func).chain(&mut e.setup.patch) {
+            *f = s.copies[&(*f, List::new())];
+        }
     }
     let shrunk = s.shrunk;
     (diags.errors() == before).then_some(shrunk)

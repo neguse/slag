@@ -16,6 +16,7 @@ pub(crate) struct Open {
     varyings: List<(Option<Io>, Option<NoteId>)>,
     params: List<EntryParam>,
     threads: [Count; 3],
+    setup: Setup,
     result: Option<NoteId>,
 }
 
@@ -33,6 +34,10 @@ fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
             }
             ModKind::Word(word) => {
                 let i = &mut io.interp;
+                if word == Word::Payload {
+                    io.system = Some(System::MeshPayload);
+                    found = true;
+                }
                 let flag = match word {
                     Word::NoInterpolation | Word::Flat => &mut i.flat,
                     Word::NoPerspective => &mut i.no_perspective,
@@ -149,6 +154,15 @@ impl Expansion {
             let magic = w.magic.get(&sym).map_or("", |&m| w.name(m));
             match magic.split(' ').next().unwrap_or("") {
                 "tbuffer" => return Origin::TextureBuffer,
+                "patch" if magic == "patch input" => return Origin::InputPatch,
+                "patch" => return Origin::OutputPatch,
+                "outlet" => {
+                    return match magic {
+                        "outlet indices" => Origin::Indices,
+                        "outlet vertices" | "outlet primitives" => Origin::Vertices,
+                        _ => Origin::Stream,
+                    };
+                }
                 "ptr" | "cbuffer" | "block" | "structured" => match w.terms.list(args).first() {
                     Some(&inner) => t = inner,
                     None => return Origin::Same,
@@ -255,6 +269,13 @@ impl Expansion {
         } else if w.is_specialized(sym) {
             let number = w.constant_number(sym)?.unwrap_or(GlobalKind::UNNUMBERED);
             (GlobalKind::Specialization(number), Space::Private)
+        } else if let Some(mode) = exchange_of(w, sym, &ast, data.decl) {
+            self.exchanged.push(Exchanged {
+                global: GlobalId(self.module.globals.len() as u32),
+                mode,
+                primitive: crate::setup::received(&ast, data.decl),
+            });
+            (GlobalKind::Static, Space::Private)
         } else if is_parameter(w, sym) {
             (GlobalKind::Param, self.param_space(id))
         } else {
@@ -421,7 +442,9 @@ impl Expansion {
             params.push(EntryParam::Uniform(g));
             uniforms.push(Some(g));
         }
+        let setup = self.setup(w, e, &types)?;
         Ok(Open {
+            setup,
             uniforms,
             varyings: ios,
             params,
@@ -461,9 +484,31 @@ impl Expansion {
             threads: open.threads,
             early_depth: ast.attr(decl, w.attrs.early_depth).is_some(),
             wide_indices,
+            setup: open.setup,
             params: open.params,
             note: open.result,
         });
+        Ok(())
+    }
+    /// Notes what the declaration of a function says about its parameters and its result, for a function that runs beside an entry point.
+    pub(crate) fn exchanged(
+        &mut self,
+        w: &mut World,
+        s: Sym,
+        args: ListId,
+        f: &mut Func<Mono>,
+    ) -> Res<()> {
+        let ast = w.ast_of(s);
+        let sig = w.sig(s)?;
+        let sig = w.fill_sig(sig, args)?;
+        for (p, d) in f.params.iter_mut().zip(&sig.params) {
+            if let Some(decl) = d.decl {
+                p.io = io_of_decl(w, &ast, decl);
+                p.note = self.note_of_decl(w, s, &ast, decl, d.ty)?;
+            }
+        }
+        f.name = w.syms[s].name;
+        f.result_io = io_of_decl(w, &ast, w.syms[s].decl);
         Ok(())
     }
     fn threads(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<[Count; 3]> {
@@ -506,11 +551,18 @@ impl Expansion {
 
     /// Lets each entry point compute the initial values that are not constant, before anything else runs.
     pub(crate) fn compute_starts(&mut self) {
+        self.pass_exchanged();
+        for e in self.module.entries.ids() {
+            let e = &mut self.module.entries[e];
+            if e.stage == Stage::Geometry {
+                e.setup.takes = e.setup.takes.or(Some(Primitive::Triangle));
+            }
+        }
         if self.starts.is_empty() {
             return;
         }
-        for e in self.module.entries.ids() {
-            let f = self.module.entries[e].func;
+        // The function for what a patch has only once runs on its own on some targets.
+        for f in self.module.roots() {
             let used = self.reached_globals(f);
             let mut calls: List<(GlobalId, FuncId)> = List::new();
             let mut done: List<GlobalId> = List::new();
@@ -599,6 +651,107 @@ impl Expansion {
     }
 }
 
+/// A variable that stands for a parameter of each entry point that uses it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Exchanged {
+    global: GlobalId,
+    mode: Mode,
+    /// What it says about the primitive that a geometry shader receives.
+    primitive: Option<Primitive>,
+}
+
+impl Expansion {
+    /// Gives each entry point a parameter for every variable that stands for one because of the word `in` or `out`.
+    /// Functions go on using the variable, which gets its value at the start and gives it at the end.
+    fn pass_exchanged(&mut self) {
+        if self.exchanged.is_empty() {
+            return;
+        }
+        for e in self.module.entries.ids() {
+            let f = self.module.entries[e].func;
+            let used = self.reached_globals(f);
+            let mine = self.exchanged.iter().filter(|x| used.contains(&x.global));
+            let mine: List<Exchanged> = mine.copied().collect();
+            if mine.is_empty() {
+                continue;
+            }
+            let old = self.module.funcs[f].body.clone();
+            let mut types: List<TypeId> = old.params().iter().map(|v| old.values[v]).collect();
+            let own = types.len();
+            for &Exchanged {
+                global: g,
+                mode,
+                primitive,
+            } in &mine
+            {
+                let Global {
+                    ty, name, io, note, ..
+                } = self.module.globals[g].clone();
+                types.push(match mode {
+                    Mode::In => ty,
+                    _ => self.module.types.ptr(ty, Space::Local),
+                });
+                let entry = &mut self.module.entries[e];
+                entry
+                    .params
+                    .push(EntryParam::Varying(types.len() as u32 - 1));
+                entry.setup.takes = entry.setup.takes.or(primitive);
+                self.module.funcs[f].params.push(Param {
+                    name,
+                    mode,
+                    io,
+                    note,
+                });
+            }
+            let mut c = Copier::new(&old, Builder::new(&types));
+            for (i, v) in old.params().iter().enumerate() {
+                let new = c.out.param(i);
+                c.map(v, new);
+            }
+            let mut finish = Finish(List::new());
+            for (
+                i,
+                &Exchanged {
+                    global: g, mode, ..
+                },
+            ) in mine.iter().enumerate()
+            {
+                let (at, p) = (self.module.global_addr(g), c.out.param(own + i));
+                if mode == Mode::In {
+                    c.out.emit(Op::Store, 0, &[at, p], &[]);
+                } else {
+                    finish.0.push((at, p, self.module.globals[g].ty));
+                }
+            }
+            c.region_insts(old.root, &mut finish);
+            self.module.funcs[f].body = c.out.finish();
+        }
+    }
+}
+
+/// Copies without a change, except that each way out gives the values of variables first.
+struct Finish(List<(Val, Val, TypeId)>);
+impl Edit<Mono, Mono> for Finish {
+    fn ty(&mut self, t: TypeId) -> TypeId {
+        t
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, i: InstId) -> bool {
+        if c.src.insts[i].op == Op::Return {
+            for &(from, to, ty) in &self.0 {
+                let v = c.out.val(Op::Load, 0, &[from], ty);
+                c.out.emit(Op::Store, 0, &[to, v], &[]);
+            }
+        }
+        false
+    }
+}
+
 /// Copies without a change.
 struct Same;
 impl Edit<Mono, Mono> for Same {
@@ -613,6 +766,16 @@ impl Edit<Mono, Mono> for Same {
     }
     fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
         false
+    }
+}
+
+/// How another stage or the hardware exchanges a variable outside of functions, as `in` and `out` say.
+fn exchange_of(w: &World, s: Sym, ast: &Ast, d: DeclId) -> Option<Mode> {
+    let is_exchanged = w.kind(s) == Kind::Global && is_parameter(w, s);
+    match (ast.has(d, Word::In), ast.has(d, Word::Out)) {
+        (true, false) if is_exchanged => Some(Mode::In),
+        (false, true) if is_exchanged => Some(Mode::Out),
+        _ => None,
     }
 }
 

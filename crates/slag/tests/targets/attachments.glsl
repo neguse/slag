@@ -5,7 +5,7 @@ layout(location = 0) in vec2 uv_0;
 
 layout(location = 0) out vec4 entryPointParam_resolve_0;
 
-layout(input_attachment_index = 0, binding = 0) uniform isubpassInput ids_0;
+layout(input_attachment_index = 3, binding = 0) uniform isubpassInput ids_0;
 
 layout(input_attachment_index = 2, binding = 1) uniform subpassInput depths_0;
 

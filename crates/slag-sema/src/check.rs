@@ -846,7 +846,8 @@ impl<'w> Fx<'w> {
                     return Ok(self.constant_node(v, ty, span));
                 }
                 let changes = self.w.has(c.sym, flag::STATIC) && !self.w.is_constant(c.sym)
-                    || self.w.has(c.sym, flag::SHARED);
+                    || self.w.has(c.sym, flag::SHARED)
+                    || self.w.is_given(c.sym);
                 let t = self.w.terms.add(Term::Ref {
                     sym: c.sym,
                     args: c.outer,

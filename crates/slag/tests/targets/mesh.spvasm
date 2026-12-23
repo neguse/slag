@@ -1,0 +1,268 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 163
+; Schema: 0
+               OpCapability Shader
+               OpCapability MeshShadingEXT
+               OpExtension "SPV_EXT_mesh_shader"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint TaskEXT %start "start" %gl_GlobalInvocationID %task %task_0
+               OpEntryPoint MeshEXT %triangles "triangles" %from %gl_LocalInvocationIndex %gl_WorkGroupID %globalParams %gl_Position %corners_color %110 %gl_PrimitiveID %131 %sides_shade
+               OpEntryPoint MeshEXT %border "border" %gl_Position_0 %ends_color %159
+               OpExecutionMode %start LocalSize 1 1 1
+               OpExecutionMode %triangles OutputVertices 12
+               OpExecutionMode %triangles OutputPrimitivesEXT 4
+               OpExecutionMode %triangles OutputTrianglesEXT
+               OpExecutionMode %triangles LocalSize 4 1 1
+               OpExecutionMode %border OutputVertices 2
+               OpExecutionMode %border OutputPrimitivesEXT 1
+               OpExecutionMode %border OutputLinesEXT
+               OpExecutionMode %border LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %start "start"
+               OpName %id "id"
+               OpName %Task "Task"
+               OpMemberName %Task 0 "ids"
+               OpMemberName %Task 1 "size"
+               OpName %task "task"
+               OpName %i "i"
+               OpName %task_0 "task"
+               OpName %triangles "triangles"
+               OpName %from "from"
+               OpName %from_0 "from"
+               OpName %i_0 "i"
+               OpName %group "group"
+               OpName %GlobalParams "GlobalParams"
+               OpMemberName %GlobalParams 0 "view"
+               OpName %globalParams "globalParams"
+               OpName %c "c"
+               OpName %c_0 "c"
+               OpName %corners_color "corners.color"
+               OpName %k "k"
+               OpName %s "s"
+               OpName %s_0 "s"
+               OpName %sides_shade "sides.shade"
+               OpName %border "border"
+               OpName %ends_color "ends.color"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
+               OpDecorate %_arr_v4float_int_4 ArrayStride 16
+               OpMemberDecorate %GlobalParams 0 Offset 0
+               OpDecorate %GlobalParams Block
+               OpDecorate %globalParams Binding 0
+               OpDecorate %globalParams DescriptorSet 0
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %corners_color Location 0
+               OpDecorate %110 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %gl_PrimitiveID BuiltIn PrimitiveId
+               OpDecorate %gl_PrimitiveID PerPrimitiveEXT
+               OpDecorate %131 BuiltIn CullPrimitiveEXT
+               OpDecorate %131 PerPrimitiveEXT
+               OpDecorate %sides_shade Location 1
+               OpDecorate %sides_shade PerPrimitiveEXT
+               OpDecorate %sides_shade Flat
+               OpDecorate %gl_Position_0 BuiltIn Position
+               OpDecorate %ends_color Location 0
+               OpDecorate %159 BuiltIn PrimitiveLineIndicesEXT
+       %void = OpTypeVoid
+          %5 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_0 = OpConstant %uint 0
+     %uint_4 = OpConstant %uint 4
+       %bool = OpTypeBool
+        %int = OpTypeInt 32 1
+      %int_4 = OpConstant %int 4
+%_arr_uint_int_4 = OpTypeArray %uint %int_4
+      %float = OpTypeFloat 32
+       %Task = OpTypeStruct %_arr_uint_int_4 %float
+%_ptr_Workgroup_Task = OpTypePointer Workgroup %Task
+       %task = OpVariable %_ptr_Workgroup_Task Workgroup
+      %int_0 = OpConstant %int 0
+%_ptr_Workgroup_uint = OpTypePointer Workgroup %uint
+     %uint_1 = OpConstant %uint 1
+      %int_1 = OpConstant %int 1
+    %float_1 = OpConstant %float 1
+%_ptr_Workgroup_float = OpTypePointer Workgroup %float
+%_ptr_TaskPayloadWorkgroupEXT_Task = OpTypePointer TaskPayloadWorkgroupEXT %Task
+     %task_0 = OpVariable %_ptr_TaskPayloadWorkgroupEXT_Task TaskPayloadWorkgroupEXT
+%_ptr_Function__arr_uint_int_4 = OpTypePointer Function %_arr_uint_int_4
+       %from = OpVariable %_ptr_TaskPayloadWorkgroupEXT_Task TaskPayloadWorkgroupEXT
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+%gl_WorkGroupID = OpVariable %_ptr_Input_v3uint Input
+    %uint_12 = OpConstant %uint 12
+     %uint_3 = OpConstant %uint 3
+    %v4float = OpTypeVector %float 4
+%_arr_v4float_int_4 = OpTypeArray %v4float %int_4
+%GlobalParams = OpTypeStruct %_arr_v4float_int_4
+%_ptr_Uniform_GlobalParams = OpTypePointer Uniform %GlobalParams
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams Uniform
+%_ptr_Uniform__arr_v4float_int_4 = OpTypePointer Uniform %_arr_v4float_int_4
+%_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
+     %uint_2 = OpConstant %uint 2
+%mat4v4float = OpTypeMatrix %v4float 4
+%_ptr_Function_uint = OpTypePointer Function %uint
+    %v3float = OpTypeVector %float 3
+     %int_12 = OpConstant %int 12
+%_arr_v4float_int_12 = OpTypeArray %v4float %int_12
+%_ptr_Output__arr_v4float_int_12 = OpTypePointer Output %_arr_v4float_int_12
+%gl_Position = OpVariable %_ptr_Output__arr_v4float_int_12 Output
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%_arr_v3float_int_12 = OpTypeArray %v3float %int_12
+%_ptr_Output__arr_v3float_int_12 = OpTypePointer Output %_arr_v3float_int_12
+%corners_color = OpVariable %_ptr_Output__arr_v3float_int_12 Output
+%_ptr_Output_v3float = OpTypePointer Output %v3float
+%_arr_v3uint_int_4 = OpTypeArray %v3uint %int_4
+%_ptr_Output__arr_v3uint_int_4 = OpTypePointer Output %_arr_v3uint_int_4
+        %110 = OpVariable %_ptr_Output__arr_v3uint_int_4 Output
+        %113 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+    %v2float = OpTypeVector %float 2
+%_ptr_Output__arr_uint_int_4 = OpTypePointer Output %_arr_uint_int_4
+%gl_PrimitiveID = OpVariable %_ptr_Output__arr_uint_int_4 Output
+%_ptr_Output_uint = OpTypePointer Output %uint
+%_arr_bool_int_4 = OpTypeArray %bool %int_4
+%_ptr_Output__arr_bool_int_4 = OpTypePointer Output %_arr_bool_int_4
+        %131 = OpVariable %_ptr_Output__arr_bool_int_4 Output
+%_ptr_Output_bool = OpTypePointer Output %bool
+%_arr_v2float_int_4 = OpTypeArray %v2float %int_4
+%_ptr_Output__arr_v2float_int_4 = OpTypePointer Output %_arr_v2float_int_4
+%sides_shade = OpVariable %_ptr_Output__arr_v2float_int_4 Output
+%_ptr_Output_v2float = OpTypePointer Output %v2float
+      %int_2 = OpConstant %int 2
+%_arr_v4float_int_2 = OpTypeArray %v4float %int_2
+%_ptr_Output__arr_v4float_int_2 = OpTypePointer Output %_arr_v4float_int_2
+%gl_Position_0 = OpVariable %_ptr_Output__arr_v4float_int_2 Output
+    %float_0 = OpConstant %float 0
+        %145 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_1
+%_arr_v3float_int_2 = OpTypeArray %v3float %int_2
+%_ptr_Output__arr_v3float_int_2 = OpTypePointer Output %_arr_v3float_int_2
+ %ends_color = OpVariable %_ptr_Output__arr_v3float_int_2 Output
+        %150 = OpConstantComposite %v3float %float_1 %float_1 %float_1
+        %152 = OpConstantComposite %v4float %float_1 %float_0 %float_0 %float_1
+        %154 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+     %v2uint = OpTypeVector %uint 2
+%_arr_v2uint_int_1 = OpTypeArray %v2uint %int_1
+%_ptr_Output__arr_v2uint_int_1 = OpTypePointer Output %_arr_v2uint_int_1
+        %159 = OpVariable %_ptr_Output__arr_v2uint_int_1 Output
+        %160 = OpConstantComposite %v2uint %uint_0 %uint_1
+%_ptr_Output_v2uint = OpTypePointer Output %v2uint
+      %start = OpFunction %void None %5
+          %6 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+               OpBranch %13
+         %13 = OpLabel
+         %16 = OpPhi %uint %uint_0 %6 %i %15
+               OpLoopMerge %14 %15 None
+               OpBranch %17
+         %17 = OpLabel
+         %20 = OpULessThan %bool %16 %uint_4
+               OpSelectionMerge %21 None
+               OpBranchConditional %20 %21 %14
+         %21 = OpLabel
+         %22 = OpCompositeExtract %uint %id 0
+         %23 = OpIAdd %uint %22 %16
+         %33 = OpAccessChain %_ptr_Workgroup_uint %task %int_0 %16
+               OpStore %33 %23
+               OpBranch %15
+         %15 = OpLabel
+          %i = OpIAdd %uint %16 %uint_1
+               OpBranch %13
+         %14 = OpLabel
+         %39 = OpAccessChain %_ptr_Workgroup_float %task %int_1
+               OpStore %39 %float_1
+         %40 = OpLoad %Task %task
+               OpStore %task_0 %40
+               OpEmitMeshTasksEXT %uint_4 %uint_1 %uint_1 %task_0
+               OpFunctionEnd
+  %triangles = OpFunction %void None %5
+         %43 = OpLabel
+         %45 = OpVariable %_ptr_Function__arr_uint_int_4 Function
+         %46 = OpVariable %_ptr_Function__arr_uint_int_4 Function
+     %from_0 = OpLoad %Task %from
+        %i_0 = OpLoad %uint %gl_LocalInvocationIndex
+      %group = OpLoad %v3uint %gl_WorkGroupID
+               OpSetMeshOutputsEXT %uint_12 %uint_4
+               OpBranch %55
+         %55 = OpLabel
+         %58 = OpPhi %uint %uint_0 %43 %k %57
+               OpLoopMerge %56 %57 None
+               OpBranch %59
+         %59 = OpLabel
+         %61 = OpULessThan %bool %58 %uint_3
+               OpSelectionMerge %62 None
+               OpBranchConditional %61 %62 %56
+         %62 = OpLabel
+         %69 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %globalParams %int_0
+         %71 = OpAccessChain %_ptr_Uniform_v4float %69 %uint_0
+         %72 = OpLoad %v4float %71
+         %73 = OpAccessChain %_ptr_Uniform_v4float %69 %uint_1
+         %74 = OpLoad %v4float %73
+         %76 = OpAccessChain %_ptr_Uniform_v4float %69 %uint_2
+         %77 = OpLoad %v4float %76
+         %78 = OpAccessChain %_ptr_Uniform_v4float %69 %uint_3
+         %79 = OpLoad %v4float %78
+         %81 = OpCompositeConstruct %mat4v4float %72 %74 %77 %79
+         %82 = OpConvertUToF %float %i_0
+         %83 = OpConvertUToF %float %58
+         %84 = OpCompositeExtract %float %from_0 1
+         %85 = OpCompositeConstruct %v4float %82 %83 %84 %float_1
+          %c = OpVectorTimesMatrix %v4float %85 %81
+         %87 = OpCompositeExtract %_arr_uint_int_4 %from_0 0
+               OpStore %45 %87
+         %89 = OpAccessChain %_ptr_Function_uint %45 %i_0
+         %90 = OpLoad %uint %89
+         %91 = OpConvertUToF %float %90
+        %c_0 = OpCompositeConstruct %v3float %91 %91 %91
+         %94 = OpIMul %uint %i_0 %uint_3
+         %95 = OpIAdd %uint %94 %58
+        %101 = OpAccessChain %_ptr_Output_v4float %gl_Position %95
+               OpStore %101 %c
+        %106 = OpAccessChain %_ptr_Output_v3float %corners_color %95
+               OpStore %106 %c_0
+               OpBranch %57
+         %57 = OpLabel
+          %k = OpIAdd %uint %58 %uint_1
+               OpBranch %55
+         %56 = OpLabel
+        %111 = OpIMul %uint %i_0 %uint_3
+        %112 = OpCompositeConstruct %v3uint %111 %111 %111
+        %114 = OpIAdd %v3uint %113 %112
+        %116 = OpAccessChain %_ptr_Output_v3uint %110 %i_0
+               OpStore %116 %114
+        %117 = OpCompositeExtract %_arr_uint_int_4 %from_0 0
+               OpStore %46 %117
+        %118 = OpAccessChain %_ptr_Function_uint %46 %i_0
+        %119 = OpLoad %uint %118
+          %s = OpIEqual %bool %119 %uint_0
+        %121 = OpCompositeExtract %uint %group 0
+        %122 = OpConvertUToF %float %121
+        %s_0 = OpCompositeConstruct %v2float %122 %122
+        %128 = OpAccessChain %_ptr_Output_uint %gl_PrimitiveID %i_0
+               OpStore %128 %i_0
+        %133 = OpAccessChain %_ptr_Output_bool %131 %i_0
+               OpStore %133 %s
+        %138 = OpAccessChain %_ptr_Output_v2float %sides_shade %i_0
+               OpStore %138 %s_0
+               OpReturn
+               OpFunctionEnd
+     %border = OpFunction %void None %5
+        %139 = OpLabel
+               OpSetMeshOutputsEXT %uint_2 %uint_1
+        %146 = OpAccessChain %_ptr_Output_v4float %gl_Position_0 %uint_0
+               OpStore %146 %145
+        %151 = OpAccessChain %_ptr_Output_v3float %ends_color %uint_0
+               OpStore %151 %150
+        %153 = OpAccessChain %_ptr_Output_v4float %gl_Position_0 %uint_1
+               OpStore %153 %152
+        %155 = OpAccessChain %_ptr_Output_v3float %ends_color %uint_1
+               OpStore %155 %154
+        %162 = OpAccessChain %_ptr_Output_v2uint %159 %uint_0
+               OpStore %162 %160
+               OpReturn
+               OpFunctionEnd

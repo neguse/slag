@@ -719,8 +719,32 @@ impl World {
                 signed: w == Word::Snorm,
                 ty,
             }),
+            Word::Vertices => self.outlet("outlet vertices", |k| k.vertices, ty),
+            Word::Indices => self.outlet("outlet indices", |k| k.indices, ty),
+            Word::Primitives => self.outlet("outlet primitives", |k| k.primitives, ty),
             _ => ty,
         }
+    }
+    /// `out vertices V v[3]` means the same as `OutputVertices<V, 3> v`.
+    fn outlet(&mut self, magic: &str, known: fn(&Known) -> Sym, ty: TermId) -> TermId {
+        // The checks of entry points say more about an array without a length.
+        let sized = |t: &TermId| !self.is_unsized_array(*t);
+        let Some((elem, len)) = Some(ty).filter(sized).and_then(|t| self.as_array(t)) else {
+            return ty;
+        };
+        let sym = self.library_type(magic, known);
+        let len = match self.terms.as_int(len) {
+            // The length of an array is an `int`, and this type counts with `uint`.
+            Some(n) => self.terms.value(TermId::scalar(Scalar::U32), n as u64),
+            None => len,
+        };
+        self.terms.reference(sym, &[elem, len])
+    }
+    /// Whether a type is a place where a mesh shader puts its results.
+    fn is_outlet(&mut self, ty: TermId) -> bool {
+        let k = self.known;
+        self.first_arg(ty, &[k.vertices, k.indices, k.primitives])
+            .is_some()
     }
     /// Sets the order in memory of all matrices in an array type.
     fn with_layout(&mut self, ty: TermId, mode: u64) -> TermId {
@@ -1164,6 +1188,11 @@ impl World {
                 self.check_pack_pass(pass, ast.mods(p), d.name_span);
                 pass = Pass::In;
             }
+            // The place is there from the start. Only what is put there comes out.
+            let pass = match pass {
+                Pass::Out | Pass::In if self.is_outlet(ty) => Pass::InOut,
+                pass => pass,
+            };
             sig.params.push(Param {
                 name: d.name,
                 ty,

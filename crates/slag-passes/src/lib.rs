@@ -19,6 +19,7 @@ pub mod literals;
 pub mod memory;
 pub mod ops;
 pub mod pairs;
+pub mod pieces;
 pub mod placement;
 pub mod pointers;
 pub mod promote;

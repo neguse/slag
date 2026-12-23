@@ -160,7 +160,9 @@ pub(crate) fn write(
     let mut module = slag_passes::legalize(module, &layouts, platform, calls, names, diags)?;
     debug_assert_eq!(slag_ir::verify(&module, names), List::new());
     for (id, e) in module.entries.iter() {
-        reflection.record_uses(id, &module, e.func);
+        for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
+            reflection.record_uses(id, &module, f);
+        }
     }
     if let Some(name) = &target.entry_name {
         let name = names.add(name);

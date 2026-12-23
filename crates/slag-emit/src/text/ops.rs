@@ -297,6 +297,10 @@ impl Emitter<'_> {
             // GLSL has only 32-bit indices.
             return text!("uint({})", e.text);
         }
+        if &*e.text == "uint(gl_InvocationID)" {
+            // A hull shader may write only its own control point, and compilers want exactly this text as a proof.
+            return "gl_InvocationID".into();
+        }
         e.text.clone()
     }
 
@@ -307,6 +311,13 @@ impl Emitter<'_> {
                 Const::Scalar(_, n) => Some(*n),
                 _ => None,
             });
+        if let Some(name) = base.stored.each {
+            let i = self.index_text(index, v);
+            return base.index(&i).member(self.lang, name).stored(Stored {
+                each: None,
+                ..base.stored
+            });
+        }
         if let Some(first) = base.stored.spread {
             let i = match known {
                 Some(n) => text!("{}", first as u64 + n),
@@ -596,6 +607,8 @@ impl Emitter<'_> {
                 let e = self.field(&args[0], types[0], inst.data);
                 self.load(&e, result.expect("a field has a type"))
             }
+            // Only HLSL has the vertices and primitives of a mesh as arrays that can be written piece by piece.
+            Op::OutletPtr => args[0].index(&args[1].text),
             Op::ElemPtr => {
                 let Type::Ptr { to, .. } = types[0] else {
                     return args[0].clone();

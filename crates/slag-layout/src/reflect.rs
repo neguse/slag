@@ -178,8 +178,9 @@ impl Reflection {
     ///
     /// `code` may have other globals than the module that was described, but they have to keep their bindings.
     /// `entry` is the number of the entry point here, and `func` its function in `code`.
+    /// A hull shader has a second one, whose uses are added to those of the first.
     pub fn record_uses<P: Expanded>(&mut self, entry: EntryId, code: &Module<P>, func: FuncId) {
-        let mut used = List::new();
+        let mut used = self.entries[entry].used.take().unwrap_or_default();
         for g in reachable_globals(code, func) {
             let g = &code.globals[g];
             if let GlobalKind::Specialization(index) = g.kind {

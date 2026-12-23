@@ -18,66 +18,91 @@ pub fn system_type(p: &Platform, s: System, declared: Type) -> Type {
         | System::GroupThreadId
         | System::GroupCount
         | System::GroupSize => Type::Vector(Scalar::U32, 3),
+        System::CullPrimitive => Type::Scalar(Scalar::Bool),
+        System::DomainLocation if p.lang.is_khronos() => Type::Vector(Scalar::F32, 3),
         System::Target
         | System::ClipDistance
         | System::CullDistance
         | System::TessFactor
         | System::InsideTessFactor
-        | System::DomainLocation
-        | System::CullPrimitive => declared,
+        | System::PrimitiveIndices
+        | System::MeshPayload
+        | System::DomainLocation => declared,
         _ => Type::Scalar(Scalar::U32),
     }
 }
 
 /// Whether the target has the value in this place.
 pub fn has_system(p: &Platform, s: System, stage: Stage, output: bool) -> bool {
-    let fragment = stage == Stage::Fragment;
-    let vertex = stage == Stage::Vertex;
-    let compute = stage == Stage::Compute;
+    use Stage::{Amplification, Compute, Domain, Fragment, Geometry, Hull, Mesh, Vertex};
     let (khronos, d3d) = (p.lang.is_khronos(), p.lang.is_d3d());
     let (metal, wgsl) = (p.lang == Lang::Metal, p.lang == Lang::Wgsl);
-    let input = !output;
+    let takes = |all: &[Stage]| !output && all.contains(&stage);
+    let gives = |all: &[Stage]| output && all.contains(&stage);
+    // The stages whose vertices reach the rasterizer or the next of them.
+    const VERTICES: [Stage; 5] = [Vertex, Hull, Domain, Geometry, Mesh];
+    const PATCHES: [Stage; 3] = [Hull, Domain, Geometry];
+    const GROUPS: [Stage; 3] = [Compute, Mesh, Amplification];
     match s {
-        System::Position => output && vertex || input && fragment,
-        System::Target => output && fragment,
-        System::Depth | System::DepthGreaterEqual | System::DepthLessEqual => output && fragment,
-        System::Coverage => fragment,
-        System::InnerCoverage => input && fragment && !wgsl,
-        System::StencilRef => output && fragment && !wgsl,
-        System::IsFrontFace | System::SampleIndex => input && fragment,
+        System::Position => gives(&VERTICES) || takes(&PATCHES) || takes(&[Fragment]),
+        System::Target => gives(&[Fragment]),
+        System::Depth | System::DepthGreaterEqual | System::DepthLessEqual => gives(&[Fragment]),
+        System::Coverage => stage == Fragment,
+        System::InnerCoverage => takes(&[Fragment]) && !wgsl,
+        System::StencilRef => gives(&[Fragment]) && !wgsl,
+        System::IsFrontFace | System::SampleIndex => takes(&[Fragment]),
         System::VertexId
         | System::InstanceId
         | System::VulkanVertexId
-        | System::VulkanInstanceId => input && vertex,
+        | System::VulkanInstanceId => takes(&[Vertex]),
         System::StartVertex | System::StartInstance => {
-            input && vertex && (khronos || metal || d3d && p.version >= (6, 8))
+            takes(&[Vertex]) && (khronos || metal || d3d && p.version >= (6, 8))
         }
-        System::DrawIndex => input && vertex && khronos,
-        System::PrimitiveId => input && fragment && !wgsl,
-        System::Barycentrics => input && fragment && !wgsl,
-        System::ViewId => input && !wgsl && !compute,
+        System::DrawIndex => takes(&[Vertex, Mesh, Amplification]) && khronos,
+        System::PrimitiveId => {
+            (takes(&PATCHES) || takes(&[Fragment]) || gives(&[Geometry, Mesh])) && !wgsl
+        }
+        System::Barycentrics => takes(&[Fragment]) && !wgsl,
+        System::ViewId => !output && !wgsl && stage != Compute,
         System::ViewportArrayIndex | System::RenderTargetArrayIndex => {
-            !wgsl && (output && vertex || input && fragment)
+            !wgsl && (gives(&[Vertex, Domain, Geometry, Mesh]) || takes(&[Fragment]))
         }
-        System::ClipDistance => output && vertex || input && fragment && (khronos || d3d),
-        System::CullDistance => (output && vertex || input && fragment) && (khronos || d3d),
-        System::PointSize => output && vertex && (khronos || metal),
-        System::PointCoord => input && fragment && (khronos || metal),
-        System::ShadingRate => (output && vertex || input && fragment) && (khronos || d3d),
+        System::ClipDistance => {
+            gives(&VERTICES) || (takes(&PATCHES) || takes(&[Fragment])) && (khronos || d3d)
+        }
+        System::CullDistance => {
+            (gives(&VERTICES) || takes(&PATCHES) || takes(&[Fragment])) && (khronos || d3d)
+        }
+        System::PointSize => gives(&VERTICES) && (khronos || metal) || takes(&PATCHES) && khronos,
+        System::PointCoord => takes(&[Fragment]) && (khronos || metal),
+        System::ShadingRate => {
+            (gives(&[Vertex, Geometry, Mesh]) || takes(&[Fragment])) && (khronos || d3d)
+        }
         System::DispatchThreadId | System::GroupId | System::GroupThreadId | System::GroupIndex => {
-            input && compute
+            takes(&GROUPS)
         }
-        System::GroupCount => input && compute && (khronos || wgsl),
-        System::WaveLaneCount | System::WaveLaneIndex => input,
-        System::QuadLaneIndex => input && (khronos || metal),
+        System::GroupCount => takes(&GROUPS) && (khronos || wgsl),
+        System::WaveLaneCount | System::WaveLaneIndex => !output,
+        System::QuadLaneIndex => !output && (khronos || metal),
+        System::GsInstanceId => takes(&[Geometry]),
+        System::OutputControlPointId => takes(&[Hull]),
+        System::TessFactor | System::InsideTessFactor => gives(&[Hull]) || takes(&[Domain]),
+        System::DomainLocation => takes(&[Domain]),
+        System::CullPrimitive => gives(&[Mesh]),
+        System::PrimitiveIndices => gives(&[Mesh]),
+        System::MeshPayload => takes(&[Mesh]),
         // The entry point says it itself.
         System::GroupSize => false,
-        System::GsInstanceId
-        | System::OutputControlPointId
-        | System::TessFactor
-        | System::InsideTessFactor
-        | System::DomainLocation
-        | System::CullPrimitive => false,
+    }
+}
+
+/// Whether the target has the stage at all.
+pub fn has_stage(p: &Platform, stage: Stage) -> bool {
+    match stage {
+        Stage::Vertex | Stage::Fragment | Stage::Compute => true,
+        Stage::Hull | Stage::Domain | Stage::Geometry => p.lang.is_khronos() || p.lang.is_d3d(),
+        Stage::Mesh | Stage::Amplification => p.lang != Lang::Wgsl,
+        _ => false,
     }
 }
 

@@ -6,8 +6,9 @@
 
 use crate::calls::expand;
 use crate::facts::{Facts, Shape, Tables, split};
+use crate::pieces::Pieces;
 use crate::reduce;
-use crate::systems::{Source, has_system, source_of, system_type};
+use crate::systems::{Source, has_stage, has_system, source_of, system_type};
 use slag_base::{Code, Diag, Diags, List, Map, Name, Names, Severity, Span, Table, Text, text};
 use slag_ir::*;
 
@@ -109,21 +110,38 @@ fn asked_systems(m: &Module<Mono>) -> Table<FuncId, List<System>> {
 }
 
 /// How a value of the source is made of values that the target passes.
-enum Tree {
+#[derive(Clone)]
+pub enum Tree {
     Leaf(Leaf),
     /// A struct, array or matrix with its parts.
     Parts(TypeId, List<Tree>),
 }
 
 /// What the target passes in one piece.
-struct Leaf {
+#[derive(Clone)]
+pub struct Leaf {
     /// The type in the source.
-    ty: TypeId,
+    pub ty: TypeId,
     name: Text,
-    io: Io,
+    pub io: Io,
+    /// How many of them there are, one for each vertex or primitive. 0 when it exists once.
+    each: u32,
 }
 
 impl Tree {
+    /// The type in the source.
+    pub fn ty(&self) -> TypeId {
+        match self {
+            Tree::Leaf(l) => l.ty,
+            Tree::Parts(ty, _) => *ty,
+        }
+    }
+    pub fn count(&self) -> usize {
+        match self {
+            Tree::Leaf(_) => 1,
+            Tree::Parts(_, parts) => parts.iter().map(Tree::count).sum(),
+        }
+    }
     fn leaves<'a>(&'a self, out: &mut List<&'a Leaf>) {
         match self {
             Tree::Leaf(l) => out.push(l),
@@ -133,18 +151,35 @@ impl Tree {
 }
 
 /// A value on the way in or out of an entry point.
-struct Slot {
+pub struct Slot {
     /// The type for the target.
-    ty: TypeId,
+    pub ty: TypeId,
     name: Text,
-    io: Io,
+    pub io: Io,
+    /// The length of the array that it is in, as in [`Leaf`].
+    each: u32,
     /// Values with the same number share a struct. Without one, the value is a parameter or result of its own.
     group: Option<usize>,
-    at: At,
+    pub at: At,
+}
+
+impl Slot {
+    /// Whether an element of an array for all vertices passes this value.
+    ///
+    /// Functions that share global variables may call the same vertices by different names.
+    fn is(&self, l: &Leaf, global: bool) -> bool {
+        let known = |io: &Io| (io.location, io.system, io.index);
+        l.each != 0
+            && self.each == l.each
+            && match global {
+                true => known(&self.io) == known(&l.io),
+                false => self.name == l.name && self.io == l.io,
+            }
+    }
 }
 
 #[derive(Clone, Copy)]
-enum At {
+pub enum At {
     /// Not decided yet.
     Open,
     Global(GlobalId),
@@ -152,19 +187,88 @@ enum At {
     Field(usize, u32),
 }
 
+/// What a system value is asked for by: whether the perspective is left out, and whether each vertex has its own.
+type Key = (System, bool, bool);
+
 /// The entry point under construction.
-struct Shell {
+pub struct Shell {
     id: EntryId,
-    stage: Stage,
-    span: Span,
+    pub stage: Stage,
+    pub span: Span,
     name: Text,
     /// The next free location of inputs and outputs.
     next: [u32; 2],
     inputs: List<Slot>,
     outputs: List<Slot>,
     /// The inputs that are values of the hardware, by [`key`]. None of them can be asked for twice.
-    systems: Map<(System, bool), usize>,
+    systems: Map<Key, usize>,
     values: usize,
+    /// The structs that take the place of those of the source, where values are passed in structs.
+    /// The functions of a hull shader have to agree on them.
+    structs: Map<TypeId, TypeId>,
+}
+
+/// A function of the source that an entry point runs, and what it exchanges.
+pub struct Part {
+    pub func: FuncId,
+    params: List<Param>,
+    /// The types of the parameters, without the pointers around those that are written.
+    tys: List<TypeId>,
+    pub args: List<Arg>,
+    /// What comes out, with the number of the parameter unless it is the result.
+    outputs: List<(Option<usize>, Tree)>,
+    result: TypeId,
+    /// How many outputs the entry point has with those of this function.
+    outputs_so_far: usize,
+}
+
+impl Part {
+    pub fn result(&self) -> TypeId {
+        self.result
+    }
+}
+
+/// What a parameter of the source receives.
+pub enum Arg {
+    /// It is only written.
+    Nothing,
+    Once(Tree),
+    /// An array with an element for each vertex.
+    Each {
+        tree: Tree,
+        len: u32,
+        /// The elements are what the same entry point has written before.
+        back: bool,
+    },
+    /// What the amplification shader has given.
+    Payload(At),
+    /// Vertices or primitives that it makes.
+    Outlet(Pile),
+}
+
+/// Where a stage puts vertices or primitives.
+pub struct Pile {
+    /// The type in the source.
+    pub ty: TypeId,
+    pub kind: Outlet,
+    pub tree: Tree,
+    pub slots: List<Slot>,
+    /// The type of one of them for the target, and the parameter that stands for all, unless they are globals.
+    pub param: Option<(TypeId, usize)>,
+}
+
+/// How the values below a parameter or result are passed.
+#[derive(Clone, Copy, Default)]
+struct How {
+    output: bool,
+    param: Option<u32>,
+    /// Whether layout has given them places.
+    known: bool,
+    each: u32,
+    /// Whether layout sees them as the elements of an array.
+    in_array: bool,
+    per_patch: bool,
+    per_primitive: bool,
 }
 
 struct Context<'a> {
@@ -257,9 +361,8 @@ impl Context<'_> {
 
     fn entry(&mut self, id: EntryId, asked: &Table<FuncId, List<System>>) {
         let e = self.m.entries[id].clone();
-        let f = &self.m.funcs[e.func];
-        let span = f.span;
-        if !matches!(e.stage, Stage::Vertex | Stage::Fragment | Stage::Compute) {
+        let span = self.m.funcs[e.func].span;
+        if !has_stage(self.platform, e.stage) {
             let (stage, lang) = (e.stage.name(), self.platform.lang.name());
             let what = format_args!("a {stage} shader for {lang}");
             self.diags.push(Diag::unsupported(span, what));
@@ -275,7 +378,51 @@ impl Context<'_> {
             outputs: List::new(),
             systems: Map::new(),
             values: 0,
+            structs: Map::new(),
         };
+        let main = self.part(&mut s, e.func, false, asked);
+        // Where stages have a function each, what runs once for a patch is a function beside the entry point.
+        let patch = e.setup.patch.filter(|_| self.is_global());
+        let patch = patch.map(|f| self.part(&mut s, f, true, asked));
+        if patch.is_some() && e.setup.vertices == 0 {
+            let what = "a hull shader without `[outputcontrolpoints]`";
+            self.diags.push(Diag::unsupported(span, what));
+        }
+        if self.is_global() && s.stage == Stage::Hull {
+            self.add_system(&mut s, System::OutputControlPointId, None, None, 0);
+        }
+        self.check_position(&s);
+        let Some((func, setup)) = self.build(&mut s, &e, main, patch, asked) else {
+            return;
+        };
+        self.m.entries[id].func = func;
+        self.m.entries[id].setup = setup;
+        let Some(f) = e.setup.patch.filter(|_| !self.is_global()) else {
+            return;
+        };
+        (s.inputs, s.outputs, s.systems) = (List::new(), List::new(), Map::new());
+        s.name = self.names.get(self.m.funcs[f].name).into();
+        let part = self.part(&mut s, f, true, asked);
+        if let Some((func, _)) = self.build(&mut s, &e, part, None, asked) {
+            self.m.funcs[func].name = self.m.funcs[f].name;
+            let made = self.m.funcs[func].params.iter().position(|p| {
+                p.note
+                    .is_some_and(|n| self.m.notes[n].origin == Origin::OutputPatch)
+            });
+            let setup = &mut self.m.entries[id].setup;
+            (setup.patch, setup.made) = (Some(func), made.map(|k| k as u32));
+        }
+    }
+
+    /// Finds out what a function of the source exchanges. `once` says that it runs once for a patch, after the entry point itself.
+    fn part(
+        &mut self,
+        s: &mut Shell,
+        func: FuncId,
+        once: bool,
+        asked: &Table<FuncId, List<System>>,
+    ) -> Part {
+        let f = &self.m.funcs[func];
         let params: List<Param> = f.params.clone();
         let (result, result_io) = (f.result, f.result_io);
         let tys: List<TypeId> = f
@@ -288,75 +435,224 @@ impl Context<'_> {
                 _ => f.body.values[v],
             })
             .collect();
-        // What comes in.
-        let mut inputs: List<Option<Tree>> = List::new();
+        let hull = s.stage == Stage::Hull;
+        // Where outputs are globals, the entry point writes the output of one vertex into an array.
+        let points = match self.is_global() && hull {
+            true => self.m.entries[s.id].setup.vertices,
+            false => 0,
+        };
+        let mut args = List::new();
         for (k, p) in params.iter().enumerate() {
-            inputs.push((p.mode != Mode::Out).then(|| {
-                let name: Text = self.names.get(p.name).into();
-                self.tree(&mut s, false, Some(k as u32), name, tys[k], p.io)
-            }));
+            let name: Text = self.names.get(p.name).into();
+            let how = How {
+                param: Some(k as u32),
+                known: !once,
+                per_patch: s.stage == Stage::Domain,
+                ..How::default()
+            };
+            let origin = p.note.map_or(Origin::Same, |n| self.m.notes[n].origin);
+            let ty = self.m.types.get(tys[k]);
+            let vertices = matches!(origin, Origin::InputPatch | Origin::OutputPatch)
+                || s.stage == Stage::Geometry && p.mode == Mode::In;
+            args.push(match ty {
+                Type::Outlet { of, kind } => self.pile(s, how, name, tys[k], of, kind, p.io),
+                _ if p.mode == Mode::Out => Arg::Nothing,
+                _ if p.io.and_then(|io| io.system) == Some(System::MeshPayload) => {
+                    self.payload(s, p, tys[k])
+                }
+                Type::Array { elem, len, .. } if vertices => {
+                    let back = once && self.is_global() && origin == Origin::OutputPatch;
+                    let how = How {
+                        each: len,
+                        output: back,
+                        in_array: true,
+                        per_patch: false,
+                        ..how
+                    };
+                    self.vertices(s, how, name, elem, p.io, k)
+                }
+                _ => {
+                    let tree = self.tree(s, how, name, tys[k], p.io);
+                    let is_struct = matches!(ty, Type::Struct(_));
+                    self.add_inputs(s, &tree, is_struct.then_some(k));
+                    Arg::Once(tree)
+                }
+            });
         }
-        for (k, tree) in inputs.iter().enumerate() {
-            let is_struct = matches!(self.m.types.get(tys[k]), Type::Struct(_));
-            let mut leaves = List::new();
-            if let Some(tree) = tree {
-                tree.leaves(&mut leaves);
-            }
-            for l in leaves {
-                self.add_input(&mut s, l, is_struct.then_some(k));
-            }
-        }
-        for &x in &asked[e.func] {
+        for &x in &asked[func] {
             for x in hardware(self.platform, x) {
-                self.add_system(&mut s, x, None, None);
+                self.add_system(s, x, None, None, 0);
             }
         }
         // What goes out.
+        let how = How {
+            output: true,
+            known: !once,
+            each: if once { 0 } else { points },
+            per_patch: once,
+            ..How::default()
+        };
         let mut outputs: List<(Option<usize>, Tree)> = List::new();
         for (k, p) in params.iter().enumerate() {
-            if matches!(p.mode, Mode::Out | Mode::InOut) {
+            let is_outlet = matches!(args[k], Arg::Outlet(_));
+            if matches!(p.mode, Mode::Out | Mode::InOut) && !is_outlet {
                 let name: Text = self.names.get(p.name).into();
-                let tree = self.tree(&mut s, true, Some(k as u32), name, tys[k], p.io);
+                let param = Some(k as u32);
+                let tree = self.tree(s, How { param, ..how }, name, tys[k], p.io);
                 outputs.push((Some(k), tree));
             }
         }
         if !matches!(self.m.types.get(result), Type::Void) {
-            let name = text!("entryPointParam_{}", s.name);
+            // Both functions of a hull shader give something, and the names tell which.
+            let own: Text = match once {
+                true => self.names.get(self.m.funcs[func].name).into(),
+                false => s.name.clone(),
+            };
+            let name = text!("entryPointParam_{own}");
             let io = self.meaning_of_result(s.stage, result, result_io);
-            let tree = self.tree(&mut s, true, None, name, result, io);
+            let tree = self.tree(s, how, name, result, io);
             outputs.push((None, tree));
         }
         for (_, tree) in &outputs {
-            let mut leaves = List::new();
-            tree.leaves(&mut leaves);
-            for l in leaves {
-                self.add_output(&mut s, l);
+            self.add_outputs(s, tree);
+        }
+        Part {
+            func,
+            params,
+            tys,
+            args,
+            outputs,
+            result,
+            outputs_so_far: s.outputs.len(),
+        }
+    }
+    /// The vertices of a patch or primitive.
+    fn vertices(
+        &mut self,
+        s: &mut Shell,
+        how: How,
+        name: Text,
+        elem: TypeId,
+        io: Option<Io>,
+        param: usize,
+    ) -> Arg {
+        let (len, back) = (how.each, how.output);
+        let before = s.next;
+        if !how.known {
+            // The entry point has passed the same vertices before, and they have the same locations again.
+            s.next = [0; 2];
+        }
+        let tree = self.tree(s, how, name, elem, io);
+        if !how.known {
+            s.next = [0, 1].map(|k| before[k].max(s.next[k]));
+        }
+        let group = matches!(self.m.types.get(elem), Type::Struct(_)).then_some(param);
+        let mut leaves = List::new();
+        tree.leaves(&mut leaves);
+        for l in leaves {
+            if !back && !s.inputs.iter().any(|i| i.is(l, self.is_global())) {
+                self.add_input(s, l, group);
             }
         }
-        self.check_position(&s);
-        if self.diags.errors() > self.before {
-            return;
+        Arg::Each { tree, len, back }
+    }
+    /// The place for the vertices or primitives that the stage makes.
+    #[allow(clippy::too_many_arguments)]
+    fn pile(
+        &mut self,
+        s: &mut Shell,
+        how: How,
+        name: Text,
+        ty: TypeId,
+        of: TypeId,
+        kind: Outlet,
+        io: Option<Io>,
+    ) -> Arg {
+        let (elem, each) = match self.m.types.get(of) {
+            Type::Array { elem, len, .. } if !kind.is_stream() => (elem, len),
+            _ => (of, 0),
+        };
+        let how = How {
+            output: true,
+            each,
+            in_array: !kind.is_stream(),
+            per_patch: false,
+            per_primitive: kind == Outlet::Primitives,
+            ..how
+        };
+        let io = match kind {
+            Outlet::Indices => Some(system_io(self.names, System::PrimitiveIndices)),
+            _ => io,
+        };
+        let tree = self.tree(s, how, name, elem, io);
+        // They have a list of their own, because they do not leave with the result.
+        let others = core::mem::take(&mut s.outputs);
+        self.add_outputs(s, &tree);
+        let slots = core::mem::replace(&mut s.outputs, others);
+        Arg::Outlet(Pile {
+            ty,
+            kind,
+            tree,
+            slots,
+            param: None,
+        })
+    }
+    /// What an amplification shader has written for this mesh shader.
+    fn payload(&mut self, s: &Shell, p: &Param, ty: TypeId) -> Arg {
+        if !has_system(self.platform, System::MeshPayload, s.stage, false) {
+            self.no_system(s, System::MeshPayload, false);
         }
-        let name = |c: &Self, k: usize| match c.m.types.get(tys[k]) {
-            Type::Struct(d) => Some(c.m.structs[d].name),
-            _ => None,
-        };
-        let (new_params, new_tys) = self.place_inputs(&mut s, &|c, k| name(c, k), &params);
-        let struct_name = match self.m.types.get(result) {
-            Type::Struct(d) => Some(self.m.structs[d].name),
-            _ => None,
-        };
-        let (new_result, new_io) = self.place_outputs(&mut s, struct_name);
+        Arg::Payload(match self.is_global() {
+            true => At::Global(self.payload_global(p.name, ty)),
+            false => At::Open,
+        })
+    }
+    fn payload_global(&mut self, name: Name, ty: TypeId) -> GlobalId {
+        self.m.globals.push(Global {
+            name,
+            ty,
+            kind: GlobalKind::Shared,
+            space: Space::Payload,
+            init: None,
+            bindings: List::new(),
+            io: None,
+            entry: None,
+            span: Span::NONE,
+            note: None,
+        })
+    }
 
+    /// Makes the function of the target for one function of the source, or for two of which the second runs once for a patch.
+    fn build(
+        &mut self,
+        s: &mut Shell,
+        e: &EntryPoint,
+        mut main: Part,
+        patch: Option<Part>,
+        asked: &Table<FuncId, List<System>>,
+    ) -> Option<(FuncId, Setup)> {
+        if self.diags.errors() > self.before {
+            return None;
+        }
+        let (mut new_params, mut new_tys) = self.place_inputs(s, &main);
+        let result_struct = match self.m.types.get(main.result) {
+            Type::Struct(_) => Some(main.result),
+            _ => None,
+        };
+        let (new_result, new_io) = self.place_outputs(s, result_struct);
+        self.place_piles(s, &mut main, &mut new_params, &mut new_tys);
+        let payload = self.place_payload(&mut main, &mut new_params, &mut new_tys);
+
+        let own: List<System> = {
+            let mut all = asked[main.func].clone();
+            all.extend(patch.iter().flat_map(|p| asked[p.func].iter().copied()));
+            all
+        };
         let shared = &self.shared;
         let statics: List<(System, GlobalId)> = match self.is_global() {
             true => List::new(),
             false => {
-                let used = |x: &System| {
-                    asked[e.func]
-                        .iter()
-                        .any(|a| hardware(self.platform, *a).contains(x))
-                };
+                let used = |x: &System| own.iter().any(|a| hardware(self.platform, *a).contains(x));
                 let all = shared.iter().filter(|(x, _)| used(x));
                 all.map(|(x, g)| (*x, *g)).collect()
             }
@@ -366,80 +662,93 @@ impl Context<'_> {
         let mut b = Inner {
             t: &mut t,
             platform,
-            s: &s,
+            s,
             out: Builder::new(&new_tys),
+            first: 0,
+            piece: None,
+            back: false,
         };
-        b.out.loc = span.start;
+        b.out.loc = s.span.start;
         for (k, p) in new_params.iter().enumerate() {
             let v = b.out.param(k);
             b.out.name(v, p.name);
         }
         if let Some(&g) = shared.get(&System::GroupSize)
-            && asked[e.func].contains(&System::GroupSize)
+            && own.contains(&System::GroupSize)
         {
             let size = group_size(b.t, &mut b.out, e.threads);
             let to = Val::constant(b.t.consts.add(Const::Global(g)));
             b.out.emit(Op::Store, 0, &[to, size], &[]);
         }
         for (x, g) in statics {
-            let v = b.input(s.systems[&(x, false)]);
+            let v = b.input(s.systems[&(x, false, false)]);
             let to = Val::constant(b.t.consts.add(Const::Global(g)));
             b.out.emit(Op::Store, 0, &[to, v], &[]);
         }
-        let mut args = List::new();
-        for (k, p) in params.iter().enumerate() {
-            let value = inputs[k].as_ref().map(|tree| b.join(tree));
-            if p.mode == Mode::In {
-                args.push(value.expect("only an `out` parameter receives nothing"));
-                continue;
+        let mut piles = Piles {
+            names: self.names,
+            diags: self.diags,
+            payload,
+        };
+        let given = b.run(funcs, &main, &mut piles);
+        let (first, second) = s.outputs.split_at(main.outputs_so_far);
+        match &patch {
+            None => {
+                let own = s.systems.get(&(System::OutputControlPointId, false, false));
+                let own = own.filter(|_| s.stage == Stage::Hull && new_params.is_empty());
+                let vertex = own.map(|&k| b.input(k));
+                b.leave(&given, new_result, vertex);
             }
-            let ptr = Facts::<Mono>::local(b.t, tys[k]);
-            let var = b.out.val(Op::Var, p.name.0, &[], ptr);
-            b.out.name(var, p.name);
-            if let Some(v) = value {
-                b.out.emit(Op::Store, 0, &[var, v], &[]);
+            Some(patch) => {
+                let id = b.input(s.systems[&(System::OutputControlPointId, false, false)]);
+                let vals = b.vals(first, &given);
+                b.store(first, &vals, Some(id));
+                let mut wait = Barrier::from_bits(0);
+                wait.sync = true;
+                b.out.emit(Op::Barrier, wait.to_bits(), &[], &[]);
+                let bool_ty = Facts::<Mono>::bool_ty(b.t);
+                let zero = Facts::<Mono>::uint(b.t, 0);
+                let one = b.out.val(Op::Eq, 0, &[id, zero], bool_ty);
+                let choice = b.out.begin(Op::If, 0, &[one], 2, &[]);
+                b.out.open(choice, 0, &[]);
+                let given = b.run(funcs, patch, &mut piles);
+                let vals = b.vals(second, &given);
+                b.store(second, &vals, None);
+                b.out.jump(Op::Break, choice, &[]);
+                b.out.close();
+                b.out.open(choice, 1, &[]);
+                b.out.jump(Op::Break, choice, &[]);
+                b.out.close();
+                b.out.emit(Op::Return, 0, &[], &[]);
             }
-            args.push(var);
         }
-        let value = expand(b.t, &funcs[e.func], &mut b.out, &args, span.start);
-        let mut given: List<(Io, Val)> = List::new();
-        for (k, tree) in &outputs {
-            let v = match k {
-                Some(k) => b.out.val(Op::Load, 0, &[args[*k]], tys[*k]),
-                // A function that never returns gives nothing to the next stage.
-                None => value.unwrap_or_else(|| Facts::<Mono>::undef(b.t, result)),
-            };
-            b.take(tree, v, &mut given);
-        }
-        b.leave(&given, new_result);
         let body = b.out.finish();
-        self.m.entries[id].func = self.m.funcs.push(Func {
+        let func = self.m.funcs.push(Func {
             name: e.name,
             params: new_params,
             result: new_result,
             result_io: new_io,
             body,
             inline: Inline::Free,
-            span,
+            span: s.span,
         });
+        let setup = Setup {
+            patch: None,
+            ..e.setup
+        };
+        (self.diags.errors() == self.before).then_some((func, setup))
     }
 
     /// Takes a type apart into what the target can pass.
-    fn tree(
-        &mut self,
-        s: &mut Shell,
-        output: bool,
-        param: Option<u32>,
-        name: Text,
-        ty: TypeId,
-        io: Option<Io>,
-    ) -> Tree {
+    fn tree(&mut self, s: &mut Shell, how: How, name: Text, ty: TypeId, io: Option<Io>) -> Tree {
         let mut walk = Walk {
-            output,
-            param,
+            how,
             inherited: None,
             path: List::new(),
         };
+        if how.in_array {
+            walk.path.push(0);
+        }
         self.walk(s, &mut walk, name, ty, io)
     }
     fn walk(
@@ -452,7 +761,15 @@ impl Context<'_> {
     ) -> Tree {
         let hlsl = self.platform.lang.is_d3d();
         let system = w.inherited.or(io).and_then(|io| io.system);
-        let whole = matches!(system, Some(System::ClipDistance | System::CullDistance));
+        let whole = matches!(
+            system,
+            Some(
+                System::ClipDistance
+                    | System::CullDistance
+                    | System::TessFactor
+                    | System::InsideTessFactor
+            )
+        );
         let parts: List<(Text, TypeId, Option<Io>)> = match self.m.types.get(ty) {
             Type::Struct(d) => {
                 let fields = self.m.structs[d].fields.clone();
@@ -528,11 +845,21 @@ impl Context<'_> {
             next.index += 1;
             next.location = next.location.map(|l| l.saturating_add(1));
         }
-        let next = &mut s.next[w.output as usize];
+        let how = w.how;
+        let factor = matches!(
+            io.system,
+            Some(System::TessFactor | System::InsideTessFactor)
+        );
+        io.interp.per_patch = how.per_patch && (io.system.is_none() || factor);
+        io.interp.per_primitive = how.per_primitive;
+        let next = &mut s.next[how.output as usize];
         if io.system == Some(System::Target) {
             io.location = Some(io.location.unwrap_or(io.index));
         } else if io.system.is_none() {
-            let decided = self.locations.location(s.id, w.param, &w.path);
+            let decided = how
+                .known
+                .then(|| self.locations.location(s.id, how.param, &w.path))
+                .flatten();
             let at = decided.or(io.location).unwrap_or(*next);
             io.location = Some(at);
             if self.names.get(io.semantic).is_empty() && self.pairs_by_name() {
@@ -547,7 +874,7 @@ impl Context<'_> {
             *next = (*next).max(at.saturating_add(size));
             // The hardware interpolates floats only.
             let ends = matches!(
-                (s.stage, w.output),
+                (s.stage, how.output),
                 (Stage::Vertex, false) | (Stage::Fragment, true)
             );
             let number = self.number_of(ty);
@@ -557,7 +884,8 @@ impl Context<'_> {
             }
             io.interp.flat |= !ends && number.is_some_and(|n| !n.is_float() || n == Scalar::F64);
         }
-        Leaf { ty, name, io }
+        let each = how.each;
+        Leaf { ty, name, io, each }
     }
     /// Whether the target finds the value of the stage before by its name, and not by its location.
     fn pairs_by_name(&self) -> bool {
@@ -581,6 +909,20 @@ impl Context<'_> {
         }
     }
 
+    fn add_inputs(&mut self, s: &mut Shell, tree: &Tree, param: Option<usize>) {
+        let mut leaves = List::new();
+        tree.leaves(&mut leaves);
+        for l in leaves {
+            self.add_input(s, l, param);
+        }
+    }
+    fn add_outputs(&mut self, s: &mut Shell, tree: &Tree) {
+        let mut leaves = List::new();
+        tree.leaves(&mut leaves);
+        for l in leaves {
+            self.add_output(s, l);
+        }
+    }
     fn add_input(&mut self, s: &mut Shell, l: &Leaf, param: Option<usize>) {
         let hlsl = self.platform.lang.is_d3d();
         if let Some(x) = l.io.system {
@@ -589,16 +931,22 @@ impl Context<'_> {
             let all = hardware(self.platform, x);
             for &h in &all {
                 let named = (all.len() == 1).then_some((l, declared));
-                self.add_system(s, h, named, group);
+                self.add_system(s, h, named, group, l.each);
             }
-            let have = system_type(self.platform, x, declared);
-            self.check_type(s, x, have, declared, false);
+            match factors(self.platform, x) {
+                Some(n) => self.check_factors(s, x, l.ty, n),
+                None => {
+                    let have = system_type(self.platform, x, declared);
+                    self.check_type(s, x, have, declared, false);
+                }
+            }
             return;
         }
         s.inputs.push(Slot {
             ty: self.passed(l.ty),
             name: l.name.clone(),
             io: l.io,
+            each: l.each,
             group: match (self.is_global(), hlsl) {
                 (true, _) => None,
                 (false, true) => param,
@@ -615,8 +963,9 @@ impl Context<'_> {
         x: System,
         declared: Option<(&Leaf, Type)>,
         group: Option<usize>,
+        each: u32,
     ) {
-        let key = declared.map_or((x, false), |d| key(x, &d.0.io));
+        let key = declared.map_or((x, false, false), |d| key(x, &d.0.io, each));
         if s.systems.contains_key(&key) {
             return;
         }
@@ -626,13 +975,21 @@ impl Context<'_> {
         }
         let own = declared.map_or(Type::Scalar(Scalar::U32), |d| d.1);
         let ty = system_type(self.platform, x, own);
+        let ty = match factors(self.platform, x) {
+            Some(n) => {
+                let float = self.m.types.scalar(Scalar::F32);
+                self.m.types.array(float, n)
+            }
+            None => self.m.types.add(ty),
+        };
         let mut io = declared.map_or_else(|| system_io(self.names, x), |d| d.0.io);
         io.system = Some(x);
         s.systems.insert(key, s.inputs.len());
         s.inputs.push(Slot {
-            ty: self.m.types.add(ty),
+            ty,
             name: declared.map_or_else(|| x.name().into(), |d| d.0.name.clone()),
             io,
+            each,
             group,
             at: At::Open,
         });
@@ -678,6 +1035,22 @@ impl Context<'_> {
             .help(text!("declare it as `{is}`")),
         );
     }
+    /// Reports more factors of tessellation than any patch has.
+    fn check_factors(&mut self, s: &Shell, x: System, ty: TypeId, most: u32) {
+        if let Type::Array { len, .. } = self.m.types.get(ty)
+            && len > most
+        {
+            let name = x.name();
+            self.diags.push(
+                Diag::error(
+                    30024,
+                    s.span,
+                    text!("the array for {name} has {len} elements, but there are at most {most}"),
+                )
+                .help(text!("give it no more than {most} elements")),
+            );
+        }
+    }
     fn add_output(&mut self, s: &mut Shell, l: &Leaf) {
         let mut ty = self.passed(l.ty);
         if let Some(x) = l.io.system {
@@ -685,10 +1058,16 @@ impl Context<'_> {
                 self.no_system(s, x, true);
                 return;
             }
-            let declared = self.m.types.get(l.ty);
-            let have = system_type(self.platform, x, declared);
-            self.check_type(s, x, have, declared, true);
-            ty = self.m.types.add(have);
+            if let Some(n) = factors(self.platform, x) {
+                self.check_factors(s, x, l.ty, n);
+                let float = self.m.types.scalar(Scalar::F32);
+                ty = self.m.types.array(float, n);
+            } else {
+                let declared = self.m.types.get(l.ty);
+                let have = system_type(self.platform, x, declared);
+                self.check_type(s, x, have, declared, true);
+                ty = self.m.types.add(have);
+            }
             if x == System::ClipDistance && self.merges_distances() {
                 self.add_distances(s, l);
                 return;
@@ -698,6 +1077,7 @@ impl Context<'_> {
             ty,
             name: l.name.clone(),
             io: l.io,
+            each: l.each,
             group: None,
             at: At::Open,
         });
@@ -769,6 +1149,7 @@ impl Context<'_> {
                     ty,
                     name: l.name.clone(),
                     io: Io { index: 0, ..l.io },
+                    each: l.each,
                     group: None,
                     at: At::Open,
                 });
@@ -777,18 +1158,16 @@ impl Context<'_> {
     }
 
     /// Decides whether each input is a global, a parameter or a field, and gives the parameters.
-    fn place_inputs(
-        &mut self,
-        s: &mut Shell,
-        struct_name: &dyn Fn(&Self, usize) -> Option<Name>,
-        params: &[Param],
-    ) -> (List<Param>, List<TypeId>) {
+    fn place_inputs(&mut self, s: &mut Shell, part: &Part) -> (List<Param>, List<TypeId>) {
+        let params = &part.params;
         let (mut out, mut tys) = (List::new(), List::new());
         if self.is_global() {
             for k in 0..s.inputs.len() {
                 let i = &s.inputs[k];
                 let (name, ty, io) = (i.name.clone(), i.ty, i.io);
-                let shared = io.system.and_then(|x| self.shared.get(&x)).copied();
+                let ty = self.each(ty, i.each);
+                let shared = io.system.filter(|_| i.each == 0);
+                let shared = shared.and_then(|x| self.shared.get(&x)).copied();
                 let g = match shared {
                     Some(g) => g,
                     None => {
@@ -803,15 +1182,20 @@ impl Context<'_> {
         }
         let mut done: Map<usize, usize> = Map::new();
         for k in 0..s.inputs.len() {
+            let each = s.inputs[k].each;
             let Some(group) = s.inputs[k].group else {
                 let i = &mut s.inputs[k];
                 i.at = At::Param(out.len());
-                tys.push(i.ty);
+                tys.push(self.each(s.inputs[k].ty, each));
+                let i = &s.inputs[k];
+                let name = self.names.add(&i.name.replace('.', "_"));
+                // How the array is written depends on what it was in the source.
+                let of = params.iter().find(|p| each != 0 && p.name == name);
                 out.push(Param {
-                    name: self.names.add(&i.name.replace('.', "_")),
+                    name,
                     mode: Mode::In,
                     io: Some(i.io),
-                    note: None,
+                    note: of.and_then(|p| p.note),
                 });
                 continue;
             };
@@ -829,10 +1213,21 @@ impl Context<'_> {
                     _ => None,
                 },
             };
-            let name = of.and_then(|k| struct_name(self, k));
-            let name = match name {
-                Some(n) => n,
-                None => self.names.add(&text!("{}_Input", s.name)),
+            let source = of.map(|k| match part.args[k] {
+                Arg::Each { .. } => self.m.types.get(part.tys[k]),
+                _ => Type::Array {
+                    elem: part.tys[k],
+                    len: 0,
+                    stride: 0,
+                },
+            });
+            let source = source.and_then(|t| match t {
+                Type::Array { elem, .. } => Some(elem),
+                _ => None,
+            });
+            let name = match source.map(|t| self.m.types.get(t)) {
+                Some(Type::Struct(d)) => self.m.structs[d].name,
+                _ => self.names.add(&text!("{}_Input", s.name)),
             };
             let members: List<usize> = (0..s.inputs.len())
                 .filter(|k| s.inputs[*k].group == Some(group))
@@ -842,7 +1237,8 @@ impl Context<'_> {
                 .map(|k| &s.inputs[*k])
                 .map(|i| (i.name.clone(), i.ty, i.io))
                 .collect();
-            tys.push(self.struct_of(name, fields, s.span));
+            let ty = self.struct_for(s, source, name, fields);
+            tys.push(self.each(ty, each));
             for (f, k) in members.iter().enumerate() {
                 s.inputs[*k].at = At::Field(param, f as u32);
             }
@@ -851,10 +1247,35 @@ impl Context<'_> {
                 name,
                 mode: Mode::In,
                 io: None,
-                note: None,
+                note: of.filter(|_| each != 0).and_then(|k| params[k].note),
             });
         }
         (out, tys)
+    }
+    fn each(&mut self, ty: TypeId, n: u32) -> TypeId {
+        match n {
+            0 => ty,
+            _ => self.m.types.array(ty, n),
+        }
+    }
+    /// The struct that takes the place of one of the source.
+    fn struct_for(
+        &mut self,
+        s: &mut Shell,
+        source: Option<TypeId>,
+        name: Name,
+        fields: List<(Text, TypeId, Io)>,
+    ) -> TypeId {
+        // Only the functions of a hull shader and streams of the same vertices use a struct twice.
+        let twice = source.filter(|_| self.platform.lang.is_d3d());
+        if let Some(&ty) = twice.and_then(|t| s.structs.get(&t)) {
+            return ty;
+        }
+        let ty = self.struct_of(name, fields, s.span);
+        if let Some(t) = twice {
+            s.structs.insert(t, ty);
+        }
+        ty
     }
     fn struct_of(&mut self, name: Name, fields: List<(Text, TypeId, Io)>, span: Span) -> TypeId {
         let mut taken: List<Text> = List::new();
@@ -890,15 +1311,11 @@ impl Context<'_> {
         self.m.types.add(Type::Struct(s))
     }
     /// Decides where the outputs go, and gives the result of the new function.
-    fn place_outputs(&mut self, s: &mut Shell, name: Option<Name>) -> (TypeId, Option<Io>) {
+    fn place_outputs(&mut self, s: &mut Shell, of: Option<TypeId>) -> (TypeId, Option<Io>) {
         let void = self.m.types.add(Type::Void);
         if self.is_global() {
             for k in 0..s.outputs.len() {
-                let o = &s.outputs[k];
-                let (name, ty, io) = (o.name.clone(), o.ty, o.io);
-                let g = self.global(&name, ty, GlobalKind::Output, Some(io));
-                self.m.globals[g].entry = Some(s.id);
-                s.outputs[k].at = At::Global(g);
+                s.outputs[k].at = self.output_global(s.id, &s.outputs[k]);
             }
             return (void, None);
         }
@@ -907,28 +1324,199 @@ impl Context<'_> {
             [one] => (one.ty, Some(one.io)),
             all => {
                 let fields = all.iter().map(|o| (o.name.clone(), o.ty, o.io)).collect();
-                let name = match name {
-                    Some(n) => n,
-                    None => self.names.add(&text!("{}_Result", s.name)),
+                let name = match of.map(|t| self.m.types.get(t)) {
+                    Some(Type::Struct(d)) => self.m.structs[d].name,
+                    _ => self.names.add(&text!("{}_Result", s.name)),
                 };
-                (self.struct_of(name, fields, s.span), None)
+                (self.struct_for(s, of, name, fields), None)
             }
         }
     }
+    fn output_global(&mut self, entry: EntryId, o: &Slot) -> At {
+        let ty = self.each(o.ty, o.each);
+        let g = self.global(&o.name, ty, GlobalKind::Output, Some(o.io));
+        self.m.globals[g].entry = Some(entry);
+        At::Global(g)
+    }
+    /// Decides where the vertices and primitives go that the stage makes.
+    fn place_piles(
+        &mut self,
+        s: &mut Shell,
+        part: &mut Part,
+        params: &mut List<Param>,
+        tys: &mut List<TypeId>,
+    ) {
+        if self.is_global() && s.stage == Stage::Geometry {
+            let mut streams = part.args.iter().filter(|a| matches!(a, Arg::Outlet(_)));
+            if streams.nth(1).is_some() {
+                let what = "a geometry shader with more than one stream";
+                self.diags.push(Diag::unsupported(s.span, what));
+            }
+        }
+        for (k, a) in part.args.iter_mut().enumerate() {
+            let Arg::Outlet(pile) = a else { continue };
+            if self.is_global() {
+                for o in pile.slots.iter_mut() {
+                    o.at = self.output_global(s.id, o);
+                }
+                continue;
+            }
+            let one = match (&pile.tree, &pile.slots[..]) {
+                // Metal puts the meaning of a value on the member of a struct.
+                (Tree::Leaf(_), [one])
+                    if self.platform.lang != Lang::Metal || pile.kind == Outlet::Indices =>
+                {
+                    one.ty
+                }
+                (_, slots) => {
+                    let fields = slots.iter().map(|o| (o.name.clone(), o.ty, o.io)).collect();
+                    let source = pile.tree.ty();
+                    let name = match self.m.types.get(source) {
+                        Type::Struct(d) => self.m.structs[d].name,
+                        _ => self.names.add(&text!("{}_Result", s.name)),
+                    };
+                    self.struct_for(s, Some(source), name, fields)
+                }
+            };
+            let of = match self.m.types.get(pile.ty) {
+                Type::Outlet { of, .. } => match self.m.types.get(of) {
+                    Type::Array { len, .. } if !pile.kind.is_stream() => {
+                        self.m.types.array(one, len)
+                    }
+                    _ => one,
+                },
+                _ => one,
+            };
+            pile.param = Some((one, params.len()));
+            let kind = pile.kind;
+            tys.push(self.m.types.add(Type::Outlet { of, kind }));
+            let io = match (&pile.tree, &pile.slots[..]) {
+                (Tree::Leaf(_), [one]) => Some(one.io),
+                _ => None,
+            };
+            params.push(Param {
+                name: part.params[k].name,
+                mode: Mode::In,
+                io,
+                note: None,
+            });
+        }
+    }
+    /// Gives the payload a parameter where it is one, and tells where an amplification shader puts its own.
+    fn place_payload(
+        &mut self,
+        part: &mut Part,
+        params: &mut List<Param>,
+        tys: &mut List<TypeId>,
+    ) -> Option<Payload> {
+        let metal = self.platform.lang == Lang::Metal;
+        let mut io = system_io(self.names, System::MeshPayload);
+        io.system = Some(System::MeshPayload);
+        for (k, a) in part.args.iter_mut().enumerate() {
+            let Arg::Payload(at @ At::Open) = a else {
+                continue;
+            };
+            *at = At::Param(params.len());
+            // Metal gives the address of it.
+            tys.push(match metal {
+                true => self.m.types.ptr(part.tys[k], Space::Payload),
+                false => part.tys[k],
+            });
+            params.push(Param {
+                name: part.params[k].name,
+                mode: if metal { Mode::Ref } else { Mode::In },
+                io: Some(io),
+                note: None,
+            });
+        }
+        // The type of what it gives is that of what the call names.
+        let body = &self.m.funcs[part.func].body;
+        let mut all = body.order.as_slice().iter().map(|i| (i, &body.insts[*i]));
+        let (&call, _) = all.find(|(_, i)| i.op == Op::DispatchMesh)?;
+        let address = body.args(call)[3];
+        let own = address
+            .as_const::<ConstId>()
+            .and_then(|c| match self.m.consts.get(c) {
+                Const::Global(g) => Some(*g),
+                _ => None,
+            });
+        let ptr = match address.as_value() {
+            Some(v) => body.values[v],
+            None => self.m.const_type(
+                address
+                    .as_const()
+                    .expect("an operand is a value or a constant"),
+            ),
+        };
+        let Type::Ptr { to, .. } = self.m.types.get(ptr) else {
+            return None;
+        };
+        let name = own.map(|g| self.m.globals[g].name);
+        let name = name.unwrap_or_else(|| self.names.add("payload"));
+        Some(match self.platform.lang {
+            // It has to be a variable of the group there.
+            Lang::Hlsl if own.is_some_and(|g| self.m.globals[g].kind == GlobalKind::Shared) => {
+                Payload::Own
+            }
+            Lang::Hlsl => {
+                let g = self.payload_global(name, to);
+                self.m.globals[g].space = Space::Shared;
+                Payload::Global(g)
+            }
+            Lang::Metal => {
+                let k = params.len();
+                tys.push(self.m.types.ptr(to, Space::Payload));
+                params.push(Param {
+                    name: self.names.add("payload_out"),
+                    mode: Mode::Ref,
+                    io: Some(io),
+                    note: None,
+                });
+                Payload::Param(k)
+            }
+            _ => Payload::Global(self.payload_global(name, to)),
+        })
+    }
+}
+
+/// Where an amplification shader leaves what it gives to mesh shaders.
+#[derive(Clone, Copy)]
+pub enum Payload {
+    /// Where it is.
+    Own,
+    /// It is copied there before the mesh shaders start.
+    Global(GlobalId),
+    Param(usize),
+}
+
+/// What the parts of an entry point share while they are built.
+pub struct Piles<'a> {
+    pub names: &'a mut Names,
+    pub diags: &'a mut Diags,
+    pub payload: Option<Payload>,
 }
 
 /// The place in a type during [`Context::walk`].
 struct Walk {
-    output: bool,
-    param: Option<u32>,
+    how: How,
     /// The semantic of something around the present place, for its next value.
     inherited: Option<Io>,
     path: List<u32>,
 }
 
 /// Barycentric coordinates are two values of the hardware, of which the declaration names one.
-fn key(x: System, io: &Io) -> (System, bool) {
-    (x, x == System::Barycentrics && io.interp.no_perspective)
+fn key(x: System, io: &Io, each: u32) -> Key {
+    let linear = x == System::Barycentrics && io.interp.no_perspective;
+    (x, linear, each != 0)
+}
+
+/// The length of the array in which the target has factors of tessellation, whatever the domain needs.
+fn factors(p: &Platform, x: System) -> Option<u32> {
+    match x {
+        System::TessFactor if p.lang.is_khronos() => Some(4),
+        System::InsideTessFactor if p.lang.is_khronos() => Some(2),
+        _ => None,
+    }
 }
 
 fn system_io(names: &mut Names, s: System) -> Io {
@@ -969,7 +1557,7 @@ fn converts(have: Type, declared: Type, output: bool) -> bool {
     }
 }
 
-fn type_name(t: Type) -> Text {
+pub fn type_name(t: Type) -> Text {
     match t {
         Type::Scalar(s) => s.name().into(),
         Type::Vector(s, n) => text!("{}{n}", s.name()),
@@ -978,11 +1566,17 @@ fn type_name(t: Type) -> Text {
 }
 
 /// Builds the body of an entry point.
-struct Inner<'a, 'b> {
-    t: &'a mut Tables<'b>,
-    platform: &'a Platform,
-    s: &'a Shell,
-    out: Builder<Mono>,
+pub struct Inner<'a, 'b> {
+    pub t: &'a mut Tables<'b>,
+    pub platform: &'a Platform,
+    pub s: &'a Shell,
+    pub out: Builder<Mono>,
+    /// The number of the first parameter of the entry point among those of the function that is built.
+    pub first: usize,
+    /// The vertex that is read, from an array of them.
+    pub piece: Option<Val>,
+    /// Whether outputs are read.
+    pub back: bool,
 }
 
 fn group_size(t: &mut Tables<'_>, out: &mut Builder<Mono>, threads: [Count; 3]) -> Val {
@@ -1028,12 +1622,15 @@ fn compute(
 }
 
 /// Drops components and converts the scalar.
-fn convert(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId) -> Val {
+pub fn convert(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId) -> Val {
     let have = Facts::<Mono>::ty_of(t, out, v);
     if have == want {
         return v;
     }
     let (a, b) = (t.types.get(have), t.types.get(want));
+    if matches!(a, Type::Array { .. }) || matches!(b, Type::Array { .. }) {
+        return resize(t, out, v, want);
+    }
     let (Some(from), Some(s), Some(n)) = (a.scalar(), b.scalar(), b.width()) else {
         return v;
     };
@@ -1049,35 +1646,167 @@ fn convert(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId) ->
     v
 }
 
+/// Leaves out the last elements of an array of floats, or adds zeros. One float counts as an array.
+fn resize(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId) -> Val {
+    let have = Facts::<Mono>::ty_of(t, out, v);
+    let float = t.types.scalar(Scalar::F32);
+    let zero = Val::constant(t.consts.add(Const::Scalar(Scalar::F32, 0)));
+    let mut elems: List<Val> = match Facts::<Mono>::shape(t, have) {
+        Shape::Array(e, n) => (0..n)
+            .map(|k| {
+                let k = Facts::<Mono>::uint(t, k);
+                let v = reduce::val(t, out, Op::Elem, 0, &[v, k], e);
+                convert(t, out, v, float)
+            })
+            .collect(),
+        _ => List::from([convert(t, out, v, float)]),
+    };
+    match t.types.get(want) {
+        Type::Array { elem, len, .. } => {
+            elems.resize(len as usize, zero);
+            let elems: List<Val> = elems.iter().map(|&v| convert(t, out, v, elem)).collect();
+            out.val(Op::Make, 0, &elems, want)
+        }
+        _ => convert(t, out, elems[0], want),
+    }
+}
+
 impl Inner<'_, '_> {
-    /// Reads input `k` in the type of the target.
-    fn input(&mut self, k: usize) -> Val {
-        let i = &self.s.inputs[k];
-        match i.at {
-            At::Global(g) => {
-                let from = Val::constant(self.t.consts.add(Const::Global(g)));
-                let ty = self.t.globals[g].ty;
-                self.out.val(Op::Load, 0, &[from], ty)
+    /// Runs a function of the source in the function that is built, and gives what it leaves.
+    fn run(
+        &mut self,
+        funcs: &Table<FuncId, Func<Mono>>,
+        part: &Part,
+        piles: &mut Piles<'_>,
+    ) -> List<(Io, Val)> {
+        let changed = Pieces::run(self, &funcs[part.func], part, piles);
+        let mut args = List::new();
+        for (k, p) in part.params.iter().enumerate() {
+            let value = match &part.args[k] {
+                Arg::Nothing => None,
+                Arg::Once(tree) => Some(self.join(tree)),
+                Arg::Payload(at) => Some(self.read(*at, part.tys[k])),
+                // The changed function reads and writes these by itself.
+                Arg::Each { .. } | Arg::Outlet(_) => {
+                    let old = &funcs[part.func].body;
+                    let ty = old.values[old.params().at(k)];
+                    args.push(Facts::<Mono>::undef(self.t, ty));
+                    continue;
+                }
+            };
+            if p.mode == Mode::In {
+                args.push(value.expect("only an `out` parameter receives nothing"));
+                continue;
             }
-            At::Param(k) => self.out.param(k),
+            let ptr = Facts::<Mono>::local(self.t, part.tys[k]);
+            let var = self.out.val(Op::Var, p.name.0, &[], ptr);
+            self.out.name(var, p.name);
+            if let Some(v) = value {
+                self.out.emit(Op::Store, 0, &[var, v], &[]);
+            }
+            args.push(var);
+        }
+        if changed.is_some() {
+            let own = self.out.body().params().iter().map(Val::value);
+            args.extend(own.collect::<List<Val>>());
+        }
+        let f = changed.as_ref().unwrap_or(&funcs[part.func]);
+        let loc = self.s.span.start;
+        let value = expand(self.t, f, &mut self.out, &args, loc);
+        let mut given: List<(Io, Val)> = List::new();
+        for (k, tree) in &part.outputs {
+            let v = match k {
+                Some(k) => self.out.val(Op::Load, 0, &[args[*k]], part.tys[*k]),
+                // A function that never returns gives nothing to the next stage.
+                None => value.unwrap_or_else(|| Facts::<Mono>::undef(self.t, part.result)),
+            };
+            self.take(tree, v, &mut given);
+        }
+        given
+    }
+    /// The address of a global, or of the element for the present vertex.
+    fn place(&mut self, g: GlobalId, ty: TypeId) -> Val {
+        let from = Val::constant(self.t.consts.add(Const::Global(g)));
+        match self.piece {
+            Some(k) => {
+                let ptr = self.t.types.ptr(ty, self.t.globals[g].space);
+                self.out.val(Op::ElemPtr, 0, &[from, k], ptr)
+            }
+            None => from,
+        }
+    }
+    /// Reads a whole parameter or global.
+    fn read(&mut self, at: At, ty: TypeId) -> Val {
+        let from = match at {
+            At::Param(k) => self.out.param(self.first + k),
+            At::Global(g) => Val::constant(self.t.consts.add(Const::Global(g))),
+            _ => unreachable!("only a global or a parameter is read as a whole"),
+        };
+        let have = Facts::<Mono>::ty_of(self.t, &self.out, from);
+        match self.t.types.get(have) {
+            Type::Ptr { .. } if have != ty => self.out.val(Op::Load, 0, &[from], ty),
+            _ => from,
+        }
+    }
+    /// Parameter `k` of the entry point, or its element for the present vertex.
+    fn param(&mut self, k: usize) -> Val {
+        let p = self.out.param(self.first + k);
+        let Some(vertex) = self.piece else {
+            return p;
+        };
+        let have = Facts::<Mono>::ty_of(self.t, &self.out, p);
+        match self.t.types.get(have) {
+            Type::Array { elem, .. } => self.out.val(Op::Elem, 0, &[p, vertex], elem),
+            _ => p,
+        }
+    }
+    /// Reads an input or output in the type of the target.
+    fn slot(&mut self, i: &Slot) -> Val {
+        // A value that is there once is the same for all vertices.
+        let vertex = self.piece.take();
+        self.piece = vertex.filter(|_| i.each != 0);
+        let v = match i.at {
+            At::Global(g) => {
+                let from = self.place(g, i.ty);
+                self.out.val(Op::Load, 0, &[from], i.ty)
+            }
+            At::Param(k) => self.param(k),
             At::Field(p, f) => {
-                let p = self.out.param(p);
+                let p = self.param(p);
                 self.out.val(Op::Field, f, &[p], i.ty)
             }
             At::Open => unreachable!("all inputs have a place when the body is built"),
-        }
+        };
+        self.piece = vertex;
+        v
+    }
+    /// Reads input `k` in the type of the target.
+    fn input(&mut self, k: usize) -> Val {
+        let s = self.s;
+        self.slot(&s.inputs[k])
     }
     /// Builds a value of the source from the inputs.
-    fn join(&mut self, tree: &Tree) -> Val {
+    pub fn join(&mut self, tree: &Tree) -> Val {
         match tree {
             Tree::Parts(ty, parts) => {
                 let args: List<Val> = parts.iter().map(|p| self.join(p)).collect();
                 self.out.val(Op::Make, 0, &args, *ty)
             }
+            Tree::Leaf(l) if self.back => {
+                let s = self.s;
+                // The result has another name than the parameter by which its parts are read.
+                match s.outputs.iter().find(|o| o.is(l, true)) {
+                    Some(o) => {
+                        let v = self.slot(o);
+                        convert(self.t, &mut self.out, v, l.ty)
+                    }
+                    None => Facts::<Mono>::undef(self.t, l.ty),
+                }
+            }
             Tree::Leaf(l) => {
                 if let Some(x) = l.io.system {
                     let mut out = core::mem::replace(&mut self.out, Builder::new(&[]));
-                    let s = self.s;
+                    let (s, first, piece, back) = (self.s, self.first, self.piece, self.back);
                     let v = compute(
                         self.t,
                         &mut out,
@@ -1090,8 +1819,11 @@ impl Inner<'_, '_> {
                                 platform: self.platform,
                                 s,
                                 out: core::mem::replace(out, Builder::new(&[])),
+                                first,
+                                piece,
+                                back,
                             };
-                            let v = b.input(s.systems[&key(x, &l.io)]);
+                            let v = b.input(s.systems[&key(x, &l.io, l.each)]);
                             *out = b.out;
                             v
                         },
@@ -1103,7 +1835,10 @@ impl Inner<'_, '_> {
                     .s
                     .inputs
                     .iter()
-                    .position(|i| i.name == l.name && i.io == l.io)
+                    .position(|i| match l.each {
+                        0 => i.name == l.name && i.io == l.io,
+                        _ => i.is(l, self.platform.lang.has_global_varyings()),
+                    })
                     .expect("every value of a parameter is an input");
                 let v = self.input(k);
                 convert(self.t, &mut self.out, v, l.ty)
@@ -1111,7 +1846,7 @@ impl Inner<'_, '_> {
         }
     }
     /// Takes a value of the source apart into outputs.
-    fn take(&mut self, tree: &Tree, v: Val, given: &mut List<(Io, Val)>) {
+    pub fn take(&mut self, tree: &Tree, v: Val, given: &mut List<(Io, Val)>) {
         match tree {
             Tree::Leaf(l) => given.push((l.io, v)),
             Tree::Parts(ty, parts) => {
@@ -1133,10 +1868,9 @@ impl Inner<'_, '_> {
             }
         }
     }
-    /// Ends the function with the values for the next stage.
-    fn leave(&mut self, given: &[(Io, Val)], result: TypeId) {
+    /// What each of the outputs gets, in its type.
+    pub fn vals(&mut self, slots: &[Slot], given: &[(Io, Val)]) -> List<Val> {
         let mut given: List<(Io, Val)> = List::from(given);
-        let slots = &self.s.outputs;
         let mut vals = List::new();
         for o in slots {
             let merged = o.io.system == Some(System::ClipDistance)
@@ -1151,12 +1885,41 @@ impl Inner<'_, '_> {
             let v = given.remove(at.expect("every output has a value")).1;
             vals.push(convert(self.t, &mut self.out, v, o.ty));
         }
-        for (o, &v) in slots.iter().zip(&vals) {
-            if let At::Global(g) = o.at {
-                let to = Val::constant(self.t.consts.add(Const::Global(g)));
-                self.out.emit(Op::Store, 0, &[to, v], &[]);
+        vals
+    }
+    /// Writes the outputs that are globals.
+    pub fn store(&mut self, slots: &[Slot], vals: &[Val], vertex: Option<Val>) {
+        self.piece = vertex;
+        for (o, &v) in slots.iter().zip(vals) {
+            let At::Global(g) = o.at else { continue };
+            let to = self.place(g, o.ty);
+            let by_element = self.platform.lang == Lang::Glsl
+                && o.io
+                    .system
+                    .is_some_and(|x| factors(self.platform, x).is_some());
+            if by_element && let Shape::Array(elem, n) = Facts::<Mono>::shape(self.t, o.ty) {
+                // Some compilers of GLSL take these arrays only element by element.
+                let ptr = self.t.types.ptr(elem, Space::Output);
+                for k in 0..n {
+                    let k = self.t.consts.add(Const::Scalar(Scalar::I32, k as u64));
+                    let k = Val::constant(k);
+                    let v = reduce::val(self.t, &mut self.out, Op::Elem, 0, &[v, k], elem);
+                    let to = self.out.val(Op::ElemPtr, 0, &[to, k], ptr);
+                    self.out.emit(Op::Store, 0, &[to, v], &[]);
+                }
+                continue;
             }
+            self.out.emit(Op::Store, 0, &[to, v], &[]);
         }
+        self.piece = None;
+    }
+    /// Ends the function with the values for the next stage.
+    ///
+    /// A hull shader without a function for the patch leaves only its own control point, the one with the number `vertex`.
+    fn leave(&mut self, given: &[(Io, Val)], result: TypeId, vertex: Option<Val>) {
+        let slots = &self.s.outputs;
+        let vals = self.vals(slots, given);
+        self.store(slots, &vals, vertex);
         if matches!(self.t.types.get(result), Type::Void) {
             self.out.emit(Op::Return, 0, &[], &[]);
             return;

@@ -103,6 +103,8 @@ fn output(s: System) -> Option<Builtin> {
         System::DepthLessEqual => ("depth(less)", "frag_depth", FLOAT),
         System::Coverage => ("sample_mask", "sample_mask", uint(1)),
         System::StencilRef => ("stencil", "", uint(1)),
+        System::PrimitiveId => ("primitive_id", "", uint(1)),
+        System::CullPrimitive => ("primitive_culled", "", Type::Scalar(Scalar::Bool)),
         _ => return None,
     };
     Some(Builtin { metal, wgsl, ty })
@@ -114,7 +116,7 @@ const MAX_DISTANCES: u32 = 8;
 impl Emitter<'_> {
     // Functions.
 
-    fn begin(&mut self, f: FuncId) {
+    pub fn begin(&mut self, f: FuncId) {
         let plan = self.plan(f);
         self.frame = Frame {
             func: Some(f),
@@ -127,13 +129,13 @@ impl Emitter<'_> {
         self.place = None;
         self.span = self.m.funcs[f].span;
     }
-    fn end(&mut self, header: Text) {
+    pub fn end(&mut self, header: Text) {
         self.funcs.push_str(&header);
         self.funcs.push('\n');
         self.funcs.push_str(&self.out);
         self.funcs.push('\n');
     }
-    fn statements(&mut self, f: FuncId) {
+    pub fn statements(&mut self, f: FuncId) {
         self.region(self.m.funcs[f].body.root);
         self.close();
     }
@@ -271,12 +273,32 @@ impl Emitter<'_> {
         let m = self.m;
         let entry = &m.entries[e];
         let f = entry.func;
-        self.begin(f);
         let stage = entry.stage;
-        if !matches!(stage, Stage::Vertex | Stage::Fragment | Stage::Compute) {
+        self.span = m.funcs[f].span;
+        let known = match self.lang {
+            Lang::Hlsl | Lang::Glsl => {
+                stage <= Stage::Compute || stage == Stage::Mesh || stage == Stage::Amplification
+            }
+            Lang::Metal => matches!(
+                stage,
+                Stage::Vertex
+                    | Stage::Fragment
+                    | Stage::Compute
+                    | Stage::Mesh
+                    | Stage::Amplification
+            ),
+            _ => matches!(stage, Stage::Vertex | Stage::Fragment | Stage::Compute),
+        };
+        if !known {
             self.unsupported(format_args!("{} shaders", stage.name()));
             return;
         }
+        let fold = entry
+            .setup
+            .patch
+            .map(|p| self.patch_function(p, &entry.setup));
+        self.begin(f);
+        self.frame.setup = entry.setup;
         let own = self.names.get(entry.name);
         let name = if self.lang == Lang::Glsl {
             "main".into()
@@ -307,6 +329,8 @@ impl Emitter<'_> {
                 let word = match stage {
                     Stage::Vertex => "vertex",
                     Stage::Fragment => "fragment",
+                    Stage::Mesh => "mesh",
+                    Stage::Amplification => "object",
                     _ => "kernel",
                 };
                 if entry.early_depth {
@@ -352,12 +376,7 @@ impl Emitter<'_> {
             }
             Lang::Hlsl => {
                 let func = &m.funcs[f];
-                if stage == Stage::Compute {
-                    let [x, y, z] = entry.threads.map(|t| t.known().unwrap_or(1));
-                    t.push_str(&text!(
-                        "[shader(\"compute\")]\n[numthreads({x}, {y}, {z})]\n"
-                    ));
-                }
+                t.push_str(&self.setup_hlsl(entry, fold));
                 if entry.early_depth {
                     t.push_str("[earlydepthstencil]\n");
                 }
@@ -380,7 +399,7 @@ impl Emitter<'_> {
                 ));
             }
             _ => {
-                if stage == Stage::Compute {
+                if super::setup::has_groups(stage) {
                     self.group_size(entry, &mut t);
                 }
                 if entry.early_depth {
@@ -424,7 +443,7 @@ impl Emitter<'_> {
     }
 
     /// The parameters of the entry point in the IR.
-    fn inputs(&mut self, f: FuncId, stage: Stage, params: &mut List<Text>) {
+    pub fn inputs(&mut self, f: FuncId, stage: Stage, params: &mut List<Text>) {
         let m = self.m;
         let func = &m.funcs[f];
         if self.lang == Lang::Glsl {
@@ -434,8 +453,18 @@ impl Emitter<'_> {
             return;
         }
         if self.lang == Lang::Hlsl {
-            for (p, v) in func.params.iter().zip(func.body.params().iter()) {
+            for (k, (p, v)) in func
+                .params
+                .iter()
+                .zip(func.body.params().iter())
+                .enumerate()
+            {
                 let name = self.namer.fresh(self.names.get(p.name));
+                if let Some(d) = self.primitive_param(stage, k, p, func.body.values[v], &name) {
+                    params.push(d);
+                    self.frame.values.insert(v, Expr::atom(name));
+                    continue;
+                }
                 let (d, e) = self.parameter(p.mode, func.body.values[v], &name, true);
                 let (before, after) = match &p.io {
                     Some(io) => (interpolation_hlsl(&io.interp), self.semantic(io)),
@@ -452,6 +481,9 @@ impl Emitter<'_> {
         let mut rebuilt: List<(ValueId, Text, List<Expr>)> = List::new();
         for (p, v) in func.params.iter().zip(func.body.params().iter()) {
             let ty = func.body.values[v];
+            if self.is_mesh_part(ty) {
+                continue;
+            }
             if p.mode != Mode::In {
                 self.unsupported(format_args!(
                     "output through a parameter of an entry point in {}",
@@ -509,6 +541,7 @@ impl Emitter<'_> {
                 },
             );
         }
+        self.mesh_metal(func, stage, params);
         for (v, hint, parts) in rebuilt {
             let ty = func.body.values[v];
             let e = self.make(ty, &parts);
@@ -634,7 +667,7 @@ impl Emitter<'_> {
     }
 
     /// What the functions below need. The entry point gets it from the host or declares it.
-    fn hidden_inputs(&mut self, f: FuncId, params: &mut List<Text>) {
+    pub fn hidden_inputs(&mut self, f: FuncId, params: &mut List<Text>) {
         let m = self.m;
         for h in self.hidden.get(&f).cloned().unwrap_or_default() {
             match h {
@@ -763,7 +796,7 @@ impl Emitter<'_> {
         name
     }
     /// The type that the language wants for an output that the source gives in the type `t`.
-    fn output_type(&self, io: &Io, t: Type) -> Type {
+    pub fn output_type(&self, io: &Io, t: Type) -> Type {
         match io.system.and_then(output) {
             Some(b) if !matches!(t, Type::Array { .. }) => b.ty,
             _ => t,
@@ -772,6 +805,7 @@ impl Emitter<'_> {
     /// Finds the structs that can carry the attributes of an entry point themselves.
     pub fn find_returned(&mut self, entries: &[EntryId]) {
         let m = self.m;
+        self.find_meshes(entries);
         for &e in entries {
             let func = &m.funcs[m.entries[e].func];
             let Type::Struct(s) = m.ty(func.result) else {
@@ -1027,30 +1061,38 @@ impl Emitter<'_> {
         }
         io.location.unwrap_or(0)
     }
-    /// Reports a system value that HLSL has no semantic for in the stages that are supported.
+    /// Whether only other stages than that of the function have a system value.
+    fn is_elsewhere(&self, s: System) -> bool {
+        let stages = self.stages();
+        let only = |all: &[Stage]| stages != 0 && all.iter().all(|&a| stages >> a as u32 & 1 == 0);
+        match s {
+            System::GsInstanceId => only(&[Stage::Geometry]),
+            System::OutputControlPointId => only(&[Stage::Hull]),
+            System::TessFactor | System::InsideTessFactor | System::DomainLocation => {
+                only(&[Stage::Hull, Stage::Domain])
+            }
+            System::CullPrimitive => only(&[Stage::Mesh]),
+            _ => false,
+        }
+    }
+    /// Reports a system value that HLSL has no semantic for in this stage.
     fn check_semantic(&mut self, s: System) {
-        let missing = matches!(
-            s,
+        let missing = match s {
             System::VulkanVertexId
-                | System::VulkanInstanceId
-                | System::DrawIndex
-                | System::PointCoord
-                | System::PointSize
-                | System::GsInstanceId
-                | System::OutputControlPointId
-                | System::TessFactor
-                | System::InsideTessFactor
-                | System::DomainLocation
-                | System::CullPrimitive
-                | System::WaveLaneCount
-                | System::WaveLaneIndex
-                | System::QuadLaneIndex
-        );
+            | System::VulkanInstanceId
+            | System::DrawIndex
+            | System::PointCoord
+            | System::PointSize
+            | System::WaveLaneCount
+            | System::WaveLaneIndex
+            | System::QuadLaneIndex => true,
+            _ => self.is_elsewhere(s),
+        };
         if missing {
             self.lacks_system(s);
         }
     }
-    fn semantic(&mut self, io: &Io) -> Text {
+    pub fn semantic(&mut self, io: &Io) -> Text {
         if let Some(s) = io.system {
             self.check_semantic(s);
         }
@@ -1058,7 +1100,10 @@ impl Emitter<'_> {
             Some(s) => s.name(),
             None => self.names.get(io.semantic),
         };
-        if io.index > 0 {
+        if name.is_empty() {
+            // The compiler for HLSL knows best where it needs one.
+            Text::new()
+        } else if io.index > 0 {
             text!(" : {name}{}", io.index)
         } else {
             text!(" : {name}")
@@ -1076,6 +1121,9 @@ impl Emitter<'_> {
             self.unsupported("a global input or output without a semantic");
             return Expr::atom("0");
         };
+        if let Some(e) = self.vertices_glsl(global, io) {
+            return e;
+        }
         let system = io.system.filter(|&s| {
             s != System::Target
                 && !(is_input && self.stage == Some(Stage::Vertex) && s == System::Position)
@@ -1097,7 +1145,7 @@ impl Emitter<'_> {
                     } else {
                         "gl_CullDistance"
                     };
-                    let (first, all) = self.distances(global, s);
+                    let (first, all) = self.distances(global, s, false);
                     if all > MAX_DISTANCES {
                         self.unsupported(format_args!(
                             "more than {MAX_DISTANCES} numbers in {name}"
@@ -1118,8 +1166,13 @@ impl Emitter<'_> {
                         }),
                     };
                 }
+                System::TessFactor => ("gl_TessLevelOuter", Scalar::F32),
+                System::InsideTessFactor => ("gl_TessLevelInner", Scalar::F32),
+                System::PrimitiveId => ("gl_PrimitiveID", Scalar::I32),
                 System::RenderTargetArrayIndex | System::ViewportArrayIndex => {
-                    self.extension("GL_ARB_shader_viewport_layer_array");
+                    if self.stage != Some(Stage::Geometry) {
+                        self.extension("GL_ARB_shader_viewport_layer_array");
+                    }
                     let name = if s == System::RenderTargetArrayIndex {
                         "gl_Layer"
                     } else {
@@ -1149,15 +1202,22 @@ impl Emitter<'_> {
                 }
             };
             return Expr::atom(name).stored(Stored {
-                native: Some(native),
+                native: (!is_factor(s)).then_some(native),
                 ..Stored::default()
             });
         }
         let name = self.namer.fresh(self.names.get(global.name));
         let i = &io.interp;
         let mut words = Text::new();
+        if i.per_patch {
+            words.push_str("patch ");
+        }
+        if i.per_primitive {
+            self.extension("GL_EXT_mesh_shader");
+            words.push_str("perprimitiveEXT ");
+        }
         let between = fragment == is_input;
-        if between {
+        if between && !i.per_patch {
             if i.per_vertex {
                 self.extension("GL_EXT_fragment_shader_barycentric");
                 words.push_str("pervertexEXT ");
@@ -1181,13 +1241,24 @@ impl Emitter<'_> {
             self.location(io)
         };
         let way = if is_input { "in" } else { "out" };
-        let d = self.declare(global.ty, &name, Stored::default());
+        let mut d = self.declare(global.ty, &name, Stored::default());
+        if is_input
+            && !i.per_patch
+            && matches!(self.stage, Some(Stage::Hull | Stage::Domain))
+            && let Some(at) = d.find('[')
+        {
+            // The device decides how long these arrays are.
+            let end = d[at..].find(']').map_or(d.len(), |k| at + k);
+            d = text!("{}{}", &d[..at + 1], &d[end..]);
+        }
         self.decls
             .push_str(&text!("layout(location = {n}) {words}{way} {d};\n\n"));
         Expr::atom(name)
     }
     /// Where the values of an output are in the array that all clip distances share, and how long that array is.
-    fn distances(&self, global: &Global, s: System) -> (u32, u32) {
+    ///
+    /// `each` says that there is such an array for each vertex.
+    pub fn distances(&self, global: &Global, s: System, each: bool) -> (u32, u32) {
         let m = self.m;
         let key = |g: &Global| g.io.map_or(0, |io| io.index);
         let (mut first, mut all) = (0, 0);
@@ -1195,10 +1266,16 @@ impl Emitter<'_> {
             // What another entry point writes is not in this file.
             let ours = m.entries.len() == 1 || self.used.contains(&id);
             let same = g.io.is_some_and(|io| io.system == Some(s));
-            if g.kind != GlobalKind::Output || !same || !ours {
+            if g.kind != global.kind || !same || !ours {
                 continue;
             }
-            let n = match m.ty(g.ty) {
+            let mut t = m.ty(g.ty);
+            if let Type::Array { elem, .. } = t
+                && each
+            {
+                t = m.ty(elem);
+            }
+            let n = match t {
                 Type::Array { len, .. } => len,
                 t => t.width().unwrap_or(1),
             };
@@ -1211,12 +1288,25 @@ impl Emitter<'_> {
     }
     /// The variable of GLSL with a system value.
     pub fn system_glsl(&mut self, s: System) -> Expr {
+        if self.is_elsewhere(s) {
+            self.lacks_system(s);
+            return Expr::atom("0");
+        }
         let (text, native, extension) = match s {
             System::Position => ("gl_FragCoord", Scalar::F32, ""),
             System::IsFrontFace => ("gl_FrontFacing", Scalar::Bool, ""),
             System::SampleIndex => ("gl_SampleID", Scalar::I32, ""),
             System::Coverage => ("gl_SampleMaskIn[0]", Scalar::I32, ""),
+            System::PrimitiveId if self.stage == Some(Stage::Geometry) => {
+                ("gl_PrimitiveIDIn", Scalar::I32, "")
+            }
             System::PrimitiveId => ("gl_PrimitiveID", Scalar::I32, ""),
+            System::GsInstanceId | System::OutputControlPointId => {
+                ("gl_InvocationID", Scalar::I32, "")
+            }
+            System::DomainLocation => ("gl_TessCoord", Scalar::F32, ""),
+            System::TessFactor => ("gl_TessLevelOuter", Scalar::F32, ""),
+            System::InsideTessFactor => ("gl_TessLevelInner", Scalar::F32, ""),
             System::RenderTargetArrayIndex => ("gl_Layer", Scalar::I32, ""),
             System::ViewportArrayIndex => ("gl_ViewportIndex", Scalar::I32, ""),
             System::ViewId => ("gl_ViewIndex", Scalar::I32, "GL_EXT_multiview"),
@@ -1290,7 +1380,8 @@ impl Emitter<'_> {
             _ => Prec::BitAnd,
         };
         Expr::new(text, prec).stored(Stored {
-            native: Some(native),
+            // These are arrays, and their numbers have the type that the source gives them.
+            native: (!is_factor(s)).then_some(native),
             ..Stored::default()
         })
     }
@@ -1316,4 +1407,9 @@ fn all_uses_are_fields(body: &Body<Target>, v: ValueId) -> bool {
     super::plan::all_insts(body).iter().all(|&i| {
         body.insts[i].op == Op::Field || body.args(i).iter().all(|a| a.as_value() != Some(v))
     })
+}
+
+/// Factors of tessellation are arrays, which have no other type to convert to.
+fn is_factor(s: System) -> bool {
+    matches!(s, System::TessFactor | System::InsideTessFactor)
 }

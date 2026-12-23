@@ -58,6 +58,17 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
                 text!("a number of threads is not a specialization constant with 32 bits")
             });
         }
+        v.check(
+            e.setup.patch.is_none_or(|f| f.index() < m.funcs.len()),
+            || text!("the function for patches does not exist"),
+        );
+        let fold = e.setup.patch.and_then(|f| m.funcs.get(f));
+        v.check(
+            e.setup
+                .made
+                .is_none_or(|k| fold.is_some_and(|f| (k as usize) < f.params.len())),
+            || text!("the function for patches lacks a parameter"),
+        );
     }
     v.problems
 }
@@ -914,6 +925,46 @@ impl<P: Expanded> Verifier<'_, P> {
                         Type::Vector(Scalar::U32, 2) | Type::Scalar(Scalar::U64)
                     )
             }
+            Op::EmitVertex => match args {
+                [] => results.is_empty(),
+                [o, v] => {
+                    results.is_empty() && self.outlet(*o, true).is_some_and(|(of, _)| of == *v)
+                }
+                _ => false,
+            },
+            Op::EndStrip => {
+                let stream = |o: &TypeId| self.outlet(*o, true).is_some();
+                args.len() <= 1 && args.iter().all(stream) && results.is_empty()
+            }
+            Op::OutletPtr => {
+                let (_, elem) = self.outlet(*args.first()?, false)?;
+                let to = match self.m.ty(*results.first()?) {
+                    Type::Ptr {
+                        to,
+                        space: Space::Output,
+                    } => to,
+                    _ => return Some(false),
+                };
+                one(2) && self.is_index(args[1]) && Some(to) == elem
+            }
+            Op::OutletSet => {
+                let (_, elem) = self.outlet(*args.first()?, false)?;
+                results.is_empty()
+                    && args.len() == 3
+                    && self.is_index(args[1])
+                    && Some(args[2]) == elem
+            }
+            Op::MeshCounts => results.is_empty() && args == [uint, uint],
+            Op::DispatchMesh => {
+                results.is_empty()
+                    && args.len() == 4
+                    && args[..3] == [uint; 3]
+                    && matches!(ty(self, 3)?, Type::Ptr { .. })
+            }
+            Op::TessFactors => {
+                let float = |t: &TypeId| self.m.ty(*t).scalar() == Some(Scalar::F32);
+                args.len() == 2 && results.len() >= 2 && args.iter().chain(results).all(float)
+            }
             Op::Interlock | Op::DebugBreak => args.is_empty() && results.is_empty(),
             Op::UniformLoad => {
                 one(1) && matches!(ty(self, 0)?, Type::Ptr { to, .. } if to == results[0])
@@ -943,6 +994,19 @@ impl<P: Expanded> Verifier<'_, P> {
                     && matches!(self.m.ty(results[0]), Type::Scalar(Scalar::I32))
             }
         })
+    }
+    /// What an outlet holds, and the type of each part if it is not a stream.
+    fn outlet(&self, t: TypeId, stream: bool) -> Option<(TypeId, Option<TypeId>)> {
+        match self.m.ty(t) {
+            Type::Outlet { of, kind } if kind.is_stream() == stream => {
+                let elem = match self.m.ty(of) {
+                    Type::Array { elem, .. } => Some(elem),
+                    _ => None,
+                };
+                Some((of, elem))
+            }
+            _ => None,
+        }
     }
     fn same(&self, args: &[TypeId], results: &[TypeId], n: usize) -> bool {
         args.len() == n && results.len() == 1 && args.iter().all(|&a| a == results[0])

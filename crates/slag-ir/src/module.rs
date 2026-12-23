@@ -2,6 +2,7 @@
 
 use crate::body::{Body, Phase, Val};
 use crate::note::{Note, NoteId};
+use crate::setup::Setup;
 use crate::types::*;
 use slag_base::{List, Name, Set, Span, Table, id};
 
@@ -273,6 +274,7 @@ pub struct EntryPoint {
     pub early_depth: bool,
     /// Indices of buffers have 64 bits. Without it, only 32 of them count, whatever the type of the index is.
     pub wide_indices: bool,
+    pub setup: Setup,
     /// The parameters in the order of the source, which decides their numbers and the order in reflection.
     /// Empty when nobody asked: then come those of the function, followed by the globals of the entry point.
     pub params: List<EntryParam>,
@@ -397,6 +399,15 @@ impl<P: Expanded> Module<P> {
             Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => Some(elem),
             _ => None,
         }
+    }
+    /// The functions that something outside of the module starts.
+    pub fn roots(&self) -> List<FuncId> {
+        let mut out = List::new();
+        for (_, e) in self.entries.iter() {
+            out.push(e.func);
+            out.extend(e.setup.patch);
+        }
+        out
     }
     /// Whether a value of the type contains something that the host binds.
     pub fn has_resource(&self, t: TypeId) -> bool {

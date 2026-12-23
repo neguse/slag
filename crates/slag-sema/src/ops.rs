@@ -10,7 +10,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::{Op, Scalar, Term, TermId};
-use slag_syntax::{BinaryOp, ExprId, UnaryOp};
+use slag_syntax::{BinaryOp, ExprId, UnaryOp, Word};
 
 /// What is known about the numbers that an element type stands for.
 ///
@@ -616,6 +616,8 @@ impl Fx<'_> {
                     let (name, at) = (text!("{}", self.w.sym_name(s)), self.w.syms[s].span);
                     let why = if self.w.has(s, flag::STATIC) {
                         "is a constant"
+                    } else if self.w.ast_of(s).has(self.w.syms[s].decl, Word::In) {
+                        "is an input of the shader, which can only read it"
                     } else {
                         "is set by the host, and a shader can only read it"
                     };

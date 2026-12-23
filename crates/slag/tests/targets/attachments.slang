@@ -1,7 +1,7 @@
 // targets: spirv glsl hlsl metal
 // What earlier subpasses have written for the pixel, read directly and through functions.
 
-[[vk::input_attachment_index(0)]] SubpassInput<int4> ids;
+[[vk::input_attachment_index(3)]] SubpassInput<int4> ids;
 [[vk::input_attachment_index(2)]] SubpassInput<float> depths;
 [[vk::input_attachment_index(1)]] SubpassInput albedo;
 Texture2D<float4> tints;

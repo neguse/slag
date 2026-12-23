@@ -28,7 +28,7 @@ float2 both_0(float2 more_0, float thread* depths_0)
     return more_0 + float2(*depths_0);
 }
 
-[[fragment]] pixelOutput_0 resolve(pixelInput_0 _S1 [[stage_in]], float4 place_0 [[position]], int4 ids_0 [[color(0)]], float4 albedo_1 [[color(1)]], float depths_1 [[color(2)]], texture2d<float, access::sample> tints_0 [[texture(3)]])
+[[fragment]] pixelOutput_0 resolve(pixelInput_0 _S1 [[stage_in]], float4 place_0 [[position]], int4 ids_0 [[color(3)]], float4 albedo_1 [[color(1)]], float depths_1 [[color(2)]], texture2d<float, access::sample> tints_0 [[texture(3)]])
 {
     int4 ids_1;
     float4 albedo_0;

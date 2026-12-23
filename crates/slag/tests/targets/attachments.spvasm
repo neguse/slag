@@ -37,7 +37,7 @@
                OpDecorate %uv Location 0
                OpDecorate %ids Binding 0
                OpDecorate %ids DescriptorSet 0
-               OpDecorate %ids InputAttachmentIndex 0
+               OpDecorate %ids InputAttachmentIndex 3
                OpDecorate %entryPointParam_resolve Location 0
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3

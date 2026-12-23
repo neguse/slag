@@ -50,6 +50,10 @@ pub fn compact<P: Expanded, Q: Expanded>(m: &Module<P>, order: &[FuncId]) -> Mod
                 Count::Constant(g, at) => Count::Constant(c.global(g), at),
                 t => t,
             }),
+            setup: Setup {
+                patch: e.setup.patch.map(|f| c.callee(f)),
+                ..e.setup
+            },
             params: List::new(),
             note: None,
             ..e.clone()
@@ -161,6 +165,7 @@ impl<P: Expanded, Q: Expanded> Edit<P, Q> for Compactor<'_, P, Q> {
             | Type::StructuredBuffer { elem, .. }
             | Type::ConstantBuffer { elem, .. }
             | Type::ParameterBlock { elem, .. }
+            | Type::Outlet { of: elem, .. }
             | Type::Texture(Texture { elem, .. }) => *elem = self.ty(*elem),
             Type::Struct(s) => {
                 *s = match self.structs[*s] {

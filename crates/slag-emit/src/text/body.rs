@@ -31,6 +31,12 @@ pub struct Frame {
     pub targets: Map<InstId, Exit>,
     /// What `return` has to do with the result.
     pub output: Output,
+    /// What the entry point says about itself, for functions that something outside starts.
+    pub setup: Setup,
+    /// Whether this is the function of a hull shader that runs once for a patch.
+    pub folds: bool,
+    /// The object of Metal that receives a mesh, or how many meshes there should be.
+    pub mesh: Text,
 }
 
 /// How jumps to an instruction are written.
@@ -115,6 +121,9 @@ impl<'a> Emitter<'a> {
                 });
             }
             Op::Interlock | Op::DebugBreak | Op::Abort => self.stage_statement(i),
+            Op::EmitVertex | Op::EndStrip | Op::OutletSet | Op::MeshCounts | Op::DispatchMesh => {
+                self.primitive_statement(i)
+            }
             Op::Var => self.var(i),
             Op::Store => {
                 let [place, value] = [body.args(i)[0], body.args(i)[1]];

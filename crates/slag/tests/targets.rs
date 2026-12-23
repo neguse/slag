@@ -149,6 +149,24 @@ fn accesses_in_the_order_of_primitives() {
 }
 
 #[test]
+fn stages_that_make_vertices() {
+    let (geometry, mesh) = (Stage::Geometry, Stage::Mesh);
+    check("geometry", &[("layers", geometry), ("centers", geometry)]);
+    check(
+        "tessellation",
+        &[("points", Stage::Hull), ("surface", Stage::Domain)],
+    );
+    check(
+        "mesh",
+        &[
+            ("start", Stage::Amplification),
+            ("triangles", mesh),
+            ("border", mesh),
+        ],
+    );
+}
+
+#[test]
 fn groups_of_threads() {
     let stage = Stage::Compute;
     check("groups", &[("small", stage), ("large", stage)]);

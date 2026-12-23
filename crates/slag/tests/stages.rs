@@ -1,0 +1,201 @@
+//! What a user is told about shaders that make vertices.
+
+mod common;
+
+use common::*;
+use slag::base::List;
+use slag::ir::{Lang, Platform, Stage};
+use slag::{CodeTarget, EntryRequest, Target};
+
+/// The numbers and lines of all messages for the entry point `run`.
+fn said(stage: Stage, lang: Lang, source: &str) -> Vec<String> {
+    let mut r = request("m.slang");
+    r.entries.push(EntryRequest {
+        module: 0,
+        name: text("run"),
+        stage: Some(stage),
+        arguments: List::new(),
+    });
+    r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(lang)))]);
+    let answer = session(&[("m.slang", source)]).compile(&r);
+    let line = |page: &str| {
+        let place = page.split("m.slang:").nth(1).unwrap_or("0:");
+        place.split(':').next().unwrap().to_string()
+    };
+    let one = |m: &slag::Message| format!("{} {}", m.code, line(&m.page));
+    answer.messages.iter().map(one).collect()
+}
+
+const MESH: &str = "struct V { float4 place : SV_Position; float2 uv : UV; }
+";
+
+#[test]
+fn a_mesh_says_what_it_makes() {
+    let check = |head: &str, params: &str, expected: &[&str]| {
+        let source = format!("{MESH}{head}\n[numthreads(1, 1, 1)]\nvoid run({params}) {{}}\n");
+        assert_eq!(
+            said(Stage::Mesh, Lang::Spirv, &source),
+            expected,
+            "{source}"
+        );
+    };
+    let topology = "[outputtopology(\"triangle\")]";
+    let (vertices, numbers) = ("out vertices V v[3]", "out indices uint3 n[1]");
+    let both = format!("{vertices}, {numbers}");
+    check(topology, &both, &[]);
+    check("", &both, &["E38047 4"]);
+    check("[outputtopology(\"square\")]", &both, &["E50060 2"]);
+    check(topology, vertices, &["E38048 4"]);
+    check(
+        topology,
+        &format!("out vertices V v, {numbers}"),
+        &["E54002 4"],
+    );
+    check(
+        topology,
+        &format!("out vertices V v[], {numbers}"),
+        &["E54003 4"],
+    );
+    check(
+        topology,
+        &format!("vertices V v[3], {numbers}"),
+        &["E54001 4"],
+    );
+    let twice = format!("out vertices OutputVertices<V, 3> v, {numbers}");
+    check(topology, &twice, &["E54004 4"]);
+}
+
+/// Direct3D has no meshes of points.
+#[test]
+fn points_of_a_mesh_depend_on_the_target() {
+    let source = format!(
+        "{MESH}[outputtopology(\"point\")]
+[numthreads(1, 1, 1)]
+void run(out vertices V v[3], out indices uint n[1]) {{}}"
+    );
+    assert_eq!(said(Stage::Mesh, Lang::Hlsl, &source), ["E50060 2"]);
+    assert_eq!(said(Stage::Mesh, Lang::Metal, &source), [""; 0]);
+}
+
+/// The hardware keeps what a mesh shader has written to itself.
+#[test]
+fn what_a_mesh_has_given_cannot_be_read() {
+    let source = format!(
+        "{MESH}[outputtopology(\"triangle\")]
+[numthreads(1, 1, 1)]
+void run(out vertices V v[3], out indices uint3 n[1])
+{{
+    v[0].uv = 1;
+    v[1].uv = v[0].uv;
+    v[2].uv += 1;
+}}"
+    );
+    let expected = ["E54005 7", "E54005 8"];
+    for lang in [Lang::Spirv, Lang::Hlsl, Lang::Metal, Lang::Glsl] {
+        assert_eq!(said(Stage::Mesh, lang, &source), expected, "{lang:?}");
+    }
+}
+
+/// Metal takes a vertex only as a whole.
+#[test]
+fn metal_takes_no_part_of_a_vertex() {
+    let source = format!(
+        "{MESH}[outputtopology(\"triangle\")]
+[numthreads(1, 1, 1)]
+void run(out vertices V v[3], out indices uint3 n[1])
+{{
+    v[0].uv = 1;
+}}"
+    );
+    assert_eq!(said(Stage::Mesh, Lang::Metal, &source), ["E56104 6"]);
+    assert_eq!(said(Stage::Mesh, Lang::Spirv, &source), [""; 0]);
+}
+
+#[test]
+fn a_geometry_shader_says_where_its_vertices_go() {
+    let check = |head: &str, params: &str, lang: Lang, expected: &[&str]| {
+        let source = format!("{MESH}{head}\nvoid run({params}) {{}}\n");
+        assert_eq!(said(Stage::Geometry, lang, &source), expected, "{source}");
+    };
+    let (most, from) = ("[maxvertexcount(3)]", "triangle V v[3]");
+    let both = format!("{from}, inout TriangleStream<V> s");
+    check(most, &both, Lang::Spirv, &[]);
+    check("", &both, Lang::Spirv, &["E38046 3"]);
+    check(most, from, Lang::Spirv, &["E38045 3"]);
+    check(most, &both, Lang::Metal, &["E36107 3"]);
+}
+
+#[test]
+fn streams_belong_to_the_geometry_stage() {
+    let source = format!("{MESH}float4 run(inout PointStream<V> s) : SV_Target {{ return 0; }}");
+    assert_eq!(said(Stage::Fragment, Lang::Spirv, &source), ["E38050 2"]);
+}
+
+#[test]
+fn a_patch_says_how_it_is_divided() {
+    let check = |domain: &str, way: &str, order: &str, factors: u32, expected: &[&str]| {
+        let source = format!(
+            "{MESH}struct F {{ float e[{factors}] : SV_TessFactor; float i : SV_InsideTessFactor; }}
+F divide() {{ F f = {{}}; return f; }}
+[domain(\"{domain}\")]
+[partitioning(\"{way}\")]
+[outputtopology(\"{order}\")]
+[outputcontrolpoints(3)]
+[patchconstantfunc(\"divide\")]
+V run(InputPatch<V, 3> v, uint i : SV_OutputControlPointID) {{ return v[i]; }}"
+        );
+        assert_eq!(
+            said(Stage::Hull, Lang::Spirv, &source),
+            expected,
+            "{source}"
+        );
+    };
+    check("tri", "integer", "triangle_cw", 3, &[]);
+    check("cube", "integer", "triangle_cw", 3, &["E55212 4"]);
+    check("tri", "half", "triangle_cw", 3, &["E57003 5"]);
+    check("tri", "integer", "square", 3, &["E50061 6"]);
+    check("tri", "integer", "triangle_cw", 5, &["E30024 9"]);
+}
+
+#[test]
+fn a_hull_shader_names_a_function_that_exists() {
+    let source = format!(
+        "{MESH}[domain(\"tri\")] [partitioning(\"integer\")] [outputtopology(\"line\")] [outputcontrolpoints(3)]
+[patchconstantfunc(\"nowhere\")]
+V run(InputPatch<V, 3> v, uint i : SV_OutputControlPointID) {{ return v[i]; }}"
+    );
+    assert_eq!(said(Stage::Hull, Lang::Hlsl, &source), ["E31003 3"]);
+}
+
+/// In Metal an attachment is a parameter and a result of the same shader, and both have one type.
+#[test]
+fn metal_has_one_type_for_an_attachment() {
+    let source = "[[vk::input_attachment_index(0)]] SubpassInput<int4> old;
+float4 run() : SV_Target { return old.SubpassLoad(); }";
+    assert_eq!(said(Stage::Fragment, Lang::Metal, source), ["E55214 2"]);
+    assert_eq!(said(Stage::Fragment, Lang::Spirv, source), [""; 0]);
+}
+
+/// Variables with `in` and `out` outside of functions are parameters of the entry points that use them.
+#[test]
+fn variables_can_be_inputs_and_outputs() {
+    let source = "in float2 uv : UV;
+out float4 color : SV_Target;
+float2 twice() { return uv * 2; }
+void run() { color = twice().xyxy; }";
+    let mut r = request("m.slang");
+    r.entries.push(EntryRequest {
+        module: 0,
+        name: text("run"),
+        stage: Some(Stage::Fragment),
+        arguments: List::new(),
+    });
+    r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(Lang::Glsl)))]);
+    let answer = session(&[("m.slang", source)]).compile(&r);
+    let slag::Code::Text(code) = &answer.outputs[0].code[0] else {
+        panic!("{}", pages(&answer))
+    };
+    assert!(code.contains("layout(location = 0) in vec2 uv_"), "{code}");
+    assert!(code.contains("layout(location = 0) out vec4 "), "{code}");
+    assert!(!code.contains("uniform"), "{code}");
+}

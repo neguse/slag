@@ -1345,7 +1345,7 @@ impl Emitter<'_> {
         self.texel_place(t, c, ty, None)
     }
 
-    fn stages(&self) -> u32 {
+    pub fn stages(&self) -> u32 {
         self.frame
             .func
             .and_then(|f| self.stages.get(&f).copied())

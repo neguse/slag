@@ -271,8 +271,8 @@ fn what_cannot_be_written_is_an_error() {
             "comparing and exchanging floats in one instruction in SPIR-V",
         ),
         (
-            "fn main() -> void { return } entry geometry \"main\" main".to_string(),
-            "geometry shaders in SPIR-V",
+            "fn main() -> void { return } entry raygeneration \"main\" main".to_string(),
+            "raygeneration shaders in SPIR-V",
         ),
         (
             "output @far: float[1000000000] in output sys(SV_ClipDistance 0)

@@ -7,6 +7,7 @@ use crate::module::*;
 use crate::note::*;
 use crate::op::*;
 use crate::print::NAMELESS;
+use crate::setup::*;
 use crate::types::*;
 use slag_base::{Id, List, Loc, Map, Name, Names, Span, Table, Text, text};
 
@@ -470,6 +471,8 @@ impl<P: Expanded> Parser<'_, P> {
                 "centroid" => io.interp.centroid = true,
                 "sample" => io.interp.sample = true,
                 "pervertex" => io.interp.per_vertex = true,
+                "perpatch" => io.interp.per_patch = true,
+                "perprimitive" => io.interp.per_primitive = true,
                 _ => return self.fail("an interpolation mode"),
             }
         }
@@ -594,6 +597,17 @@ impl<P: Expanded> Parser<'_, P> {
                 } else {
                     Type::ConstantBuffer { elem, rules }
                 })
+            }
+            "outlet" => {
+                self.expect('<')?;
+                let w = self.word()?;
+                let Some(kind) = Outlet::from_name(&w) else {
+                    return self.fail("what an outlet is for");
+                };
+                self.expect(',')?;
+                let of = self.ty()?;
+                self.expect('>')?;
+                self.m.types.add(Type::Outlet { of, kind })
             }
             "rayquery" => {
                 self.expect('<')?;
@@ -1078,6 +1092,10 @@ impl<P: Expanded> Parser<'_, P> {
         }
         let early_depth = self.eat_word("early_depth");
         let wide_indices = self.eat_word("wide_indices");
+        let setup = match self.eat_word("setup") {
+            true => self.setup()?,
+            false => Setup::default(),
+        };
         let mut params = List::new();
         if self.eat_word("params") {
             self.expect('(')?;
@@ -1098,6 +1116,7 @@ impl<P: Expanded> Parser<'_, P> {
             threads,
             early_depth,
             wide_indices,
+            setup,
             params,
             note,
         });
@@ -1111,6 +1130,57 @@ impl<P: Expanded> Parser<'_, P> {
             Some(&g) => Ok(g),
             None => Err(text!("unknown global @{g}")),
         }
+    }
+    fn setup(&mut self) -> R<Setup> {
+        self.expect('(')?;
+        let mut s = Setup::default();
+        while !self.eat(')') {
+            let what = self.word()?;
+            match &*what {
+                "vertices" => s.vertices = self.num()?,
+                "primitives" => s.primitives = self.num()?,
+                "instances" => s.instances = self.num()?,
+                "made" => s.made = Some(self.num()?),
+                "patch" => {
+                    let f = self.word()?;
+                    match self.funcs.get(&f) {
+                        Some(&f) => s.patch = Some(f),
+                        None => return Err(text!("unknown function {f}")),
+                    }
+                }
+                _ => {
+                    let w = self.word()?;
+                    let known = match &*what {
+                        "takes" => {
+                            s.takes = Primitive::from_name(&w);
+                            s.takes.is_some()
+                        }
+                        "gives" => {
+                            s.gives = Primitive::from_name(&w);
+                            s.gives.is_some()
+                        }
+                        "domain" => {
+                            s.domain = Domain::from_name(&w);
+                            s.domain.is_some()
+                        }
+                        "partitioning" => {
+                            s.partitioning = Partitioning::from_name(&w);
+                            s.partitioning.is_some()
+                        }
+                        "max_factor" => {
+                            s.max_factor = w.parse().ok();
+                            s.max_factor.is_some()
+                        }
+                        _ => false,
+                    };
+                    if !known {
+                        return Err(text!("unknown setup '{what} {w}'"));
+                    }
+                }
+            }
+            self.eat(',');
+        }
+        Ok(s)
     }
 }
 
@@ -1233,6 +1303,7 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
         Op::SystemValue => System::from_name(first?)? as u32,
         Op::Attribute => crate::Attribute::from_name(first?)? as u32,
         Op::Clock => Scope::from_name(first?)? as u32,
+        Op::TessFactors => crate::TessFactors::from_name(first?)? as u32,
         Op::Interlock => match first? {
             "begin" => 0,
             "end" => 1,

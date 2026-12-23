@@ -18,6 +18,7 @@ mod functions;
 mod known;
 mod packs;
 mod pointers;
+mod setup;
 mod sites;
 mod size;
 mod types;
@@ -122,6 +123,7 @@ pub struct Expansion {
     /// How many generic functions called each other with new arguments to get to a function.
     depths: Map<FuncId, u32>,
     starts: List<Start>,
+    exchanged: List<entry::Exchanged>,
     entries_done: usize,
     /// The stage of the entry points from which functions are reached now.
     stage: Option<Stage>,
@@ -169,6 +171,7 @@ impl Expansion {
             waiting: List::new(),
             depths: Map::new(),
             starts: List::new(),
+            exchanged: List::new(),
             entries_done: 0,
             stage: None,
             current: None,

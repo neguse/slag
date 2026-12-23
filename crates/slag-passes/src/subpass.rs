@@ -3,6 +3,7 @@
 //! What an earlier pass has written arrives as a parameter of the entry point.
 //! A `static` variable carries it to the functions that read it.
 
+use crate::entry::type_name;
 use crate::facts::split;
 use slag_base::{Diag, Diags, List, Map, Names, Set, text};
 use slag_ir::*;
@@ -113,6 +114,7 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
         if !done.contains(&f) {
             done.push(f);
             take_inputs(m, f, &vars);
+            check_outputs(m, f, names, diags);
         }
     }
 }
@@ -181,6 +183,38 @@ fn take_inputs(m: &mut Module<Mono>, f: FuncId, vars: &Map<GlobalId, GlobalId>) 
     };
     c.region_insts(old.root, &mut same);
     m.funcs[f].body = c.out.finish();
+}
+
+/// An attachment has one type in a shader of Metal, whether it is read or written.
+fn check_outputs(m: &Module<Mono>, f: FuncId, names: &Names, diags: &mut Diags) {
+    let f = &m.funcs[f];
+    let target = |io: &Option<Io>| io.filter(|io| io.system == Some(System::Target));
+    let outputs: List<(u32, TypeId)> = match (m.types.get(f.result), target(&f.result_io)) {
+        (_, Some(io)) => [(io.index, f.result)].into_iter().collect(),
+        (Type::Struct(s), None) => {
+            let fields = m.structs[s].fields.iter();
+            let fields = fields.filter_map(|p| target(&p.io).map(|io| (io.index, p.ty)));
+            fields.collect()
+        }
+        _ => List::new(),
+    };
+    for (p, v) in f.params.iter().zip(f.body.params().iter()) {
+        let Some(io) = target(&p.io) else { continue };
+        let read = f.body.values[v];
+        let same = outputs.iter().find(|(n, _)| *n == io.index);
+        if let Some(&(n, written)) = same.filter(|(_, t)| *t != read) {
+            let [read, written] = [read, written].map(|t| type_name(m.types.get(t)));
+            let name = names.get(p.name);
+            diags.push(
+                Diag::error(
+                    55214,
+                    f.span,
+                    text!("the subpass input '{name}' reads attachment {n} as `{read}`, and the shader writes it as `{written}`, but metal has one type for both"),
+                )
+                .help(text!("declare the output as `{read}`, or read another attachment")),
+            );
+        }
+    }
 }
 
 /// Reads variables instead of subpass inputs.

@@ -69,10 +69,12 @@ impl Emitter<'_> {
                 c.reverse();
                 c
             };
-            let first = m.entries[e].func;
-            if state[first] == State::New {
-                state[first] = State::Open;
-                open.push((first, calls(first)));
+            let entry = &m.entries[e];
+            for first in [Some(entry.func), entry.setup.patch].into_iter().flatten() {
+                if state[first] == State::New {
+                    state[first] = State::Open;
+                    open.push((first, calls(first)));
+                }
             }
             while let Some((f, rest)) = open.last_mut() {
                 match rest.pop() {
@@ -442,6 +444,10 @@ impl Emitter<'_> {
         let line = match (global.kind, self.lang) {
             (GlobalKind::Shared, Lang::Wgsl) => text!("var<workgroup> {d};"),
             (GlobalKind::Shared, Lang::Hlsl) => text!("groupshared {d};"),
+            (GlobalKind::Shared, _) if global.space == Space::Payload => {
+                self.extension("GL_EXT_mesh_shader");
+                text!("taskPayloadSharedEXT {d};")
+            }
             (GlobalKind::Shared, _) => text!("shared {d};"),
             (GlobalKind::Specialization(n), Lang::Metal) => {
                 // MSL gives such a constant no value of its own. A second one chooses between the two.

@@ -29,7 +29,7 @@ pub fn callees_first<P: Expanded>(
     let roots: List<FuncId> = if m.entries.is_empty() {
         m.funcs.ids().collect()
     } else {
-        m.entries.iter().map(|(_, e)| e.func).collect()
+        m.roots()
     };
     for root in roots {
         // Each open function with the position in its instructions, which are searched in the order of the text.

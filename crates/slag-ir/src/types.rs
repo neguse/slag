@@ -5,6 +5,7 @@
 
 use crate::note::NoteId;
 use crate::op::Op;
+use crate::setup::Outlet;
 use slag_base::float::{BFLOAT16, E4M3, E5M2, F16};
 use slag_base::{Id, List, Name, Set, Span, Table, id};
 
@@ -188,10 +189,12 @@ pub enum Space {
     Handle,
     /// Memory behind a 64-bit address, reached through `Ptr<T>`.
     Device,
+    /// What an amplification shader gives to all mesh shaders that it starts. Only target IR has it.
+    Payload,
 }
 
 impl Space {
-    pub const ALL: [Space; 10] = [
+    pub const ALL: [Space; 11] = [
         Space::Local,
         Space::Private,
         Space::Shared,
@@ -202,6 +205,7 @@ impl Space {
         Space::Output,
         Space::Handle,
         Space::Device,
+        Space::Payload,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -215,6 +219,7 @@ impl Space {
             Space::Output => "output",
             Space::Handle => "handle",
             Space::Device => "device",
+            Space::Payload => "payload",
         }
     }
 }
@@ -508,6 +513,12 @@ pub enum Type {
     RayQuery {
         flags: u32,
     },
+    /// Where a stage gives vertices or primitives. `of` is one vertex, or the array of all that a mesh has.
+    /// It is a parameter that names the place and has no data.
+    Outlet {
+        of: TypeId,
+        kind: Outlet,
+    },
     String,
 }
 
@@ -565,6 +576,10 @@ pub struct Interp {
     pub centroid: bool,
     pub sample: bool,
     pub per_vertex: bool,
+    /// Exists once for all vertices of a patch.
+    pub per_patch: bool,
+    /// Exists once for each primitive of a mesh.
+    pub per_primitive: bool,
 }
 
 macro_rules! system_values {
@@ -625,6 +640,10 @@ system_values! {
     WaveLaneCount "SV_WaveLaneCount",
     WaveLaneIndex "SV_WaveLaneIndex",
     QuadLaneIndex "SV_QuadLaneIndex",
+    /// The numbers of the vertices that make a primitive of a mesh. No semantic names this one and the next, but other words do.
+    PrimitiveIndices "primitive_indices",
+    /// What an amplification shader gives to the mesh shaders that it starts.
+    MeshPayload "mesh_payload",
     /// The groups that the host runs. No semantic names this one and the next, only an instruction asks for them.
     GroupCount "group_count",
     /// The threads in a group in each direction.
@@ -634,7 +653,8 @@ system_values! {
 impl System {
     /// Finds the system value that a semantic of the source names.
     pub fn from_semantic(s: &str) -> Option<System> {
-        System::from_name(s).filter(|s| !matches!(s, System::GroupCount | System::GroupSize))
+        // The others have no name in the source, and all semantics of the hardware start like this.
+        System::from_name(s).filter(|s| s.name().starts_with("SV_"))
     }
     /// Finds a system value. Semantics do not distinguish upper and lower case.
     pub fn from_name(s: &str) -> Option<System> {

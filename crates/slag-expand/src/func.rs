@@ -439,10 +439,11 @@ impl Replace<'_> {
                 }
                 self.address(c, id, i.op, i.data, &args, space);
             }
-            Op::ConstPtr | Op::BufPtr | Op::BytePtr => {
+            Op::ConstPtr | Op::BufPtr | Op::BytePtr | Op::OutletPtr => {
                 let args = c.vals(src.args(id), self);
                 let space = match i.op {
                     Op::ConstPtr => Space::Uniform,
+                    Op::OutletPtr => Space::Output,
                     _ => Space::Storage,
                 };
                 self.address(c, id, i.op, i.data, &args, space);

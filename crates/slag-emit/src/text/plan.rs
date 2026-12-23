@@ -319,6 +319,7 @@ impl Emitter<'_> {
         match body.insts[i].op {
             Op::FieldPtr
             | Op::ElemPtr
+            | Op::OutletPtr
             | Op::ConstPtr
             | Op::BufPtr
             | Op::BytePtr

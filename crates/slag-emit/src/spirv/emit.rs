@@ -342,6 +342,27 @@ impl<'a> Emitter<'a> {
             Stage::Vertex => execution_model::Vertex,
             Stage::Fragment => execution_model::Fragment,
             Stage::Compute => execution_model::GLCompute,
+            Stage::Hull => {
+                self.capability(capability::Tessellation);
+                execution_model::TessellationControl
+            }
+            Stage::Domain => {
+                self.capability(capability::Tessellation);
+                execution_model::TessellationEvaluation
+            }
+            Stage::Geometry => {
+                self.capability(capability::Geometry);
+                execution_model::Geometry
+            }
+            Stage::Mesh | Stage::Amplification => {
+                // The extension needs this version.
+                self.need((1, 4), "a mesh shader");
+                self.capability(capability::MeshShadingEXT);
+                match stage {
+                    Stage::Mesh => execution_model::MeshEXT,
+                    _ => execution_model::TaskEXT,
+                }
+            }
             _ => return None,
         })
     }
@@ -420,7 +441,9 @@ impl<'a> Emitter<'a> {
                 self.mode(func, PixelInterlockOrderedEXT, &[]);
             }
         }
-        if e.stage == Stage::Compute {
+        self.setup(e.stage, &e.setup, func);
+        let groups = [Stage::Compute, Stage::Mesh, Stage::Amplification];
+        if groups.contains(&e.stage) {
             self.group_size(func, e.threads);
         }
         if e.wide_indices {
@@ -455,6 +478,56 @@ impl<'a> Emitter<'a> {
         }
         self.capability(capability::ComputeDerivativeGroupLinearKHR);
         self.mode(func, DerivativeGroupLinearKHR, &[]);
+    }
+    /// The modes of stages that make vertices.
+    fn setup(&mut self, stage: Stage, s: &Setup, func: u32) {
+        use execution_mode::*;
+        let takes = s.takes.map(|p| match p {
+            Primitive::Point => InputPoints,
+            Primitive::Line => InputLines,
+            Primitive::LineAdj => InputLinesAdjacency,
+            Primitive::TriangleAdj => InputTrianglesAdjacency,
+            _ => Triangles,
+        });
+        let domain = s.domain.map(|d| match d {
+            Domain::Triangle => Triangles,
+            Domain::Quad => Quads,
+            Domain::Isoline => Isolines,
+        });
+        let spacing = s.partitioning.map(|p| match p {
+            Partitioning::FractionalEven => SpacingFractionalEven,
+            Partitioning::FractionalOdd => SpacingFractionalOdd,
+            // Vulkan does not round to powers of two, and the nearest that it has are whole numbers.
+            Partitioning::Integer | Partitioning::Pow2 => SpacingEqual,
+        });
+        let gives = s.gives.map(|p| match (stage, p) {
+            (Stage::Geometry, Primitive::Point) | (Stage::Mesh, Primitive::Point) => OutputPoints,
+            (Stage::Geometry, Primitive::Line) => OutputLineStrip,
+            (Stage::Geometry, _) => OutputTriangleStrip,
+            (Stage::Mesh, Primitive::Line) => OutputLinesEXT,
+            (Stage::Mesh, _) => OutputTrianglesEXT,
+            (_, Primitive::Point) => PointMode,
+            (_, Primitive::TriangleCcw) => VertexOrderCcw,
+            _ => VertexOrderCw,
+        });
+        // Lines have no order of their vertices.
+        let gives = gives.filter(|_| s.domain.is_none() || s.gives != Some(Primitive::Line));
+        for mode in [takes, domain, spacing].into_iter().flatten() {
+            self.mode(func, mode, &[]);
+        }
+        let counts = [
+            (OutputVertices, s.vertices),
+            (OutputPrimitivesEXT, s.primitives),
+            (Invocations, s.instances),
+        ];
+        for (mode, n) in counts {
+            if n != 0 {
+                self.mode(func, mode, &[n]);
+            }
+        }
+        if let Some(mode) = gives {
+            self.mode(func, mode, &[]);
+        }
     }
     /// The values for the hardware that the functions write.
     fn outputs(&self, reached: &[FuncId]) -> List<System> {
@@ -513,6 +586,9 @@ impl<'a> Emitter<'a> {
         let slot = match g.kind {
             GlobalKind::Param | GlobalKind::Heap => self.param(id),
             GlobalKind::Static => self.variable(g, storage_class::Private),
+            GlobalKind::Shared if g.space == Space::Payload => {
+                self.variable(g, storage_class::TaskPayloadWorkgroupEXT)
+            }
             GlobalKind::Shared => self.variable(g, storage_class::Workgroup),
             GlobalKind::Const => match g.init {
                 Some(c) => Slot::Constant(self.constant(c)),

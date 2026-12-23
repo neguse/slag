@@ -18,6 +18,7 @@ use crate::body::*;
 use crate::module::*;
 use crate::note::*;
 use crate::op::*;
+use crate::setup::*;
 use crate::types::*;
 use core::fmt::{self, Display, Write};
 use slag_base::{Id, List, Map, Name, Names, Table, Text, text};
@@ -150,6 +151,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 text!("block<{}, {}>", list(elem), rules.name())
             }
             Type::AccelerationStructure => text!("accel"),
+            Type::Outlet { of, kind } => text!("outlet<{}, {}>", kind.name(), self.type_text(of)),
             Type::RayQuery { flags } => text!("rayquery<{flags}>"),
             Type::String => text!("string"),
         }
@@ -284,6 +286,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             if e.wide_indices {
                 self.put(" wide_indices");
             }
+            self.setup(&e.setup);
             if !e.params.is_empty() {
                 self.put(" params(");
                 for (i, p) in e.params.iter().enumerate() {
@@ -305,6 +308,41 @@ impl<'a, P: Expanded> Printer<'a, P> {
             let h = self.names.get(*h);
             self.put(format_args!("hashed {h:?}\n"));
         }
+    }
+    fn setup(&mut self, s: &Setup) {
+        if *s == Setup::default() {
+            return;
+        }
+        let mut parts: List<Text> = List::new();
+        let words = [
+            ("takes", s.takes.map(Primitive::name)),
+            ("gives", s.gives.map(Primitive::name)),
+            ("domain", s.domain.map(Domain::name)),
+            ("partitioning", s.partitioning.map(Partitioning::name)),
+        ];
+        for (what, w) in words {
+            parts.extend(w.map(|w| text!("{what} {w}")));
+        }
+        let numbers = [
+            ("vertices", s.vertices),
+            ("primitives", s.primitives),
+            ("instances", s.instances),
+        ];
+        for (what, n) in numbers.into_iter().filter(|(_, n)| *n != 0) {
+            parts.push(text!("{what} {n}"));
+        }
+        parts.extend(s.max_factor.map(|x| text!("max_factor {x:?}")));
+        parts.extend(
+            s.patch
+                .map(|f| text!("patch {}", self.func_names[f.index()])),
+        );
+        parts.extend(s.made.map(|k| text!("made {k}")));
+        self.put(" setup(");
+        for (i, p) in parts.iter().enumerate() {
+            self.put(if i == 0 { "" } else { ", " });
+            self.put(p);
+        }
+        self.put(")");
     }
     fn note(&mut self, id: Option<NoteId>) {
         let Some(id) = id else { return };
@@ -406,6 +444,8 @@ impl<'a, P: Expanded> Printer<'a, P> {
             (i.centroid, "centroid"),
             (i.sample, "sample"),
             (i.per_vertex, "pervertex"),
+            (i.per_patch, "perpatch"),
+            (i.per_primitive, "perprimitive"),
         ];
         for (_, f) in flags.iter().filter(|(on, _)| *on) {
             self.put(format_args!(" {f}"));
@@ -698,6 +738,7 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
         Op::Pack | Op::Unpack => w.add(true, Packing::from_bits(d).name()),
         Op::Attribute => w.add(true, crate::Attribute::from_bits(d).name()),
         Op::Clock => w.add(true, Scope::from_bits(d).name()),
+        Op::TessFactors => w.add(true, crate::TessFactors::from_bits(d).name()),
         Op::Interlock => w.add(true, if d == 0 { "begin" } else { "end" }),
         Op::SystemValue => w.add(true, System::ALL.get(d as usize).map_or("?", |s| s.name())),
         _ if d != 0 => w.add(true, &text!("{}", d as i32)),

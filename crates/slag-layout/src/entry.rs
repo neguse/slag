@@ -47,10 +47,15 @@ fn is_private(class: Class) -> bool {
 }
 
 /// The type of a parameter as the source has it. Here a parameter with `out` is a pointer.
+/// Where a stage puts vertices or primitives, it is the type of what is put there.
 pub fn varying_type<P: Expanded>(module: &Module<P>, func: &Func<P>, i: usize) -> TypeId {
     let ty = func.body.values[func.body.params().at(i)];
-    match module.types.get(ty) {
+    let ty = match module.types.get(ty) {
         Type::Ptr { to, .. } if func.params[i].mode != Mode::In => to,
+        _ => ty,
+    };
+    match module.types.get(ty) {
+        Type::Outlet { of, .. } => of,
         _ => ty,
     }
 }
@@ -163,7 +168,15 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
         }
     }
     let mut total = List::new();
-    for v in fields.vars.iter_mut() {
+    // The hull shader gives the control points their places before those of what the patch has once.
+    // The domain shader has to agree, whatever the order of its parameters.
+    let of_patch = |v: &VarLayout| {
+        entry.stage == Stage::Domain && types[v.layout].origin == Origin::OutputPatch
+    };
+    let mut order: List<usize> = (0..fields.vars.len()).collect();
+    order.sort_by_key(|&k| !of_patch(&fields.vars[k]));
+    for k in order {
+        let v = &mut fields.vars[k];
         for u in types[v.layout]
             .uses
             .iter()

@@ -649,6 +649,20 @@ impl<'a> Body<'_, 'a> {
                 ];
                 self.stmt(ops[(i.data != 0) as usize], &[]);
             }
+            Op::EmitVertex => self.stmt(op::EmitVertex, &[]),
+            Op::EndStrip => self.stmt(op::EndPrimitive, &[]),
+            Op::MeshCounts => {
+                let counts = [self.id(args[0]), self.id(args[1])];
+                self.stmt(op::SetMeshOutputsEXT, &counts);
+            }
+            Op::DispatchMesh => {
+                let mut words: List<u32> = args[..3].iter().map(|a| self.id(*a)).collect();
+                let payload = self.place(args[3]);
+                words.push(self.pointer(&payload));
+                self.stmt(op::EmitMeshTasksEXT, &words);
+                // It ends the block like a jump.
+                self.block = 0;
+            }
             Op::DebugBreak => self.debug_break(),
             Op::Abort => self.abort(args),
             Op::UniformLoad | Op::TargetSamples | Op::SamplePosition => {

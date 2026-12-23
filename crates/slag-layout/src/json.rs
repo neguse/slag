@@ -789,6 +789,7 @@ impl Writer<'_> {
             Type::ParameterBlock { .. } => "ParameterBlock",
             Type::AccelerationStructure => "RaytracingAccelerationStructure",
             Type::RayQuery { .. } => "RayQuery",
+            Type::Outlet { kind, .. } => kind.name(),
             Type::String => "String",
         };
         write!(self, "{}", Quoted(name))
@@ -959,7 +960,7 @@ impl Writer<'_> {
                 self.write_str("\"elementType\": ")?;
                 self.bare(elem, Origin::Same)
             }
-            Type::RayQuery { .. } | Type::String => self.kind("None"),
+            Type::RayQuery { .. } | Type::Outlet { .. } | Type::String => self.kind("None"),
         }
     }
 }

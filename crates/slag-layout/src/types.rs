@@ -387,7 +387,7 @@ impl<P: Expanded> Builder<'_, P> {
             b.leaf(ty, origin, set, first, second)
         };
         match self.module.types.get(ty) {
-            Type::Void | Type::String | Type::RayQuery { .. } => {
+            Type::Void | Type::String | Type::RayQuery { .. } | Type::Outlet { .. } => {
                 self.leaf(ty, origin, set, Info::NONE, None)
             }
             Type::Scalar(s) => {

@@ -1,4 +1,4 @@
-[[vk::input_attachment_index(0)]]
+[[vk::input_attachment_index(3)]]
 SubpassInput<int4> ids_0 : register(t0);
 
 [[vk::input_attachment_index(2)]]

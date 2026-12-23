@@ -1,0 +1,95 @@
+//! What the stages around tessellation, geometry and meshes say about themselves beyond a function.
+
+use crate::module::FuncId;
+use crate::op::names;
+
+names! {
+    /// What some vertices make together.
+    Primitive {
+        Point "point",
+        Line "line",
+        /// A line with the vertices before and after it.
+        LineAdj "lineadj",
+        Triangle "triangle",
+        /// A triangle with the outer vertices of its three neighbours.
+        TriangleAdj "triangleadj",
+        /// Tessellation makes triangles that are seen from the front in one of two directions.
+        TriangleCw "triangle_cw",
+        TriangleCcw "triangle_ccw",
+    }
+}
+
+names! {
+    /// What tessellation divides.
+    Domain {
+        Triangle "tri",
+        Quad "quad",
+        Isoline "isoline",
+    }
+}
+
+names! {
+    /// How tessellation rounds the number of parts.
+    Partitioning {
+        Integer "integer",
+        Pow2 "pow2",
+        FractionalEven "fractional_even",
+        FractionalOdd "fractional_odd",
+    }
+}
+
+names! {
+    /// What a stage gives piece by piece while it runs.
+    Outlet {
+        /// Vertices one after the other, which make points, or strips of lines or triangles.
+        Points "points",
+        Lines "lines",
+        Triangles "triangles",
+        /// The vertices, the numbers of vertices and the primitives of a mesh, in any order.
+        Vertices "vertices",
+        Indices "indices",
+        Primitives "primitives",
+    }
+}
+
+impl Primitive {
+    pub fn vertices(self) -> u32 {
+        match self {
+            Primitive::Point => 1,
+            Primitive::Line => 2,
+            Primitive::LineAdj => 4,
+            Primitive::Triangle | Primitive::TriangleCw | Primitive::TriangleCcw => 3,
+            Primitive::TriangleAdj => 6,
+        }
+    }
+}
+
+impl Outlet {
+    /// Whether the vertices come one after the other. Otherwise the shader chooses their order by numbers.
+    pub fn is_stream(self) -> bool {
+        matches!(self, Outlet::Points | Outlet::Lines | Outlet::Triangles)
+    }
+}
+
+/// What an entry point says about itself in attributes. Zero and `None` stand for what is missing.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Setup {
+    /// What a geometry shader receives.
+    pub takes: Option<Primitive>,
+    /// What the vertices make that the stage gives.
+    pub gives: Option<Primitive>,
+    /// The vertices that the stage gives at most. A hull shader gives exactly so many control points.
+    pub vertices: u32,
+    /// The primitives that a mesh has at most.
+    pub primitives: u32,
+    /// How often a geometry shader runs for each primitive.
+    pub instances: u32,
+    pub domain: Option<Domain>,
+    pub partitioning: Option<Partitioning>,
+    /// No edge is divided into more parts.
+    pub max_factor: Option<f32>,
+    /// The function of a hull shader that runs once for a patch.
+    pub patch: Option<FuncId>,
+    /// Which parameter of `patch` receives the control points that the shader has made. The other arrays are those that it received itself.
+    pub made: Option<u32>,
+}

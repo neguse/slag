@@ -606,6 +606,7 @@ impl Gen<'_> {
             threads: [Count::Known(1); 3],
             early_depth: false,
             wide_indices: false,
+            setup: Setup::default(),
             params: Default::default(),
             note: None,
         });

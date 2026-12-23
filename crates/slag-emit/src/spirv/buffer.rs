@@ -491,8 +491,12 @@ impl Body<'_, '_> {
                 order |= bit | AcquireRelease | self.e.barrier_order();
             }
         }
+        let stages = self.e.funcs[self.f].stages;
         let memory = self.e.uint(if b.device {
             scope::Device
+        } else if stages >> Stage::Hull as u32 & 1 != 0 {
+            // Threads of a patch share no memory, and Vulkan does not let them name any.
+            scope::Invocation
         } else {
             scope::Workgroup
         });

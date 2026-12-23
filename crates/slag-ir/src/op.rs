@@ -387,6 +387,20 @@ ops! {
     Clock "clock" Writes;
     /// The start (`data` 0) and the end (1) of the code that threads of the same pixel run one after the other.
     Interlock "interlock" Writes;
+    /// The stage gives a vertex: `[outlet, value]`. Where outputs are globals, the program has stored them before, and there are no operands.
+    EmitVertex "emit_vertex" Writes;
+    /// The next vertex starts a new strip: `[outlet]`, or nothing where outputs are globals.
+    EndStrip "end_strip" Writes;
+    /// `[outlet, index] -> address` of a vertex or a primitive of a mesh.
+    OutletPtr "outlet_ptr" Pure;
+    /// `[outlet, index, value]` gives a vertex or primitive of a mesh as a whole, where it has no address.
+    OutletSet "outlet_set" Writes;
+    /// `[vertices, primitives]` that the mesh has.
+    MeshCounts "mesh_counts" Writes;
+    /// `[x, y, z, address of the payload]` starts groups of mesh shaders and ends the program.
+    DispatchMesh "dispatch_mesh" Writes;
+    /// Rounds the factors of tessellation as the hardware does. `data` is a [`TessFactors`].
+    TessFactors "tess_factors" Pure;
     /// `[address] -> value` that all threads of a group get at the same time. It waits for them like a barrier.
     UniformLoad "uniform_load" Cross;
 
@@ -560,6 +574,25 @@ macro_rules! names {
             }
         }
     };
+}
+
+pub(crate) use names;
+
+names! {
+    /// The functions of HLSL that round the factors of tessellation, by their names.
+    TessFactors {
+        QuadAverage "ProcessQuadTessFactorsAvg",
+        QuadMax "ProcessQuadTessFactorsMax",
+        QuadMin "ProcessQuadTessFactorsMin",
+        /// These scale the two inner factors on their own.
+        Quad2Average "Process2DQuadTessFactorsAvg",
+        Quad2Max "Process2DQuadTessFactorsMax",
+        Quad2Min "Process2DQuadTessFactorsMin",
+        TriangleAverage "ProcessTriTessFactorsAvg",
+        TriangleMax "ProcessTriTessFactorsMax",
+        TriangleMin "ProcessTriTessFactorsMin",
+        Isoline "ProcessIsolineTessFactors",
+    }
 }
 
 names! {

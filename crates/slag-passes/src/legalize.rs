@@ -2,7 +2,8 @@
 
 use crate::{
     attributes, calls, clean, compact, constants, descriptors, entry, interlock, literals, memory,
-    ops, pairs, pointers, resources, split, statics, strings, structure, subpass, tidy, values,
+    ops, pairs, pieces, pointers, resources, split, statics, strings, structure, subpass, tidy,
+    values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -42,6 +43,7 @@ pub fn legalize(
     check_types(&m, diags)?;
     check_threads(&m, platform, diags);
     if platform.lang != Lang::Interp {
+        pieces::inline_users(&mut m, names, diags)?;
         entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
     }
     let order = calls::callees_first(&m, names, diags)?;

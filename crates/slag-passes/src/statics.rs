@@ -41,7 +41,7 @@ pub fn users(m: &mut Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
 
 /// Gives every entry point its own variables. The functions that [`users`] names must be gone.
 pub fn make_local(m: &mut Module<Mono>) {
-    let mut entries: List<FuncId> = m.entries.iter().map(|(_, e)| e.func).collect();
+    let mut entries: List<FuncId> = m.roots();
     entries.sort_unstable();
     entries.dedup();
     let (mut t, funcs) = split(m);

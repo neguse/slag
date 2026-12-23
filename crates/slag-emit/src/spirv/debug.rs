@@ -296,9 +296,10 @@ impl<'a> Emitter<'a> {
             Type::Texture(t) => (self.opaque_type(&texture_name(&t)), 0, 1),
             Type::Sampler { compare: false } => (self.opaque_type("SamplerState"), 0, 1),
             Type::Sampler { compare: true } => (self.opaque_type("SamplerComparisonState"), 0, 1),
-            Type::AccelerationStructure | Type::RayQuery { .. } | Type::String => {
-                (self.describe(debug::DebugInfoNone, &[]), 0, 1)
-            }
+            Type::AccelerationStructure
+            | Type::RayQuery { .. }
+            | Type::Outlet { .. }
+            | Type::String => (self.describe(debug::DebugInfoNone, &[]), 0, 1),
         };
         self.told.types.insert(t, d);
         d

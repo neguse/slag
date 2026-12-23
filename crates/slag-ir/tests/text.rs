@@ -57,8 +57,31 @@ fn shade(%0/uv: float2 io(_ 0 loc 0)) -> float4 sys(SV_Target 0) {
   %20 = mul!1 %18, %19 : float4
   return %20
 }
+fn stream(%0: outlet<triangles, float4>, %1: float4[3] io(COLOR 0 perpatch perprimitive)) -> void {
+  %2 = elem %1, int(0) : float4
+  emit_vertex %0, %2
+  end_strip %0
+  return
+}
+fn mesh(%0: outlet<vertices, float4[3]>, %1: outlet<indices, uint3[1]>, %2: uint) -> void {
+  mesh_counts uint(3), uint(1)
+  %3 = outlet_ptr %0, %2 : ptr<output, float4>
+  store %3, zero<float4>
+  outlet_set %1, uint(0), zero<uint3>
+  return
+}
+fn amplify(%0: float4, %1: float) -> void {
+  %2 = var "p" : ptr<local, float4>
+  %3, %4 = tess_factors.ProcessQuadTessFactorsAvg %0, %1 : float4, float2
+  dispatch_mesh uint(1), uint(2), uint(3), %2
+  return
+}
 entry fragment "main" shade early_depth
 entry compute "cs" shade threads 8 8 1 wide_indices
+entry geometry "gs" stream setup(takes triangleadj, gives triangle, vertices 6, instances 2)
+entry hull "hs" shade setup(gives triangle_cw, domain tri, partitioning fractional_odd, vertices 3, max_factor 8.5, patch fold, made 1)
+entry mesh "ms" mesh threads 4 1 1 setup(gives triangle, vertices 3, primitives 1)
+entry amplification "as" amplify threads 1 1 1
 "#;
 
 #[test]

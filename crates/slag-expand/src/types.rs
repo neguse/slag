@@ -217,6 +217,24 @@ impl Expansion {
                 rules: self.rules(w, arg(1)),
             },
             "bytes" => Type::ByteBuffer { access },
+            "patch" => {
+                let elem = self.ty(w, arg(0))?;
+                let len = self.number(w, a.get(1).copied())? as u32;
+                Type::Array {
+                    elem,
+                    len,
+                    stride: 0,
+                }
+            }
+            "outlet" => {
+                let kind = Outlet::from_name(detail).unwrap_or(Outlet::Points);
+                let mut of = self.ty(w, arg(0))?;
+                if !kind.is_stream() {
+                    let len = self.number(w, a.get(1).copied())? as u32;
+                    of = self.module.types.array(of, len);
+                }
+                Type::Outlet { of, kind }
+            }
             "sampler" => Type::Sampler {
                 compare: detail == "compare",
             },

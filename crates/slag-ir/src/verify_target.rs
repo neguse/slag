@@ -15,7 +15,9 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
     }
     let mut is_entry: Table<FuncId, bool> = m.funcs.ids().map(|_| false).collect();
     for (_, e) in m.entries.iter() {
-        is_entry[e.func] = true;
+        for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
+            is_entry[f] = true;
+        }
     }
     let mut c = Checker {
         // Asking for the type of an operand may add types, so the tables are a copy.
@@ -338,17 +340,27 @@ impl Checker<'_> {
             self.varying(f.result, f.result_io);
         }
     }
+    /// Whether a type is a struct of varyings.
+    fn is_group(&self, t: TypeId) -> bool {
+        let Type::Struct(s) = self.m.ty(t) else {
+            return false;
+        };
+        let fields = &self.m.structs[s].fields;
+        fields
+            .iter()
+            .all(|f| f.io.is_some() && !matches!(self.m.ty(f.ty), Type::Struct(_)))
+    }
     /// A parameter or the result of an entry point.
     fn varying(&mut self, t: TypeId, io: Option<Io>) {
         let ok = match self.m.ty(t) {
-            Type::Struct(s) => {
-                let fields = &self.m.structs[s].fields;
-                io.is_none()
-                    && fields
-                        .iter()
-                        .all(|f| f.io.is_some() && !matches!(self.m.ty(f.ty), Type::Struct(_)))
+            Type::Struct(_) => {
+                let payload = io.is_some_and(|io| io.system == Some(System::MeshPayload));
+                payload || io.is_none() && self.is_group(t)
             }
-            Type::Ptr { .. } => false,
+            Type::Ptr { space, .. } => space == Space::Payload,
+            // They say themselves what they are, or their elements do.
+            Type::Outlet { .. } => true,
+            Type::Array { elem, .. } if io.is_none() => self.is_group(elem),
             _ => io.is_some(),
         };
         self.check(ok, || {

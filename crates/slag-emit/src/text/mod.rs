@@ -26,6 +26,7 @@ mod names;
 mod ops;
 mod plan;
 mod references;
+mod setup;
 mod spelling;
 mod stage;
 mod texture;
@@ -87,6 +88,7 @@ struct Emitter<'a> {
     namer: Namer,
     /// Lines that have to stand before everything else.
     heads: Set<Text>,
+    mesh_blocks: setup::MeshBlocks,
     /// Types, resources, constants and helper functions, each after what it needs.
     decls: Text,
     /// The functions that are complete.
@@ -172,6 +174,7 @@ impl<'a> Emitter<'a> {
             depth: 0,
             namer: Namer::default(),
             heads: Set::new(),
+            mesh_blocks: Default::default(),
             decls: Text::new(),
             funcs: Text::new(),
             out: Text::new(),
@@ -235,7 +238,13 @@ impl<'a> Emitter<'a> {
         for &e in entries {
             let entry = &self.m.entries[e];
             self.namer.reserve(self.names.get(entry.name));
-            *self.stages.get_or_insert_with(entry.func, || 0) |= 1 << entry.stage as u32;
+            for f in [Some(entry.func), entry.setup.patch].into_iter().flatten() {
+                *self.stages.get_or_insert_with(f, || 0) |= 1 << entry.stage as u32;
+            }
+            if self.lang == Lang::Glsl {
+                let lines = self.setup_glsl(entry);
+                self.decls.push_str(&lines);
+            }
         }
         let mut stages = entries.iter().map(|&e| self.m.entries[e].stage);
         self.stage = stages.next().filter(|&s| stages.all(|t| s == t));
@@ -246,7 +255,8 @@ impl<'a> Emitter<'a> {
         self.check_order();
         // Entry points come last, because every function has to stand before its callers.
         for &f in &order {
-            if !entries.iter().any(|&e| self.m.entries[e].func == f) {
+            let starts = |e: &EntryPoint| e.func == f || e.setup.patch == Some(f);
+            if !entries.iter().any(|&e| starts(&self.m.entries[e])) {
                 self.function(f);
             }
         }
@@ -272,6 +282,7 @@ impl<'a> Emitter<'a> {
         if !t.is_empty() {
             t.push('\n');
         }
+        t.push_str(&self.mesh_blocks());
         t.push_str(&self.decls);
         t.push_str(&self.funcs);
         let end = t.trim_end().len();

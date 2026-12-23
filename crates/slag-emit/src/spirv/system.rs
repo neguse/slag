@@ -64,6 +64,7 @@ impl Emitter<'_> {
         let ty = self.type_id(g.ty);
         let id = self.new_variable(class, ty, None, name);
         self.w.decorate(id, decoration::Location, &[location]);
+        self.rate(id, io.interp);
         // The hardware interpolates only between the vertices and the pixels.
         let fragment = Self::is_in(stages, Stage::Fragment);
         let first = Self::is_in(stages, Stage::Vertex) && !output;
@@ -72,6 +73,15 @@ impl Emitter<'_> {
             self.interpolation(id, io.interp, whole && fragment);
         }
         Slot::Variable { id, class }
+    }
+    /// Says that a value does not exist once for each vertex.
+    fn rate(&mut self, id: u32, i: Interp) {
+        if i.per_patch {
+            self.w.decorate(id, decoration::Patch, &[]);
+        }
+        if i.per_primitive {
+            self.w.decorate(id, decoration::PerPrimitiveEXT, &[]);
+        }
     }
     fn interpolation(&mut self, id: u32, i: Interp, flat: bool) {
         if i.per_vertex {
@@ -144,7 +154,13 @@ impl Emitter<'_> {
             lengths.push(len);
             each = self.m.ty(elem);
         }
-        let b = self.built_in(s, stages, output, interp);
+        let mut b = self.built_in(s, stages, output, interp);
+        if s == System::PrimitiveIndices {
+            let n = each.width().unwrap_or(3);
+            // Their numbers follow each other.
+            b.number = built_in::PrimitivePointIndicesEXT + n - 1;
+            b.form = Form::Ints(n);
+        }
         if let Some(c) = b.needs {
             self.capability(c);
         }
@@ -164,7 +180,19 @@ impl Emitter<'_> {
             }
             Form::Array(s, len) => {
                 let s = if s.is_int() { int } else { s };
-                return self.spread(&b, class, s, len, 0, stages);
+                let slot = self.spread(&b, class, s, len, 0, stages);
+                let Slot::Spread { id, .. } = slot else {
+                    return slot;
+                };
+                self.rate(id, interp);
+                return match t {
+                    // Nothing has to be converted when the shader has the same array.
+                    Type::Array { elem, len: n, .. } if n == len => match self.m.ty(elem) {
+                        Type::Scalar(e) if e == s => Slot::Variable { id, class },
+                        _ => slot,
+                    },
+                    _ => slot,
+                };
             }
             Form::Distances => {
                 let (first, len) = self.distances(s, t, global);
@@ -182,6 +210,7 @@ impl Emitter<'_> {
         let ty = lengths.iter().rev().fold(ty, |ty, &n| self.array(ty, n, 0));
         let flat = matches!(b.form, Form::Ints(_)) && Self::is_in(stages, Stage::Fragment);
         let id = self.built_in_variable(b.number, class, ty, flat && !output);
+        self.rate(id, interp);
         match s {
             // Vulkan counts from the base of the draw call, Direct3D from zero.
             System::VertexId | System::InstanceId => {
@@ -284,6 +313,7 @@ impl Emitter<'_> {
         use Form::*;
         let fragment = Self::is_in(stages, Stage::Fragment);
         let geometry = Self::is_in(stages, Stage::Geometry);
+        let patches = Self::is_in(stages, Stage::Hull) || Self::is_in(stages, Stage::Domain);
         // Stages before rasterization other than the geometry shader choose layers and viewports only with an addition.
         let routing = |e: &Self, core: u32| {
             if fragment || geometry {
@@ -376,7 +406,14 @@ impl Emitter<'_> {
                 Distances,
                 Some(capability::CullDistance),
             ),
-            System::PointSize => (built_in::PointSize, Floats(1), None),
+            System::PointSize => {
+                let c = match (patches, geometry) {
+                    (true, _) => Some(capability::TessellationPointSize),
+                    (_, true) => Some(capability::GeometryPointSize),
+                    _ => None,
+                };
+                (built_in::PointSize, Floats(1), c)
+            }
             System::PointCoord => (built_in::PointCoord, Floats(2), None),
             System::ShadingRate => (
                 if output {
@@ -400,6 +437,16 @@ impl Emitter<'_> {
             System::TessFactor => (built_in::TessLevelOuter, Array(Scalar::F32, 4), None),
             System::InsideTessFactor => (built_in::TessLevelInner, Array(Scalar::F32, 2), None),
             System::DomainLocation => (built_in::TessCoord, Floats(3), None),
+            // How many there are depends on the type.
+            System::PrimitiveIndices => (
+                built_in::PrimitivePointIndicesEXT,
+                Ints(1),
+                Some(capability::MeshShadingEXT),
+            ),
+            System::MeshPayload => {
+                self.internal(text!("the payload of a mesh is not a built-in variable"));
+                (0, Ints(1), None)
+            }
             System::CullPrimitive => (
                 built_in::CullPrimitiveEXT,
                 Bool,

@@ -48,6 +48,7 @@ mod shared;
 mod show;
 mod size;
 mod specialized;
+mod stages;
 mod stmt;
 mod threads;
 pub mod tree;
