@@ -6,7 +6,7 @@ use super::literal;
 use super::memory::{Abi, Stored};
 use super::spelling::{DERIVATIVES, FUNCTIONS, For};
 use super::types::vector_name;
-use slag_base::{List, Text, text};
+use slag_base::{List, Table, Text, text};
 use slag_ir::*;
 
 pub const LETTERS: [&str; 4] = ["x", "y", "z", "w"];
@@ -154,7 +154,13 @@ impl Emitter<'_> {
     }
 
     /// Whether the text of the instruction contains an operand more than once.
-    pub fn repeats(&self, body: &Body<Target>, i: InstId, k: usize) -> bool {
+    pub fn repeats(
+        &self,
+        body: &Body<Target>,
+        defs: &Table<ValueId, Option<InstId>>,
+        i: InstId,
+        k: usize,
+    ) -> bool {
         let inst = &body.insts[i];
         let ty = |k: usize| self.val_type(body, body.args(i)[k]);
         let types: List<Type> = body
@@ -173,7 +179,7 @@ impl Emitter<'_> {
             Op::Elem => {
                 k == 0
                     && !body.args(i)[0].as_value().is_some_and(|v| {
-                        matches!(self.frame.plan.defs.get(v), Some(Some(d)) if body.insts[*d].op == Op::Load)
+                        defs[v].is_some_and(|d| body.insts[d].op == Op::Load)
                             || matches!(ty(0), Type::Vector(..))
                     })
             }
@@ -673,6 +679,8 @@ impl Emitter<'_> {
             Op::Select => {
                 let [c, a, b] = [&args[0], &args[1], &args[2]];
                 match (lang, types[0]) {
+                    _ if &*a.text == "true" => Expr::infix(lang, "||", Prec::Or, c, b),
+                    _ if &*b.text == "false" => Expr::infix(lang, "&&", Prec::And, c, a),
                     // `?:` takes only scalars in newer versions of HLSL.
                     (Lang::Hlsl, _) if !matches!(result, Type::Scalar(_)) => {
                         Expr::call("select", &[c.text.clone(), a.text.clone(), b.text.clone()])

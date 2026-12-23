@@ -1,0 +1,90 @@
+// metal wgsl hlsl glsl
+// A function with many instructions before one with few, so that what is known about one is not used for the other.
+param @out: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn large(%0/x: float) -> float {
+  %1 = var "v" : ptr<local, float>
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  store %1, %0
+  %2 = load %1 : float
+  %3 = add %2, %0 : float
+  %4 = mul %3, %2 : float
+  return %4
+}
+fn small(%0/x: float, %1/i: uint) -> float {
+  %2 = make %0, float(2) : float[2]
+  %3 = add %0, float(1) : float
+  %4 = make %3, %0 : float[2]
+  %5 = elem %4, uint(1) : float
+  %6 = elem %2, uint(0) : float
+  %7 = add %5, %6 : float
+  return %7
+}
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = cast %0 : float
+  %2 = call large(%1) : float
+  %3 = call small(%2, %0) : float
+  %4 = load @out : structured<float, rw, std430>
+  %5 = buf_ptr %4, %0 : ptr<storage, float>
+  store %5, %3
+  return
+}
+entry compute "main_cs" main threads 1 1 1

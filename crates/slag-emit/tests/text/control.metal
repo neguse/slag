@@ -31,35 +31,31 @@ uint swap_0(uint n_0)
     uint a_0 = 0U;
     uint b_0 = 1U;
     uint i_0 = 0U;
-    uint _S1;
-    uint _S2;
     for(;;)
     {
         if(i_0 >= n_0)
         {
-            _S1 = a_0;
-            _S2 = b_0;
             break;
         }
         if((i_0 & 1U) == 0U)
         {
             i_0 = i_0 + 1U;
-            uint _S3 = a_0;
+            uint _S1 = a_0;
             a_0 = b_0;
-            b_0 = _S3;
+            b_0 = _S1;
             continue;
         }
-        uint _S4 = b_0 + 2U;
-        uint _S5 = _S4 * _S4;
-        if(_S5 > 100U)
+        uint _S2 = b_0 + 2U;
+        uint _S3 = _S2 * _S2;
+        if(_S3 > 100U)
         {
         }
         i_0 = i_0 + 1U;
-        uint _S6 = a_0;
+        uint _S4 = a_0;
         a_0 = b_0;
-        b_0 = _S6;
+        b_0 = _S4;
     }
-    return _S1 << _S2;
+    return a_0 << b_0;
 }
 
 float early_0(float x_1)
@@ -73,30 +69,30 @@ float early_0(float x_1)
 
 [[kernel]] void main_cs(uint3 dispatchThreadID_0 [[thread_position_in_grid]], U_0 constant* u_0 [[buffer(0)]], float4 device* out_0 [[buffer(1)]])
 {
-    uint _S8 = dispatchThreadID_0.x;
-    float _S9 = early_0(float(swap_0(u_0->limit_0)));
-    float _S10;
+    uint _S6 = dispatchThreadID_0.x;
+    float _S7 = early_0(float(swap_0(u_0->limit_0)));
+    float _S8;
     switch(never_0(u_0->mode_0))
     {
     case int(1):
     case int(3):
         {
-            _S10 = _S9;
+            _S8 = _S7;
             break;
         }
     case int(2):
         {
-            _S10 = 2.0f;
+            _S8 = 2.0f;
             break;
         }
     default:
         {
-            _S10 = -1.0f;
+            _S8 = -1.0f;
             break;
         }
     }
     float4 v_0 = float4(0.0f);
-    v_0[_S8] = _S10;
+    v_0[_S6] = _S8;
     v_0.zy = float2(0.5f, 0.25f);
-    out_0[_S8] = v_0;
+    out_0[_S6] = v_0;
 }

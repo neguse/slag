@@ -3,7 +3,7 @@
 use super::expr::{Expr, Prec};
 use super::globals::Hidden;
 use super::memory::{Abi, Stored};
-use super::plan::Plan;
+use super::plan::{Logic, Plan};
 use super::{Emitter, entry::Output};
 use slag_base::{Diag, List, Map, Set, Span, Text, text};
 use slag_ir::*;
@@ -74,7 +74,10 @@ impl<'a> Emitter<'a> {
                 self.declare_results(i);
                 self.region(inst.regions.at(0));
             }
-            Op::If => self.if_(i),
+            Op::If => match self.frame.plan.logic.get(&i).copied() {
+                Some(l) => self.operator_if(i, l),
+                None => self.if_(i),
+            },
             Op::Switch => self.switch(i),
             Op::Loop => self.loop_(i),
             Op::Break => {
@@ -269,7 +272,9 @@ impl<'a> Emitter<'a> {
             self.m.ty(body.values[v]),
             Type::Ptr { space, .. } if space != Space::Device
         );
-        if self.frame.plan.inline[v] && (e.text.len() <= LONG || address || e.is_word()) {
+        let plan = &self.frame.plan;
+        let short = e.text.len() <= LONG || plan.whole[v];
+        if plan.inline[v] && (short || address || e.is_word()) {
             self.frame.values.insert(v, e);
         } else if self.frame.plan.uses[v] == 0 {
             self.put(text!("{};", e.text));
@@ -629,6 +634,26 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// Writes an `if` as an operator, which also leaves out the second operand when the first one decides.
+    fn operator_if(&mut self, i: InstId, l: Logic) {
+        let body = self.body();
+        let c = self.val(body.args(i)[0]);
+        let Some((&last, before)) = body.insts_of(l.rest).split_last() else {
+            return;
+        };
+        for &k in before {
+            self.inst(k);
+        }
+        let x = self.val(body.args(last)[0]);
+        let (sign, prec) = if l.or {
+            ("||", Prec::Or)
+        } else {
+            ("&&", Prec::And)
+        };
+        let e = Expr::infix(self.lang, sign, prec, &c, &x);
+        self.bind(i, e);
+    }
+
     fn if_(&mut self, i: InstId) {
         let body = self.body();
         let inst = &body.insts[i];
@@ -757,7 +782,7 @@ impl<'a> Emitter<'a> {
                 params.push(self.as_value(&known, body.values[v]));
             }
         }
-        self.declare_results(i);
+        self.declare_loop_results(i, first, &params);
 
         // The step is written at every jump to it. A long one would make the text grow with each jump,
         // so then it is written once at the start of the loop and skipped the first time.
@@ -798,6 +823,58 @@ impl<'a> Emitter<'a> {
         self.region(first);
         self.close();
     }
+    /// Declares the results of a loop.
+    ///
+    /// A result that is the same parameter at every way out needs no variable, because the one of the parameter keeps its value after the loop.
+    fn declare_loop_results(&mut self, i: InstId, first: RegionId, params: &[Text]) {
+        let body = self.body();
+        let ways_out = self.ways_out(i, first);
+        let mut names = List::new();
+        for (k, v) in body.insts[i].results.iter().enumerate() {
+            let mut given = ways_out.iter().map(|&b| body.args(b)[k].as_value());
+            let same = given
+                .next()
+                .flatten()
+                .filter(|&p| given.all(|g| g == Some(p)));
+            let param = body.regions[first]
+                .params
+                .iter()
+                .position(|p| Some(p) == same);
+            names.push(if self.frame.plan.uses[v] == 0 {
+                Text::new()
+            } else if let (Some(at), Some(p)) = (param, same) {
+                let e = self.frame.values[&p].clone();
+                self.frame.values.insert(v, e);
+                params[at].clone()
+            } else {
+                self.declare_empty(v)
+            });
+        }
+        self.frame.targets.insert(
+            i,
+            Exit {
+                results: names,
+                ..Exit::default()
+            },
+        );
+    }
+    /// The jumps inside a region that leave `i`.
+    fn ways_out(&self, i: InstId, r: RegionId) -> List<InstId> {
+        let body = self.body();
+        let (mut out, mut open) = (List::new(), List::new());
+        open.push(r);
+        while let Some(r) = open.pop() {
+            for &k in body.insts_of(r) {
+                if body.insts[k].op == Op::Break && body.insts[k].data == i.0 {
+                    out.push(k);
+                }
+                for inner in body.insts[k].regions.iter() {
+                    open.push(inner);
+                }
+            }
+        }
+        out
+    }
     /// Counts the jumps to the second region of a loop.
     fn jumps_to(&self, i: InstId, r: RegionId) -> usize {
         let body = self.body();
@@ -831,13 +908,25 @@ impl<'a> Emitter<'a> {
             return;
         }
         // The parameters of the step get names here, because its statements follow immediately.
+        // One that the step only passes on needs none if nothing in the step has a statement.
+        let steps = body.insts_of(step);
+        let next = steps.last().copied();
+        let quiet = steps.iter().all(|&s| {
+            Some(s) == next
+                || body.result(s).is_some_and(|v| {
+                    self.frame.plan.inline[v] && self.effect(body, s) == Effect::Pure
+                })
+        });
         for (v, &a) in body.regions[step].params.iter().zip(body.args(i)) {
             let e = self.val(a);
             if self.frame.plan.uses[v] == 0 {
                 continue;
             }
             // A variable that is read in place may be changed by the step before the value is used.
-            let fixed = a.as_value().is_none_or(|a| !self.frame.plan.inline[a]);
+            let passed = quiet
+                && self.frame.plan.uses[v] == 1
+                && next.is_some_and(|n| body.args(n).iter().any(|a| a.as_value() == Some(v)));
+            let fixed = passed || a.as_value().is_none_or(|a| !self.frame.plan.inline[a]);
             if fixed {
                 self.frame.values.insert(v, e);
             } else {

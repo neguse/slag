@@ -16,11 +16,26 @@ pub struct Plan {
     /// Whether the value has no name of its own.
     pub inline: Table<ValueId, bool>,
     pub defs: Table<ValueId, Option<InstId>>,
+    /// The values that are all that their statement has besides a place, so that a name would not make it shorter.
+    pub whole: Table<ValueId, bool>,
+    /// The `if` instructions that are written as `a || b` or `a && b`.
+    pub logic: Map<InstId, Logic>,
     /// For the first store to a variable, the variable, when the store can be written as its declaration.
     pub init: Map<InstId, InstId>,
     /// The variables that `init` declares.
     pub late: Map<InstId, ()>,
 }
+
+/// An `if` that gives a `bool`, one of whose regions gives a constant and the other one computes without effects.
+#[derive(Clone, Copy)]
+pub struct Logic {
+    pub or: bool,
+    /// The region that is computed if the condition does not decide.
+    pub rest: RegionId,
+}
+
+/// The most instructions in the second operand of a `||` or `&&` that was an `if`. It has no name even if its text is long.
+const LONGEST_LOGIC: usize = 8;
 
 /// Where the text of an instruction ends up.
 #[derive(Clone, Copy, PartialEq)]
@@ -39,6 +54,7 @@ impl Emitter<'_> {
         let mut p = Plan::default();
         p.uses.resize(n, 0);
         p.inline.resize(n, false);
+        p.whole.resize(n, false);
         p.defs.resize(n, None);
 
         // Only regions that can be reached count. Others are left over from code after a jump.
@@ -55,11 +71,8 @@ impl Emitter<'_> {
         let mut next = 0;
         while let Some(&r) = regions.get(next) {
             next += 1;
-            let mut count = 0;
             for (k, &i) in body.insts_of(r).iter().enumerate() {
                 home[i] = (r, k as u32);
-                effects[i] = count;
-                count += self.has_effect(body, i) as u32;
                 for v in body.args(i).iter().filter_map(|a| a.as_value()) {
                     p.uses[v] += 1;
                     user[v] = Some(i);
@@ -75,6 +88,22 @@ impl Emitter<'_> {
         }
 
         self.find_declarations(body, &regions, &home, &parent, &mut p);
+
+        // Inner regions come after outer ones, and an outer `if` can be written as an operator only if those in it can.
+        for &r in regions.iter().rev() {
+            for &i in body.insts_of(r) {
+                if let Some(l) = self.logic(body, &p, &home, &user, i) {
+                    p.logic.insert(i, l);
+                }
+            }
+        }
+        for &r in &regions {
+            let mut count = 0;
+            for &i in body.insts_of(r) {
+                effects[i] = count;
+                count += (self.has_effect(body, i) && !p.logic.contains_key(&i)) as u32;
+            }
+        }
 
         // Whether a value depends on neighbouring threads, which has to stay outside of conditions.
         let mut cross: Table<ValueId, bool> = Table::new();
@@ -128,15 +157,99 @@ impl Emitter<'_> {
                     && !self.needs_statement(body, i)
                     && !self.is_precise(&body.insts[i])
                     && !(conditional && cross[v])
-                    && !self.repeats(body, u, k)
+                    && !self.repeats(body, &p.defs, u, k)
                     && self.can_nest(body, &p, i, u)
                 {
                     p.inline[v] = true;
                     at[i] = place;
+                    p.whole[v] = match body.insts[u].op {
+                        Op::Break | Op::Next => true,
+                        // A larger value may be taken apart there, and then its text would stand more than once.
+                        Op::Store | Op::Return => {
+                            matches!(
+                                self.m.ty(body.values[v]),
+                                Type::Scalar(_) | Type::Vector(..)
+                            )
+                        }
+                        _ => false,
+                    };
                 }
             }
         }
+        let rest = p.logic.iter().map(|(_, l)| l.rest);
+        for i in rest.flat_map(|r| body.insts_of(r)) {
+            for v in body.insts[*i].results.iter() {
+                p.whole[v] = true;
+            }
+        }
         p
+    }
+
+    /// Finds out whether an `if` can be written as an operator.
+    ///
+    /// Nothing in it may need a statement, because that would run whatever the condition is.
+    fn logic(
+        &self,
+        body: &Body<Target>,
+        p: &Plan,
+        home: &Table<InstId, (RegionId, u32)>,
+        user: &Table<ValueId, Option<InstId>>,
+        i: InstId,
+    ) -> Option<Logic> {
+        let inst = &body.insts[i];
+        let hints = body::flags::BRANCH | body::flags::FLATTEN;
+        if inst.op != Op::If || inst.flags & hints != 0 || inst.results.len() != 1 {
+            return None;
+        }
+        let v = body.result(i)?;
+        if self.m.ty(body.values[v]) != Type::Scalar(Scalar::Bool) || p.uses[v] == 0 {
+            return None;
+        }
+        let gives = |r: RegionId, wanted: bool| {
+            let &[only] = body.insts_of(r) else {
+                return false;
+            };
+            let known = body.args(only).first().and_then(|a| a.as_const());
+            body.insts[only].op == Op::Break
+                && known.is_some_and(|c: ConstId| {
+                    matches!(self.m.consts.get(c), Const::Scalar(_, b) if (*b != 0) == wanted)
+                })
+        };
+        let [then, other] = [inst.regions.at(0), inst.regions.at(1)];
+        let (or, rest) = if gives(then, true) {
+            (true, other)
+        } else if gives(other, false) {
+            (false, then)
+        } else {
+            return None;
+        };
+        let (&last, before) = body.insts_of(rest).split_last()?;
+        if body.insts[last].op != Op::Break
+            || body.insts[last].data != i.0
+            || before.len() > LONGEST_LOGIC
+        {
+            return None;
+        }
+        let nests = |&k: &InstId| {
+            let Some(v) = body.result(k) else {
+                return false;
+            };
+            if self.is_address(body, k) {
+                return true;
+            }
+            let quiet = matches!(self.effect(body, k), Effect::Pure | Effect::Reads)
+                && body.insts[k].op != Op::Var;
+            let Some(u) = user[v].filter(|&u| p.uses[v] == 1 && home[u].0 == rest) else {
+                return false;
+            };
+            let at = body.args(u).iter().position(|a| a.as_value() == Some(v));
+            (quiet || p.logic.contains_key(&k))
+                && !self.needs_statement(body, k)
+                && !self.is_precise(&body.insts[k])
+                && !self.repeats(body, &p.defs, u, at.unwrap_or(0))
+                && self.can_nest(body, p, k, u)
+        };
+        before.iter().all(nests).then_some(Logic { or, rest })
     }
 
     /// Finds the variables whose first use is a store of the whole variable in the same region.
@@ -258,6 +371,9 @@ impl Emitter<'_> {
     }
     /// Whether the text of `i` is allowed inside the text of its user.
     fn can_nest(&self, body: &Body<Target>, p: &Plan, i: InstId, user: InstId) -> bool {
+        if p.logic.contains_key(&i) {
+            return true;
+        }
         if matches!(self.effect(body, i), Effect::Writes | Effect::Control) {
             return false;
         }
