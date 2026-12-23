@@ -5,17 +5,22 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod inputs;
 mod load;
+mod message;
 mod output;
 mod path;
 
 use load::{Modules, Reading, Store};
+use message::messages;
 use slag_base::{Diag, Diags, List, Names, Severity, Shared, Sources, Stop, Text, text};
 use slag_expand::{Entry, Expansion, Program};
 use slag_ir::{Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
 use slag_sema::{EntryPoint, ModuleId, World};
 
+pub use inputs::{Bound, Inputs, Misfit};
+pub use message::{Fix, Label, Message, Place};
 pub use output::{Code, CodeTarget, Lines, Output, Reflected, Target};
 pub use slag_base as base;
 pub use slag_emit as emit;
@@ -208,21 +213,6 @@ impl Runnable {
         }
         messages(&diags, &self.sources, &[])
     }
-}
-
-/// One message about the sources.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Message {
-    pub severity: Severity,
-    /// The number, such as `E30019`.
-    pub code: Text,
-    pub text: Text,
-    /// The numbers of the targets for which it holds. Empty when it holds for all, or has nothing to do with targets.
-    pub targets: List<u32>,
-    /// For people: the lines of the source with marks.
-    pub page: Text,
-    /// For programs: a line for each place, with fields that tabs separate.
-    pub rows: Text,
 }
 
 /// The answer to a request. It does not refer to the session.
@@ -606,32 +596,6 @@ impl Front {
         job.messages.add_for_target(found, this, count);
         out
     }
-}
-
-fn messages(diags: &Diags, sources: &Sources, targets: &[Target]) -> List<Message> {
-    let mut out = List::new();
-    for d in diags.iter() {
-        let (mut rows, mut page) = (Text::new(), Text::new());
-        slag_base::diag::render_rows(d, sources, &mut rows);
-        slag_base::diag::render_page(d, sources, &mut page);
-        for (i, t) in d.targets.iter().enumerate() {
-            let before = if i == 0 { "note: only for " } else { ", " };
-            page.push_str(before);
-            page.push_str(targets.get(*t as usize).map_or("", Target::name));
-        }
-        if !d.targets.is_empty() {
-            page.push('\n');
-        }
-        out.push(Message {
-            severity: d.severity,
-            code: text!("{}", d.code),
-            text: d.message.clone(),
-            targets: d.targets.clone(),
-            page,
-            rows,
-        });
-    }
-    out
 }
 
 #[cfg(test)]

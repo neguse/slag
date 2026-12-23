@@ -3,12 +3,9 @@
 //! `slag-conformance` writes the files and describes their format.
 
 use slag::base::Meter;
-use slag::interp::{self, Buffer, Handle, Host, Image, Sampler, Texel};
-use slag::ir::{EntryParam, Format, GlobalId, Scalar, TexShape, Type, TypeId};
-use slag::layout::reflect::Reflection;
-use slag::layout::{LayoutId, Shape, Var};
-use slag::{Output, Reflected, Runnable};
-use std::collections::HashMap;
+use slag::interp::{self, Image, Sampler, Texel};
+use slag::ir::{Format, Scalar, TexShape};
+use slag::{Bound, Inputs, Misfit, Output};
 use std::fmt::Write;
 
 /// Why a job did not come to its end.
@@ -18,6 +15,15 @@ pub enum Failure {
     /// The file is wrong, or does not fit the shader.
     Wrong(String),
     Fault(interp::Fault),
+}
+
+impl From<Misfit> for Failure {
+    fn from(m: Misfit) -> Failure {
+        match m {
+            Misfit::Wrong(t) => Failure::Wrong(t.as_str().to_string()),
+            Misfit::Unsupported(t) => Failure::Unsupported(t.as_str().to_string()),
+        }
+    }
 }
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -160,33 +166,26 @@ impl Job {
 
     /// Runs the program that the session made for the interpreter. Gives what the standard output has to hold.
     pub fn run(&self, output: &Output) -> Result<String> {
-        let (Some(program), Some(reflected)) = (&output.program, &output.reflection) else {
+        let Some(mut inputs) = Inputs::new(output, 0) else {
             return wrong("there is no program to run");
         };
-        let mut memory = Memory::new(program, reflected);
         let mut outputs = Vec::new();
         for (path, input) in &self.inputs {
-            memory.put(path, input, &mut outputs)?;
+            put(&mut inputs, path, input, &mut outputs)?;
         }
-        let mut host = memory.host;
-        let ready = program.prepare().map_err(Failure::Fault)?;
-        let Some((entry, _)) = program.module.entries.iter().next() else {
-            return wrong("the program has no entry point");
-        };
         let (options, mut meter) = (interp::Options::default(), Meter::unlimited());
-        let report = interp::dispatch(&ready, entry, self.groups, &mut host, &options, &mut meter)
+        let report = inputs
+            .run(self.groups, &options, &mut meter)
             .map_err(Failure::Fault)?;
         let mut text = report.text.as_str().to_string();
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
         }
         for o in outputs {
-            let bytes = match (host.buffer(o.handle), host.image(o.handle)) {
-                (Some(b), _) => &b.bytes,
-                (_, Some(i)) => &i.texels,
-                _ => return wrong(format!("'{}' is no longer there", o.path)),
+            let Some(bytes) = inputs.bytes(o.bound.handle) else {
+                return wrong(format!("'{}' is no longer there", o.path));
             };
-            let scalar = o.scalar.map_or("-", scalar_name);
+            let scalar = o.bound.scalar.map_or("-", scalar_name);
             let _ = write!(text, "output {} {scalar}", o.path);
             for word in bytes.chunks(4) {
                 let mut whole = [0; 4];
@@ -241,349 +240,76 @@ fn scalar_name(s: Scalar) -> &'static str {
     }
 }
 
-/// The memory in which a place lies.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Base {
-    Param(GlobalId),
-    /// The number of a buffer.
-    Buffer(u64),
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Place {
-    base: Base,
-    offset: u64,
-    layout: LayoutId,
-}
-
 /// A buffer that is printed after the run.
 struct Printed {
     path: String,
-    handle: Handle,
-    scalar: Option<Scalar>,
+    bound: Bound,
 }
 
-/// One step of a path.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Step<'a> {
-    Name(&'a str),
-    /// The field or parameter with this position.
-    Position(usize),
-    Element(u64),
-}
-
-/// Reads a path such as `a.b[1].#2`.
-fn steps(path: &str) -> Result<Vec<Step<'_>>> {
-    let bad = || Failure::Wrong(format!("'{path}' is not a path"));
-    let mut out = Vec::new();
-    for part in path.split('.') {
-        let mut pieces = part.split('[');
-        let name = pieces.next().ok_or_else(bad)?;
-        out.push(match name.strip_prefix('#') {
-            Some(n) => Step::Position(n.parse().map_err(|_| bad())?),
-            None => Step::Name(name),
-        });
-        for p in pieces {
-            let index = p.strip_suffix(']').and_then(|n| n.parse().ok());
-            out.push(Step::Element(index.ok_or_else(bad)?));
+fn put(inputs: &mut Inputs, path: &str, input: &Input, outputs: &mut Vec<Printed>) -> Result<()> {
+    match input {
+        Input::Data(words) => inputs.set(path, &bytes_of(words))?,
+        Input::Address { word, target } => inputs.point(path, *word as u64 * 4, target)?,
+        Input::Buffer {
+            counter,
+            format,
+            is_output,
+            words,
+        } => {
+            let format = format.as_deref().map(format_of).transpose()?;
+            let bound = inputs.buffer(path, &bytes_of(words), *counter, format)?;
+            if *is_output {
+                let path = path.to_string();
+                outputs.push(Printed { path, bound });
+            }
         }
-    }
-    Ok(out)
-}
-
-/// Fills the memory of the parameters, whose layout the reflection knows.
-struct Memory<'a> {
-    program: &'a Runnable,
-    reflected: &'a Reflected,
-    host: Host,
-    /// The buffers made for the contents of constant buffers and parameter blocks, by the place that refers to them.
-    contents: HashMap<(Base, u64), u64>,
-    /// The textures and samplers at a place, because one parameter can hold both.
-    bound: HashMap<(Base, u64), Handle>,
-}
-
-impl<'a> Memory<'a> {
-    fn new(program: &'a Runnable, reflected: &'a Reflected) -> Self {
-        Memory {
-            program,
-            reflected,
-            host: Host::new(),
-            contents: HashMap::new(),
-            bound: HashMap::new(),
-        }
-    }
-    fn reflection(&self) -> &'a Reflection {
-        &self.reflected.reflection
-    }
-    fn shape(&self, p: Place) -> &'a Shape {
-        &self.reflection().layouts.types[p.layout].shape
-    }
-    fn ty(&self, p: Place) -> Option<TypeId> {
-        self.reflection().layouts.types[p.layout].ty
-    }
-
-    /// The parameters that a job can name: those of the module, then those of the entry point.
-    fn roots(&self) -> Vec<GlobalId> {
-        let entries = self.program.module.entries.iter();
-        let own = entries.flat_map(|(_, e)| e.params.iter()).filter_map(|p| {
-            let EntryParam::Uniform(g) = *p else {
-                return None;
+        Input::Texture {
+            shape,
+            layers,
+            size,
+            levels,
+            samples,
+            format,
+        } => {
+            let used = shape.texel_coords() as usize;
+            let size = [0, 1, 2].map(|axis| if axis < used { *size } else { 1 });
+            let format = format_of(format)?;
+            let image = Image::new(*shape, format, size, *layers, *levels, *samples);
+            let Some(image) = image else {
+                return wrong(format!("the texture at '{path}' cannot exist"));
             };
-            Some(g)
-        });
-        let all = self.reflection().params.iter().copied();
-        all.chain(own).collect()
-    }
-
-    fn write(&mut self, p: Place, bytes: &[u8]) {
-        let at = p.offset as usize;
-        match p.base {
-            Base::Param(g) => self.host.set(g, at, bytes),
-            Base::Buffer(h) => {
-                if let Some(b) = self.host.buffer_mut(Handle(h)) {
-                    if b.bytes.len() < at + bytes.len() {
-                        b.bytes.resize(at + bytes.len(), 0);
-                    }
-                    b.bytes[at..at + bytes.len()].copy_from_slice(bytes);
-                }
-            }
+            inputs.texture(path, image)?;
         }
-    }
-    fn bind(&mut self, p: Place, h: Handle) {
-        self.write(p, &h.0.to_le_bytes());
-    }
-
-    /// Goes from a constant buffer or parameter block to what is in it.
-    fn enter(&mut self, mut p: Place) -> Place {
-        while let Shape::Container { contents, .. } = self.shape(p) {
-            let key = (p.base, p.offset);
-            let buffer = match self.contents.get(&key) {
-                Some(&b) => b,
-                None => {
-                    let size = &self.reflection().layouts.types[contents.layout].size();
-                    let bytes = vec![0; size.finite().unwrap_or(0) as usize];
-                    let h = self.host.add_buffer(&bytes);
-                    self.bind(p, h);
-                    self.contents.insert(key, h.0);
-                    h.0
-                }
+        Input::Texels {
+            layer,
+            level,
+            words,
+        } => {
+            let image = inputs.bound(path)?;
+            let Some(image) = image.and_then(|h| inputs.host.image_mut(h)) else {
+                return wrong(format!("there is no texture at '{path}'"));
             };
-            p = Place {
-                base: Base::Buffer(buffer),
-                offset: 0,
-                layout: contents.layout,
+            fill(image, *layer, *level, words);
+        }
+        Input::Sampler { is_point, compares } => {
+            let filter = match is_point {
+                true => interp::Filter::Nearest,
+                false => interp::Filter::Linear,
             };
-        }
-        p
-    }
-
-    /// The field with this name or position, also when a struct inherits it.
-    fn field(&self, p: Place, step: Step) -> Option<Place> {
-        let Shape::Struct(fields) = self.shape(p) else {
-            return None;
-        };
-        let name_of = |var: Var| match var {
-            Var::Field(s, i) => {
-                let name = self.reflection().structs[s].fields[i as usize].name;
-                name.map(|n| self.reflected.names.get(n))
-            }
-            _ => None,
-        };
-        let place = |v: &slag::layout::VarLayout| Place {
-            offset: p.offset + v.bytes().finite().unwrap_or(0),
-            layout: v.layout,
-            ..p
-        };
-        match step {
-            Step::Position(n) => fields.get(n).map(place),
-            Step::Name(name) => {
-                let own = fields.iter().find(|v| name_of(v.var) == Some(name));
-                own.map(place).or_else(|| {
-                    let bases = fields.iter().filter(|v| name_of(v.var) == Some("$base"));
-                    bases.map(place).find_map(|b| self.field(b, step))
-                })
-            }
-            Step::Element(_) => None,
-        }
-    }
-
-    fn find(&mut self, path: &str) -> Result<Place> {
-        let mut steps = steps(path)?.into_iter();
-        let roots = self.roots();
-        let first = match steps.next() {
-            Some(Step::Position(n)) => roots.get(n).copied(),
-            Some(Step::Name(name)) => roots.iter().copied().find(|&g| {
-                let known = self.reflection().globals[g].name;
-                known.is_some_and(|n| self.reflected.names.get(n) == name)
-            }),
-            _ => None,
-        };
-        let Some(g) = first else {
-            return wrong(format!("the shader has no parameter for '{path}'"));
-        };
-        let mut p = Place {
-            base: Base::Param(g),
-            offset: 0,
-            layout: self.reflection().layouts.globals[g].layout,
-        };
-        for step in steps {
-            p = self.enter(p);
-            let next = match (step, self.shape(p)) {
-                (Step::Element(i), Shape::Array { elem, stride }) => Some(Place {
-                    offset: p.offset + i * stride,
-                    layout: *elem,
-                    ..p
-                }),
-                // Nothing asks for the layout of a component.
-                (Step::Position(i), Shape::Vector { stride }) => Some(Place {
-                    offset: p.offset + i as u64 * stride,
-                    ..p
-                }),
-                (step, _) => self.field(p, step),
+            let sampler = Sampler {
+                min: filter,
+                mag: filter,
+                mip: filter,
+                compare: match compares {
+                    true => interp::Compare::Less,
+                    false => interp::Compare::Never,
+                },
+                ..Sampler::default()
             };
-            p = match next {
-                Some(p) => p,
-                None => return wrong(format!("the shader has nothing at '{path}'")),
-            };
+            inputs.sampler(path, sampler)?;
         }
-        Ok(p)
     }
-
-    fn put(&mut self, path: &str, input: &Input, outputs: &mut Vec<Printed>) -> Result<()> {
-        let p = self.find(path)?;
-        let key = (p.base, p.offset);
-        let ty = self.ty(p).map(|t| (t, self.program.module.types.get(t)));
-        match input {
-            Input::Data(words) => {
-                let p = self.enter(p);
-                self.write(p, &bytes_of(words));
-            }
-            Input::Address { word, target } => {
-                let target = self.find(target)?;
-                let (Some(&from), Some(&to)) = (
-                    self.bound.get(&key),
-                    self.bound.get(&(target.base, target.offset)),
-                ) else {
-                    return wrong(format!("'{path}' and what it points to are not buffers"));
-                };
-                let place = Place {
-                    base: Base::Buffer(from.0),
-                    offset: *word as u64 * 4,
-                    layout: p.layout,
-                };
-                let address = self.host.address(to);
-                self.write(place, &address.to_le_bytes());
-            }
-            Input::Buffer {
-                counter,
-                format,
-                is_output,
-                words,
-            } => {
-                let bytes = bytes_of(words);
-                let types = &self.program.module.types;
-                let (handle, elem) = match ty {
-                    Some((_, Type::Texture(t))) => {
-                        let format = match format {
-                            Some(f) => format_of(f)?,
-                            None => format_for(types.get(t.elem))?,
-                        };
-                        let texels = texel_count(format, bytes.len());
-                        let image = Image::new(TexShape::Buffer, format, [texels, 1, 1], 1, 1, 1);
-                        let Some(mut image) = image else {
-                            return wrong(format!("'{path}' has no texels"));
-                        };
-                        let used = bytes.len().min(image.texels.len());
-                        image.texels[..used].copy_from_slice(&bytes[..used]);
-                        (self.host.add_image(image), Some(t.elem))
-                    }
-                    Some((_, Type::StructuredBuffer { elem, .. })) => {
-                        (self.host.add_buffer(&bytes), Some(elem))
-                    }
-                    Some((_, Type::Ptr { to, .. })) => (self.host.add_buffer(&bytes), Some(to)),
-                    _ => (self.host.add_buffer(&bytes), None),
-                };
-                if let Some(Buffer { counter: c, .. }) = self.host.buffer_mut(handle) {
-                    *c = *counter;
-                }
-                match ty {
-                    Some((_, Type::Ptr { .. })) => {
-                        let address = self.host.address(handle);
-                        self.write(p, &address.to_le_bytes());
-                    }
-                    _ => self.bind(p, handle),
-                }
-                self.contents.insert(key, handle.0);
-                self.bound.insert(key, handle);
-                if *is_output {
-                    outputs.push(Printed {
-                        path: path.to_string(),
-                        handle,
-                        scalar: elem.and_then(|t| types.get(t).scalar()),
-                    });
-                }
-            }
-            Input::Texture {
-                shape,
-                layers,
-                size,
-                levels,
-                samples,
-                format,
-            } => {
-                let used = shape.texel_coords() as usize;
-                let size = [0, 1, 2].map(|axis| if axis < used { *size } else { 1 });
-                let format = format_of(format)?;
-                let image = Image::new(*shape, format, size, *layers, *levels, *samples);
-                let Some(image) = image else {
-                    return wrong(format!("the texture at '{path}' cannot exist"));
-                };
-                let handle = self.host.add_image(image);
-                self.bind_part(p, handle, false);
-            }
-            Input::Texels {
-                layer,
-                level,
-                words,
-            } => {
-                let image = self.bound.get(&key).copied();
-                let Some(image) = image.and_then(|h| self.host.image_mut(h)) else {
-                    return wrong(format!("there is no texture at '{path}'"));
-                };
-                fill(image, *layer, *level, words);
-            }
-            Input::Sampler { is_point, compares } => {
-                let filter = match is_point {
-                    true => interp::Filter::Nearest,
-                    false => interp::Filter::Linear,
-                };
-                let sampler = Sampler {
-                    min: filter,
-                    mag: filter,
-                    mip: filter,
-                    compare: match compares {
-                        true => interp::Compare::Less,
-                        false => interp::Compare::Never,
-                    },
-                    ..Sampler::default()
-                };
-                let handle = self.host.add_sampler(sampler);
-                self.bind_part(p, handle, true);
-            }
-        }
-        Ok(())
-    }
-
-    /// Binds a texture or a sampler, and keeps the other one that the same parameter may already have.
-    fn bind_part(&mut self, p: Place, h: Handle, is_sampler: bool) {
-        let old = self.bound.get(&(p.base, p.offset)).copied();
-        let both = match (old, is_sampler) {
-            (Some(texture), true) => texture.with_sampler(h),
-            _ => h,
-        };
-        self.bound.insert((p.base, p.offset), both);
-        self.bind(p, both);
-    }
+    Ok(())
 }
 
 fn bytes_of(words: &[u32]) -> Vec<u8> {
@@ -608,28 +334,6 @@ fn format_of(name: &str) -> Result<Format> {
     };
     let own = format!("{channels}{}{numbers}", &name[start..end]);
     Format::from_name(&own).ok_or_else(|| Failure::Unsupported(format!("the format '{name}'")))
-}
-
-/// The format in which a typed buffer stores what its type says.
-fn format_for(t: Type) -> Result<Format> {
-    let (Some(scalar), Some(width)) = (t.scalar(), t.width()) else {
-        return Err(Failure::Unsupported("a typed buffer of this type".into()));
-    };
-    let channels = ["r", "rg", "rgb", "rgba"][width as usize - 1];
-    let numbers = match scalar {
-        s if s.is_float() => "f",
-        s if s.is_signed() => "i",
-        _ => "ui",
-    };
-    let name = format!("{channels}{}{numbers}", scalar.bits());
-    Format::from_name(&name)
-        .ok_or_else(|| Failure::Unsupported(format!("a typed buffer with the format '{name}'")))
-}
-
-fn texel_count(f: Format, bytes: usize) -> u32 {
-    let one = Image::new(TexShape::Buffer, f, [1, 1, 1], 1, 1, 1);
-    let size = one.map_or(1, |i| i.texels.len());
-    (bytes / size) as u32
 }
 
 /// Writes one level of a texture, whose words come in the order channel, x, y, z.
@@ -667,22 +371,6 @@ fn fill(image: &mut Image, layer: u32, level: u32, words: &[u32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_path_has_names_positions_and_elements() {
-        let path = steps("a.b[1][2].#3").ok().unwrap();
-        assert_eq!(
-            path,
-            [
-                Step::Name("a"),
-                Step::Name("b"),
-                Step::Element(1),
-                Step::Element(2),
-                Step::Position(3)
-            ]
-        );
-        assert!(steps("a[").is_err() && steps("#x").is_err());
-    }
 
     #[test]
     fn formats_have_the_names_of_the_test_host() {

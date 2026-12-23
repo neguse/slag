@@ -5,7 +5,7 @@ use slag_base::{List, Map};
 use slag_ir::GlobalId;
 
 /// A resource, as it is written into the memory of parameters and buffers. Zero means that nothing is bound.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Handle(pub u64);
 
 impl Handle {
