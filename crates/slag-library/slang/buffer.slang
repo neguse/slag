@@ -320,6 +320,7 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     [require(TWO_WORDS)] void InterlockedCompareExchangeU64(uint byteAddress, uint64_t compareValue, uint64_t value, out uint64_t outOriginalValue) { outOriginalValue = __atomic_compare_exchange(__at<uint64_t>(byteAddress), compareValue, value); } \
     [require(TWO_WORDS)] void InterlockedCompareStore64<T : __BuiltinInt64Type>(uint byteAddress, T compareValue, T value) { __atomic_compare_exchange(__at<T>(byteAddress), compareValue, value); } \
     [require(TWO_WORDS)] void InterlockedExchangeFloat(uint byteAddress, float value, out float outOriginalValue) { outOriginalValue = __atomic_exchange(__at<float>(byteAddress), value); } \
+    [require(cuda_hlsl_spirv)] uint _NvInterlockedAddFp16x2(uint byteAddress, uint fp16x2Value) { return bit_cast<uint>(__atomic_add(__at<half2>(byteAddress), bit_cast<half2>(fp16x2Value))); } \
     [require(cuda_hlsl_spirv, sm_5_0)] void InterlockedAddF16(uint byteAddress, half value, out half originalValue) { originalValue = __atomic_add(__at<half>(byteAddress), value); } \
     [require(cuda_hlsl_spirv, sm_5_0)] void InterlockedAddF16Emulated(uint byteAddress, half value, out half originalValue) \
     { \

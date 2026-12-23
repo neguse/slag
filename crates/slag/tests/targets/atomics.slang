@@ -28,4 +28,5 @@ void orders(uint3 id : SV_DispatchThreadID)
     h[i + 2].x = y;
     raw.InterlockedAddF16Emulated(8 + i, half(2), y);
     h[i + 3].x = y;
+    b[i + 2] = raw._NvInterlockedAddFp16x2(12, b[i + 3]);
 }

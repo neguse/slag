@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 131
+; Bound: 148
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -32,6 +32,9 @@
                OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_1 0 "__member0"
                OpName %raw_1 "raw"
+               OpName %_NvInterlockedAddFp16x2 "_NvInterlockedAddFp16x2"
+               OpName %byteAddress_1 "byteAddress"
+               OpName %fp16x2Value "fp16x2Value"
                OpName %orders "orders"
                OpName %id "id"
                OpName %i "i"
@@ -86,7 +89,7 @@
        %uint = OpTypeInt 32 0
        %half = OpTypeFloat 16
 %_ptr_Function_half = OpTypePointer Function %half
-          %8 = OpTypeFunction %void %uint %half %_ptr_Function_half
+          %9 = OpTypeFunction %void %uint %half %_ptr_Function_half
         %int = OpTypeInt 32 1
       %int_0 = OpConstant %int 0
      %uint_1 = OpConstant %uint 1
@@ -110,7 +113,8 @@
 %half_0x0p_0 = OpConstant %half 0x0p+0
 %_ptr_StorageBuffer_v2half = OpTypePointer StorageBuffer %v2half
 %uint_4294967292 = OpConstant %uint 4294967292
-         %59 = OpTypeFunction %void
+         %60 = OpTypeFunction %uint %uint %uint
+         %69 = OpTypeFunction %void
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
@@ -137,97 +141,116 @@
           %h = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
 %half_0x1p_0 = OpConstant %half 0x1p+0
 %half_0x1p_1 = OpConstant %half 0x1p+1
-        %114 = OpConstantComposite %v2half %half_0x1p_0 %half_0x1p_1
+        %124 = OpConstantComposite %v2half %half_0x1p_0 %half_0x1p_1
      %uint_4 = OpConstant %uint 4
      %uint_8 = OpConstant %uint 8
      %uint_3 = OpConstant %uint 3
-%InterlockedAddF16 = OpFunction %void None %8
+    %uint_12 = OpConstant %uint 12
+%InterlockedAddF16 = OpFunction %void None %9
 %byteAddress = OpFunctionParameter %uint
       %value = OpFunctionParameter %half
 %originalValue = OpFunctionParameter %_ptr_Function_half
-         %12 = OpLabel
-         %16 = OpShiftRightLogical %uint %byteAddress %uint_1
-         %26 = OpAccessChain %_ptr_StorageBuffer_half %raw %int_0 %16
-         %28 = OpAtomicFAddEXT %half %26 %uint_1 %uint_0 %value
-               OpStore %originalValue %28
+         %13 = OpLabel
+         %17 = OpShiftRightLogical %uint %byteAddress %uint_1
+         %27 = OpAccessChain %_ptr_StorageBuffer_half %raw %int_0 %17
+         %29 = OpAtomicFAddEXT %half %27 %uint_1 %uint_0 %value
+               OpStore %originalValue %29
                OpReturn
                OpFunctionEnd
-%InterlockedAddF16Emulated = OpFunction %void None %8
+%InterlockedAddF16Emulated = OpFunction %void None %9
 %byteAddress_0 = OpFunctionParameter %uint
     %value_0 = OpFunctionParameter %half
 %originalValue_0 = OpFunctionParameter %_ptr_Function_half
-         %32 = OpLabel
-         %34 = OpBitwiseAnd %uint %byteAddress_0 %uint_2
-         %36 = OpIEqual %bool %34 %uint_0
-               OpSelectionMerge %37 None
-               OpBranchConditional %36 %38 %39
-         %38 = OpLabel
-         %40 = OpShiftRightLogical %uint %byteAddress_0 %uint_2
-         %47 = OpCompositeConstruct %v2half %value_0 %half_0x0p_0
-         %49 = OpAccessChain %_ptr_StorageBuffer_v2half %raw_1 %int_0 %40
-         %50 = OpAtomicFAddEXT %v2half %49 %uint_1 %uint_0 %47
-         %51 = OpCompositeExtract %half %50 0
-               OpStore %originalValue_0 %51
-               OpBranch %37
+         %33 = OpLabel
+         %35 = OpBitwiseAnd %uint %byteAddress_0 %uint_2
+         %37 = OpIEqual %bool %35 %uint_0
+               OpSelectionMerge %38 None
+               OpBranchConditional %37 %39 %40
          %39 = OpLabel
-         %53 = OpBitwiseAnd %uint %byteAddress_0 %uint_4294967292
-         %54 = OpShiftRightLogical %uint %53 %uint_2
-         %55 = OpCompositeConstruct %v2half %half_0x0p_0 %value_0
-         %56 = OpAccessChain %_ptr_StorageBuffer_v2half %raw_1 %int_0 %54
-         %57 = OpAtomicFAddEXT %v2half %56 %uint_1 %uint_0 %55
-         %58 = OpCompositeExtract %half %57 1
-               OpStore %originalValue_0 %58
-               OpBranch %37
-         %37 = OpLabel
+         %41 = OpShiftRightLogical %uint %byteAddress_0 %uint_2
+         %48 = OpCompositeConstruct %v2half %value_0 %half_0x0p_0
+         %50 = OpAccessChain %_ptr_StorageBuffer_v2half %raw_1 %int_0 %41
+         %51 = OpAtomicFAddEXT %v2half %50 %uint_1 %uint_0 %48
+         %52 = OpCompositeExtract %half %51 0
+               OpStore %originalValue_0 %52
+               OpBranch %38
+         %40 = OpLabel
+         %54 = OpBitwiseAnd %uint %byteAddress_0 %uint_4294967292
+         %55 = OpShiftRightLogical %uint %54 %uint_2
+         %56 = OpCompositeConstruct %v2half %half_0x0p_0 %value_0
+         %57 = OpAccessChain %_ptr_StorageBuffer_v2half %raw_1 %int_0 %55
+         %58 = OpAtomicFAddEXT %v2half %57 %uint_1 %uint_0 %56
+         %59 = OpCompositeExtract %half %58 1
+               OpStore %originalValue_0 %59
+               OpBranch %38
+         %38 = OpLabel
                OpReturn
                OpFunctionEnd
-     %orders = OpFunction %void None %59
-         %60 = OpLabel
+%_NvInterlockedAddFp16x2 = OpFunction %uint None %60
+%byteAddress_1 = OpFunctionParameter %uint
+%fp16x2Value = OpFunctionParameter %uint
+         %63 = OpLabel
+         %64 = OpShiftRightLogical %uint %byteAddress_1 %uint_2
+         %65 = OpBitcast %v2half %fp16x2Value
+         %66 = OpAccessChain %_ptr_StorageBuffer_v2half %raw_1 %int_0 %64
+         %67 = OpAtomicFAddEXT %v2half %66 %uint_1 %uint_0 %65
+         %68 = OpBitcast %uint %67
+               OpReturnValue %68
+               OpFunctionEnd
+     %orders = OpFunction %void None %69
+         %70 = OpLabel
           %y = OpVariable %_ptr_Function_half Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
           %i = OpCompositeExtract %uint %id 0
-         %71 = OpAccessChain %_ptr_StorageBuffer_int %a %int_0 %i
-          %x = OpAtomicLoad %int %71 %uint_1 %uint_66
-         %75 = OpIAdd %int %x %int_1
-         %76 = OpAccessChain %_ptr_StorageBuffer_int %a %int_0 %i
-               OpAtomicStore %76 %uint_1 %uint_68 %75
-         %78 = OpAccessChain %_ptr_StorageBuffer_int %a %int_0 %i
-         %81 = OpAtomicCompareExchange %int %78 %uint_1 %uint_72 %uint_66 %int_3 %x
-        %x_0 = OpIAdd %int %x %81
-         %83 = OpAccessChain %_ptr_StorageBuffer_int %a %int_0 %i
-         %84 = OpAtomicIAdd %int %83 %uint_1 %uint_72 %int_1
-        %x_1 = OpIAdd %int %x_0 %84
-         %89 = OpAtomicUMax %uint %g %uint_1 %uint_264 %i
-         %91 = OpBitcast %uint %x_1
-         %92 = OpAtomicExchange %uint %g %uint_1 %uint_0 %91
-         %98 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_uint %globalParams %int_0
-         %99 = OpLoad %_ptr_PhysicalStorageBuffer_uint %98
-        %100 = OpAtomicIAdd %uint %99 %uint_1 %uint_68 %uint_2
-        %101 = OpIAdd %uint %92 %100
-        %103 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %i
-               OpStore %103 %101
-        %104 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %i
-        %105 = OpAtomicIAdd %uint %104 %uint_1 %uint_66 %uint_2
-        %106 = OpIAdd %uint %i %uint_1
-        %107 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %i
-        %108 = OpAtomicISub %uint %107 %uint_1 %uint_0 %uint_1
-        %109 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %106
-               OpStore %109 %108
-        %111 = OpAccessChain %_ptr_StorageBuffer_v2half %h %int_0 %i
-        %old = OpAtomicFAddEXT %v2half %111 %uint_1 %uint_0 %114
+         %81 = OpAccessChain %_ptr_StorageBuffer_int %a %int_0 %i
+          %x = OpAtomicLoad %int %81 %uint_1 %uint_66
+         %85 = OpIAdd %int %x %int_1
+         %86 = OpAccessChain %_ptr_StorageBuffer_int %a %int_0 %i
+               OpAtomicStore %86 %uint_1 %uint_68 %85
+         %88 = OpAccessChain %_ptr_StorageBuffer_int %a %int_0 %i
+         %91 = OpAtomicCompareExchange %int %88 %uint_1 %uint_72 %uint_66 %int_3 %x
+        %x_0 = OpIAdd %int %x %91
+         %93 = OpAccessChain %_ptr_StorageBuffer_int %a %int_0 %i
+         %94 = OpAtomicIAdd %int %93 %uint_1 %uint_72 %int_1
+        %x_1 = OpIAdd %int %x_0 %94
+         %99 = OpAtomicUMax %uint %g %uint_1 %uint_264 %i
+        %101 = OpBitcast %uint %x_1
+        %102 = OpAtomicExchange %uint %g %uint_1 %uint_0 %101
+        %108 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_uint %globalParams %int_0
+        %109 = OpLoad %_ptr_PhysicalStorageBuffer_uint %108
+        %110 = OpAtomicIAdd %uint %109 %uint_1 %uint_68 %uint_2
+        %111 = OpIAdd %uint %102 %110
+        %113 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %i
+               OpStore %113 %111
+        %114 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %i
+        %115 = OpAtomicIAdd %uint %114 %uint_1 %uint_66 %uint_2
         %116 = OpIAdd %uint %i %uint_1
-        %117 = OpAccessChain %_ptr_StorageBuffer_v2half %h %int_0 %116
-               OpStore %117 %old
-        %120 = OpFunctionCall %void %InterlockedAddF16 %uint_4 %half_0x1p_1 %y
-        %121 = OpIAdd %uint %i %uint_2
-        %122 = OpLoad %half %y
-        %123 = OpAccessChain %_ptr_StorageBuffer_half %h %int_0 %121 %int_0
-               OpStore %123 %122
-        %125 = OpIAdd %uint %uint_8 %i
-        %126 = OpFunctionCall %void %InterlockedAddF16Emulated %125 %half_0x1p_1 %y
-        %128 = OpIAdd %uint %i %uint_3
-        %129 = OpLoad %half %y
-        %130 = OpAccessChain %_ptr_StorageBuffer_half %h %int_0 %128 %int_0
-               OpStore %130 %129
+        %117 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %i
+        %118 = OpAtomicISub %uint %117 %uint_1 %uint_0 %uint_1
+        %119 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %116
+               OpStore %119 %118
+        %121 = OpAccessChain %_ptr_StorageBuffer_v2half %h %int_0 %i
+        %old = OpAtomicFAddEXT %v2half %121 %uint_1 %uint_0 %124
+        %126 = OpIAdd %uint %i %uint_1
+        %127 = OpAccessChain %_ptr_StorageBuffer_v2half %h %int_0 %126
+               OpStore %127 %old
+        %130 = OpFunctionCall %void %InterlockedAddF16 %uint_4 %half_0x1p_1 %y
+        %131 = OpIAdd %uint %i %uint_2
+        %132 = OpLoad %half %y
+        %133 = OpAccessChain %_ptr_StorageBuffer_half %h %int_0 %131 %int_0
+               OpStore %133 %132
+        %135 = OpIAdd %uint %uint_8 %i
+        %136 = OpFunctionCall %void %InterlockedAddF16Emulated %135 %half_0x1p_1 %y
+        %138 = OpIAdd %uint %i %uint_3
+        %139 = OpLoad %half %y
+        %140 = OpAccessChain %_ptr_StorageBuffer_half %h %int_0 %138 %int_0
+               OpStore %140 %139
+        %141 = OpIAdd %uint %i %uint_2
+        %142 = OpIAdd %uint %i %uint_3
+        %143 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %142
+        %144 = OpLoad %uint %143
+        %146 = OpFunctionCall %uint %_NvInterlockedAddFp16x2 %uint_12 %144
+        %147 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %141
+               OpStore %147 %146
                OpReturn
                OpFunctionEnd

@@ -177,7 +177,6 @@ missing: __castDescriptorHandleToResource*
 missing: copysign_*
 missing: _WaveCountBits*
 missing: shader_subgroup_preamble*
-missing: *._NvInterlockedAddFp16x2*
 
 # Upstream's checker makes these up for every enum. Here they are ordinary functions.
 extra: E.*
