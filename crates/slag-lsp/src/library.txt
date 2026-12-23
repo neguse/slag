@@ -3476,3 +3476,267 @@ Takes the vertices that a geometry shader makes. `Append` adds a vertex, and `Re
 
 # ImmutablePtr
 A pointer to memory that does not change while the shader runs.
+
+# :SV_Position
+The position of a vertex in clip space, as a vertex, mesh, geometry or domain shader writes it. In a fragment shader it is the pixel: x and y are the center of the pixel, and z is its depth.
+
+# :SV_Target
+The color that a fragment shader writes. The number at the end chooses the render target.
+
+# :SV_Depth
+The depth that a fragment shader writes instead of that of the triangle. Without `[earlydepthstencil]`, the depth test then waits for the shader.
+
+# :SV_DepthGreaterEqual
+The depth that a fragment shader writes, which is never less than that of the triangle. This lets the hardware skip hidden pixels early.
+
+# :SV_DepthLessEqual
+The depth that a fragment shader writes, which is never more than that of the triangle. This lets the hardware skip hidden pixels early.
+
+# :SV_Coverage
+A bit for each sample of the pixel: which ones the triangle covers, or which ones the fragment shader writes.
+
+# :SV_StencilRef
+The stencil reference value that a fragment shader writes.
+
+# :SV_IsFrontFace
+Whether the front of the triangle is visible.
+
+# :SV_SampleIndex
+The number of the sample for which a fragment shader runs. Using it makes the shader run once for each sample.
+
+# :SV_VertexID
+The number of the vertex in a draw call. For a draw call with indices, it is the index.
+
+# :SV_InstanceID
+The number of the instance in a draw call, counted from 0.
+
+# :SV_StartVertexLocation
+The first vertex, or the number that is added to each index, as the draw call gives it.
+
+# :SV_StartInstanceLocation
+The first instance, as the draw call gives it.
+
+# :SV_DrawIndex
+The number of the draw call among those that one command starts.
+
+# :SV_PrimitiveID
+The number of the triangle, line or point in a draw call, or of the triangle that a ray has hit.
+
+# :SV_Barycentrics
+Where a pixel lies in its triangle: the weights of the three vertices, whose sum is 1.
+
+# :SV_ViewID
+The view for which the shader runs, when one draw call is for several views.
+
+# :SV_ViewportArrayIndex
+The viewport to which a primitive goes.
+
+# :SV_RenderTargetArrayIndex
+The layer of the render target to which a primitive goes.
+
+# :SV_ClipDistance
+Distances to planes. What has a negative one is clipped.
+
+# :SV_CullDistance
+Distances to planes. A primitive is dropped when all its vertices have a negative one for the same plane.
+
+# :SV_PointSize
+The size in pixels of a point that a vertex shader makes.
+
+# :SV_DispatchThreadID
+The number of the invocation in the whole dispatch: `SV_GroupID * numthreads + SV_GroupThreadID`.
+
+# :SV_GroupID
+The number of the thread group in the dispatch.
+
+# :SV_GroupThreadID
+The number of the invocation in its thread group. Each component is less than that of `[numthreads]`.
+
+# :SV_GroupIndex
+`SV_GroupThreadID` as one number: `z * numthreads.x * numthreads.y + y * numthreads.x + x`.
+
+# :SV_GSInstanceID
+Which of the `[instance]`s of a geometry shader runs.
+
+# :SV_OutputControlPointID
+The control point for which a hull shader runs.
+
+# :SV_TessFactor
+How finely each edge of a patch is divided.
+
+# :SV_InsideTessFactor
+How finely the inside of a patch is divided.
+
+# :SV_DomainLocation
+Where the new vertex of a domain shader lies in the patch.
+
+# :SV_CullPrimitive
+Whether a primitive of a mesh shader is dropped.
+
+# :SV_WaveLaneCount
+How many lanes a wave has, as `WaveGetLaneCount()` gives it.
+
+# :SV_WaveLaneIndex
+The number of this lane in its wave, as `WaveGetLaneIndex()` gives it.
+
+# [shader]
+Makes a function an entry point, for the stage that the argument names, such as `"compute"`, `"vertex"` or `"fragment"`.
+
+# [numthreads]
+How many invocations a thread group of a compute, mesh or amplification shader has, along x, y and z.
+
+# [unroll]
+Asks the compiler to write the body of a loop once for each turn. The argument limits the number of turns.
+
+# [ForceUnroll]
+Writes the body of a loop once for each turn while compiling. The number of turns has to be known then.
+
+# [loop]
+Asks for a loop that stays a loop.
+
+# [branch]
+Asks for a jump around the side of an `if` that is not taken.
+
+# [flatten]
+Asks for an `if` without a jump: both sides are computed, and one result is kept.
+
+# [earlydepthstencil]
+Tests depth and stencil before the fragment shader runs. What it writes to buffers and textures then only comes from visible pixels.
+
+# [mutating]
+Lets a method of a struct change `this`.
+
+# [nonmutating]
+Says that an accessor such as `set` does not change `this`.
+
+# [require]
+The capabilities that a declaration needs, such as a target, a stage or a version of a shader model.
+
+# [ForceInline]
+Always puts the body of the function in place of a call.
+
+# [noinline]
+Keeps the function a function in the generated code.
+
+# [BackwardDifferentiable]
+Makes the function usable with `fwd_diff` and `bwd_diff`. The compiler makes both derivatives.
+
+# [ForwardDifferentiable]
+Makes the function usable with `fwd_diff`.
+
+# [ForwardDerivative]
+Names the function that computes the forward derivative of this one.
+
+# [BackwardDerivative]
+Names the function that computes the backward derivative of this one.
+
+# [ForwardDerivativeOf]
+Says that this function computes the forward derivative of the named one.
+
+# [BackwardDerivativeOf]
+Says that this function computes the backward derivative of the named one.
+
+# [NoDiffThis]
+Says that `this` has no derivative in this method.
+
+# [PreferRecompute]
+Lets the backward derivative call the function again instead of storing its result.
+
+# [PreferCheckpoint]
+Lets the backward derivative store the result of the function instead of calling it again.
+
+# [MaxIters]
+The largest number of turns that a loop has. The backward derivative of a loop needs it to store the values of each turn.
+
+# [deprecated]
+Warns whoever uses the declaration. The argument says what to use instead.
+
+# [anyValueSize]
+The largest size in bytes that a type behind this interface can have when it is chosen at run time.
+
+# [Specialize]
+Says that the interface is resolved while compiling, and never at run time.
+
+# [vk::binding]
+The binding and the descriptor set on Vulkan.
+
+# [vk::push_constant]
+Puts the buffer into push constants on Vulkan.
+
+# [vk::location]
+The location of an input or output of the stage on Vulkan.
+
+# [vk::index]
+Which of the two colors for blending with two sources an output is.
+
+# [vk::image_format]
+The format in which the texels of a writable texture are stored, such as `"rgba8"`.
+
+# [vk::constant_id]
+The number by which the host sets this specialization constant.
+
+# [vk::specialization_constant]
+Makes a constant whose value the host can choose when it creates the pipeline.
+
+# [vk::shader_record]
+Reads the buffer from the shader binding table on Vulkan.
+
+# [vk::input_attachment_index]
+The number of the input attachment that a `SubpassInput` reads.
+
+# [vk::offset]
+The offset in bytes of a member of push constants.
+
+# [maxvertexcount]
+The largest number of vertices that one call of a geometry shader makes.
+
+# [outputtopology]
+What a mesh or hull shader makes: `"point"`, `"line"`, `"triangle"`, or a triangle with a winding, such as `"triangle_cw"`.
+
+# [domain]
+The shape of a patch: `"tri"`, `"quad"` or `"isoline"`.
+
+# [partitioning]
+How the tessellation factors are rounded: `"integer"`, `"fractional_even"`, `"fractional_odd"` or `"pow2"`.
+
+# [outputcontrolpoints]
+How many control points a hull shader makes.
+
+# [patchconstantfunc]
+The function that computes the tessellation factors for a whole patch.
+
+# [maxtessfactor]
+The largest tessellation factor that the hull shader gives.
+
+# [instance]
+How often a geometry shader runs for each primitive.
+
+# [WaveSize]
+How many lanes the waves of a compute shader have to have.
+
+# [DerivativeGroupQuad]
+Gives a compute shader derivatives. Four invocations that lie in a square belong together.
+
+# [DerivativeGroupLinear]
+Gives a compute shader derivatives. Four invocations that follow each other belong together.
+
+# [allow_uav_condition]
+Allows a loop to depend on what other invocations write.
+
+# [open]
+Lets other modules implement the interface or inherit from the type.
+
+# [sealed]
+Forbids other modules to implement an interface or to inherit from a type.
+
+# [Flags]
+Gives the cases of an enum the values 1, 2, 4 and so on.
+
+# [UnscopedEnum]
+Makes the cases of an enum usable without the name of the enum.
+
+# [KnownBuiltin]
+Marks a function that the compiler calls by itself.
+
+# [__AttributeUsage]
+Makes a struct an attribute. The argument says at what it can stand.

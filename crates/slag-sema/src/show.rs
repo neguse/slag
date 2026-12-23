@@ -221,7 +221,6 @@ impl<const FULL: bool> Show<'_, FULL> {
             self.depth -= 1;
             out.push('.');
         }
-        let start = out.len();
         out.push_str(match w.kind(sym) {
             Kind::Block => w.block_name(sym),
             _ => w.sym_name(sym),

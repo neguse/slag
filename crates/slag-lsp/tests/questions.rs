@@ -82,6 +82,89 @@ fn names_inside_of_functions_are_explained() {
     assert_eq!(e.hover("int a; // ¦nothing"), "nothing");
 }
 
+/// The first line of what is said about a name.
+fn heading(e: &mut Editor, source: &str) -> String {
+    let text = e.hover(source);
+    text.lines().nth(1).unwrap_or(&text).to_string()
+}
+
+#[test]
+fn names_of_types_say_what_they_stand_for() {
+    let mut e = Editor::new(&[]);
+    let own = "namespace a { struct Size { int x; } }\ntypealias Real = float;\n";
+    let mut heading = |rest: &str| heading(&mut e, &format!("{own}{rest}"));
+    assert_eq!(heading("a::¦Size s;"), "struct a::Size");
+    assert_eq!(heading("¦a::Size s;"), "namespace a");
+    // The name that the program declares says more than the constructor of `float`.
+    let real = "typealias Real = float";
+    assert_eq!(heading("float f(int x) { return ¦Real(x); }"), real);
+    assert_eq!(heading("¦float3 v;"), "typealias float3 = vector<float, 3>");
+    let texture = heading("¦Texture2D t;");
+    assert!(texture.contains("= _Texture<T, __Shape2D,"), "{texture}");
+    assert_eq!(
+        heading("Texture2D<float> ¦t;"),
+        "(global variable) Texture2D<float> t"
+    );
+    // The library has no constructor for this conversion, and naming another one would be wrong.
+    assert_eq!(heading("int f(uint x) { return ¦int(x); }"), "struct int");
+}
+
+#[test]
+fn a_variable_that_nobody_can_change_is_const() {
+    let mut e = Editor::new(&[]);
+    let mut heading = |rest: &str| heading(&mut e, rest);
+    assert_eq!(
+        heading("int f(const int a) { return ¦a; }"),
+        "(parameter) const int a"
+    );
+    assert_eq!(
+        heading("int f() { const int a = g(); return ¦a; }\nint g() { return 1; }"),
+        "(local variable) const int a"
+    );
+    assert_eq!(heading("int f(int a) { return ¦a; }"), "(parameter) int a");
+}
+
+#[test]
+fn words_that_only_the_language_knows_are_explained() {
+    let mut e = Editor::new(&[]);
+    let text = e.hover("[shader(\"compute\")]\n[¦numthreads(8, 8, 1)]\nvoid main() {}");
+    assert!(text.contains("attribute numthreads"), "{text}");
+    assert!(text.contains("How many invocations"), "{text}");
+    assert!(text.contains("It stands at a function."), "{text}");
+    let text = e.hover("[[vk::¦binding(0, 1)]] RWBuffer<int> b;");
+    assert!(text.contains("attribute vk::binding"), "{text}");
+    let text = e.hover("float4 main() : ¦SV_Target1 { return 0; }");
+    assert!(text.contains("semantic SV_Target1"), "{text}");
+    assert!(text.contains("render target"), "{text}");
+    // An index is no attribute, even when it has the name of one.
+    let text = e.hover("int a[2];\nint f(int loop) { return a[¦loop]; }");
+    assert!(text.contains("(parameter) int loop"), "{text}");
+}
+
+#[test]
+fn a_mistake_beside_a_name_does_not_hide_what_it_means() {
+    let mut e = Editor::new(&[]);
+    let source = "void f(uint t) { nothing[¦t] = 1; }";
+    assert_eq!(heading(&mut e, source), "(parameter) uint t");
+    let parts = [
+        ("/work/a.slang", "module a;\npublic enum Kind { X, Y }\n"),
+        ("/work/b.slang", "module b;\npublic enum Kind { Z, W }\n"),
+    ];
+    let mut e = Editor::new(&parts);
+    let text = e.hover("import a;\nimport b;\nint f() { return (int)¦Kind::X; }");
+    assert!(text.contains("enum Kind"), "{text}");
+    assert!(text.contains("+1 overload"), "{text}");
+}
+
+#[test]
+fn the_value_of_a_static_variable_in_a_function_is_understood() {
+    let mut e = Editor::new(&[]);
+    let source =
+        "static const int SIZE = 4;\nint f() { static const int a = ¦SIZE * 2; return a; }";
+    let text = heading(&mut e, source);
+    assert!(text.contains("static const int SIZE = 4"), "{text}");
+}
+
 #[test]
 fn the_definition_can_be_in_another_file() {
     let part = "module part;\npublic int count() { return 1; }\n";
@@ -403,11 +486,20 @@ fn every_explained_name_is_in_the_library() {
     let texts = include_str!("../src/library.txt");
     let mut e = Editor::new(&[]);
     let names = e.names("void f() { ¦ }");
+    let semantics = e.names("void f(uint a : ¦) {}");
+    let attributes = e.names("[¦]\nvoid f() {}");
     for line in texts.lines().filter(|l| l.starts_with("# ")) {
         for name in line[2..].split(' ') {
-            // The library has one type for all textures, which programs do not name.
-            let head = name.split('.').next().unwrap();
-            let is_there = head == "_Texture" || names.iter().any(|n| n == head);
+            let is_among = |names: &[String], name: &str| names.iter().any(|n| n == name);
+            let is_there = if let Some(semantic) = name.strip_prefix(':') {
+                is_among(&semantics, semantic)
+            } else if let Some(attribute) = name.strip_prefix('[') {
+                is_among(&attributes, attribute.trim_end_matches(']'))
+            } else {
+                // The library has one type for all textures, which programs do not name.
+                let head = name.split('.').next().unwrap();
+                head == "_Texture" || is_among(&names, head)
+            };
             assert!(is_there, "the library has no '{name}'");
         }
     }

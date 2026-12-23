@@ -37,7 +37,8 @@ pub fn details(about: &About, files: &Files, line: impl Fn(&Spot) -> usize) -> S
         let path = files.short(&spot.path);
         out += &format!("Defined in {path}({})\n", line(spot) + 1);
     }
-    if about.library.is_some() {
+    let is_named = |p: &str| p.starts_with(|c: char| c.is_alphabetic() || c == '_');
+    if about.library.as_deref().is_some_and(is_named) {
         out += "Defined in the core library\n";
     }
     if about.others > 0 {

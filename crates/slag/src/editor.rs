@@ -19,12 +19,14 @@ pub use suggest::{Files, Suggestion, Suggestions, file_place};
 
 use crate::load::{self, Modules, Reading, Store, Typed};
 use crate::{Missing, ModuleRequest, Request, Session, Status, path};
-use slag_base::{Diag, Diags, List, Loc, Map, Names, Severity, SourceId, Span, Stop, Text, text};
+use slag_base::{
+    Diag, Diags, Id, List, Loc, Map, Names, Severity, SourceId, Span, Stop, Text, text,
+};
 use slag_ir::Sym;
 use slag_sema::describe::Brackets;
 use slag_sema::notes::{Callee, Meant, Note, Notes, Used, Variable};
 use slag_sema::{Kind, ModuleId, World};
-use slag_syntax::{Context, DeclKind, Tokens, lex};
+use slag_syntax::{Context, DeclKind, Tokens, Word, lex};
 
 /// How much work goes into one answer. Without a limit, a source that takes forever would silence the editor.
 const MAX_WORK: u64 = 400_000_000;
@@ -69,7 +71,7 @@ pub struct About {
     /// The comments of its declaration, as Markdown.
     pub docs: Text,
     /// What the checker knows besides.
-    pub remark: &'static str,
+    pub remark: Text,
     pub declared: Option<Spot>,
     /// The name of a declaration of the library with those around it, which has no file to show.
     pub library: Option<Text>,
@@ -368,8 +370,22 @@ impl View {
         if code.is_empty() {
             code.extend(before.into_iter().flatten());
         }
+        let mut known = self.world.syms.len();
         for s in code {
             let _ = self.world.run(|w| w.check_body(s).map(|_| ()));
+        }
+        // A body can declare variables that are kept between calls, whose values are code of their own.
+        while known < self.world.syms.len() {
+            let mut inside = load::written(&self.world, m);
+            inside.retain(|s| s.index() >= known);
+            known = self.world.syms.len();
+            for s in inside {
+                let _ = self.world.run(|w| {
+                    let mut own = List::new();
+                    load::code_of(w, s, &mut own)?;
+                    own.iter().try_for_each(|&s| w.check_body(s).map(|_| ()))
+                });
+            }
         }
         self.world.checking = None;
         self.notes = self.world.notes.take().unwrap_or_default();
@@ -420,8 +436,12 @@ impl View {
             let used = choice.map_or(all[*best], |c| c.used);
             let is_function = match self.world.kind(used.sym) {
                 Kind::Func => true,
-                // A conversion can look like the call of a constructor.
-                Kind::Ctor => choice.is_some() || self.takes(used.sym, call.given.len()),
+                // A conversion can look like the call of a constructor. Between scalars the checker converts by itself, and the closest constructor would name a wrong type.
+                Kind::Ctor => {
+                    let is_call = choice.is_some()
+                        || !call.is_converted && self.takes(used.sym, call.given.len());
+                    is_call && !self.has_own_type(call.callee, used.sym)
+                }
                 _ => false,
             };
             if is_function {
@@ -440,6 +460,16 @@ impl View {
         for s in load::written(&self.world, m) {
             self.add_own(s);
         }
+    }
+    /// Whether the program declares the type at a place itself, and the library its constructor. What the program says about it is more useful.
+    fn has_own_type(&self, at: Span, ctor: Sym) -> bool {
+        let is_library = |s: Sym| self.world.has(s, slag_sema::world::flag::LIBRARY);
+        let note = self.offset(at.start).and_then(|o| self.names.get(&o));
+        let is_own = note.is_some_and(|n| match n.what {
+            Meant::Decl(u, _) => !is_library(u.sym),
+            _ => false,
+        });
+        is_own && is_library(ctor)
     }
     fn takes(&mut self, s: Sym, count: usize) -> bool {
         let w = &mut self.world;
@@ -491,12 +521,14 @@ impl View {
         if matches!(kind, Kind::Func | Kind::Ctor | Kind::Subscript)
             && let Ok(sig) = w.run(|w| w.sig(s))
         {
+            let ast = w.ast_of(s);
             for p in w.sig_table[sig].params.iter() {
+                let is_const = |d| ast.has(d, Word::Const);
                 let what = Meant::Variable(Variable {
                     name: p.name,
                     ty: p.ty,
                     pass: Some(p.pass),
-                    is_fixed: false,
+                    is_fixed: p.decl.is_some_and(is_const),
                     value: None,
                     at: p.span,
                 });
@@ -538,11 +570,16 @@ impl View {
             let about = self.about(&note);
             return about.map(|a| (start, end, a));
         }
-        let (code, declared) = self.macro_at(start, end)?;
-        let about = About {
-            code,
-            declared,
-            ..About::default()
+        let about = match self.macro_at(start, end) {
+            Some((code, declared)) => About {
+                code,
+                declared,
+                ..About::default()
+            },
+            None => {
+                let (before, rest) = self.text().split_at(start as usize);
+                vocabulary::about(before, &rest[..(end - start) as usize])?
+            }
         };
         Some((start, end, about))
     }
@@ -640,7 +677,7 @@ impl View {
         let s = u.sym;
         let heading = w.run(|w| w.heading(cx, u, brackets)).ok()?;
         out.code = heading.text;
-        out.remark = w.run(|w| w.derivatives_of(s)).unwrap_or_default();
+        out.remark = Text::from(w.run(|w| w.derivatives_of(s)).unwrap_or_default());
         if w.is_library(s) {
             out.library = Some(w.library_path(s));
             return Some((heading.params, out));

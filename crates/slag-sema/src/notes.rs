@@ -112,6 +112,8 @@ pub struct Call {
     pub what: Callee,
     /// The arguments between the brackets.
     pub given: List<Span>,
+    /// All arguments fit the best candidate, but not without a conversion.
+    pub is_converted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -186,10 +188,22 @@ impl Fx<'_> {
         self.w.sources.word_at(self.start_in(whole))
     }
 
+    /// The name when it is the last word of an expression. The token of a type such as `a::B` is its first one, because messages stand there.
+    fn name_at_end(&self, whole: Span, name: &str) -> Option<Span> {
+        let before = self.w.sources.text(whole).strip_suffix(name)?;
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let start = Loc(whole.start.0 + before.len() as u32);
+        let is_name = !name.is_empty() && !before.ends_with(is_word);
+        is_name.then(|| Span::at(start, name.len()))
+    }
+
     pub(crate) fn note_decl(&mut self, cands: &[Cand], span: Span) -> Res<()> {
         let cands = self.distinct(cands)?;
         if let Some(c) = cands.first() {
-            let at = self.name_in(span);
+            let name = self.w.sym_name(c.sym);
+            let at = self
+                .name_at_end(span, name)
+                .unwrap_or_else(|| self.name_in(span));
             self.write(at, Meant::Decl(Used::of(c), cands.len() - 1));
         }
         Ok(())
@@ -203,10 +217,24 @@ impl Fx<'_> {
             }
         }
         let mut out = List::new();
+        // `init(This value)` and `init(int value)` of `int` look the same to whoever calls them.
+        let mut seen: List<List<TermId>> = List::new();
         for c in cands {
-            if own.is_empty() || c.proof.is_none() || !own.contains(&self.count_of_params(c.sym)?) {
-                out.push(*c);
+            if !own.is_empty() && c.proof.is_some() && own.contains(&self.count_of_params(c.sym)?) {
+                continue;
             }
+            if self.w.kind(c.sym) == Kind::Ctor && !self.has_own_params(c.sym)? {
+                let sig = self.w.sig(c.sym)?;
+                let mut types = List::new();
+                for p in self.w.sig_table[sig].params.clone().iter() {
+                    types.push(self.w.fill(p.ty, c.outer)?);
+                }
+                if seen.contains(&types) {
+                    continue;
+                }
+                seen.push(types);
+            }
+            out.push(*c);
         }
         Ok(out)
     }
@@ -216,6 +244,10 @@ impl Fx<'_> {
         }
         let sig = self.w.sig(s)?;
         Ok(self.w.sig_table[sig].params.len())
+    }
+    /// Notes what expressions mean that nobody needs, because something else beside them is wrong.
+    pub(crate) fn note_values(&mut self, all: &[ExprId]) -> Res<()> {
+        all.iter().try_for_each(|&e| self.value(e).map(|_| ()))
     }
     /// Notes the struct that an attribute makes a value of.
     pub(crate) fn note_struct(&mut self, s: Sym, at: Span) -> Res<()> {
@@ -332,6 +364,7 @@ impl Fx<'_> {
         whole: Span,
         what: Callee,
         given: List<Span>,
+        is_converted: bool,
     ) {
         let (callee, cx) = (self.callee_name(name), self.cx);
         if let Some(notes) = self.w.notes.as_mut() {
@@ -342,6 +375,7 @@ impl Fx<'_> {
                 cx,
                 what,
                 given,
+                is_converted,
             });
         }
     }
@@ -355,6 +389,7 @@ impl Fx<'_> {
     ) -> Res<()> {
         let node = self.t.nodes[f];
         let ctor = self.w.attrs.ctor;
+        let mut is_converted = false;
         let what = match node.kind {
             NodeKind::Error => return Ok(()),
             NodeKind::Type(t) if t.is_error() => return Ok(()),
@@ -365,7 +400,7 @@ impl Fx<'_> {
                 cands.retain(|c| any || c.proof.is_none());
                 match cands.is_empty() {
                     true => Callee::Parts(t),
-                    false => self.ranked(&cands, given)?,
+                    false => self.ranked(&cands, given, &mut is_converted)?,
                 }
             }
             NodeKind::Overload(set) => {
@@ -384,7 +419,7 @@ impl Fx<'_> {
                             _ => Callee::Any(ctors.collect(), 0),
                         }
                     }
-                    false => self.ranked(&cands, given)?,
+                    false => self.ranked(&cands, given, &mut is_converted)?,
                 }
             }
             NodeKind::Scope(_) => return Ok(()),
@@ -397,16 +432,16 @@ impl Fx<'_> {
                 if cands.is_empty() {
                     return Ok(());
                 }
-                self.ranked(&cands, given)?
+                self.ranked(&cands, given, &mut is_converted)?
             }
         };
         let given = given.iter().map(|&n| self.span(n)).collect();
         let open = self.start_in(whole);
-        self.write_call(func, open, whole, what, given);
+        self.write_call(func, open, whole, what, given, is_converted);
         Ok(())
     }
     /// The candidates, and which of them the arguments so far fit best.
-    fn ranked(&mut self, cands: &[Cand], given: &[NodeId]) -> Res<Callee> {
+    fn ranked(&mut self, cands: &[Cand], given: &[NodeId], is_converted: &mut bool) -> Res<Callee> {
         let cands = self.distinct(cands)?;
         let mut best = (0, (usize::MAX, 0, 0, 0));
         for (i, c) in cands.iter().enumerate() {
@@ -438,8 +473,10 @@ impl Fx<'_> {
                 best = (i, rank);
             }
         }
+        let (index, (excess, unfit, _, cost)) = best;
+        *is_converted = excess == 0 && unfit == 0 && cost > 0;
         let cands = cands.iter().map(Used::of).collect();
-        Ok(Callee::Any(cands, best.0))
+        Ok(Callee::Any(cands, index))
     }
     /// Notes what the arguments in `<...>` can be for.
     pub(crate) fn note_generic(
@@ -459,7 +496,7 @@ impl Fx<'_> {
         let given = given.map(|&a| self.ast.expr_spans[a]).collect();
         // Messages point to the name, so nothing says where the bracket behind it is.
         let open = self.ast.expr_spans[base].end;
-        self.write_call(base, open, whole, Callee::Any(cands, 0), given);
+        self.write_call(base, open, whole, Callee::Any(cands, 0), given, false);
         Ok(())
     }
 

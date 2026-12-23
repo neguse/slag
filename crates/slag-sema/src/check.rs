@@ -801,6 +801,9 @@ impl<'w> Fx<'w> {
             false => self.visible(cands, span)?,
         };
         if let Some(n) = self.unclear(&mut cands, span) {
+            if self.notes() {
+                self.note_decl(&cands, span)?;
+            }
             return Ok(n);
         }
         for c in cands.iter_mut().filter(|c| c.this.is_none()) {
@@ -2041,7 +2044,12 @@ impl<'w> Fx<'w> {
         let node = self.t.nodes[base];
         let args = List::from(self.ast.args(args));
         let is_type = match node.kind {
-            NodeKind::Error => return Ok(self.error_node(span)),
+            NodeKind::Error => {
+                if self.notes() {
+                    self.note_values(&args)?;
+                }
+                return Ok(self.error_node(span));
+            }
             NodeKind::Type(_) => true,
             NodeKind::Overload(s) => self.w.kind(self.t.cands(s)[0].sym).is_type(),
             _ => false,

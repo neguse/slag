@@ -4,7 +4,7 @@
 //! The checker notes what it could find at the place of that word.
 
 use super::outline::Shape;
-use super::vocabulary::{DECLARATIONS, SEMANTICS, STATEMENTS};
+use super::vocabulary::{self, DECLARATIONS, SEMANTICS, STATEMENTS};
 use super::{About, Part, View};
 use crate::load::{self, Typed};
 use crate::{Missing, Request, Session, path};
@@ -22,6 +22,8 @@ pub struct Suggestions {
     pub is_member: bool,
     view: View,
     cx: GenericsId,
+    /// Where the word starts that they replace.
+    start: u32,
 }
 
 /// One thing that could stand at the cursor.
@@ -407,9 +409,13 @@ impl Suggestions {
     /// Everything that is known about one of them.
     pub fn explain(&mut self, index: usize) -> Option<About> {
         let s = self.list.get(index)?;
+        let Some(source) = s.source else {
+            let before = self.view.text().get(..self.start as usize)?;
+            return vocabulary::about(before, &s.label);
+        };
         let (cx, view) = (self.cx, &mut self.view);
         let w = &mut view.world;
-        let code = match s.source? {
+        let code = match source {
             Offered::Decl(u) => {
                 let out = About::default();
                 return view.about_decl(cx, &u, Brackets::Round, out).map(|a| a.1);
@@ -449,6 +455,7 @@ impl View {
             list: List::new(),
             is_member: context == Context::Member,
             cx: GenericsId(0),
+            start: at,
             view: self,
         };
         let words = |list: &[&str], shape| {

@@ -144,7 +144,7 @@ impl World {
             Kind::Alias => {
                 let t = self.type_of(s)?;
                 let t = self.fill(t, seen.args)?;
-                let _ = write!(out.text, " = {}", show(self, t));
+                let _ = write!(out.text, " = {}", self.long_name(t, &seen.names));
             }
             Kind::Case | Kind::Global | Kind::Field => {
                 if let Some(v) = self.value_of(s)? {
@@ -280,6 +280,32 @@ impl World {
         };
         text!("(generic {kind} parameter) {}", self.show_param(p, names))
     }
+    /// A type with the name of its declaration. The short name of `float3` or `Texture2D` says nothing where that name is explained.
+    fn long_name(&self, t: TermId, names: &Generics) -> Text {
+        let show = |t| self.show_as::<true>(t, Some(names));
+        let (name, args): (&str, List<TermId>) = if let Some((elem, n)) = self.as_vector(t) {
+            ("vector", [elem, n].into_iter().collect())
+        } else if let Some([elem, rows, columns, _]) = self.as_matrix(t) {
+            ("matrix", [elem, rows, columns].into_iter().collect())
+        } else if let Some((s, args)) = self.head_read(t)
+            && self.has(s, flag::LIBRARY)
+            && let Some(&Some(g)) = self.generics.get(&s)
+        {
+            let params = self.generics_table[g].params.iter();
+            let args = self.terms.list(args).iter().zip(params);
+            let args = args.filter(|(_, p)| !p.kind.is_proof());
+            (self.sym_name(s), args.map(|(&t, _)| t).collect())
+        } else {
+            return show(t);
+        };
+        let mut out = Text::from(name);
+        for (i, &t) in args.iter().enumerate() {
+            out.push_str(if i == 0 { "<" } else { ", " });
+            out.push_str(&show(t));
+        }
+        out.push_str(if args.is_empty() { "" } else { ">" });
+        out
+    }
     /// A variable inside of a function.
     pub fn heading_of_variable(&self, cx: GenericsId, v: &Variable, is_let: bool) -> Text {
         let kind = match (v.pass, is_let) {
@@ -289,6 +315,11 @@ impl World {
         };
         let names = &self.generics_table[cx];
         let mut out = text!("({kind}) ");
+        // `let` says it already, and objects of a class can change whatever holds them.
+        let is_given = v.pass.is_none_or(|p| p == Pass::In);
+        if v.is_fixed && is_given && !is_let && !self.is_class(v.ty) {
+            out.push_str("const ");
+        }
         out.push_str(v.pass.map_or("", passing));
         let _ = write!(out, "{} ", self.show_as::<true>(v.ty, Some(names)));
         out.push_str(self.name(v.name));
