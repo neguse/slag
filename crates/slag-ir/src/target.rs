@@ -28,6 +28,18 @@
 //!
 //! Types and instructions that a target lacks are replaced before the emitter runs, or reported.
 //! [`Platform::has_scalar`] and [`Platform::has_matrix`] say which types exist.
+//!
+//! # How resources and hardware values are found
+//!
+//! - The elements of a structured buffer follow each other at the size of the element, rounded up to its alignment under the rules of the buffer.
+//!   With `std140` the alignment is at least 16.
+//! - The hidden counter of a structured buffer is at the second descriptor of the global. If there is only one, the counter has the number after it.
+//! - A constant buffer with a binding of the class `push` is the push constants.
+//! - `byte_load` and `byte_store` move one scalar or vector, and no struct, array or matrix.
+//! - A specialization constant is one scalar and is only loaded.
+//! - The clip distances of an entry point share one array. Those with a lower semantic index come first. The same holds for the cull distances.
+//! - A global with [`crate::System::VertexId`] or [`crate::System::InstanceId`] counts from zero in each draw call, on every target.
+//!   The Vulkan values count from the first vertex or instance of the call.
 
 use crate::types::{Rules, Scalar};
 
