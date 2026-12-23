@@ -229,7 +229,14 @@ impl Lexer<'_> {
                     self.mistaken(meant);
                     single(meant as u8).unwrap_or(Kind::Invalid)
                 }
-                None => self.word(),
+                None => {
+                    let kind = self.word();
+                    // Without a readable character this is no name, and the parser has nothing to add.
+                    match self.text[start..self.at].trim_matches('\u{fffd}') {
+                        "" => Kind::Invalid,
+                        _ => kind,
+                    }
+                }
             },
             _ => self.punctuation(c),
         };
@@ -412,13 +419,16 @@ impl Lexer<'_> {
             }
             b'0'..=b'9' => {
                 let kind = self.digits_and_more(8);
-                let d = Diag::warning(
-                    10002,
-                    self.span(start, self.at),
-                    "a number that starts with `0` is read in base 8",
-                )
-                .help("remove the leading `0` if you mean a decimal number");
-                self.problem(d);
+                // A digit that does not exist in base 8 is an error already.
+                if !self.text[start..self.at].contains(['8', '9']) {
+                    let d = Diag::warning(
+                        10002,
+                        self.span(start, self.at),
+                        "a number that starts with `0` is read in base 8",
+                    )
+                    .help("remove the leading `0` if you mean a decimal number");
+                    self.problem(d);
+                }
                 kind
             }
             b'.' if !matches!(self.peek_second(), b'x' | b'r') => {

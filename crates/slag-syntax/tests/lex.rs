@@ -93,10 +93,7 @@ fn open_literals_are_reported_where_the_quote_is_missing() {
 fn wrong_characters_are_reported_once_each() {
     assert_eq!(problems("a ` b"), "E10000 1:3 ```\n");
     assert_eq!(problems("a \\ b"), "E10000 1:3 `\\`\n");
-    assert_eq!(
-        problems("0b1021 08"),
-        "E10003 1:5 `2`\nE10003 1:9 `8`\nE10002 1:8 `08`\n"
-    );
+    assert_eq!(problems("0b1021 08"), "E10003 1:5 `2`\nE10003 1:9 `8`\n");
     assert_eq!(problems("017"), "E10002 1:1 `017`\n");
 }
 
