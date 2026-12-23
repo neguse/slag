@@ -1,0 +1,8 @@
+error[S0001]: slag does not support a struct that stands for a class yet
+  --> class_stand_ins.slang:11:8
+   |
+11 | struct Same<T : IGet> : IGet = T;
+   |        ^^^^
+   |
+help: use 'Counter' itself, or give it another name with 'typealias'
+

@@ -163,7 +163,13 @@ impl World {
         if matches!(self.terms.get(t), Term::Ref { sym: s, .. } if s == sym) {
             return Ok(self.terms.add(Term::Ref { sym, args }));
         }
-        self.fill(t, args)
+        let t = self.fill(t, args)?;
+        // A struct can stand for its own generic parameter, so only the arguments say that it stands for a class.
+        if self.kind(sym) == Kind::Struct && self.is_class(t) {
+            self.refuse_stand_in(self.syms[sym].span, t);
+            return Ok(TermId::ERROR);
+        }
+        Ok(t)
     }
     /// What a declaration means in the program, with its own parameters.
     pub(crate) fn meaning(&mut self, s: Sym) -> Res<TermId> {

@@ -173,6 +173,19 @@ impl World {
         }
         Ok(())
     }
+    /// Reports a struct that stands for a class. Its values would be made like those of a struct, so none of them would refer to an object.
+    pub(crate) fn check_stand_in(&mut self, s: Sym, e: ExprId, t: TermId) {
+        if self.is_class(t) {
+            self.refuse_stand_in(self.ast_of(s).expr_spans[e], t);
+        }
+    }
+    pub(crate) fn refuse_stand_in(&mut self, at: Span, class: TermId) {
+        let name = self.show(class);
+        let d = Diag::unsupported(at, "a struct that stands for a class");
+        self.diags.push(d.help(text!(
+            "use '{name}' itself, or give it another name with 'typealias'"
+        )));
+    }
     /// Reports a base that is no interface. Even another class cannot be one.
     pub(crate) fn check_class_base(&mut self, base: Sym, at: u32, t: TermId) -> bool {
         let span = self.syms[base].span;

@@ -93,8 +93,9 @@ impl World {
             Kind::Extension | Kind::Alias | Kind::Base => {
                 self.type_of(s)?;
             }
-            Kind::Struct if self.decl(s).ty.is_some() => {
-                self.type_of(s)?;
+            Kind::Struct if let Some(e) = self.decl(s).ty => {
+                let t = self.type_of(s)?;
+                self.check_stand_in(s, e, t);
             }
             Kind::Bits => {
                 let t = self.type_of(s)?;
