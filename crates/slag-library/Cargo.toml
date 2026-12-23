@@ -16,6 +16,7 @@ slag-syntax = { path = "../slag-syntax" }
 slag-base = { path = "../slag-base" }
 slag-image = { path = "../slag-image" }
 slag-ir = { path = "../slag-ir" }
+slag-sema = { path = "../slag-sema" }
 slag-syntax = { path = "../slag-syntax" }
 
 [lints]

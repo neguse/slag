@@ -107,6 +107,7 @@ dependencies = [
  "slag-base",
  "slag-image",
  "slag-ir",
+ "slag-sema",
  "slag-syntax",
 ]
 

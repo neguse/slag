@@ -196,13 +196,13 @@ warning[E36113]: '_sm_6_0' is a name for the core library, and it can change
    |
 help: write 'sm_6_0'
 
-error[E31001]: '[require]' needs the name of a capability
+error[E31001]: '[require]' takes at least one argument, but none is given
   --> capabilities.slang:64:2
    |
 64 | [require()]
    |  ^^^^^^^
    |
-help: write one, as in '[require(spirv)]'
+help: name a capability, as in '[require(spirv)]'
 
 error[E36111]: no target has all the capabilities of this '[require]' together
   --> capabilities.slang:66:2

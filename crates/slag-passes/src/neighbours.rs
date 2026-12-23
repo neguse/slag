@@ -56,6 +56,13 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
             e.setup.quad_slopes = true;
             e.setup.reconverges = true;
         }
+        let place = m.funcs[e.func].span;
+        if platform.lang == Lang::Wgsl && looks.at_slopes && e.stage != Stage::Fragment {
+            let what = "this samples a texture with a level that comes from derivatives, which WGSL has only in fragment shaders";
+            let help = "use 'SampleLevel' or 'SampleGrad'";
+            diags.push(Diag::error(36107, place, what).help(help));
+            continue;
+        }
         if e.stage != Stage::Compute {
             continue;
         }
@@ -73,7 +80,6 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
                 None => Some(1),
             },
         });
-        let place = m.funcs[e.func].span;
         if platform.lang == Lang::Hlsl {
             // HLSL has no word for it and decides like this itself.
             if looks.at_slopes && e.setup.fours.is_some_and(|f| f != natural) {
@@ -82,7 +88,8 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
             }
             continue;
         }
-        if looks.at_slopes && e.setup.fours.is_none() {
+        // Metal has no rule for the size of a group that samples textures.
+        if looks.at_slopes && e.setup.fours.is_none() && platform.lang != Lang::Metal {
             e.setup.fours = Some(natural);
         }
         let is_odd = |n: Option<u32>| n.is_some_and(|n| n % 2 != 0);

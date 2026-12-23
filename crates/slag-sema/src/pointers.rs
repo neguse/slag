@@ -80,8 +80,11 @@ impl World {
         }
     }
     /// The same for the parameters of a function.
-    pub(crate) fn check_parameter_modifiers(&mut self, ast: &Ast, d: DeclId) {
+    pub(crate) fn check_parameter_modifiers(&mut self, unit: UnitId, ast: &Ast, d: DeclId) {
         for &p in ast.members(ast.decls[d].params) {
+            for m in ast.mods(p).iter().filter(|m| m.kind == ModKind::Attribute) {
+                self.check_attribute(unit, ast, p, m);
+            }
             self.check_pointer_modifiers(ast, p);
             self.refuse_coherent(ast, p);
             self.check_shared_parameter(ast, p);

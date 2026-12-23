@@ -77,7 +77,8 @@ fn every_difference_from_upstream_has_a_reason() {
         .iter()
         .map(|f| (f.name.to_string(), f.text.to_string()))
         .collect();
-    let (theirs, ours) = (read::read(&theirs), read::read(&ours));
+    let (theirs, mut ours) = (read::read(&theirs), read::read(&ours));
+    ours.items.extend(read::attributes());
     let mut entries = entries(include_str!("differences.txt"));
     let mut unexplained = 0;
     for d in compare::compare(&theirs, &ours) {

@@ -132,7 +132,7 @@ impl World {
             }
         }
     }
-    fn read_everywhere(&mut self, table: Table, name: Name) {
+    pub(crate) fn read_everywhere(&mut self, table: Table, name: Name) {
         for m in self.modules.ids() {
             self.read(m, table, name);
         }

@@ -30,6 +30,17 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("format", "vk::image_format"),
 ];
 
+/// The name under which the rest of the compiler knows an attribute.
+pub fn attribute_name(written: &str) -> Text {
+    if let Some((_, known)) = SPELLINGS.iter().find(|(s, _)| *s == written) {
+        return Text::from(*known);
+    }
+    match written.strip_prefix("vk_") {
+        Some(rest) => text!("vk::{rest}"),
+        None => Text::from(written),
+    }
+}
+
 impl Parser<'_, '_> {
     /// Reads all modifiers and attributes at the cursor to the end of `mods`.
     pub(super) fn modifiers(&mut self, owner: Owner) {
@@ -176,21 +187,10 @@ impl Parser<'_, '_> {
     }
 
     fn attribute_name(&mut self, written: Name) -> Name {
-        let names = &mut self.cx.names;
-        let text = names.get(written);
-        if let Some((_, known)) = SPELLINGS.iter().find(|(s, _)| *s == text) {
-            return names.add(known);
-        }
-        match text.strip_prefix("vk_") {
-            Some(rest) => {
-                let known = text!("vk::{rest}");
-                names.add(&known)
-            }
-            None => written,
-        }
+        let known = attribute_name(self.cx.names.get(written));
+        self.cx.names.add(&known)
     }
 
-    /// `[a, b::c(1)]` or `[[a]]`.
     fn attributes(&mut self) {
         let open = self.place.at;
         self.advance();

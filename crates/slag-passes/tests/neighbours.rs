@@ -101,6 +101,15 @@ fn groups_that_cannot_be_divided_are_mistakes() {
             "E31211"
         );
     }
+    assert_eq!(
+        of("slopes threads 3 1 1", Lang::Metal),
+        "entry compute \"x\" slopes threads 3 1 1"
+    );
+    // WGSL has no derivatives outside of fragment shaders.
+    assert_eq!(of("slopes threads 8 8 1", Lang::Wgsl), "E36107");
+    assert_eq!(asked("entry vertex \"x\" slopes", Lang::Wgsl), "E36107");
+    let fragment = "entry fragment \"x\" slopes";
+    assert_eq!(asked(fragment, Lang::Wgsl), fragment);
     // HLSL would take quads here, whatever the program says.
     let rows = "slopes threads 8 8 1 setup(fours rows)";
     assert_eq!(of(rows, Lang::Hlsl), "S0001");

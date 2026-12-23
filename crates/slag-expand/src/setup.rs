@@ -3,7 +3,7 @@
 use crate::{Entry, Expansion, Instance};
 use slag_base::{Code, Diag, Name, Severity, Span, Text, text};
 use slag_ir::*;
-use slag_sema::{Fx, Res, World};
+use slag_sema::{Fx, Res, World, attributes};
 use slag_syntax::{Ast, DeclId, Expr, Word};
 
 /// The argument of an attribute that is a word in quotes.
@@ -195,9 +195,7 @@ impl Expansion {
         }
         let lanes = self.number_of(w, f, attr)?.unwrap_or(0);
         if !(4..=128).contains(&lanes) || !lanes.is_power_of_two() {
-            let d = Diag::error(31103, self.at, "a wave cannot have this number of lanes")
-                .help("write 4, 8, 16, 32, 64 or 128");
-            w.diags.push(d);
+            w.diags.push(attributes::wrong_lanes(lanes.into(), self.at));
             return Ok(0);
         }
         let at = name_of(w, f.0, attr);

@@ -73,8 +73,9 @@ impl World {
         }
         self.check_modifiers(unit, &ast, d);
         self.check_numbers(s, &ast, d)?;
-        self.check_parameter_modifiers(&ast, d);
+        self.check_parameter_modifiers(unit, &ast, d);
         self.generics(s)?;
+        self.check_lanes(s)?;
         self.check_param_names(s);
         self.check_name(s)?;
         self.check_place_in_type(s)?;

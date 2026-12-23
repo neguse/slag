@@ -178,6 +178,7 @@ impl World {
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
                 (ModKind::Attribute, _) => {
+                    self.check_attribute(unit, ast, d, m);
                     if m.name == self.attrs.require {
                         self.check_require(ast, m);
                     } else if m.name == self.attrs.shader {
@@ -254,11 +255,7 @@ impl World {
                 None => wrong = true,
             }
         }
-        if ast.args(m.args).is_empty() {
-            let d = Diag::error(31001, place, "'[require]' needs the name of a capability");
-            self.diags
-                .push(d.help("write one, as in '[require(spirv)]'"));
-        } else if all.is_impossible() && !wrong && !self.ignores_needs {
+        if all.is_impossible() && !wrong && !self.ignores_needs {
             let d = Diag::error(
                 36111,
                 place,

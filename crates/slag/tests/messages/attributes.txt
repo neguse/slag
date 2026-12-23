@@ -1,0 +1,216 @@
+error[E31120]: '[__AttributeUsage]' names what the attribute can stand at
+ --> attributes.slang:6:2
+  |
+6 | [__AttributeUsage(_AttributeTargets.Loop)] struct LoopAttribute { }
+  |  ^^^^^^^^^^^^^^^^
+  |
+help: write '_AttributeTargets.Struct', '.Var', '.Function' or '.Param'
+
+error[E30019]: a value of type 'int' is needed here, but this is 'String'
+ --> attributes.slang:8:59
+  |
+8 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
+  |                                                           ^^^^^
+  |
+
+error[E31001]: the number of arguments of '[Color]' is 0, but its struct has 2 fields
+ --> attributes.slang:8:77
+  |
+4 | struct ColorAttribute { int index; float weight = 1; }
+  |        -------------- the attribute is declared here
+  ...
+8 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
+  |                                                                             ^^^^^
+  |
+help: write a value for each field of the struct
+
+error[E31001]: the number of arguments of '[Color]' is 3, but its struct has 2 fields
+ --> attributes.slang:8:94
+  |
+4 | struct ColorAttribute { int index; float weight = 1; }
+  |        -------------- the attribute is declared here
+  ...
+8 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
+  |                                                                                              ^^^^^
+  |
+help: write a value for each field of the struct
+
+error[E31002]: '[Color]' has no meaning here
+ --> attributes.slang:9:2
+  |
+4 | struct ColorAttribute { int index; float weight = 1; }
+  |        -------------- the attribute is declared here
+  ...
+9 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
+  |  ^^^^^
+  |
+help: its '[__AttributeUsage]' says what it can stand at
+
+error[E30019]: a value of type 'String' is needed here, but this is 'int'
+ --> attributes.slang:9:50
+  |
+9 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
+  |                                                  ^
+  |
+
+warning[E31000]: there is no attribute 'Kolor', so it is ignored
+  --> attributes.slang:11:2
+   |
+11 | [Kolor(1)] struct Other { [[vk::colour(1)]] float a; }
+   |  ^^^^^
+   |
+help: remove it, or declare it as '[__AttributeUsage(...)] struct KolorAttribute'
+
+warning[E31000]: there is no attribute 'vk::colour', so it is ignored
+  --> attributes.slang:11:29
+   |
+11 | [Kolor(1)] struct Other { [[vk::colour(1)]] float a; }
+   |                             ^^^^^^^^^^
+   |
+help: remove it
+
+error[E31002]: '[numthreads]' has no meaning here
+  --> attributes.slang:13:2
+   |
+13 | [numthreads(1, 1, 1)] struct Group { int x; }
+   |  ^^^^^^^^^^
+   |
+help: write it before a function, or remove it
+
+error[E31102]: a thread group cannot have 0 threads in one direction
+  --> attributes.slang:14:2
+   |
+14 | [numthreads(0, 1, -1)] void none() { }
+   |  ^^^^^^^^^^
+   |             - this has to be 1 or more
+   |
+help: write how many threads run together in each direction, such as [numthreads(8, 8, 1)]
+
+error[E31001]: '[numthreads]' takes 1 to 3 arguments, but none is given
+  --> attributes.slang:15:2
+   |
+15 | [numthreads] [NumThreads(1, 1, 1, 1)] void many() { }
+   |  ^^^^^^^^^^
+   |
+help: write as many as it takes
+
+error[E31001]: '[numthreads]' takes 1 to 3 arguments, but 4 are given
+  --> attributes.slang:15:15
+   |
+15 | [numthreads] [NumThreads(1, 1, 1, 1)] void many() { }
+   |               ^^^^^^^^^^
+   |
+help: write as many as it takes
+
+error[E31103]: a wave cannot have 5 lanes
+  --> attributes.slang:16:11
+   |
+16 | [WaveSize(5)] void five() { }
+   |           ^
+   |
+help: write 4, 8, 16, 32, 64 or 128
+
+error[E33071]: '[shader]' takes a text
+  --> attributes.slang:19:9
+   |
+19 | [shader(3)] void stage() { }
+   |         ^
+   |
+help: write it in quotes
+
+error[E31005]: '[domain]' takes one text
+  --> attributes.slang:20:2
+   |
+20 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
+   |  ^^^^^^
+   |
+help: write it in quotes, as in '[domain("...")]'
+
+error[E31004]: '[outputcontrolpoints]' takes one whole number
+  --> attributes.slang:20:14
+   |
+20 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
+   |              ^^^^^^^^^^^^^^^^^^^
+   |
+help: write it without quotes
+
+error[E31009]: '[maxtessfactor]' takes one number
+  --> attributes.slang:20:41
+   |
+20 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
+   |                                         ^^^^^^^^^^^^^
+   |
+help: write it without quotes
+
+error[E31007]: the first argument of '[vk::spirv_instruction]' is the number of an instruction
+  --> attributes.slang:21:3
+   |
+21 | [[vk::spirv_instruction("sin")]] float a(float x);
+   |   ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: write the number from the specification of SPIR-V
+
+error[E31008]: the second argument of '[vk::spirv_instruction]' is the name of a set of instructions
+  --> attributes.slang:22:3
+   |
+22 | [[vk::spirv_instruction(13, 1)]] float b(float x);
+   |   ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: write it in quotes, as in '"GLSL.std.450"'
+
+error[E31002]: '[unroll]' has no meaning here
+  --> attributes.slang:24:21
+   |
+24 | interface IShape { [unroll] float area(); [NoDiscard] property float size { get; } }
+   |                     ^^^^^^
+   |
+help: write it before a loop, or remove it
+
+error[E31002]: '[NoDiscard]' has no meaning here
+  --> attributes.slang:24:44
+   |
+24 | interface IShape { [unroll] float area(); [NoDiscard] property float size { get; } }
+   |                                            ^^^^^^^^^
+   |
+help: write it before a function, a constructor or an accessor, or remove it
+
+error[E31002]: '[noinline]' has no meaning here
+  --> attributes.slang:26:37
+   |
+26 | [noinline] [ForceInline] int loops([noinline] int n)
+   |                                     ^^^^^^^^
+   |
+help: write it before a function, a constructor or an accessor, or remove it
+
+error[E31002]: '[flatten]' has no meaning here
+  --> attributes.slang:30:6
+   |
+30 |     [flatten] while (sum > 100) sum -= n;
+   |      ^^^^^^^
+   |
+help: write it before 'if', or remove it
+
+error[E31002]: '[unroll]' has no meaning here
+  --> attributes.slang:32:6
+   |
+32 |     [unroll] if (sum > 5) sum = 5;
+   |      ^^^^^^
+   |
+help: write it before a loop, or remove it
+
+error[E31002]: '[vk::binding]' has no meaning here
+  --> attributes.slang:34:7
+   |
+34 |     [[vk::binding(0)]] sum++;
+   |       ^^^^^^^^^^^
+   |
+help: write it before a declaration, or remove it
+
+warning[E31000]: there is no attribute 'twice', so it is ignored
+  --> attributes.slang:35:6
+   |
+35 |     [twice] do { sum++; } while (sum < 3);
+   |      ^^^^^
+   |
+help: remove it, or declare it as '[__AttributeUsage(...)] struct twiceAttribute'
+

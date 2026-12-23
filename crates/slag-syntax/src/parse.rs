@@ -20,6 +20,8 @@ mod stmt;
 mod types;
 mod words;
 
+pub use modifier::attribute_name;
+
 use crate::ast::*;
 use crate::token::{Kind, Token, TokenId, TokenRange, Tokens, flags};
 use crate::{Context, codes};

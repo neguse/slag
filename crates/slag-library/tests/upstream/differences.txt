@@ -1,8 +1,21 @@
 # The checker reads these words itself, because they have a syntax or a meaning that no declaration can give them.
 missing: syntax *
-missing: attribute *
 missing: _AttributeTargets*
 missing: SideEffectBehavior*
+
+# Upstream reads the arguments of these itself, so their declarations do not say how many there are.
+missing: attribute [require]*
+missing: attribute [OverloadRank]*
+missing: attribute [DllImport]*
+extra: attribute [require]*
+extra: attribute [OverloadRank]*
+extra: attribute [DllImport]*
+
+# Upstream does not say what these can stand at.
+missing: attribute [vk::aliased_pointer]*
+missing: attribute [vk::restrict_pointer]*
+extra: attribute [vk::aliased_pointer]*
+extra: attribute [vk::restrict_pointer]*
 
 # Pointers have 64 bits on every target, so the numbers for them need no size of their own.
 missing: int64_t.size

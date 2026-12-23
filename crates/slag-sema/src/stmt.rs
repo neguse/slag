@@ -775,6 +775,8 @@ impl Fx<'_> {
                 Ok(self.step(Step::Labeled { id, body }))
             }
             Stmt::Attributed { mods: m, body } => {
+                let own = List::from(self.ast.mods.slice(m));
+                self.check_attributes(&own, body);
                 let mut all = List::from(mods);
                 all.extend_from_slice(self.ast.mods.slice(m));
                 self.statement = self.ast.stmt_spans[body].start;

@@ -6,13 +6,13 @@ error[E30069]: 'nothing' has no result that a caller could drop
   |
 help: remove '[NoDiscard]'
 
-error[E31002]: '[NoDiscard]' is only possible at a function
+error[E31002]: '[NoDiscard]' has no meaning here
   --> results.slang:14:6
    |
 14 |     [NoDiscard] property int twice { get { return value * 2; } }
    |      ^^^^^^^^^
    |
-help: remove it
+help: write it before a function, a constructor or an accessor, or remove it
 
 error[E30059]: the result of 'next' is dropped, but the function says that it has to be used
   --> results.slang:18:36

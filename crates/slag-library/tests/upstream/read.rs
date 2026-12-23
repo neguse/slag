@@ -115,6 +115,53 @@ pub struct Library {
     pub facts: Vec<Fact>,
 }
 
+/// What the checker calls the kind of syntax that an attribute can stand at.
+fn place(class: &str) -> &'static str {
+    match class {
+        "FuncDecl" => "a function",
+        "FunctionDeclBase" => "a function, a constructor or an accessor",
+        "VarDeclBase" => "a variable, a field or a parameter",
+        "StructDecl" => "a struct",
+        "EnumDecl" => "an enum",
+        "InterfaceDecl" => "an interface",
+        "AggTypeDecl" => "a type",
+        "ModuleDecl" => "the declaration of the module",
+        "DeclBase" | "Decl" => "a declaration",
+        "LoopStmt" => "a loop",
+        "IfStmt" => "'if'",
+        "SwitchStmt" => "'switch'",
+        _ => panic!("no place is called '{class}'"),
+    }
+}
+
+fn attribute(name: &str, least: usize, most: usize, places: Vec<&str>) -> String {
+    let places = places.join(" or ");
+    format!("attribute [{name}] with {least} to {most} arguments at {places}")
+}
+
+/// The attributes that the checker knows, as if the library declared them.
+pub fn attributes() -> Vec<Item> {
+    let known = slag_sema::attributes::attributes();
+    known
+        .map(|(name, least, most, places)| Item {
+            kind: Kind::Word,
+            owner: None,
+            name: attribute(name, least.into(), most.into(), places.to_vec()),
+            generics: Vec::new(),
+            outer: 0,
+            bounds: Vec::new(),
+            wheres: Vec::new(),
+            params: Vec::new(),
+            result: None,
+            marks: BTreeMap::new(),
+            need: Need::default(),
+            says: String::new(),
+            has_body: false,
+            place: "attributes.rs".into(),
+        })
+        .collect()
+}
+
 struct NoFiles;
 
 impl Files for NoFiles {
@@ -426,13 +473,27 @@ impl Reader<'_> {
                 inside.path = format!("{}{name}::", around.path);
                 self.members(d, &inside, out);
             }
-            DeclKind::Syntax | DeclKind::Attribute => {
+            DeclKind::Syntax => {
                 item.kind = Kind::Word;
-                let what = match decl.kind {
-                    DeclKind::Syntax => "syntax",
-                    _ => "attribute",
-                };
-                item.name = format!("{what} {}", item.name);
+                item.name = format!("syntax {}", item.name);
+                out.items.push(item);
+            }
+            DeclKind::Attribute => {
+                item.kind = Kind::Word;
+                let params = self.tree.members(decl.params);
+                let least = params
+                    .iter()
+                    .filter(|&&p| self.tree.decls[p].init.is_none());
+                let targets = self.tree.mods(d).iter();
+                let targets = targets.filter(|m| self.names.get(m.name) == "__attributeTarget");
+                let targets = targets.flat_map(|m| self.tree.args(m.args));
+                let places = targets.map(|&e| match self.tree.exprs[e] {
+                    Expr::Name(n) => place(self.names.get(n)),
+                    _ => panic!("the place of an attribute is a word"),
+                });
+                let name = slag_syntax::attribute_name(&item.name);
+                item.result = None;
+                item.name = attribute(&name, least.count(), params.len(), places.collect());
                 out.items.push(item);
             }
             DeclKind::Semantic => {

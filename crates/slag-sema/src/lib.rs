@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod access;
+pub mod attributes;
 mod bases;
 mod bits;
 mod both;

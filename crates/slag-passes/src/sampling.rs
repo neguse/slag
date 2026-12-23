@@ -47,7 +47,10 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
             let elem = tables.types.get(t.elem).scalar();
             if let Some((what, help)) = mistake(&t, elem, i.op, s, platform.lang) {
                 let place = Span::at(i.loc, 1);
-                diags.push(Diag::error(41400, place, what).help(help));
+                // Metal has no type for such a depth texture at all.
+                let is_absent = platform.lang == Lang::Metal && s.compare;
+                let code = if is_absent { 55204 } else { 41400 };
+                diags.push(Diag::error(code, place, what).help(help));
             }
         }
     }

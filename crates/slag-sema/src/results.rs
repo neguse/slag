@@ -8,19 +8,14 @@ use slag_ir::{Sym, Term, TermId};
 use slag_syntax::ModKind;
 
 impl World {
-    /// Reports `[NoDiscard]` at a function without a result, and at what is no function.
+    /// Reports `[NoDiscard]` at a function without a result.
     pub(crate) fn check_no_discard(&mut self, s: Sym) -> Res<()> {
         let d = self.syms[s];
         let ast = self.ast_of(s);
         let name = self.attrs.no_discard;
         let mut mods = ast.mods(d.decl).iter();
-        let found = mods.find(|m| m.kind == ModKind::Attribute && m.name == name);
-        let Some(at) = found.map(|m| m.span) else {
-            return Ok(());
-        };
-        if !matches!(d.kind, Kind::Func | Kind::Ctor) && !d.kind.is_accessor() {
-            let d = Diag::error(31002, at, "'[NoDiscard]' is only possible at a function");
-            self.diags.push(d.help("remove it"));
+        let is_said = mods.any(|m| m.kind == ModKind::Attribute && m.name == name);
+        if !is_said || !matches!(d.kind, Kind::Func | Kind::Ctor) && !d.kind.is_accessor() {
             return Ok(());
         }
         let sig = self.sig(s)?;

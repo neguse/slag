@@ -430,11 +430,11 @@ SamplerState s; SamplerComparisonState c;";
     let all = [Lang::Spirv, Lang::Glsl, Lang::Hlsl, Lang::Metal, Lang::Wgsl];
     for lang in all {
         assert_eq!(said("solid.Gather(s, at)", lang), "E41400", "{lang:?}");
-        assert_eq!(
-            said("solid.SampleCmp(c, at, 0)", lang),
-            "E41400",
-            "{lang:?}"
-        );
+        let absent = match lang {
+            Lang::Metal => "E55204",
+            _ => "E41400",
+        };
+        assert_eq!(said("solid.SampleCmp(c, at, 0)", lang), absent, "{lang:?}");
         assert_eq!(
             said("cube.Sample(s, at, int2(1, 0))", lang),
             "E41400",
