@@ -1131,6 +1131,10 @@ impl World {
             sig.this_type = self.this_type(owner)?;
         }
         sig.this = self.object_pass(self.this_pass(s), sig.this_type);
+        if let Some((pass, ty)) = self.this_of_extension(s)? {
+            sig.this = Some(pass);
+            sig.this_type = ty;
+        }
         sig.no_diff_this = ast.attr(data.decl, self.attrs.no_diff_this).is_some();
         sig.no_diff_result =
             ast.has(data.decl, Word::NoDiff) || crate::diff::is_no_diff(&ast, decl.ty);

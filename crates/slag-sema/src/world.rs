@@ -476,6 +476,10 @@ pub struct World {
     pub(crate) value_functions: Map<(Sym, u32), Sym>,
     /// The declarations that stand for derivatives.
     pub(crate) derived: Map<(crate::diff::Derived, Sym), Sym>,
+    /// Functions that say what other function they belong to, by the name of that other one.
+    pub(crate) offers: Map<Name, List<crate::custom::Offer>>,
+    /// What was found out about these and about functions that name others.
+    pub(crate) customs: Map<(crate::custom::Custom, Sym, slag_syntax::ExprId), Fact<TermId>>,
     /// The extensions by the declaration that they extend. [`Sym::NONE`] has those that extend a parameter.
     pub(crate) extensions: Map<Sym, List<Sym>>,
     /// Extensions whose target has not been looked at.
@@ -570,6 +574,15 @@ attr_names! {
     backward_differentiable "BackwardDifferentiable",
     maybe_differentiable "MaybeDifferentiable",
     treat_as_differentiable "TreatAsDifferentiable",
+    forward_derivative "ForwardDerivative",
+    forward_derivative_of "ForwardDerivativeOf",
+    backward_derivative "BackwardDerivative",
+    backward_derivative_of "BackwardDerivativeOf",
+    primal_substitute "PrimalSubstitute",
+    primal_substitute_of "PrimalSubstituteOf",
+    get "get",
+    set "set",
+    ref_ "ref",
     enum_tag "__Tag",
     require "require",
     indexing_64 "Shader64BitIndexing",
@@ -679,6 +692,8 @@ impl World {
             packed: Map::new(),
             bits: Map::new(),
             derived: Map::new(),
+            offers: Map::new(),
+            customs: Map::new(),
             extensions: Map::new(),
             new_extensions: List::new(),
             has_classes: false,
@@ -701,10 +716,10 @@ impl World {
     pub fn has(&self, s: Sym, f: u32) -> bool {
         self.syms[s].flags & f != 0
     }
-    /// Whether the checker made the function, so that it has no body in the source.
     pub fn is_library(&self, s: Sym) -> bool {
         self.has(s, flag::LIBRARY)
     }
+    /// Whether the checker made the function, so that it has no body in the source.
     pub fn is_made(&self, s: Sym) -> bool {
         self.made.contains_key(&s)
     }
@@ -924,7 +939,7 @@ impl World {
             DeclKind::Extension => Kind::Extension,
             DeclKind::TypeAlias => Kind::Alias,
             DeclKind::AssocType => Kind::Assoc,
-            DeclKind::Func => Kind::Func,
+            DeclKind::Func | DeclKind::FuncExtension => Kind::Func,
             DeclKind::Ctor => {
                 name = self.attrs.ctor;
                 Kind::Ctor
@@ -1031,6 +1046,9 @@ impl World {
         }
         if flags & flag::LIBRARY != 0 {
             self.library_marks(ast, d, s);
+        }
+        if matches!(kind, Kind::Func) {
+            self.note_offers(ast, d, s);
         }
         for (i, &b) in crate::query::bases_in(ast, d).iter().enumerate() {
             self.add_sym(SymData {

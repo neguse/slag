@@ -17,7 +17,7 @@ use super::{Env, Shape, Split};
 use slag_base::{List, Map, Shared, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
-use slag_sema::{Derived, Res};
+use slag_sema::{Custom, Derived, Res};
 
 /// How many instructions are computed again instead of keeping their result.
 const CHEAP: u32 = 4;
@@ -30,6 +30,8 @@ enum What {
     Count(InstId),
     /// The context of a function that is called.
     Call(InstId),
+    /// What was in the place that an argument names, before the call.
+    Argument(InstId, u32),
 }
 
 #[derive(Clone, Debug)]
@@ -73,9 +75,10 @@ struct Reverse<'a, 'b> {
 
 /// Makes both halves. `None` when that is not possible, which has been reported.
 pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
-    let Some(src) = env.closed(func)? else {
+    let Some(src) = env.source(func)? else {
         return Ok(None);
     };
+    let is_trivial = env.is_trivial(func);
     let shape = env.shape(func)?;
     let Some(f) = straighten(env, &src)? else {
         return Ok(None);
@@ -114,7 +117,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     }
     let mut m = Make::new(env.again(), &types);
     m.b.loc = f.span.start;
-    let activity = Activity::new(&mut m, &f.body, &shape)?;
+    let activity = Activity::new(&mut m, &f.body, &shape, is_trivial)?;
     let places = Places::new(&f.body);
     let n = f.body.values.len();
     let context = m.b.param(0);
@@ -136,7 +139,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         regions: 0,
         failed: false,
     };
-    r.whole(&shape)?;
+    r.whole(&shape, is_trivial)?;
     if r.failed {
         return Ok(None);
     }
@@ -213,7 +216,7 @@ impl<'a> Values<'a> for At<'_, 'a, '_> {
 }
 
 impl Reverse<'_, '_> {
-    fn whole(&mut self, shape: &Shape) -> Res<()> {
+    fn whole(&mut self, shape: &Shape, is_trivial: bool) -> Res<()> {
         let mut n = 1;
         for (v, p) in self.body.params().iter().zip(&shape.params) {
             if p.dual.is_none() {
@@ -230,6 +233,9 @@ impl Reverse<'_, '_> {
                 self.sums[v] = Sum::Memory(a);
             } else {
                 self.shadows[v] = Some(a);
+                if is_trivial && p.pass.writes() {
+                    self.clear(a)?;
+                }
             }
         }
         let root = self.body.root;
@@ -660,6 +666,9 @@ impl Reverse<'_, '_> {
             }
             return Ok(());
         }
+        if let Some(by) = self.m.w.custom(Custom::Backward, info.func)? {
+            return self.call_given(id, &info, by);
+        }
         let Some(split) = self.m.env().split(info.func)? else {
             self.failed = true;
             return Ok(());
@@ -714,6 +723,98 @@ impl Reverse<'_, '_> {
                 && let Some(s) = self.shadow(a)?
             {
                 self.clear(s)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Reverse<'_, '_> {
+    /// Goes back through a call with a function that the program gives for that.
+    ///
+    /// It takes the arguments of the call itself, so these are kept in place of a context.
+    fn call_given(&mut self, id: InstId, info: &CallInfo, by: TermId) -> Res<()> {
+        let args = List::from(self.body.args(id));
+        let loops = self.places.loops[self.places.insts[id]].clone();
+        let Term::Ref { sym, .. } = self.m.w.terms.get(info.func) else {
+            return Ok(());
+        };
+        let derived = self.m.w.derived(Derived::Backward, sym)?;
+        let sig = self.m.w.sig(derived)?;
+        let passes: List<Pass> = self.m.w.sig_table[sig]
+            .params
+            .iter()
+            .map(|p| p.pass)
+            .collect();
+        let mut passes = passes.iter().copied();
+        let mut given = List::new();
+        let mut back = List::new();
+        for (n, (p, &a)) in info.shape.params.iter().zip(&args).enumerate() {
+            let shadow = match (p.dual, p.pass) {
+                (None, _) | (_, Pass::In) => None,
+                _ => self.shadow(a)?,
+            };
+            if p.pass == Pass::Out {
+                let Some(d) = p.dual else {
+                    continue;
+                };
+                passes.next();
+                given.push(match shadow {
+                    Some(s) => self.m.load(s)?,
+                    None => self.m.zero_value(d.ty)?,
+                });
+                if let Some(s) = shadow {
+                    self.clear(s)?;
+                }
+                continue;
+            }
+            let mut v = if p.pass == Pass::In {
+                self.value(a)?
+            } else {
+                let at = self.slot(What::Argument(id, n as u32), p.ty, loops.clone())?;
+                self.m.load(at)?
+            };
+            let mut ty = p.ty;
+            if let Some(d) = p.dual {
+                let d = match shadow {
+                    Some(s) if p.pass == Pass::InOut => self.m.load(s)?,
+                    _ => self.m.zero_value(d.ty)?,
+                };
+                ty = p.dual.map_or(ty, |d| d.pair);
+                v = self.m.op(Op::Make, &[v, d], ty);
+            }
+            let pass = passes.next().unwrap_or(Pass::In);
+            if pass == Pass::In {
+                given.push(v);
+                continue;
+            }
+            let place = self.m.var(ty);
+            self.m.store(place, v);
+            given.push(place);
+            if let Some(d) = p.dual
+                && pass != Pass::ConstRef
+            {
+                back.push((place, d.ty, p.pass, a, shadow));
+            }
+        }
+        if let Some(d) = info.shape.result.dual {
+            let sum = match self.body.insts[id].results.first() {
+                Some(r) => self.take(r)?,
+                None => None,
+            };
+            given.push(match sum {
+                Some(d) => d,
+                None => self.m.zero_value(d.ty)?,
+            });
+        }
+        self.m.b.emit(Op::Call, by.0, &given, &[]);
+        for (place, ty, pass, a, shadow) in back {
+            let at = self.m.field_ptr(place, 1, ty);
+            let d = self.m.load(at)?;
+            match shadow {
+                Some(s) if pass == Pass::InOut => self.m.store(s, d),
+                Some(s) => self.add_to(s, d)?,
+                None => self.give(a, d)?,
             }
         }
         Ok(())
@@ -867,6 +968,13 @@ impl Applying<'_, '_, '_> {
                 self.m.b.jump(i.op, to, &args);
             }
             Op::Call => {
+                for (n, &a) in self.old.body.args(id).iter().enumerate() {
+                    if let Some(at) = self.slot(What::Argument(id, n as u32))? {
+                        let a = self.old.val(a);
+                        let v = self.m.load(a)?;
+                        self.m.store(at, v);
+                    }
+                }
                 let Some(context) = self.slot(What::Call(id))? else {
                     self.old.copy(&mut self.m, id);
                     return self.keep_results(id);

@@ -26,7 +26,13 @@ pub(crate) struct Activity {
 }
 
 impl Activity {
-    pub fn new(m: &mut Make<'_>, body: &Body<Generic>, shape: &Shape) -> Res<Activity> {
+    /// `is_trivial` says that no derivative goes through the function at all.
+    pub fn new(
+        m: &mut Make<'_>,
+        body: &Body<Generic>,
+        shape: &Shape,
+        is_trivial: bool,
+    ) -> Res<Activity> {
         let walk = body.walk();
         let mut a = Activity {
             values: Table::new(),
@@ -68,7 +74,7 @@ impl Activity {
         // Whether a value can carry a derivative at all.
         let mut can: Table<ValueId, bool> = Table::new();
         for (_, &ty) in body.values.iter() {
-            can.push(m.differential(ty)?.is_some());
+            can.push(!is_trivial && m.differential(ty)?.is_some());
         }
         let varied = a.varied(body, &walk, shape, &can);
         let useful = a.useful(body, &walk, shape, &can);

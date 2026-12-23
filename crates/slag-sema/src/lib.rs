@@ -16,6 +16,7 @@ mod classes;
 mod conform;
 mod contents;
 mod convert;
+mod custom;
 mod diff;
 mod dyn_rules;
 mod dynamic;
@@ -53,6 +54,7 @@ mod walk;
 pub mod world;
 
 pub use check::{Fx, float_bits};
+pub use custom::Custom;
 pub use diff::{Derived, Role};
 pub use entry::{EntryPoint, Inside};
 pub use link::Links;

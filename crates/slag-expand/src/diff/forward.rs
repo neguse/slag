@@ -19,6 +19,8 @@ struct Forward<'a, 'b> {
     /// Which results of an instruction with regions are followed by their derivatives.
     more: Map<InstId, List<(usize, TermId)>>,
     result: Part,
+    /// All derivatives of the function are zero.
+    is_trivial: bool,
 }
 
 /// How `fwd_diff(f)` passes a parameter of `f`.
@@ -32,9 +34,10 @@ pub(crate) fn pass_of(shape: &Shape, i: usize) -> Pass {
 
 /// The body of `fwd_diff(func)`.
 pub(crate) fn transform(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFunc>> {
-    let Some(src) = env.closed(func)? else {
+    let Some(src) = env.source(func)? else {
         return Ok(None);
     };
+    let is_trivial = env.is_trivial(func);
     let shape = env.shape(func)?;
     let mut params: List<GenericParam> = List::new();
     let mut types = List::new();
@@ -62,11 +65,21 @@ pub(crate) fn transform(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFu
         duals,
         more: Map::new(),
         result: shape.result,
+        is_trivial,
     };
     f.m.b.loc = src.span.start;
     for (i, v) in src.body.params().iter().enumerate() {
         let new = f.m.b.param(i);
         f.param(v, new, shape.params[i], params[i].pass)?;
+        if is_trivial && let Some(d) = f.duals[v].take() {
+            // What the function writes has no derivative either.
+            if params[i].pass.writes() {
+                let ty = f.m.ty(d)?;
+                let ty = f.m.pointee(ty);
+                let zero = f.m.zero_value(ty)?;
+                f.m.store(d, zero);
+            }
+        }
     }
     f.region(src.body.root)?;
     let result = shape.result.dual.map_or(src.result, |d| d.pair);
@@ -315,6 +328,7 @@ impl Forward<'_, '_> {
         };
         let shape = self.m.env().shape(func)?;
         let is_constant = i.flags & flags::NO_DIFF != 0
+            || self.is_trivial
             || self.m.env().treatment(func)? == Treatment::Constant
             || shape.params.len() != olds.len();
         if is_constant {

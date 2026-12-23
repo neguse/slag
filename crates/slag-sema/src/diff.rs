@@ -5,6 +5,7 @@
 //! Its body is made when the program is expanded, because only then all types are known.
 
 use crate::check::Fx;
+use crate::custom::Custom;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Range, Span, text};
@@ -104,20 +105,39 @@ impl World {
         says(f) || self.kind(f).is_accessor() && says(self.syms[f].parent)
     }
     /// Whether a derivative goes through calls of a function.
-    pub fn is_differentiable(&self, f: Sym) -> bool {
+    pub fn is_differentiable(&mut self, f: Sym) -> Res<bool> {
         match self.made.get(&f) {
-            Some(Made::Default(..) | Made::Init(_) | Made::Start(_)) => return false,
-            Some(_) => return true,
+            Some(Made::Default(..) | Made::Init(_) | Made::Start(_)) => return Ok(false),
+            Some(_) => return Ok(true),
             None => {}
         }
         if self
             .magic
             .get(&f)
             .is_some_and(|&m| self.name(m) == "detach")
+            || self.is_trivial(f)
         {
-            return false;
+            return Ok(false);
         }
-        self.is_marked(f)
+        if self.is_marked(f) {
+            return Ok(true);
+        }
+        for kind in [
+            Custom::Forward,
+            Custom::Backward,
+            Custom::Apply,
+            Custom::Primal,
+        ] {
+            if self.has_custom(kind, f)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Whether a function says that all its derivatives are zero.
+    pub fn is_trivial(&self, f: Sym) -> bool {
+        let name = self.attrs.treat_as_differentiable;
+        !self.is_made(f) && self.ast_of(f).attr(self.syms[f].decl, name).is_some()
     }
 
     // Types.
@@ -147,6 +167,29 @@ impl World {
                 | "ray_query"
                 | "texture"
         )
+    }
+    /// The types of the elements of a tuple.
+    pub fn tuple_items(&self, ty: TermId) -> List<TermId> {
+        match self.terms.get(ty) {
+            Term::Ref { sym, args } if sym == self.known.tuple => {
+                match self.terms.get(self.terms.list(args)[0]) {
+                    Term::Pack(items) => List::from(self.terms.list(items)),
+                    _ => List::new(),
+                }
+            }
+            _ => List::new(),
+        }
+    }
+    /// The function that runs when a value of a type is called.
+    pub fn call_operator(&mut self, ty: TermId) -> Res<Option<TermId>> {
+        for f in self.facets(GenericsId(0), ty)?.iter() {
+            if let Some(&sym) = self.named_in(f.scope, self.attrs.call).first()
+                && f.proof.is_none()
+            {
+                return Ok(Some(self.terms.add(Term::Ref { sym, args: f.args })));
+            }
+        }
+        Ok(None)
     }
     fn interface(&mut self, s: Sym) -> TermId {
         self.terms.reference(s, &[])
@@ -472,7 +515,7 @@ impl World {
 impl Fx<'_> {
     /// `fwd_diff(f)` or `bwd_diff(f)`.
     pub(crate) fn derivative(&mut self, how: Derived, f: ExprId, span: Span) -> Res<NodeId> {
-        let n = self.expr(f)?;
+        let n = self.function_name(f)?;
         if self.is_error(n) {
             return Ok(self.error_node(span));
         }
@@ -488,7 +531,8 @@ impl Fx<'_> {
         let mut out: List<Cand> = List::new();
         let mut bound = None;
         for c in List::from(self.t.cands(set)) {
-            if self.w.kind(c.sym) != Kind::Func {
+            let kind = self.w.kind(c.sym);
+            if !matches!(kind, Kind::Func | Kind::Ctor) && !kind.is_accessor() {
                 continue;
             }
             let sig = self.w.sig(c.sym)?;

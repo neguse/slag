@@ -92,6 +92,7 @@ impl World {
             Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property | Kind::Get | Kind::Set => {
                 self.sig(s)?;
                 self.check_threads(s, &ast, d)?;
+                self.check_customs(s)?;
             }
             Kind::Extension | Kind::Alias | Kind::Base => {
                 self.type_of(s)?;

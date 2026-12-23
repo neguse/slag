@@ -11,6 +11,7 @@ mod back;
 mod close;
 mod count;
 mod forward;
+mod given;
 mod make;
 mod reverse;
 mod rules;
@@ -20,7 +21,7 @@ mod walk;
 use slag_base::{Diag, List, Map, Shared, Span, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};
-use slag_sema::{Derived, GenericsId, Res, Role, World};
+use slag_sema::{Custom, Derived, GenericsId, Res, Role, World};
 
 /// How many functions may call each other between a derivative and the function that is being looked at.
 /// Each of them takes room on the stack of the compiler.
@@ -130,7 +131,44 @@ impl<'a> Env<'a> {
         self.d.closed.insert(key, f.clone());
         Ok(f)
     }
+    /// The function that stands for another one in all derivatives. Mostly it is the function itself.
+    pub fn primal(&mut self, func: TermId) -> Res<TermId> {
+        Ok(self.w.custom(Custom::Primal, func)?.unwrap_or(func))
+    }
+    /// The body from which the derivatives of a function are made.
+    fn source(&mut self, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
+        let Some(f) = self.closed(func)? else {
+            return Ok(None);
+        };
+        let mut changes = List::new();
+        for id in f.body.walk() {
+            let i = f.body.insts[id];
+            if i.op == Op::Call {
+                let new = self.primal(TermId(i.data))?;
+                if new.0 != i.data {
+                    changes.push((id, new));
+                }
+            }
+        }
+        if changes.is_empty() {
+            return Ok(Some(f));
+        }
+        let mut f = GenericFunc::clone(&f);
+        for (id, new) in changes {
+            f.body.insts[id].data = new.0;
+        }
+        Ok(Some(Shared::new(f)))
+    }
     fn made(&mut self, how: Derived, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
+        let func = self.primal(func)?;
+        let custom = match how {
+            Derived::Forward => self.w.custom(Custom::Forward, func)?,
+            Derived::Backward => self.w.custom(Custom::Backward, func)?,
+            _ => None,
+        };
+        if let Some(by) = custom {
+            return self.closed(by);
+        }
         Ok(match how {
             Derived::Forward => forward::transform(self, func)?.map(Shared::new),
             Derived::Backward => back::whole(self, func)?.map(Shared::new),
@@ -158,7 +196,10 @@ impl<'a> Env<'a> {
             return Ok(None);
         }
         self.d.splitting.push(key);
-        let s = reverse::split(self, func);
+        let s = match given::split(self, func) {
+            Ok(None) => reverse::split(self, func),
+            s => s,
+        };
         self.d.splitting.pop();
         let s = s?;
         self.d.splits.insert(key, s.clone());
@@ -220,12 +261,18 @@ impl<'a> Env<'a> {
             dual,
         })
     }
+    pub fn is_trivial(&mut self, func: TermId) -> bool {
+        match self.w.terms.get(func) {
+            Term::Ref { sym, .. } => self.w.is_trivial(sym),
+            _ => false,
+        }
+    }
     /// What a call of a function does to derivatives.
     pub fn treatment(&mut self, func: TermId) -> Res<Treatment> {
         let Term::Ref { sym, .. } = self.w.terms.get(func) else {
             return Ok(Treatment::Constant);
         };
-        if self.w.is_differentiable(sym) {
+        if self.w.is_differentiable(sym)? {
             Ok(Treatment::Differentiable)
         } else {
             Ok(Treatment::Constant)

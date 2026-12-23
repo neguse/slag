@@ -493,6 +493,13 @@ impl Fx<'_> {
             let changes = ctor || sig.this.is_some_and(Pass::writes);
             let place = if changes { Place::Var } else { Place::Fixed };
             self.this = Some((owner, place));
+        } else if let Some(pass) = sig.this {
+            let place = if pass.writes() {
+                Place::Var
+            } else {
+                Place::Fixed
+            };
+            self.this = Some((s, place));
         }
         self.result = if ctor { TermId::VOID } else { sig.result };
         self.throws = sig.throws;

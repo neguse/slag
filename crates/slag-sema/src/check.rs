@@ -55,6 +55,7 @@ pub struct Fx<'w> {
     pub(crate) t: Tree,
     pub(crate) names: List<(Name, Entry)>,
     /// The type whose members can be used without `this`, and what may be done with `this`.
+    /// For a function outside of a type that still has `this` it is that function.
     pub(crate) this: Option<(Sym, Place)>,
     /// The result type of the function around the code.
     pub(crate) result: TermId,
@@ -521,7 +522,12 @@ impl<'w> Fx<'w> {
                 self.take_this(ty, span)
             }
             Some((owner, place)) => {
-                let ty = self.w.this_type(owner)?;
+                let ty = if self.w.kind(owner) == Kind::Func {
+                    let sig = self.w.sig(owner)?;
+                    self.w.sig_table[sig].this_type
+                } else {
+                    self.w.this_type(owner)?
+                };
                 Ok(self.placed(NodeKind::This, ty, span, place))
             }
             None => {
