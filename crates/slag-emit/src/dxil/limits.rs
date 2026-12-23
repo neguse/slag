@@ -121,7 +121,15 @@ impl Emitter<'_> {
             Stage::Mesh => SHARED_MEMORY_OF_MESH,
             _ => SHARED_MEMORY,
         };
-        if shared > most {
+        if shared > 0 && !self.has_groups() {
+            self.exceeds(
+                text!(
+                    "a {} shader uses `groupshared` variables, but its threads are in no group",
+                    self.stage().name()
+                ),
+                "use a `static` variable or a buffer",
+            );
+        } else if shared > most {
             self.exceeds(
                 text!(
                     "the `groupshared` variables have {shared} bytes, and Direct3D allows {most}"

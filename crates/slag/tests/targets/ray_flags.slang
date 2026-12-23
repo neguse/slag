@@ -1,4 +1,4 @@
-// targets: spirv glsl
+// targets: spirv glsl dxil
 // Some flags belong to features that a module has to name, also when only a part of the flags is known.
 RaytracingAccelerationStructure scene;
 RWStructuredBuffer<float> results;

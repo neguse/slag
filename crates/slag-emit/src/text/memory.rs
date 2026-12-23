@@ -367,8 +367,7 @@ impl Emitter<'_> {
         if let Some(form) = self.forms.get_mut(&(s, abi)) {
             form.open = None;
         }
-        let payload = match self.lang == Lang::Hlsl && def.fields.iter().any(|f| f.access.is_some())
-        {
+        let payload = match self.lang == Lang::Hlsl && def.names_users() {
             true => "[raypayload] ",
             false => "",
         };
@@ -424,7 +423,8 @@ impl Emitter<'_> {
                 Some(io) => self.field_io(s, i as u32, &io),
                 None => Default::default(),
             };
-            if self.lang == Lang::Hlsl {
+            // HLSL refuses this for a payload inside of a payload, whose fields speak for themselves.
+            if self.lang == Lang::Hlsl && !m.names_users(f.ty) {
                 after.push_str(&f.access.map(super::rays::access_hlsl).unwrap_or_default());
             }
             let end = if self.lang == Lang::Wgsl { ',' } else { ';' };

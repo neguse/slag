@@ -276,6 +276,7 @@ impl Emitter<'_> {
         if let Some((tag, node)) = own.or_else(|| self.mesh_properties()) {
             more.extend([Some(self.out.md_int(32, tag)), Some(node)]);
         }
+        self.ray_properties(more);
         const THREADS: u32 = 4;
         const LANES: u32 = 11;
         const LANES_FROM_TO: u32 = 23;

@@ -47,7 +47,7 @@ pub struct Given {
 /// A part of a payload.
 #[derive(Clone, Debug)]
 pub struct Packed {
-    ptr: Value,
+    pub ptr: Value,
     /// The steps from the whole struct to the part.
     path: List<Value>,
     /// For a row of a matrix, its number and how many there are. Its numbers do not follow each other.
@@ -234,14 +234,18 @@ impl Emitter<'_> {
         }
     }
     /// The type of a payload or of a part of it.
-    fn packed_type(&mut self, t: TypeId) -> TyId {
+    pub fn packed_type(&mut self, t: TypeId) -> TyId {
         let m = self.m;
         let (scalar, len) = match m.ty(t) {
-            Type::Struct(s) => {
-                let s = &m.structs[s];
+            Type::Struct(id) => {
+                let s = &m.structs[id];
                 let fields = s.fields.iter().map(|f| self.packed_type(f.ty)).collect();
                 let name = text!("struct.{}", self.name_of(s.name));
-                return self.free_struct(name, fields);
+                let ty = self.free_struct(name, fields);
+                if s.names_users() {
+                    self.rays.described.insert(ty, id);
+                }
+                return ty;
             }
             Type::Array { elem, len, .. } => {
                 let elem = self.packed_type(elem);
@@ -375,11 +379,23 @@ impl Emitter<'_> {
             }
         }
     }
+    /// The address of a part that is a struct, as operations take it.
+    pub fn packed_struct(&mut self, p: &Packed, t: TypeId) -> Value {
+        if p.path.is_empty() {
+            return p.ptr;
+        }
+        let to = self.packed_type(t);
+        self.step_into(p, to)
+    }
     pub fn packed_address(&mut self, p: &Packed, s: Scalar) -> Value {
+        let to = self.t.scalar(super::build::stored(s));
+        self.step_into(p, to)
+    }
+    /// The address of a part, which has this type.
+    fn step_into(&mut self, p: &Packed, to: TyId) -> Value {
         let Some(Ty::Ptr(whole, space)) = Some(self.out.ty(self.type_of(p.ptr)).clone()) else {
             return p.ptr;
         };
-        let to = self.t.scalar(super::build::stored(s));
         let ptr = self.out.ptr(to, space);
         let mut args = list![p.ptr, self.int(0)];
         args.extend_from_slice(&p.path);
@@ -627,7 +643,7 @@ impl Emitter<'_> {
 }
 
 impl Packed {
-    fn new(ptr: Value) -> Packed {
+    pub fn new(ptr: Value) -> Packed {
         Packed {
             ptr,
             path: List::new(),

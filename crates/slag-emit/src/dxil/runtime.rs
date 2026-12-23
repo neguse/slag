@@ -135,9 +135,8 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
             // Functions of other libraries.
             NONE,
             about.kind,
-            // The bytes that a ray carries, and those that describe where it hit.
-            0,
-            0,
+            about.passed[0],
+            about.passed[1],
             about.features as u32,
             (about.features >> 32) as u32,
             1 << about.kind,

@@ -54,6 +54,8 @@ pub struct About {
     /// The lowest shader model that has everything the function uses, as 6.x.
     pub minor: u8,
     pub lanes: u8,
+    /// The bytes that a ray carries, and those that describe where it hit.
+    pub passed: [u32; 2],
 }
 
 impl Made {
@@ -113,6 +115,7 @@ impl Emitter<'_> {
                 features: feature_bits(flags & !OF_MODULE) | more,
                 minor,
                 lanes: self.entry.setup.lanes as u8,
+                passed: self.rays.received,
             },
             code,
         })
@@ -128,10 +131,11 @@ impl Emitter<'_> {
             op::CREATE_HANDLE_FROM_BINDING,
             op::QUAD_VOTE,
         ];
-        const BY_FLAGS: [(u8, u64); 5] = [
+        const BY_FLAGS: [(u8, u64); 6] = [
             (1, flag::VIEW_ID | flag::BARYCENTRICS),
             (2, flag::LOW_PRECISION),
             (4, flag::SHADING_RATE),
+            (5, flag::INLINE_RAYS),
             (
                 6,
                 flag::TYPED_ATOMICS_64
@@ -146,6 +150,7 @@ impl Emitter<'_> {
         const BETWEEN_GROUPS: u64 = 2;
         let mut more = 0;
         let mut minor = match self.entry.setup.lanes {
+            0 if self.stage().is_of_rays() => 3,
             0 => 0,
             _ => 6,
         };
@@ -328,6 +333,7 @@ pub fn finish(mut e: Emitter, mut all: List<Made>) -> Option<Finished> {
     let flags = all.iter().fold(0, |n, made| n | made.flags);
     let needs = e.needs(flags);
     let resources = e.describe_module("lib");
+    e.describe_payloads();
     let properties = e.flag_property(needs.flags);
     let properties = match properties.is_empty() {
         true => None,

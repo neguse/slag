@@ -385,7 +385,7 @@ impl Emitter<'_> {
                     nonuniform: false,
                 });
             }
-            if let Some(p) = self.sent_payload(g) {
+            if let Some(p) = self.sent_payload(g).or_else(|| self.sent_static(g)) {
                 return Some(Place::Packed(p));
             }
             return Some(Place::Memory {
@@ -410,6 +410,11 @@ impl Emitter<'_> {
         let Type::Ptr { to, .. } = self.m.ty(self.b.values[r]) else {
             return;
         };
+        if self.rays.sent.contains(&r) {
+            let p = self.packed_variable(to, Name(i.data));
+            self.set_place(i, Place::Packed(p));
+            return;
+        }
         let object = self.make_variable(to, Name(i.data));
         self.set_place(
             i,

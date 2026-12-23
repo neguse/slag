@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // Shaders that rays run, with a record for each and values that go from one to the next.
 
 struct Payload { float4 color; uint depth; }

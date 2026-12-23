@@ -56,6 +56,10 @@ pub struct Among {
 impl Emitter<'_> {
     /// Gives the parameters of the entry point their values.
     pub fn receive(&mut self) {
+        if self.stage().is_of_rays() {
+            self.receive_from_ray();
+            return;
+        }
         for (k, (v, p)) in (0..).zip(self.b.params().iter().zip(&self.func.params)) {
             if self.receive_primitive(k, v, p.io) {
                 continue;

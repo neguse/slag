@@ -10,6 +10,7 @@ use super::memory::{Object, Place};
 use super::mesh::Mesh;
 use super::module::Finished;
 use super::primitives::{Before, Points, Stream};
+use super::rays::Rays;
 use super::resource::{Bound, Handle};
 use super::signature::Signature;
 use super::source::Told;
@@ -99,6 +100,8 @@ pub struct Emitter<'a> {
     pub streams: List<Stream>,
     /// What only mesh and amplification shaders have.
     pub mesh: Mesh,
+    /// What passes between the shaders that a ray runs.
+    pub rays: Rays,
     /// The first function of a hull shader, while this is the second one.
     pub before: Option<Before>,
     /// What loads from buffers give, with their status, while somebody asks for it.
@@ -126,6 +129,12 @@ pub fn emit(
     names: &Names,
     diags: &mut Diags,
 ) -> Option<Program> {
+    // The shaders that a ray runs exist only in libraries.
+    let is_ray = |e: &EntryId| m.entries[*e].stage.is_of_rays();
+    let options = &Options {
+        library: options.library || entries.iter().any(is_ray),
+        ..*options
+    };
     if entries.is_empty() {
         let what = "Direct3D has no programs without an entry point";
         diags.push(Diag::error(55204, Span::NONE, what).help(
@@ -296,6 +305,7 @@ impl<'a> Emitter<'a> {
             points: 0,
             streams: List::new(),
             mesh: Mesh::default(),
+            rays: Rays::default(),
             before: None,
             rows: None,
             sent: List::new(),
@@ -317,6 +327,7 @@ impl<'a> Emitter<'a> {
         (e.objects, e.globals, e.tables) = shared;
         (e.bound, e.told) = (self.bound, self.told);
         (e.native_16, e.reported) = (self.native_16, self.reported);
+        e.rays.described = self.rays.described;
         e
     }
     /// Goes on with the function of a hull shader that runs once for the patch.
@@ -337,23 +348,10 @@ impl<'a> Emitter<'a> {
     fn run(&mut self) {
         if self.options.library {
             self.loc = self.func.span.start;
-            self.need(3, "a program with several entry points");
-        }
-        if !matches!(
-            self.entry.stage,
-            Stage::Vertex
-                | Stage::Fragment
-                | Stage::Compute
-                | Stage::Geometry
-                | Stage::Hull
-                | Stage::Domain
-                | Stage::Mesh
-                | Stage::Amplification
-        ) {
-            self.loc = self.func.span.start;
-            let stage = self.entry.stage.name();
-            self.unsupported(format_args!("a shader of the stage `{stage}` in DXIL"));
-            return;
+            match self.stage().is_of_rays() {
+                true => self.need(3, "a shader that a ray runs"),
+                false => self.need(3, "a program with several entry points"),
+            }
         }
         if matches!(
             self.stage(),
@@ -385,6 +383,7 @@ impl<'a> Emitter<'a> {
         }
         self.find_resources();
         self.find_payloads();
+        self.find_sent();
         self.receive();
         let result = self.whole_body();
         self.loc = Loc::NONE;
@@ -467,7 +466,12 @@ impl<'a> Emitter<'a> {
             Stage::Domain => stage::DOMAIN,
             Stage::Mesh => stage::MESH,
             Stage::Amplification => stage::AMPLIFICATION,
-            _ => 0,
+            Stage::RayGeneration => stage::RAYGENERATION,
+            Stage::Intersection => stage::INTERSECTION,
+            Stage::AnyHit => stage::ANYHIT,
+            Stage::ClosestHit => stage::CLOSESTHIT,
+            Stage::Miss => stage::MISS,
+            Stage::Callable => stage::CALLABLE,
         }
     }
 

@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // A search whose shaders are named by types, started by ordinary functions.
 
 import slang.raytracing.portable;

@@ -381,6 +381,10 @@ impl<P: Expanded> Module<P> {
     pub fn ty(&self, id: TypeId) -> Type {
         self.types.get(id)
     }
+    /// Whether the type is a payload that says which shaders use its fields.
+    pub fn names_users(&self, id: TypeId) -> bool {
+        matches!(self.ty(id), Type::Struct(s) if self.structs[s].names_users())
+    }
     /// The last member of a storage block if it is an array whose length only the host knows.
     pub fn open_member(&self, block: Type) -> Option<u32> {
         let Type::StructuredBuffer {

@@ -900,6 +900,13 @@ pub struct StructDef {
     pub span: Span,
 }
 
+impl StructDef {
+    /// Whether this is a payload that says which shaders use its fields.
+    pub fn names_users(&self) -> bool {
+        self.fields.iter().any(|f| f.access.is_some())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Memory {
     pub rules: Rules,

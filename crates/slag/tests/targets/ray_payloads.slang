@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // What rays carry besides plain structs. Vulkan has a variable for each type, and Direct3D wants structs with something in them.
 
 struct Nothing {}

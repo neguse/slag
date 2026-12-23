@@ -1,14 +1,18 @@
-//! Rays that a shader follows by itself.
+//! Rays: those that a shader follows by itself, and the shaders that a ray runs.
 //!
-//! The state of such a query is hidden, and code has only its number.
+//! The state of a query is hidden, and code has only its number.
 //! A variable holds this number, so a query can stand in arrays and structs like any other number.
+//!
+//! What a ray carries is a struct in memory, because its shaders can come from different compilers and have to lay it out in the same way.
+//! So it is written as the payload of a mesh shader is.
 
-use super::emit::Emitter;
-use super::ir::Value;
+use super::emit::{Emitter, Known};
+use super::ir::{self as ll, MdId, Ty, TyId, Value};
 use super::memory::Place;
+use super::mesh::Packed;
 use super::table::op;
 use crate::flags;
-use slag_base::{Diag, List, list, text};
+use slag_base::{Diag, List, Map, Name, Set, list, text};
 use slag_ir::rays::COMMITTED;
 use slag_ir::*;
 
@@ -79,7 +83,273 @@ fn question(v: RayValue) -> Option<[u16; 2]> {
     })
 }
 
+/// The operation that answers a question about the ray or the hit for which a shader runs.
+fn question_of_stage(v: RayValue) -> Option<u16> {
+    use RayValue::*;
+    Some(match v {
+        LaunchIndex => op::DISPATCH_RAYS_INDEX,
+        LaunchSize => op::DISPATCH_RAYS_DIMENSIONS,
+        HitKind => op::HIT_KIND,
+        MinDistance => op::RAY_T_MIN,
+        Distance => op::RAY_T_CURRENT,
+        Flags => op::RAY_FLAGS,
+        WorldOrigin => op::WORLD_RAY_ORIGIN,
+        WorldDirection => op::WORLD_RAY_DIRECTION,
+        ObjectOrigin => op::OBJECT_RAY_ORIGIN,
+        ObjectDirection => op::OBJECT_RAY_DIRECTION,
+        ObjectToWorld => op::OBJECT_TO_WORLD,
+        WorldToObject => op::WORLD_TO_OBJECT,
+        InstanceIndex => op::INSTANCE_INDEX,
+        InstanceId => op::INSTANCE_ID,
+        PrimitiveIndex => op::PRIMITIVE_INDEX,
+        GeometryIndex => op::GEOMETRY_INDEX,
+        Time | TrianglePositions | ClusterId | SpherePosition | SphereRadius | SweptPositions
+        | SweptRadii | SweptParameter | IsSphere | IsSwept => return None,
+        // Only a query or a hit object has them.
+        HitType | RecordOffset | Barycentrics | FrontFace | NonOpaqueBox => return None,
+        IsMiss | IsHit | IsEmpty | Record | RecordAddress | RootConstant => return None,
+    })
+}
+
+/// The bytes that describe a hit, which is the most that Direct3D allows.
+const ATTRIBUTES: u32 = 32;
+
+/// What passes between the shaders that a ray runs.
+#[derive(Default, Debug)]
+pub struct Rays {
+    /// The variables that go to other shaders, or a part of which does.
+    pub sent: Set<ValueId>,
+    /// The same for variables outside of functions, with their memory once somebody has asked for it.
+    statics: Map<GlobalId, Option<Value>>,
+    /// The bytes of the payload and of the attributes that the shader receives.
+    pub received: [u32; 2],
+    /// The structs of payloads that say which shaders use their fields.
+    pub described: Map<TyId, StructId>,
+}
+
+/// The operand of an instruction that is the address of what goes to other shaders.
+fn payload_of(i: &Inst) -> Option<usize> {
+    match i.op {
+        Op::TraceRay => Some(10),
+        Op::CallShader => Some(1),
+        _ => None,
+    }
+}
+
 impl Emitter<'_> {
+    // What the shaders pass to each other.
+
+    /// Finds the variables that go to other shaders. All code has to see them as the structs that are sent.
+    pub fn find_sent(&mut self) {
+        let sends = self.b.insts.iter().filter_map(|(_, i)| {
+            let at = payload_of(i)?;
+            self.b.args.slice(i.args).get(at).copied()
+        });
+        let sends: List<Val> = sends.collect();
+        if sends.is_empty() {
+            return;
+        }
+        let definitions = self.b.definitions();
+        for mut at in sends {
+            // The struct can be a part of a larger variable.
+            while let Some(v) = at.as_value()
+                && let Some(d) = definitions[v]
+            {
+                let i = &self.b.insts[d];
+                if !matches!(i.op, Op::FieldPtr | Op::ElemPtr) {
+                    self.rays.sent.insert(v);
+                    break;
+                }
+                at = self.b.args.slice(i.args)[0];
+            }
+            if let Some(g) = self.global_of(at) {
+                self.rays.statics.insert(g, None);
+            }
+        }
+    }
+    /// A variable of the function that has the layout of what shaders exchange.
+    pub fn packed_variable(&mut self, t: TypeId, name: Name) -> Packed {
+        let ty = self.packed_type(t);
+        let align = self.size_of(ty).1.trailing_zeros() as u8 + 1;
+        let ptr = self.out.ptr(ty, 0);
+        let one = self.int(1);
+        let i = self.in_prologue(|e| e.raw(ll::Op::Alloca, ptr, &[one], 0));
+        let inst = &mut self.build.f.insts[i];
+        inst.inner = Some(ty);
+        inst.align = align;
+        if self.options.lines.is_some() && name != Name::NONE {
+            self.name_value(Value::Inst(i), self.name_of(name));
+        }
+        Packed::new(Value::Inst(i))
+    }
+    /// The memory of a variable outside of functions that goes to other shaders.
+    pub fn sent_static(&mut self, id: GlobalId) -> Option<Packed> {
+        if let Some(ptr) = *self.rays.statics.get(&id)? {
+            return Some(Packed::new(ptr));
+        }
+        let g = &self.m.globals[id];
+        let p = self.packed_variable(g.ty, g.name);
+        self.rays.statics.insert(id, Some(p.ptr));
+        if let Some(c) = g.init {
+            let mut leaves = List::new();
+            self.constant(c, super::emit::MAX_LEAVES, &mut leaves);
+            self.in_prologue(|e| e.store_packed(&p, g.ty, &leaves));
+        }
+        Some(p)
+    }
+    fn check_attributes(&mut self, size: u32) {
+        if size > ATTRIBUTES {
+            self.exceeds(
+                text!(
+                    "the attributes of a hit have {size} bytes, and Direct3D allows {ATTRIBUTES}"
+                ),
+                "pass less, or let the shader of the hit compute it again",
+            );
+        }
+    }
+    /// Gives the parameters of a shader that a ray runs their values: the payload, and what describes the hit.
+    pub fn receive_from_ray(&mut self) {
+        let mut params = List::new();
+        for (k, (v, p)) in (0..).zip(self.b.params().iter().zip(&self.func.params)) {
+            let is_payload = p.mode != Mode::In;
+            let ty = match self.m.ty(self.b.values[v]) {
+                Type::Ptr { to, .. } if is_payload => to,
+                _ => self.b.values[v],
+            };
+            let ty = self.packed_type(ty);
+            let size = self.size_of(ty).0;
+            if !is_payload {
+                self.loc = self.func.span.start;
+                self.check_attributes(size);
+            }
+            self.rays.received[!is_payload as usize] = size;
+            params.push(self.out.ptr(ty, 0));
+            // Nobody changes the attributes, so each part is read where the code needs it.
+            self.set(v, Known::Place(Place::Packed(Packed::new(Value::Arg(k)))));
+        }
+        let ty = self.out.add_type(Ty::Func {
+            ret: self.t.void,
+            params,
+            varargs: false,
+        });
+        self.build.f.ty = ty;
+        self.build.f.ptr = self.out.ptr(ty, 0);
+    }
+    /// What an entry point says about the bytes that it receives.
+    pub fn ray_properties(&mut self, more: &mut List<Option<MdId>>) {
+        const PAYLOAD: u32 = 6;
+        const ATTRIBUTES: u32 = 7;
+        for (tag, size) in [PAYLOAD, ATTRIBUTES].into_iter().zip(self.rays.received) {
+            if size > 0 {
+                more.extend([tag, size].map(|n| Some(self.out.md_int(32, n))));
+            }
+        }
+    }
+    /// Writes which shaders use the fields of the payloads. Before shader model 6.7 nobody reads this.
+    pub fn describe_payloads(&mut self) {
+        /// The places of the shaders in [`PayloadAccess::STAGES`], as the bits of the first thing that each of them can do.
+        const FIRST: [u32; 4] = [0, 12, 4, 8];
+        const STRUCTS: u32 = 0;
+        const ACCESS: u32 = 0;
+        if self.minor < 7 || self.rays.described.is_empty() {
+            return;
+        }
+        let bits = |set: Option<u8>| {
+            let set = set.unwrap_or_default();
+            let used = (0..FIRST.len()).filter(|k| set >> k & 1 != 0);
+            used.fold(0u32, |n, k| n | 1 << FIRST[k])
+        };
+        let m = self.m;
+        let mut all = list![Some(self.out.md_int(32, STRUCTS))];
+        for (ty, s) in core::mem::take(&mut self.rays.described).iter() {
+            let mut fields = List::new();
+            for f in m.structs[*s].fields.iter() {
+                // The fields of a payload inside of a payload speak for themselves.
+                let access = f.access.filter(|_| !m.names_users(f.ty));
+                let access = access.map_or(0, |a| bits(a.read) | bits(a.write) << 1);
+                let node = [ACCESS, access].map(|n| Some(self.out.md_int(32, n)));
+                fields.push(Some(self.out.md_node(List::from(&node[..]))));
+            }
+            let what = self.out.undef(*ty);
+            all.push(Some(self.out.md_value(*ty, what)));
+            all.push(Some(self.out.md_node(fields)));
+        }
+        let node = self.out.md_node(all);
+        self.out.add_named("dx.dxrPayloadAnnotations", node);
+    }
+
+    // The instructions of these shaders.
+
+    /// The address of what goes to other shaders.
+    fn sent(&mut self, v: Val) -> Value {
+        match self.place(v) {
+            Some(Place::Packed(p)) => self.packed_struct(&p, self.target_of(v)),
+            _ => {
+                self.internal(text!(
+                    "what goes to another shader is not in memory of its own"
+                ));
+                Value::Arg(0)
+            }
+        }
+    }
+    /// An instruction that runs another shader, or says something about the hit for which this one runs.
+    pub fn ray_stage(&mut self, i: &Inst, args: &[Val]) {
+        let void = self.t.void;
+        match i.op {
+            Op::RayGet => {
+                let value = RayValue::from_bits(i.data);
+                match question_of_stage(value) {
+                    Some(op) => self.answer(i, op, None),
+                    None => {
+                        self.unsupported(text!("the value `{}` of a ray in DXIL", value.name()));
+                    }
+                }
+            }
+            Op::EndHit => {
+                let op = match HitEnd::from_bits(i.data) {
+                    HitEnd::Ignore => op::IGNORE_HIT,
+                    HitEnd::Accept => op::ACCEPT_HIT_AND_END_SEARCH,
+                };
+                self.dx_call(op, void, &[]);
+                // It never comes back, and only behind such a call DXIL allows this instruction.
+                self.inst(ll::Op::Unreachable, void, &[], 0);
+                self.build.block = None;
+            }
+            Op::ReportHit => {
+                let mut all = self.operands(&args[..2]);
+                let ty = self.type_id(args[2]);
+                let attributes = self.leaves(args[2]);
+                let p = self.packed_variable(ty, Name::NONE);
+                let packed = self.packed_type(ty);
+                self.check_attributes(self.size_of(packed).0);
+                self.store_packed(&p, ty, &attributes);
+                all.push(p.ptr);
+                let of = self.type_of(p.ptr);
+                let hits = self.dx_call(op::REPORT_HIT, of, &all);
+                self.give(i, &[hits]);
+            }
+            Op::CallShader => {
+                let mut all = self.operands(&args[..1]);
+                all.push(self.sent(args[1]));
+                let of = self.type_of(all[1]);
+                self.dx_call(op::CALL_SHADER, of, &all);
+            }
+            _ => {
+                if args.len() > 11 {
+                    self.unsupported("rays with a time in DXIL");
+                    return;
+                }
+                let mut all = self.operands(&args[..10]);
+                let payload = self.sent(args[10]);
+                all.push(payload);
+                let of = self.type_of(payload);
+                self.dx_call(op::TRACE_RAY, of, &all);
+            }
+        }
+    }
+
+    // Queries.
+
     /// The number of a new query whose type has these flags.
     pub fn new_query(&mut self, flags: u32) -> Value {
         const ALLOWS_MICROMAPS: u32 = 1;
@@ -162,33 +432,37 @@ impl Emitter<'_> {
         };
         let query = self.query(args[0]);
         let op = ops[(i.data & COMMITTED != 0) as usize];
-        self.answer(i, op, query);
+        self.answer(i, op, Some(query));
     }
     /// Asks for each number of an answer. `of` is what is asked, if the operation has to know it.
-    fn answer(&mut self, i: &Inst, op: u16, of: Value) {
+    fn answer(&mut self, i: &Inst, op: u16, of: Option<Value>) {
         let Some(result) = i.results.first() else {
             return;
         };
         let ty = self.m.ty(self.b.values[result]);
         let one = self.t.scalar(ty.scalar().unwrap_or(Scalar::U32));
         let mut out = List::new();
+        let mut ask = |e: &mut Self, which: &[Value]| {
+            let args: List<Value> = of.into_iter().chain(which.iter().copied()).collect();
+            out.push(e.dx_call(op, one, &args));
+        };
         match ty {
             // The operation has the rows of the other form of the matrix, where a point stands on the right.
             Type::Matrix { rows, cols, .. } => {
                 for r in 0..rows as u32 {
                     for c in 0..cols as u32 {
-                        let args = [of, self.int(c), self.byte(r)];
-                        out.push(self.dx_call(op, one, &args));
+                        let which = [self.int(c), self.byte(r)];
+                        ask(self, &which);
                     }
                 }
             }
             Type::Vector(_, n) => {
                 for k in 0..n as u32 {
-                    let args = [of, self.byte(k)];
-                    out.push(self.dx_call(op, one, &args));
+                    let which = [self.byte(k)];
+                    ask(self, &which);
                 }
             }
-            _ => out.push(self.dx_call(op, one, &[of])),
+            _ => ask(self, &[]),
         }
         self.give(i, &out);
     }

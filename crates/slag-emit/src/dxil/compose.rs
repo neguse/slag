@@ -193,6 +193,9 @@ impl Emitter<'_> {
             }
             Op::RayQuery => self.ray_query(id, i, args),
             Op::RayQueryGet => self.ray_query_get(i, args),
+            Op::TraceRay | Op::CallShader | Op::ReportHit | Op::EndHit | Op::RayGet => {
+                self.ray_stage(i, args);
+            }
             Op::OutletPtr | Op::OutletSet | Op::MeshCounts | Op::DispatchMesh => {
                 self.mesh_op(i, args);
             }
@@ -213,11 +216,6 @@ impl Emitter<'_> {
             | Op::Clock
             | Op::Interlock
             | Op::TessFactors
-            | Op::TraceRay
-            | Op::CallShader
-            | Op::ReportHit
-            | Op::EndHit
-            | Op::RayGet
             | Op::Exchanged
             | Op::AccelAt
             | Op::HitObject

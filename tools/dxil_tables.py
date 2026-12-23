@@ -16,13 +16,16 @@ TYPES = {
     "v": "v", "i1": "b", "i8": "c", "u8": "c", "i16": "s", "i32": "i", "u32": "i", "i64": "l", "h": "h", "f": "f",
     "d": "d", "pf32": "p", "$o": "o", "$r": "R", "$cb": "C", "$o_i1": "B", "$o_i32": "I", "res": "H", "resbind": "G",
     "resproperty": "P", "dims": "D", "splitdouble": "S", "twoi32": "2", "fouri32": "4", "i32c": "Y", "SamplePos": "M",
-    "$vec4": "V", "$vec9": "9",
+    "$vec4": "V", "$vec9": "9", "$udt": "o", "hit_object": "O",
 }
-# Types that only operations of ray tracing, work graphs and cooperative operations have.
+# Types that only operations of work graphs and cooperative operations have.
 OTHER = "?"
 
 ATTRIBUTES = {"": "None", "rn": "ReadNone", "ro": "ReadOnly", "nd": "NoDuplicate", "nr": "NoReturn", "amo": "ArgMemOnly"}
-STAGES = ["vertex", "pixel", "geometry", "hull", "domain", "compute", "amplification", "mesh", "library", "node"]
+STAGES = [
+    "vertex", "pixel", "geometry", "hull", "domain", "compute", "amplification", "mesh", "library", "node",
+    "raygeneration", "intersection", "anyhit", "closesthit", "miss", "callable",
+]
 # Class names that do not follow the rule "the same with a small first letter".
 LOWER = {"CBufferLoad": "cbufferLoad", "CBufferLoadLegacy": "cbufferLoadLegacy", "GSInstanceID": "gsInstanceID"}
 
