@@ -254,6 +254,7 @@ fn the_core_library_has_declarations_of_its_own() {
     check_as(
         Options {
             library: true,
+            experimental: true,
             ..SLANG
         },
         &[

@@ -36,6 +36,7 @@ fn main() {
             glsl: false,
             hlsl: false,
             library: *name == "core",
+            experimental: true,
         };
         let mut parts = Vec::new();
         for f in *files {

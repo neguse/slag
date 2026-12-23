@@ -519,6 +519,7 @@ impl Fx<'_> {
             self.not_a_place(n, span, 30047, op.text());
             return Ok(self.error_node(span));
         }
+        self.check_shared_write(n, None);
         let up = matches!(op, UnaryOp::PreInc | UnaryOp::PostInc);
         let current = self.node(NodeKind::Current, node.ty, span);
         let value = if self.w.pointee(node.ty).is_some() {
@@ -651,6 +652,7 @@ impl Fx<'_> {
                 self.not_a_place(l, span, 30011, "=");
                 return Ok(self.error_node(span));
             }
+            self.check_shared_write(l, None);
             return Ok(self.placed(
                 NodeKind::Assign { place: l, value: v },
                 node.ty,
@@ -679,6 +681,7 @@ impl Fx<'_> {
             self.not_a_place(l, span, 30011, &text);
             return Ok(self.error_node(span));
         }
+        self.check_shared_write(l, None);
         let current = self.node(NodeKind::Current, node.ty, node.span);
         let value = if self.w.pointee(node.ty).is_some() {
             let by = self.convert(r, TermId::scalar(Scalar::I64), Site::Argument)?;

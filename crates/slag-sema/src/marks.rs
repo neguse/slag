@@ -3,9 +3,10 @@
 use crate::check::Fx;
 use crate::custom::Custom;
 use crate::diff::{Derived, Level, Role};
+use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, text};
-use slag_ir::{ListId, Sym, TermId};
+use slag_ir::{ListId, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, Expr, ExprId, ModKind, Modifier, Word};
 
 /// Whether a function has the derivatives that an interface promises.
@@ -165,7 +166,11 @@ impl World {
                     p.span,
                     text!("the derivative '{f}' cannot receive '{name}' by reference"),
                 )
-                .note(self.mark_span(m), "this makes the function a derivative")
+                .note_code(
+                    38044,
+                    self.mark_span(m),
+                    "this makes the function a derivative",
+                )
                 .help("pass the parameter by value, or use a global variable directly")
             } else {
                 Diag::error(
@@ -173,7 +178,7 @@ impl World {
                     p.span,
                     text!("'{f}' cannot be differentiated, because it receives '{name}' by reference"),
                 )
-                .note(self.mark_span(m), "this asks for a derivative")
+                .note_code(38038, self.mark_span(m), "this asks for a derivative")
                 .help("remove that attribute if nobody needs the derivative, or pass the parameter by value")
             };
             self.diags.push(d);
@@ -253,6 +258,11 @@ impl World {
             None if self.is_trivial(f) => return Ok(true),
             None => {}
         }
+        let ast = self.ast_of(f);
+        let is_marked = self.derivative_mark(&ast, self.syms[f].decl).is_some();
+        if !is_marked && !self.reference_params(f)?.is_empty() {
+            return Ok(false);
+        }
         let level = self.marked_level(f);
         if level == Level::Both || level == Level::Forward && !is_backward {
             return Ok(true);
@@ -328,6 +338,15 @@ impl World {
         } else {
             Kept::Unlike
         })
+    }
+
+    /// Whether a derivative of a function is made from its body.
+    pub(crate) fn is_followed(&mut self, f: Sym) -> Res<bool> {
+        let level = self.marked_level(f);
+        Ok(
+            level >= Level::Forward && self.any_custom(Custom::Forward, f)?.is_none()
+                || level == Level::Both && self.any_custom(Custom::Backward, f)?.is_none(),
+        )
     }
 
     // Types with derivatives.
@@ -587,6 +606,57 @@ fn one_name_needed(at: Span, name: &str) -> Diag {
 }
 
 impl Fx<'_> {
+    /// Rejects writing to a part of a variable that threads share.
+    ///
+    /// A derivative reads such a variable, changes the part and writes it back as a whole, so it would undo what other threads write.
+    /// `by` is the function that writes, with the declaration of its parameter, or without one for `this`.
+    pub(crate) fn check_shared_write(&mut self, place: NodeId, by: Option<(Sym, Option<DeclId>)>) {
+        if !self.guards_shared {
+            return;
+        }
+        let mut n = place;
+        let var = loop {
+            n = match self.t.nodes[n].kind {
+                NodeKind::Field { base, .. }
+                | NodeKind::Index { base, .. }
+                | NodeKind::Swizzle { base, .. }
+                | NodeKind::Picks { base, .. } => base,
+                NodeKind::Global(t) if n != place => match self.w.terms.get(t) {
+                    Term::Ref { sym, .. } if self.w.has(sym, flag::SHARED) => break sym,
+                    _ => return,
+                },
+                _ => return,
+            };
+        };
+        let name = text!("{}", self.w.sym_name(var));
+        let at = self.token_of(self.span(place));
+        let mut d = Diag::error(
+            38039,
+            at,
+            text!(
+                "a derivative of this function would write '{name}' as a whole, and undo what other threads write to it"
+            ),
+        );
+        if let Some((f, param)) = by {
+            let ast = self.w.ast_of(f);
+            let found = match param {
+                Some(p) => ast
+                    .mods(p)
+                    .iter()
+                    .find(|m| matches!(m.kind, ModKind::Word(Word::InOut | Word::Out | Word::Ref))),
+                None => ast.attr(self.w.syms[f].decl, self.w.attrs.mutating),
+            };
+            let place = found.map_or(self.w.syms[f].span, |m| self.w.mark_span(m));
+            d = d.note_code(
+                38039,
+                place,
+                "the call writes to its argument because of this",
+            );
+        }
+        self.report(d.help(
+            "move this into a function that is not differentiable or has a derivative of its own",
+        ));
+    }
     /// Checks that `D.x` names a field of the differential type `around` that can keep a derivative of the type `wanted`.
     fn check_place(&mut self, e: ExprId, at: Span, around: TermId, wanted: TermId) -> Res<()> {
         let mut is_there = false;

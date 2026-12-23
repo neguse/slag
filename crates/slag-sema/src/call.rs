@@ -9,7 +9,7 @@ use crate::tree::*;
 use crate::world::*;
 use core::cmp::Ordering;
 use slag_base::{Diag, List, Range, Span, Text, text};
-use slag_ir::{ListId, Scalar, Sym, Term, TermId};
+use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
 use slag_syntax::{ArgId, Expr, ExprId, ModKind};
 
 /// How many candidates a message lists.
@@ -399,7 +399,8 @@ impl Fx<'_> {
         span: Span,
         name: Span,
     ) -> Res<NodeId> {
-        let mut cands = self.visible(cands, name)?;
+        let is_derived = cands.first().is_some_and(|c| self.w.is_made(c.sym));
+        let mut cands = self.visible(cands, if is_derived { span } else { name })?;
         if cands.is_empty() {
             return Ok(self.error_node(span));
         }
@@ -917,6 +918,9 @@ impl Fx<'_> {
         if this.is_some()
             && let Some(n) = c.this
         {
+            if matches!(this, Some(Pass::Out | Pass::InOut)) {
+                self.check_shared_write(n, Some((c.sym, None)));
+            }
             all.push(n);
         }
         let mut given = args.iter().copied();
@@ -929,6 +933,9 @@ impl Fx<'_> {
                     Some(n) => {
                         let value = if p.pass.writes() {
                             let n = self.boxed(n, p.ty);
+                            if p.pass != Pass::Ref {
+                                self.check_shared_write(n, Some((c.sym, p.decl)));
+                            }
                             self.place_as(n, p.ty)
                         } else {
                             self.convert(n, p.ty, Site::Argument)?

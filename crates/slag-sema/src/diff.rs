@@ -25,6 +25,15 @@ pub enum Derived {
     Propagate,
 }
 
+impl Derived {
+    fn given_by(self) -> Custom {
+        match self {
+            Derived::Forward => Custom::Forward,
+            _ => Custom::Backward,
+        }
+    }
+}
+
 /// How a parameter or result takes part in a derivative.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Role {
@@ -759,7 +768,11 @@ impl World {
 impl Fx<'_> {
     /// `fwd_diff(f)` or `bwd_diff(f)`.
     pub(crate) fn derivative(&mut self, how: Derived, f: ExprId, span: Span) -> Res<NodeId> {
-        let n = self.function_name(f)?;
+        // Whoever calls the derivative checks whether the function may be used.
+        let any = core::mem::replace(&mut self.sees_all, true);
+        let n = self.function_name(f);
+        self.sees_all = any;
+        let n = n?;
         if self.is_error(n) {
             return Ok(self.error_node(span));
         }
@@ -788,9 +801,19 @@ impl Fx<'_> {
             if self.given_candidates(how, c, &mut out)? {
                 continue;
             }
+            if let Some(by) = self.w.any_custom(how.given_by(), c.sym)?
+                && !self.w.is_visible(by, self.scope, self.unit)?
+            {
+                self.not_visible(by, at);
+                return Ok(self.error_node(span));
+            }
             if !self.w.has_mode(c.sym, how != Derived::Forward)? {
                 without = Some(c.sym);
                 continue;
+            }
+            // The declaration of such a function has the message, and no call of the derivative can be right.
+            if !self.w.has(c.sym, flag::LIBRARY) && !self.w.reference_params(c.sym)?.is_empty() {
+                return Ok(self.error_node(span));
             }
             self.check_promised(c.sym, at);
             let sym = self.w.derived(how, c.sym)?;

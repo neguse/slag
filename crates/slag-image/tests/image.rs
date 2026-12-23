@@ -9,6 +9,7 @@ const OPTIONS: Options = Options {
     glsl: false,
     hlsl: false,
     library: true,
+    experimental: true,
 };
 
 const FIRST: &str = "\

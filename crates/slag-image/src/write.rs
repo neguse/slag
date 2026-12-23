@@ -52,7 +52,10 @@ pub fn write(names: &mut Names, sources: &Sources, modules: &[Module]) -> List<u
     let mut lists: List<u32> = List::new();
     for m in modules {
         let o = m.options;
-        let bits = o.glsl as u32 | (o.hlsl as u32) << 1 | (o.library as u32) << 2;
+        let bits = o.glsl as u32
+            | (o.hlsl as u32) << 1
+            | (o.library as u32) << 2
+            | (o.experimental as u32) << 3;
         rows.extend([m.name.0, o.version, bits]);
         for table in w.module(m) {
             rows.extend([index.len() as u32, table.len() as u32]);

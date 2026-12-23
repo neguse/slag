@@ -158,6 +158,7 @@ impl Image {
             glsl: bits & 1 != 0,
             hlsl: bits & 2 != 0,
             library: bits & 4 != 0,
+            experimental: bits & 8 != 0,
         }
     }
     fn rows(&self, module: usize, table: Table) -> Words {

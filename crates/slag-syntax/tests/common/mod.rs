@@ -97,6 +97,7 @@ pub const SLANG: Options = Options {
     glsl: false,
     hlsl: false,
     library: false,
+    experimental: true,
 };
 pub const HLSL: Options = Options {
     hlsl: true,

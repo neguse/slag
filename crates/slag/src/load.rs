@@ -407,6 +407,7 @@ impl Loader<'_> {
                 glsl,
                 hlsl: language == Language::Hlsl && !glsl,
                 library: false,
+                experimental: reading.experimental,
             };
             let ast = slag_syntax::parse_module(&unit.tokens, options, &mut cx)?;
             let options = Options {

@@ -149,7 +149,7 @@ pub struct Request {
     pub restrict_capabilities: bool,
     /// Lets `&&` and `||` compute the second operand also when the first one decides the result.
     pub evaluate_both: bool,
-    /// Lets the program import modules of the library that may still change.
+    /// Lets the program import modules of the library and write forms of the language that may still change.
     pub experimental: bool,
     pub limits: Limits,
 }
@@ -553,6 +553,7 @@ impl Front {
             && let Some(&m) = self.loaded.order.get(self.checked)
         {
             let w = &mut self.world;
+            w.checking = Some(m);
             w.run(|w| w.check_declarations(m))?;
             let functions = w.run(|w| load::functions(w, m))?;
             for &s in &functions {
@@ -576,6 +577,7 @@ impl Front {
             }
             self.checked += 1;
         }
+        self.world.checking = None;
         Ok(())
     }
     /// Says at each import that leads to a broken module why the file with the import has not been checked.

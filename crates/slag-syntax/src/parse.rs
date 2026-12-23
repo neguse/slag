@@ -39,6 +39,8 @@ pub struct Options {
     pub hlsl: bool,
     /// The core library may use words that other modules may not.
     pub library: bool,
+    /// Forms that may still change have a meaning: `__func_extension`.
+    pub experimental: bool,
 }
 
 /// What a name stands for, as far as the parser needs to know.

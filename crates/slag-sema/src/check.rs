@@ -90,6 +90,10 @@ pub struct Fx<'w> {
     pub(crate) lambda_counts: Map<slag_syntax::DeclId, u32>,
     /// The code belongs to a function that is marked as differentiable.
     pub(crate) differentiable: bool,
+    /// Derivatives are made from this body, so it must not write to parts of shared variables.
+    pub(crate) guards_shared: bool,
+    /// Names are looked up without asking whether they may be used here.
+    pub(crate) sees_all: bool,
 }
 
 impl<'w> Fx<'w> {
@@ -127,6 +131,8 @@ impl<'w> Fx<'w> {
             lambdas: List::new(),
             lambda_counts: Map::new(),
             differentiable: false,
+            guards_shared: false,
+            sees_all: false,
         })
     }
     /// For names in a scope that is not a declaration with types, such as a module.
@@ -168,6 +174,8 @@ impl<'w> Fx<'w> {
             lambdas: List::new(),
             lambda_counts: Map::new(),
             differentiable: false,
+            guards_shared: false,
+            sees_all: false,
         }
     }
 
@@ -648,23 +656,25 @@ impl<'w> Fx<'w> {
             }
         }
         if let (true, Some(c)) = (out.is_empty(), cands.first()) {
-            let name = text!("{}", self.w.sym_name(c.sym));
-            let word = match self.w.access_of(c.sym) {
-                Access::Private => "private",
-                _ => "internal to its module",
-            };
-            let at = self.w.syms[c.sym].span;
-            let used = self.token_of(span);
-            self.report(
-                Diag::error(
-                    30600,
-                    used,
-                    text!("'{name}' cannot be used here, because it is {word}"),
-                )
-                .note(at, text!("'{name}' is declared here")),
-            );
+            self.not_visible(c.sym, self.token_of(span));
         }
         Ok(out)
+    }
+    pub(crate) fn not_visible(&mut self, s: Sym, used: Span) {
+        let name = text!("{}", self.w.sym_name(s));
+        let word = match self.w.access_of(s) {
+            Access::Private => "private",
+            _ => "internal to its module",
+        };
+        let at = self.w.syms[s].span;
+        self.report(
+            Diag::error(
+                30600,
+                used,
+                text!("'{name}' cannot be used here, because it is {word}"),
+            )
+            .note(at, text!("'{name}' is declared here")),
+        );
     }
     /// Warns about a declaration that its author does not want to be used any more.
     pub(crate) fn check_use(&mut self, s: Sym, span: Span) {
@@ -714,7 +724,10 @@ impl<'w> Fx<'w> {
         if cands.is_empty() {
             return Ok(self.error_node(span));
         }
-        let cands = self.visible(cands, span)?;
+        let cands = match self.sees_all {
+            true => cands,
+            false => self.visible(cands, span)?,
+        };
         let Some(&c) = cands.first() else {
             return Ok(self.error_node(span));
         };
@@ -1605,6 +1618,17 @@ impl<'w> Fx<'w> {
                 }
                 let found = self.members(ty, None, name)?;
                 if found.is_empty() {
+                    if self.w.name(name) == "operator[]"
+                        && !self.members(ty, None, self.w.attrs.subscript)?.is_empty()
+                    {
+                        let at = self.token_of(span);
+                        self.error(
+                            30100,
+                            at,
+                            "a subscript belongs to a value, but there is no value here",
+                        );
+                        return Ok(self.error_node(span));
+                    }
                     self.no_member(name, ty, span)?;
                     return Ok(self.error_node(span));
                 }

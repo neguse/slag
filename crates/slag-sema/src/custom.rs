@@ -3,13 +3,14 @@
 //! Either the function names them, as in `[ForwardDerivative(g)]`, or they name the function, as in `[ForwardDerivativeOf(f)]` and `__func_extension fwd_diff(f)(...)`.
 //! In both cases overload resolution finds the other side: the call that is tried has the parameters that the derivative must have.
 
+use crate::access::Access;
 use crate::call::Misfit;
 use crate::check::Fx;
 use crate::diff::{Derived, Role};
 use crate::infer::Infer;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Span, Text, text};
+use slag_base::{Diag, List, Name, Span, Text, list, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, Special};
 
@@ -98,6 +99,7 @@ fn extension_target(ast: &Ast, d: DeclId) -> Option<(Custom, ExprId)> {
 impl World {
     /// Notes what a new declaration says about other functions.
     pub(crate) fn note_offers(&mut self, ast: &Ast, d: DeclId, by: Sym) {
+        let allows = self.allows_extensions(by);
         let mut add = |kind, target| {
             let name = last_name(ast, target);
             self.offers
@@ -105,7 +107,7 @@ impl World {
                 .push(Offer { kind, by, target });
         };
         if ast.decls[d].kind == DeclKind::FuncExtension {
-            if let Some((kind, f)) = extension_target(ast, d) {
+            if allows && let Some((kind, f)) = extension_target(ast, d) {
                 add(kind, f);
             }
             return;
@@ -129,7 +131,9 @@ impl World {
             Kind::RefGet => self.attrs.ref_,
             _ => self.syms[f].name,
         };
-        self.offers.get(&name).cloned().unwrap_or_default()
+        let all = self.offers.get(&name).into_iter().flatten().copied();
+        all.filter(|o| self.checking.is_none_or(|m| self.module_of(o.by) <= m))
+            .collect()
     }
     /// Finds everything that a function says about others or names for itself, so that mistakes in it are reported.
     pub(crate) fn check_customs(&mut self, f: Sym) -> Res<()> {
@@ -139,7 +143,12 @@ impl World {
         let ast = self.ast_of(f);
         let d = self.syms[f].decl;
         let mut targets = List::new();
-        targets.extend(extension_target(&ast, d));
+        if self.is_extension(f) {
+            if !self.check_function_extension(f, &ast, d)? {
+                return Ok(());
+            }
+            targets.extend(extension_target(&ast, d));
+        }
         for kind in Custom::ALL {
             let name = kind.attribute_of(&self.attrs);
             if let Some(m) = ast.attr(d, name)
@@ -156,6 +165,86 @@ impl World {
             })?;
         }
         Ok(())
+    }
+    /// Whether a `__func_extension` has a meaning where this one stands.
+    fn allows_extensions(&self, by: Sym) -> bool {
+        let options = &self.units[self.syms[by].unit].options;
+        options.library || options.experimental
+    }
+    /// Checks what a `__func_extension` says before the function is looked for. `false` when that makes no sense.
+    fn check_function_extension(&mut self, by: Sym, ast: &Ast, d: DeclId) -> Res<bool> {
+        let Some(e) = ast.decls[d].init else {
+            return Ok(false);
+        };
+        let at = ast.expr_tokens[e];
+        if !self.allows_extensions(by) {
+            self.diags.push(
+                Diag::warning(
+                    30131,
+                    at,
+                    "'__func_extension' is experimental, so this one is ignored",
+                )
+                .help("compile with '-experimental-feature'"),
+            );
+            return Ok(false);
+        }
+        let help = "name the derivative as 'fwd_diff(f)', 'bwd_diff(f)' or '__apply(f)'";
+        let number = match ast.exprs[e] {
+            Expr::Special { what, .. } => match what {
+                Special::FwdDiff | Special::BwdDiff => return Ok(true),
+                Special::ApplyForBwd => {
+                    let sig = self.sig(by)?;
+                    let result = self.sig_table[sig].result;
+                    if self.tuple_items(result).len() == 2 || self.terms.has_error(result) {
+                        return Ok(true);
+                    }
+                    self.diags.push(
+                        Diag::error(
+                            30127,
+                            at,
+                            "an extension of '__apply' has to return two values",
+                        )
+                        .help("return a 'Tuple' of the result and a value that computes the derivatives from it"),
+                    );
+                    return Ok(false);
+                }
+                Special::DispatchKernel => 30129,
+                _ => 30126,
+            },
+            _ => 30126,
+        };
+        self.diags
+            .push(Diag::error(number, at, "this is no derivative of a function").help(help));
+        Ok(false)
+    }
+    /// A public function cannot rely on a derivative in a module that its users do not see.
+    fn check_reach(&mut self, f: Sym, by: Sym, at: Span) {
+        let (own, other) = (self.module_of(f), self.module_of(by));
+        if own == other || self.modules[other].library || self.access_of(f) != Access::Public {
+            return;
+        }
+        let mut seen = list![own];
+        let mut next = 0;
+        while let Some(&m) = seen.get(next) {
+            next += 1;
+            for &e in &self.modules[m].exports {
+                if e == other {
+                    return;
+                }
+                if !seen.contains(&e) {
+                    seen.push(e);
+                }
+            }
+        }
+        let name = text!("{}", self.sym_name(by));
+        self.diags.push(
+            Diag::error(
+                31162,
+                at,
+                text!("the users of this public function cannot see its derivative '{name}'"),
+            )
+            .help("write '__exported import' for the module of the derivative"),
+        );
     }
     /// The function that an attribute of `f` names, with the parameters of `f`.
     pub(crate) fn named_custom(&mut self, kind: Custom, f: Sym) -> Res<Option<TermId>> {
@@ -178,8 +267,13 @@ impl World {
     fn offer_target(&mut self, o: Offer) -> Res<TermId> {
         let ast = self.ast_of(o.by);
         let name = o.kind.attribute_of(&self.attrs);
-        let attr = ast.attr(self.syms[o.by].decl, name);
-        let at = attr.map_or(ast.expr_spans[o.target], |m| self.mark_span(m));
+        let d = self.syms[o.by].decl;
+        let at = match ast.attr(d, name) {
+            Some(m) => self.mark_span(m),
+            None => ast.decls[d]
+                .init
+                .map_or(ast.expr_spans[o.target], |e| ast.expr_tokens[e]),
+        };
         self.custom_fact((o.kind, o.by, o.target), |fx| fx.find_original(o, at))
     }
     /// Whether a derivative of this kind belongs to the same value as the function.
@@ -416,6 +510,23 @@ impl Fx<'_> {
         }
         let names = self.w.attrs;
         if let Expr::Member { base, name, .. } = self.ast.exprs[at]
+            && let Expr::Member { name: member, .. } = self.ast.exprs[base]
+            && self.w.name(member) == "operator[]"
+            && ![names.get, names.set, names.ref_].contains(&name)
+        {
+            let name = text!("{}", self.w.name(name));
+            let at = self.ast.expr_tokens[at];
+            self.error(30027, at, text!("a subscript has no accessor '{name}'"));
+            return Ok(self.error_node(at));
+        }
+        // An attribute stands outside of the function, where `this` only says in which type to look.
+        if let Expr::Member { base, name, .. } = self.ast.exprs[at]
+            && self.ast.exprs[base] == Expr::This
+            && self.this.is_none()
+        {
+            return self.name(name, self.ast.expr_spans[e]);
+        }
+        if let Expr::Member { base, name, .. } = self.ast.exprs[at]
             && let Expr::Member {
                 base: ty,
                 name: member,
@@ -541,6 +652,10 @@ impl Fx<'_> {
                 return Ok(TermId::ERROR);
             }
         }
+        // What is wrong with the parameters of the function itself has a message of its own.
+        if !self.w.reference_params(f)?.is_empty() {
+            return Ok(TermId::ERROR);
+        }
         let args = self.samples(&params, span);
         let t = match self.find_callee(&cands, &args, span)? {
             Ok(t) => t,
@@ -566,13 +681,26 @@ impl Fx<'_> {
         self.check_params(&params, &have.params[skip.min(have.params.len())..], at)?;
         self.check_result(kind, by, wanted.result, have.result)?;
         self.check_level(kind, f, by, at);
+        self.w.check_reach(f, by, at);
         Ok(t)
     }
     /// Finds `f` in `[ForwardDerivativeOf(f)]` and `__func_extension fwd_diff(f)(...)`.
     fn find_original(&mut self, o: Offer, at: Span) -> Res<TermId> {
         let span = self.ast.expr_spans[o.target];
         let n = self.function_name(o.target)?;
+        let is_extension = self.w.is_extension(o.by);
+        let mut named = o.target;
+        while let Expr::Generic { base, .. } = self.ast.exprs[named] {
+            named = base;
+        }
+        let named = self.ast.expr_tokens[named];
         let NodeKind::Overload(set) = self.t.nodes[n].kind else {
+            if is_extension {
+                if !self.is_error(n) {
+                    self.error(33070, span, "a derivative needs a function");
+                }
+                return Ok(TermId::ERROR);
+            }
             self.report(
                 Diag::error(
                     31147,
@@ -600,7 +728,10 @@ impl Fx<'_> {
                 self.report_requirement(number, at);
                 return Ok(TermId::ERROR);
             }
-            if !self.w.is_extension(o.by) && !self.check_this(o.kind, c.sym, o.by, at)? {
+            if !self.check_references(c.sym, named)? {
+                return Ok(TermId::ERROR);
+            }
+            if !is_extension && !self.check_this(o.kind, c.sym, o.by, at)? {
                 return Ok(TermId::ERROR);
             }
         }
@@ -615,7 +746,7 @@ impl Fx<'_> {
         let args = self.samples(&params, span);
         let mut cands = List::new();
         for &c in &found {
-            if self.w.is_extension(o.by)
+            if is_extension
                 && let Some(how) = o.kind.derived()
                 && let Some(args) = self.written_args(c)?
             {
@@ -637,6 +768,10 @@ impl Fx<'_> {
         }
         let t = match self.find_callee(&cands, &args, span)? {
             Ok(t) => t,
+            Err(m) if is_extension => {
+                self.report_unlike(m, &args, at);
+                return Ok(TermId::ERROR);
+            }
             Err(m) => {
                 self.report_misfit(m, &args, None, at)?;
                 return Ok(TermId::ERROR);
@@ -650,7 +785,7 @@ impl Fx<'_> {
         let skip = this.is_some() as usize;
         self.check_params(&wanted.params[skip.min(wanted.params.len())..], &params, at)?;
         let original = self.w.origin(sym).map_or(sym, |(_, f)| f);
-        if !self.w.is_extension(o.by) {
+        if !is_extension {
             let own = self.w.plain_sig(o.by)?;
             self.check_result(o.kind, o.by, wanted.result, own.result)?;
             self.check_level(o.kind, original, o.by, at);
@@ -710,6 +845,67 @@ impl Fx<'_> {
         };
         self.report(d);
         Ok(false)
+    }
+    /// A function that receives a variable by reference cannot get a derivative from someone else either.
+    fn check_references(&mut self, f: Sym, at: Span) -> Res<bool> {
+        let params = self.w.reference_params(f)?;
+        if params.is_empty() {
+            return Ok(true);
+        }
+        let ast = self.w.ast_of(f);
+        // A mark of the function itself has the same message.
+        if self.w.derivative_mark(&ast, self.w.syms[f].decl).is_some() {
+            return Ok(false);
+        }
+        for p in params {
+            let (f, name) = (
+                text!("{}", self.w.sym_name(f)),
+                text!("{}", self.w.name(p.name)),
+            );
+            self.report(
+                Diag::error(
+                    38038,
+                    p.span,
+                    text!(
+                        "'{f}' cannot be differentiated, because it receives '{name}' by reference"
+                    ),
+                )
+                .note_code(38038, at, "a derivative is given for it here")
+                .help("pass the parameter by value"),
+            );
+        }
+        Ok(false)
+    }
+    /// Says why a `__func_extension` does not have the parameters of the derivative that it names.
+    fn report_unlike(&mut self, m: Misfit, args: &[NodeId], at: Span) {
+        let mut have = Text::new();
+        for (i, &a) in args.iter().enumerate() {
+            have.push_str(if i > 0 { ", " } else { "" });
+            have.push_str(&self.show(self.ty(a)));
+        }
+        let d = match m {
+            Misfit::Argument(i, wanted) => {
+                let (wanted, have) = (self.show(wanted), self.show(self.ty(args[i])));
+                Diag::error(
+                    30019,
+                    at,
+                    text!(
+                        "parameter {i} of this derivative has the type '{have}', but needs the type '{wanted}'"
+                    ),
+                )
+            }
+            Misfit::Generics => Diag::error(
+                33070,
+                at,
+                text!("no generic arguments give this derivative the parameters ({have})"),
+            ),
+            _ => Diag::error(
+                39999,
+                at,
+                text!("this derivative has other parameters than ({have})"),
+            ),
+        };
+        self.report(d.help("use the parameters of the derivative that the compiler would make"));
     }
     /// Says why a function does not have the parameters of a derivative.
     fn report_misfit(&mut self, m: Misfit, args: &[NodeId], by: Option<Sym>, at: Span) -> Res<()> {

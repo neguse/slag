@@ -74,6 +74,7 @@ fn read(files: &[(String, String)]) -> Vec<Item> {
             glsl: false,
             hlsl: false,
             library: true,
+            experimental: true,
         };
         let unit = preprocess(id, &[], &mut NoFiles, &mut cx).unwrap();
         let ast = parse_module(&unit.tokens, options, &mut cx).unwrap();

@@ -496,6 +496,8 @@ pub struct World {
     pub(crate) is_linked: bool,
     /// How many extensions are being sorted right now. What is found out meanwhile may lack what they add.
     pub(crate) unsorted: u32,
+    /// The module that is checked. It knows nothing of the modules that import it, which come later.
+    pub checking: Option<ModuleId>,
     pub attrs: AttrNames,
     /// `None` for a function whose answer has to be found again.
     pub(crate) needs: Map<Sym, Option<NeedId>>,
@@ -705,6 +707,7 @@ impl World {
             links: crate::link::Links::default(),
             is_linked: false,
             unsorted: 0,
+            checking: None,
             attrs,
         }
     }
