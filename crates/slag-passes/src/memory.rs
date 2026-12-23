@@ -1,0 +1,1466 @@
+//! Gives the types of buffers their places in bytes, and converts between them and the types of values.
+//!
+//! A buffer holds bytes that the host has put where layout says.
+//! Afterwards the types of buffers say it too: structs have offsets, arrays have strides, a `bool` is a `uint`,
+//! and a matrix is an array of its rows or columns.
+//! Every load and store moves one scalar, vector or pointer, and a value is put together from them.
+//! Only those parts of a value are loaded that something uses.
+
+use crate::facts::{Facts, Shape, Tables, split};
+use crate::placement::layout_at;
+use crate::reduce;
+use crate::resources::Shrunk;
+use slag_base::{Diag, Diags, List, Loc, Map, Span, Table, text};
+use slag_ir::*;
+use slag_layout::{self as layout, LayoutId, Layouts};
+
+/// Arrays with more elements are moved by a loop, so that the code does not grow with the data.
+const UNROLLED: u32 = 16;
+/// The scalars and vectors that one load or store may move without a loop.
+const PARTS: usize = 1 << 14;
+
+/// Rewrites the types of all buffers and everything that touches them.
+///
+/// Resources have to be named by globals already. Gives `None` when something has no place in memory.
+pub fn legalize_memory(
+    m: &mut Module<Mono>,
+    layouts: &Layouts,
+    shrunk: &Shrunk,
+    diags: &mut Diags,
+) -> Option<()> {
+    let before = diags.errors();
+    let mut c = Context {
+        layouts: layouts.clone(),
+        shrunk,
+        diags,
+        stored: Map::new(),
+        pointees: Map::new(),
+        values: Map::new(),
+        elements: Map::new(),
+    };
+    c.pointees(m);
+    c.globals(m);
+    c.signatures(m);
+    if c.diags.errors() > before {
+        return None;
+    }
+    let (mut t, funcs) = split(m);
+    for (_, f) in funcs.iter_mut() {
+        f.body = c.body(&mut t, &f.body);
+    }
+    (diags.errors() == before).then_some(())
+}
+
+struct Context<'a> {
+    layouts: Layouts,
+    shrunk: &'a Shrunk,
+    diags: &'a mut Diags,
+    /// The type in memory of a type with a layout. It is `None` for what takes up no bytes.
+    stored: Map<(TypeId, LayoutId), Option<TypeId>>,
+    /// The layouts of what device pointers point to, and of what is loaded from raw buffers.
+    pointees: Map<TypeId, LayoutId>,
+    /// Types of values that change because a device pointer is in them.
+    values: Map<TypeId, TypeId>,
+    /// What is in the buffer that a global names, or in each buffer of an array: the old type and its layout.
+    elements: Map<GlobalId, (TypeId, LayoutId)>,
+}
+
+impl Context<'_> {
+    /// Asks for the layouts that no global has.
+    fn pointees(&mut self, m: &mut Module<Mono>) {
+        let mut wanted = List::new();
+        for (_, t) in m.types.iter() {
+            if let Type::Ptr {
+                to,
+                space: Space::Device,
+            } = t
+            {
+                wanted.push(to);
+            }
+        }
+        let (mut t, funcs) = split(m);
+        for (_, f) in funcs.iter() {
+            let b = &f.body;
+            for (id, i) in b.insts.iter() {
+                match i.op {
+                    Op::ByteLoad => wanted.extend(i.results.iter().map(|v| b.values[v])),
+                    Op::ByteStore => wanted.push(type_of(&mut t, b, b.args(id)[2])),
+                    _ => {}
+                }
+            }
+        }
+        for t in wanted {
+            if !self.pointees.contains_key(&t) {
+                let id = self.layouts.of(m, t, Rules::Scalar, self.diags);
+                self.pointees.insert(t, id);
+            }
+        }
+    }
+    fn globals(&mut self, m: &mut Module<Mono>) {
+        for g in m.globals.ids() {
+            if m.globals[g].kind != GlobalKind::Param {
+                continue;
+            }
+            let (ty, span) = (m.globals[g].ty, m.globals[g].span);
+            let inner = match m.types.get(ty) {
+                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => elem,
+                _ => ty,
+            };
+            let elem = match m.types.get(inner) {
+                Type::ConstantBuffer { elem, .. }
+                | Type::ParameterBlock { elem, .. }
+                | Type::StructuredBuffer { elem, .. } => elem,
+                _ => continue,
+            };
+            // The parameters that were split are still there, but nothing uses them.
+            let Some(at) = self.content(m, g, elem) else {
+                continue;
+            };
+            let Some(new) = self.stored(m, elem, at, span) else {
+                let what = "a buffer without any data";
+                self.diags.push(Diag::unsupported(span, what));
+                continue;
+            };
+            self.elements.insert(g, (elem, at));
+            let buffer = match m.types.get(inner) {
+                Type::ConstantBuffer { rules, .. } => Type::ConstantBuffer { elem: new, rules },
+                Type::ParameterBlock { rules, .. } => Type::ParameterBlock { elem: new, rules },
+                Type::StructuredBuffer { access, rules, .. } => Type::StructuredBuffer {
+                    elem: new,
+                    access,
+                    rules,
+                },
+                t => t,
+            };
+            let elem = m.types.add(buffer);
+            m.globals[g].ty = match m.types.get(ty) {
+                Type::Array { len, stride, .. } => m.types.add(Type::Array { elem, len, stride }),
+                Type::RuntimeArray { stride, .. } => {
+                    m.types.add(Type::RuntimeArray { elem, stride })
+                }
+                _ => elem,
+            };
+        }
+    }
+    /// The layout of what is in the buffer of a global.
+    fn content(&self, m: &Module<Mono>, g: GlobalId, elem: TypeId) -> Option<LayoutId> {
+        if let Type::Struct(s) = m.types.get(elem)
+            && self.shrunk.scopes.contains_key(&s)
+        {
+            let scope = match m.globals[g].entry {
+                Some(e) => &self.layouts.entries.get(e)?.scope,
+                None => &self.layouts.scope,
+            };
+            return Some(scope.fields);
+        }
+        let (from, path) = self.shrunk.globals.get(&g)?;
+        let mut at = layout_at(&self.layouts, *from, path)?;
+        loop {
+            at = match &self.layouts.types[at].shape {
+                layout::Shape::Array { elem, .. } => *elem,
+                layout::Shape::Container { contents, .. } => return Some(contents.layout),
+                layout::Shape::Buffer { elem } => return Some(*elem),
+                _ => return None,
+            };
+        }
+    }
+    /// The layout of a field and its offset. The struct may have lost fields since the layout was made.
+    fn field(&self, s: StructId, k: u32, at: LayoutId) -> Option<(LayoutId, u32)> {
+        let var = match (self.shrunk.scopes.get(&s), self.shrunk.structs.get(&s)) {
+            (Some(globals), _) => &self.layouts.globals[*globals.get(k as usize)?],
+            (_, Some((_, kept))) => self.layouts.field(at, *kept.get(k as usize)?)?,
+            _ => self.layouts.field(at, k)?,
+        };
+        Some((var.layout, var.bytes().small()?))
+    }
+    /// The layout of the elements of an array.
+    fn element(&self, at: LayoutId) -> Option<(LayoutId, u32)> {
+        match self.layouts.types[at].shape {
+            layout::Shape::Array { elem, stride } => Some((elem, u32::try_from(stride).ok()?)),
+            _ => None,
+        }
+    }
+    /// The type that describes the bytes of a value.
+    fn stored(
+        &mut self,
+        m: &mut Module<Mono>,
+        ty: TypeId,
+        at: LayoutId,
+        span: Span,
+    ) -> Option<TypeId> {
+        if let Some(&t) = self.stored.get(&(ty, at)) {
+            return t;
+        }
+        let new = match m.types.get(ty) {
+            Type::Scalar(Scalar::Bool) => Some(m.types.scalar(Scalar::U32)),
+            Type::Vector(Scalar::Bool, n) => Some(m.types.vector(Scalar::U32, n as u32)),
+            Type::Matrix { .. } => {
+                let (line, n) = lines(&mut m.types, ty);
+                let line = self.stored(m, line, at, span)?;
+                let layout::Shape::Matrix { stride } = self.layouts.types[at].shape else {
+                    return self.misplaced(span);
+                };
+                Some(m.types.add(Type::Array {
+                    elem: line,
+                    len: n,
+                    stride: stride as u32,
+                }))
+            }
+            Type::Array { elem, len, .. } => {
+                let Some((inner, stride)) = self.element(at) else {
+                    return self.misplaced(span);
+                };
+                let elem = self.stored(m, elem, inner, span);
+                elem.filter(|_| len > 0)
+                    .map(|elem| m.types.add(Type::Array { elem, len, stride }))
+            }
+            Type::RuntimeArray { elem, .. } => {
+                let Some((inner, stride)) = self.element(at) else {
+                    return self.misplaced(span);
+                };
+                let elem = self.stored(m, elem, inner, span);
+                elem.map(|elem| m.types.add(Type::RuntimeArray { elem, stride }))
+            }
+            Type::Struct(s) => return self.stored_struct(m, ty, s, at),
+            Type::Ptr {
+                to,
+                space: Space::Device,
+            } => Some(self.pointer(m, to, span)),
+            _ => Some(ty),
+        };
+        self.stored.insert((ty, at), new);
+        new
+    }
+    fn stored_struct(
+        &mut self,
+        m: &mut Module<Mono>,
+        ty: TypeId,
+        s: StructId,
+        at: LayoutId,
+    ) -> Option<TypeId> {
+        let def = m.structs[s].clone();
+        let t = &self.layouts.types[at];
+        let (rules, align) = (t.rules, t.align);
+        let Some(size) = t.size().small() else {
+            self.diags.push(Diag::unsupported(
+                def.span,
+                "a struct of more than 4 gigabytes, or of a size that only the host knows",
+            ));
+            return None;
+        };
+        // A struct can contain a pointer to itself, so it needs its number before its fields have types.
+        let new = m.structs.push(StructDef {
+            fields: List::new(),
+            memory: Some(Memory { rules, size, align }),
+            note: None,
+            ..def.clone()
+        });
+        let new_ty = m.types.add(Type::Struct(new));
+        self.stored.insert((ty, at), Some(new_ty));
+        let mut fields = List::new();
+        for (k, f) in def.fields.iter().enumerate() {
+            let Some((inner, offset)) = self.field(s, k as u32, at) else {
+                self.misplaced(def.span);
+                continue;
+            };
+            if let Some(ty) = self.stored(m, f.ty, inner, def.span) {
+                fields.push(Field {
+                    offset: Some(offset),
+                    io: None,
+                    note: None,
+                    ..Field::new(f.name, ty)
+                });
+            }
+        }
+        if fields.is_empty() {
+            self.stored.insert((ty, at), None);
+            return None;
+        }
+        m.structs[new].fields = fields;
+        Some(new_ty)
+    }
+    fn misplaced(&mut self, span: Span) -> Option<TypeId> {
+        self.diags.push(Diag::unsupported(
+            span,
+            "data that has no place in a buffer",
+        ));
+        None
+    }
+    /// The type of a device pointer.
+    fn pointer(&mut self, m: &mut Module<Mono>, to: TypeId, span: Span) -> TypeId {
+        let at = self.pointees[&to];
+        let to = self.stored(m, to, at, span).unwrap_or(to);
+        m.types.ptr(to, Space::Device)
+    }
+
+    // Values.
+
+    /// Replaces the types of values that contain device pointers.
+    fn signatures(&mut self, m: &mut Module<Mono>) {
+        // Types that are added on the way describe memory or are results of this.
+        let old: List<TypeId> = m.types.iter().map(|(id, _)| id).collect();
+        let pointers = m.types.iter().any(|(_, t)| {
+            matches!(
+                t,
+                Type::Ptr {
+                    space: Space::Device,
+                    ..
+                }
+            )
+        });
+        if !pointers {
+            return;
+        }
+        let in_memory: List<TypeId> = self.stored.values().filter_map(|t| *t).collect();
+        for t in old {
+            if !in_memory.contains(&t) {
+                self.value(m, t);
+            }
+        }
+        let map = |t: &mut TypeId| *t = self.values.get(t).copied().unwrap_or(*t);
+        for (_, f) in m.funcs.iter_mut() {
+            map(&mut f.result);
+        }
+        for (_, g) in m.globals.iter_mut() {
+            map(&mut g.ty);
+        }
+    }
+    fn value(&mut self, m: &mut Module<Mono>, ty: TypeId) -> TypeId {
+        if let Some(&t) = self.values.get(&ty) {
+            return t;
+        }
+        let new = match m.types.get(ty) {
+            Type::Ptr {
+                to,
+                space: Space::Device,
+            } => self.pointer(m, to, Span::NONE),
+            Type::Ptr {
+                to,
+                space: space @ (Space::Local | Space::Private | Space::Shared),
+            } => {
+                let to = self.value(m, to);
+                m.types.ptr(to, space)
+            }
+            Type::Array { elem, len, stride } => {
+                let elem = self.value(m, elem);
+                m.types.add(Type::Array { elem, len, stride })
+            }
+            Type::Struct(s) if m.structs[s].memory.is_none() => {
+                let mut def = m.structs[s].clone();
+                let mut changed = false;
+                for f in def.fields.iter_mut() {
+                    let ty = self.value(m, f.ty);
+                    changed |= ty != f.ty;
+                    f.ty = ty;
+                }
+                match changed {
+                    true => {
+                        let s = m.structs.push(def);
+                        m.types.add(Type::Struct(s))
+                    }
+                    false => ty,
+                }
+            }
+            _ => ty,
+        };
+        self.values.insert(ty, new);
+        new
+    }
+
+    fn body(&mut self, t: &mut Tables, b: &Body<Mono>) -> Body<Mono> {
+        let needs = Needs::of(t, b);
+        let mut places = Table::new();
+        places.resize(b.values.len(), None);
+        let mut kept = Table::new();
+        kept.resize(b.values.len(), None);
+        let mut handles = Table::new();
+        handles.resize(b.values.len(), None);
+        Copier::run(
+            b,
+            &mut Rewrite {
+                c: self,
+                t,
+                needs,
+                places,
+                kept,
+                handles,
+            },
+        )
+    }
+}
+
+fn type_of(t: &mut Tables, b: &Body<Mono>, v: Val) -> TypeId {
+    match v.as_value() {
+        Some(v) => b.values[v],
+        None => Facts::<Mono>::const_ty(t, v),
+    }
+}
+
+/// The lines of a matrix that are stored whole: their type and number.
+fn lines(types: &mut Types, matrix: TypeId) -> (TypeId, u32) {
+    match types.get(matrix) {
+        Type::Matrix {
+            scalar,
+            rows,
+            cols,
+            major,
+        } => match major {
+            Major::Row => (types.vector(scalar, cols as u32), rows as u32),
+            Major::Column => (types.vector(scalar, rows as u32), cols as u32),
+        },
+        t => unreachable!("{t:?} is not a matrix"),
+    }
+}
+
+/// The parts of a value that something uses.
+#[derive(Clone, Debug, Default)]
+struct Need {
+    whole: bool,
+    parts: Map<u32, Need>,
+}
+
+impl Need {
+    const WHOLE: Need = Need {
+        whole: true,
+        parts: Map::new(),
+    };
+    fn is_none(&self) -> bool {
+        !self.whole && self.parts.is_empty()
+    }
+    fn add(&mut self, other: Need) {
+        if self.whole || other.whole {
+            *self = Need::WHOLE;
+            return;
+        }
+        for (k, n) in other.parts.iter() {
+            self.parts
+                .get_or_insert_with(*k, Need::default)
+                .add(n.clone());
+        }
+    }
+    fn part(&self, k: u32) -> Need {
+        match self.whole {
+            true => Need::WHOLE,
+            false => self.parts.get(&k).cloned().unwrap_or_default(),
+        }
+    }
+}
+
+struct Needs {
+    /// What is used of each value that was loaded.
+    of: Table<ValueId, Need>,
+    /// Loaded from memory that never changes, or a part of such a value. A part of it can be loaded later.
+    fixed: Table<ValueId, bool>,
+}
+
+impl Needs {
+    fn of(t: &mut Tables, b: &Body<Mono>) -> Needs {
+        let order = b.walk();
+        let mut fixed: Table<ValueId, bool> = Table::new();
+        fixed.resize(b.values.len(), false);
+        for &id in &order {
+            let i = &b.insts[id];
+            let Some(v) = i.results.first() else {
+                continue;
+            };
+            let args = b.args(id);
+            let inherited = |fixed: &Table<ValueId, bool>| {
+                args.first()
+                    .and_then(|a| a.as_value())
+                    .is_some_and(|a| fixed[a])
+            };
+            fixed[v] = match i.op {
+                Op::ConstPtr => true,
+                Op::BufPtr => {
+                    let ty = type_of(t, b, args[0]);
+                    matches!(
+                        t.types.get(ty),
+                        Type::StructuredBuffer {
+                            access: Access::Read,
+                            ..
+                        }
+                    )
+                }
+                Op::Load | Op::Field | Op::Elem | Op::FieldPtr | Op::ElemPtr => inherited(&fixed),
+                _ => false,
+            };
+        }
+        let mut of: Table<ValueId, Need> = Table::new();
+        of.resize(b.values.len(), Need::default());
+        for &id in order.iter().rev() {
+            let i = &b.insts[id];
+            let args = b.args(id);
+            let part = match i.op {
+                Op::Field => Some(i.data),
+                Op::Elem => Facts::<Mono>::number(t, args[1]).map(|k| k as u32),
+                _ => None,
+            };
+            let first = args.first().and_then(|a| a.as_value());
+            let rest = match (part, first) {
+                (Some(k), Some(v)) => {
+                    let result = i.results.first().expect("a part is a result");
+                    // A part that is a scalar or a vector is loaded whole or not at all.
+                    let need = of[result].clone();
+                    if !need.is_none() {
+                        let mut all = Need::default();
+                        all.parts.insert(k, need);
+                        of[v].add(all);
+                    }
+                    1
+                }
+                // The element is loaded when its index is known.
+                (None, Some(v)) if i.op == Op::Elem && fixed[v] => 1,
+                _ => 0,
+            };
+            // What nobody uses needs nothing, unless it has an effect.
+            let used = i.results.iter().any(|v| !of[v].is_none());
+            if used || !matches!(i.op.effect(), Effect::Pure | Effect::Reads) {
+                for a in &args[rest..] {
+                    if let Some(v) = a.as_value() {
+                        of[v] = Need::WHOLE;
+                    }
+                }
+            }
+        }
+        Needs { of, fixed }
+    }
+}
+
+/// Something in memory.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    ptr: Val,
+    space: Space,
+    /// The type of the value and that of its bytes.
+    ty: TypeId,
+    stored: TypeId,
+    /// Has a meaning only for structs, arrays and matrices.
+    layout: LayoutId,
+    /// The value is this row of a matrix that is stored by columns, and `ptr` points to the matrix.
+    row: Option<Val>,
+}
+
+struct Rewrite<'a, 'b, 'c> {
+    c: &'a mut Context<'b>,
+    t: &'a mut Tables<'c>,
+    needs: Needs,
+    /// What the addresses of the source name.
+    places: Table<ValueId, Option<Place>>,
+    /// Where values are that were loaded from memory which never changes.
+    kept: Table<ValueId, Option<Place>>,
+    /// The global that a resource or its address comes from.
+    handles: Table<ValueId, Option<GlobalId>>,
+}
+
+type C<'a, 'b> = &'a mut Copier<'b, Mono, Mono>;
+
+impl Rewrite<'_, '_, '_> {
+    fn emit(&mut self, c: C, op: Op, data: u32, args: &[Val], ty: TypeId) -> Val {
+        reduce::val(self.t, &mut c.out, op, data, args, ty)
+    }
+    fn uint(&mut self, n: u32) -> Val {
+        Facts::<Mono>::uint(self.t, n)
+    }
+    fn undef(&mut self, ty: TypeId) -> Val {
+        let ty = self.ty(ty);
+        Facts::<Mono>::undef(self.t, ty)
+    }
+    fn shape(&mut self, ty: TypeId) -> Shape<TypeId> {
+        Facts::<Mono>::shape(self.t, ty)
+    }
+    /// A type in memory. All were made before the first body.
+    fn stored(&self, ty: TypeId, at: LayoutId) -> Option<TypeId> {
+        self.c.stored.get(&(ty, at)).copied().flatten()
+    }
+
+    // Places.
+
+    fn field(&mut self, c: C, p: Place, k: u32) -> Option<Place> {
+        let Type::Struct(s) = self.t.types.get(p.ty) else {
+            unreachable!("only structs have fields");
+        };
+        let Type::Struct(new) = self.t.types.get(p.stored) else {
+            unreachable!("a struct is a struct in memory");
+        };
+        let (layout, offset) = self.c.field(s, k, p.layout)?;
+        let f = &self.t.structs[s].fields[k as usize];
+        let (name, ty) = (f.name, f.ty);
+        // Fields without data are missing in memory.
+        let at = self.t.structs[new]
+            .fields
+            .iter()
+            .position(|f| f.name == name && f.offset == Some(offset))?;
+        let stored = self.t.structs[new].fields[at].ty;
+        let to = self.t.types.ptr(stored, p.space);
+        Some(Place {
+            ptr: c.out.val(Op::FieldPtr, at as u32, &[p.ptr], to),
+            ty,
+            stored,
+            layout,
+            ..p
+        })
+    }
+    fn step(&mut self, c: C, p: Place, index: Val) -> Place {
+        let inner = match self.t.types.get(p.stored) {
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => elem,
+            Type::Vector(s, _) => self.t.types.scalar(s),
+            t => unreachable!("{t:?} has no elements"),
+        };
+        let to = self.t.types.ptr(inner, p.space);
+        Place {
+            ptr: c.out.val(Op::ElemPtr, 0, &[p.ptr, index], to),
+            stored: inner,
+            row: None,
+            ..p
+        }
+    }
+    fn elem(&mut self, c: C, p: Place, index: Val) -> Place {
+        if let Some(row) = p.row {
+            let column = self.step(c, p, index);
+            let Shape::Vector(scalar, _) = self.shape(p.ty) else {
+                unreachable!("a row that is a scalar has no elements");
+            };
+            let ty = scalar;
+            return match self.shape(column.stored) {
+                Shape::Vector(..) => Place {
+                    ty,
+                    ..self.step(c, column, row)
+                },
+                _ => Place { ty, ..column },
+            };
+        }
+        match (self.t.types.get(p.ty), self.shape(p.ty)) {
+            (Type::Matrix { major, .. }, Shape::Matrix(ty, _)) => match major {
+                Major::Row => Place {
+                    ty,
+                    ..self.step(c, p, index)
+                },
+                Major::Column => Place {
+                    ty,
+                    row: Some(index),
+                    ..p
+                },
+            },
+            (Type::Array { elem, .. } | Type::RuntimeArray { elem, .. }, _) => {
+                let layout = self.c.element(p.layout).map_or(p.layout, |e| e.0);
+                Place {
+                    ty: elem,
+                    layout,
+                    ..self.step(c, p, index)
+                }
+            }
+            (_, Shape::Vector(ty, _)) => Place {
+                ty,
+                ..self.step(c, p, index)
+            },
+            (t, _) => unreachable!("{t:?} has no elements"),
+        }
+    }
+
+    // Values.
+
+    /// Converts the bits of a scalar or vector from memory.
+    fn from_stored(&mut self, c: C, v: Val, ty: TypeId) -> Val {
+        match self.t.types.get(ty) {
+            Type::Scalar(Scalar::Bool) | Type::Vector(Scalar::Bool, _) => {
+                self.emit(c, Op::Cast, 0, &[v], ty)
+            }
+            _ => v,
+        }
+    }
+    fn to_stored(&mut self, c: C, v: Val, ty: TypeId) -> Val {
+        let to = match self.t.types.get(ty) {
+            Type::Scalar(Scalar::Bool) => self.t.types.scalar(Scalar::U32),
+            Type::Vector(Scalar::Bool, n) => self.t.types.vector(Scalar::U32, n as u32),
+            _ => return v,
+        };
+        self.emit(c, Op::Cast, 0, &[v], to)
+    }
+    /// The type of a matrix with rows and columns exchanged.
+    fn turned(&mut self, ty: TypeId) -> TypeId {
+        match self.t.types.get(ty) {
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } => self.t.types.add(Type::Matrix {
+                scalar,
+                rows: cols,
+                cols: rows,
+                major: Major::Row,
+            }),
+            t => unreachable!("{t:?} is not a matrix"),
+        }
+    }
+    /// Puts a matrix together from the lines that are stored whole.
+    fn matrix(&mut self, c: C, lines: &[Val], ty: TypeId) -> Val {
+        match self.t.types.get(ty) {
+            Type::Matrix {
+                major: Major::Column,
+                ..
+            } => {
+                let turned = self.turned(ty);
+                let v = self.emit(c, Op::Make, 0, lines, turned);
+                self.emit(c, Op::Transpose, 0, &[v], ty)
+            }
+            _ => self.emit(c, Op::Make, 0, lines, ty),
+        }
+    }
+    /// A matrix whose rows are the lines that are stored whole.
+    fn as_lines(&mut self, c: C, v: Val, ty: TypeId) -> Val {
+        match self.t.types.get(ty) {
+            Type::Matrix {
+                major: Major::Column,
+                ..
+            } => {
+                let turned = self.turned(ty);
+                self.emit(c, Op::Transpose, 0, &[v], turned)
+            }
+            _ => v,
+        }
+    }
+    /// The number of scalars and vectors that a value consists of. Long arrays count as one element, because they get a loop.
+    fn size(&mut self, ty: TypeId) -> usize {
+        match self.shape(ty) {
+            Shape::Struct(fields) => fields
+                .iter()
+                .fold(0usize, |n, f| n.saturating_add(self.size(*f))),
+            Shape::Array(e, n) if n > UNROLLED => self.size(e),
+            Shape::Array(e, n) => self.size(e).saturating_mul(n as usize),
+            Shape::Matrix(_, n) => n as usize,
+            _ => 1,
+        }
+    }
+    fn is_small(&mut self, ty: TypeId, loc: Loc) -> bool {
+        let ok = self.size(ty) <= PARTS;
+        if !ok {
+            self.c.diags.push(
+                Diag::error(
+                    55204,
+                    Span::at(loc, 1),
+                    text!("this copies a value of more than {PARTS} numbers and vectors at once"),
+                )
+                .help("copy the parts that you need, or use a loop"),
+            );
+        }
+        ok
+    }
+
+    fn load(&mut self, c: C, p: Place, need: &Need) -> Val {
+        if need.is_none() {
+            return self.undef(p.ty);
+        }
+        if p.row.is_some() {
+            let Shape::Vector(scalar, n) = self.shape(p.ty) else {
+                let zero = self.uint(0);
+                let line = self.step(c, p, zero);
+                let row = p.row.expect("it is a row");
+                let part = Place {
+                    ty: p.ty,
+                    ..self.step(c, line, row)
+                };
+                return self.load(c, part, need);
+            };
+            let mut parts = List::new();
+            for k in 0..n {
+                let k = self.uint(k);
+                let part = self.elem(c, p, k);
+                parts.push(self.load(c, Place { ty: scalar, ..part }, need));
+            }
+            return self.emit(c, Op::Make, 0, &parts, p.ty);
+        }
+        match self.shape(p.ty) {
+            Shape::Struct(fields) => {
+                let mut parts = List::new();
+                for (k, f) in fields.into_iter().enumerate() {
+                    let need = need.part(k as u32);
+                    let place = match need.is_none() {
+                        true => None,
+                        false => self.field(c, p, k as u32),
+                    };
+                    parts.push(match place {
+                        Some(p) => self.load(c, p, &need),
+                        None => self.undef(f),
+                    });
+                }
+                let ty = self.ty(p.ty);
+                self.emit(c, Op::Make, 0, &parts, ty)
+            }
+            Shape::Matrix(_, rows) => {
+                let (line, n) = lines(self.t.types, p.ty);
+                let by_rows = n == rows && matches!(self.major(p.ty), Major::Row);
+                let mut parts = List::new();
+                for k in 0..n {
+                    if by_rows && need.part(k).is_none() {
+                        parts.push(self.undef(line));
+                        continue;
+                    }
+                    let k = self.uint(k);
+                    let at = self.step(c, p, k);
+                    parts.push(self.load(c, Place { ty: line, ..at }, &Need::WHOLE));
+                }
+                self.matrix(c, &parts, p.ty)
+            }
+            Shape::Array(elem, n) => {
+                let ty = self.ty(p.ty);
+                let single = !need.whole && need.parts.len() <= UNROLLED as usize;
+                if n > UNROLLED && !single {
+                    return self.load_long(c, p, elem, n);
+                }
+                let mut parts = List::new();
+                if n > UNROLLED {
+                    // Only a few elements of a long array are used, so the others must not become operands.
+                    let mut v = self.undef(p.ty);
+                    for (&k, need) in need.parts.iter() {
+                        let index = self.uint(k);
+                        let at = self.elem(c, p, index);
+                        let x = self.load(c, at, need);
+                        v = c.out.val(Op::WithElem, 0, &[v, index, x], ty);
+                    }
+                    return v;
+                }
+                for k in 0..n {
+                    let need = need.part(k);
+                    if need.is_none() {
+                        parts.push(self.undef(elem));
+                        continue;
+                    }
+                    let k = self.uint(k);
+                    let at = self.elem(c, p, k);
+                    parts.push(self.load(c, at, &need));
+                }
+                self.emit(c, Op::Make, 0, &parts, ty)
+            }
+            _ => {
+                let v = c.out.val(Op::Load, 0, &[p.ptr], p.stored);
+                self.from_stored(c, v, p.ty)
+            }
+        }
+    }
+    /// Runs code for each number below `n`.
+    fn repeat(&mut self, c: C, n: u32, body: &mut dyn FnMut(&mut Self, C, Val)) {
+        let uint = Facts::<Mono>::uint_ty(self.t);
+        let bool_ = Facts::<Mono>::bool_ty(self.t);
+        let (zero, one, end) = (self.uint(0), self.uint(1), self.uint(n));
+        let l = c.out.begin(Op::Loop, 0, &[zero], 2, &[]);
+        let k = Val::value(c.out.open(l, 0, &[uint]).at(0));
+        let more = c.out.val(Op::Lt, 0, &[k, end], bool_);
+        let test = c.out.begin(Op::If, 0, &[more], 2, &[]);
+        c.out.open(test, 0, &[]);
+        c.out.jump(Op::Break, test, &[]);
+        c.out.close();
+        c.out.open(test, 1, &[]);
+        c.out.jump(Op::Break, l, &[]);
+        c.out.close();
+        body(self, c, k);
+        c.out.jump(Op::Continue, l, &[]);
+        c.out.close();
+        c.out.open(l, 1, &[]);
+        let next = c.out.val(Op::Add, 0, &[k, one], uint);
+        c.out.jump(Op::Next, l, &[next]);
+        c.out.close();
+    }
+    fn variable(&mut self, c: C, ty: TypeId) -> Val {
+        let ptr = Facts::<Mono>::local(self.t, ty);
+        c.out.val(Op::Var, 0, &[], ptr)
+    }
+    fn load_long(&mut self, c: C, p: Place, elem: TypeId, n: u32) -> Val {
+        let ty = self.ty(p.ty);
+        let var = self.variable(c, ty);
+        let to = self.ty(elem);
+        let to = Facts::<Mono>::local(self.t, to);
+        self.repeat(c, n, &mut |s, c, k| {
+            let at = s.elem(c, p, k);
+            let v = s.load(c, at, &Need::WHOLE);
+            let into = c.out.val(Op::ElemPtr, 0, &[var, k], to);
+            c.out.emit(Op::Store, 0, &[into, v], &[]);
+        });
+        c.out.val(Op::Load, 0, &[var], ty)
+    }
+
+    fn store(&mut self, c: C, p: Place, v: Val) {
+        if let Some(row) = p.row {
+            let Shape::Vector(scalar, n) = self.shape(p.ty) else {
+                let zero = self.uint(0);
+                let line = self.step(c, p, zero);
+                let part = Place {
+                    ty: p.ty,
+                    ..self.step(c, line, row)
+                };
+                return self.store(c, part, v);
+            };
+            for k in 0..n {
+                let k = self.uint(k);
+                let x = self.emit(c, Op::Elem, 0, &[v, k], scalar);
+                let at = self.elem(c, p, k);
+                self.store(c, at, x);
+            }
+            return;
+        }
+        match self.shape(p.ty) {
+            Shape::Struct(fields) => {
+                for (k, f) in fields.into_iter().enumerate() {
+                    if let Some(at) = self.field(c, p, k as u32) {
+                        let f = self.ty(f);
+                        let x = self.emit(c, Op::Field, k as u32, &[v], f);
+                        self.store(c, at, x);
+                    }
+                }
+            }
+            Shape::Matrix(..) => {
+                let (line, n) = lines(self.t.types, p.ty);
+                let v = self.as_lines(c, v, p.ty);
+                for k in 0..n {
+                    let k = self.uint(k);
+                    let x = self.emit(c, Op::Elem, 0, &[v, k], line);
+                    let at = self.step(c, p, k);
+                    self.store(c, Place { ty: line, ..at }, x);
+                }
+            }
+            Shape::Array(elem, n) if n > UNROLLED => {
+                let ty = self.ty(p.ty);
+                let var = self.variable(c, ty);
+                c.out.emit(Op::Store, 0, &[var, v], &[]);
+                let elem = self.ty(elem);
+                let from = Facts::<Mono>::local(self.t, elem);
+                self.repeat(c, n, &mut |s, c, k| {
+                    let part = c.out.val(Op::ElemPtr, 0, &[var, k], from);
+                    let x = c.out.val(Op::Load, 0, &[part], elem);
+                    let at = s.elem(c, p, k);
+                    s.store(c, at, x);
+                });
+            }
+            Shape::Array(elem, n) => {
+                let elem = self.ty(elem);
+                for k in 0..n {
+                    let k = self.uint(k);
+                    let x = self.emit(c, Op::Elem, 0, &[v, k], elem);
+                    let at = self.elem(c, p, k);
+                    self.store(c, at, x);
+                }
+            }
+            _ => {
+                let v = self.to_stored(c, v, p.ty);
+                c.out.emit(Op::Store, 0, &[p.ptr, v], &[]);
+            }
+        }
+    }
+
+    /// A value in the type that its bytes have, for the instructions that move whole elements.
+    fn pack(&mut self, c: C, v: Val, ty: TypeId, at: LayoutId) -> Val {
+        let Some(stored) = self.stored(ty, at) else {
+            return self.undef(ty);
+        };
+        match self.shape(ty) {
+            Shape::Struct(fields) => {
+                let Type::Struct(s) = self.t.types.get(ty) else {
+                    unreachable!("the shape is that of a struct");
+                };
+                let mut parts = List::new();
+                for (k, f) in fields.into_iter().enumerate() {
+                    let Some((inner, _)) = self.c.field(s, k as u32, at) else {
+                        continue;
+                    };
+                    if self.stored(f, inner).is_some() {
+                        let to = self.ty(f);
+                        let x = self.emit(c, Op::Field, k as u32, &[v], to);
+                        parts.push(self.pack(c, x, f, inner));
+                    }
+                }
+                c.out.val(Op::Make, 0, &parts, stored)
+            }
+            Shape::Matrix(..) => {
+                let (line, n) = lines(self.t.types, ty);
+                let v = self.as_lines(c, v, ty);
+                let mut parts = List::new();
+                for k in 0..n {
+                    let k = self.uint(k);
+                    let x = self.emit(c, Op::Elem, 0, &[v, k], line);
+                    parts.push(self.to_stored(c, x, line));
+                }
+                c.out.val(Op::Make, 0, &parts, stored)
+            }
+            Shape::Array(elem, n) => {
+                let inner = self.c.element(at).map_or(at, |e| e.0);
+                let to = self.ty(elem);
+                let mut parts = List::new();
+                for k in 0..n {
+                    let k = self.uint(k);
+                    let x = self.emit(c, Op::Elem, 0, &[v, k], to);
+                    parts.push(self.pack(c, x, elem, inner));
+                }
+                c.out.val(Op::Make, 0, &parts, stored)
+            }
+            _ => self.to_stored(c, v, ty),
+        }
+    }
+    fn unpack(&mut self, c: C, v: Val, ty: TypeId, at: LayoutId) -> Val {
+        let Some(stored) = self.stored(ty, at) else {
+            return self.undef(ty);
+        };
+        match self.shape(ty) {
+            Shape::Struct(fields) => {
+                let Type::Struct(s) = self.t.types.get(ty) else {
+                    unreachable!("the shape is that of a struct");
+                };
+                let mut parts = List::new();
+                let mut next = 0;
+                for (k, f) in fields.into_iter().enumerate() {
+                    let inner = self.c.field(s, k as u32, at).map(|f| f.0);
+                    let found = inner.and_then(|at| Some((at, self.stored(f, at)?)));
+                    parts.push(match found {
+                        Some((inner, t)) => {
+                            let x = c.out.val(Op::Field, next, &[v], t);
+                            next += 1;
+                            self.unpack(c, x, f, inner)
+                        }
+                        None => self.undef(f),
+                    });
+                }
+                let ty = self.ty(ty);
+                c.out.val(Op::Make, 0, &parts, ty)
+            }
+            Shape::Matrix(..) => {
+                let (line, n) = lines(self.t.types, ty);
+                let Type::Array { elem, .. } = self.t.types.get(stored) else {
+                    unreachable!("a matrix is an array in memory");
+                };
+                let mut parts = List::new();
+                for k in 0..n {
+                    let k = self.uint(k);
+                    let x = c.out.val(Op::Elem, 0, &[v, k], elem);
+                    parts.push(self.from_stored(c, x, line));
+                }
+                self.matrix(c, &parts, ty)
+            }
+            Shape::Array(elem, n) => {
+                let inner = self.c.element(at).map_or(at, |e| e.0);
+                let from = self.stored(elem, inner).unwrap_or(elem);
+                let mut parts = List::new();
+                for k in 0..n {
+                    let k = self.uint(k);
+                    let x = c.out.val(Op::Elem, 0, &[v, k], from);
+                    parts.push(self.unpack(c, x, elem, inner));
+                }
+                let ty = self.ty(ty);
+                c.out.val(Op::Make, 0, &parts, ty)
+            }
+            _ => self.from_stored(c, v, ty),
+        }
+    }
+
+    // Raw buffers.
+
+    /// Moves a value from or to the bytes of a raw buffer. `value` is there for a store.
+    #[allow(clippy::too_many_arguments)]
+    fn bytes(
+        &mut self,
+        c: C,
+        raw: Raw,
+        offset: u32,
+        ty: TypeId,
+        at: LayoutId,
+        value: Option<Val>,
+        need: &Need,
+    ) -> Val {
+        let load = value.is_none();
+        if load && need.is_none() {
+            return self.undef(ty);
+        }
+        let mut parts = List::new();
+        let part = |s: &mut Self, c: C, op, k: u32, ty| {
+            let ty = s.ty(ty);
+            value.map(|v| match op {
+                Op::Field => s.emit(c, op, k, &[v], ty),
+                _ => {
+                    let k = s.uint(k);
+                    s.emit(c, op, 0, &[v, k], ty)
+                }
+            })
+        };
+        match self.shape(ty) {
+            Shape::Struct(fields) => {
+                let Type::Struct(s) = self.t.types.get(ty) else {
+                    unreachable!("the shape is that of a struct");
+                };
+                for (k, f) in fields.into_iter().enumerate() {
+                    let k = k as u32;
+                    let need = need.part(k);
+                    let Some((inner, more)) = self.c.field(s, k, at) else {
+                        parts.push(self.undef(f));
+                        continue;
+                    };
+                    let v = part(self, c, Op::Field, k, f);
+                    parts.push(self.bytes(c, raw, offset + more, f, inner, v, &need));
+                }
+            }
+            Shape::Array(elem, n) => {
+                let (inner, stride) = self.c.element(at).unwrap_or((at, 0));
+                for k in 0..n {
+                    let need = need.part(k);
+                    let v = part(self, c, Op::Elem, k, elem);
+                    parts.push(self.bytes(c, raw, offset + k * stride, elem, inner, v, &need));
+                }
+            }
+            Shape::Matrix(..) => {
+                let (line, n) = lines(self.t.types, ty);
+                let layout::Shape::Matrix { stride } = self.c.layouts.types[at].shape else {
+                    return self.undef(ty);
+                };
+                let value = value.map(|v| self.as_lines(c, v, ty));
+                for k in 0..n {
+                    let v = value.map(|v| {
+                        let k = self.uint(k);
+                        self.emit(c, Op::Elem, 0, &[v, k], line)
+                    });
+                    let to = offset + k * stride as u32;
+                    parts.push(self.bytes(c, raw, to, line, at, v, &Need::WHOLE));
+                }
+                return match load {
+                    true => self.matrix(c, &parts, ty),
+                    false => parts[0],
+                };
+            }
+            _ => return self.bytes_of_one(c, raw, offset, ty, value),
+        }
+        match load {
+            true => {
+                let ty = self.ty(ty);
+                self.emit(c, Op::Make, 0, &parts, ty)
+            }
+            false => self.uint(0),
+        }
+    }
+    fn bytes_of_one(&mut self, c: C, raw: Raw, offset: u32, ty: TypeId, value: Option<Val>) -> Val {
+        let uint = Facts::<Mono>::uint_ty(self.t);
+        let more = self.uint(offset);
+        let at = self.emit(c, Op::Add, 0, &[raw.at, more], uint);
+        // A promise about the whole says less about a part that is not at a multiple of it.
+        let align = match offset {
+            0 => raw.align,
+            n => raw.align.min(1 << n.trailing_zeros()),
+        };
+        match value {
+            Some(v) => {
+                let v = self.to_stored(c, v, ty);
+                c.out.emit(Op::ByteStore, align, &[raw.buffer, at, v], &[]);
+                self.uint(0)
+            }
+            None => {
+                let stored = match self.t.types.get(ty) {
+                    Type::Scalar(Scalar::Bool) => uint,
+                    Type::Vector(Scalar::Bool, n) => self.t.types.vector(Scalar::U32, n as u32),
+                    _ => self.ty(ty),
+                };
+                let v = c.out.val(Op::ByteLoad, align, &[raw.buffer, at], stored);
+                self.from_stored(c, v, ty)
+            }
+        }
+    }
+
+    // Instructions.
+
+    fn major(&self, ty: TypeId) -> Major {
+        match self.t.types.get(ty) {
+            Type::Matrix { major, .. } => major,
+            _ => Major::Row,
+        }
+    }
+    /// The place that an address of the source names, if it is in a buffer.
+    fn place(&mut self, c: C, v: Val) -> Option<Place> {
+        let old = v.as_value()?;
+        if let Some(p) = self.places[old] {
+            return Some(p);
+        }
+        // A device pointer is a value that can come from anywhere.
+        let Type::Ptr {
+            to,
+            space: Space::Device,
+        } = self.t.types.get(c.src.values[old])
+        else {
+            return None;
+        };
+        let layout = self.c.pointees[&to];
+        Some(Place {
+            ptr: c.val(v, self),
+            space: Space::Device,
+            ty: to,
+            stored: self.stored(to, layout)?,
+            layout,
+            row: None,
+        })
+    }
+    fn set(&mut self, c: C, v: ValueId, p: Place) {
+        self.places[v] = Some(p);
+        let ptr = match p.row {
+            None => p.ptr,
+            Some(_) => self.undef(c.src.values[v]),
+        };
+        c.map(v, ptr);
+    }
+    /// The global behind a resource or the address of one.
+    fn handle(&self, v: Val) -> Option<GlobalId> {
+        match v.as_value() {
+            Some(v) => self.handles[v],
+            None => match self.t.consts.get(v.as_const()?) {
+                Const::Global(g) => Some(*g),
+                _ => None,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Raw {
+    buffer: Val,
+    at: Val,
+    align: u32,
+}
+
+impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        self.c.values.get(&ty).copied().unwrap_or(ty)
+    }
+    fn constant(&mut self, k: ConstId) -> Val {
+        let new = match *self.t.consts.get(k) {
+            Const::Undef(t) => Const::Undef(self.ty(t)),
+            Const::Zero(t) => Const::Zero(self.ty(t)),
+            _ => return Val::constant(k),
+        };
+        Val::constant(self.t.consts.add(new))
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let src = c.src;
+        let i = src.insts[id];
+        let args = src.args(id);
+        let result = i.results.first();
+        match i.op {
+            Op::Load | Op::ElemPtr if self.handle(args[0]).is_some_and(|g| self.is_handle(g)) => {
+                let g = self.handle(args[0]).expect("the guard has found it");
+                let v = result.expect("a load has a result");
+                self.handles[v] = Some(g);
+                // The new type is that of the global or of its elements.
+                let args = c.vals(args, self);
+                let from = Facts::<Mono>::ty_of(self.t, &c.out, args[0]);
+                let mut ty = Facts::<Mono>::pointee(self.t, from);
+                if i.op == Op::ElemPtr {
+                    let (Type::Array { elem, .. } | Type::RuntimeArray { elem, .. }) =
+                        self.t.types.get(ty)
+                    else {
+                        unreachable!("only arrays of resources have elements");
+                    };
+                    ty = self.t.types.ptr(elem, Space::Handle);
+                }
+                let new = c.out.val(i.op, i.data, &args, ty);
+                c.map(v, new);
+            }
+            Op::ConstPtr | Op::BufPtr => {
+                let v = result.expect("an address is a result");
+                let found = self.handle(args[0]).and_then(|g| {
+                    let (ty, layout) = *self.c.elements.get(&g)?;
+                    Some((ty, layout, self.stored(ty, layout)?))
+                });
+                let Some((ty, layout, stored)) = found else {
+                    let what = "a buffer that is not a parameter of the module";
+                    self.c
+                        .diags
+                        .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                    return true;
+                };
+                let space = match i.op {
+                    Op::ConstPtr => Space::Uniform,
+                    _ => Space::Storage,
+                };
+                let args = c.vals(args, self);
+                let to = self.t.types.ptr(stored, space);
+                let ptr = c.out.val(i.op, i.data, &args, to);
+                let place = Place {
+                    ptr,
+                    space,
+                    ty,
+                    stored,
+                    layout,
+                    row: None,
+                };
+                self.set(c, v, place);
+            }
+            Op::FieldPtr | Op::ElemPtr => {
+                let Some(p) = self.place(c, args[0]) else {
+                    return false;
+                };
+                let v = result.expect("an address is a result");
+                let new = match i.op {
+                    Op::FieldPtr => self.field(c, p, i.data),
+                    _ => {
+                        let k = c.val(args[1], self);
+                        Some(self.elem(c, p, k))
+                    }
+                };
+                match new {
+                    Some(p) => self.set(c, v, p),
+                    None => {
+                        // The field has no data, so nothing is there to be read or written.
+                        let none = self.undef(src.values[v]);
+                        c.map(v, none);
+                    }
+                }
+            }
+            Op::Load => {
+                let Some(p) = self.place(c, args[0]) else {
+                    return false;
+                };
+                let v = result.expect("a load has a result");
+                if self.needs.fixed[v] {
+                    self.kept[v] = Some(p);
+                }
+                let need = self.needs.of[v].clone();
+                if !self.is_small(p.ty, i.loc) {
+                    let none = self.undef(p.ty);
+                    c.map(v, none);
+                    return true;
+                }
+                let new = self.load(c, p, &need);
+                c.map(v, new);
+            }
+            // The way to a part of a kept value is kept too, so that an index can be used when it is known.
+            Op::Field | Op::Elem => {
+                let v = result.expect("a part is a result");
+                let kept = args[0].as_value().and_then(|a| self.kept[a]);
+                let Some(p) = kept else {
+                    return false;
+                };
+                let (known, at) = match i.op {
+                    Op::Field => (true, self.field(c, p, i.data)),
+                    _ => {
+                        let k = c.val(args[1], self);
+                        let known = Facts::<Mono>::number(self.t, args[1]).is_some();
+                        (known, Some(self.elem(c, p, k)))
+                    }
+                };
+                self.kept[v] = at;
+                let (false, Some(at)) = (known, at) else {
+                    return false;
+                };
+                let need = self.needs.of[v].clone();
+                let new = self.load(c, at, &need);
+                c.map(v, new);
+            }
+            Op::Store => {
+                let Some(p) = self.place(c, args[0]) else {
+                    return false;
+                };
+                if self.is_small(p.ty, i.loc) {
+                    let v = c.val(args[1], self);
+                    self.store(c, p, v);
+                }
+            }
+            Op::StoreSwizzle => {
+                let Some(p) = self.place(c, args[0]) else {
+                    return false;
+                };
+                let v = c.val(args[1], self);
+                let mask = Swizzle(i.data);
+                let Shape::Vector(scalar, _) = self.shape(p.ty) else {
+                    self.store(c, p, v);
+                    return true;
+                };
+                if p.row.is_some() {
+                    for (k, to) in mask.iter().enumerate() {
+                        let x = match mask.len() {
+                            1 => v,
+                            _ => {
+                                let k = self.uint(k as u32);
+                                self.emit(c, Op::Elem, 0, &[v, k], scalar)
+                            }
+                        };
+                        let to = self.uint(to);
+                        let at = self.elem(c, p, to);
+                        self.store(c, at, x);
+                    }
+                    return true;
+                }
+                let part = Facts::<Mono>::vector(self.t, scalar, mask.len() as u32);
+                let v = self.to_stored(c, v, part);
+                c.out.emit(Op::StoreSwizzle, i.data, &[p.ptr, v], &[]);
+            }
+            Op::BufAppend | Op::BufConsume => {
+                let found = self.handle(args[0]).and_then(|g| {
+                    let (ty, at) = *self.c.elements.get(&g)?;
+                    Some((ty, at, self.stored(ty, at)?))
+                });
+                let Some((ty, at, stored)) = found else {
+                    return false;
+                };
+                if !self.is_small(ty, i.loc) {
+                    return true;
+                }
+                let buffer = c.val(args[0], self);
+                match (i.op, result) {
+                    (Op::BufConsume, Some(v)) => {
+                        let x = c.out.val(Op::BufConsume, i.data, &[buffer], stored);
+                        let new = self.unpack(c, x, ty, at);
+                        c.map(v, new);
+                    }
+                    _ => {
+                        let v = c.val(args[1], self);
+                        let v = self.pack(c, v, ty, at);
+                        c.out.emit(Op::BufAppend, i.data, &[buffer, v], &[]);
+                    }
+                }
+            }
+            Op::ByteLoad | Op::ByteStore => {
+                let ty = match result {
+                    Some(v) => src.values[v],
+                    None => type_of(self.t, src, args[2]),
+                };
+                let layout = self.c.pointees[&ty];
+                // There is no loop here, because the address of a part is a number and not a place.
+                let long = match self.shape(ty) {
+                    Shape::Array(_, n) => n as usize > PARTS,
+                    _ => false,
+                };
+                if long || !self.is_small(ty, i.loc) {
+                    if let Some(v) = result {
+                        let none = self.undef(ty);
+                        c.map(v, none);
+                    }
+                    return true;
+                }
+                let raw = Raw {
+                    buffer: c.val(args[0], self),
+                    at: c.val(args[1], self),
+                    align: i.data,
+                };
+                match result {
+                    Some(v) => {
+                        let need = self.needs.of[v].clone();
+                        let new = self.bytes(c, raw, 0, ty, layout, None, &need);
+                        c.map(v, new);
+                    }
+                    None => {
+                        let v = c.val(args[2], self);
+                        self.bytes(c, raw, 0, ty, layout, Some(v), &Need::WHOLE);
+                    }
+                }
+            }
+            _ => {
+                let mut places = args.iter().filter_map(|a| self.places[a.as_value()?]);
+                if places.any(|p| p.row.is_some()) {
+                    let what = "the address of a row of a matrix that is stored by columns";
+                    self.c
+                        .diags
+                        .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                }
+                return false;
+            }
+        }
+        true
+    }
+}
+
+impl Rewrite<'_, '_, '_> {
+    fn is_handle(&self, g: GlobalId) -> bool {
+        self.t.globals[g].space == Space::Handle
+    }
+}

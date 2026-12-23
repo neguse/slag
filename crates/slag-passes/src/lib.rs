@@ -11,6 +11,7 @@ pub mod draft;
 pub mod entry;
 pub mod facts;
 pub mod fold;
+pub mod memory;
 pub mod placement;
 pub mod promote;
 pub mod reduce;
