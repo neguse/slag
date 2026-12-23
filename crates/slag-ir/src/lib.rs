@@ -10,6 +10,7 @@ pub mod op;
 pub mod parse;
 pub mod print;
 pub mod target;
+pub mod term;
 pub mod types;
 pub mod verify;
 
@@ -21,5 +22,6 @@ pub use op::{
 pub use parse::{parse, parse_ok};
 pub use print::print;
 pub use target::{Lang, Platform};
+pub use term::{Calc, ListId, Pass, Sym, Term, TermId, Terms};
 pub use types::*;
 pub use verify::{assert_valid, verify};
