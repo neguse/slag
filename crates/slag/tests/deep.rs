@@ -567,7 +567,7 @@ fn derivatives_that_grow_without_end_are_refused() {
                 let answer = compile(&make(n));
                 if answer.status != Status::Ok {
                     let pages = pages(&answer);
-                    assert_eq!(codes(&answer)[0], "S0001", "{pages}");
+                    assert!(["S0001", "S0100"].contains(&codes(&answer)[0]), "{pages}");
                     // The place is in the program, whatever has been looked at in the library.
                     assert!(pages.contains("--> test.slang"), "{pages}");
                 }

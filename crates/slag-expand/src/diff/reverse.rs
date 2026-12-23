@@ -482,7 +482,7 @@ impl Reverse<'_, '_> {
             return Ok(new);
         }
         let ty = self.body.values[v];
-        let limit = if self.m.w.is_opaque(ty) { 64 } else { CHEAP };
+        let mut limit = if self.m.w.is_opaque(ty) { 64 } else { CHEAP };
         let is_opening = self.defs[v].filter(|&id| self.body.insts[id].op == Op::OpenDyn);
         if let Some(id) = self.defs[v]
             && is_opening.is_none()
@@ -498,7 +498,7 @@ impl Reverse<'_, '_> {
             // What is kept is not made again: its arguments may be gone.
             Some(id)
                 if !self.slot_of.contains_key(&What::Value(v))
-                    && self.cost(Val::value(v), limit).is_some() =>
+                    && self.is_cheap(Val::value(v), &mut limit) =>
             {
                 let i = self.body.insts[id];
                 let mut args = List::new();
@@ -518,21 +518,22 @@ impl Reverse<'_, '_> {
         self.ready.insert(v, (new, here));
         Ok(new)
     }
-    /// How many instructions it takes to compute a value again. `None` when that is not possible or takes more than `limit`.
-    fn cost(&self, v: Val, limit: u32) -> Option<u32> {
+    /// Whether a value can be computed again with no more than `left` instructions, which counts down.
+    fn is_cheap(&self, v: Val, left: &mut u32) -> bool {
         let Some(v) = v.as_value() else {
-            return Some(0);
+            return true;
         };
-        let id = self.defs[v];
         let is_kept = self.slot_of.contains_key(&What::Value(v));
         let is_ready = self
             .ready
             .get(&v)
             .is_some_and(|(_, r)| self.open.contains(r));
         if is_kept || is_ready {
-            return Some(0);
+            return true;
         }
-        let id = id?;
+        let Some(id) = self.defs[v] else {
+            return false;
+        };
         let i = &self.body.insts[id];
         let is_fixed = match i.op {
             // What the host has set does not change while a shader runs.
@@ -548,14 +549,11 @@ impl Reverse<'_, '_> {
                     && !is_costly(op)
             }
         };
-        if !is_fixed || limit == 0 {
-            return None;
+        if !is_fixed || *left == 0 {
+            return false;
         }
-        let mut sum = 1;
-        for &a in self.body.args(id) {
-            sum += self.cost(a, limit - 1)?;
-        }
-        (sum <= limit).then_some(sum)
+        *left -= 1;
+        self.body.args(id).iter().all(|&a| self.is_cheap(a, left))
     }
     /// The address in the context for something that is made inside of these loops.
     fn slot(&mut self, what: What, ty: TermId, loops: List<InstId>) -> Res<Val> {

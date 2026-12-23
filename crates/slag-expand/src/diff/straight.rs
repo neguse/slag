@@ -45,7 +45,8 @@ struct Straight<'a, 'b> {
     pending: List<Jump>,
     /// Set when `exit` or `result` turns out to be needed.
     wants: (bool, bool),
-    too_deep: bool,
+    /// What cannot be written, once that has been found.
+    refused: Option<&'static str>,
 }
 
 /// What the instructions of a region say about how it is left.
@@ -71,7 +72,7 @@ pub(crate) fn straighten(env: &mut Env<'_>, f: &GenericFunc) -> Res<Option<Gener
             follow: Map::new(),
             pending: List::new(),
             wants: (false, false),
-            too_deep: false,
+            refused: None,
         };
         s.m.b.loc = f.span.start;
         for (i, v) in f.body.params().iter().enumerate() {
@@ -97,9 +98,8 @@ pub(crate) fn straighten(env: &mut Env<'_>, f: &GenericFunc) -> Res<Option<Gener
             (None, None) => List::new(),
         };
         s.m.b.emit(Op::Return, 0, &args, &[]);
-        if s.too_deep {
-            s.m.env()
-                .unsupported("a derivative of a function with so many ways out");
+        if let Some(what) = s.refused {
+            s.m.env().unsupported(what);
             return Ok(None);
         }
         // The variables are only made when something needs them, which is known at the end.
@@ -120,6 +120,10 @@ fn types_of(b: &Body<Generic>) -> List<TermId> {
 }
 
 impl Straight<'_, '_> {
+    /// Gives up. The first reason counts.
+    fn refuse(&mut self, what: &'static str) {
+        self.refused.get_or_insert(what);
+    }
     fn insts(&self, run: Run) -> &[InstId] {
         self.old.body.order.slice(run)
     }
@@ -166,6 +170,13 @@ impl Straight<'_, '_> {
     /// Gives the values that the last jump carries, when it was one of them.
     fn run(&mut self, run: Run, same: &List<Jump>, outermost: bool) -> Res<Option<List<Val>>> {
         let mut run = run;
+        // Cases that go on with others are written several times, and those inside of them even more often.
+        if self.m.b.body().insts.len() > super::LARGEST {
+            self.refuse("a derivative of cases that go on with the next one so often");
+        }
+        if self.refused.is_some() {
+            return Ok(None);
+        }
         while !run.is_empty() {
             let id = self.old.body.order[run.at(0)];
             run.start += 1;
@@ -175,7 +186,7 @@ impl Straight<'_, '_> {
             match i.op {
                 op if op.has_regions() => {
                     if self.m.b.depth() > DEEPEST {
-                        self.too_deep = true;
+                        self.refuse("a derivative of a function with so many ways out");
                         return Ok(None);
                     }
                     if let Some(end) = self.construct(id, run, same)? {
@@ -331,10 +342,7 @@ impl Straight<'_, '_> {
         }
         if !self.old.body.insts[id].results.is_empty() {
             // Only expressions have results, and nothing leaves an expression in the middle.
-            self.m
-                .env()
-                .unsupported("a derivative of a branch that gives a value and is left early");
-            self.too_deep = true;
+            self.refuse("a derivative of a branch that gives a value and is left early");
             return Ok(Some(None));
         }
         if exits.falls <= 1 || self.insts(rest).len() == 1 {
@@ -410,7 +418,7 @@ impl Straight<'_, '_> {
             self.m.b.open(new, 1, &[]);
             open.push(new);
             if self.m.b.depth() > 2 * DEEPEST {
-                self.too_deep = true;
+                self.refuse("a derivative of a function with so many ways out");
                 break;
             }
         }
@@ -440,7 +448,7 @@ impl Straight<'_, '_> {
             self.run(Range::new(run.start, run.end - 1), same, false)?;
             if self.pending.len() > since {
                 // Something may have left the case before its end.
-                self.m.env().unsupported(
+                self.refuse(
                     "a derivative of a case that is left early or goes on with the next one",
                 );
                 return Ok(());
