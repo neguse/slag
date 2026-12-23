@@ -262,8 +262,8 @@ INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz)
         [Differentiable] static NAME getPi() { return NAME(3.14159265358979323846264338328); } \
         typealias __Bits = BITS; \
         typealias Differential = NAME; \
-        static NAME dzero() { return 0; } \
-        static NAME dadd(NAME a, NAME b) { return a + b; } \
+        [Differentiable] static NAME dzero() { return 0; } \
+        [Differentiable] static NAME dadd(NAME a, NAME b) { return a + b; } \
         static const This maxValue = HIGH; \
         static const This minValue = LOW; \
     }
@@ -424,7 +424,7 @@ extension<T : __BuiltinFloatingPointType, let N : int> vector<T, N> : IFloat
     [Differentiable] float toFloat() { return __cast<float>(this[0]); }
     [__op("min")] override This __min(This other);
     [__op("max")] override This __max(This other);
-    [__op("cast")] __init(This value);
+    [Differentiable] [__op("cast")] __init(This value);
     [OverloadRank(-1)] __init(int v) { this = vector<T, N>(__cast<T>(v)); }
     [OverloadRank(-1)] [Differentiable] __init(float v) { this = vector<T, N>(__cast<T>(v)); }
     [OverloadRank(-1)] [__op("cast")] __init<U : __BuiltinIntegerType>(vector<U, N> other);
@@ -445,7 +445,7 @@ extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : Matr
     [Differentiable] float toFloat() { return __cast<float>(this[0][0]); }
     [__op("min")] override This __min(This other);
     [__op("max")] override This __max(This other);
-    [__op("cast")] __init(This value);
+    [Differentiable] [__op("cast")] __init(This value);
     [OverloadRank(-1)] __init(int v) { this = matrix<T, N, M, L>(__cast<T>(v)); }
     [OverloadRank(-1)] [Differentiable] __init(float v) { this = matrix<T, N, M, L>(__cast<T>(v)); }
 }

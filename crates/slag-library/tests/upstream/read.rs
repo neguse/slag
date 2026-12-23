@@ -113,6 +113,8 @@ pub struct Fact {
 pub struct Library {
     pub items: Vec<Item>,
     pub facts: Vec<Fact>,
+    /// The functions whose derivatives other functions give, as those describe them.
+    pub derived: Vec<Item>,
 }
 
 /// What the checker calls the kind of syntax that an attribute can stand at.
@@ -376,6 +378,7 @@ impl Reader<'_> {
         match decl.kind {
             DeclKind::Func | DeclKind::Ctor => {
                 item.params = self.params(d, &inside.names);
+                out.derived.extend(self.derived(d, &item));
                 out.items.push(item);
             }
             DeclKind::Subscript | DeclKind::Property => {
@@ -535,6 +538,27 @@ impl Reader<'_> {
         }
     }
 
+    /// The function whose derivative this one is. That takes values where this one takes pairs of a value and its derivative.
+    fn derived(&self, d: DeclId, by: &Item) -> Option<Item> {
+        let mut mods = self.tree.mods(d).iter();
+        let of = mods.find(|m| {
+            m.kind == ModKind::Attribute && self.names.get(m.name) == "ForwardDerivativeOf"
+        })?;
+        let Expr::Name(name) = self.tree.exprs[*self.tree.args(of.args).first()?] else {
+            return None;
+        };
+        let mut out = by.clone();
+        out.name = self.text(name);
+        for t in out.params.iter_mut().map(|p| &mut p.ty) {
+            if let Term::Is(name, args) = t
+                && name == "DifferentialPair"
+            {
+                *t = args.remove(0);
+            }
+        }
+        Some(out)
+    }
+
     /// The interfaces after the colon of a type or of an extension.
     fn conformances(&self, d: DeclId, this: &Term, inside: &Around, out: &mut Library) {
         let decl = &self.tree.decls[d];
@@ -658,6 +682,9 @@ impl Reader<'_> {
             };
             let mut mark = |name, value: &str| out.insert(name, value.to_string());
             match m.kind {
+                ModKind::Library if self.names.get(m.name) == "__intrinsic_op" => {
+                    mark("instruction", "")
+                }
                 ModKind::Word(Word::ImplicitConversion) => mark("cost", &first()),
                 ModKind::Word(Word::Static) => mark("static", ""),
                 ModKind::Attribute => match self.names.get(m.name) {
@@ -671,6 +698,9 @@ impl Reader<'_> {
                     "nonmutating" => mark("this", "nonmutating"),
                     "__ref" => mark("this", "__ref"),
                     "constref" => mark("this", "constref"),
+                    "Differentiable" | "BackwardDifferentiable" => mark("derivative", ""),
+                    "ForwardDifferentiable" => mark("derivative", "forward"),
+                    "TreatAsDifferentiable" => mark("derivative", "zero"),
                     _ => None,
                 },
                 _ => None,

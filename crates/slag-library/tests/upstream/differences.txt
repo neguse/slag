@@ -27,9 +27,6 @@ missing: uint64_t.size
 
 # A later stage: derivatives, and what only their rules use.
 missing: func_extension *
-missing: IDifferentiable*
-missing: * : IDifferentiable
-missing: * : IDifferentiablePtrType
 missing: IForwardDifferentiable*
 missing: IBackwardDifferentiable*
 missing: IBwdCallable*
@@ -38,14 +35,6 @@ missing: BwdCallableFuncType*
 missing: RematFuncType*
 missing: ApplyForBwdFuncType*
 missing: BwdDiffFuncType*
-missing: DifferentialPair*
-missing: DifferentialPtrPair*
-missing: NullDifferential*
-missing: diffPair*
-missing: updatePrimal*
-missing: updateDiff*
-missing: updatePair*
-missing: detach*
 missing: *.dzero()*
 missing: *.dadd(*
 missing: *.Differential*
@@ -57,9 +46,6 @@ missing: AtomicAdd*
 missing: DiffTensorView*
 missing: mul<*(DifferentialPair<*
 missing: mul<*(inout DifferentialPair<*
-steps: * : IDifferentiable
-rank: *<T>(T, T) where T : IDifferentiableArithmetic
-rank: prefix *<T>(T) where T : IDifferentiableArithmetic
 
 # A later stage: values of interface types that a program makes itself.
 missing: __Dynamic
@@ -142,6 +128,7 @@ missing: syncTorchCudaStream*
 missing: saturated_cooperation*
 rank: *(CoopVec<*
 needs: *(CoopVec<*
+derivative: *(CoopVec<*
 missing: __WaveMatchBuitin*
 missing: __WaveReadLaneAtBuiltin*
 
@@ -282,8 +269,23 @@ extra: static_assert(*String)
 extra: String.getBuffer()
 needs: String.getLength()
 
+# Upstream's checker refuses to take derivatives through these. Here it can, because they only choose values or put them together.
+derivative: Conditional<*
+derivative: Optional<T>.$init<condHasValue>(Conditional<*
+derivative: vector<T, 4>.$init*
+derivative: matrix<T, *>.$init*
+derivative: m*<T>(T, T) where T : IFloat
+derivative: diffPair<T>(T) *
+
+# Upstream gives these another body for their derivatives. Here the derivative follows from the body itself.
+derivative: sincos<*
+derivative: dst<*
+derivative: lit(*
+
+# Whole numbers have no derivatives, so it makes no difference that these functions could have some.
+derivative: * where T : __BuiltinIntegerType
+
 # Upstream repeats what an interface or a type says already.
-missing: IFloat.*
 missing: vector<T, N>.$init(vector<T, N>)
 missing: matrix<T, R, C, L>.$init(matrix<T, R, C, L>)
 missing: matrix<int16_t, R, C, L>.T

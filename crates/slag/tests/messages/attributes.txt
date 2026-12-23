@@ -94,7 +94,7 @@ error[E31001]: '[numthreads]' takes 1 to 3 arguments, but none is given
    |
 help: write as many as it takes
 
-error[E31001]: '[numthreads]' takes 1 to 3 arguments, but 4 are given
+error[E31001]: '[NumThreads]' takes 1 to 3 arguments, but 4 are given
   --> attributes.slang:15:15
    |
 15 | [numthreads] [NumThreads(1, 1, 1, 1)] void many() { }
@@ -237,4 +237,20 @@ error[E31002]: '[vk::offset]' has no meaning here
    |                                                               ^^^^^^^^^^
    |
 help: write it before a field of a struct, or remove it
+
+error[E31001]: '[Differentiable]' takes 0 to 1 arguments, but 2 are given
+  --> attributes.slang:42:2
+   |
+42 | [Differentiable(1, 2)] float smooth(float x) { return x; }
+   |  ^^^^^^^^^^^^^^
+   |
+help: write as many as it takes
+
+error[E31002]: '[Differentiable]' has no meaning here
+  --> attributes.slang:43:2
+   |
+43 | [Differentiable] struct Smooth { float x; }
+   |  ^^^^^^^^^^^^^^
+   |
+help: write it before a function, a constructor or an accessor, or remove it
 

@@ -38,3 +38,6 @@ interface IShape { [unroll] float area(); [NoDiscard] property float size { get;
 
 struct Placed { [[vk::offset(16)]] float a; }
 [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
+
+[Differentiable(1, 2)] float smooth(float x) { return x; }
+[Differentiable] struct Smooth { float x; }

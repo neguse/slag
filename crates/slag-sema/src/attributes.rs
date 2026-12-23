@@ -63,7 +63,6 @@ const RULES: &[Rule] = &[
     ("DerivativeGroupLinear", 0, 0, FUNCTION),
     ("DerivativeGroupQuad", 0, 0, FUNCTION),
     ("DerivativeMember", 1, 1, ANY),
-    ("Differentiable", 0, 1, CALLABLE),
     ("DllExport", 0, 0, FUNCTION),
     ("DllImport", 1, 2, FUNCTION),
     ("ExperimentalModule", 0, 0, MODULE),
@@ -247,11 +246,13 @@ impl World {
         d: Option<DeclId>,
         m: &Modifier,
     ) {
-        let name = Text::from(self.name(m.name));
+        let known = Text::from(self.name(m.name));
         let place = self.name_of_attribute(m);
-        let Some(&(_, least, most, at)) = rule(&name) else {
-            return self.check_own_attribute(unit, ast, d, m, &name);
+        let Some(&(_, least, most, at)) = rule(&known) else {
+            return self.check_own_attribute(unit, ast, d, m, &known);
         };
+        // Some have several names, and the messages use the one that is written.
+        let name = Text::from(self.sources.text(place));
         let args = List::from(ast.args(m.args));
         if args.len() < least as usize || args.len() > most as usize {
             let wanted = match (least, most) {
@@ -267,7 +268,7 @@ impl World {
                 n => text!("{n} are"),
             };
             let what = text!("'[{name}]' takes {wanted}, but {given} given");
-            let help = match &*name {
+            let help = match &*known {
                 "require" => "name a capability, as in '[require(spirv)]'",
                 _ if most == 0 => "remove them",
                 _ => "write as many as it takes",
@@ -281,7 +282,7 @@ impl World {
                 .push(d.help(text!("write it before {}, or remove it", show_places(at))));
             return;
         }
-        if let Some((_, what)) = LATER.iter().find(|l| l.0 == &*name) {
+        if let Some((_, what)) = LATER.iter().find(|l| l.0 == &*known) {
             let what = text!("the attribute '[{name}]' ({what})");
             self.diags.push(Diag::unsupported(place, what));
             return;
@@ -294,7 +295,7 @@ impl World {
             Expr::Int(..) | Expr::Float(..) => (false, true),
             _ => (false, false),
         };
-        let d = match &*name {
+        let d = match &*known {
             "domain" | "outputtopology" | "partitioning" | "patchconstantfunc" if !is_text => {
                 Diag::error(31005, place, text!("'[{name}]' takes one text"))
                     .help(text!("write it in quotes, as in '[{name}(\"...\")]'"))

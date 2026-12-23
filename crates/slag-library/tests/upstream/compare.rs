@@ -300,6 +300,15 @@ fn covered(item: &Item, of: &Library, other: &Item, by: &Library) -> Option<Valu
     (fits && hold).then_some(values)
 }
 
+impl Library {
+    /// Whether another function is the derivative of this one.
+    fn gives_derivative(&self, i: &Item) -> bool {
+        let same = |by: &&Item| by.name == i.name && by.params.len() == i.params.len();
+        let mut all = self.derived.iter().filter(same);
+        all.any(|by| covered(i, self, by, self).is_some())
+    }
+}
+
 /// In what two declarations differ that accept the same calls.
 fn differences(
     item: &Item,
@@ -346,6 +355,16 @@ fn differences(
         "value",
     ] {
         check(name, item.mark(name), other.mark(name));
+    }
+    let derivative = |i: &Item, lib: &Library| match i.mark("derivative") {
+        given if given != "no" => given,
+        _ if lib.gives_derivative(i) => "yes".into(),
+        _ => "no".into(),
+    };
+    let (a, b) = (derivative(item, of), derivative(other, by));
+    // The compiler knows whether an instruction has a derivative, and the declaration does not say it.
+    if a != "no" || !item.marks.contains_key("instruction") {
+        check("derivative", a, b);
     }
     let limits = |i: &Item, show: &dyn Fn(&Term) -> String| {
         let mut all: Vec<String> = i.wheres.iter().map(show).collect();
