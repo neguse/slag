@@ -41,7 +41,9 @@ use globals::{Hidden, Traits};
 use memory::{Abi, Element, Stored, StructForm};
 use names::Namer;
 use references::Reference;
-use slag_base::{Diag, Diags, List, Map, Names, Set, Sources, Span, Table, Text, text};
+use slag_base::{
+    Code, Diag, Diags, List, Map, Names, Set, Severity, Sources, Span, Table, Text, text,
+};
 use slag_ir::*;
 use types::Extent;
 

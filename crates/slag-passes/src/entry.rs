@@ -1045,7 +1045,7 @@ impl Context<'_> {
                 Diag::error(
                     30024,
                     s.span,
-                    text!("the array for {name} has {len} elements, but there are at most {most}"),
+                    text!("array size mismatch prevents conversion: {name} has {len} elements here, and there are at most {most}"),
                 )
                 .help(text!("give it no more than {most} elements")),
             );

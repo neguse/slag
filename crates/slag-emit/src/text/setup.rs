@@ -4,6 +4,8 @@ use super::expr::Expr;
 use super::memory::Stored;
 use super::*;
 
+const ELSEWHERE: Code = Code::own(600);
+
 /// The values that GLSL keeps in blocks, one block for each vertex or primitive.
 fn member(s: System) -> Option<(&'static str, Scalar)> {
     Some(match s {
@@ -173,8 +175,9 @@ impl Emitter<'_> {
             "outputtopology"
         };
         self.diags.push(
-            Diag::warning(
-                55213,
+            Diag::new(
+                Severity::Warning,
+                ELSEWHERE,
                 self.span,
                 text!("GLSL takes '{what}' only from the domain shader"),
             )

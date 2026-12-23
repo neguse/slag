@@ -5,8 +5,10 @@
 
 use crate::entry::type_name;
 use crate::facts::split;
-use slag_base::{Diag, Diags, List, Map, Names, Set, text};
+use slag_base::{Code, Diag, Diags, List, Map, Names, Set, Severity, text};
 use slag_ir::*;
+
+const TWO_TYPES: Code = Code::own(500);
 
 /// The global behind an operand, which is either its address or a value that was loaded from there.
 fn global_of(m: &Module<Mono>, loads: &Map<ValueId, Val>, v: Val) -> Option<GlobalId> {
@@ -206,8 +208,9 @@ fn check_outputs(m: &Module<Mono>, f: FuncId, names: &Names, diags: &mut Diags) 
             let [read, written] = [read, written].map(|t| type_name(m.types.get(t)));
             let name = names.get(p.name);
             diags.push(
-                Diag::error(
-                    55214,
+                Diag::new(
+                    Severity::Error,
+                    TWO_TYPES,
                     f.span,
                     text!("the subpass input '{name}' reads attachment {n} as `{read}`, and the shader writes it as `{written}`, but metal has one type for both"),
                 )

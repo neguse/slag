@@ -1,7 +1,7 @@
 //! What the attributes of an entry point say about its stage.
 
 use crate::{Entry, Expansion, Instance};
-use slag_base::{Diag, Name, Span, Text, text};
+use slag_base::{Code, Diag, Name, Severity, Span, Text, text};
 use slag_ir::*;
 use slag_sema::{Fx, Res, World};
 use slag_syntax::{Ast, DeclId, Expr, Word};
@@ -16,6 +16,8 @@ fn word_of(w: &World, s: Sym, attr: Name) -> Option<(Text, Span)> {
         _ => None,
     }
 }
+
+const DOMAIN: Code = Code::own(400);
 
 /// The place of the name of an attribute.
 fn name_of(w: &World, s: Sym, attr: Name) -> Span {
@@ -103,8 +105,13 @@ impl Expansion {
                     out.domain = Domain::from_name(&word);
                     if out.domain.is_none() {
                         w.diags.push(
-                            Diag::error(55212, at, text!("'{word}' is not a domain"))
-                                .help("write 'tri', 'quad' or 'isoline'"),
+                            Diag::new(
+                                Severity::Error,
+                                DOMAIN,
+                                at,
+                                text!("'{word}' is not a domain"),
+                            )
+                            .help("write 'tri', 'quad' or 'isoline'"),
                         );
                     }
                 }

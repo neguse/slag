@@ -24,10 +24,6 @@ impl World {
             let word = self.magic_of(p.ty);
             if let Some(d) = p.decl {
                 self.check_mesh_words(sym, d, p)?;
-                // A word that does not fit the type has been reported.
-                let ast = self.ast_of(sym);
-                vertices |= ast.has(d, Word::Vertices);
-                indices |= ast.has(d, Word::Indices);
             }
             let (stage, what) = match &*word {
                 "outlet vertices" | "outlet indices" | "outlet primitives" => {
