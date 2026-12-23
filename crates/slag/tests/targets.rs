@@ -56,13 +56,19 @@ fn code_of(a: &Answer, target: usize) -> String {
 /// `SLAG_BLESS=1` writes them anew.
 /// `tools/validate.py` lets the validators of the platforms judge the code for the same shaders, so run it after that.
 fn check(name: &str, entries: &[(&str, Stage)]) {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/targets");
+    check_for(&LANGS, &format!("targets/{name}"), entries);
+}
+
+/// The same for some of the targets, with a file in any folder.
+fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let source = std::fs::read_to_string(folder.join(name).with_extension("slang")).unwrap();
-    let request = request_for("main.slang", entries, &LANGS.map(|l| l.0));
+    let targets: Vec<Lang> = langs.iter().map(|l| l.0).collect();
+    let request = request_for("main.slang", entries, &targets);
     let answer = session(&[("main.slang", &source)]).compile(&request);
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
     let mut wrong = Vec::new();
-    for (i, (_, ending)) in LANGS.iter().enumerate() {
+    for (i, (_, ending)) in langs.iter().enumerate() {
         let now = code_of(&answer, i);
         let path = folder.join(name).with_extension(ending);
         if std::env::var_os("SLAG_BLESS").is_some() {
@@ -94,6 +100,14 @@ fn particles() {
 #[test]
 fn material() {
     check("material", &[("fragment_main", Stage::Fragment)]);
+}
+
+#[test]
+fn pointers() {
+    let entry = [("compute_main", Stage::Compute)];
+    let [spirv, metal, ..] = LANGS;
+    check_for(&[spirv, metal], "pointers/places", &entry);
+    check_for(&[spirv], "pointers/tail", &entry);
 }
 
 #[test]

@@ -139,6 +139,10 @@ pub fn instruction(t: &mut Tables, op: Op, data: u32, args: &[Val], ty: TypeId) 
             let i = *numbers(t, ids[1])?.bits().first()?;
             return part(t, ids[0], u32::try_from(i).ok()?).map(Val::constant);
         }
+        Op::PtrToInt => {
+            let is_null = matches!(t.consts.get(ids[0]), Const::Zero(_));
+            return is_null.then(|| Val::constant(t.consts.add(Const::Scalar(Scalar::U64, 0))));
+        }
         _ => {}
     }
     let result = t.types.get(ty);

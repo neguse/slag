@@ -392,6 +392,9 @@ impl Context<'_> {
                 self.diags.push(Diag::unsupported(span, what));
                 continue;
             }
+            if behind_pointer && self.hides_open() && self.is_open(inner) {
+                continue;
+            }
             if self.is_open(inner) && matches!(m.types.get(f.ty), Type::Struct(_)) {
                 self.open(def.span);
                 continue;
@@ -411,6 +414,13 @@ impl Context<'_> {
         }
         m.structs[new].fields = fields;
         Some(new_ty)
+    }
+    /// Whether an array without a length is left out of what a pointer points to.
+    ///
+    /// SPIR-V allows such an array only in the block of a buffer.
+    /// Its elements follow the address where it begins, so a pointer to one of them stands for a pointer to the array.
+    fn hides_open(&self) -> bool {
+        self.layouts.options.platform.lang == Lang::Spirv
     }
     /// Whether the size of something is open, because it ends with an array without a length.
     fn is_open(&self, at: LayoutId) -> bool {
@@ -438,7 +448,14 @@ impl Context<'_> {
     /// The address of something without data can still be converted to one of data that follows it.
     /// A type without data has no form in memory, so such a pointer counts numbers.
     fn pointer(&mut self, m: &mut Module<Mono>, to: TypeId, span: Span) -> TypeId {
-        let at = self.pointees[&to];
+        let mut to = to;
+        let mut at = self.pointees[&to];
+        while let (true, Type::RuntimeArray { elem, .. }) = (self.hides_open(), m.types.get(to)) {
+            let Some((inner, _)) = self.element(at) else {
+                break;
+            };
+            (to, at) = (elem, inner);
+        }
         let to = match (m.types.get(to), self.stored.get(&(to, at))) {
             (Type::Struct(s), None) => self.stored_struct(m, to, s, at, true),
             _ => self.stored(m, to, at, span),
@@ -881,9 +898,20 @@ impl Rewrite<'_, '_, '_> {
             _ => 1,
         }
     }
-    /// Whether this is an array that nobody can copy, which is reported.
+    /// Whether this is or ends with an array that nobody can copy, which is reported.
     fn has_no_length(&mut self, c: C, ty: TypeId) -> bool {
-        let found = matches!(self.t.types.get(ty), Type::RuntimeArray { .. });
+        let mut found = false;
+        let mut seen: Set<TypeId> = Set::new();
+        let mut open: List<TypeId> = list![ty];
+        while let Some(t) = open.pop().filter(|_| !found) {
+            match self.t.types.get(t) {
+                Type::RuntimeArray { .. } => found = true,
+                Type::Struct(s) if seen.insert(t) => {
+                    open.extend(self.t.structs[s].fields.iter().map(|f| f.ty));
+                }
+                _ => {}
+            }
+        }
         if found {
             let what = "an array without a length as a value";
             let span = Span::at(c.out.loc, 1);
@@ -939,7 +967,13 @@ impl Rewrite<'_, '_, '_> {
                     };
                     parts.push(match place {
                         Some(p) => self.load(c, p, &need),
-                        None => self.undef(f),
+                        None => {
+                            // What a pointer points to lacks an array without a length as well as fields without data.
+                            if !need.is_none() {
+                                self.has_no_length(c, f);
+                            }
+                            self.undef(f)
+                        }
                     });
                 }
                 let ty = self.ty(p.ty);
@@ -1064,6 +1098,8 @@ impl Rewrite<'_, '_, '_> {
                         let f = self.ty(f);
                         let x = self.emit(c, Op::Field, k as u32, &[v], f);
                         self.store(c, at, x);
+                    } else {
+                        self.has_no_length(c, f);
                     }
                 }
             }
@@ -1357,7 +1393,9 @@ impl Rewrite<'_, '_, '_> {
             row: None,
         })
     }
-    /// Whether an operand is a device pointer to something without data.
+    /// Whether an operand is a device pointer to something that has no type in memory.
+    ///
+    /// That is something without data, or an array without a length that the target cannot describe there.
     fn is_empty(&mut self, c: C, v: Val) -> bool {
         let ty = type_of(self.t, c.src, v);
         let Type::Ptr {
@@ -1369,12 +1407,13 @@ impl Rewrite<'_, '_, '_> {
         };
         self.stored(to, self.c.pointees[&to]).is_none()
     }
-    /// Rewrites an instruction on such a pointer. Everything in it is at its address, because nothing in it has a size.
+    /// Rewrites an instruction on such a pointer. Everything in it is at its address, because nothing before it has a size.
     fn nothing(&mut self, c: C, i: &Inst, args: &[Val]) -> bool {
         let result = i.results.first();
         let new = match (i.op, result) {
             (Op::Store | Op::StoreSwizzle, _) => return true,
             (Op::Load, Some(v)) => {
+                self.has_no_length(c, c.src.values[v]);
                 let ty = self.ty(c.src.values[v]);
                 self.undef(ty)
             }
@@ -1417,10 +1456,19 @@ impl Rewrite<'_, '_, '_> {
         }
         let words = u32::try_from(offset / 4).ok()?;
         if offset % 4 != 0 {
-            let what = "the address of a field without data that is not at a multiple of 4 bytes";
-            let span = Span::at(loc, 1);
-            self.c.diags.push(Diag::unsupported(span, what));
-            return None;
+            if self.c.layouts.options.platform.lang != Lang::Spirv {
+                let what =
+                    "the address of a field without data that is not at a multiple of 4 bytes";
+                let span = Span::at(loc, 1);
+                self.c.diags.push(Diag::unsupported(span, what));
+                return None;
+            }
+            let long = self.t.types.scalar(Scalar::U64);
+            let start = self.emit(c, Op::PtrToInt, 0, &[p.ptr], long);
+            let by = Val::constant(self.t.consts.add(Const::Scalar(Scalar::U64, offset)));
+            let at = self.emit(c, Op::Add, 0, &[start, by], long);
+            let to = self.ty(ty);
+            return Some(self.emit(c, Op::IntToPtr, 0, &[at], to));
         }
         let uint = self.t.types.scalar(Scalar::U32);
         let uints = self.t.types.ptr(uint, Space::Device);

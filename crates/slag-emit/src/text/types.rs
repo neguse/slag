@@ -294,9 +294,16 @@ impl Emitter<'_> {
     }
     /// How the target of a 64-bit pointer is laid out.
     pub fn device_target(&self, to: TypeId) -> Stored {
+        let packed = match self.m.ty(to) {
+            Type::Vector(_, n) => n == 3,
+            Type::Array { .. } | Type::RuntimeArray { .. } => {
+                self.wants_packing(to, 0, 16, u32::MAX)
+            }
+            _ => false,
+        };
         Stored {
             abi: Abi::Metal,
-            packed: matches!(self.m.ty(to), Type::Vector(_, 3)),
+            packed,
             address: self.leads_to_pointers(to),
             ..Stored::default()
         }

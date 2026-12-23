@@ -45,7 +45,7 @@
                OpDecorate %dst Binding 0
                OpDecorate %dst DescriptorSet 0
                OpDecorate %_ptr_PhysicalStorageBuffer_v4float ArrayStride 16
-               OpDecorate %_ptr_PhysicalStorageBuffer_v3float ArrayStride 16
+               OpDecorate %_ptr_PhysicalStorageBuffer_v3float ArrayStride 12
        %uint = OpTypeInt 32 0
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3

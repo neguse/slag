@@ -183,7 +183,7 @@ impl Expansion {
                 }
             }
             "ptr" => Type::Ptr {
-                to: self.ty(w, arg(0))?,
+                to: self.pointee(w, arg(0), arg(3))?,
                 // The number is that of `AddressSpace.GroupShared`.
                 space: match self.number(w, a.get(2).copied())? {
                     3 => Space::Shared,

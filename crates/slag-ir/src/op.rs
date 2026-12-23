@@ -113,13 +113,14 @@ ops! {
     Cast "cast" Pure;
     /// The same bits as another type of equal total size: scalars and vectors only.
     BitCast "bitcast" Pure;
-    /// `[device ptr] -> uint64_t`
+    /// `[pointer of the source] -> uint64_t`. Such a pointer leads to the memory of the device or to `groupshared` variables.
     PtrToInt "ptr_to_int" Pure;
-    /// `[uint64_t] -> device ptr`
+    /// `[uint64_t] -> pointer of the source`
     IntToPtr "int_to_ptr" Pure;
-    /// `[device ptr] -> device ptr` to another type.
+    /// `[ptr] -> pointer of the source`, to another type or to a place that had no such pointer so far.
+    /// Only a CPU has an address for every place. On other targets a pass replaces what is not in the memory of the device.
     PtrCast "ptr_cast" Pure;
-    /// `[device ptr, integer] -> device ptr` moved by that many elements.
+    /// `[pointer of the source, integer] -> the same pointer` moved by that many elements.
     PtrOffset "ptr_offset" Pure;
 
     // Values of interface types. Expansion replaces all of them, because only it knows which types there are.

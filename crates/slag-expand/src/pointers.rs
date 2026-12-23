@@ -5,15 +5,35 @@
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
-use slag_base::{Diag, List, Name, Span};
+use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::*;
 use slag_lower::{BORROWED, STRICT};
+use slag_sema::{Res, World};
 
 impl Expansion {
     /// Whether the program runs on a CPU, where the memory of a function has an address like any other.
     pub(crate) fn is_for_cpu(&mut self) -> bool {
         self.uses_target = true;
         self.program.target.has.only_target() == Cap::find("cpu_kernel_cpp")
+    }
+}
+
+impl Expansion {
+    /// What a pointer points to. A pointer has no place for its layout, so only that of the target is right.
+    pub(crate) fn pointee(&mut self, w: &mut World, to: TermId, layout: TermId) -> Res<TypeId> {
+        let rules = self.rules(w, layout);
+        if rules != Rules::Target && !self.is_for_cpu() {
+            let is_for = |x: &Self, name| x.program.target.has.only_target() == Cap::find(name);
+            let own = match is_for(self, "metal") {
+                true => Rules::C,
+                false => Rules::Scalar,
+            };
+            if rules != own {
+                let what = text!("a pointer to data with the layout '{}'", rules.name());
+                self.unsupported(w, what);
+            }
+        }
+        self.ty(w, to)
     }
 }
 
@@ -64,13 +84,11 @@ impl Replace<'_> {
             self.w.diags.push(d.help(
                 "pass the variable as 'inout' instead, or keep the value in a buffer or in 'groupshared' memory",
             ));
-        } else {
-            self.x.unsupported(
-                self.w,
-                "the address of something that is not behind a pointer",
-            );
+            self.give_nothing(c, id);
+            return;
         }
-        self.give_nothing(c, id);
+        // A pass finds out later what is done with the address.
+        self.emit(c, id, &args, to);
     }
 
     fn borrow(&mut self, c: &mut Copying<'_>, id: InstId, place: Val) {

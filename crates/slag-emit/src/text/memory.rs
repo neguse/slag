@@ -189,7 +189,7 @@ impl Emitter<'_> {
     /// Whether vectors in a Metal type have to be packed to fit where they are.
     ///
     /// `at` is the offset, `align` the alignment of what contains it, and `room` the space up to the next thing.
-    fn wants_packing(&self, t: TypeId, at: u32, align: u32, room: u32) -> bool {
+    pub fn wants_packing(&self, t: TypeId, at: u32, align: u32, room: u32) -> bool {
         match self.m.ty(t) {
             Type::Vector(s, n) => {
                 let (size, own) = Abi::Metal.vector(s.bits().max(8) / 8, n as u32, false);

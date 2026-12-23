@@ -633,7 +633,7 @@ param @b: structured<float, rw> in handle";
         only(Lang::Metal, &main(tail, read)),
         "slag does not support an array without a length among other data on metal yet"
     );
-    // The content of a buffer cannot end with one, also when a pointer to the same type can, and neither can a struct inside another.
+    // The content of a buffer cannot end with one, also when a pointer to the same type can.
     let open = "slag does not support an array without a length among other data, \
                 unless it is at the end of what a pointer points to, yet";
     for declarations in [
@@ -655,7 +655,9 @@ param @k: ptr<device, $Out> in uniform\nparam @b: structured<float, rw> in handl
   %7 = buf_ptr %6, uint(0) : ptr<storage, float>
   store %7, %3
 ";
-    assert_eq!(only(Lang::Spirv, &main(nested, code)), open);
+    // A struct inside another cannot either, but SPIR-V leaves such arrays out of what a pointer points to.
+    assert_eq!(only(Lang::Glsl, &main(nested, code)), open);
+    assert_eq!(errors(Lang::Spirv, &main(nested, code)), []);
     let whole = "struct Tail { n: uint, rest: float[] }\nparam @l: ptr<device, $Tail> in uniform";
     let load = "  %1 = load @l : ptr<device, $Tail>\n  %2 = load %1 : $Tail\n  store %1, %2\n";
     let all = errors(Lang::Spirv, &main(whole, load));

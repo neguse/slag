@@ -217,7 +217,8 @@ impl Emitter<'_> {
     pub fn device_pointer(&mut self, to: TypeId) -> u32 {
         self.capability(capability::PhysicalStorageBufferAddresses);
         let class = storage_class::PhysicalStorageBuffer;
-        let stride = self.stride(to, Rules::Std430);
+        // Layout gives what a pointer points to the rules of the language, where a `float3` takes 12 bytes.
+        let stride = self.stride(to, Rules::Scalar);
         // A struct that contains a pointer to itself has to be declared after the pointer.
         let is_struct = matches!(self.m.ty(to), Type::Struct(_));
         if self.open_structs.is_empty() || !is_struct {
