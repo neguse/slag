@@ -2,7 +2,7 @@
 
 use super::Emitter;
 use super::memory::{Abi, Stored};
-use slag_base::{Text, text};
+use slag_base::{Span, Text, text};
 use slag_ir::*;
 
 pub fn scalar_name(lang: Lang, s: Scalar) -> &'static str {
@@ -72,7 +72,65 @@ fn matrix_name(lang: Lang, s: Scalar, rows: u8, cols: u8) -> Text {
     }
 }
 
+/// What a type adds up to with everything that it contains. What a pointer leads to is not part of it.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct Extent {
+    /// How many types contain each other.
+    levels: u32,
+    /// How many vectors, matrices, numbers and structs there are, or the largest number if they are too many to count.
+    pub parts: u32,
+}
+
 impl Emitter<'_> {
+    /// Finds the extent of every type, and reports one that is nested too deep.
+    ///
+    /// Everything that follows values into their parts does so by recursion and relies on this.
+    pub fn find_extents(&mut self) -> bool {
+        let m = self.m;
+        self.extents.resize(m.types.len(), Extent::default());
+        // A struct can stand before the types of its fields.
+        // After each round one level more is right, so a type that is not settled at the end is too deep and has as many levels as rounds.
+        for _ in 0..=super::MAX_DEPTH {
+            let mut changed = false;
+            for (id, t) in m.types.iter() {
+                let (levels, parts) = match t {
+                    Type::Array { elem, len, .. } => {
+                        let e = self.extents[elem];
+                        (e.levels, e.parts.saturating_mul(len))
+                    }
+                    Type::RuntimeArray { elem, .. }
+                    | Type::StructuredBuffer { elem, .. }
+                    | Type::ConstantBuffer { elem, .. }
+                    | Type::ParameterBlock { elem, .. } => (self.extents[elem].levels, 1),
+                    Type::Struct(s) => m.structs[s].fields.iter().fold((0, 1), |(l, p), f| {
+                        let e = self.extents[f.ty];
+                        (e.levels.max(l), e.parts.saturating_add(p))
+                    }),
+                    _ => (0, 1),
+                };
+                let levels = levels.saturating_add(1);
+                let new = Extent { levels, parts };
+                changed |= self.extents[id] != new;
+                self.extents[id] = new;
+            }
+            if !changed {
+                break;
+            }
+        }
+        let deep = |(id, e): (TypeId, &Extent)| (e.levels > super::MAX_DEPTH).then_some(id);
+        let Some(id) = self.extents.iter().find_map(deep) else {
+            return true;
+        };
+        self.span = match m.ty(id) {
+            Type::Struct(s) => m.structs[s].span,
+            _ => Span::NONE,
+        };
+        self.unsupported(format_args!(
+            "more than {} levels of types inside types",
+            super::MAX_DEPTH
+        ));
+        false
+    }
     /// Asks for what the output has to say at its top before it can use a scalar type.
     fn need_scalar(&mut self, s: Scalar) {
         match (self.lang, s) {

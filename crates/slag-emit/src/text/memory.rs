@@ -62,9 +62,12 @@ pub struct StructForm {
     align: u32,
     /// Whether an attribute gives it more alignment than its fields have by themselves.
     raised: bool,
+    /// While the fields are being written, how deep the emitter is in types when it writes one of them.
+    open: Option<u32>,
 }
 
 /// How the elements of an array are declared.
+#[derive(Clone)]
 pub struct Element {
     pub name: Text,
     /// What leads from an element to the value in it.
@@ -73,8 +76,9 @@ pub struct Element {
     align: u32,
 }
 
+/// Sizes that are too large to count stay the largest number, which then does not fit where the IR has it.
 fn round_up(n: u32, align: u32) -> u32 {
-    n.div_ceil(align.max(1)) * align.max(1)
+    n.div_ceil(align.max(1)).saturating_mul(align.max(1))
 }
 
 impl Abi {
@@ -90,7 +94,7 @@ impl Abi {
     /// Where the next field goes.
     fn place(self, end: u32, size: u32, align: u32) -> u32 {
         let at = round_up(end, align);
-        if self == Abi::HlslConstant && size > 0 && at / 16 != (at + size - 1) / 16 {
+        if self == Abi::HlslConstant && size > 0 && at / 16 != at.saturating_add(size - 1) / 16 {
             round_up(at, 16)
         } else {
             at
@@ -157,9 +161,12 @@ impl Emitter<'_> {
                 let e = self.element(elem, stride, how);
                 let stride = how.abi.stride(e.size, e.align);
                 match how.abi {
-                    Abi::HlslConstant => (stride * len.saturating_sub(1) + e.size, 16),
-                    Abi::Std140 => (stride * len, round_up(e.align, 16)),
-                    _ => (stride * len, e.align),
+                    Abi::HlslConstant => {
+                        let before = stride.saturating_mul(len.saturating_sub(1));
+                        (before.saturating_add(e.size), 16)
+                    }
+                    Abi::Std140 => (stride.saturating_mul(len), round_up(e.align, 16)),
+                    _ => (stride.saturating_mul(len), e.align),
                 }
             }
             Type::RuntimeArray { elem, stride } => {
@@ -199,6 +206,26 @@ impl Emitter<'_> {
     }
     /// How the elements of an array with this stride are declared.
     pub fn element(&mut self, elem: TypeId, stride: u32, how: Stored) -> Element {
+        let key = (elem, stride, how);
+        if let Some(e) = self.elements.get(&key) {
+            return e.clone();
+        }
+        let e = if self.enter("types inside types") {
+            let e = self.new_element(elem, stride, how);
+            self.leave();
+            e
+        } else {
+            Element {
+                name: "int".into(),
+                member: Text::new(),
+                size: 0,
+                align: 1,
+            }
+        };
+        self.elements.insert(key, e.clone());
+        e
+    }
+    fn new_element(&mut self, elem: TypeId, stride: u32, how: Stored) -> Element {
         let name = self.type_as(elem, how);
         let (size, align) = if how.abi == Abi::Value || stride == 0 {
             (0, 1)
@@ -236,21 +263,17 @@ impl Emitter<'_> {
             ));
             return e;
         }
-        let key = (elem, stride, how);
-        if !self.spaced.contains_key(&key) {
-            let name = self.namer.fresh("Spaced");
-            let mut body = Text::new();
-            if self.lang == Lang::Wgsl {
-                body.push_str(&text!("    @size({stride}) value : {},\n", e.name));
-            } else {
-                body.push_str(&text!("    {};\n", self.declare_text(&e.name, "value")));
-                self.pad(&mut body, size, stride);
-            }
-            self.decls
-                .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
-            self.spaced.insert(key, name);
+        let name = self.namer.fresh("Spaced");
+        let mut body = Text::new();
+        if self.lang == Lang::Wgsl {
+            body.push_str(&text!("    @size({stride}) value : {},\n", e.name));
+        } else {
+            body.push_str(&text!("    {};\n", self.declare_text(&e.name, "value")));
+            self.pad(&mut body, size, stride);
         }
-        e.name = self.spaced[&key].clone();
+        self.decls
+            .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
+        e.name = name;
         e.member = ".value".into();
         e.size = stride;
         e
@@ -303,7 +326,16 @@ impl Emitter<'_> {
     pub fn struct_name(&mut self, s: StructId, abi: Abi) -> Text {
         let abi = self.struct_abi(s, abi);
         if let Some(f) = self.forms.get(&(s, abi)) {
-            return f.name.clone();
+            let name = f.name.clone();
+            // A pointer leads back to a struct that comes later in the text.
+            // Its own fields know it already, but whatever is declared before it does not.
+            if f.open.is_some_and(|depth| self.depth > depth) {
+                let line = text!("struct {name};\n\n");
+                if !self.decls.contains(&*line) {
+                    self.decls.push_str(&line);
+                }
+            }
+            return name;
         }
         let m = self.m;
         let def = &m.structs[s];
@@ -316,6 +348,7 @@ impl Emitter<'_> {
             size: 0,
             align: 1,
             raised: false,
+            open: Some(self.depth + 1),
         };
         self.forms.insert((s, abi), form);
         if !self.enter("structs inside structs") {
@@ -326,6 +359,9 @@ impl Emitter<'_> {
             (_, Some(memory)) => self.memory_fields(s, abi, memory),
         };
         self.leave();
+        if let Some(form) = self.forms.get_mut(&(s, abi)) {
+            form.open = None;
+        }
         self.decls
             .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
         name
@@ -337,20 +373,32 @@ impl Emitter<'_> {
             (Abi::Value | Abi::Shared, Some(memory)) => {
                 self.abi(memory.rules, memory.rules == Rules::D3dConstant)
             }
-            (Abi::Shared, None) if !self.has_atomics(s) => Abi::Value,
+            (Abi::Shared, None) if !self.atomic_structs.contains(&s) => Abi::Value,
             _ => abi,
         }
     }
-    /// Whether values of the struct and the struct in memory are declared differently.
-    pub fn has_atomics(&self, s: StructId) -> bool {
-        self.m.structs[s].fields.iter().enumerate().any(|(i, f)| {
-            let mut t = f.ty;
-            while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.m.ty(t) {
-                t = elem;
+    /// Finds the structs that are declared differently for values and for memory, because of atomic fields somewhere inside.
+    pub fn find_atomic_structs(&mut self) {
+        let m = self.m;
+        // A struct can stand before those that it contains, so this goes on until nothing is added.
+        let mut found = true;
+        while found {
+            found = false;
+            for (s, def) in m.structs.iter() {
+                let inside = def.fields.iter().enumerate().any(|(i, f)| {
+                    let mut t = f.ty;
+                    while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = m.ty(t) {
+                        t = elem;
+                    }
+                    self.atomic_fields.contains(&(s, i as u32))
+                        || matches!(m.ty(t), Type::Struct(t) if self.atomic_structs.contains(&t))
+                });
+                if inside && !self.atomic_structs.contains(&s) {
+                    self.atomic_structs.insert(s);
+                    found = true;
+                }
             }
-            self.atomic_fields.contains(&(s, i as u32))
-                || matches!(self.m.ty(t), Type::Struct(inner) if inner != s && self.has_atomics(inner))
-        })
+        }
     }
     fn value_fields(&mut self, s: StructId, abi: Abi) -> Text {
         let m = self.m;
@@ -425,7 +473,7 @@ impl Emitter<'_> {
             if self.lang == Lang::Wgsl {
                 if i > 0 {
                     let size = if round_up(end, own) != at {
-                        text!("@size({}) ", at - start)
+                        text!("@size({}) ", at.saturating_sub(start))
                     } else {
                         Text::new()
                     };
@@ -445,7 +493,7 @@ impl Emitter<'_> {
                     d
                 };
                 align = align.max(wanted);
-                (start, end) = (at, at + size);
+                (start, end) = (at, at.saturating_add(size));
                 continue;
             }
             let mut natural = abi.place(end, size, own);
@@ -457,7 +505,7 @@ impl Emitter<'_> {
                 self.bad_offset(at);
             }
             body.push_str(&text!("    {d};\n"));
-            end = at + size;
+            end = at.saturating_add(size);
             align = align.max(own);
         }
         self.write_members(rest, &mut end, &mut body);

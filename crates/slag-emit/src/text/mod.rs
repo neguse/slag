@@ -35,10 +35,11 @@ use body::Frame;
 use core::fmt;
 use expr::Expr;
 use globals::{Hidden, Traits};
-use memory::{Abi, Stored, StructForm};
+use memory::{Abi, Element, Stored, StructForm};
 use names::Namer;
-use slag_base::{Diag, Diags, List, Map, Names, Set, Sources, Span, Text, text};
+use slag_base::{Diag, Diags, List, Map, Names, Set, Sources, Span, Table, Text, text};
 use slag_ir::*;
+use types::Extent;
 
 /// What the host may choose about the text.
 #[derive(Clone, Copy, Default)]
@@ -67,7 +68,7 @@ pub fn emit(
 }
 
 /// How deep types and regions may be nested. Each level takes some of the stack.
-const MAX_DEPTH: u32 = 200;
+const MAX_DEPTH: u32 = 300;
 
 struct Emitter<'a> {
     m: &'a Module<Target>,
@@ -97,7 +98,9 @@ struct Emitter<'a> {
 
     fields: Map<StructId, List<Text>>,
     forms: Map<(StructId, Abi), StructForm>,
-    spaced: Map<(TypeId, u32, Stored), Text>,
+    /// How arrays are declared, by the type and distance of their elements and how they are stored.
+    elements: Map<(TypeId, u32, Stored), Element>,
+    extents: Table<TypeId, Extent>,
     /// The place of each global that has been declared.
     globals: Map<GlobalId, Expr>,
     /// Constants that needed a declaration.
@@ -115,6 +118,8 @@ struct Emitter<'a> {
     /// The globals that the entry points reach.
     used: Set<GlobalId>,
     atomic_fields: Set<(StructId, u32)>,
+    /// The structs with atomic fields, also those further inside.
+    atomic_structs: Set<StructId>,
     /// The structs whose size decides where something else is, because they are elements of arrays or parts of structs.
     repeated: Set<StructId>,
     blocks: List<Block>,
@@ -164,7 +169,8 @@ impl<'a> Emitter<'a> {
             place: None,
             fields: Map::new(),
             forms: Map::new(),
-            spaced: Map::new(),
+            elements: Map::new(),
+            extents: Table::new(),
             globals: Map::new(),
             constants: Map::new(),
             helpers: Map::new(),
@@ -176,6 +182,7 @@ impl<'a> Emitter<'a> {
             lent: Map::new(),
             used: Set::new(),
             atomic_fields: Set::new(),
+            atomic_structs: Set::new(),
             repeated: Set::new(),
             blocks: List::new(),
             roots: Map::new(),
@@ -202,6 +209,9 @@ impl<'a> Emitter<'a> {
             self.unsupported(
                 "more than one entry point in one GLSL file, where all are called main,",
             );
+            return;
+        }
+        if !self.find_extents() {
             return;
         }
         let Some(order) = self.call_order(entries) else {

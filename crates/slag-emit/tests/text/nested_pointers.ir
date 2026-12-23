@@ -1,6 +1,8 @@
 // metal
 // Metal refuses memory whose pointers lead straight to pointers, so there they are kept as numbers.
-struct Node [c size 16 align 8] { next: ptr<device, $Node> @0, value: float @8 }
+// The structs of a list and its nodes lead to each other, so one of them is used before it is declared.
+struct Node [c size 24 align 8] { next: ptr<device, $Node> @0, value: float @8, owner: ptr<device, $Owner> @16 }
+struct Owner [c size 8 align 8] { first: ptr<device, $Node> @0 }
 struct Root [metal size 32 align 8] { list: ptr<device, ptr<device, float>> @0, node: ptr<device, $Node> @8, pair: ptr<device, float>[2 by 8] @16 }
 struct Local { p: ptr<device, float>, n: int }
 param @root: cbuffer<$Root, metal> in handle bind(buffer 0 0)

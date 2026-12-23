@@ -190,6 +190,7 @@ impl Emitter<'_> {
             self.hidden.insert(f, hidden);
             self.effects.insert(f, effect);
         }
+        self.find_atomic_structs();
         self.share_traits();
         // Declarations keep the order of the source, whatever order the functions use them in.
         for (g, _) in m.globals.iter() {

@@ -279,3 +279,34 @@ fn what_a_language_lacks_is_reported() {
         }
     }
 }
+
+/// Reading and writing a value in the innermost of some blocks, whose type is an array of arrays.
+fn nested(blocks: usize, arrays: usize) -> String {
+    let ty = format!("float{}", "[1 by 4]".repeat(arrays));
+    let (open, close) = (1..=blocks).fold((String::new(), String::new()), |(a, b), k| {
+        (format!("{a}block^{k} {{\n"), format!("break^{k}\n}}\n{b}"))
+    });
+    format!(
+        "param @b: structured<{ty}, rw, scalar> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+         fn f() -> void {{
+         {open}%0 = load @b : structured<{ty}, rw, scalar>
+         %1 = buf_ptr %0, uint(0) : ptr<storage, {ty}>
+         %2 = load %1 : {ty}
+         store %1, %2
+         {close}return
+         }}
+         entry compute \"main_cs\" f threads 1 1 1\n"
+    )
+}
+
+#[test]
+fn nesting_that_would_exhaust_the_stack_is_reported() {
+    for lang in LANGS {
+        // What the passes let through at most, all at once.
+        if let Err(e) = print(&nested(180, 100), lang) {
+            panic!("{}: {e}", lang.name());
+        }
+        let e = print(&nested(1, 3000), lang).unwrap_err();
+        assert!(e.starts_with("S0001"), "{}: {e}", lang.name());
+    }
+}

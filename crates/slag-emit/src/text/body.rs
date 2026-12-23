@@ -434,7 +434,7 @@ impl<'a> Emitter<'a> {
         }
         if let Type::Struct(s) = t
             && self.lang == Lang::Wgsl
-            && self.has_atomics(s)
+            && self.atomic_structs.contains(&s)
         {
             self.unsupported("copying a struct with fields that are used atomically");
         }

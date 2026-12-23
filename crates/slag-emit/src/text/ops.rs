@@ -456,12 +456,12 @@ impl Emitter<'_> {
             return false;
         };
         let nested = matches!(self.m.ty(elem), Type::Array { .. });
-        self.lang == Lang::Hlsl && (len <= 16 || nested) && self.count(t) <= MAX_ELEMENTS
+        self.lang == Lang::Hlsl && (len <= 16 || nested) && self.extents[t].parts <= MAX_ELEMENTS
     }
     /// A zero without a short form, whose every part is written.
     fn written_zero(&mut self, t: TypeId) -> Expr {
         let m = self.m;
-        if self.count(t) > MAX_ELEMENTS {
+        if self.extents[t].parts > MAX_ELEMENTS {
             self.unsupported("a large value of all zeros in glsl");
             return Expr::atom("0");
         }
@@ -475,16 +475,6 @@ impl Emitter<'_> {
             _ => List::new(),
         };
         self.make(t, &parts)
-    }
-    fn count(&self, t: TypeId) -> u32 {
-        match self.m.ty(t) {
-            Type::Array { elem, len, .. } => self.count(elem).saturating_mul(len),
-            Type::Struct(s) => self.m.structs[s]
-                .fields
-                .iter()
-                .fold(1, |n, f| self.count(f.ty).saturating_add(n)),
-            _ => 1,
-        }
     }
 
     // Construction.
