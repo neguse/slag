@@ -178,6 +178,9 @@ fn escapes_give_characters_and_bytes() {
     assert_eq!(ok("'a'"), "97");
     assert_eq!(ok(r"'\''"), "39");
     assert_eq!(ok("'あ'"), "12354");
+    // Only a string has to be UTF-8.
+    assert_eq!(ok(r"'\xFEDC1234'"), "4275835444");
+    assert_eq!(ok(r"'\u{d800}'"), "55296");
 }
 
 #[test]

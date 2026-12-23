@@ -262,7 +262,7 @@ pub fn string(spelling: &str, span: Span, diags: &mut Diags) -> Text {
     if let Some(raw) = spelling.strip_prefix('R') {
         return Text::from(raw_text(raw));
     }
-    let mut r = Escapes::new(spelling, span, diags);
+    let mut r = Escapes::new(spelling, span, true, diags);
     let mut out = List::new();
     while let Some(c) = r.next() {
         match c {
@@ -270,7 +270,7 @@ pub fn string(spelling: &str, span: Span, diags: &mut Diags) -> Text {
                 let mut utf8 = [0; 4];
                 out.extend_from_slice(c.encode_utf8(&mut utf8).as_bytes());
             }
-            Unit::Byte(b) => out.push(b),
+            Unit::Number(n) => out.push(n as u8),
         }
     }
     if core::str::from_utf8(&out).is_err() {
@@ -295,14 +295,14 @@ fn raw_text(quoted: &str) -> &str {
 /// The value of a character literal.
 pub fn character(spelling: &str, span: Span, diags: &mut Diags) -> u32 {
     let before = diags.len();
-    let mut r = Escapes::new(spelling, span, diags);
+    let mut r = Escapes::new(spelling, span, false, diags);
     let first = r.next();
     let more = r.next().is_some();
     let failed = diags.len() > before;
     match first {
         Some(c) if !more || failed => match c {
             Unit::Char(c) => c as u32,
-            Unit::Byte(b) => b as u32,
+            Unit::Number(n) => n,
         },
         _ if failed => 0,
         _ => {
@@ -323,8 +323,8 @@ pub fn character(spelling: &str, span: Span, diags: &mut Diags) -> u32 {
 
 enum Unit {
     Char(char),
-    /// One byte of the result, written as a number.
-    Byte(u8),
+    /// A byte of a string, or the value of a character literal.
+    Number(u32),
 }
 
 /// Reads the characters between the quotes.
@@ -334,11 +334,13 @@ struct Escapes<'a, 'd> {
     span: Span,
     /// Offsets in the spelling are offsets in the source too, because nothing was removed.
     exact: bool,
+    /// A string has to be UTF-8 in the end. A character literal is a number, which can be anything.
+    in_string: bool,
     diags: &'d mut Diags,
 }
 
 impl<'a, 'd> Escapes<'a, 'd> {
-    fn new(spelling: &'a str, span: Span, diags: &'d mut Diags) -> Self {
+    fn new(spelling: &'a str, span: Span, in_string: bool, diags: &'d mut Diags) -> Self {
         let quote = spelling.chars().next().unwrap_or('"');
         let text = match spelling[1..].strip_suffix(quote) {
             // A quote after an odd number of backslashes does not close the literal.
@@ -352,6 +354,7 @@ impl<'a, 'd> Escapes<'a, 'd> {
             at: 1,
             span,
             exact: (span.end.0 - span.start.0) as usize == spelling.len(),
+            in_string,
             diags,
         }
     }
@@ -427,8 +430,8 @@ impl<'a, 'd> Escapes<'a, 'd> {
                 let Some(value) = value else {
                     return self.invalid(start);
                 };
-                if let Ok(b) = u8::try_from(value) {
-                    return Some(Unit::Byte(b));
+                if !self.in_string || value <= 0xFF {
+                    return Some(Unit::Number(value));
                 }
                 let d = self
                     .wrong(
@@ -467,6 +470,9 @@ impl<'a, 'd> Escapes<'a, 'd> {
         };
         if let Some(c) = char::from_u32(code_point) {
             return plain(c);
+        }
+        if !self.in_string {
+            return Some(Unit::Number(code_point));
         }
         let d = self
             .wrong(
