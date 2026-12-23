@@ -1508,8 +1508,11 @@ impl<'w> Fx<'w> {
                 };
                 let b = match of_type {
                     Some(n) => n,
-                    None => self.expr(base)?,
+                    None => self.undecided(base)?,
                 };
+                if let NodeKind::Unclear(set) = self.t.nodes[b].kind {
+                    return self.member_of_several(b, set, name, span);
+                }
                 match self.is_function(b) {
                     true => self.member_of_function(b, name, span),
                     false => self.member(b, name, via, span),

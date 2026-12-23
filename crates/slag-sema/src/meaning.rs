@@ -10,7 +10,7 @@ use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, Text, text};
-use slag_ir::{Sym, TermId};
+use slag_ir::{ListId, Sym, TermId};
 use slag_syntax::ExprId;
 
 /// What fits the place where a name is used.
@@ -123,6 +123,34 @@ impl Fx<'_> {
         let set = self.t.sets.push(range);
         Some(self.node(NodeKind::Unclear(set), TermId::OVERLOAD, span))
     }
+    /// `A::b` where `A` means several things. Often only one of them has a `b`, and then it is clear which one is meant.
+    pub(crate) fn member_of_several(
+        &mut self,
+        base: NodeId,
+        set: SetId,
+        name: Name,
+        span: Span,
+    ) -> Res<NodeId> {
+        let mut found = List::new();
+        for c in List::from(self.t.cands(set)) {
+            match self.use_of(&c) {
+                Use::Scope => self.named(c.sym, name, ListId::EMPTY, &mut found)?,
+                Use::Type if !self.has_own_params(c.sym)? => {
+                    let ty = self.type_ref(c, c.outer)?;
+                    found.extend(self.members(ty, None, name)?);
+                }
+                _ => {}
+            }
+        }
+        if found.is_empty() {
+            return self.narrow(base, Wanted::Any);
+        }
+        let needs_value = |c: &Cand| matches!(self.w.kind(c.sym), Kind::Field | Kind::Bits);
+        if !found.iter().all(needs_value) {
+            found = found.into_iter().filter(|c| !needs_value(c)).collect();
+        }
+        self.entity(found, span)
+    }
     /// An argument in `<...>`, where only the parameter says whether a type or a value is wanted.
     ///
     /// A name that can be neither, because it has several of both sorts, is reported before a parameter is looked at.
@@ -222,7 +250,7 @@ impl Fx<'_> {
     fn report_unclear(&mut self, cands: &[Cand], span: Span) -> Res<()> {
         let name = text!("{}", self.w.sym_name(cands[0].sym));
         let mut d = self.unclear_name(&name, cands.len(), span);
-        let (mut paths, mut is_every, mut is_call) = (Text::new(), true, true);
+        let (mut paths, mut is_every, mut is_call) = (List::<Text>::new(), true, true);
         for c in cands.iter().take(LISTED) {
             let path = self.w.path_of(c.sym);
             let around = self.w.syms[c.sym].parent;
@@ -237,21 +265,31 @@ impl Fx<'_> {
             is_call &= self.use_of(c) == Use::Function;
             let at = self.w.syms[c.sym].span;
             d = d.note_code(40011, at, text!("candidate: {what}"));
-            if matches!(self.w.kind(around), Kind::Namespace | Kind::Enum)
-                && !self.w.syms[around].name.is_none()
-            {
-                let or = if paths.is_empty() { "" } else { " or " };
-                paths.push_str(&text!("{or}'{path}'"));
-            } else {
-                is_every = false;
+            let is_inside = matches!(self.w.kind(around), Kind::Namespace | Kind::Enum)
+                && !self.w.syms[around].name.is_none();
+            // Two modules can have an enum with the same name, and then its name does not say which one is meant.
+            is_every &= is_inside && !paths.contains(&path);
+            if is_inside {
+                paths.push(path);
             }
+        }
+        if (1..paths.len()).any(|i| paths[..i].contains(&paths[i])) {
+            paths.clear();
+        }
+        let mut listed = Text::new();
+        for (i, path) in paths.iter().enumerate() {
+            listed.push_str(if i > 0 { " or '" } else { "'" });
+            listed.push_str(path);
+            listed.push('\'');
         }
         self.report(d.help(match (is_every, paths.is_empty()) {
             _ if is_call => {
                 text!("only arguments choose one of the functions, as in '{name}(...)'")
             }
-            (true, _) => text!("write {paths} to say which one is meant"),
-            (_, false) => text!("write {paths} if that one is meant, or give them different names"),
+            (true, _) => text!("write {listed} to say which one is meant"),
+            (_, false) => {
+                text!("write {listed} if that one is meant, or give them different names")
+            }
             (_, true) => Text::from("give them different names"),
         }));
         Ok(())

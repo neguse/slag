@@ -24,6 +24,9 @@ let Mode = Mode.Fast;
 struct scale { int q; }
 namespace near
 {
+    enum class Part { First, Second }
+    struct Box { static const int A = 1; static int get() { return 10; } static int both(int x) { return 11; } }
+    namespace deep { static const int S = 21; }
     [Differentiable]
     float scale(float x) { return x * x; }
     interface shape { float area(); }
@@ -31,6 +34,10 @@ namespace near
 }
 namespace far
 {
+    // Only what stands behind these names says which of the two is meant.
+    enum class Part { Third = 7 }
+    struct Box { static const int B = 2; static int get2() { return 20; } static int both(float x) { return 22; } }
+    namespace deep { static const int T = 22; }
     static const int shape = 11;
     static const float3 size = { 1, 2, 3 };
     float scale(float2 x) { return x.x + x.y; }
@@ -67,4 +74,7 @@ void main()
     printf("%f\n", measure(square));
     float3 sizes = size;
     printf("%f %f %f\n", sizes.x, sizes.y, sizes.z);
+    printf("%d %d %d %d\n", int(Part::Second), int(Part.Third), Box::A, Box.B);
+    printf("%d %d %d %d\n", Box::get(), Box.get2(), Box::both(1), Box::both(1.5f));
+    printf("%d %d\n", deep::S, deep::T);
 }
