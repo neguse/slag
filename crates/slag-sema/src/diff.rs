@@ -18,6 +18,10 @@ pub enum Derived {
     Forward,
     /// `bwd_diff(f)`: computes the derivatives of the inputs from that of the result.
     Backward,
+    /// The first half of `bwd_diff(f)`: computes the result and keeps what the second half needs.
+    Apply,
+    /// The second half of `bwd_diff(f)`.
+    Propagate,
 }
 
 /// How a parameter or result takes part in a derivative.
@@ -118,6 +122,32 @@ impl World {
 
     // Types.
 
+    /// The type that holds values of these types between the two halves of a reverse derivative.
+    pub fn context_type(&mut self, types: &[TermId]) -> TermId {
+        let items = self.terms.add_list(types);
+        let pack = self.terms.add(Term::Pack(items));
+        let context = self.library_type("context", |k| k.context);
+        self.terms.reference(context, &[pack])
+    }
+    /// Whether values of a type can only be used, not kept: textures, buffers and the like.
+    pub fn is_opaque(&self, ty: TermId) -> bool {
+        let Some(m) = self.head_read(ty).and_then(|(s, _)| self.magic.get(&s)) else {
+            return false;
+        };
+        let word = self.name(*m).split(' ').next().unwrap_or("");
+        matches!(
+            word,
+            "cbuffer"
+                | "tbuffer"
+                | "block"
+                | "structured"
+                | "bytes"
+                | "sampler"
+                | "accel"
+                | "ray_query"
+                | "texture"
+        )
+    }
     fn interface(&mut self, s: Sym) -> TermId {
         self.terms.reference(s, &[])
     }

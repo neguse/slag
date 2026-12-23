@@ -58,6 +58,9 @@ struct DifferentialPtrPair<T : IDifferentiablePtrType> : IDifferentiablePtrType
     property T.Differential d { [__op("field.1")] get; }
 }
 
+/// What the first half of a reverse derivative keeps for the second. Only the compiler makes values of this type.
+[__magic("context")] struct __Context<each T> {}
+
 [Differentiable] [__op("make")]
 DifferentialPair<T> diffPair<T : IDifferentiable>(T primal, T.Differential diff);
 

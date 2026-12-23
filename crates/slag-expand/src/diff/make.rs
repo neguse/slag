@@ -114,6 +114,22 @@ impl<'a> Make<'a> {
     pub fn int(&mut self, n: i64) -> Val {
         Val::constant(self.w.terms.int(n))
     }
+    /// The derivative of something constant: what `dzero` of the type gives.
+    pub fn zero_value(&mut self, ty: TermId) -> Res<Val> {
+        let dzero = self.w.attrs.dzero;
+        let own = match self.requirement(ty, dzero)? {
+            Some(f) => {
+                let sym = slag_lower::callee_of(self.w, f);
+                // Those of the library and those that the checker made give zero in every part.
+                (!self.w.is_made(sym) && !self.w.is_library(sym)).then_some(f)
+            }
+            None => None,
+        };
+        Ok(match own {
+            Some(f) => self.b.val(Op::Call, f.0, &[], ty),
+            None => self.zero(ty),
+        })
+    }
     pub fn bool(&mut self, b: bool) -> Val {
         Val::constant(self.w.terms.bool(b))
     }

@@ -452,7 +452,7 @@ impl Expansion {
                 out.push(Field::new(w.names.add("error"), error));
                 return Ok(out);
             }
-            "tuple" => {
+            "tuple" | "context" => {
                 let items = match w.terms.list(args).first().map(|&t| w.terms.get(t)) {
                     Some(Term::Pack(items)) => List::from(w.terms.list(items)),
                     _ => List::new(),

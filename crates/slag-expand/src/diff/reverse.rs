@@ -1,0 +1,971 @@
+//! Reverse mode: a function is split into two.
+//!
+//! `apply` does what the function does and keeps the values that the way back needs, in a struct called the context.
+//! `propagate` takes the context and goes through the function backwards.
+//! It gets the derivatives of the outputs and adds to those of the inputs.
+//!
+//! The way back is written first, because only then it is known which values it needs.
+//! Whatever is cheap to compute again is not kept.
+//! A value inside of loops is kept once for each repetition, in an array for each loop.
+
+use super::activity::{Activity, CallInfo};
+use super::make::{FieldDual, Make};
+use super::rules::{self, Values};
+use super::straight::{Places, straighten};
+use super::walk::Old;
+use super::{Env, Shape, Split};
+use slag_base::{List, Map, Shared, Table, text};
+use slag_ir::*;
+use slag_lower::{GenericFunc, GenericParam};
+use slag_sema::{Derived, Res};
+
+/// How many instructions are computed again instead of keeping their result.
+const CHEAP: u32 = 4;
+
+/// Something that the context holds.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum What {
+    Value(ValueId),
+    /// How often a loop has run.
+    Count(InstId),
+    /// The context of a function that is called.
+    Call(InstId),
+}
+
+#[derive(Clone, Debug)]
+struct Slot {
+    /// The type of all values, an array for each loop around it.
+    whole: TermId,
+    loops: List<InstId>,
+}
+
+/// Where the derivative of a value is summed up on the way back.
+#[derive(Clone, Copy, Debug)]
+enum Sum {
+    None,
+    /// All uses are in the region that makes the value, so no memory is needed.
+    Value(Val),
+    Memory(Val),
+}
+
+struct Reverse<'a, 'b> {
+    m: Make<'a>,
+    body: &'b Body<Generic>,
+    defs: Table<ValueId, Option<InstId>>,
+    places: Places,
+    activity: Activity,
+    /// Values with uses in regions inside of the one that makes them.
+    spread: Table<ValueId, bool>,
+    sums: Table<ValueId, Sum>,
+    /// The address of the derivative for each variable and parameter that is an address.
+    shadows: Table<ValueId, Option<Val>>,
+    context: Val,
+    slots: List<Slot>,
+    slot_of: Map<What, u32>,
+    /// The repetition that is being undone, for each loop that is open.
+    counters: List<(InstId, Val)>,
+    /// Values that have been read from the context or computed again, with the region in which that happened.
+    ready: Map<ValueId, (Val, u32)>,
+    open: List<u32>,
+    regions: u32,
+    failed: bool,
+}
+
+/// Makes both halves. `None` when that is not possible, which has been reported.
+pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
+    let Some(src) = env.closed(func)? else {
+        return Ok(None);
+    };
+    let shape = env.shape(func)?;
+    let Some(f) = straighten(env, &src)? else {
+        return Ok(None);
+    };
+    let mut params = List::from([GenericParam {
+        name: env.w.names.add("context"),
+        pass: Pass::ConstRef,
+        ty: TermId::ERROR,
+    }]);
+    let mut types = List::from([TermId::ERROR]);
+    for (p, s) in f.params.iter().zip(&shape.params) {
+        let Some(d) = s.dual else {
+            continue;
+        };
+        params.push(GenericParam {
+            name: p.name,
+            pass: Pass::InOut,
+            ty: d.ty,
+        });
+        types.push(env.w.terms.add(Term::Mode {
+            pass: Pass::Ref,
+            ty: d.ty,
+        }));
+        if d.is_pointer {
+            env.unsupported("the reverse derivative of a function with a pointer to derivatives");
+            return Ok(None);
+        }
+    }
+    if let Some(d) = shape.result.dual {
+        params.push(GenericParam {
+            name: env.w.attrs.result_gradient,
+            pass: Pass::In,
+            ty: d.ty,
+        });
+        types.push(d.ty);
+    }
+    let mut m = Make::new(env.again(), &types);
+    m.b.loc = f.span.start;
+    let activity = Activity::new(&mut m, &f.body, &shape)?;
+    let places = Places::new(&f.body);
+    let n = f.body.values.len();
+    let context = m.b.param(0);
+    let mut r = Reverse {
+        m,
+        body: &f.body,
+        defs: f.body.definitions(),
+        spread: spread(&f.body, &places),
+        places,
+        activity,
+        sums: filled(n, Sum::None),
+        shadows: filled(n, None),
+        context,
+        slots: List::new(),
+        slot_of: Map::new(),
+        counters: List::new(),
+        ready: Map::new(),
+        open: List::new(),
+        regions: 0,
+        failed: false,
+    };
+    r.whole(&shape)?;
+    if r.failed {
+        return Ok(None);
+    }
+    let Reverse {
+        m,
+        activity,
+        slots,
+        slot_of,
+        places,
+        ..
+    } = r;
+    let mut back = m.b.finish();
+    let whole: List<TermId> = slots.iter().map(|s| s.whole).collect();
+    let context = env.w.context_type(&whole);
+    let at = env.w.terms.add(Term::Mode {
+        pass: Pass::Ref,
+        ty: context,
+    });
+    let first = back.params().at(0);
+    back.values[first] = at;
+    params[0].ty = context;
+    let propagate = GenericFunc {
+        params,
+        result: TermId::VOID,
+        body: back,
+        span: f.span,
+    };
+    let apply = Apply {
+        activity: &activity,
+        slots: &slots,
+        slot_of: &slot_of,
+        places: &places,
+        context,
+    }
+    .write(env, &f)?;
+    Ok(Some(Split {
+        context,
+        apply: Shared::new(apply),
+        propagate: Shared::new(propagate),
+    }))
+}
+fn filled<T: Clone>(n: usize, value: T) -> Table<ValueId, T> {
+    let mut t = Table::new();
+    t.resize(n, value);
+    t
+}
+fn spread(body: &Body<Generic>, places: &Places) -> Table<ValueId, bool> {
+    let mut out = filled(body.values.len(), false);
+    for (_, &id) in body.order.iter() {
+        for v in body.args(id).iter().filter_map(|a| a.as_value()) {
+            out[v] |= places.values[v] != places.insts[id];
+        }
+    }
+    out
+}
+
+/// An instruction whose operands are asked for on the way back.
+struct At<'x, 'a, 'b> {
+    r: &'x mut Reverse<'a, 'b>,
+    id: InstId,
+}
+impl<'a> Values<'a> for At<'_, 'a, '_> {
+    fn make(&mut self) -> &mut Make<'a> {
+        &mut self.r.m
+    }
+    fn arg(&mut self, i: usize) -> Res<Val> {
+        let v = self.r.body.args(self.id)[i];
+        self.r.value(v)
+    }
+    fn result(&mut self) -> Res<Val> {
+        let v = self.r.body.insts[self.id].results.at(0);
+        self.r.value(Val::value(v))
+    }
+}
+
+impl Reverse<'_, '_> {
+    fn whole(&mut self, shape: &Shape) -> Res<()> {
+        let mut n = 1;
+        for (v, p) in self.body.params().iter().zip(&shape.params) {
+            if p.dual.is_none() {
+                continue;
+            }
+            let a = self.m.b.param(n);
+            n += 1;
+            if let Some(&name) = self.body.names.get(&v) {
+                let name = text!("d_{}", self.m.w.name(name));
+                let name = self.m.w.names.add(&name);
+                self.m.b.name(a, name);
+            }
+            if p.pass == Pass::In {
+                self.sums[v] = Sum::Memory(a);
+            } else {
+                self.shadows[v] = Some(a);
+            }
+        }
+        let root = self.body.root;
+        self.enter();
+        self.prepare(root)?;
+        if let Some(end) = self.body.terminator(root)
+            && let Some(&v) = self.body.args(end).first()
+            && shape.result.dual.is_some()
+        {
+            let d = self.m.b.param(n);
+            self.give(v, d)?;
+        }
+        self.region(root)?;
+        self.leave();
+        self.m.b.emit(Op::Return, 0, &[], &[]);
+        Ok(())
+    }
+
+    // Regions of the way back.
+
+    fn enter(&mut self) {
+        self.open.push(self.regions);
+        self.regions += 1;
+    }
+    fn leave(&mut self) {
+        self.open.pop();
+    }
+    /// Makes the variables for the derivatives of what a region makes.
+    fn prepare(&mut self, region: RegionId) -> Res<()> {
+        for &id in self.body.insts_of(region) {
+            let i = self.body.insts[id];
+            for v in i.results.iter() {
+                if !self.activity.values[v] {
+                    continue;
+                }
+                let ty = self.body.values[v];
+                if i.op != Op::Var && (!self.spread[v] || self.m.is_address(ty)) {
+                    continue;
+                }
+                let ty = self.m.pointee(ty);
+                let Some(d) = self.m.differential(ty)? else {
+                    continue;
+                };
+                let a = self.m.var(d);
+                let zero = self.m.zero_value(d)?;
+                self.m.store(a, zero);
+                if let Some(&name) = self.body.names.get(&v) {
+                    let name = text!("d_{}", self.m.w.name(name));
+                    let name = self.m.w.names.add(&name);
+                    self.m.b.name(a, name);
+                }
+                if i.op == Op::Var {
+                    self.shadows[v] = Some(a);
+                } else {
+                    self.sums[v] = Sum::Memory(a);
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Goes through the instructions of a region from the last to the first.
+    fn region(&mut self, region: RegionId) -> Res<()> {
+        for &id in self.body.insts_of(region).iter().rev() {
+            self.m.w.meter.work(1);
+            self.m.b.loc = self.body.insts[id].loc;
+            self.inst(id)?;
+        }
+        Ok(())
+    }
+
+    // Derivatives.
+
+    /// Adds to the derivative of a value.
+    fn give(&mut self, v: Val, d: Val) -> Res<()> {
+        let Some(v) = v.as_value().filter(|&v| self.activity.values[v]) else {
+            return Ok(());
+        };
+        match self.sums[v] {
+            Sum::Memory(a) => self.add_to(a, d),
+            Sum::Value(old) => {
+                let ty = self.m.ty(old)?;
+                self.sums[v] = Sum::Value(self.m.sum(old, d, ty)?);
+                Ok(())
+            }
+            Sum::None => {
+                self.sums[v] = Sum::Value(d);
+                Ok(())
+            }
+        }
+    }
+    fn add_to(&mut self, a: Val, d: Val) -> Res<()> {
+        let old = self.m.load(a)?;
+        let ty = self.m.ty(old)?;
+        let new = self.m.sum(old, d, ty)?;
+        self.m.store(a, new);
+        Ok(())
+    }
+    /// The derivative of a value once all its uses have been seen. `None` is zero.
+    fn take(&mut self, v: ValueId) -> Res<Option<Val>> {
+        if !self.activity.values[v] {
+            return Ok(None);
+        }
+        match self.sums[v] {
+            Sum::None => Ok(None),
+            Sum::Value(d) => Ok(Some(d)),
+            Sum::Memory(a) => self.m.load(a).map(Some),
+        }
+    }
+    /// The address of the derivative of what an address points to.
+    fn shadow(&mut self, a: Val) -> Res<Option<Val>> {
+        let Some(v) = a.as_value() else {
+            return Ok(None);
+        };
+        if let Some(s) = self.shadows[v] {
+            return Ok(Some(s));
+        }
+        let Some(id) = self.defs[v] else {
+            return Ok(None);
+        };
+        let i = self.body.insts[id];
+        if !matches!(i.op, Op::FieldPtr | Op::ElemPtr) {
+            return Ok(None);
+        }
+        let base = self.body.args(id)[0];
+        let Some(s) = self.shadow(base)? else {
+            return Ok(None);
+        };
+        let Some(ty) = self.m.differential(self.body.values[v])? else {
+            return Ok(None);
+        };
+        if i.op == Op::ElemPtr {
+            let at = self.value(self.body.args(id)[1])?;
+            return Ok(Some(self.m.op(Op::ElemPtr, &[s, at], ty)));
+        }
+        let from = match base.as_value() {
+            Some(b) => self.m.pointee(self.body.values[b]),
+            None => return Ok(None),
+        };
+        Ok(match self.m.field_dual(from, i.data)? {
+            FieldDual::Field(at) => Some(self.m.b.val(Op::FieldPtr, at, &[s], ty)),
+            _ => None,
+        })
+    }
+
+    // Values of the way there.
+
+    /// A value of the original function at the point that the way back has reached.
+    fn value(&mut self, v: Val) -> Res<Val> {
+        let Some(v) = v.as_value() else {
+            return Ok(v);
+        };
+        if let Some(&(new, region)) = self.ready.get(&v)
+            && self.open.contains(&region)
+        {
+            return Ok(new);
+        }
+        let ty = self.body.values[v];
+        let limit = if self.m.w.is_opaque(ty) { 64 } else { CHEAP };
+        let new = match self.defs[v] {
+            Some(id) if self.cost(Val::value(v), limit).is_some() => {
+                let i = self.body.insts[id];
+                let mut args = List::new();
+                for &a in self.body.args(id) {
+                    args.push(self.value(a)?);
+                }
+                self.m.b.val(i.op, i.data, &args, ty)
+            }
+            _ => {
+                let loops = self.places.loops[self.places.values[v]].clone();
+                let a = self.slot(What::Value(v), ty, loops)?;
+                self.m.load(a)?
+            }
+        };
+        let here = self.open.last().copied().unwrap_or(0);
+        self.ready.insert(v, (new, here));
+        Ok(new)
+    }
+    /// How many instructions it takes to compute a value again. `None` when that is not possible or takes more than `limit`.
+    fn cost(&self, v: Val, limit: u32) -> Option<u32> {
+        let Some(v) = v.as_value() else {
+            return Some(0);
+        };
+        let id = self.defs[v];
+        let is_kept = self.slot_of.contains_key(&What::Value(v));
+        let is_ready = self
+            .ready
+            .get(&v)
+            .is_some_and(|(_, r)| self.open.contains(r));
+        if is_kept || is_ready {
+            return Some(0);
+        }
+        let id = id?;
+        let i = &self.body.insts[id];
+        let is_fixed = match i.op {
+            // What the host has set does not change while a shader runs.
+            Op::Load => {
+                let a = self.body.args(id)[0];
+                self.m.w.is_opaque(self.body.values[v]) && a.is_const()
+            }
+            op => {
+                op.effect() == Effect::Pure
+                    && !op.gives_address()
+                    && i.results.len() == 1
+                    && !is_costly(op)
+            }
+        };
+        if !is_fixed || limit == 0 {
+            return None;
+        }
+        let mut sum = 1;
+        for &a in self.body.args(id) {
+            sum += self.cost(a, limit - 1)?;
+        }
+        (sum <= limit).then_some(sum)
+    }
+    /// The address in the context for something that is made inside of these loops.
+    fn slot(&mut self, what: What, ty: TermId, loops: List<InstId>) -> Res<Val> {
+        let n = match self.slot_of.get(&what) {
+            Some(&n) => n,
+            None => {
+                let mut whole = ty;
+                for &l in loops.iter().rev() {
+                    let n = self.bound(l);
+                    whole = self.m.w.array(whole, n);
+                }
+                let n = self.slots.len() as u32;
+                self.slots.push(Slot {
+                    whole,
+                    loops: loops.clone(),
+                });
+                self.slot_of.insert(what, n);
+                n
+            }
+        };
+        let counters: List<Val> = loops
+            .iter()
+            .filter_map(|&l| counter(&self.counters, l))
+            .collect();
+        let slot = self.slots[n as usize].clone();
+        Ok(self.m.slot_address(self.context, n, &slot, &counters))
+    }
+    /// The most repetitions of a loop.
+    fn bound(&mut self, l: InstId) -> TermId {
+        let n = TermId(self.body.insts[l].data);
+        if n.0 != 0 && self.m.w.terms.as_int(n).is_some() {
+            return n;
+        }
+        if !self.failed {
+            let at = slag_base::Span::at(self.body.insts[l].loc, 1);
+            self.m.w.diags.push(
+                slag_base::Diag::error(
+                    30510,
+                    at,
+                    "the reverse derivative has to know how often this loop runs at most",
+                )
+                .help("write '[MaxIters(n)]' in front of the loop"),
+            );
+        }
+        self.failed = true;
+        self.m.w.terms.int(1)
+    }
+
+    // Instructions.
+
+    fn inst(&mut self, id: InstId) -> Res<()> {
+        let i = self.body.insts[id];
+        let args = List::from(self.body.args(id));
+        match i.op {
+            Op::If => self.branch(id)?,
+            Op::Loop => self.repeat(id)?,
+            Op::Load => {
+                if let Some(d) = self.take(i.results.at(0))?
+                    && let Some(s) = self.shadow(args[0])?
+                {
+                    self.add_to(s, d)?;
+                }
+            }
+            Op::Store => {
+                if !self.activity.is_active_place(args[0]) {
+                    return Ok(());
+                }
+                let Some(s) = self.shadow(args[0])? else {
+                    return Ok(());
+                };
+                let d = self.m.load(s)?;
+                self.clear(s)?;
+                self.give(args[1], d)?;
+            }
+            Op::StoreSwizzle => {
+                if !self.activity.is_active_place(args[0]) {
+                    return Ok(());
+                }
+                let Some(s) = self.shadow(args[0])? else {
+                    return Ok(());
+                };
+                let ty = match args[1].as_value() {
+                    Some(v) => self.body.values[v],
+                    None => self.m.ty(args[1])?,
+                };
+                let all = self.m.load(s)?;
+                let d = self.m.b.val(Op::Swizzle, i.data, &[all], ty);
+                let zero = self.m.zero(ty);
+                self.m.b.emit(Op::StoreSwizzle, i.data, &[s, zero], &[]);
+                self.give(args[1], d)?;
+            }
+            Op::Call => self.call(id)?,
+            op if rules::has_rule(op) && i.results.len() == 1 => {
+                let r = i.results.at(0);
+                let Some(d) = self.take(r)? else {
+                    return Ok(());
+                };
+                if matches!(op, Op::Ddx | Op::Ddy) {
+                    self.failed = true;
+                    self.m
+                        .env()
+                        .unsupported("the reverse derivative of a difference between pixels");
+                    return Ok(());
+                }
+                let mut types = List::new();
+                for &a in &args {
+                    types.push(match a.as_value() {
+                        Some(v) => self.body.values[v],
+                        None => self.m.ty(a)?,
+                    });
+                }
+                let wanted: List<bool> = args.iter().map(|&a| self.activity.is_active(a)).collect();
+                let ty = self.body.values[r];
+                let mut at = At { r: self, id };
+                for (n, d) in rules::backward(&mut at, &i, ty, &types, &wanted, d)? {
+                    self.give(args[n], d)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    /// Sets the derivative behind an address to zero.
+    fn clear(&mut self, s: Val) -> Res<()> {
+        let ty = self.m.ty(s)?;
+        let ty = self.m.pointee(ty);
+        let zero = self.m.zero_value(ty)?;
+        self.m.store(s, zero);
+        Ok(())
+    }
+    fn branch(&mut self, id: InstId) -> Res<()> {
+        if !self.activity.is_involved(self.body, id) {
+            return Ok(());
+        }
+        let i = self.body.insts[id];
+        let mut ds = List::new();
+        for r in i.results.iter() {
+            ds.push(self.take(r)?);
+        }
+        let cond = self.value(self.body.args(id)[0])?;
+        let new = self.m.b.begin(Op::If, 0, &[cond], 2, &[]);
+        for (n, r) in i.regions.iter().enumerate() {
+            self.m.b.open(new, n, &[]);
+            self.enter();
+            self.prepare(r)?;
+            if let Some(end) = self.body.terminator(r) {
+                for (&a, d) in self.body.args(end).iter().zip(&ds) {
+                    if let Some(d) = *d {
+                        self.give(a, d)?;
+                    }
+                }
+            }
+            self.region(r)?;
+            self.leave();
+            self.m.b.jump(Op::Break, new, &[]);
+            self.m.b.close();
+        }
+        Ok(())
+    }
+    fn repeat(&mut self, id: InstId) -> Res<()> {
+        if !self.activity.is_involved(self.body, id) {
+            return Ok(());
+        }
+        let i = self.body.insts[id];
+        let int = TermId::scalar(Scalar::I32);
+        let times = self.bound(id);
+        let loops = self.places.loops[self.places.insts[id]].clone();
+        let a = self.slot(What::Count(id), int, loops)?;
+        let n = self.m.load(a)?;
+        let left = self.m.var(int);
+        self.m.store(left, n);
+        let new = self.m.b.begin(Op::Loop, times.0, &[], 2, &[]);
+        self.m.b.set_flags(new, i.flags);
+        self.m.b.open(new, 0, &[]);
+        let n = self.m.load(left)?;
+        let zero = self.m.int(0);
+        let more = self.m.op(Op::Gt, &[n, zero], TermId::BOOL);
+        let test = self.m.b.begin(Op::If, 0, &[more], 2, &[]);
+        for (side, to) in [(0, test), (1, new)] {
+            self.m.b.open(test, side, &[]);
+            self.m.b.jump(Op::Break, to, &[]);
+            self.m.b.close();
+        }
+        let n = self.m.load(left)?;
+        let one = self.m.int(1);
+        let n = self.m.sub(n, one, int);
+        self.m.store(left, n);
+        self.enter();
+        self.counters.push((id, n));
+        let r = i.regions.at(0);
+        self.prepare(r)?;
+        self.region(r)?;
+        self.counters.pop();
+        self.leave();
+        self.m.b.jump(Op::Continue, new, &[]);
+        self.m.b.close();
+        self.m.b.open(new, 1, &[]);
+        self.m.b.jump(Op::Next, new, &[]);
+        self.m.b.close();
+        Ok(())
+    }
+    fn call(&mut self, id: InstId) -> Res<()> {
+        let i = self.body.insts[id];
+        let args = List::from(self.body.args(id));
+        let info = self.activity.calls[&id].clone();
+        if info.is_constant || !self.activity.is_involved(self.body, id) {
+            // What the function has written over does not matter any more.
+            for (p, &a) in info.shape.params.iter().zip(&args) {
+                if matches!(p.pass, Pass::Out | Pass::InOut)
+                    && let Some(s) = self.shadow(a)?
+                {
+                    self.clear(s)?;
+                }
+            }
+            return Ok(());
+        }
+        let Some(split) = self.m.env().split(info.func)? else {
+            self.failed = true;
+            return Ok(());
+        };
+        let loops = self.places.loops[self.places.insts[id]].clone();
+        let mut given = List::new();
+        // The variables that collect the derivatives of values.
+        let mut back = List::new();
+        for (p, &a) in info.shape.params.iter().zip(&args) {
+            let Some(d) = p.dual else {
+                continue;
+            };
+            let shadow = match p.pass {
+                Pass::In => None,
+                _ => self.shadow(a)?,
+            };
+            if let Some(s) = shadow {
+                given.push(s);
+                continue;
+            }
+            let v = self.m.var(d.ty);
+            let zero = self.m.zero_value(d.ty)?;
+            self.m.store(v, zero);
+            given.push(v);
+            if p.pass == Pass::In {
+                back.push((a, v));
+            }
+        }
+        if let Some(d) = info.shape.result.dual {
+            let sum = match i.results.first() {
+                Some(r) => self.take(r)?,
+                None => None,
+            };
+            given.push(match sum {
+                Some(d) => d,
+                None => self.m.zero_value(d.ty)?,
+            });
+        }
+        let context = self.slot(What::Call(id), split.context, loops)?;
+        let mut all = List::from([context]);
+        all.extend(given);
+        let f = self.m.w.derive(Derived::Propagate, info.func)?;
+        self.m.b.emit(Op::Call, f.0, &all, &[]);
+        for (a, v) in back {
+            if self.activity.is_active(a) {
+                let d = self.m.load(v)?;
+                self.give(a, d)?;
+            }
+        }
+        for (p, &a) in info.shape.params.iter().zip(&args) {
+            if p.pass == Pass::Out
+                && let Some(s) = self.shadow(a)?
+            {
+                self.clear(s)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Instructions that are not computed twice.
+fn is_costly(op: Op) -> bool {
+    matches!(
+        op,
+        Op::MatMul
+            | Op::Inverse
+            | Op::Determinant
+            | Op::Pow
+            | Op::Exp
+            | Op::Exp2
+            | Op::Exp10
+            | Op::Log
+            | Op::Log2
+            | Op::Log10
+            | Op::Sin
+            | Op::Cos
+            | Op::Tan
+            | Op::Asin
+            | Op::Acos
+            | Op::Atan
+            | Op::Atan2
+            | Op::Sinh
+            | Op::Cosh
+            | Op::Tanh
+            | Op::Asinh
+            | Op::Acosh
+            | Op::Atanh
+    )
+}
+
+impl Make<'_> {
+    fn slot_address(&mut self, context: Val, n: u32, slot: &Slot, counters: &[Val]) -> Val {
+        let mut ty = slot.whole;
+        let mut a = self.field_ptr(context, n, ty);
+        for &c in counters {
+            ty = self.w.as_array(ty).map_or(TermId::ERROR, |(e, _)| e);
+            let at = self.address_type(ty);
+            a = self.op(Op::ElemPtr, &[a, c], at);
+        }
+        a
+    }
+}
+
+/// Writes the function that keeps what the way back needs.
+struct Apply<'x> {
+    activity: &'x Activity,
+    slots: &'x [Slot],
+    slot_of: &'x Map<What, u32>,
+    places: &'x Places,
+    context: TermId,
+}
+
+struct Applying<'a, 'b, 'x> {
+    m: Make<'a>,
+    old: Old<'b>,
+    plan: &'x Apply<'x>,
+    context: Val,
+    /// The variable that counts the repetitions of each loop that is open.
+    counters: List<(InstId, Val)>,
+}
+
+impl Apply<'_> {
+    fn write(&self, env: &mut Env<'_>, f: &GenericFunc) -> Res<GenericFunc> {
+        let mut types: List<TermId> = f.body.params().iter().map(|v| f.body.values[v]).collect();
+        types.push(env.w.terms.add(Term::Mode {
+            pass: Pass::Ref,
+            ty: self.context,
+        }));
+        let mut params = f.params.clone();
+        params.push(GenericParam {
+            name: env.w.names.add("context"),
+            pass: Pass::Out,
+            ty: self.context,
+        });
+        let mut m = Make::new(env.again(), &types);
+        m.b.loc = f.span.start;
+        let context = m.b.param(types.len() - 1);
+        let mut a = Applying {
+            m,
+            old: Old::new(&f.body),
+            plan: self,
+            context,
+            counters: List::new(),
+        };
+        for (i, v) in f.body.params().iter().enumerate() {
+            let new = a.m.b.param(i);
+            a.old.map(&mut a.m, v, new);
+            a.keep(What::Value(v), new)?;
+        }
+        a.region(f.body.root)?;
+        Ok(GenericFunc {
+            params,
+            result: f.result,
+            body: a.m.b.finish(),
+            span: f.span,
+        })
+    }
+}
+
+impl Applying<'_, '_, '_> {
+    /// The address for something in the context, if the way back asks for it.
+    fn slot(&mut self, what: What) -> Res<Option<Val>> {
+        let Some(&n) = self.plan.slot_of.get(&what) else {
+            return Ok(None);
+        };
+        let slot = &self.plan.slots[n as usize];
+        let mut counters = List::new();
+        for &l in &slot.loops {
+            if let Some(c) = counter(&self.counters, l) {
+                counters.push(self.m.load(c)?);
+            }
+        }
+        Ok(Some(self.m.slot_address(self.context, n, slot, &counters)))
+    }
+    fn keep(&mut self, what: What, v: Val) -> Res<()> {
+        if let Some(a) = self.slot(what)? {
+            self.m.store(a, v);
+        }
+        Ok(())
+    }
+    fn region(&mut self, r: RegionId) -> Res<()> {
+        for &id in self.old.body.insts_of(r) {
+            self.inst(id)?;
+        }
+        Ok(())
+    }
+    fn inst(&mut self, id: InstId) -> Res<()> {
+        self.m.w.meter.work(1);
+        let i = self.old.body.insts[id];
+        self.m.b.loc = i.loc;
+        match i.op {
+            Op::Loop => return self.repeat(id),
+            Op::If => {
+                let new = self.old.begin(&mut self.m, id, &[]);
+                for (n, r) in i.regions.iter().enumerate() {
+                    self.m.b.open(new, n, &[]);
+                    self.region(r)?;
+                    self.m.b.close();
+                }
+                self.old.map_results(&mut self.m, id, new);
+            }
+            Op::Break | Op::Continue | Op::Next => {
+                let args = self.old.args(id);
+                let to = self.old.target(i.data);
+                self.m.b.jump(i.op, to, &args);
+            }
+            Op::Call => {
+                let Some(context) = self.slot(What::Call(id))? else {
+                    self.old.copy(&mut self.m, id);
+                    return self.keep_results(id);
+                };
+                let CallInfo { func, .. } = self.plan.activity.calls[&id];
+                let f = self.m.w.derive(Derived::Apply, func)?;
+                let mut args = self.old.args(id);
+                args.push(context);
+                let types = self.old.result_types(id);
+                let new = self.m.b.emit(Op::Call, f.0, &args, &types);
+                self.old.map_results(&mut self.m, id, new);
+            }
+            _ => _ = self.old.copy(&mut self.m, id),
+        }
+        self.keep_results(id)
+    }
+    fn keep_results(&mut self, id: InstId) -> Res<()> {
+        // What the start of a loop computes before the test is not made in every repetition, so it is kept behind the test.
+        if self.is_before_test(id) {
+            return Ok(());
+        }
+        for r in self.old.body.insts[id].results.iter() {
+            let v = self.old.val(Val::value(r));
+            self.keep(What::Value(r), v)?;
+        }
+        Ok(())
+    }
+    fn is_before_test(&self, id: InstId) -> bool {
+        let body = self.old.body;
+        let region = self.plan.places.insts[id];
+        let Some(&l) = self.plan.places.loops[region].last() else {
+            return false;
+        };
+        if body.insts[l].regions.at(0) != region {
+            return false;
+        }
+        let all = body.insts_of(region);
+        let test = test_place(body, l);
+        all.iter().take(test).any(|&i| i == id)
+    }
+    fn repeat(&mut self, id: InstId) -> Res<()> {
+        let body = self.old.body;
+        let i = body.insts[id];
+        let int = TermId::scalar(Scalar::I32);
+        let is_counted = self.plan.slot_of.contains_key(&What::Count(id));
+        if is_counted {
+            let n = self.m.var(int);
+            let zero = self.m.int(0);
+            self.m.store(n, zero);
+            self.counters.push((id, n));
+        }
+        let new = self.old.begin(&mut self.m, id, &[]);
+        self.m.b.open(new, 0, &[]);
+        let all = body.insts_of(i.regions.at(0));
+        let test = test_place(body, id);
+        for (n, &inner) in all.iter().enumerate() {
+            if body.insts[inner].op == Op::Continue
+                && let Some(c) = counter(&self.counters, id)
+            {
+                let old = self.m.load(c)?;
+                let one = self.m.int(1);
+                let next = self.m.add(old, one, int);
+                self.m.store(c, next);
+            }
+            self.inst(inner)?;
+            if n == test {
+                for &early in &all[..test] {
+                    for r in body.insts[early].results.iter() {
+                        let v = self.old.val(Val::value(r));
+                        self.keep(What::Value(r), v)?;
+                    }
+                }
+            }
+        }
+        self.m.b.close();
+        self.m.b.open(new, 1, &[]);
+        self.region(i.regions.at(1))?;
+        self.m.b.close();
+        if is_counted && let Some((_, c)) = self.counters.pop() {
+            let n = self.m.load(c)?;
+            self.keep(What::Count(id), n)?;
+        }
+        Ok(())
+    }
+}
+fn counter(open: &[(InstId, Val)], l: InstId) -> Option<Val> {
+    open.iter().find(|(i, _)| *i == l).map(|&(_, v)| v)
+}
+/// The place of the test in the first region of a loop.
+fn test_place(body: &Body<Generic>, l: InstId) -> usize {
+    let is_test = |&i: &InstId| {
+        body.insts[i].op == Op::If
+            && body.insts[i].regions.iter().any(|r| {
+                body.terminator(r)
+                    .is_some_and(|t| body.insts[t].op == Op::Break && body.insts[t].data == l.0)
+            })
+    };
+    body.insts_of(body.insts[l].regions.at(0))
+        .iter()
+        .position(is_test)
+        .unwrap_or(0)
+}

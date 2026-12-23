@@ -6,10 +6,15 @@
 //!
 //! What a value has to do with derivatives is kept in tables beside the instructions, never in the instructions themselves.
 
+mod activity;
+mod back;
 mod close;
+mod count;
 mod forward;
 mod make;
+mod reverse;
 mod rules;
+mod straight;
 mod walk;
 
 use slag_base::{Diag, List, Map, Shared, Span, text};
@@ -26,8 +31,20 @@ const DEEPEST: usize = 64;
 pub(crate) struct Diff {
     /// The bodies of functions with all arguments filled in.
     closed: Map<TermId, Option<Shared<GenericFunc>>>,
+    splits: Map<TermId, Option<Split>>,
     /// The functions whose bodies are being made.
     open: List<TermId>,
+    /// The functions that are being split.
+    splitting: List<TermId>,
+}
+
+/// A function as the two halves of its reverse derivative.
+#[derive(Clone, Debug)]
+pub(crate) struct Split {
+    /// The type of what the first half keeps for the second.
+    pub context: TermId,
+    pub apply: Shared<GenericFunc>,
+    pub propagate: Shared<GenericFunc>,
 }
 
 /// Everything that is needed to look at functions.
@@ -114,14 +131,38 @@ impl<'a> Env<'a> {
         Ok(f)
     }
     fn made(&mut self, how: Derived, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
-        let f = match how {
-            Derived::Forward => forward::transform(self, func)?,
-            Derived::Backward => {
-                self.unsupported("'bwd_diff'");
-                None
-            }
-        };
-        Ok(f.map(Shared::new))
+        Ok(match how {
+            Derived::Forward => forward::transform(self, func)?.map(Shared::new),
+            Derived::Backward => back::whole(self, func)?.map(Shared::new),
+            Derived::Apply => self.split(func)?.map(|s| s.apply),
+            Derived::Propagate => self.split(func)?.map(|s| s.propagate),
+        })
+    }
+    /// The two halves of the reverse derivative of a function. `None` when there is none, which has been reported.
+    pub fn split(&mut self, func: TermId) -> Res<Option<Split>> {
+        let key = self.w.without_proofs(func);
+        if let Some(s) = self.d.splits.get(&key) {
+            return Ok(s.clone());
+        }
+        let name = self.w.show(func);
+        if self.d.splitting.contains(&key) {
+            self.unsupported(text!(
+                "the reverse derivative of '{name}', which calls itself"
+            ));
+            return Ok(None);
+        }
+        if self.d.splitting.len() >= DEEPEST {
+            self.unsupported(text!(
+                "a derivative through more than {DEEPEST} calls, the last of '{name}'"
+            ));
+            return Ok(None);
+        }
+        self.d.splitting.push(key);
+        let s = reverse::split(self, func);
+        self.d.splitting.pop();
+        let s = s?;
+        self.d.splits.insert(key, s.clone());
+        Ok(s)
     }
     /// How the parameters and the result of a function take part in its derivatives.
     ///

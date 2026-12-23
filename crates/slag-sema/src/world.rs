@@ -362,6 +362,7 @@ pub struct Known {
     pub differentiable_ptr: Sym,
     pub pair: Sym,
     pub ptr_pair: Sym,
+    pub context: Sym,
     pub matrix_layout: Sym,
     /// The interface of [`slag_ir::Rules`] and the ones without padding.
     pub layout: Sym,
@@ -701,6 +702,9 @@ impl World {
         self.syms[s].flags & f != 0
     }
     /// Whether the checker made the function, so that it has no body in the source.
+    pub fn is_library(&self, s: Sym) -> bool {
+        self.has(s, flag::LIBRARY)
+    }
     pub fn is_made(&self, s: Sym) -> bool {
         self.made.contains_key(&s)
     }
@@ -1148,6 +1152,7 @@ impl World {
                     "differentiable_ptr" => Some(&mut k.differentiable_ptr),
                     "pair" => Some(&mut k.pair),
                     "ptr_pair" => Some(&mut k.ptr_pair),
+                    "context" => Some(&mut k.context),
                     "matrix_layout" => Some(&mut k.matrix_layout),
                     "layout" => Some(&mut k.layout),
                     "rules scalar" => Some(&mut k.scalar_layout),

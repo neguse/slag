@@ -137,10 +137,10 @@ impl Forward<'_, '_> {
         v.as_value().and_then(|v| self.duals[v])
     }
     /// The derivative of an operand, as a value even when it is zero.
-    fn full(&mut self, v: Val, ty: TermId) -> Val {
+    fn full(&mut self, v: Val, ty: TermId) -> Res<Val> {
         match self.dual(v) {
-            Some(d) => d,
-            None => self.m.zero(ty),
+            Some(d) => Ok(d),
+            None => self.m.zero_value(ty),
         }
     }
     fn type_of(&mut self, v: Val) -> Res<TermId> {
@@ -169,7 +169,7 @@ impl Forward<'_, '_> {
                 let old = List::from(self.old.body.args(id));
                 let more = self.more.get(&InstId(i.data)).cloned().unwrap_or_default();
                 for (n, ty) in more {
-                    let d = self.full(old[n], ty);
+                    let d = self.full(old[n], ty)?;
                     args.push(d);
                 }
                 let to = self.old.target(i.data);
@@ -183,7 +183,7 @@ impl Forward<'_, '_> {
             Op::Return => {
                 let mut args = self.old.args(id);
                 if let (Some(d), Some(&old)) = (self.result.dual, self.old.body.args(id).first()) {
-                    let dv = self.full(old, d.ty);
+                    let dv = self.full(old, d.ty)?;
                     args[0] = self.m.op(Op::Make, &[args[0], dv], d.pair);
                 }
                 self.m.b.emit(Op::Return, 0, &args, &[]);
@@ -215,7 +215,7 @@ impl Forward<'_, '_> {
                 if let Some(a) = self.dual(to) {
                     let ty = self.type_of(v)?;
                     let d = self.m.differential(ty)?.unwrap_or(ty);
-                    let d = self.full(v, d);
+                    let d = self.full(v, d)?;
                     self.m.b.emit(i.op, i.data, &[a, d], &[]);
                 }
             }
@@ -279,7 +279,9 @@ impl Forward<'_, '_> {
         let i = self.old.body.insts[id];
         let mut more = List::new();
         for (n, ty) in self.old.result_types(id).into_iter().enumerate() {
-            if let Some(d) = self.m.differential(ty)? {
+            if i.flags & flags::NO_DIFF == 0
+                && let Some(d) = self.m.differential(ty)?
+            {
                 more.push((n, d));
             }
         }
@@ -323,7 +325,7 @@ impl Forward<'_, '_> {
                 {
                     let ty = self.m.ty(d)?;
                     let ty = self.m.pointee(ty);
-                    let zero = self.m.zero(ty);
+                    let zero = self.m.zero_value(ty)?;
                     self.m.store(d, zero);
                 }
             }
@@ -344,7 +346,7 @@ impl Forward<'_, '_> {
                 continue;
             };
             if p.pass == Pass::In {
-                let d = self.full(old, dual.ty);
+                let d = self.full(old, dual.ty)?;
                 args.push(self.m.op(Op::Make, &[a, d], dual.pair));
                 continue;
             }
@@ -353,7 +355,7 @@ impl Forward<'_, '_> {
                 let v = self.m.load(a)?;
                 let d = match self.dual(old) {
                     Some(d) => self.m.load(d)?,
-                    None => self.m.zero(dual.ty),
+                    None => self.m.zero_value(dual.ty)?,
                 };
                 pair = Some(self.m.op(Op::Make, &[v, d], dual.pair));
             }

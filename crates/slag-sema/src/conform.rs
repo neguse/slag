@@ -280,6 +280,17 @@ impl World {
         }
         let stuck = Term::Proj { witness, req, args };
         let Some((inside, owner, outer)) = self.rooted(witness)? else {
+            // The derivative of a derivative has the type of the derivative.
+            if let Term::Proj {
+                witness: first,
+                req: through,
+                ..
+            } = self.terms.get(witness)
+                && self.syms[req].name == self.attrs.differential
+                && self.syms[through].parent == req
+            {
+                return self.answer(first, req, args);
+            }
             return Ok(self.terms.add(stuck));
         };
         if self.kind(req) == Kind::Base && self.kind(self.syms[req].parent) == Kind::Interface {
