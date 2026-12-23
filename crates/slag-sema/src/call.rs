@@ -145,6 +145,14 @@ impl Fx<'_> {
         }
         let t = self.w.as_value_type(t);
         if let &[n] = args {
+            // The list has the parts of the value inside, unlike one that an optional variable starts with.
+            if let NodeKind::List(items) = self.t.nodes[n].kind
+                && items.len() > 1
+                && let Some(inner) = self.w.optional_content(t)
+            {
+                let value = self.convert(n, inner, Site::Implicit)?;
+                return self.convert(value, t, Site::Explicit);
+            }
             return self.cast(t, n, span);
         }
         if let Some(n) = self.construct_from_fields(t, args, span)? {
