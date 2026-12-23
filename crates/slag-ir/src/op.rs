@@ -298,6 +298,8 @@ ops! {
     BufPtr "buf_ptr" Pure;
     /// `[structured buffer] -> uint` number of elements, `[raw buffer] -> uint` number of bytes.
     BufLen "buf_len" Pure;
+    /// `[structured buffer] -> uint` number of bytes from one element to the next.
+    BufStride "buf_stride" Pure;
     /// `[structured buffer] -> uint`. Adds `data`, as a signed number, to the hidden counter.
     /// Gives the value before an increment and the value after a decrement.
     BufCount "buf_count" Writes;
@@ -603,6 +605,13 @@ impl Op {
     }
     pub fn has_regions(self) -> bool {
         matches!(self, Op::Block | Op::Loop | Op::If | Op::Switch)
+    }
+    /// Whether the result is the address of something that the operands name.
+    pub fn gives_address(self) -> bool {
+        matches!(
+            self,
+            Op::FieldPtr | Op::ElemPtr | Op::ConstPtr | Op::BufPtr | Op::BytePtr
+        )
     }
     /// Whether an unused instruction can be dropped.
     pub fn is_removable(self) -> bool {

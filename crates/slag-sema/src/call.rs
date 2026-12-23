@@ -668,7 +668,12 @@ impl Fx<'_> {
             };
             return Ok(self.placed(NodeKind::Access { member: func, args }, result, span, place));
         }
-        Ok(self.node(NodeKind::Call { func, args }, result, span))
+        // Some library functions name a place, such as the bytes at an offset of a raw buffer.
+        let place = match self.w.ops.get(&c.sym) {
+            Some((op, _)) if op.gives_address() => Place::Var,
+            _ => Place::Value,
+        };
+        Ok(self.placed(NodeKind::Call { func, args }, result, span, place))
     }
     /// A place that a function writes to under the type of its parameter.
     pub(crate) fn place_as(&mut self, n: NodeId, ty: TermId) -> NodeId {

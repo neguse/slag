@@ -662,6 +662,11 @@ impl<P: Expanded> Verifier<'_, P> {
                 }
                 _ => false,
             },
+            Op::BufStride => {
+                one(1)
+                    && results[0] == uint
+                    && matches!(ty(self, 0)?, Type::StructuredBuffer { .. })
+            }
             Op::BufLen | Op::BufCount => {
                 one(1)
                     && results[0] == uint

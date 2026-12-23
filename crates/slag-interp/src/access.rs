@@ -280,6 +280,7 @@ impl Strand {
                 let n = w.count(h, stride);
                 self.set(out, t, n as u32 as u64);
             }),
+            Op::BufStride => each!(self, t, { self.set(out, t, stride) }),
             Op::BufCount => each!(self, t, {
                 let (old, new) = self.move_counter(w, self.get(a, t), i.data, t, i.loc);
                 self.set(out, t, if i.data as i32 > 0 { old } else { new } as u64);

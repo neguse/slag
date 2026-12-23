@@ -4,7 +4,8 @@
 
 use slag_base::{Diag, List, Map, Name, Range, Set, Span, Table, text};
 use slag_ir::{
-    Body, Builder, Generic, InstId, ListId, Op, Pass, Swizzle, Sym, Term, TermId, Val, flags,
+    Atomic, Body, Builder, Generic, InstId, ListId, Op, Pass, Swizzle, Sym, Term, TermId, Val,
+    flags,
 };
 use slag_sema::{
     Checked, GenericsId, JumpId, Kind, LocalId, Made, NodeId, NodeKind, Picks, RefId, Res, Step,
@@ -397,6 +398,10 @@ impl Lower<'_> {
                 let args = self.args(args)?;
                 self.b.val(op, data, &args, ty)
             }
+            NodeKind::Call { func, .. } if self.gives_address(callee_of(self.w, func)) => {
+                let p = self.place(n)?;
+                self.load(&p)?
+            }
             NodeKind::Call { func, args } => self.call(func, args, ty)?,
             NodeKind::DefaultArg { func, index } => self.default_arg(func, index, ty)?,
             NodeKind::AddressOf(p) => {
@@ -522,7 +527,7 @@ impl Lower<'_> {
         let callee = callee_of(self.w, func);
         let nodes = List::from(self.t.args(args));
         let passes = passes(self.w, callee, nodes.len())?;
-        let op = self.w.ops.get(&callee).copied();
+        let mut op = self.w.ops.get(&callee).copied();
         let mut vals = List::new();
         let mut back: List<(Place, Val, TermId)> = List::new();
         let mut outs: List<(Place, TermId)> = List::new();
@@ -557,6 +562,16 @@ impl Lower<'_> {
                 }
                 Pass::Ref | Pass::ConstRef => {
                     let p = self.place(n)?;
+                    if let Some((Op::Atomic, data)) = op
+                        && let Root::Access { member, args } = &p.root
+                        && p.parts.is_empty()
+                        && self.is_texel(*member)
+                    {
+                        // A texel has no address, so its texture and location take that place.
+                        op = Some((Op::TexAtomic, data));
+                        vals.extend(args.iter().copied());
+                        continue;
+                    }
                     match self.address(&p) {
                         Some(a) => vals.push(a),
                         None if pass == Pass::ConstRef => {
@@ -586,6 +601,18 @@ impl Lower<'_> {
         }
         let first = results.len();
         results.extend(outs.iter().map(|(_, t)| *t));
+        if let Some((Op::Atomic | Op::TexAtomic, data)) = op {
+            // The instruction always gives the old value, also where the function does not.
+            if results.is_empty() {
+                results.extend(nodes.first().map(|&n| self.ty(n)));
+            }
+            // The source names the value to compare with first.
+            if let (Atomic::CompareExchange, [.., compare, value]) =
+                (Atomic::from_bits(data), &mut vals[..])
+            {
+                core::mem::swap(compare, value);
+            }
+        }
         let i = match op {
             Some((op, data)) => self.b.emit(op, data, &vals, &results),
             None => self.b.emit(Op::Call, func.0, &vals, &results),
@@ -603,6 +630,27 @@ impl Lower<'_> {
         } else {
             Val::constant(TermId::VOID)
         })
+    }
+    /// Whether a library function is an instruction that gives an address.
+    fn gives_address(&self, s: Sym) -> bool {
+        self.w.ops.get(&s).is_some_and(|(op, _)| op.gives_address())
+    }
+    /// The accessor that gives the address of what a property or subscript names.
+    ///
+    /// One that only reads can do that as well. Then a program reads just the part of the element that it uses.
+    fn address_accessor(&self, s: Sym) -> Option<Sym> {
+        self.w.accessor(s, Kind::RefGet).or_else(|| {
+            self.w
+                .accessor(s, Kind::Get)
+                .filter(|&get| self.gives_address(get))
+        })
+    }
+    /// Whether a subscript names a texel of a storage texture.
+    fn is_texel(&self, member: TermId) -> bool {
+        self.w
+            .accessor(callee_of(self.w, member), Kind::Set)
+            .and_then(|a| self.w.ops.get(&a))
+            .is_some_and(|(op, _)| *op == Op::TexStore)
     }
     /// Whether an address is that of a variable of this function.
     fn is_variable(&self, a: Val) -> bool {
@@ -695,7 +743,7 @@ impl Lower<'_> {
             }
             NodeKind::Access { member, args } => {
                 let callee = callee_of(self.w, member);
-                let by_ref = self.w.accessor(callee, Kind::RefGet);
+                let by_ref = self.address_accessor(callee);
                 let args = self.access_args(callee, args, by_ref.is_some())?;
                 match by_ref {
                     Some(a) => {
@@ -708,6 +756,14 @@ impl Lower<'_> {
                         at(Root::Address(v))
                     }
                     None => at(Root::Access { member, args }),
+                }
+            }
+            NodeKind::Call { func, args } if self.gives_address(callee_of(self.w, func)) => {
+                let args = self.args(args)?;
+                let t = self.address_type(ty);
+                match self.w.ops.get(&callee_of(self.w, func)).copied() {
+                    Some((op, data)) => at(Root::Address(self.b.val(op, data, &args, t))),
+                    None => at(Root::Value(Val::constant(TermId::ERROR))),
                 }
             }
             NodeKind::Assign { place, value } => {

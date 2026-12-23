@@ -78,18 +78,20 @@ param @more: structured<$Outer, rw, c> in handle";
   %19 = buf_ptr %18, uint(0) : ptr<storage, $Outer>
   store %19, %3
   %20 = buf_len %1 : uint
-  byte_store %0, uint(56), %20";
+  byte_store %0, uint(56), %20
+  %21 = buf_stride %1 : uint
+  byte_store %0, uint(60), %21";
     let more = Bind::Buffer(vec![0; 136]);
     let out = single(
         globals,
         body,
-        15,
+        16,
         &[("data", Bind::Buffer(data.clone())), ("more", more)],
     );
     let mut expected = floats(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
     expected.extend(bytes(&[1, 2, 3]));
     expected.extend(floats(&[-1.0, 4.0, 5.0, 6.0, 6.0]));
-    expected.extend(bytes(&[2]));
+    expected.extend(bytes(&[2, 136]));
     assert_eq!(out.bytes("out"), expected);
     assert_eq!(out.bytes("more"), &data[136..]);
     assert!(events(&out).is_empty());
