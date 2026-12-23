@@ -46,6 +46,10 @@ pub fn compact<P: Expanded, Q: Expanded>(m: &Module<P>, order: &[FuncId]) -> Mod
     for (_, e) in m.entries.iter() {
         let e = EntryPoint {
             func: c.callee(e.func),
+            threads: e.threads.map(|t| match t {
+                Count::Constant(g, at) => Count::Constant(c.global(g), at),
+                t => t,
+            }),
             params: List::new(),
             note: None,
             ..e.clone()
@@ -98,15 +102,24 @@ impl<P: Expanded, Q: Expanded> Compactor<'_, P, Q> {
                 used[id] |= around.contains(&g.bindings[..]);
             }
         }
-        for (id, g) in m.globals.iter() {
+        for id in m.globals.ids() {
             if used[id] {
-                let ty = self.ty(g.ty);
-                let init = g.init.map(|c| self.moved(c));
-                let mut g = g.clone();
-                (g.ty, g.init, g.note) = (ty, init, None);
-                self.globals[id] = Some(self.new.globals.push(g));
+                self.global(id);
             }
         }
+    }
+    /// The copy of a global. Only specialization constants are first asked for by other constants.
+    fn global(&mut self, id: GlobalId) -> GlobalId {
+        if let Some(g) = self.globals[id] {
+            return g;
+        }
+        let mut g = self.old.globals[id].clone();
+        g.ty = self.ty(g.ty);
+        g.init = g.init.map(|c| self.moved(c));
+        g.note = None;
+        let new = self.new.globals.push(g);
+        self.globals[id] = Some(new);
+        new
     }
     fn moved(&mut self, c: ConstId) -> ConstId {
         if let Some(c) = self.consts[c] {
@@ -121,9 +134,12 @@ impl<P: Expanded, Q: Expanded> Compactor<'_, P, Q> {
             }
             Const::Zero(t) => Const::Zero(self.ty(*t)),
             Const::Undef(t) => Const::Undef(self.ty(*t)),
-            Const::Global(g) => {
-                Const::Global(self.globals[*g].expect("globals that code uses are copied first"))
-            }
+            Const::Global(g) => Const::Global(self.global(*g)),
+            Const::Calc { op, ty, args } => Const::Calc {
+                op: *op,
+                ty: self.ty(*ty),
+                args: args.iter().map(|a| self.moved(*a)).collect(),
+            },
             Const::String(n) => Const::String(*n),
         };
         let new = self.new.consts.add(new);

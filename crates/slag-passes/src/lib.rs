@@ -11,7 +11,6 @@ pub mod constants;
 pub mod draft;
 pub mod entry;
 pub mod facts;
-pub mod fold;
 mod legalize;
 pub mod memory;
 pub mod ops;

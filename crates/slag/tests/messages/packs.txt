@@ -156,6 +156,13 @@ error[E39999]: the value of this expression has to be known while compiling
 38 | int run_time(int n) { return digits<(1, n)>(); }
    |                                     ^^^^^^
    |
+note: 'n' is a parameter, and its value comes with each call
+  --> packs.slang:38:18
+   |
+38 | int run_time(int n) { return digits<(1, n)>(); }
+   |                  -
+   |
+help: make it a generic parameter, such as `let n : int`, if every call knows the value
 
 error[E30019]: a value of type 'int' is needed here, but this is 'String'
   --> packs.slang:39:41

@@ -236,13 +236,36 @@ pub enum Inline {
     Always,
 }
 
+/// How many threads a group has in one direction.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Count {
+    Known(u32),
+    /// The value of a specialization constant, so the host decides when it makes the pipeline. The place is where the source says so.
+    Constant(GlobalId, Span),
+}
+
+impl Default for Count {
+    fn default() -> Count {
+        Count::Known(0)
+    }
+}
+
+impl Count {
+    pub fn known(self) -> Option<u32> {
+        match self {
+            Count::Known(n) => Some(n),
+            Count::Constant(..) => None,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct EntryPoint {
     pub func: FuncId,
     pub stage: Stage,
     pub name: Name,
     /// Threads in a group, for the stages that have groups.
-    pub threads: [u32; 3],
+    pub threads: [Count; 3],
     /// Requires depth and stencil tests before the shader runs.
     pub early_depth: bool,
     /// Indices of buffers have 64 bits. Without it, only 32 of them count, whatever the type of the index is.
@@ -333,7 +356,10 @@ impl<P: Expanded> Module<P> {
     pub fn const_type(&mut self, id: ConstId) -> TypeId {
         match *self.consts.get(id) {
             Const::Scalar(s, _) => self.types.scalar(s),
-            Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => t,
+            Const::Composite(t, _)
+            | Const::Zero(t)
+            | Const::Undef(t)
+            | Const::Calc { ty: t, .. } => t,
             Const::Global(g) => {
                 let g = &self.globals[g];
                 self.types.ptr(g.ty, g.space)

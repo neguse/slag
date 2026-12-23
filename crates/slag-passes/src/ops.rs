@@ -4,7 +4,6 @@
 //! A replacement gives the same bits as the instruction, except where it computes with rounded numbers.
 
 use crate::facts::{Facts, Shape, Tables, split};
-use crate::fold;
 use crate::reduce;
 use slag_base::{List, list};
 use slag_ir::*;

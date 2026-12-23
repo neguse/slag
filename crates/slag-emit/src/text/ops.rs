@@ -350,6 +350,14 @@ impl Emitter<'_> {
             Const::Scalar(s, bits) => self.number(*s, *bits),
             Const::Zero(t) | Const::Undef(t) => self.zero(*t),
             Const::Global(g) => self.global(*g),
+            Const::Calc { op, ty, args } => {
+                let parts: List<Expr> = args.iter().map(|&a| self.constant(a)).collect();
+                if *op == Op::Load {
+                    return parts[0].clone();
+                }
+                let types: List<Type> = args.iter().map(|&a| self.const_type(a)).collect();
+                self.compute(*op, 0, &parts, &types, m.ty(*ty))
+            }
             Const::String(n) => {
                 let mut t = Text::from("\"");
                 for c in self.names.get(*n).chars() {

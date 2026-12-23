@@ -29,6 +29,7 @@ pub fn legalize(
 ) -> Option<Module<Target>> {
     let before = diags.errors();
     check_types(&m, diags)?;
+    check_threads(&m, platform, diags);
     if platform.lang != Lang::Interp {
         entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
     }
@@ -89,6 +90,7 @@ pub fn legalize(
     let order = calls::callees_first(&m, names, diags)?;
     let m: Module<Target> = compact::compact(&m, &order);
     values::missing_types(&m, platform, diags);
+    check_defaults(&m, platform, names, diags);
     let is_new = diags.errors() == before;
     for (_, g) in m.globals.iter() {
         // Layout has said why when it gives no number, but its caller may have gone on.
@@ -101,6 +103,38 @@ pub fn legalize(
         check_result(&m, platform, names, diags);
     }
     (diags.errors() == before).then_some(m)
+}
+
+/// Reports numbers of threads that the host decides later, for targets where they are fixed.
+fn check_threads(m: &Module<Mono>, platform: &Platform, diags: &mut Diags) {
+    let counts = m.entries.iter().flat_map(|(_, e)| e.threads);
+    for t in counts.filter(|_| platform.lang.is_d3d()) {
+        if let Count::Constant(_, span) = t {
+            let what = "the target has no specialization constants, so they cannot decide the number of threads in a group";
+            let d = Diag::error(55205, span, what);
+            diags.push(d.help(
+                "write a number, and compile the shader once for each number that is needed",
+            ));
+        }
+    }
+}
+
+/// Reports specialization constants whose default value the target cannot store.
+fn check_defaults(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut Diags) {
+    let calculated = |g: &&Global| {
+        let init = g.init.map(|c| m.consts.get(c));
+        matches!(g.kind, GlobalKind::Specialization(_)) && matches!(init, Some(Const::Calc { .. }))
+    };
+    let globals = m.globals.iter().map(|(_, g)| g).filter(calculated);
+    for g in globals.filter(|_| platform.lang.is_khronos()) {
+        let name = names.get(g.name);
+        let what = text!(
+            "the default value of '{name}' depends on another specialization constant, but the target stores it as a number"
+        );
+        diags.push(Diag::error(57008, g.span, what).help(
+            "write the number, or make it a 'static const', which has the value that follows from the others",
+        ));
+    }
 }
 
 /// Stops a mistake of the passes here, because an emitter would turn it into wrong output.

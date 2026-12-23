@@ -12,6 +12,7 @@ mod memory;
 mod module;
 mod names;
 mod read;
+mod special;
 mod system;
 mod texture;
 mod types;

@@ -395,7 +395,10 @@ impl Emitter<'_> {
     pub fn const_type(&self, c: ConstId) -> Type {
         match *self.m.consts.get(c) {
             Const::Scalar(s, _) => Type::Scalar(s),
-            Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => self.m.ty(t),
+            Const::Composite(t, _)
+            | Const::Zero(t)
+            | Const::Undef(t)
+            | Const::Calc { ty: t, .. } => self.m.ty(t),
             Const::Global(g) => Type::Ptr {
                 to: self.m.globals[g].ty,
                 space: self.m.globals[g].space,

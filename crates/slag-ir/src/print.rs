@@ -181,6 +181,15 @@ impl<'a, P: Expanded> Printer<'a, P> {
             Const::Zero(t) => text!("zero<{}>", self.type_text(*t)),
             Const::Undef(t) => text!("undef<{}>", self.type_text(*t)),
             Const::Global(g) => text!("@{}", self.global_names[g.index()]),
+            Const::Calc { op, ty, args } => {
+                let mut s = text!("calc<{}>{{{}", self.type_text(*ty), op.name());
+                for (i, &a) in args.iter().enumerate() {
+                    s.push_str(if i == 0 { " " } else { ", " });
+                    s.push_str(&self.const_text(a));
+                }
+                s.push('}');
+                s
+            }
             Const::String(n) => text!("{:?}", self.names.get(*n)),
         }
     }
@@ -256,9 +265,17 @@ impl<'a, P: Expanded> Printer<'a, P> {
             let func = self.func_names[e.func.index()].clone();
             let name = self.names.get(e.name);
             self.put(format_args!("entry {} {name:?} {func}", e.stage.name()));
-            if e.threads != [0; 3] {
-                let [x, y, z] = e.threads;
-                self.put(format_args!(" threads {x} {y} {z}"));
+            if e.threads != [Count::default(); 3] {
+                self.put(" threads");
+                for t in e.threads {
+                    match t {
+                        Count::Known(n) => self.put(format_args!(" {n}")),
+                        Count::Constant(g, _) => {
+                            let g = self.global_names[g.index()].clone();
+                            self.put(format_args!(" @{g}"));
+                        }
+                    }
+                }
             }
             if e.early_depth {
                 self.put(" early_depth");

@@ -101,6 +101,50 @@ fn a_correct_module_has_no_problems() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
+/// Everything that a host decides when it makes a pipeline.
+const CONSTANTS: &str = "
+spec 1 @count: int in private = int(4)
+spec 4294967295 @is_wide: bool in private = zero<bool>
+spec 2 @size: int in private = calc<int>{select calc<bool>{load @is_wide}, calc<int>{mul calc<int>{load @count}, int(2)}, int(1)}
+fn main() -> void {
+  return
+}
+entry compute \"main\" main threads @count @size 2
+";
+
+#[test]
+fn constants_of_the_host_come_back() {
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(CONSTANTS, &mut names).unwrap();
+    assert!(verify(&m, &names).is_empty());
+    assert_eq!(print(&m, &names).trim(), CONSTANTS.trim());
+    let [x, _, z] = m.entries[EntryId(0)].threads;
+    assert!(matches!(x, Count::Constant(GlobalId(0), _)));
+    assert_eq!((x.known(), z.known()), (None, Some(2)));
+}
+
+/// Nothing runs before there is a pipeline, so these values can come from numbers and from other constants of the host alone.
+#[test]
+fn the_verifier_finds_what_the_host_cannot_decide() {
+    let changed = |old: &str, new: &str| {
+        assert!(CONSTANTS.contains(old), "{old}");
+        problems_of(&CONSTANTS.replace(old, new))
+    };
+    let load = "calc<int>{load @count}";
+    for wrong in [
+        "calc<int>{load @is_wide}",
+        "calc<int>{sqrt int(4)}",
+        "calc<int>{add int(4), uint(1)}",
+        "calc<int>{lt int(4), int(1)}",
+        "calc<int>{and int(4), int(1)}",
+    ] {
+        assert!(changed(load, wrong).contains("calculation"), "{wrong}");
+    }
+    assert!(changed("spec 1 @count", "static @count").contains("calculation"));
+    let threads = changed("threads @count", "threads @is_wide");
+    assert!(threads.contains("a number of threads"), "{threads}");
+}
+
 fn problems_of(source: &str) -> String {
     let mut names = Names::new();
     let m: Module<Mono> = parse(source, &mut names).unwrap();

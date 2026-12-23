@@ -352,6 +352,58 @@ impl Tree {
     pub fn cands(&self, s: SetId) -> &[Cand] {
         self.cands.slice(self.sets[s])
     }
+    /// The expressions of which an expression is made, in the order in which they are written.
+    pub(crate) fn operands(&self, n: NodeId) -> impl DoubleEndedIterator<Item = NodeId> + '_ {
+        let none: &[NodeId] = &[];
+        let (few, many) = match self.nodes[n].kind {
+            NodeKind::Error
+            | NodeKind::Type(_)
+            | NodeKind::Scope(_)
+            | NodeKind::Overload(_)
+            | NodeKind::Const(_)
+            | NodeKind::Local(_)
+            | NodeKind::This
+            | NodeKind::Global(_)
+            | NodeKind::Func(_)
+            | NodeKind::DefaultArg { .. }
+            | NodeKind::Zero
+            | NodeKind::Current => ([None; 3], none),
+            NodeKind::Call { args, .. }
+            | NodeKind::Access { args, .. }
+            | NodeKind::Op { args, .. }
+            | NodeKind::Make(args)
+            | NodeKind::List(args) => ([None; 3], self.args(args)),
+            NodeKind::Field { base: a, .. }
+            | NodeKind::Super(a)
+            | NodeKind::Part { base: a, .. }
+            | NodeKind::Parts { base: a, .. }
+            | NodeKind::Swizzle { base: a, .. }
+            | NodeKind::Picks { base: a, .. }
+            | NodeKind::Cast(a)
+            | NodeKind::Retype(a)
+            | NodeKind::Open(a)
+            | NodeKind::Expand(a)
+            | NodeKind::Each(a)
+            | NodeKind::Only(a)
+            | NodeKind::Take(_, a)
+            | NodeKind::Splat(a)
+            | NodeKind::Deref(a)
+            | NodeKind::Let(_, a)
+            | NodeKind::AddressOf { of: a, .. }
+            | NodeKind::Try { call: a, .. } => ([Some(a), None, None], none),
+            NodeKind::Index { base: a, index: b }
+            | NodeKind::And(a, b)
+            | NodeKind::Or(a, b)
+            | NodeKind::Assign { place: a, value: b }
+            | NodeKind::Update {
+                place: a, value: b, ..
+            }
+            | NodeKind::Comma(a, b)
+            | NodeKind::Bind(_, a, b) => ([Some(a), Some(b), None], none),
+            NodeKind::Select { cond, yes, no } => ([Some(cond), Some(yes), Some(no)], none),
+        };
+        few.into_iter().flatten().chain(many.iter().copied())
+    }
     pub fn bytes(&self) -> usize {
         self.nodes.bytes()
             + self.refs.bytes()

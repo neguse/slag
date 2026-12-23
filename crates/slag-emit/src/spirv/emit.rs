@@ -5,7 +5,7 @@ use super::func;
 use super::grammar::kind;
 use super::module::{Lacking, Writer};
 use super::names::{
-    capability, decoration, execution_mode, execution_model, op, scope, storage_class,
+    built_in, capability, decoration, execution_mode, execution_model, op, scope, storage_class,
 };
 use super::read;
 use super::texture::atomic_format;
@@ -90,6 +90,8 @@ pub struct Emitter<'a> {
     pub coherent: Set<u32>,
     /// The module has the memory model of Vulkan.
     pub has_vulkan_memory: bool,
+    /// There is one entry point, so what holds for the module holds for it.
+    is_alone: bool,
     pub told: Descriptions,
     reported: Set<Text>,
     failed: bool,
@@ -129,6 +131,7 @@ pub fn emit(
         atomic_images: Set::new(),
         coherent: Set::new(),
         has_vulkan_memory: false,
+        is_alone: entries.len() == 1,
         told: Descriptions::default(),
         reported: Set::new(),
         failed: false,
@@ -347,6 +350,49 @@ impl<'a> Emitter<'a> {
         all.extend_from_slice(words);
         self.w.put(|s| &mut s.modes, op::ExecutionMode, &all);
     }
+    /// How many threads run together.
+    fn group_size(&mut self, func: u32, threads: [Count; 3]) {
+        let m = self.m;
+        // A constant without a default value has to be set by the host, so any number will do.
+        let sizes = threads.map(|t| match t {
+            Count::Known(n) => n.max(1),
+            Count::Constant(g, _) => match m.globals[g].init.map(|c| m.consts.get(c)) {
+                Some(Const::Scalar(_, n)) => (*n as u32).max(1),
+                _ => 1,
+            },
+        });
+        if threads.iter().all(|t| t.known().is_some()) {
+            return self.mode(func, execution_mode::LocalSize, &sizes);
+        }
+        // Vulkan before 1.3 has `LocalSizeId` only with an extension, and a host that allows only old versions may have devices without it.
+        // The form that every device knows speaks for all entry points of the module.
+        let is_old = !self.w.allows((1, 4)) && self.is_alone;
+        let ids = threads.map(|t| match t {
+            Count::Known(n) if is_old => self.number(Scalar::U32, n as u64),
+            Count::Known(n) => self.number(Scalar::I32, n as u64),
+            Count::Constant(g, _) => match self.slot(g, 0) {
+                Slot::Constant(id) if is_old => {
+                    let from = m.ty(m.globals[g].ty).scalar().unwrap_or(Scalar::U32);
+                    self.special_cast(id, from, Type::Scalar(Scalar::U32))
+                }
+                Slot::Constant(id) => id,
+                _ => self.internal(text!("a number of threads is a variable")),
+            },
+        });
+        if is_old {
+            let ty = self.ty(Type::Vector(Scalar::U32, 3));
+            let size = self
+                .w
+                .declare_new(op::SpecConstantComposite, Some(ty), &ids);
+            let meaning = [built_in::WorkgroupSize];
+            self.w.decorate(size, decoration::BuiltIn, &meaning);
+            self.mode(func, execution_mode::LocalSize, &sizes);
+        } else if self.need((1, 2), "a number of threads from a specialization constant") {
+            let mut words = List::from([func, execution_mode::LocalSizeId]);
+            words.extend_from_slice(&ids);
+            self.w.put(|s| &mut s.modes, op::ExecutionModeId, &words);
+        }
+    }
     fn modes(&mut self, e: &EntryPoint, func: u32, reached: &[FuncId]) {
         use execution_mode::*;
         if e.stage == Stage::Fragment {
@@ -375,8 +421,7 @@ impl<'a> Emitter<'a> {
             }
         }
         if e.stage == Stage::Compute {
-            let [x, y, z] = e.threads;
-            self.mode(func, LocalSize, &[x.max(1), y.max(1), z.max(1)]);
+            self.group_size(func, e.threads);
         }
         if e.wide_indices {
             self.capability(capability::Shader64BitIndexingEXT);
@@ -387,7 +432,8 @@ impl<'a> Emitter<'a> {
             return;
         };
         self.loc = loc;
-        let threads = e.threads.iter().fold(1u32, |a, &n| a.wrapping_mul(n));
+        let threads = e.threads.map(|t| t.known().unwrap_or(0));
+        let threads = threads.iter().fold(1u32, |a, &n| a.wrapping_mul(n));
         if e.stage != Stage::Compute || !threads.is_multiple_of(4) {
             let d = Diag::error(
                 36107,

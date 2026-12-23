@@ -630,6 +630,10 @@ impl<'a, P: Expanded> Program<'a, P> {
                     out.extend(self.global_address(g));
                 }
                 Const::String(name) => out.push(name.0 as u64),
+                Const::Calc { .. } => {
+                    let what = "a calculation with constants that `specialize` has to replace";
+                    return Err(internal(Span::NONE, what).into());
+                }
             }
             if out.len() as u64 > MAX_SLOTS {
                 return Err(self.too_large("a constant", Span::NONE).into());
@@ -741,7 +745,10 @@ impl<'a, P: Expanded> Program<'a, P> {
             Operand::Value(v) => types.get(body.values[v]),
             Operand::Const(c) => match self.module.consts.get(c) {
                 Const::Scalar(s, _) => Type::Scalar(*s),
-                Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => types.get(*t),
+                Const::Composite(t, _)
+                | Const::Zero(t)
+                | Const::Undef(t)
+                | Const::Calc { ty: t, .. } => types.get(*t),
                 Const::Global(g) => {
                     let g = &self.module.globals[*g];
                     Type::Ptr {
@@ -774,7 +781,7 @@ impl<'a, P: Expanded> Program<'a, P> {
                     self.own.types[*t].slots
                 }
                 Const::Global(_) => 2,
-                Const::Scalar(..) | Const::String(_) => 1,
+                Const::Scalar(..) | Const::String(_) | Const::Calc { .. } => 1,
             },
         };
         slots as usize

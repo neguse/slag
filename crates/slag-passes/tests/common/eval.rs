@@ -239,6 +239,7 @@ impl<P: Expanded> Eval<'_, P> {
             Const::Undef(t) => fill(self.m, *t, &|_| V::Undef),
             Const::Global(g) => V::Ptr(g.0 as usize, Vec::new()),
             Const::String(s) => V::Text(self.names.get(*s).to_string()),
+            Const::Calc { op, .. } => panic!("{} waits for the host", op.name()),
         }
     }
     fn call(&mut self, f: FuncId, args: Vec<V>) -> Out<Option<V>> {

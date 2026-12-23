@@ -103,6 +103,36 @@ fn material() {
 }
 
 #[test]
+fn constants() {
+    let entry = [("compute_main", Stage::Compute)];
+    check("constants", &entry);
+    let [spirv, metal, wgsl, glsl, _] = LANGS;
+    check_for(&[spirv, metal, wgsl, glsl], "constants/group_size", &entry);
+    check_for(&[metal, wgsl], "constants/dependent", &entry);
+}
+
+#[test]
+fn what_a_target_cannot_leave_to_the_host_is_an_error_for_that_target() {
+    let refused = |source, langs: &[Lang]| {
+        let entry = [("compute_main", Stage::Compute)];
+        let request = request_for("m.slang", &entry, langs);
+        let a = session(&[("m.slang", source)]).compile(&request);
+        let errors = a.messages.iter().filter(|m| m.code.as_str() != "E39019");
+        let errors = errors.map(|m| (m.code.to_string(), m.targets.to_vec(), m.place.line));
+        errors.collect::<Vec<_>>()
+    };
+    // Nobody knows the size of a group without the constants.
+    let langs = [Lang::Spirv, Lang::Hlsl];
+    let sizes = refused(include_str!("constants/group_size.slang"), &langs);
+    assert_eq!(sizes, [("E55205".into(), vec![1], 11)]);
+    // These two store one number for each constant.
+    let langs = [Lang::Spirv, Lang::Metal, Lang::Glsl];
+    let defaults = refused(include_str!("constants/dependent.slang"), &langs);
+    let at = |line| ("E57008".to_string(), vec![0, 2], line);
+    assert_eq!(defaults, [at(6), at(7)]);
+}
+
+#[test]
 fn pointers() {
     let entry = [("compute_main", Stage::Compute)];
     let [spirv, metal, _, glsl, _] = LANGS;

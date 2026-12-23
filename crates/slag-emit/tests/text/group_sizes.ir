@@ -1,0 +1,12 @@
+// wgsl glsl
+// The size of a group from numbers that are fixed when the pipeline is made.
+spec 3 @width: int = int(8)
+spec 4 @height: uint = zero<uint>
+param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main() -> void {
+  %0 = load @out : structured<uint, rw, std430>
+  %1 = buf_ptr %0, uint(0) : ptr<storage, uint>
+  store %1, uint(1)
+  return
+}
+entry compute "main_cs" main threads @width @height 2

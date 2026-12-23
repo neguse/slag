@@ -53,7 +53,7 @@ pub struct Struct {
 pub struct Entry {
     pub name: Name,
     pub stage: Stage,
-    /// Threads in a group, for the stages that have groups.
+    /// Threads in a group, for the stages that have groups. It is 0 where a specialization constant decides.
     pub threads: Option<[u32; 3]>,
     /// The parameters that are passed between stages. [`EntryLayout::params`](crate::EntryLayout::params) says which.
     pub varyings: List<Declaration>,
@@ -148,7 +148,7 @@ impl Reflection {
             out.entries.push(Entry {
                 name: e.name,
                 stage: e.stage,
-                threads: has_groups.then_some(e.threads),
+                threads: has_groups.then(|| e.threads.map(|t| t.known().unwrap_or(0))),
                 varyings: func
                     .params
                     .iter()
@@ -267,7 +267,7 @@ fn reachable_globals<P: Expanded>(code: &Module<P>, func: FuncId) -> List<Global
             Const::Global(g) => {
                 found.insert(*g);
             }
-            Const::Composite(_, parts) => {
+            Const::Composite(_, parts) | Const::Calc { args: parts, .. } => {
                 for &p in parts {
                     consts.insert(p);
                 }

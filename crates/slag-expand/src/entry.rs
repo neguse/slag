@@ -4,8 +4,8 @@ use crate::func::Replace;
 use crate::{Entry, Expansion, Instance};
 use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::*;
-use slag_sema::{Fx, Kind, ModuleId, Res, World, flag};
-use slag_syntax::{Ast, DeclId, Expr, ModKind, Modifier, Word};
+use slag_sema::{Kind, ModuleId, Res, ThreadCount, World, flag, wrong_thread_count};
+use slag_syntax::{Ast, DeclId, Expr, ModKind, Word};
 
 /// An entry point whose parameters have been looked at.
 #[derive(Clone, Default, Debug)]
@@ -15,7 +15,7 @@ pub(crate) struct Open {
     /// What is known about each of the other parameters.
     varyings: List<(Option<Io>, Option<NoteId>)>,
     params: List<EntryParam>,
-    threads: [u32; 3],
+    threads: [Count; 3],
     result: Option<NoteId>,
 }
 
@@ -53,19 +53,8 @@ pub(crate) fn io_of(w: &World, s: Sym) -> Option<Io> {
     io_of_decl(w, &w.ast_of(s), w.syms[s].decl)
 }
 
-/// The integers among the arguments of an attribute.
-fn numbers(ast: &Ast, m: &Modifier) -> List<u32> {
-    ast.args(m.args)
-        .iter()
-        .filter_map(|&e| match ast.exprs[e] {
-            Expr::Int(n, ..) => Some(n as u32),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The places that the source chooses for a parameter or member.
-fn places_of(w: &mut World, ast: &Ast, d: DeclId) -> List<Place> {
+/// The places that the source chooses for a parameter or member. `s` is the declaration around it, or itself.
+fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
     let mut out = List::new();
     // `layout(binding = 1, set = 2)` says one thing in two entries.
     let mut binding: Option<(u32, u32, Span)> = None;
@@ -84,7 +73,7 @@ fn places_of(w: &mut World, ast: &Ast, d: DeclId) -> List<Place> {
             }
             ModKind::PackOffset => At::Offset(m.data * 4),
             ModKind::Layout => {
-                let n = numbers(ast, m).first().copied().unwrap_or(0);
+                let n = w.numbers(s, ast, m)?.first().copied().unwrap_or(0);
                 match w.name(m.name) {
                     "binding" => {
                         let b = binding.get_or_insert((n, 0, m.span));
@@ -105,7 +94,7 @@ fn places_of(w: &mut World, ast: &Ast, d: DeclId) -> List<Place> {
                 }
             }
             ModKind::Attribute => {
-                let n = numbers(ast, m);
+                let n = w.numbers(s, ast, m)?;
                 let first = n.first().copied().unwrap_or(0);
                 match w.name(m.name) {
                     "vk::binding" => At::Binding {
@@ -130,7 +119,7 @@ fn places_of(w: &mut World, ast: &Ast, d: DeclId) -> List<Place> {
             span,
         });
     }
-    out
+    Ok(out)
 }
 
 impl Expansion {
@@ -171,20 +160,26 @@ impl Expansion {
     pub(crate) fn note_of(&mut self, w: &mut World, s: Sym, ty: TermId) -> Res<Option<NoteId>> {
         let ast = w.ast_of(s);
         let d = w.syms[s].decl;
-        let note = self.note_of_decl(w, &ast, d, ty);
-        Ok(note)
+        self.note_of_decl(w, s, &ast, d, ty)
     }
-    fn note_of_decl(&mut self, w: &mut World, ast: &Ast, d: DeclId, ty: TermId) -> Option<NoteId> {
+    fn note_of_decl(
+        &mut self,
+        w: &mut World,
+        s: Sym,
+        ast: &Ast,
+        d: DeclId,
+        ty: TermId,
+    ) -> Res<Option<NoteId>> {
         let ty = w.norm(ty).unwrap_or(ty);
         let note = Note {
             origin: self.origin_of(w, ty),
-            places: places_of(w, ast, d),
+            places: places_of(w, s, ast, d)?,
             shared: ast.has(d, Word::Shared),
             span: ast.decls[d].name_span,
             ..Note::default()
         };
         let is_empty = note.origin == Origin::Same && note.places.is_empty() && !note.shared;
-        (!is_empty).then(|| self.note(note))
+        Ok((!is_empty).then(|| self.note(note)))
     }
 
     // Variables outside of functions.
@@ -256,17 +251,22 @@ impl Expansion {
         let ast = w.ast_of(sym);
         let (kind, space) = if w.has(sym, flag::SHARED) {
             (GlobalKind::Shared, Space::Shared)
+        } else if w.is_specialized(sym) {
+            let number = w.constant_number(sym)?.unwrap_or(GlobalKind::UNNUMBERED);
+            (GlobalKind::Specialization(number), Space::Private)
         } else if is_parameter(w, sym) {
             (GlobalKind::Param, self.param_space(id))
         } else {
             (GlobalKind::Static, Space::Private)
         };
+        let is_special = matches!(kind, GlobalKind::Specialization(_));
         let global = Global {
             name: data.name,
             ty: id,
             kind,
             space,
-            init: None,
+            // A specialization constant without a default value is zero on every target.
+            init: is_special.then(|| self.module.consts.add(Const::Zero(id))),
             bindings: List::new(),
             io: io_of_decl(w, &ast, data.decl),
             entry: None,
@@ -275,7 +275,8 @@ impl Expansion {
         };
         let g = self.module.globals.push(global);
         self.globals.insert(key, g);
-        if kind == GlobalKind::Static && ast.decls[data.decl].init.is_some() {
+        let has_start = is_special || kind == GlobalKind::Static;
+        if has_start && ast.decls[data.decl].init.is_some() {
             self.starts.push(crate::Start {
                 global: g,
                 sym,
@@ -309,7 +310,11 @@ impl Expansion {
         };
         let s = self.starts[at];
         let f = self.init_function(w, s.sym, s.args)?;
-        if let Some(c) = self.constant_result(w, f)? {
+        if let GlobalKind::Specialization(_) = self.module.globals[s.global].kind {
+            let value = self.default_value(w, s.global, f)?;
+            self.module.globals[s.global].init = Some(value);
+            self.starts.remove(at);
+        } else if let Some(c) = self.constant_result(w, f)? {
             let g = &mut self.module.globals[s.global];
             g.init = Some(c);
             if w.is_constant(s.sym) {
@@ -376,7 +381,7 @@ impl Expansion {
                 Some(d) => (
                     io_of_decl(w, &ast, d),
                     ast.has(d, Word::Uniform),
-                    self.note_of_decl(w, &ast, d, p.ty),
+                    self.note_of_decl(w, sym, &ast, d, p.ty)?,
                 ),
                 None => (None, false, None),
             };
@@ -420,7 +425,7 @@ impl Expansion {
             varyings: ios,
             params,
             threads,
-            result: self.note_of_decl(w, &ast, decl, sig.result),
+            result: self.note_of_decl(w, sym, &ast, decl, sig.result)?,
         })
     }
     /// Copies the function of the entry point that is open.
@@ -460,27 +465,39 @@ impl Expansion {
         });
         Ok(())
     }
-    fn threads(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<[u32; 3]> {
+    fn threads(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<[Count; 3]> {
         let ast = w.ast_of(s);
-        let mut out = [1; 3];
+        let mut out = [Count::Known(1); 3];
         let Some(m) = ast.attr(w.syms[s].decl, w.attrs.numthreads) else {
             return Ok(out);
         };
         for (o, &a) in out.iter_mut().zip(ast.args(m.args)) {
-            let int = TermId::scalar(Scalar::I32);
-            let v = w.fact(|w| Fx::for_decl(w, s)?.constant(a, int))?;
-            let v = w.fill(v, args)?;
+            self.at = ast.expr_spans[a];
+            let v = match w.thread_count(s, a)? {
+                ThreadCount::Value(v) => w.fill(v, args)?,
+                ThreadCount::Constant(t) => {
+                    let g = self.global(w, t)?;
+                    match self.module.types.get(self.module.globals[g].ty) {
+                        Type::Scalar(Scalar::I32 | Scalar::U32) => {
+                            *o = Count::Constant(g, w.sources.first_word(m.span));
+                        }
+                        _ => w.diags.push(Diag::unsupported(
+                            self.at,
+                            "a number of threads from a specialization constant that does not have 32 bits",
+                        )),
+                    }
+                    continue;
+                }
+            };
             if v.is_error() {
                 continue;
             }
-            self.at = ast.expr_spans[a];
             match self.number(w, Some(v))? {
-                n if n > 0 => *o = n as u32,
-                n => w.diags.push(Diag::error(
-                    31102,
-                    ast.expr_spans[a],
-                    text!("a thread group cannot have {n} threads in one direction"),
-                )),
+                n if n > 0 => *o = Count::Known(n as u32),
+                n => {
+                    let at = w.sources.first_word(m.span);
+                    w.diags.push(wrong_thread_count(at, self.at, n));
+                }
             }
         }
         Ok(out)
@@ -533,7 +550,7 @@ impl Expansion {
         calls.push((g, f));
     }
     /// The variables that a function or something that it calls uses.
-    fn reached_globals(&self, f: FuncId) -> slag_base::Set<GlobalId> {
+    pub(crate) fn reached_globals(&self, f: FuncId) -> slag_base::Set<GlobalId> {
         let mut out = slag_base::Set::new();
         let mut funcs = slag_base::Set::new();
         funcs.insert(f);
@@ -552,10 +569,12 @@ impl Expansion {
         }
         out
     }
-    fn globals_in(&self, c: ConstId, out: &mut slag_base::Set<GlobalId>) {
+    pub(crate) fn globals_in(&self, c: ConstId, out: &mut slag_base::Set<GlobalId>) {
         match self.module.consts.get(c) {
             Const::Global(g) => _ = out.insert(*g),
-            Const::Composite(_, items) => items.iter().for_each(|&i| self.globals_in(i, out)),
+            Const::Composite(_, items) | Const::Calc { args: items, .. } => {
+                items.iter().for_each(|&i| self.globals_in(i, out));
+            }
             _ => {}
         }
     }

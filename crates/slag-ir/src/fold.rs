@@ -4,9 +4,32 @@
 //! That leaves out everything that the source language does not define, and all floats that are not normal:
 //! devices may replace subnormal numbers by zero, and NaN has many forms.
 
-use crate::facts::Tables;
-use slag_base::{List, float};
-use slag_ir::*;
+use crate::*;
+use slag_base::{List, Table, float};
+
+/// The tables of a module whose functions are being changed.
+pub struct Tables<'a> {
+    pub types: &'a mut Types,
+    pub consts: &'a mut Consts,
+    pub structs: &'a Structs,
+    pub globals: &'a Table<GlobalId, Global>,
+}
+
+/// Splits a module into its functions and the tables that they refer to.
+pub fn split<P: Expanded>(m: &mut Module<P>) -> (Tables<'_>, &mut Table<FuncId, Func<P>>) {
+    (
+        Tables {
+            types: &mut m.types,
+            consts: &mut m.consts,
+            structs: &m.structs,
+            globals: &m.globals,
+        },
+        &mut m.funcs,
+    )
+}
+
+/// The most constants in one calculation, which emitters write down as a whole.
+const MAX_PARTS: u32 = 256;
 
 /// The components of a constant scalar, vector or matrix, row by row.
 #[derive(Clone, Copy)]
@@ -208,6 +231,87 @@ pub fn instruction(t: &mut Tables, op: Op, data: u32, args: &[Val], ty: TypeId) 
         *o = to.wrap(*o);
     }
     Some(Val::constant(constant(t, ty, &out[..n])))
+}
+
+/// Whether shading languages have the instruction for scalars that the host sets when it makes the pipeline.
+pub fn can_wait(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Cast
+            | Op::Neg
+            | Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::Rem
+            | Op::BitNot
+            | Op::BitAnd
+            | Op::BitOr
+            | Op::BitXor
+            | Op::Shl
+            | Op::Shr
+            | Op::Not
+            | Op::And
+            | Op::Or
+            | Op::Eq
+            | Op::Ne
+            | Op::Lt
+            | Op::Le
+            | Op::Gt
+            | Op::Ge
+            | Op::Select
+    )
+}
+
+/// What an instruction gives for constants of which the host may set some.
+///
+/// `None` means that there is no value, or that such constants cannot be calculated with in this way.
+pub fn calculation(
+    t: &mut Tables,
+    op: Op,
+    data: u32,
+    args: &[ConstId],
+    ty: TypeId,
+) -> Option<ConstId> {
+    let values: List<Val> = args.iter().map(|&c| Val::constant(c)).collect();
+    if let Some(v) = instruction(t, op, data, &values, ty) {
+        return v.as_const();
+    }
+    let waits = args
+        .iter()
+        .any(|&c| matches!(t.consts.get(c), Const::Calc { .. }));
+    if !waits || !can_wait(op) || !matches!(t.types.get(ty), Type::Scalar(_)) {
+        return None;
+    }
+    if op == Op::Select {
+        if let Some(n) = numbers(t, args[0]) {
+            return Some(args[2 - (n.bits()[0] != 0) as usize]);
+        }
+        let bits = |c| match t.consts.get(c) {
+            Const::Scalar(Scalar::Bool, bits) => Some(*bits),
+            _ => None,
+        };
+        // `a && true` arrives as a choice between two constants.
+        if (bits(args[1]), bits(args[2])) == (Some(1), Some(0)) {
+            return Some(args[0]);
+        }
+    }
+    let mut left = MAX_PARTS;
+    let args = List::from(args);
+    let is_short = args.iter().all(|&a| take_parts(t.consts, a, &mut left));
+    is_short.then(|| t.consts.add(Const::Calc { op, ty, args }))
+}
+
+/// Counts the constants in a calculation, up to a limit. One that stands in several places counts every time, because it is written every time.
+fn take_parts(consts: &Consts, c: ConstId, left: &mut u32) -> bool {
+    let Some(rest) = left.checked_sub(1) else {
+        return false;
+    };
+    *left = rest;
+    match consts.get(c) {
+        Const::Calc { args, .. } => args.iter().all(|&a| take_parts(consts, a, left)),
+        _ => true,
+    }
 }
 
 fn make(t: &mut Tables, ty: TypeId, parts: &[ConstId]) -> Option<Val> {

@@ -4,6 +4,7 @@
 //! Vectors have 2 to 4 components, because a one-component vector becomes a scalar.
 
 use crate::note::NoteId;
+use crate::op::Op;
 use slag_base::{Id, List, Name, Set, Span, Table, id};
 
 id!(
@@ -715,6 +716,14 @@ pub enum Const {
     Undef(TypeId),
     /// The address of a global. For a resource this is the place where it is bound.
     Global(GlobalId),
+    /// What an instruction gives for scalars that are not all known, because the host sets some when it makes the pipeline.
+    ///
+    /// The value of a specialization constant is a `load` from its address.
+    Calc {
+        op: Op,
+        ty: TypeId,
+        args: List<ConstId>,
+    },
     /// Text for `printf`.
     String(Name),
 }

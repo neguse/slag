@@ -1,0 +1,9 @@
+struct Params { tint: float4, count: int }
+spec 1 @width: int = int(8)
+spec 4294967295 @scale: float = float(1.5)
+param @params: cbuffer<$Params, target> in handle
+spec 4294967295 @is_dark: bool = zero<bool>
+spec 4 @filter: int = int(1) note(enum "Filter")
+param @result: structured<float, rw, target> in handle
+fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void { return }
+entry compute "main" main threads 4 @width 1

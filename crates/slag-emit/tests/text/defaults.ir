@@ -1,0 +1,16 @@
+// metal wgsl
+// Numbers that follow others when the pipeline is made.
+spec 1 @count: int = int(2)
+spec 2 @is_large: bool = calc<bool>{gt calc<int>{load @count}, int(16)}
+spec 3 @size: uint = calc<uint>{mul calc<uint>{cast calc<int>{load @count}}, uint(4)}
+spec 4 @step: float = calc<float>{select calc<bool>{load @is_large}, float(0.5), float(1.0)}
+param @out: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main() -> void {
+  %0 = load @size : uint
+  %1 = load @step : float
+  %2 = load @out : structured<float, rw, std430>
+  %3 = buf_ptr %2, %0 : ptr<storage, float>
+  store %3, %1
+  return
+}
+entry compute "main_cs" main threads 1 1 1

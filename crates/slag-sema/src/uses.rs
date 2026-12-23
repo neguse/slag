@@ -157,22 +157,17 @@ impl Collector<'_> {
     fn one(&mut self, n: NodeId, open: &mut List<Todo>) {
         let Node { kind, ty, span, .. } = self.t.nodes[n];
         let t = self.t;
-        let mut later = |parts: &[NodeId]| open.extend(parts.iter().rev().map(|&n| Todo::Node(n)));
+        if let NodeKind::Field { .. } = kind {
+            open.push(Todo::Type(ty, span));
+        }
+        open.extend(t.operands(n).rev().map(Todo::Node));
         match kind {
-            NodeKind::Error
-            | NodeKind::Type(_)
-            | NodeKind::Scope(_)
-            | NodeKind::Overload(_)
-            | NodeKind::Const(_)
-            | NodeKind::This
-            | NodeKind::Current => {}
             NodeKind::Local(_) => self.term(ty, span),
             NodeKind::Global(t) | NodeKind::Func(t) => {
                 self.member(t, span);
                 self.term(ty, span);
             }
             NodeKind::Call { func, args } => {
-                later(t.args(args));
                 // `T(x)` converts `x`, just as `T t = x` does, so both have the place of the value.
                 let place = match (self.w.terms.get(func), t.args(args)) {
                     (Term::Ref { sym, .. }, &[value]) if self.w.kind(sym) == Kind::Ctor => {
@@ -183,8 +178,7 @@ impl Collector<'_> {
                 self.member(func, place);
                 self.term(ty, span);
             }
-            NodeKind::Access { member, args } => {
-                later(t.args(args));
+            NodeKind::Access { member, .. } => {
                 self.member(member, span);
                 self.term(ty, span);
             }
@@ -194,48 +188,12 @@ impl Collector<'_> {
                     self.add(What::Default(sym, index), span);
                 }
             }
-            NodeKind::Field { base, .. } => {
-                open.extend([Todo::Type(ty, span), Todo::Node(base)]);
-            }
-            NodeKind::AddressOf { of, strict } => {
-                later(&[of]);
-                match strict {
-                    true => self.word("__getAddress", "cpp_cuda_metal_spirv_llvm", span),
-                    false => self.word("&", "cpp_cuda_spirv_llvm", span),
-                }
-            }
-            NodeKind::Super(a)
-            | NodeKind::Part { base: a, .. }
-            | NodeKind::Parts { base: a, .. }
-            | NodeKind::Swizzle { base: a, .. }
-            | NodeKind::Picks { base: a, .. }
-            | NodeKind::Cast(a)
-            | NodeKind::Retype(a)
-            | NodeKind::Open(a)
-            | NodeKind::Expand(a)
-            | NodeKind::Each(a)
-            | NodeKind::Only(a)
-            | NodeKind::Take(_, a)
-            | NodeKind::Splat(a)
-            | NodeKind::Deref(a)
-            | NodeKind::Let(_, a)
-            | NodeKind::Try { call: a, .. } => later(&[a]),
-            NodeKind::Index { base: a, index: b }
-            | NodeKind::And(a, b)
-            | NodeKind::Or(a, b)
-            | NodeKind::Assign { place: a, value: b }
-            | NodeKind::Update {
-                place: a, value: b, ..
-            }
-            | NodeKind::Comma(a, b)
-            | NodeKind::Bind(_, a, b) => later(&[a, b]),
-            NodeKind::Select { cond, yes, no } => later(&[cond, yes, no]),
-            NodeKind::Zero => self.made(ty, span),
-            NodeKind::Make(args) => {
-                later(t.args(args));
-                self.made(ty, span);
-            }
-            NodeKind::Op { args, .. } | NodeKind::List(args) => later(t.args(args)),
+            NodeKind::AddressOf { strict, .. } => match strict {
+                true => self.word("__getAddress", "cpp_cuda_metal_spirv_llvm", span),
+                false => self.word("&", "cpp_cuda_spirv_llvm", span),
+            },
+            NodeKind::Zero | NodeKind::Make(_) => self.made(ty, span),
+            _ => {}
         }
     }
     fn step(&mut self, s: StepId) {

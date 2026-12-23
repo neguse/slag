@@ -27,12 +27,14 @@ mod regions;
 mod run;
 mod sampling;
 pub mod scalar;
+mod special;
 mod texture;
 mod wave;
 
 pub use host::{Buffer, Handle, Host};
 pub use program::Program;
 pub use run::{Batch, Shaded, Varying, dispatch, draw};
+pub use special::specialize;
 pub use texture::{Address, Class, Compare, Filter, Image, Reduction, Sampler, Texel};
 pub use wave::MAX_WAVE;
 

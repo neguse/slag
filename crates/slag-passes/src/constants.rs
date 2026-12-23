@@ -5,7 +5,6 @@
 //! Every other target computes such an expression like any other, so one of the constants takes the way through a variable.
 
 use crate::facts::{Facts, Tables, split};
-use crate::fold;
 use slag_base::List;
 use slag_ir::*;
 

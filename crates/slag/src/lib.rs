@@ -243,6 +243,16 @@ pub struct Runnable {
 }
 
 impl Runnable {
+    /// The program for the specialization constants that the host sets, or `None` when it is the same for all of them.
+    pub fn specialize(&self, host: &interp::Host) -> Option<Runnable> {
+        let module = interp::specialize(&self.module, host)?;
+        Some(Runnable {
+            module,
+            names: self.names.clone(),
+            raw_rules: self.raw_rules,
+            sources: self.sources.clone(),
+        })
+    }
     /// Gets the program ready to run, any number of times.
     pub fn prepare(&self) -> Result<interp::Program<'_, Mono>, interp::Fault> {
         interp::Program::with_raw_rules(&self.module, &self.names, self.raw_rules)

@@ -432,7 +432,7 @@ impl Family {
     }
     /// Constants that the host sets when it creates a pipeline. D3D has none, so there they are data like any other.
     pub fn specialization(self, options: &Options) -> RuleSet {
-        if matches!(self, Family::D3d | Family::Cpu) {
+        if self == Family::D3d {
             return self.constant(Rules::Target, options);
         }
         RuleSet {

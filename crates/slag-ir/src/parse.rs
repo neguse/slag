@@ -672,11 +672,20 @@ impl<P: Expanded> Parser<'_, P> {
         match self.peek() {
             Tok::P('@') | Tok::Str(_) => true,
             Tok::Word(w) => {
-                matches!(&**w, "true" | "false" | "zero" | "undef" | "const")
+                matches!(&**w, "true" | "false" | "zero" | "undef" | "const" | "calc")
                     || matches!(numeric(w), Some(Type::Scalar(_)))
             }
             _ => false,
         }
+    }
+    /// Constants up to the closing brace.
+    fn constants(&mut self) -> R<List<ConstId>> {
+        let mut items = List::new();
+        while !self.eat('}') {
+            items.push(self.constant()?);
+            self.eat(',');
+        }
+        Ok(items)
     }
     fn constant(&mut self) -> R<ConstId> {
         let c = match self.next() {
@@ -691,21 +700,25 @@ impl<P: Expanded> Parser<'_, P> {
             Tok::Word(w) => match &*w {
                 "true" => Const::Scalar(Scalar::Bool, 1),
                 "false" => Const::Scalar(Scalar::Bool, 0),
-                "zero" | "undef" | "const" => {
+                "zero" | "undef" | "const" | "calc" => {
                     self.expect('<')?;
                     let t = self.ty()?;
                     self.expect('>')?;
                     match &*w {
                         "zero" => Const::Zero(t),
                         "undef" => Const::Undef(t),
+                        "calc" => {
+                            self.expect('{')?;
+                            let name = self.word()?;
+                            let Some((op, 0)) = parse_op(&name) else {
+                                return Err(text!("'{name}' does not calculate with constants"));
+                            };
+                            let args = self.constants()?;
+                            Const::Calc { op, ty: t, args }
+                        }
                         _ => {
                             self.expect('{')?;
-                            let mut items = List::new();
-                            while !self.eat('}') {
-                                items.push(self.constant()?);
-                                self.eat(',');
-                            }
-                            Const::Composite(t, items)
+                            Const::Composite(t, self.constants()?)
                         }
                     }
                 }
@@ -1052,10 +1065,14 @@ impl<P: Expanded> Parser<'_, P> {
         let Some(&func) = self.funcs.get(&f) else {
             return Err(text!("unknown function {f}"));
         };
-        let mut threads = [0; 3];
+        let mut threads = [Count::default(); 3];
         if self.eat_word("threads") {
             for t in &mut threads {
-                *t = self.num()?;
+                *t = if self.eat('@') {
+                    Count::Constant(self.known_global()?, Span::NONE)
+                } else {
+                    Count::Known(self.num()?)
+                };
             }
         }
         let early_depth = self.eat_word("early_depth");
@@ -1065,11 +1082,7 @@ impl<P: Expanded> Parser<'_, P> {
             self.expect('(')?;
             while !self.eat(')') {
                 params.push(if self.eat('@') {
-                    let g = self.word()?;
-                    match self.globals.get(&g) {
-                        Some(&g) => EntryParam::Uniform(g),
-                        None => return Err(text!("unknown global @{g}")),
-                    }
+                    EntryParam::Uniform(self.known_global()?)
                 } else {
                     EntryParam::Varying(self.num()?)
                 });
@@ -1089,6 +1102,14 @@ impl<P: Expanded> Parser<'_, P> {
         });
         self.results.clear();
         Ok(())
+    }
+    /// A global that has been declared, after the `@`.
+    fn known_global(&mut self) -> R<GlobalId> {
+        let g = self.word()?;
+        match self.globals.get(&g) {
+            Some(&g) => Ok(g),
+            None => Err(text!("unknown global @{g}")),
+        }
     }
 }
 

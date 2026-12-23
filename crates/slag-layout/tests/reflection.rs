@@ -110,6 +110,13 @@ const CASES: &[Case] = &[
     case("notes", "hlsl", "-target hlsl", old_d3d),
     case("objects", "spirv", "-target spirv", || target(Lang::Spirv)),
     case("objects", "hlsl", "-target hlsl", old_d3d),
+    case("constants", "spirv", "-target spirv", || {
+        target(Lang::Spirv)
+    }),
+    case("constants", "metal", "-target metal", || {
+        target(Lang::Metal)
+    }),
+    case("constants", "wgsl", "-target wgsl", || target(Lang::Wgsl)),
 ];
 
 /// What `slangc` writes, or `None` when there is none.

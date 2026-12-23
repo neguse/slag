@@ -12,7 +12,6 @@
 //! Functions that return resources or change a variable that contains some have to be in the place of their calls before.
 
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
-use crate::fold;
 use crate::reduce;
 use slag_base::{Diag, Diags, List, Loc, Map, Names, Span, Table, Text, text};
 use slag_ir::*;

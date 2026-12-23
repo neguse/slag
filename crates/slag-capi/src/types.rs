@@ -214,7 +214,7 @@ constants! {
     }
     /// What the host gives to a program that runs in the interpreter.
     slag_input_kind: u32 {
-        /// Bytes that go to a place, such as a field of a constant buffer.
+        /// Bytes that go to a place, such as a field of a constant buffer, or the value of a specialization constant.
         SLAG_INPUT_DATA = 0,
         /// A buffer. If the parameter is a pointer, it points to the buffer.
         SLAG_INPUT_BUFFER = 1,
@@ -559,6 +559,7 @@ records! {
         name: slag_str,
         stage: slag_stage,
         /// Threads in a group, for stages that have groups.
+        /// 0 for a direction in which a specialization constant decides.
         threads: [u32; 3],
         /// The parameters that the host sets.
         scope: slag_scope,

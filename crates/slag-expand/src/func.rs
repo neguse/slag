@@ -690,7 +690,7 @@ impl Expansion {
         Ok(self.module.funcs[f].result)
     }
     /// Copies the body of a function now, if it is still waiting.
-    fn complete(&mut self, w: &mut World, f: FuncId) -> Res<()> {
+    pub(crate) fn complete(&mut self, w: &mut World, f: FuncId) -> Res<()> {
         let Some((_, i, at)) = self.waiting.iter().find(|(id, ..)| *id == f).cloned() else {
             return Ok(());
         };

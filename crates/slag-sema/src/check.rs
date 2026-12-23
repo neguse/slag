@@ -951,24 +951,6 @@ impl<'w> Fx<'w> {
             },
         }
     }
-    pub(crate) fn not_constant(&mut self, n: NodeId) {
-        if !self.is_error(n) {
-            self.error(
-                39999,
-                self.span(n),
-                "the value of this expression has to be known while compiling",
-            );
-        }
-    }
-    /// Reports a value that decides something before generic arguments and other modules are known. `what` needs it.
-    pub(crate) fn not_known_here(&mut self, code: u32, e: ExprId, value: TermId, what: &str) {
-        let on = match self.w.terms.is_late(value) {
-            true => "a constant of another module",
-            false => "generic arguments",
-        };
-        let at = self.ast.expr_spans[e];
-        self.error(code, at, text!("{what} cannot depend on {on}"));
-    }
     /// The value of an expression that has to be known while compiling.
     pub fn constant(&mut self, e: ExprId, ty: TermId) -> Res<TermId> {
         let n = self.value(e)?;

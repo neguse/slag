@@ -326,7 +326,18 @@ impl Emitter<'_> {
                     Stage::Vertex => t.push_str("@vertex\n"),
                     Stage::Fragment => t.push_str("@fragment\n"),
                     _ => {
-                        let [x, y, z] = entry.threads;
+                        // All three have to be of one type, and constants can be of two.
+                        let [x, y, z] = entry.threads.map(|t| match t {
+                            Count::Known(n) => text!("{n}"),
+                            Count::Constant(g, _) => {
+                                let of = m.ty(m.globals[g].ty).scalar();
+                                let name = self.global(g).text;
+                                match of {
+                                    Some(Scalar::U32) => name,
+                                    _ => text!("u32({name})"),
+                                }
+                            }
+                        });
                         t.push_str(&text!("@compute\n@workgroup_size({x}, {y}, {z})\n"));
                     }
                 }
@@ -341,7 +352,7 @@ impl Emitter<'_> {
             Lang::Hlsl => {
                 let func = &m.funcs[f];
                 if stage == Stage::Compute {
-                    let [x, y, z] = entry.threads;
+                    let [x, y, z] = entry.threads.map(|t| t.known().unwrap_or(1));
                     t.push_str(&text!(
                         "[shader(\"compute\")]\n[numthreads({x}, {y}, {z})]\n"
                     ));
@@ -369,10 +380,7 @@ impl Emitter<'_> {
             }
             _ => {
                 if stage == Stage::Compute {
-                    let [x, y, z] = entry.threads;
-                    t.push_str(&text!(
-                        "layout(local_size_x = {x}, local_size_y = {y}, local_size_z = {z}) in;\n"
-                    ));
+                    self.group_size(entry, &mut t);
                 }
                 if entry.early_depth {
                     t.push_str("layout(early_fragment_tests) in;\n");
@@ -383,6 +391,32 @@ impl Emitter<'_> {
         t.push_str("\n{");
         self.statements(f);
         self.end(t);
+    }
+
+    /// The number of threads in a group for GLSL.
+    fn group_size(&mut self, entry: &EntryPoint, t: &mut Text) {
+        let (mut sizes, mut defaults) = (List::new(), List::new());
+        for (axis, count) in ["x", "y", "z"].into_iter().zip(entry.threads) {
+            let g = match count {
+                Count::Known(n) => {
+                    sizes.push(text!("local_size_{axis} = {n}"));
+                    continue;
+                }
+                Count::Constant(g, _) => &self.m.globals[g],
+            };
+            if let GlobalKind::Specialization(id) = g.kind {
+                sizes.push(text!("local_size_{axis}_id = {id}"));
+            }
+            // Naming the constant does not give the number its default value.
+            if let Some(Const::Scalar(_, n @ 1..)) = g.init.map(|c| self.m.consts.get(c)) {
+                defaults.push(text!("local_size_{axis} = {n}"));
+            }
+        }
+        for line in [sizes, defaults] {
+            if !line.is_empty() {
+                t.push_str(&text!("{} in;\n", Expr::call("layout", &line).text));
+            }
+        }
     }
 
     /// The parameters of the entry point in the IR.

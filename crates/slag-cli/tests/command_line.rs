@@ -178,6 +178,50 @@ fn a_job_that_does_not_fit_the_shader_fails() {
     assert!(done.err.contains("block.of"), "{}", done.err);
 }
 
+const CONSTANTS_SOURCE: &str = r#"
+[[vk::constant_id(0)]] const int count = 2;
+[[vk::constant_id(1)]] const bool is_doubled = false;
+[[vk::constant_id(2)]] const int size = is_doubled ? count * 2 : count;
+static const float scale = 1.0 / size;
+RWStructuredBuffer<float> result;
+[shader("compute")] [numthreads(count, 1, 1)]
+void cs(uint3 id : SV_DispatchThreadID) { result[id.x] = size + scale; }
+"#;
+
+const CONSTANTS: &str = "\
+slag-job 1
+entry cs
+dispatch 1 1 1
+buffer result 4 4 - - out 0 0 0 0
+";
+
+#[test]
+fn a_job_sets_constants_as_a_pipeline_does() {
+    let result = |more: &str| {
+        let job = format!("{CONSTANTS}{more}");
+        let files = [("a.slang", CONSTANTS_SOURCE), ("job.txt", &job)];
+        let dir = folder("constants-job", &files);
+        let args = [
+            "a.slang", "-entry", "cs", "-stage", "compute", "-run", "job.txt",
+        ];
+        let done = slagc(&dir, &args);
+        assert_eq!(done.code, 0, "{}", done.err);
+        done.out
+            .strip_prefix("output result float ")
+            .unwrap()
+            .trim()
+            .to_string()
+    };
+    // Two threads write 2 + 1 / 2.
+    assert_eq!(result(""), "40200000 40200000 0 0");
+    // Three threads write 6 + 1 / 6, because the third constant follows the others.
+    let three = "data count 3\ndata is_doubled 1\n";
+    assert_eq!(result(three), "40c55555 40c55555 40c55555 0");
+    // One thread writes 4 + 1 / 4.
+    let four = "data count 1\ndata is_doubled 1\ndata size 4\n";
+    assert_eq!(result(four), "40880000 0 0 0");
+}
+
 const FILLED_SOURCE: &str = r#"
 cbuffer Block { float4 v; }
 TextureCube<float> sky;

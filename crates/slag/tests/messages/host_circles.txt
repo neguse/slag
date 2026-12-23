@@ -1,0 +1,16 @@
+error[E57008]: the default value of 'first' needs itself, or more than 64 other constants one after the other
+ --> host_circles.slang:3:34
+  |
+3 | [[vk::constant_id(0)]] const int first = second + 1;
+  |                                  ^^^^^
+  |
+help: give one of these constants a number as its default value
+
+error[E57008]: the default value of 'second' needs itself, or more than 64 other constants one after the other
+ --> host_circles.slang:4:34
+  |
+4 | [[vk::constant_id(1)]] const int second = first + 1;
+  |                                  ^^^^^^
+  |
+help: give one of these constants a number as its default value
+

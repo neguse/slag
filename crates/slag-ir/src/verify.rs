@@ -28,6 +28,13 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
             v.check(t == g.ty, || text!("the initial value has another type"));
         }
     }
+    v.place = text!("a calculation with constants");
+    for (_, c) in m.consts.iter() {
+        if let Const::Calc { op, ty, args } = c {
+            let ok = v.calc(*op, *ty, args);
+            v.check(ok, || text!("wrong operands: {}", op.name()));
+        }
+    }
     for id in m.funcs.ids() {
         v.place = text!("function {}", names.get(m.funcs[id].name));
         v.func(&m.funcs[id]);
@@ -37,6 +44,20 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
         v.check(e.func.index() < m.funcs.len(), || {
             text!("the function does not exist")
         });
+        for t in e.threads {
+            let ok = match t {
+                Count::Known(_) => true,
+                Count::Constant(g, _) => {
+                    let g = &m.globals[g];
+                    let ty = v.m.ty(g.ty).scalar();
+                    matches!(g.kind, GlobalKind::Specialization(_))
+                        && matches!(ty, Some(Scalar::I32 | Scalar::U32))
+                }
+            };
+            v.check(ok, || {
+                text!("a number of threads is not a specialization constant with 32 bits")
+            });
+        }
     }
     v.problems
 }
@@ -94,6 +115,65 @@ impl<P: Expanded> Verifier<'_, P> {
             let what = what();
             self.problems.push(text!("{}: {what}", self.place));
         }
+    }
+    /// Whether an instruction can take these constants, of which the host may set some.
+    fn calc(&mut self, op: Op, ty: TypeId, args: &[ConstId]) -> bool {
+        if let (Op::Load, [c]) = (op, args)
+            && let Const::Global(g) = *self.m.consts.get(*c)
+        {
+            let g = &self.m.globals[g];
+            return g.ty == ty && matches!(g.kind, GlobalKind::Specialization(_));
+        }
+        let types: List<TypeId> = args.iter().map(|&c| self.m.const_type(c)).collect();
+        let mut all = types.iter().chain([&ty]);
+        crate::fold::can_wait(op)
+            && all.all(|&t| matches!(self.m.ty(t), Type::Scalar(_)))
+            && self.numbers(op, &types, &[ty]) == Some(true)
+    }
+    /// Whether an instruction that calculates with numbers has the right types.
+    fn numbers(&mut self, op: Op, args: &[TypeId], results: &[TypeId]) -> Option<bool> {
+        let one = |n: usize| args.len() == n && results.len() == 1;
+        let ty = |v: &Self, k: usize| args.get(k).map(|&t| v.m.ty(t));
+        Some(match op {
+            Op::Cast => {
+                let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
+                one(1) && (a.rows, a.cols) == (r.rows, r.cols)
+            }
+            Op::Neg | Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
+                let n = if op == Op::Neg { 1 } else { 2 };
+                self.same(args, results, n) && shape(ty(self, 0)?)?.scalar != Scalar::Bool
+            }
+            Op::BitNot | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr => {
+                let n = if op == Op::BitNot { 1 } else { 2 };
+                self.same(args, results, n) && shape(ty(self, 0)?)?.scalar.is_int()
+            }
+            Op::Not | Op::And | Op::Or => {
+                let n = if op == Op::Not { 1 } else { 2 };
+                self.same(args, results, n) && shape(ty(self, 0)?)?.scalar == Scalar::Bool
+            }
+            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                let a = shape(ty(self, 0)?)?;
+                let ordered = !matches!(op, Op::Eq | Op::Ne);
+                one(2)
+                    && args[0] == args[1]
+                    && (!ordered || a.scalar != Scalar::Bool)
+                    && results[0] == self.m.types.with_scalar(args[0], Scalar::Bool)
+            }
+            Op::Select => {
+                let c = shape(ty(self, 0)?)?;
+                let fits = match shape(self.m.ty(*results.first()?)) {
+                    _ if c.cols == 0 => true,
+                    Some(r) => (r.rows, r.cols) == (c.rows, c.cols),
+                    None => false,
+                };
+                one(3)
+                    && c.scalar == Scalar::Bool
+                    && args[1] == args[2]
+                    && results[0] == args[1]
+                    && fits
+            }
+            _ => false,
+        })
     }
     fn func(&mut self, f: &Func<P>) {
         let b = &f.body;
@@ -385,10 +465,6 @@ impl<P: Expanded> Verifier<'_, P> {
                     && args[1] == part
                     && results[0] == args[0]
             }
-            Op::Cast => {
-                let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
-                one(1) && (a.rows, a.cols) == (r.rows, r.cols)
-            }
             Op::BitCast => {
                 let bits = |s: Shape| s.scalar.bits() * s.cols.max(1) as u32;
                 let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
@@ -427,39 +503,29 @@ impl<P: Expanded> Verifier<'_, P> {
                     && args[0] == results[0]
                     && self.is_index(args[1])
             }
-            Op::Neg | Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
-                let n = if i.op == Op::Neg { 1 } else { 2 };
-                self.same(args, results, n) && shape(ty(self, 0)?)?.scalar != Scalar::Bool
-            }
-            Op::BitNot | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr => {
-                let n = if i.op == Op::BitNot { 1 } else { 2 };
-                self.same(args, results, n) && shape(ty(self, 0)?)?.scalar.is_int()
-            }
-            Op::Not | Op::And | Op::Or => {
-                let n = if i.op == Op::Not { 1 } else { 2 };
-                self.same(args, results, n) && shape(ty(self, 0)?)?.scalar == Scalar::Bool
-            }
-            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
-                let a = shape(ty(self, 0)?)?;
-                let ordered = !matches!(i.op, Op::Eq | Op::Ne);
-                one(2)
-                    && args[0] == args[1]
-                    && (!ordered || a.scalar != Scalar::Bool)
-                    && results[0] == self.m.types.with_scalar(args[0], Scalar::Bool)
-            }
-            Op::Select => {
-                let c = shape(ty(self, 0)?)?;
-                let fits = match shape(self.m.ty(*results.first()?)) {
-                    _ if c.cols == 0 => true,
-                    Some(r) => (r.rows, r.cols) == (c.rows, c.cols),
-                    None => false,
-                };
-                one(3)
-                    && c.scalar == Scalar::Bool
-                    && args[1] == args[2]
-                    && results[0] == args[1]
-                    && fits
-            }
+            Op::Cast
+            | Op::Neg
+            | Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::Rem
+            | Op::BitNot
+            | Op::BitAnd
+            | Op::BitOr
+            | Op::BitXor
+            | Op::Shl
+            | Op::Shr
+            | Op::Not
+            | Op::And
+            | Op::Or
+            | Op::Eq
+            | Op::Ne
+            | Op::Lt
+            | Op::Le
+            | Op::Gt
+            | Op::Ge
+            | Op::Select => self.numbers(i.op, args, results)?,
             Op::Any | Op::All => {
                 one(1) && shape(ty(self, 0)?)?.scalar == Scalar::Bool && results[0] == bool_
             }

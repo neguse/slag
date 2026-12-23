@@ -267,7 +267,7 @@ enum {
 /* What the host gives to a program that runs in the interpreter. */
 typedef uint32_t slag_input_kind;
 enum {
-	/* Bytes that go to a place, such as a field of a constant buffer. */
+	/* Bytes that go to a place, such as a field of a constant buffer, or the value of a specialization constant. */
 	SLAG_INPUT_DATA = 0,
 	/* A buffer. If the parameter is a pointer, it points to the buffer. */
 	SLAG_INPUT_BUFFER = 1,
@@ -680,7 +680,8 @@ struct slag_entry {
 	size_t size;
 	slag_str name;
 	slag_stage stage;
-	/* Threads in a group, for stages that have groups. */
+	/* Threads in a group, for stages that have groups.
+	   0 for a direction in which a specialization constant decides. */
 	uint32_t threads[3];
 	/* The parameters that the host sets. */
 	slag_scope scope;

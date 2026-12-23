@@ -244,7 +244,7 @@ impl<'a, P: Expanded> World<'a, P> {
         let mut private = program.private.clone();
         for (id, g) in program.module.globals.iter() {
             if let GlobalKind::Specialization(n) = g.kind
-                && let Some(&bits) = host.constants.get(&n)
+                && let Some(bits) = host.constant(n)
                 && let Type::Scalar(s) = program.module.types.get(g.ty)
             {
                 private[program.global_slots[id] as usize] = (s.wrap(bits), true);
@@ -360,8 +360,9 @@ pub fn dispatch<P: Expanded>(
     if e.stage != Stage::Compute {
         return Err(wrong_stage(e.stage, "compute"));
     }
-    let size = e
-        .threads
+    // `specialize` has replaced the numbers that the host decides.
+    let threads = e.threads.map(|t| t.known().unwrap_or(0));
+    let size = threads
         .iter()
         .fold(1u64, |n, &t| n.saturating_mul(t as u64));
     let span = program.module.funcs[e.func].span;
@@ -373,7 +374,7 @@ pub fn dispatch<P: Expanded>(
     program.check_params(entry, host)?;
     let interface = program.interface(entry)?;
     let mut w = World::new(program, host, options, meter);
-    w.threads = e.threads;
+    w.threads = threads;
     w.size = size as usize;
     for v in &interface.inputs {
         let known = v.io.system.is_some_and(|s| {

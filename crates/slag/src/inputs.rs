@@ -6,7 +6,7 @@
 use crate::{Output, Reflected, Runnable};
 use slag_base::{List, Map, Meter, Text, text};
 use slag_interp::{self as interp, Buffer, Handle, Host, Image, Sampler};
-use slag_ir::{EntryId, EntryParam, Format, GlobalId, Scalar, TexShape, Type, TypeId};
+use slag_ir::{EntryId, EntryParam, Format, GlobalId, GlobalKind, Scalar, TexShape, Type, TypeId};
 use slag_layout::reflect::Reflection;
 use slag_layout::{LayoutId, Shape, Var, VarLayout};
 
@@ -138,13 +138,30 @@ impl<'a> Inputs<'a> {
         options: &interp::Options,
         meter: &mut Meter,
     ) -> core::result::Result<interp::Report, interp::Fault> {
-        let program = self.program.prepare()?;
+        let special = self.program.specialize(&self.host);
+        let program = special.as_ref().unwrap_or(self.program).prepare()?;
         interp::dispatch(&program, self.entry, groups, &mut self.host, options, meter)
     }
 
-    /// Writes plain data, such as the fields of a constant buffer.
+    /// Writes plain data, such as the fields of a constant buffer, or the value of a specialization constant.
     pub fn set(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
         let p = self.find(path)?;
+        if let Base::Param(g) = p.base
+            && let GlobalKind::Specialization(number) = self.program.module.globals[g].kind
+        {
+            let m = &self.program.module;
+            let scalar = m.ty(m.globals[g].ty).scalar();
+            let size = scalar.map_or(0, |s| s.bits().div_ceil(8) as usize);
+            // Vulkan and C have a `bool` of another size each.
+            let is_wide_bool = scalar == Some(Scalar::Bool) && bytes.len() == 4;
+            if bytes.len() != size && !is_wide_bool {
+                return wrong(text!("'{path}' takes {size} bytes and got {}", bytes.len()));
+            }
+            let mut bits = [0; 8];
+            bits[..bytes.len()].copy_from_slice(bytes);
+            self.host.specialize(number, u64::from_le_bytes(bits));
+            return Ok(());
+        }
         let p = self.enter(p)?;
         self.write(p, bytes)
     }

@@ -603,7 +603,7 @@ impl Gen<'_> {
             name: self.names.add("main"),
             func: f,
             stage: Stage::Compute,
-            threads: [1, 1, 1],
+            threads: [Count::Known(1); 3],
             early_depth: false,
             wide_indices: false,
             params: Default::default(),

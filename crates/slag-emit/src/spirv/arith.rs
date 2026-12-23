@@ -9,6 +9,57 @@ use slag_ir::*;
 
 const GLSL: &str = "GLSL.std.450";
 
+/// The instruction that does the same as one of the IR for operands with these components, if there is a single one.
+pub fn simple(op: Op, s: Scalar) -> Option<u16> {
+    let (float, signed) = (s.is_float(), s.is_signed());
+    // The number of the instruction for floats, for signed and for unsigned integers.
+    let pick = |f: u16, i: u16, u: u16| {
+        if float {
+            f
+        } else if signed {
+            i
+        } else {
+            u
+        }
+    };
+    Some(match op {
+        Op::Neg => pick(op::FNegate, op::SNegate, op::SNegate),
+        Op::Add => pick(op::FAdd, op::IAdd, op::IAdd),
+        Op::Sub => pick(op::FSub, op::ISub, op::ISub),
+        Op::Mul => pick(op::FMul, op::IMul, op::IMul),
+        Op::Div => pick(op::FDiv, op::SDiv, op::UDiv),
+        Op::Rem => pick(op::FRem, op::SRem, op::UMod),
+        Op::BitNot => op::Not,
+        Op::BitAnd => op::BitwiseAnd,
+        Op::BitOr => op::BitwiseOr,
+        Op::BitXor => op::BitwiseXor,
+        Op::Shl => op::ShiftLeftLogical,
+        Op::Shr if !float => pick(0, op::ShiftRightArithmetic, op::ShiftRightLogical),
+        Op::Not => op::LogicalNot,
+        Op::And => op::LogicalAnd,
+        Op::Or => op::LogicalOr,
+        Op::Eq if s == Scalar::Bool => op::LogicalEqual,
+        Op::Ne if s == Scalar::Bool => op::LogicalNotEqual,
+        Op::Eq => pick(op::FOrdEqual, op::IEqual, op::IEqual),
+        Op::Ne => pick(op::FUnordNotEqual, op::INotEqual, op::INotEqual),
+        Op::Lt => pick(op::FOrdLessThan, op::SLessThan, op::ULessThan),
+        Op::Le => pick(
+            op::FOrdLessThanEqual,
+            op::SLessThanEqual,
+            op::ULessThanEqual,
+        ),
+        Op::Gt => pick(op::FOrdGreaterThan, op::SGreaterThan, op::UGreaterThan),
+        Op::Ge => pick(
+            op::FOrdGreaterThanEqual,
+            op::SGreaterThanEqual,
+            op::UGreaterThanEqual,
+        ),
+        Op::IsNan => op::IsNan,
+        Op::IsInf => op::IsInf,
+        _ => return None,
+    })
+}
+
 impl Body<'_, '_> {
     /// Calls a function of the extended instruction set for shaders.
     pub fn glsl(&mut self, function: u32, ty: Type, args: &[u32]) -> u32 {
@@ -197,53 +248,7 @@ impl Body<'_, '_> {
     fn scalar_op(&mut self, i: &Inst, a: Type, t: Type, v: &[u32]) -> u32 {
         let s = a.scalar().unwrap_or(Scalar::F32);
         let (float, signed) = (s.is_float(), s.is_signed());
-        // The number of the instruction for floats, for signed and for unsigned integers.
-        let pick = |f: u16, i: u16, u: u16| {
-            if float {
-                f
-            } else if signed {
-                i
-            } else {
-                u
-            }
-        };
-        let simple = match i.op {
-            Op::Neg => pick(op::FNegate, op::SNegate, op::SNegate),
-            Op::Add => pick(op::FAdd, op::IAdd, op::IAdd),
-            Op::Sub => pick(op::FSub, op::ISub, op::ISub),
-            Op::Mul => pick(op::FMul, op::IMul, op::IMul),
-            Op::Div => pick(op::FDiv, op::SDiv, op::UDiv),
-            Op::Rem => pick(op::FRem, op::SRem, op::UMod),
-            Op::BitNot => op::Not,
-            Op::BitAnd => op::BitwiseAnd,
-            Op::BitOr => op::BitwiseOr,
-            Op::BitXor => op::BitwiseXor,
-            Op::Shl => op::ShiftLeftLogical,
-            Op::Shr => pick(0, op::ShiftRightArithmetic, op::ShiftRightLogical),
-            Op::Not => op::LogicalNot,
-            Op::And => op::LogicalAnd,
-            Op::Or => op::LogicalOr,
-            Op::Eq if s == Scalar::Bool => op::LogicalEqual,
-            Op::Ne if s == Scalar::Bool => op::LogicalNotEqual,
-            Op::Eq => pick(op::FOrdEqual, op::IEqual, op::IEqual),
-            Op::Ne => pick(op::FUnordNotEqual, op::INotEqual, op::INotEqual),
-            Op::Lt => pick(op::FOrdLessThan, op::SLessThan, op::ULessThan),
-            Op::Le => pick(
-                op::FOrdLessThanEqual,
-                op::SLessThanEqual,
-                op::ULessThanEqual,
-            ),
-            Op::Gt => pick(op::FOrdGreaterThan, op::SGreaterThan, op::UGreaterThan),
-            Op::Ge => pick(
-                op::FOrdGreaterThanEqual,
-                op::SGreaterThanEqual,
-                op::UGreaterThanEqual,
-            ),
-            Op::IsNan => op::IsNan,
-            Op::IsInf => op::IsInf,
-            _ => 0,
-        };
-        if simple != 0 {
+        if let Some(simple) = simple(i.op, s) {
             return self.op(simple, t, v);
         }
         let pick = |f: u32, i: u32, u: u32| {

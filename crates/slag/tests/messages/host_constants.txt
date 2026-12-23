@@ -1,0 +1,160 @@
+error[E31218]: 'direction' has the type 'float3', but a specialization constant is one number
+ --> host_constants.slang:8:3
+  |
+8 | [[vk::constant_id(0)]] const float3 direction = float3(0, 1, 0);
+  |   ^^
+  |
+help: use a scalar or an enum, and write one constant for each number of a larger value
+
+error[E31218]: 'size' has the type 'Size', but a specialization constant is one number
+ --> host_constants.slang:9:3
+  |
+9 | [[vk::constant_id(1)]] const Size size = { 2 };
+  |   ^^
+  |
+help: use a scalar or an enum, and write one constant for each number of a larger value
+
+error[E31219]: the host sets 'hidden', which is a specialization constant, so it cannot be 'static'
+  --> host_constants.slang:12:41
+   |
+12 | [[vk::constant_id(2)]] static const int hidden = 1;
+   |                                         ^^^^^^
+   |
+help: remove 'static'
+
+error[E31220]: 'both' is a push constant and a specialization constant at the same time
+  --> host_constants.slang:13:56
+   |
+13 | [[vk::constant_id(3)]] [[vk::push_constant]] const int both = 1;
+   |                                                        ^^^^
+   |   ------------------ a specialization constant
+   |
+help: a push constant can change with each draw call, a specialization constant only with the pipeline: remove one of the two attributes
+
+error[E31219]: the host sets 'pushed', which is a push constant, so it cannot be 'static'
+  --> host_constants.slang:14:51
+   |
+14 | [[vk::push_constant]] static ConstantBuffer<Size> pushed;
+   |                                                   ^^^^^^
+   |
+help: remove 'static'
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> host_constants.slang:17:15
+   |
+17 | [[vk::binding(slot)]] RWStructuredBuffer<int> a;
+   |               ^^^^
+   |
+note: 'slot' can change while the shader runs
+ --> host_constants.slang:4:12
+  |
+4 | static int slot = 1;
+  |            ----
+  |
+help: declare 'slot' with 'static const' if it never changes
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> host_constants.slang:18:22
+   |
+18 | [[vk::binding(WIDTH, slot + 1)]] RWStructuredBuffer<int> b;
+   |                      ^^^^^^^^
+   |
+note: 'slot' can change while the shader runs
+ --> host_constants.slang:4:12
+  |
+4 | static int slot = 1;
+  |            ----
+  |
+help: declare 'slot' with 'static const' if it never changes
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> host_constants.slang:21:15
+   |
+21 | [[vk::binding(count)]] RWStructuredBuffer<int> c;
+   |               ^^^^^
+   |
+note: the host sets 'count' when it makes a pipeline, which is later
+  --> host_constants.slang:20:34
+   |
+20 | [[vk::constant_id(4)]] const int count = 4;
+   |                                  -----
+   |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> host_constants.slang:24:13
+   |
+24 | [numthreads(count * 2, 1, 1)] void doubled() {}
+   |             ^^^^^^^^^
+   |
+note: the host sets 'count' when it makes a pipeline, which is later
+  --> host_constants.slang:20:34
+   |
+20 | [[vk::constant_id(4)]] const int count = 4;
+   |                                  -----
+   |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> host_constants.slang:26:13
+   |
+26 | [numthreads(twice, 1, 1)] void named() {}
+   |             ^^^^^
+   |
+note: the value of 'twice' is calculated when the shader runs
+  --> host_constants.slang:25:18
+   |
+25 | static const int twice = count * 2;
+   |                  -----
+   |
+
+error[E31102]: a thread group cannot have 0 threads in one direction
+  --> host_constants.slang:27:2
+   |
+27 | [numthreads(WIDTH, 0, 1)] void empty() {}
+   |  ^^^^^^^^^^
+   |                    - this has to be 1 or more
+   |
+help: write how many threads run together in each direction, such as [numthreads(8, 8, 1)]
+
+error[E30011]: the left side of '=' cannot be changed
+  --> host_constants.slang:33:5
+   |
+33 |     count = 3;
+   |     ^^^^^
+   |
+note: 'count' is set by the host, and a shader can only read it
+  --> host_constants.slang:20:34
+   |
+20 | [[vk::constant_id(4)]] const int count = 4;
+   |                                  -----
+   |
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> host_constants.slang:36:10
+   |
+36 |     case count:
+   |          ^^^^^
+   |
+note: the host sets 'count' when it makes a pipeline, which is later
+  --> host_constants.slang:20:34
+   |
+20 | [[vk::constant_id(4)]] const int count = 4;
+   |                                  -----
+   |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> host_constants.slang:39:20
+   |
+39 |     return element<count>();
+   |                    ^^^^^
+   |
+note: the host sets 'count' when it makes a pipeline, which is later
+  --> host_constants.slang:20:34
+   |
+20 | [[vk::constant_id(4)]] const int count = 4;
+   |                                  -----
+   |
+help: a 'static const' variable has a value that is known
+

@@ -531,6 +531,7 @@ impl Emitter<'_> {
                 let items: List<u32> = items.iter().map(|&i| self.constant(i)).collect();
                 self.w.declare(op::ConstantComposite, ty, &items)
             }
+            Const::Calc { op, ty, args } => self.calculated(*op, m.ty(*ty), args),
             Const::Global(_) | Const::String(_) => {
                 self.internal(text!("an address or a text is used as a value"))
             }

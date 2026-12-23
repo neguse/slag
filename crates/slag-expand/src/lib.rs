@@ -8,6 +8,7 @@
 mod again;
 mod bits;
 mod choice;
+mod defaults;
 mod dynamic;
 mod entry;
 mod func;
@@ -76,7 +77,7 @@ impl Instance {
     }
 }
 
-/// A `static` variable with an initial value.
+/// A `static` variable or a specialization constant with an initial value.
 #[derive(Clone, Copy, Debug)]
 struct Start {
     global: GlobalId,
@@ -196,6 +197,7 @@ impl Expansion {
         w.settle(|w| self.report_sites(w))?;
         self.report_uneven(w);
         self.compute_starts();
+        self.check_defaults(w);
         self.check_demands(w);
         Ok(())
     }

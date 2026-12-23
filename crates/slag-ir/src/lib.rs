@@ -7,6 +7,7 @@
 pub mod body;
 pub mod caps;
 mod caps_table;
+pub mod fold;
 pub mod module;
 pub mod note;
 pub mod op;

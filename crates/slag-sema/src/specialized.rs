@@ -1,0 +1,141 @@
+//! Constants that the host sets when it makes a pipeline, and the numbers by which it finds them and the parameters.
+
+use crate::check::Fx;
+use crate::world::*;
+use slag_base::{Diag, List, text};
+use slag_ir::{Scalar, Sym, TermId};
+use slag_syntax::{Ast, DeclId, Expr, ExprId, ModKind, Modifier};
+
+/// The words that give the host a number. An attribute has them behind `vk::`, and `layout(...)` as they are.
+const NUMBERED: [&str; 6] = [
+    "binding",
+    "constant_id",
+    "index",
+    "input_attachment_index",
+    "location",
+    "set",
+];
+
+impl World {
+    /// The words at a variable that let the host set it when it makes a pipeline.
+    pub(crate) fn specializer<'a>(&self, ast: &'a Ast, d: DeclId) -> Option<&'a Modifier> {
+        let a = &self.attrs;
+        ast.mods(d).iter().find(|m| match m.kind {
+            ModKind::Attribute => m.name == a.constant_id || m.name == a.specialization,
+            ModKind::Layout => m.name == a.glsl_constant_id,
+            _ => false,
+        })
+    }
+    /// Whether the host can set a variable when it makes a pipeline. It is not a parameter then, and never changes.
+    pub fn is_specialized(&self, s: Sym) -> bool {
+        self.kind(s) == Kind::Global
+            && !self.has(s, flag::STATIC | flag::SHARED)
+            && self.owner(s).is_none()
+            && self
+                .specializer(&self.ast_of(s), self.syms[s].decl)
+                .is_some()
+    }
+    /// The number that the source gives to a specialization constant.
+    pub fn constant_number(&mut self, s: Sym) -> Res<Option<u32>> {
+        let ast = self.ast_of(s);
+        let Some(m) = self.specializer(&ast, self.syms[s].decl) else {
+            return Ok(None);
+        };
+        Ok(self.numbers(s, &ast, m)?.first().copied())
+    }
+    /// The numbers that an attribute or a part of `layout(...)` gives to the host. `s` is the declaration around it.
+    ///
+    /// One that is not known has been reported and is 0 here.
+    pub fn numbers(&mut self, s: Sym, ast: &Ast, m: &Modifier) -> Res<List<u32>> {
+        let mut out = List::new();
+        let name = self.names.get(m.name);
+        let word = match m.kind {
+            ModKind::Attribute => name.strip_prefix("vk::"),
+            ModKind::Layout => Some(name),
+            _ => None,
+        };
+        if !word.is_some_and(|w| NUMBERED.contains(&w)) {
+            return Ok(out);
+        }
+        for &e in ast.args(m.args) {
+            out.push(match ast.exprs[e] {
+                Expr::Int(n, ..) => n as u32,
+                _ => self.fact(|w| w.number_at(s, e))?,
+            });
+        }
+        Ok(out)
+    }
+    fn number_at(&mut self, s: Sym, e: ExprId) -> Res<u32> {
+        let mut fx = Fx::for_decl(self, s)?;
+        let v = fx.constant(e, TermId::scalar(Scalar::I32))?;
+        if let Some(n) = fx.w.terms.as_int(v) {
+            return Ok(n as u32);
+        }
+        if !v.is_error() {
+            fx.not_known_here(39999, e, v, "a number that the host uses");
+        }
+        Ok(0)
+    }
+    /// Looks at the numbers of a declaration and of its parameters.
+    pub(crate) fn check_numbers(&mut self, s: Sym, ast: &Ast, d: DeclId) -> Res<()> {
+        let params = ast.members(ast.decls[d].params).iter();
+        for &d in [&d].into_iter().chain(params) {
+            for m in ast.mods(d) {
+                self.numbers(s, ast, m)?;
+            }
+        }
+        Ok(())
+    }
+    /// Reports a variable that a host cannot set when it makes a pipeline.
+    pub(crate) fn check_specialized(&mut self, s: Sym, ty: TermId) {
+        let ast = self.ast_of(s);
+        let (d, span) = (self.syms[s].decl, self.syms[s].span);
+        let a = self.attrs;
+        let pushed = ast.mods(d).iter().find(|m| match m.kind {
+            ModKind::Attribute => m.name == a.push_constant,
+            ModKind::Layout => m.name == a.glsl_push_constant,
+            _ => false,
+        });
+        let special = self.specializer(&ast, d);
+        let name = text!("{}", self.sym_name(s));
+        if let Some(m) = special
+            && ty.as_scalar().is_none()
+            && self.is_enum(ty).is_none()
+            && !self.terms.has_error(ty)
+        {
+            let at = self.sources.first_word(m.span);
+            let t = self.show(ty);
+            let d = Diag::error(
+                31218,
+                at,
+                text!("'{name}' has the type '{t}', but a specialization constant is one number"),
+            );
+            self.diags.push(d.help(
+                "use a scalar or an enum, and write one constant for each number of a larger value",
+            ));
+        }
+        if let (Some(m), Some(_)) = (special, pushed) {
+            let d = Diag::error(
+                31220,
+                span,
+                text!("'{name}' is a push constant and a specialization constant at the same time"),
+            );
+            self.diags.push(
+                d.help("a push constant can change with each draw call, a specialization constant only with the pipeline: remove one of the two attributes")
+                    .label(m.span, "a specialization constant"),
+            );
+        }
+        if special.or(pushed).is_some() && self.has(s, flag::STATIC) {
+            let what = match special {
+                Some(_) => "a specialization constant",
+                None => "a push constant",
+            };
+            let d = Diag::error(
+                31219,
+                span,
+                text!("the host sets '{name}', which is {what}, so it cannot be 'static'"),
+            );
+            self.diags.push(d.help("remove 'static'"));
+        }
+    }
+}

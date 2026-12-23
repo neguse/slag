@@ -3,8 +3,8 @@
 //! The forms of the IR keep types and constants in different tables.
 //! A pass that only rearranges code asks its questions here, so it runs on every form.
 
-use crate::fold;
-use slag_base::{List, Table};
+use slag_base::List;
+pub use slag_ir::fold::{Tables, split};
 use slag_ir::*;
 
 /// How a type is built.
@@ -59,27 +59,6 @@ pub trait Facts<P: Phase> {
     }
 }
 
-/// The tables of a module whose functions are being changed.
-pub struct Tables<'a> {
-    pub types: &'a mut Types,
-    pub consts: &'a mut Consts,
-    pub structs: &'a Structs,
-    pub globals: &'a Table<GlobalId, Global>,
-}
-
-/// Splits a module into its functions and the tables that they refer to.
-pub fn split<P: Expanded>(m: &mut Module<P>) -> (Tables<'_>, &mut Table<FuncId, Func<P>>) {
-    (
-        Tables {
-            types: &mut m.types,
-            consts: &mut m.consts,
-            structs: &m.structs,
-            globals: &m.globals,
-        },
-        &mut m.funcs,
-    )
-}
-
 pub fn has_resource(types: &Types, structs: &Structs, t: TypeId) -> bool {
     contains(types, structs, t, Type::is_resource)
 }
@@ -101,7 +80,10 @@ impl<P: Phase<Ty = TypeId, Const = ConstId>> Facts<P> for Tables<'_> {
         let c = v.as_const().expect("the operand is a constant");
         match *self.consts.get(c) {
             Const::Scalar(s, _) => self.types.scalar(s),
-            Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => t,
+            Const::Composite(t, _)
+            | Const::Zero(t)
+            | Const::Undef(t)
+            | Const::Calc { ty: t, .. } => t,
             Const::Global(g) => {
                 let g = &self.globals[g];
                 self.types.ptr(g.ty, g.space)

@@ -131,9 +131,7 @@ impl World {
             );
         }
         let is_global = matches!(self.kind(data.parent), Kind::Module | Kind::Namespace);
-        let is_specialized = [self.attrs.constant_id, self.attrs.specialization]
-            .iter()
-            .any(|&a| ast.attr(data.decl, a).is_some());
+        let is_specialized = self.specializer(&ast, data.decl).is_some();
         if is_global
             && (is_const || has(Word::Uniform))
             && !is_static

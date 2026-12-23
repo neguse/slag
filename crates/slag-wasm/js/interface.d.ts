@@ -219,7 +219,7 @@ export type ArgumentKind =
 
 /**
  * What the host gives to a program that runs in the interpreter.
- * - `data`: Bytes that go to a place, such as a field of a constant buffer.
+ * - `data`: Bytes that go to a place, such as a field of a constant buffer, or the value of a specialization constant.
  * - `buffer`: A buffer. If the parameter is a pointer, it points to the buffer.
  * - `type`: The type of a value of an interface. Later paths then lead to what is in a value of that type.
  */
@@ -548,7 +548,10 @@ export interface Used {
 export interface Entry {
 	name: string;
 	stage: Stage;
-	/** Threads in a group, for stages that have groups. */
+	/**
+	 * Threads in a group, for stages that have groups.
+	 * 0 for a direction in which a specialization constant decides.
+	 */
 	threads: [number, number, number];
 	/** The parameters that the host sets. */
 	scope: Scope;

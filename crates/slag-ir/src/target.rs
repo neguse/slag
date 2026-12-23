@@ -49,7 +49,8 @@
 //! - The hidden counter of a structured buffer is at the second descriptor of the global. If there is only one, the counter has the number after it.
 //! - A constant buffer with a binding of the class `push` is the push constants.
 //! - `byte_load` and `byte_store` move one scalar or vector that is not a `bool`, and no struct, array or matrix.
-//! - A specialization constant is one scalar and is only loaded.
+//! - A specialization constant is one scalar and is only loaded. D3D has none, so there they are members of a constant buffer.
+//!   A [`crate::Const::Calc`] is only found in the default value of such a constant, and only on MSL and WGSL.
 //! - The clip distances of an entry point share one array. Those with a lower semantic index come first. The same holds for the cull distances.
 //! - A global with [`crate::System::VertexId`] or [`crate::System::InstanceId`] counts from zero in each draw call, on every target.
 //!   The Vulkan values count from the first vertex or instance of the call.

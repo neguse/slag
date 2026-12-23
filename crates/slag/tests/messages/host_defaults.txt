@@ -1,0 +1,16 @@
+error[E57008]: the default value of 'root' cannot be calculated before the shader runs
+ --> host_defaults.slang:3:36
+  |
+3 | [[vk::constant_id(0)]] const float root = sqrt(4.0);
+  |                                    ^^^^
+  |
+help: write the number, or use only operators, conversions and other constants
+
+error[E57008]: the default value of 'larger' cannot be calculated before the shader runs
+ --> host_defaults.slang:4:34
+  |
+4 | [[vk::constant_id(1)]] const int larger = max(count, 3);
+  |                                  ^^^^^^
+  |
+help: write the number, or use only operators, conversions and other constants
+

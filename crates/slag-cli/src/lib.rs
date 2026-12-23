@@ -243,6 +243,9 @@ fn run_main(args: &Args, answer: &Answer, system: &mut dyn System) -> u8 {
         .map_or("main", |e| e.name.as_str());
     let mut host = interp::Host::new();
     give_arguments(args, name, &mut p, &mut host);
+    if let Some(special) = p.specialize(&host) {
+        p = special;
+    }
     let program = match p.prepare() {
         Ok(p) => p,
         Err(f) => return stopped(&p, &f, system),

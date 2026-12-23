@@ -20,7 +20,7 @@ const VERSIONS: [((u8, u8), &str); 4] = [
 ];
 
 /// The modules whose whole text is compared. Those that go through long lists of instructions are left to the validator.
-const TEXTS: [&str; 12] = [
+const TEXTS: [&str; 13] = [
     "bindless",
     "buffers",
     "compute_derivatives",
@@ -30,6 +30,7 @@ const TEXTS: [&str; 12] = [
     "null_pointers",
     "ordered",
     "pointers",
+    "specialization",
     "triangle",
     "two_entries",
     "vertex",
@@ -424,6 +425,23 @@ fn a_long_source_is_told_in_parts() {
 }
 
 #[test]
+fn old_devices_get_the_size_of_a_group_in_a_form_that_they_know() {
+    let source = std::fs::read_to_string(folder().join("specialization.ir")).unwrap();
+    let words = compile(&source, (1, 3)).unwrap();
+    assert!(lines_with(&words, "LocalSizeId").is_empty());
+    let text = text(&words);
+    let size = "%gl_WorkGroupSize = OpSpecConstantComposite %v3uint %width";
+    assert!(text.contains(size), "{text}");
+    assert!(text.contains("LocalSize 8 4 2"), "{text}");
+    // It would speak for the other entry point too.
+    let two =
+        source + "fn other() -> void {\n  return\n}\nentry compute \"other\" other threads 1 1 1\n";
+    let words = compile(&two, (1, 3)).unwrap();
+    assert_eq!(lines_with(&words, "LocalSizeId").len(), 1);
+    assert!(compile(&two, (1, 0)).unwrap_err().contains("41013"));
+}
+
+#[test]
 fn spirv_val_accepts_every_module() {
     let Some(program) = std::env::var_os("SLAG_SPIRV_VAL") else {
         println!("skipped: SLAG_SPIRV_VAL does not name the validator");
@@ -474,8 +492,11 @@ fn place_everything(m: &mut Module<Target>, text: &str) -> Sources {
 }
 
 fn validate(program: &OsStr, words: &[u32], environment: &str) -> Result<(), String> {
+    // A host that allows these versions is expected to have the extension for `LocalSizeId`.
+    let has_size_id = ["vulkan1.2", "vulkan1.3"].contains(&environment);
     let mut child = Command::new(program)
         .args(["--scalar-block-layout", "--target-env", environment, "-"])
+        .args(has_size_id.then_some("--allow-localsizeid"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

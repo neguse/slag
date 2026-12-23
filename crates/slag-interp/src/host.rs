@@ -38,7 +38,7 @@ pub(crate) enum Resource {
 pub struct Host {
     resources: List<Resource>,
     params: Map<GlobalId, List<u8>>,
-    pub(crate) constants: Map<u32, u64>,
+    constants: Map<u32, u64>,
 }
 
 impl Host {
@@ -79,6 +79,10 @@ impl Host {
     /// Replaces the value of a specialization constant. The bits are those of [`slag_ir::Scalar::wrap`].
     pub fn specialize(&mut self, number: u32, bits: u64) {
         self.constants.insert(number, bits);
+    }
+    /// What [`Host::specialize`] has set.
+    pub fn constant(&self, number: u32) -> Option<u64> {
+        self.constants.get(&number).copied()
     }
     pub fn buffer(&self, h: Handle) -> Option<&Buffer> {
         match self.resource(h)? {
