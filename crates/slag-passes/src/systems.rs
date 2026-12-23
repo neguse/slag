@@ -13,9 +13,11 @@ pub fn system_type(p: &Platform, s: System, declared: Type) -> Type {
         System::PointCoord => Type::Vector(Scalar::F32, 2),
         System::IsFrontFace => Type::Scalar(Scalar::Bool),
         System::InnerCoverage if p.lang.is_khronos() => Type::Scalar(Scalar::Bool),
-        System::DispatchThreadId | System::GroupId | System::GroupThreadId => {
-            Type::Vector(Scalar::U32, 3)
-        }
+        System::DispatchThreadId
+        | System::GroupId
+        | System::GroupThreadId
+        | System::GroupCount
+        | System::GroupSize => Type::Vector(Scalar::U32, 3),
         System::Target
         | System::ClipDistance
         | System::CullDistance
@@ -65,8 +67,11 @@ pub fn has_system(p: &Platform, s: System, stage: Stage, output: bool) -> bool {
         System::DispatchThreadId | System::GroupId | System::GroupThreadId | System::GroupIndex => {
             input && compute
         }
+        System::GroupCount => input && compute && (khronos || wgsl),
         System::WaveLaneCount | System::WaveLaneIndex => input,
         System::QuadLaneIndex => input && (khronos || metal),
+        // The entry point says it itself.
+        System::GroupSize => false,
         System::GsInstanceId
         | System::OutputControlPointId
         | System::TessFactor
@@ -85,6 +90,8 @@ pub enum Source {
     Difference(System, System),
     /// Threads ask for it with an operation.
     Wave(Wave),
+    /// The entry point stores it in a global.
+    Entry,
     /// The hardware never sets it.
     Never,
 }
@@ -107,6 +114,7 @@ pub fn source_of(p: &Platform, s: System) -> Source {
         System::VulkanInstanceId if d3d => Source::Sum(System::InstanceId, System::StartInstance),
         System::WaveLaneCount if d3d => Source::Wave(Wave::LaneCount),
         System::WaveLaneIndex if d3d => Source::Wave(Wave::LaneIndex),
+        System::GroupSize => Source::Entry,
         System::InnerCoverage if metal => Source::Never,
         _ => Source::Direct,
     }

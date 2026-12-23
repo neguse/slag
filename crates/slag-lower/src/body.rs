@@ -853,6 +853,10 @@ impl Lower<'_> {
             }
             match pass {
                 Pass::In => vals.push(self.value(n)?),
+                // The instruction names an input by its value.
+                Pass::ConstRef if matches!(op, Some((Op::Attribute, _))) => {
+                    vals.push(self.value(n)?);
+                }
                 // An instruction gives such a value as a further result.
                 Pass::Out if op.is_some() => {
                     let p = self.place(n)?;

@@ -77,6 +77,7 @@ fn input(s: System) -> Option<Builtin> {
             "local_invocation_index",
             uint(1),
         ),
+        System::GroupCount => ("", "num_workgroups", uint(3)),
         System::WaveLaneCount => ("threads_per_simdgroup", "subgroup_size", uint(1)),
         System::WaveLaneIndex => (
             "thread_index_in_simdgroup",
@@ -384,6 +385,9 @@ impl Emitter<'_> {
                 }
                 if entry.early_depth {
                     t.push_str("layout(early_fragment_tests) in;\n");
+                }
+                if self.has_interlock(f) {
+                    t.push_str("layout(pixel_interlock_ordered) in;\n");
                 }
                 t.push_str("void main()");
             }
@@ -1071,6 +1075,10 @@ impl Emitter<'_> {
         });
         if let Some(s) = system {
             if is_input {
+                if s == System::Barycentrics && io.interp.no_perspective {
+                    self.extension("GL_EXT_fragment_shader_barycentric");
+                    return Expr::atom("gl_BaryCoordNoPerspEXT");
+                }
                 return self.system_glsl(s);
             }
             let (name, native) = match s {
@@ -1244,6 +1252,7 @@ impl Emitter<'_> {
             System::GroupId => ("gl_WorkGroupID", Scalar::U32, ""),
             System::GroupThreadId => ("gl_LocalInvocationID", Scalar::U32, ""),
             System::GroupIndex => ("gl_LocalInvocationIndex", Scalar::U32, ""),
+            System::GroupCount => ("gl_NumWorkGroups", Scalar::U32, ""),
             System::WaveLaneCount => (
                 "gl_SubgroupSize",
                 Scalar::U32,

@@ -28,7 +28,7 @@ fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
             ModKind::Semantic => {
                 io.semantic = m.name;
                 io.index = m.data;
-                io.system = System::from_name(w.name(m.name));
+                io.system = System::from_semantic(w.name(m.name));
                 found = true;
             }
             ModKind::Word(word) => {
@@ -38,6 +38,7 @@ fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
                     Word::NoPerspective => &mut i.no_perspective,
                     Word::Centroid => &mut i.centroid,
                     Word::Sample => &mut i.sample,
+                    Word::PerVertex => &mut i.per_vertex,
                     _ => continue,
                 };
                 *flag = true;

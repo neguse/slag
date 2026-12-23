@@ -1,4 +1,4 @@
-//! Replaces the hash of each text by a number, because shaders have no texts.
+//! Replaces the hash of each text by a number, because shaders have no texts, and checks the texts that remain.
 
 use slag_base::{Diag, Diags, List, Names, Span};
 use slag_ir::*;
@@ -24,6 +24,11 @@ pub fn hash_texts(
     let before = diags.errors();
     for &f in used {
         let body = &m.funcs[f].body;
+        for &i in body.order.as_slice() {
+            if body.insts[i].op == Op::Abort {
+                check_message(m, body, i, diags);
+            }
+        }
         let is_hash = |i: &InstId| body.insts[*i].op == Op::StringHash;
         if !body.order.as_slice().iter().any(is_hash) {
             continue;
@@ -36,6 +41,38 @@ pub fn hash_texts(
         m.funcs[f].body = Copier::run(body, &mut edit);
     }
     (diags.errors() == before).then_some(())
+}
+
+/// A message has a text that is known now, and numbers.
+fn check_message(m: &Module<Mono>, b: &Body<Mono>, i: InstId, diags: &mut Diags) {
+    let at = Span::at(b.insts[i].loc, 1);
+    let Some((text, values)) = b.args(i).split_first() else {
+        return;
+    };
+    let text = text.as_const().map(|c| m.consts.get(c));
+    if !matches!(text, Some(Const::String(_))) {
+        let what = "the format string passed to 'abort' must be a string literal.";
+        diags.push(Diag::error(55210, at, what).help("write the text between quotes in the call"));
+    }
+    for v in values {
+        let ty = match v.as_value() {
+            Some(v) => m.types.get(b.values[v]),
+            None => match m
+                .consts
+                .get(v.as_const().expect("an operand is a value or a constant"))
+            {
+                Const::Scalar(..) => continue,
+                Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => m.types.get(*t),
+                Const::Calc { ty, .. } => m.types.get(*ty),
+                Const::Global(_) | Const::String(_) => Type::String,
+            },
+        };
+        if !matches!(ty, Type::Scalar(_) | Type::Vector(..)) {
+            let what = "an argument of this type is not supported in an abort message; only scalar and vector arguments are allowed.";
+            let help = "pass its members or elements one by one";
+            diags.push(Diag::error(55211, at, what).help(help));
+        }
+    }
 }
 
 struct Hash<'a> {

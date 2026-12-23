@@ -390,6 +390,9 @@ impl Emitter<'_> {
             System::DispatchThreadId => (built_in::GlobalInvocationId, Ints(3), None),
             System::GroupId => (built_in::WorkgroupId, Ints(3), None),
             System::GroupThreadId => (built_in::LocalInvocationId, Ints(3), None),
+            System::GroupCount => (built_in::NumWorkgroups, Ints(3), None),
+            // Passes make it a constant.
+            System::GroupSize => (built_in::WorkgroupSize, Ints(3), None),
             System::GroupIndex => (built_in::LocalInvocationIndex, Ints(1), None),
             System::GsInstanceId | System::OutputControlPointId => {
                 (built_in::InvocationId, Ints(1), None)

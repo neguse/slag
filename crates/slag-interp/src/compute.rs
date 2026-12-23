@@ -454,6 +454,21 @@ impl Strand {
                 }
             }
             Op::Printf => self.print(w, c, id)?,
+            // Threads run one after the other here, and no debugger waits.
+            Op::Interlock | Op::DebugBreak => {}
+            Op::Abort => {
+                if self.active.len() > 0 {
+                    let at = Span::at(i.loc, 1);
+                    return Err(Diag::unsupported(at, "going on after abort()").into());
+                }
+            }
+            // The clock counts the work that has been done, so that a program always gives the same.
+            Op::Clock => {
+                let now = w.meter.used();
+                for k in 0..slots {
+                    each!(self, t, { self.set(out + k, t, to.wrap(now >> (32 * k))) });
+                }
+            }
             Op::TexSample
             | Op::TexGather
             | Op::TexLoad

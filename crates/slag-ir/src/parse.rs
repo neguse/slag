@@ -1231,6 +1231,13 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
         Op::Wave => Wave::from_name(first?)? as u32,
         Op::Pack | Op::Unpack => Packing::from_name(first?)? as u32,
         Op::SystemValue => System::from_name(first?)? as u32,
+        Op::Attribute => crate::Attribute::from_name(first?)? as u32,
+        Op::Clock => Scope::from_name(first?)? as u32,
+        Op::Interlock => match first? {
+            "begin" => 0,
+            "end" => 1,
+            _ => return None,
+        },
         _ => match first {
             None => 0,
             Some(w) => w.parse::<i32>().ok()? as u32,

@@ -91,7 +91,6 @@ pub struct Body<'e, 'a> {
     /// Resources loaded in the current block.
     pub loaded: List<(GlobalId, u32)>,
     pub scope: Scope,
-    interlock: bool,
 }
 
 pub fn function(e: &mut Emitter, f: FuncId) {
@@ -112,7 +111,6 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         Inline::Never => function_control::DontInline,
         Inline::Always => function_control::Inline,
     };
-    let interlock = e.needs_interlock(f);
     let mut values = Table::new();
     values.resize(b.values.len(), Value::Missing);
     let mut body = Body {
@@ -131,7 +129,6 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         nonuniform: Set::new(),
         loaded: List::new(),
         scope: Scope::default(),
-        interlock,
     };
     let mut head = List::new();
     body.e
@@ -163,9 +160,6 @@ pub fn function(e: &mut Emitter, f: FuncId) {
     body.e.w.put_in(&mut head, op::Label, &[first]);
     body.block = first;
     body.introduce();
-    if body.interlock {
-        body.stmt(op::BeginInvocationInterlockEXT, &[]);
-    }
     body.region(b.root);
     if body.block != 0 {
         body.e
@@ -499,9 +493,6 @@ impl<'a> Body<'_, 'a> {
                     .internal(text!("the second region of a loop has a `return`"));
             }
             Op::Return => {
-                if self.interlock {
-                    self.stmt(op::EndInvocationInterlockEXT, &[]);
-                }
                 match args.first() {
                     Some(&v) => {
                         let v = self.id(v);
@@ -639,6 +630,28 @@ impl<'a> Body<'_, 'a> {
             | Op::Barrier
             | Op::Printf => self.buffer(i, args),
             Op::Wave => self.wave(i, args),
+            Op::Attribute | Op::Clock => {
+                let Some(v) = i.results.first() else { return };
+                let t = self.e.m.ty(b.values[v]);
+                let id = match i.op {
+                    Op::Clock => self.clock(i, t),
+                    _ => self.attribute(i, args, t),
+                };
+                self.set(i, 0, id);
+            }
+            Op::Interlock => {
+                let ops = [
+                    op::BeginInvocationInterlockEXT,
+                    op::EndInvocationInterlockEXT,
+                ];
+                self.stmt(ops[(i.data != 0) as usize], &[]);
+            }
+            Op::DebugBreak => self.debug_break(),
+            Op::Abort => self.abort(args),
+            Op::UniformLoad | Op::TargetSamples | Op::SamplePosition => {
+                let what = text!("the instruction {}", i.op.name());
+                self.e.unsupported(&what);
+            }
             Op::SystemValue => {
                 let Some(&s) = System::ALL.get(i.data as usize) else {
                     return;
@@ -652,6 +665,10 @@ impl<'a> Body<'_, 'a> {
             }
             _ => self.arithmetic(i, args),
         }
+    }
+    /// Whether the code repeats a loop, which every way through it has to do.
+    pub fn is_step(&self) -> bool {
+        self.frames.iter().any(|f| f.stepping)
     }
     /// Sets a result.
     pub fn set(&mut self, i: &Inst, n: usize, id: u32) {

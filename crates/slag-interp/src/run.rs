@@ -267,6 +267,7 @@ impl<'a, P: Expanded> World<'a, P> {
             tables,
             regions,
             group: [0; 3],
+            groups: [1; 3],
             threads: [1; 3],
             size: 0,
             used: 0,
@@ -297,6 +298,8 @@ impl<'a, P: Expanded> World<'a, P> {
             System::GroupIndex => index,
             System::GroupId => *self.group.get(k)?,
             System::GroupThreadId => *own.get(k)?,
+            System::GroupSize => *self.threads.get(k)?,
+            System::GroupCount => *self.groups.get(k)?,
             System::DispatchThreadId => {
                 let size = *self.threads.get(k)?;
                 self.group[k].wrapping_mul(size).wrapping_add(own[k])
@@ -375,6 +378,7 @@ pub fn dispatch<P: Expanded>(
     let interface = program.interface(entry)?;
     let mut w = World::new(program, host, options, meter);
     w.threads = threads;
+    w.groups = groups;
     w.size = size as usize;
     for v in &interface.inputs {
         let known = v.io.system.is_some_and(|s| {

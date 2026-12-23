@@ -609,9 +609,17 @@ system_values! {
     WaveLaneCount "SV_WaveLaneCount",
     WaveLaneIndex "SV_WaveLaneIndex",
     QuadLaneIndex "SV_QuadLaneIndex",
+    /// The groups that the host runs. No semantic names this one and the next, only an instruction asks for them.
+    GroupCount "group_count",
+    /// The threads in a group in each direction.
+    GroupSize "group_size",
 }
 
 impl System {
+    /// Finds the system value that a semantic of the source names.
+    pub fn from_semantic(s: &str) -> Option<System> {
+        System::from_name(s).filter(|s| !matches!(s, System::GroupCount | System::GroupSize))
+    }
     /// Finds a system value. Semantics do not distinguish upper and lower case.
     pub fn from_name(s: &str) -> Option<System> {
         System::ALL

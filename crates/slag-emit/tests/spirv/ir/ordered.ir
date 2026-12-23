@@ -6,6 +6,7 @@ param @d: bytes<rw> in handle bind(descriptor 0 3)
 input @pos: float4 in input sys(SV_Position 0)
 output @color: float4 in output sys(SV_Target 0 loc 0)
 fn main() -> void {
+  interlock.begin
   %0 = load @pos : float4
   %1 = swizzle.xy %0 : float2
   %2 = cast %1 : int2
@@ -25,11 +26,13 @@ fn main() -> void {
   byte_store.4!1 %12, uint(16), %13
   %14 = gt %11, uint(4) : bool
   if^1 %14 {
+    interlock.end
     return
   } else {
     break^1
   }
   store @color, %5
+  interlock.end
   return
 }
 entry fragment "main" main

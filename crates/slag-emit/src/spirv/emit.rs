@@ -471,33 +471,13 @@ impl<'a> Emitter<'a> {
         }
         out
     }
-    /// Whether the functions use a resource whose accesses follow the order of the primitives.
+    /// Whether threads of the same pixel run a part of the functions one after the other.
     fn is_ordered(&self, reached: &[FuncId]) -> bool {
         reached.iter().any(|&f| {
-            self.funcs[f].globals.iter().any(|&g| {
-                let (t, _) = self.resource(self.m.globals[g].ty);
-                matches!(
-                    t,
-                    Type::Texture(Texture {
-                        access: Access::Ordered,
-                        ..
-                    }) | Type::StructuredBuffer {
-                        access: Access::Ordered,
-                        ..
-                    } | Type::ByteBuffer {
-                        access: Access::Ordered
-                    }
-                )
-            })
+            let b = &self.m.funcs[f].body;
+            let mut all = b.order.as_slice().iter();
+            all.any(|&i| b.insts[i].op == Op::Interlock)
         })
-    }
-    /// Whether the function has to bracket its code because of ordered resources. Only entry points do.
-    pub fn needs_interlock(&self, f: FuncId) -> bool {
-        self.m
-            .entries
-            .iter()
-            .any(|(_, e)| e.func == f && e.stage == Stage::Fragment)
-            && self.is_ordered(&self.reached(f))
     }
 
     // Globals.

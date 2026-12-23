@@ -123,6 +123,29 @@ fn textures_with_their_own_samplers() {
 }
 
 #[test]
+fn inputs_at_other_places() {
+    let stage = Stage::Fragment;
+    check("inputs", &[("vertices", stage), ("places", stage)]);
+}
+
+#[test]
+fn accesses_in_the_order_of_primitives() {
+    check("ordered", &[("blend", Stage::Fragment)]);
+    check("section", &[("swap", Stage::Fragment)]);
+}
+
+#[test]
+fn groups_of_threads() {
+    let stage = Stage::Compute;
+    check("groups", &[("small", stage), ("large", stage)]);
+}
+
+#[test]
+fn clocks_and_ends() {
+    check("stops", &[("run", Stage::Compute)]);
+}
+
+#[test]
 fn particles() {
     check("particles", &[("step_main", Stage::Compute)]);
 }

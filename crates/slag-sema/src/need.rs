@@ -809,7 +809,7 @@ impl World {
     fn system_use(&self, ast: &Ast, d: Option<DeclId>) -> Option<Use> {
         let system = System::Barycentrics;
         let m = ast.mods(d?).iter().find(|m| {
-            m.kind == ModKind::Semantic && System::from_name(self.name(m.name)) == Some(system)
+            m.kind == ModKind::Semantic && System::from_semantic(self.name(m.name)) == Some(system)
         })?;
         Some(Use {
             what: What::Word(system.name(), Cap::find("fragmentshaderbarycentric")?),

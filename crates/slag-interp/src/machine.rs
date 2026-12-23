@@ -28,6 +28,8 @@ pub struct World<'a, P: Expanded> {
     /// Variables whose addresses go elsewhere.
     pub regions: Regions,
     pub group: [u32; 3],
+    /// The groups that the host runs in each direction.
+    pub groups: [u32; 3],
     /// Threads in a group in each direction. Stages without groups have one row of threads.
     pub threads: [u32; 3],
     /// How many threads the group has.

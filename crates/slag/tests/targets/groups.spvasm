@@ -1,0 +1,115 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 68
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %small "small" %gl_GlobalInvocationID %gl_NumWorkGroups
+               OpEntryPoint GLCompute %large "large" %gl_GlobalInvocationID %gl_LocalInvocationIndex
+               OpExecutionMode %small LocalSize 4 2 1
+               OpExecutionMode %large LocalSize 8 1 1
+               OpSource Slang 1
+               OpName %threads "threads"
+               OpName %group_size "group_size"
+               OpName %s "s"
+               OpName %small "small"
+               OpName %id "id"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpName %large "large"
+               OpName %id_0 "id"
+               OpName %i "i"
+               OpName %limit "limit"
+               OpName %hits "hits"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 0
+               OpDecorate %result DescriptorSet 0
+               OpDecorate %gl_NumWorkGroups BuiltIn NumWorkgroups
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+       %uint = OpTypeInt 32 0
+          %5 = OpTypeFunction %uint
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Private_v3uint = OpTypePointer Private %v3uint
+ %group_size = OpVariable %_ptr_Private_v3uint Private
+        %int = OpTypeInt 32 1
+      %v3int = OpTypeVector %int 3
+       %void = OpTypeVoid
+         %21 = OpTypeFunction %void
+     %uint_4 = OpConstant %uint 4
+     %uint_2 = OpConstant %uint 2
+     %uint_1 = OpConstant %uint 1
+         %26 = OpConstantComposite %v3uint %uint_4 %uint_2 %uint_1
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%gl_NumWorkGroups = OpVariable %_ptr_Input_v3uint Input
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_8 = OpConstant %uint 8
+         %45 = OpConstantComposite %v3uint %uint_8 %uint_1 %uint_1
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+     %uint_0 = OpConstant %uint 0
+       %bool = OpTypeBool
+%_ptr_Workgroup_uint = OpTypePointer Workgroup %uint
+      %limit = OpVariable %_ptr_Workgroup_uint Workgroup
+       %hits = OpVariable %_ptr_Workgroup_uint Workgroup
+   %uint_264 = OpConstant %uint 264
+    %threads = OpFunction %uint None %5
+          %6 = OpLabel
+         %10 = OpLoad %v3uint %group_size
+          %s = OpBitcast %v3int %10
+         %14 = OpCompositeExtract %int %s 0
+         %15 = OpCompositeExtract %int %s 1
+         %16 = OpIMul %int %14 %15
+         %17 = OpCompositeExtract %int %s 2
+         %18 = OpIMul %int %16 %17
+         %19 = OpBitcast %uint %18
+               OpReturnValue %19
+               OpFunctionEnd
+      %small = OpFunction %void None %21
+         %22 = OpLabel
+               OpStore %group_size %26
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %30 = OpCompositeExtract %uint %id 0
+         %36 = OpFunctionCall %uint %threads
+         %38 = OpLoad %v3uint %gl_NumWorkGroups
+         %39 = OpCompositeExtract %uint %38 0
+         %40 = OpIMul %uint %36 %39
+         %42 = OpAccessChain %_ptr_StorageBuffer_uint %result %int_0 %30
+               OpStore %42 %40
+               OpReturn
+               OpFunctionEnd
+      %large = OpFunction %void None %21
+         %43 = OpLabel
+               OpStore %group_size %45
+       %id_0 = OpLoad %v3uint %gl_GlobalInvocationID
+          %i = OpLoad %uint %gl_LocalInvocationIndex
+         %52 = OpIEqual %bool %i %uint_0
+               OpSelectionMerge %53 None
+               OpBranchConditional %52 %54 %53
+         %54 = OpLabel
+         %55 = OpCompositeExtract %uint %id_0 1
+               OpStore %limit %55
+               OpBranch %53
+         %53 = OpLabel
+         %59 = OpAtomicIAdd %uint %hits %uint_1 %uint_0 %uint_1
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+         %61 = OpCompositeExtract %uint %id_0 0
+         %62 = OpFunctionCall %uint %threads
+         %63 = OpLoad %uint %limit
+         %64 = OpIAdd %uint %62 %63
+         %65 = OpAtomicLoad %uint %hits %uint_1 %uint_0
+         %66 = OpIAdd %uint %64 %65
+         %67 = OpAccessChain %_ptr_StorageBuffer_uint %result %int_0 %61
+               OpStore %67 %66
+               OpReturn
+               OpFunctionEnd

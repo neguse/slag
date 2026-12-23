@@ -544,7 +544,7 @@ impl Emitter<'_> {
                 ("<uniform>", ty)
             }
             Type::StructuredBuffer { elem, access, .. } => {
-                if matches!(access, Access::Append | Access::Consume | Access::Ordered) {
+                if matches!(access, Access::Append | Access::Consume) {
                     self.unsupported(format_args!("{} buffers in wgsl", access.name()));
                 }
                 let ty = self.type_as(elem, how);
@@ -754,11 +754,6 @@ impl Emitter<'_> {
                     (true, false) => "readonly ",
                     _ => "",
                 };
-                if tex.access == Access::Ordered {
-                    self.unsupported(
-                        "textures that are accessed in the order of primitives in glsl",
-                    );
-                }
                 let format = match format {
                     Some(f) => text!("{f}, "),
                     None => Text::new(),
@@ -776,7 +771,8 @@ impl Emitter<'_> {
         match access {
             Access::Read => "readonly ",
             Access::Write => "writeonly ",
-            Access::ReadWrite => "",
+            // The two functions around the accesses keep the order.
+            Access::ReadWrite | Access::Ordered => "",
             _ => {
                 self.unsupported(format_args!("{} buffers in glsl", access.name()));
                 ""
@@ -969,8 +965,13 @@ impl Emitter<'_> {
         }
         let t = self.param_type_metal(g);
         let is_array = matches!(m.ty(m.globals[g].ty), Type::Array { .. });
+        let order = if is_ordered(one) {
+            " [[raster_order_group(0)]]"
+        } else {
+            ""
+        };
         if !is_array || class != "buffer" {
-            params.push(text!("{t} {name} [[{class}({})]]", b.index));
+            params.push(text!("{t} {name}{order} [[{class}({})]]", b.index));
             return;
         }
         // The host cannot provide an array of buffers, so it is put together here.
@@ -978,7 +979,7 @@ impl Emitter<'_> {
         let mut all = Text::new();
         for k in 0..len {
             let part = self.namer.fresh(self.names.get(m.globals[g].name));
-            params.push(text!("{one} {part} [[buffer({})]]", b.index + k));
+            params.push(text!("{one} {part}{order} [[buffer({})]]", b.index + k));
             all.push_str(if k > 0 { ", " } else { "" });
             all.push_str(&part);
         }
@@ -1006,4 +1007,40 @@ fn strongest(a: Effect, b: Effect) -> Effect {
         Effect::Writes | Effect::Control => 3,
     };
     if rank(a) >= rank(b) { a } else { b }
+}
+
+/// Whether the accesses to a resource follow the order in which the primitives were drawn.
+fn is_ordered(t: Type) -> bool {
+    let access = match t {
+        Type::Texture(t) => t.access,
+        Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => access,
+        _ => return false,
+    };
+    access == Access::Ordered
+}
+
+impl Emitter<'_> {
+    /// Reports the resources whose accesses would lose their order.
+    pub fn check_order(&mut self) {
+        if !matches!(self.lang, Lang::Metal | Lang::Wgsl) {
+            return;
+        }
+        let m = self.m;
+        for g in self.used.clone().iter() {
+            let global = &m.globals[*g];
+            let ordered = contains(&m.types, &m.structs, global.ty, is_ordered);
+            if ordered && (self.lang == Lang::Wgsl || self.roots.contains_key(g)) {
+                self.span = global.span;
+                self.unsupported(format_args!(
+                    "resources that are accessed in the order of primitives {}in {}",
+                    if self.lang == Lang::Metal {
+                        "in a block "
+                    } else {
+                        ""
+                    },
+                    self.lang.name()
+                ));
+            }
+        }
+    }
 }

@@ -48,6 +48,16 @@ pub fn legalize_entries(
 ) -> Option<()> {
     let before = diags.errors();
     let asked = asked_systems(m);
+    let sizes: List<[Count; 3]> = m
+        .entries
+        .iter()
+        .filter(|(_, e)| asked[e.func].contains(&System::GroupSize))
+        .map(|(_, e)| e.threads)
+        .collect();
+    let size = sizes
+        .first()
+        .copied()
+        .filter(|s| sizes.iter().all(|t| t == s));
     let mut c = Context {
         m,
         platform,
@@ -55,6 +65,7 @@ pub fn legalize_entries(
         diags,
         locations,
         shared: Map::new(),
+        size,
         before,
     };
     c.replace_system_values(&asked);
@@ -151,8 +162,8 @@ struct Shell {
     next: [u32; 2],
     inputs: List<Slot>,
     outputs: List<Slot>,
-    /// The inputs that are values of the hardware. None of them can be asked for twice.
-    systems: Map<System, usize>,
+    /// The inputs that are values of the hardware, by [`key`]. None of them can be asked for twice.
+    systems: Map<(System, bool), usize>,
     values: usize,
 }
 
@@ -164,6 +175,8 @@ struct Context<'a> {
     locations: &'a dyn Locations,
     /// The globals that hold a value of the hardware for all functions.
     shared: Map<System, GlobalId>,
+    /// The threads in a group, if they are the same for all entry points that ask.
+    size: Option<[Count; 3]>,
     /// The errors that were there before this pass.
     before: usize,
 }
@@ -213,6 +226,7 @@ impl Context<'_> {
                     t: &mut t,
                     platform: self.platform,
                     read: &read,
+                    size: self.size,
                 },
             );
             funcs[f].body = new;
@@ -220,6 +234,12 @@ impl Context<'_> {
     }
     /// Makes the globals from which functions compute a system value.
     fn share(&mut self, s: System) {
+        if s == System::GroupSize && self.size.is_none() && !self.shared.contains_key(&s) {
+            // Entry points can have groups of different sizes and use the same functions.
+            let ty = self.m.types.add(Type::Vector(Scalar::U32, 3));
+            let g = self.global(s.name(), ty, GlobalKind::Static, None);
+            self.shared.insert(s, g);
+        }
         for s in hardware(self.platform, s) {
             if self.shared.contains_key(&s) {
                 continue;
@@ -354,8 +374,15 @@ impl Context<'_> {
             let v = b.out.param(k);
             b.out.name(v, p.name);
         }
+        if let Some(&g) = shared.get(&System::GroupSize)
+            && asked[e.func].contains(&System::GroupSize)
+        {
+            let size = group_size(b.t, &mut b.out, e.threads);
+            let to = Val::constant(b.t.consts.add(Const::Global(g)));
+            b.out.emit(Op::Store, 0, &[to, size], &[]);
+        }
         for (x, g) in statics {
-            let v = b.input(s.systems[&x]);
+            let v = b.input(s.systems[&(x, false)]);
             let to = Val::constant(b.t.consts.add(Const::Global(g)));
             b.out.emit(Op::Store, 0, &[to, v], &[]);
         }
@@ -589,7 +616,8 @@ impl Context<'_> {
         declared: Option<(&Leaf, Type)>,
         group: Option<usize>,
     ) {
-        if s.systems.contains_key(&x) {
+        let key = declared.map_or((x, false), |d| key(x, &d.0.io));
+        if s.systems.contains_key(&key) {
             return;
         }
         if !has_system(self.platform, x, s.stage, false) {
@@ -600,7 +628,7 @@ impl Context<'_> {
         let ty = system_type(self.platform, x, own);
         let mut io = declared.map_or_else(|| system_io(self.names, x), |d| d.0.io);
         io.system = Some(x);
-        s.systems.insert(x, s.inputs.len());
+        s.systems.insert(key, s.inputs.len());
         s.inputs.push(Slot {
             ty: self.m.types.add(ty),
             name: declared.map_or_else(|| x.name().into(), |d| d.0.name.clone()),
@@ -898,6 +926,11 @@ struct Walk {
     path: List<u32>,
 }
 
+/// Barycentric coordinates are two values of the hardware, of which the declaration names one.
+fn key(x: System, io: &Io) -> (System, bool) {
+    (x, x == System::Barycentrics && io.interp.no_perspective)
+}
+
 fn system_io(names: &mut Names, s: System) -> Io {
     Io {
         semantic: names.add(s.name()),
@@ -912,7 +945,7 @@ fn hardware(p: &Platform, s: System) -> List<System> {
         Source::Direct => List::from([s]),
         Source::Same(a) => List::from([a]),
         Source::Sum(a, b) | Source::Difference(a, b) => List::from([a, b]),
-        Source::Wave(_) | Source::Never => List::new(),
+        Source::Wave(_) | Source::Entry | Source::Never => List::new(),
     }
 }
 
@@ -952,6 +985,21 @@ struct Inner<'a, 'b> {
     out: Builder<Mono>,
 }
 
+fn group_size(t: &mut Tables<'_>, out: &mut Builder<Mono>, threads: [Count; 3]) -> Val {
+    let size = threads.map(|n| match n {
+        Count::Known(n) => Facts::<Mono>::uint(t, n),
+        Count::Constant(g, _) => {
+            let from = Val::constant(t.consts.add(Const::Global(g)));
+            let ty = t.globals[g].ty;
+            let n = out.val(Op::Load, 0, &[from], ty);
+            let uint = Facts::<Mono>::uint_ty(t);
+            convert(t, out, n, uint)
+        }
+    });
+    let ty = t.types.vector(Scalar::U32, 3);
+    out.val(Op::Make, 0, &size, ty)
+}
+
 /// Computes a system value from those that the hardware gives, in the type that the program wants.
 fn compute(
     t: &mut Tables<'_>,
@@ -963,7 +1011,7 @@ fn compute(
 ) -> Val {
     let uint = Facts::<Mono>::uint_ty(t);
     let v = match source_of(p, s) {
-        Source::Direct => get(t, out, s),
+        Source::Direct | Source::Entry => get(t, out, s),
         Source::Same(a) => get(t, out, a),
         Source::Sum(a, b) => {
             let (a, b) = (get(t, out, a), get(t, out, b));
@@ -1043,7 +1091,7 @@ impl Inner<'_, '_> {
                                 s,
                                 out: core::mem::replace(out, Builder::new(&[])),
                             };
-                            let v = b.input(s.systems[&x]);
+                            let v = b.input(s.systems[&key(x, &l.io)]);
                             *out = b.out;
                             v
                         },
@@ -1154,6 +1202,7 @@ struct ReadSystems<'a, 'b> {
     t: &'a mut Tables<'b>,
     platform: &'a Platform,
     read: &'a dyn Fn(System) -> GlobalId,
+    size: Option<[Count; 3]>,
 }
 
 impl Edit<Mono, Mono> for ReadSystems<'_, '_> {
@@ -1183,6 +1232,9 @@ impl Edit<Mono, Mono> for ReadSystems<'_, '_> {
             s,
             want,
             &mut |t, out, s| {
+                if let Some(size) = self.size.filter(|_| s == System::GroupSize) {
+                    return group_size(t, out, size);
+                }
                 let g = (self.read)(s);
                 let from = Val::constant(t.consts.add(Const::Global(g)));
                 let ty = t.globals[g].ty;

@@ -697,6 +697,11 @@ impl Emitter<'_> {
                     }
                 }
             }
+            Op::Attribute
+            | Op::TargetSamples
+            | Op::SamplePosition
+            | Op::Clock
+            | Op::UniformLoad => self.stage_value(inst, args, t),
             Op::SystemValue => {
                 self.system_value(System::ALL[inst.data as usize % System::ALL.len()], t)
             }

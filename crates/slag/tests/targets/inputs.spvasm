@@ -1,0 +1,130 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 76
+; Schema: 0
+               OpCapability Shader
+               OpCapability InterpolationFunction
+               OpCapability FragmentBarycentricKHR
+               OpExtension "SPV_KHR_fragment_shader_barycentric"
+         %59 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %vertices "vertices" %9 %11 %i_color %i_corner %entryPointParam_vertices
+               OpEntryPoint Fragment %places "places" %i_lod %i_normal %i_frame_1 %entryPointParam_places
+               OpExecutionMode %vertices OriginUpperLeft
+               OpExecutionMode %places OriginUpperLeft
+               OpSource Slang 1
+               OpName %vertices "vertices"
+               OpName %i "i"
+               OpName %i_0 "i"
+               OpName %i_color "i.color"
+               OpName %c "c"
+               OpName %k "k"
+               OpName %i_corner "i.corner"
+               OpName %entryPointParam_vertices "entryPointParam_vertices"
+               OpName %places "places"
+               OpName %i_lod "i.lod"
+               OpName %i_1 "i"
+               OpName %i_normal "i.normal"
+               OpName %n "n"
+               OpName %i_frame_1 "i.frame.1"
+               OpName %entryPointParam_places "entryPointParam_places"
+               OpDecorate %9 BuiltIn BaryCoordKHR
+               OpDecorate %11 BuiltIn BaryCoordNoPerspKHR
+               OpDecorate %i_color Location 0
+               OpDecorate %i_color PerVertexKHR
+               OpDecorate %i_corner Location 1
+               OpDecorate %i_corner PerVertexKHR
+               OpDecorate %entryPointParam_vertices Location 0
+               OpDecorate %i_lod Location 5
+               OpDecorate %i_lod Flat
+               OpDecorate %i_normal Location 2
+               OpDecorate %i_frame_1 Location 4
+               OpDecorate %entryPointParam_places Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+          %9 = OpVariable %_ptr_Input_v3float Input
+         %11 = OpVariable %_ptr_Input_v3float Input
+    %float_0 = OpConstant %float 0
+         %14 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+       %uint = OpTypeInt 32 0
+     %uint_0 = OpConstant %uint 0
+     %uint_3 = OpConstant %uint 3
+       %bool = OpTypeBool
+        %int = OpTypeInt 32 1
+      %int_3 = OpConstant %int 3
+%_arr_v3float_int_3 = OpTypeArray %v3float %int_3
+%_ptr_Input__arr_v3float_int_3 = OpTypePointer Input %_arr_v3float_int_3
+    %i_color = OpVariable %_ptr_Input__arr_v3float_int_3 Input
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+    %v2float = OpTypeVector %float 2
+%_arr_v2float_int_3 = OpTypeArray %v2float %int_3
+%_ptr_Input__arr_v2float_int_3 = OpTypePointer Input %_arr_v2float_int_3
+   %i_corner = OpVariable %_ptr_Input__arr_v2float_int_3 Input
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_vertices = OpVariable %_ptr_Output_v4float Output
+%_ptr_Input_int = OpTypePointer Input %int
+      %i_lod = OpVariable %_ptr_Input_int Input
+   %i_normal = OpVariable %_ptr_Input_v3float Input
+%float_0_1875 = OpConstant %float 0.1875
+%float_n0_25 = OpConstant %float -0.25
+         %64 = OpConstantComposite %v2float %float_0_1875 %float_n0_25
+  %i_frame_1 = OpVariable %_ptr_Input_v3float Input
+%entryPointParam_places = OpVariable %_ptr_Output_v4float Output
+   %vertices = OpFunction %void None %4
+          %5 = OpLabel
+          %i = OpLoad %v3float %9
+        %i_0 = OpLoad %v3float %11
+               OpBranch %17
+         %17 = OpLabel
+         %20 = OpPhi %v3float %14 %5 %c %19
+         %21 = OpPhi %uint %uint_0 %5 %k %19
+               OpLoopMerge %18 %19 None
+               OpBranch %22
+         %22 = OpLabel
+         %25 = OpULessThan %bool %21 %uint_3
+               OpSelectionMerge %26 None
+               OpBranchConditional %25 %26 %18
+         %26 = OpLabel
+         %32 = OpAccessChain %_ptr_Input_v3float %i_color %21
+         %33 = OpLoad %v3float %32
+         %34 = OpVectorExtractDynamic %float %i %21
+         %35 = OpCompositeConstruct %v3float %34 %34 %34
+         %36 = OpFMul %v3float %33 %35
+          %c = OpFAdd %v3float %20 %36
+               OpBranch %19
+         %19 = OpLabel
+          %k = OpIAdd %uint %21 %uint_1
+               OpBranch %17
+         %18 = OpLabel
+         %40 = OpFAdd %v3float %20 %i_0
+         %47 = OpAccessChain %_ptr_Input_v2float %i_corner %uint_2
+         %48 = OpLoad %v2float %47
+         %49 = OpCompositeExtract %float %48 1
+         %51 = OpCompositeConstruct %v4float %40 %49
+               OpStore %entryPointParam_vertices %51
+               OpReturn
+               OpFunctionEnd
+     %places = OpFunction %void None %4
+         %54 = OpLabel
+        %i_1 = OpLoad %int %i_lod
+         %60 = OpExtInst %v3float %59 InterpolateAtCentroid %i_normal
+         %61 = OpExtInst %v3float %59 Normalize %60
+         %65 = OpExtInst %v3float %59 InterpolateAtOffset %i_normal %64
+          %n = OpFAdd %v3float %61 %65
+         %67 = OpBitcast %uint %i_1
+         %68 = OpBitcast %int %67
+         %70 = OpExtInst %v3float %59 InterpolateAtSample %i_frame_1 %68
+         %71 = OpFAdd %v3float %n %70
+         %72 = OpExtInst %v3float %59 InterpolateAtCentroid %i_normal
+         %73 = OpCompositeExtract %float %72 1
+         %74 = OpCompositeConstruct %v4float %71 %73
+               OpStore %entryPointParam_places %74
+               OpReturn
+               OpFunctionEnd

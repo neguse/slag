@@ -559,3 +559,69 @@ entry compute \"main\" main threads 2 1 1";
     let out = run(ir, [1; 3], &[("out", room(1))]);
     assert_eq!(out.report.times(Event::Unreachable), 1);
 }
+
+/// The clock goes on with the work, so two runs see the same time.
+#[test]
+fn threads_know_their_groups_and_the_time() {
+    let ir = "param @out: structured<uint, rw, c> in handle
+fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {
+  %1 = clock.device : uint2
+  %2 = system_value.group_count : uint3
+  %3 = system_value.group_size : uint3
+  %4 = mul %2, %3 : uint3
+  %5 = swizzle.x %4 : uint
+  %6 = swizzle.y %4 : uint
+  interlock.begin
+  debug_break
+  interlock.end
+  %7 = clock.subgroup : uint64_t
+  %8 = cast %7 : uint
+  %9 = swizzle.x %1 : uint
+  %10 = lt %9, %8 : bool
+  %11 = select %10, uint(1), uint(0) : uint
+  %12 = make %5, %6, %11, %8 : uint4
+  %13 = swizzle.x %0 : uint
+  %14 = load @out : structured<uint, rw, c>
+  %15 = elem %12, %13 : uint
+  %16 = buf_ptr %14, %13 : ptr<storage, uint>
+  store %16, %15
+  return
+}
+entry compute \"main\" main threads 2 1 1";
+    let once = run(ir, [2, 3, 1], &[("out", room(4))]).words("out");
+    assert_eq!(once[..3], [4, 3, 1]);
+    assert_eq!(run(ir, [2, 3, 1], &[("out", room(4))]).words("out"), once);
+}
+
+#[test]
+fn a_program_that_ends_itself_stops_the_run() {
+    let ir = |limit: u32| {
+        format!(
+            "fn main(%0/i: uint sys(SV_GroupIndex 0)) -> void {{
+  %1 = gt %0, uint({limit}) : bool
+  if^1 %1 {{
+    abort \"too far: %u\", %0
+    break^1
+  }} else {{
+    break^1
+  }}
+  return
+}}
+entry compute \"main\" main threads 4 1 1"
+        )
+    };
+    let stop = |limit: u32| {
+        let mut names = slag_base::Names::new();
+        let module = slag_ir::parse_ok::<Mono>(&ir(limit), &mut names);
+        let program = Program::new(&module, &names).unwrap();
+        let entry = program.entry("main").unwrap();
+        let mut meter = slag_base::Meter::unlimited();
+        let (mut host, options) = (Host::default(), Options::default());
+        dispatch(&program, entry, [1; 3], &mut host, &options, &mut meter)
+    };
+    assert!(stop(3).is_ok());
+    let Err(Fault::Diag(why)) = stop(2) else {
+        panic!("the program goes on");
+    };
+    assert!(why[0].message.contains("abort()"), "{}", why[0].message);
+}

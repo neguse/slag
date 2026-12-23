@@ -1,0 +1,60 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 26
+; Schema: 0
+               OpCapability Shader
+               OpCapability StorageImageReadWithoutFormat
+               OpCapability StorageImageWriteWithoutFormat
+               OpCapability FragmentShaderPixelInterlockEXT
+               OpExtension "SPV_EXT_fragment_shader_interlock"
+         %17 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %swap "swap" %color %gl_FragCoord %entryPointParam_swap
+               OpExecutionMode %swap OriginUpperLeft
+               OpExecutionMode %swap PixelInterlockOrderedEXT
+               OpSource Slang 1
+               OpName %swap "swap"
+               OpName %color "color"
+               OpName %color_0 "color"
+               OpName %at "at"
+               OpName %p "p"
+               OpName %color_1 "color"
+               OpName %layers "layers"
+               OpName %old "old"
+               OpName %entryPointParam_swap "entryPointParam_swap"
+               OpDecorate %color Location 0
+               OpDecorate %gl_FragCoord BuiltIn FragCoord
+               OpDecorate %layers Binding 0
+               OpDecorate %layers DescriptorSet 0
+               OpDecorate %entryPointParam_swap Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+      %color = OpVariable %_ptr_Input_v4float Input
+%gl_FragCoord = OpVariable %_ptr_Input_v4float Input
+    %v2float = OpTypeVector %float 2
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+         %19 = OpTypeImage %float 2D 2 0 0 2 Unknown
+%_ptr_UniformConstant_19 = OpTypePointer UniformConstant %19
+     %layers = OpVariable %_ptr_UniformConstant_19 UniformConstant
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_swap = OpVariable %_ptr_Output_v4float Output
+       %swap = OpFunction %void None %3
+          %4 = OpLabel
+    %color_0 = OpLoad %v4float %color
+         %at = OpLoad %v4float %gl_FragCoord
+         %13 = OpVectorShuffle %v2float %at %at 0 1
+          %p = OpConvertFToU %v2uint %13
+    %color_1 = OpExtInst %v4float %17 Sqrt %color_0
+               OpBeginInvocationInterlockEXT
+         %22 = OpLoad %19 %layers
+        %old = OpImageRead %v4float %22 %p
+               OpImageWrite %22 %p %color_1
+               OpEndInvocationInterlockEXT
+               OpStore %entryPointParam_swap %old
+               OpReturn
+               OpFunctionEnd

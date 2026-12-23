@@ -13,6 +13,7 @@ mod module;
 mod names;
 mod read;
 mod special;
+mod stage;
 mod system;
 mod texture;
 mod types;

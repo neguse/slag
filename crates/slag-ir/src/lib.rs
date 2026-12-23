@@ -24,8 +24,8 @@ pub use caps::{Cap, Lack, Need, Offer, Rule, listed};
 pub use module::*;
 pub use note::*;
 pub use op::{
-    Atomic, Barrier, Combination, Effect, Level, MemoryUse, Op, Order, Packing, Part, Precision,
-    Sample, Scope, Swizzle, Wave, string_hash,
+    Atomic, Attribute, Barrier, Combination, Effect, Level, MemoryUse, Op, Order, Packing, Part,
+    Precision, Sample, Scope, Swizzle, Wave, string_hash,
 };
 pub use parse::{parse, parse_ok};
 pub use print::print;

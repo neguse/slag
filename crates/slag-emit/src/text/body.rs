@@ -114,6 +114,7 @@ impl<'a> Emitter<'a> {
                     _ => "discard;",
                 });
             }
+            Op::Interlock | Op::DebugBreak | Op::Abort => self.stage_statement(i),
             Op::Var => self.var(i),
             Op::Store => {
                 let [place, value] = [body.args(i)[0], body.args(i)[1]];

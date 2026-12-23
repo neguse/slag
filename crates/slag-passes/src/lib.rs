@@ -4,6 +4,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod attributes;
 pub mod calls;
 pub mod cases;
 pub mod compact;
@@ -12,6 +13,7 @@ pub mod descriptors;
 pub mod draft;
 pub mod entry;
 pub mod facts;
+pub mod interlock;
 mod legalize;
 pub mod literals;
 pub mod memory;

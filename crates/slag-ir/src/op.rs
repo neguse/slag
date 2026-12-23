@@ -365,6 +365,19 @@ ops! {
     Wave "wave" Cross;
     /// A value that the hardware defines and that is not a parameter of the entry point. `data` is a [`crate::System`].
     SystemValue "system_value" Pure;
+    /// An input of a fragment shader, computed for another place than the pixel: `[value, place]`. `data` is an [`Attribute`].
+    /// The value has to be an input itself. Targets that keep inputs in globals take the address of the global in its place.
+    Attribute "attribute" Pure;
+    /// The samples that each pixel of the render target has.
+    TargetSamples "target_samples" Pure;
+    /// `[index of a sample] -> float2`, counted from the centre of the pixel.
+    SamplePosition "sample_position" Pure;
+    /// Time that goes on while threads run: two halves of 32 bits, or one number of 64. `data` is the [`Scope`] in which all threads see the same clock.
+    Clock "clock" Writes;
+    /// The start (`data` 0) and the end (1) of the code that threads of the same pixel run one after the other.
+    Interlock "interlock" Writes;
+    /// `[address] -> value` that all threads of a group get at the same time. It waits for them like a barrier.
+    UniformLoad "uniform_load" Cross;
 
     // Others.
 
@@ -372,6 +385,10 @@ ops! {
     Call "call" Writes;
     /// `[format string, values]`
     Printf "printf" Writes;
+    /// `[format string, values]`, or nothing at all. The program ends with a message.
+    Abort "abort" Writes;
+    /// A debugger stops here. Without one, nothing happens.
+    DebugBreak "debug_break" Writes;
     /// `[string] -> int` by which the host finds the text again. Targets need a text that is known when compiling.
     StringHash "string_hash" Pure;
     /// The host is told that a value it chose is not uniform across threads: `[index] -> index`.
@@ -548,6 +565,21 @@ names! {
         Xor "xor",
         Min "min",
         Max "max",
+    }
+}
+
+names! {
+    /// Where [`Op::Attribute`] computes an input.
+    Attribute {
+        /// The middle of the part of the pixel that the primitive covers. There is no place.
+        Centroid "centroid",
+        /// The place is the number of a sample.
+        Sample "sample",
+        /// The place has two numbers, which count sixteenths of a pixel from its centre.
+        /// With the address of the input, they are two floats that count pixels.
+        Snapped "snapped",
+        /// The place is the number of a vertex, and nothing is computed between them.
+        Vertex "vertex",
     }
 }
 

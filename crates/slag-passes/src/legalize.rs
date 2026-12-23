@@ -1,8 +1,8 @@
 //! The passes in their order.
 
 use crate::{
-    calls, clean, compact, constants, descriptors, entry, literals, memory, ops, pairs, pointers,
-    resources, split, statics, strings, structure, tidy, values,
+    attributes, calls, clean, compact, constants, descriptors, entry, interlock, literals, memory,
+    ops, pairs, pointers, resources, split, statics, strings, structure, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -58,6 +58,8 @@ pub fn legalize(
     let users = statics::users(&mut m, &order);
     let has_places = pointers::are_needed(&m);
     let knowing = literals::users(&m, &order);
+    let computing = attributes::users(&m, &order);
+    let ordering = interlock::users(&m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
         m.funcs[f].inline == Inline::Always
             || resources::needs_inlining(m, f)
@@ -65,10 +67,13 @@ pub fn legalize(
             || users[f]
             || has_places && pointers::wants_inlining(m, f)
             || knowing[f]
+            || computing[f]
+            || ordering[f]
     })?;
     statics::make_local(&mut m);
     let order = calls::callees_first(&m, names, diags)?;
     clean_all(&mut m, &order);
+    attributes::name_inputs(&mut m, &order, platform, diags)?;
     if has_places {
         pointers::follow(&mut m, &order, diags);
         if diags.errors() != before {
@@ -92,6 +97,7 @@ pub fn legalize(
     values::legalize_types(&mut m, platform);
     // Some instructions are a problem only with certain constants, so these have to be known.
     clean_all(&mut m, &order);
+    interlock::keep_order(&mut m, platform);
     ops::legalize_ops(&mut m, platform);
     clean_all(&mut m, &order);
     values::index_memory(&mut m, platform, names);

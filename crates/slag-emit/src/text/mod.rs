@@ -27,6 +27,7 @@ mod ops;
 mod plan;
 mod references;
 mod spelling;
+mod stage;
 mod texture;
 mod threads;
 mod types;
@@ -242,6 +243,7 @@ impl<'a> Emitter<'a> {
         self.find_repeated();
         self.find_blocks();
         self.survey(&order);
+        self.check_order();
         // Entry points come last, because every function has to stand before its callers.
         for &f in &order {
             if !entries.iter().any(|&e| self.m.entries[e].func == f) {

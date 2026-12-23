@@ -843,6 +843,46 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             Op::Wave => results.len() == 1 && self.is_wave(Wave::from_bits(i.data), args),
             Op::SystemValue => results.len() == 1,
+            Op::Attribute => {
+                let what = Attribute::from_bits(i.data);
+                let place = match args.get(1) {
+                    None => what == Attribute::Centroid,
+                    Some(&t) if what == Attribute::Snapped => match ty(self, 0)? {
+                        Type::Ptr { .. } => matches!(self.m.ty(t), Type::Vector(Scalar::F32, 2)),
+                        _ => matches!(self.m.ty(t), Type::Vector(Scalar::I32, 2)),
+                    },
+                    Some(&t) => what != Attribute::Centroid && self.is_index(t),
+                };
+                let value = match ty(self, 0)? {
+                    Type::Ptr { to, .. } => to,
+                    _ => args[0],
+                };
+                place && args.len() <= 2 && results == [value]
+            }
+            Op::TargetSamples => args.is_empty() && results == [uint],
+            Op::SamplePosition => {
+                one(1)
+                    && self.is_index(args[0])
+                    && matches!(self.m.ty(results[0]), Type::Vector(Scalar::F32, 2))
+            }
+            Op::Clock => {
+                args.is_empty()
+                    && results.len() == 1
+                    && matches!(
+                        self.m.ty(results[0]),
+                        Type::Vector(Scalar::U32, 2) | Type::Scalar(Scalar::U64)
+                    )
+            }
+            Op::Interlock | Op::DebugBreak => args.is_empty() && results.is_empty(),
+            Op::UniformLoad => {
+                one(1) && matches!(ty(self, 0)?, Type::Ptr { to, .. } if to == results[0])
+            }
+            Op::Abort => {
+                results.is_empty()
+                    && args
+                        .first()
+                        .is_none_or(|&a| matches!(self.m.ty(a), Type::String))
+            }
             Op::Call => {
                 let g = self.m.funcs.get(FuncId(i.data))?;
                 let params: List<TypeId> =

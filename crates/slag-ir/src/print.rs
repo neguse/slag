@@ -696,6 +696,9 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
         }
         Op::Wave => w.add(true, Wave::from_bits(d).name()),
         Op::Pack | Op::Unpack => w.add(true, Packing::from_bits(d).name()),
+        Op::Attribute => w.add(true, crate::Attribute::from_bits(d).name()),
+        Op::Clock => w.add(true, Scope::from_bits(d).name()),
+        Op::Interlock => w.add(true, if d == 0 { "begin" } else { "end" }),
         Op::SystemValue => w.add(true, System::ALL.get(d as usize).map_or("?", |s| s.name())),
         _ if d != 0 => w.add(true, &text!("{}", d as i32)),
         _ => {}
