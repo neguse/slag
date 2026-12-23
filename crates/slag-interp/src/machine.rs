@@ -7,6 +7,7 @@
 use crate::host::Host;
 use crate::memory::{Pointer, Slots, Tag, slot_index};
 use crate::program::{FuncInfo, Leaf, Program, undefined};
+use crate::regions::{Bytes, Regions, on_stack};
 use crate::{Event, Fault, Options, Report, internal, limit};
 use slag_base::{List, Loc, Meter, Text};
 use slag_ir::*;
@@ -24,6 +25,8 @@ pub struct World<'a, P: Expanded> {
     /// `groupshared` memory of the group that is running.
     pub shared: Slots,
     pub tables: Slots,
+    /// Variables whose addresses go elsewhere.
+    pub regions: Regions,
     pub group: [u32; 3],
     /// Threads in a group in each direction. Stages without groups have one row of threads.
     pub threads: [u32; 3],
@@ -111,6 +114,8 @@ pub struct Frame {
     /// The first slot of its values and of its variables.
     pub regs: usize,
     pub locals: usize,
+    /// The first byte of the variables that have an address.
+    pub bytes: usize,
     /// Where the result goes.
     pub result: usize,
 }
@@ -129,6 +134,8 @@ pub struct Strand {
     pub width: usize,
     /// The number of threads that exist, from the first one on.
     pub count: usize,
+    /// Which of the stacks in [`Regions`] it has.
+    pub number: u32,
     /// The number of the first thread in its group.
     pub first: u32,
     /// Constants, then the values of all open calls. Slot `s` of thread `t` is at `s * width + t`.
@@ -184,9 +191,20 @@ impl Strand {
         for &c in constants {
             regs.extend(core::iter::repeat_n(c, width));
         }
+        let number = w.regions.stacks.len() as u32;
+        w.regions.stacks.push(Bytes::default());
+        for &(slot, at) in &w.program.own_addresses {
+            for t in 0..width {
+                let own = t as u64 * w.program.own_bytes.len() as u64;
+                let [base, offset] = on_stack(number, own + at).words();
+                regs[slot * width + t] = base;
+                regs[(slot + 1) * width + t] = offset;
+            }
+        }
         let mut s = Strand {
             width,
             count: 0,
+            number,
             first: 0,
             regs,
             locals: Slots::default(),
@@ -242,6 +260,13 @@ impl Strand {
                 self.locals.put(s * self.width + t, value, defined);
             }
         }
+        w.regions.stacks[self.number as usize].resize(0);
+        self.grow_bytes(w, program.own_bytes.len() as u64)?;
+        let own = &mut w.regions.stacks[self.number as usize];
+        own.resize(0);
+        for _ in 0..self.width {
+            own.append(&program.own_bytes);
+        }
         // The result of the entry point lies between the constants and the first frame.
         self.result = program.const_data.len();
         let result = program.own.types[program.module.funcs[func].result].slots;
@@ -278,6 +303,25 @@ impl Strand {
         Ok(())
     }
 
+    fn grow_bytes<P: Expanded>(&mut self, w: &mut World<P>, bytes: u64) -> Result<(), Fault> {
+        if bytes == 0 {
+            return Ok(());
+        }
+        let stack = &w.regions.stacks[self.number as usize];
+        let (len, had) = (stack.len(), stack.held());
+        let len = self.grown(w, len, had, 2, bytes)?;
+        if len as u64 > u32::MAX as u64 {
+            return Err(limit(
+                slag_base::Span::NONE,
+                "the variables of the threads are too large",
+            )
+            .help("make arrays and thread groups smaller")
+            .into());
+        }
+        w.regions.stacks[self.number as usize].resize(len);
+        Ok(())
+    }
+
     fn push_frame<P: Expanded>(
         &mut self,
         w: &mut World<P>,
@@ -295,10 +339,12 @@ impl Strand {
             func,
             regs: self.regs.len() / self.width,
             locals: self.locals.data.len() / self.width,
+            bytes: w.regions.stacks[self.number as usize].len(),
             result,
         };
         self.grow_regs(w, info.reg_slots)?;
         self.grow_locals(w, info.var_slots)?;
+        self.grow_bytes(w, info.exposed_bytes)?;
         self.frames.push(frame);
         // The callee gets a list of its own, because threads leave it while the caller still needs them.
         let start = self.lanes.len();
@@ -400,23 +446,23 @@ impl Strand {
             Op::Break => {
                 let target = InstId(i.data);
                 self.pass(c, args, c.body.insts[target].results);
-                self.leave(c, Jump::after(target));
+                self.leave(w, c, Jump::after(target));
             }
             Op::Continue => {
                 let target = InstId(i.data);
                 let step = c.body.insts[target].regions.at(1);
                 self.pass(c, args, c.body.regions[step].params);
-                self.leave(c, Jump::to_step(target));
+                self.leave(w, c, Jump::to_step(target));
             }
             Op::Next => {
                 let target = InstId(i.data);
                 let body = c.body.insts[target].regions.at(0);
                 self.pass(c, args, c.body.regions[body].params);
-                self.leave(c, Jump::to_body(target));
+                self.leave(w, c, Jump::to_body(target));
             }
             Op::Fallthrough => {
                 let index = self.open.last().map_or(0, |o| o.index);
-                self.leave(c, Jump::to_case(index + 1));
+                self.leave(w, c, Jump::to_case(index + 1));
             }
             Op::Return | Op::Unreachable => {
                 let frame = *self.frames.last().expect("an instruction runs in a call");
@@ -428,7 +474,7 @@ impl Strand {
                     // The function ends here, and its result is whatever was there before.
                     w.event(Event::Unreachable, i.loc);
                 }
-                self.leave(c, Jump::RETURN);
+                self.leave(w, c, Jump::RETURN);
             }
             Op::Call => {
                 let func = FuncId(i.data);
@@ -440,7 +486,8 @@ impl Strand {
                 for (p, &a) in w.program.module.funcs[func].params.iter().zip(args) {
                     if p.mode == Mode::Out {
                         let slot = self.slot(c, a);
-                        self.forget(c.program.pointee_leaves(c.body, a), slot);
+                        let leaves = c.program.pointee_leaves(c.body, a);
+                        self.forget(&mut w.regions, leaves, slot);
                     }
                 }
                 self.push_frame(w, func, result)?;
@@ -465,7 +512,7 @@ impl Strand {
     }
 
     /// Makes the variable that a pointer points to undefined. `slot` holds the pointer.
-    pub fn forget(&mut self, leaves: &[Leaf], slot: usize) {
+    pub fn forget(&mut self, regions: &mut Regions, leaves: &[Leaf], slot: usize) {
         for i in self.active.start..self.active.end {
             let t = self.lanes[i] as usize;
             let p = self.pointer(slot, t);
@@ -474,6 +521,8 @@ impl Strand {
                     let at = slot_index(p, k, self.width, t);
                     self.locals.try_put(at, undefined(leaf.kind), false);
                 }
+            } else {
+                regions.forget(p, leaves);
             }
         }
     }
@@ -529,7 +578,7 @@ impl Strand {
     }
 
     /// Ends the current region. All of its threads have jumped.
-    fn leave<P: Expanded>(&mut self, c: Code<P>, jump: Jump) {
+    fn leave<P: Expanded>(&mut self, w: &mut World<P>, c: Code<P>, jump: Jump) {
         for i in self.active.start..self.active.end {
             self.jumps[self.lanes[i] as usize] = jump;
         }
@@ -542,6 +591,8 @@ impl Strand {
                     let locals = f.locals * self.width;
                     self.locals.data.truncate(locals);
                     self.locals.defined.truncate(locals);
+                    // An address that is still somewhere must not find the variables of the next call.
+                    w.regions.stacks[self.number as usize].resize(f.bytes);
                 }
                 return;
             };

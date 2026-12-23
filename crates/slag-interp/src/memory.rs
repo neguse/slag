@@ -2,6 +2,7 @@
 
 use crate::host::{Handle, Host};
 use crate::program::{Kind, Leaf};
+use crate::regions::param_of;
 use crate::scalar;
 use slag_base::List;
 use slag_ir::{Atomic, GlobalId, Scalar};
@@ -128,7 +129,7 @@ impl Slots {
 }
 
 /// How many bytes a component takes. The other half of a pointer has no place of its own.
-fn width(kind: Kind) -> usize {
+pub fn width(kind: Kind) -> usize {
     match kind {
         Kind::Scalar(s) => s.bits().div_ceil(8) as usize,
         Kind::WideBool => 4,
@@ -191,7 +192,10 @@ impl Host {
         match p.tag {
             Tag::Buffer => Some((buffer(p.index as u64)?, p.offset)),
             Tag::Param => Some((self.param(GlobalId(p.index))?, p.offset)),
-            Tag::Device => Some((buffer(p.offset >> 32)?, p.offset & u32::MAX as u64)),
+            Tag::Device => match param_of(p) {
+                Some(g) => Some((self.param(g)?, p.offset & u32::MAX as u64)),
+                None => Some((buffer(p.offset >> 32)?, p.offset & u32::MAX as u64)),
+            },
             _ => None,
         }
     }
@@ -202,10 +206,13 @@ impl Host {
                 Some((&mut b.bytes, p.offset))
             }
             Tag::Param => Some((self.param_mut(GlobalId(p.index))?, p.offset)),
-            Tag::Device => {
-                let b = self.buffer_mut(Handle(p.offset >> 32))?;
-                Some((&mut b.bytes, p.offset & u32::MAX as u64))
-            }
+            Tag::Device => match param_of(p) {
+                Some(g) => Some((self.param_mut(g)?, p.offset & u32::MAX as u64)),
+                None => {
+                    let b = self.buffer_mut(Handle(p.offset >> 32))?;
+                    Some((&mut b.bytes, p.offset & u32::MAX as u64))
+                }
+            },
             _ => None,
         }
     }

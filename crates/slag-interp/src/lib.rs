@@ -12,12 +12,14 @@
 
 mod access;
 mod compute;
+mod exposed;
 mod host;
 mod machine;
 pub mod math;
 mod memory;
 mod printf;
 mod program;
+mod regions;
 mod run;
 mod sampling;
 pub mod scalar;

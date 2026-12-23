@@ -221,6 +221,9 @@ impl Fx<'_> {
         if let Some((l, r)) = self.stored_enums(op, l, r)? {
             return self.binary(op, l, r, span);
         }
+        if let Some((l, r)) = self.pointer_and_number(op, l, r)? {
+            return self.binary(op, l, r, span);
+        }
         let Some(shape) = self.common_shape(a, b) else {
             return self.operator_call(op.text(), &[l, r], span, 0);
         };
@@ -403,12 +406,12 @@ impl Fx<'_> {
             return self.address_of(n, span);
         }
         if op == UnaryOp::Deref {
-            let Some(t) = self.w.pointee(self.ty(n)) else {
+            let Some((t, place)) = self.w.points_to(self.ty(n)) else {
                 let t = self.show(self.ty(n));
                 self.error(30101, span, text!("'*' needs a pointer, but this is '{t}'"));
                 return Ok(self.error_node(span));
             };
-            return Ok(self.placed(NodeKind::Deref(n), t, span, Place::Var));
+            return Ok(self.placed(NodeKind::Deref(n), t, span, place));
         }
         if matches!(
             op,

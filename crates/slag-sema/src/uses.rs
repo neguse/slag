@@ -197,9 +197,12 @@ impl Collector<'_> {
             NodeKind::Field { base, .. } => {
                 open.extend([Todo::Type(ty, span), Todo::Node(base)]);
             }
-            NodeKind::AddressOf(a) => {
-                later(&[a]);
-                self.word("&", "cpp_cuda_metal_spirv_llvm", span);
+            NodeKind::AddressOf { of, strict } => {
+                later(&[of]);
+                match strict {
+                    true => self.word("__getAddress", "cpp_cuda_metal_spirv_llvm", span),
+                    false => self.word("&", "cpp_cuda_spirv_llvm", span),
+                }
             }
             NodeKind::Super(a)
             | NodeKind::Part { base: a, .. }

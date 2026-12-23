@@ -446,7 +446,10 @@ impl Fx<'_> {
         if let Some(r) = self.convert_number(n, to, site)? {
             return Ok(Some(r));
         }
-        self.convert_by_constructor(n, to, site)
+        if let Some(r) = self.convert_by_constructor(n, to, site)? {
+            return Ok(Some(r));
+        }
+        self.convert_pointer(n, to, site)
     }
     /// How many times one has to go from a struct to the one it inherits from, to come to another type.
     pub(crate) fn base_steps(&mut self, from: TermId, to: TermId) -> Res<Option<u32>> {

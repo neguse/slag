@@ -63,7 +63,21 @@ extension<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout> Ptr<T,
 {
     __init(uint64_t val) { this = __pointerFrom<T, A, S, L>(val); }
     __init(int64_t val) { this = __pointerFrom<T, A, S, L>(__cast<uint64_t>(val)); }
-    __init<U, let B : Access, let R : AddressSpace, K : IBufferDataLayout>(Ptr<U, B, R, K> ptr) { this = __pointerCast<T, A, S, L>(ptr); }
+    __init<U, let B : Access>(Ptr<U, B, S, L> ptr) { this = __pointerCast<T, A, S, L>(ptr); }
+}
+
+extension bool
+{
+    __implicit_conversion(400)
+    __init<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, A, S, L> ptr) { return __addressOf(ptr) != 0; }
+}
+extension uint64_t
+{
+    __init<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, A, S, L> ptr) { return __addressOf(ptr); }
+}
+extension int64_t
+{
+    __init<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, A, S, L> ptr) { return __cast<int64_t>(__addressOf(ptr)); }
 }
 
 #define POINTER Ptr<T, A, S, L>

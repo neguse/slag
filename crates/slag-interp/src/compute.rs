@@ -1,6 +1,7 @@
 //! Instructions that compute values from values, without control flow.
 
 use crate::machine::{Code, Strand, World, var_pointer};
+use crate::regions::on_stack;
 use crate::scalar;
 use crate::{Event, Fault};
 use slag_base::{Diag, List, Loc, Span, text};
@@ -127,9 +128,18 @@ impl Strand {
                     return Err(unsupported(i, "a variable without an address"));
                 };
                 let frame = *self.frames.last().expect("an instruction runs in a call");
-                let p = var_pointer(&frame, c.info.vars[id]);
-                each!(self, t, { self.set_pointer(out, t, p) });
-                self.forget(c.program.leaves(to), out);
+                match c.info.exposed.get(&id) {
+                    Some(&at) => each!(self, t, {
+                        let own = t as u64 * c.info.exposed_bytes;
+                        let at = frame.bytes as u64 + own + at;
+                        self.set_pointer(out, t, on_stack(self.number, at));
+                    }),
+                    None => {
+                        let p = var_pointer(&frame, c.info.vars[id]);
+                        each!(self, t, { self.set_pointer(out, t, p) });
+                    }
+                }
+                self.forget(&mut w.regions, c.program.leaves(to), out);
             }
 
             Op::Make => {

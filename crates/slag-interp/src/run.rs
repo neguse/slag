@@ -3,6 +3,7 @@
 use crate::machine::{State, Strand, World};
 use crate::memory::{Pointer, Slots, Tag};
 use crate::program::Program;
+use crate::regions::Regions;
 use crate::scalar;
 use crate::wave::MAX_WAVE;
 use crate::{Event, Fault, Host, Options, Report, UNBOUND, limit};
@@ -251,6 +252,10 @@ impl<'a, P: Expanded> World<'a, P> {
         }
         let mut tables = Slots::default();
         tables.fill(&program.tables);
+        let regions = Regions {
+            tables: program.table_bytes.clone(),
+            ..Regions::default()
+        };
         World {
             program,
             host,
@@ -260,6 +265,7 @@ impl<'a, P: Expanded> World<'a, P> {
             private,
             shared: Slots::default(),
             tables,
+            regions,
             group: [0; 3],
             threads: [1; 3],
             size: 0,
@@ -318,14 +324,15 @@ impl Strand {
     }
 
     /// Points the parameters that are pointers to memory of their own.
-    fn set_pointers<P: Expanded>(&mut self, program: &Program<P>, i: &Interface) {
+    fn set_pointers<P: Expanded>(&mut self, w: &mut World<P>, i: &Interface) {
         let first = self.frames.last().map_or(0, |f| f.regs);
         for &(reg, slot, ty) in &i.pointers {
             for t in 0..self.width {
                 let p = Pointer::new(Tag::Local, 0, slot as u64);
                 self.set_pointer(first + reg, t, p);
             }
-            self.forget(program.leaves(ty), first + reg);
+            let leaves = w.program.leaves(ty);
+            self.forget(&mut w.regions, leaves, first + reg);
         }
     }
 }
@@ -422,6 +429,7 @@ fn run_group<P: Expanded>(
     interface: &Interface,
 ) -> Result<(), Fault> {
     w.shared.fill(&w.program.shared);
+    w.regions.shared = w.program.shared_bytes.clone();
     for (k, s) in strands.iter_mut().enumerate() {
         let first = k * count;
         s.start(
@@ -431,7 +439,7 @@ fn run_group<P: Expanded>(
             func,
             interface.extra,
         )?;
-        s.set_pointers(w.program, interface);
+        s.set_pointers(w, interface);
         for v in &interface.inputs {
             for t in 0..s.count {
                 for k in 0..v.count {
@@ -520,9 +528,10 @@ pub fn draw<P: Expanded>(
     w.threads = [n as u32, 1, 1];
     w.size = n;
     w.shared.fill(&program.shared);
+    w.regions.shared = program.shared_bytes.clone();
     let mut s = Strand::new(&mut w, n)?;
     s.start(&mut w, 0, n, e.func, interface.extra)?;
-    s.set_pointers(program, &interface);
+    s.set_pointers(&mut w, &interface);
     for (v, given) in interface.inputs.iter().zip(batch.inputs) {
         for (i, &value) in given.iter().enumerate() {
             s.give(v, i / v.count, i % v.count, value);

@@ -184,7 +184,11 @@ impl Expansion {
             }
             "ptr" => Type::Ptr {
                 to: self.ty(w, arg(0))?,
-                space: Space::Device,
+                // The number is that of `AddressSpace.GroupShared`.
+                space: match self.number(w, a.get(2).copied())? {
+                    3 => Space::Shared,
+                    _ => Space::Device,
+                },
             },
             "cbuffer" | "tbuffer" => Type::ConstantBuffer {
                 elem: self.ty(w, arg(0))?,

@@ -399,12 +399,17 @@ impl<P: Expanded> Verifier<'_, P> {
                     && bits(a) == bits(r)
             }
             Op::PtrToInt => {
-                one(1) && self.is_device(args[0]) && results[0] == self.m.types.scalar(Scalar::U64)
+                one(1) && self.is_pointer(args[0]) && results[0] == self.m.types.scalar(Scalar::U64)
             }
             Op::IntToPtr => {
-                one(1) && self.is_device(results[0]) && args[0] == self.m.types.scalar(Scalar::U64)
+                one(1) && self.is_pointer(results[0]) && args[0] == self.m.types.scalar(Scalar::U64)
             }
-            Op::PtrCast => one(1) && self.is_device(args[0]) && self.is_device(results[0]),
+            // Only a CPU has an address for memory of every kind.
+            Op::PtrCast => {
+                one(1)
+                    && matches!(self.m.ty(args[0]), Type::Ptr { .. })
+                    && self.is_pointer(results[0])
+            }
             // Expansion leaves none of these.
             Op::MakeDyn
             | Op::OpenDyn
@@ -413,7 +418,10 @@ impl<P: Expanded> Verifier<'_, P> {
             | Op::CreateDyn
             | Op::Reinterpret => false,
             Op::PtrOffset => {
-                one(2) && self.is_device(args[0]) && args[0] == results[0] && self.is_index(args[1])
+                one(2)
+                    && self.is_pointer(args[0])
+                    && args[0] == results[0]
+                    && self.is_index(args[1])
             }
             Op::Neg | Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
                 let n = if i.op == Op::Neg { 1 } else { 2 };
@@ -751,11 +759,12 @@ impl<P: Expanded> Verifier<'_, P> {
     fn is_index(&self, t: TypeId) -> bool {
         matches!(self.m.ty(t), Type::Scalar(s) if s.is_int())
     }
-    fn is_device(&self, t: TypeId) -> bool {
+    /// Whether it is an address that a program can keep.
+    fn is_pointer(&self, t: TypeId) -> bool {
         matches!(
             self.m.ty(t),
             Type::Ptr {
-                space: Space::Device,
+                space: Space::Device | Space::Shared,
                 ..
             }
         )

@@ -316,7 +316,7 @@ impl Replace<'_> {
         }
     }
     /// Copies an instruction whose operands or results need another type.
-    fn emit(&mut self, c: &mut Copying<'_>, id: InstId, args: &[Val], ty: TypeId) {
+    pub(crate) fn emit(&mut self, c: &mut Copying<'_>, id: InstId, args: &[Val], ty: TypeId) {
         let i = c.src.insts[id];
         let v = c.out.val(i.op, i.data, args, ty);
         if let Some(d) = c.out.def(v) {
@@ -407,29 +407,7 @@ impl Replace<'_> {
                 };
                 self.address(c, id, i.op, i.data, &args, space);
             }
-            Op::PtrCast => {
-                let args = c.vals(src.args(id), self);
-                let ty = self.result_type(c, id);
-                if self.val_type(c, args[0]) == ty {
-                    self.instead(c, id, args[0]);
-                    return true;
-                }
-                if !matches!(
-                    self.type_at(c, args[0]),
-                    Type::Ptr {
-                        space: Space::Device,
-                        ..
-                    }
-                ) {
-                    self.x.unsupported(
-                        self.w,
-                        "the address of something that is not behind a pointer",
-                    );
-                    self.give_nothing(c, id);
-                    return true;
-                }
-                self.emit(c, id, &args, ty);
-            }
+            Op::PtrCast => self.point(c, id),
             Op::Call => {
                 let args = c.vals(src.args(id), self);
                 self.call(c, id, args);

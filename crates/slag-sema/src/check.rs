@@ -1498,8 +1498,8 @@ impl<'w> Fx<'w> {
             let span = self.span(n);
             if let Some(inner) = self.w.buffer_content(ty) {
                 n = self.placed(NodeKind::Deref(n), inner, span, Place::Fixed);
-            } else if let Some(inner) = self.w.pointee(ty) {
-                n = self.placed(NodeKind::Deref(n), inner, span, Place::Var);
+            } else if let Some((inner, place)) = self.w.points_to(ty) {
+                n = self.placed(NodeKind::Deref(n), inner, span, place);
             } else {
                 return n;
             }
@@ -1848,8 +1848,8 @@ impl<'w> Fx<'w> {
                 return Ok(self.error_node(span));
             }
             self.check_bounds(ty, index, span)?;
-            let place = match self.w.pointee(ty) {
-                Some(_) => Place::Var,
+            let place = match self.w.points_to(ty) {
+                Some((_, place)) => place,
                 None => self.t.nodes[base].place,
             };
             return Ok(self.placed(NodeKind::Index { base, index }, elem, span, place));
@@ -1982,21 +1982,10 @@ impl<'w> Fx<'w> {
             }
             (Special::AddressOf, [e]) => {
                 let n = self.value(*e)?;
-                self.address_of(n, span)
+                self.get_address(n, *e, span)
             }
             _ => Ok(self.unsupported(span, "this built-in function")),
         }
-    }
-    pub(crate) fn address_of(&mut self, n: NodeId, span: Span) -> Res<NodeId> {
-        if self.is_error(n) {
-            return Ok(self.error_node(span));
-        }
-        if self.t.nodes[n].place == Place::Value {
-            self.error(30079, span, "only something that is stored has an address");
-            return Ok(self.error_node(span));
-        }
-        let ty = self.w.pointer(self.ty(n))?;
-        Ok(self.node(NodeKind::AddressOf(n), ty, span))
     }
     pub(crate) fn op(&mut self, op: Op, args: &[NodeId], ty: TermId, span: Span) -> NodeId {
         let args = self.refs(args);

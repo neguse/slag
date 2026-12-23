@@ -179,8 +179,7 @@ impl Expansion {
             Type::Ptr { .. } => address,
             Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => {
                 // On a CPU a buffer is a pointer and a length.
-                self.uses_target = true;
-                match self.program.target.has.only_target() == Cap::find("cpp") {
+                match self.is_for_cpu() {
                     true => Size {
                         bytes: 16,
                         align: 8,

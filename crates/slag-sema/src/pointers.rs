@@ -1,0 +1,204 @@
+//! Pointers: what may be pointed to, and what a pointer lets a program do.
+
+use crate::check::Fx;
+use crate::convert::Site;
+use crate::tree::*;
+use crate::world::*;
+use slag_base::{Diag, List, Span};
+use slag_ir::{Scalar, Term, TermId};
+use slag_syntax::{BinaryOp, Expr, ExprId};
+
+/// The number of `AddressSpace.GroupShared` in the library.
+const GROUP_SHARED: u64 = 3;
+
+impl World {
+    fn is_structured_buffer(&self, t: TermId) -> bool {
+        self.head_read(t)
+            .and_then(|(s, _)| self.magic.get(&s))
+            .is_some_and(|&m| self.name(m).starts_with("structured "))
+    }
+    /// The type behind a pointer, and whether a program may write there.
+    pub(crate) fn points_to(&self, t: TermId) -> Option<(TermId, Place)> {
+        let to = self.pointee(t)?;
+        let Term::Ref { args, .. } = self.terms.get(t) else {
+            return None;
+        };
+        let access = self.terms.list(args).get(1).copied();
+        let can_write = access.is_none_or(|a| match self.terms.get(a) {
+            Term::Value { bits, .. } => bits == 0,
+            // A function for every kind of access can only do what all of them allow.
+            _ => false,
+        });
+        Some((to, if can_write { Place::Var } else { Place::Fixed }))
+    }
+    /// The type of a pointer with the access, memory and layout of another one.
+    fn pointer_like(&mut self, like: TermId, to: TermId) -> TermId {
+        let Term::Ref { sym, args } = self.terms.get(like) else {
+            return TermId::ERROR;
+        };
+        let mut args = List::from(self.terms.list(args));
+        args[0] = to;
+        self.terms.reference(sym, &args)
+    }
+    fn pointer_to_shared(&mut self, to: TermId) -> Res<TermId> {
+        let t = self.pointer(to)?;
+        let Term::Ref { sym, args } = self.terms.get(t) else {
+            return Ok(t);
+        };
+        let mut args = List::from(self.terms.list(args));
+        if let Some(Term::Value { ty, .. }) = args.get(2).map(|&a| self.terms.get(a)) {
+            args[2] = self.terms.value(ty, GROUP_SHARED);
+        }
+        Ok(self.terms.reference(sym, &args))
+    }
+}
+
+impl Fx<'_> {
+    /// `&place`, which works for everything that can be changed.
+    pub(crate) fn address_of(&mut self, n: NodeId, span: Span) -> Res<NodeId> {
+        if self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        let of = self.span(n);
+        if self.t.nodes[n].place != Place::Var {
+            let at = self.token_of(of);
+            let d = Diag::error(30079, of, "only something that can change has an address");
+            let d = d.token(at);
+            self.report(d.help("store the value in a variable and point to that"));
+            self.not_a_place(n, of, 30047, "&");
+            return Ok(self.error_node(span));
+        }
+        if let Some(what) = self.has_no_address(n) {
+            return Ok(self.unsupported(of, what));
+        }
+        let ty = self.w.pointer(self.ty(n))?;
+        let kind = NodeKind::AddressOf {
+            of: n,
+            strict: false,
+        };
+        Ok(self.node(kind, ty, span))
+    }
+    /// What keeps a place that can change from being pointed to.
+    fn has_no_address(&self, n: NodeId) -> Option<&'static str> {
+        match self.t.nodes[n].kind {
+            NodeKind::Field { field, .. } if self.w.kind(field) == Kind::Bits => {
+                Some("a pointer to a field of some bits")
+            }
+            NodeKind::Swizzle { mask, .. } if mask.len() > 1 => {
+                Some("a pointer to several components of a vector")
+            }
+            NodeKind::Picks { .. } | NodeKind::Parts { .. } => {
+                Some("a pointer to several elements of a value")
+            }
+            _ => None,
+        }
+    }
+    /// `__getAddress(place)`, which knows only some forms of expressions, but also takes what cannot be changed.
+    pub(crate) fn get_address(&mut self, n: NodeId, of: ExprId, span: Span) -> Res<NodeId> {
+        if self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        // The name of a constant stands for its value here, although upstream has a variable for it.
+        if let (NodeKind::Const(_), Expr::Name(..)) = (self.t.nodes[n].kind, self.ast.exprs[of]) {
+            return Ok(self.unsupported(self.span(n), "the address of a constant"));
+        }
+        let Some(ty) = self.address_type(n)? else {
+            let d = Diag::error(
+                31160,
+                span,
+                "'__getAddress' needs a variable, a field, or an element of an array, a pointer or an 'RWStructuredBuffer'",
+            )
+            .token(self.token_of(span));
+            self.report(d.help("store the value in a variable first"));
+            return Ok(self.error_node(span));
+        };
+        let kind = NodeKind::AddressOf {
+            of: n,
+            strict: true,
+        };
+        Ok(self.node(kind, ty, span))
+    }
+    fn address_type(&mut self, n: NodeId) -> Res<Option<TermId>> {
+        let to = self.ty(n);
+        let mut at = n;
+        loop {
+            at = match self.t.nodes[at].kind {
+                NodeKind::Local(_) => return self.w.pointer(to).map(Some),
+                NodeKind::Global(t) => {
+                    let is_shared = self
+                        .w
+                        .head(t)
+                        .is_some_and(|(s, _)| self.w.has(s, flag::SHARED));
+                    return match is_shared {
+                        true => self.w.pointer_to_shared(to),
+                        false => self.w.pointer(to),
+                    }
+                    .map(Some);
+                }
+                NodeKind::Field { field, .. } => {
+                    return match self.w.kind(field) {
+                        Kind::Bits => Ok(None),
+                        _ => self.w.pointer(to).map(Some),
+                    };
+                }
+                NodeKind::Index { base, .. } => {
+                    let of = self.ty(base);
+                    if self.w.pointee(of).is_some() {
+                        let is_named = matches!(
+                            self.t.nodes[base].kind,
+                            NodeKind::Local(_) | NodeKind::Global(_) | NodeKind::Field { .. }
+                        );
+                        return Ok(is_named.then(|| self.w.pointer_like(of, to)));
+                    }
+                    base
+                }
+                NodeKind::Swizzle { base, mask } if mask.len() == 1 => base,
+                NodeKind::Access { args, .. } => {
+                    let of = self.t.args(args).first().map(|&b| self.ty(b));
+                    let is_element = of.is_some_and(|of| self.w.is_structured_buffer(of));
+                    return match is_element && self.t.nodes[at].place == Place::Var {
+                        true => self.w.pointer(to).map(Some),
+                        false => Ok(None),
+                    };
+                }
+                _ => return Ok(None),
+            };
+        }
+    }
+
+    /// `(int)pointer`, which says only whether the pointer is null, as `bool` does.
+    ///
+    /// The types that can hold an address have constructors for it.
+    pub(crate) fn convert_pointer(
+        &mut self,
+        n: NodeId,
+        to: TermId,
+        site: Site,
+    ) -> Res<Option<(NodeId, u32)>> {
+        let is_number = to.as_scalar().is_some_and(|s| s != Scalar::Bool);
+        if site != Site::Explicit || !is_number || self.w.pointee(self.ty(n)).is_none() {
+            return Ok(None);
+        }
+        let Some((flag, _)) = self.try_convert(n, TermId::BOOL, Site::Argument)? else {
+            return Ok(None);
+        };
+        self.try_convert(flag, to, site)
+    }
+    /// The operands of a comparison between a pointer and a number, which compares both as `bool`.
+    pub(crate) fn pointer_and_number(
+        &mut self,
+        op: BinaryOp,
+        l: NodeId,
+        r: NodeId,
+    ) -> Res<Option<(NodeId, NodeId)>> {
+        let (a, b) = (self.ty(l), self.ty(r));
+        let is_mixed = self.w.pointee(a).is_some() && b.as_scalar().is_some()
+            || a.as_scalar().is_some() && self.w.pointee(b).is_some();
+        if !is_mixed || !matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+            return Ok(None);
+        }
+        let l = self.convert(l, TermId::BOOL, Site::Argument)?;
+        let r = self.convert(r, TermId::BOOL, Site::Argument)?;
+        Ok(Some((l, r)))
+    }
+}

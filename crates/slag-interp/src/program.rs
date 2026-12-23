@@ -1,6 +1,8 @@
 //! What is known about a module before it runs: sizes of types, places of values, and constants.
 
+use crate::exposed::Exposed;
 use crate::memory::{Pointer, Tag};
+use crate::regions::{self, Bytes};
 use crate::{Fault, MAX_SLOTS, internal};
 use slag_base::{Diag, Id, List, Map, Names, Span, Table, text};
 use slag_ir::*;
@@ -122,6 +124,9 @@ pub struct FuncInfo {
     /// The first slot of each `var` in the memory of the call.
     pub vars: Table<InstId, u32>,
     pub var_slots: u64,
+    /// Where the variables lie whose addresses go elsewhere, in the bytes of the call for one thread.
+    pub exposed: Map<InstId, u64>,
+    pub exposed_bytes: u64,
 }
 
 /// A module with everything that running it needs. It can run any number of times.
@@ -143,6 +148,16 @@ pub struct Program<'a, P: Expanded> {
     pub(crate) private: List<(u64, bool)>,
     pub(crate) shared: List<(u64, bool)>,
     pub(crate) tables: List<(u64, bool)>,
+    /// What lies in bytes because its address goes elsewhere.
+    exposed: Exposed,
+    /// Where each such global lies in the bytes of its kind.
+    global_bytes: Map<GlobalId, u64>,
+    /// First contents of the bytes that each thread, each group and the module have.
+    pub(crate) own_bytes: Bytes,
+    pub(crate) shared_bytes: Bytes,
+    pub(crate) table_bytes: Bytes,
+    /// The constants that are addresses in the bytes of a thread: the slot of the pointer, and the place.
+    pub(crate) own_addresses: List<(usize, u64)>,
 }
 
 /// The components of the scalar types, in the order of [`Scalar::ALL`].
@@ -324,12 +339,18 @@ impl<'a, P: Expanded> Program<'a, P> {
             private: List::new(),
             shared: List::new(),
             tables: List::new(),
+            exposed: Exposed::find(module),
+            global_bytes: Map::new(),
+            own_bytes: Bytes::default(),
+            shared_bytes: Bytes::default(),
+            table_bytes: Bytes::default(),
+            own_addresses: List::new(),
         };
         p.place_raw(Style::of_raw(raw))?;
         p.place_globals()?;
         p.place_constants()?;
-        for (_, f) in module.funcs.iter() {
-            let info = p.place_values(f)?;
+        for (id, f) in module.funcs.iter() {
+            let info = p.place_values(id, f)?;
             p.funcs.push(info);
         }
         Ok(p)
@@ -482,11 +503,24 @@ impl<'a, P: Expanded> Program<'a, P> {
             GlobalKind::Const => 2,
             _ => 0,
         };
-        for (_, g) in m.globals.iter() {
+        let mut next_byte = [0u64; 3];
+        for (id, g) in m.globals.iter() {
+            // What a stage receives and gives has slots, because the host reads and writes it there.
+            let has_bytes = self.exposed.has_global(id)
+                && matches!(
+                    g.kind,
+                    GlobalKind::Static | GlobalKind::Shared | GlobalKind::Const
+                );
             let slots = match g.kind {
                 GlobalKind::Param => 0,
+                _ if has_bytes => 0,
                 _ => self.own.types[g.ty].slots,
             };
+            if has_bytes {
+                let at = &mut next_byte[memory(g.kind)];
+                self.global_bytes.insert(id, *at);
+                *at = self.after(*at, g.ty, g.span)?;
+            }
             let at = &mut next[memory(g.kind)];
             self.global_slots.push(*at);
             *at = at.saturating_add(slots);
@@ -494,19 +528,34 @@ impl<'a, P: Expanded> Program<'a, P> {
                 return Err(self.too_large("a global", g.span).into());
             }
         }
-        for (_, g) in m.globals.iter() {
+        for (id, g) in m.globals.iter() {
             if g.kind == GlobalKind::Param {
                 continue;
             }
             self.need_leaves(g.ty, g.span)?;
             let first: List<(u64, bool)> = match g.init {
-                Some(c) => self.constant(c)?.iter().map(|&v| (v, true)).collect(),
+                Some(c) => self
+                    .constant(c, false)?
+                    .iter()
+                    .map(|&v| (v, true))
+                    .collect(),
                 None => self
                     .leaves(g.ty)
                     .iter()
                     .map(|l| (undefined(l.kind), false))
                     .collect(),
             };
+            if let Some(&at) = self.global_bytes.get(&id) {
+                let bytes = match memory(g.kind) {
+                    1 => &mut self.shared_bytes,
+                    2 => &mut self.table_bytes,
+                    _ => &mut self.own_bytes,
+                };
+                bytes.resize(next_byte[memory(g.kind)] as usize);
+                let leaves = self.leaves.get(&g.ty).map_or(&[][..], |l| &l[..]);
+                bytes.put(at, leaves, first.into_iter());
+                continue;
+            }
             match memory(g.kind) {
                 1 => self.shared.extend(first),
                 2 => self.tables.extend(first),
@@ -516,8 +565,27 @@ impl<'a, P: Expanded> Program<'a, P> {
         Ok(())
     }
 
+    /// Where the next variable starts behind one at `at`, in memory whose addresses a program can keep.
+    fn after(&self, at: u64, ty: TypeId, span: Span) -> Result<u64, Fault> {
+        let info = &self.own.types[ty];
+        let next = round_up(at.saturating_add(info.size), regions::ALIGN);
+        if info.slots > MAX_SLOTS || next > MAX_SLOTS * 8 {
+            return Err(self.too_large("a variable", span).into());
+        }
+        Ok(next)
+    }
+
     /// The address of a global, as the two halves of a pointer.
     fn global_address(&self, g: GlobalId) -> [u64; 2] {
+        if let Some(&at) = self.global_bytes.get(&g) {
+            return match self.module.globals[g].kind {
+                GlobalKind::Shared => regions::in_shared(at),
+                GlobalKind::Const => regions::in_tables(at),
+                // Each thread has its own, so the address is filled in when the threads exist.
+                _ => regions::on_stack(0, at),
+            }
+            .words();
+        }
         let slot = self.global_slots[g];
         match self.module.globals[g].kind {
             GlobalKind::Param => Pointer::new(Tag::Param, g.0, 0),
@@ -528,9 +596,10 @@ impl<'a, P: Expanded> Program<'a, P> {
         .words()
     }
 
-    /// The components of a constant.
-    fn constant(&mut self, c: ConstId) -> Result<List<u64>, Fault> {
+    /// The components of a constant, which is an operand of an instruction or the first value of a global.
+    fn constant(&mut self, c: ConstId, is_operand: bool) -> Result<List<u64>, Fault> {
         let mut out = List::new();
+        let is_operand = is_operand && matches!(self.module.consts.get(c), Const::Global(_));
         let mut open = List::from([c]);
         while let Some(c) = open.pop() {
             match self.module.consts.get(c) {
@@ -548,7 +617,18 @@ impl<'a, P: Expanded> Program<'a, P> {
                     self.need_leaves(*t, Span::NONE)?;
                     out.extend(self.leaves(*t).iter().map(|l| undefined(l.kind)));
                 }
-                Const::Global(g) => out.extend(self.global_address(*g)),
+                Const::Global(g) => {
+                    let g = *g;
+                    let is_own = self.module.globals[g].kind == GlobalKind::Static
+                        && self.global_bytes.contains_key(&g);
+                    if is_own && !is_operand {
+                        // The address differs between threads, and only operands are filled in for each of them.
+                        let span = self.module.globals[g].span;
+                        let what = "the address of a 'static' variable in a constant";
+                        return Err(Diag::unsupported(span, what).into());
+                    }
+                    out.extend(self.global_address(g));
+                }
                 Const::String(name) => out.push(name.0 as u64),
             }
             if out.len() as u64 > MAX_SLOTS {
@@ -567,8 +647,15 @@ impl<'a, P: Expanded> Program<'a, P> {
                     continue;
                 };
                 if self.const_slots[c] == u32::MAX {
-                    let mut data = self.constant(c)?;
-                    self.const_slots[c] = self.const_data.len() as u32;
+                    let mut data = self.constant(c, true)?;
+                    let first = self.const_data.len();
+                    self.const_slots[c] = first as u32;
+                    if let Const::Global(g) = m.consts.get(c)
+                        && let Some(&at) = self.global_bytes.get(g)
+                        && m.globals[*g].kind == GlobalKind::Static
+                    {
+                        self.own_addresses.push((first, at));
+                    }
                     self.const_data.append(&mut data);
                 }
             }
@@ -581,7 +668,7 @@ impl<'a, P: Expanded> Program<'a, P> {
         Ok(())
     }
 
-    fn place_values(&mut self, f: &Func<P>) -> Result<FuncInfo, Fault> {
+    fn place_values(&mut self, func: FuncId, f: &Func<P>) -> Result<FuncInfo, Fault> {
         let body = &f.body;
         let mut info = FuncInfo::default();
         for (_, ty) in body.values.iter() {
@@ -613,7 +700,10 @@ impl<'a, P: Expanded> Program<'a, P> {
             };
             if let Some(ty) = memory {
                 self.need_leaves(ty, f.span)?;
-                if i.op == Op::Var {
+                if i.op == Op::Var && self.exposed.has_var(func, id) {
+                    info.exposed.insert(id, info.exposed_bytes);
+                    info.exposed_bytes = self.after(info.exposed_bytes, ty, f.span)?;
+                } else if i.op == Op::Var {
                     info.var_slots = info.var_slots.saturating_add(self.own.types[ty].slots);
                 }
             }

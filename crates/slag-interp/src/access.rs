@@ -5,6 +5,7 @@ use crate::host::Handle;
 use crate::machine::{Code, Strand, World};
 use crate::memory::{self, NULL, Pointer, Tag, leaf_offset, slot_index};
 use crate::program::{Kind, Leaf, Program};
+use crate::regions;
 use crate::{Event, Fault};
 use slag_base::{List, Loc};
 use slag_ir::*;
@@ -116,8 +117,8 @@ impl Strand {
                 }
             }
             Tag::Buffer | Tag::Param | Tag::Device => {
-                defined = true;
-                let found = w.host.bytes_at(p);
+                defined = w.regions.is_defined(p, leaves);
+                let found = w.regions.bytes_at(w.host, p);
                 for (k, leaf) in leaves.iter().enumerate() {
                     let value = found.and_then(|(bytes, at)| {
                         memory::read(bytes, at.checked_add(leaf_offset(p, *leaf, k))?, leaf.kind)
@@ -143,7 +144,7 @@ impl Strand {
         loc: Loc,
         value: impl Fn(&Strand, usize) -> Option<u64>,
     ) {
-        if self.helper[t] && p.tag != Tag::Local {
+        if self.helper[t] && p.tag != Tag::Local && !regions::is_on_stack(p) {
             return;
         }
         w.meter.work(leaves.len());
@@ -165,17 +166,26 @@ impl Strand {
                 }
             }
             Tag::Null | Tag::Table => inside = false,
-            Tag::Buffer | Tag::Param | Tag::Device => match w.host.bytes_at_mut(p) {
-                None => inside = false,
-                Some((bytes, at)) => {
-                    for (k, leaf) in leaves.iter().enumerate() {
-                        if let Some(v) = value(self, k) {
-                            let at = at.checked_add(leaf_offset(p, *leaf, k));
-                            inside &= at.is_some_and(|at| memory::write(bytes, at, leaf.kind, v));
+            Tag::Buffer | Tag::Param | Tag::Device => {
+                let host = &mut *w.host;
+                match w.regions.bytes_at_mut(host, p) {
+                    None => inside = false,
+                    Some((bytes, at)) => {
+                        for (k, leaf) in leaves.iter().enumerate() {
+                            if let Some(v) = value(self, k) {
+                                let at = at.checked_add(leaf_offset(p, *leaf, k));
+                                inside &=
+                                    at.is_some_and(|at| memory::write(bytes, at, leaf.kind, v));
+                            }
                         }
                     }
                 }
-            },
+                for (k, leaf) in leaves.iter().enumerate() {
+                    if value(self, k).is_some() {
+                        w.regions.define(p, *leaf, k);
+                    }
+                }
+            }
         }
         if !inside {
             w.event(w.outside(p, Event::WriteOutside), loc);
@@ -243,7 +253,18 @@ impl Strand {
                 let p = Pointer::device(self.get(a, t));
                 self.set_pointer(out, t, p);
             }),
-            Op::PtrCast => self.copy(a, out, 2),
+            Op::PtrCast => {
+                let is_line = matches!(pointed, Type::Vector(_, 2..));
+                each!(self, t, {
+                    let p = self.pointer(a, t);
+                    // The components of such a row are not neighbours, which no pointer of the language can say.
+                    let found = regions::address_of(p).filter(|_| p.step == 0 || !is_line);
+                    let Some(p) = found else {
+                        return Err(unsupported(i, "the address of this place"));
+                    };
+                    self.set_pointer(out, t, p);
+                });
+            }
             Op::PtrOffset => {
                 let size = pointee.map_or(1, |t| c.program.own.types[t].step());
                 each!(self, t, {

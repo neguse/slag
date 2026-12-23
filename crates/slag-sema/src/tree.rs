@@ -144,7 +144,11 @@ pub enum NodeKind {
     Deref(NodeId),
     /// The value inside of one that has an interface as its type.
     Open(NodeId),
-    AddressOf(NodeId),
+    AddressOf {
+        of: NodeId,
+        /// Written as `__getAddress`. A GPU never gives the address of a variable of a function for that.
+        strict: bool,
+    },
     /// Only one of the two values is computed.
     Select {
         cond: NodeId,

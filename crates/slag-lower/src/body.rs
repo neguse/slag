@@ -400,7 +400,7 @@ impl Lower<'_> {
         for (_, n) in self.t.nodes.iter() {
             match n.kind {
                 NodeKind::Assign { place, .. } | NodeKind::Update { place, .. } => self.mark(place),
-                NodeKind::AddressOf(p) => self.mark(p),
+                NodeKind::AddressOf { of, .. } => self.mark(of),
                 NodeKind::Call { func, args } => {
                     let callee = callee_of(self.w, func);
                     let args = self.t.args(args);
@@ -570,10 +570,19 @@ impl Lower<'_> {
             NodeKind::Call { func, args } => self.call(func, args, ty, None)?,
             NodeKind::Try { call, throws, to } => self.try_call(call, Tried { throws, to })?,
             NodeKind::DefaultArg { func, index } => self.default_arg(func, index, ty)?,
-            NodeKind::AddressOf(p) => {
-                let place = self.place(p)?;
+            NodeKind::AddressOf { of, strict } => {
+                let mut place = self.place(of)?;
+                // Nothing else needs the address of a component, and not every target has it.
+                if let Some((Part::Swizzle(mask), _)) = place.parts.last_mut()
+                    && let &[one] = &mask.iter().collect::<List<u32>>()[..]
+                {
+                    let one = Val::constant(self.w.terms.int(one as i64));
+                    if let Some(last) = place.parts.last_mut() {
+                        last.0 = Part::Elem(one, node.at);
+                    }
+                }
                 match self.address(&place) {
-                    Some(a) => self.b.val(Op::PtrCast, 0, &[a], ty),
+                    Some(a) => self.b.val(Op::PtrCast, strict as u32, &[a], ty),
                     None => self.unsupported(node.span, "the address of this value"),
                 }
             }
@@ -1098,7 +1107,7 @@ impl Lower<'_> {
         // The other accessor may have asked for the address.
         if this == Some(Pass::In)
             && let Some(a) = args.first_mut()
-            && let Some(t) = self.pointee(*a)
+            && let Some(t) = self.behind_address(*a, self.w.sig_table[sig].this_type)
         {
             *a = self.b.val(Op::Load, 0, &[*a], t);
         }
@@ -1114,11 +1123,12 @@ impl Lower<'_> {
             Val::constant(TermId::VOID)
         })
     }
-    /// The type of what an address belongs to. `None` for a value.
-    fn pointee(&self, v: Val) -> Option<TermId> {
-        match self.w.terms.get(self.b.ty(v.as_value()?)) {
+    /// The type of what an address belongs to. `None` for a value of type `of`, which can be a pointer itself.
+    fn behind_address(&self, v: Val, of: TermId) -> Option<TermId> {
+        let ty = self.b.ty(v.as_value()?);
+        match self.w.terms.get(ty) {
             Term::Mode { ty, .. } => Some(ty),
-            _ => None,
+            _ => (self.w.pointee(ty)).filter(|_| !self.w.same_type(ty, of)),
         }
     }
     /// Follows the steps of a place by address as far as addresses go. Gives the address, its type and the number of steps.
