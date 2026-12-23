@@ -219,6 +219,7 @@ impl Fx<'_> {
                 has_default: decl.init.is_some(),
                 no_diff: ast.has(d, Word::NoDiff) || crate::diff::is_no_diff(&ast, decl.ty),
                 is_shared: is_shared(ast.mods(d)),
+                is_constant: false,
                 span: decl.name_span,
                 decl: Some(d),
             };
@@ -492,6 +493,7 @@ impl World {
             has_default: false,
             no_diff: false,
             is_shared: false,
+            is_constant: false,
             span: data.span,
             decl: None,
         });

@@ -256,8 +256,15 @@ impl Replace<'_> {
         c.region_to(id, region, new, 0, self);
         // Otherwise a function that calls itself with other arguments until a condition holds would never end.
         c.out.end_unless_left(new);
-        for (o, n) in results.iter().zip(c.out.results(new).iter()) {
-            c.map(o, Val::value(n));
+        // Where nothing but numbers of the caller was left, the block gives constants, which assertions behind it need.
+        let body = c.out.body();
+        let known = match body.insts_of(body.insts[new].regions.at(0)) {
+            &[only] if self.calculates => List::from(body.args(only)),
+            _ => List::new(),
+        };
+        for (n, (o, r)) in results.iter().zip(c.out.results(new).iter()).enumerate() {
+            let known = known.get(n).filter(|v| v.as_value().is_none());
+            c.map(o, known.copied().unwrap_or(Val::value(r)));
         }
     }
 }

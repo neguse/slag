@@ -270,6 +270,11 @@ impl<'a> Emitter<'a> {
                 let id = self.describe(debug::DebugTypeArray, &words);
                 (id, stride.max(size).saturating_mul(len), align)
             }
+            Type::CoopVec { scalar, len } => {
+                let words = [self.scalar_type(scalar), self.uint(len)];
+                let id = self.describe(debug::DebugTypeArray, &words);
+                (id, bytes(scalar) * len, bytes(scalar))
+            }
             Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 let (of, _, align) = self.described(elem);
                 let words = [of, self.uint(0)];

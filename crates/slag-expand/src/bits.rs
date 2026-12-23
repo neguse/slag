@@ -264,6 +264,7 @@ impl Replace<'_> {
     fn parts(&mut self, t: TypeId, order: Order, known: &mut Sizes) -> Option<List<(TypeId, u64)>> {
         let (elem, n) = match self.x.module.types.get(t) {
             Type::Vector(s, n) => (self.x.module.types.scalar(s), n as u64),
+            Type::CoopVec { scalar, len } => (self.x.module.types.scalar(scalar), len as u64),
             Type::Array { elem, len, .. } => (elem, len as u64),
             Type::Struct(s) => {
                 let mut at = 0u64;
@@ -545,6 +546,9 @@ impl Expansion {
         match self.module.types.get(t) {
             Type::Scalar(s) => Some((size_of(s), size_of(s))),
             Type::Vector(s, n) => repeated((size_of(s), size_of(s)), n as u64),
+            Type::CoopVec { scalar, len } => {
+                repeated((size_of(scalar), size_of(scalar)), len as u64)
+            }
             Type::Matrix {
                 scalar, rows, cols, ..
             } => repeated(

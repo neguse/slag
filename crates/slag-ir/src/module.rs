@@ -435,7 +435,7 @@ impl<P: Expanded> Module<P> {
     /// The type of an element, component or row.
     pub fn elem_type(&mut self, t: TypeId) -> Option<TypeId> {
         match self.types.get(t) {
-            Type::Vector(s, _) => Some(self.types.scalar(s)),
+            Type::Vector(s, _) | Type::CoopVec { scalar: s, .. } => Some(self.types.scalar(s)),
             Type::Matrix { scalar, cols, .. } => Some(self.types.vector(scalar, cols as u32)),
             Type::Array { elem, .. }
             | Type::LateArray { elem, .. }

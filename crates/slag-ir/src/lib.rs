@@ -7,6 +7,7 @@
 pub mod body;
 pub mod caps;
 mod caps_table;
+pub mod coop;
 pub mod fold;
 pub mod module;
 pub mod note;
@@ -23,6 +24,7 @@ pub mod verify_target;
 
 pub use body::*;
 pub use caps::{Cap, Lack, Need, Offer, Rule, listed};
+pub use coop::{Component, MatrixOrder};
 pub use module::*;
 pub use note::*;
 pub use op::{

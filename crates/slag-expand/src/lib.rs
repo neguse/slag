@@ -74,6 +74,8 @@ pub struct Conformance {
 struct Instance {
     func: TermId,
     spaces: List<Space>,
+    /// The values of `constexpr` parameters that the caller gives as constants, each with the number of its parameter.
+    consts: List<(u32, ConstId)>,
     /// Set for a copy that only entry points of this stage can use, as soon as there are some of another stage.
     stage: Option<Stage>,
 }
@@ -83,6 +85,7 @@ impl Instance {
         Instance {
             func,
             spaces,
+            consts: List::new(),
             stage: None,
         }
     }

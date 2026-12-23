@@ -1,0 +1,50 @@
+error[E38029]: 'CoopVec' cannot be used with these generic arguments
+  --> coop_vectors.slang:12:18
+   |
+12 |     let points = CoopVec<Point, 4>();
+   |                  ^^^^^^^^^^^^^^^^^ 'Point' does not conform to '__BuiltinArithmeticType'
+   |
+
+error[E39999]: no '+' takes arguments of type (CoopVec<float, 4>, CoopVec<float, 5>)
+  --> coop_vectors.slang:15:15
+   |
+15 |     let sum = a + b;
+   |               ^^^^^
+   |
+note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopVec<float, 4>' and 'CoopVec<float, 5>'
+note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopVec<float, 4>' and 'CoopVec<float, 5>'
+note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopVec<float, 4>' and 'CoopVec<float, 5>'
+note: candidate: func +<T, A, S, L, TInt>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
+note: 'CoopVec<float, 5>' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+
+error[E30027]: 'xyz' is not a member of 'CoopVec<float, 4>'
+  --> coop_vectors.slang:16:21
+   |
+16 |     float3 part = a.xyz;
+   |                     ^^^
+   |
+
+error[E39999]: no 'store' takes arguments of type (float3[4], int)
+  --> coop_vectors.slang:17:5
+   |
+17 |     a.store(rows, 0);
+   |     ^^^^^^^
+   |
+note: candidate: func store(RWByteAddressBuffer, int) -> void: argument 1 is 'float3[4]' instead of 'RWByteAddressBuffer'
+note: candidate: func store<L>(RWStructuredBuffer<float, L>, int) -> void: argument 1 is 'float3[4]' instead of 'RWStructuredBuffer<float, DefaultDataLayout>'
+note: candidate: func store(Ptr<float, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>, int) -> void: argument 1 is 'float3[4]' instead of 'Ptr<float, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+note: candidate: func store<M>(__ref float[M], int) -> void: nothing says what 'M' is
+
+error[E30011]: the left side of '=' cannot be changed
+  --> coop_vectors.slang:18:5
+   |
+18 |     a[0] = 1.0;
+   |     ^^^^
+   |
+note: 'a' is declared here and cannot be changed
+  --> coop_vectors.slang:13:9
+   |
+13 |     let a = CoopVec<float, 4>(1.0);
+   |         -
+   |
+

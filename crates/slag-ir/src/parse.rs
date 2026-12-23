@@ -667,6 +667,17 @@ impl<P: Expanded> Parser<'_, P> {
                     Type::ConstantBuffer { elem, rules }
                 })
             }
+            "coopvec" => {
+                self.expect('<')?;
+                let elem = self.ty()?;
+                let Type::Scalar(scalar) = self.m.types.get(elem) else {
+                    return self.fail("a scalar type");
+                };
+                self.expect(',')?;
+                let len = self.num()?;
+                self.expect('>')?;
+                self.m.types.add(Type::CoopVec { scalar, len })
+            }
             "outlet" => {
                 self.expect('<')?;
                 let w = self.word()?;
@@ -1379,7 +1390,7 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
             }
             data
         }
-        Op::Load | Op::Store => {
+        Op::Load | Op::Store | Op::CoopLoad | Op::CoopStore => {
             let mut u = MemoryUse::default();
             for w in words {
                 match w.strip_prefix("align") {

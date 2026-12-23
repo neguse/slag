@@ -210,6 +210,10 @@ impl Emitter<'_> {
         }
         match t {
             Type::Vector(s, n) => vector_name(self.lang, s, n as u32),
+            // Only HLSL has vectors of any length. The passes have made arrays of them for the others.
+            Type::CoopVec { scalar, len } if self.lang == Lang::Hlsl => {
+                text!("vector<{}, {len}>", scalar_name(self.lang, scalar))
+            }
             Type::Matrix {
                 scalar, rows, cols, ..
             } => {
@@ -239,9 +243,10 @@ impl Emitter<'_> {
                 let name = self.type_name(t);
                 text!("packed_{name}")
             }
-            shape @ (Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. }) => {
-                self.shape_name(shape)
-            }
+            shape @ (Type::Scalar(_)
+            | Type::Vector(..)
+            | Type::Matrix { .. }
+            | Type::CoopVec { .. }) => self.shape_name(shape),
             Type::Array { elem, len, .. }
                 if self.lang == Lang::Metal && matches!(self.m.ty(elem), Type::RayQuery { .. }) =>
             {

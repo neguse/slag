@@ -40,6 +40,11 @@ impl<P: Expanded> Program<'_, P> {
                 0 => s.bits().div_ceil(8) as u64,
                 step => step as u64,
             }),
+            Type::CoopVec { len, .. } if index >= len as u64 => NULL,
+            Type::CoopVec { scalar, .. } => far(match slots {
+                true => 1,
+                false => self.own.size_of(scalar),
+            }),
             Type::Matrix { rows, .. } if index >= rows as u64 => NULL,
             Type::Matrix {
                 scalar,

@@ -237,7 +237,7 @@ impl<T: Copy> Analysis<T> {
                     None
                 }
             },
-            (Step::Index(i), Shape::Matrix(..)) => {
+            (Step::Index(i), Shape::Matrix(..) | Shape::Coop(..)) => {
                 self.nodes[n].pinned |= facts.number(i).is_none();
                 None
             }
@@ -571,9 +571,10 @@ impl<T: Copy, F> Promote<'_, T, F> {
             (Step::Field(k), Shape::Struct(fields)) => {
                 (Op::Field, k, List::from([v]), fields[k as usize])
             }
-            (Step::Index(i), Shape::Array(t, _) | Shape::Vector(t, _) | Shape::Matrix(t, _)) => {
-                (Op::Elem, 0, List::from([v, i]), t)
-            }
+            (
+                Step::Index(i),
+                Shape::Array(t, _) | Shape::Vector(t, _) | Shape::Matrix(t, _) | Shape::Coop(t, _),
+            ) => (Op::Elem, 0, List::from([v, i]), t),
             _ => unreachable!("the verifier has checked the steps of a pointer"),
         };
         reduce::val(self.facts, &mut c.out, op, data, &args, ty)

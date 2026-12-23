@@ -86,6 +86,8 @@ pub fn mark(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
                     | Op::StoreSwizzle
                     | Op::ByteLoad
                     | Op::ByteStore
+                    | Op::CoopLoad
+                    | Op::CoopStore
                     | Op::BufLoadStatus
                     | Op::TexLoad
                     | Op::TexStore,

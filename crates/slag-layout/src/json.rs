@@ -665,7 +665,7 @@ impl Writer<'_> {
                     self.kind("array")?;
                     self.comma()?;
                     let len = match r.types.get(ty) {
-                        Type::Array { len, .. } => len,
+                        Type::Array { len, .. } | Type::CoopVec { len, .. } => len,
                         _ => 0,
                     };
                     write!(self, "\"elementCount\": {len}")?;
@@ -796,6 +796,7 @@ impl Writer<'_> {
             Type::Vector(..) => "vector",
             Type::Matrix { .. } => "matrix",
             Type::Array { .. } | Type::LateArray { .. } | Type::RuntimeArray { .. } => "Array",
+            Type::CoopVec { .. } => "CoopVec",
             Type::Ptr { .. } => "Ptr",
             Type::Texture(t) if t.shape == TexShape::Buffer => "Buffer",
             Type::Texture(_) => "_Texture",
@@ -900,6 +901,13 @@ impl Writer<'_> {
                 write!(self, "\"rowCount\": {rows}")?;
                 self.comma()?;
                 write!(self, "\"columnCount\": {cols}")?;
+                self.elements(scalar)
+            }
+            // For a host it is only the numbers in it.
+            Type::CoopVec { scalar, len } => {
+                self.kind("array")?;
+                self.comma()?;
+                write!(self, "\"elementCount\": {len}")?;
                 self.elements(scalar)
             }
             Type::Array { elem, .. }

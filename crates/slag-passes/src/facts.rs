@@ -16,6 +16,8 @@ pub enum Shape<T> {
     /// The type of a row and their number.
     Matrix(T, u32),
     Array(T, u32),
+    /// The type of an element and their number. Unlike an array it is moved and computed as a whole.
+    Coop(T, u32),
     Struct(List<T>),
     /// Taken apart by nothing.
     Other,
@@ -79,6 +81,7 @@ impl<P: Phase<Ty = TypeId, Const = ConstId, Callee = FuncId>> Facts<P> for Table
                 scalar, rows, cols, ..
             } => Shape::Matrix(self.types.vector(scalar, cols as u32), rows as u32),
             Type::Array { elem, len, .. } => Shape::Array(elem, len),
+            Type::CoopVec { scalar, len } => Shape::Coop(self.types.scalar(scalar), len),
             Type::Struct(s) => Shape::Struct(self.structs[s].fields.iter().map(|f| f.ty).collect()),
             _ => Shape::Other,
         }

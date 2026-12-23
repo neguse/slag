@@ -1,0 +1,5 @@
+from the start: 0 1 2
+from byte 16: 4 5 6 7 8 9
+by a function: 8 9 10 11
+the whole list: -1 -2 -3 -4 4 5 6 7 -2 -4 -6 -8
+whole: 4 5 6 7

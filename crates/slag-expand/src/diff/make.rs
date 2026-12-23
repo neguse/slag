@@ -190,9 +190,26 @@ impl<'a> Make<'a> {
     pub fn bool(&mut self, b: bool) -> Val {
         Val::constant(self.w.terms.bool(b))
     }
+    /// The scalar in a type that instructions compute with.
+    fn number_in(&self, ty: TermId) -> TermId {
+        match self.w.as_coop_vec(ty) {
+            Some((elem, _)) => elem,
+            None => self.w.element(ty),
+        }
+    }
+    /// The type for the answers when each component of a type is asked something.
+    pub fn bools(&mut self, ty: TermId) -> TermId {
+        match self.w.as_coop_vec(ty) {
+            Some((_, n)) => {
+                let sym = self.w.known.coop_vec;
+                self.w.terms.reference(sym, &[TermId::BOOL, n])
+            }
+            None => self.w.with_element(ty, TermId::BOOL),
+        }
+    }
     /// A number in every component of a scalar, vector or matrix of floats.
     pub fn number(&mut self, ty: TermId, x: f64) -> Val {
-        let elem = self.w.element(ty);
+        let elem = self.number_in(ty);
         let bits = match elem.as_scalar() {
             Some(s) => s.float_bits(x),
             None => 0,
@@ -225,7 +242,7 @@ impl<'a> Make<'a> {
     }
     /// Compares two values of a type, component by component.
     pub fn compare(&mut self, op: Op, a: Val, b: Val, ty: TermId) -> Val {
-        let to = self.w.with_element(ty, TermId::BOOL);
+        let to = self.bools(ty);
         self.op(op, &[a, b], to)
     }
     pub fn select(&mut self, cond: Val, yes: Val, no: Val, ty: TermId) -> Val {
@@ -287,7 +304,7 @@ impl<'a> Make<'a> {
     }
     /// The sum of two derivatives of one type.
     pub fn sum(&mut self, a: Val, b: Val, ty: TermId) -> Res<Val> {
-        let number = self.w.element(ty).as_scalar().is_some_and(Scalar::is_float);
+        let number = self.number_in(ty).as_scalar().is_some_and(Scalar::is_float);
         if number && self.w.as_array(ty).is_none() {
             return Ok(self.add(a, b, ty));
         }

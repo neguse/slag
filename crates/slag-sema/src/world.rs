@@ -291,6 +291,8 @@ pub struct Param {
     pub pass: slag_ir::Pass,
     /// It refers to `groupshared` memory.
     pub is_shared: bool,
+    /// It is `constexpr`, so the function may ask for something that only a constant can give.
+    pub is_constant: bool,
     pub has_default: bool,
     /// It takes no part in derivatives, although its type could.
     pub no_diff: bool,
@@ -384,6 +386,7 @@ pub struct Known {
     pub vector: Sym,
     pub matrix: Sym,
     pub array: Sym,
+    pub coop_vec: Sym,
     pub ptr: Sym,
     pub optional: Sym,
     pub tuple: Sym,
@@ -1305,6 +1308,7 @@ impl World {
                     "vector" => Some(&mut k.vector),
                     "matrix" => Some(&mut k.matrix),
                     "array" => Some(&mut k.array),
+                    "coopvec" => Some(&mut k.coop_vec),
                     "ptr" => Some(&mut k.ptr),
                     "optional" => Some(&mut k.optional),
                     "tuple" => Some(&mut k.tuple),

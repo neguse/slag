@@ -1,0 +1,45 @@
+error[E41400]: this static assertion does not hold: the count has to be even
+ --> constant_parameters.slang:7:18
+  |
+7 |     static_assert(count % 2 == 0, "the count has to be even");
+  |                  ^
+  |
+
+error[E41402]: the condition of a static assertion is not known when the program is compiled
+  --> constant_parameters.slang:12:18
+   |
+12 |     static_assert(count > 4, "too small");
+   |                  ^
+   |
+help: write 'constexpr' in front of the parameters that it uses, and give constants for them
+
+error[E40013]: 'count' has to be known when the program is compiled
+  --> constant_parameters.slang:17:16
+   |
+17 |     return even(count);
+   |                ^
+   |
+help: give a constant for it, or a parameter that is 'constexpr' itself
+
+error[E40013]: 'count' has to be known when the program is compiled
+  --> constant_parameters.slang:25:22
+   |
+25 |     numbers[1] = even(numbers[2]);
+   |                      ^
+   |
+help: give a constant for it, or a parameter that is 'constexpr' itself
+
+error[E41400]: this static assertion does not hold: number of arguments to CoopVec constructor must match number of elements
+  --> constant_parameters.slang:30:30
+   |
+30 |     let few = CoopVec<int, 4>(1, 2, 3);
+   |                              ^
+   |
+
+error[E30029]: index 4 is outside of 'CoopVec<int, 4>', which has 4 elements here
+  --> constant_parameters.slang:31:21
+   |
+31 |     numbers[4] = few[4];
+   |                     ^
+   |
+

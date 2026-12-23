@@ -632,6 +632,9 @@ impl<'a> Body<'_, 'a> {
             | Op::Atomic
             | Op::Barrier
             | Op::Printf => self.buffer(i, args),
+            Op::CoopLoad | Op::CoopStore | Op::CoopMul | Op::CoopOuter | Op::CoopSum => {
+                self.cooperative(i, args);
+            }
             Op::Wave => self.wave(i, args),
             Op::Attribute | Op::Clock => {
                 let Some(v) = i.results.first() else { return };

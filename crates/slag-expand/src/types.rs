@@ -19,6 +19,9 @@ pub(crate) struct OpenStruct {
     is_busy: bool,
 }
 
+/// The longest cooperative vector. Targets without them, and loads from buffers, write an instruction for each element.
+const MAX_COOP: u32 = 1 << 14;
+
 /// How many structs may point to each other. Those that contain each other are limited by the checker.
 const MAX_POINTED: u32 = 512;
 
@@ -199,6 +202,14 @@ impl Expansion {
                     },
                 }
             }
+            "coopvec" => {
+                let scalar = self.scalar_of(w, arg(0))?;
+                let len = self.number(w, a.get(1).copied())?;
+                Type::CoopVec {
+                    scalar,
+                    len: self.coop_length(w, len),
+                }
+            }
             "array" => {
                 let elem = self.ty(w, arg(0))?;
                 if arg(1) == TermId::UNSIZED {
@@ -351,6 +362,16 @@ impl Expansion {
                 }
             },
         })
+    }
+    /// The length of a cooperative vector, which has at least one element.
+    fn coop_length(&mut self, w: &mut World, len: i64) -> u32 {
+        match u32::try_from(len) {
+            Ok(n @ 1..=MAX_COOP) => n,
+            _ => {
+                self.unsupported(w, text!("a cooperative vector of {len} elements"));
+                1
+            }
+        }
     }
     pub(crate) fn rules(&mut self, w: &World, t: TermId) -> Rules {
         let magic = match w.terms.get(t) {

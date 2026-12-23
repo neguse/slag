@@ -63,11 +63,13 @@ pub fn reduce<P: Phase, F: Facts<P>>(
                     let v = val(f, out, Op::WithSwizzle, mask.0, &[args[0], args[2]], ty);
                     Some(v)
                 }
-                Shape::Array(_, n) | Shape::Matrix(_, n) if i < n as u64 => {
+                Shape::Array(_, n) | Shape::Matrix(_, n) | Shape::Coop(_, n) if i < n as u64 => {
                     gather(f, out, op, args[0], i as u32, args[2], n as usize, ty)
                 }
                 // Nothing changes, because there is no such element.
-                Shape::Vector(..) | Shape::Array(..) | Shape::Matrix(..) => Some(args[0]),
+                Shape::Vector(..) | Shape::Array(..) | Shape::Matrix(..) | Shape::Coop(..) => {
+                    Some(args[0])
+                }
                 _ => None,
             }
         }
@@ -236,11 +238,14 @@ fn elem<P: Phase, F: Facts<P>>(
     let Some(i) = f.number(index) else {
         // Whichever element it is, it has this value.
         let d = made_by(out, from, Op::Splat)?;
-        return matches!(shape, Shape::Vector(..) | Shape::Array(..))
-            .then(|| out.body().args(d)[0]);
+        return matches!(
+            shape,
+            Shape::Vector(..) | Shape::Array(..) | Shape::Coop(..)
+        )
+        .then(|| out.body().args(d)[0]);
     };
     let n = match shape {
-        Shape::Vector(_, n) | Shape::Matrix(_, n) | Shape::Array(_, n) => n,
+        Shape::Vector(_, n) | Shape::Matrix(_, n) | Shape::Array(_, n) | Shape::Coop(_, n) => n,
         _ => return None,
     };
     if i >= n as u64 {

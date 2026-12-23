@@ -818,6 +818,16 @@ impl World {
             _ => None,
         }
     }
+    /// The element type and the length of a cooperative vector.
+    pub fn as_coop_vec(&self, t: TermId) -> Option<(TermId, TermId)> {
+        match self.terms.get(t) {
+            Term::Ref { sym, args } if sym == self.known.coop_vec && !sym.is_none() => {
+                let a = self.terms.list(args);
+                Some((*a.first()?, *a.get(1)?))
+            }
+            _ => None,
+        }
+    }
     /// What an array of arrays holds in the end. The type itself when it is no array.
     pub(crate) fn innermost(&self, mut t: TermId) -> TermId {
         while let Some((elem, _)) = self.as_array(t) {
@@ -1181,6 +1191,7 @@ impl World {
                     ty: sig.result,
                     pass: Pass::In,
                     is_shared: false,
+                    is_constant: false,
                     has_default: false,
                     no_diff: sig.no_diff_result
                         || ast
@@ -1226,6 +1237,7 @@ impl World {
                 ty,
                 pass,
                 is_shared: is_shared(ast.mods(p)),
+                is_constant: ast.has(p, Word::ConstExpr),
                 has_default: d.init.is_some(),
                 no_diff: ast.has(p, Word::NoDiff) || crate::diff::is_no_diff(&ast, d.ty),
                 span: d.name_span,

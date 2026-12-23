@@ -87,9 +87,9 @@ def judge_of(target):
 
 def judged(command, out, entry="", stage=""):
     """Whether a command accepts a file, as an exit code and what it says."""
-    # Every device of today has the older version. Hit objects, micromaps and writes to single samples are only in the newer one.
-    new_words = ["dx::", "OPACITY_MICROMAPS", "RWTexture2DMS"]
-    is_new = command[0] == "dxc" and any(w in out.read_text() for w in new_words)
+    # Every device of today has the older version. Hit objects, micromaps, long vectors and writes to single samples are only in the newer one.
+    new = r"dx::|OPACITY_MICROMAPS|RWTexture2DMS|vector<\w+, (?:[5-9]|\d\d+)>"
+    is_new = command[0] == "dxc" and re.search(new, out.read_text())
     version = "_6_9" if is_new else "_6_6"
     profile = PROFILES.get(stage, "lib") + version
     command = [w.format(entry=entry, stage=stage, out=out, profile=profile) for w in command]

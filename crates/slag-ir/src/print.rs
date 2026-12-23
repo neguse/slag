@@ -101,6 +101,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 let m = if major == Major::Column { "c" } else { "" };
                 text!("{}{rows}x{cols}{m}", scalar.name())
             }
+            Type::CoopVec { scalar, len } => text!("coopvec<{}, {len}>", scalar.name()),
             Type::Array { elem, len, stride } => match stride {
                 0 => text!("{}[{len}]", list(elem)),
                 _ => text!("{}[{len} by {stride}]", list(elem)),
@@ -778,7 +779,7 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
             w.add(d >> 16 != 0, first.name());
             w.add(d >> 20 != 0, second.name());
         }
-        Op::Load | Op::Store => {
+        Op::Load | Op::Store | Op::CoopLoad | Op::CoopStore => {
             let u = MemoryUse::from_bits(d);
             w.add(
                 u.align.is_some(),

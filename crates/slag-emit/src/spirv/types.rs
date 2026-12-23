@@ -29,6 +29,7 @@ pub fn like(t: Type, scalar: Scalar) -> Type {
             cols,
             major,
         },
+        Type::CoopVec { len, .. } => Type::CoopVec { scalar, len },
         _ => Type::Scalar(scalar),
     }
 }
@@ -124,6 +125,11 @@ impl Emitter<'_> {
             Type::Vector(s, n) => {
                 let s = self.scalar(s);
                 self.w.declare(op::TypeVector, None, &[s, n as u32])
+            }
+            Type::CoopVec { scalar, len } => {
+                self.capability(capability::CooperativeVectorNV);
+                let (scalar, len) = (self.scalar(scalar), self.uint(len));
+                self.w.declare(op::TypeVectorIdEXT, None, &[scalar, len])
             }
             Type::Matrix {
                 scalar, rows, cols, ..
@@ -531,6 +537,12 @@ impl Emitter<'_> {
                 let parts = [one; 4];
                 self.w
                     .declare(op::ConstantComposite, ty, &parts[..n as usize])
+            }
+            Type::CoopVec { len, .. } => {
+                let ty = Some(self.ty(t));
+                let mut parts = List::new();
+                parts.resize(len as usize, one);
+                self.w.declare(op::ConstantComposite, ty, &parts)
             }
             _ => one,
         }

@@ -6,6 +6,14 @@ use super::ops::LETTERS;
 use slag_base::{List, Text, text};
 use slag_ir::*;
 
+/// The name of a type between `<` and `>`. HLSL takes `>>` for a shift.
+fn as_argument(name: Text) -> Text {
+    match name.ends_with('>') {
+        true => text!("{name} "),
+        false => name,
+    }
+}
+
 impl Emitter<'_> {
     /// Whether the text for a raw buffer contains an operand more than once.
     pub fn bytes_repeat(&self, body: &Body<Target>, i: InstId, k: usize) -> bool {
@@ -257,7 +265,8 @@ impl Emitter<'_> {
             Lang::Hlsl => {
                 let o = offset.arg(lang);
                 let b = buffer.primary();
-                if s.bits() != 32 {
+                let name = as_argument(name);
+                if s.bits() != 32 || t.width().is_none() {
                     return Expr::atom(text!("{b}.Load<{name}>({o})"));
                 }
                 let count = if n == 1 { Text::new() } else { text!("{n}") };
@@ -383,8 +392,9 @@ impl Emitter<'_> {
             }
             Lang::Hlsl => {
                 let b = buffer.primary();
+                let name = as_argument(name);
                 let (o, v) = (offset.arg(lang), value.arg(lang));
-                if s.bits() != 32 {
+                if s.bits() != 32 || t.width().is_none() {
                     return Expr::atom(text!("{b}.Store<{name}>({o}, {v})"));
                 }
                 let count = if n == 1 { Text::new() } else { text!("{n}") };

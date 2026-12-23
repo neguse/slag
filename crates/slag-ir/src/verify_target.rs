@@ -150,6 +150,10 @@ impl Checker<'_> {
                     let ok = self.platform.has_matrix(scalar, rows, cols);
                     self.check(ok, || text!("the target has no such matrix"));
                 }
+                Type::CoopVec { .. } => {
+                    let ok = self.platform.has_coop_vec();
+                    self.check(ok, || text!("the target has no cooperative vectors"));
+                }
                 Type::StructuredBuffer { elem, rules, .. }
                 | Type::ConstantBuffer { elem, rules }
                 | Type::ParameterBlock { elem, rules } => {
@@ -179,6 +183,9 @@ impl Checker<'_> {
                 self.check(false, || text!("memory contains a bool"));
             }
             Type::Matrix { .. } => self.check(false, || text!("memory contains a matrix")),
+            Type::CoopVec { .. } => {
+                self.check(false, || text!("memory contains a cooperative vector"));
+            }
             Type::Array { elem, stride, .. }
             | Type::LateArray { elem, stride, .. }
             | Type::RuntimeArray { elem, stride } => {
@@ -464,13 +471,24 @@ impl Checker<'_> {
             self.check(whole || !matrix, || {
                 text!("{} works on the elements of a matrix", i.op.name())
             });
+            let mut types = args.iter().chain(results.iter());
+            let coop = types.any(|&t| matches!(self.m.ty(t), Type::CoopVec { .. }));
+            let whole = i.op.takes_whole_matrix() || self.platform.computes_coop_vec(i.op);
+            self.check(whole || !coop, || {
+                text!(
+                    "{} works on the elements of a cooperative vector",
+                    i.op.name()
+                )
+            });
             match i.op {
                 Op::ByteLoad | Op::ByteStore => {
                     let moved = self
                         .m
                         .ty(args.get(2).copied().unwrap_or_else(|| results[0]));
                     let ok = moved.width().is_some() && moved.scalar() != Some(Scalar::Bool)
-                        || matches!(moved, Type::Ptr { .. });
+                        || matches!(moved, Type::Ptr { .. })
+                        || matches!(moved, Type::CoopVec { .. })
+                            && self.platform.lang == Lang::Hlsl;
                     self.check(ok, || {
                         text!("{} moves more than one number or vector", i.op.name())
                     });

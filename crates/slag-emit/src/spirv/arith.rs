@@ -79,6 +79,10 @@ impl Body<'_, '_> {
     fn splat(&mut self, v: u32, t: Type) -> u32 {
         match t {
             Type::Vector(_, n) => self.op(op::CompositeConstruct, t, &[v; 4][..n as usize]),
+            Type::CoopVec { .. } => {
+                self.e.capability(capability::ReplicatedCompositesEXT);
+                self.op(op::CompositeConstructReplicateEXT, t, &[v])
+            }
             _ => v,
         }
     }
@@ -471,7 +475,7 @@ impl Body<'_, '_> {
         match t {
             Type::Vector(_, n) => n as u64,
             Type::Matrix { rows, .. } => rows as u64,
-            Type::Array { len, .. } => len as u64,
+            Type::Array { len, .. } | Type::CoopVec { len, .. } => len as u64,
             // Only the host can say that there is no such element.
             Type::LateArray { .. } => u64::MAX,
             _ => 0,

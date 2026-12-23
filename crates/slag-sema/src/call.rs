@@ -899,6 +899,12 @@ impl Fx<'_> {
             }
         }
         if pa == pb {
+            let is_type = !matches!(self.w.kind(pa), Kind::Module | Kind::Namespace);
+            if is_type && self.has_own_params(a.sym)? && self.has_own_params(b.sym)? {
+                // Upstream takes each generic member for one that hides the others, and the last one is what it sees first.
+                // Not even a rank changes that, so another order here would silently call another function.
+                return Ok(b.sym.cmp(&a.sym));
+            }
             return Ok(Ordering::Equal);
         }
         // The member of a derived type or interface hides that of its base.
@@ -1031,18 +1037,21 @@ impl Fx<'_> {
             .get(&c.sym)
             .is_some_and(|&m| self.w.name(m) == "static_assert")
         {
-            let Some(t) = self.fold(all[0])? else {
-                self.w.diags.push(
-                    Diag::error(
-                        41402,
-                        self.span(all[0]),
-                        "this condition is not known when the program is compiled",
-                    )
-                    .help("use only constants, types and generic parameters in it"),
-                );
-                return Ok(self.error_node(span));
-            };
-            all[0] = self.constant_node(t, TermId::BOOL, self.span(all[0]));
+            match self.fold(all[0])? {
+                Some(t) => all[0] = self.constant_node(t, TermId::BOOL, self.span(all[0])),
+                None if self.comes_from_parameter(all[0]) => {}
+                None => {
+                    self.w.diags.push(
+                        Diag::error(
+                            41402,
+                            self.span(all[0]),
+                            "this condition is not known when the program is compiled",
+                        )
+                        .help("use only constants, types and generic parameters in it"),
+                    );
+                    return Ok(self.error_node(span));
+                }
+            }
         }
         let args = self.refs(&all);
         if self.w.kind(c.sym) == Kind::Subscript {

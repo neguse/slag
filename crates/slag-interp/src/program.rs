@@ -91,6 +91,13 @@ pub(crate) struct Layout {
     pub fields: Table<StructId, List<Place>>,
 }
 
+impl Layout {
+    /// The bytes of a number.
+    pub fn size_of(&self, s: Scalar) -> u64 {
+        self.style.size_of(s)
+    }
+}
+
 /// Where a field starts.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Place {
@@ -236,6 +243,10 @@ fn type_info(
                 _ => line,
             };
             info(lines * width, size, align)
+        }
+        Type::CoopVec { scalar, len } => {
+            let component = style.size_of(scalar);
+            info(len as u64, len as u64 * component, component)
         }
         Type::Array { elem, len, stride } => {
             let e = types[elem]?;

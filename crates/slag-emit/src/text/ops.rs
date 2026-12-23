@@ -132,6 +132,7 @@ pub fn with_scalar(t: Type, to: Scalar) -> Type {
     match t {
         Type::Scalar(_) => Type::Scalar(to),
         Type::Vector(_, n) => Type::Vector(to, n),
+        Type::CoopVec { len, .. } => Type::CoopVec { scalar: to, len },
         Type::Matrix {
             rows, cols, major, ..
         } => Type::Matrix {
@@ -389,7 +390,9 @@ impl Emitter<'_> {
             }
             Const::Composite(t, parts) => {
                 let ty = m.ty(*t);
-                if matches!(ty, Type::Vector(..)) && parts.iter().all(|p| *p == parts[0]) {
+                if matches!(ty, Type::Vector(..) | Type::CoopVec { .. })
+                    && parts.iter().all(|p| *p == parts[0])
+                {
                     let e = self.constant(parts[0]);
                     return self.fill(ty, &e);
                 }
@@ -449,7 +452,7 @@ impl Emitter<'_> {
         let ty = self.m.ty(t);
         match ty {
             Type::Scalar(s) => self.number(s, 0),
-            Type::Vector(s, _) => {
+            Type::Vector(s, _) | Type::CoopVec { scalar: s, .. } => {
                 let zero = self.number(s, 0);
                 self.fill(ty, &zero)
             }
@@ -573,7 +576,9 @@ impl Emitter<'_> {
             e
         };
         match (self.lang, ty) {
-            (_, Type::Vector(..) | Type::Matrix { .. }) => Expr::call(&name, &args),
+            (_, Type::Vector(..) | Type::Matrix { .. } | Type::CoopVec { .. }) => {
+                Expr::call(&name, &args)
+            }
             (Lang::Metal, _) => list(&args, &name, ""),
             (Lang::Hlsl, _) => {
                 let mut e = list(&args, "", "");

@@ -473,7 +473,7 @@ impl<'a> Inputs<'a> {
             let next = match (step, self.shape(p)) {
                 (Step::Element(i), Shape::Array { elem, stride }) => {
                     let len = match self.ty(p).map(|t| self.program.module.types.get(t)) {
-                        Some(Type::Array { len, .. }) => len as u64,
+                        Some(Type::Array { len, .. } | Type::CoopVec { len, .. }) => len as u64,
                         _ => MAX_ELEMENTS,
                     };
                     (i < len).then_some(Place {

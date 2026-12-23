@@ -1,0 +1,519 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 318
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability VulkanMemoryModel
+               OpCapability VulkanMemoryModelDeviceScope
+               OpCapability CooperativeVectorNV
+               OpCapability ReplicatedCompositesEXT
+               OpExtension "SPV_EXT_replicated_composites"
+               OpExtension "SPV_NV_cooperative_vector"
+         %47 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %run "run" %weights %bytes %seen %list %gl_GlobalInvocationID %shared_list
+               OpExecutionMode %run LocalSize 8 1 1
+               OpSource Slang 1
+               OpName %load "load"
+               OpName %byteOffset16ByteAligned "byteOffset16ByteAligned"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %weights "weights"
+               OpName %_ "*"
+               OpName %lhs "lhs"
+               OpName %rhs "rhs"
+               OpName %activate "activate"
+               OpName %x "x"
+               OpName %leaky "leaky"
+               OpName %__0 "/"
+               OpName %v0 "v0"
+               OpName %v1 "v1"
+               OpName %__1 "-"
+               OpName %v0_0 "v0"
+               OpName %v1_0 "v1"
+               OpName %Tuple_half__half__half__half__half__half_ "Tuple<half, half, half, half, half, half>"
+               OpMemberName %Tuple_half__half__half__half__half__half_ 0 "value0"
+               OpMemberName %Tuple_half__half__half__half__half__half_ 1 "value1"
+               OpMemberName %Tuple_half__half__half__half__half__half_ 2 "value2"
+               OpMemberName %Tuple_half__half__half__half__half__half_ 3 "value3"
+               OpMemberName %Tuple_half__half__half__half__half__half_ 4 "value4"
+               OpMemberName %Tuple_half__half__half__half__half__half_ 5 "value5"
+               OpName %_init "$init"
+               OpName %args "args"
+               OpName %this "this"
+               OpName %__2 "+"
+               OpName %v0_1 "v0"
+               OpName %v1_1 "v1"
+               OpName %Layer "Layer"
+               OpMemberName %Layer 0 "scale"
+               OpMemberName %Layer 1 "small"
+               OpName %change "change"
+               OpName %layer "layer"
+               OpName %at "at"
+               OpName %store "store"
+               OpName %this_0 "this"
+               OpName %byteOffset16ByteAligned_0 "byteOffset16ByteAligned"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %bytes "bytes"
+               OpName %store_0 "store"
+               OpName %this_1 "this"
+               OpName %byteOffset16ByteAligned_1 "byteOffset16ByteAligned"
+               OpName %__3 "-"
+               OpName %v0_2 "v0"
+               OpName %store_1 "store"
+               OpName %this_2 "this"
+               OpName %byteOffset16ByteAligned_2 "byteOffset16ByteAligned"
+               OpName %seen "seen"
+               OpName %store_2 "store"
+               OpName %this_3 "this"
+               OpName %byteOffset16ByteAligned_3 "byteOffset16ByteAligned"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %list "list"
+               OpName %__4 "%"
+               OpName %v0_3 "v0"
+               OpName %v1_2 "v1"
+               OpName %store_3 "store"
+               OpName %this_4 "this"
+               OpName %byteOffset16ByteAligned_4 "byteOffset16ByteAligned"
+               OpName %__before "__before"
+               OpName %this_5 "this"
+               OpName %other "other"
+               OpName %same "same"
+               OpName %i "i"
+               OpName %lessThan "lessThan"
+               OpName %this_6 "this"
+               OpName %other_0 "other"
+               OpName %Tuple_float__float__float__float__float__float__float__float_ "Tuple<float, float, float, float, float, float, float, float>"
+               OpMemberName %Tuple_float__float__float__float__float__float__float__float_ 0 "value0"
+               OpMemberName %Tuple_float__float__float__float__float__float__float__float_ 1 "value1"
+               OpMemberName %Tuple_float__float__float__float__float__float__float__float_ 2 "value2"
+               OpMemberName %Tuple_float__float__float__float__float__float__float__float_ 3 "value3"
+               OpMemberName %Tuple_float__float__float__float__float__float__float__float_ 4 "value4"
+               OpMemberName %Tuple_float__float__float__float__float__float__float__float_ 5 "value5"
+               OpMemberName %Tuple_float__float__float__float__float__float__float__float_ 6 "value6"
+               OpMemberName %Tuple_float__float__float__float__float__float__float__float_ 7 "value7"
+               OpName %_init_0 "$init"
+               OpName %args_0 "args"
+               OpName %this_7 "this"
+               OpName %run "run"
+               OpName %id "id"
+               OpName %x_0 "x"
+               OpName %layer_0 "layer"
+               OpName %whole "whole"
+               OpName %this_8 "this"
+               OpName %shared_list "shared_list"
+               OpName %back "back"
+               OpName %table "table"
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %weights Binding 0
+               OpDecorate %weights DescriptorSet 0
+               OpDecorate %weights NonWritable
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %bytes Binding 1
+               OpDecorate %bytes DescriptorSet 0
+               OpDecorate %seen Binding 2
+               OpDecorate %seen DescriptorSet 0
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %list Binding 3
+               OpDecorate %list DescriptorSet 0
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+      %float = OpTypeFloat 32
+       %uint = OpTypeInt 32 0
+     %uint_8 = OpConstant %uint 8
+         %23 = OpTypeVectorIdEXT %float %uint_8
+        %int = OpTypeInt 32 1
+         %25 = OpTypeFunction %23 %int
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%StructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+    %weights = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+%_ptr_StorageBuffer__runtimearr_uint = OpTypePointer StorageBuffer %_runtimearr_uint
+         %36 = OpTypeFunction %23 %23 %float
+         %42 = OpTypeFunction %23 %23
+ %float_0_25 = OpConstant %float 0.25
+   %float_n1 = OpConstant %float -1
+         %50 = OpConstantComposite %23 %float_n1 %float_n1 %float_n1 %float_n1 %float_n1 %float_n1 %float_n1 %float_n1
+    %float_6 = OpConstant %float 6
+         %52 = OpConstantComposite %23 %float_6 %float_6 %float_6 %float_6 %float_6 %float_6 %float_6 %float_6
+         %54 = OpTypeFunction %23 %23 %23
+       %half = OpTypeFloat 16
+     %uint_6 = OpConstant %uint 6
+         %65 = OpTypeVectorIdEXT %half %uint_6
+%Tuple_half__half__half__half__half__half_ = OpTypeStruct %half %half %half %half %half %half
+         %67 = OpTypeFunction %65 %Tuple_half__half__half__half__half__half_
+         %77 = OpTypeFunction %65 %65 %65
+       %void = OpTypeVoid
+      %Layer = OpTypeStruct %23 %65
+%_ptr_Function_Layer = OpTypePointer Function %Layer
+         %85 = OpTypeFunction %void %_ptr_Function_Layer %uint
+%_ptr_Function_float = OpTypePointer Function %float
+    %float_1 = OpConstant %float 1
+      %int_1 = OpConstant %int 1
+%_ptr_Function_65 = OpTypePointer Function %65
+%half_0x1pn1 = OpConstant %half 0x1p-1
+        %100 = OpConstantComposite %65 %half_0x1pn1 %half_0x1pn1 %half_0x1pn1 %half_0x1pn1 %half_0x1pn1 %half_0x1pn1
+        %103 = OpTypeFunction %void %23 %int
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+      %bytes = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+        %111 = OpTypeFunction %void %65 %int
+       %seen = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+     %uint_5 = OpConstant %uint 5
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+       %list = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer__runtimearr_float = OpTypePointer StorageBuffer %_runtimearr_float
+        %134 = OpTypeVectorIdEXT %int %uint_8
+        %135 = OpTypeFunction %134 %134 %134
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+     %uint_7 = OpConstant %uint 7
+        %170 = OpTypeFunction %void %134 %int
+       %bool = OpTypeBool
+        %176 = OpTypeFunction %bool %134 %134 %bool
+%_ptr_Function_134 = OpTypePointer Function %134
+      %int_8 = OpConstant %int 8
+%_ptr_Function_int = OpTypePointer Function %int
+       %true = OpConstantTrue %bool
+      %false = OpConstantFalse %bool
+        %210 = OpTypeFunction %bool %134 %134
+%Tuple_float__float__float__float__float__float__float__float_ = OpTypeStruct %float %float %float %float %float %float %float %float
+        %216 = OpTypeFunction %23 %Tuple_float__float__float__float__float__float__float__float_
+        %228 = OpTypeFunction %void
+%_ptr_Function_23 = OpTypePointer Function %23
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %int_32 = OpConstant %int 32
+    %float_2 = OpConstant %float 2
+        %241 = OpConstantComposite %23 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2
+%half_0x1p_0 = OpConstant %half 0x1p+0
+%half_0x1p_1 = OpConstant %half 0x1p+1
+%half_0x1_8p_1 = OpConstant %half 0x1.8p+1
+%half_0x1p_2 = OpConstant %half 0x1p+2
+%half_0x1_4p_2 = OpConstant %half 0x1.4p+2
+     %int_64 = OpConstant %int 64
+    %int_128 = OpConstant %int 128
+     %int_16 = OpConstant %int 16
+      %int_3 = OpConstant %int 3
+        %273 = OpConstantComposite %134 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3
+    %int_256 = OpConstant %int 256
+      %int_2 = OpConstant %int 2
+%_ptr_Function_half = OpTypePointer Function %half
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+%_arr_float_int_64 = OpTypeArray %float %int_64
+%_ptr_Workgroup__arr_float_int_64 = OpTypePointer Workgroup %_arr_float_int_64
+%shared_list = OpVariable %_ptr_Workgroup__arr_float_int_64 Workgroup
+ %uint_24840 = OpConstant %uint 24840
+    %float_4 = OpConstant %float 4
+    %float_8 = OpConstant %float 8
+   %float_16 = OpConstant %float 16
+   %float_32 = OpConstant %float 32
+   %float_64 = OpConstant %float 64
+  %float_128 = OpConstant %float 128
+        %311 = OpConstantComposite %Tuple_float__float__float__float__float__float__float__float_ %float_1 %float_2 %float_4 %float_8 %float_16 %float_32 %float_64 %float_128
+       %load = OpFunction %23 None %25
+%byteOffset16ByteAligned = OpFunctionParameter %int
+         %27 = OpLabel
+         %34 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+         %35 = OpCooperativeVectorLoadNV %23 %34 %byteOffset16ByteAligned NonPrivatePointer
+               OpReturnValue %35
+               OpFunctionEnd
+          %_ = OpFunction %23 None %36
+        %lhs = OpFunctionParameter %23
+        %rhs = OpFunctionParameter %float
+         %39 = OpLabel
+         %40 = OpCompositeConstructReplicateEXT %23 %rhs
+         %41 = OpFMul %23 %lhs %40
+               OpReturnValue %41
+               OpFunctionEnd
+   %activate = OpFunction %23 None %42
+          %x = OpFunctionParameter %23
+         %44 = OpLabel
+         %46 = OpFunctionCall %23 %_ %x %float_0_25
+      %leaky = OpExtInst %23 %47 NMax %x %46
+         %53 = OpExtInst %23 %47 FClamp %leaky %50 %52
+               OpReturnValue %53
+               OpFunctionEnd
+        %__0 = OpFunction %23 None %54
+         %v0 = OpFunctionParameter %23
+         %v1 = OpFunctionParameter %23
+         %57 = OpLabel
+         %58 = OpFDiv %23 %v0 %v1
+               OpReturnValue %58
+               OpFunctionEnd
+        %__1 = OpFunction %23 None %54
+       %v0_0 = OpFunctionParameter %23
+       %v1_0 = OpFunctionParameter %23
+         %61 = OpLabel
+         %62 = OpFSub %23 %v0_0 %v1_0
+               OpReturnValue %62
+               OpFunctionEnd
+      %_init = OpFunction %65 None %67
+       %args = OpFunctionParameter %Tuple_half__half__half__half__half__half_
+         %69 = OpLabel
+         %70 = OpCompositeExtract %half %args 0
+         %71 = OpCompositeExtract %half %args 1
+         %72 = OpCompositeExtract %half %args 2
+         %73 = OpCompositeExtract %half %args 3
+         %74 = OpCompositeExtract %half %args 4
+         %75 = OpCompositeExtract %half %args 5
+       %this = OpCompositeConstruct %65 %70 %71 %72 %73 %74 %75
+               OpReturnValue %this
+               OpFunctionEnd
+        %__2 = OpFunction %65 None %77
+       %v0_1 = OpFunctionParameter %65
+       %v1_1 = OpFunctionParameter %65
+         %80 = OpLabel
+         %81 = OpFAdd %65 %v0_1 %v1_1
+               OpReturnValue %81
+               OpFunctionEnd
+     %change = OpFunction %void DontInline %85
+      %layer = OpFunctionParameter %_ptr_Function_Layer
+         %at = OpFunctionParameter %uint
+         %88 = OpLabel
+         %90 = OpAccessChain %_ptr_Function_float %layer %int_0 %at
+         %91 = OpLoad %float %90
+         %93 = OpFAdd %float %91 %float_1
+         %94 = OpAccessChain %_ptr_Function_float %layer %int_0 %at
+               OpStore %94 %93
+         %97 = OpAccessChain %_ptr_Function_65 %layer %int_1
+         %98 = OpLoad %65 %97
+        %101 = OpFunctionCall %65 %__2 %98 %100
+        %102 = OpAccessChain %_ptr_Function_65 %layer %int_1
+               OpStore %102 %101
+               OpReturn
+               OpFunctionEnd
+      %store = OpFunction %void None %103
+     %this_0 = OpFunctionParameter %23
+%byteOffset16ByteAligned_0 = OpFunctionParameter %int
+        %106 = OpLabel
+        %110 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
+               OpCooperativeVectorStoreNV %110 %byteOffset16ByteAligned_0 %this_0 NonPrivatePointer
+               OpReturn
+               OpFunctionEnd
+    %store_0 = OpFunction %void None %111
+     %this_1 = OpFunctionParameter %65
+%byteOffset16ByteAligned_1 = OpFunctionParameter %int
+        %114 = OpLabel
+        %115 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
+               OpCooperativeVectorStoreNV %115 %byteOffset16ByteAligned_1 %this_1 NonPrivatePointer
+               OpReturn
+               OpFunctionEnd
+        %__3 = OpFunction %23 None %42
+       %v0_2 = OpFunctionParameter %23
+        %117 = OpLabel
+        %118 = OpFNegate %23 %v0_2
+               OpReturnValue %118
+               OpFunctionEnd
+    %store_1 = OpFunction %void None %103
+     %this_2 = OpFunctionParameter %23
+%byteOffset16ByteAligned_2 = OpFunctionParameter %int
+        %121 = OpLabel
+        %123 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %seen %int_0
+               OpCooperativeVectorStoreNV %123 %byteOffset16ByteAligned_2 %this_2 MakePointerAvailable|NonPrivatePointer %uint_5
+               OpReturn
+               OpFunctionEnd
+    %store_2 = OpFunction %void None %103
+     %this_3 = OpFunctionParameter %23
+%byteOffset16ByteAligned_3 = OpFunctionParameter %int
+        %127 = OpLabel
+        %133 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %list %int_0
+               OpCooperativeVectorStoreNV %133 %byteOffset16ByteAligned_3 %this_3 NonPrivatePointer
+               OpReturn
+               OpFunctionEnd
+        %__4 = OpFunction %134 None %135
+       %v0_3 = OpFunctionParameter %134
+       %v1_2 = OpFunctionParameter %134
+        %138 = OpLabel
+        %140 = OpCompositeExtract %int %v0_3 0
+        %141 = OpCompositeExtract %int %v1_2 0
+        %142 = OpSRem %int %140 %141
+        %144 = OpCompositeExtract %int %v0_3 1
+        %145 = OpCompositeExtract %int %v1_2 1
+        %146 = OpSRem %int %144 %145
+        %148 = OpCompositeExtract %int %v0_3 2
+        %149 = OpCompositeExtract %int %v1_2 2
+        %150 = OpSRem %int %148 %149
+        %152 = OpCompositeExtract %int %v0_3 3
+        %153 = OpCompositeExtract %int %v1_2 3
+        %154 = OpSRem %int %152 %153
+        %156 = OpCompositeExtract %int %v0_3 4
+        %157 = OpCompositeExtract %int %v1_2 4
+        %158 = OpSRem %int %156 %157
+        %159 = OpCompositeExtract %int %v0_3 5
+        %160 = OpCompositeExtract %int %v1_2 5
+        %161 = OpSRem %int %159 %160
+        %162 = OpCompositeExtract %int %v0_3 6
+        %163 = OpCompositeExtract %int %v1_2 6
+        %164 = OpSRem %int %162 %163
+        %166 = OpCompositeExtract %int %v0_3 7
+        %167 = OpCompositeExtract %int %v1_2 7
+        %168 = OpSRem %int %166 %167
+        %169 = OpCompositeConstruct %134 %142 %146 %150 %154 %158 %161 %164 %168
+               OpReturnValue %169
+               OpFunctionEnd
+    %store_3 = OpFunction %void None %170
+     %this_4 = OpFunctionParameter %134
+%byteOffset16ByteAligned_4 = OpFunctionParameter %int
+        %173 = OpLabel
+        %174 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
+               OpCooperativeVectorStoreNV %174 %byteOffset16ByteAligned_4 %this_4 NonPrivatePointer
+               OpReturn
+               OpFunctionEnd
+   %__before = OpFunction %bool None %176
+     %this_5 = OpFunctionParameter %134
+      %other = OpFunctionParameter %134
+       %same = OpFunctionParameter %bool
+        %180 = OpLabel
+        %182 = OpVariable %_ptr_Function_134 Function
+        %183 = OpVariable %_ptr_Function_134 Function
+               OpStore %182 %this_5
+               OpStore %183 %other
+               OpBranch %184
+        %184 = OpLabel
+        %187 = OpPhi %int %int_0 %180 %i %186
+               OpLoopMerge %185 %186 None
+               OpBranch %188
+        %188 = OpLabel
+        %190 = OpSLessThan %bool %187 %int_8
+               OpSelectionMerge %191 None
+               OpBranchConditional %190 %191 %185
+        %191 = OpLabel
+        %193 = OpAccessChain %_ptr_Function_int %182 %187
+        %194 = OpLoad %int %193
+        %195 = OpAccessChain %_ptr_Function_int %183 %187
+        %196 = OpLoad %int %195
+        %197 = OpSLessThan %bool %194 %196
+               OpSelectionMerge %198 None
+               OpBranchConditional %197 %199 %198
+        %199 = OpLabel
+               OpReturnValue %true
+        %198 = OpLabel
+        %201 = OpAccessChain %_ptr_Function_int %182 %187
+        %202 = OpLoad %int %201
+        %203 = OpAccessChain %_ptr_Function_int %183 %187
+        %204 = OpLoad %int %203
+        %205 = OpSGreaterThan %bool %202 %204
+               OpSelectionMerge %206 None
+               OpBranchConditional %205 %207 %206
+        %207 = OpLabel
+               OpReturnValue %false
+        %206 = OpLabel
+               OpBranch %186
+        %186 = OpLabel
+          %i = OpIAdd %int %187 %int_1
+               OpBranch %184
+        %185 = OpLabel
+               OpReturnValue %same
+               OpFunctionEnd
+   %lessThan = OpFunction %bool None %210
+     %this_6 = OpFunctionParameter %134
+    %other_0 = OpFunctionParameter %134
+        %213 = OpLabel
+        %214 = OpFunctionCall %bool %__before %this_6 %other_0 %false
+               OpReturnValue %214
+               OpFunctionEnd
+    %_init_0 = OpFunction %23 None %216
+     %args_0 = OpFunctionParameter %Tuple_float__float__float__float__float__float__float__float_
+        %218 = OpLabel
+        %219 = OpCompositeExtract %float %args_0 0
+        %220 = OpCompositeExtract %float %args_0 1
+        %221 = OpCompositeExtract %float %args_0 2
+        %222 = OpCompositeExtract %float %args_0 3
+        %223 = OpCompositeExtract %float %args_0 4
+        %224 = OpCompositeExtract %float %args_0 5
+        %225 = OpCompositeExtract %float %args_0 6
+        %226 = OpCompositeExtract %float %args_0 7
+     %this_7 = OpCompositeConstruct %23 %219 %220 %221 %222 %223 %224 %225 %226
+               OpReturnValue %this_7
+               OpFunctionEnd
+        %run = OpFunction %void None %228
+        %229 = OpLabel
+        %231 = OpVariable %_ptr_Function_23 Function
+    %layer_0 = OpVariable %_ptr_Function_Layer Function
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+        %x_0 = OpFunctionCall %23 %load %int_32
+        %239 = OpFunctionCall %23 %activate %x_0
+        %242 = OpFunctionCall %23 %__0 %239 %241
+        %243 = OpFunctionCall %23 %__1 %242 %x_0
+        %244 = OpAccessChain %_ptr_Function_23 %layer_0 %int_0
+               OpStore %244 %243
+        %245 = OpCompositeExtract %uint %id 0
+        %246 = OpConvertUToF %half %245
+        %252 = OpCompositeConstruct %Tuple_half__half__half__half__half__half_ %half_0x1p_0 %half_0x1p_1 %half_0x1_8p_1 %half_0x1p_2 %half_0x1_4p_2 %246
+        %253 = OpFunctionCall %65 %_init %252
+        %254 = OpAccessChain %_ptr_Function_65 %layer_0 %int_1
+               OpStore %254 %253
+        %255 = OpCompositeExtract %uint %id 0
+        %256 = OpBitwiseAnd %uint %255 %uint_7
+        %257 = OpFunctionCall %void %change %layer_0 %256
+        %258 = OpAccessChain %_ptr_Function_23 %layer_0 %int_0
+        %259 = OpLoad %23 %258
+        %261 = OpFunctionCall %void %store %259 %int_64
+        %262 = OpAccessChain %_ptr_Function_65 %layer_0 %int_1
+        %263 = OpLoad %65 %262
+        %265 = OpFunctionCall %void %store_0 %263 %int_128
+        %266 = OpFunctionCall %23 %__3 %x_0
+        %267 = OpFunctionCall %void %store_1 %266 %int_0
+        %268 = OpExtInst %23 %47 Exp %x_0
+        %270 = OpFunctionCall %void %store_2 %268 %int_16
+      %whole = OpConvertFToS %134 %x_0
+        %274 = OpFunctionCall %134 %__4 %whole %273
+        %276 = OpFunctionCall %void %store_3 %274 %int_256
+        %277 = OpFunctionCall %bool %lessThan %whole %273
+               OpSelectionMerge %278 None
+               OpBranchConditional %277 %279 %280
+        %279 = OpLabel
+        %281 = OpCompositeExtract %uint %id 0
+        %282 = OpBitwiseAnd %uint %281 %uint_7
+        %283 = OpAccessChain %_ptr_Function_float %layer_0 %int_0 %282
+        %284 = OpLoad %float %283
+               OpBranch %278
+        %280 = OpLabel
+        %287 = OpAccessChain %_ptr_Function_half %layer_0 %int_1 %int_2
+        %288 = OpLoad %half %287
+        %289 = OpFConvert %float %288
+               OpBranch %278
+        %278 = OpLabel
+        %290 = OpPhi %float %284 %279 %289 %280
+        %292 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_0
+               OpStore %292 %290 NonPrivatePointer
+        %293 = OpCompositeExtract %uint %id 0
+        %294 = OpIEqual %bool %293 %uint_0
+               OpSelectionMerge %295 None
+               OpBranchConditional %294 %296 %295
+        %296 = OpLabel
+     %this_8 = OpExtInst %23 %47 Tanh %x_0
+               OpCooperativeVectorStoreNV %shared_list %int_64 %this_8 NonPrivatePointer
+               OpBranch %295
+        %295 = OpLabel
+               OpControlBarrier %uint_2 %uint_2 %uint_24840
+       %back = OpCooperativeVectorLoadNV %23 %shared_list %int_64 NonPrivatePointer
+        %303 = OpCompositeExtract %float %back 3
+        %304 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_1
+               OpStore %304 %303 NonPrivatePointer
+      %table = OpFunctionCall %23 %_init_0 %311
+               OpStore %231 %table
+        %313 = OpCompositeExtract %uint %id 0
+        %314 = OpBitwiseAnd %uint %313 %uint_7
+        %315 = OpAccessChain %_ptr_Function_float %231 %314
+        %316 = OpLoad %float %315
+        %317 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_2
+               OpStore %317 %316 NonPrivatePointer
+               OpReturn
+               OpFunctionEnd

@@ -117,6 +117,7 @@ pub fn part(t: &mut Tables, c: ConstId, index: u32) -> Option<ConstId> {
         Type::Struct(s) => t.structs[s].fields.get(index as usize).map(|f| f.ty),
         Type::Array { elem, len, .. } => (index < len).then_some(elem),
         Type::Vector(s, n) => (index < n as u32).then(|| t.types.scalar(s)),
+        Type::CoopVec { scalar, len } => (index < len).then(|| t.types.scalar(scalar)),
         Type::Matrix {
             scalar, rows, cols, ..
         } => (index < rows as u32).then(|| t.types.vector(scalar, cols as u32)),
@@ -149,7 +150,7 @@ pub fn instruction(t: &mut Tables, op: Op, data: u32, args: &[Val], ty: TypeId) 
         Op::Make => return make(t, ty, &ids),
         Op::Splat => {
             let n = match t.types.get(ty) {
-                Type::Array { len, .. } => {
+                Type::Array { len, .. } | Type::CoopVec { len, .. } => {
                     // A large array is shorter as an instruction than as a constant.
                     let short = len <= 64;
                     let parts = (0..len.min(64)).map(|_| ids[0]).collect();

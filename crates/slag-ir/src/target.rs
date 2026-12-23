@@ -13,8 +13,8 @@
 //! - Every global of kind `Param` has its bindings. It is a resource, an array of resources, or a constant buffer.
 //! - The type inside a buffer describes memory: its structs have offsets and its arrays have strides.
 //!   The type of the buffer names the rules by which these were chosen. They also say how far apart elements are that are bare vectors.
-//!   It contains no `bool` and no matrix. A `bool` is an unsigned integer of the size that layout gives it, which is one byte on Metal.
-//!   A matrix is an array of its rows or columns, as its order says.
+//!   It contains no `bool`, no matrix and no cooperative vector. A `bool` is an unsigned integer of the size that layout gives it, which is one byte on Metal.
+//!   A matrix is an array of its rows or columns, as its order says, and a cooperative vector is an array of its numbers.
 //!   Loads and stores convert between such types and the types of values, one scalar or vector at a time.
 //!   `buf_append` and `buf_consume` move a whole element, whose type is that of the memory.
 //!   `buf_stride` is a constant.
@@ -40,7 +40,7 @@
 //! On SPIR-V and WGSL, `elem` and `with_elem` take a variable index only for vectors. Arrays and matrices are put into a `var` first.
 //!
 //! Types and instructions that a target lacks are replaced before the emitter runs, or reported.
-//! [`Platform::has_scalar`] and [`Platform::has_matrix`] say which types exist.
+//! [`Platform::has_scalar`], [`Platform::has_matrix`] and [`Platform::has_coop_vec`] say which types exist.
 //!
 //! # How resources and hardware values are found
 //!
@@ -74,6 +74,7 @@
 //! - The name of a global is the way to it in the source, such as `material.layers..mask`.
 //!   Every array around a struct on the way adds one more point behind its name, so the structs can be named like those of the source.
 
+use crate::op::Op;
 use crate::types::{Rules, Scalar};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -182,6 +183,35 @@ impl Platform {
             Lang::Metal => self.allows((3, 2)),
             Lang::Wgsl => false,
             _ => true,
+        }
+    }
+    /// Whether values can be cooperative vectors. Elsewhere they become arrays.
+    pub fn has_coop_vec(&self) -> bool {
+        matches!(self.lang, Lang::Spirv | Lang::Hlsl | Lang::Interp)
+    }
+    /// Whether an instruction exists for whole cooperative vectors. Others are done for each element.
+    pub fn computes_coop_vec(&self, op: Op) -> bool {
+        match self.lang {
+            Lang::Spirv => matches!(
+                op,
+                Op::Neg
+                    | Op::Add
+                    | Op::Sub
+                    | Op::Mul
+                    | Op::Div
+                    | Op::Cast
+                    | Op::Min
+                    | Op::Max
+                    | Op::Clamp
+                    | Op::Step
+                    | Op::Exp
+                    | Op::Log
+                    | Op::Tanh
+                    | Op::Atan
+                    | Op::Fma
+                    | Op::Splat
+            ),
+            _ => self.has_coop_vec(),
         }
     }
     /// Whether matrices of the scalar type exist. Others become arrays of their rows.

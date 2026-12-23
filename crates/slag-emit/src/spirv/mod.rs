@@ -3,6 +3,7 @@
 mod arith;
 mod asm;
 mod buffer;
+mod coop;
 mod debug;
 mod dis;
 mod emit;

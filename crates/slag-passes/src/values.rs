@@ -2,7 +2,9 @@
 //!
 //! - A struct without data vanishes, with every variable, parameter and result that had its type.
 //! - A matrix that the target does not have becomes an array of its rows.
+//! - A cooperative vector that the target does not have becomes an array of its elements.
 //! - Instructions that work element by element get vectors: apart from D3D no target defines all of them for matrices.
+//! - Where threads share the numbers of a cooperative vector, the target may have an instruction to move them. For the others each is moved by itself.
 //! - A choice between structs, arrays or matrices becomes an `if`.
 //! - [`index_memory`]: an index into an array of constants reads a table, so that the constants are not written again for each use.
 //!
@@ -107,6 +109,10 @@ impl Context<'_> {
             } if !self.platform.has_matrix(scalar, rows, cols) => {
                 let row = m.types.vector(scalar, cols as u32);
                 Some(m.types.array(row, rows as u32))
+            }
+            Type::CoopVec { scalar, len } if !self.platform.has_coop_vec() => {
+                let scalar = m.types.scalar(scalar);
+                Some(m.types.array(scalar, len))
             }
             // The order of a matrix says something only about memory, except for the registers that D3D gives to varyings.
             Type::Matrix {
@@ -227,9 +233,10 @@ impl Rewrite<'_, '_, '_> {
         self.c.of(ty).is_none()
     }
     /// The type of a row and the number of rows, if the type of the source is a matrix.
+    /// The rows of a cooperative vector are its elements.
     fn matrix(&mut self, ty: TypeId) -> Option<(TypeId, u32)> {
         match Facts::<Mono>::shape(self.t, ty) {
-            Shape::Matrix(row, n) => Some((row, n)),
+            Shape::Matrix(row, n) | Shape::Coop(row, n) => Some((row, n)),
             _ => None,
         }
     }
@@ -238,6 +245,7 @@ impl Rewrite<'_, '_, '_> {
             Type::Matrix {
                 scalar, rows, cols, ..
             } => self.c.platform.has_matrix(scalar, rows, cols),
+            Type::CoopVec { .. } => self.c.platform.has_coop_vec(),
             _ => true,
         }
     }
@@ -440,6 +448,59 @@ impl Rewrite<'_, '_, '_> {
         }
         out
     }
+    /// Moves a cooperative vector from or to an array that the threads of a group share, one element after the other.
+    ///
+    /// Every index into the vector is a constant, because DXC keeps a copy of a long vector in memory for each other one.
+    fn move_each(&mut self, c: C, i: &Inst, args: &[Val]) -> bool {
+        let src = c.src;
+        let place = self.type_of(src, args[0]);
+        let Type::Ptr { to, space } = self.t.types.get(place) else {
+            return false;
+        };
+        let Type::Array { elem, .. } = self.t.types.get(to) else {
+            return false;
+        };
+        let ty = match i.results.first() {
+            Some(v) => src.values[v],
+            None => self.type_of(src, args[2]),
+        };
+        let Shape::Coop(scalar, n) = Facts::<Mono>::shape(self.t, ty) else {
+            return false;
+        };
+        if elem != scalar {
+            return false;
+        }
+        let new = c.vals(args, self);
+        let uint = Facts::<Mono>::uint_ty(self.t);
+        let offset = self.emit(c, Op::Cast, 0, &[new[1]], uint);
+        let size = self
+            .t
+            .types
+            .get(scalar)
+            .scalar()
+            .map_or(1, |s| s.bits() / 8);
+        let size = self.uint(size);
+        let first = self.emit(c, Op::Div, 0, &[offset, size], uint);
+        let to = self.t.types.ptr(scalar, space);
+        let mut parts = List::new();
+        for k in 0..n {
+            let more = self.uint(k);
+            let at = self.emit(c, Op::Add, 0, &[first, more], uint);
+            let at = c.out.val(Op::ElemPtr, 0, &[new[0], at], to);
+            if i.op == Op::CoopLoad {
+                parts.push(c.out.val(Op::Load, 0, &[at], scalar));
+            } else {
+                let x = self.elem(c, new[2], k, scalar);
+                c.out.emit(Op::Store, 0, &[at, x], &[]);
+            }
+        }
+        if let Some(v) = i.results.first() {
+            let ty = self.ty(ty);
+            let whole = self.emit(c, Op::Make, 0, &parts, ty);
+            c.map(v, whole);
+        }
+        true
+    }
     /// The number that a field has when those without data are gone.
     fn field_index(&self, ty: TypeId, k: u32) -> u32 {
         let Type::Struct(s) = self.t.types.get(ty) else {
@@ -552,12 +613,21 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 return true;
             }
         }
-        // What follows is about matrices.
+        if matches!(i.op, Op::CoopLoad | Op::CoopStore)
+            && self.c.platform.lang != Lang::Spirv
+            && self.move_each(c, &i, args)
+        {
+            return true;
+        }
+        // What follows is about matrices and cooperative vectors.
         let mut rows = None;
         let mut native = true;
+        let is_coop = |s: &mut Self, t: TypeId| matches!(s.t.types.get(t), Type::CoopVec { .. });
+        let mut coop = ty.is_some_and(|t| is_coop(self, t));
         for &a in args {
             let t = self.type_of(src, a);
             native &= self.is_native(t);
+            coop |= is_coop(self, t);
             rows = rows.or(self.matrix(t));
         }
         if let Some(t) = ty {
@@ -568,6 +638,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             return false;
         };
         match i.op {
+            op if coop && native && self.c.platform.computes_coop_vec(op) => return false,
             Op::MatMul if !native => self.product(c, &i, args),
             Op::Transpose if !native => self.transposed(c, &i, args),
             Op::Determinant | Op::Inverse if !native && rows == 1 => {
@@ -635,7 +706,7 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
             {
                 let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
                 let wanted = match t.types.get(ty) {
-                    Type::Array { .. } | Type::LateArray { .. } => true,
+                    Type::Array { .. } | Type::LateArray { .. } | Type::CoopVec { .. } => true,
                     Type::Matrix { .. } => strict,
                     _ => false,
                 };
@@ -688,11 +759,14 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
                 any = true;
                 if let (Op::Elem, Some(v)) = (i.op, b.args(id)[0].as_value()) {
                     let ty = t.types.get(b.values[v]);
-                    indexed[v] = strict
-                        && matches!(
-                            ty,
-                            Type::Array { .. } | Type::LateArray { .. } | Type::Matrix { .. }
-                        );
+                    let is_large = matches!(
+                        ty,
+                        Type::Array { .. }
+                            | Type::LateArray { .. }
+                            | Type::Matrix { .. }
+                            | Type::CoopVec { .. }
+                    );
+                    indexed[v] = strict && is_large;
                 }
             }
         }

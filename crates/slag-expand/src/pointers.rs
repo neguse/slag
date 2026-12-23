@@ -156,7 +156,11 @@ impl Replace<'_> {
     pub(crate) fn access(&mut self, c: &mut Copying<'_>, id: InstId) {
         let i = c.src.insts[id];
         let args = c.vals(c.src.args(id), self);
-        let own = if i.op == Op::Load { 1 } else { 2 };
+        let own = match i.op {
+            Op::Load => 1,
+            Op::CoopStore => 3,
+            _ => 2,
+        };
         let number = |k: usize| match self.x.module.consts.get(args.get(own + k)?.as_const()?) {
             Const::Scalar(_, n) => Some(*n as u32),
             _ => None,
@@ -172,6 +176,16 @@ impl Replace<'_> {
             self.w
                 .diags
                 .push(d.help("write 1, 2, 4, 8 or another power of two"));
+        }
+        if args.len() > own + 1 && scope.is_none() {
+            let d = Diag::error(
+                39999,
+                self.x.at,
+                "the scope of a load or store has to be known while compiling",
+            );
+            self.w
+                .diags
+                .push(d.help("write a value of 'MemoryScope', such as 'MemoryScope.Device'"));
         }
         // The library numbers the scopes like SPIR-V does.
         let scope = scope.and_then(|s| match s {

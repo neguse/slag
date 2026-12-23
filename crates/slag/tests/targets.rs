@@ -280,6 +280,21 @@ fn what_the_next_compiler_would_refuse() {
     }
 }
 
+/// The way back takes the number of steps from memory, so DXC would refuse to unroll it.
+#[test]
+fn only_the_way_forth_of_a_loop_is_unrolled() {
+    let source = "RWStructuredBuffer<float> o;
+[Differentiable] float f(float x) { [ForceUnroll] for (int i = 0; i < 3; i++) x = x * x; return x; }
+[shader(\"compute\")] [numthreads(1, 1, 1)] void run()
+{ var x = diffPair(o[0]); bwd_diff(f)(x, 1.0); o[1] = x.d; }";
+    let r = request_for("m.slang", &[("run", Stage::Compute)], &[Lang::Hlsl]);
+    let a = session(&[("m.slang", source)]).compile(&r);
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let text = code_of(&a, 0);
+    let counts = ["for(;;)", "[unroll]"].map(|w| text.matches(w).count());
+    assert_eq!(counts, [2, 1], "{text}");
+}
+
 #[test]
 fn descriptors() {
     check("handles", &[("shade", Stage::Compute)]);
@@ -386,6 +401,13 @@ fn stages_that_make_vertices() {
             ("border", mesh),
         ],
     );
+}
+
+#[test]
+fn cooperative_vectors() {
+    let entry = [("run", Stage::Compute)];
+    check("coop_vectors", &entry);
+    check("coop_vectors_at", &entry);
 }
 
 #[test]

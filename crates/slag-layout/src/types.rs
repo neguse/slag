@@ -435,6 +435,10 @@ impl<P: Expanded> Builder<'_, P> {
                 made
             }
             Type::Array { elem, len, .. } => self.array_type(ty, elem, Some(len), origin, set),
+            Type::CoopVec { scalar, len } => match self.module.types.find(&Type::Scalar(scalar)) {
+                Some(elem) => self.array_type(ty, elem, Some(len), origin, set),
+                None => self.unsupported("a cooperative vector without the type of its elements"),
+            },
             // The host chooses the length after the layout is made.
             Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 self.array_type(ty, elem, None, origin, set)

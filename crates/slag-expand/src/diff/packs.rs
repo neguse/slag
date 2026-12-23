@@ -167,9 +167,9 @@ impl Close<'_> {
             Op::Make | Op::Printf => {
                 let packs: List<bool> = src.args(id).iter().map(|&a| is_pack(self, a)).collect();
                 let result = self.result_type(c, id);
-                let is_tuple = self.w.is_tuple(result);
+                let is_list = self.w.is_tuple(result) || self.w.as_coop_vec(result).is_some();
                 // A field of a declared struct has the pack as a whole.
-                if i.op == Op::Make && !is_tuple || !packs.iter().any(|&p| p) {
+                if i.op == Op::Make && !is_list || !packs.iter().any(|&p| p) {
                     return false;
                 }
                 let args = c.vals(src.args(id), self);

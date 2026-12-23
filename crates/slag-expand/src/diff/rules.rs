@@ -298,7 +298,7 @@ pub(crate) fn is_small(m: &mut Make<'_>, x: Val, ty: TermId) -> Val {
     m.compare(Op::Lt, x, least, ty)
 }
 fn both(m: &mut Make<'_>, a: Val, b: Val, ty: TermId) -> Val {
-    let to = m.w.with_element(ty, TermId::BOOL);
+    let to = m.bools(ty);
     m.op(Op::And, &[a, b], to)
 }
 fn scaled<'a>(v: &mut impl Values<'a>, ty: TermId, by: f64) -> Res<Factor> {
@@ -651,6 +651,7 @@ fn is_struct(m: &Make<'_>, ty: TermId) -> bool {
     m.w.as_vector(ty).is_none()
         && m.w.as_matrix(ty).is_none()
         && m.w.as_array(ty).is_none()
+        && m.w.as_coop_vec(ty).is_none()
         && !m.is_scalar(ty)
 }
 
@@ -675,7 +676,8 @@ impl Make<'_> {
         if self.is_scalar(from) {
             return Ok(d);
         }
-        if let Some((_, n)) = self.w.as_array(from) {
+        let many = self.w.as_array(from).or_else(|| self.w.as_coop_vec(from));
+        if let Some((_, n)) = many {
             let mut sum = self.elem(d, 0, to);
             for i in 1..self.length(n) {
                 let part = self.elem(d, i, to);

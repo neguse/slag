@@ -357,6 +357,13 @@ impl Context<'_> {
                 elem.filter(|_| len > 0)
                     .map(|elem| m.types.add(Type::Array { elem, len, stride }))
             }
+            Type::CoopVec { scalar, len } => {
+                let Some((_, stride)) = self.element(at) else {
+                    return self.misplaced(span);
+                };
+                let elem = m.types.scalar(scalar);
+                Some(m.types.add(Type::Array { elem, len, stride }))
+            }
             Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 let Some((inner, stride)) = self.element(at) else {
                     return self.misplaced(span);
@@ -820,8 +827,12 @@ impl Rewrite<'_, '_, '_> {
         let ty = self.ty(ty);
         Facts::<Mono>::undef(self.t, ty)
     }
+    /// How a type is built in memory, where a cooperative vector is an array of its elements.
     fn shape(&mut self, ty: TypeId) -> Shape<TypeId> {
-        Facts::<Mono>::shape(self.t, ty)
+        match Facts::<Mono>::shape(self.t, ty) {
+            Shape::Coop(elem, n) => Shape::Array(elem, n),
+            shape => shape,
+        }
     }
     /// A type in memory. All were made before the first body.
     fn stored(&self, ty: TypeId, at: LayoutId) -> Option<TypeId> {
@@ -913,6 +924,15 @@ impl Rewrite<'_, '_, '_> {
                 let layout = self.c.element(p.layout).map_or(p.layout, |e| e.0);
                 Place {
                     ty: elem,
+                    layout,
+                    ..self.step(c, p, index)
+                }
+            }
+            // The elements of a cooperative vector are those of an array.
+            (_, Shape::Array(ty, _)) => {
+                let layout = self.c.element(p.layout).map_or(p.layout, |e| e.0);
+                Place {
+                    ty,
                     layout,
                     ..self.step(c, p, index)
                 }
@@ -1465,6 +1485,12 @@ impl Rewrite<'_, '_, '_> {
                     let v = part(self, c, Op::Field, k, f);
                     parts.push(self.bytes(c, raw, offset + more, f, inner, v, &need));
                 }
+            }
+            // Only raw buffers of HLSL move any number of scalars at once.
+            _ if self.c.lang == Lang::Hlsl
+                && matches!(self.t.types.get(ty), Type::CoopVec { .. }) =>
+            {
+                return self.bytes_of_one(c, raw, offset, ty, value);
             }
             // Elements without data do not count in the size, so there can be too many of them to go through.
             Shape::Array(elem, _) if self.size(elem, false) == 0 => return self.undef(ty),

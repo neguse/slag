@@ -37,10 +37,12 @@ impl Access {
 
 impl Emitter<'_> {
     /// Chooses the model of Vulkan when some access names the threads that see it, or when the host wants it.
+    /// Cooperative vectors exist only together with it.
     pub fn choose_memory_model(&mut self) {
         let m = self.m;
         let names_threads = |i: &Inst| {
-            matches!(i.op, Op::Load | Op::Store) && MemoryUse::from_bits(i.data).scope.is_some()
+            matches!(i.op, Op::Load | Op::Store | Op::CoopLoad | Op::CoopStore)
+                && MemoryUse::from_bits(i.data).scope.is_some()
         };
         let used = m
             .funcs
@@ -48,16 +50,24 @@ impl Emitter<'_> {
             .filter(|(f, _)| self.funcs[*f].stages != 0)
             .any(|(_, f)| {
                 let b = &f.body;
-                b.order
-                    .as_slice()
-                    .iter()
-                    .any(|&i| names_threads(&b.insts[i]))
+                let mut insts = b.order.as_slice().iter().map(|&i| &b.insts[i]);
+                insts.any(|i| {
+                    let mut results = i.results.iter();
+                    names_threads(i) || results.any(|v| self.has_coop_vec(b.values[v]))
+                })
             });
         if used || self.options.has_vulkan_memory {
             self.has_vulkan_memory = true;
             self.capability(capability::VulkanMemoryModel);
             // Without it, no access or atomic instruction may concern all threads of the device.
             self.capability(capability::VulkanMemoryModelDeviceScope);
+        }
+    }
+    /// Whether a type needs cooperative vectors. A value of a larger type comes to use only through its parts.
+    fn has_coop_vec(&self, ty: TypeId) -> bool {
+        match self.m.ty(ty) {
+            Type::Ptr { to, .. } => matches!(self.m.ty(to), Type::CoopVec { .. }),
+            t => matches!(t, Type::CoopVec { .. }),
         }
     }
     /// What a barrier has to say so that it concerns the accesses of other threads.
@@ -72,15 +82,17 @@ impl Emitter<'_> {
 impl Body<'_, '_> {
     /// What a load or store says about the memory, after its operands.
     pub fn access(&mut self, p: &Place, a: Access, is_load: bool) -> List<u32> {
+        let mut a = a;
+        if p.class == storage_class::PhysicalStorageBuffer && a.told.align.is_none() {
+            a.told.align = Some(self.e.scalar_align(p.to));
+        }
+        self.told_access(p.class, a, is_load)
+    }
+    /// The same for memory of a class, with the alignment that the access itself tells.
+    pub fn told_access(&mut self, class: u32, a: Access, is_load: bool) -> List<u32> {
         let coherent = a.flags & flags::COHERENT != 0;
-        let mut words = self.shared_access(p.class, coherent, a.told.scope, is_load);
-        let align = match p.class {
-            storage_class::PhysicalStorageBuffer => {
-                Some(a.told.align.unwrap_or_else(|| self.e.scalar_align(p.to)))
-            }
-            _ => a.told.align,
-        };
-        if let Some(align) = align {
+        let mut words = self.shared_access(class, coherent, a.told.scope, is_load);
+        if let Some(align) = a.told.align {
             if words.is_empty() {
                 words.push(0);
             }

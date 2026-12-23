@@ -2127,7 +2127,7 @@ impl<'w> Fx<'w> {
             Some(elem)
         } else if let Some(elem) = self.w.pointee(ty) {
             Some(elem)
-        } else if let Some((elem, _)) = self.w.as_vector(ty) {
+        } else if let Some((elem, _)) = self.w.as_vector(ty).or_else(|| self.w.as_coop_vec(ty)) {
             Some(elem)
         } else if let Some([elem, _, cols, _]) = self.w.as_matrix(ty) {
             Some(self.w.vector(elem, cols))

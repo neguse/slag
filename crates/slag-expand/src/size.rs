@@ -142,6 +142,7 @@ impl Expansion {
                 };
                 repeated(rules, vector(rules, scalar, n), count as u32)?
             }
+            Type::CoopVec { scalar: s, len } => repeated(rules, scalar(rules, s), len)?,
             Type::Array { elem, len, .. } => {
                 let elem = self.size_of(rules, elem, depth, known)?;
                 repeated(rules, elem, len)?
@@ -162,7 +163,10 @@ impl Expansion {
                         Rules::C => true,
                         Rules::Std140 | Rules::Std430 => matches!(
                             self.module.types.get(f),
-                            Type::Matrix { .. } | Type::Array { .. } | Type::Struct(_)
+                            Type::Matrix { .. }
+                                | Type::Array { .. }
+                                | Type::CoopVec { .. }
+                                | Type::Struct(_)
                         ),
                         _ => false,
                     };

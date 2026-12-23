@@ -39,6 +39,8 @@ pub(crate) struct Replace<'a> {
     pub copies: u32,
     /// Whether a borrowed place is passed itself, and what is read from such a place to be copied back.
     pub lent: Map<ValueId, bool>,
+    /// The caller gives numbers for some parameters, so what follows from them is known here, too.
+    pub calculates: bool,
 }
 
 impl<'a> Replace<'a> {
@@ -57,6 +59,7 @@ impl<'a> Replace<'a> {
             elements: List::new(),
             copies: 0,
             lent: Map::new(),
+            calculates: false,
         }
     }
 }
@@ -202,7 +205,16 @@ impl Replace<'_> {
                 _ => None,
             })
             .collect();
-        let r = self.x.instance(self.w, Instance::new(func, spaces));
+        let r = self.given_constants(c, sym, &args);
+        let Some(Some(consts)) = self.caught(r) else {
+            self.give_nothing(c, id);
+            return;
+        };
+        let instance = Instance {
+            consts,
+            ..Instance::new(func, spaces)
+        };
+        let r = self.x.instance(self.w, instance);
         let Some(f) = self.caught(r) else {
             self.give_nothing(c, id);
             return;
@@ -221,6 +233,61 @@ impl Replace<'_> {
         for (o, n) in inst.results.iter().zip(c.out.results(new).iter()) {
             c.map(o, Val::value(n));
         }
+    }
+    /// The numbers that a call gives for `constexpr` parameters.
+    ///
+    /// The function gets a copy for them, because it can choose types and instructions by them, or make assertions about them.
+    /// Without an answer, one of them can never be known, which has been reported.
+    fn given_constants(
+        &mut self,
+        c: &Copying<'_>,
+        sym: Sym,
+        args: &[Val],
+    ) -> Res<Option<List<(u32, ConstId)>>> {
+        let sig = self.w.sig(sym)?;
+        let sig = &self.w.sig_table[sig];
+        let first = sig.this.is_some() as usize;
+        let mut given = List::new();
+        if first + sig.params.len() != args.len() {
+            return Ok(Some(given));
+        }
+        let wanted = (first..).zip(&sig.params).filter(|(_, p)| p.is_constant);
+        let wanted: List<_> = wanted
+            .map(|(n, p)| (n, p.name, p.ty.as_scalar().is_some()))
+            .collect();
+        for (n, name, is_scalar) in wanted {
+            match args[n].as_const() {
+                Some(k) if matches!(self.x.module.consts.get(k), Const::Scalar(..)) => {
+                    given.push((n as u32, k));
+                }
+                None if is_scalar && self.is_never_known(c, args[n]) => {
+                    let name = self.w.name(name);
+                    self.w.diags.push(
+                        Diag::error(
+                            40013,
+                            self.x.at,
+                            text!("'{name}' has to be known when the program is compiled"),
+                        )
+                        .help("give a constant for it, or a parameter that is 'constexpr' itself"),
+                    );
+                    return Ok(None);
+                }
+                _ => {}
+            }
+        }
+        Ok(Some(given))
+    }
+    /// Whether a value comes from outside of the function, so that no optimization finds out what it is.
+    fn is_never_known(&mut self, c: &Copying<'_>, v: Val) -> bool {
+        let Some(def) = c.out.def(v) else {
+            return true;
+        };
+        let i = c.out.body().insts[def];
+        i.op == Op::Load
+            && match self.type_at(c, c.out.body().args(def)[0]) {
+                Type::Ptr { space, .. } => space != Space::Local,
+                _ => true,
+            }
     }
     fn gives_box(&mut self, c: &Copying<'_>, v: ValueId) -> bool {
         let t = self.term_of(c, Val::value(v));
@@ -260,7 +327,7 @@ impl Replace<'_> {
             return;
         };
         let len = match self.x.module.types.get(of) {
-            Type::Array { len, .. } => len as i64,
+            Type::Array { len, .. } | Type::CoopVec { len, .. } => len as i64,
             Type::Matrix { rows, .. } => rows as i64,
             Type::Vector(_, n) => n as i64,
             Type::Scalar(_) => 1,
@@ -288,6 +355,14 @@ impl Replace<'_> {
             .as_const()
             .map(|c| self.x.module.consts.get(c).clone());
         let Some(Const::Scalar(_, holds)) = known else {
+            self.w.report_once(
+                Diag::error(
+                    41402,
+                    self.x.at,
+                    "the condition of a static assertion is not known when the program is compiled",
+                )
+                .help("write 'constexpr' in front of the parameters that it uses, and give constants for them"),
+            );
             return;
         };
         if holds != 0 {
@@ -402,7 +477,10 @@ impl Edit<Generic, Mono> for Replace<'_> {
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
         self.check_choice(c, id);
         if !i.op.has_regions() {
-            return self.packs(c, id) || self.dynamic(c, id) || self.special(c, id);
+            return self.packs(c, id)
+                || self.dynamic(c, id)
+                || self.calculated(c, id)
+                || self.special(c, id);
         }
         self.choose_constants(c, id);
         // What a region opens cannot be used behind it, where the same number may have been opened before.
@@ -416,6 +494,27 @@ impl Edit<Generic, Mono> for Replace<'_> {
 }
 
 impl Replace<'_> {
+    /// Replaces an instruction on numbers of the caller by its value. `false` when it is something else.
+    ///
+    /// Later passes would find out the same, but assertions and choices between types are decided here.
+    fn calculated(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let i = c.src.insts[id];
+        if !self.calculates || !fold::can_wait(i.op) {
+            return false;
+        }
+        let args = c.vals(c.src.args(id), self);
+        let ty = self.result_type(c, id);
+        let is_known = args.iter().all(|a| a.as_value().is_none());
+        if !is_known || !self.is_scalar(ty) {
+            return false;
+        }
+        let (mut t, _) = fold::split(&mut self.x.module);
+        let Some(v) = fold::instruction(&mut t, i.op, i.data, &args, ty) else {
+            return false;
+        };
+        self.instead(c, id, v);
+        true
+    }
     /// Copies an instruction that needs more than new types. `false` when it does not.
     fn special(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         let src = c.src;
@@ -464,6 +563,8 @@ impl Replace<'_> {
             Op::Load | Op::Store if self.copies_lent_place(c, id) => {}
             Op::Load if i.args.len() > 1 => self.access(c, id),
             Op::Store if i.args.len() > 2 => self.access(c, id),
+            Op::CoopLoad if i.args.len() > 2 => self.access(c, id),
+            Op::CoopStore if i.args.len() > 3 => self.access(c, id),
             Op::Call => {
                 let args = c.vals(src.args(id), self);
                 self.call(c, id, args);
@@ -648,7 +749,7 @@ impl Expansion {
         let wanted = match self.module.types.get(ty) {
             Type::Vector(_, n) => n as usize,
             Type::Matrix { rows, .. } => rows as usize,
-            Type::Array { len, .. } => len as usize,
+            Type::Array { len, .. } | Type::CoopVec { len, .. } => len as usize,
             Type::Struct(_) => parts.len(),
             _ => return None,
         };
@@ -688,14 +789,17 @@ impl Expansion {
     /// The number of a function for these arguments. Its body is copied later.
     pub(crate) fn instance(&mut self, w: &mut World, i: Instance) -> Res<FuncId> {
         // How a constraint was proven makes no other function, but the proofs are needed to copy it.
-        let key = Instance::new(w.without_proofs(i.func), i.spaces.clone());
+        let key = Instance {
+            func: w.without_proofs(i.func),
+            ..i.clone()
+        };
         if let Some(f) = self.known_instance(&key) {
             return Ok(f);
         }
         self.check_height(w);
         let sym = slag_lower::callee_of(w, i.func);
         let depth = match w.terms.get(i.func) {
-            Term::Ref { args, .. } if args != ListId::EMPTY => {
+            Term::Ref { args, .. } if args != ListId::EMPTY || !i.consts.is_empty() => {
                 let from = self.current.and_then(|f| self.depths.get(&f));
                 from.map_or(0, |d| d + 1)
             }
@@ -826,6 +930,7 @@ impl Expansion {
         let caller = w.has(sym, flag::LIBRARY).then_some(self.at);
         let mut r = Replace::new(self, w, args);
         r.outside = caller;
+        r.calculates = !i.consts.is_empty();
         r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();
         let mut types = List::new();
@@ -863,8 +968,9 @@ impl Expansion {
         r.find_known(&c);
         let own = generic.body.params().iter().enumerate();
         let own = own.filter(|(n, _)| uniforms.get(*n).is_none_or(|g| g.is_none()));
-        for (n, (_, v)) in own.enumerate() {
-            let new = c.out.param(n);
+        for (n, (k, v)) in own.enumerate() {
+            let given = i.consts.iter().find(|(p, _)| *p as usize == k);
+            let new = given.map_or_else(|| c.out.param(n), |(_, k)| Val::constant(*k));
             c.map(v, new);
         }
         crate::entry::load_uniforms(&mut r, &mut c, uniforms);
@@ -940,10 +1046,13 @@ impl Expansion {
     fn can_compute(&mut self, op: Op, operands: &[TypeId], result: TypeId) -> bool {
         let first = operands[0];
         let ty = self.module.types.get(first);
-        let (Some(s), Some(width)) = (ty.scalar(), ty.width()) else {
+        let Some(s) = ty.scalar() else {
             return false;
         };
-        let compared = self.module.types.vector(Scalar::Bool, width);
+        if ty.width().is_none() && !matches!(ty, Type::CoopVec { .. }) {
+            return false;
+        }
+        let compared = self.module.types.with_scalar(first, Scalar::Bool);
         let is_number = s != Scalar::Bool;
         let (fits, gives) = match op {
             Op::Eq | Op::Ne => (true, compared),

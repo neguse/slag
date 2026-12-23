@@ -1,7 +1,7 @@
 //! The instructions.
 //!
 //! The comment of an instruction is its definition. Emitters, the interpreter and the passes all follow it.
-//! "Elementwise" means that scalars, vectors and matrices of one shape are allowed, and that all operands have the shape of the result.
+//! "Elementwise" means that scalars, vectors, matrices and cooperative vectors of one shape are allowed, and that all operands have the shape of the result.
 //! Lowering repeats a scalar with `splat` where the source mixes a scalar with a vector.
 
 use crate::types::{TexShape, Texture};
@@ -89,15 +89,15 @@ ops! {
 
     // Building and taking apart.
 
-    /// Struct: the fields. Array: the elements. Matrix: the rows.
+    /// Struct: the fields. Array or cooperative vector: the elements. Matrix: the rows.
     /// Tuple or pack: the elements, where a pack among the operands stands for all of its elements.
     /// Vector: scalars and vectors whose components, in order, fill the result.
     Make "make" Pure;
-    /// `[scalar] -> vector or matrix`, or `[element] -> array`. Every element of the result is the operand.
+    /// `[scalar] -> vector, matrix or cooperative vector`, or `[element] -> array`. Every element of the result is the operand.
     Splat "splat" Pure;
     /// `[struct] -> field`. `data` is the field. For a pack it is the entry of the type, which can be a pack itself.
     Field "field" Pure;
-    /// `[array, vector or matrix, index] -> element, component or row`. The index may be any integer value.
+    /// `[array, vector, matrix or cooperative vector, index] -> element, component or row`. The index may be any integer value.
     /// An index out of range gives an undefined value.
     Elem "elem" Pure;
     /// `[struct, value] -> struct` with field `data` replaced.
@@ -372,6 +372,24 @@ ops! {
     ByteStore "byte_store" Writes;
     /// `[raw buffer, byte offset] -> ptr<storage, T>` for atomics on raw buffers. T is a 32- or 64-bit scalar.
     BytePtr "byte_ptr" Pure;
+
+    // Cooperative vectors and memory. A place is a raw or structured buffer or an address, and an offset counts bytes from there.
+    // The numbers lie next to each other. What the elements of a buffer are does not matter.
+
+    /// `[place, offset] -> coopvec<T, N>`. `data` is a [`MemoryUse`].
+    CoopLoad "coop_load" Reads;
+    /// `[place, offset, vector]`. `data` is a [`MemoryUse`].
+    CoopStore "coop_store" Writes;
+    /// The product of a matrix in memory and a vector:
+    /// `[input, kind of the input, matrix, offset, kind, columns, order, transposed, stride] -> coopvec<T, rows>`, and
+    /// `[bias, offset, kind]` for a vector in memory that is added to the product.
+    /// A kind is a [`crate::Component`] and the order a [`crate::MatrixOrder`]. They have to be constants, like the columns and whether the matrix is transposed.
+    /// [`crate::coop::mul`] has the numbers of the operands.
+    CoopMul "coop_mul" Reads;
+    /// `[matrix, offset, a, b, kind, order, stride]` adds the products of the elements of `a` (rows) and `b` (columns) to a matrix in memory.
+    CoopOuter "coop_outer_product" Writes;
+    /// `[place, offset, vector]` adds each element to the number in memory.
+    CoopSum "coop_reduce_sum" Writes;
 
     // Threads.
 
@@ -946,7 +964,7 @@ impl Op {
             Op::FieldPtr | Op::ElemPtr | Op::ConstPtr | Op::BufPtr | Op::BytePtr
         )
     }
-    /// Whether a matrix among the operands or results is handled as a whole.
+    /// Whether a matrix or cooperative vector among the operands or results is handled as a whole.
     /// All other instructions treat it element by element, like a vector.
     pub fn takes_whole_matrix(self) -> bool {
         use Op::*;
@@ -972,6 +990,13 @@ impl Op {
                 | RayQueryGet
                 | HitObjectGet
                 | RayGet
+                | ByteLoad
+                | ByteStore
+                | CoopLoad
+                | CoopStore
+                | CoopMul
+                | CoopOuter
+                | CoopSum
         ) || self.has_regions()
     }
     /// Whether an unused instruction can be dropped.

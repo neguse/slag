@@ -4,6 +4,7 @@
 //! Debug builds and tests check after every pass. Release builds check nothing here.
 
 use crate::body::*;
+use crate::coop::{mul, outer};
 use crate::module::*;
 use crate::op::*;
 use crate::rays::{HitStep, RayStep, RayValue, trace_operands};
@@ -105,18 +106,37 @@ struct Shape {
     scalar: Scalar,
     rows: u8,
     cols: u8,
+    /// The length of a cooperative vector, which has neither rows nor columns.
+    coop: Option<u32>,
 }
 
 fn shape(t: Type) -> Option<Shape> {
-    let (scalar, rows, cols) = match t {
-        Type::Scalar(s) => (s, 0, 0),
-        Type::Vector(s, n) => (s, 0, n),
+    let (scalar, rows, cols, coop) = match t {
+        Type::Scalar(s) => (s, 0, 0, None),
+        Type::Vector(s, n) => (s, 0, n, None),
         Type::Matrix {
             scalar, rows, cols, ..
-        } => (scalar, rows, cols),
+        } => (scalar, rows, cols, None),
+        Type::CoopVec { scalar, len } => (scalar, 0, 0, Some(len)),
         _ => return None,
     };
-    Some(Shape { scalar, rows, cols })
+    Some(Shape {
+        scalar,
+        rows,
+        cols,
+        coop,
+    })
+}
+
+impl Shape {
+    /// The number of rows, of columns and of numbers that are computed at once.
+    fn size(self) -> (u8, u8, Option<u32>) {
+        (self.rows, self.cols, self.coop)
+    }
+    /// Whether it is a scalar or a vector.
+    fn is_line(self) -> bool {
+        self.rows == 0 && self.coop.is_none()
+    }
 }
 
 struct Verifier<'a, P: Expanded> {
@@ -157,7 +177,7 @@ impl<P: Expanded> Verifier<'_, P> {
         Some(match op {
             Op::Cast => {
                 let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
-                one(1) && (a.rows, a.cols) == (r.rows, r.cols)
+                one(1) && a.size() == r.size()
             }
             Op::Neg | Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem => {
                 let n = if op == Op::Neg { 1 } else { 2 };
@@ -182,8 +202,8 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::Select => {
                 let c = shape(ty(self, 0)?)?;
                 let fits = match shape(self.m.ty(*results.first()?)) {
-                    _ if c.cols == 0 => true,
-                    Some(r) => (r.rows, r.cols) == (c.rows, c.cols),
+                    _ if c.cols == 0 && c.coop.is_none() => true,
+                    Some(r) => r.size() == c.size(),
                     None => false,
                 };
                 one(3)
@@ -441,6 +461,10 @@ impl<P: Expanded> Verifier<'_, P> {
                         let row = self.m.elem_type(r)?;
                         args.len() == rows as usize && args.iter().all(|&a| a == row)
                     }
+                    Type::CoopVec { len, .. } => {
+                        let elem = self.m.elem_type(r)?;
+                        args.len() == len as usize && args.iter().all(|&a| a == elem)
+                    }
                     _ => false,
                 }
             }
@@ -448,9 +472,9 @@ impl<P: Expanded> Verifier<'_, P> {
                 let r = *results.first()?;
                 match self.m.ty(r) {
                     Type::Array { elem, .. } => args == [elem],
-                    Type::Vector(s, _) | Type::Matrix { scalar: s, .. } => {
-                        args == [self.m.types.scalar(s)]
-                    }
+                    Type::Vector(s, _)
+                    | Type::Matrix { scalar: s, .. }
+                    | Type::CoopVec { scalar: s, .. } => args == [self.m.types.scalar(s)],
                     _ => false,
                 }
             }
@@ -471,7 +495,7 @@ impl<P: Expanded> Verifier<'_, P> {
                 let (v, s) = (shape(ty(self, 0)?)?, Swizzle(i.data));
                 let r = self.m.types.vector(v.scalar, s.len() as u32);
                 one(1)
-                    && v.rows == 0
+                    && v.is_line()
                     && s.iter().all(|c| c < v.cols.max(1) as u32)
                     && results[0] == r
             }
@@ -479,7 +503,7 @@ impl<P: Expanded> Verifier<'_, P> {
                 let (v, s) = (shape(ty(self, 0)?)?, Swizzle(i.data));
                 let part = self.m.types.vector(v.scalar, s.len() as u32);
                 one(2)
-                    && v.rows == 0
+                    && v.is_line()
                     && s.is_distinct()
                     && s.iter().all(|c| c < v.cols as u32)
                     && args[1] == part
@@ -489,8 +513,8 @@ impl<P: Expanded> Verifier<'_, P> {
                 let bits = |s: Shape| s.scalar.bits() * s.cols.max(1) as u32;
                 let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
                 one(1)
-                    && a.rows == 0
-                    && r.rows == 0
+                    && a.is_line()
+                    && r.is_line()
                     && a.scalar != Scalar::Bool
                     && r.scalar != Scalar::Bool
                     && bits(a) == bits(r)
@@ -568,10 +592,7 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             Op::Ldexp => {
                 let (x, e) = (shape(ty(self, 0)?)?, shape(ty(self, 1)?)?);
-                one(2)
-                    && x.scalar.is_float()
-                    && (x.rows, x.cols) == (e.rows, e.cols)
-                    && results[0] == args[0]
+                one(2) && x.scalar.is_float() && x.size() == e.size() && results[0] == args[0]
             }
             Op::Floor
             | Op::Ceil
@@ -620,18 +641,18 @@ impl<P: Expanded> Verifier<'_, P> {
                 let a = shape(ty(self, 0)?)?;
                 one(2)
                     && args[0] == args[1]
-                    && a.rows == 0
+                    && a.is_line()
                     && results[0] == self.m.types.scalar(a.scalar)
             }
             Op::Cross => {
                 let a = shape(ty(self, 0)?)?;
-                self.same(args, results, 2) && a.rows == 0 && a.cols == 3
+                self.same(args, results, 2) && a.is_line() && a.cols == 3
             }
             Op::Length => {
                 let a = shape(ty(self, 0)?)?;
                 one(1)
                     && a.scalar.is_float()
-                    && a.rows == 0
+                    && a.is_line()
                     && results[0] == self.m.types.scalar(a.scalar)
             }
             Op::Distance => {
@@ -910,6 +931,38 @@ impl<P: Expanded> Verifier<'_, P> {
                 }
                 _ => false,
             },
+            Op::CoopLoad => {
+                one(2)
+                    && self.is_place(args[0], false)
+                    && self.is_index(args[1])
+                    && self.is_coop_vec(results[0])
+            }
+            Op::CoopStore | Op::CoopSum => {
+                args.len() == 3
+                    && results.is_empty()
+                    && self.is_place(args[0], true)
+                    && self.is_index(args[1])
+                    && self.is_coop_vec(args[2])
+            }
+            Op::CoopMul => {
+                let place = |k: usize| self.is_place(args[k], false) && self.is_index(args[k + 1]);
+                mul::COUNTS.contains(&args.len())
+                    && results.len() == 1
+                    && self.is_coop_vec(args[mul::INPUT])
+                    && self.is_coop_vec(results[0])
+                    && place(mul::MATRIX)
+                    && args.get(mul::BIAS).is_none_or(|_| place(mul::BIAS))
+                    && self.is_index(args[mul::STRIDE])
+            }
+            Op::CoopOuter => {
+                args.len() == outer::COUNT
+                    && results.is_empty()
+                    && self.is_place(args[0], true)
+                    && self.is_index(args[1])
+                    && self.is_coop_vec(args[2])
+                    && self.is_coop_vec(args[3])
+                    && self.is_index(args[outer::STRIDE])
+            }
             Op::BytePtr => {
                 one(2)
                     && matches!(ty(self, 0)?, Type::ByteBuffer { .. })
@@ -1177,6 +1230,21 @@ impl<P: Expanded> Verifier<'_, P> {
                 matches!(args.len(), 1 | 2) && args[1..].iter().all(is_mask)
             }
             _ => args.len() == 1,
+        }
+    }
+    fn is_coop_vec(&self, t: TypeId) -> bool {
+        matches!(self.m.ty(t), Type::CoopVec { .. })
+    }
+    /// Whether cooperative vectors can be in the memory that a value names.
+    fn is_place(&self, t: TypeId, written: bool) -> bool {
+        match self.m.ty(t) {
+            Type::ByteBuffer { access } | Type::StructuredBuffer { access, .. } => {
+                !written || access.writes()
+            }
+            Type::Ptr { space, .. } => {
+                matches!(space, Space::Device | Space::Shared | Space::Storage)
+            }
+            _ => false,
         }
     }
     fn is_index(&self, t: TypeId) -> bool {

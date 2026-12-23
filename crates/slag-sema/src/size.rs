@@ -136,7 +136,8 @@ impl World {
         if let Term::Norm { ty, .. } = self.terms.get(t) {
             return self.size_of(ty, is_stored, depth, known);
         }
-        let repeated = match self.as_vector(t).or_else(|| self.as_array(t)) {
+        let line = self.as_vector(t).or_else(|| self.as_array(t));
+        let repeated = match line.or_else(|| self.as_coop_vec(t)) {
             Some((elem, n)) => Some((elem, self.terms.as_int(n))),
             None => self.as_matrix(t).map(|[elem, rows, cols, _]| {
                 let n = self.terms.as_int(rows).zip(self.terms.as_int(cols));

@@ -147,6 +147,22 @@ impl Fx<'_> {
             _ => None,
         })
     }
+    /// Whether a parameter takes part in a value. A call can make it known, for which the function gets a copy.
+    pub(crate) fn comes_from_parameter(&mut self, n: NodeId) -> bool {
+        let mut open = List::from([n]);
+        while let Some(n) = open.pop() {
+            self.w.meter.work(1);
+            if let NodeKind::Local(l) = self.t.nodes[n].kind {
+                let l = &self.t.locals[l];
+                if l.pass.is_some() {
+                    return true;
+                }
+                open.extend(l.init);
+            }
+            open.extend(self.t.operands(n));
+        }
+        false
+    }
     /// The first operand of an operator that this file calculates.
     fn first_counted(&self, n: NodeId) -> Option<NodeId> {
         let node = self.t.nodes[n];

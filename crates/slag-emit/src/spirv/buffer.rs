@@ -48,6 +48,10 @@ impl Body<'_, '_> {
             nonuniform: h.nonuniform,
         }
     }
+    /// The memory of a buffer at the given indices, seen as what the buffer was declared with.
+    pub fn contents(&mut self, h: &Handle, path: &[u32]) -> Place {
+        self.inside(h, None, TypeId(0), path)
+    }
     pub fn buffer(&mut self, i: &Inst, args: &[Val]) {
         if i.op == Op::Printf {
             return self.printf(args);

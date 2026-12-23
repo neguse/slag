@@ -553,6 +553,12 @@ pub enum Type {
         cols: u8,
         major: Major,
     },
+    /// A cooperative vector: any number of numbers that the hardware computes with at once.
+    /// Only variables and values have this type. In memory it is an array.
+    CoopVec {
+        scalar: Scalar,
+        len: u32,
+    },
     /// `stride` is the distance between elements in bytes, in types that describe memory. It is 0 in types of values.
     Array {
         elem: TypeId,
@@ -648,7 +654,10 @@ impl Type {
     }
     pub fn scalar(self) -> Option<Scalar> {
         match self {
-            Type::Scalar(s) | Type::Vector(s, _) | Type::Matrix { scalar: s, .. } => Some(s),
+            Type::Scalar(s)
+            | Type::Vector(s, _)
+            | Type::Matrix { scalar: s, .. }
+            | Type::CoopVec { scalar: s, .. } => Some(s),
             _ => None,
         }
     }
@@ -920,6 +929,10 @@ pub struct Types(Set<Type>);
 
 impl Types {
     pub fn add(&mut self, t: Type) -> TypeId {
+        // Layout describes such a vector as an array and cannot add the type of its elements.
+        if let Type::CoopVec { scalar, .. } = t {
+            self.0.intern(Type::Scalar(scalar));
+        }
         TypeId(self.0.intern(t) as u32)
     }
     pub fn get(&self, id: TypeId) -> Type {
@@ -984,6 +997,7 @@ impl Types {
                 cols,
                 major,
             },
+            Type::CoopVec { len, .. } => Type::CoopVec { scalar: s, len },
             _ => Type::Scalar(s),
         };
         self.add(t)
