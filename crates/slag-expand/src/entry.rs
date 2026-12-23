@@ -300,9 +300,11 @@ impl Expansion {
             self.check_global(w, ty, data.span);
             (w.pushed_buffer(sym)?.unwrap_or(ty), ty)
         };
+        let ast = w.ast_of(sym);
+        let coherent = is_coherent(&ast, data.decl);
+        self.check_coherent(w, coherent, ty)?;
         let id = self.ty(w, ty)?;
         let note = self.note_of(w, sym, inner)?;
-        let ast = w.ast_of(sym);
         let (kind, space) = if w.has(sym, flag::SHARED) {
             (GlobalKind::Shared, Space::Shared)
         } else if w.is_specialized(sym) {
@@ -323,7 +325,7 @@ impl Expansion {
         let is_special = matches!(kind, GlobalKind::Specialization(_));
         let global = Global {
             format: format_of(w, &ast, data.decl),
-            coherent: is_coherent(&ast, data.decl),
+            coherent,
             name: data.name,
             ty: id,
             kind,
@@ -427,6 +429,8 @@ impl Expansion {
         let mut types = List::new();
         for p in &sig.params {
             self.at = p.span;
+            let coherent = p.decl.is_some_and(|d| is_coherent(&ast, d));
+            self.check_coherent(w, coherent, p.ty)?;
             types.push(self.ty(w, p.ty)?);
         }
         // Whether a struct carries semantics can only be seen when its fields are known.

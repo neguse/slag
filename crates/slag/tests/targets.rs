@@ -212,9 +212,21 @@ fn what_the_next_compiler_would_refuse() {
 [shader(\"fragment\")] float4 run() : SV_Target { uint w, h; f.GetDimensions(w, h); return w; }";
     let one_binding = "uniform Texture2D<float4>.Handle t; uniform SamplerState.Handle s;
 [shader(\"fragment\")] float4 run(float2 at : AT) : SV_Target { return t.Sample(s, at); }";
+    // The handle is coherent and not what it finds.
+    let handle =
+        "struct S { globallycoherent RWStructuredBuffer<uint>.Handle h[2]; }; ParameterBlock<S> s;
+[shader(\"fragment\")] float4 run() : SV_Target { (*s.h[1])[0] = 1; return 1; }";
+    let block = "struct S { RWTexture2D<float>.Handle h; }; globallycoherent ParameterBlock<S> s;
+[shader(\"fragment\")] float4 run() : SV_Target { (*s.h)[uint2(0)] = 1; return 1; }";
     let texel = "Sampler2DShadow t; [shader(\"fragment\")] float4 run() : SV_Target { return t.Load(int3(0)); }";
     for (source, lang, what) in [
         (texel, Lang::Glsl, "without a comparison in glsl"),
+        (
+            handle,
+            Lang::Spirv,
+            "coherent resources that a handle names",
+        ),
+        (block, Lang::Hlsl, "coherent resources that a handle names"),
         (size, Lang::Hlsl, "the size of a feedback texture"),
         (one_binding, Lang::Wgsl, "at one binding in wgsl"),
     ] {

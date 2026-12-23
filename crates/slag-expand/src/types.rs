@@ -27,6 +27,18 @@ impl Expansion {
     pub(crate) fn unsupported(&mut self, w: &mut World, what: impl core::fmt::Display) {
         w.diags.push(Diag::unsupported(self.at, what));
     }
+    /// Reports a coherent resource that only a number names, because no target can say it of what the number finds.
+    pub(crate) fn check_coherent(&mut self, w: &mut World, coherent: bool, ty: TermId) -> Res<()> {
+        // Memory of Metal has the resource itself.
+        let is_metal = || self.program.target.has.only_target() == Cap::find("metal");
+        if coherent && !is_metal() && w.holds_handle(ty)? {
+            w.diags.push(
+                Diag::unsupported(self.at, "coherent resources that a handle names")
+                    .help("declare the resource itself as 'globallycoherent', without a handle"),
+            );
+        }
+        Ok(())
+    }
     /// Reports that generic code has made too large a type here, as a function does that calls itself for a larger type.
     pub(crate) fn check_height(&mut self, w: &mut World) {
         if w.terms.take_too_high() {
@@ -584,11 +596,13 @@ impl Expansion {
             let name = w.syms[f].name;
             self.at = w.syms[f].span;
             let note = self.note_of(w, f, ty)?;
+            let coherent = crate::entry::is_coherent_member(w, f);
+            self.check_coherent(w, coherent, ty)?;
             let ty = self.ty(w, ty)?;
             out.push(Field {
                 io: crate::entry::io_of(w, f),
                 format: crate::entry::format_of_member(w, f),
-                coherent: crate::entry::is_coherent_member(w, f),
+                coherent,
                 note,
                 ..Field::new(name, ty)
             });

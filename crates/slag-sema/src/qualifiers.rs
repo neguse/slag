@@ -1,8 +1,8 @@
 //! Words before a declaration that describe memory which threads share, such as `globallycoherent`.
 
 use crate::world::*;
-use slag_base::{Diag, text};
-use slag_ir::{Sym, TermId};
+use slag_base::{Diag, List, Set, text};
+use slag_ir::{Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Modifier, Word};
 
 /// The word of a modifier that says something about memory.
@@ -130,6 +130,33 @@ impl World {
                 }
             }
         }
+    }
+    /// Whether a number that names a resource is somewhere in a type, or in the block that the type is.
+    pub fn holds_handle(&mut self, t: TermId) -> Res<bool> {
+        let mut blocks = List::from([t]);
+        let mut seen = Set::new();
+        while let Some(t) = blocks.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            let found = self.search_type(t, |w, t| {
+                let Term::Ref { sym, args } = w.terms.get(t) else {
+                    return Ok(None);
+                };
+                let Some(&magic) = w.magic.get(&sym) else {
+                    return Ok(None);
+                };
+                let word = w.name(magic).split(' ').next().unwrap_or("");
+                if matches!(word, "cbuffer" | "tbuffer" | "block") {
+                    blocks.extend(w.terms.list(args).first().copied());
+                }
+                Ok((word == "descriptor").then_some(()))
+            })?;
+            if found.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     /// Reports what a variable outside of functions, or one that is `static`, cannot be.
     pub(crate) fn check_memory_of_global(&mut self, s: Sym) {
