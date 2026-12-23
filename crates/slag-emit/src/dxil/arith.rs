@@ -77,6 +77,13 @@ impl Emitter<'_> {
         self.bin(op, a, b)
     }
     fn negate(&mut self, s: Scalar, a: Value) -> Value {
+        // A subtraction of the smallest numbers may give zero on the hardware, and constants can be exact.
+        if let Value::Const(c) = a
+            && let super::ir::Const::Float(t, bits) = *self.out.constant(c)
+        {
+            let sign = 1 << (s.bits() - 1);
+            return self.out.add_const(super::ir::Const::Float(t, bits ^ sign));
+        }
         // Only minus zero gives the right sign for zero.
         let zero = if s.is_float() {
             self.real(s, -0.0)

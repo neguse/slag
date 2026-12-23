@@ -12,6 +12,7 @@ pub fn tidy(f: &mut Function, m: &mut Module) {
     join_phis(f);
     fill_undefined(f, m);
     settle_divisions(f, m);
+    forward_stores(f);
     drop_unused(f, m);
     join_blocks(f);
     drop_functions(f, m);
@@ -56,6 +57,50 @@ fn settle_divisions(f: &mut Function, m: &mut Module) {
                 _ => continue,
             };
             same.insert(Value::Inst(i), to);
+        }
+    }
+    replace(f, &same);
+}
+
+/// Replaces what is read from a variable that gets its only value before everything else happens.
+///
+/// These are the `static` variables of a program, which are often constants.
+fn forward_stores(f: &mut Function) {
+    let entry = BlockId(0);
+    // The only store, and whether nothing reads the variable before.
+    let mut stores: Map<InstId, Option<Value>> = Map::new();
+    for (b, block) in f.blocks.iter() {
+        for &i in block {
+            let args = f.args(i);
+            match f.insts[i].op {
+                Op::Store => {
+                    let Some(v) = variable(f, args[0]) else {
+                        continue;
+                    };
+                    let is_whole = args[0] == Value::Inst(v);
+                    let is_first = b == entry && is_whole && !stores.contains_key(&v);
+                    stores.insert(v, is_first.then_some(args[1]));
+                }
+                Op::Load if b == entry => {
+                    if let Some(v) = variable(f, args[0])
+                        && !stores.contains_key(&v)
+                    {
+                        stores.insert(v, None);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut same: Map<Value, Value> = Map::new();
+    for (_, block) in f.blocks.iter() {
+        for &i in block {
+            if f.insts[i].op == Op::Load
+                && let Value::Inst(v) = f.args(i)[0]
+                && let Some(&Some(to)) = stores.get(&v)
+            {
+                same.insert(Value::Inst(i), to);
+            }
         }
     }
     replace(f, &same);
