@@ -308,8 +308,7 @@ impl Emitter<'_> {
         let shape = self.shape_of_stage();
         match self.stage() {
             Stage::Geometry => {
-                let numbers = |e: &Element| e.rows * e.cols as u32;
-                let numbers: u32 = self.outputs.elements.iter().map(numbers).sum();
+                let numbers = self.outputs.numbers();
                 let all = numbers.saturating_mul(s.vertices);
                 if shape.takes == 0 {
                     found.push((
@@ -427,7 +426,7 @@ impl Emitter<'_> {
             let mut elements = self.patch.elements.iter();
             let has = elements
                 .find(|e| e.kind == kind)
-                .map_or(0, |e| e.rows * e.cols as u32);
+                .map_or(0, Element::numbers);
             if has != rows && (is_hull || has != 0) {
                 found.push((
                     text!("a {stage} shader has {has} numbers for `{name}`, and its domain needs {rows}"),

@@ -126,6 +126,13 @@ pub struct Element {
     pub stream: u8,
 }
 
+impl Element {
+    /// How many numbers it has. An array in the source can be longer than any register file, which is reported later.
+    pub fn numbers(&self) -> u32 {
+        self.rows.saturating_mul(self.cols as u32)
+    }
+}
+
 /// The streams that a geometry shader can have.
 pub const STREAMS: usize = 4;
 
@@ -275,6 +282,11 @@ impl Distances {
 }
 
 impl Signature {
+    /// The numbers of all elements together.
+    pub fn numbers(&self) -> u32 {
+        let numbers = self.elements.iter().map(Element::numbers);
+        numbers.fold(0, u32::saturating_add)
+    }
     pub fn has(&self, meanings: &[u8]) -> bool {
         self.elements.iter().any(|e| meanings.contains(&e.kind))
     }

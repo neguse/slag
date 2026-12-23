@@ -314,6 +314,8 @@ fn what_direct3d_does_not_allow_is_reported() {
     assert_eq!(refused(endless, Stage::Compute), limit(4));
     let ordered = "RasterizerOrderedStructuredBuffer<uint> b;\n[numthreads(1, 1, 1)] void main() { b[0] = 1; }";
     assert_eq!(refused(ordered, Stage::Compute), limit(1));
+    let returns = "[numthreads(1, 1, 1)] float4 main() { return 1; }";
+    assert_eq!(refused(returns, Stage::Compute), limit(1));
     let few = "float edges[3] : SV_TessFactor; float inside[2] : SV_InsideTessFactor;";
     assert_eq!(refused(&hull(few, 4), Stage::Hull), limit(6));
     assert_eq!(refused(&hull(FACTORS, 33), Stage::Hull), limit(6));
@@ -368,6 +370,42 @@ void main(uint i : SV_GroupIndex)
     let start = |body: &str| refused(&start(body), Stage::Amplification);
     assert_eq!(start(&sometimes), limit(5));
     assert_eq!(start("t.a[0] = 1;"), limit(3));
+}
+
+#[test]
+fn absurd_sizes_are_reported() {
+    let refused = |source: &str, stage| {
+        let answer = compile(source, stage, None);
+        assert!(answer.outputs.iter().all(|o| o.code.is_empty()));
+        assert!(!common::codes(&answer).is_empty(), "{source}");
+    };
+    for n in [1u64 << 20, 1 << 28, 1 << 30, (1 << 31) - 1] {
+        let geometry = format!(
+            "struct V {{ float4 a[{n}] : A; float4 p : SV_Position; }};
+[maxvertexcount(3)]
+void main(point V v[1], inout PointStream<V> s) {{ s.Append(v[0]); }}"
+        );
+        refused(&geometry, Stage::Geometry);
+        let mesh = format!(
+            "struct V {{ float4 a[{n}] : A; float4 p : SV_Position; }};
+[outputtopology(\"triangle\")] [numthreads(1, 1, 1)]
+void main(uint i : SV_GroupIndex, out vertices V v[3], out indices uint3 n[1])
+{{ SetMeshOutputCounts(3, 1); v[i].p = 1; v[0].a[i] = 1; v[0].a[7][i] = 1; n[0] = 0; }}"
+        );
+        refused(&mesh, Stage::Mesh);
+        let payload = format!(
+            "struct T {{ double d; uint a[{n}]; float4 b[{n}]; }}; groupshared T t;
+[numthreads(1, 1, 1)]
+void main(uint i : SV_GroupIndex) {{ t.a[i] = 1; DispatchMesh(1, 1, 1, t); }}"
+        );
+        refused(&payload, Stage::Amplification);
+    }
+    for factors in [
+        "float edges[1073741824] : SV_TessFactor;",
+        "float a[2147483647] : A;",
+    ] {
+        refused(&hull(factors, 4), Stage::Hull);
+    }
 }
 
 #[test]

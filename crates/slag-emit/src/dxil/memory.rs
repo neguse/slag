@@ -396,7 +396,7 @@ impl Emitter<'_> {
             }
             Place::Given(g) => {
                 for f in &fields[..i.data as usize] {
-                    g.first += self.leaf_count(f.ty) as u32;
+                    g.first = g.first.wrapping_add(self.leaf_count(f.ty) as u32);
                 }
             }
             Place::Packed(p) => *p = p.field(self.int(i.data)),
@@ -659,7 +659,7 @@ impl Emitter<'_> {
                 }
                 Place::Given(g) => {
                     let mut g = *g;
-                    g.first += c;
+                    g.first = g.first.wrapping_add(c);
                     self.give_part(g, &[v]);
                 }
                 Place::Packed(p) => {

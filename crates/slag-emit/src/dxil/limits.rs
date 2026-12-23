@@ -132,6 +132,15 @@ impl Emitter<'_> {
         self.check_primitives();
         if self.has_groups() {
             self.check_threads();
+            if !self.sent.is_empty() {
+                self.exceeds(
+                    text!(
+                        "the function of a {} shader returns a value, which goes nowhere in Direct3D",
+                        self.stage().name()
+                    ),
+                    "let it return `void`, and write the value to a buffer",
+                );
+            }
         }
         let used = used_variables(&self.build.f, &self.out);
         let shared = self.shared_bytes(used.iter().map(|&v| &self.out.vars[v]));

@@ -158,8 +158,8 @@ impl Emitter<'_> {
         }
         // Only the register can be chosen while the code runs, so all elements have to look the same there.
         let spots = &self.mesh.takers[p.taker as usize].spots;
-        let first = p.first as usize;
-        let own = spots.get(first..first + (size * len) as usize);
+        let own = spots.get(p.first as usize..).unwrap_or(&[]);
+        let own = own.get(..(size as usize).saturating_mul(len as usize));
         let own = own.unwrap_or(&[]);
         let rows = match (own.first(), own.get(size as usize)) {
             (Some(a), Some(b)) => b.row.wrapping_sub(a.row),
@@ -167,7 +167,8 @@ impl Emitter<'_> {
         };
         let fits = own.iter().enumerate().all(|(k, s)| {
             let (n, like) = (k as u32 / size, &own[k % size as usize]);
-            (s.id, s.col) == (like.id, like.col) && s.row == like.row.wrapping_add(n * rows)
+            (s.id, s.col) == (like.id, like.col)
+                && s.row == like.row.wrapping_add(n.wrapping_mul(rows))
         });
         if own.is_empty() || !fits {
             self.unsupported(
@@ -427,10 +428,10 @@ impl Emitter<'_> {
                 let mut most = 1;
                 for &f in fields {
                     let (own, align) = self.size_of(f);
-                    size = size.next_multiple_of(align).saturating_add(own);
+                    size = up_to(size, align).saturating_add(own);
                     most = most.max(align);
                 }
-                (size.next_multiple_of(most), most)
+                (up_to(size, most), most)
             }
             Ty::Half => (2, 2),
             Ty::Double => (8, 8),
@@ -604,12 +605,12 @@ impl Emitter<'_> {
             }
         }
         // The hardware reserves them in groups of 32.
-        let numbers = |s: &[Element], n: u32| {
-            let one: u32 = s.iter().map(|e| e.rows * e.cols as u32).sum();
-            one.saturating_mul(n.next_multiple_of(32)).saturating_mul(4)
+        let bytes = |one: u32, n: u32| {
+            let n = n.min(PARTS).next_multiple_of(32);
+            one.saturating_mul(n).saturating_mul(4)
         };
-        let given = numbers(&self.outputs.elements, s.vertices.min(PARTS));
-        let given = given + numbers(&self.patch.elements, s.primitives.min(PARTS));
+        let given = bytes(self.outputs.numbers(), s.vertices);
+        let given = given.saturating_add(bytes(self.patch.numbers(), s.primitives));
         let help = "give fewer vertices or primitives, or fewer values with each";
         if given > GIVEN {
             self.exceeds(
@@ -639,6 +640,11 @@ impl Packed {
         p.path.push(step);
         p
     }
+}
+
+/// The next multiple of the alignment. A size that no memory has stays as it is.
+fn up_to(size: u32, align: u32) -> u32 {
+    size.checked_next_multiple_of(align).unwrap_or(size)
 }
 
 /// The blocks to which code comes without passing a certain one.

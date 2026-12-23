@@ -100,11 +100,18 @@ fn is_nan(bits: u64) -> bool {
     }
 }
 
+/// Whether the bits are those that memory of the interpreter has before the first write.
+///
+/// A program that stores a value which nobody has set leaves open what the buffer gets.
+fn is_unset(bits: u64) -> bool {
+    matches!(bits, 0xcdcd | 0xcdcd_cdcd | 0xcdcd_cdcd_cdcd_cdcd)
+}
+
 /// The first few places that have different values.
 fn differences(wanted: &Written, got: &Written) -> String {
     let wrong = wanted.iter().filter(|(k, w)| {
         let v = got.get(k);
-        v != Some(w) && !(is_nan(**w) && v.is_some_and(|&v| is_nan(v)))
+        v != Some(w) && !is_unset(**w) && !(is_nan(**w) && v.is_some_and(|&v| is_nan(v)))
     });
     let lines = wrong.take(8).map(|(k, w)| {
         let v = got.get(k);
