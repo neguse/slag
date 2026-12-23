@@ -327,7 +327,7 @@ impl<'a> Emitter<'a> {
         (e.objects, e.globals, e.tables) = shared;
         (e.bound, e.told) = (self.bound, self.told);
         (e.native_16, e.reported) = (self.native_16, self.reported);
-        e.rays.described = self.rays.described;
+        e.rays.structs = self.rays.structs;
         e
     }
     /// Goes on with the function of a hull shader that runs once for the patch.

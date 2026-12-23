@@ -1,15 +1,15 @@
 target datalayout = "e-m:e-p:32:32-i1:32-i8:32-i16:32-i32:32-i64:64-f16:32-f32:32-f64:64-n8:16:32:64"
 target triple = "dxil-ms-dx"
 
-%struct.Task = type { [4 x i32], float }
+%struct.Task_0 = type { [4 x i32], float }
 
-@task = addrspace(3) global %struct.Task undef, align 4
+@task = addrspace(3) global %struct.Task_0 undef, align 4
 
 ; Function Attrs: nounwind readnone
 declare i32 @dx.op.threadId.i32(i32, i32) #0
 
 ; Function Attrs: nounwind
-declare void @dx.op.dispatchMesh.struct.Task(i32, i32, i32, i32, %struct.Task addrspace(3)*) #1
+declare void @dx.op.dispatchMesh.struct.Task_0(i32, i32, i32, i32, %struct.Task_0 addrspace(3)*) #1
 
 define void @start() {
   %1 = call i32 @dx.op.threadId.i32(i32 93, i32 0)  ; ThreadId(component)
@@ -21,14 +21,14 @@ define void @start() {
   br i1 %4, label %7, label %5
 
 ; <label>:5                                       ; preds = %2
-  %6 = getelementptr %struct.Task, %struct.Task addrspace(3)* @task, i32 0, i32 1
+  %6 = getelementptr %struct.Task_0, %struct.Task_0 addrspace(3)* @task, i32 0, i32 1
   store float 1.000000e+00, float addrspace(3)* %6, align 4
-  call void @dx.op.dispatchMesh.struct.Task(i32 173, i32 4, i32 1, i32 1, %struct.Task addrspace(3)* @task)  ; DispatchMesh(threadGroupCountX,threadGroupCountY,threadGroupCountZ,payload)
+  call void @dx.op.dispatchMesh.struct.Task_0(i32 173, i32 4, i32 1, i32 1, %struct.Task_0 addrspace(3)* @task)  ; DispatchMesh(threadGroupCountX,threadGroupCountY,threadGroupCountZ,payload)
   ret void
 
 ; <label>:7                                       ; preds = %2
   %8 = add i32 %1, %3
-  %9 = getelementptr %struct.Task, %struct.Task addrspace(3)* @task, i32 0, i32 0, i32 %3
+  %9 = getelementptr %struct.Task_0, %struct.Task_0 addrspace(3)* @task, i32 0, i32 0, i32 %3
   store i32 %8, i32 addrspace(3)* %9, align 4
   %10 = add i32 %3, 1
   br label %2
@@ -56,7 +56,7 @@ target datalayout = "e-m:e-p:32:32-i1:32-i8:32-i16:32-i32:32-i64:64-f16:32-f32:3
 target triple = "dxil-ms-dx"
 
 %globalParams = type { [16 x i32] }
-%struct.Task = type { [4 x i32], float }
+%struct.Task_0 = type { [4 x i32], float }
 %dx.types.Handle = type { i8* }
 %dx.types.CBufRet.f32 = type { float, float, float, float }
 
@@ -67,7 +67,7 @@ declare i32 @dx.op.flattenedThreadIdInGroup.i32(i32) #0
 declare i32 @dx.op.groupId.i32(i32, i32) #0
 
 ; Function Attrs: nounwind readonly
-declare %struct.Task* @dx.op.getMeshPayload.struct.Task(i32) #1
+declare %struct.Task_0* @dx.op.getMeshPayload.struct.Task_0(i32) #1
 
 ; Function Attrs: nounwind
 declare void @dx.op.setMeshOutputCounts(i32, i32, i32) #2
@@ -97,7 +97,7 @@ define void @triangles() {
   %1 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 0, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
   %2 = call i32 @dx.op.flattenedThreadIdInGroup.i32(i32 96)  ; FlattenedThreadIdInGroup()
   %3 = call i32 @dx.op.groupId.i32(i32 94, i32 0)  ; GroupId(component)
-  %4 = call %struct.Task* @dx.op.getMeshPayload.struct.Task(i32 170)  ; GetMeshPayload()
+  %4 = call %struct.Task_0* @dx.op.getMeshPayload.struct.Task_0(i32 170)  ; GetMeshPayload()
   call void @dx.op.setMeshOutputCounts(i32 168, i32 12, i32 4)  ; SetMeshOutputCounts(numVertices,numPrimitives)
   br label %5
 
@@ -111,7 +111,7 @@ define void @triangles() {
   %10 = add i32 1, %9
   %11 = add i32 2, %9
   call void @dx.op.emitIndices(i32 169, i32 %2, i32 %9, i32 %10, i32 %11)  ; EmitIndices(PrimitiveIndex,VertexIndex0,VertexIndex1,VertexIndex2)
-  %12 = getelementptr %struct.Task, %struct.Task* %4, i32 0, i32 0, i32 %2
+  %12 = getelementptr %struct.Task_0, %struct.Task_0* %4, i32 0, i32 0, i32 %2
   %13 = load i32, i32* %12, align 4
   %14 = icmp eq i32 %13, 0
   %15 = uitofp i32 %3 to float
@@ -145,7 +145,7 @@ define void @triangles() {
   %37 = extractvalue %dx.types.CBufRet.f32 %33, 3
   %38 = uitofp i32 %2 to float
   %39 = uitofp i32 %6 to float
-  %40 = getelementptr %struct.Task, %struct.Task* %4, i32 0, i32 1
+  %40 = getelementptr %struct.Task_0, %struct.Task_0* %4, i32 0, i32 1
   %41 = load float, float* %40, align 4
   %42 = fmul fast float %19, %38
   %43 = call float @dx.op.tertiary.f32(i32 46, float %20, float %39, float %42)  ; FMad(a,b,c)
@@ -163,7 +163,7 @@ define void @triangles() {
   %55 = call float @dx.op.tertiary.f32(i32 46, float %35, float %39, float %54)  ; FMad(a,b,c)
   %56 = call float @dx.op.tertiary.f32(i32 46, float %36, float %41, float %55)  ; FMad(a,b,c)
   %57 = call float @dx.op.tertiary.f32(i32 46, float %37, float 1.000000e+00, float %56)  ; FMad(a,b,c)
-  %58 = getelementptr %struct.Task, %struct.Task* %4, i32 0, i32 0, i32 %2
+  %58 = getelementptr %struct.Task_0, %struct.Task_0* %4, i32 0, i32 0, i32 %2
   %59 = load i32, i32* %58, align 4
   %60 = uitofp i32 %59 to float
   %61 = mul i32 %2, 3

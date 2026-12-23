@@ -109,7 +109,7 @@ fn fits(m: &Module, f: &Function, op: Op, ty: TyId, inner: Option<TyId>, args: &
             let mut at = to(p);
             for &step in &args[2..] {
                 at = match at.map(|t| m.ty(t)) {
-                    Some(Ty::Array(_, t)) => Some(*t),
+                    Some(Ty::Array(_, t) | Ty::Vector(_, t)) => Some(*t),
                     Some(Ty::Struct { fields, .. }) => {
                         let field = m.as_int(step).and_then(|n| fields.get(n as usize));
                         field.copied()

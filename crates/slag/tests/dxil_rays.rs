@@ -66,20 +66,20 @@ fn what_a_ray_carries_is_a_struct_in_memory() {
     let code = accepted(&source, Stage::ClosestHit, 0);
     has(
         &code,
-        "%struct.Step = type { [3 x float], i32, half, [6 x float] }",
+        "%struct.Step_0 = type { <3 x float>, i32, half, [6 x float] }",
     );
-    has(&code, "%struct.Pay = type { %struct.Step, [3 x i32] }");
+    has(&code, "%struct.Pay_0 = type { %struct.Step_0, [3 x i32] }");
     has(
         &code,
-        "define void @run(%struct.Pay* %0, %struct.Around* %1)",
+        "define void @run(%struct.Pay_0* %0, %struct.Around_0* %1)",
     );
     // The number in the second row and the third column is the last one of its column.
     has(
         &code,
-        "getelementptr %struct.Pay, %struct.Pay* %0, i32 0, i32 0, i32 3, i32 5",
+        "getelementptr %struct.Pay_0, %struct.Pay_0* %0, i32 0, i32 0, i32 3, i32 5",
     );
     // The payload goes on as it is, so a shader that runs next sees what this one has written.
-    has(&code, "float 1.000000e+00, %struct.Pay* %0)  ; TraceRay");
+    has(&code, "float 1.000000e+00, %struct.Pay_0* %0)  ; TraceRay");
     // The kind of the shader, the bytes of the payload and those of the attributes.
     has(&code, "!{i32 8, i32 10, i32 6, i32 56, i32 7, i32 12}");
     has(&code, "!{!\"lib\", i32 6, i32 3}");
@@ -100,12 +100,12 @@ static Pay whole;
 }}"
     );
     let code = accepted(&source, Stage::RayGeneration, 0);
-    let variables = code.lines().filter(|l| l.contains("alloca %struct.Pay"));
+    let variables = code.lines().filter(|l| l.contains("alloca %struct.Pay_0"));
     assert_eq!(variables.count(), 1, "{code}");
-    has(&code, "@dx.op.traceRay.struct.Step(");
+    has(&code, "@dx.op.traceRay.struct.Step_0(");
     has(
         &code,
-        "@dx.op.callShader.struct.Pay(i32 159, i32 3, %struct.Pay* ",
+        "@dx.op.callShader.struct.Pay_0(i32 159, i32 3, %struct.Pay_0* ",
     );
 }
 
@@ -148,13 +148,32 @@ const DESCRIBED: &str = "
 fn a_payload_says_who_uses_its_fields() {
     let code = accepted(DESCRIBED, Stage::Miss, 7);
     has(&code, "!dx.dxrPayloadAnnotations = !{");
-    has(&code, "%struct.Pay undef, !");
+    has(&code, "%struct.Pay_0 undef, !");
     // Four bits for the caller, the closest hit, the miss and any hit. The first one means reading, the second one writing.
     for bits in [0x221, 0x3003, 0x102] {
         has(&code, &format!("= !{{i32 0, i32 {bits}}}"));
     }
     let code = accepted(DESCRIBED, Stage::Miss, 6);
     assert!(!code.contains("dxrPayloadAnnotations"), "{code}");
+
+    // Two payloads that differ only in their users are two types.
+    let twins = "
+[raypayload] struct Up { float x : read(caller) : write(miss); };
+namespace down { [raypayload] struct Up { float x : read(miss) : write(caller); }; }
+RaytracingAccelerationStructure scene;
+[shader(\"miss\")] void run(inout Up up)
+{
+    RayDesc ray = { float3(0), 0, float3(1), 1 };
+    down::Up other = { 1 };
+    TraceRay(scene, 0, 255, 0, 1, 0, ray, other);
+    up.x = 1;
+}";
+    let code = accepted(twins, Stage::Miss, 7);
+    has(&code, "define void @run(%struct.Up_");
+    for (name, bits) in [("Up_0", 0x201), ("Up_1", 0x102)] {
+        has(&code, &format!("%struct.{name} undef, !"));
+        has(&code, &format!("= !{{i32 0, i32 {bits}}}"));
+    }
 
     // HLSL refuses this for a field that is a payload itself.
     let answer = compile(Lang::Hlsl, DESCRIBED, Stage::Miss, (6, 7));

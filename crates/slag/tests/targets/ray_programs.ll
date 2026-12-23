@@ -3,9 +3,9 @@ target triple = "dxil-ms-dx"
 
 %struct.RaytracingAccelerationStructure = type { i32 }
 %"class.RWStructuredBuffer<vector<float, 4> >" = type { <4 x float> }
-%struct.Color = type { [4 x float] }
+%struct.Color_0 = type { <4 x float> }
 %dx.types.Handle = type { i8* }
-%struct.Lamp = type { [3 x float], float }
+%struct.Lamp_0 = type { <3 x float>, float }
 
 @scene = external constant %struct.RaytracingAccelerationStructure, align 4
 @image = external constant %"class.RWStructuredBuffer<vector<float, 4> >", align 4
@@ -17,10 +17,10 @@ declare i32 @dx.op.dispatchRaysIndex.i32(i32, i8) #0
 declare %dx.types.Handle @dx.op.createHandleForLib.struct.RaytracingAccelerationStructure(i32, %struct.RaytracingAccelerationStructure) #1
 
 ; Function Attrs: nounwind
-declare void @dx.op.traceRay.struct.Color(i32, %dx.types.Handle, i32, i32, i32, i32, i32, float, float, float, float, float, float, float, float, %struct.Color*) #2
+declare void @dx.op.traceRay.struct.Color_0(i32, %dx.types.Handle, i32, i32, i32, i32, i32, float, float, float, float, float, float, float, float, %struct.Color_0*) #2
 
 ; Function Attrs: nounwind
-declare void @dx.op.callShader.struct.Lamp(i32, i32, %struct.Lamp*) #2
+declare void @dx.op.callShader.struct.Lamp_0(i32, i32, %struct.Lamp_0*) #2
 
 ; Function Attrs: nounwind readonly
 declare %dx.types.Handle @"dx.op.createHandleForLib.class.RWStructuredBuffer<vector<float, 4> >"(i32, %"class.RWStructuredBuffer<vector<float, 4> >") #1
@@ -29,35 +29,35 @@ declare %dx.types.Handle @"dx.op.createHandleForLib.class.RWStructuredBuffer<vec
 declare void @dx.op.rawBufferStore.f32(i32, %dx.types.Handle, i32, i32, float, float, float, float, i8, i32) #2
 
 define void @start() {
-  %1 = alloca %struct.Color, align 4
+  %1 = alloca %struct.Color_0, align 4
   %2 = load %struct.RaytracingAccelerationStructure, %struct.RaytracingAccelerationStructure* @scene, align 4
   %3 = call %dx.types.Handle @dx.op.createHandleForLib.struct.RaytracingAccelerationStructure(i32 160, %struct.RaytracingAccelerationStructure %2)  ; CreateHandleForLib(Resource)
-  %4 = alloca %struct.Lamp, align 4
+  %4 = alloca %struct.Lamp_0, align 4
   %5 = load %"class.RWStructuredBuffer<vector<float, 4> >", %"class.RWStructuredBuffer<vector<float, 4> >"* @image, align 4
   %6 = call %dx.types.Handle @"dx.op.createHandleForLib.class.RWStructuredBuffer<vector<float, 4> >"(i32 160, %"class.RWStructuredBuffer<vector<float, 4> >" %5)  ; CreateHandleForLib(Resource)
   %7 = call i32 @dx.op.dispatchRaysIndex.i32(i32 145, i8 0)  ; DispatchRaysIndex(col)
   %8 = uitofp i32 %7 to float
-  %9 = getelementptr %struct.Color, %struct.Color* %1, i32 0, i32 0, i32 0
+  %9 = getelementptr %struct.Color_0, %struct.Color_0* %1, i32 0, i32 0, i32 0
   store float 0.000000e+00, float* %9, align 4
-  %10 = getelementptr %struct.Color, %struct.Color* %1, i32 0, i32 0, i32 1
+  %10 = getelementptr %struct.Color_0, %struct.Color_0* %1, i32 0, i32 0, i32 1
   store float 0.000000e+00, float* %10, align 4
-  %11 = getelementptr %struct.Color, %struct.Color* %1, i32 0, i32 0, i32 2
+  %11 = getelementptr %struct.Color_0, %struct.Color_0* %1, i32 0, i32 0, i32 2
   store float 0.000000e+00, float* %11, align 4
-  %12 = getelementptr %struct.Color, %struct.Color* %1, i32 0, i32 0, i32 3
+  %12 = getelementptr %struct.Color_0, %struct.Color_0* %1, i32 0, i32 0, i32 3
   store float 0.000000e+00, float* %12, align 4
-  call void @dx.op.traceRay.struct.Color(i32 157, %dx.types.Handle %3, i32 1, i32 255, i32 0, i32 0, i32 0, float %8, float 0.000000e+00, float -1.000000e+00, float 0x3F847AE140000000, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00, float 1.000000e+02, %struct.Color* %1)  ; TraceRay(AccelerationStructure,RayFlags,InstanceInclusionMask,RayContributionToHitGroupIndex,MultiplierForGeometryContributionToShaderIndex,MissShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
+  call void @dx.op.traceRay.struct.Color_0(i32 157, %dx.types.Handle %3, i32 1, i32 255, i32 0, i32 0, i32 0, float %8, float 0.000000e+00, float -1.000000e+00, float 0x3F847AE140000000, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00, float 1.000000e+02, %struct.Color_0* %1)  ; TraceRay(AccelerationStructure,RayFlags,InstanceInclusionMask,RayContributionToHitGroupIndex,MultiplierForGeometryContributionToShaderIndex,MissShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
   %13 = load float, float* %9, align 4
   %14 = load float, float* %10, align 4
   %15 = load float, float* %11, align 4
-  %16 = getelementptr %struct.Lamp, %struct.Lamp* %4, i32 0, i32 0, i32 0
+  %16 = getelementptr %struct.Lamp_0, %struct.Lamp_0* %4, i32 0, i32 0, i32 0
   store float %13, float* %16, align 4
-  %17 = getelementptr %struct.Lamp, %struct.Lamp* %4, i32 0, i32 0, i32 1
+  %17 = getelementptr %struct.Lamp_0, %struct.Lamp_0* %4, i32 0, i32 0, i32 1
   store float %14, float* %17, align 4
-  %18 = getelementptr %struct.Lamp, %struct.Lamp* %4, i32 0, i32 0, i32 2
+  %18 = getelementptr %struct.Lamp_0, %struct.Lamp_0* %4, i32 0, i32 0, i32 2
   store float %15, float* %18, align 4
-  %19 = getelementptr %struct.Lamp, %struct.Lamp* %4, i32 0, i32 1
+  %19 = getelementptr %struct.Lamp_0, %struct.Lamp_0* %4, i32 0, i32 1
   store float 1.000000e+00, float* %19, align 4
-  call void @dx.op.callShader.struct.Lamp(i32 159, i32 2, %struct.Lamp* %4)  ; CallShader(ShaderIndex,Parameter)
+  call void @dx.op.callShader.struct.Lamp_0(i32 159, i32 2, %struct.Lamp_0* %4)  ; CallShader(ShaderIndex,Parameter)
   %20 = load float, float* %9, align 4
   %21 = load float, float* %10, align 4
   %22 = load float, float* %11, align 4

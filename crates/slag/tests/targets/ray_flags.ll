@@ -76,7 +76,7 @@ target triple = "dxil-ms-dx"
 
 %struct.RaytracingAccelerationStructure = type { i32 }
 %"class.RWStructuredBuffer<float>" = type { float }
-%struct.Payload = type { float }
+%struct.Payload_0 = type { float }
 %dx.types.Handle = type { i8* }
 
 @scene = external constant %struct.RaytracingAccelerationStructure, align 4
@@ -86,7 +86,7 @@ target triple = "dxil-ms-dx"
 declare %dx.types.Handle @dx.op.createHandleForLib.struct.RaytracingAccelerationStructure(i32, %struct.RaytracingAccelerationStructure) #0
 
 ; Function Attrs: nounwind
-declare void @dx.op.traceRay.struct.Payload(i32, %dx.types.Handle, i32, i32, i32, i32, i32, float, float, float, float, float, float, float, float, %struct.Payload*) #1
+declare void @dx.op.traceRay.struct.Payload_0(i32, %dx.types.Handle, i32, i32, i32, i32, i32, float, float, float, float, float, float, float, float, %struct.Payload_0*) #1
 
 ; Function Attrs: nounwind readonly
 declare %dx.types.Handle @"dx.op.createHandleForLib.class.RWStructuredBuffer<float>"(i32, %"class.RWStructuredBuffer<float>") #0
@@ -95,14 +95,14 @@ declare %dx.types.Handle @"dx.op.createHandleForLib.class.RWStructuredBuffer<flo
 declare void @dx.op.rawBufferStore.f32(i32, %dx.types.Handle, i32, i32, float, float, float, float, i8, i32) #1
 
 define void @start() {
-  %1 = alloca %struct.Payload, align 4
+  %1 = alloca %struct.Payload_0, align 4
   %2 = load %struct.RaytracingAccelerationStructure, %struct.RaytracingAccelerationStructure* @scene, align 4
   %3 = call %dx.types.Handle @dx.op.createHandleForLib.struct.RaytracingAccelerationStructure(i32 160, %struct.RaytracingAccelerationStructure %2)  ; CreateHandleForLib(Resource)
   %4 = load %"class.RWStructuredBuffer<float>", %"class.RWStructuredBuffer<float>"* @results, align 4
   %5 = call %dx.types.Handle @"dx.op.createHandleForLib.class.RWStructuredBuffer<float>"(i32 160, %"class.RWStructuredBuffer<float>" %4)  ; CreateHandleForLib(Resource)
-  %6 = getelementptr %struct.Payload, %struct.Payload* %1, i32 0, i32 0
+  %6 = getelementptr %struct.Payload_0, %struct.Payload_0* %1, i32 0, i32 0
   store float 0.000000e+00, float* %6, align 4
-  call void @dx.op.traceRay.struct.Payload(i32 157, %dx.types.Handle %3, i32 256, i32 255, i32 0, i32 0, i32 0, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00, float 1.000000e+02, %struct.Payload* %1)  ; TraceRay(AccelerationStructure,RayFlags,InstanceInclusionMask,RayContributionToHitGroupIndex,MultiplierForGeometryContributionToShaderIndex,MissShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
+  call void @dx.op.traceRay.struct.Payload_0(i32 157, %dx.types.Handle %3, i32 256, i32 255, i32 0, i32 0, i32 0, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00, float 1.000000e+02, %struct.Payload_0* %1)  ; TraceRay(AccelerationStructure,RayFlags,InstanceInclusionMask,RayContributionToHitGroupIndex,MultiplierForGeometryContributionToShaderIndex,MissShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
   %7 = load float, float* %6, align 4
   call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %5, i32 1, i32 0, float %7, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
   ret void

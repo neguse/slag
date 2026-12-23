@@ -305,6 +305,7 @@ impl<'a> Machine<'a> {
     fn numbers_of(&self, ty: TyId) -> usize {
         match self.m.ty(ty) {
             Ty::Array(n, t) => *n as usize * self.numbers_of(*t),
+            Ty::Vector(n, _) => *n as usize,
             Ty::Struct { fields, .. } => fields.iter().map(|&t| self.numbers_of(t)).sum(),
             _ => 1,
         }
@@ -461,6 +462,13 @@ impl<'a> Machine<'a> {
                 }
                 Ty::Array(_, elem) => {
                     at += n * self.numbers_of(*elem) as i64;
+                    *elem
+                }
+                Ty::Vector(len, _) if !(0..*len as i64).contains(&n) => {
+                    return Err(format!("{n} is outside of a vector of {len} numbers"));
+                }
+                Ty::Vector(_, elem) => {
+                    at += n;
                     *elem
                 }
                 Ty::Struct { fields, .. } => {

@@ -123,8 +123,8 @@ pub struct Rays {
     statics: Map<GlobalId, Option<Value>>,
     /// The bytes of the payload and of the attributes that the shader receives.
     pub received: [u32; 2],
-    /// The structs of payloads that say which shaders use their fields.
-    pub described: Map<TyId, StructId>,
+    /// The types of the structs that go to other shaders. Each has one of its own, because two with the same fields can have other users.
+    pub structs: Map<StructId, TyId>,
     /// The variables that get a hit before anybody asks for the one that they have at first.
     pub filled: Set<ValueId>,
 }
@@ -258,7 +258,11 @@ impl Emitter<'_> {
         const FIRST: [u32; 4] = [0, 12, 4, 8];
         const STRUCTS: u32 = 0;
         const ACCESS: u32 = 0;
-        if self.minor < 7 || self.rays.described.is_empty() {
+        let m = self.m;
+        let structs = core::mem::take(&mut self.rays.structs);
+        let described = structs.iter().filter(|(s, _)| m.structs[**s].names_users());
+        let mut described = described.peekable();
+        if self.minor < 7 || described.peek().is_none() {
             return;
         }
         let bits = |set: Option<u8>| {
@@ -266,9 +270,8 @@ impl Emitter<'_> {
             let used = (0..FIRST.len()).filter(|k| set >> k & 1 != 0);
             used.fold(0u32, |n, k| n | 1 << FIRST[k])
         };
-        let m = self.m;
         let mut all = list![Some(self.out.md_int(32, STRUCTS))];
-        for (ty, s) in core::mem::take(&mut self.rays.described).iter() {
+        for (s, ty) in described {
             let mut fields = List::new();
             for f in m.structs[*s].fields.iter() {
                 // The fields of a payload inside of a payload speak for themselves.

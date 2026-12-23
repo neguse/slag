@@ -238,18 +238,24 @@ impl Emitter<'_> {
         let m = self.m;
         let (scalar, len) = match m.ty(t) {
             Type::Struct(id) => {
+                if let Some(&ty) = self.rays.structs.get(&id) {
+                    return ty;
+                }
                 let s = &m.structs[id];
                 let fields = s.fields.iter().map(|f| self.packed_type(f.ty)).collect();
                 let name = text!("struct.{}", self.name_of(s.name));
-                let ty = self.free_struct(name, fields);
-                if s.names_users() {
-                    self.rays.described.insert(ty, id);
-                }
+                let ty = self.free_struct(&name, fields);
+                self.rays.structs.insert(id, ty);
                 return ty;
             }
             Type::Array { elem, len, .. } => {
                 let elem = self.packed_type(elem);
                 return self.out.add_type(Ty::Array(len as u64, elem));
+            }
+            Type::Vector(s, n) => {
+                let one = self.t.scalar(super::build::stored(s));
+                self.note_16(one);
+                return self.out.add_type(Ty::Vector(n as u32, one));
             }
             Type::Scalar(s) => (Some(s), None),
             ty => (ty.scalar(), Some(self.leaf_count(t))),
@@ -265,21 +271,15 @@ impl Emitter<'_> {
             None => one,
         }
     }
-    /// A struct with a name that no other one has.
-    fn free_struct(&mut self, name: Text, fields: List<TyId>) -> TyId {
-        let mut whole = name.clone();
-        let mut n = 0;
+    /// A struct with a name that no other one has. The number is there in any case, as in what DXC makes of the text.
+    fn free_struct(&mut self, name: &str, fields: List<TyId>) -> TyId {
         let is_taken = |whole: &Text| {
             let mut all = self.out.types.iter();
-            all.any(|t| {
-                matches!(t, Ty::Struct { name, fields: f, .. } if name == whole && *f != fields)
-            })
+            all.any(|t| matches!(t, Ty::Struct { name, .. } if name == whole))
         };
-        while is_taken(&whole) {
-            n += 1;
-            whole = text!("{name}.{n}");
-        }
-        self.known_struct(&whole, fields)
+        let mut all = (0..).map(|n: u32| text!("{name}_{n}"));
+        let free = all.find(|whole| !is_taken(whole)).unwrap_or_default();
+        self.known_struct(&free, fields)
     }
     /// The memory from which mesh shaders get their payload, if the variable has it.
     pub fn sent_payload(&mut self, id: GlobalId) -> Option<Packed> {
@@ -438,6 +438,11 @@ impl Emitter<'_> {
             Ty::Array(n, t) => {
                 let (size, align) = self.size_of(*t);
                 (size.saturating_mul(*n as u32), align)
+            }
+            // DXC starts a vector where one of its numbers can start.
+            Ty::Vector(n, t) => {
+                let (size, align) = self.size_of(*t);
+                (size.saturating_mul(*n), align)
             }
             Ty::Struct { fields, .. } => {
                 let mut size = 0u32;

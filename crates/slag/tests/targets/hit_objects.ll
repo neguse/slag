@@ -3,12 +3,12 @@ target triple = "dxil-ms-dx"
 
 %struct.RaytracingAccelerationStructure = type { i32 }
 %"class.RWTexture2D<vector<float, 4> >" = type { <4 x float> }
-%struct.Path = type { [4 x float], i32 }
+%struct.Path_0 = type { <4 x float>, i32 }
 %dx.types.HitObject = type { i8* }
 %dx.types.Handle = type { i8* }
 %dx.types.ResourceProperties = type { i32, i32 }
-%struct.BuiltInTriangleIntersectionAttributes = type { [2 x float] }
-%struct.Ball = type { [3 x float] }
+%struct.BuiltInTriangleIntersectionAttributes_0 = type { <2 x float> }
+%struct.Ball_0 = type { <3 x float> }
 
 @scene = external constant %dx.types.Handle, align 4
 @image = external constant %dx.types.Handle, align 4
@@ -23,7 +23,7 @@ declare %dx.types.Handle @dx.op.createHandleForLib.dx.types.Handle(i32, %dx.type
 declare %dx.types.Handle @dx.op.annotateHandle(i32, %dx.types.Handle, %dx.types.ResourceProperties) #0
 
 ; Function Attrs: nounwind
-declare %dx.types.HitObject @dx.op.hitObject_TraceRay.struct.Path(i32, %dx.types.Handle, i32, i32, i32, i32, i32, float, float, float, float, float, float, float, float, %struct.Path*) #2
+declare %dx.types.HitObject @dx.op.hitObject_TraceRay.struct.Path_0(i32, %dx.types.Handle, i32, i32, i32, i32, i32, float, float, float, float, float, float, float, float, %struct.Path_0*) #2
 
 ; Function Attrs: nounwind readnone
 declare i1 @dx.op.hitObject_StateScalar.i1(i32, %dx.types.HitObject) #0
@@ -35,10 +35,10 @@ declare i32 @dx.op.hitObject_StateScalar.i32(i32, %dx.types.HitObject) #0
 declare void @dx.op.maybeReorderThread(i32, %dx.types.HitObject, i32, i32) #2
 
 ; Function Attrs: nounwind
-declare void @dx.op.hitObject_Invoke.struct.Path(i32, %dx.types.HitObject, %struct.Path*) #2
+declare void @dx.op.hitObject_Invoke.struct.Path_0(i32, %dx.types.HitObject, %struct.Path_0*) #2
 
 ; Function Attrs: argmemonly nounwind
-declare void @dx.op.hitObject_Attributes.struct.BuiltInTriangleIntersectionAttributes(i32, %dx.types.HitObject, %struct.BuiltInTriangleIntersectionAttributes*) #3
+declare void @dx.op.hitObject_Attributes.struct.BuiltInTriangleIntersectionAttributes_0(i32, %dx.types.HitObject, %struct.BuiltInTriangleIntersectionAttributes_0*) #3
 
 ; Function Attrs: nounwind readnone
 declare float @dx.op.hitObject_StateVector.f32(i32, %dx.types.HitObject, i32) #0
@@ -47,36 +47,36 @@ declare float @dx.op.hitObject_StateVector.f32(i32, %dx.types.HitObject, i32) #0
 declare float @dx.op.tertiary.f32(i32, float, float, float) #0
 
 ; Function Attrs: argmemonly nounwind
-declare void @dx.op.hitObject_Attributes.struct.Ball(i32, %dx.types.HitObject, %struct.Ball*) #3
+declare void @dx.op.hitObject_Attributes.struct.Ball_0(i32, %dx.types.HitObject, %struct.Ball_0*) #3
 
 ; Function Attrs: nounwind
 declare void @dx.op.textureStore.f32(i32, %dx.types.Handle, i32, i32, i32, float, float, float, float, i8) #2
 
 define void @start() {
-  %1 = alloca %struct.Path, align 4
+  %1 = alloca %struct.Path_0, align 4
   %2 = load %dx.types.Handle, %dx.types.Handle* @scene, align 4
   %3 = call %dx.types.Handle @dx.op.createHandleForLib.dx.types.Handle(i32 160, %dx.types.Handle %2)  ; CreateHandleForLib(Resource)
   %4 = call %dx.types.Handle @dx.op.annotateHandle(i32 216, %dx.types.Handle %3, %dx.types.ResourceProperties { i32 16, i32 0 })  ; AnnotateHandle(res,props)
-  %5 = alloca %struct.BuiltInTriangleIntersectionAttributes, align 4
-  %6 = alloca %struct.Ball, align 4
+  %5 = alloca %struct.BuiltInTriangleIntersectionAttributes_0, align 4
+  %6 = alloca %struct.Ball_0, align 4
   %7 = load %dx.types.Handle, %dx.types.Handle* @image, align 4
   %8 = call %dx.types.Handle @dx.op.createHandleForLib.dx.types.Handle(i32 160, %dx.types.Handle %7)  ; CreateHandleForLib(Resource)
   %9 = call %dx.types.Handle @dx.op.annotateHandle(i32 216, %dx.types.Handle %8, %dx.types.ResourceProperties { i32 4098, i32 1033 })  ; AnnotateHandle(res,props)
   %10 = call i32 @dx.op.dispatchRaysIndex.i32(i32 145, i8 0)  ; DispatchRaysIndex(col)
   %11 = call i32 @dx.op.dispatchRaysIndex.i32(i32 145, i8 1)  ; DispatchRaysIndex(col)
-  %12 = getelementptr %struct.Path, %struct.Path* %1, i32 0, i32 0, i32 0
+  %12 = getelementptr %struct.Path_0, %struct.Path_0* %1, i32 0, i32 0, i32 0
   store float 0.000000e+00, float* %12, align 4
-  %13 = getelementptr %struct.Path, %struct.Path* %1, i32 0, i32 0, i32 1
+  %13 = getelementptr %struct.Path_0, %struct.Path_0* %1, i32 0, i32 0, i32 1
   store float 0.000000e+00, float* %13, align 4
-  %14 = getelementptr %struct.Path, %struct.Path* %1, i32 0, i32 0, i32 2
+  %14 = getelementptr %struct.Path_0, %struct.Path_0* %1, i32 0, i32 0, i32 2
   store float 0.000000e+00, float* %14, align 4
-  %15 = getelementptr %struct.Path, %struct.Path* %1, i32 0, i32 0, i32 3
+  %15 = getelementptr %struct.Path_0, %struct.Path_0* %1, i32 0, i32 0, i32 3
   store float 0.000000e+00, float* %15, align 4
-  %16 = getelementptr %struct.Path, %struct.Path* %1, i32 0, i32 1
+  %16 = getelementptr %struct.Path_0, %struct.Path_0* %1, i32 0, i32 1
   store i32 0, i32* %16, align 4
   %17 = uitofp i32 %10 to float
   %18 = uitofp i32 %11 to float
-  %19 = call %dx.types.HitObject @dx.op.hitObject_TraceRay.struct.Path(i32 262, %dx.types.Handle %4, i32 0, i32 255, i32 0, i32 1, i32 0, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0x3F847AE140000000, float %17, float %18, float 1.000000e+00, float 1.000000e+02, %struct.Path* %1)  ; HitObject_TraceRay(accelerationStructure,rayFlags,instanceInclusionMask,rayContributionToHitGroupIndex,multiplierForGeometryContributionToHitGroupIndex,missShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
+  %19 = call %dx.types.HitObject @dx.op.hitObject_TraceRay.struct.Path_0(i32 262, %dx.types.Handle %4, i32 0, i32 255, i32 0, i32 1, i32 0, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0x3F847AE140000000, float %17, float %18, float 1.000000e+00, float 1.000000e+02, %struct.Path_0* %1)  ; HitObject_TraceRay(accelerationStructure,rayFlags,instanceInclusionMask,rayContributionToHitGroupIndex,multiplierForGeometryContributionToHitGroupIndex,missShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
   %20 = call i1 @dx.op.hitObject_StateScalar.i1(i32 270, %dx.types.HitObject %19)  ; HitObject_IsHit(hitObject)
   br i1 %20, label %21, label %26
 
@@ -90,7 +90,7 @@ define void @start() {
 ; <label>:26                                      ; preds = %21, %0
   %27 = phi i32 [ 0, %0 ], [ %25, %21 ]
   call void @dx.op.maybeReorderThread(i32 268, %dx.types.HitObject %19, i32 %27, i32 8)  ; MaybeReorderThread(hitObject,coherenceHint,numCoherenceHintBitsFromLSB)
-  call void @dx.op.hitObject_Invoke.struct.Path(i32 267, %dx.types.HitObject %19, %struct.Path* %1)  ; HitObject_Invoke(hitObject,payload)
+  call void @dx.op.hitObject_Invoke.struct.Path_0(i32 267, %dx.types.HitObject %19, %struct.Path_0* %1)  ; HitObject_Invoke(hitObject,payload)
   %28 = call i1 @dx.op.hitObject_StateScalar.i1(i32 270, %dx.types.HitObject %19)  ; HitObject_IsHit(hitObject)
   br i1 %28, label %29, label %32
 
@@ -106,10 +106,10 @@ define void @start() {
 ; <label>:34                                      ; preds = %32
   %35 = load float, float* %12, align 4
   %36 = load float, float* %13, align 4
-  call void @dx.op.hitObject_Attributes.struct.BuiltInTriangleIntersectionAttributes(i32 289, %dx.types.HitObject %19, %struct.BuiltInTriangleIntersectionAttributes* %5)  ; HitObject_Attributes(hitObject,attributes)
-  %37 = getelementptr %struct.BuiltInTriangleIntersectionAttributes, %struct.BuiltInTriangleIntersectionAttributes* %5, i32 0, i32 0, i32 0
+  call void @dx.op.hitObject_Attributes.struct.BuiltInTriangleIntersectionAttributes_0(i32 289, %dx.types.HitObject %19, %struct.BuiltInTriangleIntersectionAttributes_0* %5)  ; HitObject_Attributes(hitObject,attributes)
+  %37 = getelementptr %struct.BuiltInTriangleIntersectionAttributes_0, %struct.BuiltInTriangleIntersectionAttributes_0* %5, i32 0, i32 0, i32 0
   %38 = load float, float* %37, align 4
-  %39 = getelementptr %struct.BuiltInTriangleIntersectionAttributes, %struct.BuiltInTriangleIntersectionAttributes* %5, i32 0, i32 0, i32 1
+  %39 = getelementptr %struct.BuiltInTriangleIntersectionAttributes_0, %struct.BuiltInTriangleIntersectionAttributes_0* %5, i32 0, i32 0, i32 1
   %40 = load float, float* %39, align 4
   %41 = fadd fast float %35, %38
   %42 = fadd fast float %36, %40
@@ -138,12 +138,12 @@ define void @start() {
   br i1 %57, label %58, label %65
 
 ; <label>:58                                      ; preds = %56
-  call void @dx.op.hitObject_Attributes.struct.Ball(i32 289, %dx.types.HitObject %19, %struct.Ball* %6)  ; HitObject_Attributes(hitObject,attributes)
-  %59 = getelementptr %struct.Ball, %struct.Ball* %6, i32 0, i32 0, i32 0
+  call void @dx.op.hitObject_Attributes.struct.Ball_0(i32 289, %dx.types.HitObject %19, %struct.Ball_0* %6)  ; HitObject_Attributes(hitObject,attributes)
+  %59 = getelementptr %struct.Ball_0, %struct.Ball_0* %6, i32 0, i32 0, i32 0
   %60 = load float, float* %59, align 4
-  %61 = getelementptr %struct.Ball, %struct.Ball* %6, i32 0, i32 0, i32 1
+  %61 = getelementptr %struct.Ball_0, %struct.Ball_0* %6, i32 0, i32 0, i32 1
   %62 = load float, float* %61, align 4
-  %63 = getelementptr %struct.Ball, %struct.Ball* %6, i32 0, i32 0, i32 2
+  %63 = getelementptr %struct.Ball_0, %struct.Ball_0* %6, i32 0, i32 0, i32 2
   %64 = load float, float* %63, align 4
   store float %60, float* %12, align 4
   store float %62, float* %13, align 4
@@ -185,7 +185,7 @@ attributes #3 = { argmemonly nounwind }
 !7 = !{!8}
 !8 = !{i32 0, %"class.RWTexture2D<vector<float, 4> >"* bitcast (%dx.types.Handle* @image to %"class.RWTexture2D<vector<float, 4> >"*), !"image", i32 0, i32 0, i32 1, i32 2, i1 false, i1 false, i1 false, !9}
 !9 = !{i32 0, i32 9}
-!10 = !{i32 0, %struct.Path undef, !11}
+!10 = !{i32 0, %struct.Path_0 undef, !11}
 !11 = !{!12, !12}
 !12 = !{i32 0, i32 13107}
 !13 = !{null, !"", null, !3, !14}
@@ -197,7 +197,7 @@ target datalayout = "e-m:e-p:32:32-i1:32-i8:32-i16:32-i32:32-i64:64-f16:32-f32:3
 target triple = "dxil-ms-dx"
 
 %"class.RWTexture2D<vector<float, 4> >" = type { <4 x float> }
-%struct.Shadow = type { i32 }
+%struct.Shadow_0 = type { i32 }
 %dx.types.HitObject = type { i8* }
 %dx.types.Handle = type { i8* }
 %dx.types.ResourceProperties = type { i32, i32 }
@@ -223,7 +223,7 @@ declare void @dx.op.maybeReorderThread(i32, %dx.types.HitObject, i32, i32) #1
 declare i1 @dx.op.hitObject_StateScalar.i1(i32, %dx.types.HitObject) #0
 
 ; Function Attrs: nounwind
-declare void @dx.op.hitObject_Invoke.struct.Shadow(i32, %dx.types.HitObject, %struct.Shadow*) #1
+declare void @dx.op.hitObject_Invoke.struct.Shadow_0(i32, %dx.types.HitObject, %struct.Shadow_0*) #1
 
 ; Function Attrs: nounwind readnone
 declare float @dx.op.hitObject_StateScalar.f32(i32, %dx.types.HitObject) #0
@@ -241,14 +241,14 @@ declare %dx.types.Handle @dx.op.annotateHandle(i32, %dx.types.Handle, %dx.types.
 declare void @dx.op.textureStore.f32(i32, %dx.types.Handle, i32, i32, i32, float, float, float, float, i8) #1
 
 define void @choose() {
-  %1 = alloca %struct.Shadow, align 4
+  %1 = alloca %struct.Shadow_0, align 4
   %2 = alloca [2 x %dx.types.HitObject], align 4
   %3 = load %dx.types.Handle, %dx.types.Handle* @image, align 4
   %4 = call %dx.types.Handle @dx.op.createHandleForLib.dx.types.Handle(i32 160, %dx.types.Handle %3)  ; CreateHandleForLib(Resource)
   %5 = call %dx.types.Handle @dx.op.annotateHandle(i32 216, %dx.types.Handle %4, %dx.types.ResourceProperties { i32 4098, i32 1033 })  ; AnnotateHandle(res,props)
   %6 = call i32 @dx.op.dispatchRaysIndex.i32(i32 145, i8 0)  ; DispatchRaysIndex(col)
   %7 = call i32 @dx.op.dispatchRaysIndex.i32(i32 145, i8 1)  ; DispatchRaysIndex(col)
-  %8 = getelementptr %struct.Shadow, %struct.Shadow* %1, i32 0, i32 0
+  %8 = getelementptr %struct.Shadow_0, %struct.Shadow_0* %1, i32 0, i32 0
   store i32 0, i32* %8, align 4
   %9 = call %dx.types.HitObject @dx.op.hitObject_MakeNop(i32 266)  ; HitObject_MakeNop()
   %10 = getelementptr [2 x %dx.types.HitObject], [2 x %dx.types.HitObject]* %2, i32 0, i32 0
@@ -277,7 +277,7 @@ define void @choose() {
 
 ; <label>:23                                      ; preds = %21, %0
   %24 = load %dx.types.HitObject, %dx.types.HitObject* %11, align 4
-  call void @dx.op.hitObject_Invoke.struct.Shadow(i32 267, %dx.types.HitObject %24, %struct.Shadow* %1)  ; HitObject_Invoke(hitObject,payload)
+  call void @dx.op.hitObject_Invoke.struct.Shadow_0(i32 267, %dx.types.HitObject %24, %struct.Shadow_0* %1)  ; HitObject_Invoke(hitObject,payload)
   %25 = load i32, i32* %8, align 4
   %26 = icmp ne i32 %25, 0
   br i1 %26, label %27, label %30
@@ -318,7 +318,7 @@ attributes #2 = { nounwind readonly }
 !4 = !{!5}
 !5 = !{i32 0, %"class.RWTexture2D<vector<float, 4> >"* bitcast (%dx.types.Handle* @image to %"class.RWTexture2D<vector<float, 4> >"*), !"image", i32 0, i32 0, i32 1, i32 2, i1 false, i1 false, i1 false, !6}
 !6 = !{i32 0, i32 9}
-!7 = !{i32 0, %struct.Shadow undef, !8}
+!7 = !{i32 0, %struct.Shadow_0 undef, !8}
 !8 = !{!9}
 !9 = !{i32 0, i32 13107}
 !10 = !{null, !"", null, !3, !11}
@@ -330,8 +330,8 @@ target datalayout = "e-m:e-p:32:32-i1:32-i8:32-i16:32-i32:32-i64:64-f16:32-f32:3
 target triple = "dxil-ms-dx"
 
 %struct.RaytracingAccelerationStructure = type { i32 }
-%struct.Path = type { [4 x float], i32 }
-%struct.BuiltInTriangleIntersectionAttributes = type { [2 x float] }
+%struct.Path_0 = type { <4 x float>, i32 }
+%struct.BuiltInTriangleIntersectionAttributes_0 = type { <2 x float> }
 %dx.types.HitObject = type { i8* }
 %dx.types.Handle = type { i8* }
 %dx.types.ResourceProperties = type { i32, i32 }
@@ -348,20 +348,20 @@ declare %dx.types.Handle @dx.op.createHandleForLib.dx.types.Handle(i32, %dx.type
 declare %dx.types.Handle @dx.op.annotateHandle(i32, %dx.types.Handle, %dx.types.ResourceProperties) #0
 
 ; Function Attrs: nounwind
-declare %dx.types.HitObject @dx.op.hitObject_TraceRay.struct.Path(i32, %dx.types.Handle, i32, i32, i32, i32, i32, float, float, float, float, float, float, float, float, %struct.Path*) #2
+declare %dx.types.HitObject @dx.op.hitObject_TraceRay.struct.Path_0(i32, %dx.types.Handle, i32, i32, i32, i32, i32, float, float, float, float, float, float, float, float, %struct.Path_0*) #2
 
 ; Function Attrs: nounwind readnone
 declare i1 @dx.op.hitObject_StateScalar.i1(i32, %dx.types.HitObject) #0
 
 ; Function Attrs: nounwind
-declare void @dx.op.hitObject_Invoke.struct.Path(i32, %dx.types.HitObject, %struct.Path*) #2
+declare void @dx.op.hitObject_Invoke.struct.Path_0(i32, %dx.types.HitObject, %struct.Path_0*) #2
 
-define void @bounce(%struct.Path* %0, %struct.BuiltInTriangleIntersectionAttributes* %1) {
+define void @bounce(%struct.Path_0* %0, %struct.BuiltInTriangleIntersectionAttributes_0* %1) {
   %3 = alloca %dx.types.HitObject, align 4
   %4 = load %dx.types.Handle, %dx.types.Handle* @scene, align 4
   %5 = call %dx.types.Handle @dx.op.createHandleForLib.dx.types.Handle(i32 160, %dx.types.Handle %4)  ; CreateHandleForLib(Resource)
   %6 = call %dx.types.Handle @dx.op.annotateHandle(i32 216, %dx.types.Handle %5, %dx.types.ResourceProperties { i32 16, i32 0 })  ; AnnotateHandle(res,props)
-  %7 = getelementptr %struct.Path, %struct.Path* %0, i32 0, i32 1
+  %7 = getelementptr %struct.Path_0, %struct.Path_0* %0, i32 0, i32 1
   %8 = load i32, i32* %7, align 4
   %9 = add i32 %8, 1
   store i32 %9, i32* %7, align 4
@@ -375,7 +375,7 @@ define void @bounce(%struct.Path* %0, %struct.BuiltInTriangleIntersectionAttribu
   %13 = call float @dx.op.worldRayDirection.f32(i32 148, i8 0)  ; WorldRayDirection(col)
   %14 = call float @dx.op.worldRayDirection.f32(i32 148, i8 1)  ; WorldRayDirection(col)
   %15 = call float @dx.op.worldRayDirection.f32(i32 148, i8 2)  ; WorldRayDirection(col)
-  %16 = call %dx.types.HitObject @dx.op.hitObject_TraceRay.struct.Path(i32 262, %dx.types.Handle %6, i32 0, i32 255, i32 0, i32 1, i32 0, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0x3F847AE140000000, float %13, float %14, float %15, float 1.000000e+02, %struct.Path* %0)  ; HitObject_TraceRay(accelerationStructure,rayFlags,instanceInclusionMask,rayContributionToHitGroupIndex,multiplierForGeometryContributionToHitGroupIndex,missShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
+  %16 = call %dx.types.HitObject @dx.op.hitObject_TraceRay.struct.Path_0(i32 262, %dx.types.Handle %6, i32 0, i32 255, i32 0, i32 1, i32 0, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0x3F847AE140000000, float %13, float %14, float %15, float 1.000000e+02, %struct.Path_0* %0)  ; HitObject_TraceRay(accelerationStructure,rayFlags,instanceInclusionMask,rayContributionToHitGroupIndex,multiplierForGeometryContributionToHitGroupIndex,missShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
   store %dx.types.HitObject %16, %dx.types.HitObject* %3, align 4
   %17 = load %dx.types.HitObject, %dx.types.HitObject* %3, align 4
   %18 = call i1 @dx.op.hitObject_StateScalar.i1(i32 269, %dx.types.HitObject %17)  ; HitObject_IsMiss(hitObject)
@@ -384,7 +384,7 @@ define void @bounce(%struct.Path* %0, %struct.BuiltInTriangleIntersectionAttribu
 
 ; <label>:20                                      ; preds = %12
   %21 = load %dx.types.HitObject, %dx.types.HitObject* %3, align 4
-  call void @dx.op.hitObject_Invoke.struct.Path(i32 267, %dx.types.HitObject %21, %struct.Path* %0)  ; HitObject_Invoke(hitObject,payload)
+  call void @dx.op.hitObject_Invoke.struct.Path_0(i32 267, %dx.types.HitObject %21, %struct.Path_0* %0)  ; HitObject_Invoke(hitObject,payload)
   br label %22
 
 ; <label>:22                                      ; preds = %20, %12
@@ -413,9 +413,9 @@ attributes #2 = { nounwind }
 !4 = !{!5}
 !5 = !{i32 0, %struct.RaytracingAccelerationStructure* bitcast (%dx.types.Handle* @scene to %struct.RaytracingAccelerationStructure*), !"scene", i32 0, i32 0, i32 1, i32 16, i32 0, !6}
 !6 = !{i32 0, i32 4}
-!7 = !{i32 0, %struct.Path undef, !8}
+!7 = !{i32 0, %struct.Path_0 undef, !8}
 !8 = !{!9, !9}
 !9 = !{i32 0, i32 13107}
 !10 = !{null, !"", null, !3, null}
-!11 = !{void (%struct.Path*, %struct.BuiltInTriangleIntersectionAttributes*)* @bounce, !"bounce", null, null, !12}
+!11 = !{void (%struct.Path_0*, %struct.BuiltInTriangleIntersectionAttributes_0*)* @bounce, !"bounce", null, null, !12}
 !12 = !{i32 8, i32 10, i32 6, i32 20, i32 7, i32 8}
