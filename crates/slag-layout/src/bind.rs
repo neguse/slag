@@ -11,7 +11,7 @@ use crate::rules::{Family, Resource, RuleSet};
 use crate::size::Size;
 use crate::types::{Builder, Fields, Made, count_of, offset_mut};
 use crate::{Class, LayoutId, Layouts, Offset, Options, Scope, TypeLayout, Use, Var, VarLayout};
-use slag_base::{Code, Diag, Diags, Id, List, Map, Name, Names, Severity, Span, Text, text};
+use slag_base::{Code, Diag, Diags, Id, List, Map, Name, Names, Set, Severity, Span, Text, text};
 use slag_ir::*;
 
 /// The numbers of one class in one set that are taken.
@@ -122,6 +122,8 @@ pub struct Binder<'a, P: Expanded> {
     pub names: &'a Names,
     used: Map<(u32, Class), Ranges>,
     sets: Ranges,
+    /// The variables between stages that make a fragment shader run once for each sample.
+    pub sampled: Set<GlobalId>,
 }
 
 /// The class order in which upstream lists what a parameter is bound to.
@@ -183,6 +185,7 @@ pub fn assign<P: Expanded>(
         names,
         used: Map::new(),
         sets: Ranges::default(),
+        sampled: Set::new(),
     };
     b.run();
 }
@@ -222,6 +225,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
         for p in params.iter_mut() {
             p.layout = self.global_type(p.global);
         }
+        entry::variables(self);
         let mut entries: List<EntryParams> = List::new();
         for id in module.entries.ids() {
             entries.push(entry::collect(self, id));
@@ -1080,7 +1084,14 @@ impl<'a, P: Expanded> Binder<'a, P> {
                     }
             })
         });
+        // Upstream treats variables between stages like all others here, although no set has them.
+        let module = self.types.module;
+        let by_variable = module.globals.iter().any(|(g, global)| {
+            let layout = self.types.out.globals[g].layout;
+            global.exchange.is_some() && !types[layout].uses.is_empty()
+        });
         by_global
+            || by_variable
             || entries.iter().any(|e| {
                 types[e.scope].uses.iter().any(|u| match u.class {
                     Class::Bind(BindClass::PushConstant | BindClass::InputAttachment)

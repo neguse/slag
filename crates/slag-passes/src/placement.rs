@@ -15,6 +15,12 @@ impl Locations for Layouts {
         let found = find(self, entry, param, path)?;
         Some((found.at, found.placed?))
     }
+    fn paired(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<u32> {
+        let mut variables = self.entries.get(entry)?.variables.iter();
+        let &(_, g) = variables.find(|(k, _)| Some(*k) == param)?;
+        let var = self.named.get(&g).or(self.globals.get(g))?;
+        walk(self, var, path).map(|f| f.at)
+    }
 }
 
 struct Found {
@@ -29,6 +35,10 @@ fn find(all: &Layouts, entry: EntryId, param: Option<u32>, path: &[u32]) -> Opti
         Some(k) => e.params.iter().find(|p| p.var == Var::Param(entry, k))?,
         None => e.result.as_ref()?,
     };
+    walk(all, var, path)
+}
+/// Where something inside of a variable is.
+fn walk(all: &Layouts, var: &VarLayout, path: &[u32]) -> Option<Found> {
     let mut at = var.location()?;
     let class = [Class::Input, Class::Output]
         .into_iter()

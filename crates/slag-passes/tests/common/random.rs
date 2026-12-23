@@ -147,6 +147,7 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
         format: Format::UNKNOWN,
         coherent: false,
         memory_words: MemoryWords::default(),
+        exchange: None,
         name: names.add("out"),
         ty: trace_ty,
         kind: GlobalKind::Static,
@@ -196,6 +197,7 @@ fn global(name: slag_base::Name, ty: TypeId, kind: GlobalKind, space: Space) -> 
         format: Format::UNKNOWN,
         coherent: false,
         memory_words: MemoryWords::default(),
+        exchange: None,
         name,
         ty,
         kind,
@@ -591,6 +593,7 @@ impl Gen<'_> {
         let f = self.m.funcs.push(Func {
             name: self.names.add("main"),
             params: [Param {
+                variable: None,
                 name: self.names.add("id"),
                 mode: Mode::In,
                 io: Some(Io {
@@ -718,6 +721,7 @@ impl Gen<'_> {
                 format: Format::UNKNOWN,
                 coherent: false,
                 memory_words: MemoryWords::default(),
+                exchange: None,
                 name: self.names.add(name),
                 ty,
                 kind: GlobalKind::Param,
@@ -849,6 +853,7 @@ impl Gen<'_> {
                 self.m.types.ptr(t, Space::Local)
             });
             params.push(Param {
+                variable: None,
                 name: self.names.add(&format!("p{i}")),
                 mode,
                 io: None,

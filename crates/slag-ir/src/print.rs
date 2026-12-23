@@ -278,6 +278,11 @@ impl<'a, P: Expanded> Printer<'a, P> {
             self.format(g.format);
             self.put(if g.coherent { " coherent" } else { "" });
             self.memory_words(g.memory_words);
+            self.put(match g.exchange {
+                Some(Mode::In) => " exchanged in",
+                Some(_) => " exchanged out",
+                None => "",
+            });
             if let Some(e) = g.entry {
                 self.put(format_args!(" entry {}", e.0));
             }
@@ -519,6 +524,10 @@ impl<'a, P: Expanded> Printer<'a, P> {
             self.ty(f.body.values[v]);
             self.io(p.io);
             self.note(p.note);
+            if let Some(g) = p.variable {
+                let g = self.global_names[g.index()].clone();
+                self.put(format_args!(" of @{g}"));
+            }
         }
         self.put(") -> ");
         self.ty(f.result);

@@ -5,9 +5,9 @@
 
 use crate::reflect::{Declaration, Reflection};
 use crate::types::MAX_DEPTH;
-use crate::{Class, LayoutId, Scope, Shape, Size, VarLayout};
+use crate::{Class, LayoutId, Scope, Shape, Size, Var, VarLayout};
 use core::fmt::{self, Write};
-use slag_base::{Diag, Diags, Name, Names, Set, Span, Text, text};
+use slag_base::{Diag, Diags, List, Name, Names, Set, Span, Text, text};
 use slag_ir::*;
 
 /// How many bytes are written at most.
@@ -212,7 +212,9 @@ impl Writer<'_> {
             w.list(&r.params, |w, g| w.parameter(&r.layouts.globals[*g], None))?;
             w.comma()?;
             w.write_str("\"globalScope\": ")?;
-            w.scope(&r.layouts.scope)?;
+            let shared: List<&VarLayout> =
+                r.params.iter().map(|&g| &r.layouts.globals[g]).collect();
+            w.scope(&r.layouts.scope, &shared)?;
             if !r.entries.is_empty() {
                 w.comma()?;
                 w.write_str("\"entryPoints\": ")?;
@@ -275,11 +277,21 @@ impl Writer<'_> {
             }
             w.comma()?;
             w.write_str("\"scope\": ")?;
-            w.scope(&layout.scope)?;
-            if !layout.params.is_empty() {
+            // A parameter that stands for a variable is not listed again, because the program has the variable.
+            let is_own = |p: &&VarLayout| match p.var {
+                Var::Param(_, k) => layout.variables.iter().all(|&(i, _)| i != k),
+                _ => true,
+            };
+            let own: List<&VarLayout> = match &r.layouts.types[layout.scope.fields].shape {
+                Shape::Struct(fields) => fields.iter().filter(is_own).collect(),
+                _ => List::new(),
+            };
+            w.scope(&layout.scope, &own)?;
+            let own: List<&VarLayout> = layout.params.iter().filter(is_own).collect();
+            if !own.is_empty() {
                 w.comma()?;
                 w.write_str("\"parameters\": ")?;
-                w.list(&layout.params, |w, p| w.parameter(p, Some(e.stage)))?;
+                w.list(&own, |w, p| w.parameter(p, Some(e.stage)))?;
             }
             if layout.sample_rate {
                 w.comma()?;
@@ -313,7 +325,7 @@ impl Writer<'_> {
             w.attributes(&e.attrs)
         })
     }
-    fn scope(&mut self, scope: &Scope) -> fmt::Result {
+    fn scope(&mut self, scope: &Scope, params: &[&VarLayout]) -> fmt::Result {
         let r = self.r;
         self.object(|w| {
             w.comma()?;
@@ -327,11 +339,7 @@ impl Writer<'_> {
             }
             w.comma()?;
             w.write_str("\"parameters\": ")?;
-            let fields = match &r.layouts.types[scope.fields].shape {
-                Shape::Struct(fields) => fields.as_ref(),
-                _ => &[],
-            };
-            w.list(fields, |w, p| w.parameter(p, w.scope_stage(p)))
+            w.list(params, |w, p| w.parameter(p, w.scope_stage(p)))
         })
     }
     /// The stage of a varying parameter, which only entry points have.
@@ -468,6 +476,11 @@ impl Writer<'_> {
             }
         }
     }
+    /// Whether upstream knows which outputs the code uses.
+    fn knows_outputs(&self) -> bool {
+        let lang = self.r.layouts.options.platform.lang;
+        !lang.is_d3d() && lang != Lang::Metal
+    }
     /// Where something is. `entry` adds whether that entry point uses it.
     fn binding(
         &mut self,
@@ -529,7 +542,9 @@ impl Writer<'_> {
                         | BindClass::InputAttachment,
                     ) => None,
                     Class::Bind(_) => Some(used || w.is_with_used_data(entry, v, u.class)),
-                    Class::Specialization | Class::Input | Class::Output => Some(used),
+                    // Upstream finds no output that has a semantic in the code.
+                    Class::Output => Some(used && w.knows_outputs()),
+                    Class::Specialization | Class::Input => Some(used),
                     _ => None,
                 };
                 if let Some(used) = known {

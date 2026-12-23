@@ -31,6 +31,8 @@ pub fn compact<P: Expanded, Q: Expanded>(m: &Module<P>, order: &[FuncId]) -> Mod
         let result = c.ty(f.result);
         let params = f.params.iter().map(|p| Param {
             note: None,
+            // Only layout has to know it.
+            variable: None,
             ..p.clone()
         });
         c.new.funcs.push(Func {

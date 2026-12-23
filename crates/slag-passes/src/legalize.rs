@@ -77,8 +77,8 @@ pub fn legalize(
             || computing[f]
             || ordering[f]
     })?;
-    statics::make_local(&mut m);
     let order = calls::callees_first(&m, names, diags)?;
+    statics::make_local(&mut m, &order);
     clean_all(&mut m, &order);
     attributes::name_inputs(&mut m, &order, platform, diags)?;
     if has_places {

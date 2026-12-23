@@ -3,8 +3,6 @@
 
 layout(constant_id = 3) const uint WIDTH_0 = 8U;
 
-uvec3 x_gl_GlobalInvocationID_0;
-
 struct SLANG_ParameterGroup_Settings_0
 {
     vec4 view_0[4];
@@ -98,8 +96,7 @@ layout(local_size_x_id = 3, local_size_y = 4, local_size_z = 2) in;
 layout(local_size_x = 8) in;
 void main()
 {
-    x_gl_GlobalInvocationID_0 = gl_GlobalInvocationID;
-    uint i_0 = x_gl_GlobalInvocationID_0.x + WIDTH_0 * x_gl_GlobalInvocationID_0.y;
+    uint i_0 = gl_GlobalInvocationID.x + WIDTH_0 * gl_GlobalInvocationID.y;
     float p_0 = particles_0.all_0[i_0].mass_0 * (Settings_0.weights_0[1] + dense_0.weights_1[2] + tight_0.a_0.x * tight_0.b_0.y);
     particles_0.all_0[i_0].place_0 = (mat4x4(Settings_0.view_0[0U], Settings_0.view_0[1U], Settings_0.view_0[2U], Settings_0.view_0[3U]) * vec4(particles_0.all_0[i_0].place_0, 1.0)).xyz + Settings_0.axis_0 * Factors_0.factors_0[i_0];
     particles_0.all_0[i_0].mass_0 = p_0;

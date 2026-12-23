@@ -284,6 +284,7 @@ impl Places {
             format: Format::UNKNOWN,
             coherent: false,
             memory_words: MemoryWords::default(),
+            exchange: None,
             name,
             ty,
             kind: GlobalKind::Static,
@@ -433,6 +434,7 @@ impl Places {
                 false => o.ty,
             });
             params.push(Param {
+                variable: None,
                 name: o.name,
                 // A target copies the value in and out, so nothing else can see it in between.
                 mode: if is_written { Mode::InOut } else { Mode::In },

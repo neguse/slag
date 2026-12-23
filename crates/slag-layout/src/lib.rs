@@ -259,6 +259,9 @@ pub struct EntryLayout {
     pub scope: Scope,
     /// In the order of the source. Uniform parameters are counted from the start of the scope.
     pub params: List<VarLayout>,
+    /// The variables of the program that parameters stand for, with the numbers of these parameters.
+    /// The host finds them among the variables, or not at all when they are built into the language.
+    pub variables: List<(u32, GlobalId)>,
     pub result: Option<VarLayout>,
     /// Whether an input makes the fragment shader run once for each sample.
     pub sample_rate: bool,
@@ -274,6 +277,8 @@ pub struct Layouts {
     /// The parameters that every entry point can use.
     pub scope: Scope,
     pub entries: Table<EntryId, EntryLayout>,
+    /// For D3D, the places that variables between stages have in the source. The stages know each other's values by them.
+    pub named: Map<GlobalId, VarLayout>,
     /// The descriptor set that is left for bindless descriptors.
     pub bindless_set: Option<u32>,
     cache: Map<Key, Made>,
@@ -337,6 +342,7 @@ impl Layouts {
                 offsets: List::new(),
             },
             entries: Table::new(),
+            named: Map::new(),
             bindless_set: None,
             cache: Map::new(),
             later: List::new(),

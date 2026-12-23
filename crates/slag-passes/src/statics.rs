@@ -6,7 +6,7 @@
 
 use crate::calls;
 use crate::facts::{Facts, Tables, has_resource, split};
-use slag_base::{List, Map, Range, Table};
+use slag_base::{List, Map, Range, Set, Table};
 use slag_ir::*;
 
 fn is_kept(t: &Tables, g: GlobalId) -> bool {
@@ -39,18 +39,35 @@ pub fn users(m: &mut Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
     users
 }
 
-/// Gives every entry point its own variables. The functions that [`users`] names must be gone.
-pub fn make_local(m: &mut Module<Mono>) {
+/// Gives every entry point its own variables. The functions that [`users`] names must be gone from `order`.
+///
+/// Values between stages that GLSL has in variables follow, unless some other function still uses them.
+/// The code after this sees through a local variable, and then no copy of the value is left.
+pub fn make_local(m: &mut Module<Mono>, order: &[FuncId]) {
     let mut entries: List<FuncId> = m.roots();
     entries.sort_unstable();
     entries.dedup();
     let (mut t, funcs) = split(m);
+    let mut elsewhere: Set<GlobalId> = Set::new();
+    for f in order.iter().filter(|f| entries.binary_search(f).is_err()) {
+        let b = &funcs[*f].body;
+        for a in b.order.as_slice().iter().flat_map(|&i| b.args(i)) {
+            if let Some(g) = global_of(&t, *a) {
+                elsewhere.insert(g);
+            }
+        }
+    }
+    let is_local = |t: &Tables, g: GlobalId| {
+        let own = &t.globals[g];
+        let is_exchanged = own.kind == GlobalKind::Static && own.io.is_some();
+        is_kept(t, g) || is_exchanged && !elsewhere.contains(&g)
+    };
     for f in entries {
         let b = &funcs[f].body;
         let mut kept: List<GlobalId> = List::new();
         for &i in b.order.as_slice() {
             let all = b.args(i).iter().filter_map(|a| global_of(&t, *a));
-            kept.extend(all.filter(|g| is_kept(&t, *g)));
+            kept.extend(all.filter(|g| is_local(&t, *g)));
         }
         if kept.is_empty() {
             continue;

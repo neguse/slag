@@ -1,5 +1,3 @@
-var<private> x_gl_GlobalInvocationID_0 : vec3<u32>;
-
 @binding(0) @group(0) var<storage, read_write> Numbers_0 : array<f32>;
 
 struct Item_0
@@ -22,9 +20,8 @@ struct SLANG_ParameterGroup_Totals_0
 
 @compute
 @workgroup_size(8, 1, 1)
-fn main(@builtin(global_invocation_id) x_gl_GlobalInvocationID_1 : vec3<u32>)
+fn main(@builtin(global_invocation_id) x_gl_GlobalInvocationID_0 : vec3<u32>)
 {
-    x_gl_GlobalInvocationID_0 = x_gl_GlobalInvocationID_1;
     var i_0 : u32 = x_gl_GlobalInvocationID_0.x;
     Numbers_0[i_0] = items_0[i_0].color_0.x * f32(items_0[i_0 + u32(1)].next_0);
     totals_0[u32(0)].sum_0 = items_0[i_0].color_0;

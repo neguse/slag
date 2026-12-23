@@ -100,7 +100,8 @@ impl Reflection {
             }
         };
         let is_param = |g: &Global| {
-            matches!(g.kind, GlobalKind::Param | GlobalKind::Specialization(_)) && g.entry.is_none()
+            let is_shared = matches!(g.kind, GlobalKind::Param | GlobalKind::Specialization(_));
+            is_shared && g.entry.is_none() || g.exchange.is_some()
         };
         let attrs = |note: Option<NoteId>| {
             note.map(|n| module.notes[n].attrs.clone())
@@ -205,6 +206,14 @@ impl Reflection {
                 count = count * len;
                 ty = code.types.get(elem);
             }
+            let class = match g.kind {
+                GlobalKind::Input => Some(Class::Input),
+                GlobalKind::Output => Some(Class::Output),
+                _ => None,
+            };
+            if let Some(class) = class {
+                note_locations(&mut used, code, class, g.ty, g.io.as_ref());
+            }
             for b in &g.bindings {
                 used.push(Used {
                     class: Class::Bind(b.class),
@@ -218,6 +227,7 @@ impl Reflection {
                 });
             }
         }
+        note_parameters(&mut used, code, &code.funcs[func]);
         used.sort_by_key(|u| (u.class, u.set, u.index));
         self.entries[entry].used = Some(used);
     }
@@ -235,6 +245,57 @@ impl Entry {
             }
         }))
     }
+}
+
+/// Notes the locations of what the function of an entry point receives and gives, for targets that have parameters for it.
+fn note_parameters<P: Expanded>(used: &mut List<Used>, code: &Module<P>, f: &Func<P>) {
+    // Each parameter and result, with the only member that is meant or all of them.
+    let mut found: List<(Class, TypeId, Option<&Io>, Option<u32>)> = List::new();
+    for (v, p) in f.body.params().iter().zip(&f.params) {
+        let ty = f.body.values[v];
+        for &i in f.body.order.as_slice() {
+            if f.body.args(i).contains(&Val::value(v)) {
+                let inst = &f.body.insts[i];
+                let field = (inst.op == Op::Field).then_some(inst.data);
+                found.push((Class::Input, ty, p.io.as_ref(), field));
+            }
+        }
+    }
+    found.push((Class::Output, f.result, f.result_io.as_ref(), None));
+    for (class, ty, io, field) in found {
+        match code.types.get(ty) {
+            Type::Struct(s) if io.is_none() => {
+                for (k, f) in code.structs[s].fields.iter().enumerate() {
+                    if field.is_none_or(|only| only == k as u32) {
+                        note_locations(used, code, class, f.ty, f.io.as_ref());
+                    }
+                }
+            }
+            _ => note_locations(used, code, class, ty, io),
+        }
+    }
+}
+fn note_locations<P: Expanded>(
+    used: &mut List<Used>,
+    code: &Module<P>,
+    class: Class,
+    ty: TypeId,
+    io: Option<&Io>,
+) {
+    let Some(index) = io.and_then(|io| io.location) else {
+        return;
+    };
+    let count = match code.types.get(ty) {
+        Type::Array { len, .. } => len,
+        Type::Matrix { rows, .. } => rows as u32,
+        _ => 1,
+    };
+    used.push(Used {
+        class,
+        set: 0,
+        index,
+        count: Size::from(count),
+    });
 }
 
 /// The globals that a function and all that it calls mention, in the order of their numbers.

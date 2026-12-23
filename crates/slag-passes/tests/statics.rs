@@ -15,8 +15,8 @@ fn made_local(text: &str) -> String {
     calls::copy_arguments(&mut m);
     let users = statics::users(&mut m, &order);
     calls::inline(&mut m, &order, &mut diags, |_, f| users[f]).unwrap();
-    statics::make_local(&mut m);
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
+    statics::make_local(&mut m, &order);
     let m: Module<Mono> = compact::compact(&m, &order);
     let problems = verify(&m, &names);
     let text = print(&m, &names).to_string();
@@ -114,4 +114,33 @@ entry fragment "other" other
         entry fragment "other" other
         "#,
     );
+}
+
+/// A value between stages that GLSL has in a variable is only copied when a function that is called uses it.
+#[test]
+fn values_between_stages_stay_in_variables_only_for_other_functions() {
+    let text = made_local(
+        r#"
+static @seen: float in private io(_ 0) exchanged in
+static @shown: float in private io(_ 0) exchanged in
+static @own: float in private
+fn helper() -> float noinline {
+  %0 = load @shown : float
+  return %0
+}
+fn main(%0: float of @seen, %1: float of @shown) -> float {
+  store @seen, %0
+  store @shown, %1
+  store @own, %0
+  %2 = load @seen : float
+  %3 = call helper() : float
+  %4 = add %2, %3 : float
+  return %4
+}
+entry fragment "main" main
+"#,
+    );
+    assert!(text.contains("static @shown: float in private"), "{text}");
+    assert!(text.contains("static @own: float in private"), "{text}");
+    assert!(!text.contains("@seen"), "{text}");
 }

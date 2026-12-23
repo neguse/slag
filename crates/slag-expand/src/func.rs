@@ -829,6 +829,7 @@ impl Expansion {
             }
             types.push(ty);
             params.push(Param {
+                variable: None,
                 name: p.name,
                 mode: match p.pass {
                     Pass::In => Mode::In,

@@ -329,6 +329,7 @@ impl Splitter<'_> {
                 format: Format::UNKNOWN,
                 coherent: false,
                 memory_words: MemoryWords::default(),
+                exchange: None,
                 name: names.add(var),
                 ty,
                 kind: GlobalKind::Param,

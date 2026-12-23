@@ -8,9 +8,10 @@ use crate::rules::{Resource, RuleSet, Values};
 use crate::size::Size;
 use crate::types::{Fields, MAX_DEPTH, add_use, count_of, offset_mut};
 use crate::{
-    Class, EntryLayout, LayoutId, Offset, Scope, Semantic, Shape, TypeLayout, Var, VarLayout,
+    Class, EntryLayout, LayoutId, Offset, Options, Scope, Semantic, Shape, TypeLayout, Use, Var,
+    VarLayout,
 };
-use slag_base::{Code, Diag, List, Map, Name, Severity, Span, text};
+use slag_base::{Code, Diag, List, Map, Name, Severity, Span, Table, text};
 use slag_ir::*;
 
 /// How many values one entry point may exchange.
@@ -36,6 +37,7 @@ struct State {
 struct Exchange<'b, 'a, P: Expanded> {
     b: &'b mut Binder<'a, P>,
     sample_rate: bool,
+    has_locations: bool,
     depth: u32,
     count: u32,
 }
@@ -87,6 +89,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
     let mut values = Exchange {
         b,
         sample_rate: false,
+        has_locations: knows_locations(options),
         depth: 0,
         count: 0,
     };
@@ -119,6 +122,15 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
             }
             EntryParam::Varying(i) => {
                 let p = &func.params[i as usize];
+                let shared = |g: &GlobalId| module.globals[*g].exchange.is_some();
+                if let Some(g) = p.variable.filter(shared) {
+                    values.sample_rate |= values.b.sampled.contains(&g);
+                    fields.push(VarLayout {
+                        var: Var::Param(id, i),
+                        ..values.b.types.out.globals[g].clone()
+                    });
+                    continue;
+                }
                 let ty = varying_type(module, func, i as usize);
                 let origin = p.note.map_or(Origin::Same, |n| module.notes[n].origin);
                 let is_mesh = matches!(origin, Origin::Vertices | Origin::Indices);
@@ -144,25 +156,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
         }
     }
 
-    // Places that the source chose first, then the others in the gaps.
     let types = &values.b.types.out.types;
-    let mut used: Map<Class, Ranges> = Map::new();
-    for v in &fields.vars {
-        for u in types[v.layout]
-            .uses
-            .iter()
-            .filter(|u| u.class != Class::Bytes)
-        {
-            if let Some(o) = v.offset(u.class) {
-                used.get_or_insert_with(u.class, Ranges::default).add(
-                    None,
-                    o.index,
-                    o.index + u.count,
-                );
-            }
-        }
-    }
-    let mut total = List::new();
     // The hull shader gives the control points their places before those of what the patch has once.
     // The domain shader has to agree, whatever the order of its parameters.
     let of_patch = |v: &VarLayout| {
@@ -170,32 +164,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
     };
     let mut order: List<usize> = (0..fields.vars.len()).collect();
     order.sort_by_key(|&k| !of_patch(&fields.vars[k]));
-    for k in order {
-        let v = &mut fields.vars[k];
-        for u in types[v.layout]
-            .uses
-            .iter()
-            .filter(|u| u.class != Class::Bytes)
-        {
-            let at = match v.offset(u.class) {
-                Some(o) => o.index,
-                None => {
-                    let at = used
-                        .get_or_insert_with(u.class, Ranges::default)
-                        .allocate(None, u.count);
-                    offset_mut(&mut v.offsets, u.class).index = at;
-                    at
-                }
-            };
-            let end = at + u.count;
-            let old = count_of(&total, u.class);
-            if old.is_zero() {
-                add_use(&mut total, u.class, end);
-            } else if let Some(t) = total.iter_mut().find(|t| t.class == u.class) {
-                t.count = old.max(end);
-            }
-        }
-    }
+    let mut total = fill_gaps(&values.b.types.out.types, &mut fields.vars, &order);
 
     let mut result = None;
     if module.types.get(func.result) != Type::Void {
@@ -254,6 +223,139 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
     }
 }
 
+/// Gives places to what the source has not placed, in the gaps between the others. Gives what all of them take together.
+fn fill_gaps(
+    types: &Table<LayoutId, TypeLayout>,
+    vars: &mut [VarLayout],
+    order: &[usize],
+) -> List<Use> {
+    let mut used: Map<Class, Ranges> = Map::new();
+    for v in vars.iter() {
+        for u in uses_of(types, v) {
+            if let Some(o) = v.offset(u.class) {
+                used.get_or_insert_with(u.class, Ranges::default).add(
+                    None,
+                    o.index,
+                    o.index + u.count,
+                );
+            }
+        }
+    }
+    let mut total: List<Use> = List::new();
+    for &k in order {
+        let v = &mut vars[k];
+        for u in uses_of(types, v) {
+            let at = match v.offset(u.class) {
+                Some(o) => o.index,
+                None => {
+                    let at = used
+                        .get_or_insert_with(u.class, Ranges::default)
+                        .allocate(None, u.count);
+                    offset_mut(&mut v.offsets, u.class).index = at;
+                    at
+                }
+            };
+            let end = at + u.count;
+            let old = count_of(&total, u.class);
+            if old.is_zero() {
+                add_use(&mut total, u.class, end);
+            } else if let Some(t) = total.iter_mut().find(|t| t.class == u.class) {
+                t.count = old.max(end);
+            }
+        }
+    }
+    total
+}
+/// What a variable takes, apart from bytes.
+fn uses_of(types: &Table<LayoutId, TypeLayout>, v: &VarLayout) -> List<Use> {
+    let uses = types[v.layout].uses.iter().copied();
+    uses.filter(|u| u.class != Class::Bytes).collect()
+}
+
+/// Gives places to the variables that entry points exchange, as if one entry point had all of them as parameters.
+///
+/// Each keeps its place when an entry point does not use some of them, because the stage on the other side cannot know which.
+pub fn variables<P: Expanded>(b: &mut Binder<P>) {
+    let module = b.types.module;
+    let exchanged = module.globals.iter().filter(|(_, g)| g.exchange.is_some());
+    let all: List<GlobalId> = exchanged.map(|(g, _)| g).collect();
+    if all.is_empty() {
+        return;
+    }
+    let options = b.types.options;
+    let places = place_variables(b, &all, knows_locations(options));
+    // D3D counts without the locations of the source. A stage can still find the values of another one, whose names say the locations.
+    let named = match options.platform.lang.is_d3d() {
+        true => place_variables(b, &all, true),
+        false => List::new(),
+    };
+    let out = &mut *b.types.out;
+    for v in places {
+        if let Var::Global(g) = v.var {
+            out.globals[g] = v;
+        }
+    }
+    for v in named {
+        if let Var::Global(g) = v.var {
+            out.named.insert(g, v);
+        }
+    }
+}
+fn place_variables<P: Expanded>(
+    b: &mut Binder<P>,
+    all: &[GlobalId],
+    has_locations: bool,
+) -> List<VarLayout> {
+    let module = b.types.module;
+    let mut vars = List::new();
+    for &g in all {
+        let global = &module.globals[g];
+        let takes = |e: &&EntryPoint| {
+            let params = &module.funcs[e.func].params;
+            params.iter().any(|p| p.variable == Some(g))
+        };
+        let entries = module.entries.as_slice();
+        let entry = entries.iter().find(takes).or(entries.first());
+        let is_input = global.exchange == Some(Mode::In);
+        let mut state = State {
+            stage: entry.map_or(Stage::Vertex, |e| e.stage),
+            input: is_input,
+            output: !is_input,
+            semantic: None,
+            sample: false,
+            span: global.span,
+        };
+        let mut values = Exchange {
+            b: &mut *b,
+            sample_rate: false,
+            has_locations,
+            depth: 0,
+            count: 0,
+        };
+        let (io, note) = (global.io.as_ref(), global.note);
+        let origin = note.map_or(Origin::Same, |n| module.notes[n].origin);
+        let v = values.declared(Var::Global(g), global.ty, origin, io, note, &mut state);
+        let is_sampled = values.sample_rate;
+        match v {
+            Some(v) => vars.push(v),
+            None if has_locations == knows_locations(values.b.types.options) => {
+                values.invalid(global.name, global.span);
+            }
+            None => {}
+        }
+        if is_sampled {
+            b.sampled.insert(g);
+        }
+    }
+    let order: List<usize> = (0..vars.len()).collect();
+    fill_gaps(&b.types.out.types, &mut vars, &order);
+    vars
+}
+/// Whether the numbers that the source gives to values between stages mean something for the target.
+fn knows_locations(options: &Options) -> bool {
+    options.has_descriptors() || options.platform.lang == Lang::Metal
+}
+
 /// Stores the layout of an entry point whose scope has been bound at `offsets`.
 pub fn finish<P: Expanded>(b: &mut Binder<P>, id: EntryId, e: EntryParams, offsets: List<Offset>) {
     let types = &b.types.out.types;
@@ -275,7 +377,12 @@ pub fn finish<P: Expanded>(b: &mut Binder<P>, id: EntryId, e: EntryParams, offse
         }
         b.types.out.globals[g] = absolute;
     }
+    let module = b.types.module;
+    let own = module.funcs[module.entries[id].func].params.iter();
+    let variables = own.enumerate();
+    let variables = variables.filter_map(|(i, p)| Some((i as u32, p.variable?)));
     let new = b.types.out.entries.push(EntryLayout {
+        variables: variables.collect(),
         scope: Scope {
             fields: e.fields,
             buffer,
@@ -348,8 +455,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             outer.semantic = state.semantic;
         }
         v.layout = layout?;
-        let options = self.b.types.options;
-        if options.has_descriptors() || options.platform.lang == Lang::Metal {
+        if self.has_locations {
             let is_color = state.output && state.stage == Stage::Fragment;
             self.chosen_location(&mut v, note, is_color);
         }

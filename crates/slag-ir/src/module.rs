@@ -206,6 +206,10 @@ pub struct Global {
     /// Other threads see what the shader writes there while it still runs, even those of other groups.
     pub coherent: bool,
     pub memory_words: MemoryWords,
+    /// Set for a variable that every entry point exchanges with another stage, as `in` and `out` say in GLSL.
+    ///
+    /// The variable itself keeps the value while the shader runs, and a parameter of each entry point brings it in or out.
+    pub exchange: Option<Mode>,
     /// Set when only one entry point has this parameter.
     pub entry: Option<EntryId>,
     pub note: Option<NoteId>,
@@ -231,6 +235,8 @@ pub struct Param {
     pub mode: Mode,
     pub io: Option<Io>,
     pub note: Option<NoteId>,
+    /// The variable that the parameter brings in or out.
+    pub variable: Option<GlobalId>,
 }
 
 #[derive(Clone, Debug)]

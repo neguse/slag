@@ -221,3 +221,108 @@ void main()
     );
     assert!(pages(&answer).contains("E31208"), "{}", pages(&answer));
 }
+
+const PASSING: &str = "
+#version 450
+layout(location = 0) in vec3 position;
+layout(location = 2) in vec2 place;
+layout(location = 0) out vec3 normal;
+layout(location = 3) out vec2 uv;
+layout(location = 1) flat out uint number;
+void main()
+{
+    normal = position;
+    uv = place;
+    number = 7;
+    gl_Position = vec4(position, 1);
+}
+";
+const RECEIVING: &str = "
+#version 450
+in vec3 normal;
+layout(location = 3) in vec2 uv;
+layout(location = 1) flat in uint number;
+in vec4 unknown;
+out vec4 unused;
+out vec4 color;
+void main() { color = vec4(uv, number, unknown.x); }
+";
+
+/// A fragment shader that ignores some values must not get those in the place of the others.
+#[test]
+fn stages_find_the_values_of_each_other_by_their_locations() {
+    let vertex = |lang| code("a.vert", PASSING, Stage::Vertex, lang);
+    let fragment = |lang| code("a.frag", RECEIVING, Stage::Fragment, lang);
+    let (a, b) = (vertex(Lang::Glsl), fragment(Lang::Glsl));
+    for line in [
+        "layout(location = 3) out vec2 ",
+        "layout(location = 1) flat out uint ",
+    ] {
+        assert!(a.contains(line), "{a}");
+    }
+    for line in [
+        "layout(location = 3) in vec2 ",
+        "layout(location = 1) flat in uint ",
+        "layout(location = 2) in vec4 ",
+        "layout(location = 1) out vec4 ",
+    ] {
+        assert!(b.contains(line), "{b}");
+    }
+    let (a, b) = (vertex(Lang::Hlsl), fragment(Lang::Hlsl));
+    // The host knows the values of the vertices by their numbers in the reflection.
+    for part in [": VERTEX_IN_,", ": VERTEX_IN_1)", ": COLOR3;", ": COLOR1;"] {
+        assert!(a.contains(part), "{part} {a}");
+    }
+    for part in [": COLOR3", ": COLOR1", ": COLOR2"] {
+        assert!(b.contains(part), "{part} {b}");
+    }
+    let (a, b) = (vertex(Lang::Metal), fragment(Lang::Metal));
+    for part in ["[[user(COLOR_3)]]", "[[user(COLOR_1)]]"] {
+        assert!(a.contains(part) && b.contains(part), "{a}{b}");
+    }
+}
+
+/// The variables of a stage belong to the program, and the built-in ones are not listed.
+#[test]
+fn the_reflection_lists_variables_between_stages() {
+    let mut r = request("a.frag");
+    r.entries.push(EntryRequest {
+        module: 0,
+        name: text("main"),
+        stage: Some(Stage::Fragment),
+        arguments: List::new(),
+    });
+    let target = CodeTarget::new(Platform::new(Lang::Spirv));
+    r.targets = [Target::Code(target)].into_iter().collect();
+    let source = RECEIVING.replace("unknown.x", "gl_FragCoord.x");
+    let answer = session(&[("a.frag", &source)]).compile(&r);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    let json = answer.outputs[0]
+        .reflection
+        .as_ref()
+        .unwrap()
+        .json()
+        .unwrap();
+    let json: String = json.split_whitespace().collect();
+    let bindings = json.split("\"bindings\":").nth(1).unwrap();
+    let place = |name: &str, kind: &str, index: u32, used: u32| {
+        format!(
+            "{{\"name\":\"{name}\",\"binding\":{{\"kind\":\"{kind}\",\"index\":{index},\"used\":{used}}}}}"
+        )
+    };
+    for row in [
+        place("normal", "varyingInput", 0, 0),
+        place("uv", "varyingInput", 3, 1),
+        place("number", "varyingInput", 1, 1),
+        place("unknown", "varyingInput", 2, 0),
+        place("unused", "varyingOutput", 0, 0),
+        place("color", "varyingOutput", 1, 1),
+    ] {
+        assert!(bindings.contains(&row), "{row}\n{bindings}");
+    }
+    assert!(
+        json.contains("\"scope\":{\"kind\":\"none\",\"parameters\":[]}"),
+        "{json}"
+    );
+    assert!(!json.contains("gl_FragCoord"), "{json}");
+}

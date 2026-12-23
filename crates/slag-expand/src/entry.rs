@@ -329,12 +329,15 @@ impl Expansion {
         self.check_coherent(w, coherent, ty)?;
         let id = self.ty(w, ty)?;
         let note = self.note_of(w, sym, inner)?;
+        let mut exchange = None;
         let (kind, space) = if w.has(sym, flag::SHARED) {
             (GlobalKind::Shared, Space::Shared)
         } else if w.is_specialized(sym) {
             let number = w.constant_number(sym)?.unwrap_or(GlobalKind::UNNUMBERED);
             (GlobalKind::Specialization(number), Space::Private)
         } else if let Some(mode) = exchange_of(w, sym, &ast, data.decl) {
+            // The hardware has its own places for the built-in variables.
+            exchange = (!w.has(sym, flag::LIBRARY)).then_some(mode);
             self.exchanged.push(Exchanged {
                 global: GlobalId(self.module.globals.len() as u32),
                 mode,
@@ -351,6 +354,7 @@ impl Expansion {
             format: format_of(w, &ast, data.decl),
             coherent,
             memory_words,
+            exchange,
             name: data.name,
             ty: id,
             kind,
@@ -518,6 +522,7 @@ impl Expansion {
                 format: p.decl.map_or(Format::UNKNOWN, |d| format_of(w, &ast, d)),
                 coherent,
                 memory_words,
+                exchange: None,
                 name: p.name,
                 ty,
                 kind: GlobalKind::Param,
@@ -673,6 +678,7 @@ impl Expansion {
             format: Format::UNKNOWN,
             coherent: false,
             memory_words: MemoryWords::default(),
+            exchange: None,
             name: w.names.add("local_size"),
             ty,
             kind,
@@ -840,6 +846,7 @@ impl Expansion {
                     mode,
                     io,
                     note,
+                    variable: Some(g),
                 });
             }
             let mut c = Copier::new(&old, Builder::new(&types));

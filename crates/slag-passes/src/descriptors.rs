@@ -123,6 +123,7 @@ impl Declare<'_, '_> {
             format: Format::UNKNOWN,
             coherent: false,
             memory_words: MemoryWords::default(),
+            exchange: None,
             name: self.names.add("__slang_resource_heap"),
             ty,
             kind: GlobalKind::Heap,

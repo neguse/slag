@@ -19,6 +19,10 @@ const MAX_VALUES: usize = 1 << 12;
 /// The semantic of values that have only a location, with the location as its index.
 /// Upstream uses the same name for Metal, so stages from both compilers fit together.
 const NAMELESS: &str = "_SLANG_ATTR";
+/// The semantics of a variable that GLSL declares with `in` or `out`, which are those of upstream.
+/// The location in the source is the index, so that a stage which uses only some variables still finds them.
+const VARIABLE: &str = "COLOR";
+const VERTEX_VARIABLE: &str = "VERTEX_IN_";
 
 const NO_POSITION: Code = Code::own(500);
 /// Upstream writes both values at one place, and Vulkan refuses the shader.
@@ -30,6 +34,10 @@ pub trait Locations {
     fn location(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<u32>;
     /// The location and the second number that the source gives to an output of a fragment shader, instead of the number in its semantic.
     fn target(&self, _: EntryId, _: Option<u32>, _: &[u32]) -> Option<(u32, u32)> {
+        None
+    }
+    /// The location in the source of a variable that both stages declare, for targets that pair values by name.
+    fn paired(&self, _: EntryId, _: Option<u32>, _: &[u32]) -> Option<u32> {
         None
     }
 }
@@ -312,6 +320,7 @@ impl Context<'_> {
             format: Format::UNKNOWN,
             coherent: false,
             memory_words: MemoryWords::default(),
+            exchange: None,
             name,
             ty,
             kind,
@@ -637,6 +646,7 @@ impl Context<'_> {
             format: Format::UNKNOWN,
             coherent: false,
             memory_words: MemoryWords::default(),
+            exchange: None,
             name,
             ty,
             kind: GlobalKind::Shared,
@@ -906,8 +916,18 @@ impl Context<'_> {
             let at = decided.or(io.location).unwrap_or(next);
             io.location = Some(at);
             if self.names.get(io.semantic).is_empty() && self.pairs_by_name() {
-                io.semantic = self.names.add(NAMELESS);
-                io.index = at;
+                let paired = how
+                    .known
+                    .then(|| self.locations.paired(s.id, how.param, &w.path))
+                    .flatten();
+                let (name, index) = match paired {
+                    // The host names the values of the vertices, and it knows their numbers from the reflection.
+                    Some(_) if s.stage == Stage::Vertex && !how.output => (VERTEX_VARIABLE, at),
+                    Some(n) => (VARIABLE, n),
+                    None => (NAMELESS, at),
+                };
+                io.semantic = self.names.add(name);
+                io.index = index;
             }
             let size = self.locations_of(ty);
             let next = &mut s.next[how.output as usize];
@@ -1282,6 +1302,7 @@ impl Context<'_> {
                 // How the array is written depends on what it was in the source.
                 let of = params.iter().find(|p| each != 0 && p.name == name);
                 out.push(Param {
+                    variable: None,
                     name,
                     mode: Mode::In,
                     io: Some(i.io),
@@ -1334,6 +1355,7 @@ impl Context<'_> {
             }
             let name = of.map_or_else(|| self.names.add("input"), |k| params[k].name);
             out.push(Param {
+                variable: None,
                 name,
                 mode: Mode::In,
                 io: None,
@@ -1485,6 +1507,7 @@ impl Context<'_> {
                 _ => None,
             };
             params.push(Param {
+                variable: None,
                 name: part.params[k].name,
                 mode: Mode::In,
                 io,
@@ -1513,6 +1536,7 @@ impl Context<'_> {
                 false => part.tys[k],
             });
             params.push(Param {
+                variable: None,
                 name: part.params[k].name,
                 mode: if metal { Mode::Ref } else { Mode::In },
                 io: Some(io),
@@ -1557,6 +1581,7 @@ impl Context<'_> {
                 let k = params.len();
                 tys.push(self.m.types.ptr(to, Space::Payload));
                 params.push(Param {
+                    variable: None,
                     name: self.names.add("payload_out"),
                     mode: Mode::Ref,
                     io: Some(io),

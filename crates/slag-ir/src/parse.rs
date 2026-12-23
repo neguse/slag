@@ -526,6 +526,7 @@ impl<P: Expanded> Parser<'_, P> {
             format: Format::UNKNOWN,
             coherent: false,
             memory_words: MemoryWords::default(),
+            exchange: None,
             name: self.plain(&w),
             ty,
             kind,
@@ -560,6 +561,13 @@ impl<P: Expanded> Parser<'_, P> {
         g.format = self.format()?;
         g.coherent = self.eat_word("coherent");
         g.memory_words = self.memory_words();
+        if self.eat_word("exchanged") {
+            g.exchange = Some(match self.eat_word("in") {
+                true => Mode::In,
+                false if self.eat_word("out") => Mode::Out,
+                false => return self.fail("'in' or 'out'"),
+            });
+        }
         if self.eat_word("entry") {
             g.entry = Some(EntryId(self.num()?));
         }
@@ -850,6 +858,17 @@ impl<P: Expanded> Parser<'_, P> {
         b.name(v, name);
         self.values.insert(w, v);
     }
+    fn variable(&mut self) -> R<Option<GlobalId>> {
+        if !self.eat_word("of") {
+            return Ok(None);
+        }
+        self.expect('@')?;
+        let w = self.word()?;
+        match self.globals.get(&w) {
+            Some(&g) => Ok(Some(g)),
+            None => self.fail("a global variable"),
+        }
+    }
     fn func(&mut self) -> R<()> {
         let w = self.word()?;
         let name = self.plain(&w);
@@ -873,6 +892,7 @@ impl<P: Expanded> Parser<'_, P> {
                 mode,
                 io: self.io()?,
                 note: self.note()?,
+                variable: self.variable()?,
             });
             defs.push(d);
             self.eat(',');

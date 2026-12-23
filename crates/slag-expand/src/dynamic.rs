@@ -788,6 +788,7 @@ impl Expansion {
         let params = types.iter().map(|&t| {
             let is_address = matches!(self.module.types.get(t), Type::Ptr { .. });
             Param {
+                variable: None,
                 name: Name::NONE,
                 mode: if is_address { Mode::InOut } else { Mode::In },
                 io: None,
