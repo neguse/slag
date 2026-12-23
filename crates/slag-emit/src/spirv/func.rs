@@ -474,7 +474,7 @@ impl<'a> Body<'_, 'a> {
         let b = self.b;
         let i = &b.insts[id];
         self.e.loc = i.loc;
-        self.precise = i.flags & flags::PRECISE != 0;
+        self.precise = i.is_precise();
         self.tell_line();
         let args = b.args(id);
         match i.op {

@@ -528,6 +528,7 @@ impl Fx<'_> {
         let l = self.declare_local(p.name, p.ty, p.span, place, function);
         self.t.locals[l].pass = Some(p.pass);
         self.t.locals[l].is_shared = p.is_shared;
+        self.t.locals[l].is_precise = p.decl.is_some_and(|d| ast.has(d, Word::Precise));
     }
     pub(crate) fn step(&mut self, s: Step) -> StepId {
         self.w.meter.work(1);
@@ -1388,6 +1389,7 @@ impl Fx<'_> {
         let local = self.declare_local(decl.name, ty, decl.name_span, place, value);
         self.t.locals[local].init = init.filter(|_| constant);
         self.names.extend(twice);
+        self.t.locals[local].is_precise = ast.has(d, Word::Precise);
         Ok(Some(self.step(Step::Var { local, init })))
     }
 }

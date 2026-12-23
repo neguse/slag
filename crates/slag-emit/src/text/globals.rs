@@ -179,7 +179,7 @@ impl Emitter<'_> {
                     }
                     _ => {}
                 }
-                if self.lang == Lang::Metal && inst.flags & body::flags::PRECISE != 0 {
+                if self.lang == Lang::Metal && inst.is_precise() {
                     self.head("#pragma METAL fp contract(off)");
                 }
                 self.note_texture(body, &defs, i);

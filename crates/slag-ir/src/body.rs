@@ -83,7 +83,7 @@ pub mod flags {
     pub const KEEP_LOOP: u16 = 2;
     /// `loop`: unrolling is required, and failing to do it is an error.
     pub const FORCE_UNROLL: u16 = 4;
-    /// Arithmetic: do not fuse or reorder.
+    /// Instructions of [`crate::Op::is_arithmetic`]: do not fuse or reorder.
     pub const PRECISE: u16 = 1;
     /// Calls and reads: the result counts as constant when a derivative is taken.
     pub const NO_DIFF: u16 = 1 << 15;
@@ -91,6 +91,8 @@ pub mod flags {
     pub const FLAT: u16 = 1 << 14;
     /// Memory: other threads can see the access.
     pub const COHERENT: u16 = 1;
+    /// `store`, in a program before its passes: all arithmetic that leads to the value has to be [`PRECISE`].
+    pub const EXACT: u16 = 2;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -104,6 +106,13 @@ pub struct Inst {
     pub regions: Range<RegionId>,
     /// Where the source asked for this. Code from the core library has the place of the call.
     pub loc: Loc,
+}
+
+impl Inst {
+    /// Whether no compiler may fuse or reorder this arithmetic.
+    pub fn is_precise(&self) -> bool {
+        self.op.is_arithmetic() && self.flags & flags::PRECISE != 0
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -243,6 +252,8 @@ pub struct Builder<P: Phase> {
     /// The place that new instructions get.
     pub loc: Loc,
     pub flags: u16,
+    /// Gives [`flags::PRECISE`] to all new arithmetic.
+    precise: bool,
 }
 
 impl<P: Phase> Builder<P> {
@@ -263,6 +274,7 @@ impl<P: Phase> Builder<P> {
             left: Set::new(),
             loc: Loc::NONE,
             flags: 0,
+            precise: false,
         };
         let root = b.body.regions.push(Region::default());
         b.open_region(root, params);
@@ -322,7 +334,10 @@ impl<P: Phase> Builder<P> {
         debug_assert!(!op.has_regions());
         let args = self.body.args.extend(args.iter().copied());
         let results = self.body.values.extend(results.iter().copied());
-        let (flags, loc) = (self.flags, self.loc);
+        let (mut flags, loc) = (self.flags, self.loc);
+        if self.precise && op.is_arithmetic() {
+            flags |= flags::PRECISE;
+        }
         self.push(Inst {
             op,
             flags,
@@ -537,10 +552,13 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
             }
             let id = self.src.order[i];
             self.out.loc = self.src.insts[id].loc;
+            // What an edit writes in the place of precise arithmetic is precise as well.
+            self.out.precise = self.src.insts[id].is_precise();
             if !edit.inst(self, id) {
                 self.copy(id, edit);
             }
         }
+        self.out.precise = false;
     }
     /// Copies region `index` of `old` into the same region of `new`.
     pub fn region(&mut self, old: InstId, new: InstId, index: usize, edit: &mut impl Edit<P, Q>) {

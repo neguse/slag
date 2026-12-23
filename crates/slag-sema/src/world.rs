@@ -129,6 +129,7 @@ pub mod flag {
     pub const CONST_REF: u32 = 1 << 18;
     pub const PUBLIC: u32 = 1 << 19;
     pub const BY_REF: u32 = 1 << 20;
+    pub const PRECISE: u32 = 1 << 21;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -953,6 +954,7 @@ impl World {
                     Word::Override => flag::OVERRIDE,
                     Word::GroupShared => flag::SHARED,
                     Word::Uniform => flag::UNIFORM,
+                    Word::Precise => flag::PRECISE,
                     _ => 0,
                 },
                 ModKind::Attribute if m.name == self.attrs.mutating => flag::MUTATING,

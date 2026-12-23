@@ -175,6 +175,22 @@ impl TargetArgs {
                     }
                 });
             }
+            "-fp-mode" | "-floating-point-mode" => {
+                let mode = value()?;
+                self.options.is_exact = match mode.as_str() {
+                    "precise" => true,
+                    // No arithmetic is ever changed here. These two only allow the next compiler to do it.
+                    "default" | "fast" => false,
+                    _ => {
+                        return Err(Bad::Wrong(
+                            62,
+                            format!(
+                                "'{option}' is 'default', 'fast' or 'precise', but not '{mode}'"
+                            ),
+                        ));
+                    }
+                };
+            }
             "-capability" => self.add_capabilities(&value()?)?,
             "-g0" => self.options.lines = Lines::None,
             "-g1" => self.options.lines = Lines::Lines,

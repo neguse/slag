@@ -64,8 +64,6 @@ const IGNORED: &[(&str, usize)] = &[
     ("-report-downstream-time", 0),
     ("-minimum-slang-optimization", 0),
     ("-loop-inversion", 0),
-    ("-floating-point-mode", 1),
-    ("-fp-mode", 1),
     ("-skip-spirv-validation", 0),
     ("-whole-program", 0),
 ];

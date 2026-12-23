@@ -23,6 +23,7 @@ pub mod pairs;
 pub mod pieces;
 pub mod placement;
 pub mod pointers;
+pub mod precise;
 pub mod promote;
 pub mod reduce;
 pub mod resources;

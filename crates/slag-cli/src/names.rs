@@ -39,11 +39,13 @@ const NAMES: &[(&str, u32)] = &[
         38040,
     ),
     ("parameter-bindings-overlap", 39001),
+    ("post-depth-coverage-target-not-supported", 50062),
     ("pragma-warning-cannot-insert-here", 15615),
     ("pragma-warning-pop-empty", 15611),
     ("pragma-warning-push-not-popped", 15612),
     ("pragma-warning-suppress-cannot-identify-next-line", 15614),
     ("pragma-warning-unknown-specifier", 15613),
+    ("precise-qualifier-unsupported-on-target", 56005),
     ("redeclaration-compatibility-warning", 30204),
     ("register-modifier-but-no-vk-binding-nor-shift", 39029),
     ("register-modifier-but-no-vulkan-layout", 39013),
@@ -52,6 +54,7 @@ const NAMES: &[(&str, u32)] = &[
     ("undefined-identifier-in-preprocessor-expression", 15205),
     ("unhandled-mod-on-entry-point-parameter", 38010),
     ("unintended-empty-statement", 20101),
+    ("unknown-attribute-name", 31000),
     ("unknown-pragma-directive-ignored", 15601),
     ("unnecessary-hlsl-mesh-output-modifier", 54004),
     ("unrecommended-implicit-conversion", 30081),
@@ -60,6 +63,7 @@ const NAMES: &[(&str, u32)] = &[
     ("user-defined-warning", 15901),
     ("using-internal-capability-name", 36113),
     ("vk-index-without-vk-location", 39022),
+    ("wave-size-unsupported-on-target", 56113),
 ];
 
 /// The numbers in a list with commas, which has numbers and names in any way of writing them, such as `missing-return` and `missingReturn`.

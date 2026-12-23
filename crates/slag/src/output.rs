@@ -38,6 +38,8 @@ pub struct CodeTarget {
     pub separate: bool,
     /// Only the reflection is wanted.
     pub only_layout: bool,
+    /// The compiler after this one may not fuse or reorder any arithmetic, as if all variables were `precise`.
+    pub is_exact: bool,
     pub lines: Lines,
     /// How the entry points are called in the code. Without it they keep their names, if the language allows them.
     pub entry_name: Option<Text>,
@@ -54,6 +56,7 @@ impl CodeTarget {
             layout: slag_layout::Options::new(platform),
             separate: false,
             only_layout: false,
+            is_exact: false,
             lines: Lines::None,
             entry_name: None,
             profile: None,
@@ -152,6 +155,9 @@ pub(crate) fn write(
     }
     if target.only_layout {
         return Some((List::new(), reflection));
+    }
+    if target.is_exact {
+        slag_passes::precise::mark_all(&mut module, platform, diags);
     }
     let calls = match target.lines {
         Lines::Full => Calls::All,

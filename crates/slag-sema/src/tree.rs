@@ -290,6 +290,8 @@ pub struct Local {
     pub pass: Option<Pass>,
     /// Set for parameters that refer to `groupshared` memory.
     pub is_shared: bool,
+    /// The arithmetic that leads to the value has to stay as it is written.
+    pub is_precise: bool,
     pub place: Place,
     /// The value, when it is known while compiling.
     pub value: Option<TermId>,

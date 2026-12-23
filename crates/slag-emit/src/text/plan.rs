@@ -369,22 +369,7 @@ impl Emitter<'_> {
     }
     /// Whether the result must have a declaration that says that it is precise.
     pub fn is_precise(&self, inst: &Inst) -> bool {
-        inst.flags & body::flags::PRECISE != 0
-            && matches!(self.lang, Lang::Hlsl | Lang::Glsl)
-            && matches!(
-                inst.op,
-                Op::Neg
-                    | Op::Add
-                    | Op::Sub
-                    | Op::Mul
-                    | Op::Div
-                    | Op::Rem
-                    | Op::Mad
-                    | Op::Fma
-                    | Op::Lerp
-                    | Op::Dot
-                    | Op::MatMul
-            )
+        inst.is_precise() && matches!(self.lang, Lang::Hlsl | Lang::Glsl)
     }
     /// Whether the text of `i` is allowed inside the text of its user.
     fn can_nest(&self, body: &Body<Target>, p: &Plan, i: InstId, user: InstId) -> bool {

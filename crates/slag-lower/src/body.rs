@@ -97,6 +97,8 @@ struct Place {
     /// The steps from the root, each with the type that it leads to.
     parts: List<(Part, TermId)>,
     loc: Loc,
+    /// What is written here has to be computed as the source says.
+    precise: bool,
 }
 
 impl Place {
@@ -131,12 +133,12 @@ struct Target {
     defers: usize,
 }
 
-struct Lower<'a> {
-    w: &'a mut World,
+pub(crate) struct Lower<'a> {
+    pub(crate) w: &'a mut World,
     /// The generic parameters of the function.
     cx: GenericsId,
     t: &'a Tree,
-    b: Builder<Generic>,
+    pub(crate) b: Builder<Generic>,
     locals: Table<LocalId, Option<Slot>>,
     /// Variables that something writes to after their declaration.
     written: Table<LocalId, bool>,
@@ -152,6 +154,8 @@ struct Lower<'a> {
     throws: TermId,
     /// `return` gives the address of a place, not its value.
     returns_place: bool,
+    /// What the function gives has to be computed as the source says.
+    precise: bool,
     /// The place that is being found is only read.
     reads: bool,
     /// The values of first operands that [`Lower::value`] has calculated before the operator itself.
@@ -281,6 +285,7 @@ fn lower_checked(
     declared_in.resize(tree.locals.len(), 0);
     let early: List<LocalId> = escaping.iter().copied().collect();
     let cx = w.generics(s)?;
+    let precise = w.has(s, slag_sema::flag::PRECISE);
     let mut l = Lower {
         w,
         cx,
@@ -297,6 +302,7 @@ fn lower_checked(
         result: if ctor { sig.this_type } else { sig.result },
         throws: sig.throws,
         returns_place,
+        precise,
         reads: false,
         ready: List::new(),
         regions: List::from([0]),
@@ -340,10 +346,11 @@ fn lower_checked(
         let slot = match p.pass {
             Pass::In if l.written[local] => {
                 let a = l.variable(p.name, p.ty);
+                let v = l.kept(local, v);
                 l.b.emit(Op::Store, 0, &[a, v], &[]);
                 Slot::Var(a)
             }
-            Pass::In => Slot::Value(v),
+            Pass::In => Slot::Value(l.kept(local, v)),
             _ => Slot::Var(v),
         };
         l.locals[local] = Some(slot);
@@ -439,7 +446,7 @@ impl Lower<'_> {
             ty,
         })
     }
-    fn variable(&mut self, name: Name, ty: TermId) -> Val {
+    pub(crate) fn variable(&mut self, name: Name, ty: TermId) -> Val {
         let t = self.address_type(ty);
         let v = self.b.val(Op::Var, name.0, &[], t);
         self.b.name(v, name);
@@ -637,7 +644,18 @@ impl Lower<'_> {
                 object
             }
             NodeKind::Make(items) => {
-                let args = self.args(items)?;
+                let mut args = self.args(items)?;
+                if let Some((s, _)) = self.w.head(ty)
+                    && self.w.syms[s].kind == Kind::Struct
+                {
+                    let first = self.w.struct_base(s)?.is_some() as usize;
+                    for (k, f) in self.w.fields_of(s)?.into_iter().enumerate() {
+                        if let (true, Some(v)) = (self.is_precise(f), args.get_mut(first + k)) {
+                            let t = self.ty(self.t.args(items)[first + k]);
+                            *v = self.exact(*v, t);
+                        }
+                    }
+                }
                 self.b.val(Op::Make, 0, &args, ty)
             }
             NodeKind::Zero => self.zero(ty),
@@ -865,7 +883,8 @@ impl Lower<'_> {
                 Pass::Out | Pass::InOut => {
                     let p = self.place(n)?;
                     // A whole variable is passed directly, unless the same call uses it twice.
-                    if let (Root::Address(a), true) = (&p.root, p.parts.is_empty())
+                    if let (Root::Address(a), true, false) =
+                        (&p.root, p.parts.is_empty(), p.precise)
                         && self.is_variable(*a)
                         && !used.contains(a)
                     {
@@ -1065,11 +1084,18 @@ impl Lower<'_> {
     fn place(&mut self, n: NodeId) -> Res<Place> {
         let node = self.t.nodes[n];
         let ty = node.ty;
+        let precise = match node.kind {
+            NodeKind::Local(l) => self.t.locals[l].is_precise,
+            NodeKind::Global(t) => self.is_precise(callee_of(self.w, t)),
+            NodeKind::Field { field, .. } => self.is_precise(field),
+            _ => false,
+        };
         let at = |root| Place {
             root,
             ty,
             parts: List::new(),
             loc: self.t.nodes[n].at,
+            precise,
         };
         let slot = |s: Option<Slot>| match s {
             Some(Slot::Value(v)) => Root::Value(v),
@@ -1094,6 +1120,7 @@ impl Lower<'_> {
                     }
                     false => self.place(base)?,
                 };
+                p.precise |= precise;
                 let bits = self.w.bits_of(field)?;
                 let within = bits.map_or(field, |b| b.within);
                 let i = self.w.field_position(within)?;
@@ -1483,6 +1510,10 @@ impl Lower<'_> {
         numbers.zip(types).map(|(n, &t)| (n as u32, t)).collect()
     }
     fn store(&mut self, p: &Place, v: Val) -> Res<()> {
+        let v = match p.precise {
+            true => self.exact(v, p.parts.last().map_or(p.ty, |part| part.1)),
+            false => v,
+        };
         match &p.root {
             Root::Address(a) => {
                 let (a, ty, n) = self.walk(*a, p);
@@ -1583,15 +1614,26 @@ impl Lower<'_> {
         self.b.close();
         self.regions.pop();
     }
+    /// The value that a variable starts with.
+    fn kept(&mut self, l: LocalId, v: Val) -> Val {
+        let local = self.t.locals[l];
+        if local.is_precise {
+            self.exact(v, local.ty)
+        } else {
+            v
+        }
+    }
     fn declare(&mut self, l: LocalId, init: Option<Val>) {
         let local = self.t.locals[l];
         if self.escaping.contains(&l) {
             if let (Some(Slot::Var(a)), Some(v)) = (self.locals[l], init) {
+                let v = self.kept(l, v);
                 self.b.emit(Op::Store, 0, &[a, v], &[]);
             }
             return;
         }
         self.declared_in[l] = *self.regions.last().unwrap_or(&0);
+        let init = init.map(|v| self.kept(l, v));
         let slot = match init {
             // An array is read with indices that are only known at run time, which needs memory anyway.
             Some(v) if !self.written[l] && self.w.as_array(local.ty).is_none() => {
@@ -1649,6 +1691,10 @@ impl Lower<'_> {
             let i = match Some(part) == base {
                 true => 0,
                 false => self.w.field_position(part)?,
+            };
+            let v = match self.is_precise(part) {
+                true => self.exact(v, t),
+                false => v,
             };
             self.set_field(a, i, v, t);
         }
@@ -1926,6 +1972,10 @@ impl Lower<'_> {
             }
             Step::Return(value) => {
                 let v = match value {
+                    Some(n) if self.precise => {
+                        let v = self.value(n)?;
+                        Some(self.exact(v, self.ty(n)))
+                    }
                     Some(n) => Some(self.value(n)?),
                     None => None,
                 };

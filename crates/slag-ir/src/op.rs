@@ -876,6 +876,35 @@ impl Op {
             Op::Block | Op::Loop | Op::If | Op::Switch | Op::Expand
         )
     }
+    /// Whether a compiler could compute the result with other roundings than those of the single steps.
+    pub fn is_arithmetic(self) -> bool {
+        use Op::*;
+        matches!(
+            self,
+            Neg | Add
+                | Sub
+                | Mul
+                | Div
+                | Rem
+                | Mad
+                | Fma
+                | Lerp
+                | SmoothStep
+                | Frac
+                | Rcp
+                | Degrees
+                | Radians
+                | Dot
+                | Cross
+                | Length
+                | Distance
+                | Normalize
+                | Reflect
+                | Refract
+                | MatMul
+                | Determinant
+        )
+    }
     /// Whether the result is the address of something that the operands name.
     pub fn gives_address(self) -> bool {
         matches!(

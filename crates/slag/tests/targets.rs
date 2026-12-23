@@ -599,6 +599,94 @@ fn hints_at_jumps_reach_the_target() {
     }
 }
 
+/// The arithmetic can lie before the place that has the word, and what has no part in its value stays free.
+#[test]
+fn precise_values_are_computed_as_written() {
+    let source = "RWStructuredBuffer<float> o;
+struct V { precise float4 pos : SV_Position; float free : F; }
+float twice(float x) { return x * 2 + 1; }
+void give(out float r, float a) { r = a * a; }
+[shader(\"compute\")] [numthreads(1, 1, 1)] void local()
+{
+    float before = o[0] * o[1];
+    float free = o[2] * o[3];
+    precise float r = before + 1;
+    o[4] = r - free;
+}
+[shader(\"compute\")] [numthreads(1, 1, 1)] void calls()
+{
+    precise float r = twice(o[0]);
+    precise float s;
+    give(s, o[1]);
+    o[2] = r - s;
+}
+[shader(\"vertex\")] V member(float3 a : A)
+{
+    V v;
+    v.pos = float4(a * a, 1);
+    v.free = a.x + a.y;
+    return v;
+}
+[shader(\"vertex\")] V whole(float3 a : A)
+{
+    return { float4(a * a, 1), a.x + a.y };
+}
+[shader(\"vertex\")] void given(float3 a : A, out precise float4 pos : SV_Position)
+{
+    pos = float4(a * a, 1);
+}
+[shader(\"vertex\")] precise float4 result(float3 a : A) : SV_Position
+{
+    return float4(a * a, 1);
+}
+[shader(\"compute\")] [numthreads(1, 1, 1)] void nothing()
+{
+    o[0] = o[1] * o[2] + o[3];
+}";
+    let entries = [
+        ("local", Stage::Compute, 2),
+        ("calls", Stage::Compute, 3),
+        ("member", Stage::Vertex, 1),
+        ("whole", Stage::Vertex, 1),
+        ("given", Stage::Vertex, 1),
+        ("result", Stage::Vertex, 1),
+        ("nothing", Stage::Compute, 0),
+    ];
+    let langs = [
+        (Lang::Spirv, " NoContraction"),
+        (Lang::Hlsl, "precise float"),
+        (Lang::Glsl, "precise "),
+    ];
+    for (entry, stage, count) in entries {
+        for (lang, word) in langs {
+            let request = request_for("m.slang", &[(entry, stage)], &[lang]);
+            let a = session(&[("m.slang", source)]).compile(&request);
+            assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+            assert!(a.messages.is_empty(), "{}", pages(&a));
+            let code = code_of(&a, 0);
+            assert_eq!(code.matches(word).count(), count, "{entry}\n{code}");
+        }
+        // These two cannot promise everything.
+        for (lang, word) in [(Lang::Metal, "fp contract(off)"), (Lang::Wgsl, "precise")] {
+            let request = request_for("m.slang", &[(entry, stage)], &[lang]);
+            let a = session(&[("m.slang", source)]).compile(&request);
+            assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+            let warns = a.messages.iter().any(|m| m.code.as_str() == "E56005");
+            assert_eq!(warns, count > 0, "{}", pages(&a));
+            let says = code_of(&a, 0).contains(word);
+            assert_eq!(says, count > 0 && lang == Lang::Metal);
+        }
+    }
+    // The host can want it for everything.
+    let mut request = request_for("m.slang", &[("nothing", Stage::Compute)], &[Lang::Spirv]);
+    let Target::Code(t) = &mut request.targets[0] else {
+        unreachable!()
+    };
+    t.is_exact = true;
+    let a = session(&[("m.slang", source)]).compile(&request);
+    assert_eq!(code_of(&a, 0).matches(" NoContraction").count(), 2);
+}
+
 /// Vulkan has these numbers, and the other targets go by the semantics.
 #[test]
 fn the_source_can_choose_the_places_of_outputs() {
