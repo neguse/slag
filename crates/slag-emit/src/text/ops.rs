@@ -1000,6 +1000,8 @@ impl Emitter<'_> {
     }
 
     /// MSL computes with small integers as `int`, so the result has to be cut back.
+    ///
+    /// Where the number is right anyway, the type is not, and functions like `clz` and `as_type` give another result for it.
     fn narrow(&mut self, e: Expr, op: Op, ty: Type) -> Expr {
         let small = matches!(ty, Type::Scalar(s) if s.is_int() && s.bits() < 32);
         let grows = matches!(
@@ -1012,6 +1014,10 @@ impl Emitter<'_> {
                 | Op::Div
                 | Op::Rem
                 | Op::Shl
+                | Op::Shr
+                | Op::BitAnd
+                | Op::BitOr
+                | Op::BitXor
                 | Op::Mad
                 | Op::Dot
         );
@@ -1499,7 +1505,12 @@ impl Emitter<'_> {
             self.put(text!("let {both} = {f}({x});"));
             let e = Expr::new(text!("{both}.fract"), Prec::Postfix);
             self.frame.values.insert(first, e);
-            let e = Expr::new(text!("{both}.{whole}"), Prec::Postfix);
+            let mut e = Expr::new(text!("{both}.{whole}"), Prec::Postfix);
+            let to = self.m.ty(body.values[second]);
+            if inst.op == Op::Frexp && ty.scalar() == Some(Scalar::F16) {
+                // By the specification this is an `i32`, but some compilers give it 16 bits.
+                e = Expr::atom(text!("{}({})", self.shape_name(to), e.text));
+            }
             self.frame.values.insert(second, e);
             return;
         }

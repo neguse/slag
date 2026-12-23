@@ -1,0 +1,33 @@
+// metal
+// MSL makes an `int` of small integers in most operations, and the functions here would count the bits of that.
+struct Pair { a: uint16_t, b: int16_t }
+param @data: structured<uint, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {
+  %1 = swizzle.x %0 : uint
+  %2 = load @data : structured<uint, rw, std430>
+  %3 = buf_ptr %2, %1 : ptr<storage, uint>
+  %4 = load %3 : uint
+  %5/x = cast %4 : int16_t
+  %6/y = sub int16_t(2), %5 : int16_t
+  %7 = bitor %5, %6 : int16_t
+  %8 = countbits %7 : int16_t
+  %9 = bitxor %5, %6 : int16_t
+  %10 = shr %9, int16_t(1) : int16_t
+  %11 = firstbithigh %10 : int16_t
+  %12 = cast %5 : uint16_t
+  %13 = bitand %12, uint16_t(31744) : uint16_t
+  %14 = bitcast %13 : half
+  %15 = make %13, %7 : $Pair
+  %16 = field.1 %15 : int16_t
+  %17 = cast %8 : uint
+  %18 = cast %11 : uint
+  %19 = cast %14 : uint
+  %20 = cast %16 : uint
+  %21 = mul %17, uint(3) : uint
+  %22 = add %21, %18 : uint
+  %23 = add %22, %19 : uint
+  %24 = add %23, %20 : uint
+  store %3, %24
+  return
+}
+entry compute "main_cs" main threads 1 1 1
