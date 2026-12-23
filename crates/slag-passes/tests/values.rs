@@ -552,3 +552,31 @@ entry compute "main" main threads 1 1 1
     let known = text.replace("select %6,", "select true,");
     assert_eq!(errors(Lang::Spirv, &known), []);
 }
+
+/// Every element is chosen for itself, which no target does for a whole matrix.
+#[test]
+fn a_choice_between_the_elements_of_matrices_is_made_by_rows() {
+    check(
+        Lang::Hlsl,
+        r#"
+fn main(%0/on: bool2x2, %1/a: float2x2, %2/b: float2x2) -> float2x2 {
+  %3 = select %0, %1, %2 : float2x2
+  return %3
+}
+"#,
+        r#"
+        fn main(%0/on: bool2x2, %1/a: float2x2, %2/b: float2x2) -> float2x2 {
+          %3 = elem %0, uint(0) : bool2
+          %4 = elem %1, uint(0) : float2
+          %5 = elem %2, uint(0) : float2
+          %6 = select %3, %4, %5 : float2
+          %7 = elem %0, uint(1) : bool2
+          %8 = elem %1, uint(1) : float2
+          %9 = elem %2, uint(1) : float2
+          %10 = select %7, %8, %9 : float2
+          %11 = make %6, %10 : float2x2
+          return %11
+        }
+        "#,
+    );
+}

@@ -587,7 +587,8 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 c.map(result.expect("it has a result"), new);
             }
             op if op.takes_whole_matrix() => return false,
-            _ if native && self.c.platform.lang.is_d3d() => return false,
+            // The contract allows no choice between whole matrices, not even where all other instructions take them.
+            _ if native && self.c.platform.lang.is_d3d() && i.op != Op::Select => return false,
             _ => self.by_rows(c, &i, args, rows),
         }
         true
