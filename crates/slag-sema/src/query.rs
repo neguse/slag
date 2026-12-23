@@ -554,6 +554,34 @@ impl World {
         Ok(TermId::scalar(Scalar::I32))
     }
 
+    /// The fields of a struct in order, without those of the struct it inherits from.
+    pub fn fields_of(&self, s: Sym) -> List<Sym> {
+        self.children_of(s)
+            .iter()
+            .copied()
+            .filter(|&c| self.kind(c) == Kind::Field)
+            .collect()
+    }
+    /// The base of a struct that is a struct itself, which is stored in front of its fields.
+    pub fn struct_base(&mut self, s: Sym) -> Res<Option<Sym>> {
+        for b in List::from(self.children_of(s)) {
+            if self.kind(b) == Kind::Base && self.kind(s) != Kind::Enum {
+                let t = self.type_of(b)?;
+                if let Some((h, _)) = self.head(t)
+                    && matches!(self.kind(h), Kind::Struct | Kind::Class)
+                {
+                    return Ok(Some(b));
+                }
+            }
+        }
+        Ok(None)
+    }
+    /// The position of a field in memory and in lists of all fields. The struct that is inherited from has position 0.
+    pub fn field_position(&mut self, field: Sym) -> Res<u32> {
+        let d = self.syms[field];
+        Ok(d.index + self.struct_base(d.parent)?.is_some() as u32)
+    }
+
     // Modules and namespaces.
 
     /// The modules whose declarations a module can use because of its `import` declarations.

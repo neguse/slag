@@ -1,0 +1,17 @@
+[package]
+name = "slag-lower"
+description = "From checked trees to generic IR, and from generic to expanded IR"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+slag-base = { path = "../slag-base" }
+slag-ir = { path = "../slag-ir" }
+slag-sema = { path = "../slag-sema" }
+slag-syntax = { path = "../slag-syntax" }
+
+[lints]
+workspace = true

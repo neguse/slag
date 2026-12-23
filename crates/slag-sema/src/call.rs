@@ -230,7 +230,7 @@ impl Fx<'_> {
             for i in 0..outer {
                 infer.give(i as usize, self.w.terms.list(c.outer)[i as usize]);
             }
-            let fields: List<Sym> = self.fields(c.sym);
+            let fields: List<Sym> = self.w.fields_of(c.sym);
             for (&f, &a) in fields.iter().zip(args) {
                 let p = self.w.type_of(f)?;
                 infer.unify(self.w, self.cx, p, self.ty(a))?;
@@ -244,16 +244,6 @@ impl Fx<'_> {
         self.apply_type(c, &[], name)?;
         Ok(self.error_node(span))
     }
-    /// The fields of a struct in order, without those of the struct it inherits from.
-    pub(crate) fn fields(&self, s: Sym) -> List<Sym> {
-        self.w
-            .children_of(s)
-            .iter()
-            .copied()
-            .filter(|&c| self.w.kind(c) == Kind::Field)
-            .collect()
-    }
-
     // Choosing among candidates.
 
     /// Calls the best candidate, or says why none can be called.

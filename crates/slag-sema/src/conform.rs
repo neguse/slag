@@ -141,6 +141,21 @@ impl World {
         args.push(proof);
         self.terms.add_list(&args)
     }
+    /// All arguments of a member of an interface, given the proof through which it is used.
+    pub fn requirement_args(
+        &mut self,
+        cx: GenericsId,
+        witness: TermId,
+        own: ListId,
+    ) -> Res<ListId> {
+        let Some((ty, interface)) = self.proven(cx, witness)? else {
+            return Ok(ListId::EMPTY);
+        };
+        let inside = self.inside(interface, ty, witness);
+        let mut all = List::from(self.terms.list(inside));
+        all.extend_from_slice(self.terms.list(own));
+        Ok(self.terms.add_list(&all))
+    }
     /// The type and the interface that a proof connects.
     pub fn proven(&mut self, cx: GenericsId, w: TermId) -> Res<Option<(TermId, TermId)>> {
         Ok(match self.terms.get(w) {
@@ -561,6 +576,42 @@ impl World {
         self.sigs.insert(s, Fact::Done(id));
         let args = self.terms.identity(n);
         self.terms.add(Term::Ref { sym: s, args })
+    }
+
+    /// The function without parameters that gives the default of a parameter or the initial value of a variable.
+    pub fn value_function(&mut self, made: Made) -> Res<Sym> {
+        let (owner, index, result) = match made {
+            Made::Default(f, i) => {
+                let sig = self.sig(f)?;
+                (f, i, self.sig_table[sig].params[i as usize].ty)
+            }
+            Made::Init(v) => (v, u32::MAX, self.type_of(v)?),
+            _ => return Ok(Sym::NONE),
+        };
+        if let Some(&s) = self.value_functions.get(&(owner, index)) {
+            return Ok(s);
+        }
+        let d = self.syms[owner];
+        // It is no child of its owner, so that no name can mean it.
+        let s = self.syms.push(SymData {
+            kind: Kind::Func,
+            flags: d.flags & flag::LIBRARY | flag::MADE | flag::STATIC,
+            ..d
+        });
+        self.made.insert(s, made);
+        let g = self.generics(owner)?;
+        self.generics.insert(s, g);
+        let id = self.sig_table.push(Sig {
+            params: List::new(),
+            result,
+            throws: TermId::VOID,
+            this: None,
+            this_type: TermId::ERROR,
+            variadic: false,
+        });
+        self.sigs.insert(s, Fact::Done(id));
+        self.value_functions.insert((owner, index), s);
+        Ok(s)
     }
 
     // Facets.

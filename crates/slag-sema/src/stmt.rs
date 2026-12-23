@@ -180,6 +180,17 @@ impl World {
     }
     /// The body of a function that nobody wrote.
     fn check_made(&mut self, s: Sym, made: Made) -> Res<Checked> {
+        let value = match made {
+            Made::Default(f, i) => Some(self.check_default(f, i)?),
+            Made::Init(v) => Some(self.check_init(v)?),
+            _ => None,
+        };
+        if let Some(value) = value {
+            let mut checked = value.unwrap_or_default();
+            let step = Step::Return(checked.value.take());
+            checked.root = Some(checked.tree.steps.push(step));
+            return Ok(checked);
+        }
         let sig = self.sig(s)?;
         let sig = self.sig_table[sig].clone();
         let span = self.syms[s].span;
@@ -222,6 +233,7 @@ impl World {
                 };
                 fx.resolve(List::from([cand]), &args, span, span)?
             }
+            Made::Default(..) | Made::Init(_) => fx.error_node(span),
         };
         let root = if sig.result == TermId::VOID {
             fx.step(Step::Expr(value))

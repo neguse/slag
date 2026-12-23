@@ -53,7 +53,7 @@ impl Fx<'_> {
         }
         let base = self.base_struct(ty)?;
         let mut fields = List::new();
-        for f in self.fields(sym) {
+        for f in self.w.fields_of(sym) {
             let t = self.w.type_of(f)?;
             fields.push((f, self.w.fill(t, args)?));
         }

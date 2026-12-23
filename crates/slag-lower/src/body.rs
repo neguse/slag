@@ -1,0 +1,1247 @@
+//! From a checked tree to generic IR.
+//!
+//! Variables become memory, and control flow becomes regions. Nothing here depends on the target.
+
+use slag_base::{Diag, List, Map, Name, Range, Set, Span, Table, text};
+use slag_ir::{
+    Body, Builder, Generic, InstId, ListId, Op, Pass, Swizzle, Sym, Term, TermId, Val, flags,
+};
+use slag_sema::{
+    Checked, GenericsId, JumpId, Kind, LocalId, Made, NodeId, NodeKind, Picks, RefId, Res, Step,
+    StepId, Tree, World,
+};
+
+/// A function whose generic parameters are still open.
+#[derive(Clone, Debug)]
+pub struct GenericFunc {
+    /// `this` comes first when there is one.
+    pub params: List<GenericParam>,
+    pub result: TermId,
+    pub body: Body<Generic>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct GenericParam {
+    pub name: Name,
+    pub pass: Pass,
+    /// The type of the value, also when the parameter is an address.
+    pub ty: TermId,
+}
+
+/// Where a variable is.
+#[derive(Clone, Copy, Debug)]
+enum Slot {
+    /// It never changes, so there is no memory for it.
+    Value(Val),
+    Var(Val),
+}
+
+/// The way from a variable to the part of it that an expression means.
+#[derive(Clone, Copy, Debug)]
+enum Part {
+    Field(u32),
+    Elem(Val),
+    Swizzle(Swizzle),
+    Picks(Picks),
+    /// The same number under another type.
+    Retype,
+}
+
+#[derive(Clone, Debug)]
+enum Root {
+    Address(Val),
+    Value(Val),
+    /// A property or subscript with functions that read and write it.
+    Access {
+        member: TermId,
+        args: List<Val>,
+    },
+}
+
+/// Something that can be read and perhaps written. Everything on the way to it has been computed once.
+#[derive(Clone, Debug)]
+struct Place {
+    root: Root,
+    ty: TermId,
+    /// The steps from the root, each with the type that it leads to.
+    parts: List<(Part, TermId)>,
+}
+
+/// What a jump leaves or repeats.
+#[derive(Clone, Copy, Debug)]
+struct Target {
+    inst: InstId,
+    /// The deferred statements that were waiting when the statement began.
+    defers: usize,
+}
+
+struct Lower<'a> {
+    w: &'a mut World,
+    /// The generic parameters of the function.
+    cx: GenericsId,
+    t: &'a Tree,
+    b: Builder<Generic>,
+    locals: Table<LocalId, Option<Slot>>,
+    /// Variables that something writes to after their declaration.
+    written: Table<LocalId, bool>,
+    this: Option<Slot>,
+    current: Option<Val>,
+    jumps: Map<JumpId, Target>,
+    /// Instructions with regions that some `break` leaves. Code after the others is never reached.
+    left: Map<InstId, ()>,
+    defers: List<StepId>,
+    /// The type that a constructor makes.
+    makes: Option<TermId>,
+    result: TermId,
+    /// The regions that are open, each with a number of its own.
+    regions: List<u32>,
+    region_count: u32,
+    /// The region in which each variable was declared.
+    declared_in: Table<LocalId, u32>,
+    /// Variables that are used outside of the region of their declaration, such as in another `case`.
+    escaping: &'a mut Set<LocalId>,
+}
+
+/// Turns the body of a function into generic IR. `None` when it has none.
+pub fn lower_function(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
+    let errors = w.diags.errors();
+    let Some(checked) = w.check_body(s)? else {
+        return Ok(None);
+    };
+    // The tree of a wrong body has holes.
+    if w.diags.errors() > errors {
+        return Ok(None);
+    }
+    // A variable that turns out to be used outside of its region is declared at the start of the function the next time.
+    let mut escaping = Set::new();
+    loop {
+        let known = escaping.len();
+        let f = lower_checked(w, s, &checked, &mut escaping)?;
+        if escaping.len() == known {
+            return Ok(f);
+        }
+    }
+}
+fn lower_checked(
+    w: &mut World,
+    s: Sym,
+    checked: &Checked,
+    escaping: &mut Set<LocalId>,
+) -> Res<Option<GenericFunc>> {
+    let Checked {
+        tree, params, root, ..
+    } = checked;
+    let Some(root) = *root else {
+        return Ok(None);
+    };
+    let sig = w.sig(s)?;
+    let sig = w.sig_table[sig].clone();
+    let ctor = w.kind(s) == Kind::Ctor;
+
+    let mut list: List<GenericParam> = List::new();
+    if let Some(pass) = sig.this {
+        list.push(GenericParam {
+            name: w.names.add("this"),
+            pass,
+            ty: sig.this_type,
+        });
+    }
+    for p in sig.params.iter() {
+        list.push(GenericParam {
+            name: p.name,
+            pass: p.pass,
+            ty: p.ty,
+        });
+    }
+    let types: List<TermId> = list
+        .iter()
+        .map(|p| match p.pass {
+            Pass::In => p.ty,
+            _ => w.terms.add(Term::Mode {
+                pass: Pass::Ref,
+                ty: p.ty,
+            }),
+        })
+        .collect();
+    let mut locals = Table::new();
+    locals.resize(tree.locals.len(), None);
+    let mut written = Table::new();
+    written.resize(tree.locals.len(), false);
+    let mut declared_in = Table::new();
+    declared_in.resize(tree.locals.len(), 0);
+    let early: List<LocalId> = escaping.iter().copied().collect();
+    let cx = w.generics(s)?;
+    let mut l = Lower {
+        w,
+        cx,
+        t: tree,
+        b: Builder::new(&types),
+        locals,
+        written,
+        this: None,
+        current: None,
+        jumps: Map::new(),
+        left: Map::new(),
+        defers: List::new(),
+        makes: ctor.then_some(sig.this_type),
+        result: if ctor { sig.this_type } else { sig.result },
+        regions: List::from([0]),
+        region_count: 1,
+        declared_in,
+        escaping,
+    };
+    let span = l.w.syms[s].span;
+    l.b.loc = span.start;
+    l.find_written()?;
+    let first = sig.this.is_some() as usize;
+    if let Some(pass) = sig.this {
+        let v = l.b.param(0);
+        let name = list[0].name;
+        l.b.name(v, name);
+        l.this = Some(if pass == Pass::In {
+            Slot::Value(v)
+        } else {
+            Slot::Var(v)
+        });
+    } else if ctor {
+        l.start_constructor(sig.this_type)?;
+    }
+    for (i, local) in params.iter().enumerate() {
+        let v = l.b.param(first + i);
+        let p = list[first + i];
+        l.b.name(v, p.name);
+        let slot = match p.pass {
+            Pass::In if l.written[local] => {
+                let a = l.variable(p.name, p.ty);
+                l.b.emit(Op::Store, 0, &[a, v], &[]);
+                Slot::Var(a)
+            }
+            Pass::In => Slot::Value(v),
+            _ => Slot::Var(v),
+        };
+        l.locals[local] = Some(slot);
+    }
+    for local in early {
+        let v = l.t.locals[local];
+        let a = l.variable(v.name, v.ty);
+        l.locals[local] = Some(Slot::Var(a));
+    }
+    l.step(root)?;
+    if !l.b.ended() {
+        if ctor || sig.result == TermId::VOID {
+            l.leave_function(None)?;
+        } else if !sig.result.is_error() {
+            let name = text!("{}", l.w.sym_name(s));
+            l.w.diags.push(
+                Diag::warning(
+                    41010,
+                    span,
+                    text!("'{name}' can end without returning a value"),
+                )
+                .help("add a 'return' at the end"),
+            );
+        }
+    }
+    Ok(Some(GenericFunc {
+        params: list,
+        result: if ctor { sig.this_type } else { sig.result },
+        body: l.b.finish(),
+        span,
+    }))
+}
+
+/// How each argument of a call is passed, `this` included.
+pub(crate) fn passes(w: &mut World, callee: Sym, args: usize) -> Res<List<Pass>> {
+    let sig = w.sig(callee)?;
+    let sig = &w.sig_table[sig];
+    let mut out: List<Pass> = List::new();
+    out.extend(sig.this);
+    let this = out.len();
+    for p in sig.params.iter() {
+        // A pack takes all arguments that the other parameters leave.
+        let n = if matches!(w.terms.get(p.ty), Term::Expand(_)) {
+            (args + 1).saturating_sub(this + sig.params.len())
+        } else {
+            1
+        };
+        out.extend((0..n).map(|_| p.pass));
+    }
+    // Extra arguments of `...` go by value.
+    out.resize(args.max(out.len()), Pass::In);
+    Ok(out)
+}
+
+/// The declaration that a call names.
+pub(crate) fn callee_of(w: &World, func: TermId) -> Sym {
+    match w.terms.get(func) {
+        Term::Ref { sym, .. } => sym,
+        Term::Proj { req, .. } => req,
+        _ => Sym::NONE,
+    }
+}
+
+impl Lower<'_> {
+    fn ty(&self, n: NodeId) -> TermId {
+        self.t.nodes[n].ty
+    }
+    fn address_type(&mut self, ty: TermId) -> TermId {
+        self.w.terms.add(Term::Mode {
+            pass: Pass::Ref,
+            ty,
+        })
+    }
+    fn variable(&mut self, name: Name, ty: TermId) -> Val {
+        let t = self.address_type(ty);
+        let v = self.b.val(Op::Var, name.0, &[], t);
+        self.b.name(v, name);
+        v
+    }
+    fn unsupported(&mut self, span: Span, what: &str) -> Val {
+        self.w.diags.push(Diag::unsupported(span, what));
+        Val::constant(TermId::ERROR)
+    }
+
+    /// Finds the variables that need memory.
+    fn find_written(&mut self) -> Res<()> {
+        for (_, n) in self.t.nodes.iter() {
+            match n.kind {
+                NodeKind::Assign { place, .. } | NodeKind::Update { place, .. } => self.mark(place),
+                NodeKind::AddressOf(p) => self.mark(p),
+                NodeKind::Call { func, args } => {
+                    let callee = callee_of(self.w, func);
+                    let args = self.t.args(args);
+                    let passes = passes(self.w, callee, args.len())?;
+                    for (&a, p) in args.iter().zip(passes) {
+                        if p != Pass::In {
+                            self.mark(a);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    fn mark(&mut self, n: NodeId) {
+        let mut n = n;
+        loop {
+            n = match self.t.nodes[n].kind {
+                NodeKind::Local(l) => {
+                    self.written[l] = true;
+                    return;
+                }
+                NodeKind::Field { base, .. }
+                | NodeKind::Index { base, .. }
+                | NodeKind::Swizzle { base, .. }
+                | NodeKind::Picks { base, .. }
+                | NodeKind::Super(base)
+                | NodeKind::Retype(base) => base,
+                NodeKind::Access { args, .. } => match self.t.args(args).first() {
+                    // Writing to a property may change the value that has it.
+                    Some(&this) => this,
+                    None => return,
+                },
+                _ => return,
+            };
+        }
+    }
+
+    // Values.
+
+    fn args(&mut self, r: Range<RefId>) -> Res<List<Val>> {
+        let mut out = List::new();
+        for &a in self.t.args(r) {
+            out.push(self.value(a)?);
+        }
+        Ok(out)
+    }
+    fn value(&mut self, n: NodeId) -> Res<Val> {
+        let node = self.t.nodes[n];
+        let ty = node.ty;
+        self.w.meter.work(1);
+        let loc = core::mem::replace(&mut self.b.loc, node.span.start);
+        let v = match node.kind {
+            NodeKind::Const(t) => Val::constant(t),
+            NodeKind::Local(_)
+            | NodeKind::This
+            | NodeKind::Global(_)
+            | NodeKind::Field { .. }
+            | NodeKind::Super(_)
+            | NodeKind::Index { .. }
+            | NodeKind::Swizzle { .. }
+            | NodeKind::Picks { .. }
+            | NodeKind::Deref(_)
+            | NodeKind::Access { .. } => {
+                let p = self.place(n)?;
+                self.load(&p)?
+            }
+            NodeKind::Retype(a) => {
+                let v = self.value(a)?;
+                self.retype(v, self.ty(a), ty)
+            }
+            NodeKind::Cast(a) => {
+                let v = self.value(a)?;
+                self.b.val(Op::Cast, 0, &[v], ty)
+            }
+            NodeKind::Splat(a) => {
+                let v = self.value(a)?;
+                self.b.val(Op::Splat, 0, &[v], ty)
+            }
+            NodeKind::Make(items) => {
+                let args = self.args(items)?;
+                self.b.val(Op::Make, 0, &args, ty)
+            }
+            NodeKind::Zero => self.zero(ty),
+            NodeKind::Op { op, data, args } => {
+                let args = self.args(args)?;
+                self.b.val(op, data, &args, ty)
+            }
+            NodeKind::Call { func, args } => self.call(func, args, ty)?,
+            NodeKind::DefaultArg { func, index } => self.default_arg(func, index, ty)?,
+            NodeKind::AddressOf(p) => {
+                let place = self.place(p)?;
+                match self.address(&place) {
+                    Some(a) => self.b.val(Op::PtrCast, 0, &[a], ty),
+                    None => self.unsupported(node.span, "the address of this value"),
+                }
+            }
+            NodeKind::Select { cond, yes, no } => {
+                let c = self.value(cond)?;
+                self.choose(c, ty, |s| s.value(yes), |s| s.value(no))?
+            }
+            NodeKind::And(a, b) => {
+                let c = self.value(a)?;
+                let no = Val::constant(self.w.terms.bool(false));
+                self.choose(c, ty, |s| s.value(b), |_| Ok(no))?
+            }
+            NodeKind::Or(a, b) => {
+                let c = self.value(a)?;
+                let yes = Val::constant(self.w.terms.bool(true));
+                self.choose(c, ty, |_| Ok(yes), |s| s.value(b))?
+            }
+            NodeKind::Assign { place, value } => {
+                let p = self.place(place)?;
+                let v = self.value(value)?;
+                self.store(&p, v)?;
+                v
+            }
+            NodeKind::Update { place, value, post } => {
+                let p = self.place(place)?;
+                let (old, new) = self.update(&p, value)?;
+                if post { old } else { new }
+            }
+            NodeKind::Current => self
+                .current
+                .expect("the current value only exists inside an update"),
+            NodeKind::Comma(a, b) => {
+                self.value(a)?;
+                self.value(b)?
+            }
+            NodeKind::Let(l, a) => {
+                // An optional is a struct of a `bool` and the value.
+                let v = self.value(a)?;
+                let inner = self.t.locals[l].ty;
+                let has = self.b.val(Op::Field, 0, &[v], TermId::BOOL);
+                let x = self.b.val(Op::Field, 1, &[v], inner);
+                self.declare(l, Some(x));
+                has
+            }
+            NodeKind::Func(_) => self.unsupported(node.span, "a function as a value"),
+            NodeKind::Error
+            | NodeKind::Type(_)
+            | NodeKind::Scope(_)
+            | NodeKind::Overload(_)
+            | NodeKind::List(_) => Val::constant(TermId::ERROR),
+        };
+        self.b.loc = loc;
+        Ok(v)
+    }
+    fn zero(&mut self, ty: TermId) -> Val {
+        // A constant without parts is zero in every part.
+        Val::constant(self.w.terms.add(Term::Composite {
+            ty,
+            items: ListId::EMPTY,
+        }))
+    }
+    /// The same value under another type. Expansion drops the instruction when both types become one.
+    fn retype(&mut self, v: Val, from: TermId, to: TermId) -> Val {
+        if from == to {
+            return v;
+        }
+        self.b.val(Op::Cast, 0, &[v], to)
+    }
+    /// Computes only one of two values.
+    fn choose(
+        &mut self,
+        cond: Val,
+        ty: TermId,
+        yes: impl FnOnce(&mut Self) -> Res<Val>,
+        no: impl FnOnce(&mut Self) -> Res<Val>,
+    ) -> Res<Val> {
+        let i = self.b.begin(Op::If, 0, &[cond], 2, &[ty]);
+        self.open(i, 0);
+        let a = yes(self)?;
+        self.b.jump(Op::Break, i, &[a]);
+        self.close();
+        self.open(i, 1);
+        let b = no(self)?;
+        self.b.jump(Op::Break, i, &[b]);
+        self.close();
+        Ok(self.b.result(i, 0))
+    }
+    fn update(&mut self, p: &Place, value: NodeId) -> Res<(Val, Val)> {
+        let old = self.load(p)?;
+        let outer = self.current.replace(old);
+        let new = self.value(value)?;
+        self.current = outer;
+        self.store(p, new)?;
+        Ok((old, new))
+    }
+    fn default_arg(&mut self, func: TermId, index: u32, ty: TermId) -> Res<Val> {
+        let callee = callee_of(self.w, func);
+        let made = if self.w.kind(callee) == Kind::Field {
+            Made::Init(callee)
+        } else {
+            Made::Default(callee, index)
+        };
+        let s = self.w.value_function(made)?;
+        let args = match self.w.terms.get(func) {
+            Term::Ref { args, .. } => args,
+            // The default of a requirement is written in the interface, which sees the type and the proof.
+            Term::Proj { witness, args, .. } => self.w.requirement_args(self.cx, witness, args)?,
+            _ => ListId::EMPTY,
+        };
+        let f = self.w.terms.add(Term::Ref { sym: s, args });
+        Ok(self.b.val(Op::Call, f.0, &[], ty))
+    }
+
+    // Calls.
+
+    fn call(&mut self, func: TermId, args: Range<RefId>, ty: TermId) -> Res<Val> {
+        let callee = callee_of(self.w, func);
+        let nodes = List::from(self.t.args(args));
+        let passes = passes(self.w, callee, nodes.len())?;
+        let op = self.w.ops.get(&callee).copied();
+        let mut vals = List::new();
+        let mut back: List<(Place, Val, TermId)> = List::new();
+        let mut outs: List<(Place, TermId)> = List::new();
+        let mut used: List<Val> = List::new();
+        for (&n, &pass) in nodes.iter().zip(&passes) {
+            match pass {
+                Pass::In => vals.push(self.value(n)?),
+                // An instruction gives such a value as a further result.
+                Pass::Out if op.is_some() => {
+                    let p = self.place(n)?;
+                    outs.push((p, self.ty(n)));
+                }
+                Pass::Out | Pass::InOut => {
+                    let p = self.place(n)?;
+                    // A whole variable is passed directly, unless the same call uses it twice.
+                    if let (Root::Address(a), true) = (&p.root, p.parts.is_empty())
+                        && self.is_variable(*a)
+                        && !used.contains(a)
+                    {
+                        used.push(*a);
+                        vals.push(*a);
+                        continue;
+                    }
+                    let t = self.ty(n);
+                    let temp = self.variable(Name::NONE, t);
+                    if pass == Pass::InOut {
+                        let v = self.load(&p)?;
+                        self.b.emit(Op::Store, 0, &[temp, v], &[]);
+                    }
+                    vals.push(temp);
+                    back.push((p, temp, t));
+                }
+                Pass::Ref | Pass::ConstRef => {
+                    let p = self.place(n)?;
+                    match self.address(&p) {
+                        Some(a) => vals.push(a),
+                        None if pass == Pass::ConstRef => {
+                            let v = self.load(&p)?;
+                            let temp = self.variable(Name::NONE, self.ty(n));
+                            self.b.emit(Op::Store, 0, &[temp, v], &[]);
+                            vals.push(temp);
+                        }
+                        None => {
+                            self.w.diags.push(
+                                Diag::error(
+                                    30047,
+                                    self.t.nodes[n].span,
+                                    "this argument has no address of its own",
+                                )
+                                .help("use a variable, an element of an array or a field"),
+                            );
+                            vals.push(Val::constant(TermId::ERROR));
+                        }
+                    }
+                }
+            }
+        }
+        let mut results: List<TermId> = List::new();
+        if ty != TermId::VOID {
+            results.push(ty);
+        }
+        let first = results.len();
+        results.extend(outs.iter().map(|(_, t)| *t));
+        let i = match op {
+            Some((op, data)) => self.b.emit(op, data, &vals, &results),
+            None => self.b.emit(Op::Call, func.0, &vals, &results),
+        };
+        for (k, (p, _)) in outs.iter().enumerate() {
+            let v = self.b.result(i, first + k);
+            self.store(p, v)?;
+        }
+        for (p, temp, t) in &back {
+            let v = self.b.val(Op::Load, 0, &[*temp], *t);
+            self.store(p, v)?;
+        }
+        Ok(if first == 1 {
+            self.b.result(i, 0)
+        } else {
+            Val::constant(TermId::VOID)
+        })
+    }
+    /// Whether an address is that of a variable of this function.
+    fn is_variable(&self, a: Val) -> bool {
+        self.locals
+            .iter()
+            .map(|(_, s)| s)
+            .chain([&self.this])
+            .any(|s| matches!(s, Some(Slot::Var(v)) if *v == a))
+    }
+
+    // Places.
+
+    fn place(&mut self, n: NodeId) -> Res<Place> {
+        let node = self.t.nodes[n];
+        let ty = node.ty;
+        let at = |root| Place {
+            root,
+            ty,
+            parts: List::new(),
+        };
+        let slot = |s: Option<Slot>| match s {
+            Some(Slot::Value(v)) => Root::Value(v),
+            Some(Slot::Var(a)) => Root::Address(a),
+            None => Root::Value(Val::constant(TermId::ERROR)),
+        };
+        Ok(match node.kind {
+            NodeKind::Local(l) => {
+                if !self.regions.contains(&self.declared_in[l]) {
+                    self.escaping.insert(l);
+                }
+                at(slot(self.locals[l]))
+            }
+            NodeKind::This => at(slot(self.this)),
+            NodeKind::Global(t) => at(Root::Address(Val::constant(t))),
+            NodeKind::Field { base, field } => {
+                let mut p = self.place(base)?;
+                let i = self.w.field_position(field)?;
+                p.parts.push((Part::Field(i), ty));
+                p
+            }
+            NodeKind::Super(base) => {
+                let mut p = self.place(base)?;
+                p.parts.push((Part::Field(0), ty));
+                p
+            }
+            NodeKind::Index { base, index } => {
+                if self.w.pointee(self.ty(base)).is_some() {
+                    let a = self.value(base)?;
+                    let i = self.value(index)?;
+                    let a = self.b.val(Op::PtrOffset, 0, &[a, i], self.ty(base));
+                    return Ok(at(Root::Address(a)));
+                }
+                let mut p = self.place(base)?;
+                let i = self.value(index)?;
+                p.parts.push((Part::Elem(i), ty));
+                p
+            }
+            NodeKind::Swizzle { base, mask } => {
+                let mut p = self.place(base)?;
+                let mut mask = mask;
+                // `v.zyx.x` is `v.z`.
+                if let Some(&(Part::Swizzle(before), _)) = p.parts.last() {
+                    let c: List<u32> = mask.iter().map(|i| before.get(i as usize)).collect();
+                    mask = Swizzle::new(&c);
+                    p.parts.pop();
+                }
+                p.parts.push((Part::Swizzle(mask), ty));
+                p
+            }
+            NodeKind::Picks { base, picks } => {
+                let mut p = self.place(base)?;
+                p.parts.push((Part::Picks(picks), ty));
+                p
+            }
+            NodeKind::Retype(base) => {
+                let mut p = self.place(base)?;
+                if self.ty(base) != ty {
+                    p.parts.push((Part::Retype, ty));
+                }
+                p
+            }
+            NodeKind::Deref(base) => {
+                let v = self.value(base)?;
+                if self.w.buffer_content(self.ty(base)).is_some() {
+                    let t = self.address_type(ty);
+                    let a = self.b.val(Op::ConstPtr, 0, &[v], t);
+                    return Ok(at(Root::Address(a)));
+                }
+                at(Root::Address(v))
+            }
+            NodeKind::Access { member, args } => {
+                let callee = callee_of(self.w, member);
+                let by_ref = self.w.accessor(callee, Kind::RefGet);
+                let args = self.access_args(callee, args, by_ref.is_some())?;
+                match by_ref {
+                    Some(a) => {
+                        let func = self.accessor_term(member, a)?;
+                        let t = self.address_type(ty);
+                        let v = match self.w.ops.get(&a).copied() {
+                            Some((op, data)) => self.b.val(op, data, &args, t),
+                            None => self.b.val(Op::Call, func.0, &args, t),
+                        };
+                        at(Root::Address(v))
+                    }
+                    None => at(Root::Access { member, args }),
+                }
+            }
+            NodeKind::Assign { place, value } => {
+                let p = self.place(place)?;
+                let v = self.value(value)?;
+                self.store(&p, v)?;
+                p
+            }
+            NodeKind::Update {
+                place,
+                value,
+                post: false,
+            } => {
+                let p = self.place(place)?;
+                self.update(&p, value)?;
+                p
+            }
+            _ => at(Root::Value(self.value(n)?)),
+        })
+    }
+    /// The arguments of a property or subscript. `this` stays an address when an accessor changes it.
+    fn access_args(&mut self, callee: Sym, args: Range<RefId>, by_ref: bool) -> Res<List<Val>> {
+        let nodes = List::from(self.t.args(args));
+        let writes = |w: &mut World, k: Kind| -> Res<bool> {
+            Ok(match w.accessor(callee, k) {
+                Some(a) => {
+                    let sig = w.sig(a)?;
+                    w.sig_table[sig].this.is_some_and(|p| p != Pass::In)
+                }
+                None => false,
+            })
+        };
+        let has_this = !self.w.has(callee, slag_sema::flag::STATIC) && !nodes.is_empty();
+        let needs_address =
+            has_this && !by_ref && (writes(self.w, Kind::Set)? || writes(self.w, Kind::Get)?);
+        let mut out = List::new();
+        for (i, &n) in nodes.iter().enumerate() {
+            if i == 0 && needs_address {
+                let p = self.place(n)?;
+                if let Some(a) = self.address(&p) {
+                    out.push(a);
+                    continue;
+                }
+                // What a getter of a temporary value changes is lost, as in the source language.
+                let v = self.load(&p)?;
+                let temp = self.variable(Name::NONE, self.ty(n));
+                self.b.emit(Op::Store, 0, &[temp, v], &[]);
+                out.push(temp);
+                continue;
+            }
+            out.push(self.value(n)?);
+        }
+        Ok(out)
+    }
+    /// The accessor of a property or subscript as something that can be called.
+    fn accessor_term(&mut self, member: TermId, accessor: Sym) -> Res<TermId> {
+        let t = match self.w.terms.get(member) {
+            Term::Ref { args, .. } => Term::Ref {
+                sym: accessor,
+                args,
+            },
+            Term::Proj { witness, args, .. } => Term::Proj {
+                witness,
+                req: accessor,
+                args,
+            },
+            t => t,
+        };
+        let t = self.w.terms.add(t);
+        self.w.norm(t)
+    }
+    fn call_accessor(
+        &mut self,
+        member: TermId,
+        kind: Kind,
+        args: &[Val],
+        value: Option<Val>,
+        ty: TermId,
+    ) -> Res<Val> {
+        let callee = callee_of(self.w, member);
+        let Some(accessor) = self.w.accessor(callee, kind) else {
+            let name = text!("{}", self.w.sym_name(callee));
+            let what = if kind == Kind::Get { "read" } else { "written" };
+            self.w.diags.push(Diag::error(
+                30101,
+                Span::at(self.b.loc, 1),
+                text!("'{name}' cannot be {what}"),
+            ));
+            return Ok(Val::constant(TermId::ERROR));
+        };
+        let func = self.accessor_term(member, accessor)?;
+        let mut args = List::from(args);
+        let sig = self.w.sig(accessor)?;
+        let this = self.w.sig_table[sig].this;
+        // The other accessor may have asked for the address.
+        if this == Some(Pass::In)
+            && let Some(a) = args.first_mut()
+            && self.is_address(*a)
+        {
+            let t = self.w.sig_table[sig].this_type;
+            *a = self.b.val(Op::Load, 0, &[*a], t);
+        }
+        args.extend(value);
+        let results: &[TermId] = if kind == Kind::Get { &[ty] } else { &[] };
+        let i = match self.w.ops.get(&accessor).copied() {
+            Some((op, data)) => self.b.emit(op, data, &args, results),
+            None => self.b.emit(Op::Call, func.0, &args, results),
+        };
+        Ok(if kind == Kind::Get {
+            self.b.result(i, 0)
+        } else {
+            Val::constant(TermId::VOID)
+        })
+    }
+    fn is_address(&self, v: Val) -> bool {
+        let ty = match v.as_value() {
+            Some(v) => self.b.ty(v),
+            None => return false,
+        };
+        matches!(self.w.terms.get(ty), Term::Mode { .. })
+    }
+    /// Follows the steps of a place by address as far as addresses go. Gives the address, its type and the number of steps.
+    fn walk(&mut self, a: Val, ty: TermId, parts: &[(Part, TermId)]) -> (Val, TermId, usize) {
+        let (mut a, mut ty) = (a, ty);
+        for (i, &(part, t)) in parts.iter().enumerate() {
+            let at = self.address_type(t);
+            a = match part {
+                Part::Field(f) => self.b.val(Op::FieldPtr, f, &[a], at),
+                Part::Elem(e) => self.b.val(Op::ElemPtr, 0, &[a, e], at),
+                _ => return (a, ty, i),
+            };
+            ty = t;
+        }
+        (a, ty, parts.len())
+    }
+    /// The address of a place, if all of it has one.
+    fn address(&mut self, p: &Place) -> Option<Val> {
+        let Root::Address(a) = p.root else {
+            return None;
+        };
+        let whole = p
+            .parts
+            .iter()
+            .all(|(part, _)| matches!(part, Part::Field(_) | Part::Elem(_)));
+        whole.then(|| self.walk(a, p.ty, &p.parts).0)
+    }
+    fn load(&mut self, p: &Place) -> Res<Val> {
+        let (mut v, mut ty, done) = match &p.root {
+            Root::Address(a) => {
+                let (a, ty, n) = self.walk(*a, p.ty, &p.parts);
+                (self.b.val(Op::Load, 0, &[a], ty), ty, n)
+            }
+            Root::Value(v) => (*v, p.ty, 0),
+            Root::Access { member, args } => {
+                let args = args.clone();
+                (
+                    self.call_accessor(*member, Kind::Get, &args, None, p.ty)?,
+                    p.ty,
+                    0,
+                )
+            }
+        };
+        for &(part, t) in &p.parts[done..] {
+            v = self.take(v, ty, part, t);
+            ty = t;
+        }
+        Ok(v)
+    }
+    /// One element of a matrix.
+    fn element(&mut self, m: Val, ty: TermId, (r, c): (u32, u32)) -> Val {
+        let r = Val::constant(self.w.terms.int(r as i64));
+        let c = Val::constant(self.w.terms.int(c as i64));
+        let row = self.row_type(ty);
+        let row = self.b.val(Op::Elem, 0, &[m, r], row);
+        let elem = self.w.element(ty);
+        self.b.val(Op::Elem, 0, &[row, c], elem)
+    }
+    fn row_type(&mut self, ty: TermId) -> TermId {
+        match self.w.as_matrix(ty) {
+            Some([elem, _, cols, _]) => self.w.vector(elem, cols),
+            None => TermId::ERROR,
+        }
+    }
+    /// Takes a part of type `ty` out of a value of type `from`.
+    fn take(&mut self, v: Val, from: TermId, part: Part, ty: TermId) -> Val {
+        match part {
+            Part::Field(i) => self.b.val(Op::Field, i, &[v], ty),
+            Part::Elem(i) => self.b.val(Op::Elem, 0, &[v, i], ty),
+            Part::Swizzle(m) => self.b.val(Op::Swizzle, m.0, &[v], ty),
+            Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
+            Part::Picks(p) => {
+                let items: List<Val> = (0..p.len())
+                    .map(|k| self.element(v, from, p.get(k)))
+                    .collect();
+                if let [one] = items[..] {
+                    return one;
+                }
+                self.b.val(Op::Make, 0, &items, ty)
+            }
+        }
+    }
+    fn store(&mut self, p: &Place, v: Val) -> Res<()> {
+        match &p.root {
+            Root::Address(a) => {
+                let (a, ty, n) = self.walk(*a, p.ty, &p.parts);
+                match p.parts[n..] {
+                    [] => _ = self.b.emit(Op::Store, 0, &[a, v], &[]),
+                    [(Part::Swizzle(m), _)] => {
+                        _ = self.b.emit(Op::StoreSwizzle, m.0, &[a, v], &[]);
+                    }
+                    ref rest => {
+                        let old = self.b.val(Op::Load, 0, &[a], ty);
+                        let new = self.replace(old, ty, rest, v);
+                        self.b.emit(Op::Store, 0, &[a, new], &[]);
+                    }
+                }
+            }
+            Root::Access { member, args } => {
+                let (member, args) = (*member, args.clone());
+                let new = if p.parts.is_empty() {
+                    v
+                } else {
+                    let old = self.call_accessor(member, Kind::Get, &args, None, p.ty)?;
+                    self.replace(old, p.ty, &p.parts, v)
+                };
+                self.call_accessor(member, Kind::Set, &args, Some(new), TermId::VOID)?;
+            }
+            Root::Value(_) => {}
+        }
+        Ok(())
+    }
+    /// The value `old` with one part of it replaced.
+    fn replace(&mut self, old: Val, ty: TermId, parts: &[(Part, TermId)], v: Val) -> Val {
+        let Some((&(part, t), rest)) = parts.split_first() else {
+            return v;
+        };
+        let v = if rest.is_empty() {
+            v
+        } else {
+            let inner = self.take(old, ty, part, t);
+            self.replace(inner, t, rest, v)
+        };
+        match part {
+            Part::Field(i) => self.b.val(Op::WithField, i, &[old, v], ty),
+            Part::Elem(i) => self.b.val(Op::WithElem, 0, &[old, i, v], ty),
+            Part::Swizzle(m) => self.b.val(Op::WithSwizzle, m.0, &[old, v], ty),
+            Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
+            Part::Picks(p) => {
+                let elem = self.w.element(ty);
+                let row_type = self.row_type(ty);
+                let mut old = old;
+                for k in 0..p.len() {
+                    let x = if p.len() == 1 {
+                        v
+                    } else {
+                        let k = Val::constant(self.w.terms.int(k as i64));
+                        self.b.val(Op::Elem, 0, &[v, k], elem)
+                    };
+                    let (r, c) = p.get(k);
+                    let r = Val::constant(self.w.terms.int(r as i64));
+                    let c = Val::constant(self.w.terms.int(c as i64));
+                    let row = self.b.val(Op::Elem, 0, &[old, r], row_type);
+                    let row = self.b.val(Op::WithElem, 0, &[row, c, x], row_type);
+                    old = self.b.val(Op::WithElem, 0, &[old, r, row], ty);
+                }
+                old
+            }
+        }
+    }
+
+    // Statements.
+
+    fn open(&mut self, i: InstId, region: usize) {
+        self.b.open(i, region, &[]);
+        self.regions.push(self.region_count);
+        self.region_count += 1;
+    }
+    fn close(&mut self) {
+        self.b.close();
+        self.regions.pop();
+    }
+    fn declare(&mut self, l: LocalId, init: Option<Val>) {
+        let local = self.t.locals[l];
+        if self.escaping.contains(&l) {
+            if let (Some(Slot::Var(a)), Some(v)) = (self.locals[l], init) {
+                self.b.emit(Op::Store, 0, &[a, v], &[]);
+            }
+            return;
+        }
+        self.declared_in[l] = *self.regions.last().unwrap_or(&0);
+        let slot = match init {
+            // An array is read with indices that are only known at run time, which needs memory anyway.
+            Some(v) if !self.written[l] && self.w.as_array(local.ty).is_none() => {
+                self.b.name(v, local.name);
+                Slot::Value(v)
+            }
+            _ => {
+                let a = self.variable(local.name, local.ty);
+                if let Some(v) = init {
+                    self.b.emit(Op::Store, 0, &[a, v], &[]);
+                }
+                Slot::Var(a)
+            }
+        };
+        self.locals[l] = Some(slot);
+    }
+    /// Gives `this` the defaults of its fields before the body of a constructor runs.
+    fn start_constructor(&mut self, ty: TermId) -> Res<()> {
+        let name = self.w.names.add("this");
+        let a = self.variable(name, ty);
+        self.this = Some(Slot::Var(a));
+        let Some((sym, args)) = self.w.head(ty) else {
+            return Ok(());
+        };
+        for f in self.w.fields_of(sym) {
+            if self.w.decl(f).init.is_none() {
+                continue;
+            }
+            let t = self.w.type_of(f)?;
+            let t = self.w.fill(t, args)?;
+            let func = self.w.terms.add(Term::Ref { sym: f, args });
+            let v = self.default_arg(func, 0, t)?;
+            let i = self.w.field_position(f)?;
+            let at = self.address_type(t);
+            let p = self.b.val(Op::FieldPtr, i, &[a], at);
+            self.b.emit(Op::Store, 0, &[p, v], &[]);
+        }
+        Ok(())
+    }
+    fn break_out(&mut self, i: InstId) {
+        if !self.b.ended() {
+            self.left.insert(i, ());
+            self.b.jump(Op::Break, i, &[]);
+        }
+    }
+    /// Ends the current region when nothing leaves the instruction that was just finished.
+    fn after(&mut self, i: InstId) {
+        if !self.left.contains_key(&i) {
+            self.b.emit(Op::Unreachable, 0, &[], &[]);
+        }
+    }
+    /// Runs the deferred statements down to a level, the last one first. They stay registered for other ways out.
+    fn run_defers(&mut self, down_to: usize) -> Res<()> {
+        let all = self.defers.clone();
+        for i in (down_to..all.len()).rev() {
+            // A deferred statement does not run the ones after it again.
+            self.defers.truncate(i);
+            self.step(all[i])?;
+        }
+        self.defers = all;
+        Ok(())
+    }
+    fn leave_function(&mut self, value: Option<Val>) -> Res<()> {
+        self.run_defers(0)?;
+        let value = match (self.makes, self.this) {
+            (Some(ty), Some(Slot::Var(a))) => Some(self.b.val(Op::Load, 0, &[a], ty)),
+            _ => value,
+        };
+        match value {
+            Some(v) if self.result != TermId::VOID => _ = self.b.emit(Op::Return, 0, &[v], &[]),
+            _ => _ = self.b.emit(Op::Return, 0, &[], &[]),
+        }
+        Ok(())
+    }
+    /// The value of a condition that is known while compiling.
+    fn known(&self, n: NodeId) -> Option<bool> {
+        match self.t.nodes[n].kind {
+            NodeKind::Const(t) => self.w.terms.as_int(t).map(|v| v != 0),
+            _ => None,
+        }
+    }
+    /// Leaves a loop when the condition is false.
+    fn test(&mut self, l: InstId, cond: NodeId) -> Res<()> {
+        if self.known(cond) == Some(true) {
+            return Ok(());
+        }
+        let c = self.value(cond)?;
+        let i = self.b.begin(Op::If, 0, &[c], 2, &[]);
+        self.open(i, 0);
+        self.break_out(i);
+        self.close();
+        self.open(i, 1);
+        self.break_out(l);
+        self.close();
+        Ok(())
+    }
+    fn step(&mut self, s: StepId) -> Res<()> {
+        // What follows a jump is never reached. It has been checked, which is all that it needs.
+        if self.b.ended() {
+            return Ok(());
+        }
+        match self.t.steps[s] {
+            Step::Expr(n) => _ = self.value(n)?,
+            Step::Var { local, init } => {
+                let v = match init {
+                    Some(n) => Some(self.value(n)?),
+                    None => None,
+                };
+                let loc = core::mem::replace(&mut self.b.loc, self.t.locals[local].span.start);
+                self.declare(local, v);
+                self.b.loc = loc;
+            }
+            Step::Block(items) => {
+                let defers = self.defers.len();
+                for &i in self.t.step_refs.slice(items) {
+                    self.step(i)?;
+                }
+                if !self.b.ended() {
+                    self.run_defers(defers)?;
+                }
+                self.defers.truncate(defers);
+            }
+            Step::If { cond, yes, no } => {
+                let c = self.value(cond)?;
+                let i = self.b.begin(Op::If, 0, &[c], 2, &[]);
+                for (r, side) in [(0, Some(yes)), (1, no)] {
+                    self.open(i, r);
+                    if let Some(s) = side {
+                        self.step(s)?;
+                    }
+                    self.break_out(i);
+                    self.close();
+                }
+                self.after(i);
+            }
+            Step::Loop {
+                id,
+                cond,
+                step,
+                body,
+                after,
+                unroll,
+            } => {
+                let l = self.b.begin(Op::Loop, 0, &[], 2, &[]);
+                if unroll {
+                    self.b.set_flags(l, flags::UNROLL);
+                }
+                self.jumps.insert(
+                    id,
+                    Target {
+                        inst: l,
+                        defers: self.defers.len(),
+                    },
+                );
+                self.open(l, 0);
+                if let (false, Some(c)) = (after, cond) {
+                    self.test(l, c)?;
+                }
+                self.step(body)?;
+                if !self.b.ended() {
+                    self.b.jump(Op::Continue, l, &[]);
+                }
+                self.close();
+                self.open(l, 1);
+                if let Some(s) = step {
+                    self.value(s)?;
+                }
+                if let (true, Some(c)) = (after, cond) {
+                    self.test(l, c)?;
+                }
+                self.b.jump(Op::Next, l, &[]);
+                self.close();
+                self.after(l);
+            }
+            Step::Switch { id, value, cases } => {
+                let v = self.value(value)?;
+                let cases = List::from(self.t.cases.slice(cases));
+                let mut list: List<(List<Val>, bool)> = List::new();
+                for c in &cases {
+                    let values = self.args(c.values)?;
+                    list.push((values, c.default));
+                }
+                if !cases.iter().any(|c| c.default) {
+                    list.push((List::new(), true));
+                }
+                let refs: List<(&[Val], bool)> = list.iter().map(|(v, d)| (&v[..], *d)).collect();
+                let i = self.b.begin_switch(v, &refs, &[]);
+                self.jumps.insert(
+                    id,
+                    Target {
+                        inst: i,
+                        defers: self.defers.len(),
+                    },
+                );
+                for r in 0..list.len() {
+                    self.open(i, r);
+                    if let Some(c) = cases.get(r) {
+                        self.step(c.body)?;
+                        if r + 1 < cases.len() && !self.b.ended() {
+                            self.b.emit(Op::Fallthrough, 0, &[], &[]);
+                        }
+                    }
+                    self.break_out(i);
+                    self.close();
+                }
+                self.after(i);
+            }
+            Step::Labeled { id, body } => {
+                let i = self.b.begin(Op::Block, 0, &[], 1, &[]);
+                self.jumps.insert(
+                    id,
+                    Target {
+                        inst: i,
+                        defers: self.defers.len(),
+                    },
+                );
+                self.open(i, 0);
+                self.step(body)?;
+                self.break_out(i);
+                self.close();
+                self.after(i);
+            }
+            Step::Break(id) => {
+                if let Some(&t) = self.jumps.get(&id) {
+                    self.run_defers(t.defers)?;
+                    self.break_out(t.inst);
+                }
+            }
+            Step::Continue(id) => {
+                if let Some(&t) = self.jumps.get(&id) {
+                    self.run_defers(t.defers)?;
+                    self.b.jump(Op::Continue, t.inst, &[]);
+                }
+            }
+            Step::Return(value) => {
+                let v = match value {
+                    Some(n) => Some(self.value(n)?),
+                    None => None,
+                };
+                self.leave_function(v)?;
+            }
+            Step::Discard => _ = self.b.emit(Op::Discard, 0, &[], &[]),
+            Step::Defer(s) => self.defers.push(s),
+        }
+        Ok(())
+    }
+}

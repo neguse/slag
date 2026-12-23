@@ -6,6 +6,20 @@ use slag_base::{List, Name, Span, Table, id};
 
 id!(FuncId, EntryId);
 
+/// Checked once, with generic parameters still open. Types, constants and functions are terms.
+///
+/// The type of an address is [`crate::Term::Mode`] with [`crate::Pass::Ref`], because the memory it points into is only known after expansion.
+/// A constant that names a variable outside of functions is the address of that variable.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Generic;
+
+impl Phase for Generic {
+    type Ty = crate::TermId;
+    type Const = crate::TermId;
+    type Callee = crate::TermId;
+    const NAME: &'static str = "generic";
+}
+
 /// Expanded, but not yet changed for a target. The interpreter runs this form.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mono;

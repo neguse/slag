@@ -252,6 +252,10 @@ pub enum Made {
     Forward(TermId),
     /// Reads or writes this field for a property.
     Field(Sym),
+    /// Gives the value that a function declares for one of its parameters.
+    Default(Sym, u32),
+    /// Gives the initial value of a variable or field.
+    Init(Sym),
 }
 
 /// Declarations of the core library that the checker knows by name.
@@ -322,6 +326,8 @@ pub struct World {
     pub(crate) answers: Map<(TermId, Sym), Fact<TermId>>,
     /// Functions that the checker makes to fulfil a requirement.
     pub(crate) made: Map<Sym, Made>,
+    /// The functions of [`World::value_function`], by owner and parameter.
+    pub(crate) value_functions: Map<(Sym, u32), Sym>,
     /// The extensions by the declaration that they extend. [`Sym::NONE`] has those that extend a parameter.
     pub(crate) extensions: Map<Sym, List<Sym>>,
     /// Extensions whose target has not been looked at.
@@ -431,6 +437,7 @@ impl World {
             norms: Map::new(),
             answers: Map::new(),
             made: Map::new(),
+            value_functions: Map::new(),
             extensions: Map::new(),
             new_extensions: List::new(),
             attrs,
