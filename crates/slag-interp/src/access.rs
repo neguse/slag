@@ -1,0 +1,401 @@
+//! Instructions that make pointers, and that read and write through them.
+
+use crate::compute::{each, unsupported};
+use crate::host::Handle;
+use crate::machine::{Code, Strand, World};
+use crate::memory::{self, NULL, Pointer, Tag, leaf_offset};
+use crate::program::{Kind, Leaf, Program};
+use crate::{Event, Fault};
+use slag_base::{List, Loc};
+use slag_ir::*;
+
+impl<P: Expanded> Program<'_, P> {
+    /// The pointer to a part of a value. `index` is the element, and `None` when it is a field.
+    fn part(&self, p: Pointer, t: Type, index: u64) -> Pointer {
+        if p.tag == Tag::Null {
+            return p;
+        }
+        let slots = matches!(p.tag, Tag::Local | Tag::Shared | Tag::Table);
+        let far = |stride: u64| match index.checked_mul(stride) {
+            Some(by) if p.offset.checked_add(by).is_some() => p.moved(by),
+            _ => NULL,
+        };
+        match t {
+            Type::Struct(s) => {
+                let place = self.fields[s][index as usize];
+                p.moved(if slots { place.slot } else { place.offset })
+            }
+            Type::Array { len, .. } if index >= len as u64 => NULL,
+            Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
+                let info = self.types[elem];
+                far(match stride {
+                    _ if slots => info.slots,
+                    0 => info.size,
+                    s => s as u64,
+                })
+            }
+            Type::Vector(_, n) if index >= n as u64 => NULL,
+            Type::Vector(s, _) => far(match p.step {
+                _ if slots => 1,
+                0 => s.bits().div_ceil(8) as u64,
+                step => step as u64,
+            }),
+            Type::Matrix { rows, .. } if index >= rows as u64 => NULL,
+            Type::Matrix {
+                scalar,
+                rows,
+                cols,
+                major,
+            } => {
+                let size = scalar.bits().div_ceil(8) as u64;
+                match major {
+                    _ if slots => far(cols as u64),
+                    Major::Row => far(cols as u64 * size),
+                    Major::Column => Pointer {
+                        step: (rows as u64 * size) as u32,
+                        ..far(size)
+                    },
+                }
+            }
+            _ => NULL,
+        }
+    }
+}
+
+impl<P: Expanded> World<'_, P> {
+    /// What it means that an access found nothing where a pointer points.
+    fn outside(&self, p: Pointer, event: Event) -> Event {
+        let missing = match p.tag {
+            Tag::Buffer => self.host.buffer(Handle(p.index as u64)).is_none(),
+            Tag::Param => self.host.param(GlobalId(p.index)).is_none(),
+            _ => false,
+        };
+        if missing {
+            Event::MissingResource
+        } else {
+            event
+        }
+    }
+
+    /// The number of elements in the buffer of a handle.
+    fn count(&self, h: Handle, stride: u64) -> u64 {
+        self.host
+            .buffer(h)
+            .map_or(0, |b| b.bytes.len() as u64 / stride)
+    }
+}
+
+impl Strand {
+    /// Reads the components of a value and says what is wrong with them. Those that lie outside are zero.
+    fn load<P: Expanded>(
+        &self,
+        w: &World<P>,
+        p: Pointer,
+        leaves: &[Leaf],
+        t: usize,
+        mut put: impl FnMut(usize, u64),
+    ) -> Option<Event> {
+        let mut inside = true;
+        let mut defined = leaves.is_empty();
+        match p.tag {
+            Tag::Null => {
+                inside = false;
+                defined = true;
+                (0..leaves.len()).for_each(|k| put(k, 0));
+            }
+            Tag::Local | Tag::Shared | Tag::Table => {
+                let (memory, width, lane) = match p.tag {
+                    Tag::Local => (&self.locals, self.width, t),
+                    Tag::Shared => (&w.shared, 1, 0),
+                    _ => (&w.tables, 1, 0),
+                };
+                for k in 0..leaves.len() {
+                    let at = (p.offset as usize + k) * width + lane;
+                    defined |= memory.defined.get(at).copied().unwrap_or(false);
+                    put(k, memory.data.get(at).copied().unwrap_or(0));
+                }
+            }
+            Tag::Buffer | Tag::Param | Tag::Device => {
+                defined = true;
+                let found = w.host.bytes_at(p);
+                for (k, leaf) in leaves.iter().enumerate() {
+                    let value = found.and_then(|(bytes, at)| {
+                        memory::read(bytes, at.checked_add(leaf_offset(p, *leaf, k))?, leaf.kind)
+                    });
+                    inside &= value.is_some();
+                    put(k, value.unwrap_or(0));
+                }
+            }
+        }
+        if !inside {
+            return Some(w.outside(p, Event::ReadOutside));
+        }
+        (!defined).then_some(Event::Undefined)
+    }
+
+    /// Writes the components of a value that lie inside. `value` gives a component, or nothing for those that stay as they are.
+    fn store<P: Expanded>(
+        &mut self,
+        w: &mut World<P>,
+        p: Pointer,
+        leaves: &[Leaf],
+        t: usize,
+        loc: Loc,
+        value: impl Fn(&Strand, usize) -> Option<u64>,
+    ) {
+        if self.helper[t] && p.tag != Tag::Local {
+            return;
+        }
+        let mut inside = true;
+        match p.tag {
+            Tag::Local => {
+                for k in 0..leaves.len() {
+                    if let Some(v) = value(self, k) {
+                        self.locals
+                            .put((p.offset as usize + k) * self.width + t, v, true);
+                    }
+                }
+            }
+            Tag::Shared => {
+                for k in 0..leaves.len() {
+                    if let Some(v) = value(self, k) {
+                        w.shared.put(p.offset as usize + k, v, true);
+                    }
+                }
+            }
+            Tag::Null | Tag::Table => inside = false,
+            Tag::Buffer | Tag::Param | Tag::Device => match w.host.bytes_at_mut(p) {
+                None => inside = false,
+                Some((bytes, at)) => {
+                    for (k, leaf) in leaves.iter().enumerate() {
+                        if let Some(v) = value(self, k) {
+                            let at = at.checked_add(leaf_offset(p, *leaf, k));
+                            inside &= at.is_some_and(|at| memory::write(bytes, at, leaf.kind, v));
+                        }
+                    }
+                }
+            },
+        }
+        if !inside {
+            w.event(w.outside(p, Event::WriteOutside), loc);
+        }
+    }
+
+    /// Instructions on pointers and buffers.
+    pub fn access<P: Expanded>(
+        &mut self,
+        w: &mut World<P>,
+        c: Code<P>,
+        id: InstId,
+    ) -> Result<(), Fault> {
+        let i = &c.body.insts[id];
+        let args = c.body.args(id);
+        let result = i.results.first();
+        let out = result.map_or(0, |v| self.value_slot(c, v));
+        let result = result.map(|v| c.body.values[v]);
+        let first = args
+            .first()
+            .map_or(Type::Void, |&a| c.program.type_of(c.body, a));
+        let arg = |k: usize| args.get(k).map_or(0, |&a| self.slot(c, a));
+        let (a, b, d) = (arg(0), arg(1), arg(2));
+        let pointee = match first {
+            Type::Ptr { to, .. } => Some(to),
+            _ => None,
+        };
+        let pointed = pointee.map_or(Type::Void, |t| c.program.module.types.get(t));
+        let leaves = pointee.map_or(&[][..], |t| c.program.leaves(t));
+        let stride = match first {
+            Type::StructuredBuffer { elem, rules, .. } => c.program.element_stride(elem, rules),
+            _ => 1,
+        };
+        let made = result.map_or(&[][..], |t| c.program.leaves(t));
+        match i.op {
+            Op::Load => each!(self, t, {
+                let p = self.pointer(a, t);
+                self.load_into(w, p, leaves, t, i.loc, out);
+            }),
+            Op::Store => each!(self, t, {
+                let p = self.pointer(a, t);
+                self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(b + k, t)));
+            }),
+            Op::StoreSwizzle => {
+                let mask: List<usize> = Swizzle(i.data).iter().map(|c| c as usize).collect();
+                each!(self, t, {
+                    let p = self.pointer(a, t);
+                    self.store(w, p, leaves, t, i.loc, |s, k| {
+                        let from = mask.iter().position(|&c| c == k)?;
+                        Some(s.get(b + from, t))
+                    });
+                });
+            }
+            Op::FieldPtr => each!(self, t, {
+                let p = c.program.part(self.pointer(a, t), pointed, i.data as u64);
+                self.set_pointer(out, t, p);
+            }),
+            Op::ElemPtr => each!(self, t, {
+                let p = c.program.part(self.pointer(a, t), pointed, self.get(b, t));
+                self.set_pointer(out, t, p);
+            }),
+
+            Op::PtrToInt => self.copy(a + 1, out, 1),
+            Op::IntToPtr => each!(self, t, {
+                let p = Pointer::device(self.get(a, t));
+                self.set_pointer(out, t, p);
+            }),
+            Op::PtrCast => self.copy(a, out, 2),
+            Op::PtrOffset => {
+                let size = pointee.map_or(1, |t| c.program.types[t].size);
+                each!(self, t, {
+                    let by = self.get(b, t).wrapping_mul(size);
+                    let p = self.pointer(a, t).moved(by);
+                    self.set_pointer(out, t, p);
+                });
+            }
+
+            Op::ConstPtr => each!(self, t, {
+                let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, 0);
+                self.set_pointer(out, t, p);
+            }),
+            Op::BytePtr => each!(self, t, {
+                let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
+                self.set_pointer(out, t, p);
+            }),
+            Op::BufPtr => each!(self, t, {
+                let (h, index) = (self.get(a, t), self.get(b, t));
+                let p = match w.host.buffer(Handle(h)) {
+                    // Kept as it is, so that the access can say that nothing is bound.
+                    None => Pointer::new(Tag::Buffer, h as u32, 0),
+                    Some(_) if index >= w.count(Handle(h), stride) => NULL,
+                    Some(_) => Pointer::new(Tag::Buffer, h as u32, index * stride),
+                };
+                self.set_pointer(out, t, p);
+            }),
+            Op::BufLen => each!(self, t, {
+                let h = Handle(self.get(a, t));
+                if w.host.buffer(h).is_none() {
+                    w.event(Event::MissingResource, i.loc);
+                }
+                let n = w.count(h, stride);
+                self.set(out, t, n as u32 as u64);
+            }),
+            Op::BufCount => each!(self, t, {
+                let (old, new) = self.move_counter(w, self.get(a, t), i.data, t, i.loc);
+                self.set(out, t, if i.data as i32 > 0 { old } else { new } as u64);
+            }),
+            Op::BufAppend => {
+                let leaves = match first {
+                    Type::StructuredBuffer { elem, .. } => c.program.leaves(elem),
+                    _ => &[],
+                };
+                each!(self, t, {
+                    if self.helper[t] {
+                        continue;
+                    }
+                    let h = self.get(a, t);
+                    let (old, _) = self.move_counter(w, h, 1, t, i.loc);
+                    let p = Pointer::new(Tag::Buffer, h as u32, old as u64 * stride);
+                    self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(b + k, t)));
+                });
+            }
+            Op::BufConsume => each!(self, t, {
+                let h = self.get(a, t);
+                let (_, new) = self.move_counter(w, h, u32::MAX, t, i.loc);
+                let p = Pointer::new(Tag::Buffer, h as u32, new as u64 * stride);
+                self.load_into(w, p, made, t, i.loc, out);
+            }),
+            Op::ByteLoad => each!(self, t, {
+                let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
+                self.load_into(w, p, made, t, i.loc, out);
+            }),
+            Op::ByteStore => {
+                let leaves = c.program.leaves_of(c.body, args[2]);
+                each!(self, t, {
+                    let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
+                    self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(d + k, t)));
+                });
+            }
+            Op::Atomic => {
+                let what = Atomic::from_bits(i.data);
+                let Some(&Leaf {
+                    kind: Kind::Scalar(s),
+                    ..
+                }) = leaves.first()
+                else {
+                    return Err(unsupported(i, "an atomic operation on this type"));
+                };
+                let writes = what != Atomic::Load;
+                if writes && s.is_float() && matches!(what, Atomic::And | Atomic::Or | Atomic::Xor)
+                {
+                    return Err(unsupported(i, "a bitwise atomic operation on floats"));
+                }
+                each!(self, t, {
+                    let p = self.pointer(a, t);
+                    let mut old = 0;
+                    // What a store replaces does not matter, even though the instruction gives it back.
+                    let ignored = (what == Atomic::Store).then_some(Event::Undefined);
+                    let problem = self.load(w, p, leaves, t, |_, v| old = v);
+                    if let Some(e) = problem.filter(|_| problem != ignored) {
+                        w.event(e, i.loc);
+                    }
+                    let (value, compare) = (self.get(b, t), self.get(d, t));
+                    if let Some(new) =
+                        memory::atomic(what, s, old, value, compare).filter(|_| writes)
+                    {
+                        self.store(w, p, leaves, t, i.loc, |_, _| Some(new));
+                    }
+                    if !i.results.is_empty() {
+                        self.set(out, t, old);
+                    }
+                });
+            }
+            _ => return Err(unsupported(i, "this instruction")),
+        }
+        Ok(())
+    }
+
+    fn load_into<P: Expanded>(
+        &mut self,
+        w: &mut World<P>,
+        p: Pointer,
+        leaves: &[Leaf],
+        t: usize,
+        loc: Loc,
+        out: usize,
+    ) {
+        // The list keeps its memory between loads, because this is the most frequent instruction of all.
+        let mut held = core::mem::take(&mut self.held);
+        held.clear();
+        if let Some(e) = self.load(w, p, leaves, t, |_, v| held.push(v)) {
+            w.event(e, loc);
+        }
+        for (k, &v) in held.iter().enumerate() {
+            self.set(out + k, t, v);
+        }
+        self.held = held;
+    }
+
+    /// Adds to the hidden counter of a buffer and gives the values before and after.
+    fn move_counter<P: Expanded>(
+        &self,
+        w: &mut World<P>,
+        h: u64,
+        by: u32,
+        t: usize,
+        loc: Loc,
+    ) -> (u32, u32) {
+        let helper = self.helper[t];
+        match w.host.buffer_mut(Handle(h)) {
+            None => {
+                w.event(Event::MissingResource, loc);
+                (0, 0)
+            }
+            Some(b) => {
+                let (old, new) = (b.counter, b.counter.wrapping_add(by));
+                if !helper {
+                    b.counter = new;
+                }
+                (old, new)
+            }
+        }
+    }
+}

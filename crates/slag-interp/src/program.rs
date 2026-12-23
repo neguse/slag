@@ -1,0 +1,572 @@
+//! What is known about a module before it runs: sizes of types, places of values, and constants.
+
+use crate::memory::{Pointer, Tag};
+use crate::{Fault, MAX_SLOTS, internal};
+use slag_base::{Diag, Id, List, Map, Names, Span, Table, text};
+use slag_ir::*;
+
+/// How large a type is, as a value and in memory that the host sees.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct TypeInfo {
+    /// Components of a value. A pointer has two.
+    pub slots: u64,
+    pub size: u64,
+    pub align: u64,
+}
+
+/// Where a field starts.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Place {
+    pub slot: u64,
+    pub offset: u64,
+}
+
+/// What one component of a value is, and where it lies in memory that the host sees.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Leaf {
+    pub kind: Kind,
+    pub offset: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Scalar(Scalar),
+    /// A resource, or any other value that is a single number.
+    Handle,
+    /// The first half of a pointer. Memory holds only the second half, an address.
+    PointerBase,
+    PointerOffset,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FuncInfo {
+    /// The first slot of each value in the frame.
+    pub regs: Table<ValueId, u32>,
+    pub reg_slots: u64,
+    /// The first slot of each `var` in the memory of the call.
+    pub vars: Table<InstId, u32>,
+    pub var_slots: u64,
+}
+
+/// A module with everything that running it needs. It can run any number of times.
+pub struct Program<'a, P: Expanded> {
+    pub(crate) module: &'a Module<P>,
+    pub(crate) names: &'a Names,
+    pub(crate) types: Table<TypeId, TypeInfo>,
+    pub(crate) fields: Table<StructId, List<Place>>,
+    pub(crate) funcs: Table<FuncId, FuncInfo>,
+    /// The components of types that are read, written or left undefined.
+    pub(crate) leaves: Map<TypeId, List<Leaf>>,
+    /// The first slot of each constant that is an operand, and the components of all of them.
+    pub(crate) const_slots: Table<ConstId, u32>,
+    pub(crate) const_data: List<u64>,
+    /// The first slot of each global in the memory that its kind has.
+    pub(crate) global_slots: Table<GlobalId, u64>,
+    /// First contents of the memory that each thread has for itself, and whether each slot is defined.
+    pub(crate) private: List<(u64, bool)>,
+    pub(crate) shared: List<(u64, bool)>,
+    pub(crate) tables: List<(u64, bool)>,
+}
+
+/// The components of the scalar types, in the order of [`Scalar::ALL`].
+const SCALARS: [[Leaf; 1]; 12] = {
+    let mut all = [[Leaf {
+        kind: Kind::Handle,
+        offset: 0,
+    }]; 12];
+    let mut i = 0;
+    while i < 12 {
+        all[i][0].kind = Kind::Scalar(Scalar::ALL[i]);
+        i += 1;
+    }
+    all
+};
+
+fn round_up(n: u64, align: u64) -> u64 {
+    n.div_ceil(align.max(1)).saturating_mul(align.max(1))
+}
+
+/// The value of variables that nothing was stored in. It is the same everywhere and easy to recognise.
+pub fn undefined(kind: Kind) -> u64 {
+    match kind {
+        Kind::Scalar(s) => s.wrap(0xcdcd_cdcd_cdcd_cdcd),
+        _ => 0,
+    }
+}
+
+/// The layout of one type by the rules of a C compiler, unless the type states its own. `None` while a part of it is not known yet.
+fn type_info(
+    t: Type,
+    structs: &Structs,
+    types: &Table<TypeId, Option<TypeInfo>>,
+    fields: &mut Table<StructId, List<Place>>,
+) -> Option<TypeInfo> {
+    let info = |slots: u64, size: u64, align: u64| Some(TypeInfo { slots, size, align });
+    match t {
+        Type::Void => info(0, 0, 1),
+        Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. } => {
+            let size = t.scalar()?.bits().div_ceil(8) as u64;
+            let count = match t {
+                Type::Matrix { rows, cols, .. } => rows as u64 * cols as u64,
+                t => t.width()? as u64,
+            };
+            info(count, count * size, size)
+        }
+        Type::Array { elem, len, stride } => {
+            let e = types[elem]?;
+            let stride = if stride > 0 { stride as u64 } else { e.size };
+            let len = len as u64;
+            info(
+                e.slots.saturating_mul(len),
+                stride.saturating_mul(len),
+                e.align,
+            )
+        }
+        Type::RuntimeArray { elem, .. } => info(0, 0, types[elem]?.align),
+        Type::Struct(s) => {
+            let def = &structs[s];
+            let mut places = List::new();
+            let mut at = TypeInfo {
+                slots: 0,
+                size: 0,
+                align: 1,
+            };
+            for f in &def.fields {
+                let i = types[f.ty]?;
+                let offset = f.offset.map_or(round_up(at.size, i.align), |o| o as u64);
+                places.push(Place {
+                    slot: at.slots,
+                    offset,
+                });
+                at.slots = at.slots.saturating_add(i.slots);
+                at.size = offset.saturating_add(i.size);
+                at.align = at.align.max(i.align);
+            }
+            match def.memory {
+                Some(m) => (at.size, at.align) = (m.size as u64, m.align as u64),
+                None => at.size = round_up(at.size, at.align),
+            }
+            fields[s] = places;
+            Some(at)
+        }
+        Type::Ptr { .. } => info(2, 8, 8),
+        // The sizes are those of the C++ types with which upstream passes these resources.
+        Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => info(1, 16, 8),
+        _ => info(1, 8, 8),
+    }
+}
+
+impl<'a, P: Expanded> Program<'a, P> {
+    /// Prepares a module. It fails when the module breaks the rules of the IR or needs too much memory.
+    pub fn new(module: &'a Module<P>, names: &'a Names) -> Result<Self, Fault> {
+        if let Some(problem) = verify(module, names).first() {
+            return Err(internal(Span::NONE, problem.clone()).into());
+        }
+        let mut p = Program {
+            module,
+            names,
+            types: Table::new(),
+            fields: Table::new(),
+            funcs: Table::new(),
+            leaves: Map::new(),
+            const_slots: Table::new(),
+            const_data: List::new(),
+            global_slots: Table::new(),
+            private: List::new(),
+            shared: List::new(),
+            tables: List::new(),
+        };
+        p.fields.resize(module.structs.len(), List::new());
+        p.types = p.layout()?;
+        p.place_globals()?;
+        p.place_constants()?;
+        for (_, f) in module.funcs.iter() {
+            let info = p.place_values(f)?;
+            p.funcs.push(info);
+        }
+        Ok(p)
+    }
+
+    /// Types may refer to later ones, so this repeats until nothing is missing.
+    fn layout(&mut self) -> Result<Table<TypeId, TypeInfo>, Fault> {
+        let m = self.module;
+        let mut found: Table<TypeId, Option<TypeInfo>> = Table::new();
+        found.resize(m.types.len(), None);
+        loop {
+            let mut progress = false;
+            for (id, t) in m.types.iter() {
+                if found[id].is_none() {
+                    found[id] = type_info(t, &m.structs, &found, &mut self.fields);
+                    progress |= found[id].is_some();
+                }
+            }
+            if let Some(all) = found.iter().map(|(_, t)| *t).collect() {
+                return Ok(all);
+            }
+            if !progress {
+                return Err(internal(Span::NONE, "a type contains itself").into());
+            }
+        }
+    }
+
+    fn too_large(&self, what: &str, span: Span) -> Diag {
+        crate::limit(span, text!("{what} is too large to run")).help(text!(
+            "at most {MAX_SLOTS} numbers fit; make its arrays smaller"
+        ))
+    }
+
+    /// The components of a type in the order of its slots.
+    fn flatten(&self, ty: TypeId) -> List<Leaf> {
+        let mut out = List::new();
+        let mut open = List::from([(ty, 0u64)]);
+        // The depth of the stack is that of the type, not of the machine's own stack.
+        while let Some((ty, at)) = open.pop() {
+            let info = &self.types[ty];
+            match self.module.types.get(ty) {
+                Type::Struct(s) => {
+                    let fields = &self.module.structs[s].fields;
+                    for (f, p) in fields.iter().zip(&self.fields[s]).rev() {
+                        open.push((f.ty, at + p.offset));
+                    }
+                }
+                Type::Array { elem, len, stride } => {
+                    let stride = match stride {
+                        0 => self.types[elem].size,
+                        s => s as u64,
+                    };
+                    for i in (0..len as u64).rev() {
+                        open.push((elem, at + i * stride));
+                    }
+                }
+                Type::Matrix {
+                    scalar,
+                    rows,
+                    cols,
+                    major,
+                } => {
+                    let (rows, cols, size) = (rows as u64, cols as u64, info.align);
+                    for i in 0..rows * cols {
+                        let place = match major {
+                            Major::Row => i,
+                            Major::Column => i % cols * rows + i / cols,
+                        };
+                        out.push(Leaf {
+                            kind: Kind::Scalar(scalar),
+                            offset: at + place * size,
+                        });
+                    }
+                }
+                Type::Ptr { .. } => {
+                    out.push(Leaf {
+                        kind: Kind::PointerBase,
+                        offset: at,
+                    });
+                    out.push(Leaf {
+                        kind: Kind::PointerOffset,
+                        offset: at,
+                    });
+                }
+                Type::Void | Type::RuntimeArray { .. } => {}
+                t => {
+                    let kind = t.scalar().map_or(Kind::Handle, Kind::Scalar);
+                    for i in 0..info.slots {
+                        out.push(Leaf {
+                            kind,
+                            offset: at + i * info.align,
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn need_leaves(&mut self, ty: TypeId, span: Span) -> Result<(), Fault> {
+        if self.types[ty].slots > MAX_SLOTS {
+            return Err(self.too_large("a value", span).into());
+        }
+        if !self.leaves.contains_key(&ty) {
+            let leaves = self.flatten(ty);
+            self.leaves.insert(ty, leaves);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn leaves(&self, ty: TypeId) -> &[Leaf] {
+        self.leaves.get(&ty).map_or(&[], |l| &l[..])
+    }
+
+    fn place_globals(&mut self) -> Result<(), Fault> {
+        let m = self.module;
+        // Constants can hold addresses of globals, so all places are given out before any constant is read.
+        let mut next = [0u64; 3];
+        let memory = |kind| match kind {
+            GlobalKind::Shared => 1,
+            GlobalKind::Const => 2,
+            _ => 0,
+        };
+        for (_, g) in m.globals.iter() {
+            let slots = match g.kind {
+                GlobalKind::Param => 0,
+                _ => self.types[g.ty].slots,
+            };
+            let at = &mut next[memory(g.kind)];
+            self.global_slots.push(*at);
+            *at = at.saturating_add(slots);
+            if *at > MAX_SLOTS {
+                return Err(self.too_large("a global", g.span).into());
+            }
+        }
+        for (_, g) in m.globals.iter() {
+            if g.kind == GlobalKind::Param {
+                continue;
+            }
+            self.need_leaves(g.ty, g.span)?;
+            let first: List<(u64, bool)> = match g.init {
+                Some(c) => self.constant(c)?.iter().map(|&v| (v, true)).collect(),
+                None => self
+                    .leaves(g.ty)
+                    .iter()
+                    .map(|l| (undefined(l.kind), false))
+                    .collect(),
+            };
+            match memory(g.kind) {
+                1 => self.shared.extend(first),
+                2 => self.tables.extend(first),
+                _ => self.private.extend(first),
+            }
+        }
+        Ok(())
+    }
+
+    /// The address of a global, as the two halves of a pointer.
+    fn global_address(&self, g: GlobalId) -> [u64; 2] {
+        let slot = self.global_slots[g];
+        match self.module.globals[g].kind {
+            GlobalKind::Param => Pointer::new(Tag::Param, g.0, 0),
+            GlobalKind::Shared => Pointer::new(Tag::Shared, 0, slot),
+            GlobalKind::Const => Pointer::new(Tag::Table, 0, slot),
+            _ => Pointer::new(Tag::Local, 0, slot),
+        }
+        .words()
+    }
+
+    /// The components of a constant.
+    fn constant(&mut self, c: ConstId) -> Result<List<u64>, Fault> {
+        let mut out = List::new();
+        let mut open = List::from([c]);
+        while let Some(c) = open.pop() {
+            match self.module.consts.get(c) {
+                Const::Scalar(_, bits) => out.push(*bits),
+                Const::Composite(_, items) => open.extend(items.iter().rev().copied()),
+                Const::Zero(t) => {
+                    let slots = self.types[*t].slots;
+                    if slots > MAX_SLOTS {
+                        return Err(self.too_large("a constant", Span::NONE).into());
+                    }
+                    out.resize(out.len() + slots as usize, 0);
+                }
+                Const::Undef(t) => {
+                    self.need_leaves(*t, Span::NONE)?;
+                    out.extend(self.leaves(*t).iter().map(|l| undefined(l.kind)));
+                }
+                Const::Global(g) => out.extend(self.global_address(*g)),
+                Const::String(name) => out.push(name.0 as u64),
+            }
+            if out.len() as u64 > MAX_SLOTS {
+                return Err(self.too_large("a constant", Span::NONE).into());
+            }
+        }
+        Ok(out)
+    }
+
+    fn place_constants(&mut self) -> Result<(), Fault> {
+        let m = self.module;
+        self.const_slots.resize(m.consts.len(), u32::MAX);
+        for (_, f) in m.funcs.iter() {
+            for v in f.body.args.as_slice() {
+                let Some(c) = v.as_const::<ConstId>() else {
+                    continue;
+                };
+                if self.const_slots[c] == u32::MAX {
+                    let mut data = self.constant(c)?;
+                    self.const_slots[c] = self.const_data.len() as u32;
+                    self.const_data.append(&mut data);
+                }
+            }
+        }
+        if self.const_data.len() as u64 > MAX_SLOTS {
+            return Err(self
+                .too_large("the constants of the module", Span::NONE)
+                .into());
+        }
+        Ok(())
+    }
+
+    fn place_values(&mut self, f: &Func<P>) -> Result<FuncInfo, Fault> {
+        let body = &f.body;
+        let mut info = FuncInfo::default();
+        for (_, ty) in body.values.iter() {
+            info.regs.push(info.reg_slots as u32);
+            info.reg_slots = info.reg_slots.saturating_add(self.types[*ty].slots);
+            if info.reg_slots > MAX_SLOTS {
+                return Err(self.too_large("a function", f.span).into());
+            }
+        }
+        for (p, v) in f.params.iter().zip(body.params().iter()) {
+            if let Some(ty) = self.pointee(body.values[v]).filter(|_| p.mode != Mode::In) {
+                self.need_leaves(ty, f.span)?;
+            }
+        }
+        for (id, i) in body.insts.iter() {
+            info.vars.push(info.var_slots as u32);
+            let memory = match i.op {
+                Op::Var => self.pointee(body.values[body.insts[id].results.at(0)]),
+                Op::Load | Op::ByteLoad | Op::BufConsume => Some(body.values[i.results.at(0)]),
+                Op::Store | Op::StoreSwizzle | Op::Atomic => {
+                    self.pointee_of(body, body.args(id)[0])
+                }
+                Op::ByteStore => self.type_id_of(body, body.args(id)[2]),
+                Op::BufAppend => match self.type_of(body, body.args(id)[0]) {
+                    Type::StructuredBuffer { elem, .. } => Some(elem),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(ty) = memory {
+                self.need_leaves(ty, f.span)?;
+                if i.op == Op::Var {
+                    info.var_slots = info.var_slots.saturating_add(self.types[ty].slots);
+                }
+            }
+            if info.var_slots > MAX_SLOTS {
+                return Err(self.too_large("the variables of a function", f.span).into());
+            }
+        }
+        Ok(info)
+    }
+
+    fn pointee(&self, ty: TypeId) -> Option<TypeId> {
+        match self.module.types.get(ty) {
+            Type::Ptr { to, .. } => Some(to),
+            _ => None,
+        }
+    }
+
+    /// The type that an operand points to.
+    pub(crate) fn pointee_of(&self, body: &Body<P>, v: Val) -> Option<TypeId> {
+        match self.type_of(body, v) {
+            Type::Ptr { to, .. } => Some(to),
+            _ => None,
+        }
+    }
+
+    /// The components of what an operand points to.
+    pub(crate) fn pointee_leaves(&self, body: &Body<P>, v: Val) -> &[Leaf] {
+        self.pointee_of(body, v).map_or(&[], |t| self.leaves(t))
+    }
+
+    /// The type of an operand. It works for constants too, whose types need not be in the table of the module.
+    pub(crate) fn type_of(&self, body: &Body<P>, v: Val) -> Type {
+        let types = &self.module.types;
+        match v.operand::<ConstId>() {
+            Operand::Value(v) => types.get(body.values[v]),
+            Operand::Const(c) => match self.module.consts.get(c) {
+                Const::Scalar(s, _) => Type::Scalar(*s),
+                Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => types.get(*t),
+                Const::Global(g) => {
+                    let g = &self.module.globals[*g];
+                    Type::Ptr {
+                        to: g.ty,
+                        space: g.space,
+                    }
+                }
+                Const::String(_) => Type::String,
+            },
+        }
+    }
+
+    /// The type of an operand by its number, which constants of a scalar type do not have.
+    fn type_id_of(&self, body: &Body<P>, v: Val) -> Option<TypeId> {
+        match v.operand::<ConstId>() {
+            Operand::Value(v) => Some(body.values[v]),
+            Operand::Const(c) => match self.module.consts.get(c) {
+                Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => Some(*t),
+                _ => None,
+            },
+        }
+    }
+
+    pub(crate) fn leaves_of(&self, body: &Body<P>, v: Val) -> &[Leaf] {
+        match (self.type_id_of(body, v), self.type_of(body, v)) {
+            (Some(t), _) => self.leaves(t),
+            (None, Type::Scalar(s)) => &SCALARS[s as usize],
+            _ => &[],
+        }
+    }
+
+    /// How many components an operand has.
+    pub(crate) fn slots_of(&self, body: &Body<P>, v: Val) -> usize {
+        let slots = match v.operand::<ConstId>() {
+            Operand::Value(v) => self.types[body.values[v]].slots,
+            Operand::Const(c) => match self.module.consts.get(c) {
+                Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => self.types[*t].slots,
+                Const::Global(_) => 2,
+                Const::Scalar(..) | Const::String(_) => 1,
+            },
+        };
+        slots as usize
+    }
+
+    /// The distance between the elements of a structured buffer.
+    ///
+    /// Structs and arrays that describe memory state their size. Only a bare scalar or vector depends on the rules of the buffer.
+    pub(crate) fn element_stride(&self, elem: TypeId, rules: Rules) -> u64 {
+        let info = self.types[elem];
+        let wide = matches!(
+            rules,
+            Rules::Std140 | Rules::Std430 | Rules::Metal | Rules::Wgsl
+        );
+        match self.module.types.get(elem) {
+            Type::Vector(_, 3) if wide => info.align * 4,
+            Type::Scalar(_) | Type::Vector(..) if rules == Rules::Std140 => round_up(info.size, 16),
+            _ => info.size,
+        }
+        .max(1)
+    }
+
+    pub fn entry(&self, name: &str) -> Option<EntryId> {
+        let name = self.names.lookup(name)?;
+        let mut all = self.module.entries.iter();
+        all.find(|(_, e)| e.name == name).map(|(id, _)| id)
+    }
+
+    /// The parameter with this name.
+    pub fn param(&self, name: &str) -> Option<GlobalId> {
+        let name = self.names.lookup(name)?;
+        let mut all = self.module.globals.iter();
+        all.find(|(_, g)| g.name == name && g.kind == GlobalKind::Param)
+            .map(|(id, _)| id)
+    }
+
+    /// The functions that an entry point can reach.
+    pub(crate) fn reachable(&self, entry: EntryId) -> List<FuncId> {
+        let first = self.module.entries[entry].func;
+        let mut seen: Table<FuncId, bool> = Table::new();
+        seen.resize(self.module.funcs.len(), false);
+        seen[first] = true;
+        let mut found = List::from([first]);
+        let mut at = 0;
+        while at < found.len() {
+            for (_, i) in self.module.funcs[found[at]].body.insts.iter() {
+                let callee = FuncId::new(i.data as usize);
+                if i.op == Op::Call && !seen[callee] {
+                    seen[callee] = true;
+                    found.push(callee);
+                }
+            }
+            at += 1;
+        }
+        found
+    }
+}

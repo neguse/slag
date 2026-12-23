@@ -1,0 +1,212 @@
+//! Pointers, and reading and writing what they point to.
+
+use crate::host::{Handle, Host};
+use crate::program::{Kind, Leaf};
+use crate::scalar;
+use slag_base::List;
+use slag_ir::{Atomic, GlobalId, Scalar};
+
+/// Which memory a pointer points into.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Tag {
+    /// Outside of everything. Reading gives zero.
+    Null,
+    /// Memory that each thread has for itself. Offsets count slots here and in the next two.
+    Local,
+    Shared,
+    /// Constants of the module.
+    Table,
+    /// A buffer. Offsets count bytes here and in the next two.
+    Buffer,
+    /// The memory of a parameter.
+    Param,
+    /// The offset is an address.
+    Device,
+}
+
+/// The value of a pointer, which takes two components.
+///
+/// An index that is out of range makes a pointer null, so that nothing after it can lead back into range.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pointer {
+    pub tag: Tag,
+    /// The buffer or parameter.
+    pub index: u32,
+    /// How far apart the components of a vector are, when they are not neighbours. That happens in a row of a matrix stored by columns.
+    pub step: u32,
+    pub offset: u64,
+}
+
+pub const NULL: Pointer = Pointer {
+    tag: Tag::Null,
+    index: 0,
+    step: 0,
+    offset: 0,
+};
+
+impl Pointer {
+    pub fn new(tag: Tag, index: u32, offset: u64) -> Pointer {
+        Pointer {
+            tag,
+            index,
+            step: 0,
+            offset,
+        }
+    }
+    pub fn device(address: u64) -> Pointer {
+        Pointer::new(Tag::Device, 0, address)
+    }
+    pub fn words(self) -> [u64; 2] {
+        let base = self.index as u64 | (self.tag as u64) << 28 | (self.step as u64) << 32;
+        [base, self.offset]
+    }
+    pub fn from_words(base: u64, offset: u64) -> Pointer {
+        let tag = match base >> 28 & 15 {
+            1 => Tag::Local,
+            2 => Tag::Shared,
+            3 => Tag::Table,
+            4 => Tag::Buffer,
+            5 => Tag::Param,
+            6 => Tag::Device,
+            _ => Tag::Null,
+        };
+        Pointer {
+            tag,
+            index: base as u32 & 0xfff_ffff,
+            step: (base >> 32) as u32,
+            offset,
+        }
+    }
+    /// The same memory, further on.
+    pub fn moved(self, by: u64) -> Pointer {
+        Pointer {
+            offset: self.offset.wrapping_add(by),
+            ..self
+        }
+    }
+}
+
+/// Numbers in slots, with a mark for those that were never written.
+#[derive(Clone, Debug, Default)]
+pub struct Slots {
+    pub data: List<u64>,
+    pub defined: List<bool>,
+}
+
+impl Slots {
+    pub fn clear(&mut self) {
+        self.data.clear();
+        self.defined.clear();
+    }
+    pub fn resize(&mut self, len: usize) {
+        self.data.resize(len, 0);
+        self.defined.resize(len, false);
+    }
+    pub fn bytes(&self) -> usize {
+        self.data.bytes() + self.defined.bytes()
+    }
+    pub fn fill(&mut self, from: &[(u64, bool)]) {
+        self.clear();
+        self.data.extend(from.iter().map(|v| v.0));
+        self.defined.extend(from.iter().map(|v| v.1));
+    }
+    #[inline]
+    pub fn put(&mut self, at: usize, value: u64, defined: bool) {
+        self.data[at] = value;
+        self.defined[at] = defined;
+    }
+}
+
+/// How many bytes a component takes. The other half of a pointer has no place of its own.
+fn width(kind: Kind) -> usize {
+    match kind {
+        Kind::Scalar(s) => s.bits().div_ceil(8) as usize,
+        Kind::PointerBase => 0,
+        Kind::Handle | Kind::PointerOffset => 8,
+    }
+}
+
+/// Reads one component, or nothing when it is not inside.
+pub fn read(bytes: &[u8], at: u64, kind: Kind) -> Option<u64> {
+    if kind == Kind::PointerBase {
+        return Some(Pointer::device(0).words()[0]);
+    }
+    let at = usize::try_from(at).ok()?;
+    let part = bytes.get(at..at.checked_add(width(kind))?)?;
+    let mut word = [0; 8];
+    word[..part.len()].copy_from_slice(part);
+    let bits = u64::from_le_bytes(word);
+    Some(match kind {
+        Kind::Scalar(s) => s.wrap(bits),
+        _ => bits,
+    })
+}
+
+/// Writes one component and says whether it was inside.
+pub fn write(bytes: &mut [u8], at: u64, kind: Kind, value: u64) -> bool {
+    let width = width(kind);
+    let place = usize::try_from(at)
+        .ok()
+        .and_then(|at| bytes.get_mut(at..at.checked_add(width)?));
+    if let Some(p) = place {
+        p.copy_from_slice(&value.to_le_bytes()[..width]);
+        return true;
+    }
+    false
+}
+
+/// Where component `i` of a value lies, counted from the pointer.
+pub fn leaf_offset(p: Pointer, leaf: Leaf, i: usize) -> u64 {
+    match p.step {
+        0 => leaf.offset,
+        step => step as u64 * i as u64,
+    }
+}
+
+impl Host {
+    /// The memory that a pointer into bytes points into, and the offset there.
+    pub(crate) fn bytes_at(&self, p: Pointer) -> Option<(&[u8], u64)> {
+        let buffer = |index: u64| self.buffer(Handle(index)).map(|b| &b.bytes[..]);
+        match p.tag {
+            Tag::Buffer => Some((buffer(p.index as u64)?, p.offset)),
+            Tag::Param => Some((self.param(GlobalId(p.index))?, p.offset)),
+            Tag::Device => Some((buffer(p.offset >> 32)?, p.offset & u32::MAX as u64)),
+            _ => None,
+        }
+    }
+    pub(crate) fn bytes_at_mut(&mut self, p: Pointer) -> Option<(&mut [u8], u64)> {
+        match p.tag {
+            Tag::Buffer => {
+                let b = self.buffer_mut(Handle(p.index as u64))?;
+                Some((&mut b.bytes, p.offset))
+            }
+            Tag::Param => Some((self.param_mut(GlobalId(p.index))?, p.offset)),
+            Tag::Device => {
+                let b = self.buffer_mut(Handle(p.offset >> 32))?;
+                Some((&mut b.bytes, p.offset & u32::MAX as u64))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// What an atomic instruction leaves in memory. `None` means that it writes nothing or does not exist for the type.
+pub fn atomic(op: Atomic, s: Scalar, old: u64, value: u64, compare: u64) -> Option<u64> {
+    let int = s.is_int();
+    Some(match op {
+        Atomic::Load => return None,
+        Atomic::Store | Atomic::Exchange => value,
+        // Floats are compared by their bits, as the hardware does.
+        Atomic::CompareExchange if old == compare => value,
+        Atomic::CompareExchange => return None,
+        Atomic::Add => scalar::add(s, old, value),
+        Atomic::Sub => scalar::sub(s, old, value),
+        Atomic::Min => scalar::min(s, old, value),
+        Atomic::Max => scalar::max(s, old, value),
+        Atomic::And if int => old & value,
+        Atomic::Or if int => old | value,
+        Atomic::Xor if int => old ^ value,
+        _ => return None,
+    })
+}

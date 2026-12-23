@@ -10,7 +10,9 @@ fn format(name: &str) -> Format {
     }
 }
 
-const UNARY: [(&str, fn(Format, u64) -> u64); 22] = [
+type Unary = fn(Format, u64) -> u64;
+
+const UNARY: [(&str, Unary); 22] = [
     ("exp", exp),
     ("exp2", exp2),
     ("exp10", exp10),

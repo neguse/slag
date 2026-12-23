@@ -1,0 +1,632 @@
+//! Instructions that compute values from values, without control flow.
+
+use crate::machine::{Code, Strand, World, var_pointer};
+use crate::scalar;
+use crate::{Event, Fault};
+use slag_base::{Diag, List, Loc, Span, text};
+use slag_ir::*;
+
+/// Runs a block for each active thread.
+macro_rules! each {
+    ($s:ident, $t:ident, $body:block) => {
+        for i in $s.active.start..$s.active.end {
+            let $t = $s.lanes[i] as usize;
+            $body
+        }
+    };
+}
+pub(crate) use each;
+
+/// The rows and columns of a vector or matrix. A vector is one row, and a scalar is a vector of one component.
+fn shape(t: Type) -> (usize, usize) {
+    match t {
+        Type::Matrix { rows, cols, .. } => (rows as usize, cols as usize),
+        t => (1, t.width().unwrap_or(0) as usize),
+    }
+}
+
+/// An instruction that the interpreter cannot run, at the place where the source asks for it.
+pub fn unsupported(i: &Inst, what: &str) -> Fault {
+    Diag::unsupported(
+        Span::at(i.loc, 0),
+        text!("{what} ('{}') on the CPU", i.op.name()),
+    )
+    .into()
+}
+
+impl Strand {
+    /// Runs an instruction that has no regions and does not jump.
+    pub fn compute<P: Expanded>(
+        &mut self,
+        w: &mut World<P>,
+        c: Code<P>,
+        id: InstId,
+    ) -> Result<(), Fault> {
+        let i = &c.body.insts[id];
+        let args = c.body.args(id);
+        let out = i.results.first().map_or(0, |v| self.value_slot(c, v));
+        let slots = i
+            .results
+            .first()
+            .map_or(0, |v| c.program.types[c.body.values[v]].slots as usize);
+        // The type of the first operand decides what most instructions do.
+        let first = args
+            .first()
+            .map_or(Type::Void, |&a| c.program.type_of(c.body, a));
+        let s = first.scalar().unwrap_or(Scalar::U32);
+        let arg = |k: usize| args.get(k).map_or(0, |&a| self.slot(c, a));
+        let (a, b, d) = (arg(0), arg(1), arg(2));
+
+        if let Some(f) = scalar::unary(i.op, s).filter(|_| args.len() == 1) {
+            for k in 0..slots {
+                each!(self, t, {
+                    let v = f(s, self.get(a + k, t));
+                    self.set(out + k, t, v);
+                });
+            }
+            return Ok(());
+        }
+        if let Some(f) = scalar::binary(i.op, s).filter(|_| args.len() == 2) {
+            for k in 0..slots {
+                each!(self, t, {
+                    let v = f(s, self.get(a + k, t), self.get(b + k, t));
+                    self.set(out + k, t, v);
+                });
+            }
+            if matches!(i.op, Op::Div | Op::Rem) && !s.is_float() {
+                self.find_zeros(w, b, slots, i.loc);
+            }
+            return Ok(());
+        }
+        if let Some(f) = scalar::ternary(i.op, s).filter(|_| args.len() == 3) {
+            for k in 0..slots {
+                each!(self, t, {
+                    let v = f(
+                        s,
+                        self.get(a + k, t),
+                        self.get(b + k, t),
+                        self.get(d + k, t),
+                    );
+                    self.set(out + k, t, v);
+                });
+            }
+            return Ok(());
+        }
+        if let Some(f) = scalar::pair(i.op, s) {
+            let second = self.value_slot(c, i.results.at(1));
+            for k in 0..slots {
+                each!(self, t, {
+                    let other = if args.len() > 1 {
+                        self.get(b + k, t)
+                    } else {
+                        0
+                    };
+                    let (x, y) = f(s, self.get(a + k, t), other);
+                    self.set(out + k, t, x);
+                    self.set(second + k, t, y);
+                });
+            }
+            return Ok(());
+        }
+
+        let result = i
+            .results
+            .first()
+            .map_or(Type::Void, |v| c.program.module.types.get(c.body.values[v]));
+        let to = result.scalar().unwrap_or(Scalar::U32);
+        match i.op {
+            Op::Barrier => {}
+            Op::Discard => {
+                each!(self, t, {
+                    self.helper[t] = true;
+                    self.discarded[t] = true;
+                });
+            }
+            Op::Var => {
+                let Type::Ptr { to, .. } = result else {
+                    return Err(unsupported(i, "a variable without an address"));
+                };
+                let frame = *self.frames.last().expect("an instruction runs in a call");
+                let p = var_pointer(&frame, c.info.vars[id]);
+                each!(self, t, { self.set_pointer(out, t, p) });
+                self.forget(c.program.leaves(to), out);
+            }
+
+            Op::Make => {
+                let mut to = out;
+                for &v in args {
+                    let n = c.program.slots_of(c.body, v);
+                    self.copy(self.slot(c, v), to, n);
+                    to += n;
+                }
+            }
+            Op::Splat => {
+                let n = c.program.slots_of(c.body, args[0]).max(1);
+                for k in 0..slots {
+                    self.copy(a + k % n, out + k, 1);
+                }
+            }
+            Op::NonUniform => self.copy(a, out, slots),
+            Op::Field => {
+                let at = self.field_slot(c, first, i.data);
+                self.copy(a + at, out, slots);
+            }
+            Op::WithField => {
+                let at = self.field_slot(c, first, i.data);
+                self.copy(a, out, slots);
+                self.copy(b, out + at, c.program.slots_of(c.body, args[1]));
+            }
+            Op::Elem => {
+                let all = c.program.slots_of(c.body, args[0]);
+                each!(self, t, {
+                    let index = self.get(b, t);
+                    let inside = index < (all / slots.max(1)) as u64;
+                    if !inside {
+                        w.event(Event::ReadOutside, i.loc);
+                    }
+                    for k in 0..slots {
+                        let v = if inside {
+                            self.get(a + index as usize * slots + k, t)
+                        } else {
+                            0
+                        };
+                        self.set(out + k, t, v);
+                    }
+                });
+            }
+            Op::WithElem => {
+                let n = c.program.slots_of(c.body, args[2]);
+                self.copy(a, out, slots);
+                each!(self, t, {
+                    let index = self.get(b, t);
+                    if index < (slots / n.max(1)) as u64 {
+                        for k in 0..n {
+                            let v = self.get(d + k, t);
+                            self.set(out + index as usize * n + k, t, v);
+                        }
+                    } else {
+                        w.event(Event::WriteOutside, i.loc);
+                    }
+                });
+            }
+            Op::Swizzle => {
+                for (k, from) in Swizzle(i.data).iter().enumerate() {
+                    self.copy(a + from as usize, out + k, 1);
+                }
+            }
+            Op::WithSwizzle => {
+                self.copy(a, out, slots);
+                for (k, to) in Swizzle(i.data).iter().enumerate() {
+                    self.copy(b + k, out + to as usize, 1);
+                }
+            }
+
+            Op::Cast => {
+                for k in 0..slots {
+                    each!(self, t, {
+                        let v = scalar::cast(s, to, self.get(a + k, t));
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::BitCast => {
+                let (from, into) = (s.bits() as usize, to.bits() as usize);
+                each!(self, t, {
+                    for k in 0..slots {
+                        let v = if into <= from {
+                            let bit = k * into;
+                            self.get(a + bit / from, t) >> (bit % from)
+                        } else {
+                            (0..into / from).fold(0, |v, j| {
+                                let part = self.get(a + k * into / from + j, t);
+                                v | (part & (u64::MAX >> (64 - from))) << (j * from)
+                            })
+                        };
+                        self.set(out + k, t, to.wrap(v));
+                    }
+                });
+            }
+
+            Op::Select => {
+                let wide = c.program.slots_of(c.body, args[0]) > 1;
+                for k in 0..slots {
+                    let condition = a + if wide { k } else { 0 };
+                    each!(self, t, {
+                        let from = if self.get(condition, t) != 0 { b } else { d };
+                        let v = self.get(from + k, t);
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::Any | Op::All => {
+                let n = c.program.slots_of(c.body, args[0]);
+                each!(self, t, {
+                    let mut flags = (0..n).map(|k| self.get(a + k, t) != 0);
+                    let v = if i.op == Op::Any {
+                        flags.any(|f| f)
+                    } else {
+                        flags.all(|f| f)
+                    };
+                    self.set(out, t, v as u64);
+                });
+            }
+            Op::Ldexp => {
+                let e = c
+                    .program
+                    .type_of(c.body, args[1])
+                    .scalar()
+                    .unwrap_or(Scalar::I32);
+                for k in 0..slots {
+                    each!(self, t, {
+                        let v = scalar::ldexp(s, self.get(a + k, t), e, self.get(b + k, t));
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::CountBits | Op::FirstBitHigh | Op::FirstBitLow => {
+                let Some(f) = scalar::bit_count(i.op, s) else {
+                    return Err(unsupported(i, "an operation on this type"));
+                };
+                for k in 0..slots {
+                    each!(self, t, {
+                        let v = to.wrap(f(s, self.get(a + k, t)));
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::BitFieldExtract => {
+                for k in 0..slots {
+                    each!(self, t, {
+                        let v = scalar::bitfield_extract(
+                            s,
+                            self.get(a + k, t),
+                            self.get(b, t),
+                            self.get(d, t),
+                        );
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::BitFieldInsert => {
+                let count = arg(3);
+                for k in 0..slots {
+                    each!(self, t, {
+                        let (base, insert) = (self.get(a + k, t), self.get(b + k, t));
+                        let v = scalar::bitfield_insert(
+                            s,
+                            base,
+                            insert,
+                            self.get(d, t),
+                            self.get(count, t),
+                        );
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::F32ToF16 | Op::F16ToF32 => {
+                let pack = i.op == Op::F32ToF16;
+                for k in 0..slots {
+                    each!(self, t, {
+                        let v = self.get(a + k, t);
+                        let v = match pack {
+                            true => scalar::cast(Scalar::F32, Scalar::F16, v),
+                            false => scalar::cast(Scalar::F16, Scalar::F32, v & 0xffff),
+                        };
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::Pack | Op::Unpack => self.packing(c, i, (a, s), (out, slots, to))?,
+
+            Op::Dot
+            | Op::Length
+            | Op::Distance
+            | Op::Normalize
+            | Op::Reflect
+            | Op::Refract
+            | Op::FaceForward
+            | Op::Cross => {
+                if i.op != Op::Dot && !s.is_float() {
+                    return Err(unsupported(i, "geometry with this type"));
+                }
+                let n = shape(first).1;
+                each!(self, t, {
+                    let read = |at: usize| {
+                        [0, 1, 2, 3].map(|k| if k < n { self.get(at + k, t) } else { 0 })
+                    };
+                    let v = geometry(i.op, s, n, read(a), read(b), read(d));
+                    for (k, v) in v.into_iter().enumerate().take(slots) {
+                        self.set(out + k, t, v);
+                    }
+                });
+            }
+            Op::MatMul => {
+                let second = c.program.type_of(c.body, args[1]);
+                let (left, right) = (shape(first), shape(second));
+                // A vector on the right is a column.
+                let is_vector = !matches!(second, Type::Matrix { .. });
+                let (inner, cols) = if is_vector { (right.1, 1) } else { right };
+                each!(self, t, {
+                    for r in 0..left.0 {
+                        for k in 0..cols {
+                            let mut sum = 0;
+                            for j in 0..inner.min(left.1) {
+                                let p = scalar::mul(
+                                    s,
+                                    self.get(a + r * left.1 + j, t),
+                                    self.get(b + j * cols + k, t),
+                                );
+                                sum = if j == 0 { p } else { scalar::add(s, sum, p) };
+                            }
+                            self.set(out + r * cols + k, t, sum);
+                        }
+                    }
+                });
+            }
+            Op::Transpose => {
+                let (rows, cols) = shape(first);
+                for r in 0..rows {
+                    for k in 0..cols {
+                        self.copy(a + r * cols + k, out + k * rows + r, 1);
+                    }
+                }
+            }
+            Op::Determinant | Op::Inverse => {
+                let n = shape(first).0;
+                each!(self, t, {
+                    let m = Matrix::read(s, n, |k| self.get(a + k, t));
+                    if i.op == Op::Determinant {
+                        self.set(out, t, m.determinant());
+                    } else {
+                        let inverse = m.inverse();
+                        for k in 0..n * n {
+                            self.set(out + k, t, inverse[k]);
+                        }
+                    }
+                });
+            }
+
+            Op::Ddx | Op::Ddy | Op::Fwidth => {
+                if !s.is_float() {
+                    return Err(unsupported(i, "a derivative of this type"));
+                }
+                let fine = Precision::from_bits(i.data) == Precision::Fine;
+                for k in 0..slots {
+                    each!(self, t, {
+                        let x = self.difference(s, a + k, t, 1, fine);
+                        let y = self.difference(s, a + k, t, 2, fine);
+                        let v = match i.op {
+                            Op::Ddx => x,
+                            Op::Ddy => y,
+                            _ => {
+                                let size = |v| scalar::max(s, v, scalar::neg(s, v));
+                                scalar::add(s, size(x), size(y))
+                            }
+                        };
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::Wave => self.wave(w, c, id)?,
+            Op::SystemValue => {
+                let system = System::ALL[(i.data as usize).min(System::ALL.len() - 1)];
+                for k in 0..slots {
+                    each!(self, t, {
+                        let Some(v) = w.system_value(self.first as usize + t, system, k, to) else {
+                            return Err(unsupported(i, system.name()));
+                        };
+                        self.set(out + k, t, v);
+                    });
+                }
+            }
+            Op::Printf => self.print(w, c, id)?,
+            Op::TexSample
+            | Op::TexGather
+            | Op::TexLoad
+            | Op::TexStore
+            | Op::TexSize
+            | Op::TexLevels
+            | Op::TexSamples
+            | Op::TexLod
+            | Op::TexAtomic => {
+                self.texture(w, c, id)?;
+            }
+            _ => self.access(w, c, id)?,
+        }
+        Ok(())
+    }
+
+    fn find_zeros<P: Expanded>(&self, w: &mut World<P>, slot: usize, slots: usize, loc: Loc) {
+        for k in 0..slots {
+            each!(self, t, {
+                if self.get(slot + k, t) == 0 {
+                    w.event(Event::DivisionByZero, loc);
+                }
+            });
+        }
+    }
+
+    fn field_slot<P: Expanded>(&self, c: Code<P>, t: Type, field: u32) -> usize {
+        match t {
+            Type::Struct(s) => c.program.fields[s][field as usize].slot as usize,
+            _ => 0,
+        }
+    }
+
+    /// The difference to the neighbour in x (`step` 1) or in y (`step` 2) in the square of four pixels.
+    pub fn difference(&self, s: Scalar, slot: usize, t: usize, step: usize, fine: bool) -> u64 {
+        let base = if fine { t & !step } else { t & !3 };
+        if base + step >= self.width {
+            return 0;
+        }
+        scalar::sub(s, self.get(slot, base + step), self.get(slot, base))
+    }
+
+    fn packing<P: Expanded>(
+        &mut self,
+        c: Code<P>,
+        i: &Inst,
+        (a, s): (usize, Scalar),
+        (out, slots, to): (usize, usize, Scalar),
+    ) -> Result<(), Fault> {
+        let p = Packing::from_bits(i.data);
+        let (count, bits) = scalar::packing_shape(p);
+        let given = c.program.slots_of(c.body, c.body.args.slice(i.args)[0]);
+        let unpack = i.op == Op::Unpack;
+        let real = matches!(
+            p,
+            Packing::Unorm4x8
+                | Packing::Snorm4x8
+                | Packing::Unorm2x16
+                | Packing::Snorm2x16
+                | Packing::Half2x16
+        );
+        let (whole, parts, part_type) = if unpack {
+            (given, slots, to)
+        } else {
+            (slots, given, s)
+        };
+        if whole != 1 || parts != count || part_type.is_float() != real {
+            return Err(unsupported(i, "this packing of these types"));
+        }
+        each!(self, t, {
+            if unpack {
+                let v = self.get(a, t);
+                for k in 0..count {
+                    let field = v >> (k as u32 * bits) & ((1 << bits) - 1);
+                    self.set(out + k, t, scalar::unpack(p, to, field));
+                }
+            } else {
+                let v = (0..count).fold(0, |v, k| {
+                    v | scalar::pack(p, s, self.get(a + k, t)) << (k as u32 * bits)
+                });
+                self.set(out, t, to.wrap(v));
+            }
+        });
+        Ok(())
+    }
+}
+
+fn dot(s: Scalar, n: usize, a: [u64; 4], b: [u64; 4]) -> u64 {
+    let mut sum = scalar::mul(s, a[0], b[0]);
+    for k in 1..n {
+        sum = scalar::add(s, sum, scalar::mul(s, a[k], b[k]));
+    }
+    sum
+}
+
+/// These are defined by simpler instructions of the same type, so a target that lacks one can be given its parts and still agree in every bit.
+fn geometry(op: Op, s: Scalar, n: usize, a: [u64; 4], b: [u64; 4], d: [u64; 4]) -> [u64; 4] {
+    use scalar::{add, div, mul, neg, sub};
+    let sqrt = |x| scalar::unary(Op::Sqrt, s).map_or(0, |f| f(s, x));
+    let real = |x| scalar::from_f64(s, x);
+    let positive = |x| scalar::to_f64(s, x) >= 0.0;
+    let length = |a: [u64; 4]| match n {
+        1 => a[0] & !scalar::format(s).zero(true),
+        _ => sqrt(dot(s, n, a, a)),
+    };
+    let each = |f: &dyn Fn(usize) -> u64| [0, 1, 2, 3].map(f);
+    match op {
+        Op::Dot => [dot(s, n, a, b), 0, 0, 0],
+        Op::Length => [length(a), 0, 0, 0],
+        Op::Distance => [length(each(&|k| sub(s, a[k], b[k]))), 0, 0, 0],
+        Op::Normalize => {
+            let l = length(a);
+            each(&|k| div(s, a[k], l))
+        }
+        Op::Reflect => {
+            let twice = mul(s, real(2.0), dot(s, n, b, a));
+            each(&|k| sub(s, a[k], mul(s, twice, b[k])))
+        }
+        Op::Refract => {
+            let (eta, one) = (d[0], real(1.0));
+            let cos = dot(s, n, b, a);
+            let rest = sub(s, one, mul(s, cos, cos));
+            let k = sub(s, one, mul(s, mul(s, eta, eta), rest));
+            if !positive(k) {
+                return [0; 4];
+            }
+            let along = add(s, mul(s, eta, cos), sqrt(k));
+            each(&|i| sub(s, mul(s, eta, a[i]), mul(s, along, b[i])))
+        }
+        Op::FaceForward => {
+            let towards = scalar::to_f64(s, dot(s, n, d, b)) < 0.0;
+            each(&|k| if towards { a[k] } else { neg(s, a[k]) })
+        }
+        _ => {
+            let part = |i: usize, j: usize| sub(s, mul(s, a[i], b[j]), mul(s, a[j], b[i]));
+            [part(1, 2), part(2, 0), part(0, 1), 0]
+        }
+    }
+}
+
+/// A square matrix of one thread.
+struct Matrix {
+    s: Scalar,
+    n: usize,
+    m: [[u64; 4]; 4],
+}
+
+impl Matrix {
+    fn read(s: Scalar, n: usize, get: impl Fn(usize) -> u64) -> Matrix {
+        let mut m = [[0; 4]; 4];
+        for (r, row) in m.iter_mut().enumerate().take(n) {
+            for (c, v) in row.iter_mut().enumerate().take(n) {
+                *v = get(r * n + c);
+            }
+        }
+        Matrix { s, n, m }
+    }
+    /// The matrix without one row and one column.
+    fn minor(&self, row: usize, col: usize) -> Matrix {
+        let mut m = [[0; 4]; 4];
+        for (r, out) in (0..self.n).filter(|r| *r != row).zip(0..) {
+            for (c, to) in (0..self.n).filter(|c| *c != col).zip(0..) {
+                m[out][to] = self.m[r][c];
+            }
+        }
+        Matrix {
+            s: self.s,
+            n: self.n - 1,
+            m,
+        }
+    }
+    /// Expands along the first row. The recursion ends after three steps.
+    fn determinant(&self) -> u64 {
+        let (s, m) = (self.s, &self.m);
+        match self.n {
+            0 => scalar::cast(Scalar::U32, s, 1),
+            1 => m[0][0],
+            2 => scalar::sub(
+                s,
+                scalar::mul(s, m[0][0], m[1][1]),
+                scalar::mul(s, m[0][1], m[1][0]),
+            ),
+            n => (0..n).fold(0, |sum, c| {
+                let part = scalar::mul(s, m[0][c], self.minor(0, c).determinant());
+                match c {
+                    0 => part,
+                    c if c % 2 == 1 => scalar::sub(s, sum, part),
+                    _ => scalar::add(s, sum, part),
+                }
+            }),
+        }
+    }
+    /// The cofactors divided by the determinant.
+    fn inverse(&self) -> List<u64> {
+        let all = self.determinant();
+        let mut out = List::new();
+        for r in 0..self.n {
+            for c in 0..self.n {
+                let d = self.minor(c, r).determinant();
+                let d = if (r + c) % 2 == 1 {
+                    scalar::neg(self.s, d)
+                } else {
+                    d
+                };
+                out.push(scalar::div(self.s, d, all));
+            }
+        }
+        out
+    }
+}
