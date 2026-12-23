@@ -58,6 +58,12 @@ pub trait Oracle {
     /// Any other answer than `None` for them takes away their special meaning.
     fn classify(&mut self, name: Name) -> Option<NameClass>;
 
+    /// Whether `<` after this expression compares it, although it could also start a list of arguments.
+    /// This matters for members of values, of which the parser knows nothing.
+    fn is_compared(&self, value: Span) -> bool {
+        let _ = value;
+        false
+    }
     /// What `a::b::c` stands for, when the first name is not declared in the body.
     /// Without an answer, the white space in `(a::b) - c` decides whether it is a cast.
     fn classify_path(&mut self, path: &[Name]) -> Option<NameClass> {
@@ -167,7 +173,7 @@ struct Local {
 /// The lengths of everything that grows while the parser reads.
 struct Mark {
     place: Place,
-    ast: [usize; 11],
+    ast: [usize; 12],
     runs: [usize; 5],
     found: usize,
     errors: u32,
@@ -513,20 +519,28 @@ impl<'a, 'b> Parser<'a, 'b> {
 
     // Nodes.
 
-    fn add(&mut self, e: Expr, span: Span) -> ExprId {
+    /// Adds an expression for which the token `token` stands.
+    fn add(&mut self, e: Expr, span: Span, token: Span) -> ExprId {
         self.count();
         self.ast.expr_spans.push(span);
+        self.ast.expr_tokens.push(token);
         self.ast.exprs.push(e)
     }
 
     /// Adds an expression that began at the token `start`.
     fn add_from(&mut self, start: usize, e: Expr) -> ExprId {
+        let first = self.tokens[start].span();
+        self.add_with(start, first, e)
+    }
+
+    /// Adds an expression that began at the token `start`, and for which another token stands.
+    fn add_with(&mut self, start: usize, token: Span, e: Expr) -> ExprId {
         let span = self.span_from(start);
-        self.add(e, span)
+        self.add(e, span, token)
     }
 
     fn error_expr(&mut self) -> ExprId {
-        self.add(Expr::Error, self.span())
+        self.add(Expr::Error, self.span(), self.span())
     }
 
     fn add_stmt(&mut self, start: usize, s: Stmt) -> StmtId {
@@ -879,6 +893,7 @@ impl<'a, 'b> Parser<'a, 'b> {
             ast: [
                 a.exprs.len(),
                 a.expr_spans.len(),
+                a.expr_tokens.len(),
                 a.args.len(),
                 a.stmts.len(),
                 a.stmt_spans.len(),
@@ -909,15 +924,16 @@ impl<'a, 'b> Parser<'a, 'b> {
         let a = &mut self.ast;
         a.exprs.truncate(m.ast[0]);
         a.expr_spans.truncate(m.ast[1]);
-        a.args.truncate(m.ast[2]);
-        a.stmts.truncate(m.ast[3]);
-        a.stmt_spans.truncate(m.ast[4]);
-        a.items.truncate(m.ast[5]);
-        a.cases.truncate(m.ast[6]);
-        a.decls.truncate(m.ast[7]);
-        a.members.truncate(m.ast[8]);
-        a.mods.truncate(m.ast[9]);
-        a.wheres.truncate(m.ast[10]);
+        a.expr_tokens.truncate(m.ast[2]);
+        a.args.truncate(m.ast[3]);
+        a.stmts.truncate(m.ast[4]);
+        a.stmt_spans.truncate(m.ast[5]);
+        a.items.truncate(m.ast[6]);
+        a.cases.truncate(m.ast[7]);
+        a.decls.truncate(m.ast[8]);
+        a.members.truncate(m.ast[9]);
+        a.mods.truncate(m.ast[10]);
+        a.wheres.truncate(m.ast[11]);
         self.args.truncate(m.runs[0]);
         self.items.truncate(m.runs[1]);
         self.members.truncate(m.runs[2]);

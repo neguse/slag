@@ -387,7 +387,7 @@ impl Parser<'_, '_> {
             self.args.push(space);
         }
         if let Some((mask, _)) = mask {
-            let base = self.add(Expr::Name(name), register);
+            let base = self.add(Expr::Name(name), register, register);
             let via = Via::Dot;
             let member = self.add(
                 Expr::Member {
@@ -395,6 +395,7 @@ impl Parser<'_, '_> {
                     name: mask,
                     via,
                 },
+                register,
                 register,
             );
             self.args.push(member);
@@ -472,6 +473,7 @@ impl Parser<'_, '_> {
             .first()
             .map_or(Span::NONE, |m| m.span);
         let span = span.to(self.span_of(base));
-        self.add(Expr::ModType { mods, base }, span)
+        let token = self.ast.expr_tokens[base];
+        self.add(Expr::ModType { mods, base }, span, token)
     }
 }

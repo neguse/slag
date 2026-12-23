@@ -95,7 +95,7 @@ impl Parser<'_, '_> {
         d.span = whole;
         self.members.push(id);
         self.check_place(id, head.generic.is_some());
-        (id, self.add(Expr::Name(name), span))
+        (id, self.add(Expr::Name(name), span, span))
     }
 
     /// Adds the attribute that puts the cases of an enumeration into the scope around it.

@@ -22,6 +22,8 @@ id!(
 pub struct Ast {
     pub exprs: Table<ExprId, Expr>,
     pub expr_spans: Table<ExprId, Span>,
+    /// The token that stands for an expression in messages for programs: its operator, the bracket before its arguments, the name of a member, or its first token.
+    pub expr_tokens: Table<ExprId, Span>,
     /// Runs of expressions: arguments, elements of lists, base types.
     pub args: Table<ArgId, ExprId>,
     pub stmts: Table<StmtId, Stmt>,
@@ -66,6 +68,7 @@ impl Ast {
     pub fn bytes(&self) -> usize {
         self.exprs.bytes()
             + self.expr_spans.bytes()
+            + self.expr_tokens.bytes()
             + self.args.bytes()
             + self.stmts.bytes()
             + self.stmt_spans.bytes()

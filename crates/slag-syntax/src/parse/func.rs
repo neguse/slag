@@ -137,7 +137,7 @@ impl Parser<'_, '_> {
         d.ty = Some(if self.eat(Kind::Colon) {
             self.ty()
         } else {
-            self.add(Expr::InferredType, name.span)
+            self.add(Expr::InferredType, name.span, name.span)
         });
         self.semantics();
         if self.eat(Kind::Assign) {

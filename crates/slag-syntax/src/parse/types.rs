@@ -250,7 +250,7 @@ impl Parser<'_, '_> {
             let d = Diag::error(20022, span, "HLSL has no type of this name")
                 .help("use a type with a size in its name, such as `uint16_t` or `int64_t`");
             self.push(d);
-            return self.add(Expr::Error, span);
+            return self.add_from(start, Expr::Error);
         }
         if signed {
             let d = Diag::error(
@@ -262,7 +262,7 @@ impl Parser<'_, '_> {
             self.push(d);
         }
         let int = self.cx.names.add("int");
-        let base = self.add(Expr::Name(int), span);
+        let base = self.add_from(start, Expr::Name(int));
         let word = if signed { Word::Signed } else { Word::Unsigned };
         let name = self.cx.names.add(word.text());
         let mods = self.ast.mods.extend([Modifier {
@@ -272,7 +272,7 @@ impl Parser<'_, '_> {
             args: Range::EMPTY,
             span,
         }]);
-        self.add(Expr::ModType { mods, base }, span)
+        self.add_from(start, Expr::ModType { mods, base })
     }
 
     /// A structure or enumeration that is declared where a type is needed.
@@ -335,14 +335,14 @@ impl Parser<'_, '_> {
     /// The type of the name inside of a declarator.
     pub(super) fn wrap_type(&mut self, mut ty: ExprId, wraps: &mut List<Wrap>) -> ExprId {
         while let Some(wrap) = wraps.pop() {
-            let before = self.span_of(ty);
+            let (before, token) = (self.span_of(ty), self.ast.expr_tokens[ty]);
             ty = match wrap {
-                Wrap::Pointer(span) => self.add(Expr::PtrType(ty), before.to(span)),
+                Wrap::Pointer(span) => self.add(Expr::PtrType(ty), before.to(span), token),
                 Wrap::Array { length, span } => {
                     let from = self.args.len();
                     self.args.extend(length);
                     let args = self.take_args(from);
-                    self.add(Expr::Index { base: ty, args }, before.to(span))
+                    self.add(Expr::Index { base: ty, args }, before.to(span), token)
                 }
             };
         }

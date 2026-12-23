@@ -112,6 +112,7 @@ impl Parser<'_, '_> {
         while let Some((own, operator)) = self.infix_operator()
             && own >= level
         {
+            let token = self.span();
             self.advance();
             let e = match operator {
                 Infix::Is => Expr::Is {
@@ -144,7 +145,7 @@ impl Parser<'_, '_> {
                 },
             };
             let span = self.span_of(left).to(self.previous());
-            left = self.add(e, span);
+            left = self.add(e, span, token);
         }
         self.leave(Nesting::Expression);
         left
@@ -186,7 +187,14 @@ impl Parser<'_, '_> {
         };
         self.advance();
         let arg = self.prefix();
-        self.add_from(start, Expr::Unary { op, arg })
+        // A number with a sign counts as one number.
+        let is_number = matches!(self.ast.exprs[arg], Expr::Int(..) | Expr::Float(..))
+            && matches!(op, UnaryOp::Neg | UnaryOp::Plus | UnaryOp::BitNot);
+        let token = match is_number {
+            true => self.ast.expr_tokens[arg],
+            false => self.tokens[start].span(),
+        };
+        self.add_with(start, token, Expr::Unary { op, arg })
     }
 
     /// The prefix forms that start with a word that nobody can hide.
@@ -234,6 +242,7 @@ impl Parser<'_, '_> {
 
     fn postfix(&mut self, start: usize, mut e: ExprId, may_call: bool) -> ExprId {
         loop {
+            let token = self.span();
             let via = match self.kind {
                 Kind::PlusPlus | Kind::MinusMinus => {
                     let op = match self.kind {
@@ -241,17 +250,17 @@ impl Parser<'_, '_> {
                         _ => UnaryOp::PostDec,
                     };
                     self.advance();
-                    e = self.add_from(start, Expr::Unary { op, arg: e });
+                    e = self.add_with(start, token, Expr::Unary { op, arg: e });
                     continue;
                 }
                 Kind::LBracket => {
                     let args = self.call_args();
-                    e = self.add_from(start, Expr::Index { base: e, args });
+                    e = self.add_with(start, token, Expr::Index { base: e, args });
                     continue;
                 }
                 Kind::LParen if may_call => {
                     let args = self.call_args();
-                    e = self.add_from(start, Expr::Call { func: e, args });
+                    e = self.add_with(start, token, Expr::Call { func: e, args });
                     continue;
                 }
                 // A `*` with nothing behind it that could be a factor makes a pointer type.
@@ -278,6 +287,7 @@ impl Parser<'_, '_> {
                 _ => return e,
             };
             self.advance();
+            let token = self.span();
             let name = match via {
                 // `A::__subscript::get` is one of the functions behind `[]`.
                 Via::Scope
@@ -294,7 +304,7 @@ impl Parser<'_, '_> {
                 }
                 _ => self.declared_name_of_member(),
             };
-            e = self.add_from(start, Expr::Member { base: e, name, via });
+            e = self.add_with(start, token, Expr::Member { base: e, name, via });
             e = self.maybe_generic(start, e);
         }
     }
@@ -384,6 +394,10 @@ impl Parser<'_, '_> {
             Some(_) if self.oracle.is_some() => return base,
             _ => {}
         }
+        let span = self.ast.expr_spans[base];
+        if self.oracle.as_ref().is_some_and(|o| o.is_compared(span)) {
+            return base;
+        }
         if !self.hint() {
             return base;
         }
@@ -427,8 +441,8 @@ impl Parser<'_, '_> {
         }
         self.angles -= 1;
         self.close_angle(open);
-        let args = self.take_args(from);
-        self.add_from(start, Expr::Generic { base, args })
+        let (args, token) = (self.take_args(from), self.ast.expr_tokens[base]);
+        self.add_with(start, token, Expr::Generic { base, args })
     }
 
     fn generic_arg(&mut self) -> ExprId {
@@ -696,10 +710,12 @@ impl Parser<'_, '_> {
         } else {
             None
         };
-        if let Some(d) = problem {
-            self.push(d);
-        }
         self.advance();
+        if let Some(d) = problem {
+            // The program means another number, about which nothing more can be said.
+            self.push(d);
+            return Expr::Error;
+        }
         Expr::Int(value, suffix.unwrap_or(IntSuffix::None), radix)
     }
 
