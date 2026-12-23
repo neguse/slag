@@ -284,7 +284,12 @@ impl Sources {
                 .get(p.line as usize)
                 .copied()
                 .unwrap_or(s.text.len() as u32);
-            s.marks.push(LineMark { offset, line, path });
+            // A file that is read twice passes the same directive twice, and the marks have to stay in order.
+            let at = s.marks.partition_point(|m| m.offset < offset);
+            if s.marks.get(at).is_some_and(|m| m.offset == offset) {
+                s.marks.remove(at);
+            }
+            s.marks.insert(at, LineMark { offset, line, path });
         }
     }
     /// The text of a line, without its line break.
@@ -360,5 +365,20 @@ mod tests {
         assert_eq!(s.shown(&p), ("b.h", 11));
         let p = s.place(start).unwrap();
         assert_eq!(s.shown(&p), ("a.slang", 1));
+    }
+
+    #[test]
+    fn a_file_may_be_read_again() {
+        let mut s = Sources::new();
+        let f = s.add_file("a.slang", Text::from("#line 10\na\n#line 50\nb"));
+        let start = s.start_of(f);
+        for _ in 0..2 {
+            s.set_line(start, 10, None);
+            s.set_line(start.offset(11), 50, None);
+        }
+        let a = s.place(start.offset(9)).unwrap();
+        assert_eq!(s.shown(&a), ("a.slang", 10));
+        let b = s.place(start.offset(20)).unwrap();
+        assert_eq!(s.shown(&b), ("a.slang", 50));
     }
 }
