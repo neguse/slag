@@ -208,7 +208,7 @@ note: candidate: Holder(Counter, int), one for each field
   --> classes.slang:23:8
    |
 23 | struct Holder { Counter counter; int count; }
-   |        ------
+   |        -
    |
 help: write a value for 'counter', or declare it as 'Optional' if there may be none
 
@@ -222,7 +222,7 @@ note: candidate: Holder(Counter, int), one for each field
   --> classes.slang:23:8
    |
 23 | struct Holder { Counter counter; int count; }
-   |        ------
+   |        -
    |
 help: write a value for 'counter', or declare it as 'Optional' if there may be none
 

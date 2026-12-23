@@ -765,12 +765,13 @@ impl World {
         }
     }
     fn flags_of(&self, unit: UnitId, ast: &Ast, d: DeclId) -> u32 {
+        const RECEIVER: u32 = flag::MUTATING | flag::NONMUTATING | flag::CONST_REF | flag::BY_REF;
         let mut f = 0;
         if self.modules[self.units[unit].module].library {
             f |= flag::LIBRARY;
         }
         for m in ast.mods(d) {
-            f |= match m.kind {
+            let word = match m.kind {
                 ModKind::Word(w) => match w {
                     Word::Static => flag::STATIC,
                     Word::Extern => flag::EXTERN,
@@ -793,6 +794,10 @@ impl World {
                 ModKind::Attribute if m.name == self.attrs.gives_place => flag::GIVES_PLACE,
                 _ => 0,
             };
+            // Of several words about `this` the first one counts. The others are reported.
+            if word & RECEIVER == 0 || f & RECEIVER == 0 {
+                f |= word;
+            }
         }
         let decl = &ast.decls[d];
         if !decl.generics.is_empty() {

@@ -68,7 +68,7 @@ note: 'IFill' asks for 'func any(__ref int[4]) -> void'
    |                                                         ---
    |
 
-error[E30120]: 'v' belongs to a value, but a static function has no 'this'
+error[E30120]: 'v' belongs to a value, but there is no 'this' here
   --> shared_parameters.slang:20:104
    |
 20 | struct Static { int v; int f(int x) { return x; } int f(float x) { return 0; } static int g() { return this.v + this.f(1); } static int h() { return f(1); } }
@@ -76,7 +76,7 @@ error[E30120]: 'v' belongs to a value, but a static function has no 'this'
    |
 help: remove 'static' from the function, or give it the value whose 'v' it needs
 
-error[E30120]: 'f' belongs to a value, but a static function has no 'this'
+error[E30120]: 'f' belongs to a value, but there is no 'this' here
   --> shared_parameters.slang:20:113
    |
 20 | struct Static { int v; int f(int x) { return x; } int f(float x) { return 0; } static int g() { return this.v + this.f(1); } static int h() { return f(1); } }

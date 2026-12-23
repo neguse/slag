@@ -1,0 +1,56 @@
+error[E30428]: '[mutating]' says how 'this' is passed, but there is no 'this' here
+ --> receivers.slang:3:2
+  |
+3 | [mutating] void free() { }
+  |  ^^^^^^^^
+  |
+help: remove it, because the function does not belong to a type
+
+error[E30428]: '[mutating]' says how 'this' is passed, but there is no 'this' here
+ --> receivers.slang:9:6
+  |
+9 |     [mutating] __init(int start) { value = start; }
+  |      ^^^^^^^^
+  |
+help: remove it, because a constructor makes the value, so nobody passes one to it
+
+error[E30428]: '[constref]' says how 'this' is passed, but there is no 'this' here
+  --> receivers.slang:10:6
+   |
+10 |     [constref] static void none() { }
+   |      ^^^^^^^^
+   |
+help: remove it, because the function is 'static'
+
+error[E31202]: '[mutating]' and '[nonmutating]' say two different things about 'this'
+  --> receivers.slang:11:17
+   |
+11 |     [mutating] [nonmutating] void both() { value = 1; }
+   |                 ^^^^^^^^^^^
+   |
+help: remove one of them
+
+error[E31202]: '[mutating]' is written twice
+  --> receivers.slang:12:17
+   |
+12 |     [mutating] [mutating] void twice() { value = 1; }
+   |                 ^^^^^^^^
+   |
+help: remove one of them
+
+error[E30120]: 'value' belongs to a value, but there is no 'this' here
+  --> receivers.slang:15:35
+   |
+15 |     static int current() { return this.value; }
+   |                                   ^^^^^^^^^^
+   |
+help: remove 'static' from the function, or give it the value whose 'value' it needs
+
+error[E30120]: 'value' belongs to a value, but there is no 'this' here
+  --> receivers.slang:16:19
+   |
+16 |     void room(int[this.value] list) { }
+   |                   ^^^^^^^^^^
+   |
+help: only what is 'static' can be used here
+

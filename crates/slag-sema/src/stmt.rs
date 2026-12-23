@@ -778,7 +778,13 @@ impl Fx<'_> {
             }
         };
         let l = self.declare_local(decl.name, inner, decl.name_span, Place::Fixed, None);
-        Ok(self.node(NodeKind::Let(l, v), TermId::BOOL, span))
+        let n = self.node(NodeKind::Let(l, v), TermId::BOOL, span);
+        // Upstream reads the value where the condition ends.
+        let end = Span::at(self.ast.expr_spans[init].end, 1);
+        if self.w.sources.text(end) == ")" {
+            self.t.nodes[n].at = end.start;
+        }
+        Ok(n)
     }
     fn tested_variable(&mut self, d: DeclId, span: Span) -> Res<NodeId> {
         self.block_start = self.names.len();

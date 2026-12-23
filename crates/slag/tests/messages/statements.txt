@@ -12,6 +12,7 @@ error[E30019]: a value of type 'void' is needed here, but this is 'int'
 5 | void value() { return 1; }
   |                       ^
   |
+note: '(void)' before a value throws it away
 
 error[E30006]: this 'return' needs a value of type 'int'
  --> statements.slang:6:14

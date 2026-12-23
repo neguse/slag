@@ -192,6 +192,9 @@ impl Fx<'_> {
     /// Says what to write to get a value of the needed type, if that is clear.
     fn say_how_to_fit(&mut self, n: NodeId, to: TermId, d: Diag) -> Res<Diag> {
         let wanted = self.show(to);
+        if to == TermId::VOID {
+            return Ok(d.note(self.span(n), "'(void)' before a value throws it away"));
+        }
         if self.cost_of(n, to, Site::Explicit)?.is_some() {
             return Ok(d.help(text!("'{wanted}(...)' converts it")));
         }

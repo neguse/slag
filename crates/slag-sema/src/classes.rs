@@ -120,11 +120,11 @@ impl World {
             false => this,
         }
     }
-    /// Reports what only makes sense for functions of a struct, which can change the value that they are called on.
-    pub(crate) fn check_in_class(&mut self, s: Sym) -> Res<()> {
+    /// Reports a word about `this` where a function has none, and in classes, which give every function the reference to the object.
+    pub(crate) fn check_receiver(&mut self, s: Sym) -> Res<()> {
         let d = self.syms[s];
-        if !matches!(d.kind, Kind::Func | Kind::Subscript | Kind::Property) && !d.kind.is_accessor()
-        {
+        let is_function = matches!(d.kind, Kind::Func | Kind::Ctor) || d.kind.is_accessor();
+        if !is_function && !matches!(d.kind, Kind::Subscript | Kind::Property) {
             return Ok(());
         }
         let names = &self.attrs;
@@ -142,8 +142,26 @@ impl World {
         let Some(m) = found.next().copied() else {
             return Ok(());
         };
-        if self.class_around(s)? {
-            let name = text!("{}", self.name(m.name));
+        let name = text!("{}", self.name(m.name));
+        for more in found {
+            let other = text!("{}", self.name(more.name));
+            let what = match other == name {
+                true => text!("'[{name}]' is written twice"),
+                false => text!("'[{name}]' and '[{other}]' say two different things about 'this'"),
+            };
+            let d = Diag::error(31202, more.span, what).help("remove one of them");
+            self.diags.push(d);
+        }
+        if is_function && self.this_pass(s).is_none() {
+            let why = match d.kind {
+                Kind::Ctor => "a constructor makes the value, so nobody passes one to it",
+                _ if self.owner(s).is_some() => "the function is 'static'",
+                _ => "the function does not belong to a type",
+            };
+            let what = text!("'[{name}]' says how 'this' is passed, but there is no 'this' here");
+            let d = Diag::error(30428, m.span, what);
+            self.diags.push(d.help(text!("remove it, because {why}")));
+        } else if self.class_around(s)? {
             self.diags.push(
                 Diag::error(
                     30429,
@@ -366,6 +384,14 @@ impl Fx<'_> {
         self.report(d.help(text!("write 'new {name}(...)'")));
         Ok(self.error_node(span))
     }
+    /// The place of a constructor that nobody wrote. Upstream gives it the name of a class, but only the start of the name of a struct.
+    pub(crate) fn hidden_constructor(&self, s: Sym) -> Span {
+        let name = self.w.syms[s].span;
+        match self.w.kind(s) {
+            Kind::Class => name,
+            _ => Span::at(name.start, 0),
+        }
+    }
     fn fields_of_object(&mut self, t: TermId) -> Res<List<(Sym, TermId)>> {
         let mut out = List::new();
         if let Some((sym, args)) = self.w.head(t) {
@@ -391,7 +417,7 @@ impl Fx<'_> {
         let at = self
             .w
             .head(owner)
-            .map_or(span, |(s, _)| self.w.syms[s].span);
+            .map_or(span, |(s, _)| self.hidden_constructor(s));
         let d = Diag::error(
             39999,
             span,

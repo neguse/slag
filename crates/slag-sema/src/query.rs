@@ -864,7 +864,7 @@ impl World {
         )
     }
     /// How a function that belongs to a value receives this value.
-    fn this_pass(&self, s: Sym) -> Option<Pass> {
+    pub(crate) fn this_pass(&self, s: Sym) -> Option<Pass> {
         let d = &self.syms[s];
         let member = if d.kind.is_accessor() {
             &self.syms[d.parent]

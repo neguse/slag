@@ -459,26 +459,33 @@ impl<'w> Fx<'w> {
         }
         Ok(n)
     }
-    /// Reports `this.name` in a static function, when only a value has such a member.
-    fn needs_this(&mut self, name: Name, span: Span) -> Res<bool> {
+    /// The type that `this.name` means where there is no `this`, as in a static function. It has all members that belong to no value, and any other is reported.
+    fn type_of_this(&mut self, name: Name, span: Span) -> Res<Option<NodeId>> {
         let Some(owner) = self.w.owner(self.scope).filter(|_| self.this.is_none()) else {
-            return Ok(false);
+            return Ok(None);
         };
         let ty = self.w.this_type(owner)?;
         let found = self.members(ty, None, name)?;
-        if found.is_empty() || found.iter().any(|c| self.w.has(c.sym, flag::STATIC)) {
-            return Ok(false);
+        if found.is_empty() {
+            return Ok(None);
+        }
+        if found.iter().any(|c| self.w.has(c.sym, flag::STATIC)) {
+            return Ok(Some(self.node(NodeKind::Type(ty), TermId::TYPE, span)));
         }
         let name = text!("{}", self.w.name(name));
         let d = Diag::error(
             30120,
             span,
-            text!("'{name}' belongs to a value, but a static function has no 'this'"),
+            text!("'{name}' belongs to a value, but there is no 'this' here"),
         );
-        self.report(d.token(self.token_of(span)).help(text!(
-            "remove 'static' from the function, or give it the value whose '{name}' it needs"
-        )));
-        Ok(true)
+        let help = match self.w.has(self.scope, flag::STATIC) {
+            true => text!(
+                "remove 'static' from the function, or give it the value whose '{name}' it needs"
+            ),
+            false => text!("only what is 'static' can be used here"),
+        };
+        self.report(d.token(self.token_of(span)).help(help));
+        Ok(Some(self.error_node(span)))
     }
     pub(crate) fn this_node(&mut self, span: Span) -> Res<NodeId> {
         match self.this {
@@ -1319,12 +1326,14 @@ impl<'w> Fx<'w> {
             }
             Expr::ReturnVal => Ok(self.unsupported(span, "'__return_val'")),
             Expr::Member { base, name, via } => {
-                if let Expr::This = self.ast.exprs[base]
-                    && self.needs_this(name, span)?
-                {
-                    return Ok(self.error_node(span));
-                }
-                let b = self.expr(base)?;
+                let of_type = match self.ast.exprs[base] {
+                    Expr::This => self.type_of_this(name, span)?,
+                    _ => None,
+                };
+                let b = match of_type {
+                    Some(n) => n,
+                    None => self.expr(base)?,
+                };
                 self.member(b, name, via, span)
             }
             Expr::Index { base, args } => {

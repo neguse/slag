@@ -64,7 +64,7 @@ note: candidate: Two(int), one for each field
  --> bitfields.slang:9:8
   |
 9 | struct Two { uint a : 4; int b : 4; int c; }
-  |        ---
+  |        -
   |
 help: fields of some bits start with zero and can only be assigned by name
 
