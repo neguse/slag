@@ -39,6 +39,7 @@ pub(crate) fn uses_of(w: &World, checked: &Checked) -> List<Use> {
         w,
         t: &checked.tree,
         seen: Set::new(),
+        made: Set::new(),
         out: List::new(),
     };
     for &u in checked.tree.unused.iter() {
@@ -62,6 +63,7 @@ pub(crate) fn uses_of_type(w: &World, t: TermId, span: Span) -> List<Use> {
         w,
         t: &Tree::default(),
         seen: Set::new(),
+        made: Set::new(),
         out: List::new(),
     };
     c.term(t, span);
@@ -72,6 +74,8 @@ struct Collector<'a> {
     w: &'a World,
     t: &'a Tree,
     seen: Set<TermId>,
+    /// The structs with arguments of their own whose values are made.
+    made: Set<Sym>,
     out: List<Use>,
 }
 
@@ -123,6 +127,16 @@ impl Collector<'_> {
             }
         }
     }
+    /// A value that is made without a constructor. Its type counts even with arguments of its own, as a constructor of it would.
+    fn made(&mut self, ty: TermId, span: Span) {
+        if let Some((s, _)) = self.w.head_read(ty)
+            && self.w.has(s, flag::HAS_GENERICS)
+            && self.made.insert(s)
+        {
+            self.add(What::Decl(s), span);
+        }
+        self.term(ty, span);
+    }
     fn nodes(&mut self, r: slag_base::Range<RefId>) {
         let t = self.t;
         for &n in t.args(r) {
@@ -138,7 +152,6 @@ impl Collector<'_> {
             | NodeKind::Overload(_)
             | NodeKind::Const(_)
             | NodeKind::This
-            | NodeKind::Zero
             | NodeKind::Current => {}
             NodeKind::Local(_) => self.term(ty, span),
             NodeKind::Global(t) | NodeKind::Func(t) => {
@@ -196,11 +209,9 @@ impl Collector<'_> {
                 self.node(yes);
                 self.node(no);
             }
+            NodeKind::Zero => self.made(ty, span),
             NodeKind::Make(args) => {
-                if let Some((s, _)) = self.w.head_read(ty) {
-                    self.add(What::Decl(s), span);
-                }
-                self.term(ty, span);
+                self.made(ty, span);
                 self.nodes(args);
             }
             NodeKind::Op { args, .. } | NodeKind::List(args) => self.nodes(args),

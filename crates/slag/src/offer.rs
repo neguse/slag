@@ -1,7 +1,7 @@
 //! What a target of a request has, as capabilities.
 
-use crate::{CodeTarget, Target};
-use slag_base::text;
+use crate::{CodeTarget, Request, Target};
+use slag_base::{Diag, Span, text};
 use slag_ir::{Cap, Lang, Need, Offer, Rule, Stage};
 
 /// What a name such as `spirv_1_3`, `sm_6_0` or `cs_6_0` says about a target.
@@ -55,14 +55,61 @@ fn glsl_stage(name: &str) -> Option<Stage> {
     }
 }
 
+/// The versions of a language from old to new, by the names of their features.
+fn versions(lang: Lang) -> &'static [&'static str] {
+    match lang {
+        Lang::Spirv => &[
+            "_spirv_1_0",
+            "_spirv_1_1",
+            "_spirv_1_2",
+            "_spirv_1_3",
+            "_spirv_1_4",
+            "_spirv_1_5",
+            "_spirv_1_6",
+        ],
+        Lang::Glsl => &[
+            "_GLSL_130",
+            "_GLSL_140",
+            "_GLSL_150",
+            "_GLSL_330",
+            "_GLSL_400",
+            "_GLSL_410",
+            "_GLSL_420",
+            "_GLSL_430",
+            "_GLSL_440",
+            "_GLSL_450",
+            "_GLSL_460",
+        ],
+        Lang::Hlsl | Lang::Dxil => &[
+            "_sm_4_0", "_sm_4_1", "_sm_5_0", "_sm_5_1", "_sm_6_0", "_sm_6_1", "_sm_6_2", "_sm_6_3",
+            "_sm_6_4", "_sm_6_5", "_sm_6_6", "_sm_6_7", "_sm_6_8", "_sm_6_9", "_sm_6_10",
+        ],
+        Lang::Metal => &[
+            "metallib_2_3",
+            "metallib_2_4",
+            "metallib_3_0",
+            "metallib_3_1",
+            "metallib_3_2",
+            "metallib_4_0",
+        ],
+        Lang::Wgsl | Lang::Interp => &[],
+    }
+}
+
+/// The newest version that a need mentions, and its place among the versions.
+fn version_in(need: &Need, lang: Lang) -> Option<(usize, Cap)> {
+    let all = versions(lang).iter().enumerate().rev();
+    let mut all = all.filter_map(|(i, v)| Some((i, Cap::find(v)?)));
+    all.find(|&(_, v)| need.mentions(v))
+}
+
 impl Target {
-    /// `is_open` says that nobody wants to hear about capabilities.
-    pub(crate) fn offer(&self, is_open: bool) -> Offer {
+    pub(crate) fn offer(&self, request: &Request) -> Offer {
         match self {
             Target::Code(t) => Offer {
                 has: t.offers(),
-                rule: match t.profile.is_some() || !t.capabilities.is_empty() {
-                    _ if is_open => Rule::Any,
+                rule: match t.is_limited(request.restrict_capabilities) {
+                    _ if request.ignore_capabilities => Rule::Any,
                     true => Rule::Limit,
                     false => Rule::Open,
                 },
@@ -77,6 +124,55 @@ impl Target {
 }
 
 impl CodeTarget {
+    /// Whether the profile or a capability says what this target has.
+    ///
+    /// A profile for another language does not, although it also stands for features of this one: `sm_6_0` is what many command lines have for SPIR-V.
+    /// With `strictly`, it counts as well.
+    fn is_limited(&self, strictly: bool) -> bool {
+        let lang = self.layout.platform.lang;
+        let own = Need::of_lang(lang);
+        let says = |c: Cap| match c.language() {
+            Some(l) => Need::of_lang(l) == own,
+            None => {
+                let need = c.need();
+                !own.excludes(&need) && !own.covers_some(&need)
+            }
+        };
+        let mut all = self
+            .profile
+            .iter()
+            .map(|p| p.cap)
+            .chain(self.capabilities.iter().copied());
+        all.any(|c| strictly || says(c))
+    }
+    /// What is wrong when a capability needs a later version than the profile names.
+    ///
+    /// Taking the later version would break the promise of the profile, and leaving out the capability would break that of the capability.
+    pub fn conflict(&self) -> Option<Diag> {
+        let lang = self.layout.platform.lang;
+        let profile = self.profile?.cap;
+        if Need::of_lang(profile.language()?) != Need::of_lang(lang) {
+            return None;
+        }
+        let has = Need::of_lang(lang).and(&profile.need());
+        let (limit, _) = version_in(&has, lang)?;
+        self.capabilities.iter().find_map(|c| {
+            let (newest, version) = version_in(&has.and(&c.need()), lang)?;
+            if newest <= limit {
+                return None;
+            }
+            let (name, version) = (c.public_name(), version.profile_name());
+            let d = Diag::error(
+                46,
+                Span::NONE,
+                text!(
+                    "the capability '{name}' needs the profile '{version}' or a later one, and the target has '{}'",
+                    profile.profile_name()
+                ),
+            );
+            Some(d.help(text!("choose the profile '{version}', or leave out '{name}'")))
+        })
+    }
     /// The language, with what the profile and the capabilities add to it.
     ///
     /// What they say about other languages is left out, because one command line can have targets of several languages.
@@ -107,19 +203,8 @@ impl CodeTarget {
 
 /// GLSL has names of its own for the versions of SPIR-V that it is compiled to.
 fn spirv_of_glsl(c: Cap) -> Need {
-    let of_c = c.need();
-    let versions = [
-        ("spirv_1_0", "glsl_spirv_1_0"),
-        ("spirv_1_1", "glsl_spirv_1_1"),
-        ("spirv_1_2", "glsl_spirv_1_2"),
-        ("spirv_1_3", "glsl_spirv_1_3"),
-        ("spirv_1_4", "glsl_spirv_1_4"),
-        ("spirv_1_5", "glsl_spirv_1_5"),
-        ("spirv_1_6", "glsl_spirv_1_6"),
-    ];
-    let newest = versions
-        .iter()
-        .rev()
-        .find(|(v, _)| of_c.covers_some(&Need::named(v)));
-    newest.map(|(_, v)| Need::named(v)).unwrap_or_default()
+    let newest = version_in(&c.need(), Lang::Spirv);
+    newest
+        .map(|(_, v)| Need::named(&text!("glsl{}", v.name())))
+        .unwrap_or_default()
 }

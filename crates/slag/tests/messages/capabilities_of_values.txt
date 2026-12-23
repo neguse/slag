@@ -1,0 +1,79 @@
+error[E36105]: there is no capability 'nothing'
+ --> capabilities_of_values.slang:2:22
+  |
+2 | __require_capability nothing;
+  |                      ^^^^^^^
+  |
+
+error[E36108]: 'constant' is declared for the target 'hlsl', but uses something that is not available there
+  --> capabilities_of_values.slang:14:5
+   |
+14 | int constant() { return Limits.most; }
+   |     ^^^^^^^^
+   |
+note: 'most' is used here
+  --> capabilities_of_values.slang:14:32
+   |
+14 | int constant() { return Limits.most; }
+   |                                ----
+   |
+note: 'most' is declared here
+ --> capabilities_of_values.slang:5:34
+  |
+5 | struct Limits { static const int most = 3; }
+  |                                  ----
+  |
+note: this says what 'most' needs
+ --> capabilities_of_values.slang:4:2
+  |
+4 | [require(spirv)]
+  |  -------
+  |
+help: take 'hlsl' out of the '[require]' of 'constant', or use a '__target_switch' with a case for 'hlsl'
+
+error[E36108]: 'throughValue' is declared for the target 'hlsl', but uses something that is not available there
+  --> capabilities_of_values.slang:16:5
+   |
+16 | int throughValue() { return holder().shared.x; }
+   |     ^^^^^^^^^^^^
+   |
+note: 'shared' is used here
+  --> capabilities_of_values.slang:16:38
+   |
+16 | int throughValue() { return holder().shared.x; }
+   |                                      ------
+   |
+note: 'shared' is declared here
+  --> capabilities_of_values.slang:10:29
+   |
+10 | struct Holder { static Cell shared; }
+   |                             ------
+   |
+help: take 'hlsl' out of the '[require]' of 'throughValue', or use a '__target_switch' with a case for 'hlsl'
+
+error[E36108]: 'made' is declared for the target 'hlsl', but uses something that is not available there
+  --> capabilities_of_values.slang:18:6
+   |
+18 | void made() { let f = Filled<int>(); }
+   |      ^^^^
+   |
+note: 'Filled' is used here
+  --> capabilities_of_values.slang:18:23
+   |
+18 | void made() { let f = Filled<int>(); }
+   |                       ------
+   |
+note: 'Filled' is declared here
+ --> capabilities_of_values.slang:7:8
+  |
+7 | struct Filled<T> { T x; }
+  |        ------
+  |
+note: this says what 'Filled' needs
+ --> capabilities_of_values.slang:6:2
+  |
+6 | [require(spirv)]
+  |  -------
+  |
+help: take 'hlsl' out of the '[require]' of 'made', or use a '__target_switch' with a case for 'hlsl'
+

@@ -32,6 +32,28 @@ impl Cap {
     pub fn public_name(self) -> &'static str {
         self.name().trim_start_matches('_')
     }
+    /// The language that this is a version of. The versions of one language also mean something for the others.
+    pub fn language(self) -> Option<Lang> {
+        let families = [
+            ("sm_", Lang::Hlsl),
+            ("GLSL_", Lang::Glsl),
+            ("glsl_spirv_", Lang::Glsl),
+            ("spirv_", Lang::Spirv),
+            ("metallib_", Lang::Metal),
+            ("METAL_", Lang::Metal),
+        ];
+        let name = self.public_name();
+        let family = families.iter().find(|(start, _)| name.starts_with(start));
+        family.map(|&(_, lang)| lang)
+    }
+    /// How the profile for a version is written. Only the capabilities of GLSL have large letters.
+    pub fn profile_name(self) -> Text {
+        let name = self.public_name();
+        match name.strip_prefix("GLSL_") {
+            Some(v) => text!("glsl_{v}"),
+            None => Text::from(name),
+        }
+    }
     pub fn need(self) -> Need {
         let mut out = Need::default();
         for &(targets, stages, atoms) in self.rows() {

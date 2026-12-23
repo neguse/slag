@@ -119,6 +119,8 @@ pub struct Request {
     pub warnings: WarningRules,
     /// Says nothing about capabilities, and lets everything run everywhere as far as the output can express it.
     pub ignore_capabilities: bool,
+    /// Lets a profile for one language also limit the targets of other languages.
+    pub restrict_capabilities: bool,
     pub limits: Limits,
 }
 
@@ -169,6 +171,7 @@ impl Default for Request {
             complete: false,
             warnings: WarningRules::default(),
             ignore_capabilities: false,
+            restrict_capabilities: false,
             limits: Limits::default(),
         }
     }
@@ -533,11 +536,14 @@ impl Front {
     }
     /// Whether the entry points need only what a target has.
     fn allows(&mut self, job: &mut Job, target: &Target) -> Result<bool, Stop> {
-        let offer = target.offer(job.request.ignore_capabilities);
-        let profile = match target {
-            Target::Code(t) => t.profile.and_then(|p| p.stage),
-            _ => None,
-        };
+        let offer = target.offer(&job.request);
+        let mut profile = None;
+        if let Target::Code(t) = target {
+            profile = t.profile.and_then(|p| p.stage);
+            if let Some(d) = t.conflict() {
+                self.world.diags.push(d);
+            }
+        }
         for &e in job.entries.iter().flat_map(|l| l.iter()) {
             self.world
                 .run(|w| w.check_entry_needs(e, &offer, profile))?;
@@ -549,7 +555,7 @@ impl Front {
     }
     /// Makes the program that the entry points reach, if there is none yet for such a target. Gives its position.
     fn expand(&mut self, job: &mut Job, target: &Target) -> Result<usize, Stop> {
-        let target = target.offer(job.request.ignore_capabilities);
+        let target = target.offer(&job.request);
         let fits = |p: &Expanded| p.target.as_ref().is_none_or(|t| *t == target);
         if let Some(i) = job.programs.iter().position(fits) {
             return Ok(i);

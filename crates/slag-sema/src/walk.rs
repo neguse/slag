@@ -2,6 +2,7 @@
 
 use crate::world::*;
 use slag_ir::Sym;
+use slag_syntax::DeclKind;
 
 impl World {
     /// Finds out everything about the declarations of a module, so that all mistakes in them are reported.
@@ -21,8 +22,11 @@ impl World {
         let units: slag_base::List<UnitId> = units.map(|(id, _)| id).collect();
         for u in units {
             let ast = self.units[u].ast.clone();
-            for d in crate::need::module_names(&ast) {
+            for d in crate::need::of_kind(&ast, DeclKind::ModuleName) {
                 self.check_modifiers(u, &ast, d);
+            }
+            for d in crate::need::of_kind(&ast, DeclKind::RequireCapability) {
+                self.check_named_capabilities(&ast, d);
             }
         }
         Ok(())

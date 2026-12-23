@@ -33,6 +33,6 @@ pub mod world;
 
 pub use check::Fx;
 pub use entry::EntryPoint;
-pub use need::shortage;
+pub use need::{options_for, shortage};
 pub use tree::*;
 pub use world::*;

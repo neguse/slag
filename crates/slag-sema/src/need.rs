@@ -7,7 +7,7 @@ use crate::access::Access;
 use crate::uses::{Cases, Use, What, uses_of, uses_of_type};
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Set, Shared, Span, Text, text};
-use slag_ir::{Cap, Lack, Need, Offer, Rule, Stage, Sym, Term, listed};
+use slag_ir::{Cap, Lack, Need, Offer, Rule, Stage, Sym, System, Term, listed};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier};
 
 /// Code whose needs are being added up.
@@ -223,7 +223,16 @@ impl World {
             Kind::Global | Kind::Field => {
                 let t = self.type_of(s)?;
                 let mut need = Need::default();
-                let uses = uses_of_type(self, t, self.syms[s].span);
+                let mut uses = uses_of_type(self, t, self.syms[s].span);
+                if self.kind(s) == Kind::Global
+                    && let Some(owner) = self.owner(s)
+                {
+                    // Whoever names a static member also names its type.
+                    uses.push(Use {
+                        what: What::Decl(owner),
+                        span: self.syms[s].span,
+                    });
+                }
                 self.add_uses(&mut need, &uses, Place::Decl(s))?;
                 Ok(need)
             }
@@ -238,7 +247,7 @@ impl World {
         if d.kind == Kind::Module {
             let module = self.units[d.unit].module;
             for (_, u) in self.units.iter().filter(|(_, u)| u.module == module) {
-                for d in module_names(&u.ast) {
+                for d in of_kind(&u.ast, DeclKind::ModuleName) {
                     self.requires_of(&u.ast, d, &mut out);
                 }
             }
@@ -468,11 +477,11 @@ fn named_part(ast: &Ast, mut e: ExprId) -> ExprId {
     e
 }
 
-/// The declarations that give a module its name, which carry the attributes of the module.
-pub(crate) fn module_names(ast: &Ast) -> impl Iterator<Item = DeclId> {
+/// The declarations of a file that have no name of their own, such as those that carry the attributes of the module.
+pub(crate) fn of_kind(ast: &Ast, kind: DeclKind) -> impl Iterator<Item = DeclId> {
     let all = ast.root.map(|r| ast.members(ast.decls[r].members));
     let all = all.unwrap_or_default().iter().copied();
-    all.filter(|&d| ast.decls[d].kind == DeclKind::ModuleName)
+    all.filter(move |&d| ast.decls[d].kind == kind)
 }
 
 // Checks.
@@ -553,7 +562,12 @@ impl World {
             .help(text!(
                 "add the targets of '{name}' to the '[require]', or take it out"
             ));
-            let d = self.note_decl(d, t);
+            let mut d = self.note_decl(d, t);
+            if self.kind(s) == Kind::Subscript {
+                // Upstream names the parenthesis behind the word.
+                let word = self.sources.first_word(self.syms[s].span);
+                d = d.token(Span::at(word.end, 1));
+            }
             self.diags.push(d);
         }
         Ok(())
@@ -684,16 +698,30 @@ pub fn shortage(name: &str, stage: Stage, place: Span, offer: &Offer, missing: &
         );
     }
     let all = listed(missing, " and ");
-    let names: List<&str> = missing.iter().map(|c| c.public_name()).collect();
     Diag::error(
         41013,
         place,
-        text!("'{name}' needs {all}, which is more than the profile and the capabilities of the target '{target}' allow"),
+        text!(
+            "'{name}' needs {all}, which is more than the profile and the capabilities of the target '{target}' allow"
+        ),
     )
-    .help(text!(
-        "compile with '-capability {}', or with a profile that has it",
-        names.join("+")
-    ))
+    .help(text!("compile with {}", options_for(missing)))
+}
+
+/// The options that give a target what is missing, as a part of a sentence.
+pub fn options_for(missing: &[Cap]) -> Text {
+    let mut out = Text::new();
+    let version = missing.iter().find(|c| c.language().is_some());
+    if let Some(v) = version {
+        out.push_str(&text!("the profile '{}' or a later one", v.profile_name()));
+    }
+    let others = missing.iter().filter(|c| c.language().is_none());
+    let names: List<&str> = others.map(|c| c.public_name()).collect();
+    if !names.is_empty() {
+        out.push_str(if version.is_some() { ", and " } else { "" });
+        out.push_str(&text!("'-capability {}'", names.join("+")));
+    }
+    out
 }
 
 impl World {
@@ -757,18 +785,33 @@ impl World {
             if one.is_empty() || !offer.is_lacking(e.stage, &one, &missing) {
                 continue;
             }
-            let What::Decl(s) = u.what else { continue };
-            if s == sym {
-                d = self.explain(d, s, &|n| offer.is_lacking(e.stage, n, &missing))?;
-            } else {
-                d = d.note(u.span, text!("'{}' is used here", self.title(s)));
-                d = self.note_decl(d, s);
-            }
+            d = match u.what {
+                What::Decl(s) if s == sym => {
+                    self.explain(d, s, &|n| offer.is_lacking(e.stage, n, &missing))?
+                }
+                What::Decl(s) => {
+                    let d = d.note(u.span, text!("'{}' is used here", self.title(s)));
+                    self.note_decl(d, s)
+                }
+                What::Word(w, _) => d.note(u.span, text!("'{w}' is used here")),
+                _ => d,
+            };
         }
         self.diags.push(d);
         Ok(())
     }
-    /// The types that the parameters and the result of an entry point are made of.
+    /// What reading a system value needs, for those that need more than the stage.
+    fn system_use(&self, ast: &Ast, d: Option<DeclId>) -> Option<Use> {
+        let system = System::Barycentrics;
+        let m = ast.mods(d?).iter().find(|m| {
+            m.kind == ModKind::Semantic && System::from_name(self.name(m.name)) == Some(system)
+        })?;
+        Some(Use {
+            what: What::Word(system.name(), Cap::find("fragmentshaderbarycentric")?),
+            span: m.span,
+        })
+    }
+    /// The types that the parameters and the result of an entry point are made of, and the system values that not every device has.
     ///
     /// The target has to lay them out, so the types of fields count too, although no code may ever touch them.
     fn uses_of_signature(&mut self, f: Sym, args: slag_ir::ListId) -> Res<List<Use>> {
@@ -780,13 +823,14 @@ impl World {
         let mut all = List::new();
         for p in sig.params.iter() {
             let ty = p.decl.and_then(|d| self.ast_of(f).decls[d].ty);
-            all.push((p.ty, ty, p.span));
+            all.push((p.ty, ty, p.span, p.decl));
         }
-        all.push((sig.result, decl.ty, self.syms[f].span));
+        all.push((sig.result, decl.ty, self.syms[f].span, None));
         let mut out = List::new();
-        for (t, written, span) in all {
+        for (t, written, span, d) in all {
             let ast = self.ast_of(f);
             let span = written.map_or(span, |e| ast.expr_tokens[named_part(&ast, e)]);
+            out.extend(self.system_use(&ast, d));
             let mut seen = Set::new();
             let mut open = List::from([t]);
             while let Some(t) = open.pop().filter(|_| seen.len() < MOST) {
@@ -806,6 +850,7 @@ impl World {
                     span,
                 });
                 for field in self.fields_of(sym) {
+                    out.extend(self.system_use(&self.ast_of(field), Some(self.syms[field].decl)));
                     let ty = self.type_of(field)?;
                     open.push(self.fill(ty, args)?);
                 }

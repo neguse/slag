@@ -405,6 +405,27 @@ fn a_function_of_the_library_runs_only_where_it_is_declared_to() {
 }
 
 #[test]
+fn some_system_values_need_more_than_the_stage() {
+    let source = "struct Inner { float3 b : SV_Barycentrics; }; struct In { Inner i; };
+        [shader(\"fragment\")] float4 main(In i) : SV_Target { return i.i.b.xyzz; }";
+    let main = ("main", Stage::Fragment);
+    let with = |lang, profile: &str| {
+        let a = needs(source, main, lang, |t| t.profile = Profile::named(profile));
+        let all = a.messages.iter().map(|m| m.code.to_string());
+        (all.collect::<Vec<_>>().join(" "), pages(&a))
+    };
+    assert_eq!(with(Lang::Spirv, "").0, "");
+    let (codes, page) = with(Lang::Spirv, "spirv_1_6");
+    assert_eq!(codes, "E41013", "{page}");
+    assert!(page.contains("'SV_Barycentrics' is used here"), "{page}");
+    assert!(
+        page.contains("'-capability spvFragmentBarycentricKHR'"),
+        "{page}"
+    );
+    assert_eq!(with(Lang::Wgsl, "").0, "E36107");
+}
+
+#[test]
 fn a_profile_is_a_limit() {
     let source = "RWStructuredBuffer<int> b;
         [require(hlsl, sm_6_6)] [require(spirv, spvGroupNonUniformVote)] int late() { return 1; }
@@ -421,7 +442,7 @@ fn a_profile_is_a_limit() {
     };
     let (codes, status, page) = with(Lang::Hlsl, "sm_6_0", &[]);
     assert_eq!((&codes[..], status), ("E41013", Status::Failed), "{page}");
-    assert!(page.contains("'-capability sm_6_6'"), "{page}");
+    assert!(page.contains("the profile 'sm_6_6'"), "{page}");
     assert!(page.contains("'late' is used here"), "{page}");
     let fine = |lang, profile, caps: &[&str]| {
         let (codes, status, page) = with(lang, profile, caps);
@@ -430,10 +451,21 @@ fn a_profile_is_a_limit() {
     // Without a profile the output asks for what the code needs.
     fine(Lang::Hlsl, "", &[]);
     fine(Lang::Hlsl, "sm_6_6", &[]);
-    fine(Lang::Hlsl, "sm_6_0", &["_sm_6_6"]);
     fine(Lang::Hlsl, "cs_6_7", &[]);
     fine(Lang::Spirv, "spirv_1_3", &["spvGroupNonUniformVote"]);
     assert_eq!(with(Lang::Spirv, "spirv_1_3", &[]).0, "E41013");
+    // What a profile says about another language is no promise about this one.
+    fine(Lang::Spirv, "sm_6_0", &[]);
+    fine(Lang::Spirv, "", &["hlsl_2018"]);
+    assert_eq!(
+        with(Lang::Spirv, "sm_5_0", &["spvInt64Atomics"]).0,
+        "E41013"
+    );
+    // A capability cannot raise the version that somebody has named.
+    let (codes, status, page) = with(Lang::Hlsl, "sm_6_0", &["hlsl", "atomic64"]);
+    assert_eq!((&codes[..], status), ("E00046", Status::Failed), "{page}");
+    assert!(page.contains("choose the profile 'sm_6_6'"), "{page}");
+    fine(Lang::Hlsl, "spirv_1_3", &["atomic64"]);
     // The stage in the name of a profile is only what somebody expected.
     let (codes, status, page) = with(Lang::Hlsl, "ps_6_6", &[]);
     assert_eq!((&codes[..], status), ("E36112", Status::Ok), "{page}");

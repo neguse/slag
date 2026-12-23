@@ -9,7 +9,8 @@ mod job;
 mod target;
 
 use args::{Action, Args, Bad};
-use slag::base::{Code, Names, Shared};
+use slag::base::diag::render_rows;
+use slag::base::{Code, Diag, Names, Shared, Sources, Span, Text};
 use slag::emit::spirv::{TextOptions, disassemble};
 use slag::{Answer, Missing, Runnable, Session, Status, interp, ir};
 use target::Form;
@@ -43,12 +44,24 @@ macro_rules! complain {
     };
 }
 
+/// A mistake on the command line, in the form that programs read.
+fn row(code: u32, what: &str) -> Text {
+    let mut out = Text::new();
+    let d = Diag::error(code, Span::NONE, what);
+    render_rows(&d, &Sources::default(), &mut out);
+    out
+}
+
 /// Follows a command line, which does not have the name of the program. Gives the exit code.
-pub fn run(args: &[String], system: &mut dyn System) -> u8 {
-    let mut args = match args::parse(args) {
+pub fn run(words: &[String], system: &mut dyn System) -> u8 {
+    let mut args = match args::parse(words) {
         Ok(a) => a,
         Err(Bad::Wrong(code, what)) => {
-            complain!(system, "error[{}]: {what}", Code::upstream(code));
+            // The option counts even behind the mistake, where nobody has read it.
+            match words.iter().any(|w| w == args::ROWS) {
+                true => system.print_error(&row(code, &what)),
+                false => complain!(system, "error[{}]: {what}", Code::upstream(code)),
+            }
             return FAILED;
         }
         Err(Bad::Unsupported(what)) => {

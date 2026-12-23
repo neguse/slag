@@ -82,6 +82,25 @@ fn a_program_with_mistakes_ends_with_2_and_a_wrong_command_line_with_1() {
 }
 
 #[test]
+fn a_capability_does_not_raise_the_version_that_the_profile_names() {
+    let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";
+    let dir = folder("profile", &[("a.slang", source)]);
+    let with = |more: &[&str]| slagc(&dir, &[&["a.slang", "-target", "hlsl"], more].concat());
+    let done = with(&["-capability", "atomic64", "-profile", "sm_6_0"]);
+    assert_eq!(done.code, 1);
+    assert!(done.err.starts_with("error[E00046]: "), "{}", done.err);
+    assert!(done.err.contains("choose the profile 'sm_6_6'"));
+    let done = with(&[
+        "-profile",
+        "nothing",
+        "-enable-machine-readable-diagnostics",
+    ]);
+    assert_eq!(done.code, 1);
+    assert!(done.err.starts_with("E00014\terror\t\t0\t"), "{}", done.err);
+    assert_eq!(with(&["-profile", "sm_6_6+atomic64"]).code, 0);
+}
+
+#[test]
 fn a_target_that_works_is_written_even_when_another_fails() {
     let source = "RWStructuredBuffer<double> b;\n[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() { b[0] += 1; }";
     let dir = folder("partly", &[("a.slang", source)]);

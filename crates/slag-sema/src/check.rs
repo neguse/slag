@@ -1400,6 +1400,13 @@ impl<'w> Fx<'w> {
                 .is_some_and(|p| p.kind == ParamKind::Conforms { optional: true })
         })
     }
+    /// Checks an expression of which only the value stays, as a part of a type. The code does not need what it names.
+    fn for_type(&mut self, check: impl FnOnce(&mut Self) -> Res<NodeId>) -> Res<NodeId> {
+        let before = self.t.unused.len();
+        let n = check(self)?;
+        self.t.unused.truncate(before);
+        Ok(n)
+    }
     fn generic(
         &mut self,
         base: ExprId,
@@ -1420,7 +1427,7 @@ impl<'w> Fx<'w> {
         }
         let mut given = List::new();
         for a in List::from(self.ast.args(args)) {
-            given.push(self.expr(a)?);
+            given.push(self.for_type(|f| f.expr(a))?);
         }
         match node.kind {
             NodeKind::Error => Ok(b),
@@ -1738,7 +1745,7 @@ impl<'w> Fx<'w> {
             let len = match &args[..] {
                 [] => TermId::UNSIZED,
                 [e] => {
-                    let n = self.value(*e)?;
+                    let n = self.for_type(|f| f.value(*e))?;
                     self.array_length(n)?
                 }
                 _ => {

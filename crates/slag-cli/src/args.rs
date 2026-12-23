@@ -59,9 +59,10 @@ const IGNORED: &[(&str, usize)] = &[
     ("-fp-mode", 1),
     ("-skip-spirv-validation", 0),
     ("-whole-program", 0),
-    // A target never has more than the command line says.
-    ("-restrictive-capability-check", 0),
 ];
+
+/// Asks for messages that programs read.
+pub const ROWS: &str = "-enable-machine-readable-diagnostics";
 
 fn language(name: &str) -> Option<Language> {
     Some(match name {
@@ -133,6 +134,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         match a.as_str() {
             "-target" => out.targets.push(common.with_name(&value()?)?),
             "-ignore-capabilities" => out.request.ignore_capabilities = true,
+            "-restrictive-capability-check" => out.request.restrict_capabilities = true,
             "-no-codegen" => only_layout = true,
             "-entry" => entries.push(EntryRequest {
                 module: 0,
@@ -180,7 +182,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-D" => define(&mut out.request, &value()?),
             "-matrix-layout-row-major" => out.request.major = Major::Row,
             "-matrix-layout-column-major" => out.request.major = Major::Column,
-            "-enable-machine-readable-diagnostics" => out.rows = true,
+            ROWS => out.rows = true,
             "-warnings-as-errors" => {
                 let which = value()?;
                 match which.as_str() {
@@ -255,6 +257,9 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             let separate = !entries.is_empty() && !(entries.len() > 1 && t.outputs.len() == 1);
             let mut target = t.target(separate);
             target.only_layout = only_layout;
+            if let Some(d) = target.conflict() {
+                return Err(Bad::Wrong(46, format!("{}; {}", d.message, d.help[0])));
+            }
             out.request.targets.push(Target::Code(target));
         }
     }

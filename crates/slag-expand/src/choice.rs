@@ -4,7 +4,7 @@
 
 use crate::func::{Copying, Replace};
 use crate::{Expansion, Instance};
-use slag_base::{Diag, List, Map, Span, text};
+use slag_base::{Diag, List, Map, Set, Span, Text, list, text};
 use slag_ir::*;
 use slag_sema::World;
 
@@ -72,14 +72,10 @@ impl Expansion {
             let text = text!(
                 "every case for '{target}' in this '__target_switch' needs more than the target has"
             );
-            let names = |m: &List<Cap>| {
-                let names: List<&str> = m.iter().map(|c| c.public_name()).collect();
-                text!("'-capability {}'", names.join("+"))
-            };
-            let names: List<_> = more.iter().map(names).collect();
+            let options: List<Text> = more.iter().map(|m| slag_sema::options_for(m)).collect();
             Diag::error(41011, self.at, text).help(text!(
-                "compile with {}, or add a 'default:'",
-                names.join(" or ")
+                "compile with {}; or add a 'default:'",
+                options.join("; or with ")
             ))
         };
         w.diags.push(d);
@@ -87,13 +83,15 @@ impl Expansion {
     /// Compares what the entry points demand on their way with what the target has.
     pub(crate) fn check_demands(&mut self, w: &mut World) {
         for (i, e) in self.module.entries.iter() {
-            let mut reached: List<FuncId> = List::from([e.func]);
-            let mut next = 0;
-            while let Some(&f) = reached.get(next).filter(|_| !self.demands.is_empty()) {
-                next += 1;
+            if self.demands.is_empty() {
+                break;
+            }
+            let mut reached = Set::from_iter([e.func]);
+            let mut open = list![e.func];
+            while let Some(f) = open.pop() {
                 for (_, i) in self.module.funcs[f].body.insts.iter() {
-                    if i.op == Op::Call && !reached.contains(&FuncId(i.data)) {
-                        reached.push(FuncId(i.data));
+                    if i.op == Op::Call && reached.insert(FuncId(i.data)) {
+                        open.push(FuncId(i.data));
                     }
                 }
             }
@@ -111,7 +109,7 @@ impl Expansion {
                     let name = w.name(e.name);
                     let found =
                         slag_sema::shortage(name, e.stage, place, &self.program.target, &missing);
-                    let found = found.note(d.at, "it is demanded here");
+                    let found = found.note(w.sources.first_word(d.at), "it is demanded here");
                     w.diags.push(found);
                 }
             }

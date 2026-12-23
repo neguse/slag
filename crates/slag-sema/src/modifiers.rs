@@ -38,6 +38,14 @@ impl World {
             self.diags.push(found);
         }
     }
+    /// Reads the names in `__require_capability a, b;`. Upstream takes no more from it either.
+    pub(crate) fn check_named_capabilities(&mut self, ast: &Ast, d: DeclId) {
+        for &e in ast.args(ast.decls[d].bases) {
+            if let Expr::Name(name) = ast.exprs[e] {
+                self.capability(name, ast.expr_spans[e]);
+            }
+        }
+    }
     /// Reads the names in `[require(...)]`.
     fn check_require(&mut self, ast: &Ast, m: &Modifier) {
         let place = self.sources.first_word(m.span);
