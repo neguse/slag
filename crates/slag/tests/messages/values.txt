@@ -12,6 +12,7 @@ error[E30019]: a value of type 'float3' is needed here, but this is 'float2'
 5 |     float3 position = float2(1, 2);
   |                       ^^^^^^^^^^^^
   |
+help: add the missing component, as in 'float3(..., 0)'
 
 error[E39999]: no constructor takes arguments of type (float3, int, int)
  --> values.slang:6:20
@@ -45,6 +46,7 @@ error[E30019]: a value of type 'float2' is needed here, but this is 'float3'
 9 |     float2 cut = float3(1, 2, 3);
   |                  ^^^^^^^^^^^^^^^
   |
+help: '.xy' takes the first 2 components
 
 warning[E30081]: this conversion from 'float' to 'int' may lose something
   --> values.slang:10:13
@@ -118,4 +120,44 @@ error[E30011]: the left side of '=' cannot be changed
 20 |     5 = i;
    |     ^
    |
+
+error[E30019]: a value of type 'float3' is needed here, but this is 'float4'
+  --> values.slang:24:16
+   |
+24 |     float3 a = v * s;
+   |                ^^^^^
+   |
+help: '.xyz' takes the first 3 components
+
+error[E30019]: a value of type 'float4' is needed here, but this is 'float3'
+  --> values.slang:25:16
+   |
+25 |     float4 b = w[1];
+   |                ^^^^
+   |
+help: add the missing component, as in 'float4(..., 0)'
+
+error[E30019]: a value of type 'float' is needed here, but this is 'float3'
+  --> values.slang:26:15
+   |
+26 |     float c = w[0];
+   |               ^^^^
+   |
+help: '.x' takes the first component
+
+error[E30019]: a value of type 'float4' is needed here, but this is 'float2'
+  --> values.slang:27:9
+   |
+27 |     b = s + c > 0 ? w[0].xy : w[1].xy;
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: add the 2 missing components, as in 'float4(..., 0, 0)'
+
+error[E30019]: a value of type 'float3' is needed here, but this is 'float4'
+  --> values.slang:28:13
+   |
+28 |     return (v);
+   |             ^
+   |
+help: '.xyz' takes the first 3 components
 

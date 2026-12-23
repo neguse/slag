@@ -75,6 +75,7 @@ error[E30019]: a value of type 'bool3' is needed here, but this is 'float4'
 14 |     bool3 b = v;
    |               ^
    |
+help: '.xyz' takes the first 3 components
 
 warning[E30081]: this conversion from 'float' to 'int' may lose something
   --> numbers.slang:15:13

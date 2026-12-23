@@ -7,7 +7,7 @@ use crate::check::{Fx, float_bits};
 use crate::infer::scalar_cost;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, text};
+use slag_base::{Diag, Span, text};
 use slag_ir::{Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{Expr, ModKind, Word};
 
@@ -79,6 +79,25 @@ pub(crate) fn cast_bits(from: Scalar, to: Scalar, bits: u64) -> u64 {
     }
 }
 
+/// Whether a member can be taken from an expression with this text as it is, such as `a[i].b` or `f(x)`.
+fn is_postfix(text: &str) -> bool {
+    let (mut depth, mut last) = (0, ' ');
+    for c in text.chars() {
+        let is_word = c.is_alphanumeric() || c == '_';
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            _ if depth > 0 => {}
+            // What follows a parenthesis in this way makes it a cast.
+            _ if is_word && last != ')' => {}
+            '.' | ':' => {}
+            _ => return false,
+        }
+        last = c;
+    }
+    true
+}
+
 impl Fx<'_> {
     /// What it costs to convert a value of one type to another, without reporting anything.
     pub(crate) fn conversion_cost(
@@ -87,7 +106,7 @@ impl Fx<'_> {
         to: TermId,
         implicit: bool,
     ) -> Res<Option<u32>> {
-        let n = self.node(NodeKind::Current, from, slag_base::Span::NONE);
+        let n = self.node(NodeKind::Current, from, Span::NONE);
         let site = if implicit {
             Site::Implicit
         } else {
@@ -149,12 +168,51 @@ impl Fx<'_> {
                 self.show(to)
             ),
         );
-        if self.ty(n) != TermId::OVERLOAD && self.cost_of(n, to, Site::Explicit)?.is_some() {
-            let t = self.show(to);
-            d = d.help(text!("'{t}(...)' converts it"));
+        if self.ty(n) != TermId::OVERLOAD {
+            d = self.say_how_to_fit(n, to, d)?;
         }
         self.report(d);
         Ok(())
+    }
+    /// Says what to write to get a value of the needed type, if that is clear.
+    fn say_how_to_fit(&mut self, n: NodeId, to: TermId, d: Diag) -> Res<Diag> {
+        let wanted = self.show(to);
+        if self.cost_of(n, to, Site::Explicit)?.is_some() {
+            return Ok(d.help(text!("'{wanted}(...)' converts it")));
+        }
+        let count = |w: &World, t| match w.shape(t)? {
+            (Shape::Scalar, elem) => Some((1, elem)),
+            (Shape::Vector(n), elem) => Some((usize::try_from(w.terms.as_int(n)?).ok()?, elem)),
+            _ => None,
+        };
+        let shapes = (count(self.w, self.ty(n)), count(self.w, to));
+        let (Some((has, from)), Some((needs, elem))) = shapes else {
+            return Ok(d);
+        };
+        if has > 4 || needs > 4 || self.conversion_cost(from, elem, false)?.is_none() {
+            return Ok(d);
+        }
+        if has < needs {
+            let zeros = ["", ", 0", ", 0, 0", ", 0, 0, 0"][needs - has];
+            let missing = match needs - has {
+                1 => text!("the missing component"),
+                k => text!("the {k} missing components"),
+            };
+            return Ok(d.help(text!("add {missing}, as in '{wanted}(...{zeros})'")));
+        }
+        let taken = &".xyzw"[..needs + 1];
+        let first = match needs {
+            1 => text!("component"),
+            k => text!("{k} components"),
+        };
+        let span = self.span(n);
+        let d = d.help(text!("'{taken}' takes the first {first}"));
+        // Nothing can be put behind an operation without parentheses, or behind the call of a macro.
+        let is_written = self.w.sources.visible(span) == span;
+        Ok(match is_written && is_postfix(self.w.sources.text(span)) {
+            true => d.fix(Span::new(span.end, span.end), taken),
+            false => d,
+        })
     }
     /// Warns when a conversion that nobody wrote may change the value.
     fn warn_about_loss(&mut self, n: NodeId, to: TermId, cost: u32) -> Res<()> {

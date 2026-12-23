@@ -19,3 +19,11 @@ void main()
     fixed = 2;
     5 = i;
 }
+float3 direction(float4 v, float3 w[2], float s)
+{
+    float3 a = v * s;
+    float4 b = w[1];
+    float c = w[0];
+    b = s + c > 0 ? w[0].xy : w[1].xy;
+    return (v);
+}
