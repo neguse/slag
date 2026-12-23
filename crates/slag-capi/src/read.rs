@@ -6,7 +6,8 @@ use slag::base::{List, Text};
 use slag::interp::{self, Address, Compare, Filter};
 use slag::ir::{BindClass, Lang, Major, Platform, Rules, Stage, TexShape};
 use slag::{
-    CodeTarget, EntryRequest, Language, Limits, Lines, ModuleRequest, Request, Target, WarningRules,
+    CodeTarget, ConformanceRequest, EntryRequest, Language, Limits, Lines, ModuleRequest, Request,
+    Target, WarningRules,
 };
 
 /// What the host did wrong.
@@ -146,6 +147,7 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             work_per_call: (r.work_per_call > 0).then_some(r.work_per_call),
             work_per_request: (r.work_per_request > 0).then_some(r.work_per_request),
         },
+        report_sites: flag(r.reports_choices, "request->reports_choices")?,
         ..Request::default()
     };
     if r.language_version != 0 {
@@ -167,21 +169,34 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
                 SLAG_LANGUAGE_GLSL => Some(Language::Glsl),
                 n => return unknown(&format!("{name}.language"), n.0),
             },
+            arguments: unsafe {
+                texts(m.arguments, m.argument_count, &format!("{name}.arguments"))
+            }?,
         });
     }
     for (i, e) in entries.iter().enumerate() {
         let name = format!("request->entries[{i}]");
-        if e.module as usize >= modules.len() {
-            let n = modules.len();
-            return wrong(format!(
-                "{name}.module is {}, but the request has {n} modules",
-                e.module
-            ));
-        }
+        module(e.module, modules.len(), &name)?;
         out.entries.push(EntryRequest {
             module: e.module,
             name: unsafe { text(e.name, &format!("{name}.name")) }?.into(),
             stage: stage(e.stage, &format!("{name}.stage"))?,
+            arguments: unsafe {
+                texts(e.arguments, e.argument_count, &format!("{name}.arguments"))
+            }?,
+        });
+    }
+    let all = (r.conformances, r.conformance_count);
+    let conformances = unsafe { records(all.0, all.1, "request->conformances") }?;
+    for (i, c) in conformances.iter().enumerate() {
+        let name = format!("request->conformances[{i}]");
+        module(c.module, modules.len(), &name)?;
+        let has_number = flag(c.has_number, &format!("{name}.has_number"))?;
+        out.conformances.push(ConformanceRequest {
+            module: c.module,
+            ty: unsafe { text(c.r#type, &format!("{name}.type")) }?.into(),
+            interface: unsafe { text(c.interface_name, &format!("{name}.interface_name")) }?.into(),
+            number: has_number.then_some(c.number),
         });
     }
     for (i, t) in targets.iter().enumerate() {
@@ -195,6 +210,15 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
         out.defines.push((key.into(), value.into()));
     }
     Ok(out)
+}
+
+fn module(module: u32, count: usize, name: &str) -> Result<()> {
+    if module as usize >= count {
+        return wrong(format!(
+            "{name}.module is {module}, but the request has {count} modules"
+        ));
+    }
+    Ok(())
 }
 
 fn stage(s: slag_stage, name: &str) -> Result<Option<Stage>> {

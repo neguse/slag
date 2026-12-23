@@ -189,8 +189,8 @@ help: test a value whose type is an interface
 error[E30626]: this type depends on which type a value of 'IMaker' has inside, which only variables of a function can
   --> interface_values.slang:46:12
    |
-46 | static let made = maker().make();
-   |            ^^^^
+46 | static let produced = maker().make();
+   |            ^^^^^^^^
    |
 help: write a type that is always the same, such as the interface that the type conforms to
 

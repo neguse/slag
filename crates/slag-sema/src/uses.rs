@@ -196,6 +196,7 @@ impl Collector<'_> {
             | NodeKind::Picks { base: a, .. }
             | NodeKind::Cast(a)
             | NodeKind::Retype(a)
+            | NodeKind::Open(a)
             | NodeKind::Splat(a)
             | NodeKind::Deref(a)
             | NodeKind::Let(_, a) => self.node(a),

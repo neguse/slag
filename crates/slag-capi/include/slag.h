@@ -172,6 +172,9 @@ enum {
 	SLAG_SPACE_RAY_PAYLOAD = 18,
 	SLAG_SPACE_HIT_ATTRIBUTE = 19,
 	SLAG_SPACE_CALLABLE_PAYLOAD = 20,
+	/* Values of interfaces whose type a request can fix, in the order of 'arguments'. */
+	SLAG_SPACE_INTERFACE_TYPE = 21,
+	SLAG_SPACE_INTERFACE_VALUE = 22,
 };
 
 typedef uint32_t slag_type_kind;
@@ -200,6 +203,8 @@ enum {
 	SLAG_TYPE_STREAM = 15,
 	/* Something else. 'name' says what. */
 	SLAG_TYPE_OTHER = 16,
+	/* A value of an interface. 'choices' says which types it can have. */
+	SLAG_TYPE_INTERFACE = 17,
 };
 
 typedef uint32_t slag_scalar;
@@ -257,6 +262,8 @@ enum {
 	SLAG_INPUT_BUFFER = 1,
 	SLAG_INPUT_TEXTURE = 2,
 	SLAG_INPUT_SAMPLER = 3,
+	/* The type of a value of an interface. Later paths then lead to what is in a value of that type. */
+	SLAG_INPUT_TYPE = 4,
 };
 
 typedef uint32_t slag_filter;
@@ -315,6 +322,7 @@ typedef struct slag_define slag_define;
 typedef struct slag_session_desc slag_session_desc;
 typedef struct slag_module_desc slag_module_desc;
 typedef struct slag_entry_desc slag_entry_desc;
+typedef struct slag_conformance_desc slag_conformance_desc;
 typedef struct slag_shift slag_shift;
 typedef struct slag_target_desc slag_target_desc;
 typedef struct slag_request slag_request;
@@ -328,6 +336,7 @@ typedef struct slag_offset slag_offset;
 typedef struct slag_argument slag_argument;
 typedef struct slag_attribute slag_attribute;
 typedef struct slag_type slag_type;
+typedef struct slag_choice slag_choice;
 typedef struct slag_variable slag_variable;
 typedef struct slag_scope slag_scope;
 typedef struct slag_used slag_used;
@@ -368,6 +377,10 @@ struct slag_module_desc {
 	const slag_str* files;
 	size_t file_count;
 	slag_language language;
+	/* The types of the values of interfaces in the parameters outside of functions, in the order of the source.
+	   '__Dynamic' stands for one that is only known when the program runs. Without any, all are like that. */
+	const slag_str* arguments;
+	size_t argument_count;
 };
 
 struct slag_entry_desc {
@@ -377,6 +390,21 @@ struct slag_entry_desc {
 	slag_stage stage;
 	/* The name of the function, with its generic arguments if it has any, such as 'shade<Metal>'. */
 	slag_str name;
+	/* The generic arguments if the name has none, then the types of the values of interfaces in the parameters. */
+	const slag_str* arguments;
+	size_t argument_count;
+};
+
+/* A type that the host puts into values of an interface. The program may never do that itself, and then it does not know the type. */
+struct slag_conformance_desc {
+	size_t size;
+	/* The position of the module in the request, from which the names are seen. */
+	uint32_t module;
+	slag_str type;
+	slag_str interface_name;
+	/* To choose what the header of a value has for the type. Otherwise the types of an interface get the numbers from 0 on that are left. */
+	slag_bool has_number;
+	uint32_t number;
 };
 
 /* Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. */
@@ -448,6 +476,10 @@ struct slag_request {
 	/* How much work one call may do before it returns 'SLAG_PAUSED'. Work is counted and not timed. */
 	uint64_t work_per_call;
 	uint64_t work_per_request;
+	const slag_conformance_desc* conformances;
+	size_t conformance_count;
+	/* To get a note for each call that has to choose between several types when the program runs. */
+	slag_bool reports_choices;
 };
 
 /* A source that the host has to look for.
@@ -573,6 +605,19 @@ struct slag_type {
 	const slag_variable* buffer;
 	const slag_attribute* attributes;
 	size_t attribute_count;
+	/* The types that a value of an interface can have. */
+	const slag_choice* choices;
+	size_t choice_count;
+};
+
+/* A type that a value of an interface can have.
+   Such a value starts with a header of 16 bytes, which has the number as 32 bits at byte 8. What is inside comes after it. */
+struct slag_choice {
+	/* With the names of what is around it, such as 'shapes::Circle'. */
+	slag_str name;
+	uint32_t number;
+	/* How it lies there. NULL if no buffer has a value of the interface. */
+	const slag_type* type;
 };
 
 /* A parameter, a field, or the result of an entry point. */
@@ -694,6 +739,8 @@ struct slag_input {
 	slag_bool is_srgb;
 	/* NULL for a sampler with the values that zeros mean. */
 	const slag_sampler_desc* sampler;
+	/* For 'SLAG_INPUT_TYPE', a name as in 'slag_choice'. */
+	slag_str type_name;
 };
 
 struct slag_run_desc {

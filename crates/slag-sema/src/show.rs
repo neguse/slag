@@ -64,7 +64,9 @@ impl World {
     /// A type with the names of what is around it, by which a host can name it.
     pub fn full_name(&self, t: TermId) -> Text {
         let mut around = List::new();
-        let mut s = self.head(t).map_or(Sym::NONE, |(s, _)| self.syms[s].parent);
+        let mut s = self
+            .head_read(t)
+            .map_or(Sym::NONE, |(s, _)| self.syms[s].parent);
         while !s.is_none() && self.kind(s) != Kind::Module {
             if self.kind(s) == Kind::Namespace || self.kind(s).is_type() {
                 around.push(self.sym_name(s));

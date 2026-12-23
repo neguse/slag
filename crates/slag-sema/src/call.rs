@@ -383,9 +383,9 @@ impl Fx<'_> {
                 };
                 let most = tried.iter().map(|a| a.stage).max();
                 let mut first = tried.iter().filter(|a| Some(a.stage) == most);
-                let only = first.next().filter(|a| {
-                    a.stage > Stage::Arity && !self.w.is_operator(a.cand.sym)
-                });
+                let only = first
+                    .next()
+                    .filter(|a| a.stage > Stage::Arity && !self.w.is_operator(a.cand.sym));
                 let only = only.filter(|_| first.next().is_none()).cloned();
                 if let Some(d) = wrong {
                     self.report(d);

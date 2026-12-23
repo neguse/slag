@@ -111,6 +111,7 @@ export type Severity =
  * - `set`: Whole descriptor sets, bind groups or register spaces.
  * - `first_set`: How many sets to add to those of everything inside.
  * - `input`: Locations of what comes from the stage before.
+ * - `interface_type`: Values of interfaces whose type a request can fix, in the order of `arguments`.
  */
 export type Space =
 	| "bytes"
@@ -133,7 +134,9 @@ export type Space =
 	| "specialization_constant"
 	| "ray_payload"
 	| "hit_attribute"
-	| "callable_payload";
+	| "callable_payload"
+	| "interface_type"
+	| "interface_value";
 
 /**
  * - `none`: Something that has no layout, such as the result of a function without one.
@@ -143,6 +146,7 @@ export type Space =
  * - `texture_and_sampler`: A texture and its sampler in one parameter.
  * - `stream`: The vertices that a geometry shader writes.
  * - `other`: Something else. `name` says what.
+ * - `interface`: A value of an interface. `choices` says which types it can have.
  */
 export type TypeKind =
 	| "none"
@@ -161,7 +165,8 @@ export type TypeKind =
 	| "acceleration_structure"
 	| "pointer"
 	| "stream"
-	| "other";
+	| "other"
+	| "interface";
 
 export type Scalar =
 	| "scalar_none"
@@ -205,12 +210,14 @@ export type ArgumentKind =
  * What the host gives to a program that runs in the interpreter.
  * - `data`: Bytes that go to a place, such as a field of a constant buffer.
  * - `buffer`: A buffer. If the parameter is a pointer, it points to the buffer.
+ * - `type`: The type of a value of an interface. Later paths then lead to what is in a value of that type.
  */
 export type InputKind =
 	| "data"
 	| "buffer"
 	| "texture"
-	| "sampler";
+	| "sampler"
+	| "type";
 
 export type Filter =
 	| "nearest"
@@ -263,6 +270,11 @@ export interface ModuleDesc {
 	name?: string;
 	files?: string[];
 	language?: Language;
+	/**
+	 * The types of the values of interfaces in the parameters outside of functions, in the order of the source.
+	 * `__Dynamic` stands for one that is only known when the program runs. Without any, all are like that.
+	 */
+	arguments?: string[];
 }
 
 export interface EntryDesc {
@@ -271,6 +283,19 @@ export interface EntryDesc {
 	stage?: Stage;
 	/** The name of the function, with its generic arguments if it has any, such as `shade<Metal>`. */
 	name?: string;
+	/** The generic arguments if the name has none, then the types of the values of interfaces in the parameters. */
+	arguments?: string[];
+}
+
+/** A type that the host puts into values of an interface. The program may never do that itself, and then it does not know the type. */
+export interface ConformanceDesc {
+	/** The position of the module in the request, from which the names are seen. */
+	module?: number;
+	type?: string;
+	interfaceName?: string;
+	/** To choose what the header of a value has for the type. Otherwise the types of an interface get the numbers from 0 on that are left. */
+	hasNumber?: boolean;
+	number?: number;
 }
 
 /** Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. */
@@ -334,6 +359,9 @@ export interface Request {
 	/** How much work one call may do before it returns `paused`. Work is counted and not timed. */
 	workPerCall?: number;
 	workPerRequest?: number;
+	conformances?: ConformanceDesc[];
+	/** To get a note for each call that has to choose between several types when the program runs. */
+	reportsChoices?: boolean;
 }
 
 /**
@@ -450,6 +478,20 @@ export interface Type {
 	/** For constant buffers and parameter blocks, where the buffer itself is bound. */
 	buffer: Variable | null;
 	attributes: Attribute[];
+	/** The types that a value of an interface can have. */
+	choices: Choice[];
+}
+
+/**
+ * A type that a value of an interface can have.
+ * Such a value starts with a header of 16 bytes, which has the number as 32 bits at byte 8. What is inside comes after it.
+ */
+export interface Choice {
+	/** With the names of what is around it, such as `shapes::Circle`. */
+	name: string;
+	number: number;
+	/** How it lies there. `null` if no buffer has a value of the interface. */
+	type: Type | null;
 }
 
 /** A parameter, a field, or the result of an entry point. */
@@ -557,6 +599,8 @@ export interface Input {
 	isSrgb?: boolean;
 	/** `null` for a sampler with the values that zeros mean. */
 	sampler?: SamplerDesc | null;
+	/** For `type`, a name as in `choice`. */
+	typeName?: string;
 }
 
 export interface RunDesc {

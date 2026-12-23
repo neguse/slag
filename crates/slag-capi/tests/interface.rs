@@ -336,6 +336,97 @@ fn a_program_runs_on_the_cpu() {
     assert_eq!(read(ran.messages()[0].code), "E52013");
 }
 
+const SHAPES: &str = r#"
+interface IShape { float area(); }
+struct Disc : IShape { float r; float area() { return 3 * r * r; } };
+namespace flat { struct Box : IShape { float2 s; float area() { return s.x * s.y; } }; }
+ConstantBuffer<IShape> shape;
+RWStructuredBuffer<float> output;
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void main() { output[0] = shape.area(); }
+"#;
+
+/// The program never makes a value of the interface, so only the request says which types there are.
+#[test]
+fn a_host_puts_values_into_interfaces() {
+    let asked = Asked::new("shapes.slang", &[SLAG_INTERPRETER]);
+    let session = Session::new();
+    session.provide("shapes.slang", SHAPES);
+    let conformance = |name, number| slag_conformance_desc {
+        r#type: text(name),
+        interface_name: text("IShape"),
+        has_number: SLAG_TRUE,
+        number,
+        ..new()
+    };
+    let conformances = [conformance("Disc", 7), conformance("flat::Box", 4)];
+    let request = slag_request {
+        conformances: conformances.as_ptr(),
+        conformance_count: conformances.len(),
+        reports_choices: SLAG_TRUE,
+        ..asked.request()
+    };
+    let program = session.compile(&request);
+    assert_eq!(program.status(), SLAG_OK, "{}", program.first_text());
+    let codes: Vec<_> = program.messages().iter().map(|m| read(m.code)).collect();
+    assert_eq!(codes, ["E50102"]);
+
+    let r = unsafe { &*slag_result_reflection(program.0, 0) };
+    let shape = unsafe { &**r.scope.parameters };
+    let value = unsafe { &*(*shape.r#type).element };
+    assert_eq!(
+        (value.kind, read(value.name)),
+        (SLAG_TYPE_INTERFACE, "IShape")
+    );
+    let choices = list(value.choices, value.choice_count);
+    let mut known: Vec<_> = choices.iter().map(|c| (c.number, read(c.name))).collect();
+    known.sort();
+    assert_eq!(known, [(4, "flat::Box"), (7, "Disc")]);
+    let flat = choices.iter().find(|c| c.number == 4).unwrap();
+    let flat = unsafe { &*flat.r#type };
+    assert_eq!((flat.kind, flat.field_count), (SLAG_TYPE_STRUCT, 1));
+
+    let mut output = [0f32];
+    let side = [2f32, 5.0];
+    let mut inputs = [
+        slag_input {
+            kind: SLAG_INPUT_TYPE,
+            path: text("shape"),
+            type_name: text("flat::Box"),
+            ..new()
+        },
+        slag_input {
+            path: text("shape.s"),
+            data: bytes(&side),
+            ..new()
+        },
+        slag_input {
+            kind: SLAG_INPUT_BUFFER,
+            path: text("output"),
+            data: bytes(&[0f32]),
+            output: output.as_mut_ptr().cast::<c_void>(),
+            output_size: size_of_val(&output),
+            ..new()
+        },
+    ];
+    let run = |inputs: &[slag_input]| {
+        let desc = slag_run_desc {
+            inputs: inputs.as_ptr(),
+            input_count: inputs.len(),
+            ..new()
+        };
+        let mut out = null_mut();
+        unsafe { slag_run(program.0, &desc, &mut out) };
+        Result(out)
+    };
+    let ran = run(&inputs);
+    assert_eq!(ran.status(), SLAG_OK, "{}", ran.first_text());
+    assert_eq!(output, [10.0]);
+    inputs[0].type_name = text("Cube");
+    assert_eq!(run(&inputs).status(), SLAG_INVALID_ARGUMENT);
+}
+
 #[test]
 fn a_message_has_places_and_ways_to_fix_it() {
     let asked = Asked::new("main.slang", &[]);

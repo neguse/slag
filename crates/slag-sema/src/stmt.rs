@@ -1076,7 +1076,7 @@ impl Fx<'_> {
             if self.belongs_to_value(d)?
                 && let Some(e) = decl.ty
             {
-                self.conflict(decl.name, decl.name_span);
+                self.conflict(d);
                 let t = self.type_expr(e)?;
                 self.names.push((decl.name, Entry::Type(t, decl.name_span)));
             }

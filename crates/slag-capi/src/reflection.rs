@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use slag::Reflected;
 use slag::base::{Id, Name};
-use slag::ir::{Attr, AttrArg, BindClass, Format, Major, Scalar, Stage, TexShape, Type};
+use slag::ir::{Attr, AttrArg, BindClass, Choice, Format, Major, Scalar, Stage, TexShape, Type};
 use slag::layout::reflect::{Entry, Reflection};
 use slag::layout::{
     Class, EntryLayout, LayoutId, Offset, Scope, Shape, Size, TypeLayout, VarLayout,
@@ -77,6 +77,8 @@ fn space(c: Class) -> slag_space {
         Class::RayPayload => SLAG_SPACE_RAY_PAYLOAD,
         Class::HitAttribute => SLAG_SPACE_HIT_ATTRIBUTE,
         Class::CallablePayload => SLAG_SPACE_CALLABLE_PAYLOAD,
+        Class::ObjectType => SLAG_SPACE_INTERFACE_TYPE,
+        Class::Object => SLAG_SPACE_INTERFACE_VALUE,
     }
 }
 
@@ -182,6 +184,8 @@ impl Maker<'_> {
             buffer: ptr::null(),
             attributes: ptr::null(),
             attribute_count: 0,
+            choices: ptr::null(),
+            choice_count: 0,
         };
         if let Some(ty) = t.ty {
             self.kind(self.r.types.get(ty), &mut out);
@@ -189,6 +193,8 @@ impl Maker<'_> {
         match &t.shape {
             Shape::Leaf => {}
             Shape::Vector { stride } | Shape::Matrix { stride } => out.stride = *stride,
+            // The words that hold the value have no meaning for a host.
+            Shape::Struct(_) if out.kind == SLAG_TYPE_INTERFACE => {}
             Shape::Struct(fields) => {
                 out.kind = SLAG_TYPE_STRUCT;
                 (out.fields, out.field_count) = self.variables(fields);
@@ -261,6 +267,11 @@ impl Maker<'_> {
                 out.name = self.optional(s.name);
                 out.attributes = self.attributes(&s.attrs);
                 out.attribute_count = s.attrs.len();
+                if let Some(choices) = &s.choices {
+                    out.kind = SLAG_TYPE_INTERFACE;
+                    let made: Vec<_> = choices.iter().map(|c| self.choice(c)).collect();
+                    (out.choices, out.choice_count) = (self.arena.list(&made), made.len());
+                }
             }
             // The texels have no layout of their own, so their type is given here.
             Type::Texture(x) => {
@@ -281,6 +292,14 @@ impl Maker<'_> {
         }
     }
 
+    fn choice(&mut self, c: &Choice) -> slag_choice {
+        let inside = self.r.layouts.inside(c.ty);
+        slag_choice {
+            name: self.name(c.name),
+            number: c.number,
+            r#type: inside.map_or(ptr::null(), |id| self.layout(id)),
+        }
+    }
     fn variable(&mut self, v: &VarLayout) -> *const slag_variable {
         let d = self.r.declaration(v.var);
         let offsets: Vec<_> = v.offsets.iter().map(offset).collect();

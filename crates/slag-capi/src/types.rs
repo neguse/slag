@@ -133,6 +133,9 @@ constants! {
         SLAG_SPACE_RAY_PAYLOAD = 18,
         SLAG_SPACE_HIT_ATTRIBUTE = 19,
         SLAG_SPACE_CALLABLE_PAYLOAD = 20,
+        /// Values of interfaces whose type a request can fix, in the order of `arguments`.
+        SLAG_SPACE_INTERFACE_TYPE = 21,
+        SLAG_SPACE_INTERFACE_VALUE = 22,
     }
     slag_type_kind: u32 {
         /// Something that has no layout, such as the result of a function without one.
@@ -159,6 +162,8 @@ constants! {
         SLAG_TYPE_STREAM = 15,
         /// Something else. `name` says what.
         SLAG_TYPE_OTHER = 16,
+        /// A value of an interface. `choices` says which types it can have.
+        SLAG_TYPE_INTERFACE = 17,
     }
     slag_scalar: u32 {
         SLAG_SCALAR_NONE = 0,
@@ -206,6 +211,8 @@ constants! {
         SLAG_INPUT_BUFFER = 1,
         SLAG_INPUT_TEXTURE = 2,
         SLAG_INPUT_SAMPLER = 3,
+        /// The type of a value of an interface. Later paths then lead to what is in a value of that type.
+        SLAG_INPUT_TYPE = 4,
     }
     slag_filter: u32 {
         SLAG_FILTER_NEAREST = 0,
@@ -270,6 +277,10 @@ records! {
         files: *const slag_str,
         file_count: usize,
         language: slag_language,
+        /// The types of the values of interfaces in the parameters outside of functions, in the order of the source.
+        /// `__Dynamic` stands for one that is only known when the program runs. Without any, all are like that.
+        arguments: *const slag_str,
+        argument_count: usize,
     }
     slag_entry_desc {
         size: usize,
@@ -278,6 +289,20 @@ records! {
         stage: slag_stage,
         /// The name of the function, with its generic arguments if it has any, such as `shade<Metal>`.
         name: slag_str,
+        /// The generic arguments if the name has none, then the types of the values of interfaces in the parameters.
+        arguments: *const slag_str,
+        argument_count: usize,
+    }
+    /// A type that the host puts into values of an interface. The program may never do that itself, and then it does not know the type.
+    slag_conformance_desc {
+        size: usize,
+        /// The position of the module in the request, from which the names are seen.
+        module: u32,
+        r#type: slag_str,
+        interface_name: slag_str,
+        /// To choose what the header of a value has for the type. Otherwise the types of an interface get the numbers from 0 on that are left.
+        has_number: slag_bool,
+        number: u32,
     }
     /// Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU.
     slag_shift {
@@ -346,6 +371,10 @@ records! {
         /// How much work one call may do before it returns `SLAG_PAUSED`. Work is counted and not timed.
         work_per_call: u64,
         work_per_request: u64,
+        conformances: *const slag_conformance_desc,
+        conformance_count: usize,
+        /// To get a note for each call that has to choose between several types when the program runs.
+        reports_choices: slag_bool,
     }
     /// A source that the host has to look for.
     /// Provide the first candidate that exists, and say of those before it that they are absent.
@@ -461,6 +490,18 @@ records! {
         buffer: *const slag_variable,
         attributes: *const slag_attribute,
         attribute_count: usize,
+        /// The types that a value of an interface can have.
+        choices: *const slag_choice,
+        choice_count: usize,
+    }
+    /// A type that a value of an interface can have.
+    /// Such a value starts with a header of 16 bytes, which has the number as 32 bits at byte 8. What is inside comes after it.
+    slag_choice {
+        /// With the names of what is around it, such as `shapes::Circle`.
+        name: slag_str,
+        number: u32,
+        /// How it lies there. NULL if no buffer has a value of the interface.
+        r#type: *const slag_type,
     }
     /// A parameter, a field, or the result of an entry point.
     slag_variable {
@@ -574,6 +615,8 @@ records! {
         is_srgb: slag_bool,
         /// NULL for a sampler with the values that zeros mean.
         sampler: *const slag_sampler_desc,
+        /// For `SLAG_INPUT_TYPE`, a name as in `slag_choice`.
+        type_name: slag_str,
     }
     slag_run_desc {
         size: usize,
@@ -621,5 +664,5 @@ macro_rules! from_host {
     ($($name:ident)*) => { $(unsafe impl FromHost for $name {})* };
 }
 from_host! {
-    slag_session_desc slag_module_desc slag_entry_desc slag_target_desc slag_request slag_sampler_desc slag_input slag_run_desc
+    slag_session_desc slag_module_desc slag_entry_desc slag_conformance_desc slag_target_desc slag_request slag_sampler_desc slag_input slag_run_desc
 }

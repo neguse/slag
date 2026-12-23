@@ -14,7 +14,7 @@ impl World {
             return TermId::ERROR;
         }
         let args = self.terms.add_list(&[a, b]);
-        let sym = self.known.both;
+        let sym = self.library_type("both", |k| k.both);
         self.terms.add(Term::Ref { sym, args })
     }
     /// The two sides of `A & B`.
@@ -59,7 +59,8 @@ impl World {
         else {
             return Ok(None);
         };
-        let bases = self.children_of(self.known.both_proof);
+        let extension = self.library_type("both_proof", |k| k.both_proof);
+        let bases = self.children_of(extension);
         let Some(sym) = bases.iter().copied().find(|&s| self.kind(s) == Kind::Base) else {
             return Ok(None);
         };

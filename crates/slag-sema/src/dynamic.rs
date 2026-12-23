@@ -315,7 +315,8 @@ impl Fx<'_> {
             );
             return Ok(self.error_node(span));
         }
-        let to = self.w.terms.reference(self.w.known.optional, &[wanted]);
+        let optional = self.w.library_type("optional", |k| k.optional);
+        let to = self.w.terms.reference(optional, &[wanted]);
         if self.base_steps(self.ty(v), wanted)?.is_some() {
             return self.convert(v, to, Site::Explicit);
         }
@@ -340,9 +341,7 @@ impl Fx<'_> {
         Ok(self.node(NodeKind::Bind(l, v, r), to, span))
     }
     fn is_interface(&self, t: TermId) -> bool {
-        self.w
-            .head(t)
-            .is_some_and(|(s, _)| self.w.kind(s) == Kind::Interface)
+        self.w.interface_of(t).is_some()
     }
     /// Whether the value has a type that is no interface.
     fn test(&mut self, v: NodeId, wanted: TermId, span: Span) -> Res<NodeId> {

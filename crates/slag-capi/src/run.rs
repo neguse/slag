@@ -155,6 +155,11 @@ unsafe fn bind(
             inputs.sampler(path, sampler).map_err(misfit)?;
             None
         }
+        SLAG_INPUT_TYPE => {
+            let ty = unsafe { text(input.type_name, &format!("{name}.type_name")) }?;
+            inputs.object(path, ty).map_err(misfit)?;
+            None
+        }
         n => wrong(format!("{name}.kind is {}, which has no meaning", n.0))?,
     };
     if handle.is_none() && input.output_size > 0 {
