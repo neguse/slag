@@ -35,12 +35,18 @@ pub(crate) const DEEPEST: usize = 64;
 /// The derivative of a derivative is several times as large as the first one, so a few more of them would never end.
 const LARGEST: usize = 1 << 18;
 
+/// How many values the first half of a reverse derivative may keep for the second.
+/// Functions that call others more than once keep all of theirs each time, so this also grows very fast.
+const MOST_KEPT: u64 = 1 << 16;
+
 /// What has been made for derivatives.
 #[derive(Default)]
 pub(crate) struct Diff {
     /// The bodies of functions with all arguments filled in.
     closed: Map<TermId, Option<Shared<GenericFunc>>>,
     splits: Map<TermId, Option<Split>>,
+    /// How many values there are in the types of contexts.
+    kept: Map<TermId, u64>,
     /// Whether a function calls a way back that the program gives. It may do more than to compute derivatives.
     acts: Map<TermId, bool>,
     /// The functions whose bodies are being made.
@@ -278,9 +284,36 @@ impl<'a> Env<'a> {
             s => s,
         };
         self.d.splitting.pop();
-        let s = s?;
+        let s = s?.filter(|s| self.is_small(func, s.context));
         self.d.splits.insert(key, s.clone());
         Ok(s)
+    }
+    /// Whether a context has a size that later steps can deal with. If not, this is reported.
+    fn is_small(&mut self, func: TermId, context: TermId) -> bool {
+        let terms = &self.w.terms;
+        let args = |t: TermId| match terms.get(t) {
+            Term::Ref { args, .. } => terms.list(args),
+            _ => &[],
+        };
+        let items = match args(context) {
+            &[items] => match terms.get(items) {
+                Term::Pack(items) => terms.list(items),
+                _ => &[],
+            },
+            _ => &[],
+        };
+        // Other contexts are in there as they are, or as the elements of an array.
+        let kept = |t: TermId| self.d.kept.get(&t).copied();
+        let inside = |t: &TermId| kept(*t).or_else(|| args(*t).iter().find_map(|&t| kept(t)));
+        let all = items.iter().map(|t| inside(t).unwrap_or(1)).sum();
+        self.d.kept.insert(context, all);
+        if all > MOST_KEPT {
+            let name = self.w.show(func);
+            self.unsupported(text!(
+                "a derivative of '{name}', which has to keep more than {MOST_KEPT} values for the way back"
+            ));
+        }
+        all <= MOST_KEPT
     }
     /// Whether a type, or what an address of it leads to, is a pointer with derivatives behind it.
     fn is_pointer(&mut self, ty: TermId) -> Res<bool> {

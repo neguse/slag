@@ -52,6 +52,14 @@ fn program(before: &str, statements: &str) -> String {
     )
 }
 
+/// A program with both derivatives of a function of `x` with these statements.
+fn both_derivatives(before: &str, statements: &str) -> String {
+    program(
+        &format!("{before}\n[Differentiable] float f(float x) {{\n{statements}\nreturn x; }}"),
+        "var p = diffPair(y); bwd_diff(f)(p, 1); y = p.d + fwd_diff(f)(diffPair(y, 1)).d;",
+    )
+}
+
 fn repeat(n: usize, f: impl Fn(usize) -> String) -> String {
     (0..n).fold(String::new(), |mut s, i| {
         write!(s, "{}", f(i)).unwrap();
@@ -314,6 +322,23 @@ const LONG: &[(&str, Make)] = &[
         let more = repeat(n, |i| format!("case {i}: y += 1; break;\n"));
         program("", &format!("switch (x) {{ {more} default: break; }}"))
     }),
+    ("the derivative of statements", |n| {
+        both_derivatives("", &"x = x * x + 1;\n".repeat(n))
+    }),
+    ("the derivative of branches", |n| {
+        both_derivatives("", &repeat(n, |i| format!("if (x > {i}) x = x * x;\n")))
+    }),
+    ("the derivative of calls through an interface", |n| {
+        both_derivatives(
+            "interface I : IDifferentiable { [Differentiable] float of(float x); }
+            struct A : I { float a; [Differentiable] float of(float x) { return a * x; } }
+            struct B : I { float a; float b; [Differentiable] float of(float x) { return b * x; } }",
+            &format!(
+                "I i = A(x); if (x > 2) i = B(x, 1);\n{}",
+                "x = i.of(x);\n".repeat(n)
+            ),
+        )
+    }),
 ];
 
 #[test]
@@ -475,6 +500,78 @@ fn generic_code_that_always_needs_more_of_itself_is_an_error() {
                 codes.iter().all(|c| *c == "E55207"),
                 "{function}: {codes:?}"
             );
+        }
+    });
+}
+
+#[test]
+fn derivatives_that_grow_without_end_are_refused() {
+    // Each derivative of a derivative is several times as large as the one before.
+    let repeated = |n: usize| {
+        let more = repeat(n, |i| {
+            format!(
+                "[Differentiable] float g{}(float x) {{ return fwd_diff(g{i})(diffPair(x, 1)).d; }}\n",
+                i + 1
+            )
+        });
+        let first = "[Differentiable] float g0(float x) { return sin(x) * x; }\n";
+        both_derivatives(&format!("{first}{more}"), &format!("x = g{n}(x);"))
+    };
+    // What each function keeps for the way back holds twice what the next one keeps.
+    let doubled = |n: usize| {
+        let more = repeat(n, |i| {
+            format!(
+                "[Differentiable] float g{}(float x) {{ return g{i}(x) * g{i}(x + 1); }}\n",
+                i + 1
+            )
+        });
+        let first = "[Differentiable] float g0(float x) { return x * x; }\n";
+        both_derivatives(&format!("{first}{more}"), &format!("x = g{n}(x);"))
+    };
+    // The same without the doubling, where only the running program knows which function is called.
+    let hidden = |n: usize| {
+        let more = repeat(n, |i| {
+            let k = i + 1;
+            format!(
+                "interface I{k} {{ [Differentiable] float of(float x); }}
+                struct A{k} : I{k} {{ [Differentiable] float of(float x) {{ I{i} i = A{i}(); if (x > 1) i = B{i}(); return i.of(x) * x; }} }}
+                struct B{k} : I{k} {{ [Differentiable] float of(float x) {{ I{i} i = B{i}(); if (x > 2) i = A{i}(); return i.of(x) + x; }} }}
+                "
+            )
+        });
+        let first = "interface I0 { [Differentiable] float of(float x); }
+            struct A0 : I0 { [Differentiable] float of(float x) { return x * x; } }
+            struct B0 : I0 { [Differentiable] float of(float x) { return x * 3; } }\n";
+        both_derivatives(
+            &format!("{first}{more}"),
+            &format!("I{n} i = A{n}(); if (x > 3) i = B{n}(); x = i.of(x);"),
+        )
+    };
+    // What follows a way out lies inside of a branch, one in the other.
+    let left = |n: usize| {
+        let ways = repeat(n * 10, |i| {
+            format!("if (x > {i}) return x * x;\n x += 1;\n")
+        });
+        both_derivatives("", &ways)
+    };
+    on_a_small_stack(move || {
+        for make in [
+            &repeated as &dyn Fn(usize) -> String,
+            &doubled,
+            &hidden,
+            &left,
+        ] {
+            let answer = compile(&make(3));
+            assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+            for n in [24, 100] {
+                let answer = compile(&make(n));
+                if answer.status != Status::Ok {
+                    let pages = pages(&answer);
+                    assert_eq!(codes(&answer)[0], "S0001", "{pages}");
+                    // The place is in the program, whatever has been looked at in the library.
+                    assert!(pages.contains("--> test.slang"), "{pages}");
+                }
+            }
         }
     });
 }
