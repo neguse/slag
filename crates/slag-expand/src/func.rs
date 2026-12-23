@@ -1,0 +1,582 @@
+//! Copies the generic body of a function for one set of arguments.
+
+use crate::{Expansion, Instance};
+use slag_base::{List, Shared, Span, Stop, text};
+use slag_ir::*;
+use slag_lower::GenericFunc;
+use slag_sema::{Kind, Made, Res, World};
+
+type Copying<'a> = Copier<'a, Generic, Mono>;
+
+/// Replaces terms by what they are for the arguments of one instance.
+pub(crate) struct Replace<'a> {
+    pub x: &'a mut Expansion,
+    pub w: &'a mut World,
+    pub args: ListId,
+    /// Copying cannot stop in the middle, so the reason to stop waits here until the end.
+    pub stop: Option<Stop>,
+    /// Where the function that called this one stands. Library code has no place of its own that a user could look at.
+    pub outside: Option<Span>,
+}
+
+impl Replace<'_> {
+    fn caught<T>(&mut self, r: Res<T>) -> Option<T> {
+        match r {
+            Ok(x) => Some(x),
+            Err(stop) => {
+                self.stop = Some(stop);
+                None
+            }
+        }
+    }
+    fn fill(&mut self, t: TermId) -> TermId {
+        let r = self.w.fill(t, self.args);
+        self.caught(r).unwrap_or(TermId::ERROR)
+    }
+    fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TypeId {
+        match v.as_value() {
+            Some(v) => c.out.ty(v),
+            None => match v.as_const() {
+                Some(k) => self.x.module.const_type(k),
+                None => self.x.void(),
+            },
+        }
+    }
+    fn type_at(&mut self, c: &Copying<'_>, v: Val) -> Type {
+        let t = self.val_type(c, v);
+        self.x.module.types.get(t)
+    }
+    /// The type behind an address.
+    fn pointee(&mut self, t: TermId) -> TypeId {
+        let t = self.fill(t);
+        let t = match self.w.terms.get(t) {
+            Term::Mode { ty, .. } => ty,
+            _ => self.w.pointee(t).unwrap_or(t),
+        };
+        let r = self.x.ty(self.w, t);
+        self.caught(r).unwrap_or(TypeId(0))
+    }
+    /// Appends an instruction that gives an address in a known kind of memory.
+    fn address(
+        &mut self,
+        c: &mut Copying<'_>,
+        id: InstId,
+        op: Op,
+        data: u32,
+        args: &[Val],
+        space: Space,
+    ) {
+        let r = c.src.insts[id].results.at(0);
+        let to = self.pointee(c.src.values[r]);
+        let ty = self.x.module.types.ptr(to, space);
+        let v = c.out.val(op, data, args, ty);
+        c.map(r, v);
+    }
+    fn instead(&mut self, c: &mut Copying<'_>, id: InstId, v: Val) {
+        if let Some(r) = c.src.insts[id].results.first() {
+            c.map(r, v);
+        }
+    }
+    fn result_type(&mut self, c: &Copying<'_>, id: InstId) -> TypeId {
+        match c.src.insts[id].results.first() {
+            Some(r) => Edit::<Generic, Mono>::ty(self, c.src.values[r]),
+            None => self.x.void(),
+        }
+    }
+    fn consts(&self, args: &[Val]) -> Option<List<ConstId>> {
+        args.iter().map(|a| a.as_const()).collect()
+    }
+    fn is_scalar(&self, t: TypeId) -> bool {
+        matches!(self.x.module.types.get(t), Type::Scalar(_))
+    }
+
+    fn call(&mut self, c: &mut Copying<'_>, id: InstId, args: List<Val>) {
+        let inst = c.src.insts[id];
+        let func = self.fill(TermId(inst.data));
+        let Term::Ref { sym, .. } = self.w.terms.get(func) else {
+            if !func.is_error() {
+                let name = self.w.show(func);
+                self.x
+                    .unsupported(self.w, text!("a call of '{name}', which is not known here"));
+            }
+            self.give_nothing(c, id);
+            return;
+        };
+        let results: List<TypeId> = inst
+            .results
+            .iter()
+            .map(|r| Edit::<Generic, Mono>::ty(self, c.src.values[r]))
+            .collect();
+        if let Some(&(op, data)) = self.w.ops.get(&sym) {
+            self.instruction(c, id, sym, (op, data), args, results);
+            return;
+        }
+        let spaces: List<Space> = args
+            .iter()
+            .filter_map(|&a| match self.type_at(c, a) {
+                Type::Ptr { space, .. } => Some(space),
+                _ => None,
+            })
+            .collect();
+        let r = self.x.instance(self.w, Instance { func, spaces });
+        let Some(f) = self.caught(r) else {
+            self.give_nothing(c, id);
+            return;
+        };
+        let mut results = results;
+        // Which memory a returned address points into is only known from the body.
+        if let Some(r) = inst.results.first()
+            && matches!(self.w.terms.get(c.src.values[r]), Term::Mode { .. })
+        {
+            let r = self.x.returned(self.w, f);
+            if let Some(t) = self.caught(r) {
+                results[0] = t;
+            }
+        }
+        let new = c.out.emit(Op::Call, f.0, &args, &results);
+        for (o, n) in inst.results.iter().zip(c.out.results(new).iter()) {
+            c.map(o, Val::value(n));
+        }
+    }
+    /// A call that turns out to be a single instruction only now, because the type that has the function was a parameter.
+    fn instruction(
+        &mut self,
+        c: &mut Copying<'_>,
+        id: InstId,
+        sym: Sym,
+        (op, data): (Op, u32),
+        args: List<Val>,
+        results: List<TypeId>,
+    ) {
+        let r = slag_lower::passes(self.w, sym, args.len());
+        let Some(passes) = self.caught(r) else {
+            return;
+        };
+        let mut results = results;
+        let own = results.len();
+        let mut plain = List::new();
+        let mut outs: List<Val> = List::new();
+        for (&a, p) in args.iter().zip(passes) {
+            if p == Pass::Out {
+                // The instruction gives this value as a further result.
+                if let Type::Ptr { to, .. } = self.type_at(c, a) {
+                    results.push(to);
+                    outs.push(a);
+                }
+            } else {
+                plain.push(a);
+            }
+        }
+        let new = c.out.emit(op, data, &plain, &results);
+        for (o, n) in c.src.insts[id]
+            .results
+            .iter()
+            .zip(c.out.results(new).iter())
+        {
+            c.map(o, Val::value(n));
+        }
+        for (i, a) in outs.into_iter().enumerate() {
+            let v = c.out.result(new, own + i);
+            c.out.emit(Op::Store, 0, &[a, v], &[]);
+        }
+    }
+    /// Gives an undefined value for each result of an instruction that could not be copied.
+    fn give_nothing(&mut self, c: &mut Copying<'_>, id: InstId) {
+        for r in c.src.insts[id].results.iter() {
+            let t = Edit::<Generic, Mono>::ty(self, c.src.values[r]);
+            let v = self.x.module.consts.add(Const::Undef(t));
+            c.map(r, Val::constant(v));
+        }
+    }
+    /// Copies an instruction whose operands or results need another type.
+    fn emit(&mut self, c: &mut Copying<'_>, id: InstId, args: &[Val], ty: TypeId) {
+        let i = c.src.insts[id];
+        let v = c.out.val(i.op, i.data, args, ty);
+        if let Some(d) = c.out.def(v) {
+            c.out.set_flags(d, i.flags);
+        }
+        self.instead(c, id, v);
+    }
+}
+
+impl Edit<Generic, Mono> for Replace<'_> {
+    fn ty(&mut self, t: TermId) -> TypeId {
+        let t = self.fill(t);
+        let r = self.x.ty(self.w, t);
+        self.caught(r).unwrap_or(TypeId(0))
+    }
+    fn constant(&mut self, t: TermId) -> Val {
+        let t = self.fill(t);
+        let r = self.x.constant(self.w, t);
+        match self.caught(r) {
+            Some(Some(c)) => Val::constant(c),
+            Some(None) => {
+                let name = self.w.show(t);
+                self.x
+                    .unsupported(self.w, text!("the value '{name}', which is not known here"));
+                let v = self.x.void();
+                Val::constant(self.x.module.consts.add(Const::Undef(v)))
+            }
+            None => Val::constant(ConstId(0)),
+        }
+    }
+    fn callee(&mut self, _: TermId) -> FuncId {
+        unreachable!("calls are handled as a whole")
+    }
+    fn inst(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let src = c.src;
+        let i = src.insts[id];
+        self.w.meter.work(1);
+        self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
+        match i.op {
+            Op::Var => {
+                let to = self.pointee(src.values[i.results.at(0)]);
+                let ty = self.x.module.types.ptr(to, Space::Local);
+                let v = c.out.val(Op::Var, i.data, &[], ty);
+                c.map(i.results.at(0), v);
+            }
+            Op::FieldPtr | Op::ElemPtr => {
+                let args = c.vals(src.args(id), self);
+                let Type::Ptr { to, space } = self.type_at(c, args[0]) else {
+                    self.give_nothing(c, id);
+                    return true;
+                };
+                // A vector of one component has become its component.
+                if i.op == Op::ElemPtr && self.is_scalar(to) {
+                    self.instead(c, id, args[0]);
+                    return true;
+                }
+                self.address(c, id, i.op, i.data, &args, space);
+            }
+            Op::ConstPtr | Op::BufPtr | Op::BytePtr => {
+                let args = c.vals(src.args(id), self);
+                let space = match i.op {
+                    Op::ConstPtr => Space::Uniform,
+                    _ => Space::Storage,
+                };
+                self.address(c, id, i.op, i.data, &args, space);
+            }
+            Op::PtrCast => {
+                let args = c.vals(src.args(id), self);
+                let ty = self.result_type(c, id);
+                if self.val_type(c, args[0]) == ty {
+                    self.instead(c, id, args[0]);
+                    return true;
+                }
+                if !matches!(
+                    self.type_at(c, args[0]),
+                    Type::Ptr {
+                        space: Space::Device,
+                        ..
+                    }
+                ) {
+                    self.x.unsupported(
+                        self.w,
+                        "the address of something that is not behind a pointer",
+                    );
+                    self.give_nothing(c, id);
+                    return true;
+                }
+                self.emit(c, id, &args, ty);
+            }
+            Op::Call => {
+                let args = c.vals(src.args(id), self);
+                self.call(c, id, args);
+            }
+            Op::Cast => {
+                let args = c.vals(src.args(id), self);
+                let to = self.result_type(c, id);
+                if self.val_type(c, args[0]) == to {
+                    self.instead(c, id, args[0]);
+                    return true;
+                }
+                self.emit(c, id, &args, to);
+            }
+            Op::Make | Op::Splat => {
+                let args = c.vals(src.args(id), self);
+                let ty = self.result_type(c, id);
+                if self.is_scalar(ty) {
+                    self.instead(c, id, args[0]);
+                    return true;
+                }
+                // Tables of constants must not be built again at every use.
+                if let Some(parts) = self.consts(&args)
+                    && let Some(v) = self.x.make_constant(i.op, ty, parts)
+                {
+                    self.instead(c, id, Val::constant(v));
+                    return true;
+                }
+                self.emit(c, id, &args, ty);
+            }
+            Op::Elem | Op::WithElem | Op::WithSwizzle | Op::Swizzle | Op::StoreSwizzle => {
+                let args = c.vals(src.args(id), self);
+                let mut from = self.val_type(c, args[0]);
+                if let (Op::StoreSwizzle, Type::Ptr { to, .. }) =
+                    (i.op, self.x.module.types.get(from))
+                {
+                    from = to;
+                }
+                if !self.is_scalar(from) {
+                    return false;
+                }
+                match i.op {
+                    Op::Elem => self.instead(c, id, args[0]),
+                    Op::WithElem => self.instead(c, id, args[2]),
+                    Op::WithSwizzle => self.instead(c, id, args[1]),
+                    Op::StoreSwizzle => _ = c.out.emit(Op::Store, 0, &args, &[]),
+                    _ => {
+                        let ty = self.result_type(c, id);
+                        if self.is_scalar(ty) {
+                            self.instead(c, id, args[0]);
+                        } else {
+                            let v = c.out.val(Op::Splat, 0, &args, ty);
+                            self.instead(c, id, v);
+                        }
+                    }
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+impl Expansion {
+    /// A constant from constant parts, if the result is one.
+    fn make_constant(&mut self, op: Op, ty: TypeId, parts: List<ConstId>) -> Option<ConstId> {
+        let wanted = match self.module.types.get(ty) {
+            Type::Vector(_, n) => n as usize,
+            Type::Matrix { rows, .. } => rows as usize,
+            Type::Array { len, .. } => len as usize,
+            Type::Struct(_) => parts.len(),
+            _ => return None,
+        };
+        let parts = match op {
+            Op::Splat => {
+                let part = match self.module.types.get(ty) {
+                    Type::Matrix { scalar, cols, .. } => {
+                        let row = self.module.types.vector(scalar, cols as u32);
+                        let items = (0..cols).map(|_| parts[0]).collect();
+                        self.composite(row, items)
+                    }
+                    _ => parts[0],
+                };
+                (0..wanted).map(|_| part).collect()
+            }
+            _ => {
+                // Vectors inside a vector are taken apart.
+                let mut out = List::new();
+                for p in parts {
+                    match (self.module.types.get(ty), self.module.consts.get(p)) {
+                        (Type::Vector(..), Const::Composite(_, items)) => {
+                            out.extend_from_slice(items)
+                        }
+                        (Type::Vector(s, _), &Const::Zero(t)) => {
+                            let n = self.module.types.get(t).width()?;
+                            let zero = self.module.consts.add(Const::Scalar(s, 0));
+                            out.extend((0..n).map(|_| zero));
+                        }
+                        (Type::Vector(..), Const::Scalar(..)) | (_, _) => out.push(p),
+                    }
+                }
+                out
+            }
+        };
+        (parts.len() == wanted).then(|| self.composite(ty, parts))
+    }
+    /// The generic form of a function. Each function is lowered once.
+    fn lowered(&mut self, w: &mut World, s: Sym) -> Res<Option<Shared<GenericFunc>>> {
+        if let Some(f) = self.generic.get(&s) {
+            return Ok(f.clone());
+        }
+        let f = slag_lower::lower_function(w, s)?.map(Shared::new);
+        self.generic.insert(s, f.clone());
+        Ok(f)
+    }
+    /// The number of a function for these arguments. Its body is copied later.
+    pub(crate) fn instance(&mut self, w: &mut World, i: Instance) -> Res<FuncId> {
+        // How a constraint was proven makes no other function, but the proofs are needed to copy it.
+        let key = Instance {
+            func: w.without_proofs(i.func),
+            spaces: i.spaces.clone(),
+        };
+        if let Some(&f) = self.instances.get(&key) {
+            return Ok(f);
+        }
+        let sym = slag_lower::callee_of(w, i.func);
+        let void = self.void();
+        let id = self.module.funcs.push(Func {
+            name: self.plain_name(w, sym),
+            params: List::new(),
+            result: void,
+            result_io: None,
+            body: Builder::new(&[]).finish(),
+            inline: Inline::Free,
+            span: w.syms[sym].span,
+        });
+        self.instances.insert(key, id);
+        self.waiting.push((id, i));
+        Ok(id)
+    }
+    /// The type of the address that a function returns, which its body decides.
+    fn returned(&mut self, w: &mut World, f: FuncId) -> Res<TypeId> {
+        self.complete(w, f)?;
+        Ok(self.module.funcs[f].result)
+    }
+    /// Copies the body of a function now, if it is still waiting.
+    fn complete(&mut self, w: &mut World, f: FuncId) -> Res<()> {
+        let Some(at) = self.waiting.iter().position(|(id, _)| *id == f) else {
+            return Ok(());
+        };
+        let i = self.waiting[at].1.clone();
+        let func = self.copy(w, &i, &[])?;
+        if let Some(func) = func {
+            let old = &self.module.funcs[f];
+            self.module.funcs[f] = Func {
+                name: old.name,
+                span: old.span,
+                ..func
+            };
+        }
+        if let Some(at) = self.waiting.iter().position(|(id, _)| *id == f) {
+            self.waiting.remove(at);
+        }
+        Ok(())
+    }
+    /// Copies the function that has been waiting for the longest time. Gives `false` when none is left.
+    pub(crate) fn next_function(&mut self, w: &mut World) -> Res<bool> {
+        let Some(&(f, _)) = self.waiting.first() else {
+            return Ok(false);
+        };
+        self.complete(w, f)?;
+        w.meter.cut()?;
+        Ok(true)
+    }
+    /// Copies a function. The parameters for which `uniforms` names a variable are no parameters of the copy.
+    pub(crate) fn copy(
+        &mut self,
+        w: &mut World,
+        i: &Instance,
+        uniforms: &[Option<GlobalId>],
+    ) -> Res<Option<Func<Mono>>> {
+        let (sym, args) = match w.terms.get(i.func) {
+            Term::Ref { sym, args } => (sym, args),
+            _ => return Ok(None),
+        };
+        let Some(generic) = self.lowered(w, sym)? else {
+            // A function without a body has no meaning here. Errors in a body have been reported.
+            if w.kind(sym) != Kind::Global && w.decl(sym).body.is_none() && !w.is_made(sym) {
+                let name = w.show(i.func);
+                self.unsupported(w, text!("the function '{name}', which has no body"));
+            }
+            return Ok(None);
+        };
+        let mut r = Replace {
+            x: self,
+            w,
+            args,
+            stop: None,
+            outside: None,
+        };
+        let mut spaces = i.spaces.iter().copied();
+        let mut types = List::new();
+        let mut params = List::new();
+        for (n, p) in generic.params.iter().enumerate() {
+            if uniforms.get(n).is_some_and(|g| g.is_some()) {
+                continue;
+            }
+            let mut ty = Edit::<Generic, Mono>::ty(&mut r, p.ty);
+            let is_address = p.pass != Pass::In;
+            let is_pointer = matches!(r.x.module.types.get(ty), Type::Ptr { .. });
+            if is_address || is_pointer {
+                let space = spaces.next().unwrap_or(Space::Local);
+                if is_address {
+                    ty = r.x.module.types.ptr(ty, space);
+                }
+            }
+            types.push(ty);
+            params.push(Param {
+                name: p.name,
+                mode: match p.pass {
+                    Pass::In => Mode::In,
+                    Pass::Out => Mode::Out,
+                    Pass::InOut => Mode::InOut,
+                    Pass::Ref | Pass::ConstRef => Mode::Ref,
+                },
+                io: None,
+                note: None,
+            });
+        }
+        let result = Edit::<Generic, Mono>::ty(&mut r, generic.result);
+        let mut c = Copier::new(&generic.body, Builder::new(&types));
+        let own = generic.body.params().iter().enumerate();
+        let own = own.filter(|(n, _)| uniforms.get(*n).is_none_or(|g| g.is_none()));
+        for (n, (_, v)) in own.enumerate() {
+            let new = c.out.param(n);
+            c.map(v, new);
+        }
+        crate::entry::load_uniforms(&mut r, &mut c, uniforms);
+        c.region_insts(generic.body.root, &mut r);
+        if let Some(stop) = r.stop {
+            return Err(stop);
+        }
+        let body = c.out.finish();
+        let result = match w.terms.get(generic.result) {
+            Term::Mode { .. } => self.address_returned(&body).unwrap_or(result),
+            _ => result,
+        };
+        let inline = self.inline_of(w, sym);
+        Ok(Some(Func {
+            name: slag_base::Name::NONE,
+            params,
+            result,
+            result_io: None,
+            body,
+            inline,
+            span: generic.span,
+        }))
+    }
+    fn address_returned(&mut self, body: &Body<Mono>) -> Option<TypeId> {
+        let v = body.insts.iter().find_map(|(id, i)| match i.op {
+            Op::Return => body.args(id).first().copied(),
+            _ => None,
+        })?;
+        Some(self.module.val_type(body, v))
+    }
+    fn inline_of(&self, w: &World, s: Sym) -> Inline {
+        let ast = w.ast_of(s);
+        let d = w.syms[s].decl;
+        if ast.attr(d, w.attrs.force_inline).is_some() {
+            Inline::Always
+        } else if ast.attr(d, w.attrs.noinline).is_some() {
+            Inline::Never
+        } else {
+            Inline::Free
+        }
+    }
+
+    /// The function that computes the initial value of a variable.
+    pub(crate) fn init_function(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<FuncId> {
+        let f = w.value_function(Made::Init(s))?;
+        let func = w.terms.add(Term::Ref { sym: f, args });
+        self.instance(
+            w,
+            Instance {
+                func,
+                spaces: List::new(),
+            },
+        )
+    }
+    /// The value that a function without parameters returns, if it is a constant.
+    pub(crate) fn constant_result(&mut self, w: &mut World, f: FuncId) -> Res<Option<ConstId>> {
+        self.complete(w, f)?;
+        let body = &self.module.funcs[f].body;
+        let [only] = body.insts_of(body.root) else {
+            return Ok(None);
+        };
+        Ok(match body.insts[*only].op {
+            Op::Return => body.args(*only).first().and_then(|v| v.as_const()),
+            _ => None,
+        })
+    }
+}

@@ -1,0 +1,583 @@
+//! Entry points, and the variables outside of functions.
+
+use crate::func::Replace;
+use crate::{Entry, Expansion, Instance};
+use slag_base::{Diag, List, Name, Span, text};
+use slag_ir::*;
+use slag_sema::{Fx, Kind, ModuleId, Res, World, flag};
+use slag_syntax::{Ast, DeclId, Expr, ModKind, Modifier, Word};
+
+/// What the words after the colon and before the type say about a value that is exchanged between stages.
+fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
+    let mut io = Io::default();
+    let mut found = false;
+    for m in ast.mods(d) {
+        match m.kind {
+            ModKind::Semantic => {
+                io.semantic = m.name;
+                io.index = m.data;
+                io.system = System::from_name(w.name(m.name));
+                found = true;
+            }
+            ModKind::Word(word) => {
+                let i = &mut io.interp;
+                let flag = match word {
+                    Word::NoInterpolation | Word::Flat => &mut i.flat,
+                    Word::NoPerspective => &mut i.no_perspective,
+                    Word::Centroid => &mut i.centroid,
+                    Word::Sample => &mut i.sample,
+                    _ => continue,
+                };
+                *flag = true;
+                found = true;
+            }
+            _ => {}
+        }
+    }
+    found.then_some(io)
+}
+
+pub(crate) fn io_of(w: &World, s: Sym) -> Option<Io> {
+    io_of_decl(w, &w.ast_of(s), w.syms[s].decl)
+}
+
+/// The integers among the arguments of an attribute.
+fn numbers(ast: &Ast, m: &Modifier) -> List<u32> {
+    ast.args(m.args)
+        .iter()
+        .filter_map(|&e| match ast.exprs[e] {
+            Expr::Int(n, ..) => Some(n as u32),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The places that the source chooses for a parameter or member.
+fn places_of(w: &mut World, ast: &Ast, d: DeclId) -> List<Place> {
+    let mut out = List::new();
+    // `layout(binding = 1, set = 2)` says one thing in two entries.
+    let mut binding: Option<(u32, u32, Span)> = None;
+    for m in ast.mods(d) {
+        let at = match m.kind {
+            ModKind::Register => {
+                let word = text!("{}{}", w.name(m.name), m.data);
+                let space = match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
+                    Some(Expr::Name(n)) => n,
+                    _ => Name::NONE,
+                };
+                At::Register {
+                    word: w.names.add(&word),
+                    space,
+                }
+            }
+            ModKind::PackOffset => At::Offset(m.data * 4),
+            ModKind::Layout => {
+                let n = numbers(ast, m).first().copied().unwrap_or(0);
+                match w.name(m.name) {
+                    "binding" => {
+                        let b = binding.get_or_insert((n, 0, m.span));
+                        b.0 = n;
+                        continue;
+                    }
+                    "set" => {
+                        let b = binding.get_or_insert((0, n, m.span));
+                        b.1 = n;
+                        continue;
+                    }
+                    "location" => At::Location(n),
+                    "index" => At::Index(n),
+                    "input_attachment_index" => At::InputAttachment(n),
+                    "push_constant" => At::PushConstant,
+                    "shaderRecordEXT" => At::ShaderRecord,
+                    _ => continue,
+                }
+            }
+            ModKind::Attribute => {
+                let n = numbers(ast, m);
+                let first = n.first().copied().unwrap_or(0);
+                match w.name(m.name) {
+                    "vk::binding" | "vk_binding" => At::Binding {
+                        index: first,
+                        set: n.get(1).copied().unwrap_or(0),
+                    },
+                    "vk::location" | "vk_location" => At::Location(first),
+                    "vk::index" | "vk_index" => At::Index(first),
+                    "vk::input_attachment_index" => At::InputAttachment(first),
+                    "vk::push_constant" | "push_constant" => At::PushConstant,
+                    "vk::shader_record" | "shader_record" => At::ShaderRecord,
+                    _ => continue,
+                }
+            }
+            _ => continue,
+        };
+        out.push(Place { at, span: m.span });
+    }
+    if let Some((index, set, span)) = binding {
+        out.push(Place {
+            at: At::Binding { index, set },
+            span,
+        });
+    }
+    out
+}
+
+impl Expansion {
+    /// What a type was before expansion, looking through arrays and buffers.
+    fn origin_of(&mut self, w: &mut World, t: TermId) -> Origin {
+        let mut t = t;
+        loop {
+            if let Some((elem, _)) = w.as_array(t) {
+                t = elem;
+                continue;
+            }
+            if let Some((_, n)) = w.as_vector(t) {
+                return if w.terms.as_int(n) == Some(1) {
+                    Origin::Vector1
+                } else {
+                    Origin::Same
+                };
+            }
+            if w.is_enum(t).is_some() {
+                let name = w.show(t);
+                return Origin::Enum(w.names.add(&name));
+            }
+            let Term::Ref { sym, args } = w.terms.get(t) else {
+                return Origin::Same;
+            };
+            let magic = w.magic.get(&sym).map_or("", |&m| w.name(m));
+            match magic.split(' ').next().unwrap_or("") {
+                "tbuffer" => return Origin::TextureBuffer,
+                "ptr" | "cbuffer" | "block" | "structured" => match w.terms.list(args).first() {
+                    Some(&inner) => t = inner,
+                    None => return Origin::Same,
+                },
+                _ => return Origin::Same,
+            }
+        }
+    }
+    /// Collects what the source says about a declaration and the code does not need.
+    pub(crate) fn note_of(&mut self, w: &mut World, s: Sym, ty: TermId) -> Res<Option<NoteId>> {
+        let ast = w.ast_of(s);
+        let d = w.syms[s].decl;
+        let note = self.note_of_decl(w, &ast, d, ty);
+        Ok(note)
+    }
+    fn note_of_decl(&mut self, w: &mut World, ast: &Ast, d: DeclId, ty: TermId) -> Option<NoteId> {
+        let ty = w.norm(ty).unwrap_or(ty);
+        let note = Note {
+            origin: self.origin_of(w, ty),
+            places: places_of(w, ast, d),
+            shared: ast.has(d, Word::Shared),
+            span: ast.decls[d].name_span,
+            ..Note::default()
+        };
+        let is_empty = note.origin == Origin::Same && note.places.is_empty() && !note.shared;
+        (!is_empty).then(|| self.note(note))
+    }
+
+    // Variables outside of functions.
+
+    /// The modules of the program in the order in which their parameters are numbered: the main one, then level by level what they import.
+    pub(crate) fn modules(&self, w: &World) -> List<ModuleId> {
+        let mut out = self.program.modules.clone();
+        let mut i = 0;
+        while i < out.len() {
+            for &m in &w.modules[out[i]].imports {
+                if !out.contains(&m) {
+                    out.push(m);
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+    /// Enters all parameters of the program, also those that no entry point uses, because they take numbers too.
+    pub(crate) fn parameters(&mut self, w: &mut World) -> Res<()> {
+        for m in self.modules(w) {
+            let mut scopes = List::from([w.modules[m].root]);
+            let mut i = 0;
+            while i < scopes.len() {
+                for s in List::from(w.children_of(scopes[i])) {
+                    match w.kind(s) {
+                        // What a namespace contains comes after everything beside it.
+                        Kind::Namespace => scopes.push(s),
+                        Kind::Global | Kind::Block if is_parameter(w, s) => {
+                            let t = w.terms.add(Term::Ref {
+                                sym: s,
+                                args: ListId::EMPTY,
+                            });
+                            self.global(w, t)?;
+                        }
+                        _ => {}
+                    }
+                }
+                i += 1;
+            }
+        }
+        Ok(())
+    }
+    /// The variable for a term that names one.
+    pub(crate) fn global(&mut self, w: &mut World, t: TermId) -> Res<GlobalId> {
+        let key = w.without_proofs(t);
+        if let Some(&g) = self.globals.get(&key) {
+            return Ok(g);
+        }
+        let Term::Ref { sym, args } = w.terms.get(t) else {
+            unreachable!("only a declaration can be a variable")
+        };
+        let data = w.syms[sym];
+        let at = core::mem::replace(&mut self.at, data.span);
+        let (ty, inner) = if data.kind == Kind::Block {
+            (w.constant_buffer(t)?, t)
+        } else {
+            let ty = w.type_of(sym)?;
+            let ty = w.fill(ty, args)?;
+            (ty, ty)
+        };
+        let id = self.ty(w, ty)?;
+        let note = self.note_of(w, sym, inner)?;
+        let ast = w.ast_of(sym);
+        let (kind, space) = if w.has(sym, flag::SHARED) {
+            (GlobalKind::Shared, Space::Shared)
+        } else if is_parameter(w, sym) {
+            (GlobalKind::Param, self.param_space(id))
+        } else {
+            (GlobalKind::Static, Space::Private)
+        };
+        let global = Global {
+            name: data.name,
+            ty: id,
+            kind,
+            space,
+            init: None,
+            bindings: List::new(),
+            io: io_of_decl(w, &ast, data.decl),
+            entry: None,
+            note,
+            span: data.span,
+        };
+        let g = self.module.globals.push(global);
+        self.globals.insert(key, g);
+        if kind == GlobalKind::Static && ast.decls[data.decl].init.is_some() {
+            self.starts.push(crate::Start {
+                global: g,
+                sym,
+                args,
+                func: None,
+            });
+        }
+        self.at = at;
+        Ok(g)
+    }
+    fn param_space(&self, ty: TypeId) -> Space {
+        // The place of a resource is where the host binds it. Plain numbers go into a buffer that layout makes.
+        if self.module.structs.is_empty() || !self.may_have_resource(ty) {
+            match self.module.types.get(ty) {
+                t if t.is_resource() => Space::Handle,
+                _ => Space::Uniform,
+            }
+        } else {
+            Space::Handle
+        }
+    }
+    fn may_have_resource(&self, ty: TypeId) -> bool {
+        self.module.has_resource(ty)
+    }
+    /// Decides how each `static` variable gets its initial value.
+    ///
+    /// The values that are not constant are computed when an entry point starts.
+    pub(crate) fn next_start(&mut self, w: &mut World) -> Res<bool> {
+        let Some(at) = self.starts.iter().position(|s| s.func.is_none()) else {
+            return Ok(false);
+        };
+        let s = self.starts[at];
+        let f = self.init_function(w, s.sym, s.args)?;
+        if let Some(c) = self.constant_result(w, f)? {
+            let g = &mut self.module.globals[s.global];
+            g.init = Some(c);
+            if w.is_constant(s.sym) {
+                g.kind = GlobalKind::Const;
+            }
+            self.starts.remove(at);
+        } else {
+            self.starts[at].func = Some(f);
+        }
+        Ok(true)
+    }
+
+    // Entry points.
+
+    /// Whether a parameter of this type is always bound by the host.
+    fn is_bound(&self, ty: TypeId) -> bool {
+        match self.module.types.get(ty) {
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => self.is_bound(elem),
+            Type::Ptr { .. } => true,
+            t => t.is_resource(),
+        }
+    }
+    /// Whether every part of a struct says what it exchanges.
+    fn has_semantics(&self, ty: TypeId) -> bool {
+        match self.module.types.get(ty) {
+            Type::Struct(s) => {
+                let fields = &self.module.structs[s].fields;
+                !fields.is_empty()
+                    && fields.iter().all(|f| {
+                        f.io.is_some_and(|io| !io.semantic.is_none()) || self.has_semantics(f.ty)
+                    })
+            }
+            _ => false,
+        }
+    }
+    /// Copies the function of an entry point and turns its `uniform` parameters into variables.
+    pub(crate) fn entry(&mut self, w: &mut World, e: Entry) -> Res<()> {
+        let id = EntryId(self.module.entries.len() as u32);
+        let func = w.terms.add(Term::Ref {
+            sym: e.func,
+            args: ListId::EMPTY,
+        });
+        let sig = w.sig(e.func)?;
+        let sig = w.sig_table[sig].clone();
+        let ast = w.ast_of(e.func);
+        let decl = w.syms[e.func].decl;
+        let threads = self.threads(w, e)?;
+        let mut types = List::new();
+        for p in &sig.params {
+            self.at = p.span;
+            types.push(self.ty(w, p.ty)?);
+        }
+        // Whether a struct carries semantics can only be seen when its fields are known.
+        self.finish_structs(w)?;
+        let has_varyings = !matches!(
+            e.stage,
+            Stage::Compute | Stage::RayGeneration | Stage::Amplification
+        );
+
+        let mut uniforms: List<Option<GlobalId>> = List::new();
+        let mut ios = List::new();
+        let mut params = List::new();
+        for (p, &ty) in sig.params.iter().zip(&types) {
+            let (io, asked, note) = match p.decl {
+                Some(d) => (
+                    io_of_decl(w, &ast, d),
+                    ast.has(d, Word::Uniform),
+                    self.note_of_decl(w, &ast, d, p.ty),
+                ),
+                None => (None, false, None),
+            };
+            let named = io.is_some_and(|io| !io.semantic.is_none());
+            let mut is_uniform = asked || self.is_bound(ty);
+            if !is_uniform && !has_varyings && !named && !self.has_semantics(ty) {
+                let name = text!("{}", w.name(p.name));
+                w.diags.push(
+                    Diag::warning(
+                        38040,
+                        p.span,
+                        text!("'{name}' has no semantic, so it is treated as 'uniform'"),
+                    )
+                    .help("write 'uniform' if the host provides the value"),
+                );
+                is_uniform = true;
+            }
+            if !is_uniform {
+                params.push(EntryParam::Varying(ios.len() as u32));
+                ios.push((io, note));
+                uniforms.push(None);
+                continue;
+            }
+            let g = self.module.globals.push(Global {
+                name: p.name,
+                ty,
+                kind: GlobalKind::Param,
+                space: self.param_space(ty),
+                init: None,
+                bindings: List::new(),
+                io: None,
+                entry: Some(id),
+                note,
+                span: p.span,
+            });
+            params.push(EntryParam::Uniform(g));
+            uniforms.push(Some(g));
+        }
+
+        let instance = Instance {
+            func,
+            spaces: List::new(),
+        };
+        let Some(mut f) = self.copy(w, &instance, &uniforms)? else {
+            return Ok(());
+        };
+        for (p, (io, note)) in f.params.iter_mut().zip(ios) {
+            p.io = io;
+            p.note = note;
+        }
+        f.name = w.syms[e.func].name;
+        f.result_io = io_of_decl(w, &ast, decl);
+        let note = self.note_of_decl(w, &ast, decl, sig.result);
+        let func = self.module.funcs.push(f);
+        self.module.entries.push(EntryPoint {
+            func,
+            stage: e.stage,
+            name: e.name,
+            threads,
+            early_depth: ast.attr(decl, w.attrs.early_depth).is_some(),
+            params,
+            note,
+        });
+        Ok(())
+    }
+    fn threads(&mut self, w: &mut World, e: Entry) -> Res<[u32; 3]> {
+        let ast = w.ast_of(e.func);
+        let mut out = [1; 3];
+        let Some(m) = ast.attr(w.syms[e.func].decl, w.attrs.numthreads) else {
+            return Ok(out);
+        };
+        for (o, &a) in out.iter_mut().zip(ast.args(m.args)) {
+            let int = TermId::scalar(Scalar::I32);
+            let v = Fx::for_decl(w, e.func)?.constant(a, int)?;
+            match w.terms.as_int(v) {
+                Some(n) if n > 0 => *o = n as u32,
+                Some(n) => w.diags.push(Diag::error(
+                    31102,
+                    ast.expr_spans[a],
+                    text!("a thread group cannot have {n} threads in one direction"),
+                )),
+                None => {}
+            }
+        }
+        Ok(out)
+    }
+
+    /// Lets each entry point compute the initial values that are not constant, before anything else runs.
+    pub(crate) fn compute_starts(&mut self) {
+        if self.starts.is_empty() {
+            return;
+        }
+        for e in self.module.entries.ids() {
+            let f = self.module.entries[e].func;
+            let used = self.reached_globals(f);
+            let mut calls: List<(GlobalId, FuncId)> = List::new();
+            let mut done: List<GlobalId> = List::new();
+            for s in self.starts.clone() {
+                if used.contains(&s.global) {
+                    self.order_start(s.global, &mut done, &mut calls);
+                }
+            }
+            if calls.is_empty() {
+                continue;
+            }
+            let body = self.with_starts(f, &calls);
+            self.module.funcs[f].body = body;
+        }
+    }
+    /// Adds the initial value of a variable after those that it needs.
+    fn order_start(
+        &self,
+        g: GlobalId,
+        done: &mut List<GlobalId>,
+        calls: &mut List<(GlobalId, FuncId)>,
+    ) {
+        if done.contains(&g) {
+            return;
+        }
+        done.push(g);
+        let Some(f) = self
+            .starts
+            .iter()
+            .find(|s| s.global == g)
+            .and_then(|s| s.func)
+        else {
+            return;
+        };
+        for &needed in self.reached_globals(f).iter() {
+            self.order_start(needed, done, calls);
+        }
+        calls.push((g, f));
+    }
+    /// The variables that a function or something that it calls uses.
+    fn reached_globals(&self, f: FuncId) -> slag_base::Set<GlobalId> {
+        let mut out = slag_base::Set::new();
+        let mut funcs = slag_base::Set::new();
+        funcs.insert(f);
+        let mut i = 0;
+        while i < funcs.len() {
+            let body = &self.module.funcs[*funcs.at(i)].body;
+            for &id in body.order.as_slice() {
+                if body.insts[id].op == Op::Call {
+                    funcs.insert(FuncId(body.insts[id].data));
+                }
+                for c in body.args(id).iter().filter_map(|v| v.as_const()) {
+                    self.globals_in(c, &mut out);
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+    fn globals_in(&self, c: ConstId, out: &mut slag_base::Set<GlobalId>) {
+        match self.module.consts.get(c) {
+            Const::Global(g) => _ = out.insert(*g),
+            Const::Composite(_, items) => items.iter().for_each(|&i| self.globals_in(i, out)),
+            _ => {}
+        }
+    }
+    fn with_starts(&mut self, f: FuncId, calls: &[(GlobalId, FuncId)]) -> Body<Mono> {
+        let old = self.module.funcs[f].body.clone();
+        let types: List<TypeId> = old.params().iter().map(|v| old.values[v]).collect();
+        let mut b = Builder::new(&types);
+        for &(g, init) in calls {
+            let ty = self.module.globals[g].ty;
+            let v = b.val(Op::Call, init.0, &[], ty);
+            let at = self.module.global_addr(g);
+            b.emit(Op::Store, 0, &[at, v], &[]);
+        }
+        let mut c = Copier::new(&old, b);
+        for (i, v) in old.params().iter().enumerate() {
+            let new = c.out.param(i);
+            c.map(v, new);
+        }
+        c.region_insts(old.root, &mut Same);
+        c.out.finish()
+    }
+}
+
+/// Copies without a change.
+struct Same;
+impl Edit<Mono, Mono> for Same {
+    fn ty(&mut self, t: TypeId) -> TypeId {
+        t
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
+        false
+    }
+}
+
+/// Whether the host provides a variable.
+fn is_parameter(w: &World, s: Sym) -> bool {
+    w.kind(s) == Kind::Block
+        || w.kind(s) == Kind::Global
+            && !w.has(s, flag::STATIC | flag::SHARED)
+            && w.owner(s).is_none()
+}
+
+/// Loads the values of parameters that have become variables, before the first instruction of the function.
+pub(crate) fn load_uniforms(
+    r: &mut Replace<'_>,
+    c: &mut Copier<'_, Generic, Mono>,
+    uniforms: &[Option<GlobalId>],
+) {
+    for (v, g) in c.src.params().iter().zip(uniforms) {
+        if let &Some(g) = g {
+            let at = r.x.module.global_addr(g);
+            let ty = r.x.module.globals[g].ty;
+            let x = c.out.val(Op::Load, 0, &[at], ty);
+            c.map(v, x);
+        }
+    }
+}

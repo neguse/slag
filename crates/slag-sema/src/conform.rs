@@ -499,6 +499,34 @@ impl World {
             _ => false,
         }
     }
+    /// The type with the same proof in all places where a proof stands, so that equal types become the same term.
+    pub fn without_proofs(&mut self, t: TermId) -> TermId {
+        if self.is_proof(t) {
+            return TermId::REFL;
+        }
+        let strip = |w: &mut World, l: ListId| {
+            let out: List<TermId> = List::from(w.terms.list(l))
+                .iter()
+                .map(|&x| w.without_proofs(x))
+                .collect();
+            w.terms.add_list(&out)
+        };
+        match self.terms.get(t) {
+            Term::Ref { sym, args } if args != ListId::EMPTY => {
+                let args = strip(self, args);
+                self.terms.add(Term::Ref { sym, args })
+            }
+            Term::Pack(items) => {
+                let items = strip(self, items);
+                self.terms.add(Term::Pack(items))
+            }
+            Term::Dyn(x) => {
+                let x = self.without_proofs(x);
+                self.terms.add(Term::Dyn(x))
+            }
+            _ => t,
+        }
+    }
     fn is_proof(&self, t: TermId) -> bool {
         match self.terms.get(t) {
             Term::Ref { sym, .. } => self.kind(sym) == Kind::Base,

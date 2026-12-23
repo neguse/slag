@@ -248,7 +248,7 @@ impl Fx<'_> {
             {
                 let yes = self.w.terms.bool(true);
                 let yes = self.constant_node(yes, TermId::BOOL, span);
-                let parts = self.refs(&[yes, v]);
+                let parts = self.refs(&[v, yes]);
                 return Ok(Some((self.node(NodeKind::Make(parts), to, span), 150)));
             }
         }

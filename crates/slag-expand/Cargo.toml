@@ -1,0 +1,18 @@
+[package]
+name = "slag-expand"
+description = "Follows a program from its entry points and makes a copy of each function for each set of generic arguments"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+slag-base = { path = "../slag-base" }
+slag-ir = { path = "../slag-ir" }
+slag-lower = { path = "../slag-lower" }
+slag-sema = { path = "../slag-sema" }
+slag-syntax = { path = "../slag-syntax" }
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "slag-lower"
-description = "From checked trees to generic IR, and from generic to expanded IR"
+description = "From checked trees to generic IR"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

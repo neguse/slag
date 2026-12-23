@@ -19,6 +19,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "slag-expand"
+version = "0.1.0"
+dependencies = [
+ "slag-base",
+ "slag-ir",
+ "slag-lower",
+ "slag-sema",
+ "slag-syntax",
+]
+
+[[package]]
 name = "slag-interp"
 version = "0.1.0"
 dependencies = [

@@ -332,7 +332,7 @@ pub struct World {
     pub(crate) extensions: Map<Sym, List<Sym>>,
     /// Extensions whose target has not been looked at.
     pub(crate) new_extensions: List<Sym>,
-    pub(crate) attrs: AttrNames,
+    pub attrs: AttrNames,
 }
 
 macro_rules! attr_names {
@@ -454,6 +454,10 @@ impl World {
     }
     pub fn has(&self, s: Sym, f: u32) -> bool {
         self.syms[s].flags & f != 0
+    }
+    /// Whether the checker made the function, so that it has no body in the source.
+    pub fn is_made(&self, s: Sym) -> bool {
+        self.made.contains_key(&s)
     }
     pub fn ast_of(&self, s: Sym) -> Shared<Ast> {
         self.units[self.syms[s].unit].ast.clone()

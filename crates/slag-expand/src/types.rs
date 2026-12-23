@@ -1,0 +1,376 @@
+//! Types and constants of the source language as those of the expanded program.
+//!
+//! Enums become their integers, optionals and tuples become structs, and a vector of one component becomes a scalar.
+//! What a library type is stands in its `[__magic]` attribute.
+
+use crate::Expansion;
+use slag_base::{Diag, List, Name, Text, text};
+use slag_ir::*;
+use slag_sema::{Kind, Res, World};
+
+/// A struct whose fields have not been looked up yet. Its number is known, so that types can refer to each other.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OpenStruct {
+    id: StructId,
+    term: TermId,
+}
+
+impl Expansion {
+    /// Reports something about the place that is being expanded.
+    pub(crate) fn unsupported(&mut self, w: &mut World, what: impl core::fmt::Display) {
+        w.diags.push(Diag::unsupported(self.at, what));
+    }
+    pub(crate) fn void(&mut self) -> TypeId {
+        self.module.types.add(Type::Void)
+    }
+    /// The number that a generic argument stands for.
+    fn number(&mut self, w: &mut World, t: Option<TermId>) -> i64 {
+        match t.and_then(|t| w.terms.as_int(t)) {
+            Some(n) => n,
+            None => {
+                self.unsupported(w, "a type that depends on a value which is not known here");
+                1
+            }
+        }
+    }
+    fn scalar_of(&mut self, w: &mut World, t: TermId) -> Res<Scalar> {
+        let id = self.ty(w, t)?;
+        Ok(match self.module.types.get(id) {
+            Type::Scalar(s) => s,
+            _ => {
+                let name = w.show(t);
+                self.unsupported(w, text!("a vector or matrix of '{name}'"));
+                Scalar::I32
+            }
+        })
+    }
+    /// The type for a term without parameters. Pointers to places of an unknown kind point to local variables.
+    pub(crate) fn ty(&mut self, w: &mut World, t: TermId) -> Res<TypeId> {
+        if let Some(&id) = self.types.get(&t) {
+            return Ok(id);
+        }
+        let n = w.norm(t)?;
+        let ty = match w.terms.get(n) {
+            Term::Void => Type::Void,
+            Term::Scalar(s) => Type::Scalar(s),
+            Term::String => Type::String,
+            Term::Norm { ty, .. } => {
+                let id = self.ty(w, ty)?;
+                self.module.types.get(id)
+            }
+            Term::Mode { ty, .. } => Type::Ptr {
+                to: self.ty(w, ty)?,
+                space: Space::Local,
+            },
+            Term::Ref { sym, args } => self.declared(w, n, sym, args)?,
+            Term::Error => Type::Void,
+            _ => {
+                let name = w.show(n);
+                self.unsupported(w, text!("a value of type '{name}'"));
+                Type::Void
+            }
+        };
+        let id = self.module.types.add(ty);
+        self.types.insert(t, id);
+        Ok(id)
+    }
+    fn declared(&mut self, w: &mut World, t: TermId, sym: Sym, args: ListId) -> Res<Type> {
+        let a = List::from(w.terms.list(args));
+        let arg = |i: usize| a.get(i).copied().unwrap_or(TermId::ERROR);
+        let magic = match w.magic.get(&sym) {
+            Some(&m) => Text::from(w.name(m)),
+            None => Text::new(),
+        };
+        let mut words = magic.split(' ');
+        let kind = words.next().unwrap_or("");
+        let detail = words.next().unwrap_or("");
+        let access = Access::ALL
+            .into_iter()
+            .find(|x| x.name() == detail)
+            .unwrap_or(Access::Read);
+        Ok(match kind {
+            "vector" => {
+                let scalar = self.scalar_of(w, arg(0))?;
+                match self.number(w, a.get(1).copied()) {
+                    1 => Type::Scalar(scalar),
+                    n @ 2..=4 => Type::Vector(scalar, n as u8),
+                    n => {
+                        self.unsupported(w, text!("a vector of {n} components"));
+                        Type::Scalar(scalar)
+                    }
+                }
+            }
+            "matrix" => {
+                let scalar = self.scalar_of(w, arg(0))?;
+                let rows = self.number(w, a.get(1).copied());
+                let cols = self.number(w, a.get(2).copied());
+                if !(1..=4).contains(&rows) || !(1..=4).contains(&cols) {
+                    self.unsupported(w, text!("a matrix of {rows} rows and {cols} columns"));
+                    return Ok(Type::Scalar(scalar));
+                }
+                Type::Matrix {
+                    scalar,
+                    rows: rows as u8,
+                    cols: cols as u8,
+                    major: match self.number(w, a.get(3).copied()) {
+                        1 => Major::Row,
+                        2 => Major::Column,
+                        _ => self.major,
+                    },
+                }
+            }
+            "array" => {
+                let elem = self.ty(w, arg(0))?;
+                if arg(1) == TermId::UNSIZED {
+                    return Ok(Type::RuntimeArray { elem, stride: 0 });
+                }
+                let len = self.number(w, a.get(1).copied());
+                Type::Array {
+                    elem,
+                    len: u32::try_from(len).unwrap_or(0),
+                    stride: 0,
+                }
+            }
+            "ptr" => Type::Ptr {
+                to: self.ty(w, arg(0))?,
+                space: Space::Device,
+            },
+            "cbuffer" | "tbuffer" => Type::ConstantBuffer {
+                elem: self.ty(w, arg(0))?,
+                rules: self.rules(w, arg(1)),
+            },
+            "block" => Type::ParameterBlock {
+                elem: self.ty(w, arg(0))?,
+                rules: self.rules(w, arg(1)),
+            },
+            "structured" => Type::StructuredBuffer {
+                elem: self.ty(w, arg(0))?,
+                access,
+                rules: self.rules(w, arg(1)),
+            },
+            "bytes" => Type::ByteBuffer { access },
+            "sampler" => Type::Sampler {
+                compare: detail == "compare",
+            },
+            "accel" => Type::AccelerationStructure,
+            "ray_query" => Type::RayQuery {
+                flags: self.number(w, a.first().copied()) as u32,
+            },
+            "texture" => Type::Texture(self.texture(w, &a)?),
+            // The place matters, not the type: atomic operations take its address.
+            "atomic" => {
+                let id = self.ty(w, arg(0))?;
+                self.module.types.get(id)
+            }
+            _ => match w.kind(sym) {
+                Kind::Enum => {
+                    let tag = w.tag_type(sym)?;
+                    Type::Scalar(self.scalar_of(w, tag)?)
+                }
+                Kind::Struct | Kind::Class | Kind::Block => Type::Struct(self.struct_of(w, t)),
+                _ => {
+                    let name = w.show(t);
+                    self.unsupported(w, text!("a value of type '{name}'"));
+                    Type::Void
+                }
+            },
+        })
+    }
+    fn rules(&mut self, w: &World, t: TermId) -> Rules {
+        let magic = match w.terms.get(t) {
+            Term::Ref { sym, .. } => w.magic.get(&sym).map_or("", |&m| w.name(m)),
+            _ => "",
+        };
+        let name = magic.strip_prefix("rules ").unwrap_or("target");
+        Rules::ALL
+            .into_iter()
+            .find(|r| r.name() == name)
+            .unwrap_or_default()
+    }
+    /// The arguments are those of the library's `_Texture`:
+    /// element, shape, whether it is an array, whether it is multisampled, samples, access, whether it compares, whether it has a sampler, format.
+    fn texture(&mut self, w: &mut World, a: &[TermId]) -> Res<Texture> {
+        let arg = |i: usize| a.get(i).copied();
+        let shape = match arg(1).map(|t| w.terms.get(t)) {
+            Some(Term::Ref { sym, .. }) => w.magic.get(&sym).map_or("", |&m| w.name(m)),
+            _ => "",
+        };
+        let shape = TexShape::ALL
+            .into_iter()
+            .find(|s| shape.strip_prefix("shape ") == Some(s.name()))
+            .unwrap_or(TexShape::D2);
+        let elem = self.ty(w, arg(0).unwrap_or(TermId::ERROR))?;
+        // The numbers of `access` and `format` are those of upstream's library.
+        let access = match self.number(w, arg(5)) {
+            0 => Access::Read,
+            1 => Access::ReadWrite,
+            2 => Access::Write,
+            3 => Access::Ordered,
+            _ => {
+                self.unsupported(w, "a feedback texture");
+                Access::Read
+            }
+        };
+        Ok(Texture {
+            shape,
+            array: self.number(w, arg(2)) != 0,
+            multisample: self.number(w, arg(3)) != 0,
+            depth: self.number(w, arg(6)) == 1,
+            combined: self.number(w, arg(7)) != 0,
+            access,
+            elem,
+            format: Format(self.number(w, arg(8)) as u8),
+        })
+    }
+
+    fn struct_of(&mut self, w: &mut World, t: TermId) -> StructId {
+        // Two ways to prove that an argument conforms do not make two types.
+        let key = w.without_proofs(t);
+        if let Some(&id) = self.structs.get(&key) {
+            return id;
+        }
+        let name = w.show(t);
+        let name = w.names.add(&name);
+        let span = match w.terms.get(t) {
+            Term::Ref { sym, .. } => w.syms[sym].span,
+            _ => slag_base::Span::NONE,
+        };
+        let id = self.module.structs.push(StructDef {
+            name,
+            fields: List::new(),
+            memory: None,
+            note: None,
+            span,
+        });
+        self.structs.insert(key, id);
+        self.open_structs.push(OpenStruct { id, term: t });
+        id
+    }
+    /// Looks up the fields of all structs that have been mentioned.
+    pub(crate) fn finish_structs(&mut self, w: &mut World) -> Res<()> {
+        while let Some(&s) = self.open_structs.last() {
+            let count = self.open_structs.len();
+            let fields = self.fields_of(w, s.term)?;
+            self.module.structs[s.id].fields = fields;
+            // The fields may have added more structs behind this one.
+            self.open_structs.remove(count - 1);
+        }
+        Ok(())
+    }
+    fn fields_of(&mut self, w: &mut World, t: TermId) -> Res<List<Field>> {
+        let mut out: List<Field> = List::new();
+        let Term::Ref { sym, args } = w.terms.get(t) else {
+            return Ok(out);
+        };
+        let magic = w.magic.get(&sym).map_or("", |&m| w.name(m));
+        match magic {
+            "optional" => {
+                let value = w.terms.list(args)[0];
+                let value = self.ty(w, value)?;
+                let has = self.module.types.scalar(Scalar::Bool);
+                out.push(Field::new(w.names.add("value"), value));
+                out.push(Field::new(w.names.add("hasValue"), has));
+                return Ok(out);
+            }
+            "tuple" => {
+                let items = match w.terms.list(args).first().map(|&t| w.terms.get(t)) {
+                    Some(Term::Pack(items)) => List::from(w.terms.list(items)),
+                    _ => List::new(),
+                };
+                for (i, t) in items.into_iter().enumerate() {
+                    let ty = self.ty(w, t)?;
+                    out.push(Field::new(w.names.add(&text!("value{i}")), ty));
+                }
+                return Ok(out);
+            }
+            _ => {}
+        }
+        if let Some(b) = w.struct_base(sym)? {
+            let base = w.type_of(b)?;
+            let base = w.fill(base, args)?;
+            let ty = self.ty(w, base)?;
+            let name = w.names.add("$base");
+            out.push(Field {
+                note: Some(self.note(Note {
+                    name: Some(name),
+                    ..Note::default()
+                })),
+                ..Field::new(name, ty)
+            });
+        }
+        for f in w.fields_of(sym) {
+            let ty = w.type_of(f)?;
+            let ty = w.fill(ty, args)?;
+            let name = w.syms[f].name;
+            self.at = w.syms[f].span;
+            let note = self.note_of(w, f, ty)?;
+            let ty = self.ty(w, ty)?;
+            out.push(Field {
+                io: crate::entry::io_of(w, f),
+                note,
+                ..Field::new(name, ty)
+            });
+        }
+        Ok(out)
+    }
+
+    /// The constant for a term, or `None` for one that is no constant.
+    pub(crate) fn constant(&mut self, w: &mut World, t: TermId) -> Res<Option<ConstId>> {
+        let t = w.norm(t)?;
+        Ok(Some(match w.terms.get(t) {
+            Term::Value { ty, bits } => {
+                let s = self.scalar_of(w, ty)?;
+                self.module.consts.add(Const::Scalar(s, bits))
+            }
+            Term::Text(name) => self.module.consts.add(Const::String(name)),
+            Term::Void => {
+                let v = self.void();
+                self.module.consts.add(Const::Undef(v))
+            }
+            Term::Composite { ty, items } => {
+                let ty = self.ty(w, ty)?;
+                let items = List::from(w.terms.list(items));
+                if items.is_empty() {
+                    return Ok(Some(self.zero(ty)));
+                }
+                let mut parts = List::new();
+                for t in items {
+                    match self.constant(w, t)? {
+                        Some(c) => parts.push(c),
+                        None => return Ok(None),
+                    }
+                }
+                self.composite(ty, parts)
+            }
+            Term::Ref { sym, .. } if matches!(w.kind(sym), Kind::Global | Kind::Block) => {
+                let g = self.global(w, t)?;
+                self.module.consts.add(Const::Global(g))
+            }
+            Term::Error => {
+                let v = self.void();
+                self.module.consts.add(Const::Undef(v))
+            }
+            _ => return Ok(None),
+        }))
+    }
+    pub(crate) fn zero(&mut self, ty: TypeId) -> ConstId {
+        let c = match self.module.types.get(ty) {
+            Type::Scalar(s) => Const::Scalar(s, 0),
+            _ => Const::Zero(ty),
+        };
+        self.module.consts.add(c)
+    }
+    /// A constant from its parts. Something with a single part that is no composite is this part.
+    pub(crate) fn composite(&mut self, ty: TypeId, parts: List<ConstId>) -> ConstId {
+        if matches!(self.module.types.get(ty), Type::Scalar(_)) {
+            return parts[0];
+        }
+        self.module.consts.add(Const::Composite(ty, parts))
+    }
+    pub(crate) fn note(&mut self, n: Note) -> NoteId {
+        self.module.notes.push(n)
+    }
+    pub(crate) fn plain_name(&self, w: &World, s: Sym) -> Name {
+        w.syms[s].name
+    }
+}

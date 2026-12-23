@@ -252,7 +252,7 @@ fn lower_checked(
 }
 
 /// How each argument of a call is passed, `this` included.
-pub(crate) fn passes(w: &mut World, callee: Sym, args: usize) -> Res<List<Pass>> {
+pub fn passes(w: &mut World, callee: Sym, args: usize) -> Res<List<Pass>> {
     let sig = w.sig(callee)?;
     let sig = &w.sig_table[sig];
     let mut out: List<Pass> = List::new();
@@ -273,7 +273,7 @@ pub(crate) fn passes(w: &mut World, callee: Sym, args: usize) -> Res<List<Pass>>
 }
 
 /// The declaration that a call names.
-pub(crate) fn callee_of(w: &World, func: TermId) -> Sym {
+pub fn callee_of(w: &World, func: TermId) -> Sym {
     match w.terms.get(func) {
         Term::Ref { sym, .. } => sym,
         Term::Proj { req, .. } => req,
@@ -439,11 +439,11 @@ impl Lower<'_> {
                 self.value(b)?
             }
             NodeKind::Let(l, a) => {
-                // An optional is a struct of a `bool` and the value.
+                // An optional is a struct of the value and a `bool`.
                 let v = self.value(a)?;
                 let inner = self.t.locals[l].ty;
-                let has = self.b.val(Op::Field, 0, &[v], TermId::BOOL);
-                let x = self.b.val(Op::Field, 1, &[v], inner);
+                let x = self.b.val(Op::Field, 0, &[v], inner);
+                let has = self.b.val(Op::Field, 1, &[v], TermId::BOOL);
                 self.declare(l, Some(x));
                 has
             }
