@@ -383,10 +383,10 @@ impl Parser<'_, '_> {
                 }
             };
             let id = self.begin(head, d.kind, d.name, d.name_span);
-            let end = self.ast.decls[id].generics;
+            let generics = self.ast.decls[id].generics;
             self.ast.decls[id] = Decl {
                 parent: Some(self.container),
-                generics: end,
+                generics,
                 mods,
                 span: self.span_from(head.start),
                 ..d

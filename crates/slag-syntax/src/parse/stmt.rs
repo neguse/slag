@@ -349,17 +349,16 @@ impl Parser<'_, '_> {
 
     /// `if`, `else if`, `else if`, `else`. A chain can be long, so it is not read by recursion.
     fn if_chain(&mut self) -> StmtId {
-        let from = self.items.len();
+        let scope = self.locals.len();
         let mut parts = List::new();
         let mut last = None;
         loop {
-            let (start, scope) = (self.place.at, self.locals.len());
+            let start = self.place.at;
             self.advance();
             let cond = self.header(|p| p.condition());
             let yes = self.body(true);
             // HLSL lets the `else` see the variable of the condition.
-            let is_let = self.next_word(0) == Key::Else && !self.options.hlsl;
-            if is_let || self.word() != Key::Else {
+            if !self.options.hlsl {
                 self.forget(scope);
             }
             parts.push((start, cond, yes));
@@ -370,10 +369,9 @@ impl Parser<'_, '_> {
                 continue;
             }
             last = Some(self.body(true));
-            self.forget(scope);
             break;
         }
-        self.items.truncate(from);
+        self.forget(scope);
         for (start, cond, yes) in parts.into_iter().rev() {
             last = Some(self.add_stmt(
                 start,
@@ -544,7 +542,7 @@ impl Parser<'_, '_> {
     }
 
     fn for_in(&mut self) -> Stmt {
-        let (var, sequence) = self.header(|p| {
+        let (mut var, sequence) = self.header(|p| {
             if p.next_kind(1) == Kind::Ident && p.next_word(1) != Key::Modifier(Word::In) {
                 p.complain(|p| {
                     let message = text!("the variable of `for ... in` takes no {}", p.found());
@@ -565,7 +563,6 @@ impl Parser<'_, '_> {
             p.advance();
             (decl, p.argument())
         });
-        let mut var = var;
         var.parent = Some(self.container);
         let id = self.ast.decls.push(var);
         self.declare(var.name, NameClass::default());

@@ -1,7 +1,7 @@
 //! Types, and the declarators that surround a name with parts of a type.
 
 use super::modifier::Owner;
-use super::words::{Key, Term};
+use super::words::{Key, Start, Term};
 use super::{Guess, Nesting, Parser};
 use crate::ast::*;
 use crate::token::Kind;
@@ -357,10 +357,7 @@ impl Parser<'_, '_> {
         let (name, span) = (self.name(), self.span());
         if matches!(
             self.word(),
-            Key::Struct
-                | Key::Class
-                | Key::Enum
-                | Key::Start(super::words::Start::Typedef | super::words::Start::TypeAlias)
+            Key::Struct | Key::Class | Key::Enum | Key::Start(Start::Typedef | Start::TypeAlias)
         ) {
             let d = Diag::warning(
                 20103,
@@ -433,13 +430,10 @@ impl Parser<'_, '_> {
             }
             // The `*` belongs to the declarator and not to the type, so it is only looked at.
             let place = p.place;
-            let ty_with_suffix = p.type_suffix(start, ty);
-            p.and_types(start, ty_with_suffix);
+            p.type_suffix(start, ty);
             let declares = p.kind == Kind::Ident;
-            if p.stopped.is_none() {
-                p.go_to(place);
-            }
-            (declares && matches!(p.kind, Kind::Star)).then_some(ty)
+            p.go_to(place);
+            declares.then_some(ty)
         })
     }
 }

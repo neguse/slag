@@ -48,8 +48,6 @@ impl Parser<'_, '_> {
         self.stop();
     }
 
-    // Generic parameters and constraints.
-
     /// `<T, let N : int>` after a name, or nothing.
     pub(super) fn generics(&mut self, head: Head, id: DeclId) {
         if self.kind != Kind::Less {

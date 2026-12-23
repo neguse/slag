@@ -346,6 +346,11 @@ fn hlsl_has_forms_that_slang_has_not() {
                 "if (int x = f(a)) x; else x + 1;",
                 "(if (var x int = (call f a)) x (+ x 1))",
             ),
+            // The variable of a condition is visible in the `else`, and not after the last one.
+            (
+                "if (int T = a) {} else if ((T) - 1) {} (T) - 1;",
+                "(if (var T int = a) {} (if (- (paren T) 1) {})) (cast T (- 1))",
+            ),
             ("while (bool x = a) {}", "(while (var x bool = a) {})"),
             ("if (T (x) = a) {}", "(if (var x T = a) {})"),
             ("if (f(x) = a) {}", "(if (= (call f x) a) {})"),
