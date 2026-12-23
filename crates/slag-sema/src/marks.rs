@@ -40,7 +40,10 @@ impl World {
                     _ => self.check_differential(s, s),
                 }
             }
-            Kind::Field | Kind::Global => self.check_member(s, &ast, d),
+            Kind::Field | Kind::Global => {
+                self.check_counter(s)?;
+                self.check_member(s, &ast, d)
+            }
             _ if is_function => {
                 self.check_trivial(s, &ast, d);
                 self.check_requirement_marks(s, &ast, d);

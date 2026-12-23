@@ -57,10 +57,14 @@ impl Parser<'_, '_> {
                 return;
             }
             match key {
-                Key::Modifier(word) => self.word_modifier(word),
                 Key::Layout => self.layout(),
                 Key::Library => self.library_modifier(),
                 Key::Flat if self.options.glsl => self.word_modifier(Word::Flat),
+                // Outside of GLSL the word is about effects of D3D, and a variable with it belongs to one thread.
+                Key::Modifier(Word::Shared) if self.options.glsl => {
+                    self.word_modifier(Word::GroupShared)
+                }
+                Key::Modifier(word) => self.word_modifier(word),
                 // As an expression this is a word that the user can hide, and as a modifier it is not.
                 _ if self.word() == Key::Term(Term::NoDiff) => self.word_modifier(Word::NoDiff),
                 _ => return,

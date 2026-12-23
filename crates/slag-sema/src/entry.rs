@@ -538,6 +538,7 @@ impl World {
                     | "accel"
                     | "ray_query"
                     | "hit_object"
+                    | "counter"
             ));
         }
         if self.kind(s) != Kind::Struct || self.is_endless(t)? {

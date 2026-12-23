@@ -1,0 +1,21 @@
+// targets: spirv glsl
+#version 450
+// Counters with one binding share a buffer, and memory of the group is changed through parameters.
+layout(local_size_x = 8) in;
+layout(binding = 1, offset = 12) uniform atomic_uint first;
+layout(binding = 1) uniform atomic_uint second;
+layout(binding = 2) uniform atomic_uint other;
+layout(std430, binding = 0) buffer Results { uint total; uint cells[]; } results;
+shared uint most;
+
+uint step(atomic_uint counter) { return atomicCounterIncrement(counter); }
+void raise(inout uint place, uint by) { if (by > 0u) atomicMax(place, by); }
+
+void main()
+{
+    uint n = step(first) + atomicCounterDecrement(second) + atomicCounterAdd(other, 4u);
+    raise(most, n);
+    raise(results.cells[gl_LocalInvocationIndex], atomicCounter(first));
+    barrier();
+    results.total = most + atomicCounterCompSwap(second, 1u, 2u);
+}

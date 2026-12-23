@@ -19,6 +19,7 @@ mod classes;
 mod conform;
 mod contents;
 mod convert;
+mod counters;
 mod custom;
 pub mod describe;
 mod diff;

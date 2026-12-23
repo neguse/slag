@@ -568,6 +568,12 @@ impl<'a, P: Expanded> Binder<'a, P> {
         })
     }
 
+    /// Whether a parameter is one of the numbers that share a buffer.
+    fn is_counter(&self, global: GlobalId) -> bool {
+        let module = self.types.module;
+        let note = module.globals[global].note;
+        note.is_some_and(|n| module.notes[n].origin == Origin::Counter)
+    }
     /// Records a place that the source chose, and takes its numbers.
     fn explicit(&mut self, global: GlobalId, bound: &mut List<Bound>, new: Bound) {
         if let Some(old) = bound
@@ -605,7 +611,9 @@ impl<'a, P: Expanded> Binder<'a, P> {
             self.ranges(new.set, new.class)
                 .add(Some(global), new.index, new.index + new.count)
         };
-        if let Some(other) = other {
+        if let Some(other) = other
+            && !(self.is_counter(global) && self.is_counter(other))
+        {
             let (a, b) = (self.name(global), self.name(other));
             self.types.diags.push(
                 Diag::warning(

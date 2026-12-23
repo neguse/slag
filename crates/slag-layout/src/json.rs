@@ -744,6 +744,15 @@ impl Writer<'_> {
                     w.list([(); 0], |_, _| Ok(()))
                 })
             }
+            // Upstream knows nothing about the buffer.
+            Shape::Buffer { .. } if origin == Origin::Counter => {
+                self.kind("struct")?;
+                self.comma()?;
+                self.write_str("\"name\": \"atomic_uint\"")?;
+                self.comma()?;
+                self.write_str("\"fields\": ")?;
+                self.list([(); 0], |_, _| Ok(()))
+            }
             Shape::Buffer { elem } if origin == Origin::StorageBlock => {
                 self.kind("shaderStorageBuffer")?;
                 self.comma()?;

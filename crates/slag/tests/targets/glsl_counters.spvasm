@@ -1,0 +1,110 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 61
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_LocalInvocationIndex_0
+               OpExecutionMode %main LocalSize 8 1 1
+               OpSource Slang 1
+               OpName %step "step"
+               OpName %counter "counter"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %first "first"
+               OpName %main "main"
+               OpName %gl_LocalInvocationIndex "gl_LocalInvocationIndex"
+               OpName %other "other"
+               OpName %n "n"
+               OpName %most "most"
+               OpName %SLANG_ParameterGroup_Results "SLANG_ParameterGroup_Results"
+               OpMemberName %SLANG_ParameterGroup_Results 0 "total"
+               OpMemberName %SLANG_ParameterGroup_Results 1 "cells"
+               OpName %results "results"
+               OpName %by "by"
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %first Binding 1
+               OpDecorate %first DescriptorSet 0
+               OpDecorate %gl_LocalInvocationIndex_0 BuiltIn LocalInvocationIndex
+               OpDecorate %other Binding 2
+               OpDecorate %other DescriptorSet 0
+               OpMemberDecorate %SLANG_ParameterGroup_Results 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Results 1 Offset 4
+               OpDecorate %SLANG_ParameterGroup_Results Block
+               OpDecorate %results Binding 0
+               OpDecorate %results DescriptorSet 0
+       %uint = OpTypeInt 32 0
+          %4 = OpTypeFunction %uint %uint
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+      %first = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+       %void = OpTypeVoid
+         %19 = OpTypeFunction %void
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex_0 = OpVariable %_ptr_Input_uint Input
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+%uint_4294967295 = OpConstant %uint 4294967295
+      %other = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+       %bool = OpTypeBool
+%_ptr_Workgroup_uint = OpTypePointer Workgroup %uint
+       %most = OpVariable %_ptr_Workgroup_uint Workgroup
+%SLANG_ParameterGroup_Results = OpTypeStruct %uint %_runtimearr_uint
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Results = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Results
+    %results = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Results StorageBuffer
+      %int_1 = OpConstant %int 1
+     %uint_2 = OpConstant %uint 2
+   %uint_264 = OpConstant %uint 264
+       %step = OpFunction %uint None %4
+    %counter = OpFunctionParameter %uint
+          %6 = OpLabel
+         %14 = OpAccessChain %_ptr_StorageBuffer_uint %first %int_0 %counter
+         %17 = OpAtomicIAdd %uint %14 %uint_1 %uint_0 %uint_1
+               OpReturnValue %17
+               OpFunctionEnd
+       %main = OpFunction %void None %19
+         %20 = OpLabel
+%gl_LocalInvocationIndex = OpLoad %uint %gl_LocalInvocationIndex_0
+         %25 = OpFunctionCall %uint %step %uint_3
+         %27 = OpAccessChain %_ptr_StorageBuffer_uint %first %int_0 %uint_4
+         %29 = OpAtomicIAdd %uint %27 %uint_1 %uint_0 %uint_4294967295
+         %30 = OpISub %uint %29 %uint_1
+         %31 = OpIAdd %uint %25 %30
+         %33 = OpAccessChain %_ptr_StorageBuffer_uint %other %int_0 %uint_0
+         %34 = OpAtomicIAdd %uint %33 %uint_1 %uint_0 %uint_4
+          %n = OpIAdd %uint %31 %34
+         %37 = OpUGreaterThan %bool %n %uint_0
+               OpSelectionMerge %38 None
+               OpBranchConditional %37 %39 %38
+         %39 = OpLabel
+         %42 = OpAtomicUMax %uint %most %uint_1 %uint_0 %n
+               OpBranch %38
+         %38 = OpLabel
+         %47 = OpAccessChain %_ptr_StorageBuffer_uint %first %int_0 %uint_3
+         %by = OpLoad %uint %47
+         %49 = OpUGreaterThan %bool %by %uint_0
+               OpSelectionMerge %50 None
+               OpBranchConditional %49 %51 %50
+         %51 = OpLabel
+         %52 = OpAccessChain %_ptr_StorageBuffer_uint %results %int_1 %gl_LocalInvocationIndex
+         %53 = OpAtomicUMax %uint %52 %uint_1 %uint_0 %by
+               OpBranch %50
+         %50 = OpLabel
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+         %56 = OpLoad %uint %most
+         %57 = OpAccessChain %_ptr_StorageBuffer_uint %first %int_0 %uint_4
+         %58 = OpAtomicCompareExchange %uint %57 %uint_1 %uint_0 %uint_0 %uint_2 %uint_1
+         %59 = OpIAdd %uint %56 %58
+         %60 = OpAccessChain %_ptr_StorageBuffer_uint %results %int_0
+               OpStore %60 %59
+               OpReturn
+               OpFunctionEnd

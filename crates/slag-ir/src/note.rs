@@ -45,6 +45,8 @@ pub enum Origin {
     TextureBuffer,
     /// A `buffer` block of GLSL, which is a structured buffer here.
     StorageBlock,
+    /// `atomic_uint` of GLSL, which is a number in a structured buffer here.
+    Counter,
     /// `InputPatch<T, N>` and `OutputPatch<T, N>`, which are arrays here.
     InputPatch,
     OutputPatch,
@@ -112,9 +114,11 @@ pub enum AttrArg {
 
 impl Origin {
     /// The origins without a name of their own, as the text form writes them.
-    pub const WORDS: [(&'static str, Origin); 7] = [
+    pub const WORDS: [(&'static str, Origin); 9] = [
         ("vector1", Origin::Vector1),
         ("texture_buffer", Origin::TextureBuffer),
+        ("storage_block", Origin::StorageBlock),
+        ("counter", Origin::Counter),
         ("input_patch", Origin::InputPatch),
         ("output_patch", Origin::OutputPatch),
         ("stream", Origin::Stream),

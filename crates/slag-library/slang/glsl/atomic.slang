@@ -22,20 +22,22 @@ ATOMIC(float16_t)
 ATOMIC(float)
 ATOMIC(double)
 
-struct atomic_uint {}
+// A variable of this type is an element of the buffer that the host binds at its place.
+[__magic("counter")] struct atomic_uint { RWStructuredBuffer<uint> memory; uint index; }
 
 #define COUNTER(NAME) \
-    NEEDS uint atomicCounter##NAME(atomic_uint c, uint data);
+    [ForceInline] NEEDS uint atomicCounter##NAME(atomic_uint c, uint data) { return atomic##NAME(c.memory[c.index], data); }
 
-NEEDS uint atomicCounterIncrement(atomic_uint c);
-NEEDS uint atomicCounterDecrement(atomic_uint c);
-NEEDS uint atomicCounter(atomic_uint c);
+[ForceInline] NEEDS uint atomicCounterIncrement(atomic_uint c) { return atomicAdd(c.memory[c.index], 1); }
+// This one alone gives the number that the counter has afterwards.
+[ForceInline] NEEDS uint atomicCounterDecrement(atomic_uint c) { return atomicAdd(c.memory[c.index], ~0u) - 1; }
+[ForceInline] NEEDS uint atomicCounter(atomic_uint c) { return c.memory[c.index]; }
+[ForceInline] NEEDS uint atomicCounterSubtract(atomic_uint c, uint data) { return atomicAdd(c.memory[c.index], 0 - data); }
+[ForceInline] NEEDS uint atomicCounterCompSwap(atomic_uint c, uint compare, uint data) { return atomicCompSwap(c.memory[c.index], compare, data); }
 COUNTER(Add)
-COUNTER(Subtract)
 COUNTER(Min)
 COUNTER(Max)
 COUNTER(And)
 COUNTER(Or)
 COUNTER(Xor)
 COUNTER(Exchange)
-NEEDS uint atomicCounterCompSwap(atomic_uint c, uint compare, uint data);

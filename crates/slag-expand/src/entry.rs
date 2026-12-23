@@ -211,6 +211,7 @@ impl Expansion {
             match magic.split(' ').next().unwrap_or("") {
                 "tbuffer" => return Origin::TextureBuffer,
                 "storage" => return Origin::StorageBlock,
+                "counter" => return Origin::Counter,
                 "patch" if magic == "patch input" => return Origin::InputPatch,
                 "patch" => return Origin::OutputPatch,
                 "outlet" => {
@@ -322,7 +323,11 @@ impl Expansion {
             let ty = w.type_of(sym)?;
             let ty = w.fill(ty, args)?;
             self.check_global(w, ty, data.span);
-            (w.pushed_buffer(sym)?.unwrap_or(ty), ty)
+            let buffer = match w.counter_buffer(sym)? {
+                Some(buffer) => Some(buffer),
+                None => w.pushed_buffer(sym)?,
+            };
+            (buffer.unwrap_or(ty), ty)
         };
         let ast = w.ast_of(sym);
         let (coherent, memory_words) = memory_of(&ast, data.decl);

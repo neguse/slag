@@ -1,0 +1,32 @@
+error[E00128]: an array of 'atomic_uint' has no place in a buffer
+ --> glsl_counters.slang:2:53
+  |
+2 | layout(binding = 0, offset = 0) uniform atomic_uint many[4];
+  |                                                     ^^^^
+  |
+help: declare each counter as a variable of its own, or use an array of 'uint' in a 'buffer' block
+
+error[E00127]: a variable of the type 'atomic_uint' needs a binding
+ --> glsl_counters.slang:3:21
+  |
+3 | uniform atomic_uint lone;
+  |                     ^^^^
+  |
+help: write 'layout(binding = 0) uniform atomic_uint' in a file of GLSL, with the binding of its buffer
+
+error[E20016]: a variable of the type 'atomic_uint' needs a binding
+ --> glsl_counters.slang:4:8
+  |
+4 | layout(offset = 8) uniform atomic_uint loose;
+  |        ^^^^^^
+  |
+help: write 'layout(binding = 0) uniform atomic_uint' in a file of GLSL, with the binding of its buffer
+
+error[E39999]: the offset of a counter must be a multiple of 4
+ --> glsl_counters.slang:5:53
+  |
+5 | layout(binding = 1, offset = 6) uniform atomic_uint odd;
+  |                                                     ^^^
+  |
+help: counters take 4 bytes each
+
