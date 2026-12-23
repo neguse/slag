@@ -5,7 +5,7 @@ use crate::memory::{Pointer, Slots, Tag};
 use crate::program::Program;
 use crate::scalar;
 use crate::wave::MAX_WAVE;
-use crate::{Event, Fault, Host, Options, Report, limit};
+use crate::{Event, Fault, Host, Options, Report, UNBOUND, limit};
 use slag_base::{Diag, List, Loc, Meter, Name, Span, text};
 use slag_ir::*;
 
@@ -201,7 +201,7 @@ impl<P: Expanded> Program<'_, P> {
                         "nothing is bound to the parameter '{}'",
                         self.names.get(global.name)
                     );
-                    return Err(limit(global.span, message)
+                    return Err(Diag::error(UNBOUND, global.span, message)
                         .help("bind a resource or data to it before the run")
                         .into());
                 }

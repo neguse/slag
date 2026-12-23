@@ -38,6 +38,9 @@ const MAX_SLOTS: u64 = 1 << 24;
 /// The input goes beyond what the interpreter or the host allows.
 const LIMIT: Code = Code::own(300);
 
+/// A run without all of the parameters that the program uses.
+const UNBOUND: u32 = 52013;
+
 fn limit(span: Span, message: impl Into<Text>) -> Diag {
     Diag::new(Severity::Error, LIMIT, span, message)
 }
