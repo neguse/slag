@@ -806,6 +806,9 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         let what = text!("pointers to buffers on {}", platform.lang.name());
         diags.push(Diag::unsupported(place, what));
     }
+    if let Some(place) = unknown_text(m) {
+        diags.push(Diag::unsupported(place, "a text that only the host knows"));
+    }
     let mut seen: Set<Scalar> = Set::new();
     for (id, t) in m.types.iter() {
         let Some(s) = t.scalar() else {
@@ -837,6 +840,35 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             .help("use a type of 32 bits, or leave this entry point out for this target"),
         );
     }
+}
+
+/// Where a text is used that is not a constant. Shaders cannot hold one, so there is nothing to print or compare.
+fn unknown_text<P: Expanded>(m: &Module<P>) -> Option<Span> {
+    let is = |t: TypeId| matches!(m.types.get(t), Type::String);
+    if let Some(place) = place_of(m, &is) {
+        return Some(place);
+    }
+    for (_, f) in m.funcs.iter() {
+        if f.body.params().iter().any(|v| is(f.body.values[v])) {
+            return Some(f.span);
+        }
+    }
+    let inside = |t: Type| match t {
+        Type::Ptr { to, .. } => is(to),
+        Type::Array { elem, .. }
+        | Type::RuntimeArray { elem, .. }
+        | Type::ConstantBuffer { elem, .. }
+        | Type::ParameterBlock { elem, .. }
+        | Type::StructuredBuffer { elem, .. } => is(elem),
+        _ => false,
+    };
+    let field = |(_, s): (StructId, &StructDef)| {
+        let has = s.fields.iter().any(|f| is(f.ty));
+        has.then_some(s.span)
+    };
+    let other = m.types.iter().any(|(_, t)| inside(t));
+    let field = m.structs.iter().find_map(field);
+    field.or(other.then_some(Span::NONE))
 }
 
 /// The first instruction that makes a value of such a type.

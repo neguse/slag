@@ -512,6 +512,10 @@ impl Context<'_> {
                 (Stage::Vertex, false) | (Stage::Fragment, true)
             );
             let number = self.number_of(ty);
+            if number.is_none() {
+                let what = "a pointer that is passed from one stage to the next";
+                self.diags.push(Diag::unsupported(s.span, what));
+            }
             io.interp.flat |= !ends && number.is_some_and(|n| !n.is_float() || n == Scalar::F64);
         }
         Leaf { ty, name, io }

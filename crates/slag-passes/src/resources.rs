@@ -240,6 +240,11 @@ impl Splitter<'_> {
                 let mut ty = leaf.ty;
                 let total = leaf.lengths.iter().try_fold(1u32, |n, &l| n.checked_mul(l));
                 if let Some(strides) = &place.strides {
+                    if leaf.lengths.contains(&0) {
+                        let what = "an array without a length in a parameter block on Metal";
+                        self.refuse(g, what);
+                        continue;
+                    }
                     for (&len, &stride) in leaf.lengths.iter().zip(strides).rev() {
                         let elem = ty;
                         ty = m.types.add(match len {

@@ -349,6 +349,21 @@ impl Context<'_> {
                 self.misplaced(def.span);
                 continue;
             };
+            // Such rules say that the host puts a pointer and a count there. The elements are somewhere else.
+            let counted = matches!(m.types.get(f.ty), Type::RuntimeArray { .. })
+                && self.layouts.types[inner]
+                    .size()
+                    .finite()
+                    .is_some_and(|n| n > 0);
+            if counted {
+                let lang = self.layouts.options.platform.lang.name();
+                let what = text!("an array without a length among other data on {lang}");
+                // The struct of all loose parameters is written nowhere, but each of them is.
+                let loose = self.shrunk.scopes.get(&s).and_then(|all| all.get(k));
+                let span = loose.map_or(def.span, |g| m.globals[*g].span);
+                self.diags.push(Diag::unsupported(span, what));
+                continue;
+            }
             if let Some(ty) = self.stored(m, f.ty, inner, def.span) {
                 fields.push(Field {
                     offset: Some(offset),

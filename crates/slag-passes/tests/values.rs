@@ -580,3 +580,75 @@ fn main(%0/on: bool2x2, %1/a: float2x2, %2/b: float2x2) -> float2x2 {
         "#,
     );
 }
+
+/// The language has them, but no target can express them in these places.
+#[test]
+fn what_no_target_can_express_is_reported() {
+    let main = |declarations: &str, code: &str| {
+        format!(
+            "{declarations}\nfn main(%0: uint3 sys(SV_DispatchThreadID 0)) -> void {{\n{code}  return\n}}\n\
+             entry compute \"main\" main threads 1 1 1\n"
+        )
+    };
+    let only = |lang, text: &str| {
+        let all = errors(lang, text);
+        assert_eq!(all.len(), 1, "{all:?}");
+        all[0].1.clone()
+    };
+    assert_eq!(
+        only(
+            Lang::Spirv,
+            &main(
+                "param @texts: ptr<device, string> in uniform",
+                "  %1 = load @texts : ptr<device, string>\n  %2 = load %1 : string\n  printf \"%s\", %2\n",
+            )
+        ),
+        "slag does not support a text that only the host knows yet"
+    );
+    // The host puts a pointer and a count there, and not the elements.
+    let tail = "struct Tail { n: uint, rest: float[] }
+param @k: cbuffer<$Tail> in handle
+param @b: structured<float, rw> in handle";
+    let read = "  %1 = load @k : cbuffer<$Tail>
+  %2 = const_ptr %1 : ptr<uniform, $Tail>
+  %3 = field_ptr.1 %2 : ptr<uniform, float[]>
+  %4 = elem_ptr %3, uint(1) : ptr<uniform, float>
+  %5 = load %4 : float
+  %6 = load @b : structured<float, rw>
+  %7 = buf_ptr %6, uint(0) : ptr<storage, float>
+  store %7, %5
+";
+    assert_eq!(
+        only(Lang::Metal, &main(tail, read)),
+        "slag does not support an array without a length among other data on metal yet"
+    );
+    let block = "struct All { these: structured<uint, rw>[] }
+param @p: block<$All> in handle";
+    let write = "  %1 = load @p : block<$All>
+  %2 = const_ptr %1 : ptr<uniform, $All>
+  %3 = field_ptr.0 %2 : ptr<uniform, structured<uint, rw>[]>
+  %4 = elem_ptr %3, uint(1) : ptr<uniform, structured<uint, rw>>
+  %5 = load %4 : structured<uint, rw>
+  %6 = buf_ptr %5, uint(0) : ptr<storage, uint>
+  store %6, uint(1)
+";
+    assert_eq!(
+        only(Lang::Metal, &main(block, write)),
+        "slag does not support an array without a length in a parameter block on Metal yet"
+    );
+    let fragment = "struct Node { value: float }
+struct In { node: ptr<device, $Node> }
+fn main(%0/i: $In) -> float4 sys(SV_Target 0) {
+  %1 = field.0 %0 : ptr<device, $Node>
+  %2 = field_ptr.0 %1 : ptr<device, float>
+  %3 = load %2 : float
+  %4 = splat %3 : float4
+  return %4
+}
+entry fragment \"main\" main
+";
+    assert_eq!(
+        only(Lang::Spirv, fragment),
+        "slag does not support a pointer that is passed from one stage to the next yet"
+    );
+}
