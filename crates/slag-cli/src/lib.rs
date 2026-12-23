@@ -6,6 +6,7 @@
 
 mod args;
 mod job;
+mod names;
 mod target;
 
 use args::{Action, Args, Bad};

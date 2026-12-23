@@ -1,5 +1,6 @@
 //! The options of the command line, which have the names that `slangc` gives them.
 
+use crate::names::numbers;
 use crate::target::{TargetArgs, form_of};
 use slag::base::{List, Text};
 use slag::ir::{Major, Stage};
@@ -350,11 +351,6 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     }
     out.request.entries = entries;
     Ok(out)
-}
-
-/// The numbers in a list with commas. Names of warnings are not known, and naming one that does not exist is no mistake.
-fn numbers(list: &str) -> impl Iterator<Item = u32> {
-    list.split(',').filter_map(|n| n.trim().parse().ok())
 }
 
 fn define(r: &mut Request, text: &str) {
