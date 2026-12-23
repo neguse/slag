@@ -1,0 +1,19 @@
+// hlsl
+// Buffers with a counter that only HLSL has.
+param @from: structured<float4, consume, std430> in handle bind(u 0 0)
+param @to: structured<float4, append, std430> in handle bind(u 0 1)
+param @items: structured<float4, rw, std430> in handle bind(u 0 2)
+fn main() -> void {
+  %0 = load @from : structured<float4, consume, std430>
+  %1 = buf_consume %0 : float4
+  %2 = load @to : structured<float4, append, std430>
+  buf_append %2, %1
+  %3 = load @items : structured<float4, rw, std430>
+  %4 = buf_count.1 %3 : uint
+  %5 = buf_count.-1 %3 : uint
+  %6 = add %4, %5 : uint
+  %7 = buf_ptr %3, %6 : ptr<storage, float4>
+  store %7, %1
+  return
+}
+entry compute "main_cs" main threads 1 1 1

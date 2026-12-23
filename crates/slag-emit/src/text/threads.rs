@@ -482,42 +482,24 @@ impl Emitter<'_> {
                 self.unsupported("reading from a lane of a quad that is not a constant in wgsl");
                 return args[0].clone();
             }
-            (Lang::Glsl, Wave::QuadAny | Wave::QuadAll) => {
-                self.extension("GL_KHR_shader_subgroup_quad");
-                // Every lane of the quad is asked. The own one is among them.
-                let (sign, prec) = if w == Wave::QuadAny {
-                    ("||", Prec::Or)
-                } else {
-                    ("&&", Prec::And)
-                };
+            (Lang::Glsl | Lang::Wgsl, Wave::QuadAny | Wave::QuadAll) => {
                 let x = &texts[0];
-                return Expr::new(
-                    text!(
-                        "{} {sign} subgroupQuadSwapHorizontal({x}) {sign} subgroupQuadSwapVertical({x}) {sign} subgroupQuadSwapDiagonal({x})",
-                        args[0].primary()
-                    ),
-                    prec,
-                );
-            }
-            (Lang::Wgsl, Wave::QuadAny | Wave::QuadAll) => {
-                let sign = if w == Wave::QuadAny { "||" } else { "&&" };
-                let x = &texts[0];
-                let part = |f: &str| text!("(quadSwap{f}(u32({x})) != u32(0))");
-                let prec = if w == Wave::QuadAny {
-                    Prec::Or
-                } else {
-                    Prec::And
+                let part = |way: &str| match self.lang {
+                    Lang::Glsl => text!("subgroupQuadSwap{way}({x})"),
+                    _ => text!("(quadSwap{way}(u32({x})) != u32(0))"),
                 };
-                return Expr::new(
-                    text!(
-                        "{} {sign} {} {sign} {} {sign} {}",
-                        args[0].primary(),
-                        part("X"),
-                        part("Y"),
-                        part("Diagonal")
-                    ),
-                    prec,
-                );
+                // The own lane, then the others. An operator that stops early would leave some lanes without an answer.
+                let lanes = if self.lang == Lang::Glsl {
+                    let ways = ["Horizontal", "Vertical", "Diagonal"].map(part);
+                    self.extension("GL_KHR_shader_subgroup_quad");
+                    ways
+                } else {
+                    ["X", "Y", "Diagonal"].map(part)
+                };
+                let [a, b, c] = lanes;
+                let four = super::types::vector_name(self.lang, Scalar::Bool, 4);
+                let f = if w == Wave::QuadAny { "any" } else { "all" };
+                return Expr::atom(text!("{f}({four}({x}, {a}, {b}, {c}))"));
             }
             (Lang::Metal, Wave::AllEqual) => {
                 // All values are the same when the smallest one is the largest.

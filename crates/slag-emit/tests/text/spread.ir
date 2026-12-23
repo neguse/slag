@@ -1,0 +1,22 @@
+// metal wgsl hlsl glsl
+// Offsets that leave more room than the languages would, chosen by the source.
+struct Odd [std140 size 80 align 16] { a: float @0, b: float2 @16, c: float3 @32, d: float @64 }
+struct Row [std430 size 48 align 16] { a: uint @0, b: float3 @32 }
+param @odd: cbuffer<$Odd, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 0)
+param @rows: structured<$Row, rw, std430> in handle bind(descriptor 0 1) bind(u 0 0) bind(buffer 0 1)
+fn main() -> void {
+  %1 = load @odd : cbuffer<$Odd, std140>
+  %2 = const_ptr %1 : ptr<uniform, $Odd>
+  %3 = field_ptr.2 %2 : ptr<uniform, float3>
+  %4 = load %3 : float3
+  %5 = field_ptr.3 %2 : ptr<uniform, float>
+  %6 = load %5 : float
+  %7 = splat %6 : float3
+  %8 = add %4, %7 : float3
+  %9 = make uint(3), %8 : $Row
+  %10 = load @rows : structured<$Row, rw, std430>
+  %11 = buf_ptr %10, uint(1) : ptr<storage, $Row>
+  store %11, %9
+  return
+}
+entry compute "main_cs" main threads 1 1 1

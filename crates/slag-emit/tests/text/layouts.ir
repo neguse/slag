@@ -1,0 +1,52 @@
+// metal wgsl hlsl glsl
+// Structs in structs and arrays under the rules of a constant buffer, whose parts keep their distances.
+struct Lamp [std140 size 32 align 16] { pos: float3 @0, power: float @12, dir: float2 @16 }
+struct Scene [std140 size 224 align 16] { lamps: $Lamp[3 by 32] @0, world: float4[3 by 16] @96, corners: float2[2 by 16] @144, grid: int2[2 by 16] @176, pick: uint3 @208, gain: float @220 }
+struct Cell [std430 size 16 align 8] { at: int2 @0, mass: float @8 }
+param @scene: cbuffer<$Scene, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 0)
+param @cells: structured<$Cell, rw, std430> in handle bind(descriptor 0 1) bind(u 0 0) bind(buffer 0 1)
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = load @scene : cbuffer<$Scene, std140>
+  %2 = const_ptr %1 : ptr<uniform, $Scene>
+  %3 = field_ptr.0 %2 : ptr<uniform, $Lamp[3 by 32]>
+  %4 = elem_ptr %3, %0 : ptr<uniform, $Lamp>
+  %5 = load %4 : $Lamp
+  %6 = field.0 %5 : float3
+  %7 = field.2 %5 : float2
+  %8 = field_ptr.1 %4 : ptr<uniform, float>
+  %9 = load %8 : float
+  %10 = field_ptr.2 %2 : ptr<uniform, float2[2 by 16]>
+  %11 = elem_ptr %10, %0 : ptr<uniform, float2>
+  %12 = load %11 : float2
+  %13 = elem_ptr %11, int(1) : ptr<uniform, float>
+  %14 = load %13 : float
+  %15 = field_ptr.3 %2 : ptr<uniform, int2[2 by 16]>
+  %16 = elem_ptr %15, int(1) : ptr<uniform, int2>
+  %17 = load %16 : int2
+  %18 = field_ptr.4 %2 : ptr<uniform, uint3>
+  %19 = load %18 : uint3
+  %20 = swizzle.xy %19 : uint2
+  %21 = field_ptr.5 %2 : ptr<uniform, float>
+  %22 = load %21 : float
+  %23 = add %7, %12 : float2
+  %24 = swizzle.xy %6 : float2
+  %25 = add %23, %24 : float2
+  %26 = cast %25 : int2
+  %27 = add %26, %17 : int2
+  %28 = cast %20 : int2
+  %29 = add %27, %28 : int2
+  %30 = add %9, %14 : float
+  %31 = add %30, %22 : float
+  %32 = field_ptr.1 %2 : ptr<uniform, float4[3 by 16]>
+  %33 = elem_ptr %32, int(2) : ptr<uniform, float4>
+  %34 = elem_ptr %33, uint(3) : ptr<uniform, float>
+  %35 = load %34 : float
+  %36 = mul %31, %35 : float
+  %37 = make %29, %36 : $Cell
+  %38 = load @cells : structured<$Cell, rw, std430>
+  %39 = buf_ptr %38, %0 : ptr<storage, $Cell>
+  store %39, %37
+  return
+}
+entry compute "main_cs" main threads 1 1 1

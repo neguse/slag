@@ -261,12 +261,16 @@ impl Emitter<'_> {
             let name = self.namer.fresh("pad");
             body.push_str(&text!("    array<{ty}, int({n})> {name};\n"));
             1
-        } else if bytes.is_multiple_of(4) && bytes / 4 <= MAX_PADDING {
-            for _ in 0..bytes / 4 {
+        } else if (bytes.is_multiple_of(4) || self.lang == Lang::Hlsl && bytes.is_multiple_of(2))
+            && bytes / 4 <= MAX_PADDING
+        {
+            let small = bytes % 4 / 2;
+            for i in 0..small + bytes / 4 {
+                let ty = if i < small { "uint16_t" } else { "uint" };
                 let name = self.namer.fresh("pad");
-                body.push_str(&text!("    uint {name};\n"));
+                body.push_str(&text!("    {ty} {name};\n"));
             }
-            bytes / 4
+            small + bytes / 4
         } else {
             self.unsupported(format_args!(
                 "a gap of {bytes} bytes in a struct in {}",

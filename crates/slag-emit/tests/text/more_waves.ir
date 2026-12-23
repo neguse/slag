@@ -1,0 +1,19 @@
+// metal wgsl hlsl glsl
+// What some of the languages have to build from other instructions.
+param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = gt %0, uint(1) : bool
+  %2 = wave.all_equal %0 : bool
+  %3 = wave.quad_any %1 : bool
+  %4 = wave.quad_all %1 : bool
+  %5 = wave.shuffle %0, uint(1) : uint
+  %6 = and %2, %3 : bool
+  %7 = and %6, %4 : bool
+  %8 = select %7, %5, uint(0) : uint
+  %9 = load @out : structured<uint, rw, std430>
+  %10 = buf_ptr %9, %0 : ptr<storage, uint>
+  store %10, %8
+  return
+}
+entry compute "main_cs" main threads 4 1 1

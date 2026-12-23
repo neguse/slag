@@ -141,6 +141,7 @@ impl Emitter<'_> {
                     For::Int => s.is_int(),
                     For::Signed => s.is_signed(),
                     For::One => matches!(first, Type::Scalar(_)),
+                    For::Double => s == Scalar::F64,
                     For::IntExponent => args
                         .get(1)
                         .and_then(|t| t.scalar())
@@ -556,7 +557,7 @@ impl Emitter<'_> {
                 } else {
                     args[0].at(Prec::Prefix)
                 };
-                self.held(Expr::new(text!("({name})({x})"), Prec::Prefix), ty)
+                self.held(Expr::new(text!("({name}){x}"), Prec::Prefix), ty)
             }
             Op::PtrOffset => {
                 let a = self.address(&args[0]);
@@ -750,14 +751,20 @@ impl Emitter<'_> {
                     };
                     count = self.cast(&count, types[1], to);
                 }
-                if lang == Lang::Glsl
-                    && !count
-                        .text
-                        .as_bytes()
-                        .iter()
-                        .all(|&b| b.is_ascii_digit() || b == b'U')
-                {
+                let name = self.shape_name(types[1]);
+                let digits = count
+                    .text
+                    .strip_prefix(&*name)
+                    .and_then(|t| t.strip_prefix('(')?.strip_suffix(')'))
+                    .unwrap_or(&count.text);
+                let known = digits
+                    .as_bytes()
+                    .iter()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'U' | b'L'));
+                let promoted = lang == Lang::Metal && !vector && scalar.bits() < 32;
+                if (lang == Lang::Glsl || promoted) && !known {
                     // A shift by the width or more has no defined result in GLSL.
+                    // MSL counts modulo 32 for small integers, because it widens them first.
                     let mask = self.number(scalar, scalar.bits() as u64 - 1);
                     count = Expr::infix(lang, "&", Prec::BitAnd, &count, &mask);
                 }
@@ -791,6 +798,21 @@ impl Emitter<'_> {
                 } else {
                     Expr::new(text!("!(isnan({x}) || isinf({x}))"), Prec::Prefix)
                 }
+            }
+            Op::BitFieldExtract if lang == Lang::Hlsl && scalar.bits() == 16 => {
+                // The kind of integer that a shift gives depends on both operands, so it is done with 32 bits.
+                let to = if scalar.is_signed() {
+                    Scalar::I32
+                } else {
+                    Scalar::U32
+                };
+                let wide = with_scalar(types[0], to);
+                let mut args: List<Expr> = args.iter().cloned().collect();
+                let mut types: List<Type> = types.iter().copied().collect();
+                args[0] = self.cast(&args[0], types[0], wide);
+                types[0] = wide;
+                let e = self.compute(op, data, &args, &types, wide);
+                self.cast(&e, wide, result)
             }
             Op::F32ToF16 | Op::F16ToF32 => self.half_bits(op, &args[0], types[0]),
             Op::Pack | Op::Unpack => {
@@ -1382,6 +1404,7 @@ impl Emitter<'_> {
                 let end = body.find('#').unwrap_or(0);
                 let n = match &body[..end] {
                     "w" => literal::scalar(lang, scalar, scalar.bits() as u64 - 1),
+                    "W" => literal::scalar(lang, Scalar::U32, scalar.bits() as u64),
                     n if scalar.is_float() => {
                         // Rounded to the type first, as the compiler would do with the number in the source.
                         let bits = literal::bits_of(scalar, n.parse().unwrap_or(0.0));
@@ -1398,6 +1421,7 @@ impl Emitter<'_> {
             match name {
                 "T" => out.push_str(&self.shape_name(result)),
                 "A" => out.push_str(&self.shape_name(types[0])),
+                "D" => out.push_str(&self.shape_name(with_scalar(types[0], Scalar::F64))),
                 k => {
                     let e = &args[k.parse::<usize>().unwrap_or(0).min(args.len() - 1)];
                     let alone =

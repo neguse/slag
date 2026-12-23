@@ -1,4 +1,4 @@
-// metal hlsl glsl
+// metal wgsl hlsl glsl
 // Waves with every remaining instruction.
 param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
 fn main() -> void {

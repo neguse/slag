@@ -207,11 +207,8 @@ fn is_missing(lang: Lang, op: &str, kind: &str, shape: &str) -> bool {
 
 /// What is right in HLSL but unknown to glslang, the only free compiler of HLSL that runs everywhere.
 fn is_unknown_to_glslang(op: &str, kind: &str, shape: &str) -> bool {
-    kind.ends_with("16_t")
-        || kind.ends_with("64_t")
-        || kind == "double" && op == "saturate"
+    kind == "double" && op == "saturate"
         || kind != "float" && shape.contains('x')
-        || op == "mul_wide"
         || op == "mul" && shape.contains('x')
 }
 
@@ -230,12 +227,12 @@ impl Writer {
         writeln!(self.text, "  %{v} = {line} : {ty}").unwrap();
         format!("%{v}")
     }
-    /// A value of the type that depends on the input.
-    fn make(&mut self, scalar: &str, shape: &str) -> String {
-        let p = self.value("buf_ptr %1, %2", "ptr<storage, float4>");
+    /// A value of the type from a number of the input.
+    fn make(&mut self, scalar: &str, shape: &str, k: usize) -> String {
+        let p = self.value(format!("buf_ptr %0, uint({k})"), "ptr<storage, float4>");
         let x = self.value(format!("load {p}"), "float4");
         let vector = |w: &mut Self, letters: &str, n: &str| {
-            let part = if n == "4" {
+            let part = if letters == "xyzw" {
                 x.clone()
             } else {
                 w.value(format!("swizzle.{letters} {x}"), &format!("float{n}"))
@@ -277,7 +274,7 @@ impl Writer {
         };
         let k = self.stores;
         self.stores += 1;
-        let p = self.value(format!("buf_ptr %3, uint({k})"), "ptr<storage, float4>");
+        let p = self.value(format!("buf_ptr %1, uint({k})"), "ptr<storage, float4>");
         writeln!(self.text, "  store {p}, {wide}").unwrap();
     }
     fn row(&mut self, r: &Row, kind: &str, shape: &str) {
@@ -291,15 +288,17 @@ impl Writer {
             'I' => ("int".into(), shape.into()),
             _ => ("float".into(), shape.into()),
         };
+        writeln!(self.text, "  // {} {kind}{shape}", r.op).unwrap();
+        // Every operand is a different part of the input, so that their order matters.
         let mut args = Vec::new();
-        for c in r.args.chars() {
+        for (k, c) in r.args.chars().enumerate() {
             let (scalar, shape) = ty(c);
             args.push(if scalar == "bool" {
-                let a = self.make("float", &shape);
-                let b = self.make("float", &shape);
+                let a = self.make("float", &shape, k);
+                let b = self.make("float", &shape, k + 1);
                 self.value(format!("lt {a}, {b}"), &format!("bool{shape}"))
             } else {
-                self.make(&scalar, &shape)
+                self.make(&scalar, &shape, k)
             });
         }
         let results: Vec<(String, String)> = r.results.chars().map(ty).collect();
@@ -338,9 +337,7 @@ entry compute \"cs\" f threads 1 1 1
     }
     fn start() -> Writer {
         let mut w = Writer::default();
-        w.value("system_value.SV_GroupIndex ", "uint");
         w.value("load @in", "structured<float4, ro, std430>");
-        w.value("add %0, uint(1)", "uint");
         w.value("load @out", "structured<float4, rw, std430>");
         w
     }

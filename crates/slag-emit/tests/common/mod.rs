@@ -59,6 +59,7 @@ pub fn accepts(lang: Lang, name: &str, source: &str, text: &str) -> Result<(), S
     let m: Module<Target> = parse_ok(source, &mut names);
     let dir = std::env::temp_dir().join(format!("slag-text-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{name}.{}.ir", lang.name())), source).unwrap();
     for (_, e) in m.entries.iter() {
         let stage = match e.stage {
             Stage::Vertex => "vert",

@@ -1,4 +1,4 @@
-// metal hlsl glsl
+// metal wgsl hlsl glsl
 // Instructions that look at other threads of the wave.
 param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
 fn main() -> void {
@@ -7,7 +7,7 @@ fn main() -> void {
   %2 = cast %1 : float
   %3 = wave.lane_index  : uint
   %4 = wave.lane_count  : uint
-  %5 = wave.is_first_lane  : bool
+  %5 = gt %3, uint(0) : bool
   %6 = wave.sum %2 : float
   %7 = wave.product %2 : float
   %8 = wave.min %1 : uint

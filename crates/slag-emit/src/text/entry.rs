@@ -258,7 +258,7 @@ impl Emitter<'_> {
         self.indent = 1;
         let mut params: List<Text> = List::new();
         self.inputs(f, stage, &mut params);
-        self.hidden_inputs(f, stage, &mut params);
+        self.hidden_inputs(f, &mut params);
         let result = self.result(f, stage);
         let mut t = Text::new();
         match self.lang {
@@ -549,9 +549,8 @@ impl Emitter<'_> {
     }
 
     /// What the functions below need. The entry point gets it from the host or declares it.
-    fn hidden_inputs(&mut self, f: FuncId, stage: Stage, params: &mut List<Text>) {
+    fn hidden_inputs(&mut self, f: FuncId, params: &mut List<Text>) {
         let m = self.m;
-        let _ = stage;
         for h in self.hidden.get(&f).cloned().unwrap_or_default() {
             match h {
                 Hidden::System(s) => {
@@ -562,6 +561,7 @@ impl Emitter<'_> {
                     if self.lang == Lang::Hlsl {
                         let t = self.system_type(s);
                         let ty = self.shape_name(t);
+                        self.check_semantic(s);
                         params.push(text!("{ty} {name} : {}", s.name()));
                     } else {
                         params.push(self.system_param(s, &name));
@@ -906,12 +906,32 @@ impl Emitter<'_> {
         }
         io.location.unwrap_or(0)
     }
+    /// Reports a system value that HLSL has no semantic for in the stages that are supported.
+    fn check_semantic(&mut self, s: System) {
+        let missing = matches!(
+            s,
+            System::VulkanVertexId
+                | System::VulkanInstanceId
+                | System::DrawIndex
+                | System::PointCoord
+                | System::PointSize
+                | System::GsInstanceId
+                | System::OutputControlPointId
+                | System::TessFactor
+                | System::InsideTessFactor
+                | System::DomainLocation
+                | System::CullPrimitive
+                | System::WaveLaneCount
+                | System::WaveLaneIndex
+                | System::QuadLaneIndex
+        );
+        if missing {
+            self.unsupported(format_args!("{} in hlsl", s.name()));
+        }
+    }
     fn semantic(&mut self, io: &Io) -> Text {
-        if matches!(
-            io.system,
-            Some(System::VulkanVertexId | System::VulkanInstanceId)
-        ) {
-            self.unsupported("the numbering of vertices and instances of vulkan in hlsl");
+        if let Some(s) = io.system {
+            self.check_semantic(s);
         }
         let name = match io.system {
             Some(s) => s.name(),

@@ -1,0 +1,18 @@
+// metal wgsl hlsl glsl
+// Numbers of 16 bits in memory, and packed vectors.
+struct Tiny [std430 size 16 align 8] { a: half2 @0, b: half @4, c: half3 @8 }
+param @tiny: structured<$Tiny, rw, std430> in handle bind(descriptor 0 1) bind(u 0 0) bind(buffer 0 1)
+fn main() -> void {
+  %0 = load @tiny : structured<$Tiny, rw, std430>
+  %1 = buf_ptr %0, uint(0) : ptr<storage, $Tiny>
+  %2 = field_ptr.0 %1 : ptr<storage, half2>
+  %3 = load %2 : half2
+  %4 = field_ptr.1 %1 : ptr<storage, half>
+  %5 = load %4 : half
+  %6 = make %3, %5 : half3
+  %7 = mul %6, const<half3>{ half(2), half(0.1), half(-1) } : half3
+  %8 = field_ptr.2 %1 : ptr<storage, half3>
+  store %8, %7
+  return
+}
+entry compute "main_cs" main threads 1 1 1

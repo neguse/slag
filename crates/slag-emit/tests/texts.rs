@@ -55,3 +55,109 @@ fn modules_are_printed_as_expected() {
     }
     assert!(wrong.is_empty(), "{wrong}");
 }
+
+/// The body of a compute shader after its globals, and the languages that cannot express it.
+const CASES: &[(&str, &str, &str, &str)] = &[
+    (
+        "the length of a buffer",
+        "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : structured<float, rw, std430>
+         %1 = buf_len %0 : uint
+         store @sink, %1",
+        "metal",
+    ),
+    (
+        "counters",
+        "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : structured<float, rw, std430>
+         %1 = buf_count.1 %0 : uint",
+        "metal wgsl glsl",
+    ),
+    (
+        "a counter that moves by two",
+        "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : structured<float, rw, std430>
+         %1 = buf_count.2 %0 : uint",
+        "metal wgsl hlsl glsl",
+    ),
+    ("printf", "", "printf \"%d\", int(1)", "metal wgsl"),
+    (
+        "matching waves",
+        "",
+        "%0 = wave.lane_index  : uint
+         %1 = wave.match %0 : uint4
+         %2 = swizzle.x %1 : uint
+         store @sink, %2",
+        "metal wgsl glsl",
+    ),
+    (
+        "a system value of another stage",
+        "",
+        "%0 = system_value.SV_TessFactor  : float
+         %1 = cast %0 : uint
+         store @sink, %1",
+        "metal wgsl hlsl glsl",
+    ),
+    (
+        "an address",
+        "param @p: cbuffer<$P, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 0)
+         struct P [std140 size 16 align 16] { at: ptr<device, uint> @0 }",
+        "%0 = load @p : cbuffer<$P, std140>
+         %1 = const_ptr %0 : ptr<uniform, $P>
+         %2 = field_ptr.0 %1 : ptr<uniform, ptr<device, uint>>
+         %3 = load %2 : ptr<device, uint>
+         %4 = load %3 : uint
+         store @sink, %4",
+        "wgsl hlsl glsl",
+    ),
+    (
+        "bytes that WGSL has only four at a time",
+        "param @b: bytes<rw> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : bytes<rw>
+         %1 = byte_load %0, uint(2) : half
+         byte_store %0, uint(4), %1",
+        "wgsl glsl",
+    ),
+    (
+        "copies of structs with atomic fields",
+        "struct C [std430 size 4 align 4] { n: uint @0 }
+         param @b: structured<$C, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : structured<$C, rw, std430>
+         %1 = buf_ptr %0, uint(0) : ptr<storage, $C>
+         %2 = field_ptr.0 %1 : ptr<storage, uint>
+         %3 = atomic.add %2, uint(1) : uint
+         %4 = load %1 : $C
+         store %1, %4",
+        "wgsl",
+    ),
+    (
+        "a layout that no declaration has",
+        "struct S [std430 size 8 align 4] { a: float @0, b: float @2 }
+         param @b: structured<$S, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : structured<$S, rw, std430>
+         %1 = buf_ptr %0, uint(0) : ptr<storage, $S>
+         %2 = field_ptr.1 %1 : ptr<storage, float>
+         %3 = load %2 : float
+         store %2, %3",
+        "metal wgsl hlsl glsl",
+    ),
+];
+
+#[test]
+fn what_a_language_lacks_is_reported() {
+    for (what, globals, body, missing) in CASES {
+        let source = format!(
+            "static @sink: uint in private\n{globals}\nfn f() -> void {{\n{body}\nreturn\n}}\nentry compute \"main_cs\" f threads 1 1 1\n"
+        );
+        for lang in LANGS {
+            let is_missing = missing.split(' ').any(|l| l == lang.name());
+            match print(&source, lang) {
+                Err(e) => {
+                    assert!(is_missing, "{what} in {}: {e}", lang.name());
+                    assert!(e.contains("does not support"), "{e}");
+                }
+                Ok(t) => assert!(!is_missing, "{what} in {}:\n{t}", lang.name()),
+            }
+        }
+    }
+}

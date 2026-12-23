@@ -1,0 +1,34 @@
+// metal
+// Addresses that the host gives, kept in constant buffers and structs.
+struct Node [scalar size 24 align 8] { value: float3 @0, id: uint @12, next: ptr<device, $Node> @16 }
+struct Root [std140 size 16 align 16] { head: ptr<device, $Node> @0, count: uint @8 }
+param @root: cbuffer<$Root, std140> in handle bind(buffer 0 0)
+param @out: structured<float4, rw, std430> in handle bind(buffer 0 1)
+fn main() -> void {
+  %0 = load @root : cbuffer<$Root, std140>
+  %1 = const_ptr %0 : ptr<uniform, $Root>
+  %2 = field_ptr.0 %1 : ptr<uniform, ptr<device, $Node>>
+  %3 = load %2 : ptr<device, $Node>
+  %4 = field_ptr.2 %3 : ptr<device, ptr<device, $Node>>
+  %5 = load %4 : ptr<device, $Node>
+  %6 = field_ptr.0 %5 : ptr<device, float3>
+  %7 = load %6 : float3
+  %8 = ptr_offset %3, int(2) : ptr<device, $Node>
+  %9 = field_ptr.1 %8 : ptr<device, uint>
+  %10 = atomic.add %9, uint(1) : uint
+  %11 = ptr_to_int %5 : uint64_t
+  %12 = add %11, uint64_t(12) : uint64_t
+  %13 = int_to_ptr %12 : ptr<device, uint>
+  %14 = load %13 : uint
+  store %13, %10
+  %15 = ptr_cast %13 : ptr<device, float>
+  %16 = load %15 : float
+  %17 = cast %14 : float
+  %18 = add %16, %17 : float
+  %19 = make %7, %18 : float4
+  %20 = load @out : structured<float4, rw, std430>
+  %21 = buf_ptr %20, uint(0) : ptr<storage, float4>
+  store %21, %19
+  return
+}
+entry compute "main_cs" main threads 1 1 1
