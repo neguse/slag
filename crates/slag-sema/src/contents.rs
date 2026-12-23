@@ -79,6 +79,17 @@ impl World {
             return Ok(());
         };
         let name = text!("{}", self.sym_name(s));
+        if !self.has_attr(s, self.attrs.derivative_member) {
+            self.diags.push(
+                Diag::error(
+                    31143,
+                    d.span,
+                    text!("this repeats '{name}' without saying where its derivative is"),
+                )
+                .help("write '[DerivativeMember(Differential.name)]' in front of it, or remove it"),
+            );
+            return Ok(());
+        }
         let mut named = self.named_in(owner, d.name).iter().copied();
         let Some(original) = named.find(|&f| self.kind(f) == Kind::Field) else {
             let there = self.show(extended);

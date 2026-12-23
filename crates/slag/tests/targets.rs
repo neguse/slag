@@ -539,6 +539,27 @@ fn an_entry_point_runs_only_where_its_code_does() {
     assert_eq!(codes("demands", Lang::Metal), "E36107");
 }
 
+/// What the program gives for a derivative counts only where the derivative is asked for.
+#[test]
+fn a_given_derivative_runs_only_where_it_says() {
+    let source = "RWStructuredBuffer<float> b;
+        [require(spirv)] void back(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, d); }
+        [Differentiable] [BackwardDerivative(back)] float f(float x) { return x * x; }
+        [numthreads(1, 1, 1)] void main() { var p = diffPair(b[0]); bwd_diff(f)(p, 1.0); b[0] = p.d; }
+        [numthreads(1, 1, 1)] void forward() { b[0] = fwd_diff(f)(diffPair(b[0], 1.0)).d; }
+        [numthreads(1, 1, 1)] void plain() { b[0] = f(b[0]); }";
+    for (entry, lang, code) in [
+        ("main", Lang::Hlsl, "E36107"),
+        ("main", Lang::Spirv, ""),
+        ("forward", Lang::Hlsl, ""),
+        ("plain", Lang::Hlsl, ""),
+    ] {
+        let a = needs(source, (entry, Stage::Compute), lang, |_| {});
+        let codes: Vec<String> = a.messages.iter().map(|m| m.code.to_string()).collect();
+        assert_eq!(codes.join(" "), code, "{}", pages(&a));
+    }
+}
+
 #[test]
 fn a_function_of_the_library_runs_only_where_it_is_declared_to() {
     let source = "RWStructuredBuffer<float> b;

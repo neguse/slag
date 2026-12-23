@@ -115,11 +115,19 @@ warning[E30816]: structs that inherit from structs will go away
    |
 help: make a field of type 'Base' instead
 
-error[E31140]: 'b' has the type 'int' here, but the original has 'float'
-  --> derivative_types.slang:46:16
+error[E30310]: a value of type 'int' has no derivative
+  --> derivative_types.slang:46:6
    |
-46 |     extern int b;
-   |                ^
+46 |     [DerivativeMember(Plain.b)] extern int b;
+   |      ^^^^^^^^^^^^^^^^
+   |
+help: remove the attribute
+
+error[E31140]: 'b' has the type 'int' here, but the original has 'float'
+  --> derivative_types.slang:46:44
+   |
+46 |     [DerivativeMember(Plain.b)] extern int b;
+   |                                            ^
    |
 note: this is the original
   --> derivative_types.slang:41:31
@@ -130,10 +138,18 @@ note: this is the original
 help: give it the type 'float'
 
 error[E31143]: 'Plain' has no variable 'c' that this could repeat
-  --> derivative_types.slang:47:18
+  --> derivative_types.slang:47:46
    |
-47 |     extern float c;
-   |                  ^
+47 |     [DerivativeMember(Plain.a)] extern float c;
+   |                                              ^
    |
 help: write the name of a variable of the type, or remove this
+
+error[E31143]: this repeats 'b' without saying where its derivative is
+  --> derivative_types.slang:51:18
+   |
+51 |     extern float b;
+   |                  ^
+   |
+help: write '[DerivativeMember(Differential.name)]' in front of it, or remove it
 

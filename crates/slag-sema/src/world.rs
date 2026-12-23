@@ -491,6 +491,8 @@ pub struct World {
     pub(crate) derived: Map<(crate::diff::Derived, Sym), Sym>,
     pub(crate) given: Map<(crate::diff::Derived, Sym), Sym>,
     pub(crate) through: Map<Sym, Sym>,
+    /// For derivatives that are used, the function that the program gives for them if that one says what it needs.
+    pub(crate) needy: Map<Sym, Sym>,
     /// Functions that say what other function they belong to, by the name of that other one.
     pub(crate) offers: Map<Name, List<crate::custom::Offer>>,
     /// What was found out about these and about functions that name others.
@@ -715,6 +717,7 @@ impl World {
             derived: Map::new(),
             given: Map::new(),
             through: Map::new(),
+            needy: Map::new(),
             offers: Map::new(),
             customs: Map::new(),
             extensions: Map::new(),

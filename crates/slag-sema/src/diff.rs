@@ -1012,6 +1012,10 @@ impl Fx<'_> {
             }
             self.check_promised(c.sym, at);
             let sym = self.w.derived(how, c.sym)?;
+            let by = self.w.any_custom(how.given_by(), c.sym)?;
+            if let Some(by) = by.filter(|&by| !self.w.own_requires(by).is_empty()) {
+                self.w.needy.insert(sym, by);
+            }
             out.push(Cand { sym, ..c });
         }
         if out.is_empty() {

@@ -87,6 +87,14 @@ struct Collector<'a> {
 
 impl Collector<'_> {
     fn add(&mut self, mut what: What, span: Span) {
+        if let What::Decl(s) = what
+            && let Some(&by) = self.w.needy.get(&s)
+        {
+            self.out.push(Use {
+                what: What::Decl(by),
+                span,
+            });
+        }
         // A derivative does what its function does.
         while let What::Decl(s) = what
             && let Some((_, f)) = self.w.origin(s)

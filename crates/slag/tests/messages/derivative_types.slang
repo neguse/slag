@@ -43,8 +43,12 @@ extension Plain : IDifferentiable
 {
     typealias Differential = Plain;
     [DerivativeMember(Plain.a)] extern float a;
-    extern int b;
-    extern float c;
+    [DerivativeMember(Plain.b)] extern int b;
+    [DerivativeMember(Plain.a)] extern float c;
+}
+extension Plain
+{
+    extern float b;
 }
 
 void main() { }
