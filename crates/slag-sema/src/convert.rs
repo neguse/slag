@@ -47,15 +47,16 @@ impl World {
     pub(crate) fn implicit_cost(&self, ctor: Sym) -> Option<u32> {
         let d = &self.syms[ctor];
         let ast = &self.units[d.unit].ast;
-        ast.mods(d.decl).iter().find_map(|m| match m.kind {
-            ModKind::Library if m.name == self.attrs.implicit => {
-                match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
-                    Some(Expr::Int(n, ..)) => Some(n as u32),
-                    _ => Some(DOUBTFUL),
-                }
-            }
-            ModKind::Word(Word::ImplicitConversion) => Some(DOUBTFUL),
-            _ => None,
+        ast.mods(d.decl).iter().find_map(|m| {
+            let is_implicit = match m.kind {
+                ModKind::Library => m.name == self.attrs.implicit,
+                ModKind::Word(w) => w == Word::ImplicitConversion,
+                _ => false,
+            };
+            is_implicit.then(|| match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
+                Some(Expr::Int(n, ..)) => n as u32,
+                _ => DOUBTFUL,
+            })
         })
     }
 }
@@ -409,13 +410,7 @@ impl Fx<'_> {
             return Ok(Some((n, 50)));
         }
         if self.w.head(to).is_some() && self.w.head(from).is_some() && from.as_scalar().is_none() {
-            let base = self
-                .w
-                .facets(self.cx, from)?
-                .iter()
-                .find(|f| f.up > 0 && f.proof.is_none() && f.term == to)
-                .map(|f| f.up);
-            if let Some(up) = base {
+            if let Some(up) = self.base_steps(from, to)? {
                 let mut r = n;
                 for _ in 0..up {
                     let Some(t) = self.base_struct(self.ty(r))? else {
@@ -436,6 +431,14 @@ impl Fx<'_> {
             return Ok(Some(r));
         }
         self.convert_by_constructor(n, to, site)
+    }
+    /// How many times one has to go from a struct to the one it inherits from, to come to another type.
+    pub(crate) fn base_steps(&mut self, from: TermId, to: TermId) -> Res<Option<u32>> {
+        let facets = self.w.facets(self.cx, from)?;
+        let base = facets
+            .iter()
+            .find(|f| f.up > 0 && f.proof.is_none() && f.term == to);
+        Ok(base.map(|f| f.up))
     }
     pub(crate) fn base_struct(&mut self, t: TermId) -> Res<Option<TermId>> {
         Ok(self

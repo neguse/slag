@@ -4,6 +4,7 @@
 //! Using a member opens the box: the content gets a type of its own, [`Term::Opened`], of which only the interface is known.
 
 use crate::check::Fx;
+use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, Span, text};
@@ -138,6 +139,9 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let to = self.w.terms.reference(self.w.known.optional, &[wanted]);
+        if self.base_steps(self.ty(v), wanted)?.is_some() {
+            return self.convert(v, to, Site::Explicit);
+        }
         let (l, once) = self.hidden_local(v);
         let cond = self.test(once, wanted, span)?;
         if self.is_error(cond) {

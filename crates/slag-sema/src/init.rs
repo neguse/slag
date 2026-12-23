@@ -20,6 +20,8 @@ enum Parts {
     Same(TermId, i64),
     /// The struct that this one inherits from, and the fields with their types.
     Fields(Option<TermId>, List<(Sym, TermId)>),
+    /// The elements of a tuple.
+    Items(List<TermId>),
     /// The type has no parts that a list could fill.
     None,
 }
@@ -48,6 +50,18 @@ impl Fx<'_> {
         let Some((sym, args)) = self.w.head(ty) else {
             return Ok(Parts::None);
         };
+        if sym == self.w.known.tuple {
+            let items = self
+                .w
+                .terms
+                .list(args)
+                .first()
+                .map(|&t| self.w.terms.get(t));
+            return Ok(match items {
+                Some(Term::Pack(items)) => Parts::Items(List::from(self.w.terms.list(items))),
+                _ => Parts::None,
+            });
+        }
         // What the library calls a struct may be a buffer or a texture, which has no parts.
         if self.w.kind(sym) != Kind::Struct || self.w.magic.contains_key(&sym) {
             return Ok(Parts::None);
@@ -72,9 +86,15 @@ impl Fx<'_> {
         if args.iter().any(|&n| self.is_error(n)) {
             return Ok(Some(self.error_node(span)));
         }
+        if let &[n] = &args[..]
+            && self.w.optional_content(to).is_some()
+        {
+            return self.convert(n, to, Site::Implicit).map(Some);
+        }
         if let Some((sym, _)) = self.w.head(to)
             && self.w.shape(to).is_none()
             && self.w.as_array(to).is_none()
+            && sym != self.w.known.tuple
         {
             // What the compiler knows by itself, such as a texture, has no parts that a list could fill.
             let is_magic = self.w.magic.contains_key(&sym);
@@ -257,7 +277,9 @@ impl Fx<'_> {
                 }
                 true
             }
-            Parts::None => self.w.pointee(ty).is_some() || self.w.optional_content(ty).is_some(),
+            Parts::Items(_) | Parts::None => {
+                self.w.pointee(ty).is_some() || self.w.optional_content(ty).is_some()
+            }
         })
     }
     fn with_fields(
@@ -364,6 +386,11 @@ impl Fx<'_> {
                     });
                 }
             }
+            Parts::Items(types) => {
+                for t in types {
+                    out.push(self.read_value(t, args, at, span)?);
+                }
+            }
             Parts::None => return Ok(self.error_node(span)),
         }
         if out.iter().any(|&n| self.is_error(n)) {
@@ -455,7 +482,7 @@ impl Fx<'_> {
     /// Whether some part of the type has an initial value of its own.
     fn has_defaults(&mut self, ty: TermId) -> Res<bool> {
         Ok(match self.parts(ty)? {
-            Parts::None => false,
+            Parts::Items(_) | Parts::None => false,
             Parts::Same(e, _) => {
                 if self.w.shape(e).is_some() {
                     return Ok(false);
