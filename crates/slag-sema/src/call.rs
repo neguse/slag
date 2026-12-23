@@ -207,7 +207,7 @@ impl Fx<'_> {
             .take(g.own as usize)
             .all(|p| p.default.is_some());
         if complete {
-            let t = self.apply_type(c, &[], name)?;
+            let t = self.apply_type(c, None, name)?;
             return self.construct(t, args, span);
         }
         // Constructors see the parameters of the type, so finding their arguments finds those of the type.
@@ -248,7 +248,7 @@ impl Fx<'_> {
             }
         }
         // Says which arguments are missing.
-        self.apply_type(c, &[], name)?;
+        self.apply_type(c, None, name)?;
         Ok(self.error_node(span))
     }
     // Choosing among candidates.
@@ -336,12 +336,16 @@ impl Fx<'_> {
                 infer.give(i, t);
             }
             let given = List::from(self.t.args(cand.given));
-            if given.len() > self.w.generics_table[g].own as usize && packs == 0 {
+            let table = &self.w.generics_table[g];
+            let start = table.outer as usize;
+            let own = &table.params[start..start + table.own as usize];
+            if given.len() > own.len() && !own.iter().any(|p| p.kind.is_pack()) {
                 a.problem = Problem::Count { least, most };
                 return Ok(a);
             }
             let quiet = core::mem::replace(&mut self.quiet, true);
-            let ok = self.give_args(&mut infer, g, &given)?;
+            // Without any the arguments of the call may still say what is in a pack.
+            let ok = given.is_empty() || self.give_args(&mut infer, g, &given)?;
             self.quiet = quiet;
             if !ok {
                 a.problem = Problem::NoThis;
@@ -412,7 +416,7 @@ impl Fx<'_> {
                 a.problem = Problem::NoThis;
                 return Ok(a);
             }
-            (Some(Pass::InOut | Pass::Out), Some(n)) if self.t.nodes[n].place != Place::Var => {
+            (Some(p), Some(n)) if p.writes() && self.t.nodes[n].place != Place::Var => {
                 a.problem = Problem::FixedThis;
                 return Ok(a);
             }
@@ -444,29 +448,26 @@ impl Fx<'_> {
             }
     }
     fn unify_args(&mut self, infer: &mut Infer, params: &[Param], args: &[NodeId]) -> Res<()> {
-        let pack = params
-            .iter()
-            .position(|p| matches!(self.w.terms.get(p.ty), Term::Expand(_)));
-        let after = pack.map_or(0, |at| params.len() - at - 1);
-        for (i, p) in params.iter().enumerate() {
-            let arg = match pack {
-                Some(at) if i == at => {
-                    let end = args.len().saturating_sub(after).max(at);
-                    let types: List<TermId> = args[at.min(args.len())..end]
-                        .iter()
-                        .map(|&n| self.arg_type(n))
-                        .collect();
-                    let items = self.w.terms.add_list(&types);
-                    let t = self.w.terms.add(Term::Pack(items));
-                    infer.unify(self.w, self.cx, p.ty, t)?;
-                    continue;
-                }
-                Some(at) if i > at => args.len().checked_sub(params.len() - i),
-                _ => Some(i),
-            };
-            let Some(&n) = arg.and_then(|i| args.get(i)) else {
+        // The packs share what the other parameters leave, in equal parts.
+        let is_pack = |w: &World, p: &Param| matches!(w.terms.get(p.ty), Term::Expand(_));
+        let packs = params.iter().filter(|p| is_pack(self.w, p)).count();
+        let left = args.len().saturating_sub(params.len() - packs);
+        let share = left.checked_div(packs).unwrap_or(0);
+        let mut rest = args;
+        for p in params {
+            if is_pack(self.w, p) {
+                let (own, after) = rest.split_at(share.min(rest.len()));
+                rest = after;
+                let types: List<TermId> = own.iter().map(|&n| self.arg_type(n)).collect();
+                let items = self.w.terms.add_list(&types);
+                let t = self.w.terms.add(Term::Pack(items));
+                infer.unify(self.w, self.cx, p.ty, t)?;
+                continue;
+            }
+            let Some((&n, after)) = rest.split_first() else {
                 continue;
             };
+            rest = after;
             let t = self.arg_type(n);
             if matches!(
                 t,
@@ -532,7 +533,7 @@ impl Fx<'_> {
             self.has_own_params(a.cand.sym)?,
             self.has_own_params(b.cand.sym)?,
         );
-        let o = self.compare_place(&a.cand, &b.cand, ga || gb)?;
+        let o = self.compare_place(a, b)?;
         if o != Ordering::Equal {
             return Ok(o);
         }
@@ -544,8 +545,9 @@ impl Fx<'_> {
         if ga != gb {
             return Ok(ga.cmp(&gb));
         }
-        if !ga && a.cand.distance != b.cand.distance {
-            return Ok(a.cand.distance.cmp(&b.cand.distance));
+        let (x, y) = (self.distance_to(a.cand.sym), self.distance_to(b.cand.sym));
+        if x != y {
+            return Ok(x.cmp(&y));
         }
         let rank = self
             .w
@@ -555,15 +557,31 @@ impl Fx<'_> {
             return Ok(rank);
         }
         // Without another difference the declaration that asks for fewer generic arguments wins.
-        let count = |s: &mut Self, c: &Cand| -> Res<u32> {
+        let count = |s: &mut Self, c: &Cand| -> Res<usize> {
             let g = s.w.generics(c.sym)?;
-            Ok(s.w.generics_table[g].own)
+            let g = &s.w.generics_table[g];
+            let own = g.params.iter().skip(g.outer as usize).take(g.own as usize);
+            Ok(own.filter(|p| p.default.is_none()).count())
         };
         let (x, y) = (count(self, &a.cand)?, count(self, &b.cand)?);
         Ok(x.cmp(&y))
     }
+    /// The steps from the code out to a scope that also holds the declaration, and from there to the declaration.
+    /// What other modules declare is further away than everything in this one.
+    fn distance_to(&self, s: Sym) -> usize {
+        let around = |s: Sym| {
+            let next = |&s: &Sym| Some(self.w.syms[s].parent).filter(|p| !p.is_none());
+            core::iter::successors(Some(s), next)
+        };
+        let ways = around(s).enumerate().find_map(|(down, at)| {
+            let up = around(self.scope).position(|scope| scope == at)?;
+            Some(up + down)
+        });
+        ways.unwrap_or(usize::MAX)
+    }
     /// Compares where two candidates are declared.
-    fn compare_place(&mut self, a: &Cand, b: &Cand, generic: bool) -> Res<Ordering> {
+    fn compare_place(&mut self, one: &Attempt, other: &Attempt) -> Res<Ordering> {
+        let (a, b) = (&one.cand, &other.cand);
         let parent = |s: &Self, c: &Cand| s.w.syms[c.sym].parent;
         let (pa, pb) = (parent(self, a), parent(self, b));
         let wanted = |s: &Self, p: Sym| s.w.kind(p) == Kind::Interface;
@@ -571,14 +589,16 @@ impl Fx<'_> {
         if ra != rb && !a.free && !b.free {
             return Ok(ra.cmp(&rb));
         }
-        if generic {
-            return Ok(Ordering::Equal);
-        }
+        // `extern` announces a definition elsewhere. A function with other parameters is not that definition.
         let (ea, eb) = (
             self.w.has(a.sym, flag::EXTERN),
             self.w.has(b.sym, flag::EXTERN),
         );
-        if ea != eb {
+        let mut pairs = one.params.iter().zip(&other.params);
+        if ea != eb
+            && one.params.len() == other.params.len()
+            && pairs.all(|(x, y)| x.pass == y.pass && self.w.same_type(x.ty, y.ty))
+        {
             return Ok(ea.cmp(&eb));
         }
         if a.free != b.free {

@@ -201,8 +201,8 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 
 #define RAW_STORE(NAME, TYPE) \
     [__op("byte_store")] void NAME(uint address, TYPE value); \
-    [__op("byte_store")] void NAME##Aligned(uint address, TYPE value); \
-    void NAME##Aligned(uint address, TYPE value, uint alignment) { NAME(address, value); }
+    void NAME(uint address, TYPE value, uint alignment) { NAME(address, value); } \
+    [__op("byte_store")] void NAME##Aligned(uint address, TYPE value);
 
 // An atomic operation on a word, or on two words together where the name ends in 64.
 #define RAW_ATOMIC(NAME, OP) \
@@ -214,13 +214,13 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 
 #define RAW_STORES \
     [__op("byte_ptr")] T __at<T>(uint address); \
-    RAW_STORE(Store, uint) \
+    [__op("byte_store")] void Store(uint address, uint value); \
     RAW_STORE(Store2, uint2) \
     RAW_STORE(Store3, uint3) \
     RAW_STORE(Store4, uint4) \
-    [__op("byte_store")] void Store<T>(uint offset, T value); \
-    [__op("byte_store")] void StoreAligned<T>(uint offset, T value); \
-    void StoreAligned<T>(uint offset, T value, uint alignment) { Store(offset, value); } \
+    [__op("byte_store")] void Store<T>(uint address, T value); \
+    void Store<T>(uint address, T value, uint alignment) { Store<T>(address, value); } \
+    [__op("byte_store")] void StoreAligned<T>(uint address, T value); \
     RAW_ATOMIC(InterlockedAdd, __atomicAdd) \
     RAW_ATOMIC(InterlockedAnd, __atomicAnd) \
     RAW_ATOMIC(InterlockedOr, __atomicOr) \

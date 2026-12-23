@@ -47,4 +47,10 @@ outer:
     printf("%d\n", int(noisy(true) || noisy(true)));
     int picked = n > 0 ? 1 : 2;
     printf("%d\n", picked);
+    int order = 0;
+    defer printf("%d end\n", order++);
+    { defer printf("%d zero\n", order++); }
+    if (order == 1) defer printf("%d one\n", order++);
+    for (int i = 0; i < 2; i++) defer printf("%d loop\n", order++);
+    { defer { defer printf("%d inner\n", order++); printf("%d outer\n", order++); } printf("%d first\n", order++); }
 }

@@ -159,7 +159,8 @@ impl Fx<'_> {
     /// Repeats a scalar so that it has the shape of the other operand.
     fn shaped_like(&mut self, n: NodeId, ty: TermId) -> NodeId {
         let from = self.ty(n);
-        if self.w.shape(from).is_some_and(|(s, _)| s == Shape::Scalar)
+        let shape = self.w.shape(from).map(|(s, _)| s);
+        if (shape == Some(Shape::Scalar) || self.is_abstract(from))
             && self.w.shape(ty).is_some_and(|(s, _)| s != Shape::Scalar)
         {
             let to = self.w.with_element(ty, from);
@@ -413,11 +414,8 @@ impl Fx<'_> {
                     return Ok(self.op(Op::Not, &[n], ty, span));
                 }
                 UnaryOp::BitNot if f.int => return Ok(self.op(Op::BitNot, &[n], ty, span)),
-                UnaryOp::BitNot if f.bool => {
-                    let n = self.elements_as(n, int);
-                    let ty = self.ty(n);
-                    return Ok(self.op(Op::BitNot, &[n], ty, span));
-                }
+                // `~true` is `false`. As a number it would be -2, which is `true` again.
+                UnaryOp::BitNot if f.bool => return Ok(self.op(Op::Not, &[n], ty, span)),
                 UnaryOp::BitNot if f.float => {
                     let t = self.show(ty);
                     self.error(

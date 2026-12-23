@@ -42,6 +42,13 @@ struct Ring<T, let N : int> where T : IArithmetic
     T items[N];
     T total() { T t = T(0); for (int i = 0; i < N; i++) t = t + items[i]; return t; }
 }
+matrix<T, N, M> scaled<T : __BuiltinFloatingPointType, let N : int, let M : int>(matrix<T, N, M> m, T by) { return m * by; }
+namespace Near
+{
+    int pick<let N : int, let M : int>(int a[N]) { return 1; }
+    namespace Nearer { int pick<let N : int, let M : int>(int a[N]) { return 2; } int use() { int a[3]; return pick<3, 4>(a); } }
+}
+int sizes<each T, each U>() { return countof(T) * 10 + countof(U); }
 void main()
 {
     Square s = { 3 };
@@ -55,4 +62,6 @@ void main()
     printf("%d %g\n", p.swapped().a, p.swapped().b);
     Ring<float, 2> r = { { 0.25, 0.5 } };
     printf("%g\n", r.total());
+    printf("%d %d\n", sizes<int, float>(), sizes<int, int, float, float>());
+    printf("%g %d\n", scaled(float2x2(1, 2, 3, 4), 2.0f)[1][0], Near.Nearer.use());
 }

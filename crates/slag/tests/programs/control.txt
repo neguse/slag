@@ -9,3 +9,11 @@ leave 3
 asked 0
 asked 1
 1
+0 zero
+1 one
+2 loop
+3 loop
+4 first
+5 outer
+6 inner
+7 end

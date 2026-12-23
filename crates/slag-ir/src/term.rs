@@ -660,8 +660,10 @@ impl Terms {
     /// Calculates with constants, and brings the rest into one form so that `N + 1` equals `1 + N`.
     pub fn calc(&mut self, op: Calc, ty: TermId, args: &[TermId]) -> TermId {
         let known: Option<List<i64>> = args.iter().map(|&a| self.as_int(a)).collect();
+        // The result of a comparison says nothing about the numbers that it compares.
+        let of = args.first().and_then(|&a| self.type_of_value(a));
         if let Some(n) = &known
-            && let Some(r) = calculate(op, ty, n)
+            && let Some(r) = calculate(op, of.unwrap_or(ty), n)
         {
             return self.value(ty, r as u64);
         }
@@ -783,10 +785,10 @@ impl Terms {
     }
 }
 
-/// The result of an operation on constants. `None` when it has none, as for a division by zero.
-fn calculate(op: Calc, ty: TermId, n: &[i64]) -> Option<i64> {
-    let unsigned = ty.as_scalar().is_some_and(Scalar::is_unsigned);
-    let bits = ty.as_scalar().map_or(64, Scalar::bits);
+/// The result of an operation on constants of the type `of`. `None` when it has none, as for a division by zero.
+fn calculate(op: Calc, of: TermId, n: &[i64]) -> Option<i64> {
+    let unsigned = of.as_scalar().is_some_and(Scalar::is_unsigned);
+    let bits = of.as_scalar().map_or(64, Scalar::bits);
     let a = *n.first()?;
     let b = n.get(1).copied().unwrap_or(0);
     Some(match op {

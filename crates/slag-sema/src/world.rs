@@ -105,6 +105,7 @@ pub mod flag {
     pub const LOCAL: u32 = 1 << 17;
     pub const CONST_REF: u32 = 1 << 18;
     pub const PUBLIC: u32 = 1 << 19;
+    pub const BY_REF: u32 = 1 << 20;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -391,6 +392,7 @@ attr_names! {
     mutating "mutating",
     nonmutating "nonmutating",
     constref "constref",
+    by_ref "__ref",
     rank "OverloadRank",
     deprecated "deprecated",
     removed "RemovedSince",
@@ -509,6 +511,24 @@ impl World {
     }
     pub fn children_of(&self, s: Sym) -> &[Sym] {
         self.children.get(&s).map_or(&[], |l| l)
+    }
+    /// The scopes of imported modules that a module or namespace is one with: a namespace goes on in every module that opens it.
+    pub fn continued(&self, s: Sym) -> List<Sym> {
+        let data = &self.syms[s];
+        match data.kind {
+            Kind::Module => {
+                let imported = self.imported(self.module_of(s));
+                imported.iter().map(|&m| self.modules[m].root).collect()
+            }
+            Kind::Namespace => {
+                let around = self.continued(data.parent);
+                let all = around.iter().flat_map(|&p| self.named_in(p, data.name));
+                all.copied()
+                    .filter(|&n| self.kind(n) == Kind::Namespace)
+                    .collect()
+            }
+            _ => List::new(),
+        }
     }
     pub fn named_in(&self, s: Sym, name: Name) -> &[Sym] {
         self.named.get(&(s, name)).map_or(&[], |l| l)
@@ -632,6 +652,7 @@ impl World {
                 ModKind::Attribute if m.name == self.attrs.mutating => flag::MUTATING,
                 ModKind::Attribute if m.name == self.attrs.nonmutating => flag::NONMUTATING,
                 ModKind::Attribute if m.name == self.attrs.constref => flag::CONST_REF,
+                ModKind::Attribute if m.name == self.attrs.by_ref => flag::BY_REF,
                 _ => 0,
             };
         }

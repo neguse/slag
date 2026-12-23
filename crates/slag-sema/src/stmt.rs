@@ -5,7 +5,7 @@ use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, text};
-use slag_ir::{Pass, Scalar, Sym, TermId};
+use slag_ir::{Calc, Pass, Scalar, Sym, TermId};
 use slag_syntax::{
     Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, NameClass, Oracle, Stmt,
     StmtId, Word,
@@ -362,10 +362,9 @@ impl Fx<'_> {
         if name == self.w.attrs.ctor {
             return self.construct(ty, args, span);
         }
-        let this = match self.this {
-            Some(_) => Some(self.this_node(span)?),
-            None => None,
-        };
+        // The function belongs to the interface, but it is only used for this one type.
+        let place = self.this.map(|(_, place)| place);
+        let this = place.map(|p| self.placed(NodeKind::This, ty, span, p));
         let (args, stored) = match (self.w.kind(s), args) {
             (Kind::Set, [index @ .., v]) => (index, Some(*v)),
             (_, all) => (all, None),
@@ -409,7 +408,10 @@ impl Fx<'_> {
         self.t.steps.push(s)
     }
     fn sequence(&mut self, steps: &[StepId]) -> StepId {
-        if let &[one] = steps {
+        // A deferred statement needs the block, because its end is when it runs.
+        if let &[one] = steps
+            && !matches!(self.t.steps[one], Step::Defer(_))
+        {
             return one;
         }
         let r = self.t.step_refs.extend(steps.iter().copied());
@@ -430,7 +432,7 @@ impl Fx<'_> {
         let names = self.names.len();
         let r = self.stmt(s)?;
         self.names.truncate(names);
-        Ok(r)
+        Ok(self.sequence(&[r]))
     }
     fn stmt_at(&mut self, s: StmtId, mods: &[Modifier], label: Name) -> Res<StepId> {
         let span = self.ast.stmt_spans[s];
@@ -765,6 +767,14 @@ impl Fx<'_> {
             v = self.error_node(self.span(v));
             ty = TermId::ERROR;
         }
+        // The instruction takes integers.
+        let mut stored = ty;
+        if let Some(e) = self.w.is_enum(ty)
+            && self.w.tag_type(e)? == TermId::BOOL
+        {
+            stored = TermId::scalar(Scalar::I32);
+            v = self.cast_node(v, stored);
+        }
         let id = self.push_jump(label, false, true);
         let mut seen: List<(TermId, Span)> = List::new();
         let mut default: Option<Span> = None;
@@ -795,7 +805,8 @@ impl Fx<'_> {
                     continue;
                 }
                 seen.push((k, at));
-                values.push(self.constant_node(k, ty, at));
+                let k = self.w.terms.calc(Calc::Cast, stored, &[k]);
+                values.push(self.constant_node(k, stored, at));
             }
             if c.default {
                 if let Some(first) = default {

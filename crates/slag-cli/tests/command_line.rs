@@ -158,3 +158,68 @@ fn a_job_that_does_not_fit_the_shader_fails() {
     assert_eq!(done.code, 1);
     assert!(done.err.contains("block.of"), "{}", done.err);
 }
+
+const FILLED_SOURCE: &str = r#"
+cbuffer Block { float4 v; }
+TextureCube<float> sky;
+SamplerState s;
+RWStructuredBuffer<Atomic<int>> counters;
+RWByteAddressBuffer raw;
+RWStructuredBuffer<float> result;
+[NumThreads(4)]
+void cs(uint3 id : SV_DispatchThreadID)
+{
+    counters[0].add(2);
+    counters[1].max(int(id.x));
+    raw.Store<bool4>(16, bool4(true, false, true, true), 4);
+    result[id.x] = v[id.x] + sky.SampleLevel(s, float3(0, 0, -1), 0);
+}
+"#;
+
+const FILLED: &str = "\
+slag-job 1
+entry cs
+dispatch 1 1 1
+data Block.v.#0 3f800000
+data Block.v.#2 40000000
+texture sky cube read - 1 1 1 R32Float plain
+texels sky 5 0 40400000
+sampler s point plain
+buffer counters 4 2 - - out 0 0
+buffer raw 4 8 - - out 0 0 0 0 0 0 0 0
+buffer result 4 4 - - out 0 0 0 0
+";
+
+#[test]
+fn a_job_fills_components_and_the_faces_of_a_cube() {
+    let files = [("a.slang", FILLED_SOURCE), ("job.txt", FILLED)];
+    let dir = folder("filled-job", &files);
+    let args = [
+        "a.slang", "-entry", "cs", "-stage", "compute", "-run", "job.txt",
+    ];
+    let done = slagc(&dir, &args);
+    assert_eq!(done.code, 0, "{}", done.err);
+    let expected = "output counters int32_t 8 3\noutput raw - 0 0 0 0 1 0 1 1\n\
+        output result float 40800000 40400000 40a00000 40400000\n";
+    assert_eq!(done.out, expected);
+}
+
+/// Several attributes have a second spelling with the same meaning.
+#[test]
+fn attributes_are_known_by_all_their_names() {
+    let source = "
+        [[gl::binding(3, 1)]] RWStructuredBuffer<int> a;
+        [[vk_binding(4)]] RWStructuredBuffer<int> b;
+        [Shader(\"compute\")] [NumThreads(2, 3)] void cs() { a[0] = b[0]; }";
+    let dir = folder("attributes", &[("a.slang", source)]);
+    let done = slagc(&dir, &["a.slang", "-target", "spirv-asm"]);
+    assert_eq!(done.code, 0, "{}", done.err);
+    for part in [
+        "LocalSize 2 3 1",
+        "Binding 3",
+        "DescriptorSet 1",
+        "Binding 4",
+    ] {
+        assert!(done.out.contains(part), "{part} in {}", done.out);
+    }
+}

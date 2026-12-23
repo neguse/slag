@@ -69,7 +69,7 @@ impl World {
                         continue;
                     }
                     let given = List::from(fx.t.args(c.given));
-                    let args = match fx.args_from(c, &given)? {
+                    let args = match fx.args_from(c, Some(&given))? {
                         Some(Ok(args)) => args,
                         // The parameters stand for themselves then, which is reported below.
                         _ => {

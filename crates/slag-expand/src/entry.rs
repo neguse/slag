@@ -108,15 +108,15 @@ fn places_of(w: &mut World, ast: &Ast, d: DeclId) -> List<Place> {
                 let n = numbers(ast, m);
                 let first = n.first().copied().unwrap_or(0);
                 match w.name(m.name) {
-                    "vk::binding" | "vk_binding" => At::Binding {
+                    "vk::binding" => At::Binding {
                         index: first,
                         set: n.get(1).copied().unwrap_or(0),
                     },
-                    "vk::location" | "vk_location" => At::Location(first),
-                    "vk::index" | "vk_index" => At::Index(first),
+                    "vk::location" => At::Location(first),
+                    "vk::index" => At::Index(first),
                     "vk::input_attachment_index" => At::InputAttachment(first),
-                    "vk::push_constant" | "push_constant" => At::PushConstant,
-                    "vk::shader_record" | "shader_record" => At::ShaderRecord,
+                    "vk::push_constant" => At::PushConstant,
+                    "vk::shader_record" => At::ShaderRecord,
                     _ => continue,
                 }
             }

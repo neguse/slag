@@ -41,6 +41,8 @@ struct Holder
     __init(int by) { more += by; }
 }
 void bump(inout int x) { x += 100; }
+void bump_again(in out int x) { x += 1000; }
+public struct Shown { public int seen; internal int hidden = 7; }
 void main()
 {
     Box b = Box(2, 3);
@@ -62,4 +64,7 @@ void main()
     g[2] = 7;
     bump(g[3]);
     printf("%d %d %d\n", g[2], g[3], g.asked);
+    bump_again(g.asked);
+    Shown some = { 1 };
+    printf("%d %d %d\n", g.asked, some.seen, some.hidden);
 }

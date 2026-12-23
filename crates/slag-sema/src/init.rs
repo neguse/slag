@@ -95,6 +95,9 @@ impl Fx<'_> {
             // The interface says which constructors every type has.
             return self.list_to_constructor(to, &args, span);
         }
+        if self.has_mixed_access(to)? {
+            return self.construct_from_fields(to, &args, span);
+        }
         if self.w.shape(to).is_some() && to.as_scalar().is_none() {
             // `{x}` means `float4(x)`, and only a list without a matching constructor is read part by part.
             let made = match &args[..] {
@@ -214,6 +217,15 @@ impl Fx<'_> {
             }
         }
         Ok(true)
+    }
+    /// Whether some field can be seen by more or by less code than the struct.
+    /// A list then gives values to the fields that everybody sees, and leaves the others to their defaults.
+    fn has_mixed_access(&mut self, ty: TermId) -> Res<bool> {
+        let Parts::Fields(_, fields) = self.parts(ty)? else {
+            return Ok(false);
+        };
+        let access = self.w.head(ty).map(|(sym, _)| self.w.access_of(sym));
+        Ok(fields.iter().any(|f| Some(self.w.access_of(f.0)) != access))
     }
     /// Whether there is a value of the type that nobody has to give, as there is none of a texture.
     fn has_empty_value(&mut self, ty: TermId) -> Res<bool> {

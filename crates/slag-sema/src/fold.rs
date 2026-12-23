@@ -39,7 +39,8 @@ fn calculation(op: Op) -> Option<(Calc, bool)> {
 }
 
 impl Fx<'_> {
-    fn is_countable(&self, t: TermId) -> bool {
+    /// Whether the checker calculates with values of this type.
+    pub(crate) fn is_countable(&self, t: TermId) -> bool {
         t.as_scalar().is_some_and(|s| !s.is_float()) || self.w.is_enum(t).is_some()
     }
     /// The value of an expression as a term, if it is known or only depends on generic arguments.

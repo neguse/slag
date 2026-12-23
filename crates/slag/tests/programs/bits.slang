@@ -16,4 +16,7 @@ void main()
     Late<float, true> t; t.value.set(2.5); t.after = 1;
     Late<float, false> f; f.value.set(2.5); f.after = 2;
     printf("%d %d %d\n", int(t.value.get().hasValue), int(f.value.get().hasValue), t.after + f.after);
+    bool yes = countbits(3u) == 2;
+    printf("%d %d %d\n", int(~yes), int(~true), int(~false));
+    printf("%d %d %d\n", int(0x8000000000000000ull > 1ull), int(-1 < 1), int(0xFFFFFFFFu >= 1u));
 }

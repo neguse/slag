@@ -351,6 +351,24 @@ impl Edit<Generic, Mono> for Replace<'_> {
                 }
                 self.emit(c, id, &args, to);
             }
+            // The constant of an interface may be a variable for one type and a number for another.
+            Op::Load if src.args(id)[0].as_value().is_none() => {
+                let args = c.vals(src.args(id), self);
+                if let Type::Ptr { .. } = self.type_at(c, args[0]) {
+                    let ty = self.result_type(c, id);
+                    self.emit(c, id, &args, ty);
+                } else {
+                    self.instead(c, id, args[0]);
+                }
+            }
+            Op::Abs => {
+                let args = c.vals(src.args(id), self);
+                let ty = self.result_type(c, id);
+                match self.x.module.types.get(ty).scalar() {
+                    Some(s) if s.is_unsigned() => self.instead(c, id, args[0]),
+                    _ => self.emit(c, id, &args, ty),
+                }
+            }
             Op::BitCast => {
                 let args = c.vals(src.args(id), self);
                 let to = self.result_type(c, id);

@@ -4,6 +4,8 @@ enum Color { Red, Green = 5, Blue }
 [UnscopedEnum] enum Side { Left = 1, Right }
 enum { Lone = 42 }
 enum Small : uint16_t { One = 1 }
+enum Switch : bool { Off = false, On = true }
+int side(Switch s) { switch (s) { case Switch.Off: return 1; case Switch.On: return 2; } return 3; }
 int name(Color c)
 {
     switch (c)
@@ -22,4 +24,5 @@ void main()
     printf("%d %d\n", int(m & Mode.Write), int((m & Mode.Run) != 0));
     printf("%d %d %d\n", name(Color.Red), name(Color(6)), name(Color.Green));
     printf("%d %d\n", int(Color.Red == Color.Green), int(Small.One));
+    printf("%d %d\n", side(Switch.On), side(Switch.Off));
 }

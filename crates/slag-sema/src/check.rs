@@ -3,6 +3,7 @@
 //! The same code reads types, because a type is an expression whose result is a type.
 
 use crate::access::Access;
+use crate::query::pass_of;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Range, Shared, Span, Text, text};
@@ -331,11 +332,9 @@ impl<'w> Fx<'w> {
                 add(c);
             }
         }
-        if self.w.kind(s) == Kind::Module {
-            for m in self.w.imported(self.w.module_of(s)) {
-                for &c in self.w.named_in(self.w.modules[m].root, name) {
-                    add(c);
-                }
+        for other in self.w.continued(s) {
+            for &c in self.w.named_in(other, name) {
+                add(c);
             }
         }
         Ok(())
@@ -637,7 +636,11 @@ impl<'w> Fx<'w> {
                         args: ListId::EMPTY,
                     });
                     let t = self.w.norm(t)?;
-                    return Ok(self.constant_node(t, ty, span));
+                    // Only values that are known while checking are more than the address of a variable.
+                    if self.is_countable(ty) {
+                        return Ok(self.constant_node(t, ty, span));
+                    }
+                    return Ok(self.placed(NodeKind::Global(t), ty, span, Place::Fixed));
                 }
                 if let Some(v) = self.w.value_of(c.sym)? {
                     let v = self.w.fill(v, c.outer)?;
@@ -777,7 +780,7 @@ impl<'w> Fx<'w> {
             NodeKind::Overload(set) => {
                 let c = self.t.cands(set)[0];
                 if self.w.kind(c.sym).is_type() {
-                    return self.apply_type(c, &[], node.span);
+                    return self.apply_type(c, None, node.span);
                 }
                 self.not_a_type(n);
                 Ok(TermId::ERROR)
@@ -879,8 +882,14 @@ impl<'w> Fx<'w> {
         }
     }
 
-    /// Applies generic arguments that were written to a type declaration.
-    pub(crate) fn apply_type(&mut self, c: Cand, given: &[NodeId], span: Span) -> Res<TermId> {
+    /// Applies the generic arguments to a type declaration. `None` when there was no `<...>`.
+    pub(crate) fn apply_type(
+        &mut self,
+        c: Cand,
+        written: Option<&[NodeId]>,
+        span: Span,
+    ) -> Res<TermId> {
+        let given = written.unwrap_or(&[]);
         let g = self.w.generics(c.sym)?;
         let own = self.w.generics_table[g].own as usize;
         let start = self.w.generics_table[g].outer as usize;
@@ -889,7 +898,7 @@ impl<'w> Fx<'w> {
             self.w.wrong_arg_count(c.sym, span, given.len())?;
             return Ok(TermId::ERROR);
         }
-        match self.args_from(c, given)? {
+        match self.args_from(c, written)? {
             None => Ok(TermId::ERROR),
             Some(Ok(args)) => self.type_ref(c, args),
             Some(Err(e)) => {
@@ -920,14 +929,16 @@ impl<'w> Fx<'w> {
     pub(crate) fn args_from(
         &mut self,
         c: Cand,
-        given: &[NodeId],
+        given: Option<&[NodeId]>,
     ) -> Res<Option<Result<ListId, crate::infer::Unsolved>>> {
         let g = self.w.generics(c.sym)?;
         let mut infer = crate::infer::Infer::new(self.w, g);
         for (i, &t) in List::from(self.w.terms.list(c.outer)).iter().enumerate() {
             infer.give(i, t);
         }
-        if !self.give_args(&mut infer, g, given)? {
+        if let Some(given) = given
+            && !self.give_args(&mut infer, g, given)?
+        {
             return Ok(None);
         }
         Ok(Some(infer.solve(self.w, self.cx)?.map(|s| s.args)))
@@ -941,18 +952,24 @@ impl<'w> Fx<'w> {
     ) -> Res<bool> {
         let start = self.w.generics_table[g].outer as usize;
         let own = self.w.generics_table[g].own as usize;
+        // The packs share what the other parameters leave, in equal parts.
+        let params = &self.w.generics_table[g].params[start..start + own];
+        let packs = params.iter().filter(|p| p.kind.is_pack()).count();
+        let left = given.len().saturating_sub(own - packs);
+        if packs > 0 && !left.is_multiple_of(packs) {
+            let span = self.span(given[0]);
+            let message = text!("{left} arguments cannot be divided among {packs} packs");
+            self.error(30075, span, message);
+            return Ok(false);
+        }
+        let share = left.checked_div(packs).unwrap_or(0);
         let mut at = 0;
         for i in 0..own {
-            if at >= given.len() {
+            let p = self.w.generics_table[g].params[start + i];
+            if at >= given.len() && !p.kind.is_pack() {
                 break;
             }
-            let p = self.w.generics_table[g].params[start + i];
-            // A pack takes everything that the parameters after it leave.
-            let take = if p.kind.is_pack() {
-                (given.len() - at).saturating_sub(own - i - 1)
-            } else {
-                1
-            };
+            let take = if p.kind.is_pack() { share } else { 1 };
             let mut items = List::new();
             for &n in &given[at..at + take] {
                 let term = match p.kind {
@@ -1279,16 +1296,10 @@ impl<'w> Fx<'w> {
             Expr::FuncType { params, result } => {
                 let mut ps = List::new();
                 for p in List::from(self.ast.args(params)) {
-                    let mut pass = Pass::In;
-                    if let Expr::ModType { mods, .. } = self.ast.exprs[p] {
-                        for m in self.ast.mods.slice(mods) {
-                            pass = match m.kind {
-                                ModKind::Word(slag_syntax::Word::Out) => Pass::Out,
-                                ModKind::Word(slag_syntax::Word::InOut) => Pass::InOut,
-                                _ => pass,
-                            };
-                        }
-                    }
+                    let pass = match self.ast.exprs[p] {
+                        Expr::ModType { mods, .. } => pass_of(self.ast.mods.slice(mods)),
+                        _ => Pass::In,
+                    };
                     let ty = self.value_type(p)?;
                     ps.push(if pass == Pass::In {
                         ty
@@ -1390,10 +1401,12 @@ impl<'w> Fx<'w> {
         }
         match node.kind {
             NodeKind::Error => Ok(b),
+            // `struct Type<>` has no parameters, and is used as `Type<>`.
+            NodeKind::Type(_) if given.is_empty() => Ok(b),
             NodeKind::Overload(set) => {
                 let c = self.t.cands(set)[0];
                 if self.w.kind(c.sym).is_type() {
-                    let t = self.apply_type(c, &given, span)?;
+                    let t = self.apply_type(c, Some(&given), span)?;
                     if t.is_error() {
                         return Ok(self.error_node(span));
                     }

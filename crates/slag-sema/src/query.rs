@@ -4,10 +4,33 @@ use crate::check::Fx;
 use crate::world::*;
 use slag_base::{List, Map, Name, Span, Stop, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
-use slag_syntax::{Ast, BinaryOp, Decl, DeclKind, Expr, ExprId, ModKind, WhereKind, Word};
+use slag_syntax::{
+    Ast, BinaryOp, Decl, DeclKind, Expr, ExprId, ModKind, Modifier, WhereKind, Word,
+};
 
 /// How deep questions may be nested. Every level takes a few kilobytes of the stack, and the stacks of threads on phones are small.
 const MAX_DEPTH: u32 = 96;
+
+/// How a parameter with these modifiers takes its argument.
+pub(crate) fn pass_of(mods: &[Modifier]) -> Pass {
+    let has = |w: Word| mods.iter().any(|m| m.kind == ModKind::Word(w));
+    if has(Word::InOut) || has(Word::In) && has(Word::Out) {
+        Pass::InOut
+    // Nobody can see whether an `out` parameter is the variable of the caller or is copied to it at the end.
+    } else if has(Word::Out) || has(Word::RefWriteOnly) {
+        Pass::Out
+    } else if has(Word::ConstRef)
+        || has(Word::Borrow)
+        || has(Word::RefReadOnly)
+        || has(Word::Ref) && has(Word::Const)
+    {
+        Pass::ConstRef
+    } else if has(Word::Ref) {
+        Pass::Ref
+    } else {
+        Pass::In
+    }
+}
 
 impl World {
     /// Calculates a fact once. A question that leads back to itself gets the answer of `cycle`.
@@ -723,6 +746,8 @@ impl World {
             Pass::Ref
         } else if d.flags & flag::NONMUTATING != 0 {
             Pass::In
+        } else if flags & flag::BY_REF != 0 {
+            Pass::Ref
         } else if flags & flag::MUTATING != 0 || d.kind == Kind::Set {
             Pass::InOut
         } else if flags & flag::CONST_REF != 0 {
@@ -763,19 +788,7 @@ impl World {
         sig.variadic = decl.variadic;
         for &p in ast.members(decl.params) {
             let d = &ast.decls[p];
-            let mut pass = Pass::In;
-            for m in ast.mods(p) {
-                pass = match m.kind {
-                    ModKind::Word(Word::In) if pass == Pass::Out => Pass::InOut,
-                    ModKind::Word(Word::Out) => Pass::Out,
-                    ModKind::Word(Word::InOut) => Pass::InOut,
-                    ModKind::Word(Word::Ref | Word::RefWriteOnly) => Pass::Ref,
-                    ModKind::Word(Word::ConstRef | Word::Borrow | Word::RefReadOnly) => {
-                        Pass::ConstRef
-                    }
-                    _ => pass,
-                };
-            }
+            let pass = pass_of(ast.mods(p));
             let ty = match d.ty {
                 Some(e) => {
                     let t = Fx::for_decl(self, s)?.value_type(e)?;

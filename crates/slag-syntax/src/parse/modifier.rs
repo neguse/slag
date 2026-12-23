@@ -15,6 +15,21 @@ pub(super) enum Owner {
     Other,
 }
 
+/// Attributes with more than one name, and the name that the rest of the compiler knows.
+/// `vk_` at the start means the same as `vk::`.
+const SPELLINGS: &[(&str, &str)] = &[
+    ("NumThreads", "numthreads"),
+    ("Shader", "shader"),
+    ("OutputTopology", "outputtopology"),
+    ("Differentiable", "BackwardDifferentiable"),
+    ("gl::binding", "vk::binding"),
+    ("gl_binding", "vk::binding"),
+    ("push_constant", "vk::push_constant"),
+    ("shader_record", "vk::shader_record"),
+    ("SpecializationConstant", "vk::specialization_constant"),
+    ("format", "vk::image_format"),
+];
+
 impl Parser<'_, '_> {
     /// Reads all modifiers and attributes at the cursor to the end of `mods`.
     pub(super) fn modifiers(&mut self, owner: Owner) {
@@ -160,6 +175,21 @@ impl Parser<'_, '_> {
         self.close(open);
     }
 
+    fn attribute_name(&mut self, written: Name) -> Name {
+        let names = &mut self.cx.names;
+        let text = names.get(written);
+        if let Some((_, known)) = SPELLINGS.iter().find(|(s, _)| *s == text) {
+            return names.add(known);
+        }
+        match text.strip_prefix("vk_") {
+            Some(rest) => {
+                let known = text!("vk::{rest}");
+                names.add(&known)
+            }
+            None => written,
+        }
+    }
+
     /// `[a, b::c(1)]` or `[[a]]`.
     fn attributes(&mut self) {
         let open = self.place.at;
@@ -173,6 +203,7 @@ impl Parser<'_, '_> {
             if self.kind == Kind::LParen {
                 self.arguments();
             }
+            let name = self.attribute_name(name);
             self.add_modifier(ModKind::Attribute, name, 0, args, start);
             self.eat(Kind::Comma);
             if matches!(self.kind, Kind::RBracket | Kind::End) {

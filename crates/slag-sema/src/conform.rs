@@ -435,6 +435,9 @@ impl World {
                 .filter(|&s| self.kind(s) == Kind::Struct),
             _ => None,
         };
+        let own_type = self.head(ty).map(|(s, _)| s);
+        // A method of the base takes the base, so it needs a function that picks out the base first.
+        let mut inherited = false;
         for f in facets.iter().filter(|f| f.proof.is_none()) {
             for s in List::from(self.named_in(f.scope, data.name)) {
                 let kind = self.kind(s);
@@ -463,12 +466,22 @@ impl World {
                 let args = self.terms.add_list(&args);
                 let sig = self.sig(s)?;
                 let sig = self.fill_sig(sig, args)?;
-                if self.same_shape(cx, &sig, &wanted)? {
-                    return Ok(self.terms.add(Term::Ref { sym: s, args }));
+                if inherited || !self.same_shape(cx, &sig, &wanted)? {
+                    continue;
                 }
+                if kind == Kind::Func
+                    && sig.this.is_some()
+                    && self.kind(f.scope) == Kind::Struct
+                    && Some(f.scope) != own_type
+                {
+                    inherited = true;
+                    near = Some(s);
+                    continue;
+                }
+                return Ok(self.terms.add(Term::Ref { sym: s, args }));
             }
         }
-        if self.has_default(req) {
+        if self.has_default(req) && !inherited {
             return Ok(self.terms.add(Term::Ref {
                 sym: req,
                 args: wanted_args,
