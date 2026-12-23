@@ -44,8 +44,10 @@ pub fn unstructured_jump<P: Phase>(b: &Body<P>) -> Option<InstId> {
         /// The innermost loop or switch.
         breakable: Option<InstId>,
         repeated: Option<InstId>,
-        /// The region is in the second region of a loop.
+        /// The region is in the second region of the innermost loop.
         step: bool,
+        /// It is in the second region of some loop.
+        within_step: bool,
     }
     let mut open = List::from([(b.root, Around::default())]);
     while let Some((r, around)) = open.pop() {
@@ -61,7 +63,7 @@ pub fn unstructured_jump<P: Phase>(b: &Body<P>) -> Option<InstId> {
                     to == around.breakable && !(step && around.breakable == around.repeated)
                 }
                 Op::Continue => to == around.repeated && !step,
-                Op::Return => !step,
+                Op::Return => !around.within_step,
                 Op::Fallthrough => false,
                 _ => true,
             };
@@ -76,7 +78,8 @@ pub fn unstructured_jump<P: Phase>(b: &Body<P>) -> Option<InstId> {
                 }
                 if i.op == Op::Loop {
                     inner.repeated = Some(id);
-                    inner.step |= k == 1;
+                    inner.step = k == 1;
+                    inner.within_step |= k == 1;
                 }
                 open.push((r, inner));
             }
@@ -126,9 +129,14 @@ impl Checker<'_> {
                     let ok = self.platform.has_matrix(scalar, rows, cols);
                     self.check(ok, || text!("the target has no such matrix"));
                 }
-                Type::StructuredBuffer { elem, .. }
-                | Type::ConstantBuffer { elem, .. }
-                | Type::ParameterBlock { elem, .. } => self.memory(elem),
+                Type::StructuredBuffer { elem, rules, .. }
+                | Type::ConstantBuffer { elem, rules }
+                | Type::ParameterBlock { elem, rules } => {
+                    self.check(rules != Rules::Target, || {
+                        text!("it does not say which rules place its content")
+                    });
+                    self.memory(elem);
+                }
                 Type::Ptr { to, space } if is_memory(space) => self.memory(to),
                 _ => {}
             }
@@ -257,6 +265,10 @@ impl Checker<'_> {
             text!("the function of an entry point is called")
         });
         self.check(!circle, || text!("some function calls itself"));
+        let ordered = callees.iter().all(|(f, c)| c.iter().all(|g| *g < f));
+        self.check(circle || ordered, || {
+            text!("a function comes before one that it calls")
+        });
     }
     fn signature(&mut self, f: &Func<Target>, entry: bool) {
         let params: List<TypeId> = f
@@ -314,6 +326,7 @@ impl Checker<'_> {
         let defs = b.definitions();
         for (id, i) in b.insts.iter() {
             let args: List<TypeId> = b.args(id).iter().map(|&v| self.m.val_type(b, v)).collect();
+            let results: List<TypeId> = i.results.iter().map(|v| b.values[v]).collect();
             // Where the address of a resource may come from: a global, or an element of one.
             let bound = |c: &Self, v: Val| {
                 let direct = |v: Val| {
@@ -341,7 +354,30 @@ impl Checker<'_> {
                 };
                 self.check(ok, || text!("%{} is a resource in a wrong place", v.0));
             }
+            let whole = i.op.takes_whole_matrix() || self.platform.lang.is_d3d();
+            let mut types = args.iter().chain(results.iter());
+            let matrix = types.any(|&t| matches!(self.m.ty(t), Type::Matrix { .. }));
+            self.check(whole || !matrix, || {
+                text!("{} works on the elements of a matrix", i.op.name())
+            });
             match i.op {
+                Op::ByteLoad | Op::ByteStore => {
+                    let moved = self
+                        .m
+                        .ty(args.get(2).copied().unwrap_or_else(|| results[0]));
+                    let ok = moved.width().is_some() && moved.scalar() != Some(Scalar::Bool)
+                        || matches!(moved, Type::Ptr { .. });
+                    self.check(ok, || {
+                        text!("{} moves more than one number or vector", i.op.name())
+                    });
+                }
+                Op::Select => {
+                    let large = matches!(
+                        self.m.ty(args[1]),
+                        Type::Array { .. } | Type::Struct(_) | Type::Matrix { .. }
+                    );
+                    self.check(!large, || text!("select chooses between large values"));
+                }
                 Op::Load | Op::Store => {
                     if let Type::Ptr { to, space } = self.m.ty(args[0])
                         && is_memory(space)
@@ -374,6 +410,9 @@ impl Checker<'_> {
                 }
                 Op::SystemValue => {
                     self.check(false, || text!("a system value is not a varying"));
+                }
+                Op::BufStride => {
+                    self.check(false, || text!("a stride is not a constant"));
                 }
                 _ => {}
             }

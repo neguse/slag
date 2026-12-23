@@ -614,6 +614,31 @@ impl Op {
         )
     }
     /// Whether an unused instruction can be dropped.
+    /// Whether a matrix among the operands or results is handled as a whole.
+    /// All other instructions treat it element by element, like a vector.
+    pub fn takes_whole_matrix(self) -> bool {
+        use Op::*;
+        matches!(
+            self,
+            Make | Splat
+                | Elem
+                | WithElem
+                | Field
+                | WithField
+                | Load
+                | Store
+                | Call
+                | Return
+                | Printf
+                | Break
+                | Continue
+                | Next
+                | MatMul
+                | Transpose
+                | Determinant
+                | Inverse
+        ) || self.has_regions()
+    }
     pub fn is_removable(self) -> bool {
         matches!(self.effect(), Effect::Pure | Effect::Reads | Effect::Cross) || self == Op::Var
     }

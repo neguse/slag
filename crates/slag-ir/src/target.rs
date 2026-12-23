@@ -5,22 +5,26 @@
 //!
 //! # What holds for every target
 //!
-//! - Functions are reachable from an entry point and do not call themselves.
+//! - Functions are reachable from an entry point and do not call themselves. Each comes after all that it calls.
 //! - Every mutable local variable is a `var`, and a pointer passed to a function is a whole `var` or a parameter, never a part of one.
 //! - A resource is used only as the result of a `load` from a global, or from an element of a global array: `@g`, `elem_ptr @g, i`.
 //!   Resources are not stored in variables, not passed to functions, not chosen by `select`, and not carried by loops or `if`.
 //!   Structs do not contain resources. A global that was such a struct has been split into one global for each resource.
 //! - Every global of kind `Param` has its bindings. It is a resource, an array of resources, or a constant buffer.
 //! - The type inside a buffer describes memory: its structs have offsets and its arrays have strides.
-//!   It contains no `bool` and no matrix. A `bool` is a `uint`, and a matrix is an array of its rows or columns, as its order says.
+//!   The type of the buffer names the rules by which these were chosen. They also say how far apart elements are that are bare vectors.
+//!   It contains no `bool` and no matrix. A `bool` is an unsigned integer of the size that layout gives it, which is one byte on Metal.
+//!   A matrix is an array of its rows or columns, as its order says.
 //!   Loads and stores convert between such types and the types of values, one scalar or vector at a time.
 //!   `buf_append` and `buf_consume` move a whole element, whose type is that of the memory.
+//!   `buf_stride` is a constant.
 //! - Jumps have a form that every structured language can express:
 //!   `break` to a `block` or an `if` is the last instruction of a region of that very instruction.
 //!   `break` to a `loop` or `switch` leaves the innermost of these, from inside any number of `if` and `block`.
 //!   `continue` repeats the innermost `loop`, from inside any number of `if`, `block` and `switch`.
 //!   The second region of a loop ends with `next` and has no other way out, not even `return`. There is no `fallthrough`.
 //! - Structs have at least one field.
+//! - `select` chooses between scalars, vectors and pointers. A choice between larger values is an `if`.
 //! - A value that the hardware defines and that the program asks for with `system_value` is a varying like the others.
 //!
 //! # What depends on the target
@@ -29,6 +33,9 @@
 //! |---|---|
 //! | SPIR-V, GLSL | Globals of kind `Input` and `Output`. An entry point has no parameters and no result |
 //! | MSL, WGSL, HLSL, DXIL | Parameters and the result of the entry point. Each is a scalar or a vector with an [`crate::Io`], or a struct whose fields all are |
+//!
+//! Apart from D3D, instructions that work element by element do so only for vectors, not for matrices.
+//! [`crate::Op::takes_whole_matrix`] says which instructions remain for matrices.
 //!
 //! On SPIR-V and WGSL, `elem` and `with_elem` take a variable index only for vectors. Arrays and matrices are put into a `var` first.
 //!
@@ -41,7 +48,7 @@
 //!   With `std140` the alignment is at least 16.
 //! - The hidden counter of a structured buffer is at the second descriptor of the global. If there is only one, the counter has the number after it.
 //! - A constant buffer with a binding of the class `push` is the push constants.
-//! - `byte_load` and `byte_store` move one scalar or vector, and no struct, array or matrix.
+//! - `byte_load` and `byte_store` move one scalar or vector that is not a `bool`, and no struct, array or matrix.
 //! - A specialization constant is one scalar and is only loaded.
 //! - The clip distances of an entry point share one array. Those with a lower semantic index come first. The same holds for the cull distances.
 //! - A global with [`crate::System::VertexId`] or [`crate::System::InstanceId`] counts from zero in each draw call, on every target.
@@ -119,7 +126,7 @@ pub struct Platform {
     pub version: (u8, u8),
     /// Layout rules that the host chose for constant buffers, instead of those of the target.
     pub constant_rules: Option<Rules>,
-    /// The same for structured buffers.
+    /// The same for storage buffers. Without it, structured buffers have the rules of the target, and what is loaded from raw buffers has scalar ones.
     pub storage_rules: Option<Rules>,
 }
 

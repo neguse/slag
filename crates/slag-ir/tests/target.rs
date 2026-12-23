@@ -22,13 +22,13 @@ fn finds(what: &str, old: &str, new: &str) {
 
 const GOOD: &str = r#"
 struct Light [std430 size 16 align 16] { color: float3 @0, on: uint @12 }
-param @lights: structured<$Light, ro> bind(descriptor 0 1)
+param @lights: structured<$Light, ro, std430> bind(descriptor 0 1)
 param @maps: tex<2d, float4>[4] bind(descriptor 0 2)
 param @linear: sampler bind(descriptor 0 3)
 input @uv: float2 io(TEXCOORD 0 loc 0)
 output @color: float4 sys(SV_Target 0 loc 0)
 fn main() -> void {
-  %0 = load @lights : structured<$Light, ro>
+  %0 = load @lights : structured<$Light, ro, std430>
   %1 = buf_ptr %0, uint(0) : ptr<storage, $Light>
   %2 = field_ptr.0 %1 : ptr<storage, float3>
   %3 = load %2 : float3
@@ -64,6 +64,11 @@ fn memory_has_offsets_and_no_bool() {
     finds("has no offsets", "color: float3 @0", "color: float3");
     finds("contains a matrix", "on: uint", "on: float2x2");
     finds("no stride", "on: uint", "on: uint[4]");
+    let vague = GOOD.replace("ro, std430>", "ro, target>");
+    let found = problems(Lang::Spirv, &vague);
+    assert!(found[0].contains("does not say which rules"), "{found:#?}");
+    let asks = "  %90 = buf_stride %0 : uint\n  %2 = field_ptr";
+    finds("a stride is not a constant", "  %2 = field_ptr", asks);
 }
 
 #[test]
@@ -99,16 +104,70 @@ fn jumps_have_the_form_of_structured_languages() {
     let outer = "    loop^2 () { break^0 } step () { next^2 }\n";
     finds("form of jump", at, outer);
     finds("form of jump", "    next^0 %13", "    return");
+    // A loop that ends inside the step is no way out of it, but a return from there is one.
+    let inner = |end: &str| {
+        let body = format!("if^3 true {{ {end} }} else {{ break^2 }} unreachable");
+        GOOD.replace(
+            "    next^0 %13",
+            &format!("    loop^2 () {{ {body} }} step () {{ next^2 }}\n    next^0 %13"),
+        )
+    };
+    let found = |end| problems(Lang::Spirv, &inner(end));
+    assert_eq!(found("continue^2"), Vec::<String>::new());
+    assert!(found("return")[0].contains("form of jump"));
+}
+
+#[test]
+fn large_values_are_handled_in_parts() {
+    let at = "  store @color";
+    let raw = |code: &str| {
+        let text = GOOD.replace(at, &format!("  %90 = load @raw : bytes<rw>\n{code}{at}"));
+        text.replace(
+            "input @uv",
+            "param @raw: bytes<rw> bind(descriptor 0 4)\ninput @uv",
+        )
+    };
+    let found = |code| problems(Lang::Spirv, &raw(code)).join("\n");
+    assert_eq!(found("  byte_store %90, uint(0), %3\n"), "");
+    assert!(found("  byte_store %90, uint(0), true\n").contains("byte_store moves"));
+    assert!(found("  %91 = byte_load %90, uint(0) : float2x2\n").contains("byte_load moves"));
+    let sum = "  %91 = splat %90 : float2x2\n  %92 = add %91, %91 : float2x2\n";
+    let sum = sum.replace("%90", "float(1.0)");
+    let text = GOOD.replace(at, &format!("{sum}{at}"));
+    assert_eq!(
+        problems(Lang::Spirv, &text),
+        ["function main: add works on the elements of a matrix"]
+    );
+    let text = GOOD.replace(
+        at,
+        &format!(
+            "  %91 = make %3, %3 : float3[2]\n  %92 = select true, %91, %91 : float3[2]\n{at}"
+        ),
+    );
+    assert_eq!(
+        problems(Lang::Spirv, &text),
+        ["function main: select chooses between large values"]
+    );
 }
 
 #[test]
 fn functions_are_reached_and_do_not_call_themselves() {
-    let f = |body: &str| format!("fn f() -> void {{ {body} return }}\nentry fragment");
-    finds("no entry point", "entry fragment", &f(""));
+    let f = |body: &str| format!("fn f() -> void {{ {body} return }}\n");
+    finds("no entry point", "fn main", &(f("") + "fn main"));
     let called = GOOD.replace("  store @color", "  call f()\n  store @color");
-    let found = |body| problems(Lang::Spirv, &called.replace("entry fragment", &f(body)));
+    let found = |body| {
+        problems(
+            Lang::Spirv,
+            &called.replace("fn main", &(f(body) + "fn main")),
+        )
+    };
     assert_eq!(found(""), Vec::<String>::new());
     assert_eq!(found("call f()"), ["calls: some function calls itself"]);
+    let late = called.replace("entry fragment", &(f("") + "entry fragment"));
+    assert_eq!(
+        problems(Lang::Spirv, &late),
+        ["calls: a function comes before one that it calls"]
+    );
 }
 
 #[test]
