@@ -49,6 +49,12 @@ impl World {
                 self.check_trivial(s, &ast, d);
                 self.check_requirement_marks(s, &ast, d);
                 self.check_reference_params(s, &ast, d)?;
+                if self.is_marked(s) {
+                    // The types of the derivatives are made from all parts of these.
+                    for p in self.passed_params(s)? {
+                        self.is_endless(p.ty)?;
+                    }
+                }
                 if self.derivative_mark(&ast, d).is_some() && self.can_throw(s)? {
                     self.report_throwing(s);
                 }

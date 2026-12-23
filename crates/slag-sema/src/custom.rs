@@ -795,6 +795,10 @@ impl Fx<'_> {
         let t = match self.find_callee(&cands, &args, span)? {
             Ok(t) => t,
             Err(m) if is_extension => {
+                let m = match m {
+                    Misfit::Count if self.has_too_many(&cands, args.len())? => Misfit::Generics,
+                    m => m,
+                };
                 self.report_unlike(m, &args, at);
                 return Ok(TermId::ERROR);
             }
@@ -906,6 +910,17 @@ impl Fx<'_> {
             );
         }
         Ok(false)
+    }
+    /// Whether there are more arguments than generic functions take. Without generic arguments there is no function that refuses them.
+    fn has_too_many(&mut self, cands: &[Cand], args: usize) -> Res<bool> {
+        for c in cands {
+            let (g, sig) = (self.w.generics(c.sym)?, self.w.sig(c.sym)?);
+            let is_open = self.w.generics_table[g].own > 0 && c.given.is_empty();
+            if !is_open || args <= self.w.sig_table[sig].params.len() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// Says why a `__func_extension` does not have the parameters of the derivative that it names.
     fn report_unlike(&mut self, m: Misfit, args: &[NodeId], at: Span) {

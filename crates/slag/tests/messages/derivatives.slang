@@ -67,3 +67,10 @@ struct Disc : IShape
 }
 
 void main() { }
+
+[Differentiable] T doubled<T : IDifferentiable & IFloat>(T x) { return x + x; }
+// With parameters that no derivative of the function has, there are no generic arguments for it.
+__func_extension<T : IDifferentiable & IFloat>
+bwd_diff(doubled)(inout DifferentialPair<T> x, T.Differential d, int more) -> void { }
+__func_extension<T : IDifferentiable & IFloat>
+bwd_diff(doubled)(inout DifferentialPair<T> x) -> void { }

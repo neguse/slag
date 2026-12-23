@@ -189,3 +189,19 @@ note: 'IShape' asks for it
    |
 help: write '[Differentiable]' in front of 'grow'
 
+error[E33070]: no generic arguments give this derivative the parameters (DifferentialPair<T>, T.Differential, int)
+  --> derivatives.slang:74:1
+   |
+74 | bwd_diff(doubled)(inout DifferentialPair<T> x, T.Differential d, int more) -> void { }
+   | ^^^^^^^^
+   |
+help: use the parameters of the derivative that the compiler would make
+
+error[E39999]: this derivative has other parameters than (DifferentialPair<T>)
+  --> derivatives.slang:76:1
+   |
+76 | bwd_diff(doubled)(inout DifferentialPair<T> x) -> void { }
+   | ^^^^^^^^
+   |
+help: use the parameters of the derivative that the compiler would make
+

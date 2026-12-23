@@ -1091,7 +1091,7 @@ impl Fx<'_> {
             count_text("arguments", got, least, fields.len()),
         );
         if let Some((s, _)) = self.w.head(t) {
-            let at = self.hidden_constructor(s);
+            let at = self.w.syms[s].span;
             let each = if fields.is_empty() {
                 ""
             } else {

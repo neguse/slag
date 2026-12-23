@@ -16,6 +16,7 @@ fn check(name: &str) {
         false => common::request(&file),
     };
     request.complete = true;
+    request.experimental = sources[0].1.contains("__func_extension");
     let answer = common::session(&sources).compile(&request);
     let pages = common::pages(&answer);
     let expected = folder.join(format!("{name}.txt"));

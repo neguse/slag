@@ -57,4 +57,9 @@ interface INamed { int name(); }
 class Case : INamed { float value; int name() { return 1; } }
 extension Case : IDifferentiable { }
 
+// The derivative of a parameter is made from all of its parts, and here they never end.
+struct Grown<each T> { Grown<T, int> next; }
+void unused(Grown<int> value) { }
+[Differentiable] void grows(Grown<int> value) { }
+
 void main() { }
