@@ -321,7 +321,7 @@ impl<'a> Emitter<'a> {
 
     /// Reports something that only a newer version than the host allows can express.
     fn need_version(&mut self, version: (u8, u8), what: &str) {
-        if self.platform.version < version {
+        if !self.platform.allows(version) {
             let (major, minor) = version;
             self.unsupported(format_args!(
                 "{what} in {} before version {major}.{minor}",

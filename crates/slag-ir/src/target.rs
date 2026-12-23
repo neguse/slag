@@ -130,6 +130,7 @@ pub struct Platform {
     pub lang: Lang,
     /// The newest version the output may ask for: SPIR-V 1.0 to 1.6, MSL 2.0 and up, GLSL 450 as (4, 50), shader model 6.0 and up.
     /// A shader that needs more is an error, because the host has said what its devices can do.
+    /// Zero for D3D means that nobody chose a shader model. Then resources get their registers as before version 5.1, without spaces.
     pub version: (u8, u8),
     /// Layout rules that the host chose for constant buffers, instead of those of the target.
     pub constant_rules: Option<Rules>,
@@ -153,6 +154,11 @@ impl Platform {
             storage_rules: None,
         }
     }
+    /// Whether the output may use what this version of its language is the first to have.
+    pub fn allows(&self, version: (u8, u8)) -> bool {
+        // HLSL does not say which shader model it needs, so without a choice the next compiler decides.
+        self.version >= version || self.lang.is_d3d() && self.version == (0, 0)
+    }
     /// Whether values of the scalar type exist. What is missing is reported, not imitated.
     pub fn has_scalar(&self, s: Scalar) -> bool {
         match self.lang {
@@ -169,7 +175,7 @@ impl Platform {
     /// Whether a declaration or an access can say that threads of other groups see what is written, while the shader still runs.
     pub fn has_coherent_memory(&self) -> bool {
         match self.lang {
-            Lang::Metal => self.version >= (3, 2),
+            Lang::Metal => self.allows((3, 2)),
             Lang::Wgsl => false,
             _ => true,
         }

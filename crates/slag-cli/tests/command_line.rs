@@ -55,6 +55,33 @@ fn the_ending_of_a_file_chooses_the_target() {
 }
 
 #[test]
+fn hlsl_without_a_profile_has_new_functions_and_old_registers() {
+    let shader = r#"
+RWTexture2D<float4> image;
+Texture2D<float> depth;
+SamplerComparisonState compare;
+[shader("fragment")] float4 main(float2 uv : UV) : SV_Target
+{
+    image[uint2(0)] = 1;
+    return depth.SampleCmpBias(compare, uv, 0.5, 1);
+}
+"#;
+    let dir = folder("no_profile", &[("a.slang", shader)]);
+    let with = |more: &[&str]| {
+        let args = ["a.slang", "-target", "hlsl", "-entry", "main"];
+        slagc(&dir, &[&args, more].concat())
+    };
+    let done = with(&[]);
+    assert_eq!(done.code, 0, "{}", done.err);
+    // The color takes the first register, as before shader model 5.1.
+    assert!(done.out.contains("image_0 : register(u1)"), "{}", done.out);
+    let done = with(&["-profile", "sm_6_8"]);
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(done.out.contains("image_0 : register(u0)"), "{}", done.out);
+    assert_ne!(with(&["-profile", "sm_6_7"]).code, 0);
+}
+
+#[test]
 fn all_entry_points_share_a_file_unless_they_are_named() {
     let dir = folder("entries", &[("a.slang", TWO_STAGES)]);
     let all = slagc(&dir, &["a.slang", "-target", "spirv-asm"]);

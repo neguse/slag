@@ -59,11 +59,12 @@ pub fn form_of(name: &str) -> Option<(Lang, Form)> {
 /// The newest version that the output may ask for when the command line names none.
 ///
 /// The output asks for no more than it needs, so this refuses nothing that some device can run.
+/// D3D has none, because even the newest shader model would change the registers of resources.
 fn newest(lang: Lang) -> (u8, u8) {
     match lang {
         Lang::Spirv => (1, 6),
         Lang::Metal => (4, 0),
-        Lang::Hlsl | Lang::Dxil => (6, 10),
+        Lang::Hlsl | Lang::Dxil => (0, 0),
         _ => Platform::new(lang).version,
     }
 }
