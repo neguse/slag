@@ -181,9 +181,29 @@ fn texels_that_a_sample_reads() {
     check("footprints", &[("ask", Stage::Fragment)]);
 }
 
+/// Text that the compiler of the target would refuse is not written.
+#[test]
+fn what_the_next_compiler_would_refuse() {
+    let size = "FeedbackTexture2D<SAMPLER_FEEDBACK_MIN_MIP> f;
+[shader(\"fragment\")] float4 run() : SV_Target { uint w, h; f.GetDimensions(w, h); return w; }";
+    let one_binding = "uniform Texture2D<float4>.Handle t; uniform SamplerState.Handle s;
+[shader(\"fragment\")] float4 run(float2 at : AT) : SV_Target { return t.Sample(s, at); }";
+    for (source, lang, what) in [
+        (size, Lang::Hlsl, "the size of a feedback texture"),
+        (one_binding, Lang::Wgsl, "at one binding in wgsl"),
+    ] {
+        let r = request_for("m.slang", &[("run", Stage::Fragment)], &[lang]);
+        let a = session(&[("m.slang", source)]).compile(&r);
+        assert_ne!(a.status, Status::Ok);
+        let said = pages(&a);
+        assert!(said.contains("S0001") && said.contains(what), "{said}");
+    }
+}
+
 #[test]
 fn descriptors() {
     check("handles", &[("shade", Stage::Compute)]);
+    check("handles_with_bindings", &[("shade", Stage::Compute)]);
     check("heaps", &[("gather", Stage::Compute)]);
     check("native_heaps", &[("gather", Stage::Compute)]);
 }

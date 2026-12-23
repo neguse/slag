@@ -1275,6 +1275,11 @@ impl Emitter<'_> {
             return;
         };
         let n = t.texel_coords() as usize;
+        if t.access.is_feedback() {
+            // The compiler of D3D has nothing but the writing functions for these textures.
+            self.unsupported("the size of a feedback texture");
+            return;
+        }
         let leveled = !t.multisample
             && !t.is_storage()
             && t.shape != TexShape::Buffer

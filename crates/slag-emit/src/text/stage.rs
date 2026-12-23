@@ -8,7 +8,8 @@ impl Emitter<'_> {
         let texts: List<Text> = args.iter().map(|a| a.arg(self.lang)).collect();
         let name = match (i.op, self.lang) {
             (Op::Attribute, Lang::Hlsl) => match Attribute::from_bits(i.data) {
-                Attribute::Centroid => "EvaluateAttributeAtCentroid",
+                // Unlike the other two, it has no `At` in the compiler, although descriptions of the language write one.
+                Attribute::Centroid => "EvaluateAttributeCentroid",
                 Attribute::Sample => "EvaluateAttributeAtSample",
                 Attribute::Snapped => "EvaluateAttributeSnapped",
                 Attribute::Vertex => "GetAttributeAtVertex",

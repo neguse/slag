@@ -169,7 +169,18 @@ impl Declare<'_, '_> {
             );
             return Facts::<Mono>::undef(self.t, ty);
         };
-        let heap = self.heap(elem, Some(binding as u32));
+        let binding = Some(binding as u32);
+        let is_taken = |&(e, b): &(TypeId, Option<u32>)| b == binding && e != elem;
+        if lang == Lang::Wgsl && self.heaps.keys().any(is_taken) {
+            // Other languages can declare several arrays at one binding and take from each what it holds.
+            let what = "several types of resources that numbers name at one binding in wgsl";
+            self.diags.push(
+                Diag::unsupported(Span::at(i.loc, 1), what)
+                    .help("write 'export T getDescriptorFromHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> h)', and give each type its own binding there with '__getDynamicResourceHeap<T>(binding)'"),
+            );
+            return Facts::<Mono>::undef(self.t, ty);
+        }
+        let heap = self.heap(elem, binding);
         let heap = Val::constant(self.t.consts.add(Const::Global(heap)));
         c.out.val(Op::Load, 0, &[heap], ty)
     }

@@ -1,3 +1,4 @@
+// targets: spirv metal glsl hlsl
 // Resources that structs name by handles.
 
 struct Material
