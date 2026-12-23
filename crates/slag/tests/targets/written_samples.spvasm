@@ -1,0 +1,80 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 50
+; Schema: 0
+               OpCapability Shader
+               OpCapability StorageImageMultisample
+               OpCapability ImageMSArray
+               OpCapability StorageImageReadWithoutFormat
+               OpCapability StorageImageWriteWithoutFormat
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %id "id"
+               OpName %image "image"
+               OpName %numbers "numbers"
+               OpName %pairs "pairs"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %image Binding 0
+               OpDecorate %image DescriptorSet 0
+               OpDecorate %numbers Binding 1
+               OpDecorate %numbers DescriptorSet 0
+               OpDecorate %pairs Binding 2
+               OpDecorate %pairs DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %v2uint = OpTypeVector %uint 2
+        %int = OpTypeInt 32 1
+      %v2int = OpTypeVector %int 2
+      %float = OpTypeFloat 32
+         %19 = OpTypeImage %float 2D 2 0 1 2 Unknown
+%_ptr_UniformConstant_19 = OpTypePointer UniformConstant %19
+      %image = OpVariable %_ptr_UniformConstant_19 UniformConstant
+      %int_1 = OpConstant %int 1
+    %v4float = OpTypeVector %float 4
+    %float_1 = OpConstant %float 1
+         %27 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
+         %29 = OpTypeImage %uint 2D 2 1 1 2 R32ui
+%_ptr_UniformConstant_29 = OpTypePointer UniformConstant %29
+    %numbers = OpVariable %_ptr_UniformConstant_29 UniformConstant
+     %v4uint = OpTypeVector %uint 4
+     %uint_3 = OpConstant %uint 3
+     %uint_0 = OpConstant %uint 0
+      %int_2 = OpConstant %int 2
+      %pairs = OpVariable %_ptr_UniformConstant_19 UniformConstant
+    %v2float = OpTypeVector %float 2
+    %float_2 = OpConstant %float 2
+         %46 = OpConstantComposite %v2float %float_1 %float_2
+    %float_0 = OpConstant %float 0
+      %int_3 = OpConstant %int 3
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %11 = OpVectorShuffle %v2uint %id %id 0 1
+         %12 = OpCompositeExtract %uint %id 2
+         %14 = OpBitcast %int %12
+         %15 = OpVectorShuffle %v2uint %id %id 0 1
+         %17 = OpBitcast %v2int %15
+         %22 = OpLoad %19 %image
+         %25 = OpImageRead %v4float %22 %17 Sample %int_1
+         %28 = OpFAdd %v4float %25 %27
+               OpImageWrite %22 %11 %28 Sample %14
+         %32 = OpLoad %29 %numbers
+         %34 = OpImageRead %v4uint %32 %id Sample %int_1
+         %35 = OpCompositeExtract %uint %34 0
+         %37 = OpIAdd %uint %35 %uint_3
+         %39 = OpCompositeConstruct %v4uint %37 %uint_0 %uint_0 %uint_0
+               OpImageWrite %32 %id %39 Sample %int_2
+         %41 = OpVectorShuffle %v2uint %id %id 0 1
+         %43 = OpLoad %19 %pairs
+         %48 = OpCompositeConstruct %v4float %46 %float_0 %float_0
+               OpImageWrite %43 %41 %48 Sample %int_3
+               OpReturn
+               OpFunctionEnd

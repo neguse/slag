@@ -861,6 +861,8 @@ impl Lower<'_> {
         let mut back: List<Copied> = List::new();
         let mut outs: List<(Place, TermId)> = List::new();
         let mut used: List<Val> = List::new();
+        // How many operands name the texel, when the source writes it as an element of its texture.
+        let mut texel = None;
         for (&n, &pass) in nodes.iter().zip(&passes) {
             // The callee itself says which function it gets.
             if self.w.is_function(self.ty(n)) {
@@ -928,6 +930,7 @@ impl Lower<'_> {
                     {
                         // A texel has no address, so its texture and location take that place.
                         op = Some((Op::TexAtomic, data));
+                        texel = Some(args.len());
                         vals.extend(args.iter().copied());
                         continue;
                     }
@@ -964,25 +967,31 @@ impl Lower<'_> {
         }
         let first = results.len();
         results.extend(outs.iter().map(|(_, t)| *t));
+        // The name of a texel is as long as its texture needs, and a function that is an instruction takes just its operands.
+        let place = match op {
+            Some((Op::TexAtomic, data)) => {
+                texel.unwrap_or_else(|| vals.len() + 1 - Atomic::from_bits(data).operands())
+            }
+            _ => 1,
+        };
         if let Some((Op::Atomic | Op::TexAtomic, data)) = op {
             // The instruction always gives the old value, also where the function does not.
             if results.is_empty() {
                 results.extend(nodes.first().map(|&n| self.ty(n)));
             }
-            // The source names the value to compare with first. A texel is a texture and a location.
-            let first = 1 + matches!(op, Some((Op::TexAtomic, _))) as usize;
             // Some functions take a signed number for a place of unsigned ones. The instruction has one type.
-            let place = nodes.first().map(|&n| self.ty(n));
-            if let Some(to) = place.filter(|t| t.as_scalar().is_some()) {
-                for (v, &n) in vals[first..].iter_mut().zip(&nodes[1..]) {
+            let to = nodes.first().map(|&n| self.ty(n));
+            if let Some(to) = to.filter(|t| t.as_scalar().is_some()) {
+                for (v, &n) in vals[place..].iter_mut().zip(&nodes[1..]) {
                     let ty = self.ty(n);
                     if ty != to && ty.as_scalar().is_some() {
                         *v = self.b.val(Op::Cast, 0, &[*v], to);
                     }
                 }
             }
-            if Atomic::from_bits(data) == Atomic::CompareExchange && vals.len() > first + 1 {
-                vals.swap(first, first + 1);
+            // The source names the value to compare with first.
+            if Atomic::from_bits(data) == Atomic::CompareExchange && vals.len() > place + 1 {
+                vals.swap(place, place + 1);
             }
         }
         if let Some((Op::Load | Op::Store, _)) = op {

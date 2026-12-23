@@ -313,7 +313,8 @@ ops! {
     /// The level is present for textures with mip levels, the sample for multisampled ones, neither for storage images and buffers.
     /// The result is the element of the texture. For a storage texture it can also be all four components of the texel.
     TexLoad "tex_load" Reads;
-    /// `[storage texture, integer coordinate, value]`, where the value is an element or all four components of the texel.
+    /// `[storage texture, integer coordinate, sample, value]`, where the value is an element or all four components of the texel.
+    /// Only a multisampled texture has a sample.
     TexStore "tex_store" Writes;
     /// `[texture, level] -> uint size, one component for each dimension, then the number of layers`. The level is optional.
     TexSize "tex_size" Pure;
@@ -334,7 +335,7 @@ ops! {
     TexFootprint "tex_footprint" Cross;
     /// `[texture, sampler, coordinate] -> float`. `data` 0 clamps the level to those that exist, 1 does not.
     TexLod "tex_lod" Cross;
-    /// `[storage texture, integer coordinate, value, compare] -> old value`. `data` is an [`Atomic`].
+    /// `[storage texture, integer coordinate, sample, value, compare] -> old value`. `data` is an [`Atomic`], and the sample is there as for `tex_store`.
     TexAtomic "tex_atomic" Writes;
     /// `[texture, sampler] -> texture that brings its own sampler`
     TexCombine "tex_combine" Pure;

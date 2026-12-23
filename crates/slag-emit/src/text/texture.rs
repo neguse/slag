@@ -101,6 +101,9 @@ impl Emitter<'_> {
                     }
                 };
                 if t.is_storage() {
+                    if t.multisample {
+                        self.unsupported("multisampled textures that a shader writes in wgsl");
+                    }
                     let format = self.format_wgsl(t, elem);
                     if traits.reads && traits.writes && !takes_both(&format) {
                         let what = text!(
@@ -451,7 +454,7 @@ impl Emitter<'_> {
                     }
                 }
             }
-            _ => self.texture_atomic(&t, Atomic::from_bits(inst.data), args, types[1]),
+            _ => self.texture_atomic(&t, Atomic::from_bits(inst.data), args, types),
         }
     }
 
@@ -1097,7 +1100,7 @@ impl Emitter<'_> {
             }
             Lang::Hlsl => {
                 if t.is_storage() {
-                    return args[0].index(&list[0]);
+                    return texel_hlsl(t, args, &list[0]);
                 }
                 match level {
                     Some(l) if !t.multisample => {
@@ -1115,8 +1118,9 @@ impl Emitter<'_> {
             }
             _ => {
                 list.insert(0, args[0].text.clone());
+                let level = level.map(|l| signed_glsl(l, self.val_type(body, body.args(i)[2])));
                 if t.is_storage() {
-                    list.extend(level.map(|l| l.text.clone()));
+                    list.extend(level);
                     return Expr::call("imageLoad", &list);
                 }
                 if !t.combined {
@@ -1127,14 +1131,7 @@ impl Emitter<'_> {
                         "reading a depth texture with its own sampler without a comparison in glsl",
                     );
                 }
-                if let Some(l) = level {
-                    let signed = self.val_type(body, body.args(i)[2]) == Type::Scalar(Scalar::I32);
-                    list.push(if signed {
-                        l.text.clone()
-                    } else {
-                        text!("int({})", l.text)
-                    });
-                }
+                list.extend(level);
                 if let Some(o) = offset {
                     list.push(o.text.clone());
                     return Expr::call("texelFetchOffset", &list);
@@ -1153,26 +1150,28 @@ impl Emitter<'_> {
     ) -> Expr {
         let lang = self.lang;
         let mut list = self.texel_place(t, &args[1], types[1], None);
+        let given = t.place_operands();
+        let data = &args[given];
         if lang == Lang::Hlsl {
-            let place = args[0].index(&list[0]);
-            return Expr::new(text!("{} = {}", place.text, args[2].text), Prec::Braces);
+            let place = texel_hlsl(t, args, &list[0]);
+            return Expr::new(text!("{} = {}", place.text, data.text), Prec::Braces);
         }
-        let elem = types[2];
+        let elem = types[given];
         let mut s = elem.scalar().unwrap_or(Scalar::F32);
         if s == Scalar::F16 && lang != Lang::Metal {
             s = Scalar::F32;
         }
         let four = vector_name(lang, s, 4);
         let value = match elem.width().unwrap_or(1) {
-            4 if elem.scalar() == Some(s) => args[2].arg(lang),
-            4 => text!("{four}({})", args[2].text),
+            4 if elem.scalar() == Some(s) => data.arg(lang),
+            4 => text!("{four}({})", data.text),
             n => {
                 let zero = literal::scalar(lang, s, 0).text;
                 let mut v = text!("{four}(");
                 if elem.scalar() == Some(s) {
-                    v.push_str(&args[2].arg(lang));
+                    v.push_str(&data.arg(lang));
                 } else {
-                    v.push_str(&text!("{}({})", vector_name(lang, s, n), args[2].text));
+                    v.push_str(&text!("{}({})", vector_name(lang, s, n), data.text));
                 }
                 for _ in n..4 {
                     v.push_str(&text!(", {zero}"));
@@ -1199,6 +1198,7 @@ impl Emitter<'_> {
             }
             _ => {
                 list.insert(0, args[0].text.clone());
+                list.extend((2..given).map(|k| signed_glsl(&args[k], types[k])));
                 list.push(value);
                 Expr::call("imageStore", &list)
             }
@@ -1320,9 +1320,9 @@ impl Emitter<'_> {
     }
 
     /// Atomic instructions on storage textures. HLSL and the compare-exchange of MSL are written by `threads`.
-    fn texture_atomic(&mut self, t: &Texture, op: Atomic, args: &[Expr], coord: Type) -> Expr {
+    fn texture_atomic(&mut self, t: &Texture, op: Atomic, args: &[Expr], types: &[Type]) -> Expr {
         let lang = self.lang;
-        let mut list = self.texel_place(t, &args[1], coord, None);
+        let mut list = self.texel_place(t, &args[1], types[1], None);
         let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::U32);
         if s == Scalar::F16 || lang == Lang::Metal && s.is_float() {
             self.unsupported(format_args!(
@@ -1359,10 +1359,12 @@ impl Emitter<'_> {
             }
             Lang::Glsl => {
                 list.insert(0, args[0].text.clone());
+                let given = t.place_operands();
+                list.extend((2..given).map(|k| signed_glsl(&args[k], types[k])));
                 if s.is_float() {
                     self.extension("GL_EXT_shader_atomic_float");
                 }
-                let mut value = args[2].clone();
+                let mut value = args.get(given).cloned().unwrap_or_else(|| Expr::atom("0"));
                 let f = match op {
                     Atomic::Load => {
                         return {
@@ -1382,7 +1384,7 @@ impl Emitter<'_> {
                     Atomic::Min => "imageAtomicMin",
                     Atomic::Max => "imageAtomicMax",
                     Atomic::CompareExchange => {
-                        list.push(args[3].text.clone());
+                        list.push(args[given + 1].text.clone());
                         "imageAtomicCompSwap"
                     }
                 };
@@ -1418,6 +1420,24 @@ impl Emitter<'_> {
 pub fn method(object: &Expr, name: &str, args: &[Text]) -> Expr {
     let e = Expr::call(name, args);
     Expr::atom(text!("{}.{}", object.primary(), e.text))
+}
+
+/// The number of a sample or a level, which the functions of GLSL take only as an `int`.
+fn signed_glsl(e: &Expr, t: Type) -> Text {
+    match t {
+        Type::Scalar(Scalar::I32) => e.text.clone(),
+        _ => text!("int({})", e.text),
+    }
+}
+/// A texel of a storage texture as a place that code reads and writes.
+fn texel_hlsl(t: &Texture, args: &[Expr], at: &str) -> Expr {
+    match t.multisample {
+        true => {
+            let all = Expr::atom(text!("{}.sample", args[0].primary()));
+            all.index(&args[2].text).index(at)
+        }
+        false => args[0].index(at),
+    }
 }
 
 fn shape_glsl(t: &Texture) -> Text {

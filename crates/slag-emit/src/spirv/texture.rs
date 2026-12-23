@@ -454,24 +454,23 @@ impl Body<'_, '_> {
         let Some((image, tex)) = self.image(args[0]) else {
             return;
         };
-        if tex.multisample {
-            self.e
-                .unsupported("writes to multisampled textures in SPIR-V");
-            return;
-        }
         if !self.has_format(args[0], &tex) {
             self.e
                 .capability(capability::StorageImageWriteWithoutFormat);
         }
         let at = self.id(args[1]);
-        let from = self.type_of(args[2]);
+        let value = args[tex.place_operands()];
+        let from = self.type_of(value);
         let scalar = self.e.texel_scalar(tex.elem);
-        let v = self.id(args[2]);
+        let v = self.id(value);
         let v = self.convert(v, from, like(from, scalar));
         // The texel must not have fewer components than the format, which the host may choose.
         let v = self.resize(v, like(from, scalar), 4);
         let mut words = List::from([image, at, v]);
         let mut x = Extras::default();
+        if tex.multisample {
+            x.add(image_operands::Sample, &[self.id(args[2])]);
+        }
         self.shared_texel(i, &mut x, false);
         x.append_to(&mut words);
         self.stmt(op::ImageWrite, &words);
@@ -518,7 +517,14 @@ impl Body<'_, '_> {
         }
         let differs = self.differs(args[0]);
         let at = self.id(args[1]);
-        let sample = self.e.uint(0);
+        let first = match self.type_of(args[0]) {
+            Type::Texture(t) => t.place_operands(),
+            _ => 2,
+        };
+        let sample = match first {
+            2 => self.e.uint(0),
+            _ => self.id(args[2]),
+        };
         let texel = if h.is_some_and(|h| self.e.is_native_heap(h.global)) {
             // The address in the heap has no type, so the instruction says which image is there.
             let ptr = self.e.untyped_pointer(storage_class::Image);
@@ -532,7 +538,7 @@ impl Body<'_, '_> {
         if differs {
             self.mark_nonuniform(texel);
         }
-        let values = self.ids(&args[2..]);
+        let values = self.ids(&args[first..]);
         self.atomic_op(i, texel, t, memory_semantics::ImageMemory, &values)
     }
 }

@@ -1,0 +1,17 @@
+// targets: spirv glsl
+#version 460
+layout(binding = 0, rgba32f) uniform image2DMS image;
+layout(binding = 1, r32ui) uniform uimage2DMSArray numbers;
+layout(binding = 2, r32i) uniform iimage2DMS signs;
+layout(local_size_x = 1) in;
+
+void main()
+{
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    int s = int(gl_GlobalInvocationID.z);
+    imageStore(image, at, s, imageLoad(image, at, 1) + 1.0);
+    imageAtomicAdd(numbers, ivec3(at, 2), s, 5u);
+    uint old = imageAtomicCompSwap(numbers, ivec3(at, 2), 3, 7u, 9u);
+    imageStore(numbers, ivec3(at, 0), 0, uvec4(old));
+    imageAtomicMin(signs, at, 1, imageAtomicXor(signs, at, s, -3));
+}

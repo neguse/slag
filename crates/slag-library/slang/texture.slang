@@ -261,11 +261,11 @@ STORAGE_TEXTURE(0, 3)
 }
 STORAGE_TEXTURE(1, 1)
 {
-    [require(cpp_hlsl_spirv_wgsl, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] T Load(TEXEL location, int sampleIndex);
+    [require(cpp_hlsl_spirv_wgsl, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] [__op("tex_load")] T Load(TEXEL location, int sampleIndex);
     [require(cpp_hlsl_spirv, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] T Load(TEXEL location, int sampleIndex, TEXEL offset);
     [require(cpp_hlsl)] [require(spirv, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] T Load(TEXEL location, int sampleIndex, TEXEL offset, out uint status);
     [require(cpp_hlsl_metal_spirv_wgsl, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)]
-    __subscript(UNSIGNED_TEXEL location, int sampleIndex) -> T { [require(cpp_glsl_hlsl_spirv_wgsl, texture_sm_4_1_compute_fragment)] get; [require(cpp_glsl_hlsl_spirv, texture_sm_4_1_compute_fragment)] [nonmutating] set; }
+    __subscript(UNSIGNED_TEXEL location, int sampleIndex) -> T { [require(cpp_glsl_hlsl_spirv_wgsl, texture_sm_4_1_compute_fragment)] [__op("tex_load")] get; [require(cpp_glsl_hlsl_spirv, texture_sm_4_1_compute_fragment)] [__op("tex_store")] [nonmutating] set; }
 }
 
 // `texture.mips[level][location]` and `texture.sample[index][location]`.

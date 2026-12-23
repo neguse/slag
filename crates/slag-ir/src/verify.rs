@@ -723,10 +723,12 @@ impl<P: Expanded> Verifier<'_, P> {
                 let Type::Texture(t) = ty(self, 0)? else {
                     return Some(false);
                 };
-                args.len() == 3
+                let n = t.place_operands();
+                args.len() == n + 1
                     && results.is_empty()
                     && t.access.writes()
-                    && self.is_texel(&t, args[2])
+                    && self.is_texel(&t, args[n])
+                    && args[2..n].iter().all(|&s| self.is_index(s))
                     && t.is_place(shape(ty(self, 1)?)?.cols.max(1) as u32)
             }
             Op::TexSize => {
@@ -797,12 +799,14 @@ impl<P: Expanded> Verifier<'_, P> {
                     return Some(false);
                 };
                 let what = Atomic::from_bits(i.data);
-                // The texture and the place in it stand for the one address of other atomic instructions.
-                let n = what.operands() + 1;
+                // What names the texel stands for the one address of other atomic instructions.
+                let first = t.place_operands();
+                let n = what.operands() + first - 1;
                 let orders = args.get(n..)?;
                 (orders.is_empty() || orders.len() == what.orders())
                     && orders.iter().all(|&t| self.is_index(t))
-                    && args[2..n].iter().all(|&a| a == t.elem)
+                    && args[2..first].iter().all(|&s| self.is_index(s))
+                    && args[first..n].iter().all(|&a| a == t.elem)
                     && results == [t.elem]
             }
             Op::TexCombine => match (ty(self, 0)?, ty(self, 1)?, self.m.ty(*results.first()?)) {

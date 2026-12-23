@@ -519,6 +519,10 @@ impl Texture {
     pub fn is_storage(&self) -> bool {
         self.access.writes()
     }
+    /// How many operands name a texel of a storage texture: the texture, the coordinate, and the sample of a multisampled one.
+    pub fn place_operands(&self) -> usize {
+        2 + self.multisample as usize
+    }
     /// Components of a sampling coordinate, with the array index.
     pub fn coords(&self) -> u32 {
         self.shape.coords() + self.array as u32

@@ -137,6 +137,12 @@ fn blocks_of_glsl() {
 }
 
 #[test]
+fn single_samples_of_images_are_written() {
+    check("written_samples", &[("main", Stage::Compute)]);
+    check("glsl_samples", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn lengths_that_the_host_sets() {
     check("late_lengths", &[("main", Stage::Compute)]);
     check("late_lengths_shared", &[("main", Stage::Compute)]);

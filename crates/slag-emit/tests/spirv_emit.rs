@@ -240,21 +240,13 @@ fn numbers_at_the_limits_are_written() {
 #[test]
 fn what_cannot_be_written_is_an_error() {
     let texture = "param @t: tex<2d, float4> in handle bind(descriptor 0 1)
-        param @s: sampler in handle bind(descriptor 0 2)
-        param @ms: tex<2d, float4, ms, rw> in handle bind(descriptor 0 3)";
+        param @s: sampler in handle bind(descriptor 0 2)";
     let sample = "%2 = load @t : tex<2d, float4> %3 = load @s : sampler %4 = cast %1 : int
         %5 = make %4, %4 : int2 %6 = tex_sample.level.offset %2, %3, zero<float2>, float(0), %5 : float4";
     let cases = [
         (
             compute(texture, sample),
             "an offset that is not a constant, when sampling in SPIR-V,",
-        ),
-        (
-            compute(
-                texture,
-                "%2 = load @ms : tex<2d, float4, ms, rw> tex_store %2, zero<uint2>, zero<float4>",
-            ),
-            "writes to multisampled textures in SPIR-V",
         ),
         (
             compute(

@@ -79,6 +79,10 @@ impl Emitter<'_> {
                 let p = self.dx_call(op::TEXTURE2DMS_GET_SAMPLE_POSITION, self.t.void, &args);
                 Some(list![self.extract(p, 0), self.extract(p, 1)])
             }
+            _ if t.multisample => {
+                self.unsupported("atomic instructions on multisampled textures in DXIL");
+                return;
+            }
             _ => {
                 let mut at = self.leaves(args[1]);
                 let none = self.undef(self.t.int);
@@ -365,9 +369,10 @@ impl Emitter<'_> {
     }
     fn write_texel(&mut self, args: &[Val], t: &Texture, h: &Handle) {
         let to = self.texel_scalar(t);
-        let from = self.scalar_of(args[2]).unwrap_or(to);
+        let given = args[t.place_operands()];
+        let from = self.scalar_of(given).unwrap_or(to);
         let mut values: List<Value> = List::new();
-        for v in self.leaves(args[2]) {
+        for v in self.leaves(given) {
             let v = if self.is_undef(v) {
                 self.scalar(from, 0)
             } else {
@@ -397,7 +402,7 @@ impl Emitter<'_> {
         list.append(&mut values);
         list.push(self.byte(0xf));
         if t.multisample {
-            list.push(self.int(0));
+            list.push(self.index(args[2]));
             self.dx_call(op::TEXTURE_STORE_SAMPLE, ty, &list);
         } else {
             self.dx_call(op, ty, &list);

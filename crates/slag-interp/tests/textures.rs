@@ -748,6 +748,31 @@ entry compute \"main\" main threads 3 1 1";
 }
 
 #[test]
+fn every_sample_of_a_pixel_is_a_texel_of_its_own() {
+    let ir = "param @out: structured<uint, rw, c> in handle
+param @t: tex<2d, uint, ms, rw, format r32ui> in handle
+fn main() -> void {
+  %1 = load @t : tex<2d, uint, ms, rw, format r32ui>
+  tex_store %1, zero<int2>, int(1), uint(7)
+  %2 = tex_atomic.add.device %1, zero<int2>, int(1), uint(5) : uint
+  %3 = tex_atomic.compare_exchange.device %1, zero<int2>, int(0), uint(9), uint(0) : uint
+  tex_store %1, zero<int2>, int(2), uint(7)
+  %4 = tex_load %1, zero<int2>, int(1) : uint
+  %5 = load @out : structured<uint, rw, c>
+  %6 = buf_ptr %5, uint(0) : ptr<storage, uint>
+  store %6, %4
+  return
+}
+entry compute \"main\" main threads 1 1 1";
+    let t = Image::new(TexShape::D2, format("r32ui"), [1, 1, 1], 1, 1, 2).unwrap();
+    let out = run(ir, [1; 3], &[("out", room(1)), ("t", Bind::Image(t))]);
+    let texels = &out.host.image(out.handle("t")).unwrap().texels;
+    assert_eq!(texels[..], bytes(&[9, 12]));
+    assert_eq!(out.words("out"), [12]);
+    assert_eq!(out.report.times(Event::WriteOutside), 1);
+}
+
+#[test]
 fn wrong_or_missing_textures() {
     let run = |tex: Bind, ty: &str| {
         let ir = format!(

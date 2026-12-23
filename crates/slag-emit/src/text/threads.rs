@@ -237,6 +237,10 @@ impl Emitter<'_> {
                 name.push_str("64");
             }
         } else if inst.op == Op::TexAtomic {
+            let t = self.val_type(body, body.args(i)[0]);
+            if matches!(t, Type::Texture(t) if t.multisample) {
+                self.unsupported("atomic instructions on multisampled textures in hlsl");
+            }
             list.push(args[0].index(&args[1].text).text);
             rest = 2;
         } else {

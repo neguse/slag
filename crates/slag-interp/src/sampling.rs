@@ -309,10 +309,11 @@ impl Strand {
         if u.ty.array || u.ty.shape == TexShape::Cube {
             texel.layer = index(self.get(at.0 + axes, t));
         }
+        if u.ty.multisample {
+            texel.sample = index(self.get(ops.next().0, t));
+        }
         if u.i.op == Op::TexLoad {
-            if u.ty.multisample {
-                texel.sample = index(self.get(ops.next().0, t));
-            } else if !u.ty.is_storage() && u.ty.shape != TexShape::Buffer {
+            if !u.ty.multisample && !u.ty.is_storage() && u.ty.shape != TexShape::Buffer {
                 texel.level = index(self.get(ops.next().0, t));
             }
             if info.offset {

@@ -1,0 +1,90 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 60
+; Schema: 0
+               OpCapability Shader
+               OpCapability StorageImageMultisample
+               OpCapability ImageMSArray
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID_0
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %at "at"
+               OpName %s "s"
+               OpName %image "image"
+               OpName %numbers "numbers"
+               OpName %old "old"
+               OpName %signs "signs"
+               OpDecorate %gl_GlobalInvocationID_0 BuiltIn GlobalInvocationId
+               OpDecorate %image Binding 0
+               OpDecorate %image DescriptorSet 0
+               OpDecorate %numbers Binding 1
+               OpDecorate %numbers DescriptorSet 0
+               OpDecorate %signs Binding 2
+               OpDecorate %signs DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID_0 = OpVariable %_ptr_Input_v3uint Input
+     %v2uint = OpTypeVector %uint 2
+        %int = OpTypeInt 32 1
+      %v2int = OpTypeVector %int 2
+      %float = OpTypeFloat 32
+         %18 = OpTypeImage %float 2D 2 0 1 2 Rgba32f
+%_ptr_UniformConstant_18 = OpTypePointer UniformConstant %18
+      %image = OpVariable %_ptr_UniformConstant_18 UniformConstant
+      %int_1 = OpConstant %int 1
+    %v4float = OpTypeVector %float 4
+    %float_1 = OpConstant %float 1
+         %26 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
+      %int_2 = OpConstant %int 2
+      %v3int = OpTypeVector %int 3
+         %31 = OpTypeImage %uint 2D 2 1 1 2 R32ui
+%_ptr_UniformConstant_31 = OpTypePointer UniformConstant %31
+    %numbers = OpVariable %_ptr_UniformConstant_31 UniformConstant
+%_ptr_Image_uint = OpTypePointer Image %uint
+     %uint_5 = OpConstant %uint 5
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+      %int_3 = OpConstant %int 3
+     %uint_9 = OpConstant %uint 9
+     %uint_7 = OpConstant %uint 7
+      %int_0 = OpConstant %int 0
+     %v4uint = OpTypeVector %uint 4
+         %51 = OpTypeImage %int 2D 2 0 1 2 R32i
+%_ptr_UniformConstant_51 = OpTypePointer UniformConstant %51
+      %signs = OpVariable %_ptr_UniformConstant_51 UniformConstant
+%_ptr_Image_int = OpTypePointer Image %int
+     %int_n3 = OpConstant %int -3
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+%gl_GlobalInvocationID = OpLoad %v3uint %gl_GlobalInvocationID_0
+         %11 = OpVectorShuffle %v2uint %gl_GlobalInvocationID %gl_GlobalInvocationID 0 1
+         %at = OpBitcast %v2int %11
+         %15 = OpCompositeExtract %uint %gl_GlobalInvocationID 2
+          %s = OpBitcast %int %15
+         %21 = OpLoad %18 %image
+         %24 = OpImageRead %v4float %21 %at Sample %int_1
+         %27 = OpFAdd %v4float %24 %26
+               OpImageWrite %21 %at %27 Sample %s
+         %30 = OpCompositeConstruct %v3int %at %int_2
+         %35 = OpImageTexelPointer %_ptr_Image_uint %numbers %30 %s
+         %39 = OpAtomicIAdd %uint %35 %uint_1 %uint_0 %uint_5
+         %40 = OpCompositeConstruct %v3int %at %int_2
+         %42 = OpImageTexelPointer %_ptr_Image_uint %numbers %40 %int_3
+        %old = OpAtomicCompareExchange %uint %42 %uint_1 %uint_0 %uint_0 %uint_9 %uint_7
+         %47 = OpCompositeConstruct %v3int %at %int_0
+         %49 = OpCompositeConstruct %v4uint %old %old %old %old
+         %50 = OpLoad %31 %numbers
+               OpImageWrite %50 %47 %49 Sample %int_0
+         %55 = OpImageTexelPointer %_ptr_Image_int %signs %at %s
+         %57 = OpAtomicXor %int %55 %uint_1 %uint_0 %int_n3
+         %58 = OpImageTexelPointer %_ptr_Image_int %signs %at %int_1
+         %59 = OpAtomicSMin %int %58 %uint_1 %uint_0 %57
+               OpReturn
+               OpFunctionEnd

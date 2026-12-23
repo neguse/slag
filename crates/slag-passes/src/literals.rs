@@ -4,14 +4,14 @@ use slag_base::{Diag, Diags, List, Range, Span, Table, text};
 use slag_ir::*;
 
 /// The operands of an instruction that have to be constants.
-fn literal_operands(i: &Inst, args: &[Val]) -> core::ops::Range<usize> {
+///
+/// `place` says how many operands name the place of an atomic instruction.
+fn literal_operands(i: &Inst, args: &[Val], place: usize) -> core::ops::Range<usize> {
     let last = args.len().saturating_sub(1)..args.len();
     let none = 0..0;
     match i.op {
         Op::DescriptorHeap => last,
-        Op::Atomic => Atomic::from_bits(i.data).operands()..args.len(),
-        // A texel is a texture and a location.
-        Op::TexAtomic => Atomic::from_bits(i.data).operands() + 1..args.len(),
+        Op::Atomic | Op::TexAtomic => place - 1 + Atomic::from_bits(i.data).operands()..args.len(),
         Op::TexSample => {
             let s = Sample::from_bits(i.data);
             let end = args.len() - (s.min_level && !args.is_empty()) as usize;
@@ -29,10 +29,24 @@ fn literal_operands(i: &Inst, args: &[Val]) -> core::ops::Range<usize> {
     }
 }
 
+/// How many operands name the place of an atomic instruction. That is one address, or what leads to a texel.
+fn place_operands(types: &Types, b: &Body<Mono>, i: InstId) -> usize {
+    if b.insts[i].op != Op::TexAtomic {
+        return 1;
+    }
+    let texture = b.args(i)[0].as_value().map(|v| types.get(b.values[v]));
+    match texture {
+        Some(Type::Texture(t)) => t.place_operands(),
+        _ => 2,
+    }
+}
+
 /// Finds the functions that hand a parameter on to such an operand, or whose result is one.
 /// Only in the place of their calls can the value be known.
 pub fn users(m: &Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
-    users_of(m, order, |b, i| literal_operands(&b.insts[i], b.args(i)))
+    users_of(m, order, |b, i| {
+        literal_operands(&b.insts[i], b.args(i), place_operands(&m.types, b, i))
+    })
 }
 
 /// The same for other operands, which `literal` names for each instruction except calls.
@@ -108,7 +122,8 @@ pub fn settle_orders(
             if !matches!(i.op, Op::Atomic | Op::TexAtomic) {
                 continue;
             }
-            let orders = literal_operands(&i, b.args(id));
+            let place = place_operands(&m.types, b, id);
+            let orders = literal_operands(&i, b.args(id), place);
             let orders: List<Val> = b.args(id)[orders].iter().copied().collect();
             for (k, v) in orders.iter().enumerate() {
                 let place = Span::at(i.loc, 1);

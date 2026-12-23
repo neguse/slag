@@ -18,20 +18,20 @@
     NEEDS [__op("tex_atomic.xor.device")] T imageAtomicXor(IMAGE image, PLACE P, T data); \
     NEEDS [__op("tex_atomic.compare_exchange.device")] T imageAtomicCompSwap(IMAGE image, PLACE P, T compare, T data);
 
-// The functions without an instruction are there so that a message can say that they are not supported.
+// The same for images with several samples, one of which the last number names.
 #define SAMPLES_ACCESS(IMAGE, FOUR, T, PLACE) \
     [ForceInline] [require(glsl_spirv, image_samples)] int imageSamples(IMAGE image) { return __textureSamples(image); } \
     NEEDS [__op("tex_load")] FOUR imageLoad(IMAGE image, PLACE P, int sample); \
-    NEEDS void imageStore(IMAGE image, PLACE P, int sample, FOUR data); \
-    NEEDS T imageAtomicAdd(IMAGE image, PLACE P, int sample, T data); \
-    NEEDS T imageAtomicExchange(IMAGE image, PLACE P, int sample, T data); \
-    NEEDS T imageAtomicMin(IMAGE image, PLACE P, int sample, T data); \
-    NEEDS T imageAtomicMax(IMAGE image, PLACE P, int sample, T data);
+    NEEDS [__op("tex_store")] void imageStore(IMAGE image, PLACE P, int sample, FOUR data); \
+    NEEDS [__op("tex_atomic.add.device")] T imageAtomicAdd(IMAGE image, PLACE P, int sample, T data); \
+    NEEDS [__op("tex_atomic.exchange.device")] T imageAtomicExchange(IMAGE image, PLACE P, int sample, T data); \
+    NEEDS [__op("tex_atomic.min.device")] T imageAtomicMin(IMAGE image, PLACE P, int sample, T data); \
+    NEEDS [__op("tex_atomic.max.device")] T imageAtomicMax(IMAGE image, PLACE P, int sample, T data);
 #define SAMPLES_BITS(IMAGE, FOUR, T, PLACE) \
-    NEEDS T imageAtomicAnd(IMAGE image, PLACE P, int sample, T data); \
-    NEEDS T imageAtomicOr(IMAGE image, PLACE P, int sample, T data); \
-    NEEDS T imageAtomicXor(IMAGE image, PLACE P, int sample, T data); \
-    NEEDS T imageAtomicCompSwap(IMAGE image, PLACE P, int sample, T compare, T data);
+    NEEDS [__op("tex_atomic.and.device")] T imageAtomicAnd(IMAGE image, PLACE P, int sample, T data); \
+    NEEDS [__op("tex_atomic.or.device")] T imageAtomicOr(IMAGE image, PLACE P, int sample, T data); \
+    NEEDS [__op("tex_atomic.xor.device")] T imageAtomicXor(IMAGE image, PLACE P, int sample, T data); \
+    NEEDS [__op("tex_atomic.compare_exchange.device")] T imageAtomicCompSwap(IMAGE image, PLACE P, int sample, T compare, T data);
 
 #define SIZES(PREFIX) \
     SIZE(PREFIX##1D, int, uint) \
