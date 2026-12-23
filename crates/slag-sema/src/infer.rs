@@ -8,6 +8,9 @@ use crate::world::*;
 use slag_base::{List, Map};
 use slag_ir::{Calc, ListId, Scalar, Term, TermId};
 
+/// The cost of an optional constraint that does not hold, so that another function whose constraints all hold goes first.
+const UNFULFILLED: u32 = 150;
+
 #[derive(Clone, Copy, Debug)]
 struct Found {
     term: TermId,
@@ -526,7 +529,7 @@ impl Infer {
                         Ok(Ok(()))
                     }
                     None if optional => {
-                        self.cost += 150;
+                        self.cost += UNFULFILLED;
                         self.found[i] = Some(Found {
                             term: TermId::NONE,
                             fixed: true,
@@ -537,7 +540,7 @@ impl Infer {
                     None => Ok(Err(Unsolved::Proof(subject, interface))),
                 }
             }
-            ParamKind::Equal { .. } => {
+            ParamKind::Equal { optional } => {
                 let (x, y) = (self.ready(w, p.subject), self.ready(w, p.ty));
                 match (x, y) {
                     (true, false) => {
@@ -557,11 +560,15 @@ impl Infer {
                     });
                 }
                 let (a, b) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
-                if !w.equal(cx, a, b)? {
+                let is_equal = w.equal(cx, a, b)?;
+                if !is_equal && !optional {
                     return Ok(Err(Unsolved::NotEqual(a, b)));
                 }
+                if !is_equal {
+                    self.cost += UNFULFILLED;
+                }
                 self.found[i] = Some(Found {
-                    term: TermId::REFL,
+                    term: if is_equal { TermId::REFL } else { TermId::NONE },
                     fixed: true,
                     weak: false,
                 });

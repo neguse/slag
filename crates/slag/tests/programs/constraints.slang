@@ -27,6 +27,7 @@ struct Base { int a; int tweak(int by) { return by ^ a; } }
 struct Derived : Base, ITweak { int b; int twist(int by) { return by + b; } static const This first = This(8, 2); }
 int both<T : ITweak>(T t, int by) { return t.twist(t.tweak(by)); }
 T first<T : ITweak>() { return T.first; }
+int fits<T>(T x) where optional T == int { return sizeof(T); }
 void main()
 {
     R r;
@@ -36,4 +37,5 @@ void main()
     printf("%d\n", same(a, b));
     Derived d; d.a = 6; d.b = 100;
     printf("%d %d\n", both(d, 3), first<Derived>().a);
+    printf("%d %d\n", fits(1), fits(int2(1)));
 }

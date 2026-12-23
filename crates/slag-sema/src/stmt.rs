@@ -5,7 +5,7 @@ use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, text};
-use slag_ir::{Calc, Pass, Scalar, Sym, TermId};
+use slag_ir::{Calc, Pass, Scalar, Sym, Term, TermId};
 use slag_syntax::{
     Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, NameClass, Oracle, Stmt,
     StmtId, Word,
@@ -263,6 +263,7 @@ impl World {
             let mut checked = value.unwrap_or_default();
             let step = Step::Return(checked.value.take());
             checked.root = Some(checked.tree.steps.push(step));
+            checked.tree.step_locs.push(self.syms[s].span.start);
             return Ok(checked);
         }
         let sig = self.sig(s)?;
@@ -405,6 +406,7 @@ impl Fx<'_> {
     }
     pub(crate) fn step(&mut self, s: Step) -> StepId {
         self.w.meter.work(1);
+        self.t.step_locs.push(self.statement);
         self.t.steps.push(s)
     }
     fn sequence(&mut self, steps: &[StepId]) -> StepId {
@@ -422,14 +424,18 @@ impl Fx<'_> {
     }
 
     fn stmt(&mut self, s: StmtId) -> Res<StepId> {
+        let start = self.ast.stmt_spans[s].start;
+        let around = core::mem::replace(&mut self.statement, start);
         self.w.depth += 1;
         let r = self.stmt_at(s, &[], Name::NONE);
         self.w.depth -= 1;
+        self.statement = around;
         r
     }
     /// Checks a statement in a scope of its own.
     fn scoped(&mut self, s: StmtId) -> Res<StepId> {
         let names = self.names.len();
+        self.block_start = names;
         let r = self.stmt(s)?;
         self.names.truncate(names);
         Ok(self.sequence(&[r]))
@@ -471,11 +477,15 @@ impl Fx<'_> {
                 let names = self.names.len();
                 let cond = self.condition(cond)?;
                 let yes = self.scoped(yes)?;
-                self.names.truncate(names);
+                // HLSL lets the `else` see the variable of the condition.
+                if !self.is_hlsl() {
+                    self.names.truncate(names);
+                }
                 let no = match no {
                     Some(n) => Some(self.scoped(n)?),
                     None => None,
                 };
+                self.names.truncate(names);
                 Ok(self.step(Step::If { cond, yes, no }))
             }
             Stmt::For {
@@ -501,7 +511,10 @@ impl Fx<'_> {
                 let id = self.push_jump(label, true, false);
                 let body = self.scoped(body)?;
                 self.jumps.pop();
-                self.names.truncate(names);
+                // In HLSL the variable of a loop stays until the end of the block, and hides one from before the loop.
+                if !self.is_hlsl() {
+                    self.names.truncate(names);
+                }
                 let l = self.step(Step::Loop {
                     id,
                     cond,
@@ -650,6 +663,54 @@ impl Fx<'_> {
         }
         let n = self.value(e)?;
         self.convert(n, TermId::BOOL, Site::Implicit)
+    }
+    /// A variable that a condition declares. `if (let x = maybe)` tests whether there is a value and gives it to `x`, and HLSL's `if (int n = count())` tests the variable.
+    pub(crate) fn let_condition(&mut self, d: DeclId, span: Span) -> Res<NodeId> {
+        let decl = self.ast.decls[d];
+        if decl.kind == DeclKind::Var {
+            return self.tested_variable(d, span);
+        }
+        let Some(init) = decl.init else {
+            return Ok(self.error_node(span));
+        };
+        let v = self.value(init)?;
+        let opt = self.ty(v);
+        let inner = match self.w.terms.get(opt) {
+            Term::Ref { sym, args } if sym == self.w.known.optional && !sym.is_none() => {
+                self.w.terms.list(args)[0]
+            }
+            _ => {
+                if !self.is_error(v) {
+                    let t = self.show(opt);
+                    self.error(
+                        30019,
+                        self.span(v),
+                        text!("'let' in a condition needs an 'Optional', but this is '{t}'"),
+                    );
+                }
+                return Ok(self.error_node(span));
+            }
+        };
+        let l = self.declare_local(decl.name, inner, decl.name_span, Place::Fixed, None);
+        Ok(self.node(NodeKind::Let(l, v), TermId::BOOL, span))
+    }
+    fn tested_variable(&mut self, d: DeclId, span: Span) -> Res<NodeId> {
+        self.block_start = self.names.len();
+        let decl = self.ast.decls[d];
+        let step = self.local_decl(d)?;
+        let read = self.name(decl.name, decl.name_span)?;
+        let Some(Step::Var { local, init }) = step.map(|s| self.t.steps[s]) else {
+            // A `static` variable got its value before the program started.
+            return Ok(read);
+        };
+        let Some(init) = init else {
+            return Ok(self.error_node(span));
+        };
+        let test = self.convert(read, TermId::BOOL, Site::Implicit)?;
+        Ok(self.node(NodeKind::Bind(local, init, test), TermId::BOOL, span))
+    }
+    fn is_hlsl(&self) -> bool {
+        self.w.units[self.unit].options.hlsl
     }
     fn asks_to_unroll(&self, mods: &[Modifier]) -> bool {
         mods.iter().any(|m| {
@@ -974,6 +1035,7 @@ impl Fx<'_> {
     fn local_var(&mut self, d: DeclId) -> Res<Option<StepId>> {
         let decl = self.ast.decls[d];
         let ast = self.ast.clone();
+        self.w.check_modifiers(self.unit, &ast, d);
         let written = decl.ty.filter(|&e| ast.exprs[e] != Expr::InferredType);
         let mut ty = match written {
             Some(e) => {
@@ -1011,7 +1073,7 @@ impl Fx<'_> {
             init = self.implicit_value(ty, decl.name_span)?;
         }
         self.conflict(decl.name, decl.name_span);
-        let constant = ast.has(d, Word::Const);
+        let constant = ast.has(d, Word::Const) || ast.has(d, Word::ConstExpr);
         let place = if constant || decl.kind == DeclKind::Let {
             Place::Fixed
         } else {

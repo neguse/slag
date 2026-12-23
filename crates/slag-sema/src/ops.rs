@@ -553,6 +553,7 @@ impl Fx<'_> {
                 | NodeKind::Picks { base, .. }
                 | NodeKind::Super(base)
                 | NodeKind::Part { base, .. }
+                | NodeKind::Parts { base, .. }
                 | NodeKind::Retype(base)
                 | NodeKind::Deref(base) => base,
                 _ => return n,

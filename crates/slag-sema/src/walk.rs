@@ -20,6 +20,9 @@ impl World {
         Ok(())
     }
     fn check_declaration(&mut self, s: Sym) -> Res<()> {
+        let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
+        let ast = self.units[unit].ast.clone();
+        self.check_modifiers(unit, &ast, d);
         self.generics(s)?;
         if matches!(
             self.kind(s),

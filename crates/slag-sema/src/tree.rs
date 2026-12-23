@@ -3,7 +3,7 @@
 //! Every expression has a type here, every name is resolved, and every conversion is a node of its own.
 //! The declaration may still be generic: the terms can contain its parameters.
 
-use slag_base::{Name, Range, Span, Table, id};
+use slag_base::{Loc, Name, Range, Span, Table, id};
 use slag_ir::{ListId, Op, Pass, Swizzle, Sym, TermId};
 
 id!(
@@ -90,6 +90,11 @@ pub enum NodeKind {
     Part {
         base: NodeId,
         index: u32,
+    },
+    /// Some elements of a tuple as a new tuple. The list has their numbers.
+    Parts {
+        base: NodeId,
+        picks: ListId,
     },
     /// An element of an array, a component of a vector or a row of a matrix.
     Index {
@@ -244,6 +249,8 @@ pub struct Tree {
     pub nodes: Table<NodeId, Node>,
     pub refs: Table<RefId, NodeId>,
     pub steps: Table<StepId, Step>,
+    /// Where the statement of each step starts.
+    pub step_locs: Table<StepId, Loc>,
     pub step_refs: Table<StepRefId, StepId>,
     pub cases: Table<CaseId, Case>,
     pub locals: Table<LocalId, Local>,
@@ -263,6 +270,7 @@ impl Tree {
         self.nodes.bytes()
             + self.refs.bytes()
             + self.steps.bytes()
+            + self.step_locs.bytes()
             + self.step_refs.bytes()
             + self.cases.bytes()
             + self.locals.bytes()

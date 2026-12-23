@@ -16,6 +16,7 @@ mod equal;
 mod fold;
 mod infer;
 mod init;
+mod modifiers;
 mod ops;
 mod query;
 mod show;

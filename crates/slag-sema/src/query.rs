@@ -698,6 +698,21 @@ impl World {
                         l.push(ns);
                     }
                 }
+                // Several modules have a part of the namespace.
+                crate::tree::NodeKind::Overload(set)
+                    if fx
+                        .t
+                        .cands
+                        .slice(fx.t.sets[set])
+                        .iter()
+                        .all(|c| matches!(fx.w.kind(c.sym), Kind::Namespace | Kind::Module)) =>
+                {
+                    let parts = fx.t.cands.slice(fx.t.sets[set]).iter().map(|c| c.sym);
+                    let parts: List<Sym> = parts.collect();
+                    if let Some(Some(l)) = self.opened.get_mut(&s) {
+                        l.extend(parts);
+                    }
+                }
                 crate::tree::NodeKind::Error => {}
                 _ => {
                     let what = fx.describe(n);
@@ -792,7 +807,8 @@ impl World {
             let ty = match d.ty {
                 Some(e) => {
                     let t = Fx::for_decl(self, s)?.value_type(e)?;
-                    self.with_modifiers(t, &ast, p)
+                    let t = self.with_modifiers(t, &ast, p);
+                    self.spread(s, t)?
                 }
                 None => TermId::ERROR,
             };
@@ -827,6 +843,19 @@ impl World {
             sig.throws = Fx::for_decl(self, s)?.value_type(e)?;
         }
         Ok(sig)
+    }
+
+    /// A parameter whose type is a pack takes one argument for each type in it, as if `expand each` stood there.
+    fn spread(&mut self, s: Sym, ty: TermId) -> Res<TermId> {
+        let Term::Param(i) = self.terms.get(ty) else {
+            return Ok(ty);
+        };
+        let g = self.generics(s)?;
+        if !self.generics_table[g].params[i as usize].kind.is_pack() {
+            return Ok(ty);
+        }
+        let each = self.terms.add(Term::Each(ty));
+        Ok(self.terms.add(Term::Expand(each)))
     }
 
     // Values.

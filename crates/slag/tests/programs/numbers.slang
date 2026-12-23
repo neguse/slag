@@ -1,6 +1,10 @@
 // Arithmetic on numbers of all kinds, and conversions between them.
+static constexpr int four = 4;
 void main()
 {
+    constexpr int two = 2;
+    int sized[four * two] = { 1, 2 };
+    printf("%d %d\n", int(countof(sized)), sized[1]);
     int a = 7, b = -3;
     printf("%d %d %d %d\n", a / b, a % b, -a / 2, a * b);
     uint u = 0xFFFFFFFFu;

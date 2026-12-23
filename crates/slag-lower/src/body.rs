@@ -42,6 +42,8 @@ enum Slot {
 #[derive(Clone, Copy, Debug)]
 enum Part {
     Field(u32),
+    /// The fields with these numbers, as a tuple.
+    Fields(ListId),
     Elem(Val),
     Swizzle(Swizzle),
     Picks(Picks),
@@ -350,6 +352,7 @@ impl Lower<'_> {
                 | NodeKind::Picks { base, .. }
                 | NodeKind::Super(base)
                 | NodeKind::Part { base, .. }
+                | NodeKind::Parts { base, .. }
                 | NodeKind::Retype(base) => base,
                 NodeKind::Access { args, .. } => match self.t.args(args).first() {
                     // Writing to a property may change the value that has it.
@@ -385,6 +388,7 @@ impl Lower<'_> {
             | NodeKind::Field { .. }
             | NodeKind::Super(_)
             | NodeKind::Part { .. }
+            | NodeKind::Parts { .. }
             | NodeKind::Index { .. }
             | NodeKind::Swizzle { .. }
             | NodeKind::Picks { .. }
@@ -724,6 +728,11 @@ impl Lower<'_> {
                 p.parts.push((Part::Field(index), ty));
                 p
             }
+            NodeKind::Parts { base, picks } => {
+                let mut p = self.place(base)?;
+                p.parts.push((Part::Fields(picks), ty));
+                p
+            }
             NodeKind::Index { base, index } => {
                 if self.w.pointee(self.ty(base)).is_some() {
                     let a = self.value(base)?;
@@ -998,6 +1007,14 @@ impl Lower<'_> {
     fn take(&mut self, v: Val, from: TermId, part: Part, ty: TermId) -> Val {
         match part {
             Part::Field(i) => self.b.val(Op::Field, i, &[v], ty),
+            Part::Fields(l) => {
+                let fields = self.picked(l, ty);
+                let mut items = List::new();
+                for (i, t) in fields {
+                    items.push(self.b.val(Op::Field, i, &[v], t));
+                }
+                self.b.val(Op::Make, 0, &items, ty)
+            }
             Part::Elem(i) => self.b.val(Op::Elem, 0, &[v, i], ty),
             Part::Swizzle(m) => self.b.val(Op::Swizzle, m.0, &[v], ty),
             Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
@@ -1011,6 +1028,20 @@ impl Lower<'_> {
                 self.b.val(Op::Make, 0, &items, ty)
             }
         }
+    }
+    /// The numbers of fields and their types, which are those of the elements of the tuple `ty`.
+    fn picked(&self, l: ListId, ty: TermId) -> List<(u32, TermId)> {
+        let terms = &self.w.terms;
+        let types = match terms.get(ty) {
+            Term::Ref { args, .. } => match terms.get(terms.list(args)[0]) {
+                Term::Pack(types) => types,
+                _ => ListId::EMPTY,
+            },
+            _ => ListId::EMPTY,
+        };
+        let numbers = terms.list(l).iter().map(|&n| terms.as_int(n).unwrap_or(0));
+        let types = terms.list(types).iter();
+        numbers.zip(types).map(|(n, &t)| (n as u32, t)).collect()
     }
     fn store(&mut self, p: &Place, v: Val) -> Res<()> {
         match &p.root {
@@ -1055,6 +1086,14 @@ impl Lower<'_> {
         };
         match part {
             Part::Field(i) => self.b.val(Op::WithField, i, &[old, v], ty),
+            Part::Fields(l) => {
+                let mut old = old;
+                for (k, (i, t)) in self.picked(l, t).into_iter().enumerate() {
+                    let x = self.b.val(Op::Field, k as u32, &[v], t);
+                    old = self.b.val(Op::WithField, i, &[old, x], ty);
+                }
+                old
+            }
             Part::Elem(i) => self.b.val(Op::WithElem, 0, &[old, i, v], ty),
             Part::Swizzle(m) => self.b.val(Op::WithSwizzle, m.0, &[old, v], ty),
             Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
@@ -1206,6 +1245,12 @@ impl Lower<'_> {
         if self.b.ended() {
             return Ok(());
         }
+        let around = core::mem::replace(&mut self.b.loc, self.t.step_locs[s]);
+        self.step_here(s)?;
+        self.b.loc = around;
+        Ok(())
+    }
+    fn step_here(&mut self, s: StepId) -> Res<()> {
         match self.t.steps[s] {
             Step::Expr(n) => _ = self.value(n)?,
             Step::Var { local, init } => {

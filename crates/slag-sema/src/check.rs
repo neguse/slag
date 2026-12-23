@@ -6,11 +6,10 @@ use crate::access::Access;
 use crate::query::pass_of;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Range, Shared, Span, Text, text};
+use slag_base::{Diag, List, Loc, Name, Range, Shared, Span, Text, text};
 use slag_ir::{Calc, ListId, Op, Pass, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{
-    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Radix, Special,
-    Via,
+    Ast, BinaryOp, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Radix, Special, Via,
 };
 
 /// What a name declared inside a body means.
@@ -49,6 +48,8 @@ pub struct Fx<'w> {
     pub(crate) jumps: List<Jump>,
     /// Set while candidates are only tried. Nothing is reported then.
     pub(crate) quiet: bool,
+    /// Where the statement starts that is being checked.
+    pub(crate) statement: Loc,
     /// Where the names of the innermost block start in `names`.
     pub(crate) block_start: usize,
     pub(crate) in_defer: bool,
@@ -76,6 +77,7 @@ impl<'w> Fx<'w> {
             result: TermId::VOID,
             jumps: List::new(),
             quiet: false,
+            statement: Loc::NONE,
             block_start: 0,
             in_defer: false,
             body_unit: None,
@@ -105,6 +107,7 @@ impl<'w> Fx<'w> {
             result: TermId::VOID,
             jumps: List::new(),
             quiet: true,
+            statement: Loc::NONE,
             block_start: 0,
             in_defer: false,
             body_unit: None,
@@ -432,7 +435,7 @@ impl<'w> Fx<'w> {
         }
     }
 
-    fn name(&mut self, name: Name, span: Span) -> Res<NodeId> {
+    pub(crate) fn name(&mut self, name: Name, span: Span) -> Res<NodeId> {
         let local = self.names.iter().rev().find(|(n, _)| *n == name);
         match local.map(|&(_, e)| e) {
             Some(Entry::Local(l)) => return Ok(self.local_node(l, span)),
@@ -1563,15 +1566,22 @@ impl<'w> Fx<'w> {
                 place,
             )));
         }
-        let (l, once) = self.hidden_local(base);
-        let mut parts = List::new();
-        for &index in &picks {
-            let kind = NodeKind::Part { base: once, index };
-            parts.push(self.node(kind, types[index as usize], span));
-        }
-        let made = self.tuple_of(&parts, span);
-        let ty = self.ty(made);
-        Ok(Some(self.node(NodeKind::Bind(l, base, made), ty, span)))
+        let picked: List<TermId> = picks.iter().map(|&i| types[i as usize]).collect();
+        let ty = self.tuple_type(&picked);
+        // Two new values for one element would leave open which of them it gets.
+        let is_distinct = (1..picks.len()).all(|i| !picks[..i].contains(&picks[i]));
+        let place = match self.t.nodes[base].place {
+            Place::Var if !is_distinct => Place::Value,
+            p => p,
+        };
+        let numbers: List<TermId> = picks.iter().map(|&i| self.w.terms.int(i as i64)).collect();
+        let picks = self.w.terms.add_list(&numbers);
+        Ok(Some(self.placed(
+            NodeKind::Parts { base, picks },
+            ty,
+            span,
+            place,
+        )))
     }
     /// A variable without a name for a value that is used more than once, and an expression that reads it.
     pub(crate) fn hidden_local(&mut self, value: NodeId) -> (LocalId, NodeId) {
@@ -1586,14 +1596,10 @@ impl<'w> Fx<'w> {
         });
         (l, self.placed(NodeKind::Local(l), ty, span, Place::Fixed))
     }
-    fn tuple_of(&mut self, items: &[NodeId], span: Span) -> NodeId {
-        let types: List<TermId> = items.iter().map(|&n| self.ty(n)).collect();
-        let types = self.w.terms.add_list(&types);
+    fn tuple_type(&mut self, elements: &[TermId]) -> TermId {
+        let types = self.w.terms.add_list(elements);
         let pack = self.w.terms.add(Term::Pack(types));
-        let tuple = self.w.known.tuple;
-        let t = self.w.terms.reference(tuple, &[pack]);
-        let items = self.refs(items);
-        self.node(NodeKind::Make(items), t, span)
+        self.w.terms.reference(self.w.known.tuple, &[pack])
     }
     fn no_member(&mut self, name: Name, ty: TermId, span: Span) {
         let mut d = Diag::error(
@@ -1954,41 +1960,8 @@ impl<'w> Fx<'w> {
         self.names.push((name, Entry::Local(l)));
         l
     }
-    fn let_condition(&mut self, d: DeclId, span: Span) -> Res<NodeId> {
-        let decl = self.ast.decls[d];
-        let Some(init) = decl.init else {
-            return Ok(self.error_node(span));
-        };
-        let v = self.value(init)?;
-        let opt = self.ty(v);
-        // `if (let x = maybe)` gives `x` the value inside.
-        let inner = match self.w.terms.get(opt) {
-            Term::Ref { sym, args } if sym == self.w.known.optional && !sym.is_none() => {
-                self.w.terms.list(args)[0]
-            }
-            _ => {
-                if !self.is_error(v) {
-                    let t = self.show(opt);
-                    self.error(
-                        30019,
-                        self.span(v),
-                        text!("'let' in a condition needs an 'Optional', but this is '{t}'"),
-                    );
-                }
-                return Ok(self.error_node(span));
-            }
-        };
-        let place = if decl.kind == DeclKind::Let {
-            Place::Fixed
-        } else {
-            Place::Var
-        };
-        let l = self.declare_local(decl.name, inner, decl.name_span, place, None);
-        Ok(self.node(NodeKind::Let(l, v), TermId::BOOL, span))
-    }
 }
 
-/// The bits of a number in a type.
 /// The type of an integer literal.
 ///
 /// One that does not fit a signed type gets the unsigned type of the same size only when it is written in another base than ten.
@@ -2007,6 +1980,7 @@ fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> Scalar {
     }
 }
 
+/// The bits of a number in a type.
 pub(crate) fn float_bits(s: Scalar, v: f64) -> u64 {
     match s {
         Scalar::F16 => slag_base::float::to_f16_bits(v) as u64,

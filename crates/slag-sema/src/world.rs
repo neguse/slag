@@ -641,7 +641,7 @@ impl World {
                     Word::Private => flag::PRIVATE,
                     Word::Internal => flag::INTERNAL,
                     Word::Public => flag::PUBLIC,
-                    Word::Const => flag::CONST,
+                    Word::Const | Word::ConstExpr => flag::CONST,
                     Word::Prefix => flag::PREFIX,
                     Word::Postfix => flag::POSTFIX,
                     Word::Override => flag::OVERRIDE,

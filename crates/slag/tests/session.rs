@@ -221,6 +221,18 @@ fn warnings_can_be_turned_off_and_raised() {
 }
 
 #[test]
+fn a_namespace_goes_on_in_the_modules_that_are_imported() {
+    let mut s = session(&[
+        (
+            "m.slang",
+            "import part;\nnamespace a.b { int f() { return g() * 10; } }\nusing a.b;\nvoid main() { printf(\"%d %d %d\\n\", f(), g(), a.b.g()); }",
+        ),
+        ("part.slang", "namespace a.b { public int g() { return 4; } }"),
+    ]);
+    assert_eq!(run(&s.compile(&request_to_run("m.slang"))), "40 4 4\n");
+}
+
+#[test]
 fn code_in_a_markdown_file_is_a_module() {
     let text = "# Colors\n\nWe need `red`.\n\n```slang\npublic int red() { return 7; }\n```\n\n```sh\nnot slang\n```\n";
     let mut s = session(&[
