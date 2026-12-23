@@ -153,10 +153,7 @@ impl Lab {
         let prefix = directive.option("filecheck").unwrap_or_default();
         let mut args = subject::compile_args(test);
         subject::print_spirv_as_text(&mut args);
-        let mut run = self
-            .subject
-            .slangc(args)
-            .map_err(|error| error.to_string())?;
+        let mut run = self.subject.slangc(args)?;
         if let Err(tool) = self.disassemble(&mut run.output)? {
             return Ok(Outcome {
                 verdict: Verdict::Skipped(tool),
@@ -213,10 +210,7 @@ impl Lab {
     fn diagnostics(&self, test: &Test, source: &str) -> Result<Vec<Outcome>, String> {
         let directive = &test.directive;
         let args = subject::compile_args(test);
-        let run = self
-            .subject
-            .slangc(args)
-            .map_err(|error| error.to_string())?;
+        let run = self.subject.slangc(args)?;
         let mut outcomes = Vec::new();
         let mut translation = None;
         if self.subject.side == Side::Upstream {
@@ -260,10 +254,7 @@ impl Lab {
     fn console(&self, test: &Test, source: &str) -> Result<Outcome, String> {
         let directive = &test.directive;
         let args = subject::interpreter_args(test);
-        let mut run = self
-            .subject
-            .interpret(args)
-            .map_err(|error| error.to_string())?;
+        let mut run = self.subject.interpret(args)?;
         // `slangi` returns the result of `main`, and the harness takes every result that is not negative for a success.
         // Its own failure is the negative number `SLANG_FAIL`, whose lowest byte is 5.
         if self.subject.side == Side::Upstream
@@ -286,10 +277,7 @@ impl Lab {
     }
 
     fn accept(&self, test: &Test) -> Result<Outcome, String> {
-        let run = self
-            .subject
-            .slangc(subject::compile_args(test))
-            .map_err(|error| error.to_string())?;
+        let run = self.subject.slangc(subject::compile_args(test))?;
         let judgement = judge::exit_code(&test.directive, &run.output, 0)
             .map_err(|error| error + &judge::harness_text(&run.output));
         Ok(self.decide("exit", &run, judgement))
@@ -301,10 +289,7 @@ impl Lab {
     fn example(&self, test: &Test) -> Result<Outcome, String> {
         let args = ["-no-codegen", "-enable-machine-readable-diagnostics"].map(str::to_string);
         let args = [vec![example_file(test)], args.to_vec()].concat();
-        let run = self
-            .subject
-            .slangc(args)
-            .map_err(|error| error.to_string())?;
+        let run = self.subject.slangc(args)?;
         let is_accepted = run.output.exit == Exit::Code(0);
         if self.subject.side == Side::Upstream {
             let is_broken = judge::is_internal_error(&run.output);
@@ -357,10 +342,7 @@ impl Lab {
         let file = self.scratch.join(name).to_string_lossy().into_owned();
         let mut args = subject::compile_args(test);
         args.extend(["-reflection-json".to_string(), file.clone()]);
-        let run = self
-            .subject
-            .slangc(args)
-            .map_err(|error| error.to_string())?;
+        let run = self.subject.slangc(args)?;
         let mut shown = run.output.clone();
         let written = if shown.exit == Exit::Code(0) {
             fs::read(&file).ok()
@@ -407,10 +389,7 @@ impl Lab {
                 Some("golden-wording"),
             ));
         }
-        let run = self
-            .subject
-            .slangc(subject::compile_args(test))
-            .map_err(|error| error.to_string())?;
+        let run = self.subject.slangc(subject::compile_args(test))?;
         let actual = match test.directive.command.as_str() {
             "SIMPLE_LINE" => first_line(&run.output),
             _ => judge::harness_text(&run.output),

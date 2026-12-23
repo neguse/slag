@@ -10,7 +10,6 @@
 
 use std::fmt::Write;
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -49,12 +48,12 @@ pub struct Run {
 }
 
 impl Subject {
-    pub fn slangc(&self, args: Vec<String>) -> io::Result<Run> {
+    pub fn slangc(&self, args: Vec<String>) -> Result<Run, String> {
         self.run(&self.slangc, args)
     }
 
     /// Runs `slangi`, or its counterpart in `slagc`.
-    pub fn interpret(&self, args: Vec<String>) -> io::Result<Run> {
+    pub fn interpret(&self, args: Vec<String>) -> Result<Run, String> {
         match self.side {
             Side::Upstream => self.run(&self.slangc.with_file_name("slangi"), args),
             Side::Slag => {
@@ -65,7 +64,8 @@ impl Subject {
         }
     }
 
-    fn run(&self, program: &Path, args: Vec<String>) -> io::Result<Run> {
+    fn run(&self, program: &Path, args: Vec<String>) -> Result<Run, String> {
+        let fail = |error: std::io::Error| format!("{}: {error}", program.display());
         let written = output_files(&args);
         let mut command = quote(&program.to_string_lossy());
         let mut key = format!("{}\n{}", self.identity, command);
@@ -88,9 +88,9 @@ impl Subject {
                 return Ok(Run { command, output });
             }
         }
-        let output = process::run(program, &args, &self.root, self.limit)?;
+        let output = process::run(program, &args, &self.root, self.limit).map_err(fail)?;
         if let Some(cache) = &self.cache {
-            cache.store(&key, &output)?;
+            cache.store(&key, &output).map_err(fail)?;
         }
         Ok(Run { command, output })
     }
