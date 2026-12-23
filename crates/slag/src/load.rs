@@ -75,6 +75,7 @@ pub(crate) struct Reading {
     pub complete: bool,
     pub ignore_capabilities: bool,
     pub evaluate_both: bool,
+    pub experimental: bool,
 }
 
 /// Looks for files among those that the host has given.
@@ -561,8 +562,22 @@ impl Loader<'_> {
     }
     fn import(&mut self, name: &str, from: SourceId, span: Span) -> Result<Option<ModuleId>, Stop> {
         let Some(file) = self.file_of(name, from, Need::Import)? else {
-            self.no_file(name, span);
-            return Ok(None);
+            // Like upstream, a file of the program comes before a module of the library.
+            let Some(m) = self.w.library_module(name) else {
+                self.no_file(name, span);
+                return Ok(None);
+            };
+            if self.w.is_experimental(m) && !self.reading.experimental {
+                let what = text!("the module '{name}' is experimental and may change");
+                let token = self.w.sources.first_word(span);
+                self.w.diags.push(
+                    Diag::error(104, span, what)
+                        .token(token)
+                        .help("allow such modules with '-experimental-feature'"),
+                );
+                return Ok(None);
+            }
+            return Ok(Some(m));
         };
         self.follows(from, file);
         let key = self.m.found.identities.get(&file).copied().unwrap_or(0);

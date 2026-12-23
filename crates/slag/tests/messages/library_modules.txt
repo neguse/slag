@@ -1,0 +1,16 @@
+error[E00104]: the module 'slang/functional' is experimental and may change
+ --> library_modules.slang:2:8
+  |
+2 | import slang.functional;
+  |        ^^^^^^^^^^^^^^^^
+  |
+help: allow such modules with '-experimental-feature'
+
+error[E00001]: there is no file for the module 'slang/nothing'
+ --> library_modules.slang:3:8
+  |
+3 | import slang.nothing;
+  |        ^^^^^^^^^^^^^
+  |
+help: add its folder to the ones that are searched
+

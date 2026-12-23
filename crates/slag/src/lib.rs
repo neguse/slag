@@ -145,6 +145,8 @@ pub struct Request {
     pub restrict_capabilities: bool,
     /// Lets `&&` and `||` compute the second operand also when the first one decides the result.
     pub evaluate_both: bool,
+    /// Lets the program import modules of the library that may still change.
+    pub experimental: bool,
     pub limits: Limits,
 }
 
@@ -199,6 +201,7 @@ impl Default for Request {
             ignore_capabilities: false,
             restrict_capabilities: false,
             evaluate_both: false,
+            experimental: false,
             limits: Limits::default(),
         }
     }
@@ -362,6 +365,7 @@ impl Session {
             complete: request.complete,
             ignore_capabilities: request.ignore_capabilities,
             evaluate_both: request.evaluate_both,
+            experimental: request.experimental,
         };
         let usable = self.front.as_ref().is_some_and(|f| {
             f.reading == reading

@@ -17,9 +17,17 @@ fn sources(name: &str) -> Vec<(String, String)> {
     })
 }
 
+fn request(main: &str) -> slag::Request {
+    slag::Request {
+        complete: true,
+        experimental: true,
+        ..common::request_to_run(main)
+    }
+}
+
 fn check(name: &str) {
     let sources = sources(name);
-    let answer = common::session(&sources).compile(&common::request_to_run(&sources[0].0));
+    let answer = common::session(&sources).compile(&request(&sources[0].0));
     let expected = std::fs::read_to_string(folder().join(name).with_extension("txt")).unwrap();
     assert_eq!(common::run(&answer), expected);
 }
@@ -36,7 +44,7 @@ macro_rules! programs {
     };
 }
 
-programs! { arrays bits calls choices constraints control dialect dynamic_objects enums extensions functions functions_as_values generics interface_arguments interface_combinations interface_values interfaces lambdas linking named_instructions numbers operators optional_constraints optional_from_list optionals pack_ends packs recursion replaced_defaults structs tuple_values tuples vectors }
+programs! { arrays bits calls choices constraints control dialect dynamic_objects enums extensions functions functions_as_values generics interface_arguments interface_combinations interface_values interfaces lambdas library_functional linking named_instructions numbers operators optional_constraints optional_from_list optionals pack_ends packs recursion replaced_defaults structs tuple_values tuples vectors }
 
 #[test]
 fn every_program_in_the_folder_has_a_test() {
@@ -65,7 +73,7 @@ fn broken_programs_are_reported() {
             let rest = lines.filter(|(i, _)| *i != left_out);
             sources[broken].1 = rest.map(|(_, l)| format!("{l}\n")).collect();
             let mut session = common::session(&sources);
-            let answer = session.compile(&common::request_to_run(main));
+            let answer = session.compile(&request(main));
             let failed = answer.status == slag::Status::Failed;
             assert!(
                 answer.status == slag::Status::Ok || failed,

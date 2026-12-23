@@ -10,27 +10,56 @@ use slag_ir::{Scalar, Sym};
 use slag_syntax::{Ast, Decl, DeclKind, NameClass, Tokens};
 
 impl World {
-    /// Starts with the modules of an image, of which hardly anything has been read.
+    /// Starts with the modules of an image that every program sees. Hardly anything of them has been read.
     pub fn with_library(image: Image) -> World {
         let mut w = World::with_names(Names::with(image.names()));
         for (number, name) in image.modules().enumerate() {
-            // The module itself needs a file. This one declares nothing.
-            let mut ast = Ast::default();
-            let root = Decl::new(DeclKind::Module, Name::NONE, Span::NONE);
-            ast.root = Some(ast.decls.push(root));
-            let options = image.options(number);
-            let tokens = Tokens::new();
-            let files = List::from([File {
-                ast,
-                tokens,
-                options,
-            }]);
-            let m = w.add_module(name, options.library, files, List::new(), List::new());
-            w.modules[m].image = Some((image, number));
-            // What the module imports and opens decides what its names mean.
-            w.read(m, Table::Declared, Name::NONE);
+            if image.options(number).library {
+                w.open_module(image, number, name);
+            }
         }
         w
+    }
+    /// The module of the library that a program gets by importing this name.
+    pub fn library_module(&mut self, name: &str) -> Option<ModuleId> {
+        let name = self.names.lookup(name)?;
+        let (image, _) = self.modules.iter().find_map(|(_, m)| m.image)?;
+        let number = image.modules().position(|n| n == name)?;
+        let is_open = |m: &Module| m.image.is_some_and(|(_, n)| n == number);
+        let open = self.modules.iter().find(|(_, m)| is_open(m));
+        let open = open.map(|(id, _)| id);
+        Some(open.unwrap_or_else(|| self.open_module(image, number, name)))
+    }
+    /// Whether a module says that a program has to ask for more than the import to get it.
+    pub fn is_experimental(&self, m: ModuleId) -> bool {
+        let Some(mark) = self.names.lookup("ExperimentalModule") else {
+            return false;
+        };
+        self.units.iter().any(|(_, u)| {
+            let root = u.ast.root.filter(|_| u.module == m);
+            root.is_some_and(|r| {
+                let members = u.ast.members(u.ast.decls[r].members);
+                members.iter().any(|&d| u.ast.attr(d, mark).is_some())
+            })
+        })
+    }
+    fn open_module(&mut self, image: Image, number: usize, name: Name) -> ModuleId {
+        // The module itself needs a file. This one declares nothing.
+        let mut ast = Ast::default();
+        let root = Decl::new(DeclKind::Module, Name::NONE, Span::NONE);
+        ast.root = Some(ast.decls.push(root));
+        let options = image.options(number);
+        let tokens = Tokens::new();
+        let files = List::from([File {
+            ast,
+            tokens,
+            options,
+        }]);
+        let m = self.add_module(name, options.library, files, List::new(), List::new());
+        self.modules[m].image = Some((image, number));
+        // What the module imports and opens decides what its names mean.
+        self.read(m, Table::Declared, Name::NONE);
+        m
     }
     /// What a scope declares under a name.
     pub fn declared(&mut self, scope: Sym, name: Name) -> &[Sym] {

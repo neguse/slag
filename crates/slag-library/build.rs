@@ -28,40 +28,49 @@ fn main() {
     println!("cargo::rerun-if-changed=slang");
     let (mut names, mut sources) = (Names::new(), Sources::new());
     let (mut diags, mut meter) = (Diags::new(), Meter::unlimited());
-    let options = Options {
-        version: 2026,
-        glsl: false,
-        hlsl: false,
-        library: true,
-    };
     let mut read = Vec::new();
-    for f in CORE {
-        let id = sources.add_library(f.name, Text::from(f.text));
-        let mut cx = Context {
-            names: &mut names,
-            sources: &mut sources,
-            diags: &mut diags,
-            meter: &mut meter,
+    for (name, files) in [("core", CORE)].iter().chain(MODULES) {
+        // The other modules are ordinary code, for which the rules of every program hold.
+        let options = Options {
+            version: 2026,
+            glsl: false,
+            hlsl: false,
+            library: *name == "core",
         };
-        let unit =
-            preprocess(id, &[], &mut NoFiles, &mut cx).expect("the library includes nothing");
-        let ast = parse_module(&unit.tokens, options, &mut cx).expect("nothing limits the build");
-        read.push((unit.tokens, ast));
+        let mut parts = Vec::new();
+        for f in *files {
+            let id = sources.add_library(f.name, Text::from(f.text));
+            let mut cx = Context {
+                names: &mut names,
+                sources: &mut sources,
+                diags: &mut diags,
+                meter: &mut meter,
+            };
+            let unit =
+                preprocess(id, &[], &mut NoFiles, &mut cx).expect("the library includes nothing");
+            let ast =
+                parse_module(&unit.tokens, options, &mut cx).expect("nothing limits the build");
+            parts.push((unit.tokens, ast));
+        }
+        read.push((names.add(name), options, parts));
     }
     let mut found = Text::new();
     for d in diags.iter() {
         diag::render_rows(d, &sources, &mut found);
     }
     assert!(found.is_empty(), "the library has mistakes:\n{}", &*found);
-    let module = slag_image::Module {
-        name: names.add("core"),
-        options,
-        files: read
-            .iter()
-            .map(|(tokens, ast)| slag_image::File { tokens, ast })
-            .collect(),
-    };
-    let image = slag_image::write(&mut names, &sources, &[module]);
+    let modules: Vec<_> = read
+        .iter()
+        .map(|(name, options, parts)| slag_image::Module {
+            name: *name,
+            options: *options,
+            files: parts
+                .iter()
+                .map(|(tokens, ast)| slag_image::File { tokens, ast })
+                .collect(),
+        })
+        .collect();
+    let image = slag_image::write(&mut names, &sources, &modules);
     let folder = std::env::var_os("OUT_DIR").expect("cargo runs this");
     let path = std::path::Path::new(&folder).join("library.image");
     std::fs::write(path, &image[..]).expect("the image can be written");

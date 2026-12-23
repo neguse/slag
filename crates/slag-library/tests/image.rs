@@ -2,7 +2,7 @@
 
 use slag_base::{Diags, List, Meter, Name, Names, SourceId, Sources, Stop, Text};
 use slag_image::Image;
-use slag_library::{CORE, IMAGE};
+use slag_library::{CORE, IMAGE, MODULES};
 use slag_syntax::{Context, Files, dump, parse_module, preprocess};
 
 struct NoFiles;
@@ -29,8 +29,11 @@ fn the_image_holds_what_the_source_says() {
     let (mut names, mut sources) = (Names::with(image.names()), Sources::new());
     let (mut diags, mut meter) = (Diags::new(), Meter::unlimited());
     let (mut wanted, mut found) = (Vec::new(), Vec::new());
-    let options = image.options(0);
-    for f in CORE {
+    let modules = [("core", CORE)].into_iter().chain(MODULES.iter().copied());
+    let files = modules
+        .enumerate()
+        .flat_map(|(n, (_, files))| files.iter().map(move |f| (n, f)));
+    for (number, f) in files {
         let id = sources.add_library(f.name, Text::from(f.text));
         let mut cx = Context {
             names: &mut names,
@@ -39,7 +42,7 @@ fn the_image_holds_what_the_source_says() {
             meter: &mut meter,
         };
         let unit = preprocess(id, &[], &mut NoFiles, &mut cx).unwrap();
-        let ast = parse_module(&unit.tokens, options, &mut cx).unwrap();
+        let ast = parse_module(&unit.tokens, image.options(number), &mut cx).unwrap();
         wanted.extend(dump(&ast, &names).lines().map(String::from));
     }
     for part in 0..image.parts() {
@@ -55,7 +58,7 @@ fn the_image_holds_what_the_source_says() {
             diags: &mut diags,
             meter: &mut meter,
         };
-        let ast = parse_module(&tokens, options, &mut cx).unwrap();
+        let ast = parse_module(&tokens, image.options(0), &mut cx).unwrap();
         found.extend(dump(&ast, &names).lines().map(String::from));
     }
     assert_eq!(diags.len(), 0);

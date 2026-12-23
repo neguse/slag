@@ -12,5 +12,5 @@
 // The build script needs the same list.
 include!("files.rs");
 
-/// The module `core` in the form that `slag-image` reads.
+/// The module `core`, then all of [`MODULES`], in the form that `slag-image` reads.
 pub static IMAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/library.image"));
