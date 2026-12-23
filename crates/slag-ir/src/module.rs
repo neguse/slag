@@ -3,7 +3,7 @@
 use crate::body::{Body, Phase, Val};
 use crate::note::{Note, NoteId};
 use crate::types::*;
-use slag_base::{List, Name, Span, Table, id};
+use slag_base::{List, Name, Set, Span, Table, id};
 
 id!(FuncId, EntryId);
 
@@ -274,6 +274,37 @@ pub struct Module<P: Expanded> {
     pub hashed: List<Name>,
 }
 
+/// Whether a value of type `t` is something that `wanted` accepts, or has it in an array or a struct.
+pub fn contains(
+    types: &Types,
+    structs: &Structs,
+    mut t: TypeId,
+    wanted: impl Fn(Type) -> bool,
+) -> bool {
+    let mut open: List<TypeId> = List::new();
+    // A struct can hold the same struct many times, and looking into each of them would double the work at every level.
+    let mut seen: Set<StructId> = Set::new();
+    loop {
+        match types.get(t) {
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => {
+                t = elem;
+                continue;
+            }
+            Type::Struct(s) => {
+                if seen.insert(s) {
+                    open.extend(structs[s].fields.iter().map(|f| f.ty));
+                }
+            }
+            t if wanted(t) => return true,
+            _ => {}
+        }
+        let Some(next) = open.pop() else {
+            return false;
+        };
+        t = next;
+    }
+}
+
 impl<P: Expanded> Default for Module<P> {
     fn default() -> Self {
         Module {
@@ -337,15 +368,9 @@ impl<P: Expanded> Module<P> {
     }
     /// Whether a value of the type contains something that the host binds.
     pub fn has_resource(&self, t: TypeId) -> bool {
-        match self.types.get(t) {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => self.has_resource(elem),
-            Type::Struct(s) => self.structs[s]
-                .fields
-                .iter()
-                .any(|f| self.has_resource(f.ty)),
-            Type::RayQuery { .. } => true,
-            t => t.is_resource(),
-        }
+        contains(&self.types, &self.structs, t, |t| {
+            t.is_resource() || matches!(t, Type::RayQuery { .. })
+        })
     }
     pub fn bytes(&self) -> usize {
         self.types.bytes()

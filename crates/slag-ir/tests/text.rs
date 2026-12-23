@@ -229,3 +229,18 @@ hashed "hello\n"
     assert_eq!(note(lights.note).attrs[0].args[0], AttrArg::Int(-3));
     assert_eq!(m.entries[EntryId(0)].params.len(), 2);
 }
+
+/// Each level holds the one before twice, so a search that looks at every part would not come back.
+#[test]
+fn a_struct_that_is_held_many_times_is_searched_once() {
+    for (first, found) in [("float", false), ("tex<2d, float4>", true)] {
+        let mut text = format!("struct S0 {{ x: float, y: {first} }}\n");
+        for k in 1..64 {
+            text += &format!("struct S{k} {{ x: $S{0}, y: $S{0}[2] }}\n", k - 1);
+        }
+        text += "param @all: $S63 in handle\n";
+        let m: Module<Mono> = parse(&text, &mut Names::new()).unwrap();
+        let (_, all) = m.globals.iter().next().unwrap();
+        assert_eq!(m.has_resource(all.ty), found);
+    }
+}
