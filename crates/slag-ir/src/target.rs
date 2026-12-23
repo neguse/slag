@@ -40,6 +40,21 @@
 //! - The clip distances of an entry point share one array. Those with a lower semantic index come first. The same holds for the cull distances.
 //! - A global with [`crate::System::VertexId`] or [`crate::System::InstanceId`] counts from zero in each draw call, on every target.
 //!   The Vulkan values count from the first vertex or instance of the call.
+//!
+//! # Argument buffers of Metal
+//!
+//! A `ParameterBlock` that contains resources is one struct in a buffer there.
+//! Its members are numbers, resources and pointers to other buffers, and each has a byte offset.
+//! A block inside a block is a pointer to another such struct.
+//!
+//! - A global for something in such a block has several bindings of the class `buffer`, one for each step of the way to it.
+//!   The first has the set 0 and the number of the outermost block. The next ones have the sets 1, 2 and so on, and a byte offset as their number.
+//!   `buffer 0 2, buffer 1 112, buffer 2 16` is what is at byte 16 of the struct that the pointer at byte 112 of buffer 2 leads to.
+//! - The numbers of a block are a constant buffer. The way to it ends at the pointer to the struct, so for the outermost block it is only `buffer 0 2`.
+//!   Its type has the offsets that the numbers have among the resources. A block without numbers has no such global.
+//!   It is there whenever a global leads through the block, even if no code loads it.
+//! - An array of resources in a block has a stride, which is the distance between its elements: 8 if they follow each other.
+//!   With arrays around arrays, each has its own stride. Elsewhere a parameter is never an array of arrays.
 
 use crate::types::{Rules, Scalar};
 
