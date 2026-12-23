@@ -43,6 +43,8 @@ fn question(v: RayValue) -> (u16, bool) {
         IsSwept => (op::RayQueryIsLSSHitNV, true),
         // Only a shader that a ray runs has them.
         LaunchIndex | LaunchSize | HitKind | Time => (op::Nop, false),
+        // Only a hit object has them.
+        IsMiss | IsHit | IsEmpty | Record | RecordAddress | RootConstant => (op::Nop, false),
     }
 }
 
@@ -75,7 +77,8 @@ fn variable_of(v: RayValue) -> Option<u32> {
         SweptRadii => built_in::HitLSSRadiiNV,
         IsSphere => built_in::HitIsSphereNV,
         IsSwept => built_in::HitIsLSSNV,
-        HitType | RecordOffset | Barycentrics | FrontFace | NonOpaqueBox | SweptParameter => {
+        HitType | RecordOffset | Barycentrics | FrontFace | NonOpaqueBox | SweptParameter
+        | IsMiss | IsHit | IsEmpty | Record | RecordAddress | RootConstant => {
             return None;
         }
     })
@@ -95,7 +98,7 @@ pub fn class_of(space: Space) -> Option<u32> {
 }
 
 /// What a device needs besides queries or the stages to answer a question.
-fn capability_of(v: RayValue, in_query: bool) -> Option<u32> {
+pub fn capability_of(v: RayValue, in_query: bool) -> Option<u32> {
     use RayValue::*;
     match v {
         TrianglePositions if in_query => Some(capability::RayQueryPositionFetchKHR),

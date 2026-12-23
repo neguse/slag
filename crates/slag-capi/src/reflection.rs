@@ -241,7 +241,9 @@ impl Maker<'_> {
             Type::ConstantBuffer { .. } => SLAG_TYPE_CONSTANT_BUFFER,
             Type::ParameterBlock { .. } => SLAG_TYPE_PARAMETER_BLOCK,
             Type::AccelerationStructure => SLAG_TYPE_ACCELERATION_STRUCTURE,
-            Type::RayQuery { .. } | Type::Outlet { .. } | Type::String => SLAG_TYPE_OTHER,
+            Type::RayQuery { .. } | Type::HitObject | Type::Outlet { .. } | Type::String => {
+                SLAG_TYPE_OTHER
+            }
         };
         let mut numbers = |t: Type| {
             if let Some(s) = t.scalar() {
@@ -287,6 +289,7 @@ impl Maker<'_> {
                 out.access = slag_access(number(&slag::ir::Access::ALL, access));
             }
             Type::RayQuery { .. } => out.name = self.arena.text("RayQuery"),
+            Type::HitObject => out.name = self.arena.text("HitObject"),
             Type::String => out.name = self.arena.text("String"),
             _ => numbers(t),
         }

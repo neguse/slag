@@ -301,6 +301,7 @@ impl<'a> Emitter<'a> {
             Type::Sampler { compare: true } => (self.opaque_type("SamplerComparisonState"), 0, 1),
             Type::AccelerationStructure
             | Type::RayQuery { .. }
+            | Type::HitObject
             | Type::Outlet { .. }
             | Type::String => (self.describe(debug::DebugInfoNone, &[]), 0, 1),
         };

@@ -21,6 +21,7 @@ mod buffers;
 mod entry;
 mod expr;
 mod globals;
+mod hits;
 mod literal;
 mod memory;
 mod names;
@@ -35,6 +36,7 @@ mod texture;
 mod threads;
 mod types;
 
+use crate::hits::Vendor;
 use blocks::{Block, Member, Shape};
 use body::Frame;
 use core::fmt;
@@ -54,6 +56,8 @@ use types::Extent;
 pub struct Options<'a> {
     /// Set to write `#line` directives, with the files that they name. WGSL has no such directive.
     pub lines: Option<&'a Sources>,
+    /// The host has promised `GL_NV_shader_invocation_reorder`, which GLSL then uses for hit objects instead of the extension for all devices.
+    pub has_nv_hits: bool,
 }
 
 /// Writes the entry points, with everything they need, as one source file.
@@ -99,6 +103,8 @@ struct Emitter<'a> {
     heads: Set<Text>,
     /// Whether something in the file exists only since version 4.60 of GLSL, whatever extensions a compiler has.
     is_glsl_460: bool,
+    /// Where the file has its hit objects from, once it needs them.
+    hits_of: Option<Vendor>,
     mesh_blocks: setup::MeshBlocks,
     /// Types, resources, constants and helper functions, each after what it needs.
     decls: Text,
@@ -188,6 +194,7 @@ impl<'a> Emitter<'a> {
             namer: Namer::default(),
             heads: Set::new(),
             is_glsl_460: false,
+            hits_of: None,
             mesh_blocks: Default::default(),
             decls: Text::new(),
             funcs: Text::new(),

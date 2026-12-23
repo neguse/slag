@@ -87,6 +87,26 @@ fn find() -> void {
   %2 = report_hit %0, uint(3) : bool
   return
 }
+fn keep(%0: inout ptr<local, hitobject>, %1: inout ptr<local, $Said>) -> uint {
+  %2 = load @scene : accel
+  hit_object.trace %0, %2, uint(0), uint(255), uint(0), uint(1), uint(0), zero<float3>, float(0.0), zero<float3>, float(1.0), %1, float(0.5)
+  hit_object.make %0, %2, uint(1), uint(2), uint(3), uint(4), uint(5), uint(6), zero<float3>, float(0.0), zero<float3>, float(1.0), zero<float2>
+  hit_object.make_at %0, %2, uint(1), uint(2), uint(3), uint(4), uint(5), zero<float3>, float(0.0), zero<float3>, float(1.0), float(1.0), float(0.5)
+  hit_object.miss %0, uint(0), uint(1), zero<float3>, float(0.0), zero<float3>, float(1.0)
+  hit_object.empty %0
+  hit_object.set_record %0, uint(2)
+  hit_object.attributes %0, %1
+  reorder_thread %0
+  reorder_thread uint(1), uint(2)
+  reorder_thread %0, uint(1), uint(2)
+  hit_object.invoke %0, %1
+  %3 = hit_object_get.is_empty %0 : bool
+  %4 = hit_object_get.root_constant %0, uint(4) : uint
+  %5/q = var "q" : ptr<local, rayquery<0>>
+  hit_object.from_query %0, %5
+  hit_object.from_query %0, %5, uint(1), zero<float2>
+  return %4
+}
 fn amplify(%0: float4, %1: float) -> void {
   %2 = var "p" : ptr<local, float4>
   %3, %4 = tess_factors.ProcessQuadTessFactorsAvg %0, %1 : float4, float2
@@ -100,6 +120,7 @@ entry hull "hs" shade setup(gives triangle_cw, domain tri, partitioning fraction
 entry mesh "ms" mesh threads 4 1 1 setup(gives triangle, vertices 3, primitives 1)
 entry anyhit "ah" trace
 entry intersection "is" find
+entry raygeneration "rg" keep
 entry amplification "as" amplify threads 1 1 1
 "#;
 

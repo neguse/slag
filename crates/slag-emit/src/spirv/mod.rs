@@ -9,6 +9,7 @@ mod emit;
 mod func;
 mod grammar;
 mod heap;
+mod hits;
 mod memory;
 mod module;
 mod names;

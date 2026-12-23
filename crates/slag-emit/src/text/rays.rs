@@ -2,6 +2,7 @@
 
 use super::expr::{Expr, Prec};
 use super::*;
+use crate::hits::location;
 use slag_ir::rays::COMMITTED;
 
 /// The names of an answer: in HLSL for the candidate and for the committed hit, in GLSL between `rayQueryGet` and `EXT`, and in MSL.
@@ -111,6 +112,8 @@ fn names(v: RayValue) -> Names {
         IsSwept => (["", ""], "LSSHit", ""),
         // Only a shader that a ray runs has them.
         LaunchIndex | LaunchSize | HitKind | Time => (["", ""], "", ""),
+        // Only a hit object has them.
+        IsMiss | IsHit | IsEmpty | Record | RecordAddress | RootConstant => (["", ""], "", ""),
     }
 }
 
@@ -144,9 +147,8 @@ fn stage_names(v: RayValue) -> [&'static str; 2] {
         SweptRadii => ["", "gl_HitLSSRadiiNV"],
         IsSphere => ["", "gl_HitIsSphereNV"],
         IsSwept => ["", "gl_HitIsLSSNV"],
-        HitType | RecordOffset | Barycentrics | FrontFace | NonOpaqueBox | SweptParameter => {
-            ["", ""]
-        }
+        HitType | RecordOffset | Barycentrics | FrontFace | NonOpaqueBox | SweptParameter
+        | IsMiss | IsHit | IsEmpty | Record | RecordAddress | RootConstant => ["", ""],
     }
 }
 
@@ -236,7 +238,7 @@ const METAL_FLAGS: &[(u32, &str, &str, &str)] = &[
 
 impl Expr {
     /// The call of a function of the object at this place.
-    fn method(&self, lang: Lang, name: &str, args: &[Text]) -> Expr {
+    pub fn method(&self, lang: Lang, name: &str, args: &[Text]) -> Expr {
         let call = self.member(lang, &Expr::call(name, args).text);
         Expr::atom(call.text)
     }
@@ -434,32 +436,24 @@ impl Emitter<'_> {
             Space::CallableData => "callableDataEXT",
             Space::CallableDataIn => "callableDataInEXT",
             Space::HitAttribute => "hitAttributeEXT",
+            Space::HitObjectAttribute => self.hit_attribute_word(),
             _ => return None,
         };
         self.need_rays("GL_EXT_ray_tracing");
-        Some(match self.payload_number(g) {
+        Some(match location(self.m, g) {
             Some(n) => text!("layout(location = {n}) {word}\n"),
             None => text!("{word}\n"),
         })
     }
-    /// The number by which an instruction names the variable: its place among those of the same memory.
-    fn payload_number(&self, g: GlobalId) -> Option<usize> {
-        let space = self.m.globals[g].space;
-        if !matches!(space, Space::RayPayload | Space::CallableData) {
-            return None;
-        }
-        let mut all = self.m.globals.iter().filter(|(_, o)| o.space == space);
-        all.position(|(id, _)| id == g)
-    }
-    /// The same for the operand of an instruction.
-    fn payload_name(&mut self, i: &Inst, at: usize) -> Text {
+    /// The number that the operand of an instruction has as a variable of what shaders exchange.
+    pub fn payload_name(&mut self, i: &Inst, at: usize) -> Text {
         let body = self.body();
         let v = body.args[i.args.at(at)];
         let global = v.as_const().and_then(|c| match self.m.consts.get(c) {
             Const::Global(g) => Some(*g),
             _ => None,
         });
-        match global.and_then(|g| self.payload_number(g)) {
+        match global.and_then(|g| location(self.m, g)) {
             Some(n) => text!("{n}"),
             None => {
                 self.unsupported("a payload that is not in a variable of its own in GLSL");
@@ -516,16 +510,7 @@ impl Emitter<'_> {
             Op::CallShader => Expr::call("CallShader", &texts),
             Op::ReportHit if glsl => Expr::call("reportIntersectionEXT", &texts),
             Op::ReportHit => {
-                let body = self.body();
-                let ty = self.val_type(body, body.args[i.args.at(2)]);
-                let is_name = |t: &Text| t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-                // DXC finds the type of the attributes only by a variable.
-                if let (Type::Struct(s), false) = (ty, is_name(&texts[2])) {
-                    let ty = self.struct_name(s, Abi::Value);
-                    let hit = self.namer.temp();
-                    self.put(text!("{ty} {hit} = {};", texts[2]));
-                    texts[2] = hit;
-                }
+                texts[2] = self.attributes_hlsl(i, 2, &texts[2]);
                 Expr::call("ReportHit", &texts)
             }
             Op::EndHit => {

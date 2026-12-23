@@ -440,7 +440,7 @@ impl<P: Expanded> Module<P> {
     /// Whether a value of the type contains something that the host binds.
     pub fn has_resource(&self, t: TypeId) -> bool {
         contains(&self.types, &self.structs, t, |t| {
-            t.is_resource() || matches!(t, Type::RayQuery { .. })
+            t.is_resource() || matches!(t, Type::RayQuery { .. } | Type::HitObject)
         })
     }
     pub fn bytes(&self) -> usize {

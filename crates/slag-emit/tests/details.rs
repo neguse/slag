@@ -35,6 +35,7 @@ fn print_with_lines(lang: Lang) -> String {
     let entries: Vec<EntryId> = m.entries.ids().collect();
     let options = Options {
         lines: Some(&sources),
+        ..Options::default()
     };
     let mut diags = Diags::new();
     let platform = Platform::new(lang);

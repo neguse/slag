@@ -258,6 +258,7 @@ impl Expansion {
                 compare: detail == "compare",
             },
             "accel" => Type::AccelerationStructure,
+            "hit_object" => Type::HitObject,
             "ray_query" => Type::RayQuery {
                 flags: self.number(w, a.first().copied())? as u32,
             },

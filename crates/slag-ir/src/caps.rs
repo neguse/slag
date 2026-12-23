@@ -383,6 +383,22 @@ impl Need {
         }
         Ok(out)
     }
+    /// The same without the library of one vendor, where HLSL has the functions itself.
+    ///
+    /// Hit objects are in D3D twice. A target has one set of features here, so a name that stands for either of them has both.
+    fn without_vendor(&self) -> Need {
+        let atom = |name| {
+            let cap = Cap::find(name).map(|c| c.0);
+            ATOMS.iter().position(|&a| Some(a) == cap)
+        };
+        let mut out = self.clone();
+        if let (Some(vendor), Some(own)) = (atom("hlsl_nvapi"), atom("ser_hlsl_native")) {
+            for c in out.cells.iter_mut().filter(|c| c.atoms.has(own)) {
+                c.atoms.0[vendor / 64] &= !(1 << (vendor % 64));
+            }
+        }
+        out
+    }
     /// Whether no target and stage is in both.
     pub fn excludes(&self, other: &Need) -> bool {
         let shared = |a: &Cell| {
@@ -578,14 +594,14 @@ impl Offer {
     /// What there is for an entry point.
     fn in_stage(&self, stage: Stage) -> Need {
         let place = self.has.and(&Need::of_stage(stage));
-        match stage {
-            Stage::RayGeneration
-            | Stage::Intersection
-            | Stage::AnyHit
-            | Stage::ClosestHit
-            | Stage::Miss
-            | Stage::Callable => place.and(&Need::named("raytracing")),
-            _ => place,
+        if !stage.is_of_rays() {
+            return place;
+        }
+        let place = place.and(&Need::named("raytracing"));
+        // This shader model has hit objects, whether or not somebody asks for them by name.
+        match place.covers_some(&Need::named("_sm_6_9")) {
+            true => place.and(&Need::named("ser_hlsl_native")),
+            false => place,
         }
     }
     /// Whether code runs in a stage, and otherwise what is missing. An empty list says that it is not for this target and stage at all.
@@ -594,6 +610,7 @@ impl Offer {
             return Ok(());
         }
         let place = self.in_stage(stage);
+        let need = &need.without_vendor();
         if place.is_impossible() || need.is_impossible() || place.excludes(need) {
             return Err(List::new());
         }

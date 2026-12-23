@@ -1,12 +1,12 @@
-error[S0001]: slag does not support ray queries in 'static' structs and in arrays of structs yet
+error[S0001]: slag does not support ray queries and hit objects in 'static' structs and in arrays of structs yet
  --> ray_queries.slang:7:15
   |
 7 | static Search shared;
   |               ^^^^^^
   |
-help: declare the query as a variable of its own
+help: declare each of them as a variable of its own
 
-error[S0001]: slag does not support copies of a ray query yet
+error[S0001]: slag does not support copies of a ray query or a hit object yet
   --> ray_queries.slang:17:38
    |
 17 |     RayQuery<RAY_FLAG_NONE> second = first;

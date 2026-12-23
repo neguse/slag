@@ -410,6 +410,14 @@ ops! {
     RayQuery "ray_query" Writes;
     /// `[address of the query] -> value`. `data` is a [`crate::RayValue`], with [`crate::rays::COMMITTED`] for the closest hit so far.
     RayQueryGet "ray_query_get" Reads;
+    /// Makes a hit object, or uses one. `data` is a [`crate::HitStep`].
+    /// The hit is in a variable, and only these instructions and [`Op::ReorderThread`] use what is in it.
+    HitObject "hit_object" Writes;
+    /// `[address of the hit] -> value`. `data` is a [`crate::RayValue`]. [`crate::RayValue::RootConstant`] has one more operand.
+    HitObjectGet "hit_object_get" Reads;
+    /// `[address of a hit]`, or `[hint, number of its bits that count]`, or all three.
+    /// The device may put threads together that will do similar work. The thread can be another one afterwards.
+    ReorderThread "reorder_thread" Writes;
     /// `[acceleration structure, flags, mask, offset and stride of the records with the shaders of the hit, number of the miss shader,
     /// origin, smallest distance, direction, largest distance, address of the payload]`, and the time of the ray if it has one.
     /// Runs the shaders of what the ray hits. All of them see the payload, and it holds what they have left.
@@ -956,6 +964,7 @@ impl Op {
                 | Determinant
                 | Inverse
                 | RayQueryGet
+                | HitObjectGet
                 | RayGet
         ) || self.has_regions()
     }

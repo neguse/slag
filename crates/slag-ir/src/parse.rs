@@ -649,6 +649,7 @@ impl<P: Expanded> Parser<'_, P> {
                 self.expect('>')?;
                 self.m.types.add(Type::Outlet { of, kind })
             }
+            "hitobject" => self.m.types.add(Type::HitObject),
             "rayquery" => {
                 self.expect('<')?;
                 let flags = self.num()?;
@@ -1359,8 +1360,9 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
         Op::Clock => Scope::from_name(first?)? as u32,
         Op::TessFactors => crate::TessFactors::from_name(first?)? as u32,
         Op::RayQuery => crate::RayStep::from_name(first?)? as u32,
+        Op::HitObject => crate::HitStep::from_name(first?)? as u32,
         Op::EndHit => crate::HitEnd::from_name(first?)? as u32,
-        Op::RayGet => crate::RayValue::from_name(first?)? as u32,
+        Op::RayGet | Op::HitObjectGet => crate::RayValue::from_name(first?)? as u32,
         Op::RayQueryGet => {
             let of = match words.get(1).map(|w| &**w) {
                 None => 0,

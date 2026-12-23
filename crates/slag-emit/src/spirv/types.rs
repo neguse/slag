@@ -160,6 +160,7 @@ impl Emitter<'_> {
                 self.capability(capability::RayQueryKHR);
                 self.w.declare(op::TypeRayQueryKHR, None, &[])
             }
+            Type::HitObject => self.hit_type(),
             Type::StructuredBuffer { .. }
             | Type::ByteBuffer { .. }
             | Type::ConstantBuffer { .. }

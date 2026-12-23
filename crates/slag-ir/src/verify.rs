@@ -6,7 +6,7 @@
 use crate::body::*;
 use crate::module::*;
 use crate::op::*;
-use crate::rays::{RayStep, RayValue, trace_operands};
+use crate::rays::{HitStep, RayStep, RayValue, trace_operands};
 use crate::types::*;
 use slag_base::{Id, List, Names, Table, Text, text};
 
@@ -1000,6 +1000,49 @@ impl<P: Expanded> Verifier<'_, P> {
                 let ty = RayValue::from_bits(i.data).ty(&mut self.m.types);
                 one(1) && self.is_query(args[0]) && self.is_alike(results[0], ty)
             }
+            Op::HitObject => {
+                let step = HitStep::from_bits(i.data);
+                let wanted = step.signature(&mut self.m.types);
+                let (hit, args) = args.split_first()?;
+                let (first, rest) = args.split_at_checked(wanted.len())?;
+                let [float, uint] = [Scalar::F32, Scalar::U32].map(|s| self.m.types.scalar(s));
+                let is_time = |t: &[TypeId]| t.is_empty() || *t == [float];
+                self.is_hit(*hit)
+                    && first == &wanted[..]
+                    && results.is_empty()
+                    && match (step, rest) {
+                        (HitStep::Trace, [p, time @ ..]) => self.is_address(*p) && is_time(time),
+                        // Where attributes are a variable of their own, this is its address.
+                        (HitStep::Make | HitStep::MakeAt, [_, time @ ..])
+                        | (HitStep::Miss, time) => is_time(time),
+                        (HitStep::Empty | HitStep::SetRecord, []) => true,
+                        (HitStep::FromQuery, [query]) => self.is_query(*query),
+                        (HitStep::FromQuery, [query, kind, _]) => {
+                            self.is_query(*query) && *kind == uint
+                        }
+                        (HitStep::Invoke | HitStep::Attributes, [p]) => self.is_address(*p),
+                        _ => false,
+                    }
+            }
+            Op::HitObjectGet => {
+                let value = RayValue::from_bits(i.data);
+                let ty = value.ty(&mut self.m.types);
+                let operands = if value == RayValue::RootConstant {
+                    2
+                } else {
+                    1
+                };
+                one(operands) && self.is_hit(args[0]) && self.is_alike(results[0], ty)
+            }
+            Op::ReorderThread => {
+                let uint = self.m.types.scalar(Scalar::U32);
+                let hint = match args {
+                    [hit, hint @ ..] if self.is_hit(*hit) => hint,
+                    _ => args,
+                };
+                let is_hint = *hint == [uint, uint] || hint.is_empty() && !args.is_empty();
+                is_hint && results.is_empty()
+            }
             Op::RayGet => {
                 let ty = RayValue::from_bits(i.data).ty(&mut self.m.types);
                 one(0) && self.is_alike(results[0], ty)
@@ -1063,6 +1106,13 @@ impl<P: Expanded> Verifier<'_, P> {
     }
     fn is_address(&self, t: TypeId) -> bool {
         matches!(self.m.ty(t), Type::Ptr { .. })
+    }
+    /// Whether it is the address of a hit object.
+    fn is_hit(&self, t: TypeId) -> bool {
+        match self.m.ty(t) {
+            Type::Ptr { to, .. } => self.m.ty(to) == Type::HitObject,
+            _ => false,
+        }
     }
     /// Whether it is the address of a query.
     fn is_query(&self, t: TypeId) -> bool {

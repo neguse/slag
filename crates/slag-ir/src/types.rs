@@ -583,6 +583,8 @@ pub enum Type {
         rules: Rules,
     },
     AccelerationStructure,
+    /// What a ray has hit, or that it has hit nothing. It exists only in the variable where it was made.
+    HitObject,
     RayQuery {
         flags: u32,
     },

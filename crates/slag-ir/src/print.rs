@@ -157,6 +157,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             }
             Type::AccelerationStructure => text!("accel"),
             Type::Outlet { of, kind } => text!("outlet<{}, {}>", kind.name(), self.type_text(of)),
+            Type::HitObject => Text::from("hitobject"),
             Type::RayQuery { flags } => text!("rayquery<{flags}>"),
             Type::String => text!("string"),
         }
@@ -777,8 +778,9 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
         Op::Clock => w.add(true, Scope::from_bits(d).name()),
         Op::TessFactors => w.add(true, crate::TessFactors::from_bits(d).name()),
         Op::RayQuery => w.add(true, crate::RayStep::from_bits(d).name()),
+        Op::HitObject => w.add(true, crate::HitStep::from_bits(d).name()),
         Op::EndHit => w.add(true, crate::HitEnd::from_bits(d).name()),
-        Op::RayGet => w.add(true, crate::RayValue::from_bits(d).name()),
+        Op::RayGet | Op::HitObjectGet => w.add(true, crate::RayValue::from_bits(d).name()),
         Op::RayQueryGet => {
             w.add(true, crate::RayValue::from_bits(d).name());
             w.add(d & crate::rays::COMMITTED != 0, "committed");

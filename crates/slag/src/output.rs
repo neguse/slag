@@ -185,6 +185,7 @@ pub(crate) fn write(
         false => List::from([&all[..]]),
     };
     let mut out = List::new();
+    let has = |name| Cap::find(name).is_some_and(|c| target.offers().mentions(c));
     for entries in groups {
         out.push(match platform.lang {
             Lang::Spirv => {
@@ -193,19 +194,22 @@ pub(crate) fn write(
                     Lines::Lines => spirv::Debug::Lines(sources),
                     Lines::Full => spirv::Debug::Full(sources),
                 };
-                let has = |name| Cap::find(name).is_some_and(|c| target.offers().mentions(c));
                 let options = spirv::Options {
                     debug,
                     can_demote: has("SPV_EXT_demote_to_helper_invocation"),
                     has_vulkan_memory: has("spvVulkanMemoryModelDeviceScopeKHR"),
                     heap_strides: target.heap_strides,
+                    has_nv_hits: has("spvShaderInvocationReorderNV"),
                 };
                 let words = spirv::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Spirv(words)
             }
             _ => {
                 let lines = (target.lines != Lines::None).then_some(sources);
-                let options = text::Options { lines };
+                let options = text::Options {
+                    lines,
+                    has_nv_hits: has("_GL_NV_shader_invocation_reorder"),
+                };
                 Code::Text(text::emit(
                     &module, platform, entries, &options, names, diags,
                 )?)

@@ -13,6 +13,7 @@ use super::read;
 use super::texture::{atomic_format, has_word};
 use super::types::{Content, Marked};
 use crate::formats::{named_format, unusual_format};
+use crate::hits::{Vendor, location};
 use slag_base::*;
 use slag_ir::*;
 
@@ -27,6 +28,8 @@ pub struct Options<'a> {
     pub heap_strides: HeapStrides,
     /// The host has promised the memory model of Vulkan, which is then used even if nothing needs it.
     pub has_vulkan_memory: bool,
+    /// The host has promised `SPV_NV_shader_invocation_reorder`, which is then used for hit objects instead of the extension for all devices.
+    pub has_nv_hits: bool,
 }
 
 /// How a global appears in the module.
@@ -101,6 +104,8 @@ pub struct Emitter<'a> {
     atomic_images: Set<GlobalId>,
     /// The module has the memory model of Vulkan.
     pub has_vulkan_memory: bool,
+    /// Where the module has its hit objects from, once it needs them.
+    pub hits_of: Option<Vendor>,
     /// There is one entry point, so what holds for the module holds for it.
     is_alone: bool,
     pub told: Descriptions,
@@ -143,6 +148,7 @@ pub fn emit(
         tables: Map::new(),
         atomic_images: Set::new(),
         has_vulkan_memory: false,
+        hits_of: None,
         is_alone: entries.len() == 1,
         told: Descriptions::default(),
         reported: Set::new(),
@@ -657,7 +663,18 @@ impl<'a> Emitter<'a> {
                     GlobalKind::Static => storage_class::Private,
                     _ => storage_class::Workgroup,
                 };
-                self.variable(g, class_of(g.space).unwrap_or(own))
+                let class = match g.space {
+                    Space::HitObjectAttribute => match self.need_hits() {
+                        Vendor::Nv => storage_class::HitObjectAttributeNV,
+                        Vendor::Ext => storage_class::HitObjectAttributeEXT,
+                    },
+                    space => class_of(space).unwrap_or(own),
+                };
+                let slot = self.variable(g, class);
+                if let (Slot::Variable { id: v, .. }, Some(n)) = (slot, location(self.m, id)) {
+                    self.w.decorate(v, decoration::Location, &[n]);
+                }
+                slot
             }
             GlobalKind::Const => match g.init {
                 Some(c) => Slot::Constant(self.constant(c)),

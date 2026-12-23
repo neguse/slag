@@ -1,0 +1,144 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 72
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpCapability RayTracingMotionBlurNV
+               OpCapability ShaderInvocationReorderNV
+               OpExtension "SPV_KHR_ray_tracing"
+               OpExtension "SPV_NV_ray_tracing_motion_blur"
+               OpExtension "SPV_NV_shader_invocation_reorder"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint RayGenerationKHR %known "known" %attributes %scene %payload %attributes_0 %results
+               OpEntryPoint RayGenerationKHR %moving "moving" %attributes %scene %payload %results
+               OpSource Slang 1
+               OpName %known "known"
+               OpName %hit "hit"
+               OpName %Ball "Ball"
+               OpMemberName %Ball 0 "normal"
+               OpName %attributes "attributes"
+               OpName %scene "scene"
+               OpName %Path "Path"
+               OpMemberName %Path 0 "color"
+               OpName %payload "payload"
+               OpName %attributes_0 "attributes"
+               OpName %path "path"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %results "results"
+               OpName %moving "moving"
+               OpName %hit_0 "hit"
+               OpName %path_0 "path"
+               OpDecorate %attributes Location 0
+               OpDecorate %scene Binding 0
+               OpDecorate %scene DescriptorSet 0
+               OpDecorate %payload Location 0
+               OpDecorate %attributes_0 Location 1
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %results Binding 1
+               OpDecorate %results DescriptorSet 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+          %6 = OpTypeHitObjectNV
+%_ptr_Function_6 = OpTypePointer Function %6
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+       %Ball = OpTypeStruct %v3float
+%_ptr_HitObjectAttributeNV_Ball = OpTypePointer HitObjectAttributeNV %Ball
+ %attributes = OpVariable %_ptr_HitObjectAttributeNV_Ball HitObjectAttributeNV
+    %float_1 = OpConstant %float 1
+         %15 = OpConstantComposite %v3float %float_1 %float_1 %float_1
+         %16 = OpConstantComposite %Ball %15
+         %17 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_17 = OpTypePointer UniformConstant %17
+      %scene = OpVariable %_ptr_UniformConstant_17 UniformConstant
+       %uint = OpTypeInt 32 0
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+     %uint_5 = OpConstant %uint 5
+     %uint_6 = OpConstant %uint 6
+    %float_0 = OpConstant %float 0
+         %29 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+%float_0_00999999978 = OpConstant %float 0.00999999978
+  %float_100 = OpConstant %float 100
+    %v4float = OpTypeVector %float 4
+       %Path = OpTypeStruct %v4float
+%_ptr_RayPayloadKHR_Path = OpTypePointer RayPayloadKHR %Path
+    %payload = OpVariable %_ptr_RayPayloadKHR_Path RayPayloadKHR
+         %36 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+         %37 = OpConstantComposite %Path %36
+    %v2float = OpTypeVector %float 2
+%_ptr_HitObjectAttributeNV_v2float = OpTypePointer HitObjectAttributeNV %v2float
+%attributes_0 = OpVariable %_ptr_HitObjectAttributeNV_v2float HitObjectAttributeNV
+         %42 = OpConstantComposite %v2float %float_1 %float_1
+     %uint_9 = OpConstant %uint 9
+     %uint_0 = OpConstant %uint 0
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+    %results = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+   %uint_255 = OpConstant %uint 255
+  %float_0_5 = OpConstant %float 0.5
+ %float_0_25 = OpConstant %float 0.25
+ %float_0_75 = OpConstant %float 0.75
+      %int_1 = OpConstant %int 1
+      %known = OpFunction %void None %4
+          %5 = OpLabel
+        %hit = OpVariable %_ptr_Function_6 Function
+               OpStore %attributes %16
+         %20 = OpLoad %17 %scene
+               OpHitObjectRecordHitNV %hit %20 %uint_1 %uint_3 %uint_2 %uint_4 %uint_5 %uint_6 %29 %float_0_00999999978 %15 %float_100 %attributes
+               OpStore %payload %37
+               OpHitObjectExecuteShaderNV %hit %payload
+         %38 = OpLoad %Path %payload
+               OpStore %attributes_0 %42
+               OpHitObjectRecordHitWithIndexNV %hit %20 %uint_1 %uint_3 %uint_2 %uint_4 %uint_9 %29 %float_0_00999999978 %15 %float_100 %attributes_0
+               OpStore %payload %38
+               OpHitObjectExecuteShaderNV %hit %payload
+         %44 = OpLoad %Path %payload
+               OpHitObjectRecordMissNV %hit %uint_1 %29 %float_0_00999999978 %15 %float_100
+               OpStore %payload %44
+               OpHitObjectExecuteShaderNV %hit %payload
+         %46 = OpLoad %Path %payload
+       %path = OpCompositeExtract %v4float %46 0
+         %55 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_0
+               OpStore %55 %path
+               OpReturn
+               OpFunctionEnd
+     %moving = OpFunction %void None %4
+         %56 = OpLabel
+      %hit_0 = OpVariable %_ptr_Function_6 Function
+               OpStore %payload %37
+         %58 = OpLoad %17 %scene
+               OpHitObjectTraceRayMotionNV %hit_0 %58 %uint_0 %uint_255 %uint_0 %uint_1 %uint_0 %29 %float_0_00999999978 %15 %float_100 %float_0_5 %payload
+         %61 = OpLoad %Path %payload
+         %62 = OpHitObjectGetCurrentTimeNV %float %hit_0
+         %63 = OpCompositeConstruct %v4float %62 %62 %62 %62
+         %64 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_0
+               OpStore %64 %63
+               OpStore %attributes %16
+               OpHitObjectRecordHitMotionNV %hit_0 %58 %uint_1 %uint_3 %uint_2 %uint_4 %uint_5 %uint_6 %29 %float_0_00999999978 %15 %float_100 %float_0_25 %attributes
+               OpReorderThreadWithHitObjectNV %hit_0
+               OpStore %attributes %16
+               OpHitObjectRecordHitWithIndexMotionNV %hit_0 %58 %uint_1 %uint_3 %uint_2 %uint_4 %uint_9 %29 %float_0_00999999978 %15 %float_100 %float_0_75 %attributes
+               OpStore %payload %61
+               OpHitObjectExecuteShaderNV %hit_0 %payload
+         %67 = OpLoad %Path %payload
+               OpHitObjectRecordMissMotionNV %hit_0 %uint_1 %29 %float_0_00999999978 %15 %float_100 %float_0_5
+               OpStore %payload %67
+               OpHitObjectExecuteShaderNV %hit_0 %payload
+         %68 = OpLoad %Path %payload
+     %path_0 = OpCompositeExtract %v4float %68 0
+         %71 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_1
+               OpStore %71 %path_0
+               OpReturn
+               OpFunctionEnd

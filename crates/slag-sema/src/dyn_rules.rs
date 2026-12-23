@@ -367,6 +367,7 @@ impl World {
                 "tbuffer",
                 "accel",
                 "ray_query",
+                "hit_object",
             ]
             .contains(&word);
             Ok(is_opaque.then_some(Obstacle::Opaque))

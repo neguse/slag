@@ -1197,6 +1197,55 @@ fn descriptors_in_heaps_have_the_strides_that_the_host_asks_for() {
     assert_eq!(largest.matches("ArrayStrideIdEXT").count(), 3, "{largest}");
 }
 
+#[test]
+fn hits_that_a_shader_keeps() {
+    check(
+        "hit_objects",
+        &[
+            ("start", Stage::RayGeneration),
+            ("choose", Stage::RayGeneration),
+            ("bounce", Stage::ClosestHit),
+        ],
+    );
+    check(
+        "hit_objects_of_one_vendor",
+        &[
+            ("known", Stage::RayGeneration),
+            ("moving", Stage::RayGeneration),
+        ],
+    );
+}
+
+/// D3D has hit objects from two sides, and the ones of the language come with its version.
+#[test]
+fn hit_objects_need_a_shader_model_or_a_vendor() {
+    let source = "RWStructuredBuffer<uint> results;
+[shader(\"raygeneration\")] void main()
+{
+    HitObject hit = HitObject::MakeNop();
+    float payload = 1;
+    HitObject::Invoke(hit, payload);
+    results[0] = hit.IsNop();
+}";
+    let compile = |profile: &str, capability: Option<&str>| {
+        let entries = [("main", Stage::RayGeneration)];
+        let mut r = request_for("m.slang", &entries, &[Lang::Hlsl]);
+        let Target::Code(t) = &mut r.targets[0] else {
+            unreachable!()
+        };
+        t.profile = Profile::named(profile);
+        t.capabilities
+            .extend(capability.map(|c| Cap::find(c).unwrap()));
+        session(&[("m.slang", source)]).compile(&r)
+    };
+    let code = code_of(&compile("sm_6_9", None), 0);
+    assert!(code.contains("dx::HitObject::MakeNop()"), "{code}");
+    let said = pages(&compile("sm_6_5", None));
+    assert!(said.contains("needs 'ser_hlsl_native'"), "{said}");
+    let said = pages(&compile("sm_6_9", Some("hlsl_nvapi")));
+    assert!(said.contains("E41400"), "{said}");
+}
+
 /// Their descriptors are addresses, whose size every device agrees on.
 #[test]
 fn acceleration_structures_in_a_heap_are_8_bytes_apart() {

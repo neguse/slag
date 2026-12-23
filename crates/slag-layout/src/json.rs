@@ -800,6 +800,7 @@ impl Writer<'_> {
             Type::ParameterBlock { .. } => "ParameterBlock",
             Type::AccelerationStructure => "RaytracingAccelerationStructure",
             Type::RayQuery { .. } => "RayQuery",
+            Type::HitObject => "HitObject",
             Type::Outlet { kind, .. } => kind.name(),
             Type::String => "String",
         };
@@ -971,7 +972,9 @@ impl Writer<'_> {
                 self.write_str("\"elementType\": ")?;
                 self.bare(elem, Origin::Same)
             }
-            Type::RayQuery { .. } | Type::Outlet { .. } | Type::String => self.kind("None"),
+            Type::RayQuery { .. } | Type::HitObject | Type::Outlet { .. } | Type::String => {
+                self.kind("None")
+            }
         }
     }
 }

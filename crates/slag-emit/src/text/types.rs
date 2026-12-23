@@ -39,6 +39,7 @@ pub fn kind_name(t: Type) -> &'static str {
         Type::Sampler { .. } => "samplers",
         Type::AccelerationStructure => "acceleration structures",
         Type::RayQuery { .. } => "ray queries",
+        Type::HitObject => "hit objects",
         Type::String => "strings",
         _ => "such types",
     }
@@ -276,6 +277,7 @@ impl Emitter<'_> {
                 space: Space::Device,
             } if self.lang == Lang::Glsl => self.reference_name(to),
             Type::RayQuery { flags } if self.lang != Lang::Wgsl => self.query_type(flags),
+            Type::HitObject if matches!(self.lang, Lang::Glsl | Lang::Hlsl) => self.hit_type(),
             t if t.is_resource() => self.resource_type(t, None),
             t => {
                 self.unsupported(format_args!(

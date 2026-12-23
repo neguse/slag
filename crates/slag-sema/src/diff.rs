@@ -418,6 +418,7 @@ impl World {
                 | "sampler"
                 | "accel"
                 | "ray_query"
+                | "hit_object"
                 | "texture"
         )
     }

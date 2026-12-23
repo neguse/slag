@@ -66,7 +66,9 @@ def judge_of(target):
 
 def judged(command, out, entry="", stage=""):
     """Whether a command accepts a file, as an exit code and what it says."""
-    profile = PROFILES.get(stage, "lib") + "_6_6"
+    # Every device of today has the older version. Hit objects are only in the newer one.
+    version = "_6_9" if command[0] == "dxc" and "dx::" in out.read_text() else "_6_6"
+    profile = PROFILES.get(stage, "lib") + version
     command = [w.format(entry=entry, stage=stage, out=out, profile=profile) for w in command]
     if command[0] == "dxc" and not profile.startswith("lib"):
         command += ["-E", entry]

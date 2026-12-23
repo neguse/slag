@@ -5,11 +5,11 @@
 
 use crate::calls;
 use crate::facts::split;
-use slag_base::{Diag, Diags, List, Names, Span, Table};
+use slag_base::{Diag, Diags, List, Names, Set, Span, Table};
 use slag_ir::*;
 
 fn is_object(t: Type) -> bool {
-    matches!(t, Type::RayQuery { .. })
+    matches!(t, Type::RayQuery { .. } | Type::HitObject)
 }
 
 fn holds_object(m: &Module<Mono>, t: TypeId) -> bool {
@@ -182,14 +182,69 @@ impl Places {
     }
 }
 
+/// The variables of a body, and what reads or writes them.
+struct Memory<'a> {
+    b: &'a Body<Mono>,
+    defs: Table<ValueId, Option<InstId>>,
+    places: Places,
+}
+
+impl Memory<'_> {
+    fn def(&self, v: Val) -> Option<InstId> {
+        self.defs[v.as_value()?]
+    }
+    /// The variable in which an address points, and the instructions that lead from there to the address.
+    fn root(&self, mut v: Val) -> Option<(InstId, List<InstId>)> {
+        let mut way = List::new();
+        loop {
+            let def = self.def(v)?;
+            match self.b.insts[def].op {
+                Op::Var => break Some((def, way)),
+                Op::ElemPtr | Op::FieldPtr => {
+                    way.insert(0, def);
+                    v = self.b.args(def)[0];
+                }
+                _ => break None,
+            }
+        }
+    }
+    /// The instructions that work on a variable or on a part of it. Those that only compute the address of a part do not.
+    fn accesses(&self, var: InstId) -> List<InstId> {
+        let mut addresses = Set::from_iter(self.b.insts[var].results.first());
+        let mut out = List::new();
+        for &i in self.b.order.as_slice() {
+            let is_address = |v: &Val| v.as_value().is_some_and(|v| addresses.contains(&v));
+            if !self.b.args(i).iter().any(is_address) {
+                continue;
+            }
+            match self.b.insts[i].op {
+                Op::ElemPtr | Op::FieldPtr => {
+                    for v in self.b.insts[i].results.iter() {
+                        addresses.insert(v);
+                    }
+                }
+                _ => out.push(i),
+            }
+        }
+        out
+    }
+    /// Whether the value is known at the place of an instruction that comes before a use of it.
+    fn is_known(&self, v: Val, at: InstId) -> bool {
+        match self.def(v) {
+            Some(def) => self.places.at[def] < self.places.at[at],
+            None => v.as_value().is_none() || self.b.params().iter().any(|p| Val::value(p) == v),
+        }
+    }
+}
+
 /// Finds a value that moves from one variable to another one, and makes them the same variable.
 fn join(m: &Module<Mono>, b: &Body<Mono>) -> Option<Body<Mono>> {
-    let defs = b.definitions();
-    let var = |v: Val| {
-        let def = defs[v.as_value()?]?;
-        (b.insts[def].op == Op::Var).then_some(def)
+    let memory = Memory {
+        b,
+        defs: b.definitions(),
+        places: Places::new(b),
     };
-    let mut places = None;
+    let p = &memory.places;
     for &store in b.order.as_slice() {
         let &[to, value] = b.args(store) else {
             continue;
@@ -197,51 +252,90 @@ fn join(m: &Module<Mono>, b: &Body<Mono>) -> Option<Body<Mono>> {
         if b.insts[store].op != Op::Store {
             continue;
         }
-        let Some(value) = value.as_value() else {
-            continue;
-        };
-        if !holds_object(m, b.values[value]) {
-            continue;
-        }
-        let Some(load) = defs[value].filter(|&i| b.insts[i].op == Op::Load) else {
+        let is_moved = |v: Val| v.as_value().is_some_and(|v| holds_object(m, b.values[v]));
+        let load = memory.def(value).filter(|&i| b.insts[i].op == Op::Load);
+        let Some(load) = load.filter(|_| is_moved(value)) else {
             continue;
         };
         let from = b.args(load)[0];
-        let Some(from_var) = var(from) else {
-            continue;
-        };
-        let p = &*places.get_or_insert_with(|| Places::new(b));
-        let uses = |v: Val| {
-            let is_use = move |i: &&InstId| b.args(**i).contains(&v) && **i != store && **i != load;
-            b.order.as_slice().iter().filter(is_use).map(|&i| p.at[i])
-        };
-        // The old variable has to be of no use afterwards, or the two would have different values.
-        if !p.encloses(b, from_var, store, true) || uses(from).any(|at| at > p.at[load]) {
-            continue;
-        }
-        let Some(to_var) = var(to) else {
-            continue;
-        };
-        let begun = p.at[from_var];
-        let is_free = |at: usize| at < begun || at > p.at[store];
-        let (keep, drop) = if p.at[to_var] < begun
-            && p.encloses(b, to_var, from_var, false)
-            && uses(to).all(is_free)
-        {
-            (to, from)
-        } else if p.encloses(b, from_var, to_var, false) && uses(to).all(|at| at > p.at[store]) {
-            (from, to)
-        } else {
+        let (Some((from_var, part)), Some((to_var, way))) = (memory.root(from), memory.root(to))
+        else {
             continue;
         };
         let mut edit = Join {
             moved: [store, load],
-            keep: keep.as_value()?,
-            drop: drop.as_value()?,
+            keep: from.as_value()?,
+            drop: to.as_value()?,
+            way: List::new(),
         };
+        if way.is_empty() && is_only_read(&memory, [store, load], [to_var, from_var]) {
+            return Some(Copier::run(b, &mut edit));
+        }
+        // The old variable has to be of no use afterwards, or the two would have different values.
+        let of_from = memory.accesses(from_var);
+        let is_later = |&i: &InstId| p.at[i] > p.at[load] && i != store;
+        if !part.is_empty() || !p.encloses(b, from_var, store, true) || of_from.iter().any(is_later)
+        {
+            continue;
+        }
+        let of_to = memory.accesses(to_var);
+        let begun = p.at[from_var];
+        let is_free = |&i: &InstId| i == store || p.at[i] < begun || p.at[i] > p.at[store];
+        // The address of a part is computed again where the old variable begins.
+        let mut indices = way.iter().flat_map(|&i| &b.args(i)[1..]);
+        if p.at[to_var] < begun
+            && p.encloses(b, to_var, from_var, false)
+            && of_to.iter().all(is_free)
+            && indices.all(|&v| memory.is_known(v, from_var))
+        {
+            core::mem::swap(&mut edit.keep, &mut edit.drop);
+            edit.way = way;
+        } else if !way.is_empty()
+            || !p.encloses(b, from_var, to_var, false)
+            || of_to.iter().any(|&i| p.at[i] < p.at[store])
+        {
+            continue;
+        }
         return Some(Copier::run(b, &mut edit));
     }
     None
+}
+
+/// Whether an instruction leaves the value at this address as it was.
+fn is_reading(i: &Inst) -> bool {
+    match i.op {
+        Op::Load | Op::RayQueryGet | Op::HitObjectGet | Op::ReorderThread => true,
+        Op::HitObject => HitStep::from_bits(i.data).is_reading(),
+        _ => false,
+    }
+}
+
+/// Whether one variable has nothing but the value that these two instructions copy from the other one,
+/// and the other one keeps it until nobody reads the first any more.
+///
+/// This is how a function gets a value that it only looks at.
+fn is_only_read(m: &Memory, [store, load]: [InstId; 2], [to, from]: [InstId; 2]) -> bool {
+    let (b, p) = (m.b, &m.places);
+    // In a loop between them the first round could change what the next one copies.
+    if !p.encloses(b, load, store, true) {
+        return false;
+    }
+    let mut last = p.at[store];
+    for i in m.accesses(to).into_iter().filter(|&i| i != store) {
+        let is_behind = p.at[i] > p.at[store] && p.encloses(b, store, i, false);
+        if !is_behind || !is_reading(&b.insts[i]) {
+            return false;
+        }
+        last = last.max(p.at[i]);
+    }
+    // A change after the last use counts only if a loop leads back to a use without the copy between them.
+    let mut changes = m.accesses(from).into_iter();
+    changes.all(|i| {
+        let at = p.at[i];
+        is_reading(&b.insts[i])
+            || at < p.at[load]
+            || at > last && (p.encloses(b, store, i, true) || !p.encloses(b, store, i, false))
+    })
 }
 
 struct Join {
@@ -249,6 +343,8 @@ struct Join {
     keep: ValueId,
     /// Everything that uses it comes after the other one.
     drop: ValueId,
+    /// The instructions that lead from a variable to `keep`, when that is an address that has to be known earlier than it was.
+    way: List<InstId>,
 }
 
 impl Edit<Mono, Mono> for Join {
@@ -267,7 +363,17 @@ impl Edit<Mono, Mono> for Join {
         }
         let i = c.src.insts[id];
         match i.results.first() {
-            Some(v) if v == self.drop => true,
+            Some(v) if v == self.drop => {
+                let way = core::mem::take(&mut self.way);
+                for &id in &way {
+                    c.copy(id, self);
+                }
+                if !way.is_empty() {
+                    let new = c.val(Val::value(self.keep), self);
+                    c.map(self.drop, new);
+                }
+                true
+            }
             Some(v) if v == self.keep => {
                 c.copy(id, self);
                 let new = c.val(Val::value(v), self);
@@ -317,6 +423,7 @@ fn is_mixed(m: &Module<Mono>, mut t: TypeId) -> bool {
 /// Reports the first copy in a function, and structs that are still variables although no target has them in structs.
 fn check(m: &Module<Mono>, f: &Func<Mono>, diags: &mut Diags) {
     let b = &f.body;
+    let mut found = None;
     for i in b.walk() {
         let i = &b.insts[i];
         let mut results = i.results.iter().map(|v| b.values[v]);
@@ -325,23 +432,32 @@ fn check(m: &Module<Mono>, f: &Func<Mono>, diags: &mut Diags) {
             Type::Ptr { .. } => None,
             _ => holds_object(m, t).then_some(COPIED),
         });
-        let Some((what, help)) = problem else {
+        let Some(problem) = problem else {
             continue;
         };
-        let span = match i.loc {
+        // What chooses between two values says more than the place where the first of them is read.
+        let is_read = i.op == Op::Load;
+        if found.is_none() || !is_read {
+            found = Some((i.loc, problem));
+        }
+        if !is_read {
+            break;
+        }
+    }
+    if let Some((loc, (what, help))) = found {
+        let span = match loc {
             slag_base::Loc::NONE => f.span,
             loc => Span::at(loc, 1),
         };
         diags.push(Diag::unsupported(span, what).help(help));
-        return;
     }
 }
 
 const COPIED: (&str, &str) = (
-    "copies of a ray query",
+    "copies of a ray query or a hit object",
     "use one variable, and pass it to functions as 'inout'",
 );
 const IN_STRUCT: (&str, &str) = (
-    "ray queries in 'static' structs and in arrays of structs",
-    "declare the query as a variable of its own",
+    "ray queries and hit objects in 'static' structs and in arrays of structs",
+    "declare each of them as a variable of its own",
 );

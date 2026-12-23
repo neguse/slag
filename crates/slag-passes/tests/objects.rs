@@ -95,7 +95,7 @@ entry fragment "main" main
     );
     assert_eq!(
         said,
-        "S0001 slag does not support copies of a ray query yet\n"
+        "S0001 slag does not support copies of a ray query or a hit object yet\n"
     );
 }
 
@@ -180,6 +180,146 @@ entry fragment "main" main
     );
     assert_eq!(
         said,
-        "S0001 slag does not support copies of a ray query yet\n"
+        "S0001 slag does not support copies of a ray query or a hit object yet\n"
+    );
+}
+
+/// A function that only looks at a hit gets a value of its own in the source. The variable of the caller does as well.
+#[test]
+fn a_function_can_look_at_a_hit() {
+    let (text, said) = settled(
+        r#"
+fn key(%0/hit: hitobject) -> uint {
+  %1/hit = var "hit" : ptr<local, hitobject>
+  store %1, %0
+  %2 = hit_object_get.instance_id %1 : uint
+  return %2
+}
+fn main() -> uint {
+  %0/h = var "h" : ptr<local, hitobject>
+  hit_object.miss %0, uint(0), uint(1), zero<float3>, float(0.0), zero<float3>, float(1.0)
+  %1 = load %0 : hitobject
+  %2 = call key(%1) : uint
+  reorder_thread %0, %2, uint(4)
+  hit_object.set_record %0, %2
+  %3 = hit_object_get.record %0 : uint
+  return %3
+}
+entry raygeneration "main" main
+"#,
+    );
+    assert_eq!(said, "");
+    expect(
+        &text,
+        r#"
+fn main() -> uint {
+  %0/h = var "h" : ptr<local, hitobject>
+  hit_object.miss %0, uint(0), uint(1), zero<float3>, float(0.0), zero<float3>, float(1.0)
+  %1 = hit_object_get.instance_id %0 : uint
+  reorder_thread %0, %1, uint(4)
+  hit_object.set_record %0, %1
+  %2 = hit_object_get.record %0 : uint
+  return %2
+}
+entry raygeneration "main" main
+"#,
+    );
+}
+
+/// The copy still has the old hit after the variable has got a new one.
+#[test]
+fn a_copy_that_outlives_a_change_stays_a_copy() {
+    let changed = |before: &str, inside: &str| {
+        settled(&format!(
+            r#"
+fn main(%0: bool) -> void {{
+  %1/h = var "h" : ptr<local, hitobject>
+  hit_object.empty %1
+  {before}
+  loop^9 () {{
+    %3/copy = var "copy" : ptr<local, hitobject>
+    {inside}
+    store %3, %2
+    %4 = hit_object_get.is_miss %3 : bool
+    reorder_thread %3
+    hit_object.set_record %1, uint(3)
+    if^8 %4 {{
+      break^9
+    }} else {{
+      break^8
+    }}
+    continue^9
+  }} step () {{
+    next^9
+  }}
+  return
+}}
+entry raygeneration "main" main
+"#
+        ))
+        .1
+    };
+    let load = "%2 = load %1 : hitobject";
+    assert_eq!(changed("", load), "");
+    let refused = "S0001 slag does not support copies of a ray query or a hit object yet\n";
+    // The loop would copy the first hit in every round, not the one that the round before has changed.
+    assert_eq!(changed(load, ""), refused);
+    let later = settled(
+        r#"
+fn main() -> bool {
+  %0/h = var "h" : ptr<local, hitobject>
+  %1/copy = var "copy" : ptr<local, hitobject>
+  hit_object.empty %0
+  %2 = load %0 : hitobject
+  store %1, %2
+  hit_object.set_record %0, uint(3)
+  %3 = hit_object_get.is_miss %1 : bool
+  return %3
+}
+entry raygeneration "main" main
+"#,
+    );
+    assert_eq!(later.1, refused);
+}
+
+/// The hit is made in the element. The number of the element is known before.
+#[test]
+fn an_element_of_an_array_can_take_a_hit() {
+    let (text, said) = settled(
+        r#"
+fn made() -> hitobject {
+  %0/hit = var "hit" : ptr<local, hitobject>
+  hit_object.empty %0
+  %1 = load %0 : hitobject
+  return %1
+}
+fn main(%0/i: uint) -> bool {
+  %1/hits = var "hits" : ptr<local, hitobject[2]>
+  %2 = bitand %0, uint(1) : uint
+  %3 = call made() : hitobject
+  %4 = elem_ptr %1, %2 : ptr<local, hitobject>
+  store %4, %3
+  %5 = elem_ptr %1, %0 : ptr<local, hitobject>
+  %6 = hit_object_get.is_empty %5 : bool
+  return %6
+}
+entry raygeneration "main" main
+"#,
+    );
+    assert_eq!(said, "");
+    expect(
+        &text,
+        r#"
+fn main(%0/i: uint) -> bool {
+  %1/hits = var "hits" : ptr<local, hitobject[2]>
+  %2 = bitand %0, uint(1) : uint
+  %3/hit = elem_ptr %1, %2 : ptr<local, hitobject>
+  hit_object.empty %3
+  %4 = elem_ptr %1, %0 : ptr<local, hitobject>
+  %5 = hit_object_get.is_empty %4 : bool
+  return %5
+}
+entry raygeneration "main" main
+"#,
     );
 }

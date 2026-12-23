@@ -1,0 +1,16 @@
+error[S0001]: slag does not support copies of a ray query or a hit object yet
+  --> hit_objects.slang:11:24
+   |
+11 |     HitObject second = first;
+   |                        ^
+   |
+help: use one variable, and pass it to functions as 'inout'
+
+error[S0001]: slag does not support copies of a ray query or a hit object yet
+  --> hit_objects.slang:22:36
+   |
+22 |     HitObject one = results[0] > 1 ? first : second;
+   |                                    ^
+   |
+help: use one variable, and pass it to functions as 'inout'
+

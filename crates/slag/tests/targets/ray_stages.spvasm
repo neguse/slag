@@ -82,6 +82,7 @@
                OpName %attributes "attributes"
                OpName %lamp "lamp"
                OpName %light_1 "light"
+               OpDecorate %payload Location 0
                OpDecorate %scene Binding 0
                OpDecorate %scene DescriptorSet 0
                OpMemberDecorate %EntryPointParams 0 Offset 0
@@ -97,6 +98,7 @@
                OpDecorate %129 Volatile
                OpDecorate %136 BuiltIn ObjectToWorldKHR
                OpDecorate %143 BuiltIn InstanceCustomIndexKHR
+               OpDecorate %data Location 0
                OpDecorate %200 BuiltIn HitKindKHR
                OpDecorate %206 BuiltIn IncomingRayFlagsKHR
                OpDecorate %gl_InstanceID BuiltIn InstanceId

@@ -257,3 +257,133 @@ fn hits_with_two_types_of_attributes_are_refused_for_vulkan() {
     }
     assert_eq!(staged(Lang::Hlsl, &two).1, "");
 }
+
+/// The attributes of a hit object have a variable of their own for each type. Without content there is nothing to ask for.
+#[test]
+fn vulkan_has_variables_for_the_attributes_of_hit_objects() {
+    let text = r#"
+struct Path { color: float4 }
+struct Ball { normal: float3 }
+struct Empty { }
+param @scene: accel in handle
+static @seen: float in private
+fn main() -> void {
+  %0/path = var "path" : ptr<local, $Path>
+  %1/hit = var "hit" : ptr<local, hitobject>
+  %2 = load @scene : accel
+  hit_object.trace %1, %2, uint(0), uint(255), uint(0), uint(1), uint(0), zero<float3>, float(0.0), zero<float3>, float(1.0), %0
+  reorder_thread %1, uint(3), uint(2)
+  hit_object.invoke %1, %0
+  %3/ball = var "ball" : ptr<local, $Ball>
+  hit_object.attributes %1, %3
+  %4/none = var "none" : ptr<local, $Empty>
+  hit_object.attributes %1, %4
+  %5 = field_ptr.0 %3 : ptr<local, float3>
+  %6 = load %5 : float3
+  %7 = swizzle.x %6 : float
+  hit_object.make_at %1, %2, uint(1), uint(2), uint(3), uint(4), uint(5), zero<float3>, float(0.0), zero<float3>, float(1.0), zero<float2>
+  store @seen, %7
+  return
+}
+entry raygeneration "main" main
+"#;
+    let (text, said) = staged(Lang::Spirv, text);
+    assert_eq!(said, "");
+    expect(
+        &text,
+        r#"
+struct Path { color: float4 }
+struct Ball { normal: float3 }
+struct Empty { }
+param @scene: accel in handle
+static @seen: float in private
+static @payload: $Path in ray_payload
+static @attributes#3: $Ball in hit_object_attribute
+static @attributes#4: float2 in hit_object_attribute
+fn main() -> void {
+  %0/path = var "path" : ptr<local, $Path>
+  %1/hit = var "hit" : ptr<local, hitobject>
+  %2 = load @scene : accel
+  %3 = load %0 : $Path
+  store @payload, %3
+  hit_object.trace %1, %2, uint(0), uint(255), uint(0), uint(1), uint(0), zero<float3>, float(0.0), zero<float3>, float(1.0), @payload
+  %4 = load @payload : $Path
+  store %0, %4
+  reorder_thread %1, uint(3), uint(2)
+  %5 = load %0 : $Path
+  store @payload, %5
+  hit_object.invoke %1, @payload
+  %6 = load @payload : $Path
+  store %0, %6
+  %7/ball = var "ball" : ptr<local, $Ball>
+  hit_object.attributes %1, @attributes#3
+  %8 = load @attributes#3 : $Ball
+  store %7, %8
+  %9/none = var "none" : ptr<local, $Empty>
+  %10 = field_ptr.0 %7 : ptr<local, float3>
+  %11 = load %10 : float3
+  %12 = swizzle.x %11 : float
+  store @attributes#4, zero<float2>
+  hit_object.make_at %1, %2, uint(1), uint(2), uint(3), uint(4), uint(5), zero<float3>, float(0.0), zero<float3>, float(1.0), @attributes#4
+  store @seen, %12
+  return
+}
+entry raygeneration "main" main
+"#,
+    );
+}
+
+/// DXC wants a struct as the payload, and as the attributes of a hit that a program has found in a box.
+#[test]
+fn direct3d_wants_structs_for_hit_objects_too() {
+    let text = r#"
+static @seen: float2 in private
+fn main() -> void {
+  %0/x = var "x" : ptr<local, float>
+  %1/hit = var "hit" : ptr<local, hitobject>
+  %2/q = var "q" : ptr<local, rayquery<0>>
+  hit_object.from_query %1, %2, uint(3), zero<float2>
+  hit_object.invoke %1, %0
+  %3/at = var "at" : ptr<local, float2>
+  hit_object.attributes %1, %3
+  %4 = load %3 : float2
+  store @seen, %4
+  return
+}
+entry raygeneration "main" main
+"#;
+    let (text, said) = staged(Lang::Hlsl, text);
+    assert_eq!(said, "");
+    expect(
+        &text,
+        r#"
+struct HitAttributes_t { data: float2 }
+struct RayPayload_t { data: float }
+static @seen: float2 in private
+fn main() -> void {
+  %0/x = var "x" : ptr<local, float>
+  %1/hit = var "hit" : ptr<local, hitobject>
+  %2/q = var "q" : ptr<local, rayquery<0>>
+  %3 = make zero<float2> : $HitAttributes_t
+  hit_object.from_query %1, %2, uint(3), %3
+  %4 = var : ptr<local, $RayPayload_t>
+  %5 = field_ptr.0 %4 : ptr<local, float>
+  %6 = load %0 : float
+  store %5, %6
+  hit_object.invoke %1, %4
+  %7 = load %5 : float
+  store %0, %7
+  %8/at = var "at" : ptr<local, float2>
+  %9 = var : ptr<local, $HitAttributes_t>
+  %10 = field_ptr.0 %9 : ptr<local, float2>
+  hit_object.attributes %1, %9
+  %11 = load %10 : float2
+  store %8, %11
+  %12 = load %8 : float2
+  store @seen, %12
+  return
+}
+entry raygeneration "main" main
+"#,
+    );
+}

@@ -104,7 +104,12 @@ fn partners(other: Option<u8>, is_match: impl Fn(usize, usize) -> bool) -> u8 {
 fn uses_places(m: &Module<Mono>, f: FuncId) -> bool {
     let b = &m.funcs[f].body;
     let mut all = b.order.as_slice().iter().map(|&i| b.insts[i].op);
-    all.any(|op| matches!(op, Op::TraceRay | Op::CallShader | Op::ReportHit))
+    all.any(|op| {
+        matches!(
+            op,
+            Op::TraceRay | Op::CallShader | Op::ReportHit | Op::HitObject
+        )
+    })
 }
 
 /// Reports a shader that needs more than one variable for the attributes of its hits, because Vulkan lets it have only one.
@@ -186,12 +191,33 @@ struct Places {
     payloads: Set<TypeId>,
 }
 
+/// What passes an operand of an instruction to or from other shaders: its role, its number, and whether it is an address.
+fn passed(i: &Inst) -> Option<(Role, usize, bool)> {
+    Some(match i.op {
+        Op::TraceRay => (Role::Payload, 10, true),
+        Op::CallShader => (Role::Callable, 1, true),
+        Op::ReportHit => (Role::Attributes, 2, false),
+        Op::HitObject => match HitStep::from_bits(i.data) {
+            HitStep::Trace => (Role::Payload, 11, true),
+            HitStep::Invoke => (Role::Payload, 1, true),
+            HitStep::Make => (Role::OfObject, 12, false),
+            HitStep::MakeAt => (Role::OfObject, 11, false),
+            HitStep::FromQuery => (Role::OfObject, 3, false),
+            HitStep::Attributes => (Role::OfObject, 1, true),
+            HitStep::Miss | HitStep::Empty | HitStep::SetRecord => return None,
+        },
+        _ => return None,
+    })
+}
+
 /// What a value is for.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Role {
     Payload,
     Callable,
     Attributes,
+    /// The attributes in a hit object, which a shader can have of several types.
+    OfObject,
 }
 
 impl Role {
@@ -200,7 +226,7 @@ impl Role {
         match self {
             Role::Payload => ["DummyRayPayload", "RayPayload_t"],
             Role::Callable => ["DummyCallablePayload", "ForceVarIntoStructTemporarily_t"],
-            Role::Attributes => ["DummyHitAttributes", "HitAttributes_t"],
+            Role::Attributes | Role::OfObject => ["DummyHitAttributes", "HitAttributes_t"],
         }
     }
     /// The name of a variable or parameter that has none in the source.
@@ -208,7 +234,7 @@ impl Role {
         match self {
             Role::Payload => "payload",
             Role::Callable => "data",
-            Role::Attributes => "attributes",
+            Role::Attributes | Role::OfObject => "attributes",
         }
     }
 }
@@ -282,6 +308,7 @@ impl Places {
             Role::Payload => Space::RayPayload,
             Role::Callable => Space::CallableData,
             Role::Attributes => Space::HitAttribute,
+            Role::OfObject => Space::HitObjectAttribute,
         };
         let ty = form.ty(ty);
         let g = match self.globals.get(&(ty, space)) {
@@ -301,11 +328,8 @@ impl Places {
         let mut plans: Map<InstId, Plan> = Map::new();
         for i in m.funcs[f].body.walk() {
             let b = &m.funcs[f].body;
-            let (role, at) = match b.insts[i].op {
-                Op::TraceRay => (Role::Payload, 10),
-                Op::CallShader => (Role::Callable, 1),
-                Op::ReportHit => (Role::Attributes, 2),
-                _ => continue,
+            let Some((role, at, is_address)) = passed(&b.insts[i]) else {
+                continue;
             };
             let Some(&v) = b.args(i).get(at) else {
                 continue;
@@ -315,7 +339,7 @@ impl Places {
                 None => m.const_type(v.as_const().expect("an operand is a value or a constant")),
             };
             let ty = match m.types.get(given) {
-                Type::Ptr { to, .. } if role != Role::Attributes => to,
+                Type::Ptr { to, .. } if is_address => to,
                 _ => given,
             };
             let (place, form) = match self.khronos {
@@ -329,6 +353,7 @@ impl Places {
                 i,
                 Plan {
                     at,
+                    is_address,
                     place,
                     form,
                     ty,
@@ -392,7 +417,7 @@ impl Places {
         for o in &outer {
             if self.khronos {
                 let space = match o.role {
-                    Role::Attributes => Space::HitAttribute,
+                    Role::Attributes | Role::OfObject => Space::HitAttribute,
                     Role::Callable => Space::CallableDataIn,
                     Role::Payload => Space::RayPayloadIn,
                 };
@@ -580,6 +605,8 @@ fn step_into(t: &mut Tables, out: &mut Builder<Mono>, at: Val, field: u32, ty: T
 struct Plan {
     /// The number of the operand.
     at: usize,
+    /// Whether the operand is where the value is, and not the value itself.
+    is_address: bool,
     /// The variable for it, where the target has one.
     place: Option<Val>,
     form: Form,
@@ -609,11 +636,20 @@ impl Edit<Mono, Mono> for Move<'_, '_> {
         let i = c.src.insts[id];
         let mut args = c.vals(c.src.args(id), self);
         let given = args[plan.at];
-        if i.op == Op::ReportHit {
-            self.report(c, plan, &mut args);
-            let ty = c.src.values[i.results.at(0)];
-            let hit = c.out.val(i.op, i.data, &args, ty);
-            c.map(i.results.at(0), hit);
+        if !plan.is_address {
+            self.give(c, plan, i.op, &mut args);
+            let tys: List<TypeId> = i.results.iter().map(|v| c.src.values[v]).collect();
+            let new = c.out.emit(i.op, i.data, &args, &tys);
+            c.out.set_flags(new, i.flags);
+            for (k, v) in i.results.iter().enumerate() {
+                let new = Val::value(c.out.body().insts[new].results.at(k));
+                c.map(v, new);
+            }
+            return true;
+        }
+        // The other shaders give these attributes and do not take them.
+        let is_taken = i.op == Op::HitObject && i.data == HitStep::Attributes as u32;
+        if is_taken && matches!(plan.form, Form::Dummy(_)) {
             return true;
         }
         if plan.place.is_none() && matches!(plan.form, Form::Whole) && self.is_variable(c, given) {
@@ -628,7 +664,7 @@ impl Edit<Mono, Mono> for Move<'_, '_> {
             Form::Inside(_) => Some(step_into(self.t, &mut c.out, place, 0, plan.ty)),
             Form::Dummy(_) => None,
         };
-        if let Some(inside) = inside {
+        if let Some(inside) = inside.filter(|_| !is_taken) {
             let v = c.out.val(Op::Load, 0, &[given], plan.ty);
             c.out.emit(Op::Store, 0, &[inside, v], &[]);
         }
@@ -653,10 +689,14 @@ impl Move<'_, '_> {
         }
     }
     /// Puts the attributes of a hit where the target wants them.
-    fn report(&mut self, c: &mut Copier<'_, Mono, Mono>, plan: &Plan, args: &mut List<Val>) {
+    fn give(&mut self, c: &mut Copier<'_, Mono, Mono>, plan: &Plan, op: Op, args: &mut List<Val>) {
         let given = args[plan.at];
         if let Some(place) = plan.place {
-            args.truncate(plan.at);
+            // A shader reports hits with one variable only, so there the instruction does not name it.
+            match op {
+                Op::ReportHit => args.truncate(plan.at),
+                _ => args[plan.at] = place,
+            }
             if !matches!(plan.form, Form::Dummy(_)) {
                 c.out.emit(Op::Store, 0, &[place, given], &[]);
             }
