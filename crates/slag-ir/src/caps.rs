@@ -1,0 +1,455 @@
+//! Capabilities: what a target offers, and what code needs.
+//!
+//! A [`Need`] says for each target and stage which features have to be there.
+//! `raytracing` needs a shader model from HLSL, an extension from SPIR-V, and does not exist for WGSL.
+//! The names and their meaning are data, see `tools/capabilities.py`.
+
+use crate::caps_table::{ATOMS, NAMES, ROWS, SETS, STAGES, TARGETS, WORDS};
+use crate::module::Stage;
+use crate::target::Lang;
+use slag_base::{List, Text};
+
+/// A name for a capability, which is its position in the order of the names.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Cap(pub u16);
+
+impl Cap {
+    pub fn find(name: &str) -> Option<Cap> {
+        let i = NAMES.binary_search_by(|(n, ..)| (*n).cmp(name)).ok()?;
+        Some(Cap(i as u16))
+    }
+    pub fn name(self) -> &'static str {
+        NAMES[self.0 as usize].0
+    }
+    /// Names that start with `_` are for the library. Users have a name without it.
+    pub fn is_internal(self) -> bool {
+        self.name().starts_with('_')
+    }
+    /// The name in messages.
+    pub fn public_name(self) -> &'static str {
+        self.name().trim_start_matches('_')
+    }
+    pub fn need(self) -> Need {
+        let mut out = Need::default();
+        for &(targets, stages, atoms) in self.rows() {
+            for target in Bits(targets) {
+                out.cells.push(Cell {
+                    target,
+                    stages,
+                    atoms: Atoms(SETS[atoms as usize]),
+                });
+            }
+        }
+        out.tidy();
+        out
+    }
+    fn rows(self) -> &'static [(u16, u16, u16)] {
+        let (_, start, len) = NAMES[self.0 as usize];
+        &ROWS[start as usize..][..len as usize]
+    }
+    /// All atoms that the name can bring with it.
+    fn brings(self) -> Atoms {
+        let sets = self.rows().iter().map(|&(_, _, a)| Atoms(SETS[a as usize]));
+        sets.fold(Atoms::default(), Atoms::or)
+    }
+}
+
+/// The numbers of the bits that are set.
+struct Bits(u16);
+
+impl Iterator for Bits {
+    type Item = u8;
+    fn next(&mut self) -> Option<u8> {
+        let i = self.0.trailing_zeros();
+        self.0 &= self.0.wrapping_sub(1);
+        (i < 16).then_some(i as u8)
+    }
+}
+
+/// A set of features, without targets and stages.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Atoms([u64; WORDS]);
+
+impl Atoms {
+    fn map(self, other: Atoms, f: impl Fn(u64, u64) -> u64) -> Atoms {
+        Atoms(core::array::from_fn(|i| f(self.0[i], other.0[i])))
+    }
+    fn or(self, other: Atoms) -> Atoms {
+        self.map(other, |a, b| a | b)
+    }
+    fn without(self, other: Atoms) -> Atoms {
+        self.map(other, |a, b| a & !b)
+    }
+    fn covers(self, other: Atoms) -> bool {
+        other.without(self) == Atoms::default()
+    }
+    fn len(self) -> u32 {
+        self.0.iter().map(|w| w.count_ones()).sum()
+    }
+    fn has(self, atom: usize) -> bool {
+        self.0[atom / 64] >> (atom % 64) & 1 != 0
+    }
+    /// The names of the atoms that no other one of the set brings with it, in the order of their definition.
+    fn essence(self) -> List<Cap> {
+        let all: List<(usize, Atoms)> = (0..ATOMS.len())
+            .filter(|&i| self.has(i))
+            .map(|i| (i, Cap(ATOMS[i]).brings()))
+            .collect();
+        let implied = |a: usize| all.iter().any(|&(b, brings)| b != a && brings.has(a));
+        let own = all.iter().filter(|(a, _)| !implied(*a));
+        own.map(|&(a, _)| Cap(ATOMS[a])).collect()
+    }
+}
+
+/// What some stages of one target need.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Cell {
+    target: u8,
+    /// One bit for each stage.
+    stages: u16,
+    atoms: Atoms,
+}
+
+/// What code needs from the target that runs it, or what a target has.
+///
+/// The default says nothing: the code runs everywhere.
+/// Otherwise it runs only for the targets and stages that are listed.
+/// Equal needs have equal fields, because cells are sorted and those that only differ in the stages are one.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct Need {
+    cells: List<Cell>,
+    /// Parts of the code exclude each other, so it runs nowhere.
+    impossible: bool,
+}
+
+/// Why a declaration does not allow what its code needs.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Lack {
+    /// The code does not run for a target that the declaration promises.
+    Target(Cap),
+    Stage(Cap),
+    /// The code runs for a target or stage that the declaration does not name.
+    Beyond(Cap),
+    /// The code needs features that the declaration does not name.
+    Features(List<Cap>),
+}
+
+impl Need {
+    /// What is known when all that is said is a target.
+    pub fn of_lang(lang: Lang) -> Need {
+        let name = match lang {
+            Lang::Spirv => "spirv",
+            Lang::Glsl => "glsl",
+            Lang::Hlsl | Lang::Dxil => "hlsl",
+            Lang::Metal => "metal",
+            Lang::Wgsl => "wgsl",
+            // The interpreter runs a program like upstream's target for functions that run on the CPU.
+            Lang::Interp => "cpu_kernel_cpp",
+        };
+        Need::named(name)
+    }
+    pub fn of_stage(stage: Stage) -> Need {
+        Need::named(match stage {
+            Stage::RayGeneration => "_raygen",
+            Stage::Intersection => "_intersection",
+            Stage::AnyHit => "_anyhit",
+            Stage::ClosestHit => "_closesthit",
+            Stage::Miss => "_miss",
+            Stage::Callable => "_callable",
+            Stage::Mesh => "_mesh",
+            Stage::Amplification => "_amplification",
+            s => s.name(),
+        })
+    }
+    /// What a name of the table needs.
+    pub fn named(name: &str) -> Need {
+        Cap::find(name).map(Cap::need).unwrap_or_default()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty() && !self.impossible
+    }
+    pub fn is_impossible(&self) -> bool {
+        self.impossible
+    }
+    fn tidy(&mut self) {
+        self.cells.retain(|c| c.stages != 0);
+        let mut out: List<Cell> = List::new();
+        for c in &self.cells {
+            match out
+                .iter_mut()
+                .find(|o| o.target == c.target && o.atoms == c.atoms)
+            {
+                Some(o) => o.stages |= c.stages,
+                None => out.push(*c),
+            }
+        }
+        out.sort_unstable_by_key(|c| (c.target, c.stages.trailing_zeros()));
+        self.cells = out;
+    }
+    fn targets(&self) -> u16 {
+        self.cells.iter().fold(0, |m, c| m | 1 << c.target)
+    }
+    fn stages(&self, target: u8) -> u16 {
+        let of = self.cells.iter().filter(|c| c.target == target);
+        of.fold(0, |m, c| m | c.stages)
+    }
+    /// The targets that this has and the other one lacks.
+    pub fn targets_beyond(&self, other: &Need) -> Need {
+        let more = self.targets() & !other.targets();
+        self.filtered(|c| more >> c.target & 1 != 0)
+    }
+    /// The stages that this has and the other one lacks, for the targets of both.
+    pub fn stages_beyond(&self, other: &Need) -> Need {
+        let both = self.targets() & other.targets();
+        let mut out = self.filtered(|c| both >> c.target & 1 != 0);
+        for c in out.cells.iter_mut() {
+            c.stages &= !other.stages(c.target);
+        }
+        out.tidy();
+        out
+    }
+    fn filtered(&self, keep: impl Fn(&Cell) -> bool) -> Need {
+        Need {
+            cells: self.cells.iter().filter(|c| keep(c)).copied().collect(),
+            impossible: false,
+        }
+    }
+    /// One need for each target.
+    pub fn by_target(&self) -> impl Iterator<Item = Need> {
+        Bits(self.targets()).map(|t| self.filtered(|c| c.target == t))
+    }
+    /// The target, if there is only one.
+    pub fn only_target(&self) -> Option<Cap> {
+        let t = self.targets();
+        t.is_power_of_two()
+            .then(|| Cap(TARGETS[t.trailing_zeros() as usize]))
+    }
+    /// The stages that all targets have in common.
+    pub fn common_stages(&self) -> List<Cap> {
+        let common = Bits(self.targets()).fold(u16::MAX, |m, t| m & self.stages(t));
+        let common = if self.cells.is_empty() { 0 } else { common };
+        Bits(common).map(|s| Cap(STAGES[s as usize])).collect()
+    }
+
+    /// What code needs that needs both.
+    pub fn and(&self, other: &Need) -> Need {
+        if self.is_empty() || other.impossible {
+            return other.clone();
+        }
+        if other.is_empty() || self.impossible {
+            return self.clone();
+        }
+        let mut out = Need::default();
+        for a in &self.cells {
+            for b in other.cells.iter().filter(|b| b.target == a.target) {
+                out.cells.push(Cell {
+                    target: a.target,
+                    stages: a.stages & b.stages,
+                    atoms: a.atoms.or(b.atoms),
+                });
+            }
+        }
+        out.tidy();
+        out.impossible = out.cells.is_empty();
+        out
+    }
+    /// Like [`Need::and`], but a target stays as it is when the other side excludes all its stages.
+    pub fn and_where_possible(&self, other: &Need) -> Need {
+        if self.impossible || other.is_empty() || other.impossible {
+            return self.clone();
+        }
+        if self.is_empty() {
+            return other.clone();
+        }
+        let mut out = Need::default();
+        for part in self.by_target() {
+            let both = part.and(other);
+            let kept = if both.impossible { part } else { both };
+            out.cells.extend(kept.cells);
+        }
+        out
+    }
+    /// What several declarations allow that stand next to each other: every target and stage of any of them.
+    pub fn or(&self, other: &Need) -> Need {
+        let mut out = self.clone();
+        for new in &other.cells {
+            let mut rest = new.stages;
+            let mut split: List<Cell> = List::new();
+            for c in out.cells.iter_mut().filter(|c| c.target == new.target) {
+                let both = c.stages & new.stages;
+                c.stages &= !both;
+                rest &= !both;
+                split.push(Cell {
+                    stages: both,
+                    atoms: c.atoms.or(new.atoms),
+                    ..*new
+                });
+            }
+            split.push(Cell {
+                stages: rest,
+                ..*new
+            });
+            out.cells.extend(split);
+        }
+        out.tidy();
+        out.impossible |= other.impossible;
+        out
+    }
+    /// The part for one target and some stages.
+    fn part(&self, target: u8, stages: u16) -> Need {
+        let mut out = self.filtered(|c| c.target == target);
+        out.cells.iter_mut().for_each(|c| c.stages &= stages);
+        out.tidy();
+        out
+    }
+    /// Adds a case to those of a switch.
+    ///
+    /// Of two cases for the same target, or the same stage, the switch needs only what the smaller one needs.
+    /// If neither is smaller, the result is what the earlier cases need there.
+    pub fn or_weaker(&self, case: &Need, by_stage: bool) -> Result<Need, Need> {
+        let mut out = self.clone();
+        for t in Bits(case.targets()) {
+            let mut left = if by_stage { case.stages(t) } else { u16::MAX };
+            while left != 0 {
+                let stages = if by_stage {
+                    left.isolate_lowest_one()
+                } else {
+                    left
+                };
+                left &= !stages;
+                let (old, new) = (out.part(t, stages), case.part(t, stages));
+                let both = old.or(&new);
+                if old.is_empty() || both == old {
+                    for c in out.cells.iter_mut().filter(|c| c.target == t) {
+                        c.stages &= !stages;
+                    }
+                    out = out.or(&new);
+                } else if both != new {
+                    return Err(old);
+                }
+            }
+        }
+        Ok(out)
+    }
+    /// Whether no target and stage is in both.
+    pub fn excludes(&self, other: &Need) -> bool {
+        let shared = |a: &Cell| {
+            let same = |b: &Cell| a.target == b.target && a.stages & b.stages != 0;
+            other.cells.iter().any(same)
+        };
+        !self.is_empty() && !other.is_empty() && !self.cells.iter().any(shared)
+    }
+    /// Whether a place that has all this can run what needs the other, on all targets of the other.
+    pub fn covers(&self, other: &Need) -> bool {
+        other.cells.iter().all(|o| {
+            let of = self.cells.iter().filter(|c| c.target == o.target);
+            let covered = of
+                .filter(|c| c.atoms.covers(o.atoms))
+                .fold(0, |m, c| m | c.stages);
+            o.stages & !covered == 0
+        })
+    }
+    /// Whether some target and stage has what the other needs there.
+    pub fn covers_some(&self, other: &Need) -> bool {
+        self.cells.iter().any(|a| {
+            let fits = |b: &Cell| {
+                a.target == b.target && a.stages & b.stages != 0 && a.atoms.covers(b.atoms)
+            };
+            other.cells.iter().any(fits)
+        })
+    }
+    /// Whether what a declaration says is enough for what its code needs.
+    ///
+    /// With `exact`, the code may not run anywhere else either.
+    pub fn allows(&self, code: &Need, exact: bool) -> Result<(), Lack> {
+        if self.is_empty() || code.is_empty() || code.impossible {
+            return Ok(());
+        }
+        let first = |names: &[u16], bits: u16| Cap(names[bits.trailing_zeros() as usize]);
+        // With as many on both sides, what is missing counts and not what is there instead.
+        let beyond = |own: u16, other: u16| exact && other.count_ones() > own.count_ones();
+        let (own, other) = (self.targets(), code.targets());
+        if beyond(own, other) {
+            return Err(Lack::Beyond(first(&TARGETS, other & !own)));
+        }
+        for t in Bits(own) {
+            if other >> t & 1 == 0 {
+                return Err(Lack::Target(Cap(TARGETS[t as usize])));
+            }
+            let (own, other) = (self.stages(t), code.stages(t));
+            if beyond(own, other) {
+                return Err(Lack::Beyond(first(&STAGES, other & !own)));
+            }
+            if own & !other != 0 {
+                return Err(Lack::Stage(first(&STAGES, own & !other)));
+            }
+            let missing = self.part(t, u16::MAX).missing(code);
+            if !missing.is_empty() {
+                return Err(Lack::Features(missing));
+            }
+        }
+        Ok(())
+    }
+    /// The features that the other one needs and this one lacks, for the first target and stage where there are any.
+    pub fn missing(&self, other: &Need) -> List<Cap> {
+        for a in &self.cells {
+            for b in &other.cells {
+                let shared = a.target == b.target && a.stages & b.stages != 0;
+                if shared && !a.atoms.covers(b.atoms) {
+                    return b.atoms.without(a.atoms).essence();
+                }
+            }
+        }
+        List::new()
+    }
+    /// The case that a target takes, as its position. `None` stands for `default`, which is taken when nothing else fits.
+    ///
+    /// Of several that fit, it is the one that uses most of what the target has.
+    pub fn best_case(&self, cases: &[Option<Cap>]) -> Option<usize> {
+        let mut best = cases.iter().position(|c| c.is_none()).map(|i| (0, i));
+        for (i, case) in cases.iter().enumerate() {
+            let Some(case) = case.map(Cap::need) else {
+                continue;
+            };
+            let score = self.cells.iter().find_map(|a| {
+                let fits = |b: &&Cell| {
+                    a.target == b.target && a.stages & b.stages != 0 && a.atoms.covers(b.atoms)
+                };
+                Some(case.cells.iter().find(fits)?.atoms.len() + 1)
+            });
+            if let Some(s) = score
+                && best.is_none_or(|(b, _)| s > b)
+            {
+                best = Some((s, i));
+            }
+        }
+        best.map(|(_, i)| i)
+    }
+    /// The text of messages: `{vertex/fragment + sm_6_0 || spirv_1_4}`. Without stages it holds for all of them.
+    pub fn show(&self) -> Text {
+        let mut out = Text::from("{");
+        for (i, c) in self.cells.iter().enumerate() {
+            let mut parts: List<&str> = List::new();
+            // Every target that is a text brings the first of these atoms, so it says nothing.
+            let mut atoms = c.atoms.essence();
+            atoms.retain(|a| a.name() != "textualTarget");
+            // A feature of one target says already which one it is.
+            let bound = |a: &Cap| a.rows().iter().all(|r| r.0 == 1 << c.target);
+            if !atoms.iter().any(bound) {
+                parts.push(Cap(TARGETS[c.target as usize]).public_name());
+            }
+            parts.extend(atoms.iter().map(|a| a.public_name()));
+            out.push_str(if i > 0 { " || " } else { "" });
+            if c.stages != u16::MAX {
+                for (k, s) in Bits(c.stages).enumerate() {
+                    out.push_str(if k > 0 { "/" } else { "" });
+                    out.push_str(Cap(STAGES[s as usize]).public_name());
+                }
+                out.push_str(" + ");
+            }
+            out.push_str(&parts.join(" + "));
+        }
+        out.push('}');
+        out
+    }
+}

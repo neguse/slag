@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 pub mod body;
+pub mod caps;
+mod caps_table;
 pub mod module;
 pub mod note;
 pub mod op;
@@ -17,6 +19,7 @@ pub mod verify;
 pub mod verify_target;
 
 pub use body::*;
+pub use caps::{Cap, Lack, Need};
 pub use module::*;
 pub use note::*;
 pub use op::{
