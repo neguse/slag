@@ -257,12 +257,6 @@ fn a_repair_makes_the_source_correct() {
     }
 }
 
-/// Runs a test with as little stack as the smallest threads of the hosts have.
-fn on_a_small_stack(test: fn()) {
-    let thread = std::thread::Builder::new().stack_size(512 << 10);
-    thread.spawn(test).unwrap().join().unwrap();
-}
-
 #[test]
 fn deep_nesting_is_an_error_and_no_crash() {
     on_a_small_stack(deep_nesting);

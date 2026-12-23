@@ -40,8 +40,10 @@ pub struct Language {
     pub span: Span,
 }
 
-/// How deeply calls of macros and parts of conditions may be nested. The stack is the limit, so it has to be small.
-pub(crate) const MAX_DEPTH: u32 = 200;
+/// How deeply calls of macros and parts of conditions may be nested.
+///
+/// The compiler runs on threads with half a megabyte of stack, and even a build without optimizations has to fit.
+pub(crate) const MAX_DEPTH: u32 = 128;
 
 /// Macros that every translation unit has. The host may set them to something else.
 const PREDEFINED: [(&str, &str); 4] = [

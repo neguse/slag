@@ -368,6 +368,13 @@ impl Preprocessor<'_, '_> {
                 expanded.push(self.argument(tokens, outermost)?);
             }
         }
+        if self.gave_up {
+            // An argument is nested too deeply, and that has been reported.
+            // Without this, every level around it would copy what is left of it once more.
+            t.kind = Kind::Invalid;
+            s.head = Some(t);
+            return Ok(());
+        }
         if self.cx.sources.is_full() {
             return Err(Stop::Limit);
         }

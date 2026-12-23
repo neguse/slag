@@ -200,3 +200,9 @@ pub fn body(source: &str) -> String {
     assert_eq!(problems, "", "{source}");
     tree
 }
+
+/// Runs a test with as little stack as the smallest threads of the hosts have.
+pub fn on_a_small_stack(test: fn()) {
+    let thread = std::thread::Builder::new().stack_size(512 << 10);
+    thread.spawn(test).unwrap().join().unwrap();
+}

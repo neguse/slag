@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Session, text};
+use common::{Session, on_a_small_stack, text};
 use slag_base::{Diag, SourceId, Stop};
 use slag_syntax::{Context, Files, Kind, Unit, preprocess};
 use std::collections::BTreeMap;
@@ -209,16 +209,6 @@ fn wrong_conditions_give_one_message() {
     assert_eq!(problems("#if defined(1)\n#endif"), "E15203 1:13 `1`\n");
     assert_eq!(problems("#ifdef\na\n#endif"), "E15102 1:7 ``\n");
     assert_eq!(problems("#if 1.5\n#endif"), "E15201 1:5 `1.5`\n");
-    let deep = format!(
-        "#if {}1{}\n#endif",
-        "(".repeat(100_000),
-        ")".repeat(100_000)
-    );
-    assert_eq!(problems(&deep).lines().count(), 1);
-    assert_eq!(
-        expand(&format!("#if {}1\na\n#endif", "!".repeat(100_000))),
-        "a"
-    );
 }
 
 #[test]
@@ -284,9 +274,17 @@ fn wrong_calls_leave_one_token_that_is_known_to_be_wrong() {
 }
 
 #[test]
-fn deep_calls_end_with_a_message() {
-    let s = format!("#define F(x) x\n{}1{}", "F(".repeat(5000), ")".repeat(5000));
-    assert_eq!(problems(&s).lines().count(), 1);
+fn deep_nesting_ends_with_one_message() {
+    on_a_small_stack(|| {
+        let n = 20_000;
+        let nested = |open: &str| format!("{}1{}", open.repeat(n), ")".repeat(n));
+        let calls = format!("#define F(x) x\nint a = {};", nested("F("));
+        assert_eq!(problems(&calls), "S0100 2:9 `F`\n");
+        let condition = format!("#if {}\n#endif", nested("("));
+        assert_eq!(problems(&condition).lines().count(), 1);
+        let negations = format!("#if {}1\na\n#endif", "!".repeat(n));
+        assert_eq!(expand(&negations), "a");
+    });
 }
 
 #[test]
