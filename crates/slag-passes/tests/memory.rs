@@ -401,6 +401,36 @@ fn main(%0/i: uint) -> uint {
 }
 
 #[test]
+fn a_block_of_which_only_resources_have_a_size_has_no_numbers() {
+    check(
+        Lang::Metal,
+        r#"
+struct Empty { }
+struct Out { before: $Empty, sums: structured<float, rw>, after: $Empty }
+param @out: block<$Out> in handle
+fn main(%0/i: uint) -> void {
+  %1 = load @out : block<$Out>
+  %2 = const_ptr %1 : ptr<uniform, $Out>
+  %3 = field_ptr.1 %2 : ptr<uniform, structured<float, rw>>
+  %4 = load %3 : structured<float, rw>
+  %5 = buf_ptr %4, %0 : ptr<storage, float>
+  store %5, float(1.0)
+  return
+}
+"#,
+        r#"
+        param @out.sums: structured<float, rw, c> in handle bind(buffer 0 0) bind(buffer 1 0)
+        fn main(%0/i: uint) -> void {
+          %1 = load @out.sums : structured<float, rw, c>
+          %2 = buf_ptr %1, %0 : ptr<storage, float>
+          store %2, float(1.0)
+          return
+        }
+        "#,
+    );
+}
+
+#[test]
 fn whole_elements_are_appended_and_consumed_in_the_form_of_the_buffer() {
     check(
         Lang::Spirv,

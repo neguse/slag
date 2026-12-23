@@ -154,6 +154,8 @@ impl Context<'_> {
             let Some(new) = self.stored(m, elem, at, span) else {
                 if self.diags.errors() == before {
                     self.empty.insert(g);
+                    // Without its place, nobody takes it for the numbers of a struct that has only resources.
+                    m.globals[g].bindings = List::new();
                 }
                 continue;
             };
