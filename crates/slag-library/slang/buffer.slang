@@ -49,6 +49,8 @@ struct Ptr<T, let access : Access = Access.ReadWrite, let addrSpace : AddressSpa
 {
 }
 
+typealias ImmutablePtr<T, let addrSpace : AddressSpace = AddressSpace.Device, L : IBufferDataLayout = DefaultDataLayout> = Ptr<T, Access.Immutable, addrSpace, L>;
+
 [__op("ptr_cast")] Ptr<T, A, S, L> __pointerCast<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout, U, let B : Access, let R : AddressSpace, K : IBufferDataLayout>(Ptr<U, B, R, K> value);
 [__op("int_to_ptr")] Ptr<T, A, S, L> __pointerFrom<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(uint64_t value);
 [__op("ptr_to_int")] uint64_t __addressOf<P>(P value);

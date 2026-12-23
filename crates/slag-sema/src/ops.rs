@@ -182,7 +182,7 @@ impl Fx<'_> {
             (x, y) => (x == y).then_some(a),
         }
     }
-    fn is_abstract(&self, t: TermId) -> bool {
+    pub(crate) fn is_abstract(&self, t: TermId) -> bool {
         matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. })
     }
 
@@ -198,6 +198,9 @@ impl Fx<'_> {
         let (a, b) = (self.ty(l), self.ty(r));
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
             return self.logical(op, l, r, span);
+        }
+        if let Some((l, r)) = self.stored_enums(op, l, r)? {
+            return self.binary(op, l, r, span);
         }
         let Some(shape) = self.common_shape(a, b) else {
             return self.operator_call(op.text(), &[l, r], span, 0);
@@ -215,7 +218,8 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let mut elem = match (x.as_scalar(), y.as_scalar()) {
-            _ if x == y => x,
+            // The amount does not change the type of the result.
+            _ if x == y || is_shift(op) => x,
             (Some(p), Some(q)) => TermId::scalar(common(p, q)),
             _ => return self.operator_call(op.text(), &[l, r], span, 0),
         };
@@ -224,12 +228,9 @@ impl Fx<'_> {
             if !fx.int && !fx.bool || !fy.int && !fy.bool {
                 return self.operator_call(op.text(), &[l, r], span, 0);
             }
-            // The amount does not change the type of the result.
-            elem = if fx.bool {
-                TermId::scalar(Scalar::I32)
-            } else {
-                x
-            };
+            if fx.bool {
+                elem = TermId::scalar(Scalar::I32);
+            }
         }
         let known = match op {
             BinaryOp::Eq | BinaryOp::Ne => family.int || family.float || family.bool,
@@ -245,7 +246,7 @@ impl Fx<'_> {
             elem = TermId::scalar(Scalar::I32);
         }
         if matches!(op, BinaryOp::Div | BinaryOp::Rem) && !family.float {
-            self.check_divisor(r)?;
+            self.check_divisor(r, span)?;
         }
         let mut code = instruction(op).unwrap_or(Op::Add);
         if family.bool && is_bitwise(op) {
@@ -256,6 +257,8 @@ impl Fx<'_> {
             };
         }
         let operand = self.w.with_element(shape, elem);
+        self.warn_about_double(l, operand, Site::Argument);
+        self.warn_about_double(r, operand, Site::Argument);
         let (l, r) = (self.elements_as(l, elem), self.elements_as(r, elem));
         let (l, r) = (self.shaped_like(l, operand), self.shaped_like(r, operand));
         let ty = if is_comparison(op) {
@@ -264,6 +267,37 @@ impl Fx<'_> {
             operand
         };
         Ok(self.op(code, &[l, r], ty, span))
+    }
+    /// The operands as numbers, when one is an enum and no operator for enums fits them.
+    ///
+    /// The other operand becomes the type that stores the enum, also when that loses something.
+    fn stored_enums(
+        &mut self,
+        op: BinaryOp,
+        l: NodeId,
+        r: NodeId,
+    ) -> Res<Option<(NodeId, NodeId)>> {
+        let (a, b) = (self.ty(l), self.ty(r));
+        let Some(e) = self.w.is_enum(a).or(self.w.is_enum(b)) else {
+            return Ok(None);
+        };
+        if a == b && (matches!(op, BinaryOp::Eq | BinaryOp::Ne) || is_bitwise(op)) {
+            return Ok(None);
+        }
+        let tag = self.w.tag_type(e)?;
+        let mut out = [l, r];
+        for n in &mut out {
+            let t = self.ty(*n);
+            let to = match self.w.shape(t) {
+                Some(_) => self.w.with_element(t, tag),
+                None => tag,
+            };
+            if self.try_convert(*n, to, Site::Argument)?.is_none() {
+                return Ok(None);
+            }
+            *n = self.convert(*n, to, Site::Argument)?;
+        }
+        Ok(Some((out[0], out[1])))
     }
     /// Looks through a buffer that holds a single value.
     fn content(&mut self, n: NodeId) -> NodeId {
@@ -275,9 +309,10 @@ impl Fx<'_> {
             None => n,
         }
     }
-    fn check_divisor(&mut self, r: NodeId) -> Res<()> {
+    fn check_divisor(&mut self, r: NodeId, span: Span) -> Res<()> {
         if self.fold(r)?.and_then(|v| self.w.terms.as_int(v)) == Some(0) {
-            self.error(30002, self.span(r), "division by zero");
+            let d = Diag::error(30002, self.span(r), "division by zero");
+            self.report(d.token(self.token_of(span)));
         }
         Ok(())
     }
@@ -346,7 +381,13 @@ impl Fx<'_> {
         ) {
             return self.increment(op, n, span);
         }
-        let n = self.content(n);
+        let mut n = self.content(n);
+        if matches!(op, UnaryOp::Neg | UnaryOp::Plus)
+            && let Some(e) = self.w.is_enum(self.ty(n))
+        {
+            let tag = self.w.tag_type(e)?;
+            n = self.convert(n, tag, Site::Argument)?;
+        }
         let ty = self.ty(n);
         let elem = self.w.element(ty);
         let known = self.w.shape(ty).is_some() || self.is_abstract(ty);
@@ -466,9 +507,10 @@ impl Fx<'_> {
         let node = self.t.nodes[n];
         let mut d = Diag::error(
             code,
-            span,
+            node.span,
             text!("the left side of '{what}' cannot be changed"),
-        );
+        )
+        .token(self.token_of(span));
         if code == 30047 {
             d = Diag::error(code, node.span, text!("'{what}' needs a variable"));
         }
@@ -512,6 +554,7 @@ impl Fx<'_> {
                 | NodeKind::Swizzle { base, .. }
                 | NodeKind::Picks { base, .. }
                 | NodeKind::Super(base)
+                | NodeKind::Part { base, .. }
                 | NodeKind::Retype(base)
                 | NodeKind::Deref(base) => base,
                 _ => return n,
@@ -538,7 +581,7 @@ impl Fx<'_> {
                 return Ok(self.error_node(span));
             }
             if node.place != Place::Var {
-                self.not_a_place(l, node.span, 30011, "=");
+                self.not_a_place(l, span, 30011, "=");
                 return Ok(self.error_node(span));
             }
             return Ok(self.placed(
@@ -566,7 +609,7 @@ impl Fx<'_> {
             }
         }
         if node.place != Place::Var {
-            self.not_a_place(l, node.span, 30011, &text);
+            self.not_a_place(l, span, 30011, &text);
             return Ok(self.error_node(span));
         }
         let current = self.node(NodeKind::Current, node.ty, node.span);

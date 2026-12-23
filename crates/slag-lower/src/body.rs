@@ -95,6 +95,10 @@ struct Lower<'a> {
     /// The type that a constructor makes.
     makes: Option<TermId>,
     result: TermId,
+    /// `return` gives the address of a place, not its value.
+    returns_place: bool,
+    /// The place that is being found is only read.
+    reads: bool,
     /// The regions that are open, each with a number of its own.
     regions: List<u32>,
     region_count: u32,
@@ -139,6 +143,7 @@ fn lower_checked(
     let sig = w.sig(s)?;
     let sig = w.sig_table[sig].clone();
     let ctor = w.kind(s) == Kind::Ctor;
+    let returns_place = w.kind(s) == Kind::RefGet;
 
     let mut list: List<GenericParam> = List::new();
     if let Some(pass) = sig.this {
@@ -187,6 +192,8 @@ fn lower_checked(
         defers: List::new(),
         makes: ctor.then_some(sig.this_type),
         result: if ctor { sig.this_type } else { sig.result },
+        returns_place,
+        reads: false,
         regions: List::from([0]),
         region_count: 1,
         declared_in,
@@ -244,9 +251,14 @@ fn lower_checked(
             );
         }
     }
+    let result = match ctor {
+        true => sig.this_type,
+        false if returns_place => l.address_type(sig.result),
+        false => sig.result,
+    };
     Ok(Some(GenericFunc {
         params: list,
-        result: if ctor { sig.this_type } else { sig.result },
+        result,
         body: l.b.finish(),
         span,
     }))
@@ -337,6 +349,7 @@ impl Lower<'_> {
                 | NodeKind::Swizzle { base, .. }
                 | NodeKind::Picks { base, .. }
                 | NodeKind::Super(base)
+                | NodeKind::Part { base, .. }
                 | NodeKind::Retype(base) => base,
                 NodeKind::Access { args, .. } => match self.t.args(args).first() {
                     // Writing to a property may change the value that has it.
@@ -363,19 +376,24 @@ impl Lower<'_> {
         self.w.meter.work(1);
         let loc = core::mem::replace(&mut self.b.loc, node.span.start);
         let v = match node.kind {
+            // `none` and `nullptr` say everything with their type.
+            NodeKind::Const(t @ (TermId::NONE | TermId::NULL)) => self.zero(t),
             NodeKind::Const(t) => Val::constant(t),
             NodeKind::Local(_)
             | NodeKind::This
             | NodeKind::Global(_)
             | NodeKind::Field { .. }
             | NodeKind::Super(_)
+            | NodeKind::Part { .. }
             | NodeKind::Index { .. }
             | NodeKind::Swizzle { .. }
             | NodeKind::Picks { .. }
             | NodeKind::Deref(_)
             | NodeKind::Access { .. } => {
-                let p = self.place(n)?;
-                self.load(&p)?
+                let before = core::mem::replace(&mut self.reads, true);
+                let p = self.place(n);
+                self.reads = before;
+                self.load(&p?)?
             }
             NodeKind::Retype(a) => {
                 let v = self.value(a)?;
@@ -451,6 +469,11 @@ impl Lower<'_> {
                 let has = self.b.val(Op::Field, 1, &[v], TermId::BOOL);
                 self.declare(l, Some(x));
                 has
+            }
+            NodeKind::Bind(l, a, b) => {
+                let v = self.value(a)?;
+                self.declare(l, Some(v));
+                self.value(b)?
             }
             NodeKind::Func(_) => self.unsupported(node.span, "a function as a value"),
             NodeKind::Error
@@ -696,6 +719,11 @@ impl Lower<'_> {
                 p.parts.push((Part::Field(0), ty));
                 p
             }
+            NodeKind::Part { base, index } => {
+                let mut p = self.place(base)?;
+                p.parts.push((Part::Field(index), ty));
+                p
+            }
             NodeKind::Index { base, index } => {
                 if self.w.pointee(self.ty(base)).is_some() {
                     let a = self.value(base)?;
@@ -743,8 +771,12 @@ impl Lower<'_> {
             }
             NodeKind::Access { member, args } => {
                 let callee = callee_of(self.w, member);
-                let by_ref = self.address_accessor(callee);
-                let args = self.access_args(callee, args, by_ref.is_some())?;
+                // A program can say with `get` how a value is read, although there is also a place for it.
+                let get = self.w.accessor(callee, Kind::Get);
+                let by_ref = self
+                    .address_accessor(callee)
+                    .filter(|&a| !self.reads || get.is_none_or(|g| g == a));
+                let args = self.access_args(callee, args, by_ref)?;
                 match by_ref {
                     Some(a) => {
                         let func = self.accessor_term(member, a)?;
@@ -785,20 +817,35 @@ impl Lower<'_> {
         })
     }
     /// The arguments of a property or subscript. `this` stays an address when an accessor changes it.
-    fn access_args(&mut self, callee: Sym, args: Range<RefId>, by_ref: bool) -> Res<List<Val>> {
+    fn access_args(
+        &mut self,
+        callee: Sym,
+        args: Range<RefId>,
+        by_ref: Option<Sym>,
+    ) -> Res<List<Val>> {
         let nodes = List::from(self.t.args(args));
-        let writes = |w: &mut World, k: Kind| -> Res<bool> {
-            Ok(match w.accessor(callee, k) {
-                Some(a) => {
+        let writes = |w: &mut World, a: Option<Sym>| -> Res<bool> {
+            Ok(match a {
+                // An instruction takes the handle of a buffer, which is a value.
+                Some(a) if !w.ops.contains_key(&a) => {
                     let sig = w.sig(a)?;
                     w.sig_table[sig].this.is_some_and(|p| p != Pass::In)
                 }
-                None => false,
+                _ => false,
             })
         };
         let has_this = !self.w.has(callee, slag_sema::flag::STATIC) && !nodes.is_empty();
-        let needs_address =
-            has_this && !by_ref && (writes(self.w, Kind::Set)? || writes(self.w, Kind::Get)?);
+        let needs_address = has_this
+            && match by_ref {
+                Some(a) => writes(self.w, Some(a))?,
+                None => {
+                    let (set, get) = (
+                        self.w.accessor(callee, Kind::Set),
+                        self.w.accessor(callee, Kind::Get),
+                    );
+                    writes(self.w, set)? || writes(self.w, get)?
+                }
+            };
         let mut out = List::new();
         for (i, &n) in nodes.iter().enumerate() {
             if i == 0 && needs_address {
@@ -1078,15 +1125,19 @@ impl Lower<'_> {
         let Some((sym, args)) = self.w.head(ty) else {
             return Ok(());
         };
-        for f in self.w.fields_of(sym) {
-            if self.w.decl(f).init.is_none() {
+        let base = self.w.struct_base(sym)?;
+        for part in base.into_iter().chain(self.w.fields_of(sym)) {
+            let Some(f) = self.w.start_function(part)? else {
                 continue;
-            }
-            let t = self.w.type_of(f)?;
+            };
+            let t = self.w.type_of(part)?;
             let t = self.w.fill(t, args)?;
-            let func = self.w.terms.add(Term::Ref { sym: f, args });
-            let v = self.default_arg(func, 0, t)?;
-            let i = self.w.field_position(f)?;
+            let f = self.w.terms.add(Term::Ref { sym: f, args });
+            let v = self.b.val(Op::Call, f.0, &[], t);
+            let i = match Some(part) == base {
+                true => 0,
+                false => self.w.field_position(part)?,
+            };
             let at = self.address_type(t);
             let p = self.b.val(Op::FieldPtr, i, &[a], at);
             self.b.emit(Op::Store, 0, &[p, v], &[]);
@@ -1287,6 +1338,15 @@ impl Lower<'_> {
                     self.run_defers(t.defers)?;
                     self.b.jump(Op::Continue, t.inst, &[]);
                 }
+            }
+            Step::Return(Some(n)) if self.returns_place => {
+                let p = self.place(n)?;
+                let span = self.t.nodes[n].span;
+                let v = match self.address(&p) {
+                    Some(a) => a,
+                    None => self.unsupported(span, "a 'ref' accessor for this value"),
+                };
+                self.leave_function(Some(v))?;
             }
             Step::Return(value) => {
                 let v = match value {

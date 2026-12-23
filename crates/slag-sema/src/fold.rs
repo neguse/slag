@@ -7,7 +7,7 @@ use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::List;
-use slag_ir::{Calc, Op, TermId};
+use slag_ir::{Calc, Op, Term, TermId};
 
 /// The calculation that an instruction stands for, and whether its operands change places.
 fn calculation(op: Op) -> Option<(Calc, bool)> {
@@ -63,8 +63,17 @@ impl Fx<'_> {
                     None => self.w.terms.calc(Calc::Cast, ty, &[v]),
                 })
             }
-            NodeKind::Op { op, args, .. } => {
-                let Some((op, swap)) = calculation(op) else {
+            NodeKind::Op { args, .. } | NodeKind::Call { args, .. } => {
+                // A function of the library may stand for an instruction, such as the operators for enums.
+                let op = match node.kind {
+                    NodeKind::Op { op, .. } => Some(op),
+                    NodeKind::Call { func, .. } => match self.w.terms.get(func) {
+                        Term::Ref { sym, .. } => self.w.ops.get(&sym).map(|&(op, _)| op),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let Some((op, swap)) = op.and_then(calculation) else {
                     return Ok(None);
                 };
                 let mut values = List::new();

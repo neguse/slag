@@ -4,7 +4,7 @@ use crate::check::Fx;
 use crate::world::*;
 use slag_base::{List, Map, Name, Span, Stop, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
-use slag_syntax::{BinaryOp, Decl, DeclKind, Expr, ExprId, ModKind, WhereKind, Word};
+use slag_syntax::{Ast, BinaryOp, Decl, DeclKind, Expr, ExprId, ModKind, WhereKind, Word};
 
 /// How deep questions may be nested. Every level takes a few kilobytes of the stack, and the stacks of threads on phones are small.
 const MAX_DEPTH: u32 = 96;
@@ -31,16 +31,33 @@ impl World {
         self.meter.work(4);
         table(self).insert(key, Fact::Busy);
         self.depth += 1;
-        let r = make(self);
+        let r = self.settle(make);
         self.depth -= 1;
         table(self).insert(key, r.map_or(Fact::Open, Fact::Done));
         self.meter.cut()?;
         r
     }
+    /// Runs a calculation whose answer the caller stores, and stores what it reports in the same way.
+    ///
+    /// A calculation that has to start again forgets its messages, because it will make them again.
+    /// Those of the answers that it has stored on its way stay, because nobody will ask for these a second time.
+    pub fn settle<T>(&mut self, make: impl FnOnce(&mut World) -> Res<T>) -> Res<T> {
+        let outer = core::mem::take(&mut self.diags);
+        let r = make(self);
+        let mut found = core::mem::replace(&mut self.diags, outer);
+        if r.is_ok() {
+            self.settled.append(&mut found);
+        }
+        r
+    }
+    /// All messages of finished calculations since the last call.
+    pub fn take_settled(&mut self) -> slag_base::Diags {
+        core::mem::take(&mut self.settled)
+    }
     /// Runs a calculation. What is nested too deeply in it is answered first, and then it starts again.
-    pub fn run<T>(&mut self, f: impl Fn(&mut World) -> Res<T>) -> Res<T> {
+    pub fn run<T>(&mut self, mut f: impl FnMut(&mut World) -> Res<T>) -> Res<T> {
         loop {
-            let r = f(self);
+            let r = self.settle(&mut f);
             if !matches!(r, Err(Stop::Deep)) {
                 return r;
             }
@@ -81,7 +98,7 @@ impl World {
 
     /// The parameters that a declaration sees, its own included.
     pub fn generics(&mut self, s: Sym) -> Res<GenericsId> {
-        if let Some(&g) = self.generics.get(&s) {
+        if let Some(&Some(g)) = self.generics.get(&s) {
             return Ok(g);
         }
         let data = self.syms[s];
@@ -91,13 +108,22 @@ impl World {
         let outer = self.inner_generics(data.parent)?;
         let ast = self.ast_of(s);
         let decl = ast.decls[data.decl];
-        let plain = data.kind == Kind::Base
+        // The conditions after an associated type are those of the interface.
+        let plain = matches!(data.kind, Kind::Base | Kind::Constraint | Kind::Assoc)
             || data.flags & flag::MADE != 0
             || decl.generics.is_empty() && decl.wheres.is_empty();
         if plain {
-            self.generics.insert(s, outer);
+            self.generics.insert(s, Some(outer));
             return Ok(outer);
         }
+        let r = self.settle(|w| w.read_generics(s, outer, &ast));
+        if r.is_err() {
+            self.generics.insert(s, None);
+        }
+        r
+    }
+    fn read_generics(&mut self, s: Sym, outer: GenericsId, ast: &Ast) -> Res<GenericsId> {
+        let decl = ast.decls[self.syms[s].decl];
         let mut g = self.generics_table[outer].clone();
         let start = g.params.len() as u32;
         g.outer = start;
@@ -137,7 +163,7 @@ impl World {
         for (i, &p) in ast.members(decl.generics).iter().enumerate() {
             let subject = self.terms.param(start + i as u32);
             for &b in ast.args(ast.decls[p].bases) {
-                for b in conjuncts(&ast, b) {
+                for b in conjuncts(ast, b) {
                     let kind = ParamKind::Conforms { optional: false };
                     let at = proof(&mut g, kind, subject, ast.expr_spans[b]);
                     todo.push((at, b, None));
@@ -160,14 +186,26 @@ impl World {
                 }
             };
             for &r in ast.args(w.right) {
-                for r in conjuncts(&ast, r) {
+                for r in conjuncts(ast, r) {
                     let at = proof(&mut g, kind, TermId::ERROR, w.span);
                     todo.push((at, r, Some(w.left)));
                 }
             }
         }
+        // `T.Element == U` can only be read once it is known what `T` conforms to, which may be written after it.
+        todo.sort_by_key(|&(_, _, left)| {
+            let (mut depth, mut at) = (0, left);
+            while let Some(e) = at {
+                at = match ast.exprs[e] {
+                    Expr::Member { base, .. } => Some(base),
+                    _ => None,
+                };
+                depth += at.is_some() as u32;
+            }
+            depth
+        });
         let id = self.generics_table.push(g);
-        self.generics.insert(s, id);
+        self.generics.insert(s, Some(id));
         self.filling.push(s);
         let r = self.fill_generics(s, id, start, &todo);
         self.filling.pop();
@@ -346,7 +384,7 @@ impl World {
                         None => {
                             let name = text!("{}", self.name(data.name));
                             self.error(
-                                30619,
+                                30620,
                                 data.span,
                                 text!("'{name}' needs a type or an initial value"),
                             );
@@ -608,30 +646,34 @@ impl World {
     }
     /// The namespaces that `using` opens in a scope.
     pub fn opened_by(&mut self, s: Sym) -> Res<List<Sym>> {
-        if let Some(l) = self.opened.get(&s) {
+        if let Some(Some(l)) = self.opened.get(&s) {
             return Ok(l.clone());
         }
         let Some(usings) = self.usings.get(&s).cloned() else {
             return Ok(List::new());
         };
         // A name in one `using` may come from the one before it.
-        self.opened.insert(s, List::new());
-        for (unit, d) in usings {
+        self.opened.insert(s, Some(List::new()));
+        let r = self.settle(|w| w.open(s, &usings));
+        if let Err(stop) = r {
+            self.opened.insert(s, None);
+            return Err(stop);
+        }
+        Ok(self.opened.get(&s).cloned().flatten().unwrap_or_default())
+    }
+    fn open(&mut self, s: Sym, usings: &[(UnitId, slag_syntax::DeclId)]) -> Res<()> {
+        for &(unit, d) in usings {
             let mut fx = Fx::for_scope(self, unit, s);
             fx.quiet = false;
             let Some(e) = fx.ast.decls[d].ty else {
                 continue;
             };
-            let n = match fx.expr(e) {
-                Ok(n) => n,
-                Err(stop) => {
-                    self.opened.insert(s, List::new());
-                    return Err(stop);
-                }
-            };
+            let n = fx.expr(e)?;
             match fx.t.nodes[n].kind {
                 crate::tree::NodeKind::Scope(ns) => {
-                    self.opened.get_or_insert_with(s, List::new).push(ns);
+                    if let Some(Some(l)) = self.opened.get_mut(&s) {
+                        l.push(ns);
+                    }
                 }
                 crate::tree::NodeKind::Error => {}
                 _ => {
@@ -645,7 +687,7 @@ impl World {
                 }
             }
         }
-        Ok(self.opened.get(&s).cloned().unwrap_or_default())
+        Ok(())
     }
 
     // Signatures.
@@ -807,10 +849,12 @@ impl World {
                     });
                     match before {
                         Some(c) => match self.value_of(c)?.and_then(|v| self.terms.as_int(v)) {
+                            Some(0) if self.is_flags(data.parent) => 1,
+                            Some(n) if self.is_flags(data.parent) => (n as u64) << 1,
                             Some(n) => n.wrapping_add(1) as u64,
                             None => return Ok(None),
                         },
-                        None => 0,
+                        None => self.is_flags(data.parent) as u64,
                     }
                 };
                 let bits = tag.as_scalar().map_or(bits, |t| t.wrap(bits));
@@ -825,6 +869,12 @@ impl World {
             }
             _ => Ok(None),
         }
+    }
+    /// Whether each case of an enum is a bit of its own unless it says otherwise.
+    fn is_flags(&self, s: Sym) -> bool {
+        self.ast_of(s)
+            .attr(self.syms[s].decl, self.attrs.flags)
+            .is_some()
     }
     /// Whether a variable outside of functions always has its initial value.
     pub fn is_constant(&self, s: Sym) -> bool {

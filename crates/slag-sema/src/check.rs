@@ -2,12 +2,14 @@
 //!
 //! The same code reads types, because a type is an expression whose result is a type.
 
+use crate::access::Access;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Range, Shared, Span, Text, text};
 use slag_ir::{Calc, ListId, Op, Pass, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{
-    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Special, Via,
+    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Radix, Special,
+    Via,
 };
 
 /// What a name declared inside a body means.
@@ -150,9 +152,23 @@ impl<'w> Fx<'w> {
 
     // Messages.
 
-    pub(crate) fn report(&mut self, d: Diag) {
-        if !self.quiet {
-            self.w.diags.push(d);
+    pub(crate) fn report(&mut self, mut d: Diag) {
+        if self.quiet {
+            return;
+        }
+        if d.token.is_none() {
+            let token = self.token_of(d.span());
+            d.token = (token != d.span()).then_some(token);
+        }
+        self.w.diags.push(d);
+    }
+    /// The token that stands for an expression, a statement or something else at a place.
+    pub(crate) fn token_of(&self, span: Span) -> Span {
+        let spans = &self.ast.expr_spans;
+        // Of several with the same extent, the last one is outside of the others.
+        match spans.ids().rev().find(|&e| spans[e] == span) {
+            Some(e) => self.ast.expr_tokens[e],
+            None => self.w.sources.first_word(span),
         }
     }
     pub(crate) fn error(&mut self, code: u32, span: Span, message: impl Into<Text>) {
@@ -268,7 +284,12 @@ impl<'w> Fx<'w> {
             .iter()
             .position(|c| !matches!(self.w.kind(c.sym), Kind::Func))
         {
-            if at == 0 {
+            if self.w.kind(out[at].sym) == Kind::Namespace {
+                // Several namespaces with one name are used like one.
+                let near = out[at].distance;
+                let w = &*self.w;
+                out.retain(|c| w.kind(c.sym) == Kind::Namespace && c.distance == near);
+            } else if at == 0 {
                 out.truncate(1);
             } else {
                 let k = self.w.kind(out[at].sym);
@@ -287,8 +308,10 @@ impl<'w> Fx<'w> {
         outer: ListId,
         out: &mut List<Cand>,
     ) -> Res<()> {
+        // `typedef Foo Foo;` gives something further out a name here.
+        let itself = Some(self.scope).filter(|&s| self.w.kind(s) == Kind::Alias);
         let mut add = |sym: Sym| {
-            if !out.iter().any(|c| c.sym == sym) {
+            if !out.iter().any(|c| c.sym == sym) && Some(sym) != itself {
                 out.push(Cand {
                     sym,
                     outer,
@@ -496,8 +519,82 @@ impl<'w> Fx<'w> {
         best.map(|(_, n)| n)
     }
 
+    /// Leaves out what may not be used here, and says so when nothing is left.
+    pub(crate) fn visible(&mut self, cands: List<Cand>, span: Span) -> Res<List<Cand>> {
+        let mut out = List::new();
+        for &c in cands.iter() {
+            if self.w.is_visible(c.sym, self.scope, self.unit)? {
+                out.push(c);
+            }
+        }
+        if let (true, Some(c)) = (out.is_empty(), cands.first()) {
+            let name = text!("{}", self.w.sym_name(c.sym));
+            let word = match self.w.access_of(c.sym) {
+                Access::Private => "private",
+                _ => "internal to its module",
+            };
+            let at = self.w.syms[c.sym].span;
+            let used = self.token_of(span);
+            self.report(
+                Diag::error(
+                    30600,
+                    used,
+                    text!("'{name}' cannot be used here, because it is {word}"),
+                )
+                .note(at, text!("'{name}' is declared here")),
+            );
+        }
+        Ok(out)
+    }
+    /// Warns about a declaration that its author does not want to be used any more.
+    pub(crate) fn check_use(&mut self, s: Sym, span: Span) {
+        if self.quiet || self.w.units[self.unit].options.library {
+            return;
+        }
+        let d = self.w.syms[s];
+        let is_library = self.w.has(s, flag::LIBRARY);
+        let ast = &self.w.units[d.unit].ast;
+        let text = |e: Option<&ExprId>| match e.map(|&e| ast.exprs[e]) {
+            Some(Expr::Str(n)) => text!("{}", self.w.name(n)),
+            _ => Text::new(),
+        };
+        let name = match d.kind {
+            Kind::Ctor => Text::from("this constructor"),
+            _ => text!("'{}'", self.w.sym_name(s)),
+        };
+        let removed = ast.attr(d.decl, self.w.attrs.removed).and_then(|m| {
+            let args = ast.args(m.args);
+            match args.first().map(|&e| ast.exprs[e]) {
+                Some(Expr::Int(n, ..)) if self.ast.version as u64 >= n => {
+                    Some((n, text(args.get(1))))
+                }
+                _ => None,
+            }
+        });
+        let found = match (removed, ast.attr(d.decl, self.w.attrs.deprecated)) {
+            (Some((n, why)), _) => Diag::error(
+                31207,
+                span,
+                text!("{name} does not exist any more since language version {n}: {why}"),
+            ),
+            (None, Some(m)) => Diag::warning(
+                31200,
+                span,
+                text!("{name} is deprecated: {}", text(ast.args(m.args).first())),
+            ),
+            (None, None) => return,
+        };
+        self.report(match is_library {
+            true => found,
+            false => found.note(d.span, text!("{name} is declared here")),
+        });
+    }
     /// Turns what a name can mean into an expression.
     pub(crate) fn entity(&mut self, cands: List<Cand>, span: Span) -> Res<NodeId> {
+        if cands.is_empty() {
+            return Ok(self.error_node(span));
+        }
+        let cands = self.visible(cands, span)?;
         let Some(&c) = cands.first() else {
             return Ok(self.error_node(span));
         };
@@ -511,13 +608,19 @@ impl<'w> Fx<'w> {
             let set = self.t.sets.push(range);
             return Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span));
         }
+        self.check_use(c.sym, span);
         if kind.is_type() {
             let t = self.type_ref(c, c.outer)?;
             return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
         }
         match kind {
-            Kind::Module | Kind::Namespace => {
+            Kind::Module | Kind::Namespace if cands.len() == 1 => {
                 Ok(self.node(NodeKind::Scope(c.sym), TermId::VOID, span))
+            }
+            Kind::Module | Kind::Namespace => {
+                let range = self.t.cands.extend(cands);
+                let set = self.t.sets.push(range);
+                Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span))
             }
             Kind::Case => {
                 let ty = self.w.type_of(c.sym)?;
@@ -786,16 +889,10 @@ impl<'w> Fx<'w> {
             self.w.wrong_arg_count(c.sym, span, given.len())?;
             return Ok(TermId::ERROR);
         }
-        let mut infer = crate::infer::Infer::new(self.w, g);
-        for (i, &t) in List::from(self.w.terms.list(c.outer)).iter().enumerate() {
-            infer.give(i, t);
-        }
-        if !self.give_args(&mut infer, g, given)? {
-            return Ok(TermId::ERROR);
-        }
-        match infer.solve(self.w, self.cx)? {
-            Ok(s) => self.type_ref(c, s.args),
-            Err(e) => {
+        match self.args_from(c, given)? {
+            None => Ok(TermId::ERROR),
+            Some(Ok(args)) => self.type_ref(c, args),
+            Some(Err(e)) => {
                 let missing = matches!(e, crate::infer::Unsolved::Missing(_));
                 let name = text!("{}", self.w.sym_name(c.sym));
                 let d = if missing && given.is_empty() {
@@ -817,6 +914,23 @@ impl<'w> Fx<'w> {
                 Ok(TermId::ERROR)
             }
         }
+    }
+    /// All arguments of a declaration for which some were written, or why they do not fit.
+    /// `None` when one of them is wrong by itself, which has been reported.
+    pub(crate) fn args_from(
+        &mut self,
+        c: Cand,
+        given: &[NodeId],
+    ) -> Res<Option<Result<ListId, crate::infer::Unsolved>>> {
+        let g = self.w.generics(c.sym)?;
+        let mut infer = crate::infer::Infer::new(self.w, g);
+        for (i, &t) in List::from(self.w.terms.list(c.outer)).iter().enumerate() {
+            infer.give(i, t);
+        }
+        if !self.give_args(&mut infer, g, given)? {
+            return Ok(None);
+        }
+        Ok(Some(infer.solve(self.w, self.cx)?.map(|s| s.args)))
     }
     /// Hands written generic arguments to the inference. Returns false when one of them is wrong, which has been reported.
     pub(crate) fn give_args(
@@ -982,7 +1096,11 @@ impl<'w> Fx<'w> {
                 );
                 Ok(self.error_node(node.span))
             }
-            _ => Ok(n),
+            _ => {
+                // What is known about the type is more than its name says when something declares it equal to another one.
+                let t = self.w.canon(self.cx, node.ty)?;
+                Ok(self.place_as(n, t))
+            }
         }
     }
 
@@ -1008,8 +1126,8 @@ impl<'w> Fx<'w> {
                 }
                 self.entity(out, span)
             }
-            Expr::Int(n, suffix, ..) => {
-                let s = self.int_type(n, suffix, span);
+            Expr::Int(n, suffix, radix) => {
+                let s = int_type(n, suffix, radix);
                 let ty = TermId::scalar(s);
                 let v = self.w.terms.value(ty, n);
                 let n = self.constant_node(v, ty, span);
@@ -1104,7 +1222,11 @@ impl<'w> Fx<'w> {
             Expr::Lambda { .. } => Ok(self.unsupported(span, "a lambda expression")),
             Expr::Special { what, args } => self.special(what, args, span),
             Expr::Is { value, ty } => {
-                let v = self.value(value)?;
+                let v = self.expr(value)?;
+                if let NodeKind::Type(t) = self.t.nodes[v].kind {
+                    return self.type_is(t, ty, span);
+                }
+                let v = self.need_value(v)?;
                 let t = self.value_type(ty)?;
                 let from = self.ty(v);
                 if self.w.terms.has_error(t) || self.w.terms.has_error(from) {
@@ -1125,7 +1247,17 @@ impl<'w> Fx<'w> {
             Expr::As { .. } => Ok(self.unsupported(span, "'as'")),
             Expr::Try(_) => Ok(self.unsupported(span, "'try'")),
             Expr::NoDiff(e) => self.expr(e),
-            Expr::Expand(_) => Ok(self.unsupported(span, "'expand' of values")),
+            Expr::Expand(e) => {
+                let n = self.expr(e)?;
+                match self.t.nodes[n].kind {
+                    NodeKind::Type(t) => {
+                        let t = self.w.terms.add(Term::Expand(t));
+                        Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
+                    }
+                    NodeKind::Error => Ok(self.error_node(span)),
+                    _ => Ok(self.unsupported(span, "'expand' of values")),
+                }
+            }
             Expr::Each(e) => {
                 let n = self.expr(e)?;
                 match self.t.nodes[n].kind {
@@ -1198,23 +1330,41 @@ impl<'w> Fx<'w> {
             Expr::InferredType => Ok(self.error_node(span)),
         }
     }
-    fn int_type(&mut self, n: u64, suffix: IntSuffix, span: Span) -> Scalar {
-        let small = n <= i32::MAX as u64;
-        let unsigned_small = n <= u32::MAX as u64;
-        match suffix {
-            IntSuffix::None | IntSuffix::L if small => Scalar::I32,
-            IntSuffix::U | IntSuffix::UL if unsigned_small => Scalar::U32,
-            IntSuffix::None | IntSuffix::L | IntSuffix::LL | IntSuffix::Z => {
-                // Only a literal in another base than ten can become unsigned by its size.
-                let decimal = !self.w.sources.text(span).starts_with('0');
-                match suffix {
-                    IntSuffix::None | IntSuffix::L if !decimal && unsigned_small => Scalar::U32,
-                    _ if n > i64::MAX as u64 && !decimal => Scalar::U64,
-                    _ => Scalar::I64,
-                }
-            }
-            _ => Scalar::U64,
+    /// `T is U`, which is known when the type arguments are.
+    fn type_is(&mut self, t: TermId, wanted: ExprId, span: Span) -> Res<NodeId> {
+        let wanted = self.type_expr(wanted)?;
+        if t.is_error() || wanted.is_error() {
+            return Ok(self.error_node(span));
         }
+        let interface = self
+            .w
+            .head(wanted)
+            .is_some_and(|(s, _)| self.w.kind(s) == Kind::Interface);
+        let answer = if interface {
+            match self.w.find_proof(self.cx, t, wanted)? {
+                Some(proof) if self.is_optional(proof) => {
+                    self.w.terms.calc(Calc::Holds, TermId::BOOL, &[proof])
+                }
+                Some(_) => self.w.terms.bool(true),
+                None if self.w.terms.has_params(t) => {
+                    return Ok(self.unsupported(span, "'is' with a type that is not known here"));
+                }
+                None => self.w.terms.bool(false),
+            }
+        } else {
+            let (a, b) = (self.w.without_proofs(t), self.w.without_proofs(wanted));
+            self.w.terms.calc(Calc::Same, TermId::BOOL, &[a, b])
+        };
+        Ok(self.constant_node(answer, TermId::BOOL, span))
+    }
+    /// Whether a proof comes from a constraint that need not hold.
+    fn is_optional(&self, proof: TermId) -> bool {
+        let params = &self.w.generics_table[self.cx].params;
+        self.w.terms.any_param(proof, &mut |i| {
+            params
+                .get(i as usize)
+                .is_some_and(|p| p.kind == ParamKind::Conforms { optional: true })
+        })
     }
     fn generic(
         &mut self,
@@ -1223,11 +1373,21 @@ impl<'w> Fx<'w> {
         span: Span,
     ) -> Res<NodeId> {
         let b = self.expr(base)?;
+        let node = self.t.nodes[b];
+        if let Expr::Member { .. } = self.ast.exprs[base]
+            && !matches!(
+                node.kind,
+                NodeKind::Error | NodeKind::Overload(_) | NodeKind::Type(_) | NodeKind::Scope(_)
+            )
+        {
+            // `<` compares this value, which only shows now that its type is known.
+            self.w.comparisons.push(self.ast.expr_spans[base]);
+            return Ok(self.error_node(span));
+        }
         let mut given = List::new();
         for a in List::from(self.ast.args(args)) {
             given.push(self.expr(a)?);
         }
-        let node = self.t.nodes[b];
         match node.kind {
             NodeKind::Error => Ok(b),
             NodeKind::Overload(set) => {
@@ -1283,15 +1443,20 @@ impl<'w> Fx<'w> {
         let node = self.t.nodes[base];
         match node.kind {
             NodeKind::Error => return Ok(self.error_node(span)),
-            NodeKind::Scope(s) => {
+            NodeKind::Scope(_) | NodeKind::Overload(_) if self.scopes_of(base).is_some() => {
+                let scopes = self.scopes_of(base).unwrap_or_default();
                 let mut out = List::new();
-                self.named(s, name, ListId::EMPTY, &mut out)?;
+                for &s in &scopes {
+                    self.named(s, name, ListId::EMPTY, &mut out)?;
+                }
+                let s = scopes[0];
                 if out.is_empty() {
                     let (n, s) = (
                         text!("{}", self.w.name(name)),
                         text!("{}", self.w.sym_name(s)),
                     );
-                    self.error(30027, span, text!("'{n}' is not declared in '{s}'"));
+                    let at = self.token_of(span);
+                    self.error(30027, at, text!("'{n}' is not declared in '{s}'"));
                     return Ok(self.error_node(span));
                 }
                 return self.entity(out, span);
@@ -1325,9 +1490,15 @@ impl<'w> Fx<'w> {
             );
             return Ok(self.error_node(span));
         }
-        let base = self.auto_deref(base);
+        let mut base = self.auto_deref(base);
+        if let Term::Norm { ty, .. } = self.w.terms.get(self.ty(base)) {
+            base = self.place_as(base, ty);
+        }
         let ty = self.ty(base);
         if let Some(n) = self.swizzle(base, name, span)? {
+            return Ok(n);
+        }
+        if let Some(n) = self.tuple_parts(base, name, span)? {
             return Ok(n);
         }
         let found = self.members(ty, Some(base), name)?;
@@ -1337,10 +1508,84 @@ impl<'w> Fx<'w> {
         }
         self.entity(found, span)
     }
+    /// The namespaces or the module that an expression names.
+    fn scopes_of(&self, n: NodeId) -> Option<List<Sym>> {
+        match self.t.nodes[n].kind {
+            NodeKind::Scope(s) => Some(List::from([s])),
+            NodeKind::Overload(set) => {
+                let cands = self.t.cands(set);
+                (self.w.kind(cands[0].sym) == Kind::Namespace)
+                    .then(|| cands.iter().map(|c| c.sym).collect())
+            }
+            _ => None,
+        }
+    }
+    /// `tuple._1` is an element, and `tuple._2_0` a new tuple of some of them.
+    fn tuple_parts(&mut self, base: NodeId, name: Name, span: Span) -> Res<Option<NodeId>> {
+        let Term::Ref { sym, args } = self.w.terms.get(self.ty(base)) else {
+            return Ok(None);
+        };
+        if sym != self.w.known.tuple || sym.is_none() {
+            return Ok(None);
+        }
+        let Term::Pack(items) = self.w.terms.get(self.w.terms.list(args)[0]) else {
+            return Ok(None);
+        };
+        let types = List::from(self.w.terms.list(items));
+        let Some(picks) = part_numbers(self.w.name(name)) else {
+            return Ok(None);
+        };
+        if picks.iter().any(|&i| i as usize >= types.len()) {
+            let (n, t) = (text!("{}", self.w.name(name)), self.show(self.ty(base)));
+            let at = self.token_of(span);
+            self.error(30052, at, text!("'{t}' has no element '{n}'"));
+            return Ok(Some(self.error_node(span)));
+        }
+        if let &[index] = &picks[..] {
+            let (ty, place) = (types[index as usize], self.t.nodes[base].place);
+            return Ok(Some(self.placed(
+                NodeKind::Part { base, index },
+                ty,
+                span,
+                place,
+            )));
+        }
+        let (l, once) = self.hidden_local(base);
+        let mut parts = List::new();
+        for &index in &picks {
+            let kind = NodeKind::Part { base: once, index };
+            parts.push(self.node(kind, types[index as usize], span));
+        }
+        let made = self.tuple_of(&parts, span);
+        let ty = self.ty(made);
+        Ok(Some(self.node(NodeKind::Bind(l, base, made), ty, span)))
+    }
+    /// A variable without a name for a value that is used more than once, and an expression that reads it.
+    pub(crate) fn hidden_local(&mut self, value: NodeId) -> (LocalId, NodeId) {
+        let (ty, span) = (self.ty(value), self.span(value));
+        let l = self.t.locals.push(Local {
+            name: Name::NONE,
+            ty,
+            span,
+            pass: None,
+            place: Place::Fixed,
+            value: None,
+        });
+        (l, self.placed(NodeKind::Local(l), ty, span, Place::Fixed))
+    }
+    fn tuple_of(&mut self, items: &[NodeId], span: Span) -> NodeId {
+        let types: List<TermId> = items.iter().map(|&n| self.ty(n)).collect();
+        let types = self.w.terms.add_list(&types);
+        let pack = self.w.terms.add(Term::Pack(types));
+        let tuple = self.w.known.tuple;
+        let t = self.w.terms.reference(tuple, &[pack]);
+        let items = self.refs(items);
+        self.node(NodeKind::Make(items), t, span)
+    }
     fn no_member(&mut self, name: Name, ty: TermId, span: Span) {
         let mut d = Diag::error(
             30027,
-            span,
+            self.token_of(span),
             text!(
                 "'{}' is not a member of '{}'",
                 self.w.name(name),
@@ -1411,7 +1656,8 @@ impl<'w> Fx<'w> {
         };
         if mask.iter().any(|c| c >= len) {
             let t = self.show(ty);
-            self.error(30052, span, text!("'{t}' has no component '{text}'"));
+            let at = self.token_of(span);
+            self.error(30027, at, text!("'{t}' has no component '{text}'"));
             return Ok(Some(self.error_node(span)));
         }
         let ty = match mask.len() {
@@ -1488,6 +1734,8 @@ impl<'w> Fx<'w> {
         }
         let elem = if let Some((elem, _)) = self.w.as_array(ty) {
             Some(elem)
+        } else if let Some(elem) = self.w.pointee(ty) {
+            Some(elem)
         } else if let Some((elem, _)) = self.w.as_vector(ty) {
             Some(elem)
         } else if let Some([elem, _, cols, _]) = self.w.as_matrix(ty) {
@@ -1510,7 +1758,10 @@ impl<'w> Fx<'w> {
                 return Ok(self.error_node(span));
             }
             self.check_bounds(ty, index)?;
-            let place = self.t.nodes[base].place;
+            let place = match self.w.pointee(ty) {
+                Some(_) => Place::Var,
+                None => self.t.nodes[base].place,
+            };
             return Ok(self.placed(NodeKind::Index { base, index }, elem, span, place));
         }
         let cands = self.members(ty, Some(base), self.w.attrs.subscript)?;
@@ -1535,11 +1786,11 @@ impl<'w> Fx<'w> {
         } else {
             TermId::scalar(Scalar::I32)
         };
-        let len = self.constant_of(n, ty)?;
-        let len = self
-            .w
-            .terms
-            .calc(Calc::Cast, TermId::scalar(Scalar::I32), &[len]);
+        let int = TermId::scalar(Scalar::I32);
+        let mut len = self.constant_of(n, ty)?;
+        if ty != int {
+            len = self.w.terms.calc(Calc::Cast, int, &[len]);
+        }
         if self.w.terms.as_int(len).is_some_and(|n| n < 0) {
             self.error(
                 30025,
@@ -1612,7 +1863,7 @@ impl<'w> Fx<'w> {
         let args = List::from(self.ast.args(args));
         let int = TermId::scalar(Scalar::I32);
         match (what, &args[..]) {
-            (Special::SizeOf | Special::AlignOf, [e, ..]) => {
+            (Special::SizeOf | Special::AlignOf, [e]) => {
                 let n = self.expr(*e)?;
                 let t = match self.t.nodes[n].kind {
                     NodeKind::Type(_) | NodeKind::Overload(_) => self.as_type(n)?,
@@ -1627,6 +1878,7 @@ impl<'w> Fx<'w> {
                     Calc::AlignOf
                 };
                 let v = self.w.terms.calc(op, int, &[t]);
+                let v = self.w.norm(v)?;
                 Ok(self.constant_node(v, int, span))
             }
             (Special::CountOf, [e]) => {
@@ -1724,6 +1976,24 @@ impl<'w> Fx<'w> {
 }
 
 /// The bits of a number in a type.
+/// The type of an integer literal.
+///
+/// One that does not fit a signed type gets the unsigned type of the same size only when it is written in another base than ten.
+fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> Scalar {
+    let other = radix == Radix::Other;
+    match suffix {
+        IntSuffix::None | IntSuffix::L => match n {
+            _ if n <= i32::MAX as u64 => Scalar::I32,
+            _ if n <= u32::MAX as u64 && other => Scalar::U32,
+            _ if n > i64::MAX as u64 && other => Scalar::U64,
+            _ => Scalar::I64,
+        },
+        IntSuffix::U | IntSuffix::UL if n <= u32::MAX as u64 => Scalar::U32,
+        IntSuffix::LL | IntSuffix::Z if n <= i64::MAX as u64 || !other => Scalar::I64,
+        _ => Scalar::U64,
+    }
+}
+
 pub(crate) fn float_bits(s: Scalar, v: f64) -> u64 {
     match s {
         Scalar::F16 => slag_base::float::to_f16_bits(v) as u64,
@@ -1744,6 +2014,18 @@ fn vector_mask(name: &str) -> Option<Swizzle> {
         }
         Some(Swizzle::new(&c[..name.len()]))
     })
+}
+
+/// Reads `_2_0`, which names elements of a tuple.
+fn part_numbers(name: &str) -> Option<List<u32>> {
+    let mut out = List::new();
+    for digits in name.strip_prefix('_')?.split('_') {
+        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        out.push(digits.parse().ok()?);
+    }
+    Some(out)
 }
 
 /// Reads `_m00_m11` or `_11_22`, which count from zero and from one.

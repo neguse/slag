@@ -86,6 +86,11 @@ pub enum NodeKind {
     },
     /// The part of a struct that belongs to the struct it inherits from.
     Super(NodeId),
+    /// An element of a tuple.
+    Part {
+        base: NodeId,
+        index: u32,
+    },
     /// An element of an array, a component of a vector or a row of a matrix.
     Index {
         base: NodeId,
@@ -154,6 +159,8 @@ pub enum NodeKind {
     Comma(NodeId, NodeId),
     /// Declares a variable inside a condition and gives its value.
     Let(LocalId, NodeId),
+    /// Computes the first value once, under the name of the variable, and then the second one.
+    Bind(LocalId, NodeId, NodeId),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

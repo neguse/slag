@@ -123,8 +123,9 @@ impl Fx<'_> {
         if let Some((r, cost)) = self.try_convert(n, to, site)?
             && (cost < EXPLICIT || site == Site::Explicit)
         {
-            if site != Site::Explicit {
+            if site != Site::Explicit && !self.quiet {
                 self.warn_about_loss(n, to, cost)?;
+                self.warn_about_double(n, to, site);
             }
             return Ok(r);
         }
@@ -157,13 +158,30 @@ impl Fx<'_> {
     }
     /// Warns when a conversion that nobody wrote may change the value.
     fn warn_about_loss(&mut self, n: NodeId, to: TermId, cost: u32) -> Res<()> {
-        if self.quiet || cost < DOUBTFUL || self.w.units[self.unit].options.library {
+        if self.w.units[self.unit].options.library {
             return Ok(());
         }
         if let Some(s) = to.as_scalar()
             && (s.is_int() || s == Scalar::F16)
             && let Some(v) = self.fold(n)?.and_then(|v| self.w.terms.as_int(v))
         {
+            // All bits of a number may be given, as in `int x = 0xffffffff`.
+            let is_cut = match v < 0 {
+                true => s.bits() < 64 && v < -(1i64 << (s.bits() - 1)),
+                false => value_bits(v) > s.bits(),
+            };
+            if s.is_int() && is_cut {
+                let (t, left) = (s.name(), s.wrap(v as u64) as i64);
+                self.report(
+                    Diag::warning(
+                        40016,
+                        self.span(n),
+                        text!("{v} does not fit into '{t}', which makes it {left}"),
+                    )
+                    .help("choose a larger type, or write the number that is meant"),
+                );
+                return Ok(());
+            }
             let fits = match s {
                 Scalar::F16 => v.unsigned_abs() <= 2048,
                 _ => s.wrap(v as u64) == v as u64,
@@ -171,6 +189,9 @@ impl Fx<'_> {
             if fits {
                 return Ok(());
             }
+        }
+        if cost < DOUBTFUL {
+            return Ok(());
         }
         let (from, to) = (self.show(self.ty(n)), self.show(to));
         self.report(
@@ -182,6 +203,24 @@ impl Fx<'_> {
             .help(text!("write '{to}(...)' if that is what you want")),
         );
         Ok(())
+    }
+
+    /// Warns when a `float` becomes a `double` that nobody wrote, because many machines compute with it far more slowly.
+    pub(crate) fn warn_about_double(&mut self, n: NodeId, to: TermId, site: Site) {
+        let is_float = self.ty(n).as_scalar() == Some(Scalar::F32);
+        if site == Site::Argument
+            && is_float
+            && to.as_scalar() == Some(Scalar::F64)
+            && !matches!(self.t.nodes[n].kind, NodeKind::Const(_))
+            && !self.w.units[self.unit].options.library
+        {
+            let d = Diag::warning(
+                30082,
+                self.span(n),
+                "this 'float' becomes a 'double', which can be slow",
+            );
+            self.report(d.help("write 'double(...)' if that is what you want"));
+        }
     }
 
     /// Converts an expression in one step. `None` when there is no way, about which nothing has been said.
@@ -200,7 +239,15 @@ impl Fx<'_> {
             return Ok(Some((self.error_node(span), 0)));
         }
         if let NodeKind::List(items) = node.kind {
-            return Ok(self.fill_from_list(items, to, span)?.map(|n| (n, 0)));
+            let r = self.fill_from_list(items, to, span)?;
+            // While candidates are only tried, a list with a mistake is one that does not fit.
+            let fits = r.filter(|&n| !self.quiet || !self.is_error(n));
+            return Ok(fits.map(|n| (n, 0)));
+        }
+        let known = self.w.canon(self.cx, to)?;
+        if known != to {
+            let r = self.try_convert(n, known, site)?;
+            return Ok(r.map(|(n, cost)| (self.place_as(n, to), cost)));
         }
         let retype = |fx: &mut Self, cost: u32| {
             Ok(Some((
@@ -243,9 +290,28 @@ impl Fx<'_> {
             if from == TermId::NONE {
                 return Ok(Some((self.node(NodeKind::Zero, to, span), 150)));
             }
-            if self.w.optional_content(from).is_none()
-                && let Some((v, _)) = self.try_convert(n, inner, site)?
+            if let Some(content) = self.w.optional_content(from)
+                && !self.w.equal(self.cx, from, inner)?
             {
+                // What is inside is converted, if there is something.
+                let (l, once) = self.hidden_local(n);
+                let index = 0;
+                let value = self.node(NodeKind::Part { base: once, index }, content, span);
+                let Some((v, cost)) = self.try_convert(value, inner, site)? else {
+                    return Ok(None);
+                };
+                let index = 1;
+                let cond = self.node(NodeKind::Part { base: once, index }, TermId::BOOL, span);
+                let yes = self.w.terms.bool(true);
+                let yes = self.constant_node(yes, TermId::BOOL, span);
+                let parts = self.refs(&[v, yes]);
+                let yes = self.node(NodeKind::Make(parts), to, span);
+                let no = self.node(NodeKind::Zero, to, span);
+                let r = self.node(NodeKind::Select { cond, yes, no }, to, span);
+                let r = self.node(NodeKind::Bind(l, n, r), to, span);
+                return Ok(Some((r, cost + 1)));
+            }
+            if let Some((v, _)) = self.try_convert(n, inner, site)? {
                 let yes = self.w.terms.bool(true);
                 let yes = self.constant_node(yes, TermId::BOOL, span);
                 let parts = self.refs(&[v, yes]);
@@ -257,11 +323,22 @@ impl Fx<'_> {
             if tag == to {
                 return retype(self, 150);
             }
-            if site != Site::Explicit || to.as_scalar().is_some() || self.w.shape(to).is_some() {
-                let as_tag = self.node(NodeKind::Retype(n), tag, span);
-                if let Some((r, cost)) = self.try_convert(as_tag, to, site)? {
-                    return Ok(Some((r, cost + 150)));
+            if let Some((_, elem)) = self.w.shape(to) {
+                // Without being asked, an enum becomes nothing but the type that stores it, and `bool`.
+                let is_hlsl = self.w.units[self.unit].options.hlsl;
+                let fits = site == Site::Explicit
+                    || elem == tag
+                    || elem == TermId::BOOL
+                    || is_hlsl && elem == to && self.w.is_unscoped(e);
+                if !fits {
+                    return Ok(None);
                 }
+                let as_tag = self.node(NodeKind::Retype(n), tag, span);
+                let r = self.try_convert(as_tag, to, site)?;
+                return Ok(r.map(|(r, cost)| match elem {
+                    TermId::BOOL => (r, 450),
+                    _ => (r, cost + 150),
+                }));
             }
         }
         if site == Site::Explicit
@@ -329,12 +406,17 @@ impl Fx<'_> {
     fn convert_number(&mut self, n: NodeId, to: TermId, site: Site) -> Res<Option<(NodeId, u32)>> {
         let from = self.ty(n);
         let span = self.span(n);
-        let (Some((s, a)), Some((t, b))) = (self.w.shape(from), self.w.shape(to)) else {
+        let Some((t, b)) = self.w.shape(to) else {
+            return Ok(None);
+        };
+        // Whatever the elements of a vector are, one of them can be repeated.
+        let single = self.w.same_type(from, b).then_some((Shape::Scalar, from));
+        let Some((s, a)) = self.w.shape(from).or(single) else {
             return Ok(None);
         };
         let explicit = site == Site::Explicit;
         let elem = match (a.as_scalar(), b.as_scalar()) {
-            _ if a == b => Some(0),
+            _ if self.w.same_type(a, b) => Some(0),
             (Some(x), Some(y)) => Some(scalar_cost(x, y)),
             _ => self.conversion_cost(a, b, !explicit)?,
         };
@@ -417,16 +499,18 @@ impl Fx<'_> {
         to: TermId,
         site: Site,
     ) -> Res<Option<(NodeId, u32)>> {
-        let Some((sym, _)) = self.w.head(to) else {
+        if self.w.head(to).is_none() && !self.is_abstract(to) {
             return Ok(None);
-        };
-        if site == Site::Explicit {
-            let made = self.try_construct(to, &[n], self.span(n))?;
-            return Ok(made.map(|n| (n, EXPLICIT)));
         }
-        // Only the library can declare constructors that run without being asked for.
-        if !self.w.has(sym, flag::LIBRARY) {
-            return Ok(None);
+        if site == Site::Explicit {
+            let (args, span) = (&[n], self.span(n));
+            let mut made = self.try_construct(to, args, span)?;
+            if made.is_none() && self.quiet {
+                made = self
+                    .construct_from_fields(to, args, span)?
+                    .filter(|&n| !self.is_error(n));
+            }
+            return Ok(made.map(|n| (n, EXPLICIT)));
         }
         let from = self.ty(n);
         let cands = self.members(to, None, self.w.attrs.ctor)?;
@@ -486,6 +570,20 @@ impl Fx<'_> {
             let empty = self.refs(&[]);
             let list = self.node(NodeKind::List(empty), TermId::INIT_LIST, span);
             return self.convert(list, to, Site::Explicit);
+        }
+        if self.cost_of(n, to, Site::Implicit)?.is_none()
+            && let Some(n) = self.construct_from_fields(to, &[n], span)?
+        {
+            return Ok(n);
+        }
+        if self.w.shape(to).is_none() && self.cost_of(n, to, Site::Explicit)?.is_none() {
+            let ctors = self.members(to, None, self.w.attrs.ctor)?;
+            let ctors: slag_base::List<Cand> =
+                ctors.into_iter().filter(|c| c.proof.is_none()).collect();
+            if !ctors.is_empty() {
+                // Its constructors say best what it can be made from.
+                return self.resolve(ctors, &[n], span, span);
+            }
         }
         let n = self.convert(n, to, Site::Explicit)?;
         if self.is_error(n) {

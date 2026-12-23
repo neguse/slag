@@ -517,7 +517,18 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
     }
     /// Copies region `index` of `old` into the same region of `new`.
     pub fn region(&mut self, old: InstId, new: InstId, index: usize, edit: &mut impl Edit<P, Q>) {
-        let region = self.src.insts[old].regions.at(index);
+        self.region_to(old, index, new, index, edit);
+    }
+    /// Copies region `from` of `old` into region `index` of `new`.
+    pub fn region_to(
+        &mut self,
+        old: InstId,
+        from: usize,
+        new: InstId,
+        index: usize,
+        edit: &mut impl Edit<P, Q>,
+    ) {
+        let region = self.src.insts[old].regions.at(from);
         let params = self.src.regions[region].params;
         let tys: List<Q::Ty> = params.iter().map(|v| edit.ty(self.src.values[v])).collect();
         let new_params = self.out.open(new, index, &tys);

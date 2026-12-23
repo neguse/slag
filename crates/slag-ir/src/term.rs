@@ -126,6 +126,10 @@ pub enum Calc {
     Count,
     SizeOf,
     AlignOf,
+    /// Whether a proof exists. A constraint that is optional may have none.
+    Holds,
+    /// Whether two types are the same.
+    Same,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -267,7 +271,7 @@ struct Info {
     /// One more than the largest parameter in the term, or 0 when it has none.
     params: u32,
     error: bool,
-    /// There is a [`Term::Proj`] somewhere.
+    /// There is something that only the declarations can answer: a [`Term::Proj`] or the size of a type.
     proj: bool,
 }
 
@@ -343,7 +347,14 @@ impl Terms {
         let mut i = Info {
             params: 0,
             error: t == Term::Error,
-            proj: matches!(t, Term::Proj { .. }),
+            proj: matches!(
+                t,
+                Term::Proj { .. }
+                    | Term::Calc {
+                        op: Calc::SizeOf | Calc::AlignOf,
+                        ..
+                    }
+            ),
         };
         for x in self.parts(t) {
             let x = self.info(x);
@@ -670,6 +681,12 @@ impl Terms {
                 }
             }
             (Calc::Cast, &[a]) if self.type_of_value(a) == Some(ty) => return a,
+            (Calc::Holds, &[a]) if !self.has_params(a) => {
+                return self.value(ty, (a != TermId::NONE) as u64);
+            }
+            (Calc::Same, &[a, b]) if a == b || !self.has_params(a) && !self.has_params(b) => {
+                return self.value(ty, (a == b) as u64);
+            }
             (Calc::Add | Calc::Sub | Calc::Mul | Calc::Neg, _) => return self.sum(op, ty, args),
             _ => {}
         }
@@ -769,6 +786,7 @@ impl Terms {
 /// The result of an operation on constants. `None` when it has none, as for a division by zero.
 fn calculate(op: Calc, ty: TermId, n: &[i64]) -> Option<i64> {
     let unsigned = ty.as_scalar().is_some_and(Scalar::is_unsigned);
+    let bits = ty.as_scalar().map_or(64, Scalar::bits);
     let a = *n.first()?;
     let b = n.get(1).copied().unwrap_or(0);
     Some(match op {
@@ -777,8 +795,12 @@ fn calculate(op: Calc, ty: TermId, n: &[i64]) -> Option<i64> {
         Calc::Mul => a.wrapping_mul(b),
         Calc::Div if unsigned => (a as u64).checked_div(b as u64)? as i64,
         Calc::Rem if unsigned => (a as u64).checked_rem(b as u64)? as i64,
+        // The smallest number divided by -1 does not fit into the type.
+        Calc::Div | Calc::Rem if b == -1 && a == i64::MIN >> (64 - bits) => return None,
         Calc::Div => a.checked_div(b)?,
         Calc::Rem => a.checked_rem(b)?,
+        // Targets do not agree on what a shift by more bits than there are gives.
+        Calc::Shl | Calc::Shr if !(0..bits as i64).contains(&b) => return None,
         Calc::Shl => a.wrapping_shl(b as u32),
         Calc::Shr if unsigned => (a as u64).wrapping_shr(b as u32) as i64,
         Calc::Shr => a.wrapping_shr(b as u32),
@@ -804,7 +826,7 @@ fn calculate(op: Calc, ty: TermId, n: &[i64]) -> Option<i64> {
             }
         }
         Calc::Cast => a,
-        Calc::Count | Calc::SizeOf | Calc::AlignOf => return None,
+        Calc::Count | Calc::SizeOf | Calc::AlignOf | Calc::Holds | Calc::Same => return None,
     })
 }
 

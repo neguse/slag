@@ -110,11 +110,12 @@ impl Fx<'_> {
                 let cands = self.members(ty, Some(base), self.w.attrs.call)?;
                 if cands.is_empty() {
                     let t = self.show(ty);
-                    self.error(
+                    let d = Diag::error(
                         30016,
                         node.span,
                         text!("a value of type '{t}' cannot be called"),
                     );
+                    self.report(d.token(self.token_of(span)));
                     return Ok(self.error_node(span));
                 }
                 self.resolve(cands, &given, span, node.span)
@@ -133,6 +134,9 @@ impl Fx<'_> {
         if let &[n] = args {
             return self.cast(t, n, span);
         }
+        if let Some(n) = self.construct_from_fields(t, args, span)? {
+            return Ok(n);
+        }
         let cands = self.members(t, None, self.w.attrs.ctor)?;
         let own = cands.iter().any(|c| c.proof.is_none());
         if own {
@@ -143,7 +147,9 @@ impl Fx<'_> {
             }
             return self.resolve(cands, args, span, span);
         }
-        self.construct_from_fields(t, args, span)
+        let items = self.refs(args);
+        let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
+        self.convert(list, t, Site::Explicit)
     }
     fn any_without_args(&mut self, cands: &[Cand]) -> Res<bool> {
         for c in cands {
@@ -154,12 +160,6 @@ impl Fx<'_> {
         }
         Ok(false)
     }
-    /// A struct without constructors takes one argument for each field.
-    fn construct_from_fields(&mut self, t: TermId, args: &[NodeId], span: Span) -> Res<NodeId> {
-        let items = self.refs(args);
-        let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
-        self.convert(list, t, Site::Explicit)
-    }
     /// `Type(args)` without a message when it does not work.
     pub(crate) fn try_construct(
         &mut self,
@@ -167,15 +167,22 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<Option<NodeId>> {
+        let any = self.is_abstract(t);
         let cands: List<Cand> = self
             .members(t, None, self.w.attrs.ctor)?
             .into_iter()
-            .filter(|c| c.proof.is_none())
+            .filter(|c| any || c.proof.is_none())
             .collect();
         if cands.is_empty() {
             return Ok(None);
         }
-        let mut tried = self.attempt_all(&cands, args)?;
+        let mut usable = List::new();
+        for c in cands {
+            if self.w.is_visible(c.sym, self.scope, self.unit)? {
+                usable.push(c);
+            }
+        }
+        let mut tried = self.attempt_all(&usable, args)?;
         let best = self.best(&mut tried)?;
         match best {
             Some(i) if tried[i].stage == Stage::Fits => {
@@ -254,6 +261,10 @@ impl Fx<'_> {
         span: Span,
         name: Span,
     ) -> Res<NodeId> {
+        let cands = self.visible(cands, name)?;
+        if cands.is_empty() {
+            return Ok(self.error_node(span));
+        }
         let mut tried = self.attempt_all(&cands, args)?;
         match self.best(&mut tried)? {
             Some(i) if tried[i].stage == Stage::Fits => {
@@ -266,11 +277,11 @@ impl Fx<'_> {
                 Ok(self.error_node(span))
             }
             None if tried.iter().any(|a| a.stage == Stage::Fits) => {
-                self.report_ambiguous(&tried, args, name)?;
+                self.report_ambiguous(&tried, args, span, name)?;
                 Ok(self.error_node(span))
             }
             _ => {
-                self.report_none(&tried, args, name)?;
+                self.report_none(&tried, args, span, name)?;
                 Ok(self.error_node(span))
             }
         }
@@ -627,6 +638,7 @@ impl Fx<'_> {
         if throws != TermId::VOID {
             return Ok(self.unsupported(span, "calling a function that can throw"));
         }
+        self.check_use(c.sym, span);
         let mut all = List::new();
         if this.is_some()
             && let Some(n) = c.this
@@ -656,6 +668,25 @@ impl Fx<'_> {
         }
         if all.iter().any(|&n| self.is_error(n)) {
             return Ok(self.error_node(span));
+        }
+        if self
+            .w
+            .magic
+            .get(&c.sym)
+            .is_some_and(|&m| self.w.name(m) == "static_assert")
+        {
+            let Some(t) = self.fold(all[0])? else {
+                self.w.diags.push(
+                    Diag::error(
+                        41402,
+                        self.span(all[0]),
+                        "this condition is not known when the program is compiled",
+                    )
+                    .help("use only constants, types and generic parameters in it"),
+                );
+                return Ok(self.error_node(span));
+            };
+            all[0] = self.constant_node(t, TermId::BOOL, self.span(all[0]));
         }
         let args = self.refs(&all);
         if self.w.kind(c.sym) == Kind::Subscript {
@@ -720,6 +751,31 @@ impl Fx<'_> {
 
     // Messages.
 
+    /// Says that a struct without constructors does not take this number of arguments.
+    pub(crate) fn report_field_count(
+        &mut self,
+        t: TermId,
+        fields: &[TermId],
+        least: usize,
+        got: usize,
+        span: Span,
+    ) {
+        let name = self.show(t);
+        let mut sig = text!("{name}(");
+        for (i, &f) in fields.iter().enumerate() {
+            if i > 0 {
+                sig.push_str(", ");
+            }
+            sig.push_str(&self.show(f));
+        }
+        sig.push(')');
+        let mut d = Diag::error(39999, span, count_text(got, least, fields.len()));
+        if let Some((s, _)) = self.w.head(t) {
+            let at = self.w.syms[s].span;
+            d = d.note_code(40011, at, text!("candidate: {sig}, one for each field"));
+        }
+        self.report(d);
+    }
     fn arg_types(&self, args: &[NodeId]) -> Text {
         let mut t = Text::from("(");
         for (i, &n) in args.iter().enumerate() {
@@ -735,56 +791,10 @@ impl Fx<'_> {
         t.push(')');
         t
     }
-    pub(crate) fn signature(&mut self, s: Sym) -> Res<Text> {
-        let sig = self.w.sig(s)?;
-        let sig = self.w.sig_table[sig].clone();
-        let g = self.w.generics(s)?;
-        let names = &self.w.generics_table[g];
-        let mut t = Text::new();
-        match self.w.kind(s) {
-            Kind::Ctor => {
-                t.push_str(&self.w.show_in(sig.this_type, Some(names)));
-            }
-            Kind::Subscript => t.push_str("subscript"),
-            _ => {
-                t.push_str("func ");
-                t.push_str(self.w.sym_name(s));
-            }
-        }
-        let own: List<Text> = names.params[names.outer as usize..]
-            .iter()
-            .take(names.own as usize)
-            .map(|p| text!("{}", self.w.name(p.name)))
-            .collect();
-        if !own.is_empty() && self.w.has(s, flag::HAS_GENERICS) {
-            t.push('<');
-            for (i, n) in own.iter().enumerate() {
-                if i > 0 {
-                    t.push_str(", ");
-                }
-                t.push_str(n);
-            }
-            t.push('>');
-        }
-        t.push('(');
-        for (i, p) in sig.params.iter().enumerate() {
-            if i > 0 {
-                t.push_str(", ");
-            }
-            t.push_str(p.pass.text());
-            t.push_str(&self.w.show_in(p.ty, Some(names)));
-        }
-        t.push(')');
-        if self.w.kind(s) != Kind::Ctor {
-            t.push_str(" -> ");
-            t.push_str(&self.w.show_in(sig.result, Some(names)));
-        }
-        Ok(t)
-    }
     /// Reports why the only candidate, or the only one that came far, cannot be called.
     fn report_one(&mut self, a: &Attempt, args: &[NodeId], span: Span, name: Span) -> Res<()> {
         let s = a.cand.sym;
-        let sig = self.signature(s)?;
+        let sig = self.w.signature(s, a.cand.outer)?;
         let at = self.w.syms[s].span;
         let fname = text!("{}", self.w.sym_name(s));
         let d = match a.problem {
@@ -795,23 +805,7 @@ impl Fx<'_> {
                 return Ok(());
             }
             Problem::Count { least, most } => {
-                let few = args.len() < least;
-                let wanted = if least == most {
-                    text!("{least}")
-                } else if few {
-                    text!("at least {least}")
-                } else {
-                    text!("at most {most}")
-                };
-                Diag::error(
-                    39999,
-                    name,
-                    text!(
-                        "too {} arguments: {} are given, and {wanted} are needed",
-                        if few { "few" } else { "many" },
-                        args.len()
-                    ),
-                )
+                Diag::error(39999, name, count_text(args.len(), least, most))
             }
             Problem::Unsolved(e) => {
                 let g = self.w.generics(s)?;
@@ -859,10 +853,20 @@ impl Fx<'_> {
             ),
             Problem::None => return Ok(()),
         };
+        let d = match a.problem {
+            Problem::NotAPlace(_) => d,
+            _ => d.token(self.token_of(span)),
+        };
         self.report(d.note_code(40011, at, text!("candidate: {sig}")));
         Ok(())
     }
-    fn report_none(&mut self, tried: &[Attempt], args: &[NodeId], name: Span) -> Res<()> {
+    fn report_none(
+        &mut self,
+        tried: &[Attempt],
+        args: &[NodeId],
+        span: Span,
+        name: Span,
+    ) -> Res<()> {
         let fname = match tried.first() {
             Some(a) => text!("{}", self.w.sym_name(a.cand.sym)),
             None => Text::new(),
@@ -876,13 +880,16 @@ impl Fx<'_> {
         } else {
             text!("no '{fname}' takes arguments of type {types}")
         };
-        let mut d = Diag::error(39999, name, message);
-        // Those that came furthest are most likely what was meant.
-        let mut order: List<usize> = (0..tried.len()).collect();
+        let mut d = Diag::error(39999, name, message).token(self.token_of(span));
+        // Those that came furthest are most likely what was meant. Another number of arguments is only worth a word when all have one.
+        let most = tried.iter().map(|a| a.stage).max().unwrap_or(Stage::Arity);
+        let mut order: List<usize> = (0..tried.len())
+            .filter(|&i| most == Stage::Arity || tried[i].stage > Stage::Arity)
+            .collect();
         order.sort_by(|&x, &y| tried[y].stage.cmp(&tried[x].stage).then(x.cmp(&y)));
         for &i in order.iter().take(LISTED) {
             let a = &tried[i];
-            let sig = self.signature(a.cand.sym)?;
+            let sig = self.w.signature(a.cand.sym, a.cand.outer)?;
             let why = match a.problem {
                 Problem::Argument { index, wanted } => text!(
                     ": argument {} is '{}' instead of '{}'",
@@ -903,16 +910,22 @@ impl Fx<'_> {
                 text!("candidate: {sig}{why}"),
             );
         }
-        if tried.len() > LISTED {
+        if order.len() > LISTED {
             d = d.help(text!(
                 "{} more candidates are not shown",
-                tried.len() - LISTED
+                order.len() - LISTED
             ));
         }
         self.report(d);
         Ok(())
     }
-    fn report_ambiguous(&mut self, tried: &[Attempt], args: &[NodeId], name: Span) -> Res<()> {
+    fn report_ambiguous(
+        &mut self,
+        tried: &[Attempt],
+        args: &[NodeId],
+        span: Span,
+        name: Span,
+    ) -> Res<()> {
         let least = tried
             .iter()
             .filter(|a| a.stage == Stage::Fits)
@@ -924,13 +937,14 @@ impl Fx<'_> {
             39999,
             name,
             text!("more than one function fits arguments of type {types} equally well"),
-        );
+        )
+        .token(self.token_of(span));
         for a in tried
             .iter()
             .filter(|a| a.stage == Stage::Fits && a.cost == least)
             .take(LISTED)
         {
-            let sig = self.signature(a.cand.sym)?;
+            let sig = self.w.signature(a.cand.sym, a.cand.outer)?;
             d = d.note_code(
                 40011,
                 self.w.syms[a.cand.sym].span,
@@ -951,4 +965,19 @@ impl Fx<'_> {
     pub(crate) fn is_int(&self, t: TermId) -> bool {
         t.as_scalar().is_some_and(Scalar::is_int)
     }
+}
+
+fn count_text(got: usize, least: usize, most: usize) -> Text {
+    let (given, few) = (if got == 1 { "is" } else { "are" }, got < least);
+    let bound = match (least == most, few) {
+        (true, _) => "",
+        (_, true) => "at least ",
+        (_, false) => "at most ",
+    };
+    let wanted = if few { least } else { most };
+    let needed = if wanted == 1 { "is" } else { "are" };
+    text!(
+        "too {} arguments: {got} {given} given, and {bound}{wanted} {needed} needed",
+        if few { "few" } else { "many" }
+    )
 }

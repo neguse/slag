@@ -2,10 +2,62 @@
 
 use crate::world::*;
 use core::fmt::Write;
-use slag_base::{Name, Text};
-use slag_ir::{Calc, ListId, Scalar, Term, TermId};
+use slag_base::{List, Name, Text, text};
+use slag_ir::{Calc, ListId, Scalar, Sym, Term, TermId};
 
 impl World {
+    /// A function as messages show it. The arguments for what is around it take the place of its parameters.
+    pub(crate) fn signature(&mut self, s: Sym, outer: ListId) -> Res<Text> {
+        let sig = self.sig(s)?;
+        let g = self.generics(s)?;
+        let mut args = List::from(self.terms.list(outer));
+        for i in args.len()..self.generics_table[g].params.len() {
+            args.push(self.terms.param(i as u32));
+        }
+        let args = self.terms.add_list(&args);
+        let sig = self.fill_sig(sig, args)?;
+        let names = &self.generics_table[g];
+        let mut t = Text::new();
+        match self.kind(s) {
+            Kind::Ctor => {
+                t.push_str(&self.show_in(sig.this_type, Some(names)));
+            }
+            Kind::Subscript => t.push_str("subscript"),
+            _ => {
+                t.push_str("func ");
+                t.push_str(self.sym_name(s));
+            }
+        }
+        let own: List<Text> = names.params[names.outer as usize..]
+            .iter()
+            .take(names.own as usize)
+            .map(|p| text!("{}", self.name(p.name)))
+            .collect();
+        if !own.is_empty() && self.has(s, flag::HAS_GENERICS) {
+            t.push('<');
+            for (i, n) in own.iter().enumerate() {
+                if i > 0 {
+                    t.push_str(", ");
+                }
+                t.push_str(n);
+            }
+            t.push('>');
+        }
+        t.push('(');
+        for (i, p) in sig.params.iter().enumerate() {
+            if i > 0 {
+                t.push_str(", ");
+            }
+            t.push_str(p.pass.text());
+            t.push_str(&self.show_in(p.ty, Some(names)));
+        }
+        t.push(')');
+        if self.kind(s) != Kind::Ctor {
+            t.push_str(" -> ");
+            t.push_str(&self.show_in(sig.result, Some(names)));
+        }
+        Ok(t)
+    }
     pub fn show(&self, t: TermId) -> Text {
         self.show_in(t, None)
     }
@@ -68,6 +120,45 @@ impl Show<'_> {
         match self.names.and_then(|g| g.params.get(i as usize)) {
             Some(p) if p.name != Name::NONE => out.push_str(self.w.name(p.name)),
             _ => _ = write!(out, "${i}"),
+        }
+    }
+    /// The type that a proof is about.
+    fn proven_type(&mut self, proof: TermId, out: &mut Text) {
+        let w = self.w;
+        match w.terms.get(proof) {
+            Term::Param(i) => {
+                let subject = self
+                    .names
+                    .and_then(|g| g.params.get(i as usize))
+                    .map(|p| p.subject);
+                match subject {
+                    Some(t) => self.term(t, out),
+                    None => self.param(i, out),
+                }
+            }
+            Term::Proj { witness, req, .. } => {
+                self.proven_type(witness, out);
+                let parent = w.syms[req].parent;
+                if w.kind(parent) == Kind::Assoc {
+                    let _ = write!(out, ".{}", w.sym_name(parent));
+                }
+                // The names that lead from the interface to the type which its constraint is about.
+                let mut path = slag_base::List::new();
+                let mut t = match w.claims.get(&req) {
+                    Some(Fact::Done(c)) if w.kind(req) == Kind::Constraint => c.subject,
+                    _ => return,
+                };
+                while let Term::Proj { witness, req, .. } = w.terms.get(t) {
+                    if w.kind(req) == Kind::Assoc {
+                        path.push(req);
+                    }
+                    t = witness;
+                }
+                for &s in path.iter().rev() {
+                    let _ = write!(out, ".{}", w.sym_name(s));
+                }
+            }
+            _ => self.term(proof, out),
         }
     }
     fn term(&mut self, t: TermId, out: &mut Text) {
@@ -139,11 +230,11 @@ impl Show<'_> {
                 out.push_str(w.sym_name(sym));
                 // Arguments of the declarations around this one say nothing new inside a message.
                 let own = match w.generics.get(&sym) {
-                    Some(&g) => {
+                    Some(&Some(g)) => {
                         let g = &w.generics_table[g];
                         (g.outer as usize, g.own as usize)
                     }
-                    None => (0, usize::MAX),
+                    _ => (0, usize::MAX),
                 };
                 if !w.has(sym, flag::HAS_GENERICS) {
                     return;
@@ -169,27 +260,7 @@ impl Show<'_> {
             }
             Term::Param(i) => self.param(i, out),
             Term::Proj { witness, req, .. } => {
-                match w.terms.get(witness) {
-                    Term::Param(i) => {
-                        let subject = self
-                            .names
-                            .and_then(|g| g.params.get(i as usize))
-                            .map(|p| p.subject);
-                        match subject {
-                            Some(t) => self.term(t, out),
-                            None => self.param(i, out),
-                        }
-                    }
-                    Term::Proj { .. } => {
-                        // The type behind a derived proof is that of the first one.
-                        let mut root = witness;
-                        while let Term::Proj { witness, .. } = w.terms.get(root) {
-                            root = witness;
-                        }
-                        self.term(root, out);
-                    }
-                    _ => self.term(witness, out),
-                }
+                self.proven_type(witness, out);
                 out.push('.');
                 out.push_str(w.sym_name(req));
             }
@@ -286,13 +357,15 @@ impl Show<'_> {
             Calc::Count => "countof",
             Calc::SizeOf => "sizeof",
             Calc::AlignOf => "alignof",
+            Calc::Holds => "holds",
+            Calc::Same => " is ",
         };
         match (op, self.w.terms.list(args)) {
             (Calc::Neg | Calc::BitNot | Calc::Not | Calc::Cast, &[a]) => {
                 out.push_str(sign);
                 self.operand(a, out);
             }
-            (Calc::Count | Calc::SizeOf | Calc::AlignOf | Calc::Select, _) => {
+            (Calc::Count | Calc::SizeOf | Calc::AlignOf | Calc::Select | Calc::Holds, _) => {
                 out.push_str(sign);
                 out.push('(');
                 self.list(args, out);

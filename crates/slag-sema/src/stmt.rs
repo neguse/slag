@@ -5,37 +5,50 @@ use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, text};
-use slag_ir::{Pass, Scalar, Sym, Term, TermId};
+use slag_ir::{Pass, Scalar, Sym, TermId};
 use slag_syntax::{
-    BinaryOp, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, NameClass, Oracle, Stmt, StmtId,
-    Word,
+    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, NameClass, Oracle, Stmt,
+    StmtId, Word,
 };
 
 /// How often `$for` may repeat its body.
 const MAX_REPEATED: i64 = 1 << 12;
 
 /// Answers the parser of a body from the names that are declared around it.
-struct Around<'a> {
+pub(crate) struct Around<'a> {
     w: &'a World,
     scope: Sym,
+    /// Expressions after which `<` compares.
+    comparisons: &'a [Span],
 }
 
 impl Around<'_> {
     fn class(&self, syms: &[Sym]) -> Option<NameClass> {
         let mut found = None;
         for &s in syms {
-            let c = found.get_or_insert(NameClass::default());
-            c.is_type |= self.w.kind(s).is_type();
-            c.is_generic |= self.w.has(s, flag::HAS_GENERICS);
+            let (c, k) = (found.get_or_insert(NameClass::default()), self.w.kind(s));
+            c.is_type |= k.is_type();
+            c.is_generic |= self.w.has(s, flag::HAS_GENERICS)
+                || matches!(
+                    k,
+                    Kind::Func | Kind::Struct | Kind::Class | Kind::Enum | Kind::Interface
+                );
         }
         found
     }
     fn param(&self, s: Sym, name: Name) -> Option<NameClass> {
         let d = &self.w.syms[s];
-        if !self.w.has(s, flag::HAS_GENERICS) || d.kind == Kind::Base {
+        if d.kind == Kind::Base || self.w.is_made(s) {
             return None;
         }
         let ast = &self.w.units[d.unit].ast;
+        let inner = ast.members(ast.decls[d.decl].members);
+        if inner
+            .iter()
+            .any(|&p| ast.decls[p].kind == DeclKind::Param && ast.decls[p].name == name)
+        {
+            return Some(NameClass::default());
+        }
         let p = ast
             .members(ast.decls[d.decl].generics)
             .iter()
@@ -73,13 +86,16 @@ impl Around<'_> {
 }
 
 impl Oracle for Around<'_> {
+    fn is_compared(&self, value: Span) -> bool {
+        self.comparisons.contains(&value)
+    }
     fn classify(&mut self, name: Name) -> Option<NameClass> {
         let mut s = self.scope;
         while !s.is_none() {
             if let Some(c) = self.param(s, name).or_else(|| self.member(s, name, 4)) {
                 return Some(c);
             }
-            if let Some(l) = self.w.opened.get(&s) {
+            if let Some(Some(l)) = self.w.opened.get(&s) {
                 for &ns in l.iter() {
                     if let Some(c) = self.class(self.w.named_in(ns, name)) {
                         return Some(c);
@@ -98,6 +114,44 @@ impl Oracle for Around<'_> {
 }
 
 impl World {
+    /// Runs the parser on code that sees the names of `scope`.
+    pub(crate) fn parse_within<T>(
+        &mut self,
+        scope: Sym,
+        comparisons: &[Span],
+        parse: impl FnOnce(&mut Around, &mut slag_syntax::Context) -> Res<T>,
+    ) -> Res<T> {
+        // What `using` opens has to be known before the parser asks for names.
+        let mut p = scope;
+        while !p.is_none() {
+            self.opened_by(p)?;
+            p = self.syms[p].parent;
+        }
+        // The parser writes to these parts of the session while it reads the rest.
+        let mut names = core::mem::take(&mut self.names);
+        let mut sources = core::mem::take(&mut self.sources);
+        let mut diags = core::mem::take(&mut self.diags);
+        let mut meter = core::mem::take(&mut self.meter);
+        let parsed = {
+            let mut around = Around {
+                w: self,
+                scope,
+                comparisons,
+            };
+            let mut cx = slag_syntax::Context {
+                names: &mut names,
+                sources: &mut sources,
+                diags: &mut diags,
+                meter: &mut meter,
+            };
+            parse(&mut around, &mut cx)
+        };
+        self.names = names;
+        self.sources = sources;
+        self.diags = diags;
+        self.meter = meter;
+        parsed
+    }
     /// Checks the body of a function. `None` when it has none.
     pub fn check_body(&mut self, s: Sym) -> Res<Option<Checked>> {
         if let Some(&made) = self.made.get(&s) {
@@ -106,49 +160,41 @@ impl World {
         let Some(range) = self.decl(s).body else {
             return Ok(None);
         };
-        let unit = self.syms[s].unit;
-        // What `using` opens has to be known before the parser asks for names.
-        let mut p = s;
-        while !p.is_none() {
-            self.opened_by(p)?;
-            p = self.syms[p].parent;
-        }
         let (tokens, options) = {
-            let u = &self.units[unit];
+            let u = &self.units[self.syms[s].unit];
             (u.tokens.clone(), u.options)
         };
-        // The parser writes to these parts of the session while it reads the rest.
-        let mut names = core::mem::take(&mut self.names);
-        let mut sources = core::mem::take(&mut self.sources);
-        let mut diags = core::mem::take(&mut self.diags);
-        let mut meter = core::mem::take(&mut self.meter);
-        let parsed = {
-            let mut around = Around { w: self, scope: s };
-            let mut cx = slag_syntax::Context {
-                names: &mut names,
-                sources: &mut sources,
-                diags: &mut diags,
-                meter: &mut meter,
-            };
-            slag_syntax::parse_body(&tokens, range, options, &mut around, &mut cx)
-        };
-        self.names = names;
-        self.sources = sources;
-        self.diags = diags;
-        self.meter = meter;
-        let (ast, root) = parsed?;
-
+        // Whether `a.b < c > (d)` compares depends on the type of `a.b`, which is not known when the body is read.
+        // It is then read again with the answer. This is rare enough to do the work twice.
+        let mut comparisons = List::new();
+        let messages = self.diags.len();
+        loop {
+            let (ast, root) = self.parse_within(s, &comparisons, |around, cx| {
+                slag_syntax::parse_body(&tokens, range, options, around, cx)
+            })?;
+            let outer = core::mem::take(&mut self.comparisons);
+            let checked = self.check_statements(s, ast, root);
+            let found = core::mem::replace(&mut self.comparisons, outer);
+            if found.is_empty() {
+                return checked.map(Some);
+            }
+            checked?;
+            self.diags.truncate(messages);
+            comparisons.extend(found);
+        }
+    }
+    fn check_statements(&mut self, s: Sym, ast: Ast, root: StmtId) -> Res<Checked> {
         let mut fx = Fx::for_decl(self, s)?;
         let params = fx.enter_function(s)?;
         fx.ast = Shared::new(ast);
         let root = fx.stmt(root)?;
         let tree = core::mem::take(&mut fx.t);
-        Ok(Some(Checked {
+        Ok(Checked {
             tree,
             params,
             root: Some(root),
             value: None,
-        }))
+        })
     }
     /// Checks the initial value of a variable or field.
     pub fn check_init(&mut self, s: Sym) -> Res<Option<Checked>> {
@@ -157,6 +203,33 @@ impl World {
         };
         let ty = self.type_of(s)?;
         self.check_value(s, e, ty).map(Some)
+    }
+    /// The function that gives what a field or the base of a struct starts with in a constructor. `None` leaves it undefined.
+    pub fn start_function(&mut self, part: Sym) -> Res<Option<Sym>> {
+        let made = if self.decl(part).init.is_some() && self.kind(part) == Kind::Field {
+            Made::Init(part)
+        } else if self.check_start(part)?.is_some() {
+            Made::Start(part)
+        } else {
+            return Ok(None);
+        };
+        self.value_function(made).map(Some)
+    }
+    /// A field without a value of its own starts with what a variable of its type starts with. A base is made without arguments, if that is possible.
+    fn check_start(&mut self, part: Sym) -> Res<Option<Checked>> {
+        let ty = self.type_of(part)?;
+        let span = self.syms[part].span;
+        let is_base = self.kind(part) == Kind::Base;
+        let mut fx = Fx::for_decl(self, part)?;
+        let value = match fx.implicit_value(ty, span)? {
+            None if is_base => fx.empty_value(ty, span)?,
+            v => v,
+        };
+        Ok(value.map(|n| Checked {
+            value: Some(n),
+            tree: core::mem::take(&mut fx.t),
+            ..Checked::default()
+        }))
     }
     /// Checks the default value of a parameter.
     pub fn check_default(&mut self, s: Sym, index: u32) -> Res<Option<Checked>> {
@@ -183,6 +256,7 @@ impl World {
         let value = match made {
             Made::Default(f, i) => Some(self.check_default(f, i)?),
             Made::Init(v) => Some(self.check_init(v)?),
+            Made::Start(part) => self.check_start(part)?.map(Some),
             _ => None,
         };
         if let Some(value) = value {
@@ -214,26 +288,8 @@ impl World {
                     None => place,
                 }
             }
-            Made::Forward(target) => {
-                let this = match sig.this {
-                    Some(_) => Some(fx.this_node(span)?),
-                    None => None,
-                };
-                let Term::Ref { sym, args: outer } = fx.w.terms.get(target) else {
-                    return Ok(Checked::default());
-                };
-                let cand = Cand {
-                    sym,
-                    outer,
-                    proof: None,
-                    this,
-                    given: slag_base::Range::EMPTY,
-                    free: false,
-                    distance: 0,
-                };
-                fx.resolve(List::from([cand]), &args, span, span)?
-            }
-            Made::Default(..) | Made::Init(_) => fx.error_node(span),
+            Made::Forward(ty, name) => fx.forwarded(s, ty, name, &args, span)?,
+            Made::Default(..) | Made::Init(_) | Made::Start(_) => fx.error_node(span),
         };
         let root = if sig.result == TermId::VOID {
             fx.step(Step::Expr(value))
@@ -250,7 +306,81 @@ impl World {
     }
 }
 
+impl World {
+    /// Whether the call in a function that was made for a requirement can do what the requirement says.
+    pub(crate) fn forwards(&mut self, s: Sym) -> Res<bool> {
+        let Some(&Made::Forward(ty, name)) = self.made.get(&s) else {
+            return Ok(true);
+        };
+        let sig = self.sig(s)?;
+        let sig = self.sig_table[sig].clone();
+        let span = self.syms[s].span;
+        let mut fx = Fx::for_decl(self, s)?;
+        fx.quiet = true;
+        let params = fx.enter_function(s)?;
+        let args: List<NodeId> = params.iter().map(|l| fx.local_node(l, span)).collect();
+        let value = fx.forwarded(s, ty, name, &args, span)?;
+        if fx.is_error(value) {
+            return Ok(false);
+        }
+        if let NodeKind::Call { func, .. } = fx.t.nodes[value].kind
+            && let slag_ir::Term::Ref { sym, .. } = fx.w.terms.get(func)
+        {
+            let has = fx.w.sig(sym)?;
+            let has = &fx.w.sig_table[has].params;
+            // A call hides that the member leaves a result unset, or changes something that the caller never sees.
+            let differs = has
+                .iter()
+                .zip(sig.params.iter())
+                .any(|(p, q)| match q.pass {
+                    Pass::Out => p.pass != Pass::Out,
+                    Pass::In | Pass::ConstRef => p.pass.writes(),
+                    Pass::InOut | Pass::Ref => false,
+                });
+            if differs {
+                return Ok(false);
+            }
+        }
+        if sig.result == TermId::VOID {
+            return Ok(true);
+        }
+        let v = fx.convert(value, sig.result, Site::Implicit)?;
+        Ok(!fx.is_error(v))
+    }
+}
+
 impl Fx<'_> {
+    /// The call of whatever the type has under a name, in a function that was made for a requirement.
+    fn forwarded(
+        &mut self,
+        s: Sym,
+        ty: TermId,
+        name: Name,
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<NodeId> {
+        if name == self.w.attrs.ctor {
+            return self.construct(ty, args, span);
+        }
+        let this = match self.this {
+            Some(_) => Some(self.this_node(span)?),
+            None => None,
+        };
+        let (args, stored) = match (self.w.kind(s), args) {
+            (Kind::Set, [index @ .., v]) => (index, Some(*v)),
+            (_, all) => (all, None),
+        };
+        // What the interface has under this name is the requirement itself.
+        let mut cands = self.members(ty, this, name)?;
+        cands.retain(|c| c.proof.is_none());
+        let place = self.resolve(cands, args, span, span)?;
+        let Some(v) = stored else {
+            return Ok(place);
+        };
+        let ty = self.ty(place);
+        let value = self.convert(v, ty, Site::Implicit)?;
+        Ok(self.node(NodeKind::Assign { place, value }, ty, span))
+    }
     /// Declares the parameters and `this`.
     fn enter_function(&mut self, s: Sym) -> Res<slag_base::Range<LocalId>> {
         let sig = self.w.sig(s)?;
@@ -308,8 +438,13 @@ impl Fx<'_> {
             Stmt::Error | Stmt::Empty => Ok(self.nothing()),
             Stmt::Block(items) => {
                 let names = self.names.len();
+                let items = List::from(self.ast.items(items));
+                self.block_start = names;
+                for &i in &items {
+                    self.declare_ahead(i)?;
+                }
                 let mut out = List::new();
-                for i in List::from(self.ast.items(items)) {
+                for i in items {
                     self.block_start = names;
                     out.push(self.stmt(i)?);
                 }
@@ -665,7 +800,7 @@ impl Fx<'_> {
             if c.default {
                 if let Some(first) = default {
                     self.report(
-                        Diag::error(30600, c.span, "a 'switch' has at most one 'default'")
+                        Diag::error(30602, c.span, "a 'switch' has at most one 'default'")
                             .label(first, "the first 'default'"),
                     );
                     continue;
@@ -735,15 +870,46 @@ impl Fx<'_> {
 
     // Declarations inside a body.
 
+    /// Types can be used in the whole block, also before their declaration.
+    fn declare_ahead(&mut self, s: StmtId) -> Res<()> {
+        let Stmt::Decl(decls) = self.ast.stmts[s] else {
+            return Ok(());
+        };
+        for d in List::from(self.ast.members(decls)) {
+            if self.is_type_decl(d) {
+                self.declare_inside(d)?;
+            }
+        }
+        Ok(())
+    }
+    fn is_type_decl(&self, d: DeclId) -> bool {
+        matches!(
+            self.ast.decls[d].kind,
+            DeclKind::Struct
+                | DeclKind::Class
+                | DeclKind::Enum
+                | DeclKind::Interface
+                | DeclKind::TypeAlias
+        )
+    }
+
     fn local_decl(&mut self, d: DeclId) -> Res<Option<StepId>> {
         let decl = self.ast.decls[d];
         let is_var = matches!(decl.kind, DeclKind::Var | DeclKind::Let);
         if is_var && !self.ast.has(d, Word::Static) {
             return self.local_var(d);
         }
-        if decl.kind == DeclKind::Error {
+        if decl.kind == DeclKind::Error || self.is_type_decl(d) {
             return Ok(None);
         }
+        let s = self.declare_inside(d)?;
+        if let (true, Some(s)) = (is_var, s) {
+            self.w.type_of(s)?;
+        }
+        Ok(None)
+    }
+    fn declare_inside(&mut self, d: DeclId) -> Res<Option<Sym>> {
+        let decl = self.ast.decls[d];
         self.conflict(decl.name, decl.name_span);
         // Everything else is a declaration like outside, only that its name ends with the block.
         let unit = match self.body_unit {
@@ -764,10 +930,14 @@ impl Fx<'_> {
         };
         self.w.syms[s].flags |= flag::LOCAL;
         self.names.push((decl.name, Entry::Sym(s)));
-        if is_var {
-            self.w.type_of(s)?;
+        if decl.kind == DeclKind::Enum && self.w.is_unscoped(s) {
+            for c in List::from(self.w.children_of(s)) {
+                if self.w.kind(c) == Kind::Case {
+                    self.names.push((self.w.syms[c].name, Entry::Sym(c)));
+                }
+            }
         }
-        Ok(None)
+        Ok(Some(s))
     }
     /// Reports a second declaration of a name in the same block.
     fn conflict(&mut self, name: Name, span: Span) {

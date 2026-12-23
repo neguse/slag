@@ -6,7 +6,7 @@
 use crate::check::Fx;
 use crate::world::*;
 use slag_base::{List, Map};
-use slag_ir::{ListId, Scalar, Term, TermId};
+use slag_ir::{Calc, ListId, Scalar, Term, TermId};
 
 #[derive(Clone, Copy, Debug)]
 struct Found {
@@ -98,11 +98,12 @@ impl Infer {
 
     /// Compares a type of the declaration with a type of the user, and notes what that says about the parameters.
     pub fn unify(&mut self, w: &mut World, cx: GenericsId, p: TermId, a: TermId) -> Res<bool> {
-        if p == a || w.terms.has_error(a) {
+        if w.terms.has_error(a) {
             return Ok(true);
         }
+        // Equal terms say nothing as long as they have parameters, because those of the two sides are different ones.
         if !w.terms.has_params(p) {
-            return Ok(w.same_type(p, a));
+            return w.equal(cx, p, a);
         }
         match (w.terms.get(p), w.terms.get(a)) {
             (Term::Param(i), _) => self.bind(w, i as usize, a),
@@ -179,6 +180,25 @@ impl Infer {
             (Term::Pack(x), Term::Pack(y)) => {
                 let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
                 self.unify_lists(w, cx, &x, &y)
+            }
+            // The length of `a[N]` is an `int`, whatever type `N` has.
+            (
+                Term::Calc {
+                    op: Calc::Cast,
+                    args,
+                    ..
+                },
+                _,
+            ) if matches!(w.terms.get(w.terms.list(args)[0]), Term::Param(_)) => {
+                let Term::Param(i) = w.terms.get(w.terms.list(args)[0]) else {
+                    return Ok(true);
+                };
+                let ty = w.generics_table[self.generics].params[i as usize].ty;
+                if w.terms.has_params(ty) || self.found[i as usize].is_some_and(|f| !f.weak) {
+                    return Ok(true);
+                }
+                let a = w.terms.calc(Calc::Cast, ty, &[a]);
+                self.bind(w, i as usize, a)
             }
             // Nothing can be learned from a computed value or an associated type. The result is compared at the end.
             (Term::Calc { .. } | Term::Proj { .. } | Term::Value { .. }, _) => Ok(true),
@@ -376,18 +396,25 @@ impl Infer {
         }
         let n = self.found.len();
         // Constraints may say what a parameter is. Defaults only count when they do not.
-        for last in [false, true] {
+        let mut last = false;
+        loop {
+            let mut progress = false;
+            let mut missing = None;
             for i in 0..n {
                 let p = w.generics_table[self.generics].params[i];
-                if self.found[i].is_some_and(|f| !f.weak) && !p.kind.is_proof() {
+                if self.found[i].is_some() {
                     continue;
                 }
-                if !p.kind.is_proof() {
-                    if self.found[i].is_some() || !last {
-                        continue;
+                if p.kind.is_proof() {
+                    match self.prove(w, cx, i, last)? {
+                        Ok(()) => progress |= self.found[i].is_some(),
+                        Err(e @ Unsolved::Missing(_)) => _ = missing.get_or_insert(e),
+                        Err(e) => return Ok(Err(e)),
                     }
+                } else if last {
                     let Some(d) = p.default.filter(|&d| self.ready(w, d)) else {
-                        return Ok(Err(Unsolved::Missing(i as u32)));
+                        missing.get_or_insert(Unsolved::Missing(i as u32));
+                        continue;
                     };
                     let term = self.filled(w, d)?;
                     self.found[i] = Some(Found {
@@ -395,13 +422,18 @@ impl Infer {
                         fixed: false,
                         weak: false,
                     });
-                } else if self.found[i].is_none()
-                    && let Err(e) = self.prove(w, cx, i, last)?
-                {
-                    return Ok(Err(e));
+                    progress = true;
                 }
             }
+            // What one default or proof says may be what another one waits for.
+            match missing {
+                _ if progress => {}
+                None if last => break,
+                Some(e) if last => return Ok(Err(e)),
+                _ => last = true,
+            }
         }
+        self.cost += self.cost_of_free_types(w);
         let args: List<TermId> = self
             .found
             .iter()
@@ -412,6 +444,21 @@ impl Infer {
             args,
             cost: self.cost,
         }))
+    }
+    /// What it costs that types can be anything, so that a function with a constraint is preferred to one without.
+    fn cost_of_free_types(&self, w: &World) -> u32 {
+        let g = &w.generics_table[self.generics];
+        let own = g.outer..g.outer + g.own;
+        let mut cost = 0;
+        for i in own {
+            let is_free = g.params[i as usize].kind == ParamKind::Type
+                && !g
+                    .params
+                    .iter()
+                    .any(|p| p.kind.is_proof() && w.terms.any_param(p.subject, &mut |n| n == i));
+            cost += 20 * is_free as u32;
+        }
+        cost
     }
     /// Finds the proof for a constraint. When `last` is not set, a constraint that cannot be decided yet is left for later.
     fn prove(
@@ -479,6 +526,7 @@ impl Infer {
                         Ok(Ok(()))
                     }
                     None if optional => {
+                        self.cost += 150;
                         self.found[i] = Some(Found {
                             term: TermId::NONE,
                             fixed: true,
@@ -509,7 +557,7 @@ impl Infer {
                     });
                 }
                 let (a, b) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
-                if !w.same_type(a, b) {
+                if !w.equal(cx, a, b)? {
                     return Ok(Err(Unsolved::NotEqual(a, b)));
                 }
                 self.found[i] = Some(Found {
@@ -572,6 +620,15 @@ impl World {
             } else {
                 None
             };
+        }
+        // Next to a number, an enum counts as the type that stores it.
+        for (e, other) in [(a, b), (b, a)] {
+            if let Some(e) = self.is_enum(e)
+                && other.as_scalar().is_some()
+                && let Ok(tag) = self.tag_type(e)
+            {
+                return self.join(tag, other);
+            }
         }
         match (self.as_vector(a), self.as_vector(b)) {
             (Some((x, n)), Some((y, m))) if n == m => {

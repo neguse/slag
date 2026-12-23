@@ -76,6 +76,7 @@ interface IInteger : IArithmetic, ILogical, __IMinMax
     __init(int64_t val);
 }
 
+[__magic("differentiable")]
 interface IDifferentiable
 {
     associatedtype Differential : IDifferentiable;
@@ -317,7 +318,11 @@ extension<T> vector<T, 4>
     [__op("make")] __init(vector<T, 3> xyz, T w);
     [__op("make")] __init(T x, vector<T, 3> yzw);
     // The missing component is a copy of its neighbour, which programs from before the 2026 language rely on.
+    [deprecated("a component is missing")]
+    [RemovedSince(2026, "a component is missing")]
     __init(vector<T, 2> xy, T z) { this = vector<T, 4>(xy.x, xy.y, z, z); }
+    [deprecated("a component is missing")]
+    [RemovedSince(2026, "a component is missing")]
     __init(T x, vector<T, 2> yz) { this = vector<T, 4>(x, x, yz.x, yz.y); }
     __init<let L : MatrixLayoutMode>(matrix<T, 2, 2, L> value) { this = vector<T, 4>(value[0], value[1]); }
 }
@@ -402,11 +407,10 @@ extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : Matr
 // A matrix is made from all its elements, from its rows, from a larger matrix by leaving something out,
 // or from a matrix with one row less and the last row.
 
-#define E(i) T m##i
-#define ROW1(r) E(r##0)
-#define ROW2(r) ROW1(r), E(r##1)
-#define ROW3(r) ROW2(r), E(r##2)
-#define ROW4(r) ROW3(r), E(r##3)
+#define ROW1(r) T m##r##0
+#define ROW2(r) ROW1(r), T m##r##1
+#define ROW3(r) ROW2(r), T m##r##2
+#define ROW4(r) ROW3(r), T m##r##3
 #define V1(r) vector<T, 1>(m##r##0)
 #define V2(r) vector<T, 2>(m##r##0, m##r##1)
 #define V3(r) vector<T, 3>(m##r##0, m##r##1, m##r##2)
@@ -515,6 +519,37 @@ bool operator!= <T>(Optional<T> val, __none_t noneVal) { return val.hasValue; }
 bool operator== <T>(__none_t noneVal, Optional<T> val) { return !val.hasValue; }
 bool operator!= <T>(__none_t noneVal, Optional<T> val) { return val.hasValue; }
 
+/// A member that is only there when a condition holds.
+[__magic("conditional")]
+struct Conditional<T, let hasValue : bool>
+{
+    internal property T value { [__op("cast")] get; }
+    [__op("cast")] __implicit_conversion(150) __init(T val);
+    public Optional<T> get()
+    {
+        if (hasValue)
+            return Optional<T>(value);
+        else
+            return none;
+    }
+    [mutating] public void set(T newValue)
+    {
+        if (hasValue)
+            this = Conditional<T, hasValue>(newValue);
+    }
+}
+
+extension<T> Optional<T>
+{
+    __implicit_conversion(10) __init<let condHasValue : bool>(Conditional<T, condHasValue> condVal)
+    {
+        if (condHasValue)
+            this = Optional<T>(condVal.value);
+        else
+            this = none;
+    }
+}
+
 [__magic("tuple")]
 struct Tuple<each T> {}
 
@@ -566,6 +601,19 @@ struct Tuple<each T> {}
 [OverloadRank(-10)] [__op("or")] vector<bool, N> or<let N : int>(vector<bool, N> v0, vector<bool, N> v1);
 [OverloadRank(-10)] vector<bool, N> or<let N : int>(bool b, vector<bool, N> v) { return vector<bool, N>(b) | v; }
 [OverloadRank(-10)] vector<bool, N> or<let N : int>(vector<bool, N> v, bool b) { return v | vector<bool, N>(b); }
+
+/// Takes the bits of a value for those of another type.
+[__op("bitcast")] T bit_cast<T, U>(U value);
+
+[__op("splat")] Array<T, N> makeArrayFromElement<T, let N : int>(T element);
+
+/// Stops the compilation when a condition does not hold.
+[__magic("static_assert")] void static_assert(constexpr bool condition, NativeString errorMessage);
+
+/// Uses a value for nothing, so that no warning says that it is unused.
+void unused<T>(inout T value) {}
+/// Says that it is intended that nothing writes to a variable.
+void unmodified<T>(inout T value) {}
 
 [__op("printf")] void printf<each T>(NativeString format, expand each T args);
 

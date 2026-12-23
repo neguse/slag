@@ -1,0 +1,53 @@
+//! Checks all declarations of a module, also those that nobody uses.
+
+use crate::world::*;
+use slag_ir::Sym;
+
+impl World {
+    /// Finds out everything about the declarations of a module, so that all mistakes in them are reported.
+    ///
+    /// Bodies of functions are left out. Who needs them asks for them one by one.
+    pub fn check_declarations(&mut self, m: ModuleId) -> Res<()> {
+        let all: slag_base::List<Sym> = self
+            .syms
+            .iter()
+            .filter(|(s, d)| !s.is_none() && self.units[d.unit].module == m)
+            .map(|(s, _)| s)
+            .collect();
+        for s in all {
+            self.check_declaration(s)?;
+        }
+        Ok(())
+    }
+    fn check_declaration(&mut self, s: Sym) -> Res<()> {
+        self.generics(s)?;
+        if matches!(
+            self.kind(s),
+            Kind::Struct | Kind::Enum | Kind::Extension | Kind::Interface
+        ) {
+            self.check_bases(s)?;
+        }
+        match self.kind(s) {
+            Kind::Func
+            | Kind::Ctor
+            | Kind::Subscript
+            | Kind::Property
+            | Kind::Get
+            | Kind::Set
+            | Kind::RefGet => {
+                self.sig(s)?;
+            }
+            Kind::Extension | Kind::Alias | Kind::Base | Kind::Field | Kind::Global => {
+                self.type_of(s)?;
+            }
+            Kind::Constraint => {
+                self.claim(s)?;
+            }
+            Kind::Case => {
+                self.value_of(s)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}

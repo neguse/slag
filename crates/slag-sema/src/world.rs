@@ -6,7 +6,7 @@
 
 use slag_base::{Diags, List, Map, Meter, Name, Names, Shared, Sources, Span, Stop, Table, id};
 use slag_ir::{Op, Scalar, Sym, TermId, Terms};
-use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Options, Tokens, Word};
+use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Options, Tokens, WhereKind, Word};
 
 id!(
     /// A syntax tree and the tokens behind it.
@@ -46,6 +46,8 @@ pub enum Kind {
     Field,
     /// One entry after the colon of a type, which claims that the type conforms or inherits. Also a constraint of an associated type.
     Base,
+    /// A constraint that an interface has besides those: `__constraint A : B;`, or `where` after an associated type.
+    Constraint,
     /// `cbuffer` and `tbuffer`: a parameter whose members are visible without its name.
     Block,
     /// A declaration that only matters while names are being collected.
@@ -102,6 +104,7 @@ pub mod flag {
     pub const MADE: u32 = 1 << 16;
     pub const LOCAL: u32 = 1 << 17;
     pub const CONST_REF: u32 = 1 << 18;
+    pub const PUBLIC: u32 = 1 << 19;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -125,10 +128,20 @@ pub struct Unit {
     pub options: Options,
 }
 
+/// A file that has been read, on its way into a module.
+#[derive(Clone, Debug)]
+pub struct File {
+    pub ast: Ast,
+    pub tokens: Tokens,
+    pub options: Options,
+}
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub name: Name,
     pub root: Sym,
+    /// `public module` makes everything visible that does not say otherwise.
+    pub is_public: bool,
     pub imports: List<ModuleId>,
     /// Those of the imports that a module importing this one sees as well.
     pub exports: List<ModuleId>,
@@ -248,14 +261,16 @@ pub struct Facet {
 /// Why a function exists that nobody wrote.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Made {
-    /// Calls `target`, whose parameters need conversions to fit the requirement.
-    Forward(TermId),
+    /// Calls whatever the type has under this name, because nothing there has exactly the signature of the requirement.
+    Forward(TermId, Name),
     /// Reads or writes this field for a property.
     Field(Sym),
     /// Gives the value that a function declares for one of its parameters.
     Default(Sym, u32),
     /// Gives the initial value of a variable or field.
     Init(Sym),
+    /// Gives what a field without an initial value, or the base of a struct, starts with in a constructor.
+    Start(Sym),
 }
 
 /// Declarations of the core library that the checker knows by name.
@@ -272,6 +287,7 @@ pub struct Known {
     pub int_ptr: Sym,
     pub uint_ptr: Sym,
     pub enum_type: Sym,
+    pub differentiable: Sym,
     pub matrix_layout: Sym,
     pub string: Sym,
     /// The interfaces that only built-in number types fulfil, so that operators on them need no overload resolution.
@@ -280,11 +296,15 @@ pub struct Known {
     pub scalar: [Sym; Scalar::ALL.len()],
 }
 
+#[derive(Clone)]
 pub struct World {
     pub names: Names,
     pub sources: Sources,
     pub terms: Terms,
+    /// What the current calculation has reported.
     pub diags: Diags,
+    /// What finished calculations have reported.
+    pub(crate) settled: Diags,
     pub meter: Meter,
     pub units: Table<UnitId, Unit>,
     pub modules: Table<ModuleId, Module>,
@@ -299,8 +319,8 @@ pub struct World {
     /// Library functions that are a single instruction.
     pub ops: Map<Sym, (Op, u32)>,
     pub usings: Map<Sym, List<(UnitId, DeclId)>>,
-    /// The namespaces that `using` opens in a scope.
-    pub(crate) opened: Map<Sym, List<Sym>>,
+    /// The namespaces that `using` opens in a scope. `None` when the calculation had to stop.
+    pub(crate) opened: Map<Sym, Option<List<Sym>>>,
     /// How many expressions, statements and questions the calculation is inside of.
     pub(crate) depth: u32,
     /// The question that was too deep to be answered.
@@ -308,7 +328,8 @@ pub struct World {
 
     /// Library types that are terms of their own.
     pub(crate) builtin: Map<Sym, TermId>,
-    pub(crate) generics: Map<Sym, GenericsId>,
+    /// `None` when the calculation had to stop.
+    pub(crate) generics: Map<Sym, Option<GenericsId>>,
     pub(crate) inner: Map<Sym, GenericsId>,
     /// Declarations whose constraints are being read.
     pub(crate) filling: List<Sym>,
@@ -322,7 +343,18 @@ pub struct World {
     /// Lists of facets that are being put together, and how often one of them was read in that state.
     pub(crate) open_facets: List<((GenericsId, TermId), List<Facet>)>,
     pub(crate) partial_reads: u32,
+    /// How many constraints of interfaces are being read.
+    pub(crate) open_claims: u32,
+    /// Constraints that could not be read because something that they build on was unfinished.
+    pub(crate) unread_claims: List<Sym>,
     pub(crate) norms: Map<TermId, Fact<TermId>>,
+    /// What the constraints of interfaces say.
+    pub(crate) claims: Map<Sym, Fact<crate::equal::Claim>>,
+    /// How many of them ask for equal types.
+    pub(crate) equal_constraints: u32,
+    /// Expressions in the body that is being checked after which `<` turned out to compare.
+    pub(crate) comparisons: List<Span>,
+    pub(crate) canons: Map<(GenericsId, TermId), Fact<TermId>>,
     pub(crate) answers: Map<(TermId, Sym), Fact<TermId>>,
     /// Functions that the checker makes to fulfil a requirement.
     pub(crate) made: Map<Sym, Made>,
@@ -349,6 +381,8 @@ macro_rules! attr_names {
 }
 
 attr_names! {
+    unscoped "UnscopedEnum",
+    flags "Flags",
     ctor "$init",
     subscript "$subscript",
     call "()",
@@ -358,9 +392,13 @@ attr_names! {
     nonmutating "nonmutating",
     constref "constref",
     rank "OverloadRank",
+    deprecated "deprecated",
+    removed "RemovedSince",
     implicit "__implicit_conversion",
     shader "shader",
     numthreads "numthreads",
+    output_topology "outputtopology",
+    patch_constant "patchconstantfunc",
     this "this",
     this_type "This",
     new_value "newValue",
@@ -409,6 +447,7 @@ impl World {
             sources: Sources::new(),
             terms: Terms::new(),
             diags: Diags::new(),
+            settled: Diags::new(),
             meter: Meter::unlimited(),
             units: Table::new(),
             modules: Table::new(),
@@ -434,7 +473,13 @@ impl World {
             facets: Map::new(),
             open_facets: List::new(),
             partial_reads: 0,
+            open_claims: 0,
+            unread_claims: List::new(),
             norms: Map::new(),
+            claims: Map::new(),
+            equal_constraints: 0,
+            comparisons: List::new(),
+            canons: Map::new(),
             answers: Map::new(),
             made: Map::new(),
             value_functions: Map::new(),
@@ -492,6 +537,55 @@ impl World {
         self.diags.push(slag_base::Diag::error(code, span, message));
     }
 
+    /// Adds a module with all of its files, of which there is at least one. The modules that it imports are there already.
+    pub fn add_module(
+        &mut self,
+        name: Name,
+        library: bool,
+        files: List<File>,
+        imports: List<ModuleId>,
+        exports: List<ModuleId>,
+    ) -> ModuleId {
+        let first = self.units.next_id();
+        let root = self.syms.push(SymData {
+            kind: Kind::Module,
+            name,
+            parent: Sym::NONE,
+            unit: first,
+            decl: DeclId(0),
+            index: 0,
+            span: Span::NONE,
+            flags: 0,
+        });
+        let is_public = files.iter().any(|f| {
+            let first = f
+                .ast
+                .root
+                .and_then(|r| f.ast.members(f.ast.decls[r].members).first());
+            first.is_some_and(|&d| {
+                f.ast.decls[d].kind == DeclKind::ModuleName && f.ast.has(d, Word::Public)
+            })
+        });
+        let module = self.modules.push(Module {
+            name,
+            root,
+            is_public,
+            imports,
+            exports,
+            library,
+        });
+        for f in files {
+            let unit = self.units.push(Unit {
+                module,
+                ast: Shared::new(f.ast),
+                tokens: Shared::new(f.tokens),
+                options: f.options,
+            });
+            self.declare_unit(unit, root);
+        }
+        module
+    }
+
     /// Enters a declaration that the source does not contain.
     pub fn add_sym(&mut self, data: SymData) -> Sym {
         let s = self.syms.push(data);
@@ -505,7 +599,7 @@ impl World {
     }
 
     /// Enters all declarations of a unit, so that they can be found by name.
-    pub fn declare_unit(&mut self, unit: UnitId, parent: Sym) {
+    fn declare_unit(&mut self, unit: UnitId, parent: Sym) {
         let ast = self.units[unit].ast.clone();
         if let Some(root) = ast.root {
             for &d in ast.members(ast.decls[root].members) {
@@ -526,6 +620,7 @@ impl World {
                     Word::Export => flag::EXPORT,
                     Word::Private => flag::PRIVATE,
                     Word::Internal => flag::INTERNAL,
+                    Word::Public => flag::PUBLIC,
                     Word::Const => flag::CONST,
                     Word::Prefix => flag::PREFIX,
                     Word::Postfix => flag::POSTFIX,
@@ -550,7 +645,13 @@ impl World {
         f
     }
     /// Enters one declaration and everything in it.
-    pub fn declare(&mut self, unit: UnitId, ast: &Ast, d: DeclId, parent: Sym) -> Option<Sym> {
+    pub(crate) fn declare(
+        &mut self,
+        unit: UnitId,
+        ast: &Ast,
+        d: DeclId,
+        parent: Sym,
+    ) -> Option<Sym> {
         self.meter.work(1);
         let decl = ast.decls[d];
         let flags = self.flags_of(unit, ast, d);
@@ -576,6 +677,8 @@ impl World {
                 }
                 Kind::Namespace
             }
+            // `struct A : I = B;` is another name for `B`.
+            DeclKind::Struct if decl.ty.is_some() => Kind::Alias,
             DeclKind::Struct => Kind::Struct,
             DeclKind::Class => Kind::Class,
             DeclKind::Interface => Kind::Interface,
@@ -606,14 +709,22 @@ impl World {
                     .push((unit, d));
                 return None;
             }
+            // The names in a capability requirement are not those of declarations.
             DeclKind::Import
             | DeclKind::Include
+            | DeclKind::RequireCapability
             | DeclKind::ModuleName
             | DeclKind::Implementing => {
                 return None;
             }
             _ => Kind::Other,
         };
+        if self.kind(parent) == Kind::Interface && matches!(kind, Kind::Assoc | Kind::Other) {
+            self.declare_constraints(unit, ast, d, parent, flags);
+            if kind == Kind::Other {
+                return None;
+            }
+        }
         let kind = match kind {
             // The members of a block are found like variables beside it.
             Kind::Global if self.kind(parent) == Kind::Block => Kind::Field,
@@ -639,6 +750,13 @@ impl World {
         });
         match kind {
             Kind::Extension => self.new_extensions.push(s),
+            // The cases of an enum without a name, or of one that asks for it, are found like variables beside it.
+            Kind::Case if self.is_unscoped(parent) => {
+                let around = self.syms[parent].parent;
+                self.named
+                    .get_or_insert_with((around, name), List::new)
+                    .push(s);
+            }
             Kind::Field if self.kind(parent) == Kind::Block => {
                 let around = self.syms[parent].parent;
                 self.named
@@ -678,7 +796,63 @@ impl World {
         for &m in ast.members(decl.members) {
             self.declare(unit, ast, m, s);
         }
+        if matches!(kind, Kind::Property | Kind::Subscript)
+            && !self
+                .children_of(s)
+                .iter()
+                .any(|&c| self.kind(c).is_accessor())
+        {
+            // Without accessors the value can be read.
+            self.add_sym(SymData {
+                kind: Kind::Get,
+                name: Name::NONE,
+                parent: s,
+                unit,
+                decl: d,
+                index: 0,
+                span: decl.name_span,
+                flags,
+            });
+        }
         Some(s)
+    }
+    /// The language version of the file that contains a declaration.
+    pub(crate) fn version_of(&self, s: Sym) -> u32 {
+        self.units[self.syms[s].unit].options.version
+    }
+    pub(crate) fn is_unscoped(&self, s: Sym) -> bool {
+        let d = &self.syms[s];
+        d.name.is_none()
+            || self.units[d.unit]
+                .ast
+                .attr(d.decl, self.attrs.unscoped)
+                .is_some()
+    }
+    /// Enters the constraints in `where` clauses, which belong to the interface and not to the associated type that they follow.
+    fn declare_constraints(&mut self, unit: UnitId, ast: &Ast, d: DeclId, parent: Sym, flags: u32) {
+        for (i, (w, _)) in crate::equal::constraints_in(ast, d).iter().enumerate() {
+            match w.kind {
+                WhereKind::Conforms => {}
+                WhereKind::Equal => self.equal_constraints += 1,
+                _ => {
+                    self.diags.push(slag_base::Diag::unsupported(
+                        w.span,
+                        "this kind of constraint in an interface",
+                    ));
+                    continue;
+                }
+            }
+            self.add_sym(SymData {
+                kind: Kind::Constraint,
+                name: Name::NONE,
+                parent,
+                unit,
+                decl: d,
+                index: i as u32,
+                span: w.span,
+                flags: flags & flag::LIBRARY,
+            });
+        }
     }
     /// Reads the attributes by which the core library names what it is.
     fn library_marks(&mut self, ast: &Ast, d: DeclId, s: Sym) {
@@ -696,6 +870,8 @@ impl World {
                 let term = match self.names.get(text) {
                     "void" => Some(TermId::VOID),
                     "string" => Some(TermId::STRING),
+                    "none" => Some(TermId::NONE),
+                    "null" => Some(TermId::NULL),
                     n => Scalar::ALL
                         .into_iter()
                         .find(|s| s.name() == n)
@@ -717,6 +893,7 @@ impl World {
                     "intptr" => Some(&mut k.int_ptr),
                     "uintptr" => Some(&mut k.uint_ptr),
                     "enum" => Some(&mut k.enum_type),
+                    "differentiable" => Some(&mut k.differentiable),
                     "matrix_layout" => Some(&mut k.matrix_layout),
                     "string" => Some(&mut k.string),
                     "integer" => Some(&mut k.integer),

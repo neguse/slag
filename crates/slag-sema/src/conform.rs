@@ -50,14 +50,34 @@ impl World {
         Ok(self.terms.add_list(&out))
     }
     fn norm_parts(&mut self, t: TermId) -> Res<TermId> {
-        Ok(match self.terms.get(t) {
-            Term::Proj { witness, req, args } => {
-                let witness = self.norm(witness)?;
-                let args = self.norm_list(args)?;
-                self.answer(witness, req, args)?
+        if let Term::Proj { witness, req, args } = self.terms.get(t) {
+            let witness = self.norm(witness)?;
+            let args = self.norm_list(args)?;
+            return self.answer(witness, req, args);
+        }
+        let t = self.with_parts(t, World::norm)?;
+        self.measured(t)
+    }
+    /// Puts another term in the place of each part of a term. A [`Term::Proj`] has no parts here, because its proof decides what it means.
+    pub(crate) fn with_parts(
+        &mut self,
+        t: TermId,
+        mut f: impl FnMut(&mut World, TermId) -> Res<TermId>,
+    ) -> Res<TermId> {
+        fn all(
+            w: &mut World,
+            l: ListId,
+            f: &mut impl FnMut(&mut World, TermId) -> Res<TermId>,
+        ) -> Res<ListId> {
+            let mut out = List::new();
+            for x in List::from(w.terms.list(l)) {
+                out.push(f(w, x)?);
             }
+            Ok(w.terms.add_list(&out))
+        }
+        Ok(match self.terms.get(t) {
             Term::Ref { sym, args } => {
-                let args = self.norm_list(args)?;
+                let args = all(self, args, &mut f)?;
                 self.terms.add(Term::Ref { sym, args })
             }
             Term::Func {
@@ -65,9 +85,9 @@ impl World {
                 result,
                 throws,
             } => {
-                let params = self.norm_list(params)?;
-                let result = self.norm(result)?;
-                let throws = self.norm(throws)?;
+                let params = all(self, params, &mut f)?;
+                let result = f(self, result)?;
+                let throws = f(self, throws)?;
                 self.terms.add(Term::Func {
                     params,
                     result,
@@ -75,42 +95,42 @@ impl World {
                 })
             }
             Term::Mode { pass, ty } => {
-                let ty = self.norm(ty)?;
+                let ty = f(self, ty)?;
                 self.terms.add(Term::Mode { pass, ty })
             }
             Term::Norm { signed, ty } => {
-                let ty = self.norm(ty)?;
+                let ty = f(self, ty)?;
                 self.terms.add(Term::Norm { signed, ty })
             }
             Term::Dyn(x) => {
-                let x = self.norm(x)?;
+                let x = f(self, x)?;
                 self.terms.add(Term::Dyn(x))
             }
             Term::Value { ty, bits } => {
-                let ty = self.norm(ty)?;
+                let ty = f(self, ty)?;
                 self.terms.value(ty, bits)
             }
             Term::Composite { ty, items } => {
-                let ty = self.norm(ty)?;
-                let items = self.norm_list(items)?;
+                let ty = f(self, ty)?;
+                let items = all(self, items, &mut f)?;
                 self.terms.add(Term::Composite { ty, items })
             }
             Term::Calc { op, ty, args } => {
-                let ty = self.norm(ty)?;
-                let args = self.norm_list(args)?;
+                let ty = f(self, ty)?;
+                let args = all(self, args, &mut f)?;
                 let args = List::from(self.terms.list(args));
                 self.terms.calc(op, ty, &args)
             }
             Term::Pack(items) => {
-                let items = self.norm_list(items)?;
+                let items = all(self, items, &mut f)?;
                 self.terms.add(Term::Pack(items))
             }
             Term::Each(x) => {
-                let x = self.norm(x)?;
+                let x = f(self, x)?;
                 self.terms.add(Term::Each(x))
             }
             Term::Expand(x) => {
-                let x = self.norm(x)?;
+                let x = f(self, x)?;
                 self.terms.expand(x)
             }
             Term::Opened {
@@ -118,7 +138,7 @@ impl World {
                 interface,
                 proof,
             } => {
-                let interface = self.norm(interface)?;
+                let interface = f(self, interface)?;
                 self.terms.add(Term::Opened {
                     id,
                     interface,
@@ -169,24 +189,17 @@ impl World {
                 let base = self.type_of(sym)?;
                 Some((self.fill(this, args)?, self.fill(base, args)?))
             }
-            Term::Proj { witness, req, .. } if self.kind(req) == Kind::Base => {
+            Term::Proj { witness, req, .. }
+                if matches!(self.kind(req), Kind::Base | Kind::Constraint) =>
+            {
                 let Some((ty, interface)) = self.proven(cx, witness)? else {
                     return Ok(None);
                 };
+                let Some(c) = self.claim(req)? else {
+                    return Ok(None);
+                };
                 let inside = self.inside(interface, ty, witness);
-                let base = self.type_of(req)?;
-                let base = self.fill(base, inside)?;
-                let from = self.syms[req].parent;
-                if self.kind(from) == Kind::Assoc {
-                    let ty = self.terms.add(Term::Proj {
-                        witness,
-                        req: from,
-                        args: ListId::EMPTY,
-                    });
-                    Some((self.norm(ty)?, base))
-                } else {
-                    Some((ty, base))
-                }
+                Some((self.fill(c.subject, inside)?, self.fill(c.bound, inside)?))
             }
             Term::Opened {
                 id,
@@ -264,21 +277,36 @@ impl World {
             };
             return Ok(self.find_proof(GenericsId(0), ty, base)?.unwrap_or(t));
         }
-        let key = (inside, req);
-        let known = match self.answers.get(&key) {
-            Some(&Fact::Done(t)) => t,
-            Some(Fact::Busy) => return Ok(self.terms.add(stuck)),
-            _ => {
-                self.answers.insert(key, Fact::Busy);
-                let r = self.find_answer(inside, owner, req);
-                self.answers.insert(key, r.map_or(Fact::Open, Fact::Done));
-                r?
-            }
+        let Some(known) = self.known_answer(inside, owner, req)? else {
+            return Ok(self.terms.add(stuck));
         };
         let mut all = List::from(self.terms.list(outer));
         all.extend_from_slice(self.terms.list(args));
         let all = self.terms.add_list(&all);
         self.fill(known, all)
+    }
+    /// `None` while the same question is being answered.
+    fn known_answer(&mut self, inside: TermId, owner: Sym, req: Sym) -> Res<Option<TermId>> {
+        let key = (inside, req);
+        match self.answers.get(&key) {
+            Some(&Fact::Done(t)) => Ok(Some(t)),
+            Some(Fact::Busy) => Ok(None),
+            _ => {
+                self.answers.insert(key, Fact::Busy);
+                let r = self.find_answer(inside, owner, req);
+                self.answers.insert(key, r.map_or(Fact::Open, Fact::Done));
+                r.map(Some)
+            }
+        }
+    }
+    /// What the declaration behind a proof has for a requirement, with the parameters that both see. An error term when it has nothing.
+    pub(crate) fn stored_answer(&mut self, proof: TermId, req: Sym) -> Res<TermId> {
+        let Some((inside, owner, _)) = self.rooted(proof)? else {
+            return Ok(TermId::ERROR);
+        };
+        Ok(self
+            .known_answer(inside, owner, req)?
+            .unwrap_or(TermId::ERROR))
     }
     /// Looks up a requirement in the type that claims to conform.
     /// The answer uses the parameters of `owner`, followed by those of the requirement itself.
@@ -291,16 +319,12 @@ impl World {
         let data = self.syms[req];
         match data.kind {
             Kind::Assoc => self.find_assoc(cx, ty, req, inside),
-            Kind::Base => {
-                // A constraint on an associated type.
-                let assoc = self.terms.add(Term::Proj {
-                    witness: proof,
-                    req: data.parent,
-                    args: ListId::EMPTY,
-                });
-                let subject = self.norm(assoc)?;
-                let bound = self.type_of(req)?;
-                let bound = self.fill(bound, inside)?;
+            Kind::Base | Kind::Constraint => {
+                let Some(c) = self.claim(req)? else {
+                    return Ok(TermId::ERROR);
+                };
+                let subject = self.fill(c.subject, inside)?;
+                let bound = self.fill(c.bound, inside)?;
                 Ok(self
                     .find_proof(cx, subject, bound)?
                     .unwrap_or(TermId::ERROR))
@@ -325,11 +349,12 @@ impl World {
                 Ok(TermId::ERROR)
             }
             k if k.is_accessor() => {
-                let member = self.find_member(cx, ty, data.parent, inside)?;
+                let member = self.find_member(cx, ty, data.parent, Some(req), inside)?;
                 let Term::Ref { sym, args } = self.terms.get(member) else {
                     return Ok(TermId::ERROR);
                 };
                 let sym = match self.kind(sym) {
+                    k if k.is_accessor() => sym,
                     Kind::Field => self.field_accessor(sym, data.kind, owner),
                     _ => match self.accessor(sym, data.kind) {
                         Some(a) => a,
@@ -338,7 +363,7 @@ impl World {
                 };
                 Ok(self.terms.add(Term::Ref { sym, args }))
             }
-            _ => self.find_member(cx, ty, req, inside),
+            _ => self.find_member(cx, ty, req, None, inside),
         }
     }
     fn find_assoc(&mut self, cx: GenericsId, ty: TermId, req: Sym, inside: ListId) -> Res<TermId> {
@@ -373,7 +398,16 @@ impl World {
         }
     }
     /// The function, property or subscript of a type that fulfils a requirement.
-    fn find_member(&mut self, cx: GenericsId, ty: TermId, req: Sym, inside: ListId) -> Res<TermId> {
+    ///
+    /// For the `accessor` of a requirement the result can also be a function that does the same with a member that differs.
+    fn find_member(
+        &mut self,
+        cx: GenericsId,
+        ty: TermId,
+        req: Sym,
+        accessor: Option<Sym>,
+        inside: ListId,
+    ) -> Res<TermId> {
         let data = self.syms[req];
         let base = self.generics_table[cx].params.len() as u32;
         let (outer, all) = {
@@ -393,7 +427,14 @@ impl World {
         let wanted = self.sig(req)?;
         let wanted = self.fill_sig(wanted, wanted_args)?;
         let facets = self.facets(cx, ty)?;
-        let mut near: Option<(Sym, ListId)> = None;
+        // Structs without constructors can be made from the values of their fields.
+        let mut near: Option<Sym> = match data.kind {
+            Kind::Ctor => self
+                .head(ty)
+                .map(|(s, _)| s)
+                .filter(|&s| self.kind(s) == Kind::Struct),
+            _ => None,
+        };
         for f in facets.iter().filter(|f| f.proof.is_none()) {
             for s in List::from(self.named_in(f.scope, data.name)) {
                 let kind = self.kind(s);
@@ -410,6 +451,7 @@ impl World {
                 if kind != data.kind {
                     continue;
                 }
+                near.get_or_insert(s);
                 let g = self.generics(s)?;
                 let g = &self.generics_table[g];
                 let extra = g.params.len() as u32 - self.terms.list(f.args).len() as u32;
@@ -421,35 +463,49 @@ impl World {
                 let args = self.terms.add_list(&args);
                 let sig = self.sig(s)?;
                 let sig = self.fill_sig(sig, args)?;
-                if self.same_shape(&sig, &wanted) {
+                if self.same_shape(cx, &sig, &wanted)? {
                     return Ok(self.terms.add(Term::Ref { sym: s, args }));
-                }
-                if near.is_none() && sig.params.len() == wanted.params.len() {
-                    near = Some((s, args));
                 }
             }
         }
-        if self.decl(req).body.is_some() || self.has_accessor_body(req) {
+        if self.has_default(req) {
             return Ok(self.terms.add(Term::Ref {
                 sym: req,
                 args: wanted_args,
             }));
         }
-        // The arguments may still fit after conversions, for which the checker writes a function that forwards them.
-        if let Some((s, args)) = near
-            && data.kind == Kind::Func
-        {
-            let target = self.terms.add(Term::Ref { sym: s, args });
-            return Ok(self.forwarder(target, req, wanted, cx, &own));
+        // A call may still fit, with conversions or generic arguments, so the checker writes a function with that call.
+        let Some(near) = near else {
+            return Ok(TermId::ERROR);
+        };
+        let (sym, sig) = match (data.kind, accessor) {
+            (Kind::Func | Kind::Ctor, _) => (req, wanted),
+            (Kind::Subscript, Some(a)) => {
+                let sig = self.sig(a)?;
+                (a, self.fill_sig(sig, wanted_args)?)
+            }
+            (Kind::Subscript, None) => {
+                let args = self.terms.identity(base);
+                return Ok(self.terms.add(Term::Ref { sym: near, args }));
+            }
+            _ => return Ok(TermId::ERROR),
+        };
+        Ok(self.forwarder(near, ty, sym, sig, cx, &own))
+    }
+    /// Whether an interface itself says what a requirement does for a type that has nothing of its own.
+    pub(crate) fn has_default(&self, req: Sym) -> bool {
+        match self.kind(req) {
+            // An accessor that nobody wrote stands for the braces around it.
+            Kind::Property | Kind::Subscript => self.children_of(req).iter().any(|&c| {
+                self.kind(c).is_accessor()
+                    && self.syms[c].decl != self.syms[req].decl
+                    && self.decl(c).body.is_some()
+            }),
+            _ => self.decl(req).body.is_some(),
         }
-        Ok(TermId::ERROR)
     }
-    fn has_accessor_body(&self, s: Sym) -> bool {
-        self.children_of(s)
-            .iter()
-            .any(|&c| self.kind(c).is_accessor() && self.decl(c).body.is_some())
-    }
-    pub(crate) fn fill_sig(&mut self, s: SigId, args: ListId) -> Res<Sig> {
+    /// A signature for these arguments.
+    pub fn fill_sig(&mut self, s: SigId, args: ListId) -> Res<Sig> {
         let mut sig = self.sig_table[s].clone();
         for p in sig.params.iter_mut() {
             p.ty = self.fill(p.ty, args)?;
@@ -459,16 +515,21 @@ impl World {
         sig.this_type = self.fill(sig.this_type, args)?;
         Ok(sig)
     }
-    fn same_shape(&self, a: &Sig, b: &Sig) -> bool {
+    fn same_shape(&mut self, cx: GenericsId, a: &Sig, b: &Sig) -> Res<bool> {
         let writes = |s: &Sig| s.this.is_some_and(Pass::writes);
-        a.params.len() == b.params.len()
-            && self.same_type(a.result, b.result)
-            && a.this.is_some() == b.this.is_some()
-            && (writes(b) || !writes(a))
-            && a.params
-                .iter()
-                .zip(b.params.iter())
-                .all(|(p, q)| p.pass == q.pass && self.same_type(p.ty, q.ty))
+        if a.params.len() != b.params.len()
+            || a.this.is_some() != b.this.is_some()
+            || writes(a) && !writes(b)
+            || !self.equal(cx, a.result, b.result)?
+        {
+            return Ok(false);
+        }
+        for (p, q) in a.params.iter().zip(b.params.iter()) {
+            if p.pass != q.pass || !self.equal(cx, p.ty, q.ty)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// Whether two types are equal, no matter how it was proven that their arguments conform.
     pub fn same_type(&self, a: TermId, b: TermId) -> bool {
@@ -527,10 +588,10 @@ impl World {
             _ => t,
         }
     }
-    fn is_proof(&self, t: TermId) -> bool {
+    pub(crate) fn is_proof(&self, t: TermId) -> bool {
         match self.terms.get(t) {
             Term::Ref { sym, .. } => self.kind(sym) == Kind::Base,
-            Term::Proj { req, .. } => self.kind(req) == Kind::Base,
+            Term::Proj { req, .. } => matches!(self.kind(req), Kind::Base | Kind::Constraint),
             Term::Opened { proof, .. } => proof,
             Term::Refl => true,
             _ => false,
@@ -570,28 +631,48 @@ impl World {
         let _ = owner;
         s
     }
+    /// A function that does what a requirement says by calling the members of the type with its name. `near` is one of those members.
     fn forwarder(
         &mut self,
-        target: TermId,
+        near: Sym,
+        ty: TermId,
         req: Sym,
         sig: Sig,
         cx: GenericsId,
         own: &[TermId],
     ) -> TermId {
-        let Term::Ref { sym, .. } = self.terms.get(target) else {
-            return TermId::ERROR;
+        let mut sig = sig;
+        for p in sig.params.iter_mut() {
+            // It belongs to the file of the interface.
+            p.decl = None;
+        }
+        let d = self.syms[near];
+        let r = self.syms[req];
+        let kind = match r.kind {
+            Kind::Ctor => Kind::Func,
+            k => k,
         };
-        let d = self.syms[sym];
+        let name = match r.kind.is_accessor() {
+            true => self.syms[r.parent].name,
+            false => r.name,
+        };
+        // Private members of the type can be meant, so the function stands inside of it.
+        let parent = if self.kind(near).is_type() || kind.is_accessor() {
+            near
+        } else {
+            d.parent
+        };
         let s = self.syms.push(SymData {
-            kind: Kind::Func,
-            flags: d.flags & (flag::LIBRARY | flag::STATIC | flag::MUTATING) | flag::MADE,
+            kind,
+            parent,
+            flags: d.flags & flag::LIBRARY | r.flags & (flag::STATIC | flag::MUTATING) | flag::MADE,
             ..d
         });
-        self.made.insert(s, Made::Forward(target));
+        self.made.insert(s, Made::Forward(ty, name));
         let n = self.generics_table[cx].params.len() as u32 + own.len() as u32;
         // The function sees the parameters of the type and those of the requirement.
         let mut g = self.generics_table[cx].clone();
-        if let Some(&r) = self.generics.get(&req) {
+        if let Some(&Some(r)) = self.generics.get(&req) {
             let r = &self.generics_table[r];
             let start = r.params.len() - own.len();
             for p in &r.params[start..] {
@@ -599,7 +680,7 @@ impl World {
             }
         }
         let g = self.generics_table.push(g);
-        self.generics.insert(s, g);
+        self.generics.insert(s, Some(g));
         let id = self.sig_table.push(sig);
         self.sigs.insert(s, Fact::Done(id));
         let args = self.terms.identity(n);
@@ -613,12 +694,13 @@ impl World {
                 let sig = self.sig(f)?;
                 (f, i, self.sig_table[sig].params[i as usize].ty)
             }
-            Made::Init(v) => (v, u32::MAX, self.type_of(v)?),
+            Made::Init(v) | Made::Start(v) => (v, u32::MAX, self.type_of(v)?),
             _ => return Ok(Sym::NONE),
         };
         if let Some(&s) = self.value_functions.get(&(owner, index)) {
             return Ok(s);
         }
+        let g = self.generics(owner)?;
         let d = self.syms[owner];
         // It is no child of its owner, so that no name can mean it.
         let s = self.syms.push(SymData {
@@ -627,8 +709,7 @@ impl World {
             ..d
         });
         self.made.insert(s, made);
-        let g = self.generics(owner)?;
-        self.generics.insert(s, g);
+        self.generics.insert(s, Some(g));
         let id = self.sig_table.push(Sig {
             params: List::new(),
             result,
@@ -652,6 +733,7 @@ impl World {
         } else {
             GenericsId(0)
         };
+        let ty = self.canon(cx, ty)?;
         let key = (cx, ty);
         if let Some(f) = self.facets.get(&key) {
             return Ok(f.clone());
@@ -673,8 +755,17 @@ impl World {
         let list = self.open_facets.pop().map(|(_, l)| l).unwrap_or_default();
         r?;
         let list = Shared::new(list);
-        // An answer that used an unfinished list may lack something. It is kept only when nothing is unfinished any more.
-        if self.partial_reads == reads || at == 0 {
+        let is_outermost = at == 0 && self.open_claims == 0;
+        let unread = core::mem::take(&mut self.unread_claims);
+        if is_outermost && !unread.is_empty() {
+            for c in unread {
+                self.claim(c)?;
+            }
+            return self.facets(cx, ty);
+        }
+        self.unread_claims = unread;
+        // An answer that used something unfinished may lack something. It is kept only when nothing is unfinished any more.
+        if self.partial_reads == reads || is_outermost {
             self.facets.insert(key, list.clone());
         }
         Ok(list)
@@ -691,32 +782,29 @@ impl World {
         for j in 0..self.generics_table[cx].params.len() as u32 {
             let p = self.generics_table[cx].params[j as usize];
             if matches!(p.kind, ParamKind::Conforms { optional: false })
-                && self.same_type(p.subject, ty)
+                && self.equal(cx, p.subject, ty)?
             {
                 let proof = self.terms.param(j);
                 self.add_interface(at, p.ty, ty, proof, 0)?;
             }
         }
-        match self.terms.get(ty) {
-            // The constraints of an associated type.
-            Term::Proj { witness, req, .. } if self.kind(req) == Kind::Assoc => {
-                if let Some((of, interface)) = self.proven(cx, witness)? {
-                    let inside = self.inside(interface, of, witness);
-                    for c in List::from(self.children_of(req)) {
-                        if self.kind(c) != Kind::Base {
-                            continue;
-                        }
-                        let bound = self.type_of(c)?;
-                        let bound = self.fill(bound, inside)?;
-                        let proof = self.terms.add(Term::Proj {
-                            witness,
-                            req: c,
-                            args: ListId::EMPTY,
-                        });
-                        self.add_interface(at, bound, ty, proof, 0)?;
-                    }
+        // Promises of the interfaces to which the type belongs, also under its other names.
+        if self.terms.has_params(ty) {
+            let mut add = |w: &mut World, c: crate::equal::Claim, proof: TermId| {
+                if w.equal(cx, c.subject, ty)? {
+                    w.add_interface(at, c.bound, ty, proof, 0)?;
+                }
+                Ok(())
+            };
+            // What is said about the type itself comes first, because what is equal to it may be named through that.
+            self.claims_about(cx, ty, false, &mut add)?;
+            for name in self.class_of(cx, ty)? {
+                if name != ty {
+                    self.claims_about(cx, name, false, &mut add)?;
                 }
             }
+        }
+        match self.terms.get(ty) {
             // An element of a pack conforms when the pack does.
             Term::Each(pack) => {
                 for j in 0..self.generics_table[cx].params.len() as u32 {
@@ -942,14 +1030,23 @@ impl World {
             _ => {}
         }
         let facets = self.facets(cx, ty)?;
-        let mut proofs = facets
+        let proofs = facets
             .iter()
             .filter(|f| f.up == 0)
             .filter_map(|f| f.proof.map(|p| (f.term, p)));
         let same = proofs
             .clone()
             .find(|(t, _)| *t == interface)
-            .or_else(|| proofs.find(|(t, _)| self.same_type(*t, interface)));
-        Ok(same.map(|(_, p)| p))
+            .or_else(|| proofs.clone().find(|(t, _)| self.same_type(*t, interface)));
+        if let Some((_, p)) = same {
+            return Ok(Some(p));
+        }
+        let all: List<(TermId, TermId)> = proofs.collect();
+        for (t, p) in all {
+            if self.equal(cx, t, interface)? {
+                return Ok(Some(p));
+            }
+        }
+        Ok(None)
     }
 }

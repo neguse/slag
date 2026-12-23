@@ -5,20 +5,27 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod access;
+mod bases;
 mod call;
 mod check;
 mod conform;
 mod convert;
+mod entry;
+mod equal;
 mod fold;
 mod infer;
 mod init;
 mod ops;
 mod query;
 mod show;
+mod size;
 mod stmt;
 pub mod tree;
+mod walk;
 pub mod world;
 
 pub use check::Fx;
+pub use entry::EntryPoint;
 pub use tree::*;
 pub use world::*;

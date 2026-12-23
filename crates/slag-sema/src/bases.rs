@@ -1,0 +1,446 @@
+//! Checks that the list of bases of a type makes sense, and that the type has everything its interfaces ask for.
+//!
+//! No other question depends on this. Who uses a member that is missing gets an error term, about which nothing is said, because it is reported here.
+
+use crate::world::*;
+use slag_base::{Diag, List, Set, Text, text};
+use slag_ir::{ListId, Pass, Sym, Term, TermId};
+
+/// What the checks of one declaration have seen.
+#[derive(Default)]
+struct Seen {
+    /// The interfaces whose requirements have been checked. Several bases can lead to the same one.
+    interfaces: Set<TermId>,
+    /// The members that fulfil a requirement.
+    used: Set<Sym>,
+}
+
+impl World {
+    pub(crate) fn check_bases(&mut self, s: Sym) -> Res<()> {
+        let bases: List<Sym> = self
+            .children_of(s)
+            .iter()
+            .copied()
+            .filter(|&b| self.kind(b) == Kind::Base)
+            .collect();
+        let mut seen = Seen::default();
+        for b in bases {
+            let (t, at) = (self.type_of(b)?, self.syms[b].index);
+            if self.terms.has_error(t) || !self.check_base(s, b, at, t)? {
+                continue;
+            }
+            let Some(i) = self.interface_of(t) else {
+                continue;
+            };
+            // Every enum has the first of these by itself, and the compiler adds what the second one needs.
+            let is_given = [self.known.enum_type, self.known.differentiable].contains(&i);
+            if self.kind(s) != Kind::Interface && !is_given {
+                let cx = self.generics(s)?;
+                let n = self.generics_table[cx].params.len() as u32;
+                let args = self.terms.identity(n);
+                let proof = self.terms.add(Term::Ref { sym: b, args });
+                self.check_promises(s, b, proof, i, t, &mut seen)?;
+            }
+        }
+        if self.kind(s) != Kind::Interface {
+            for m in List::from(self.children_of(s)) {
+                if self.has(m, flag::OVERRIDE) && !seen.used.contains(&m) {
+                    let name = text!("{}", self.sym_name(m));
+                    let d = Diag::error(
+                        30854,
+                        self.syms[m].span,
+                        text!("'{name}' is marked 'override', but no interface asks for it"),
+                    );
+                    self.diags
+                        .push(d.help("remove 'override', or check the name and the parameters"));
+                }
+            }
+        }
+        Ok(())
+    }
+    fn interface_of(&self, t: TermId) -> Option<Sym> {
+        match self.terms.get(t) {
+            Term::Ref { sym, .. } if self.kind(sym) == Kind::Interface => Some(sym),
+            _ => None,
+        }
+    }
+    /// Whether a type may stand in this place of a list of bases.
+    fn check_base(&mut self, s: Sym, b: Sym, at: u32, t: TermId) -> Res<bool> {
+        let is_library = self.has(s, flag::LIBRARY);
+        if self.interface_of(t).is_some() || is_library {
+            return Ok(true);
+        }
+        let span = self.syms[b].span;
+        let (name, base) = (text!("{}", self.sym_name(s)), self.show(t));
+        let is_struct = matches!(self.terms.get(t), Term::Ref { sym, .. } if self.kind(sym) == Kind::Struct && !self.has(sym, flag::LIBRARY));
+        let d = match self.kind(s) {
+            Kind::Struct if is_struct && self.version_of(s) < 2026 => {
+                let d = Diag::warning(
+                    30816,
+                    span,
+                    "structs that inherit from structs will go away",
+                );
+                self.diags
+                    .push(d.help(text!("make a field of type '{base}' instead")));
+                if at == 0 {
+                    return Ok(true);
+                }
+                let d = Diag::error(
+                    30820,
+                    span,
+                    "only the first base of a struct can be a struct",
+                );
+                self.diags.push(d);
+                return Ok(false);
+            }
+            Kind::Struct if is_struct => Diag::error(
+                30811,
+                span,
+                text!("the struct '{name}' cannot inherit from the struct '{base}'"),
+            )
+            .help(text!("make a field of type '{base}' instead")),
+            Kind::Struct => Diag::error(
+                30811,
+                span,
+                text!("the struct '{name}' cannot inherit from '{base}', which is no interface"),
+            ),
+            Kind::Interface => Diag::error(
+                30810,
+                span,
+                text!("the interface '{name}' cannot inherit from '{base}', which is no interface"),
+            ),
+            Kind::Extension => Diag::error(
+                30813,
+                span,
+                text!("an extension can add interfaces, but '{base}' is none"),
+            ),
+            Kind::Enum if !t.as_scalar().is_some_and(|s| !s.is_float()) => Diag::error(
+                32000,
+                span,
+                text!("'{base}' is no integer type, so it cannot store an enum"),
+            )
+            .help("name the integer type that stores the enum, for example 'uint'"),
+            Kind::Enum if at > 0 => Diag::error(
+                30821,
+                span,
+                "the integer type of an enum has to be the first in the list",
+            ),
+            _ => return Ok(true),
+        };
+        self.diags.push(d);
+        Ok(false)
+    }
+    /// Checks the requirements of an interface and of those that it inherits from.
+    fn check_promises(
+        &mut self,
+        s: Sym,
+        base: Sym,
+        proof: TermId,
+        interface: Sym,
+        term: TermId,
+        seen: &mut Seen,
+    ) -> Res<()> {
+        if !seen.interfaces.insert(term) {
+            return Ok(());
+        }
+        let cx = self.generics(s)?;
+        for r in List::from(self.children_of(interface)) {
+            match self.kind(r) {
+                Kind::Base => {
+                    let inherited = self.terms.add(Term::Proj {
+                        witness: proof,
+                        req: r,
+                        args: ListId::EMPTY,
+                    });
+                    if let Some((_, t)) = self.proven(cx, inherited)?
+                        && let Some(i) = self.interface_of(t)
+                        && i != self.known.differentiable
+                    {
+                        self.check_promises(s, base, inherited, i, t, seen)?;
+                    }
+                }
+                Kind::Constraint => self.check_claim(base, proof, interface, cx, r)?,
+                Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property => {
+                    self.check_requirement(s, base, proof, interface, r, seen)?;
+                }
+                Kind::Assoc => {
+                    self.check_requirement(s, base, proof, interface, r, seen)?;
+                    for c in List::from(self.children_of(r)) {
+                        if self.kind(c) == Kind::Base {
+                            self.check_claim(base, proof, interface, cx, c)?;
+                        }
+                    }
+                }
+                Kind::Global if self.has(r, flag::STATIC) => {
+                    self.check_requirement(s, base, proof, interface, r, seen)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    /// Checks something that an interface says about its associated types.
+    fn check_claim(
+        &mut self,
+        base: Sym,
+        proof: TermId,
+        interface: Sym,
+        cx: GenericsId,
+        r: Sym,
+    ) -> Res<()> {
+        let (Some(c), Some((ty, i))) = (self.claim(r)?, self.proven(cx, proof)?) else {
+            return Ok(());
+        };
+        let inside = self.inside(i, ty, proof);
+        let subject = self.fill(c.subject, inside)?;
+        let bound = self.fill(c.bound, inside)?;
+        if self.terms.has_error(subject) || self.terms.has_error(bound) {
+            return Ok(());
+        }
+        let holds = match c.equal {
+            true => self.equal(cx, subject, bound)?,
+            false => self.find_proof(cx, subject, bound)?.is_some(),
+        };
+        if !holds {
+            let i = text!("{}", self.sym_name(interface));
+            let (subject, bound) = (self.show(subject), self.show(bound));
+            let what = match c.equal {
+                true => text!(
+                    "'{i}' asks for two equal types here, but they are '{subject}' and '{bound}'"
+                ),
+                false => text!("'{subject}' does not conform to '{bound}', as '{i}' asks for"),
+            };
+            let d = Diag::error(38029, self.syms[base].span, what);
+            self.diags
+                .push(d.note(self.syms[r].span, "it is asked for here"));
+        }
+        Ok(())
+    }
+    fn check_requirement(
+        &mut self,
+        s: Sym,
+        base: Sym,
+        proof: TermId,
+        interface: Sym,
+        r: Sym,
+        seen: &mut Seen,
+    ) -> Res<()> {
+        let mut found = self.stored_answer(proof, r)?;
+        if found != TermId::ERROR && matches!(self.kind(r), Kind::Property | Kind::Subscript) {
+            for a in List::from(self.children_of(r)) {
+                if !self.kind(a).is_accessor() {
+                    continue;
+                }
+                let t = self.stored_answer(proof, a)?;
+                let is_made = matches!(self.terms.get(t), Term::Ref { sym, .. } if matches!(self.made.get(&sym), Some(Made::Forward(..))));
+                if t == TermId::ERROR || is_made {
+                    found = t;
+                    break;
+                }
+            }
+        }
+        // Another declaration may answer: the one that a function was made for, or the default of the interface.
+        let by = match self.terms.get(found) {
+            Term::Ref { sym, .. } => match self.made.get(&sym) {
+                Some(&Made::Forward(_, name)) => {
+                    if !self.forwards(sym)? {
+                        return self.report_missing(s, base, proof, interface, r, seen);
+                    }
+                    let own = List::from(self.named_in(s, name));
+                    let own = own.into_iter().find(|&m| self.kind(m) == self.kind(r));
+                    if own.is_none() {
+                        return Ok(());
+                    }
+                    own
+                }
+                _ => Some(sym),
+            },
+            _ => None,
+        };
+        let is_value = matches!(self.kind(r), Kind::Assoc | Kind::Global);
+        if let Some(m) = by {
+            if self.syms[m].parent == s {
+                seen.used.insert(m);
+                if self.has_default(r)
+                    && !self.has(m, flag::OVERRIDE)
+                    && self.kind(m) != Kind::Field
+                {
+                    let (name, i) = (
+                        text!("{}", self.sym_name(m)),
+                        text!("{}", self.sym_name(interface)),
+                    );
+                    let d = Diag::error(
+                        30853,
+                        self.syms[m].span,
+                        text!(
+                            "'{name}' replaces what '{i}' does by default, so it needs 'override'"
+                        ),
+                    );
+                    self.diags.push(
+                        d.note(self.syms[r].span, "the default is declared here")
+                            .help("write 'override' before the declaration"),
+                    );
+                }
+            }
+            return Ok(());
+        }
+        if is_value && found != TermId::ERROR {
+            let name = self.syms[r].name;
+            let own = self.named_in(s, name).first().copied();
+            if let Some(m) = own {
+                seen.used.insert(m);
+            }
+            return Ok(());
+        }
+        self.report_missing(s, base, proof, interface, r, seen)
+    }
+    fn report_missing(
+        &mut self,
+        s: Sym,
+        base: Sym,
+        proof: TermId,
+        interface: Sym,
+        r: Sym,
+        seen: &mut Seen,
+    ) -> Res<()> {
+        let cx = self.generics(s)?;
+        let Some((ty, i)) = self.proven(cx, proof)? else {
+            return Ok(());
+        };
+        let (at, name) = (self.syms[r].span, self.syms[r].name);
+        let near = List::from(self.named_in(s, name))
+            .into_iter()
+            .find(|&m| self.kind(m) == self.kind(r));
+        let (t, i) = (
+            self.show(ty),
+            text!("{}", self.interface_name(i, interface)),
+        );
+        let shown = self.requirement_text(r)?;
+        if let Some(m) = near
+            && self.kind(r) != Kind::Assoc
+        {
+            seen.used.insert(m);
+            let d = self.compare(cx, ty, proof, m, r)?;
+            self.diags
+                .push(d.note(at, text!("'{i}' asks for '{shown}'")));
+            return Ok(());
+        }
+        let member = match self.kind(r) {
+            Kind::Ctor => Text::from("a constructor"),
+            Kind::Subscript => Text::from("a subscript"),
+            _ => text!("'{}'", self.name(name)),
+        };
+        let d = Diag::error(
+            38100,
+            self.syms[base].span,
+            text!("'{i}' asks for {member}, which '{t}' does not have"),
+        );
+        self.diags.push(d.note(at, text!("add '{shown}'")));
+        Ok(())
+    }
+    fn interface_name(&self, term: TermId, interface: Sym) -> Text {
+        match self.terms.get(term) {
+            Term::Ref { sym, .. } if sym == interface => self.show(term),
+            _ => text!("{}", self.sym_name(interface)),
+        }
+    }
+    /// A requirement as somebody would write it.
+    fn requirement_text(&mut self, r: Sym) -> Res<Text> {
+        let name = text!("{}", self.sym_name(r));
+        Ok(match self.kind(r) {
+            Kind::Assoc => text!("typealias {name} = ..."),
+            Kind::Global | Kind::Property => {
+                let g = self.generics(r)?;
+                let ty = match self.kind(r) {
+                    Kind::Global => self.type_of(r)?,
+                    _ => {
+                        let sig = self.sig(r)?;
+                        self.sig_table[sig].result
+                    }
+                };
+                let ty = self.show_in(ty, Some(&self.generics_table[g]));
+                match self.kind(r) {
+                    Kind::Global => text!("static const {ty} {name}"),
+                    _ => text!("property {ty} {name}"),
+                }
+            }
+            _ if self.has(r, flag::STATIC) => {
+                text!("static {}", self.signature(r, ListId::EMPTY)?)
+            }
+            _ => self.signature(r, ListId::EMPTY)?,
+        })
+    }
+    /// Says in what a member differs from the requirement with its name.
+    fn compare(&mut self, cx: GenericsId, ty: TermId, proof: TermId, m: Sym, r: Sym) -> Res<Diag> {
+        let name = text!("{}", self.sym_name(m));
+        let span = self.syms[m].span;
+        let other = |what: Text| Diag::error(38105, span, what);
+        if self.kind(m) == Kind::Global {
+            return Ok(other(text!(
+                "'{name}' does not have the type that is asked for"
+            )));
+        }
+        let Some((_, interface)) = self.proven(cx, proof)? else {
+            return Ok(other(text!("'{name}' is not what is asked for")));
+        };
+        let inside = self.inside(interface, ty, proof);
+        let (g, h) = (self.generics(m)?, self.generics(r)?);
+        let base = self.generics_table[cx].params.len() as u32;
+        let own = self.generics_table[g].params.len() as u32 - base;
+        let count =
+            self.generics_table[h].params.len() as u32 - self.terms.list(inside).len() as u32;
+        if own != count {
+            return Ok(other(text!(
+                "'{name}' has other generic parameters than are asked for"
+            )));
+        }
+        let mut wanted_args = List::from(self.terms.list(inside));
+        wanted_args.extend((0..count).map(|i| self.terms.param(base + i)));
+        let wanted_args = self.terms.add_list(&wanted_args);
+        let has_id = self.sig(m)?;
+        let has = self.sig_table[has_id].clone();
+        let wanted_id = self.sig(r)?;
+        let wanted = self.fill_sig(wanted_id, wanted_args)?;
+        if has.params.len() != wanted.params.len() {
+            let n = wanted.params.len();
+            return Ok(other(text!("'{name}' has to take {n} parameters")));
+        }
+        match (has.this, wanted.this) {
+            (Some(_), None) => return Ok(other(text!("'{name}' has to be 'static'"))),
+            (None, Some(_)) => return Ok(other(text!("'{name}' must not be 'static'"))),
+            (Some(a), Some(b)) if a.writes() && !b.writes() => {
+                return Ok(other(text!(
+                    "'{name}' is '[mutating]', but the interface promises that it changes nothing"
+                )));
+            }
+            _ => {}
+        }
+        for (p, q) in has.params.iter().zip(wanted.params.iter()) {
+            let param = text!("{}", self.name(p.name));
+            if !self.equal(cx, p.ty, q.ty)? {
+                let (a, b) = (self.show(p.ty), self.show(q.ty));
+                return Ok(other(text!(
+                    "the parameter '{param}' of '{name}' has the type '{a}' instead of '{b}'"
+                )));
+            }
+            if p.pass != q.pass {
+                let word = |p: Pass| match p.text().trim_end() {
+                    "" => "in",
+                    t => t,
+                };
+                let (a, b) = (word(p.pass), word(q.pass));
+                return Ok(Diag::error(
+                    38108,
+                    p.span,
+                    text!("the parameter '{param}' of '{name}' is '{a}' instead of '{b}'"),
+                ));
+            }
+        }
+        let (a, b) = (self.show(has.result), self.show(wanted.result));
+        Ok(Diag::error(
+            38106,
+            span,
+            text!("'{name}' returns '{a}' instead of '{b}'"),
+        ))
+    }
+}
