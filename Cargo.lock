@@ -161,4 +161,5 @@ name = "slag-wasm"
 version = "0.1.0"
 dependencies = [
  "slag-capi",
+ "slag-lsp",
 ]

@@ -7,6 +7,9 @@ use slag::base::Severity;
 use slag::editor::{Report, Reports};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Nobody reads more messages than this in one file. A broken file can have one for every line.
+const MOST: usize = 1000;
+
 /// What the compiler says about the open files.
 #[derive(Default)]
 pub struct Diagnostics {
@@ -19,12 +22,14 @@ pub struct Diagnostics {
 }
 
 impl Diagnostics {
-    /// Notes that the text of a file is another one.
-    pub fn change(&mut self, path: &str) {
+    /// Notes that the text of a file is another one. Only open files are looked at by themselves.
+    pub fn change(&mut self, path: &str, is_open: bool) {
         let uses = |r: &Reports| r.files.iter().any(|f| f.as_str() == path);
         let users = self.found.iter().filter(|(_, r)| uses(r));
         self.outdated.extend(users.map(|(p, _)| p.clone()));
-        self.outdated.insert(path.to_string());
+        if is_open {
+            self.outdated.insert(path.to_string());
+        }
     }
     /// Takes over what the compiler says now, and gives the messages for the editor.
     pub fn put(&mut self, path: &str, new: Reports, files: &Files, texts: &Texts) -> Vec<Json> {
@@ -58,6 +63,9 @@ impl Diagnostics {
             for (from, reports) in &self.found {
                 let here = reports.list.iter().filter(|r| file_of(r, from) == file);
                 for r in here {
+                    if list.len() == MOST {
+                        break;
+                    }
                     let one = diagnostic(r, file, files, texts);
                     // Several files can include the one with the mistake.
                     if !list.contains(&one) {

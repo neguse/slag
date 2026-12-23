@@ -383,6 +383,37 @@ export class Session {
 	}
 }
 
+/** The language server for an editor in the page. It speaks the Language Server Protocol, with objects instead of text. */
+export class LanguageServer {
+	#machine;
+	#at;
+	/** Whether it has not looked for mistakes since the last change. */
+	isBehind = false;
+
+	constructor(instance) {
+		this.#machine = new Machine(instance);
+		if (!("slag_wasm_editor_create" in this.#machine.exports)) throw new Error("this slag.wasm was built without the language server");
+		this.#at = this.#machine.exports.slag_wasm_editor_create();
+	}
+	provide(path, content) {
+		this.#machine.call("slag_wasm_editor_provide", this.#at, path, content);
+	}
+	provideAbsent(path) {
+		this.#machine.call("slag_wasm_editor_provide_absent", this.#at, path);
+	}
+	send(message) {
+		return this.#read(this.#machine.call("slag_wasm_editor_send", this.#at, JSON.stringify(message)));
+	}
+	findMistakes() {
+		return this.#read(this.#machine.call("slag_wasm_editor_idle", this.#at));
+	}
+	#read(said) {
+		const { messages, missing, isBehind } = JSON.parse(said);
+		this.isBehind = isBehind;
+		return { messages, missing };
+	}
+}
+
 /** Loads slag.wasm from an address, a response or bytes. */
 export async function load(source) {
 	if (typeof source === "string" || source instanceof URL) source = await fetch(source);
@@ -401,5 +432,8 @@ export class Slag {
 	/** Each session has a memory of its own, which goes away with it. */
 	async createSession() {
 		return new Session(await WebAssembly.instantiate(this.module, {}));
+	}
+	async createLanguageServer() {
+		return new LanguageServer(await WebAssembly.instantiate(this.module, {}));
 	}
 }

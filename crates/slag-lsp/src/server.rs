@@ -247,13 +247,9 @@ impl Server {
             }
             "workspace/didChangeWatchedFiles" => {
                 for change in params.get("changes").map_or(&[][..], Json::list) {
+                    let was_there = change.get("type").and_then(Json::number) == Some(2);
                     if let Some(path) = path_in(change) {
-                        self.change_file(&path, host);
-                    }
-                    // A new file can be what another one was missing.
-                    if change.get("type").and_then(Json::number) != Some(2) {
-                        self.files.refresh();
-                        self.all_outdated();
+                        self.changed(&path, was_there, host);
                     }
                 }
             }
@@ -428,10 +424,19 @@ impl Server {
 
     // Files.
 
-    /// The text of a file is another one than before.
+    /// Takes notice of a file that is not what it was. `was_there` says that it existed before and still does.
+    pub fn changed(&mut self, path: &str, was_there: bool, host: &mut dyn Host) {
+        self.change_file(path, host);
+        // A new file can be what another one was missing.
+        if !was_there {
+            self.files.refresh();
+            self.all_outdated();
+        }
+    }
     fn change_file(&mut self, path: &str, host: &mut dyn Host) {
         self.files.update(path, &mut self.session, host);
-        self.diagnostics.change(path);
+        self.diagnostics
+            .change(path, self.files.open.contains_key(path));
     }
     /// All files that are not open can be others than before.
     fn change_disk(&mut self) {

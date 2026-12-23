@@ -10,8 +10,14 @@ publish.workspace = true
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[features]
+default = ["editor"]
+# The language server. A page that only compiles can leave it out.
+editor = ["dep:slag-lsp"]
+
 [dependencies]
 slag-capi = { path = "../slag-capi" }
+slag-lsp = { path = "../slag-lsp", optional = true }
 
 [lints]
 workspace = true

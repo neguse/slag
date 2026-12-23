@@ -102,6 +102,35 @@ test("a compute shader runs without a GPU", async () => {
 	assert.equal(program.run({ maxWork: 10, groups: [100, 1, 1] }).status, "failed");
 });
 
+test("an editor in a page gets answers, and learns which files are missing", async () => {
+	const server = await slag.createLanguageServer();
+	const ask = (method, params, id = 1) => server.send({ jsonrpc: "2.0", id, method, params }).messages.find((m) => m.id === id).result;
+	const tell = (method, params) => server.send({ jsonrpc: "2.0", method, params });
+	const folder = { uri: "file:///shaders", name: "shaders" };
+	assert(ask("initialize", { capabilities: {}, workspaceFolders: [folder] }).capabilities.hoverProvider);
+	tell("initialized", {});
+	const uri = "file:///shaders/main.slang";
+	const text = files["shaders/main.slang"];
+	tell("textDocument/didOpen", { textDocument: { uri, languageId: "slang", version: 1, text } });
+	const line = text.split("\n").findIndex((l) => l.includes("scaled("));
+	const position = { line, character: text.split("\n")[line].indexOf("scaled") };
+	const place = { textDocument: { uri }, position };
+	assert.equal(ask("textDocument/hover", place), null);
+	assert(server.isBehind);
+	const { messages, missing } = server.findMistakes();
+	assert.equal(messages.at(-1).params.diagnostics[0].range.start.line, 1);
+	assert(missing.includes("/shaders/scale.slang"), missing.join());
+	for (const path of missing) {
+		const content = files[path.slice(1)];
+		if (content) server.provide(path, content);
+		else server.provideAbsent(path);
+	}
+	assert.match(ask("textDocument/hover", place).contents.value, /func scaled\(float x\) -> float/);
+	assert.deepEqual(server.findMistakes().messages.at(-1).params.diagnostics, []);
+	assert(!server.isBehind);
+	assert.deepEqual(ask("textDocument/formatting", { textDocument: { uri }, options: {} }), []);
+});
+
 test("mistakes of the page are exceptions that say what is wrong", async () => {
 	const session = await slag.createSession();
 	const told = (request) => {

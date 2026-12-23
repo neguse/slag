@@ -27,6 +27,43 @@ export class Slag {
 	readonly module: WebAssembly.Module;
 	/** Each session has a memory of its own, which goes away with it. */
 	createSession(): Promise<Session>;
+	/** Fails if the module was built without the language server. */
+	createLanguageServer(): Promise<LanguageServer>;
+}
+
+/** A message of the Language Server Protocol. */
+export interface LspMessage {
+	jsonrpc: "2.0";
+	id?: number | string | null;
+	method?: string;
+	params?: unknown;
+	result?: unknown;
+	error?: { code: number; message: string };
+}
+
+/** What the language server says after a call. */
+export interface LspAnswer {
+	/** The answer to a question, and what the server says on its own. */
+	messages: LspMessage[];
+	/** Files that it has looked for and that nobody has provided. Provide them or say that they are absent, and it finds more. */
+	missing: string[];
+}
+
+/**
+ * The language server for an editor in the page. It speaks the Language Server Protocol, with objects instead of text.
+ * The path of `file:///shaders/main.slang` is `/shaders/main.slang`.
+ */
+export class LanguageServer {
+	/** Provides a file that is not open in the editor, or replaces it. */
+	provide(path: string, content: Content): void;
+	/** Says that there is no file with this path, or not any more. */
+	provideAbsent(path: string): void;
+	/** Handles a message of the editor, and answers at once. */
+	send(message: LspMessage): LspAnswer;
+	/** Whether it has not looked for mistakes since the last change. */
+	readonly isBehind: boolean;
+	/** Looks for mistakes in one open file, which takes longer than an answer. Call it when nobody has typed for a moment, as long as `isBehind` holds. */
+	findMistakes(): LspAnswer;
 }
 
 /** Keeps the sources that the host provides, and what has been found out about them. */

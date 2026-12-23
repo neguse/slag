@@ -7,6 +7,8 @@
 //! In WebAssembly a panic cannot be caught. It ends in a trap, after which the memory can still be read but nothing can be called any more.
 //! JavaScript then reads the text of the panic and starts a new instance.
 
+#[cfg(feature = "editor")]
+mod editor;
 mod types;
 
 pub use types::typescript;
@@ -90,6 +92,8 @@ fn interface() -> String {
         let result = f.result.first().map_or("void".to_string(), word);
         functions.push(format!("\"{}\":[{arguments},\"{result}\"]", f.item.name));
     }
+    #[cfg(feature = "editor")]
+    functions.extend(editor::functions());
     format!(
         "{{\"constants\":{{{}}},\"records\":{{{}}},\"functions\":{{{}}}}}",
         constants.join(","),
