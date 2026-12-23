@@ -1285,6 +1285,7 @@ impl Rewrite<'_, '_, '_> {
                     false => parts[0],
                 };
             }
+            _ if self.has_no_length(c, ty) => return self.undef(ty),
             _ => return self.bytes_of_one(c, raw, offset, ty, value),
         }
         match load {

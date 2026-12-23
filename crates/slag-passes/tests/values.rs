@@ -663,6 +663,12 @@ param @k: ptr<device, $Out> in uniform\nparam @b: structured<float, rw> in handl
         all[0].1,
         "slag does not support an array without a length as a value yet"
     );
+    let raw = "struct Tail { n: uint, rest: float[] }\nparam @r: bytes<rw> in handle";
+    let load = "  %1 = load @r : bytes<rw>\n  %2 = byte_load %1, uint(0) : $Tail\n  byte_store %1, uint(8), %2\n";
+    assert_eq!(
+        errors(Lang::Spirv, &main(raw, load))[0].1,
+        "slag does not support an array without a length as a value yet"
+    );
     let block = "struct All { these: structured<uint, rw>[] }
 param @p: block<$All> in handle";
     let write = "  %1 = load @p : block<$All>
