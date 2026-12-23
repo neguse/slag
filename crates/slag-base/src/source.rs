@@ -99,6 +99,7 @@ pub struct Source {
     pub text: Text,
     lines: List<u32>,
     marks: List<LineMark>,
+    /// Tells the contents of files apart. All zeros for macros and made tokens, which nobody looks up and which are too many to digest.
     pub digest: Digest,
 }
 
@@ -147,7 +148,10 @@ impl Sources {
                 }
             }
         }
-        let digest = digest(text.as_bytes());
+        let digest = match kind {
+            SourceKind::File => digest(text.as_bytes()),
+            _ => Digest([0; 32]),
+        };
         self.items.push(Source {
             kind,
             base,
