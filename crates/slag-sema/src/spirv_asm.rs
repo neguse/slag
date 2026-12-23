@@ -113,6 +113,19 @@ fn takes_types(name: &str) -> bool {
         || all.contains(&name)
 }
 
+/// Whether `OpSpecConstantOp` can do what an instruction does. OpenCL knows a few more.
+fn computes_constants(number: u32) -> bool {
+    let name = spirv::op_row(number).map_or("", |r| r.name);
+    let all = "SConvert UConvert FConvert QuantizeToF16 SNegate Not IAdd ISub IMul UDiv SDiv UMod SRem SMod \
+        ShiftRightLogical ShiftRightArithmetic ShiftLeftLogical BitwiseOr BitwiseXor BitwiseAnd \
+        VectorShuffle CompositeExtract CompositeInsert Select \
+        LogicalOr LogicalAnd LogicalNot LogicalEqual LogicalNotEqual \
+        IEqual INotEqual ULessThan SLessThan UGreaterThan SGreaterThan \
+        ULessThanEqual SLessThanEqual UGreaterThanEqual SGreaterThanEqual \
+        CooperativeMatrixLengthKHR CooperativeMatrixLengthNV";
+    all.split_whitespace().any(|n| n == name)
+}
+
 impl Fx<'_> {
     pub(crate) fn spirv_asm(&mut self, block: AsmId, span: Span) -> Res<NodeId> {
         let ast = self.ast.clone();
@@ -322,6 +335,8 @@ impl Fx<'_> {
                     None
                 }
             };
+            // The instruction that says what follows is not the right one.
+            is_loose |= kind == Some(kind::LiteralSpecConstantOpInteger) && part.is_none();
             if let (Some(k), Some(part), Expected::Grammar(w)) = (kind, &part, &mut expected) {
                 match (k, part) {
                     (kind::LiteralExtInstInteger, &Part::Number(n)) => match set {
@@ -594,7 +609,7 @@ impl Fx<'_> {
             K::Address(e) => {
                 let mut n = self.asm_value(c, e)?;
                 let (ty, span) = (self.ty(n), self.span(n));
-                if self.t.nodes[n].place == Place::Var {
+                if self.t.nodes[n].place == Place::Var || self.is_in_buffer(n) {
                     n = self.node(NodeKind::PlaceOf(n), ty, span);
                 } else if !self.is_error(n) {
                     // This is an error only for a target that needs the address.
@@ -649,6 +664,19 @@ impl Fx<'_> {
             .or_else(|| spirv::enum_with_kind(word))
             .or_else(|| Some(spirv::op_named(word.strip_prefix("Op")?)?.0))
             .or_else(extended)
+    }
+    /// Whether something is a part of a constant buffer, which has an address though nobody can assign to it.
+    fn is_in_buffer(&self, mut n: NodeId) -> bool {
+        loop {
+            n = match self.t.nodes[n].kind {
+                NodeKind::Field { base, .. }
+                | NodeKind::Part { base, .. }
+                | NodeKind::Index { base, .. }
+                | NodeKind::Super(base) => base,
+                NodeKind::Deref(base) => return self.w.buffer_content(self.ty(base)).is_some(),
+                _ => return false,
+            };
+        }
     }
     fn asm_unknown(&mut self, o: &AsmOperand, n: Name, kind: Option<u8>) {
         let word = Text::from(self.w.name(n));
@@ -779,6 +807,10 @@ impl Fx<'_> {
                     _ => is_literal,
                 },
                 "a name of SPIR-V",
+            ),
+            kind::LiteralSpecConstantOpInteger => (
+                matches!(part, Number(n) if computes_constants(n)),
+                "an instruction that can compute a constant, such as 'OpIAdd'",
             ),
             _ => (is_literal, "a number"),
         };

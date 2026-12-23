@@ -3,7 +3,7 @@
 //! Whoever writes a block knows SPIR-V, but a validator that complains later has no place in the source.
 
 use super::emit::Emitter;
-use super::names::execution_mode as mode;
+use super::names::{decoration, execution_mode as mode};
 use slag_base::*;
 use slag_ir::spirv::grammar::kind;
 use slag_ir::spirv::{self, Line, Part};
@@ -66,6 +66,10 @@ pub fn problem(l: &Line, operands: &[(u8, &Part)]) -> Option<(Text, &'static str
     if name == "ControlBarrier" && !matches!(scopes.first(), None | Some(2 | 3)) {
         let what = text!("only the threads of a group or of a wave can wait for each other");
         return Some((what, "write 'Workgroup' or 'Subgroup' as the first scope"));
+    }
+    if name.starts_with("GroupNonUniform") && !matches!(scopes.first(), None | Some(3)) {
+        let what = text!("only the threads of a wave can do Op{name} together");
+        return Some((what, "write 'Subgroup' as the scope"));
     }
     for (at, n) in of(kind::IdMemorySemantics).enumerate() {
         let (order, memory) = (n & ORDERS, n & MEMORIES);
@@ -217,6 +221,23 @@ impl Emitter<'_> {
         if let Some((what, help)) = problem(l, operands) {
             let d = Diag::new(Severity::Warning, AGAINST_VULKAN, self.block_span(), what);
             self.warn(d.help(help));
+        }
+        let is_block = |(k, p): &(u8, &Part)| match **p {
+            Part::Number(n) => *k == kind::Decoration && n == decoration::BufferBlock,
+            _ => false,
+        };
+        if operands.iter().any(is_block) {
+            self.old_block.get_or_insert(self.loc);
+        }
+    }
+    /// Reports the decoration that ends with version 1.3. All code has to be written before, because it decides about the version.
+    pub fn check_old_block(&mut self) {
+        if let Some(loc) = self.old_block.filter(|_| self.w.version() > (1, 3)) {
+            self.loc = loc;
+            let what = "SPIR-V has no BufferBlock since version 1.4";
+            let help = "write 'Block', and the class 'StorageBuffer' for the variable";
+            let d = Diag::new(Severity::Error, MISFIT, self.block_span(), what);
+            self.report(d.help(help));
         }
     }
     pub fn check_capability(&mut self, c: u32) {

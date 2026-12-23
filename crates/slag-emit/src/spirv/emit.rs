@@ -118,6 +118,8 @@ pub struct Emitter<'a> {
     pub blocks: Map<Name, Shared<Block>>,
     /// What these blocks need, until the module declares it.
     pub asked: List<Asked>,
+    /// Where a block uses the decoration `BufferBlock`, which only old versions have.
+    pub old_block: Option<Loc>,
     /// What these blocks declare for themselves, by the block, the line and the words.
     pub own: Map<List<u32>, u32>,
     reported: Set<Text>,
@@ -164,6 +166,7 @@ pub fn emit(
         told: Descriptions::default(),
         blocks: Map::new(),
         asked: List::new(),
+        old_block: None,
         own: Map::new(),
         reported: Set::new(),
         failed: false,
@@ -184,6 +187,7 @@ pub fn emit(
     if !e.failed {
         entries.iter().for_each(|&entry| e.entry(entry));
     }
+    e.check_old_block();
     if e.w.overflow {
         e.unsupported(TOO_LONG);
     }

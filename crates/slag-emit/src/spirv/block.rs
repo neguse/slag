@@ -3,6 +3,7 @@
 //! The checker has looked at the operands, so only what depends on types and on the rest of the module can still be wrong here.
 
 use super::emit::{Emitter, FuncInfo, Slot};
+use super::fit::{self, Given, Kit, Shape, declared, shape_of, spell};
 use super::func::{Body, Place, Value};
 use super::names::{capability, memory_access, op, storage_class};
 use super::rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, Mode};
@@ -102,6 +103,34 @@ struct Around<'b> {
     fixed: Set<u32>,
     /// The class of the variable that the current instruction hands to other shaders.
     payload: Option<u32>,
+    /// The types of pointers into the memory of the device, and the results that have one.
+    devices: Set<u32>,
+    /// What is known of the types that the block names, and of its results.
+    types: Map<u32, Shape>,
+    values: Map<u32, Shape>,
+}
+
+/// Whether no shader can change the memory of a class.
+fn is_constant(class: u32) -> bool {
+    let all = [
+        storage_class::Input,
+        storage_class::Uniform,
+        storage_class::UniformConstant,
+        storage_class::PushConstant,
+    ];
+    all.contains(&class)
+}
+
+/// Tells an access how the memory is aligned, if it does not say so itself.
+fn add_alignment(words: &mut List<u32>, bytes: u32) {
+    if words.len() == 2 {
+        words.push(0);
+    }
+    // The number belongs directly behind the bits, whatever else they announce.
+    if words[2] & memory_access::Aligned == 0 {
+        words[2] |= memory_access::Aligned;
+        words.insert(3, bytes);
+    }
 }
 
 /// The class of the memory in which an instruction gives data to the shaders that it runs.
@@ -122,6 +151,73 @@ pub struct Asked {
     pub loc: Loc,
     pub need: Need,
     pub what: Text,
+}
+
+/// The operands of an instruction as the rules about types want them.
+struct Shapes {
+    name: &'static str,
+    is_extended: bool,
+    values: List<Shape>,
+    numbers: List<u32>,
+    image: Option<(u32, usize)>,
+    /// `debugPrintf`, which takes a text.
+    prints: bool,
+}
+
+impl Shapes {
+    fn new(l: &Line) -> Shapes {
+        Shapes {
+            name: l.op.name(),
+            is_extended: false,
+            values: List::new(),
+            numbers: List::new(),
+            image: None,
+            prints: false,
+        }
+    }
+    fn add(&mut self, k: u8, word: u32, shape: Shape) {
+        match k {
+            kind::LiteralExtInstInteger => {
+                let kit = self.values.pop();
+                let glsl = spirv::set_of("GLSL.std.450");
+                let set = glsl.filter(|_| kit == Some(Shape::Set(Kit::Glsl)));
+                let row = set.and_then(|s| spirv::ext_row(s, word));
+                (self.name, self.is_extended) = (row.map_or("", |r| r.name), true);
+                self.prints = kit == Some(Shape::Set(Kit::Print));
+            }
+            kind::LiteralSpecConstantOpInteger => {
+                self.name = spirv::op_row(word).map_or("", |r| r.name);
+            }
+            kind::LiteralInteger => self.numbers.push(word),
+            kind::ImageOperands => self.image = Some((word, self.values.len())),
+            kind::IdRef => self.values.push(shape),
+            _ => {}
+        }
+    }
+    fn check(&self, body: &mut Body, result: Shape) {
+        if self.prints {
+            let format = self.values.first().copied().unwrap_or(Shape::Unknown);
+            if result != Shape::Void && result != Shape::Unknown {
+                let what = text!("debugPrintf cannot give {}", spell(result));
+                body.misfit(what, "write '$$void' as the type of its result");
+            } else if format != Shape::Text {
+                let what = text!("debugPrintf cannot take {} as its format", spell(format));
+                body.misfit(what, "give the format a name with OpString first");
+            }
+            return;
+        }
+        let given = Given {
+            name: self.name,
+            is_extended: self.is_extended,
+            result,
+            values: &self.values,
+            numbers: &self.numbers,
+            image: self.image,
+        };
+        if let Some(w) = given.check(body.e.m) {
+            body.misfit(w.what, &w.help);
+        }
+    }
 }
 
 impl Emitter<'_> {
@@ -296,6 +392,9 @@ impl Body<'_, '_> {
             code,
             fixed: Set::new(),
             payload: None,
+            devices: Set::new(),
+            types: Map::new(),
+            values: Map::new(),
         };
         for (n, l) in block.lines.iter().enumerate() {
             let home = home(l);
@@ -352,9 +451,20 @@ impl Body<'_, '_> {
                 if s.starts_with("NonSemantic.") {
                     self.non_semantic();
                 }
-                return Some(self.e.w.set(s));
+                let id = self.e.w.set(s);
+                let kit = match &**s {
+                    "GLSL.std.450" => Kit::Glsl,
+                    "NonSemantic.DebugPrintf" => Kit::Print,
+                    _ => Kit::Other,
+                };
+                a.values.insert(id, Shape::Set(kit));
+                return Some(id);
             }
-            (Home::Text, Some(Part::Str(s))) => return Some(self.e.w.string(s)),
+            (Home::Text, Some(Part::Str(s))) => {
+                let id = self.e.w.string(s);
+                a.values.insert(id, Shape::Text);
+                return Some(id);
+            }
             _ => {}
         }
         let mut words = List::new();
@@ -362,6 +472,7 @@ impl Body<'_, '_> {
         a.payload = payload_of(l.op);
         let operands = kinds(l);
         self.e.check_rules(l, &operands);
+        let mut shapes = Shapes::new(l);
         for (at, (k, p)) in operands.into_iter().enumerate() {
             // An operand can be missing only when the code that gives it cannot be reached.
             let word = self.asm_operand(a, &mut words, k, p)?;
@@ -382,11 +493,20 @@ impl Body<'_, '_> {
                 );
                 self.misfit(what, "write its name or its number");
             }
-            if at < 2 && class.is_none() {
+            let shape = self.shape(a, p, word);
+            shapes.add(k, word, shape);
+            if at == (l.op.name() == "Load") as usize {
                 class = self.class_of_address(a, p).map(|c| (c, word));
             }
         }
         let name = l.op.name();
+        if let Some((class, _)) = class
+            && (name == "Store" || name.starts_with("Atomic") && name != "AtomicLoad")
+            && is_constant(class)
+        {
+            let what = text!("Op{name} writes to memory that shaders can only read");
+            self.misfit(what, "write to a variable, or to a buffer of the kind 'RW'");
+        }
         if let "ImageRead" | "ImageSparseRead" | "ImageWrite" = name {
             self.asm_format(a, l);
         }
@@ -394,19 +514,26 @@ impl Body<'_, '_> {
             ("Load" | "Store", Some((class, pointer))) => {
                 self.asm_access(a, l, &mut words, class, pointer)?;
             }
-            ("Load" | "Store", None) => {
-                if let Some(Part::Value(_)) = l.parts.get((name == "Load") as usize) {
-                    self.needs_address(name);
-                }
+            ("Load" | "Store", None) | ("CopyMemory", _) => {
+                self.asm_far_access(a, name, &mut words);
             }
             _ => {}
         }
         let outline = spirv::outline(spirv::op_row(number as u32)?.pattern);
         let ty = outline.has_type.then(|| words[0]);
+        let result = ty.and_then(|t| a.types.get(&t).copied());
+        let result = result.unwrap_or(Shape::Unknown);
+        let is_far = ty.is_some_and(|t| a.devices.contains(&t));
+        // What has been said about an access to memory is not said again.
+        if !matches!((name, class), ("Load" | "Store", Some(_))) {
+            shapes.check(self, result);
+        }
         let rest = &words[ty.is_some() as usize..];
         match home {
             Home::Declaration if outline.result.is_some() => {
                 let id = self.e.w.declare(number, ty, rest);
+                self.note_type(a, name, rest, id);
+                a.values.insert(id, result);
                 if let ("TypeInt" | "TypeFloat", Some(&bits)) = (name, rest.first()) {
                     a.numbers.insert(id, (bits, rest.get(1) == Some(&1)));
                 }
@@ -426,6 +553,7 @@ impl Body<'_, '_> {
                 if name == "Variable" {
                     self.touch(id, rest[0]);
                 }
+                a.values.insert(id, result);
                 return Some(id);
             }
             _ => {}
@@ -433,6 +561,10 @@ impl Body<'_, '_> {
         let id = outline.result.map(|_| self.e.w.id());
         if let Some(id) = id {
             words.insert(ty.is_some() as usize, id);
+            a.values.insert(id, result);
+            if is_far {
+                a.devices.insert(id);
+            }
         }
         match home {
             Home::Name => self.e.w.put(|s| &mut s.names, number, &words),
@@ -465,6 +597,86 @@ impl Body<'_, '_> {
             }
         }
         id
+    }
+    /// Notes what a type is that the block declares, and asks for what its numbers need.
+    fn note_type(&mut self, a: &mut Around, name: &str, words: &[u32], id: u32) {
+        if !name.starts_with("Type") {
+            return;
+        }
+        let of = |id: u32| a.types.get(&id).copied().unwrap_or(Shape::Unknown);
+        if let Some(w) = fit::wrong_type(name, words, of) {
+            self.misfit(w.what, &w.help);
+            return;
+        }
+        let shape = declared(name, words, of);
+        a.types.insert(id, shape);
+        if name == "TypePointer" && words[0] == storage_class::PhysicalStorageBuffer {
+            a.devices.insert(id);
+        }
+        let needed = match (name, words.first()) {
+            ("TypeInt", Some(8)) => capability::Int8,
+            ("TypeInt", Some(16)) => capability::Int16,
+            ("TypeInt", Some(64)) => capability::Int64,
+            ("TypeFloat", Some(16)) if words.len() == 1 => capability::Float16,
+            ("TypeFloat", Some(64)) => capability::Float64,
+            _ => return,
+        };
+        self.e.capability(needed);
+    }
+    /// What is known of an operand. That of a type is remembered for the results that have it.
+    fn shape(&mut self, a: &mut Around, p: &Part, word: u32) -> Shape {
+        let m = self.e.m;
+        let of = |s: &Self, n: u32| shape_of(m, s.type_of(a.args[n as usize]));
+        let ty = match *p {
+            Part::Id(_) => return a.values.get(&word).copied().unwrap_or(Shape::Unknown),
+            Part::Constant(_) => return shape_of(m, Type::Scalar(Scalar::U32)),
+            Part::Value(n) => {
+                if let Type::Ptr {
+                    space: Space::Device,
+                    ..
+                } = self.type_of(a.args[n as usize])
+                {
+                    a.devices.insert(word);
+                }
+                return of(self, n);
+            }
+            Part::Address(n) => match of(self, n) {
+                p @ Shape::Pointer(_) => return p,
+                _ => return Shape::Unknown,
+            },
+            Part::Texel(n) => return shape_of(m, self.four_of(a.args[n as usize])),
+            Part::BuiltIn(_, n) => {
+                return match of(self, n) {
+                    Shape::Number(b, n) if b != fit::Base::Bool => Shape::Pointer(Some((b, n))),
+                    _ => Shape::Pointer(None),
+                };
+            }
+            Part::Location(..) => return Shape::Pointer(None),
+            Part::Glsl450 => return Shape::Set(Kit::Glsl),
+            Part::DebugPrintf => return Shape::Set(Kit::Print),
+            Part::Type(n) => {
+                if let Type::Ptr {
+                    space: Space::Device,
+                    ..
+                } = self.type_of(a.args[n as usize])
+                {
+                    a.devices.insert(word);
+                }
+                of(self, n)
+            }
+            Part::SampledType(n) => shape_of(m, self.four_of(a.args[n as usize])),
+            Part::ImageType(n) | Part::SampledImageType(n) => match of(self, n) {
+                Shape::Image { of, coords, .. } => Shape::Image {
+                    of,
+                    coords,
+                    has_sampler: matches!(p, Part::SampledImageType(_)),
+                },
+                s => s,
+            },
+            _ => return Shape::Unknown,
+        };
+        a.types.insert(word, ty);
+        Shape::Type
     }
     fn non_semantic(&mut self) {
         if self.e.w.version() < (1, 6) {
@@ -690,8 +902,10 @@ impl Body<'_, '_> {
     }
     /// The class of the memory that an operand points to, if it is one that slag knows.
     fn class_of_address(&mut self, a: &Around, p: &Part) -> Option<u32> {
-        let (Part::Address(n) | Part::Value(n)) = *p else {
-            return None;
+        let n = match *p {
+            Part::Address(n) | Part::Value(n) => n,
+            Part::BuiltIn(..) => return Some(storage_class::Input),
+            _ => return None,
         };
         let v = a.args[n as usize];
         match self.type_of(v) {
@@ -706,10 +920,6 @@ impl Body<'_, '_> {
     fn misfit(&mut self, what: Text, help: &str) {
         let d = Diag::new(Severity::Error, MISFIT, self.e.block_span(), what);
         self.e.report(d.help(help));
-    }
-    fn needs_address(&mut self, name: &str) {
-        let what = text!("Op{name} needs an address, and this is a value");
-        self.misfit(what, "write '&x' for the place of a variable");
     }
     /// Whether an operand is known before a function runs.
     fn is_fixed(&self, a: &Around, p: &Part, word: u32) -> bool {
@@ -759,17 +969,25 @@ impl Body<'_, '_> {
         let is_load = l.op.name() == "Load";
         let at = is_load as usize;
         let (memory, value) = (value_of(l.parts.get(at)), value_of(l.parts.get(1 - at)));
-        let (Some(memory), Some(value)) = (memory, value) else {
-            return Some(());
-        };
-        let Type::Ptr { to, .. } = memory else {
-            // The place of something without content has been reported.
-            if memory != Type::Void {
-                self.needs_address(l.op.name());
-            }
+        let Some(Type::Ptr { to, .. }) = memory else {
             return Some(());
         };
         let memory = self.e.m.ty(to);
+        // What another instruction gives has no type here, but a shape.
+        let value = value.unwrap_or(match l.parts.get(1 - at) {
+            Some(Part::Id(_)) => {
+                let shape = words.get(1 - at).and_then(|v| match is_load {
+                    true => a.types.get(v),
+                    false => a.values.get(v),
+                });
+                let want = shape_of(self.e.m, memory);
+                match shape.copied().unwrap_or(Shape::Unknown) {
+                    s if s == want || s == Shape::Unknown || want == Shape::Unknown => memory,
+                    _ => Type::Void,
+                }
+            }
+            _ => memory,
+        });
         let is_bool = value.scalar() == Some(Scalar::Bool);
         if memory != value && (is_aggregate(memory) || is_aggregate(value) || is_bool) {
             let what = "a type in 'spirv_asm' that has another form in this memory than as a value";
@@ -784,16 +1002,52 @@ impl Body<'_, '_> {
                 "convert the value outside of the block, or with OpBitcast",
             );
         }
-        if words.len() > 2 {
-            return Some(());
-        }
         if class == storage_class::PhysicalStorageBuffer {
             let align = self.e.scalar_align(to);
-            words.extend([memory_access::Aligned, align]);
+            add_alignment(words, align);
+        } else if words.len() > 2 {
+            return Some(());
         } else if is_load && self.e.volatile.contains(&pointer) {
             words.push(memory_access::Volatile);
         }
         Some(())
+    }
+    /// The same for an address that the block has computed, of which only the shape is known.
+    fn asm_far_access(&mut self, a: &Around, name: &str, words: &mut List<u32>) {
+        let pointer = words[(name == "Load") as usize];
+        let is_far = |id: &u32| a.devices.contains(id);
+        match name {
+            "Load" | "Store" if is_far(&pointer) => {
+                let bits = match a.values.get(&pointer) {
+                    Some(Shape::Pointer(Some((b, _)))) => fit::bits_of(*b),
+                    _ => None,
+                };
+                if let Some(bits) = bits {
+                    add_alignment(words, bits / 8);
+                    return;
+                }
+                if words
+                    .get(2)
+                    .is_some_and(|m| m & memory_access::Aligned != 0)
+                {
+                    return;
+                }
+            }
+            "CopyMemory" if words[..2].iter().any(is_far) => {
+                if words
+                    .get(2)
+                    .is_some_and(|m| m & memory_access::Aligned != 0)
+                {
+                    return;
+                }
+            }
+            _ => return,
+        }
+        let what = text!("Op{name} has to say how the memory behind this address is aligned");
+        self.misfit(
+            what,
+            "add 'Aligned' and the number of bytes, such as 'Aligned 4'",
+        );
     }
     fn asm_built_in(&mut self, number: u32, ty: Val) -> u32 {
         let t = self.type_of(ty);
@@ -837,7 +1091,7 @@ impl Body<'_, '_> {
         }
     }
     /// Cuts components off, and converts those that are left.
-    fn asm_truncate(&mut self, a: &Around, l: &Line) -> Option<u32> {
+    fn asm_truncate(&mut self, a: &mut Around, l: &Line) -> Option<u32> {
         let type_of = |s: &mut Self, p: &Part| match *p {
             Part::Type(n) => Some(s.type_of(a.args[n as usize])),
             Part::SampledType(n) => Some(s.four_of(a.args[n as usize])),
@@ -846,6 +1100,7 @@ impl Body<'_, '_> {
         let (to, from) = (type_of(self, &l.parts[0]), type_of(self, &l.parts[1]));
         let mut words = List::new();
         let v = self.asm_operand(a, &mut words, kind::IdRef, &l.parts[2])?;
+        let given = self.shape(a, &l.parts[2], v);
         let numbers = |t: Option<Type>| t.filter(|t| t.scalar().is_some() && t.width().is_some());
         let (Some(to), Some(from)) = (numbers(to), numbers(from)) else {
             self.e
@@ -861,17 +1116,19 @@ impl Body<'_, '_> {
                 .report(d.help("give it a type of the result with fewer components"));
             return Some(0);
         }
-        if let Part::Value(n) = l.parts[2]
-            && self.type_of(a.args[n as usize]) != from
-        {
-            let what = "'__truncate' gets a value of another type than it names";
-            self.misfit(
-                Text::from(what),
-                "name the type of the value before the value",
+        let named = shape_of(self.e.m, from);
+        if given != Shape::Unknown && given != named {
+            let what = text!(
+                "'__truncate' gets {}, and the type before it is {}",
+                spell(given),
+                spell(named)
             );
+            self.misfit(what, "name the type of the value before the value");
         }
         let s = from.scalar()?;
         let v = self.resize(v, from, want);
-        Some(self.convert(v, vector(s, want), to))
+        let id = self.convert(v, vector(s, want), to);
+        a.values.insert(id, shape_of(self.e.m, to));
+        Some(id)
     }
 }

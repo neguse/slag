@@ -22,6 +22,7 @@ uint typical(uint x, float y)
     spirv_asm { OpStore &(x + 1) $x };
     spirv_asm { %p = OpTypePointer Function $$uint; %q:$$uint = OpSpecConstantOp Add $x $x; };
     spirv_asm { %s = OpExtInstImport "GLSL.std.451"; };
+    spirv_asm { %z:$$float = OpSpecConstantOp OpFAdd $y $y; };
     spirv_asm { OpBranch %s; };
     spirv_asm { OpExecutionMode $x LocalSize 1 1 1 };
     spirv_asm { OpStore &x !x };

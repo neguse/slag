@@ -1,0 +1,216 @@
+error[S0202]: OpFAdd cannot take 'uint' as its second value
+ --> spirv_blocks_types.slang:8:3
+  |
+8 |   spirv_asm { %a:$$float = OpFAdd $f $x };
+  |   ^^^^^^^^^
+  |
+help: it needs 'float', as the result is
+
+error[S0202]: OpFAdd cannot take 'float3' as its second value
+ --> spirv_blocks_types.slang:9:3
+  |
+9 |   spirv_asm { %a:$$float = OpFAdd $f $v };
+  |   ^^^^^^^^^
+  |
+help: it needs 'float', as the result is
+
+error[S0202]: OpIAdd cannot give 'float'
+  --> spirv_blocks_types.slang:10:3
+   |
+10 |   spirv_asm { %a:$$float = OpIAdd $f $f };
+   |   ^^^^^^^^^
+   |
+help: its result is one integer or a vector of them
+
+error[S0202]: OpConvertSToF cannot give 'uint'
+  --> spirv_blocks_types.slang:11:3
+   |
+11 |   spirv_asm { %a:$$uint = OpConvertSToF $f };
+   |   ^^^^^^^^^
+   |
+help: its result is one float or a vector of them
+
+error[S0202]: OpFOrdLessThan cannot take 'uint' as its second value
+  --> spirv_blocks_types.slang:12:3
+   |
+12 |   spirv_asm { %a:$$bool = OpFOrdLessThan $f $x };
+   |   ^^^^^^^^^
+   |
+help: it needs 'float', as the first one is
+
+error[S0202]: OpMatrixTimesVector cannot give 'float3'
+  --> spirv_blocks_types.slang:13:3
+   |
+13 |   spirv_asm { %a:$$float3 = OpMatrixTimesVector $m $v };
+   |   ^^^^^^^^^
+   |
+help: its result is 'float4' for these values
+
+error[S0202]: OpCompositeConstruct gets 2 components for 'float3'
+  --> spirv_blocks_types.slang:14:3
+   |
+14 |   spirv_asm { %a:$$float3 = OpCompositeConstruct $f $f };
+   |   ^^^^^^^^^
+   |
+help: write one value for each component, or vectors and scalars that make up as many together
+
+error[S0202]: OpCompositeConstruct gets 1 of the 2 parts of a struct or an array
+  --> spirv_blocks_types.slang:15:3
+   |
+15 |   spirv_asm { %a:$$R = OpCompositeConstruct $x };
+   |   ^^^^^^^^^
+   |
+help: write one value for each part, and no others
+
+error[S0202]: OpCompositeExtract looks for part 3 of 'float3'
+  --> spirv_blocks_types.slang:16:3
+   |
+16 |   spirv_asm { %a:$$float = OpCompositeExtract $v 3 };
+   |   ^^^^^^^^^
+   |
+help: the parts are counted from 0, and a scalar has none
+
+error[S0202]: OpCompositeExtract cannot give 'uint'
+  --> spirv_blocks_types.slang:17:3
+   |
+17 |   spirv_asm { %a:$$uint = OpCompositeExtract $v 1 };
+   |   ^^^^^^^^^
+   |
+help: its result is 'float', which stands there
+
+error[S0202]: OpVectorShuffle cannot choose these components
+  --> spirv_blocks_types.slang:18:3
+   |
+18 |   spirv_asm { %a:$$float2 = OpVectorShuffle $v $v 1 7 };
+   |   ^^^^^^^^^
+   |
+help: write 2 numbers below 6, one for each component of the result
+
+error[S0202]: OpImageFetch cannot take 'uint' as its first value
+  --> spirv_blocks_types.slang:19:3
+   |
+19 |   spirv_asm { %a:$$float4 = OpImageFetch $x $at };
+   |   ^^^^^^^^^
+   |
+help: it needs a texture
+
+error[S0202]: OpImageFetch cannot take 'float' as its second value
+  --> spirv_blocks_types.slang:20:3
+   |
+20 |   spirv_asm { %a:$$float4 = OpImageFetch $tex $f };
+   |   ^^^^^^^^^
+   |
+help: it needs at least 2 integers for a place
+
+error[S0202]: OpImageFetch cannot give 'float4'
+  --> spirv_blocks_types.slang:21:3
+   |
+21 |   spirv_asm { %a:$$float4 = OpImageFetch $ut $at };
+   |   ^^^^^^^^^
+   |
+help: its result is 'uint4' for this texture, of which '__truncate' takes a part
+
+error[S0202]: OpImageSampleExplicitLod cannot take a texture as its first value
+  --> spirv_blocks_types.slang:22:3
+   |
+22 |   spirv_asm { %a:$$float4 = OpImageSampleExplicitLod $tex $v Lod $f };
+   |   ^^^^^^^^^
+   |
+help: it needs a texture together with a sampler, which OpSampledImage makes
+
+error[S0202]: Sqrt cannot take 'uint' as its first value
+  --> spirv_blocks_types.slang:23:3
+   |
+23 |   spirv_asm { %a:$$float = OpExtInst glsl450 Sqrt $x };
+   |   ^^^^^^^^^
+   |
+help: it needs 'float', as the result is
+
+error[S0202]: FMax cannot take a type as its second value
+  --> spirv_blocks_types.slang:24:3
+   |
+24 |   spirv_asm { %a:$$float = OpExtInst glsl450 FMax $f $$float3 };
+   |   ^^^^^^^^^
+   |
+help: it needs 'float', as the result is
+
+error[S0202]: Length cannot give 'float2'
+  --> spirv_blocks_types.slang:25:3
+   |
+25 |   spirv_asm { %a:$$float2 = OpExtInst glsl450 Length $v };
+   |   ^^^^^^^^^
+   |
+help: its result is one float
+
+error[S0202]: OpAtomicIAdd cannot take 'float' as its second value
+  --> spirv_blocks_types.slang:26:3
+   |
+26 |   spirv_asm { %a:$$uint = OpAtomicIAdd &c[0] Device None $f };
+   |   ^^^^^^^^^
+   |
+help: it needs 'uint', as the result is
+
+error[S0202]: OpGroupNonUniformBroadcast cannot take 'int2' as its second value
+  --> spirv_blocks_types.slang:27:3
+   |
+27 |   spirv_asm { %a:$$uint = OpGroupNonUniformBroadcast Subgroup $x $at };
+   |   ^^^^^^^^^
+   |
+help: it needs one unsigned integer
+
+error[S0202]: OpSelect cannot take 'uint' as its first value
+  --> spirv_blocks_types.slang:28:3
+   |
+28 |   spirv_asm { %a:$$uint = OpSelect $x $x $x };
+   |   ^^^^^^^^^
+   |
+help: it needs one 'bool', or one for each component
+
+error[S0202]: OpPtrAccessChain has more indices than 'uint' has parts
+  --> spirv_blocks_types.slang:29:3
+   |
+29 |   spirv_asm { %a:$$uint* = OpPtrAccessChain $u $x $x };
+   |   ^^^^^^^^^
+   |
+help: the first index of OpPtrAccessChain counts whole elements
+
+error[S0202]: there is no such type as this OpTypeInt declares
+  --> spirv_blocks_types.slang:30:3
+   |
+30 |   spirv_asm { %a = OpTypeInt 31 0; };
+   |   ^^^^^^^^^
+   |
+help: it takes 8, 16, 32 or 64 bits, and then 1 for a type with a sign or 0
+
+error[S0202]: there is no such type as this OpTypeVector declares
+  --> spirv_blocks_types.slang:31:3
+   |
+31 |   spirv_asm { %a = OpTypeVector $$float 5; };
+   |   ^^^^^^^^^
+   |
+help: it takes a scalar type, and a number from 2 to 4
+
+error[S0202]: debugPrintf cannot give 'uint'
+  --> spirv_blocks_types.slang:32:3
+   |
+32 |   spirv_asm { %s = OpString "x"; %a:$$uint = OpExtInst debugPrintf 1 %s };
+   |   ^^^^^^^^^
+   |
+help: write '$$void' as the type of its result
+
+error[S0202]: debugPrintf cannot take 'uint' as its format
+  --> spirv_blocks_types.slang:33:3
+   |
+33 |   spirv_asm { %a:$$void = OpExtInst debugPrintf 1 $x };
+   |   ^^^^^^^^^
+   |
+help: give the format a name with OpString first
+
+error[S0202]: the value and the memory of OpStore have different types
+  --> spirv_blocks_types.slang:34:3
+   |
+34 |   spirv_asm { %v:$$float = OpFAdd $f $f; OpStore &c[0] %v };
+   |   ^^^^^^^^^
+   |
+help: convert the value outside of the block, or with OpBitcast
+

@@ -8,6 +8,7 @@ mod coop;
 mod debug;
 mod dis;
 mod emit;
+mod fit;
 mod func;
 mod heap;
 mod hits;

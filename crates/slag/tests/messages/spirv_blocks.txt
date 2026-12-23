@@ -177,26 +177,34 @@ error[S0202]: there is no set of extended instructions 'GLSL.std.451'
    |
 help: write a known one, such as "GLSL.std.450", or one that starts with "NonSemantic."
 
-error[S0001]: slag does not support OpBranch in 'spirv_asm' yet
-  --> spirv_blocks.slang:25:17
+error[S0202]: OpSpecConstantOp needs an instruction that can compute a constant, such as 'OpIAdd' here
+  --> spirv_blocks.slang:25:47
    |
-25 |     spirv_asm { OpBranch %s; };
+25 |     spirv_asm { %z:$$float = OpSpecConstantOp OpFAdd $y $y; };
+   |                                               ^^^^^^
+   |                              ---------------- this instruction needs it
+   |
+
+error[S0001]: slag does not support OpBranch in 'spirv_asm' yet
+  --> spirv_blocks.slang:26:17
+   |
+26 |     spirv_asm { OpBranch %s; };
    |                 ^^^^^^^^
    |
 help: write calls, jumps and returns in Slang, and what a module declares as options and attributes
 
 error[S0202]: OpExecutionMode is about an entry point, which has no other name here
-  --> spirv_blocks.slang:26:33
+  --> spirv_blocks.slang:27:33
    |
-26 |     spirv_asm { OpExecutionMode $x LocalSize 1 1 1 };
+27 |     spirv_asm { OpExecutionMode $x LocalSize 1 1 1 };
    |                                 ^^
    |
 help: write '__entryPoint' for each entry point that runs this code
 
 error[S0202]: this has to be a constant, because it becomes a part of the instruction
-  --> spirv_blocks.slang:27:28
+  --> spirv_blocks.slang:28:28
    |
-27 |     spirv_asm { OpStore &x !x };
+28 |     spirv_asm { OpStore &x !x };
    |                            ^^
    |
 help: write a number, or the name of a 'static const' integer

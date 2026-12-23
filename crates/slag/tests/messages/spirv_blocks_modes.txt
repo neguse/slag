@@ -14,10 +14,18 @@ error[S0202]: the execution mode 'OriginLowerLeft' does not belong to a compute 
    |
 help: remove it, or ask for the mode only where that stage runs
 
-error[S0202]: the execution mode 'OriginLowerLeft' contradicts 'OriginUpperLeft', which the entry point has already
-  --> spirv_blocks_modes.slang:21:5
+error[S0202]: SPIR-V has no BufferBlock since version 1.4
+  --> spirv_blocks_modes.slang:23:5
    |
-21 |     spirv_asm { OpExecutionMode __entryPoint OriginLowerLeft; OpExecutionMode __entryPoint EarlyFragmentTests; };
+23 |     spirv_asm { %b = OpTypeStruct $$uint; OpDecorate %b BufferBlock };
+   |     ^^^^^^^^^
+   |
+help: write 'Block', and the class 'StorageBuffer' for the variable
+
+error[S0202]: the execution mode 'OriginLowerLeft' contradicts 'OriginUpperLeft', which the entry point has already
+  --> spirv_blocks_modes.slang:29:5
+   |
+29 |     spirv_asm { OpExecutionMode __entryPoint OriginLowerLeft; OpExecutionMode __entryPoint EarlyFragmentTests; };
    |     ^^^^^^^^^
    |
 help: the attributes of an entry point say the same in Slang, and only one of both can count
