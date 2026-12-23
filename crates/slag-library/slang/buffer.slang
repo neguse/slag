@@ -101,10 +101,7 @@ COMPARE(>=)
 [require(SPV_KHR_vulkan_memory_model)] [__op("load")] T loadCoherent<let alignment : int, let scope : MemoryScope, T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER ptr);
 [require(SPV_KHR_vulkan_memory_model)] [__op("store")] void storeCoherent<let alignment : int, let scope : MemoryScope, T, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, Access.ReadWrite, S, L> ptr, T value);
 
-POINTER operator+ <T, TInt : __BuiltinIntegerType, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER p, TInt offset)
-{
-    return __pointerOffset(p, offset);
-}
+[__op("ptr_offset")] POINTER operator+ <T, TInt : __BuiltinIntegerType, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER p, TInt offset);
 POINTER operator- <T, TInt : __BuiltinIntegerType, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER p, TInt offset)
 {
     return __pointerOffset(p, -__cast<int64_t>(offset));

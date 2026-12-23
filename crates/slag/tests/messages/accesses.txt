@@ -1,5 +1,5 @@
 error[E41301]: the alignment of a load or store has to be a power of two
- --> alignments.slang:6:24
+ --> accesses.slang:6:24
   |
 6 |     storeAligned<bytes>(p, loadAligned<bytes * 2>(p));
   |                        ^
@@ -7,7 +7,7 @@ error[E41301]: the alignment of a load or store has to be a power of two
 help: write 1, 2, 4, 8 or another power of two
 
 error[E41301]: the alignment of a load or store has to be a power of two
- --> alignments.slang:6:50
+ --> accesses.slang:6:50
   |
 6 |     storeAligned<bytes>(p, loadAligned<bytes * 2>(p));
   |                                                  ^
@@ -15,7 +15,7 @@ error[E41301]: the alignment of a load or store has to be a power of two
 help: write 1, 2, 4, 8 or another power of two
 
 error[E41301]: the alignment of a load or store has to be a power of two
-  --> alignments.slang:15:27
+  --> accesses.slang:15:27
    |
 15 |     int x = loadAligned<0>(roots.p);
    |                           ^
@@ -23,10 +23,17 @@ error[E41301]: the alignment of a load or store has to be a power of two
 help: write 1, 2, 4, 8 or another power of two
 
 error[E41301]: the alignment of a load or store has to be a power of two
-  --> alignments.slang:16:25
+  --> accesses.slang:16:25
    |
 16 |     x += loadAligned<-4>(roots.p);
    |                         ^
    |
 help: write 1, 2, 4, 8 or another power of two
+
+error[S0001]: slag does not support a step from a pointer to 'void', which has no size yet
+  --> accesses.slang:17:32
+   |
+17 |     void* any = (void*)roots.p + 1;
+   |                                ^
+   |
 

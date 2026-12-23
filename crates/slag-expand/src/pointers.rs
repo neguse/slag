@@ -96,6 +96,23 @@ impl Replace<'_> {
         self.emit(c, id, &args, to);
     }
 
+    /// Reports a step from a pointer to `void` where it has no meaning.
+    ///
+    /// Only SPIR-V has one, because its pointers always have the distance of two elements.
+    pub(crate) fn check_step(&mut self, c: &mut Copying<'_>, id: InstId) {
+        let to = self.result_type(c, id);
+        let Type::Ptr { to, .. } = self.x.module.types.get(to) else {
+            return;
+        };
+        if self.x.module.types.get(to) != Type::Void {
+            return;
+        }
+        self.x.uses_target = true;
+        if self.x.program.target.has.only_target() != Cap::find("spirv") {
+            let what = text!("a step from a pointer to 'void', which has no size");
+            self.x.unsupported(self.w, what);
+        }
+    }
     /// A load or store about which the program says more. Behind its own arguments are the alignment and maybe the scope.
     pub(crate) fn access(&mut self, c: &mut Copying<'_>, id: InstId) {
         let i = c.src.insts[id];

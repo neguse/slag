@@ -219,6 +219,11 @@ impl Emitter<'_> {
         let class = storage_class::PhysicalStorageBuffer;
         // Layout gives what a pointer points to the rules of the language, where a `float3` takes 12 bytes.
         let stride = self.stride(to, Rules::Scalar);
+        // Drivers need something with a size to step over, and nothing can be read through such a pointer anyway.
+        if self.m.ty(to) == Type::Void {
+            let words = self.ty(Type::Scalar(Scalar::U32));
+            return self.stepping_pointer(class, words, 4);
+        }
         // A struct that contains a pointer to itself has to be declared after the pointer.
         let is_struct = matches!(self.m.ty(to), Type::Struct(_));
         if self.open_structs.is_empty() || !is_struct {

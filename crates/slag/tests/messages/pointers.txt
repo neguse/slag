@@ -257,26 +257,65 @@ error[E30078]: a pointer cannot be coherent
    |
 help: remove the modifier, and use 'loadCoherent' and 'storeCoherent' where it matters
 
-error[E20017]: 'const' is not allowed before a pointer type with '*'
-  --> pointers.slang:50:16
+error[E30019]: '&' gives no pointer to a value of the interface type 'ICounter'
+  --> pointers.slang:67:12
    |
-50 | void modifiers(const int* p, Ptr<const int> q)
+67 |     count(&c);
+   |            ^
+   |
+help: write '__getAddress(...)', or store a value of a type that conforms
+
+error[E30019]: '&' gives no pointer to a value of the interface type 'ICounter'
+  --> pointers.slang:68:12
+   |
+68 |     count(&h.counter);
+   |            ^^^^^^^^^
+   |
+help: write '__getAddress(...)', or store a value of a type that conforms
+
+error[E30019]: a value of type 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'Ptr<void, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+  --> pointers.slang:74:14
+   |
+74 |     int* a = p;
+   |              ^
+   |
+help: 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>(...)' converts it
+
+error[E30019]: a value of type 'Ptr<void, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+  --> pointers.slang:75:15
+   |
+75 |     void* b = a;
+   |               ^
+   |
+help: 'Ptr<void, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>(...)' converts it
+
+error[E30019]: a value of type 'int' is needed here, but this is 'void'
+  --> pointers.slang:76:13
+   |
+76 |     int c = *p;
+   |             ^^
+   |
+
+error[E20017]: 'const' is not allowed before a pointer type with '*'
+  --> pointers.slang:79:16
+   |
+79 | void modifiers(const int* p, Ptr<const int> q)
    |                ^^^^^
    |
 help: write 'Ptr<T, Access.Read>' to protect the value, or 'const Ptr<T>' to protect the pointer
 
 error[E20018]: 'const' is no part of a type
-  --> pointers.slang:50:34
+  --> pointers.slang:79:34
    |
-50 | void modifiers(const int* p, Ptr<const int> q)
+79 | void modifiers(const int* p, Ptr<const int> q)
    |                                  ^^^^^
    |
 help: remove it, or write 'Ptr<T, Access.Read>' for a pointer that is only for reading
 
 error[E31201]: a variable or parameter of a function cannot be coherent
-  --> pointers.slang:52:5
+  --> pointers.slang:81:5
    |
-52 |     globallycoherent int x = 0;
+81 |     globallycoherent int x = 0;
    |     ^^^^^^^^^^^^^^^^
    |
 help: remove the modifier

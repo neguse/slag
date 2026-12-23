@@ -111,6 +111,8 @@ impl Body<'_, '_> {
             Op::BitCast => self.bit_cast(ids[0], first, t),
             Op::PtrToInt => self.op(op::ConvertPtrToU, t, &ids),
             Op::IntToPtr => self.op(op::ConvertUToPtr, t, &ids),
+            // A pointer to `void` has the type of a pointer to `uint` here.
+            Op::PtrCast if self.e.ty(t) == self.e.ty(first) => ids[0],
             Op::PtrCast => self.op(op::Bitcast, t, &ids),
             Op::PtrOffset => self.op(op::PtrAccessChain, t, &ids),
             Op::Select => self.select(t, first, &ids),

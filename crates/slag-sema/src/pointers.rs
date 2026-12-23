@@ -4,7 +4,7 @@ use crate::check::Fx;
 use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Range, Span};
+use slag_base::{Diag, List, Range, Span, text};
 use slag_ir::{Scalar, Sym, Term, TermId};
 use slag_syntax::{
     Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, Kind as Token, ModId, ModKind, Modifier, Word,
@@ -175,6 +175,18 @@ impl Fx<'_> {
         }
         if let Some(what) = self.has_no_address(n) {
             return Ok(self.unsupported(of, what));
+        }
+        if let Term::Dyn(_) = self.w.terms.get(self.ty(n)) {
+            // A name stands for the value inside, whose type is not the one of the variable.
+            let what = text!(
+                "'&' gives no pointer to a value of the interface type '{}'",
+                self.w.show(self.ty(n))
+            );
+            let d = Diag::error(30019, of, what).token(self.token_of(of));
+            self.report(
+                d.help("write '__getAddress(...)', or store a value of a type that conforms"),
+            );
+            return Ok(self.error_node(span));
         }
         let ty = self.w.pointer(self.ty(n))?;
         let kind = NodeKind::AddressOf {

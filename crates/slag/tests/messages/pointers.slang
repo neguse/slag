@@ -47,6 +47,35 @@ struct Marked
     globallycoherent int* p;
 }
 
+interface ICounter
+{
+    int count();
+}
+
+struct Holder
+{
+    ICounter counter;
+}
+
+int count(ICounter* c)
+{
+    return c->count();
+}
+
+void interfaces(ICounter c, Holder h)
+{
+    count(&c);
+    count(&h.counter);
+    count(__getAddress(c));
+}
+
+void untyped(void* p)
+{
+    int* a = p;
+    void* b = a;
+    int c = *p;
+}
+
 void modifiers(const int* p, Ptr<const int> q)
 {
     globallycoherent int x = 0;

@@ -18,9 +18,6 @@
                OpName %GlobalParams "GlobalParams"
                OpMemberName %GlobalParams 0 "place"
                OpName %globalParams "globalParams"
-               OpName %p "p"
-               OpName %p_0 "p"
-               OpName %offset "offset"
                OpName %other "other"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
@@ -95,14 +92,14 @@
                OpControlBarrier %uint_2 %uint_2 %uint_24840
        %mine = OpLoad %int %turn Aligned|MakePointerVisible|NonPrivatePointer 4 %uint_2
          %28 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4int %globalParams %int_0
-          %p = OpLoad %_ptr_PhysicalStorageBuffer_v4int %28 NonPrivatePointer
-         %30 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_v4int %p %index
+         %29 = OpLoad %_ptr_PhysicalStorageBuffer_v4int %28 NonPrivatePointer
+         %30 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_v4int %29 %index
          %31 = OpCompositeConstruct %v4int %mine %mine %mine %mine
                OpStore %30 %31 Aligned|MakePointerAvailable|NonPrivatePointer 16 %uint_1
          %33 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4int %globalParams %int_0
-        %p_0 = OpLoad %_ptr_PhysicalStorageBuffer_v4int %33 NonPrivatePointer
-     %offset = OpBitwiseXor %uint %index %uint_1
-         %36 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_v4int %p_0 %offset
+         %34 = OpLoad %_ptr_PhysicalStorageBuffer_v4int %33 NonPrivatePointer
+         %35 = OpBitwiseXor %uint %index %uint_1
+         %36 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_v4int %34 %35
       %other = OpLoad %v4int %36 Aligned|MakePointerVisible|NonPrivatePointer 16 %uint_5
          %43 = OpCompositeExtract %int %other 0
          %45 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %index

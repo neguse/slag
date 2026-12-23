@@ -112,6 +112,7 @@ fn pointers() {
     check_for(&[spirv, metal], "pointers/places", &entry);
     check_for(&[spirv, metal], "pointers/shared", &entry);
     check_for(&[spirv], "pointers/tail", &entry);
+    check_for(&[spirv, metal], "pointers/untyped", &entry);
 }
 
 #[test]

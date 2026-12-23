@@ -14,4 +14,5 @@ void main()
     move<3>(roots.p);
     int x = loadAligned<0>(roots.p);
     x += loadAligned<-4>(roots.p);
+    void* any = (void*)roots.p + 1;
 }

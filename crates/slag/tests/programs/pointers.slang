@@ -202,6 +202,31 @@ void optionals()
     show(a[0]);
 }
 
+struct Holder
+{
+    void* any;
+}
+
+bool same(void* a, void* b)
+{
+    return a == b;
+}
+
+void untyped()
+{
+    Holder h = { nullptr };
+    printf("%d\n", (int)(h.any == nullptr));
+    int i = 5;
+    float f = 2.5;
+    h.any = (void*)&i;
+    printf("%d %d\n", *(int*)h.any, (int)same(h.any, (void*)&i));
+    void* p = Ptr<void>(&f);
+    *(float*)p = 4;
+    printf("%d %d\n", (int)f, (int)same(p, h.any));
+    p = (void*)(uint64_t)h.any;
+    printf("%d %d\n", *(int*)p, p ? 1 : 0);
+}
+
 void main()
 {
     variables();
@@ -209,4 +234,5 @@ void main()
     members();
     numbers();
     optionals();
+    untyped();
 }

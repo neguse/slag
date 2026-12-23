@@ -408,6 +408,10 @@ impl Replace<'_> {
                 self.address(c, id, i.op, i.data, &args, space);
             }
             Op::PtrCast => self.point(c, id),
+            Op::PtrOffset => {
+                self.check_step(c, id);
+                return false;
+            }
             Op::Load if i.args.len() > 1 => self.access(c, id),
             Op::Store if i.args.len() > 2 => self.access(c, id),
             Op::Call => {
