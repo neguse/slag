@@ -10,6 +10,8 @@ struct Item_0
 
 @binding(1) @group(0) var<storage, read_write> items_0 : array<Item_0>;
 
+@binding(3) @group(0) var<storage, read_write> Others_0 : array<f32>;
+
 struct SLANG_ParameterGroup_Totals_0
 {
     sum_0 : vec4<f32>,
@@ -29,4 +31,5 @@ fn main(@builtin(global_invocation_id) x_gl_GlobalInvocationID_1 : vec3<u32>)
     var _S2 : u32 = i_0 % u32(4);
     totals_0[u32(0)].counts_0[_S2] = totals_0[u32(0)].counts_0[_S2] + i32(1);
     totals_0[u32(0)].sum_0.w = Numbers_0[i_0 + u32(1)];
+    Others_0[i_0] = Numbers_0[i_0 + u32(2)];
 }

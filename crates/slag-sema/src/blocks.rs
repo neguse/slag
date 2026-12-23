@@ -6,8 +6,8 @@
 use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Span, Text, text};
-use slag_ir::{Sym, TermId};
+use slag_base::{Diag, List, Name, Range, Span, Text, text};
+use slag_ir::{ListId, Sym, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Word};
 
 /// What the variable of a block is.
@@ -153,6 +153,43 @@ impl Fx<'_> {
     pub(crate) fn length(&mut self, e: ExprId) -> Res<TermId> {
         let n = self.for_type(|f| f.value(e))?;
         self.array_length(n)
+    }
+    /// What `a.length()` stands for when only the host knows the length of the array.
+    ///
+    /// Upstream gives a constant here that no array is as long as, so a loop over the elements would not end.
+    pub(crate) fn open_length(&mut self, called: Cand, span: Span) -> Res<Option<NodeId>> {
+        let Some(array) = called.this else {
+            return Ok(None);
+        };
+        if self.w.name(self.w.syms[called.sym].name) != "length"
+            || !self.w.has(called.sym, flag::LIBRARY)
+            || !matches!(self.w.as_array(self.ty(array)), Some((_, TermId::UNSIZED)))
+        {
+            return Ok(None);
+        }
+        let block = match self.t.nodes[array].kind {
+            NodeKind::Field { base, .. } => match self.t.nodes[base].kind {
+                NodeKind::Deref(b) if self.w.is_storage_block(self.ty(b)) => Some(b),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(block) = block else {
+            let what = "the length of an array that has none and is not the last member of a 'buffer' block";
+            self.report(Diag::unsupported(self.span(array), what));
+            return Ok(Some(self.error_node(span)));
+        };
+        let length = Cand {
+            sym: self.w.library_type("open_length", |k| k.open_length),
+            outer: ListId::EMPTY,
+            proof: None,
+            this: None,
+            given: Range::EMPTY,
+            free: false,
+            distance: 0,
+        };
+        self.resolve(List::from([length]), &[block], span, span)
+            .map(Some)
     }
     /// The member or block with this word that a place is a part of.
     fn says(&self, n: NodeId, word: Word) -> Option<Sym> {

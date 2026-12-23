@@ -729,6 +729,7 @@ impl Fx<'_> {
             let list = self.node(NodeKind::List(first), TermId::INIT_LIST, span);
             return self.convert(list, to, Site::Explicit);
         }
+        self.warn_about_diagonal(to, n, span);
         self.cast_value(to, n, span)
     }
     /// `(ty)value`

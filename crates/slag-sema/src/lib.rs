@@ -29,6 +29,7 @@ mod equal;
 mod errors;
 mod fold;
 mod functions;
+mod glsl;
 mod infer;
 mod init;
 mod lambda;

@@ -97,7 +97,8 @@ impl Body<'_, '_> {
                 let content = self.inside(&h, None, TypeId(0), &[]);
                 let ty = self.e.bound_type(h.global);
                 let p = self.chain(content.base, content.class, ty, &content.path, h.nonuniform);
-                let n = self.op(op::ArrayLength, t, &[p, 0]);
+                let member = self.e.m.open_member(kind).unwrap_or(0);
+                let n = self.op(op::ArrayLength, t, &[p, member]);
                 let n = match kind {
                     Type::ByteBuffer { .. } => {
                         let four = self.integer(t, 4);

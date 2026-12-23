@@ -71,6 +71,7 @@ impl World {
             Kind::Field if self.kind(self.syms[s].parent) != Kind::Block => {}
             _ => self.refuse_bits(&ast, d),
         }
+        self.own_global(s)?;
         self.check_modifiers(unit, &ast, self.syms[s].parent, d)?;
         self.check_numbers(s, &ast, d)?;
         self.check_parameter_modifiers(s, &ast, d)?;

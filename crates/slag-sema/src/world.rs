@@ -415,6 +415,8 @@ pub struct Known {
     pub boxed: Sym,
     pub null_differential: Sym,
     pub derivative_inside: Sym,
+    /// The function for the length of an array at the end of a storage block.
+    pub open_length: Sym,
     pub matrix_layout: Sym,
     /// The interface of [`slag_ir::Rules`] and the ones without padding.
     pub layout: Sym,
@@ -1302,6 +1304,7 @@ impl World {
                     "boxed" => Some(&mut k.boxed),
                     "null_differential" => Some(&mut k.null_differential),
                     "derivative_inside" => Some(&mut k.derivative_inside),
+                    "open_length" => Some(&mut k.open_length),
                     "matrix_layout" => Some(&mut k.matrix_layout),
                     "layout" => Some(&mut k.layout),
                     "rules scalar" => Some(&mut k.scalar_layout),

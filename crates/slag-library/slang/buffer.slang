@@ -151,6 +151,11 @@ struct ParameterBlock<T> {}
 // Memory that a `buffer` block of GLSL declares. The program changes it like a variable.
 [__magic("storage")]
 struct GLSLShaderStorageBuffer<T, L : IBufferDataLayout = DefaultDataLayout> {}
+// How many elements the host gave the array at the end of a block, which has no length of its own.
+[__magic("open_length")] int __openLength<B>(B block)
+{
+    return __bufferLength(block);
+}
 
 // Structured buffers.
 //

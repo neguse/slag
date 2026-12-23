@@ -238,15 +238,19 @@ mod tests {
     /// An extension that lies under the name of another type would never be found.
     #[test]
     fn the_index_knows_what_the_extensions_extend() {
-        let (_, _, image, number) = library();
-        for e in image.entries(number, Table::Extended) {
-            let (mut w, ..) = library();
-            w.read_everywhere(Table::Extended, e.name);
-            let read = w.new_extensions.clone();
-            assert!(!read.is_empty());
-            for s in read {
-                let head = w.head_of_extension(s).unwrap().unwrap_or(Sym::NONE);
-                assert_eq!(w.name(w.syms[head].name), w.name(e.name));
+        let (_, _, image, _) = library();
+        for (number, module) in image.modules().enumerate() {
+            for e in image.entries(number, Table::Extended) {
+                let (mut w, ..) = library();
+                let module = Text::from(w.name(module));
+                w.library_module(&module).unwrap();
+                w.read_everywhere(Table::Extended, e.name);
+                let read = w.new_extensions.clone();
+                assert!(!read.is_empty());
+                for s in read {
+                    let head = w.head_of_extension(s).unwrap().unwrap_or(Sym::NONE);
+                    assert_eq!(w.name(w.syms[head].name), w.name(e.name), "{module}");
+                }
             }
         }
     }

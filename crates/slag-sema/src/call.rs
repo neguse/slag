@@ -135,6 +135,11 @@ impl Fx<'_> {
                 if self.w.kind(cands[0].sym).is_type() {
                     return self.construct_generic(cands[0], given, span, node.span);
                 }
+                if given.is_empty()
+                    && let Some(n) = self.open_length(cands[0], span)?
+                {
+                    return Ok(n);
+                }
                 self.resolve(cands, given, span, node.span)
             }
             NodeKind::Scope(_) => {
@@ -173,6 +178,17 @@ impl Fx<'_> {
         let t = self.w.as_value_type(t);
         if let Some(n) = self.construct_object(t, args, span)? {
             return Ok(n);
+        }
+        if let Some((elem, TermId::UNSIZED)) = self.w.as_array(t)
+            && let Some(&first) = args.first()
+            && self.w.as_array(self.ty(first)).is_none()
+        {
+            // `float[](1.0, 2.0)` is as long as the list.
+            let items = self.refs(args);
+            let n = self.count_elements(elem, items)?;
+            let t = self.w.array(elem, n);
+            let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
+            return self.convert(list, t, Site::Explicit);
         }
         if let &[n] = args {
             // The list has the parts of the value inside, unlike one that an optional variable starts with.

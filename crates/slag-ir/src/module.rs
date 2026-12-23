@@ -372,6 +372,20 @@ impl<P: Expanded> Module<P> {
     pub fn ty(&self, id: TypeId) -> Type {
         self.types.get(id)
     }
+    /// The last member of a storage block if it is an array whose length only the host knows.
+    pub fn open_member(&self, block: Type) -> Option<u32> {
+        let Type::StructuredBuffer {
+            elem, single: true, ..
+        } = block
+        else {
+            return None;
+        };
+        let Type::Struct(s) = self.ty(elem) else {
+            return None;
+        };
+        let (last, field) = self.structs[s].fields.iter().enumerate().next_back()?;
+        matches!(self.ty(field.ty), Type::RuntimeArray { .. }).then_some(last as u32)
+    }
     pub fn const_type(&mut self, id: ConstId) -> TypeId {
         match *self.consts.get(id) {
             Const::Scalar(s, _) => self.types.scalar(s),

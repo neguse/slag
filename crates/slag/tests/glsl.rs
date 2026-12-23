@@ -148,3 +148,43 @@ void main() { numbers.list[1] = numbers.count; }
         assert_eq!(codes(&answer), ["E58002"], "{}", pages(&answer));
     }
 }
+
+/// Without neighbours the largest level is meant, so the threads need no order for it.
+#[test]
+fn compute_shaders_sample_the_largest_level() {
+    let source = r#"#version 450
+layout(local_size_x = 3) in;
+layout(binding = 0) uniform sampler2D image;
+layout(binding = 1) buffer Result { vec4 result; };
+void main()
+{
+    result = texture(image, vec2(0.5)) + texture(image, vec2(0.5), 2.0);
+}
+"#;
+    let glsl = code("a.comp", source, Stage::Compute, Lang::Glsl);
+    assert!(
+        glsl.contains("textureLod(image_0, vec2(0.5), 0.0)"),
+        "{glsl}"
+    );
+    assert!(!glsl.contains("derivative_group"), "{glsl}");
+}
+
+#[test]
+fn threads_are_ordered_for_derivatives_as_the_file_says() {
+    for (word, x) in [("quads", 2), ("linear", 4)] {
+        let source = format!(
+            "#version 450
+layout(local_size_x = {x}, local_size_y = 2) in;
+layout(derivative_group_{word}NV) in;
+layout(binding = 0) buffer Result {{ float result; }};
+void main()
+{{
+    result = dFdx(float(gl_LocalInvocationIndex));
+}}
+"
+        );
+        let glsl = code("a.comp", &source, Stage::Compute, Lang::Glsl);
+        let line = format!("layout(derivative_group_{word}NV) in;");
+        assert!(glsl.contains(&line), "{line} is not in\n{glsl}");
+    }
+}

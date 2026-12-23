@@ -15,7 +15,7 @@ struct SLANG_ParameterGroup_Totals_0
     array<int, int(4)> counts_0;
 };
 
-[[kernel]] void main_0(uint3 x_gl_GlobalInvocationID_0 [[thread_position_in_grid]], float device* Numbers_0 [[buffer(0)]], Item_0 device* items_0 [[buffer(1)]], SLANG_ParameterGroup_Totals_0 device* totals_0 [[buffer(2)]])
+[[kernel]] void main_0(uint3 x_gl_GlobalInvocationID_0 [[thread_position_in_grid]], float device* Numbers_0 [[buffer(0)]], Item_0 device* items_0 [[buffer(1)]], float device* Others_0 [[buffer(2)]], SLANG_ParameterGroup_Totals_0 device* totals_0 [[buffer(3)]])
 {
     uint3 x_gl_GlobalInvocationID_1;
     x_gl_GlobalInvocationID_1 = x_gl_GlobalInvocationID_0;
@@ -25,4 +25,5 @@ struct SLANG_ParameterGroup_Totals_0
     uint _S2 = i_0 % 4U;
     totals_0[0U].counts_0[_S2] = totals_0[0U].counts_0[_S2] + int(1);
     totals_0[0U].sum_0.w = Numbers_0[i_0 + 1U];
+    Others_0[i_0] = Numbers_0[i_0 + 2U];
 }

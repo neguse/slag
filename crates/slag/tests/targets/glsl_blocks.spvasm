@@ -1,17 +1,14 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 138
+; Bound: 151
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
                OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID_0
                OpExecutionModeId %main LocalSizeId %WIDTH %int_4 %int_2
                OpSource Slang 1
-               OpName %main "main"
-               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
-               OpName %WIDTH "WIDTH"
-               OpName %i "i"
+               OpName %__openLength "__openLength"
                OpName %Particle "Particle"
                OpMemberName %Particle 0 "place"
                OpMemberName %Particle 1 "mass"
@@ -19,6 +16,14 @@
                OpMemberName %SLANG_ParameterGroup_Particles 0 "count"
                OpMemberName %SLANG_ParameterGroup_Particles 1 "all"
                OpName %particles "particles"
+               OpName %__openLength_0 "__openLength"
+               OpName %SLANG_ParameterGroup_Factors "SLANG_ParameterGroup_Factors"
+               OpMemberName %SLANG_ParameterGroup_Factors 0 "factors"
+               OpName %Factors "Factors"
+               OpName %main "main"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %WIDTH "WIDTH"
+               OpName %i "i"
                OpName %p "p"
                OpName %p_0 "p"
                OpName %SLANG_ParameterGroup_Settings "SLANG_ParameterGroup_Settings"
@@ -28,9 +33,6 @@
                OpName %Settings "Settings"
                OpName %left "left"
                OpName %right "right"
-               OpName %SLANG_ParameterGroup_Factors "SLANG_ParameterGroup_Factors"
-               OpMemberName %SLANG_ParameterGroup_Factors 0 "factors"
-               OpName %Factors "Factors"
                OpName %p_1 "p"
                OpName %SLANG_ParameterGroup_Packed "SLANG_ParameterGroup_Packed"
                OpMemberName %SLANG_ParameterGroup_Packed 0 "weights"
@@ -49,8 +51,6 @@
                OpMemberName %SLANG_ParameterGroup_Slots 1 "b"
                OpMemberName %SLANG_ParameterGroup_Slots 2 "c"
                OpName %slots "slots"
-               OpDecorate %gl_GlobalInvocationID_0 BuiltIn GlobalInvocationId
-               OpDecorate %WIDTH SpecId 3
                OpMemberDecorate %Particle 0 Offset 0
                OpMemberDecorate %Particle 1 Offset 12
                OpDecorate %_runtimearr_Particle ArrayStride 16
@@ -59,6 +59,14 @@
                OpDecorate %SLANG_ParameterGroup_Particles Block
                OpDecorate %particles Binding 1
                OpDecorate %particles DescriptorSet 0
+               OpDecorate %_runtimearr_float ArrayStride 16
+               OpMemberDecorate %SLANG_ParameterGroup_Factors 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Factors Block
+               OpDecorate %Factors Binding 2
+               OpDecorate %Factors DescriptorSet 0
+               OpDecorate %Factors NonWritable
+               OpDecorate %gl_GlobalInvocationID_0 BuiltIn GlobalInvocationId
+               OpDecorate %WIDTH SpecId 3
                OpDecorate %_arr_v4float_int_4 ArrayStride 16
                OpDecorate %_arr_float_int_3 ArrayStride 16
                OpMemberDecorate %SLANG_ParameterGroup_Settings 0 Offset 0
@@ -67,12 +75,6 @@
                OpDecorate %SLANG_ParameterGroup_Settings Block
                OpDecorate %Settings Binding 0
                OpDecorate %Settings DescriptorSet 0
-               OpDecorate %_runtimearr_float ArrayStride 16
-               OpMemberDecorate %SLANG_ParameterGroup_Factors 0 Offset 0
-               OpDecorate %SLANG_ParameterGroup_Factors Block
-               OpDecorate %Factors Binding 2
-               OpDecorate %Factors DescriptorSet 0
-               OpDecorate %Factors NonWritable
                OpDecorate %_arr_float_int_3_0 ArrayStride 4
                OpMemberDecorate %SLANG_ParameterGroup_Packed 0 Offset 0
                OpDecorate %SLANG_ParameterGroup_Packed Block
@@ -94,17 +96,10 @@
                OpDecorate %slots Binding 3
                OpDecorate %slots DescriptorSet 0
                OpDecorate %slots Coherent
-       %void = OpTypeVoid
-          %3 = OpTypeFunction %void
-       %uint = OpTypeInt 32 0
-     %v3uint = OpTypeVector %uint 3
-%_ptr_Input_v3uint = OpTypePointer Input %v3uint
-%gl_GlobalInvocationID_0 = OpVariable %_ptr_Input_v3uint Input
-%_ptr_Private_v3uint = OpTypePointer Private %v3uint
-%gl_GlobalInvocationID = OpVariable %_ptr_Private_v3uint Private
-      %WIDTH = OpSpecConstant %uint 8
         %int = OpTypeInt 32 1
+          %5 = OpTypeFunction %int
       %int_0 = OpConstant %int 0
+       %uint = OpTypeInt 32 0
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3
    %Particle = OpTypeStruct %v3float %float
@@ -112,6 +107,18 @@
 %SLANG_ParameterGroup_Particles = OpTypeStruct %uint %_runtimearr_Particle
 %_ptr_StorageBuffer_SLANG_ParameterGroup_Particles = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Particles
   %particles = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Particles StorageBuffer
+%_runtimearr_float = OpTypeRuntimeArray %float
+%SLANG_ParameterGroup_Factors = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Factors = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Factors
+    %Factors = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Factors StorageBuffer
+       %void = OpTypeVoid
+         %26 = OpTypeFunction %void
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID_0 = OpVariable %_ptr_Input_v3uint Input
+%_ptr_Private_v3uint = OpTypePointer Private %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Private_v3uint Private
+      %WIDTH = OpSpecConstant %uint 8
       %int_1 = OpConstant %int 1
 %_ptr_StorageBuffer_Particle = OpTypePointer StorageBuffer %Particle
 %_ptr_StorageBuffer_v3float = OpTypePointer StorageBuffer %v3float
@@ -133,10 +140,6 @@
 %mat4v4float = OpTypeMatrix %v4float 4
     %float_1 = OpConstant %float 1
 %_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
-%_runtimearr_float = OpTypeRuntimeArray %float
-%SLANG_ParameterGroup_Factors = OpTypeStruct %_runtimearr_float
-%_ptr_StorageBuffer_SLANG_ParameterGroup_Factors = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Factors
-    %Factors = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Factors StorageBuffer
       %int_2 = OpConstant %int 2
 %_ptr_Uniform_float = OpTypePointer Uniform %float
 %_arr_float_int_3_0 = OpTypeArray %float %int_3
@@ -160,83 +163,100 @@
 %_ptr_PushConstant_int = OpTypePointer PushConstant %int
 %_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
-       %main = OpFunction %void None %3
-          %4 = OpLabel
-          %9 = OpLoad %v3uint %gl_GlobalInvocationID_0
-               OpStore %gl_GlobalInvocationID %9
-         %12 = OpLoad %v3uint %gl_GlobalInvocationID
-         %13 = OpCompositeExtract %uint %12 0
-         %15 = OpLoad %v3uint %gl_GlobalInvocationID
-         %16 = OpCompositeExtract %uint %15 1
-         %17 = OpIMul %uint %WIDTH %16
-          %i = OpIAdd %uint %13 %17
-         %30 = OpAccessChain %_ptr_StorageBuffer_Particle %particles %int_1 %i
-         %32 = OpAccessChain %_ptr_StorageBuffer_v3float %30 %int_0
-          %p = OpLoad %v3float %32
-         %35 = OpAccessChain %_ptr_StorageBuffer_float %30 %int_1
-        %p_0 = OpLoad %float %35
-         %46 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Settings %int_0
-         %49 = OpAccessChain %_ptr_Uniform_v4float %46 %uint_0
-         %50 = OpLoad %v4float %49
-         %52 = OpAccessChain %_ptr_Uniform_v4float %46 %uint_1
-         %53 = OpLoad %v4float %52
-         %55 = OpAccessChain %_ptr_Uniform_v4float %46 %uint_2
-         %56 = OpLoad %v4float %55
-         %58 = OpAccessChain %_ptr_Uniform_v4float %46 %uint_3
-         %59 = OpLoad %v4float %58
-       %left = OpCompositeConstruct %mat4v4float %50 %53 %56 %59
+%__openLength = OpFunction %int None %5
+          %6 = OpLabel
+         %16 = OpArrayLength %uint %particles 1
+         %17 = OpBitcast %int %16
+               OpReturnValue %17
+               OpFunctionEnd
+%__openLength_0 = OpFunction %int None %5
+         %18 = OpLabel
+         %23 = OpArrayLength %uint %Factors 0
+         %24 = OpBitcast %int %23
+               OpReturnValue %24
+               OpFunctionEnd
+       %main = OpFunction %void None %26
+         %27 = OpLabel
+         %31 = OpLoad %v3uint %gl_GlobalInvocationID_0
+               OpStore %gl_GlobalInvocationID %31
+         %34 = OpLoad %v3uint %gl_GlobalInvocationID
+         %35 = OpCompositeExtract %uint %34 0
+         %37 = OpLoad %v3uint %gl_GlobalInvocationID
+         %38 = OpCompositeExtract %uint %37 1
+         %39 = OpIMul %uint %WIDTH %38
+          %i = OpIAdd %uint %35 %39
+         %43 = OpAccessChain %_ptr_StorageBuffer_Particle %particles %int_1 %i
+         %45 = OpAccessChain %_ptr_StorageBuffer_v3float %43 %int_0
+          %p = OpLoad %v3float %45
+         %48 = OpAccessChain %_ptr_StorageBuffer_float %43 %int_1
+        %p_0 = OpLoad %float %48
+         %59 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Settings %int_0
+         %62 = OpAccessChain %_ptr_Uniform_v4float %59 %uint_0
+         %63 = OpLoad %v4float %62
+         %65 = OpAccessChain %_ptr_Uniform_v4float %59 %uint_1
+         %66 = OpLoad %v4float %65
+         %68 = OpAccessChain %_ptr_Uniform_v4float %59 %uint_2
+         %69 = OpLoad %v4float %68
+         %71 = OpAccessChain %_ptr_Uniform_v4float %59 %uint_3
+         %72 = OpLoad %v4float %71
+       %left = OpCompositeConstruct %mat4v4float %63 %66 %69 %72
       %right = OpCompositeConstruct %v4float %p %float_1
-         %64 = OpMatrixTimesVector %v4float %left %right
-         %65 = OpVectorShuffle %v3float %64 %64 0 1 2
-         %67 = OpAccessChain %_ptr_Uniform_v3float %Settings %int_1
-         %68 = OpLoad %v3float %67
-         %73 = OpAccessChain %_ptr_StorageBuffer_float %Factors %int_0 %i
-         %74 = OpLoad %float %73
-         %75 = OpCompositeConstruct %v3float %74 %74 %74
-         %76 = OpFMul %v3float %68 %75
-        %p_1 = OpFAdd %v3float %65 %76
-         %80 = OpAccessChain %_ptr_Uniform_float %Settings %int_2 %int_1
-         %81 = OpLoad %float %80
-         %86 = OpAccessChain %_ptr_Uniform_float %dense %int_0 %int_2
-         %87 = OpLoad %float %86
-         %88 = OpFAdd %float %81 %87
-         %92 = OpAccessChain %_ptr_Uniform_v3float %tight %int_0
-         %93 = OpLoad %v3float %92
-         %94 = OpCompositeExtract %float %93 0
-         %95 = OpAccessChain %_ptr_Uniform_v3float %tight %int_1
-         %96 = OpLoad %v3float %95
-         %97 = OpCompositeExtract %float %96 1
-         %98 = OpFMul %float %94 %97
-         %99 = OpFAdd %float %88 %98
-        %p_2 = OpFMul %float %p_0 %99
-        %101 = OpAccessChain %_ptr_StorageBuffer_Particle %particles %int_1 %i
-        %102 = OpAccessChain %_ptr_StorageBuffer_v3float %101 %int_0
-               OpStore %102 %p_1
-        %103 = OpAccessChain %_ptr_StorageBuffer_float %101 %int_1
-               OpStore %103 %p_2
-        %104 = OpIAdd %uint %i %uint_1
-        %105 = OpAccessChain %_ptr_StorageBuffer_v3float %particles %int_1 %104 %int_0
-        %106 = OpLoad %v3float %105
-        %108 = OpVectorShuffle %v2float %106 %106 0 1
-        %113 = OpAccessChain %_ptr_PushConstant_v2float %pushed %int_0
-        %114 = OpLoad %v2float %113
-        %115 = OpFAdd %v2float %108 %114
-        %116 = OpCompositeExtract %float %115 0
-        %117 = OpAccessChain %_ptr_StorageBuffer_float %particles %int_1 %104 %int_0 %int_0
-               OpStore %117 %116
-        %118 = OpCompositeExtract %float %115 1
-        %119 = OpAccessChain %_ptr_StorageBuffer_float %particles %int_1 %104 %int_0 %int_1
-               OpStore %119 %118
-        %127 = OpAccessChain %_ptr_PushConstant_int %pushed %int_1
-        %128 = OpLoad %int %127
-        %130 = OpAccessChain %_ptr_StorageBuffer_int %slots %uint_1 %int_0 %int_1
-               OpStore %130 %128
-        %131 = OpUMod %uint %i %uint_2
-        %132 = OpAccessChain %_ptr_StorageBuffer_float %slots %uint_1 %int_2 %int_1
-        %133 = OpLoad %float %132
-        %134 = OpAccessChain %_ptr_StorageBuffer_float %slots %uint_0 %int_2 %131
-               OpStore %134 %133
-        %136 = OpAccessChain %_ptr_StorageBuffer_uint %particles %int_0
-        %137 = OpAtomicIAdd %uint %136 %uint_1 %uint_0 %uint_1
+         %77 = OpMatrixTimesVector %v4float %left %right
+         %78 = OpVectorShuffle %v3float %77 %77 0 1 2
+         %80 = OpAccessChain %_ptr_Uniform_v3float %Settings %int_1
+         %81 = OpLoad %v3float %80
+         %82 = OpAccessChain %_ptr_StorageBuffer_float %Factors %int_0 %i
+         %83 = OpLoad %float %82
+         %84 = OpCompositeConstruct %v3float %83 %83 %83
+         %85 = OpFMul %v3float %81 %84
+        %p_1 = OpFAdd %v3float %78 %85
+         %89 = OpAccessChain %_ptr_Uniform_float %Settings %int_2 %int_1
+         %90 = OpLoad %float %89
+         %95 = OpAccessChain %_ptr_Uniform_float %dense %int_0 %int_2
+         %96 = OpLoad %float %95
+         %97 = OpFAdd %float %90 %96
+        %101 = OpAccessChain %_ptr_Uniform_v3float %tight %int_0
+        %102 = OpLoad %v3float %101
+        %103 = OpCompositeExtract %float %102 0
+        %104 = OpAccessChain %_ptr_Uniform_v3float %tight %int_1
+        %105 = OpLoad %v3float %104
+        %106 = OpCompositeExtract %float %105 1
+        %107 = OpFMul %float %103 %106
+        %108 = OpFAdd %float %97 %107
+        %p_2 = OpFMul %float %p_0 %108
+        %110 = OpAccessChain %_ptr_StorageBuffer_Particle %particles %int_1 %i
+        %111 = OpAccessChain %_ptr_StorageBuffer_v3float %110 %int_0
+               OpStore %111 %p_1
+        %112 = OpAccessChain %_ptr_StorageBuffer_float %110 %int_1
+               OpStore %112 %p_2
+        %113 = OpIAdd %uint %i %uint_1
+        %114 = OpAccessChain %_ptr_StorageBuffer_v3float %particles %int_1 %113 %int_0
+        %115 = OpLoad %v3float %114
+        %117 = OpVectorShuffle %v2float %115 %115 0 1
+        %122 = OpAccessChain %_ptr_PushConstant_v2float %pushed %int_0
+        %123 = OpLoad %v2float %122
+        %124 = OpFAdd %v2float %117 %123
+        %125 = OpCompositeExtract %float %124 0
+        %126 = OpAccessChain %_ptr_StorageBuffer_float %particles %int_1 %113 %int_0 %int_0
+               OpStore %126 %125
+        %127 = OpCompositeExtract %float %124 1
+        %128 = OpAccessChain %_ptr_StorageBuffer_float %particles %int_1 %113 %int_0 %int_1
+               OpStore %128 %127
+        %136 = OpAccessChain %_ptr_PushConstant_int %pushed %int_1
+        %137 = OpLoad %int %136
+        %139 = OpAccessChain %_ptr_StorageBuffer_int %slots %uint_1 %int_0 %int_1
+               OpStore %139 %137
+        %140 = OpUMod %uint %i %uint_2
+        %141 = OpAccessChain %_ptr_StorageBuffer_float %slots %uint_1 %int_2 %int_1
+        %142 = OpLoad %float %141
+        %143 = OpAccessChain %_ptr_StorageBuffer_float %slots %uint_0 %int_2 %140
+               OpStore %143 %142
+        %145 = OpAccessChain %_ptr_StorageBuffer_uint %particles %int_0
+        %146 = OpAtomicIAdd %uint %145 %uint_1 %uint_0 %uint_1
+        %147 = OpFunctionCall %int %__openLength
+        %148 = OpFunctionCall %int %__openLength_0
+        %149 = OpIAdd %int %147 %148
+        %150 = OpAccessChain %_ptr_StorageBuffer_int %slots %uint_1 %int_1
+               OpStore %150 %149
                OpReturn
                OpFunctionEnd

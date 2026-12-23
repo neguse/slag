@@ -860,12 +860,14 @@ impl<P: Expanded> Verifier<'_, P> {
                     && matches!(ty(self, 0)?, Type::StructuredBuffer { .. })
             }
             Op::BufLen | Op::BufCount => {
-                one(1)
-                    && results[0] == uint
-                    && matches!(
-                        ty(self, 0)?,
-                        Type::StructuredBuffer { .. } | Type::ByteBuffer { .. }
-                    )
+                let has_length = match ty(self, 0)? {
+                    t @ Type::StructuredBuffer { single: true, .. } => {
+                        matches!(i.op, Op::BufLen) && self.m.open_member(t).is_some()
+                    }
+                    Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => true,
+                    _ => false,
+                };
+                one(1) && results[0] == uint && has_length
             }
             Op::BufAppend => match ty(self, 0)? {
                 Type::StructuredBuffer { elem, access, .. } => {

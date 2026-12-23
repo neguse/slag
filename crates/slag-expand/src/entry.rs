@@ -277,6 +277,7 @@ impl Expansion {
             let mut i = 0;
             while i < scopes.len() {
                 for s in List::from(w.children_of(scopes[i])) {
+                    w.own_global(s)?;
                     match w.kind(s) {
                         // What a namespace contains comes after everything beside it.
                         Kind::Namespace => scopes.push(s),

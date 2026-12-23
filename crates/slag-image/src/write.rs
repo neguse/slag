@@ -32,6 +32,8 @@ struct Group {
 type Index = Map<Name, (NameClass, List<u32>)>;
 
 struct Writer<'a> {
+    /// A module comes after those that it can name without an import.
+    modules: &'a [Module<'a>],
     names: &'a mut Names,
     sources: &'a Sources,
     /// Different tokens, with how often each is used.
@@ -42,6 +44,7 @@ struct Writer<'a> {
 /// Gives the image. All names in `names` become a part of it.
 pub fn write(names: &mut Names, sources: &Sources, modules: &[Module]) -> List<u8> {
     let mut w = Writer {
+        modules,
         names,
         sources,
         tokens: Map::new(),
@@ -149,7 +152,7 @@ impl Writer<'_> {
                 let made: List<DeclId> = members.by_ref().take(p.members as usize).collect();
                 let mut keys: List<(Key, NameClass)> = List::new();
                 for &d in &made {
-                    self.keys(m, f.ast, d, &mut keys);
+                    self.keys(f.ast, d, &mut keys);
                 }
                 let Some(&(first, _)) = keys.first() else {
                     // A lone `;` declares nothing.
@@ -200,7 +203,7 @@ impl Writer<'_> {
         }
     }
     /// Under which names a declaration is found.
-    fn keys(&mut self, m: &Module, ast: &Ast, d: DeclId, out: &mut List<(Key, NameClass)>) {
+    fn keys(&mut self, ast: &Ast, d: DeclId, out: &mut List<(Key, NameClass)>) {
         let decl = &ast.decls[d];
         let has_generics = !decl.generics.is_empty();
         let class = |is_type, is_generic| NameClass {
@@ -209,7 +212,7 @@ impl Writer<'_> {
         };
         let class = match decl.kind {
             DeclKind::Extension => {
-                let head = decl.ty.map_or(Name::NONE, |t| self.head(m, ast, d, t, 0));
+                let head = decl.ty.map_or(Name::NONE, |t| self.head(ast, d, t, 0));
                 out.push(((Table::Extended, head), NameClass::default()));
                 return;
             }
@@ -255,17 +258,17 @@ impl Writer<'_> {
         }
     }
     /// The name of the declaration behind a type, or the empty name if that cannot be seen here.
-    fn head(&self, m: &Module, ast: &Ast, d: DeclId, ty: ExprId, depth: u32) -> Name {
+    fn head(&self, ast: &Ast, d: DeclId, ty: ExprId, depth: u32) -> Name {
         let name = match ast.exprs[ty] {
             Expr::Name(n) => n,
-            Expr::Generic { base, .. } => return self.head(m, ast, d, base, depth),
+            Expr::Generic { base, .. } => return self.head(ast, d, base, depth),
             _ => return Name::NONE,
         };
         let generics = ast.members(ast.decls[d].generics);
         if generics.iter().any(|&g| ast.decls[g].name == name) || depth > 8 {
             return Name::NONE;
         }
-        for f in &m.files {
+        for f in self.modules.iter().flat_map(|m| &m.files) {
             let Some(root) = f.ast.root else { continue };
             for &o in f.ast.members(f.ast.decls[root].members) {
                 let decl = &f.ast.decls[o];
@@ -274,7 +277,7 @@ impl Writer<'_> {
                 }
                 match (decl.kind, decl.ty) {
                     (DeclKind::TypeAlias | DeclKind::Struct, Some(t)) => {
-                        return self.head(m, f.ast, o, t, depth + 1);
+                        return self.head(f.ast, o, t, depth + 1);
                     }
                     (DeclKind::Struct | DeclKind::Class, _) => return name,
                     (DeclKind::Enum | DeclKind::Interface, _) => return name,

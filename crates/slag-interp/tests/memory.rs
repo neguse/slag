@@ -259,6 +259,21 @@ fn reading_outside_gives_zero_and_writing_outside_does_nothing() {
     );
 }
 
+/// The members before the array do not count, and neither does what is too short for an element.
+#[test]
+fn the_length_of_an_open_array_starts_at_the_array() {
+    let globals = "struct Block { count: uint, list: float2[] }
+param @block: storage<$Block, rw, c> in handle";
+    let body = "  %1 = load @block : storage<$Block, rw, c>
+  %2 = buf_len %1 : uint
+  byte_store %0, uint(0), %2";
+    for (words, length) in [(8, 3), (2, 0), (1, 0), (0, 0)] {
+        let b = Bind::Buffer(bytes(&vec![0; words]));
+        let out = single(globals, body, 1, &[("block", b)]);
+        assert_eq!(out.words("out"), [length], "{words} words");
+    }
+}
+
 #[test]
 fn raw_buffers_take_any_offset_and_type() {
     let body = "  byte_store %0, uint(1), uint16_t(4660)

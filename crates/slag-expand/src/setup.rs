@@ -159,9 +159,15 @@ impl Expansion {
             }
             Stage::Compute => {
                 out.lanes = self.lanes(w, (sym, args))?;
-                let ways = [(a.slope_quads, Fours::Quads), (a.slope_rows, Fours::Rows)];
-                let mut ways = ways.iter().filter(|x| has(w, sym, x.0));
-                out.fours = ways.next().map(|x| x.1);
+                // In GLSL the words stand beside the function.
+                let ways = [
+                    (a.slope_quads, "derivative_group_quadsNV", Fours::Quads),
+                    (a.slope_rows, "derivative_group_linearNV", Fours::Rows),
+                ];
+                let mut ways = ways
+                    .iter()
+                    .filter(|x| has(w, sym, x.0) || w.stage_word(sym, x.1));
+                out.fours = ways.next().map(|x| x.2);
                 if ways.next().is_some() {
                     let at = w.syms[sym].span;
                     let d = Diag::error(
@@ -169,7 +175,7 @@ impl Expansion {
                         at,
                         "a thread group cannot be divided for derivatives in two ways",
                     )
-                    .help("remove '[DerivativeGroupLinear]' or '[DerivativeGroupQuad]'");
+                    .help("remove '[DerivativeGroupLinear]' or '[DerivativeGroupQuad]', or the word of GLSL for it");
                     w.diags.push(d);
                 }
             }

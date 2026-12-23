@@ -1,0 +1,37 @@
+warning[S0201]: this gives every element of 'float3x3' the value, not only the diagonal
+ --> glsl_values.slang:7:21
+  |
+7 |     mat3 identity = mat3(1.0);
+  |                     ^^^^^^^^^
+  |
+help: GLSL has zeros beside the diagonal, so write all columns if you want that
+
+error[E30019]: a value of type 'float[2]' is needed here, but this is 'float[1]'
+ --> glsl_values.slang:9:20
+  |
+9 |     float two[2] = float[](1.0);
+  |                    ^^^^^^^^^^^^
+  |
+
+error[E30523]: the list has 4 values, but 'float[3]' takes only 3
+  --> glsl_values.slang:10:22
+   |
+10 |     float three[3] = float[3](1.0, 2.0, 3.0, 4.0);
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                              --- this value is left over
+   |
+
+error[E30019]: a value of type 'float4x4' is needed here, but this is 'float3x3'
+  --> glsl_values.slang:11:24
+   |
+11 |     mat4 larger = mat4(none);
+   |                        ^^^^
+   |
+
+error[S0001]: slag does not support the length of an array that has none and is not the last member of a 'buffer' block yet
+  --> glsl_values.slang:12:17
+   |
+12 |     int count = images.length();
+   |                 ^^^^^^
+   |
+

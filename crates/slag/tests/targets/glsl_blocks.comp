@@ -26,4 +26,5 @@ void main()
     slots[1].a.y = pushed.first;
     slots[0].c[i % 2u] = slots[1].c[1];
     atomicAdd(particles.count, 1u);
+    slots[1].b = particles.all.length() + factors.length();
 }

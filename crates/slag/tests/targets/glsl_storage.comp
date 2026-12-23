@@ -6,6 +6,7 @@ struct Item { vec4 color; int next; };
 
 layout(binding = 0) buffer Numbers { float numbers[]; };
 layout(binding = 1) readonly buffer Items { Item list[]; } items;
+layout(binding = 3) buffer Others { float others[]; };
 layout(binding = 2) buffer Totals { vec4 sum; int counts[4]; } totals;
 
 void main()
@@ -15,4 +16,5 @@ void main()
     totals.sum = items.list[i].color;
     totals.counts[i % 4u] += 1;
     totals.sum.w = numbers[i + 1u];
+    others[i] = numbers[i + 2u];
 }

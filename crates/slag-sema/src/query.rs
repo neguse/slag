@@ -636,7 +636,11 @@ impl World {
                 w.cycle_error(s);
                 TermId::ERROR
             },
-            |w| w.make_type(s),
+            |w| {
+                let ty = w.make_type(s)?;
+                w.own_with(s, ty)?;
+                Ok(ty)
+            },
         )
     }
     fn make_type(&mut self, s: Sym) -> Res<TermId> {
@@ -1328,16 +1332,20 @@ impl World {
                 w.cycle_error(s);
                 None
             },
-            |w| match (w.is_constant(s), w.decl(s).init) {
-                (true, Some(e)) if !w.terms.is_decided_later(s) => {
-                    let ty = w.type_of(s)?;
-                    Fx::for_decl(w, s)?.try_constant(e, ty)
+            |w| {
+                w.own_global(s)?;
+                match (w.is_constant(s), w.decl(s).init) {
+                    (true, Some(e)) if !w.terms.is_decided_later(s) => {
+                        let ty = w.type_of(s)?;
+                        Fx::for_decl(w, s)?.try_constant(e, ty)
+                    }
+                    _ => Ok(None),
                 }
-                _ => Ok(None),
             },
         )
     }
     fn make_value(&mut self, s: Sym) -> Res<Option<TermId>> {
+        self.own_global(s)?;
         let data = self.syms[s];
         let decl = self.decl(s);
         match data.kind {

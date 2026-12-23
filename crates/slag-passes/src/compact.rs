@@ -161,38 +161,30 @@ impl<P: Expanded, Q: Expanded> Edit<P, Q> for Compactor<'_, P, Q> {
             return t;
         }
         let mut t = self.old.types.get(id);
-        match &mut t {
-            Type::Array { elem, .. }
-            | Type::RuntimeArray { elem, .. }
-            | Type::Ptr { to: elem, .. }
-            | Type::StructuredBuffer { elem, .. }
-            | Type::ConstantBuffer { elem, .. }
-            | Type::ParameterBlock { elem, .. }
-            | Type::Outlet { of: elem, .. }
-            | Type::Texture(Texture { elem, .. }) => *elem = self.ty(*elem),
-            Type::Struct(s) => {
-                *s = match self.structs[*s] {
-                    Some(new) => new,
-                    None => {
-                        // The struct has its place before its fields, because a pointer in it may lead back to it.
-                        let old = *s;
-                        let def = &self.old.structs[old];
-                        let new = self.new.structs.push(StructDef {
-                            fields: List::new(),
-                            note: None,
-                            ..def.clone()
-                        });
-                        self.structs[old] = Some(new);
-                        for f in &def.fields {
-                            let mut f = f.clone();
-                            (f.ty, f.note) = (self.ty(f.ty), None);
-                            self.new.structs[new].fields.push(f);
-                        }
-                        new
+        if let Some(inner) = t.inner_mut() {
+            *inner = self.ty(*inner);
+        }
+        if let Type::Struct(s) = &mut t {
+            *s = match self.structs[*s] {
+                Some(new) => new,
+                None => {
+                    // The struct has its place before its fields, because a pointer in it may lead back to it.
+                    let old = *s;
+                    let def = &self.old.structs[old];
+                    let new = self.new.structs.push(StructDef {
+                        fields: List::new(),
+                        note: None,
+                        ..def.clone()
+                    });
+                    self.structs[old] = Some(new);
+                    for f in &def.fields {
+                        let mut f = f.clone();
+                        (f.ty, f.note) = (self.ty(f.ty), None);
+                        self.new.structs[new].fields.push(f);
                     }
+                    new
                 }
             }
-            _ => {}
         }
         let new = self.new.types.add(t);
         self.types[id] = Some(new);

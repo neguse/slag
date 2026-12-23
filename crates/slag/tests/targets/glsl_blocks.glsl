@@ -84,6 +84,16 @@ layout(std430, binding = 3) coherent buffer block_SLANG_ParameterGroup_Slots_0
     float c_0[2];
 } slots_0[2];
 
+int _openLength_0()
+{
+    return int(uint(particles_0.all_0.length()));
+}
+
+int _openLength_1()
+{
+    return int(uint(Factors_0.factors_0.length()));
+}
+
 layout(local_size_x_id = 3, local_size_y = 4, local_size_z = 2) in;
 layout(local_size_x = 8) in;
 void main()
@@ -98,4 +108,5 @@ void main()
     slots_0[1U].a_1.y = pushed_0.first_0;
     slots_0[0U].c_0[i_0 % 2U] = slots_0[1U].c_0[1];
     atomicAdd(particles_0.count_0, 1U);
+    slots_0[1U].b_1 = _openLength_0() + _openLength_1();
 }

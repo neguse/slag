@@ -54,9 +54,6 @@ missing: Ptr<*.operator[].ref<*
 missing: Ptr<void*.$init<T, access, addrSpace, L>(Ptr<*
 missing: prefix *<T, access, addrSpace, L>(Ptr<*
 
-# A later stage: the names of GLSL.
-missing: GLSLShaderStorageBuffer<*
-
 # A later stage: cooperative vectors and matrices, and tensors.
 missing: linalg::*
 missing: CoopMat*

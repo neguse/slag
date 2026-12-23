@@ -50,9 +50,6 @@ pub fn legalize(
         entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
     }
     let order = calls::callees_first(&m, names, diags)?;
-    if platform.lang != Lang::Interp {
-        neighbours::ask(&mut m, &order, platform, diags);
-    }
     if platform.lang == Lang::Interp {
         clean_all(&mut m, &order);
         sampling::check(&mut m, &order, platform, diags);
@@ -91,6 +88,8 @@ pub fn legalize(
         }
         clean_all(&mut m, &order);
     }
+    // By now the branches for other stages are gone, and what they ask for with them.
+    neighbours::ask(&mut m, &order, platform, diags);
     strings::hash_texts(&mut m, &order, names, diags)?;
     literals::settle_orders(&mut m, &order, platform, diags)?;
     sampling::check(&mut m, &order, platform, diags);

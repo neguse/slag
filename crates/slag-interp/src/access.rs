@@ -97,10 +97,11 @@ impl<P: Expanded> World<'_, P> {
     }
 
     /// The number of elements in the buffer of a handle.
-    fn count(&self, h: Handle, stride: u64) -> u64 {
+    /// How many elements a buffer has from this byte on.
+    fn count(&self, h: Handle, start: u64, stride: u64) -> u64 {
         self.host
             .buffer(h)
-            .map_or(0, |b| b.bytes.len() as u64 / stride)
+            .map_or(0, |b| (b.bytes.len() as u64).saturating_sub(start) / stride)
     }
 }
 
@@ -234,9 +235,12 @@ impl Strand {
         };
         let pointed = pointee.map_or(Type::Void, |t| c.program.module.types.get(t));
         let leaves = pointee.map_or(&[][..], |t| c.program.leaves(t));
-        let stride = match first {
-            Type::StructuredBuffer { elem, rules, .. } => c.program.element_stride(elem, rules),
-            _ => 1,
+        let (start, stride) = match first {
+            Type::StructuredBuffer { elem, rules, .. } => match c.program.open_array(first) {
+                Some(array) => array,
+                None => (0, c.program.element_stride(elem, rules)),
+            },
+            _ => (0, 1),
         };
         let made = result.map_or(&[][..], |t| c.program.leaves(t));
         match i.op {
@@ -316,7 +320,7 @@ impl Strand {
                 let p = match w.host.buffer(Handle(h)) {
                     // Kept as it is, so that the access can say that nothing is bound.
                     None => Pointer::new(Tag::Buffer, h as u32, 0),
-                    Some(_) if index >= w.count(Handle(h), stride) => NULL,
+                    Some(_) if index >= w.count(Handle(h), 0, stride) => NULL,
                     Some(_) => Pointer::new(Tag::Buffer, h as u32, index * stride),
                 };
                 self.set_pointer(out, t, p);
@@ -326,7 +330,7 @@ impl Strand {
                 if w.host.buffer(h).is_none() {
                     w.event(Event::MissingResource, i.loc);
                 }
-                let n = w.count(h, stride);
+                let n = w.count(h, start, stride);
                 self.set(out, t, n as u32 as u64);
             }),
             Op::BufStride => each!(self, t, { self.set(out, t, stride) }),

@@ -790,6 +790,22 @@ impl<'a, P: Expanded> Program<'a, P> {
     /// The distance between the elements of a structured buffer.
     ///
     /// Structs and arrays that describe memory state their size. Only a bare scalar or vector depends on the rules of the buffer.
+    /// Where the array without a length starts in a storage block, and how far its elements are apart.
+    pub(crate) fn open_array(&self, block: Type) -> Option<(u64, u64)> {
+        let field = self.module.open_member(block)? as usize;
+        let Type::StructuredBuffer { elem, .. } = block else {
+            return None;
+        };
+        let Type::Struct(s) = self.module.types.get(elem) else {
+            return None;
+        };
+        let ty = self.module.structs[s].fields[field].ty;
+        let Type::RuntimeArray { elem, stride } = self.module.types.get(ty) else {
+            return None;
+        };
+        let distance = self.own.types[elem].distance(stride);
+        Some((self.own.fields[s][field].offset, distance.max(1)))
+    }
     pub(crate) fn element_stride(&self, elem: TypeId, rules: Rules) -> u64 {
         let info = self.own.types[elem];
         let wide = matches!(

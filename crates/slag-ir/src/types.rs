@@ -596,6 +596,20 @@ pub enum Type {
 }
 
 impl Type {
+    /// The type that this one is made of. A struct may be made of several, so it gives none.
+    pub fn inner_mut(&mut self) -> Option<&mut TypeId> {
+        match self {
+            Type::Array { elem, .. }
+            | Type::RuntimeArray { elem, .. }
+            | Type::Ptr { to: elem, .. }
+            | Type::StructuredBuffer { elem, .. }
+            | Type::ConstantBuffer { elem, .. }
+            | Type::ParameterBlock { elem, .. }
+            | Type::Outlet { of: elem, .. }
+            | Type::Texture(Texture { elem, .. }) => Some(elem),
+            _ => None,
+        }
+    }
     /// Whether the type is something the host binds, not data.
     pub fn is_resource(self) -> bool {
         matches!(

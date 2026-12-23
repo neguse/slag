@@ -257,6 +257,7 @@ impl World {
         let mut i = 0;
         while i < scopes.len() {
             for s in List::from(self.children_of(scopes[i])) {
+                self.own_global(s)?;
                 match self.kind(s) {
                     Kind::Namespace => scopes.push(s),
                     Kind::Global if !self.has(s, flag::STATIC | flag::SHARED) => {

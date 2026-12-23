@@ -69,7 +69,14 @@ impl Emitter<'_> {
                     self.in_bytes(n, types[0])
                 }
                 Lang::Glsl => {
-                    let n = Expr::atom(text!("uint({}._data.length())", buffer.primary()));
+                    let array = match (self.m.open_member(types[0]), types[0]) {
+                        (Some(field), Type::StructuredBuffer { elem, .. }) => {
+                            let content = self.m.ty(elem);
+                            self.field(buffer, content, field)
+                        }
+                        _ => buffer.member(lang, "_data"),
+                    };
+                    let n = Expr::atom(text!("uint({}.length())", array.primary()));
                     self.in_bytes(n, types[0])
                 }
                 _ => {
