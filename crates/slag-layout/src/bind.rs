@@ -146,6 +146,8 @@ fn rank(class: Class) -> u8 {
         Class::Set => 20,
         Class::Bind(InputAttachment) => 21,
         Class::Slot => 22,
+        Class::ObjectType => 26,
+        Class::Object => 27,
     }
 }
 

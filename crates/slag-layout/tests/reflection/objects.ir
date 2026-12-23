@@ -1,0 +1,15 @@
+struct Words4 { word0: uint, word1: uint, word2: uint, word3: uint }
+struct Words8 { low: $Words4, high: $Words4 }
+struct IShape note(choices()) { rtti: uint2, type: uint2, bits: $Words4 }
+struct IBig note(choices()) { rtti: uint2, type: uint2, bits: $Words8 }
+struct Scene { light: float4, shape: $IShape, big: $IBig, more: $IShape[2], image: tex<2d, float4> }
+struct Own { light: float4, shape: $IShape }
+param @scene: $Scene in handle
+param @one: cbuffer<$IShape, target> in handle
+param @all: cbuffer<$Scene, target> in handle
+param @block: block<$Scene, target> in handle
+param @list: structured<$IBig, ro, target> in handle
+param @own: $Own in uniform entry 0
+param @last: $IShape in uniform entry 0
+fn main() -> void { return }
+entry compute "main" main threads 4 2 1 params(@own, @last)

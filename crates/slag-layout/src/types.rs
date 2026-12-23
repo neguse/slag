@@ -8,6 +8,8 @@ use slag_ir::*;
 
 /// How deep types may contain each other. Deeper ones are reported, so that a request cannot exhaust the stack.
 pub const MAX_DEPTH: u32 = 128;
+/// The reflection lists each value of an interface, and structs that contain others twice can have any number of them.
+const MAX_OBJECTS: u64 = 1 << 16;
 
 /// What the layout of a type is asked for with.
 pub type Key = (TypeId, Origin, RuleSet);
@@ -475,6 +477,8 @@ impl<P: Expanded> Builder<'_, P> {
                 let elem = self.make(elem, origin, inner);
                 let made = resource(self, kind);
                 self.out.types[made.id].shape = Shape::Buffer { elem: elem.id };
+                let objects = self.objects_in(elem.id);
+                self.out.types[made.id].uses.extend(objects);
                 if kind == Resource::CountedBuffer && set.family.has_counter_buffer() {
                     let (counter, _) = inner
                         .resources
@@ -549,8 +553,27 @@ impl<P: Expanded> Builder<'_, P> {
                 };
             }
         }
-        let (t, info) = fields.finish(Some(ty), Origin::Same, set);
+        let (mut t, info) = fields.finish(Some(ty), Origin::Same, set);
+        let objects = count_of(&t.uses, Class::ObjectType);
+        if objects.finite().is_none_or(|n| n > MAX_OBJECTS) {
+            return self.unsupported("a struct with so many values of interfaces");
+        }
+        if choices.is_some() {
+            t.align = 1;
+            add_use(&mut t.uses, Class::ObjectType, Size::ONE);
+            add_use(&mut t.uses, Class::Object, Size::ONE);
+        }
         self.add(t, info)
+    }
+    /// What the host can fill in through a buffer for values of interfaces.
+    fn objects_in(&self, elem: LayoutId) -> List<Use> {
+        let of = |u: &&Use| matches!(u.class, Class::ObjectType | Class::Object);
+        self.out.types[elem]
+            .uses
+            .iter()
+            .filter(of)
+            .copied()
+            .collect()
     }
     fn array_type(
         &mut self,
@@ -590,7 +613,7 @@ impl<P: Expanded> Builder<'_, P> {
                 _ => false,
             };
             // A descriptor is an array by itself, and an array without a length has moved to its own set.
-            let n = if is_descriptor {
+            let n = if is_descriptor || u.class == Class::ObjectType {
                 u.count
             } else if len.is_none() && shifted != e.id && is_register(u.class) {
                 Size::ZERO
@@ -757,7 +780,7 @@ impl<P: Expanded> Builder<'_, P> {
                 let visible = match u.class {
                     Class::Bytes => !is_inside,
                     Class::Slot => false,
-                    Class::Set => true,
+                    Class::Set | Class::ObjectType => true,
                     _ => !has_set,
                 };
                 if visible {

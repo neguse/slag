@@ -108,6 +108,8 @@ const CASES: &[Case] = &[
     case("stages", "hlsl", "-target hlsl", old_d3d),
     case("notes", "spirv", "-target spirv", || target(Lang::Spirv)),
     case("notes", "hlsl", "-target hlsl", old_d3d),
+    case("objects", "spirv", "-target spirv", || target(Lang::Spirv)),
+    case("objects", "hlsl", "-target hlsl", old_d3d),
 ];
 
 /// What `slangc` writes, or `None` when there is none.

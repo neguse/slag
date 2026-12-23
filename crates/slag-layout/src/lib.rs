@@ -43,6 +43,10 @@ pub enum Class {
     RayPayload,
     HitAttribute,
     CallablePayload,
+    /// Types that the host can choose for the values of an interface. All elements of an array share one.
+    ObjectType,
+    /// Values of an interface that the host can fill in.
+    Object,
 }
 
 /// How much of one class something takes up.
@@ -333,6 +337,27 @@ impl Layouts {
             bindless_set: None,
             cache: Map::new(),
             later: List::new(),
+        }
+    }
+    /// How many types the host can choose for the values of interfaces in something.
+    /// It cannot choose one for the elements of a structured buffer.
+    pub fn choosable(&self, id: LayoutId) -> u64 {
+        let all = self.types[id].count(Class::ObjectType);
+        if all.is_zero() {
+            return 0;
+        }
+        match &self.types[id].shape {
+            Shape::Struct(fields) => {
+                let inside: u64 = fields.iter().map(|f| self.choosable(f.layout)).sum();
+                // The struct for a value of an interface has no field with one.
+                let own = fields
+                    .iter()
+                    .all(|f| self.types[f.layout].count(Class::ObjectType).is_zero());
+                inside + own as u64
+            }
+            Shape::Array { elem, .. } => self.choosable(*elem),
+            Shape::Container { contents, .. } => self.choosable(contents.layout),
+            _ => 0,
         }
     }
     /// The layout of a type in a buffer with these rules. [`Rules::Target`] stands for a constant buffer of the target.

@@ -140,6 +140,8 @@ fn class_name(class: Class) -> &'static str {
         Class::RayPayload => "rayPayload",
         Class::HitAttribute => "hitAttributes",
         Class::CallablePayload => "callablePayload",
+        Class::ObjectType => "existentialTypeParam",
+        Class::Object => "existentialObjectParam",
     }
 }
 
@@ -231,6 +233,23 @@ impl Writer<'_> {
                     w.entry(id)?;
                     w.seen = seen;
                     Ok(())
+                })?;
+            }
+            let shared = r.params.iter().map(|&g| &r.layouts.globals[g]);
+            let own = r.layouts.entries.as_slice().iter();
+            let all = shared.chain(own.flat_map(|e| e.params.iter()));
+            let choosable = all.map(|p| r.layouts.choosable(p.layout)).sum();
+            if choosable > 0 {
+                w.comma()?;
+                w.write_str("\"typeParams\":\n")?;
+                // The type of a value of an interface has no name, unlike a generic parameter.
+                w.list(0..choosable, |w, _| {
+                    w.write_str("{\n")?;
+                    w.indent += 1;
+                    w.write_str("\"name\": \"\",\n\"constraints\": \n")?;
+                    w.list(0..0, |_, _| Ok(()))?;
+                    w.indent -= 1;
+                    w.write_str("\n}")
                 })?;
             }
             if !r.hashed.is_empty() {
@@ -534,6 +553,14 @@ impl Writer<'_> {
         self.comma()?;
         write!(self, "\"kind\": \"{kind}\"")
     }
+    /// How a value of an interface looks in memory is no business of whoever only names the interface.
+    fn interface(&mut self, s: &crate::reflect::Struct) -> fmt::Result {
+        self.kind("Interface")?;
+        match s.name {
+            Some(name) => self.name(name),
+            None => Ok(()),
+        }
+    }
     fn layout_kind(&mut self, id: LayoutId, stage: Option<Stage>) -> fmt::Result {
         let r = self.r;
         let t = &r.layouts.types[id];
@@ -543,12 +570,15 @@ impl Writer<'_> {
         let origin = t.origin;
         match &t.shape {
             Shape::Struct(fields) => {
-                self.seen.insert((ty, Origin::Same));
-                self.kind("struct")?;
                 let Type::Struct(s) = r.types.get(ty) else {
-                    return Ok(());
+                    return self.kind("struct");
                 };
                 let s = &r.structs[s];
+                if s.choices.is_some() {
+                    return self.interface(s);
+                }
+                self.seen.insert((ty, Origin::Same));
+                self.kind("struct")?;
                 if let Some(name) = s.name {
                     self.name(name)?;
                 }
@@ -788,6 +818,7 @@ impl Writer<'_> {
                 self.write_str("\"elementType\": ")?;
                 self.bare(elem, origin)
             }
+            Type::Struct(s) if r.structs[s].choices.is_some() => self.interface(&r.structs[s]),
             Type::Struct(s) => {
                 self.seen.insert((ty, Origin::Same));
                 self.kind("struct")?;
