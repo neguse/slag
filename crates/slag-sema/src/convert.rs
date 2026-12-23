@@ -405,10 +405,7 @@ impl Fx<'_> {
         if self.differs_in_layout(from, to) {
             return retype(self, 5);
         }
-        if let Term::Dyn(interface) = self.w.terms.get(to)
-            && self.w.find_proof(self.cx, from, interface)?.is_some()
-        {
-            let n = self.unsupported(span, "a value of an interface type");
+        if let Some(n) = self.make_dyn(n, to)? {
             return Ok(Some((n, 50)));
         }
         if self.w.head(to).is_some() && self.w.head(from).is_some() && from.as_scalar().is_none() {

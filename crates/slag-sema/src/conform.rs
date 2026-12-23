@@ -154,6 +154,38 @@ impl World {
         })
     }
 
+    /// Puts something else in the place of every [`Term::Opened`]. `f` gets its number, its interface, and whether it is the proof.
+    pub fn replace_opened(
+        &mut self,
+        t: TermId,
+        f: &mut dyn FnMut(&mut World, u32, TermId, bool) -> TermId,
+    ) -> Res<TermId> {
+        if !self.terms.has_opened(t) {
+            return Ok(t);
+        }
+        let t = match self.terms.get(t) {
+            Term::Opened {
+                id,
+                interface,
+                proof,
+            } => {
+                let interface = self.replace_opened(interface, f)?;
+                return Ok(f(self, id, interface, proof));
+            }
+            Term::Proj { witness, req, args } => {
+                let witness = self.replace_opened(witness, f)?;
+                let mut own = List::new();
+                for x in List::from(self.terms.list(args)) {
+                    own.push(self.replace_opened(x, f)?);
+                }
+                let args = self.terms.add_list(&own);
+                self.terms.add(Term::Proj { witness, req, args })
+            }
+            _ => self.with_parts(t, |w, x| w.replace_opened(x, f))?,
+        };
+        self.norm(t)
+    }
+
     // Proofs.
 
     /// The arguments that the members of an interface see: those of the interface, the conforming type and the proof.
@@ -865,7 +897,7 @@ impl World {
             }
         }
         // Promises of the interfaces to which the type belongs, also under its other names.
-        if self.terms.has_params(ty) {
+        if self.terms.is_open(ty) {
             let mut add = |w: &mut World, c: crate::equal::Claim, proof: TermId| {
                 if w.equal(cx, c.subject, ty)? {
                     w.add_interface(at, c.bound, ty, proof, 0)?;

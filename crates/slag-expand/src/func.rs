@@ -1,7 +1,7 @@
 //! Copies the generic body of a function for one set of arguments.
 
 use crate::{Expansion, Instance};
-use slag_base::{Diag, List, Span, Stop, Text, text};
+use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
 use slag_sema::{Kind, Made, Res, World};
 
@@ -16,6 +16,27 @@ pub(crate) struct Replace<'a> {
     pub stop: Option<Stop>,
     /// Where the function that called this one stands. Library code has no place of its own that a user could look at.
     pub outside: Option<Span>,
+    /// The function opens a value of an interface type, so its types can depend on what is inside.
+    pub opens: bool,
+    /// The value that was opened under each number.
+    pub opened: Map<u32, Val>,
+    /// What the constants of the instruction are that depend on the type of an opened value.
+    pub chosen: Map<TermId, Val>,
+}
+
+impl<'a> Replace<'a> {
+    pub(crate) fn new(x: &'a mut Expansion, w: &'a mut World, args: ListId) -> Self {
+        Replace {
+            x,
+            w,
+            args,
+            stop: None,
+            outside: None,
+            opens: false,
+            opened: Map::new(),
+            chosen: Map::new(),
+        }
+    }
 }
 
 impl Replace<'_> {
@@ -28,7 +49,7 @@ impl Replace<'_> {
             }
         }
     }
-    fn fill(&mut self, t: TermId) -> TermId {
+    pub(crate) fn fill(&mut self, t: TermId) -> TermId {
         let r = self.w.fill(t, self.args);
         self.caught(r).unwrap_or(TermId::ERROR)
     }
@@ -71,12 +92,12 @@ impl Replace<'_> {
         let v = c.out.val(op, data, args, ty);
         c.map(r, v);
     }
-    fn instead(&mut self, c: &mut Copying<'_>, id: InstId, v: Val) {
+    pub(crate) fn instead(&mut self, c: &mut Copying<'_>, id: InstId, v: Val) {
         if let Some(r) = c.src.insts[id].results.first() {
             c.map(r, v);
         }
     }
-    fn result_type(&mut self, c: &Copying<'_>, id: InstId) -> TypeId {
+    pub(crate) fn result_type(&mut self, c: &Copying<'_>, id: InstId) -> TypeId {
         match c.src.insts[id].results.first() {
             Some(r) => Edit::<Generic, Mono>::ty(self, c.src.values[r]),
             None => self.x.void(),
@@ -213,7 +234,7 @@ impl Replace<'_> {
         }
     }
     /// Gives an undefined value for each result of an instruction that could not be copied.
-    fn give_nothing(&mut self, c: &mut Copying<'_>, id: InstId) {
+    pub(crate) fn give_nothing(&mut self, c: &mut Copying<'_>, id: InstId) {
         for r in c.src.insts[id].results.iter() {
             let t = Edit::<Generic, Mono>::ty(self, c.src.values[r]);
             let v = self.x.module.consts.add(Const::Undef(t));
@@ -239,6 +260,9 @@ impl Edit<Generic, Mono> for Replace<'_> {
     }
     fn constant(&mut self, t: TermId) -> Val {
         let t = self.fill(t);
+        if let Some(&v) = self.chosen.get(&t) {
+            return v;
+        }
         let r = self.x.constant(self.w, t);
         match self.caught(r) {
             Some(Some(c)) => Val::constant(c),
@@ -256,10 +280,28 @@ impl Edit<Generic, Mono> for Replace<'_> {
         unreachable!("calls are handled as a whole")
     }
     fn inst(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
-        let src = c.src;
-        let i = src.insts[id];
+        let i = c.src.insts[id];
         self.w.meter.work(1);
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
+        if !i.op.has_regions() {
+            return self.dynamic(c, id) || self.special(c, id);
+        }
+        self.choose_constants(c, id);
+        // What a region opens cannot be used behind it, where the same number may have been opened before.
+        let before = self.opened.clone();
+        if !self.special(c, id) {
+            c.copy(id, self);
+        }
+        self.opened = before;
+        true
+    }
+}
+
+impl Replace<'_> {
+    /// Copies an instruction that needs more than new types. `false` when it does not.
+    fn special(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let src = c.src;
+        let i = src.insts[id];
         match i.op {
             Op::Var => {
                 let to = self.pointee(src.values[i.results.at(0)]);
@@ -555,13 +597,8 @@ impl Expansion {
             }
             return Ok(None);
         };
-        let mut r = Replace {
-            x: self,
-            w,
-            args,
-            stop: None,
-            outside: None,
-        };
+        let mut r = Replace::new(self, w, args);
+        r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();
         let mut types = List::new();
         let mut params = List::new();

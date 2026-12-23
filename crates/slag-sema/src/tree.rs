@@ -140,6 +140,8 @@ pub enum NodeKind {
     /// Zero in every part.
     Zero,
     Deref(NodeId),
+    /// The value inside of one that has an interface as its type.
+    Open(NodeId),
     AddressOf(NodeId),
     /// Only one of the two values is computed.
     Select {

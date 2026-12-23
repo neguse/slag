@@ -2,6 +2,7 @@
 //!
 //! Both sides are laid out like upstream does it for this function: every number at a multiple of its size, a `bool` as 4 bytes, and matrices by rows.
 
+use crate::Expansion;
 use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, text};
 use slag_ir::*;
@@ -112,36 +113,10 @@ impl Replace<'_> {
         }
         c.out.val(Op::Make, 0, &parts, to)
     }
-    /// The size and the alignment of a type. `None` for one whose bits are not known.
     fn extent(&mut self, t: TypeId) -> Option<(u64, u64)> {
-        let repeated = |(size, align): (u64, u64), n: u64| {
-            let stride = size.next_multiple_of(align);
-            Some((stride.checked_mul(n)?, align))
-        };
-        match self.x.module.types.get(t) {
-            Type::Scalar(s) => Some((size_of(s), size_of(s))),
-            Type::Vector(s, n) => repeated((size_of(s), size_of(s)), n as u64),
-            Type::Matrix {
-                scalar, rows, cols, ..
-            } => repeated(
-                (size_of(scalar), size_of(scalar)),
-                rows as u64 * cols as u64,
-            ),
-            Type::Array { elem, len, .. } => {
-                let e = self.extent(elem)?;
-                repeated(e, len as u64)
-            }
-            Type::Struct(s) => {
-                let (mut size, mut align) = (0u64, 1);
-                for f in self.fields(s)? {
-                    let (n, a) = self.extent(f)?;
-                    size = size.next_multiple_of(a).checked_add(n)?;
-                    align = align.max(a);
-                }
-                Some((size.next_multiple_of(align), align))
-            }
-            _ => None,
-        }
+        let r = self.x.finish_structs(self.w);
+        self.caught(r)?;
+        self.x.extent(t)
     }
     fn fields(&mut self, s: StructId) -> Option<List<TypeId>> {
         let r = self.x.finish_structs(self.w);
@@ -279,5 +254,39 @@ impl Replace<'_> {
         let ty = self.x.module.types.scalar(s);
         let by = self.x.module.consts.add(Const::Scalar(s, by));
         c.out.val(op, 0, &[v, Val::constant(by)], ty)
+    }
+}
+
+impl Expansion {
+    /// The size and the alignment of a type whose structs all have their fields. `None` for one whose bits are not known.
+    pub(crate) fn extent(&self, t: TypeId) -> Option<(u64, u64)> {
+        let repeated = |(size, align): (u64, u64), n: u64| {
+            let stride = size.next_multiple_of(align);
+            Some((stride.checked_mul(n)?, align))
+        };
+        match self.module.types.get(t) {
+            Type::Scalar(s) => Some((size_of(s), size_of(s))),
+            Type::Vector(s, n) => repeated((size_of(s), size_of(s)), n as u64),
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } => repeated(
+                (size_of(scalar), size_of(scalar)),
+                rows as u64 * cols as u64,
+            ),
+            Type::Array { elem, len, .. } => {
+                let e = self.extent(elem)?;
+                repeated(e, len as u64)
+            }
+            Type::Struct(s) => {
+                let (mut size, mut align) = (0u64, 1);
+                for f in &self.module.structs[s].fields {
+                    let (n, a) = self.extent(f.ty)?;
+                    size = size.next_multiple_of(a).checked_add(n)?;
+                    align = align.max(a);
+                }
+                Some((size.next_multiple_of(align), align))
+            }
+            _ => None,
+        }
     }
 }

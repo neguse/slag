@@ -49,6 +49,8 @@ enum Part {
     Picks(Picks),
     /// The same number under another type.
     Retype,
+    /// The value inside of one that has an interface as its type.
+    Open,
 }
 
 #[derive(Clone, Debug)]
@@ -59,7 +61,17 @@ enum Root {
     Access {
         member: TermId,
         args: List<Val>,
+        /// The place that `this` was copied from, when the accessors get the address of a copy.
+        this: List<Copied>,
     },
+}
+
+/// A variable that stands for a place without an address.
+#[derive(Clone, Debug)]
+struct Copied {
+    place: Place,
+    temp: Val,
+    ty: TermId,
 }
 
 /// Something that can be read and perhaps written. Everything on the way to it has been computed once.
@@ -355,6 +367,7 @@ impl Lower<'_> {
                 | NodeKind::Super(base)
                 | NodeKind::Part { base, .. }
                 | NodeKind::Parts { base, .. }
+                | NodeKind::Open(base)
                 | NodeKind::Retype(base) => base,
                 NodeKind::Access { args, .. } => match self.t.args(args).first() {
                     // Writing to a property may change the value that has it.
@@ -395,6 +408,7 @@ impl Lower<'_> {
             | NodeKind::Swizzle { .. }
             | NodeKind::Picks { .. }
             | NodeKind::Deref(_)
+            | NodeKind::Open(_)
             | NodeKind::Access { .. } => {
                 let before = core::mem::replace(&mut self.reads, true);
                 let p = self.place(n);
@@ -556,7 +570,7 @@ impl Lower<'_> {
         let passes = passes(self.w, callee, nodes.len())?;
         let mut op = self.w.ops.get(&callee).copied();
         let mut vals = List::new();
-        let mut back: List<(Place, Val, TermId)> = List::new();
+        let mut back: List<Copied> = List::new();
         let mut outs: List<(Place, TermId)> = List::new();
         let mut used: List<Val> = List::new();
         for (&n, &pass) in nodes.iter().zip(&passes) {
@@ -578,19 +592,19 @@ impl Lower<'_> {
                         vals.push(*a);
                         continue;
                     }
-                    let t = self.ty(n);
-                    let temp = self.variable(Name::NONE, t);
+                    let ty = self.ty(n);
+                    let temp = self.variable(Name::NONE, ty);
                     if pass == Pass::InOut {
                         let v = self.load(&p)?;
                         self.b.emit(Op::Store, 0, &[temp, v], &[]);
                     }
                     vals.push(temp);
-                    back.push((p, temp, t));
+                    back.push(Copied { place: p, temp, ty });
                 }
                 Pass::Ref | Pass::ConstRef => {
                     let p = self.place(n)?;
                     if let Some((Op::Atomic, data)) = op
-                        && let Root::Access { member, args } = &p.root
+                        && let Root::Access { member, args, .. } = &p.root
                         && p.parts.is_empty()
                         && self.is_texel(*member)
                     {
@@ -648,15 +662,20 @@ impl Lower<'_> {
             let v = self.b.result(i, first + k);
             self.store(p, v)?;
         }
-        for (p, temp, t) in &back {
-            let v = self.b.val(Op::Load, 0, &[*temp], *t);
-            self.store(p, v)?;
-        }
+        self.copy_back(&back)?;
         Ok(if first == 1 {
             self.b.result(i, 0)
         } else {
             Val::constant(TermId::VOID)
         })
+    }
+    /// Writes what variables have now to the places that they stand for.
+    fn copy_back(&mut self, all: &[Copied]) -> Res<()> {
+        for c in all {
+            let v = self.b.val(Op::Load, 0, &[c.temp], c.ty);
+            self.store(&c.place, v)?;
+        }
+        Ok(())
     }
     /// Whether a library function is an instruction that gives an address.
     fn gives_address(&self, s: Sym) -> bool {
@@ -769,6 +788,11 @@ impl Lower<'_> {
                 }
                 p
             }
+            NodeKind::Open(base) => {
+                let mut p = self.place(base)?;
+                p.parts.push((Part::Open, ty));
+                p
+            }
             NodeKind::Deref(base) => {
                 let v = self.value(base)?;
                 if self.w.buffer_content(self.ty(base)).is_some() {
@@ -785,7 +809,7 @@ impl Lower<'_> {
                 let by_ref = self
                     .address_accessor(callee)
                     .filter(|&a| !self.reads || get.is_none_or(|g| g == a));
-                let args = self.access_args(callee, args, by_ref)?;
+                let (args, this) = self.access_args(callee, args, by_ref)?;
                 match by_ref {
                     Some(a) => {
                         let func = self.accessor_term(member, a)?;
@@ -796,7 +820,7 @@ impl Lower<'_> {
                         };
                         at(Root::Address(v))
                     }
-                    None => at(Root::Access { member, args }),
+                    None => at(Root::Access { member, args, this }),
                 }
             }
             NodeKind::Call { func, args } if self.gives_address(callee_of(self.w, func)) => {
@@ -831,7 +855,7 @@ impl Lower<'_> {
         callee: Sym,
         args: Range<RefId>,
         by_ref: Option<Sym>,
-    ) -> Res<List<Val>> {
+    ) -> Res<(List<Val>, List<Copied>)> {
         let nodes = List::from(self.t.args(args));
         let writes = |w: &mut World, a: Option<Sym>| -> Res<bool> {
             Ok(match a {
@@ -856,6 +880,7 @@ impl Lower<'_> {
                 }
             };
         let mut out = List::new();
+        let mut this = List::new();
         for (i, &n) in nodes.iter().enumerate() {
             if i == 0 && needs_address {
                 let p = self.place(n)?;
@@ -863,16 +888,18 @@ impl Lower<'_> {
                     out.push(a);
                     continue;
                 }
-                // What a getter of a temporary value changes is lost, as in the source language.
+                // What a getter changes in a copy is lost, as in the source language.
                 let v = self.load(&p)?;
-                let temp = self.variable(Name::NONE, self.ty(n));
+                let ty = self.ty(n);
+                let temp = self.variable(Name::NONE, ty);
                 self.b.emit(Op::Store, 0, &[temp, v], &[]);
                 out.push(temp);
+                this.push(Copied { place: p, temp, ty });
                 continue;
             }
             out.push(self.value(n)?);
         }
-        Ok(out)
+        Ok((out, this))
     }
     /// The accessor of a property or subscript as something that can be called.
     fn accessor_term(&mut self, member: TermId, accessor: Sym) -> Res<TermId> {
@@ -917,9 +944,8 @@ impl Lower<'_> {
         // The other accessor may have asked for the address.
         if this == Some(Pass::In)
             && let Some(a) = args.first_mut()
-            && self.is_address(*a)
+            && let Some(t) = self.pointee(*a)
         {
-            let t = self.w.sig_table[sig].this_type;
             *a = self.b.val(Op::Load, 0, &[*a], t);
         }
         args.extend(value);
@@ -934,12 +960,12 @@ impl Lower<'_> {
             Val::constant(TermId::VOID)
         })
     }
-    fn is_address(&self, v: Val) -> bool {
-        let ty = match v.as_value() {
-            Some(v) => self.b.ty(v),
-            None => return false,
-        };
-        matches!(self.w.terms.get(ty), Term::Mode { .. })
+    /// The type of what an address belongs to. `None` for a value.
+    fn pointee(&self, v: Val) -> Option<TermId> {
+        match self.w.terms.get(self.b.ty(v.as_value()?)) {
+            Term::Mode { ty, .. } => Some(ty),
+            _ => None,
+        }
     }
     /// Follows the steps of a place by address as far as addresses go. Gives the address, its type and the number of steps.
     fn walk(&mut self, a: Val, ty: TermId, parts: &[(Part, TermId)]) -> (Val, TermId, usize) {
@@ -973,7 +999,7 @@ impl Lower<'_> {
                 (self.b.val(Op::Load, 0, &[a], ty), ty, n)
             }
             Root::Value(v) => (*v, p.ty, 0),
-            Root::Access { member, args } => {
+            Root::Access { member, args, .. } => {
                 let args = args.clone();
                 (
                     self.call_accessor(*member, Kind::Get, &args, None, p.ty)?,
@@ -1018,6 +1044,7 @@ impl Lower<'_> {
             Part::Elem(i) => self.b.val(Op::Elem, 0, &[v, i], ty),
             Part::Swizzle(m) => self.b.val(Op::Swizzle, m.0, &[v], ty),
             Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
+            Part::Open => self.b.val(Op::OpenDyn, 0, &[v], ty),
             Part::Picks(p) => {
                 let items: List<Val> = (0..p.len())
                     .map(|k| self.element(v, from, p.get(k)))
@@ -1059,7 +1086,7 @@ impl Lower<'_> {
                     }
                 }
             }
-            Root::Access { member, args } => {
+            Root::Access { member, args, this } => {
                 let (member, args) = (*member, args.clone());
                 let new = if p.parts.is_empty() {
                     v
@@ -1068,6 +1095,7 @@ impl Lower<'_> {
                     self.replace(old, p.ty, &p.parts, v)
                 };
                 self.call_accessor(member, Kind::Set, &args, Some(new), TermId::VOID)?;
+                self.copy_back(this)?;
             }
             Root::Value(_) => {}
         }
@@ -1097,6 +1125,17 @@ impl Lower<'_> {
             Part::Elem(i) => self.b.val(Op::WithElem, 0, &[old, i, v], ty),
             Part::Swizzle(m) => self.b.val(Op::WithSwizzle, m.0, &[old, v], ty),
             Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
+            Part::Open => {
+                let proof = match self.w.terms.get(t) {
+                    Term::Opened { id, interface, .. } => self.w.terms.add(Term::Opened {
+                        id,
+                        interface,
+                        proof: true,
+                    }),
+                    _ => TermId::ERROR,
+                };
+                self.b.val(Op::MakeDyn, proof.0, &[v], ty)
+            }
             Part::Picks(p) => {
                 let elem = self.w.element(ty);
                 let row_type = self.row_type(ty);

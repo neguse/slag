@@ -7,6 +7,7 @@
 
 mod bits;
 mod choice;
+mod dynamic;
 mod entry;
 mod func;
 mod types;
@@ -92,6 +93,7 @@ pub struct Expansion {
     stage_dependent: Set<FuncId>,
     uses_target: bool,
     demands: List<choice::Demand>,
+    dynamic: dynamic::Dynamic,
     /// The next entry point, whose variables exist and whose function has not been copied.
     open_entry: Option<entry::Open>,
 }
@@ -122,6 +124,7 @@ impl Expansion {
             stage_dependent: Set::new(),
             uses_target: false,
             demands: List::new(),
+            dynamic: dynamic::Dynamic::default(),
             open_entry: None,
         }
     }
@@ -150,7 +153,10 @@ impl Expansion {
     }
     /// Copies all functions that something uses.
     fn functions(&mut self, w: &mut World) -> Res<()> {
-        while w.settle(|w| self.next_function(w))? || w.settle(|w| self.next_start(w))? {
+        while w.settle(|w| self.next_function(w))?
+            || w.settle(|w| self.next_start(w))?
+            || w.settle(|w| self.finish_dynamic(w))?
+        {
             w.meter.cut()?;
         }
         Ok(())

@@ -65,6 +65,11 @@ impl Expansion {
             return Ok(id);
         }
         let n = w.norm(t)?;
+        if let Some(ty) = self.dynamic_type(w, n)? {
+            let id = self.module.types.add(ty);
+            self.types.insert(t, id);
+            return Ok(id);
+        }
         let ty = match w.terms.get(n) {
             Term::Void => Type::Void,
             Term::Scalar(s) => Type::Scalar(s),

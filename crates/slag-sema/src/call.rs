@@ -113,6 +113,7 @@ impl Fx<'_> {
             }
             _ => {
                 let base = self.auto_deref(f);
+                let base = self.open(base);
                 let ty = self.ty(base);
                 let cands = self.members(ty, Some(base), self.w.attrs.call)?;
                 if cands.is_empty() {
@@ -348,6 +349,9 @@ impl Fx<'_> {
                 }
             }
         }
+        // A generic function gets the type of what is inside, not the interface.
+        let args: List<NodeId> = args.iter().map(|&n| self.open(n)).collect();
+        let args = &args[..];
         let mut tried = self.attempt_all(&cands, args)?;
         match self.best(&mut tried)? {
             Some(i) if tried[i].stage == Stage::Fits => {
@@ -500,7 +504,7 @@ impl Fx<'_> {
             };
             a.cost = a.cost.saturating_add(cost);
             if p.pass.writes() {
-                let node = self.t.nodes[n];
+                let node = self.t.nodes[self.boxed(n, p.ty)];
                 if node.ty != p.ty {
                     a.cost += 800;
                 }
@@ -788,6 +792,7 @@ impl Fx<'_> {
                 continue;
             };
             if p.pass.writes() {
+                let n = self.boxed(n, p.ty);
                 all.push(self.place_as(n, p.ty));
             } else {
                 all.push(self.convert(n, p.ty, Site::Argument)?);
@@ -841,7 +846,14 @@ impl Fx<'_> {
             Some((op, _)) if op.gives_address() => Place::Var,
             _ => Place::Value,
         };
-        Ok(self.placed(NodeKind::Call { func, args }, result, span, place))
+        let call = self.placed(NodeKind::Call { func, args }, result, span, place);
+        Ok(match c.this {
+            // Which function this is depends on the value, even though the function does not get it.
+            Some(n) if this.is_none() && matches!(self.t.nodes[n].kind, NodeKind::Open(_)) => {
+                self.placed(NodeKind::Comma(n, call), result, span, place)
+            }
+            _ => call,
+        })
     }
     /// A place that a function writes to under the type of its parameter.
     pub(crate) fn place_as(&mut self, n: NodeId, ty: TermId) -> NodeId {

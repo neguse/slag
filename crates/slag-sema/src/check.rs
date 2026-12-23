@@ -1267,24 +1267,14 @@ impl<'w> Fx<'w> {
                     return self.type_is(t, ty, span);
                 }
                 let v = self.need_value(v)?;
-                let t = self.value_type(ty)?;
-                let from = self.ty(v);
-                if self.w.terms.has_error(t) || self.w.terms.has_error(from) {
-                    return Ok(self.error_node(span));
-                }
-                // Between two known types the answer is known now.
-                let known = |t: TermId| {
-                    !self.w.terms.has_params(t)
-                        && !matches!(self.w.terms.get(t), Term::Dyn(_) | Term::Opened { .. })
-                };
-                if known(t) && known(from) {
-                    let yes = self.w.same_type(from, t);
-                    let b = self.w.terms.bool(yes);
-                    return Ok(self.constant_node(b, TermId::BOOL, span));
-                }
-                Ok(self.unsupported(span, "'is' with a type that is not known here"))
+                let t = self.type_expr(ty)?;
+                self.value_is(v, t, span)
             }
-            Expr::As { .. } => Ok(self.unsupported(span, "'as'")),
+            Expr::As { value, ty } => {
+                let v = self.value(value)?;
+                let t = self.type_expr(ty)?;
+                self.value_as(v, t, span)
+            }
             Expr::Try(_) => Ok(self.unsupported(span, "'try'")),
             Expr::NoDiff(e) => self.expr(e),
             Expr::Expand(e) => {
@@ -1356,8 +1346,8 @@ impl<'w> Fx<'w> {
                 }
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
-            Expr::SomeType(_) => Ok(self.unsupported(span, "'some'")),
-            Expr::DynType(e) => {
+            // Both say how the interface may be used, not what a value of it is.
+            Expr::SomeType(e) | Expr::DynType(e) => {
                 let t = self.value_type(e)?;
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
@@ -1392,7 +1382,7 @@ impl<'w> Fx<'w> {
         Ok(self.constant_node(answer, TermId::BOOL, span))
     }
     /// Whether a proof comes from a constraint that need not hold.
-    fn is_optional(&self, proof: TermId) -> bool {
+    pub(crate) fn is_optional(&self, proof: TermId) -> bool {
         let params = &self.w.generics_table[self.cx].params;
         self.w.terms.any_param(proof, &mut |i| {
             params
@@ -1537,6 +1527,7 @@ impl<'w> Fx<'w> {
         if let Term::Norm { ty, .. } = self.w.terms.get(self.ty(base)) {
             base = self.place_as(base, ty);
         }
+        let base = self.open(base);
         let ty = self.ty(base);
         if let Some(n) = self.swizzle(base, name, span)? {
             return Ok(n);
@@ -1774,7 +1765,10 @@ impl<'w> Fx<'w> {
         let base = match self.w.pointee(node.ty) {
             // A pointer is indexed like an array.
             Some(_) => base,
-            None => self.auto_deref(base),
+            None => {
+                let base = self.auto_deref(base);
+                self.open(base)
+            }
         };
         let ty = self.ty(base);
         if self.is_error(base) || given.iter().any(|&n| self.is_error(n)) {

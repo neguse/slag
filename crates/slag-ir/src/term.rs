@@ -281,6 +281,8 @@ struct Info {
     error: bool,
     /// There is something that only the declarations can answer: a [`Term::Proj`] or the size of a type.
     proj: bool,
+    /// There is a [`Term::Opened`].
+    opened: bool,
 }
 
 /// All terms of a session.
@@ -355,6 +357,7 @@ impl Terms {
         let mut i = Info {
             params: 0,
             error: t == Term::Error,
+            opened: matches!(t, Term::Opened { .. }),
             proj: matches!(
                 t,
                 Term::Proj { .. }
@@ -369,6 +372,7 @@ impl Terms {
             i.params = i.params.max(x.params);
             i.error |= x.error;
             i.proj |= x.proj;
+            i.opened |= x.opened;
         }
         if let Term::Param(n) = t {
             i.params = n + 1;
@@ -439,6 +443,14 @@ impl Terms {
     }
     pub fn has_params(&self, t: TermId) -> bool {
         self.info(t).params > 0
+    }
+    /// Whether the term depends on the type of a value that is only known at run time.
+    pub fn has_opened(&self, t: TermId) -> bool {
+        self.info(t).opened
+    }
+    /// Whether some type in the term is only known through what it conforms to.
+    pub fn is_open(&self, t: TermId) -> bool {
+        self.has_params(t) || self.has_opened(t)
     }
     pub fn has_error(&self, t: TermId) -> bool {
         self.info(t).error
@@ -694,7 +706,7 @@ impl Terms {
             (Calc::Holds, &[a]) if !self.has_params(a) => {
                 return self.value(ty, (a != TermId::NONE) as u64);
             }
-            (Calc::Same, &[a, b]) if a == b || !self.has_params(a) && !self.has_params(b) => {
+            (Calc::Same, &[a, b]) if a == b || !self.is_open(a) && !self.is_open(b) => {
                 return self.value(ty, (a == b) as u64);
             }
             (Calc::Add | Calc::Sub | Calc::Mul | Calc::Neg, _) => return self.sum(op, ty, args),

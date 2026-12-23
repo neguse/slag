@@ -1,0 +1,930 @@
+//! Values of interface types.
+//!
+//! Such a value is a struct with the header that upstream's hosts write, the number of the type, and the bits of the value.
+//! What depends on the type inside becomes a function that chooses by this number between all types that the value can have.
+//!
+//! Which types these are is only known when everything else has been copied, because any function can put another type into a box.
+//! So a function that chooses gets its body last. It may need more functions, and then everything is done again until nothing is new.
+
+use crate::Expansion;
+use crate::func::{Copying, Replace};
+use slag_base::{Diag, List, Map, Name, Span, text};
+use slag_ir::*;
+use slag_sema::{GenericsId, Kind, Res, World};
+
+/// How many combinations of types one instruction may choose between.
+const MAX_CHOICES: usize = 1024;
+/// The bytes for the value when neither the interface nor a type needs more. Hosts write buffers with this size.
+const DEFAULT_SIZE: u64 = 16;
+
+/// A type that values of an interface can have.
+#[derive(Clone, Copy, Debug)]
+struct Member {
+    /// The type without proofs, by which it is found.
+    key: TermId,
+    ty: TermId,
+    proof: TermId,
+    /// The number that the header has for this type.
+    number: u32,
+}
+
+#[derive(Clone, Debug)]
+struct Box {
+    interface: TermId,
+    id: StructId,
+    /// The struct inside for the bits of the value.
+    bits: StructId,
+    size: u64,
+    members: List<Member>,
+}
+
+/// The bits of a value whose type depends on that of an opened one, such as an associated type.
+#[derive(Clone, Copy, Debug)]
+struct Bits {
+    /// The type with its opened types numbered.
+    term: TermId,
+    id: StructId,
+    size: u64,
+}
+
+/// An operand of an instruction that depends on types which are only known at run time.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Input {
+    Const(TermId),
+    Value(TermId, TypeId),
+}
+
+/// An instruction that means something else for each type.
+/// The types that it depends on have the numbers from 0 on, so that equal instructions of different functions are one.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+struct Choice {
+    op: Op,
+    data: u32,
+    inputs: List<Input>,
+    result: Option<TermId>,
+    interfaces: List<TermId>,
+}
+
+/// What a function does whose body has to wait until all types are known.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+enum Work {
+    /// Puts a value of this type into a box of this interface.
+    Make(TermId, TermId),
+    /// Takes the value out again.
+    Take(TermId, TermId),
+    /// Finds out whether it is there.
+    Test(TermId, TermId),
+    Choose(Choice),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Made {
+    func: FuncId,
+    at: Span,
+}
+
+#[derive(Default)]
+pub(crate) struct Dynamic {
+    boxes: Map<TermId, Box>,
+    bits: Map<TermId, Bits>,
+    works: Map<Work, Made>,
+    /// The interfaces about which something has been reported.
+    reported: Map<TermId, ()>,
+}
+
+impl Dynamic {
+    /// Grows whenever something new has appeared.
+    fn measure(&self) -> usize {
+        let members: usize = self.boxes.values().map(|b| b.members.len()).sum();
+        members + self.boxes.len() + self.bits.len() + self.works.len()
+    }
+}
+
+// Types.
+
+impl Expansion {
+    /// The type for values of an interface.
+    fn box_of(&mut self, w: &mut World, interface: TermId) -> usize {
+        let key = w.without_proofs(interface);
+        if let Some(i) = self.dynamic.boxes.index_of(&key) {
+            return i;
+        }
+        let name = w.show(interface);
+        let id = self.new_struct(w, &name);
+        let bits = self.new_struct(w, &text!("{name}_bits"));
+        let pair = self.module.types.vector(Scalar::U32, 2);
+        let inner = self.module.types.add(Type::Struct(bits));
+        self.module.structs[id].fields = List::from([
+            Field::new(w.names.add("rtti"), pair),
+            Field::new(w.names.add("type"), pair),
+            Field::new(w.names.add("bits"), inner),
+        ]);
+        let new = Box {
+            interface,
+            id,
+            bits,
+            size: 0,
+            members: List::new(),
+        };
+        self.dynamic.boxes.insert(key, new);
+        self.dynamic.boxes.len() - 1
+    }
+    fn new_struct(&mut self, w: &mut World, name: &str) -> StructId {
+        self.module.structs.push(StructDef {
+            name: w.names.add(name),
+            fields: List::new(),
+            memory: None,
+            note: None,
+            span: Span::NONE,
+        })
+    }
+    /// The type of a value that has an interface as its type, or whose type depends on what is inside such a value.
+    pub(crate) fn dynamic_type(&mut self, w: &mut World, t: TermId) -> Res<Option<Type>> {
+        let interface = match w.terms.get(t) {
+            Term::Dyn(interface) => interface,
+            Term::Opened { interface, .. } => interface,
+            // An array stays one, so that its elements keep their addresses.
+            _ if !w.terms.has_opened(t) || w.as_array(t).is_some() => return Ok(None),
+            Term::Mode { .. } => return Ok(None),
+            _ => {
+                let term = Numbers::default().replace(w, t)?;
+                let key = w.without_proofs(term);
+                if let Some(b) = self.dynamic.bits.get(&key) {
+                    return Ok(Some(Type::Struct(b.id)));
+                }
+                let name = w.show(t);
+                let id = self.new_struct(w, &name);
+                self.dynamic.bits.insert(key, Bits { term, id, size: 0 });
+                return Ok(Some(Type::Struct(id)));
+            }
+        };
+        if w.terms.has_opened(interface) {
+            let name = w.show(interface);
+            self.unsupported(
+                w,
+                text!("a value of the interface '{name}', which depends on another value"),
+            );
+            return Ok(Some(Type::Void));
+        }
+        let i = self.box_of(w, interface);
+        Ok(Some(Type::Struct(self.dynamic.boxes.entry_at(i).1.id)))
+    }
+    /// Says that values of an interface can have this type.
+    fn add_member(&mut self, w: &mut World, interface: TermId, ty: TermId, proof: TermId) {
+        let i = self.box_of(w, interface);
+        let key = w.without_proofs(ty);
+        let members = &mut self.dynamic.boxes.value_at_mut(i).members;
+        if !members.iter().any(|m| m.key == key) {
+            members.push(Member {
+                key,
+                ty,
+                proof,
+                number: 0,
+            });
+        }
+    }
+    fn members_of(&mut self, w: &mut World, interface: TermId) -> List<Member> {
+        let i = self.box_of(w, interface);
+        self.dynamic.boxes.entry_at(i).1.members.clone()
+    }
+    /// All combinations of types for some opened values. The interface of one can depend on the type of an earlier one.
+    fn choices(
+        &mut self,
+        w: &mut World,
+        interfaces: &[TermId],
+    ) -> Res<List<List<(TermId, TermId)>>> {
+        let mut all = List::from([List::new()]);
+        for &i in interfaces {
+            let mut next = List::new();
+            for with in all {
+                let interface = chosen(w, i, &with)?;
+                for m in self.members_of(w, interface) {
+                    let mut with = with.clone();
+                    with.push((m.ty, m.proof));
+                    next.push(with);
+                }
+            }
+            all = next;
+            if all.len() > MAX_CHOICES {
+                self.unsupported(w, "a choice between so many combinations of types");
+                return Ok(List::new());
+            }
+        }
+        Ok(all)
+    }
+}
+
+/// Gives the opened types of a term numbers from 0 on.
+#[derive(Default)]
+struct Numbers {
+    ids: List<u32>,
+    interfaces: List<TermId>,
+}
+
+impl Numbers {
+    fn replace(&mut self, w: &mut World, t: TermId) -> Res<TermId> {
+        w.replace_opened(t, &mut |w, id, interface, proof| {
+            let at = self.ids.iter().position(|&i| i == id).unwrap_or_else(|| {
+                self.ids.push(id);
+                self.interfaces.push(interface);
+                self.ids.len() - 1
+            });
+            w.terms.add(Term::Opened {
+                id: at as u32,
+                interface,
+                proof,
+            })
+        })
+    }
+}
+
+/// The term for one choice of the types that it depends on, each with its proof.
+fn chosen(w: &mut World, t: TermId, with: &[(TermId, TermId)]) -> Res<TermId> {
+    w.replace_opened(t, &mut |_, id, _, proof| {
+        let (ty, w) = with[id as usize];
+        if proof { w } else { ty }
+    })
+}
+
+// Instructions.
+
+impl Replace<'_> {
+    /// Handles an instruction that has to do with values of interface types. `false` leaves it to the others.
+    pub(crate) fn dynamic(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let i = c.src.insts[id];
+        let args = List::from(c.src.args(id));
+        match i.op {
+            Op::MakeDyn => {
+                let to = self.term_of(c, Val::value(i.results.at(0)));
+                let Term::Dyn(interface) = self.w.terms.get(to) else {
+                    return false;
+                };
+                let ty = self.term_of(c, args[0]);
+                if let Term::Opened {
+                    interface: from, ..
+                } = self.w.terms.get(ty)
+                    && self.w.same_type(from, interface)
+                {
+                    let v = c.val(args[0], self);
+                    self.instead(c, id, v);
+                } else if self.w.terms.has_opened(ty) {
+                    self.choose(c, id);
+                } else {
+                    let proof = self.fill(TermId(i.data));
+                    self.x.add_member(self.w, interface, ty, proof);
+                    self.work(c, id, Work::Make(interface, ty));
+                }
+            }
+            Op::OpenDyn => {
+                let v = c.val(args[0], self);
+                let to = self.term_of(c, Val::value(i.results.at(0)));
+                if let Term::Opened { id, .. } = self.w.terms.get(to) {
+                    self.opened.insert(id, v);
+                }
+                self.instead(c, id, v);
+            }
+            Op::IsDyn | Op::AsType => {
+                let from = self.term_of(c, args[0]);
+                let ty = match i.op {
+                    Op::IsDyn => self.fill(TermId(i.data)),
+                    _ => self.term_of(c, Val::value(i.results.at(0))),
+                };
+                if self.w.terms.has_opened(from) || self.w.terms.has_opened(ty) {
+                    self.choose(c, id);
+                } else if let Term::Dyn(interface) = self.w.terms.get(from) {
+                    let work = match i.op {
+                        Op::IsDyn => Work::Test(interface, ty),
+                        _ => Work::Take(interface, ty),
+                    };
+                    self.work(c, id, work);
+                } else if self.w.same_type(from, ty) {
+                    let v = c.val(args[0], self);
+                    self.instead(c, id, v);
+                } else {
+                    self.give_nothing(c, id);
+                }
+            }
+            _ if !self.opens => return false,
+            // These only hand values on, whatever is in them.
+            Op::Var | Op::Store | Op::Break | Op::Next | Op::Continue | Op::Return => {
+                self.choose_constants(c, id);
+                return false;
+            }
+            Op::Load if args[0].as_value().is_some() => return false,
+            Op::ElemPtr if self.points_to_array(c, args[0]) => return false,
+            _ if self.depends(c, id) => self.choose(c, id),
+            _ => return false,
+        }
+        true
+    }
+    /// The type of an operand as a term.
+    fn term_of(&mut self, c: &Copying<'_>, v: Val) -> TermId {
+        match v.operand::<TermId>() {
+            Operand::Value(v) => self.fill(c.src.values[v]),
+            Operand::Const(t) => {
+                let t = self.fill(t);
+                let r = self.type_of_constant(t);
+                self.caught(r).unwrap_or(TermId::ERROR)
+            }
+        }
+    }
+    fn type_of_constant(&mut self, t: TermId) -> Res<TermId> {
+        Ok(match self.w.terms.get(t) {
+            Term::Value { ty, .. } | Term::Composite { ty, .. } | Term::Calc { ty, .. } => ty,
+            Term::Text(_) => TermId::STRING,
+            Term::Ref { sym, args } if self.w.kind(sym) == Kind::Global => {
+                let ty = self.w.type_of(sym)?;
+                self.w.fill(ty, args)?
+            }
+            Term::Proj { witness, req, args } if self.w.kind(req) == Kind::Global => {
+                let args = self.w.requirement_args(GenericsId(0), witness, args)?;
+                let ty = self.w.type_of(req)?;
+                self.w.fill(ty, args)?
+            }
+            _ => TermId::ERROR,
+        })
+    }
+    fn points_to_array(&mut self, c: &Copying<'_>, v: Val) -> bool {
+        let t = self.term_of(c, v);
+        match self.w.terms.get(t) {
+            Term::Mode { ty, .. } => self.w.as_array(ty).is_some(),
+            _ => false,
+        }
+    }
+    /// Whether an instruction means something else for each type of an opened value.
+    fn depends(&mut self, c: &Copying<'_>, id: InstId) -> bool {
+        let i = c.src.insts[id];
+        let mut terms: List<TermId> = i.results.iter().map(|r| c.src.values[r]).collect();
+        for a in c.src.args(id) {
+            terms.push(match a.operand::<TermId>() {
+                Operand::Value(v) => c.src.values[v],
+                Operand::Const(t) => t,
+            });
+        }
+        if i.op == Op::Call {
+            terms.push(TermId(i.data));
+        }
+        terms.into_iter().any(|t| {
+            let t = self.fill(t);
+            self.w.terms.has_opened(t)
+        })
+    }
+    /// Computes the constants of an instruction that are only constant for each type.
+    pub(crate) fn choose_constants(&mut self, c: &mut Copying<'_>, id: InstId) {
+        self.chosen.clear();
+        for a in List::from(c.src.args(id)) {
+            let Operand::Const(t) = a.operand::<TermId>() else {
+                continue;
+            };
+            let t = self.fill(t);
+            let is_zero = matches!(
+                self.w.terms.get(t),
+                Term::Composite {
+                    items: ListId::EMPTY,
+                    ..
+                }
+            );
+            if !self.w.terms.has_opened(t) || is_zero {
+                continue;
+            }
+            let ty = self.term_of(c, a);
+            if let Some(v) = self.choose_between(c, Op::AsType, 0, &[a], Some(ty)) {
+                self.chosen.insert(t, v);
+            }
+        }
+    }
+    /// Replaces an instruction by a call of a function that chooses what it means.
+    fn choose(&mut self, c: &mut Copying<'_>, id: InstId) {
+        let i = c.src.insts[id];
+        let args = List::from(c.src.args(id));
+        let result = i.results.first().map(|r| self.fill(c.src.values[r]));
+        let is_address = |t: TermId| matches!(self.w.terms.get(t), Term::Mode { .. });
+        if i.results.len() > 1 || result.is_some_and(is_address) {
+            self.x.unsupported(
+                self.w,
+                "the address of a part of a value whose type is only known at run time",
+            );
+            self.give_nothing(c, id);
+            return;
+        }
+        match self.choose_between(c, i.op, i.data, &args, result) {
+            Some(v) => self.instead(c, id, v),
+            None => self.give_nothing(c, id),
+        }
+    }
+    fn choose_between(
+        &mut self,
+        c: &mut Copying<'_>,
+        op: Op,
+        data: u32,
+        args: &[Val],
+        result: Option<TermId>,
+    ) -> Option<Val> {
+        let mut numbers = Numbers::default();
+        let (mut inputs, mut vals) = (List::new(), List::new());
+        for &a in args {
+            inputs.push(match a.operand::<TermId>() {
+                Operand::Const(t) => Input::Const(self.numbered(&mut numbers, t)?),
+                Operand::Value(v) => {
+                    let new = c.val(a, self);
+                    vals.push(new);
+                    let ty = self.val_type(c, new);
+                    Input::Value(self.numbered(&mut numbers, c.src.values[v])?, ty)
+                }
+            });
+        }
+        let data = match op {
+            Op::Call | Op::MakeDyn | Op::IsDyn => self.numbered(&mut numbers, TermId(data))?.0,
+            _ => data,
+        };
+        let name = match op {
+            Op::Call => slag_lower::callee_of(self.w, TermId(data)),
+            _ => Sym::NONE,
+        };
+        let results: List<TypeId> = result
+            .iter()
+            .map(|&t| Edit::<Generic, Mono>::ty(self, t))
+            .collect();
+        let result = match result {
+            Some(t) => Some(self.numbered(&mut numbers, t)?),
+            None => None,
+        };
+        let mut all = List::new();
+        for id in &numbers.ids {
+            let Some(&b) = self.opened.get(id) else {
+                self.x.unsupported(
+                    self.w,
+                    "a value whose type comes from another part of the function",
+                );
+                return None;
+            };
+            all.push(self.number_in(c, b));
+        }
+        all.extend(vals);
+        let params: List<TypeId> = all.iter().map(|&v| self.val_type(c, v)).collect();
+        let work = Work::Choose(Choice {
+            op,
+            data,
+            inputs,
+            result,
+            interfaces: numbers.interfaces,
+        });
+        let name = match name {
+            Sym::NONE => self.w.names.add(op.name()),
+            s => self.x.plain_name(self.w, s),
+        };
+        let f = self
+            .x
+            .work_function(work, &params, results.first().copied(), name);
+        let new = c.out.emit(Op::Call, f.0, &all, &results);
+        Some(match results.is_empty() {
+            true => Val::constant(ConstId(0)),
+            false => c.out.result(new, 0),
+        })
+    }
+    fn numbered(&mut self, numbers: &mut Numbers, t: TermId) -> Option<TermId> {
+        let t = self.fill(t);
+        let r = numbers.replace(self.w, t);
+        self.caught(r)
+    }
+    /// Reads the number of the type inside a box.
+    fn number_in(&mut self, c: &mut Copying<'_>, b: Val) -> Val {
+        let uint = self.x.module.types.scalar(Scalar::U32);
+        let pair = self.x.module.types.vector(Scalar::U32, 2);
+        let both = c.out.val(Op::Field, 1, &[b], pair);
+        let zero = self.x.zero(uint);
+        c.out.val(Op::Elem, 0, &[both, Val::constant(zero)], uint)
+    }
+    /// Replaces an instruction with one operand by a call of a function that does this.
+    fn work(&mut self, c: &mut Copying<'_>, id: InstId, work: Work) {
+        let v = c.val(c.src.args(id)[0], self);
+        let (from, to) = (self.val_type(c, v), self.result_type(c, id));
+        let name = match &work {
+            Work::Make(i, _) => text!("make_{}", self.w.show(*i)),
+            Work::Take(_, t) => text!("as_{}", self.w.show(*t)),
+            _ => text!("is"),
+        };
+        let name = self.w.names.add(&name);
+        let f = self.x.work_function(work, &[from], Some(to), name);
+        let v = c.out.val(Op::Call, f.0, &[v], to);
+        self.instead(c, id, v);
+    }
+}
+
+// The functions that wait for all types.
+
+impl Expansion {
+    fn work_function(
+        &mut self,
+        work: Work,
+        types: &[TypeId],
+        result: Option<TypeId>,
+        name: Name,
+    ) -> FuncId {
+        if let Some(m) = self.dynamic.works.get(&work) {
+            return m.func;
+        }
+        let params = types.iter().map(|&t| {
+            let is_address = matches!(self.module.types.get(t), Type::Ptr { .. });
+            Param {
+                name: Name::NONE,
+                mode: if is_address { Mode::InOut } else { Mode::In },
+                io: None,
+                note: None,
+            }
+        });
+        let params = params.collect();
+        let result = result.unwrap_or(TypeId(0));
+        let func = self.module.funcs.push(Func {
+            name,
+            params,
+            result,
+            result_io: None,
+            // Its parameters say later which types it takes.
+            body: Builder::new(types).finish(),
+            inline: Inline::Free,
+            span: self.at,
+        });
+        let made = Made { func, at: self.at };
+        self.dynamic.works.insert(work, made);
+        func
+    }
+    /// Writes the bodies of all functions that depend on which types there are.
+    /// Gives `true` when that needed something new, after which it has to be done again.
+    pub(crate) fn finish_dynamic(&mut self, w: &mut World) -> Res<bool> {
+        if self.dynamic.works.is_empty() && self.dynamic.boxes.is_empty() {
+            return Ok(false);
+        }
+        let before = self.dynamic.measure() + self.instances.len();
+        self.number_members(w);
+        self.measure_values(w)?;
+        for i in 0..self.dynamic.works.len() {
+            let (work, made) = self.dynamic.works.entry_at(i);
+            let (work, made) = (work.clone(), *made);
+            self.at = made.at;
+            let body = self.work_body(w, &work, made)?;
+            self.module.funcs[made.func].body = body;
+        }
+        Ok(self.dynamic.measure() + self.instances.len() != before)
+    }
+    /// Types without a number from the request get the next ones in the order of their names, which does not depend on where they are used.
+    fn number_members(&mut self, w: &World) {
+        for b in self.dynamic.boxes.values_mut() {
+            b.members.sort_by_cached_key(|m| w.show(m.ty));
+            for (i, m) in b.members.iter_mut().enumerate() {
+                m.number = i as u32;
+            }
+        }
+    }
+    /// Finds out how large the bits in each box have to be. A box can be inside of the value in another one.
+    fn measure_values(&mut self, w: &mut World) -> Res<()> {
+        let rounds = self.dynamic.boxes.len() + self.dynamic.bits.len() + 1;
+        for _ in 0..=rounds {
+            let mut same = true;
+            for i in 0..self.dynamic.boxes.len() {
+                let b = self.dynamic.boxes.entry_at(i).1;
+                let (id, old, members) = (b.bits, b.size, b.members.clone());
+                let mut size = DEFAULT_SIZE;
+                for m in &members {
+                    size = size.max(self.size_inside(w, m.ty)?);
+                }
+                if size != old {
+                    self.dynamic.boxes.value_at_mut(i).size = size;
+                    self.give_words(w, id, size);
+                    same = false;
+                }
+            }
+            for i in 0..self.dynamic.bits.len() {
+                let Bits {
+                    term,
+                    id,
+                    size: old,
+                } = *self.dynamic.bits.entry_at(i).1;
+                let mut numbers = Numbers::default();
+                numbers.replace(w, term)?;
+                let mut size = 0;
+                for with in self.choices(w, &numbers.interfaces)? {
+                    let t = chosen(w, term, &with)?;
+                    size = size.max(self.size_inside(w, t)?);
+                }
+                if size != old {
+                    self.dynamic.bits.value_at_mut(i).size = size;
+                    self.give_words(w, id, size);
+                    same = false;
+                }
+            }
+            if same {
+                return Ok(());
+            }
+        }
+        // Each round makes the outer values larger, which never ends when a value contains one of its own interface.
+        let t = self.dynamic.boxes.entry_at(0).1.interface;
+        self.report_once(w, t, |name, at| {
+            Diag::error(
+                41019,
+                at,
+                text!("a type that conforms to '{name}' contains a value of '{name}', which would need endless room"),
+            )
+        });
+        Ok(())
+    }
+    fn give_words(&mut self, w: &mut World, id: StructId, size: u64) {
+        let word = self.module.types.scalar(Scalar::U32);
+        let fields =
+            (0..size.div_ceil(4)).map(|i| Field::new(w.names.add(&text!("word{i}")), word));
+        self.module.structs[id].fields = fields.collect();
+    }
+    /// The bytes that a value of this type needs inside of a box.
+    fn size_inside(&mut self, w: &mut World, t: TermId) -> Res<u64> {
+        let ty = self.ty(w, t)?;
+        self.finish_structs(w)?;
+        if let Some((size, _)) = self.extent(ty) {
+            return Ok(size);
+        }
+        self.report_once(w, t, |name, at| {
+            Diag::error(
+                41014,
+                at,
+                text!("a value of type '{name}' cannot be put into a value of an interface, because it contains something that has no bits"),
+            )
+            .help("a resource, sampler or pointer inside of it can only be used where the type of the value is known")
+        });
+        Ok(0)
+    }
+    fn report_once(&mut self, w: &mut World, t: TermId, d: impl FnOnce(&str, Span) -> Diag) {
+        if self.dynamic.reported.insert(t, ()).is_none() {
+            let name = w.show(t);
+            w.diags.push(d(&name, self.at));
+        }
+    }
+    /// The body of a function that waited for all types.
+    fn work_body(&mut self, w: &mut World, work: &Work, made: Made) -> Res<Body<Mono>> {
+        let old = &self.module.funcs[made.func];
+        let params: List<TypeId> = old
+            .body
+            .params()
+            .iter()
+            .map(|v| old.body.values[v])
+            .collect();
+        let to = old.result;
+        let mut out = Builder::new(&params);
+        out.loc = made.at.start;
+        let mut r = Replace::new(self, w, ListId::EMPTY);
+        r.outside = Some(made.at);
+        let none = Builder::new(&[]).finish();
+        let mut c = Copier::new(&none, out);
+        let v = c.out.param(0);
+        let result = match *work {
+            Work::Make(_, ty) => Some(r.pack(&mut c, v, ty, to)),
+            Work::Take(_, ty) => Some(r.unpack(&mut c, v, ty, to)),
+            Work::Test(interface, ty) => {
+                let key = r.w.without_proofs(ty);
+                let members = r.x.members_of(r.w, interface);
+                Some(match members.iter().find(|m| m.key == key) {
+                    Some(m) => {
+                        let is = r.number_in(&mut c, v);
+                        let wanted = r.x.number_constant(m.number);
+                        c.out.val(Op::Eq, 0, &[is, wanted], to)
+                    }
+                    None => Val::constant(r.x.zero(to)),
+                })
+            }
+            Work::Choose(ref choice) => {
+                // Writes the error, if there are too many.
+                let few = r.x.choices(r.w, &choice.interfaces);
+                let few = r.caught(few).is_some_and(|all| all.len() <= MAX_CHOICES);
+                let to = choice.result.is_some().then_some(to);
+                match few {
+                    true => {
+                        let (out, v) = r.cases(c.out, choice, &mut List::new(), to);
+                        c = Copier::new(&none, out);
+                        v
+                    }
+                    false => to.map(|t| Val::constant(r.x.zero(t))),
+                }
+            }
+        };
+        let result: List<Val> = result.into_iter().collect();
+        c.out.emit(Op::Return, 0, &result, &[]);
+        match r.stop {
+            Some(stop) => Err(stop),
+            None => Ok(c.out.finish()),
+        }
+    }
+    fn number_constant(&mut self, n: u32) -> Val {
+        let c = Const::Scalar(Scalar::U32, n as u64);
+        Val::constant(self.module.consts.add(c))
+    }
+}
+
+impl Replace<'_> {
+    /// Chooses the types that have not been chosen yet, and then does what the instruction means for them.
+    fn cases(
+        &mut self,
+        out: Builder<Mono>,
+        choice: &Choice,
+        with: &mut List<(TermId, TermId)>,
+        to: Option<TypeId>,
+    ) -> (Builder<Mono>, Option<Val>) {
+        let at = with.len();
+        let Some(&interface) = choice.interfaces.get(at) else {
+            return self.one_case(out, choice, with, to);
+        };
+        let interface = chosen(self.w, interface, with);
+        let interface = self.caught(interface).unwrap_or(TermId::ERROR);
+        let members = self.x.members_of(self.w, interface);
+        let nothing = to.map(|t| Val::constant(self.x.zero(t)));
+        if members.is_empty() {
+            self.x.report_once(self.w, interface, |name, at| {
+                Diag::error(
+                    50100,
+                    at,
+                    text!("no type is known that a value of '{name}' could have"),
+                )
+                .help("name the types that the host writes, such as with '-conformance Type:Interface'")
+            });
+            return (out, nothing);
+        }
+        if let &[m] = &members[..] {
+            with.push((m.ty, m.proof));
+            let r = self.cases(out, choice, with, to);
+            with.pop();
+            return r;
+        }
+        let mut out = out;
+        let numbers: List<Val> = members
+            .iter()
+            .map(|m| self.x.number_constant(m.number))
+            .collect();
+        let mut cases: List<(&[Val], bool)> = numbers.chunks(1).map(|n| (n, false)).collect();
+        cases.push((&[], true));
+        let results: List<TypeId> = to.into_iter().collect();
+        let i = out.begin_switch(out.param(at), &cases, &results);
+        for (n, m) in members.iter().enumerate() {
+            out.open(i, n, &[]);
+            with.push((m.ty, m.proof));
+            let (inner, v) = self.cases(out, choice, with, to);
+            out = inner;
+            with.pop();
+            let v: List<Val> = v.into_iter().collect();
+            out.jump(Op::Break, i, &v);
+            out.close();
+        }
+        // A number that no type has can only come from the host.
+        out.open(i, members.len(), &[]);
+        let v: List<Val> = nothing.into_iter().collect();
+        out.jump(Op::Break, i, &v);
+        out.close();
+        let v = to.map(|_| out.result(i, 0));
+        (out, v)
+    }
+    /// Appends the instruction as it is for the chosen types.
+    fn one_case(
+        &mut self,
+        out: Builder<Mono>,
+        choice: &Choice,
+        with: &[(TermId, TermId)],
+        to: Option<TypeId>,
+    ) -> (Builder<Mono>, Option<Val>) {
+        let known = |r: &mut Self, t: TermId| {
+            let t = chosen(r.w, t, with);
+            r.caught(t).unwrap_or(TermId::ERROR)
+        };
+        let (mut types, mut args) = (List::new(), List::new());
+        for i in &choice.inputs {
+            args.push(match *i {
+                Input::Const(t) => Err(known(self, t)),
+                Input::Value(t, _) => {
+                    types.push(known(self, t));
+                    Ok(types.len() - 1)
+                }
+            });
+        }
+        let data = match choice.op {
+            Op::Call | Op::MakeDyn | Op::IsDyn => known(self, TermId(choice.data)).0,
+            _ => choice.data,
+        };
+        let result = choice.result.map(|t| known(self, t));
+        let results: List<TermId> = result.into_iter().collect();
+        let mut b = Builder::<Generic>::new(&types);
+        b.loc = out.loc;
+        let args: List<Val> = args
+            .into_iter()
+            .map(|a| a.map_or_else(Val::constant, |n| b.param(n)))
+            .collect();
+        let id = b.emit(choice.op, data, &args, &results);
+        let src = b.finish();
+
+        let mut c = Copier::new(&src, out);
+        let mut back = List::new();
+        for (n, &t) in types.iter().enumerate() {
+            let given = c.out.param(choice.interfaces.len() + n);
+            let from = self.val_type(&c, given);
+            let (inner, is_address) = match self.w.terms.get(t) {
+                Term::Mode { ty, .. } => (ty, true),
+                _ => (t, false),
+            };
+            let wanted = Edit::<Generic, Mono>::ty(self, inner);
+            let v = match self.x.module.types.get(from) {
+                Type::Ptr { to, .. } if is_address && to != wanted => {
+                    let old = c.out.val(Op::Load, 0, &[given], to);
+                    let old = self.unpack(&mut c, old, inner, wanted);
+                    let address = self.x.module.types.ptr(wanted, Space::Local);
+                    let own = c.out.val(Op::Var, Name::NONE.0, &[], address);
+                    c.out.emit(Op::Store, 0, &[own, old], &[]);
+                    back.push((given, to, own, inner, wanted));
+                    own
+                }
+                _ if is_address => given,
+                _ => self.unpack(&mut c, given, t, wanted),
+            };
+            c.map(src.params().at(n), v);
+        }
+        if !self.inst(&mut c, id) {
+            c.copy(id, self);
+        }
+        for (given, to, own, inner, wanted) in back {
+            let new = c.out.val(Op::Load, 0, &[own], wanted);
+            let new = self.pack(&mut c, new, inner, to);
+            c.out.emit(Op::Store, 0, &[given, new], &[]);
+        }
+        let v = match (src.result(id), result, to) {
+            (Some(r), Some(t), Some(to)) => {
+                let v = c.val(Val::value(r), self);
+                Some(self.pack(&mut c, v, t, to))
+            }
+            _ => None,
+        };
+        (c.out, v)
+    }
+    /// Makes the form for a type that is only known at run time from a value of type `ty`.
+    fn pack(&mut self, c: &mut Copying<'_>, v: Val, ty: TermId, to: TypeId) -> Val {
+        self.repack(c, v, ty, to, |r, c, v, ty, to| {
+            let boxes = &r.x.dynamic.boxes;
+            let Type::Struct(s) = r.x.module.types.get(to) else {
+                return r.bit_cast(c, v, to);
+            };
+            let Some(b) = boxes.values().find(|b| b.id == s) else {
+                return r.bit_cast(c, v, to);
+            };
+            let key = r.w.without_proofs(ty);
+            let number = b.members.iter().find(|m| m.key == key);
+            let (bits, number) = (b.bits, number.map_or(0, |m| m.number));
+            let bits = r.x.module.types.add(Type::Struct(bits));
+            let bits = r.bit_cast(c, v, bits);
+            let pair = r.x.module.types.vector(Scalar::U32, 2);
+            let (number, zero) = (r.x.number_constant(number), r.x.number_constant(0));
+            let parts = [number, zero].iter().filter_map(|v| v.as_const()).collect();
+            let number = r.x.composite(pair, parts);
+            let header = r.x.zero(pair);
+            let parts = [Val::constant(header), Val::constant(number), bits];
+            c.out.val(Op::Make, 0, &parts, to)
+        })
+    }
+    /// The opposite of [`Replace::pack`].
+    fn unpack(&mut self, c: &mut Copying<'_>, v: Val, ty: TermId, to: TypeId) -> Val {
+        self.repack(c, v, ty, to, |r, c, v, _, to| {
+            let from = r.val_type(c, v);
+            let boxes = &r.x.dynamic.boxes;
+            let inside = match r.x.module.types.get(from) {
+                Type::Struct(s) => boxes.values().find(|b| b.id == s).map(|b| b.bits),
+                _ => None,
+            };
+            let v = match inside {
+                Some(bits) => {
+                    let bits = r.x.module.types.add(Type::Struct(bits));
+                    c.out.val(Op::Field, 2, &[v], bits)
+                }
+                None => v,
+            };
+            r.bit_cast(c, v, to)
+        })
+    }
+    /// Applies a function to each element of an array, or to the value when it is none.
+    fn repack(
+        &mut self,
+        c: &mut Copying<'_>,
+        v: Val,
+        ty: TermId,
+        to: TypeId,
+        f: fn(&mut Self, &mut Copying<'_>, Val, TermId, TypeId) -> Val,
+    ) -> Val {
+        let from = self.val_type(c, v);
+        if from == to {
+            return v;
+        }
+        let types = &self.x.module.types;
+        let (Type::Array { elem: a, len, .. }, Type::Array { elem: b, .. }, Some((elem, _))) =
+            (types.get(from), types.get(to), self.w.as_array(ty))
+        else {
+            return f(self, c, v, ty, to);
+        };
+        let mut items = List::new();
+        for i in 0..len {
+            let i = self.x.number_constant(i);
+            let x = c.out.val(Op::Elem, 0, &[v, i], a);
+            items.push(self.repack(c, x, elem, b, f));
+        }
+        c.out.val(Op::Make, 0, &items, to)
+    }
+}

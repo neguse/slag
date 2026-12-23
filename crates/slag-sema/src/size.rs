@@ -49,7 +49,7 @@ impl World {
         let &[of] = self.terms.list(args) else {
             return Ok(t);
         };
-        if !matches!(op, Calc::SizeOf | Calc::AlignOf) || self.terms.has_params(of) {
+        if !matches!(op, Calc::SizeOf | Calc::AlignOf) || self.terms.is_open(of) {
             return Ok(t);
         }
         Ok(match self.size_of(of, 0)? {

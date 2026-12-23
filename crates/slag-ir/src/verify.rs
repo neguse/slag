@@ -405,6 +405,8 @@ impl<P: Expanded> Verifier<'_, P> {
                 one(1) && self.is_device(results[0]) && args[0] == self.m.types.scalar(Scalar::U64)
             }
             Op::PtrCast => one(1) && self.is_device(args[0]) && self.is_device(results[0]),
+            // Expansion leaves none of these.
+            Op::MakeDyn | Op::OpenDyn | Op::IsDyn | Op::AsType => false,
             Op::PtrOffset => {
                 one(2) && self.is_device(args[0]) && args[0] == results[0] && self.is_index(args[1])
             }

@@ -122,6 +122,18 @@ ops! {
     /// `[device ptr, integer] -> device ptr` moved by that many elements.
     PtrOffset "ptr_offset" Pure;
 
+    // Values of interface types. Expansion replaces all of them, because only it knows which types there are.
+
+    /// `[value] -> dyn I`. `data` is the proof that the type of the value conforms to `I`.
+    MakeDyn "make_dyn" Pure;
+    /// `[dyn I] -> opened`. The value inside, whose type is the [`crate::Term::Opened`] of the result.
+    /// Everything whose type has this number uses the value that was opened last under it.
+    OpenDyn "open_dyn" Pure;
+    /// `[dyn I] -> bool`. Whether the value inside has the type `data`.
+    IsDyn "is_dyn" Pure;
+    /// `[value] -> T`. The same value, or the one inside a `dyn I`, for a type that is known to be `T`.
+    AsType "as_type" Pure;
+
     // Arithmetic, elementwise. Integers wrap around.
 
     Neg "neg" Pure;

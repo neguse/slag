@@ -193,7 +193,7 @@ impl World {
     }
     /// Most programs have no such constraints, and then nothing has to be compared.
     fn may_be_equal(&self, cx: GenericsId, t: TermId) -> bool {
-        self.terms.has_params(t)
+        self.terms.is_open(t)
             && (self.equal_constraints > 0 && self.terms.has_proj(t)
                 || self.generics_table[cx]
                     .params
@@ -252,7 +252,7 @@ impl World {
     }
     /// The term with the best form of each part, but not of itself.
     fn canon_parts(&mut self, cx: GenericsId, t: TermId) -> Res<TermId> {
-        if !self.terms.has_params(t) {
+        if !self.terms.is_open(t) {
             return Ok(t);
         }
         let Term::Proj { witness, req, args } = self.terms.get(t) else {
@@ -277,7 +277,7 @@ impl World {
     }
     /// Orders equal terms: what is known best comes first.
     fn weight(&self, t: TermId) -> (u32, u32, TermId) {
-        if !self.terms.has_params(t) {
+        if !self.terms.is_open(t) {
             return (0, 0, t);
         }
         match self.terms.get(t) {
