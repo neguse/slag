@@ -1076,6 +1076,9 @@ fn the_source_can_choose_the_places_of_outputs() {
         "vk::location(1), vk::index(1)]] float3",
     );
     assert!(run(&index, main, Lang::Spirv).starts_with("S0701"));
+    // Nothing depends on the number of an input, so only a warning says that it is useless.
+    let index = vertex.replace("float3 at", "[[vk::location(1), vk::index(1)]] float3 at");
+    assert!(run(&index, main, Lang::Spirv).contains("%at Location 1"));
 
     let offsets = "static const int far = 8;
 struct Item { [[vk::offset(far * 2)]] float a; [[vk::offset(0)]] float b; float c; }

@@ -8,7 +8,7 @@ layout(location = 0) out vec4 entryPointParam_points_place_0[3];
 
 layout(location = 1) out vec2 entryPointParam_points_uv_0[3];
 
-layout(location = 2) patch out vec3 entryPointParam_divide_lift_0;
+patch layout(location = 2) out vec3 entryPointParam_divide_lift_0;
 
 struct SLANG_ParameterGroup_Settings_0
 {
@@ -59,7 +59,7 @@ void main()
 
 layout(triangles, fractional_odd_spacing, cw) in;
 
-layout(location = 2) patch in vec3 f_lift_0;
+patch layout(location = 2) in vec3 f_lift_0;
 
 layout(location = 0) in vec4 given_place_0[];
 

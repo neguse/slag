@@ -457,11 +457,17 @@ impl<P: Expanded> Exchange<'_, '_, P> {
         v.layout = layout?;
         if self.has_locations {
             let is_color = state.output && state.stage == Stage::Fragment;
-            self.chosen_location(&mut v, note, is_color);
+            self.chosen_location(&mut v, note, is_color, !state.output);
         }
         Some(v)
     }
-    fn chosen_location(&mut self, v: &mut VarLayout, note: Option<NoteId>, is_color: bool) {
+    fn chosen_location(
+        &mut self,
+        v: &mut VarLayout,
+        note: Option<NoteId>,
+        is_color: bool,
+        is_input: bool,
+    ) {
         let Some(note) = note.map(|n| &self.b.types.module.notes[n]) else {
             return;
         };
@@ -473,7 +479,17 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             At::Index(n) => Some(n),
             _ => None,
         });
-        if let Some((n, span)) = index.filter(|&(n, _)| n > 1) {
+        if let Some((_, span)) = index.filter(|_| !is_color) {
+            let what =
+                "only the outputs of a fragment shader have a second color at their location";
+            // Upstream forgets the number at an input, but writes it out at an output of another stage, which Vulkan refuses.
+            let severity = match is_input {
+                true => Severity::Warning,
+                false => Severity::Error,
+            };
+            let d = Diag::new(severity, BAD_INDEX, span, what);
+            self.b.types.diags.push(d.help("remove the index"));
+        } else if let Some((n, span)) = index.filter(|&(n, _)| n > 1) {
             let d = Diag::new(
                 Severity::Error,
                 BAD_INDEX,
@@ -485,12 +501,8 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             let help =
                 "write '[[vk::index(0)]]' for the color and '[[vk::index(1)]]' for its factor";
             self.b.types.diags.push(d.help(help));
-        } else if let Some((_, span)) = index.filter(|_| !is_color) {
-            let what = "'[[vk::index]]' is only for the outputs of a fragment shader";
-            let d = Diag::new(Severity::Error, BAD_INDEX, span, what);
-            self.b.types.diags.push(d.help("remove it"));
         }
-        match (location, index) {
+        match (location, index.filter(|_| is_color)) {
             (Some((at, _)), index) => {
                 v.is_placed = true;
                 for u in &self.b.types.out.types[v.layout].uses {

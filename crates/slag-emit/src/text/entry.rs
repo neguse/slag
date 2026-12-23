@@ -1213,6 +1213,8 @@ impl Emitter<'_> {
                     } else {
                         "less"
                     };
+                    // It is a part of the language only from version 4.2 on.
+                    self.extension("GL_ARB_conservative_depth");
                     self.decls
                         .push_str(&text!("layout(depth_{way}) out float gl_FragDepth;\n\n"));
                     ("gl_FragDepth", Scalar::F32)
@@ -1238,9 +1240,7 @@ impl Emitter<'_> {
         let name = self.namer.fresh(self.names.get(global.name));
         let i = &io.interp;
         let mut words = Text::new();
-        if i.per_patch {
-            words.push_str("patch ");
-        }
+        let patch = if i.per_patch { "patch " } else { "" };
         if i.per_primitive {
             self.extension("GL_EXT_mesh_shader");
             words.push_str("perprimitiveEXT ");
@@ -1284,7 +1284,7 @@ impl Emitter<'_> {
             d = text!("{}{}", &d[..at + 1], &d[end..]);
         }
         self.decls.push_str(&text!(
-            "layout(location = {n}{second}) {words}{way} {d};\n\n"
+            "{patch}layout(location = {n}{second}) {words}{way} {d};\n\n"
         ));
         Expr::atom(name)
     }
