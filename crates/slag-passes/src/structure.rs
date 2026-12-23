@@ -13,7 +13,7 @@
 
 use crate::draft::Draft;
 use crate::facts::Facts;
-use slag_base::{List, Set, Table};
+use slag_base::{List, Map, Set, Table};
 use slag_ir::*;
 
 /// How many constructs may move the code that follows them into themselves.
@@ -130,7 +130,7 @@ fn plain_step<P: Phase>(d: &mut Draft<P>, breaks: &mut Table<InstId, List<InstId
 
 struct Structure<'a, P: Phase, F> {
     d: Draft<P>,
-    /// The `break`s to each construct.
+    /// The `break`s to each construct, and jumps that led there before they were changed. `jumps_to` drops those.
     breaks: Table<InstId, List<InstId>>,
     /// A construct inside the one that is being settled has become a loop, so jumps out of it have changed.
     moved: bool,
@@ -145,6 +145,16 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
         self.breaks.push(List::new());
         let loc = self.d.insts[like].loc;
         self.d.inst(op, data, args, loc)
+    }
+    /// The `break`s to a construct.
+    ///
+    /// A jump that is changed stays in its old list until somebody asks here.
+    /// Taking it out at once would go through the whole list for each construct that a jump leaves.
+    fn jumps_to(&mut self, t: InstId) -> &mut List<InstId> {
+        let insts = &self.d.insts;
+        let list = &mut self.breaks[t];
+        list.retain(|j| insts[*j].op == Op::Break && insts[*j].data == t.0);
+        list
     }
     fn is_deep(&self, jump: InstId) -> bool {
         self.d.parent(jump) != Some(InstId(self.d.insts[jump].data))
@@ -172,16 +182,37 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
         while let Some(r) = open.pop() {
             for k in 0..self.d.regions[r].insts.len() {
                 let i = self.d.regions[r].insts[k];
+                let mut inside = self.deep_jumps(i);
                 for n in 0..self.d.insts[i].regions.len() {
                     let r = self.d.insts[i].regions[n];
-                    self.merge_tail(i, r);
+                    self.merge_tail(i, r, &mut inside);
                     open.push(r);
                 }
             }
         }
     }
 
-    fn merge_tail(&mut self, t: InstId, r: RegionId) {
+    /// The jumps to `t` that leave other constructs too, by the one of these that is directly in a region of `t`.
+    fn deep_jumps(&mut self, t: InstId) -> Map<InstId, List<InstId>> {
+        let mut out: Map<InstId, List<InstId>> = Map::new();
+        if !matches!(self.op(t), Op::Block | Op::If | Op::Switch) {
+            return out;
+        }
+        for j in self.jumps_to(t).clone() {
+            let mut child = j;
+            while let Some(p) = self.d.parent(child)
+                && p != t
+            {
+                child = p;
+            }
+            if child != j {
+                out.get_or_insert_with(child, List::new).push(j);
+            }
+        }
+        out
+    }
+
+    fn merge_tail(&mut self, t: InstId, r: RegionId, inside: &mut Map<InstId, List<InstId>>) {
         if self.op(t) == Op::Loop {
             return;
         }
@@ -192,24 +223,23 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
         let c = self.d.regions[r].insts[n - 2];
         // From inside an `if`, a `switch` can be left directly.
         let direct = self.op(t) == Op::Switch && matches!(self.op(c), Op::If | Op::Block);
-        if self.op(c).has_regions() && !direct {
-            self.merge(t, r, c);
+        if self.op(c).has_regions()
+            && !direct
+            && let Some(inside) = inside.get_mut(&c)
+        {
+            let inside = core::mem::take(inside);
+            self.merge(t, r, c, inside);
         }
     }
 
-    /// Makes jumps from inside `c` to `t` leave `c` instead. `c` is the last construct in region `r` of `t`.
-    fn merge(&mut self, t: InstId, r: RegionId, c: InstId) {
-        let inside: List<InstId> = self.breaks[t]
-            .iter()
-            .copied()
-            .filter(|j| self.is_deep(*j) && self.contains(c, *j))
-            .collect();
+    /// Makes `inside`, the jumps from inside `c` to `t`, leave `c` instead. `c` is the last construct in region `r` of `t`.
+    fn merge(&mut self, t: InstId, r: RegionId, c: InstId, inside: List<InstId>) {
         if inside.is_empty() {
             return;
         }
         let at = self.d.regions[r].insts.len() - 1;
         let last = self.d.cut(r, at)[0];
-        let normal = core::mem::take(&mut self.breaks[c]);
+        let normal = core::mem::take(self.jumps_to(c));
         let old = core::mem::take(&mut self.d.insts[c].results);
         let ends = self.d.insts[last].op == Op::Break;
         for j in normal {
@@ -235,8 +265,7 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
             self.d.insts[j].data = c.0;
             self.breaks[c].push(j);
         }
-        let insts = &self.d.insts;
-        self.breaks[t].retain(|j| *j != last && insts[*j].data == t.0);
+        self.d.insts[last].op = Op::Unreachable;
         let mut results = List::new();
         for k in 0..self.d.insts[t].results.len() {
             let ty = self.d.values[self.d.insts[t].results[k]];
@@ -345,9 +374,9 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
         for k in 0..self.d.insts[t].regions.len() {
             let r = self.d.insts[t].regions[k];
             // The constructs in the region that contain jumps to `t`.
-            let mut from: List<InstId> = self.breaks[t]
-                .iter()
-                .copied()
+            let all = self.jumps_to(t).clone();
+            let mut from: List<InstId> = all
+                .into_iter()
                 .filter(|j| self.is_deep(*j) && self.contains_region(r, *j))
                 .map(|j| self.child(r, j))
                 .collect();
@@ -369,14 +398,14 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
             for (n, &(at, c)) in from.iter().enumerate() {
                 let last = n + 1 == from.len();
                 let end = last && self.ends(r, at, t);
-                if self.breaks[c].len() > 1 && !end {
+                if !end && self.jumps_to(c).len() > 1 {
                     return false;
                 }
             }
             for &(at, c) in from.iter().rev() {
                 if !self.ends(r, at, t) {
                     let rest = self.d.cut(r, at + 1);
-                    let normal = core::mem::take(&mut self.breaks[c]);
+                    let normal = core::mem::take(self.jumps_to(c));
                     if let Some(&j) = normal.first() {
                         let home = self.d.insts[j].home;
                         let end = self.d.regions[home].insts.len() - 1;
@@ -394,7 +423,10 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
                     let end = self.inst(Op::Unreachable, 0, &[], c);
                     self.d.append(r, end);
                 }
-                self.merge(t, r, c);
+                let all = self.jumps_to(t).clone();
+                let inside = all.into_iter().filter(|j| self.contains(c, *j));
+                let inside: List<InstId> = inside.collect();
+                self.merge(t, r, c, inside);
                 if !self.settle(c) {
                     let l = self.run_once(c);
                     let out = self.leaving(l);
@@ -406,23 +438,15 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
         true
     }
 
-    /// Removes jumps from the lists that are no longer part of the program.
+    /// Marks instructions as no longer part of the program.
     fn forget(&mut self, insts: List<InstId>) {
         let mut open = insts;
-        let mut targets: Set<InstId> = Set::new();
         while let Some(i) = open.pop() {
-            if self.op(i) == Op::Break {
-                targets.insert(InstId(self.d.insts[i].data));
-            }
             self.d.insts[i].op = Op::Unreachable;
             for k in 0..self.d.insts[i].regions.len() {
                 let r = self.d.insts[i].regions[k];
                 open.append(&mut self.d.cut(r, 0));
             }
-        }
-        let insts = &self.d.insts;
-        for t in targets.iter() {
-            self.breaks[*t].retain(|j| insts[*j].op == Op::Break);
         }
     }
 
@@ -455,7 +479,7 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
             let end = self.inst(Op::Unreachable, 0, &[], t);
             self.d.append(body, t);
             self.d.append(body, end);
-            let all = core::mem::take(&mut self.breaks[t]);
+            let all = core::mem::take(self.jumps_to(t));
             for &j in &all {
                 self.d.insts[j].data = l.0;
             }
@@ -507,7 +531,7 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
                 goals.push(goal);
             }
         }
-        let normal = self.breaks[t].clone();
+        let normal = self.jumps_to(t).clone();
         let returns = !normal.is_empty();
         let old = self.d.insts[t].results.len();
         // Without a normal way out there is one way less to tell apart.
@@ -573,12 +597,6 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
             self.d.insts[j].data = t.0;
             self.d.insts[j].args = args;
             self.breaks[t].push(j);
-        }
-        for &(op, data) in &goals {
-            if op == Op::Break {
-                let insts = &self.d.insts;
-                self.breaks[InstId(data)].retain(|j| insts[*j].data == data);
-            }
         }
         let mut results: List<Val> = List::new();
         for &ty in &slots {
