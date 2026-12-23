@@ -455,7 +455,7 @@ impl World {
                 }
                 Ok(self.terms.reference(i, &[]))
             }
-            Kind::Base => match ast.args(decl.bases).get(data.index as usize) {
+            Kind::Base => match bases_in(&ast, data.decl).get(data.index as usize) {
                 Some(&e) => Fx::for_decl(self, s)?.type_expr(e),
                 None => Ok(TermId::ERROR),
             },
@@ -1071,6 +1071,12 @@ impl Sig {
             variadic: false,
         }
     }
+}
+
+/// What a declaration conforms to or inherits from. The order gives them their numbers.
+pub(crate) fn bases_in(ast: &slag_syntax::Ast, d: slag_syntax::DeclId) -> List<ExprId> {
+    let written = ast.args(ast.decls[d].bases).iter();
+    written.flat_map(|&b| conjuncts(ast, b)).collect()
 }
 
 /// The parts of `A & B & C`.

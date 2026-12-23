@@ -229,6 +229,8 @@ pub struct Local {
     pub value: Option<TermId>,
     /// The initial value of a constant, which it always keeps.
     pub init: Option<NodeId>,
+    /// The type of what is inside, when some expression opens the box that the variable always has.
+    pub opened: Option<TermId>,
 }
 
 /// One declaration that a name may mean.

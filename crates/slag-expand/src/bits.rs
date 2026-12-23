@@ -65,6 +65,12 @@ impl Replace<'_> {
         if from == to {
             return v;
         }
+        if self.x.stored_whole(to) == Some(from) {
+            return c.out.val(Op::Make, 0, &[v], to);
+        }
+        if self.x.stored_whole(from) == Some(to) {
+            return c.out.val(Op::Field, 0, &[v], to);
+        }
         let plain = |t: Type| match t {
             Type::Scalar(s) | Type::Vector(s, _) if s != Scalar::Bool => {
                 Some(s.bits() * t.width().unwrap_or(1))

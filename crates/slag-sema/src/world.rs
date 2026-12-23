@@ -851,7 +851,7 @@ impl World {
         if flags & flag::LIBRARY != 0 {
             self.library_marks(ast, d, s);
         }
-        for (i, &b) in ast.args(decl.bases).iter().enumerate() {
+        for (i, &b) in crate::query::bases_in(ast, d).iter().enumerate() {
             self.add_sym(SymData {
                 kind: Kind::Base,
                 name: Name::NONE,

@@ -33,13 +33,21 @@ struct Member {
     number: u32,
 }
 
+/// What is in the struct for the bits of a value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Room {
+    Bytes(u64),
+    /// A value of the only type that there is, which has something without bits in it, such as a texture.
+    Value(TypeId),
+}
+
 #[derive(Clone, Debug)]
 struct Box {
     interface: TermId,
     id: StructId,
     /// The struct inside for the bits of the value.
     bits: StructId,
-    size: u64,
+    room: Room,
     /// The size that the source gives.
     fixed: Option<u64>,
     members: List<Member>,
@@ -55,7 +63,7 @@ struct Bits {
     /// The type with its opened types numbered.
     term: TermId,
     id: StructId,
-    size: u64,
+    room: Room,
 }
 
 /// An operand of an instruction that depends on types which are only known at run time.
@@ -146,7 +154,7 @@ impl Expansion {
             interface,
             id,
             bits,
-            size: 0,
+            room: Room::Bytes(0),
             fixed,
             members: List::new(),
             bare: Map::new(),
@@ -180,7 +188,14 @@ impl Expansion {
                 }
                 let name = w.show(t);
                 let id = self.new_struct(w, &name);
-                self.dynamic.bits.insert(key, Bits { term, id, size: 0 });
+                self.dynamic.bits.insert(
+                    key,
+                    Bits {
+                        term,
+                        id,
+                        room: Room::Bytes(0),
+                    },
+                );
                 return Ok(Some(Type::Struct(id)));
             }
         };
@@ -787,20 +802,13 @@ impl Expansion {
             let mut same = true;
             for i in 0..self.dynamic.boxes.len() {
                 let b = self.dynamic.boxes.entry_at(i).1;
-                let (id, old, fixed) = (b.bits, b.size, b.fixed);
+                let (id, old, fixed) = (b.bits, b.room, b.fixed);
                 let inside = b.members.iter().map(|m| m.ty);
                 let inside: List<TermId> = inside.chain(b.bare.keys().copied()).collect();
-                let mut size = fixed.unwrap_or(DEFAULT_SIZE);
-                for ty in inside {
-                    let own = self.size_inside(w, ty)?;
-                    match fixed {
-                        Some(n) if own > n => self.report_size(w, ty, own, n),
-                        _ => size = size.max(own),
-                    }
-                }
-                if size != old {
-                    self.dynamic.boxes.value_at_mut(i).size = size;
-                    self.give_words(w, id, size);
+                let room = self.room_for(w, id, &inside, DEFAULT_SIZE, fixed)?;
+                if room != old {
+                    self.dynamic.boxes.value_at_mut(i).room = room;
+                    self.give_room(w, id, room);
                     same = false;
                 }
             }
@@ -808,18 +816,21 @@ impl Expansion {
                 let Bits {
                     term,
                     id,
-                    size: old,
+                    room: old,
                 } = *self.dynamic.bits.entry_at(i).1;
                 let mut numbers = Numbers::default();
                 numbers.replace(w, term)?;
-                let mut size = 0;
+                let mut inside = List::new();
                 for with in self.choices(w, &numbers.interfaces)? {
                     let t = chosen(w, term, &with)?;
-                    size = size.max(self.size_inside(w, t)?);
+                    if !inside.contains(&t) {
+                        inside.push(t);
+                    }
                 }
-                if size != old {
-                    self.dynamic.bits.value_at_mut(i).size = size;
-                    self.give_words(w, id, size);
+                let room = self.room_for(w, id, &inside, 0, None)?;
+                if room != old {
+                    self.dynamic.bits.value_at_mut(i).room = room;
+                    self.give_room(w, id, room);
                     same = false;
                 }
             }
@@ -838,11 +849,63 @@ impl Expansion {
         });
         Ok(())
     }
-    fn give_words(&mut self, w: &mut World, id: StructId, size: u64) {
+    /// The room in which a value of each of these types fits.
+    fn room_for(
+        &mut self,
+        w: &mut World,
+        id: StructId,
+        types: &[TermId],
+        least: u64,
+        fixed: Option<u64>,
+    ) -> Res<Room> {
+        if let &[t] = types {
+            let ty = self.ty(w, t)?;
+            self.finish_structs(w)?;
+            if self.extent(ty).is_none() && !self.holds(ty, id) {
+                return Ok(Room::Value(ty));
+            }
+        }
+        let mut size = fixed.unwrap_or(least);
+        for &t in types {
+            let own = self.size_inside(w, t)?;
+            match fixed {
+                Some(n) if own > n => self.report_size(w, t, own, n),
+                _ => size = size.max(own),
+            }
+        }
+        Ok(Room::Bytes(size))
+    }
+    fn give_room(&mut self, w: &mut World, id: StructId, room: Room) {
         let word = self.module.types.scalar(Scalar::U32);
-        let fields =
-            (0..size.div_ceil(4)).map(|i| Field::new(w.names.add(&text!("word{i}")), word));
-        self.module.structs[id].fields = fields.collect();
+        self.module.structs[id].fields = match room {
+            Room::Bytes(size) => (0..size.div_ceil(4))
+                .map(|i| Field::new(w.names.add(&text!("word{i}")), word))
+                .collect(),
+            Room::Value(t) => List::from([Field::new(w.names.add("value"), t)]),
+        };
+    }
+    /// The type of the value that this struct for bits has as it is.
+    pub(crate) fn stored_whole(&self, t: TypeId) -> Option<TypeId> {
+        let Type::Struct(s) = self.module.types.get(t) else {
+            return None;
+        };
+        let boxes = self.dynamic.boxes.values().map(|b| (b.bits, b.room));
+        let bits = self.dynamic.bits.values().map(|b| (b.id, b.room));
+        boxes.chain(bits).find_map(|(id, room)| match room {
+            Room::Value(t) if id == s => Some(t),
+            _ => None,
+        })
+    }
+    /// Whether a struct is somewhere in a type.
+    fn holds(&self, t: TypeId, id: StructId) -> bool {
+        match self.module.types.get(t) {
+            Type::Array { elem, .. } => self.holds(elem, id),
+            Type::Struct(s) => {
+                let fields = &self.module.structs[s].fields;
+                s == id || fields.iter().any(|f| self.holds(f.ty, id))
+            }
+            _ => false,
+        }
     }
     /// The bytes that a value of this type needs inside of a box.
     fn size_inside(&mut self, w: &mut World, t: TermId) -> Res<u64> {
@@ -857,7 +920,7 @@ impl Expansion {
                 at,
                 text!("a value of type '{name}' cannot be put into a value of an interface, because it contains something that has no bits"),
             )
-            .help("a resource or sampler inside of it can only be used where the type of the value is known")
+            .help("a resource or sampler can only be inside of it when this is the only type that values of the interface have")
         });
         Ok(0)
     }

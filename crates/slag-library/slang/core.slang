@@ -135,6 +135,9 @@ interface IRWArray<T> : IArray<T>
 struct void : __BuiltinType {}
 
 [__op("cast")] T __cast<T, U>(U value);
+[__op("cast")] T __realCast<T : __BuiltinRealType, U : __BuiltinRealType>(U val);
+[__op("cast")] T __realCast<T : __BuiltinRealType, U : __BuiltinIntegerType>(U val);
+[__op("cast")] T __intCast<T : __BuiltinType, U : __BuiltinType>(U val);
 [__op("shl")] T __shl<T>(T value, T count);
 [__op("shr")] T __shr<T>(T value, T count);
 

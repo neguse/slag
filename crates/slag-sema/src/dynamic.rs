@@ -59,6 +59,11 @@ impl Fx<'_> {
             interface,
             proof: false,
         });
+        if let NodeKind::Local(l) = node.kind
+            && node.place == Place::Fixed
+        {
+            self.t.locals[l].opened = Some(ty);
+        }
         self.placed(NodeKind::Open(n), ty, node.span, node.place)
     }
     /// Puts a value into a box, or takes it as it is when it was only opened. `None` when its type does not conform.

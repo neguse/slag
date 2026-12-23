@@ -245,6 +245,7 @@ fn lower_checked(
             _ => Slot::Var(v),
         };
         l.locals[local] = Some(slot);
+        l.open_box(local);
     }
     for local in early {
         let v = l.t.locals[local];
@@ -1194,6 +1195,14 @@ impl Lower<'_> {
             }
         };
         self.locals[l] = Some(slot);
+        self.open_box(l);
+    }
+    /// Opens a box as soon as the variable has it.
+    /// A later expression can name only the type of what is inside, without opening the box itself.
+    fn open_box(&mut self, l: LocalId) {
+        if let (Some(ty), Some(Slot::Value(v))) = (self.t.locals[l].opened, self.locals[l]) {
+            self.b.val(Op::OpenDyn, 0, &[v], ty);
+        }
     }
     /// Gives `this` the defaults of its fields before the body of a constructor runs.
     fn start_constructor(&mut self, ty: TermId) -> Res<()> {

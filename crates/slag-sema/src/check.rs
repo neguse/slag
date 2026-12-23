@@ -1605,6 +1605,7 @@ impl<'w> Fx<'w> {
     pub(crate) fn hidden_local(&mut self, value: NodeId) -> (LocalId, NodeId) {
         let (ty, span) = (self.ty(value), self.span(value));
         let l = self.t.locals.push(Local {
+            opened: None,
             name: Name::NONE,
             ty,
             span,
@@ -1973,6 +1974,7 @@ impl<'w> Fx<'w> {
         value: Option<TermId>,
     ) -> LocalId {
         let l = self.t.locals.push(Local {
+            opened: None,
             name,
             ty,
             span,
