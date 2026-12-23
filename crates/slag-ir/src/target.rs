@@ -14,10 +14,14 @@
 //! - The type inside a buffer describes memory: its structs have offsets and its arrays have strides.
 //!   It contains no `bool` and no matrix. A `bool` is a `uint`, and a matrix is an array of its rows or columns, as its order says.
 //!   Loads and stores convert between such types and the types of values, one scalar or vector at a time.
+//!   `buf_append` and `buf_consume` move a whole element, whose type is that of the memory.
 //! - Jumps have a form that every structured language can express:
 //!   `break` to a `block` or an `if` is the last instruction of a region of that very instruction.
-//!   `break` to a `loop` or `switch` and `continue` leave the innermost loop or `switch`, from inside any number of `if` and `block`.
-//!   `next` ends the second region of its loop. There is no `fallthrough`.
+//!   `break` to a `loop` or `switch` leaves the innermost of these, from inside any number of `if` and `block`.
+//!   `continue` repeats the innermost `loop`, from inside any number of `if`, `block` and `switch`.
+//!   The second region of a loop ends with `next` and has no other way out, not even `return`. There is no `fallthrough`.
+//! - Structs have at least one field.
+//! - A value that the hardware defines and that the program asks for with `system_value` is a varying like the others.
 //!
 //! # What depends on the target
 //!
@@ -25,6 +29,8 @@
 //! |---|---|
 //! | SPIR-V, GLSL | Globals of kind `Input` and `Output`. An entry point has no parameters and no result |
 //! | MSL, WGSL, HLSL, DXIL | Parameters and the result of the entry point. Each is a scalar or a vector with an [`crate::Io`], or a struct whose fields all are |
+//!
+//! On SPIR-V and WGSL, `elem` and `with_elem` take a variable index only for vectors. Arrays and matrices are put into a `var` first.
 //!
 //! Types and instructions that a target lacks are replaced before the emitter runs, or reported.
 //! [`Platform::has_scalar`] and [`Platform::has_matrix`] say which types exist.

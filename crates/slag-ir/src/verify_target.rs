@@ -1,0 +1,382 @@
+//! Checks what [`crate::target`] promises to emitters.
+
+use crate::body::*;
+use crate::module::*;
+use crate::op::Op;
+use crate::target::{Lang, Platform};
+use crate::types::*;
+use slag_base::{List, Name, Names, Table, Text, text};
+
+/// Says what an emitter for the platform could not rely on, or nothing.
+pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> List<Text> {
+    let mut problems = crate::verify(m, names);
+    if !problems.is_empty() {
+        return problems;
+    }
+    let mut c = Checker {
+        // Asking for the type of an operand may add types, so the tables are a copy.
+        m: m.clone(),
+        platform,
+        names,
+        place: Text::new(),
+        problems: List::new(),
+    };
+    c.types();
+    c.globals();
+    c.calls();
+    for id in m.funcs.ids() {
+        let f = &m.funcs[id];
+        let entry = m.entries.iter().any(|(_, e)| e.func == id);
+        c.place = text!("function {}", names.get(f.name));
+        c.signature(f, entry);
+        c.body(&f.body);
+    }
+    problems.append(&mut c.problems);
+    problems
+}
+
+/// A jump whose form a structured language cannot express.
+pub fn unstructured_jump<P: Phase>(b: &Body<P>) -> Option<InstId> {
+    /// What is around a region.
+    #[derive(Clone, Copy, Default)]
+    struct Around {
+        owner: Option<InstId>,
+        /// The innermost loop or switch.
+        breakable: Option<InstId>,
+        repeated: Option<InstId>,
+        /// The region is in the second region of a loop.
+        step: bool,
+    }
+    let mut open = List::from([(b.root, Around::default())]);
+    while let Some((r, around)) = open.pop() {
+        for &id in b.insts_of(r) {
+            let i = &b.insts[id];
+            let to = Some(InstId(i.data));
+            let step = around.step;
+            let ok = match i.op {
+                Op::Break if matches!(b.insts[InstId(i.data)].op, Op::Block | Op::If) => {
+                    to == around.owner
+                }
+                Op::Break => {
+                    to == around.breakable && !(step && around.breakable == around.repeated)
+                }
+                Op::Continue => to == around.repeated && !step,
+                Op::Return => !step,
+                Op::Fallthrough => false,
+                _ => true,
+            };
+            if !ok {
+                return Some(id);
+            }
+            for (k, r) in i.regions.iter().enumerate() {
+                let mut inner = around;
+                inner.owner = Some(id);
+                if matches!(i.op, Op::Loop | Op::Switch) {
+                    inner.breakable = Some(id);
+                }
+                if i.op == Op::Loop {
+                    inner.repeated = Some(id);
+                    inner.step |= k == 1;
+                }
+                open.push((r, inner));
+            }
+        }
+    }
+    None
+}
+
+struct Checker<'a> {
+    m: Module<Target>,
+    platform: &'a Platform,
+    names: &'a Names,
+    place: Text,
+    problems: List<Text>,
+}
+
+/// Whether the host or a buffer decides how the bytes behind such a pointer are placed.
+fn is_memory(space: Space) -> bool {
+    matches!(
+        space,
+        Space::Uniform | Space::Storage | Space::Push | Space::Device
+    )
+}
+
+impl Checker<'_> {
+    fn check(&mut self, ok: bool, what: impl FnOnce() -> Text) {
+        if !ok {
+            self.problems.push(text!("{}: {}", self.place, what()));
+        }
+    }
+    fn name(&self, n: Name) -> &str {
+        self.names.get(n)
+    }
+    /// Checks all types of the table, which therefore contains only types that something uses.
+    fn types(&mut self) {
+        let all: List<Type> = self.m.types.iter().map(|(_, t)| t).collect();
+        for t in all {
+            self.place = text!("type {t:?}");
+            match t {
+                Type::Scalar(s) | Type::Vector(s, _) => {
+                    let ok = self.platform.has_scalar(s);
+                    self.check(ok, || text!("the target has no such scalar"));
+                }
+                Type::Matrix {
+                    scalar, rows, cols, ..
+                } => {
+                    let ok = self.platform.has_matrix(scalar, rows, cols);
+                    self.check(ok, || text!("the target has no such matrix"));
+                }
+                Type::StructuredBuffer { elem, .. }
+                | Type::ConstantBuffer { elem, .. }
+                | Type::ParameterBlock { elem, .. } => self.memory(elem),
+                Type::Ptr { to, space } if is_memory(space) => self.memory(to),
+                _ => {}
+            }
+        }
+        for id in self.m.structs.ids() {
+            let s = self.m.structs[id].clone();
+            self.place = text!("struct {}", self.name(s.name));
+            self.check(!s.fields.is_empty(), || text!("it has no fields"));
+            for f in &s.fields {
+                let ok = !self.m.has_resource(f.ty);
+                self.check(ok, || text!("it contains a resource"));
+            }
+        }
+    }
+    /// Checks a type that describes bytes.
+    fn memory(&mut self, t: TypeId) {
+        match self.m.ty(t) {
+            Type::Scalar(Scalar::Bool) | Type::Vector(Scalar::Bool, _) => {
+                self.check(false, || text!("memory contains a bool"));
+            }
+            Type::Matrix { .. } => self.check(false, || text!("memory contains a matrix")),
+            Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
+                self.check(stride > 0, || text!("an array in memory has no stride"));
+                self.memory(elem);
+            }
+            Type::Struct(s) => {
+                let s = self.m.structs[s].clone();
+                let ok = s.memory.is_some() && s.fields.iter().all(|f| f.offset.is_some());
+                self.check(ok, || text!("a struct in memory has no offsets"));
+                for f in &s.fields {
+                    self.memory(f.ty);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn globals(&mut self) {
+        let varyings = self.platform.lang.has_global_varyings();
+        for id in self.m.globals.ids() {
+            let g = self.m.globals[id].clone();
+            self.place = text!("global {}", self.name(g.name));
+            match g.kind {
+                GlobalKind::Param => {
+                    self.check(!g.bindings.is_empty(), || text!("it has no binding"));
+                    let ty = self.array_element(g.ty);
+                    let ok = ty.is_resource() && g.space == Space::Handle;
+                    self.check(ok, || {
+                        text!("it is neither a resource nor an array of resources")
+                    });
+                }
+                GlobalKind::Input | GlobalKind::Output => {
+                    self.check(varyings, || {
+                        text!("varyings of this target are parameters and results")
+                    });
+                    self.check(g.io.is_some(), || text!("a varying has no semantic"));
+                    let mut ty = self.m.ty(g.ty);
+                    while let Type::Array { elem, .. } = ty {
+                        ty = self.m.ty(elem);
+                    }
+                    self.check(ty.width().is_some(), || {
+                        text!("a varying is not made of scalars and vectors")
+                    });
+                }
+                _ => {
+                    let ok = !self.m.has_resource(g.ty);
+                    self.check(ok, || text!("a variable contains a resource"));
+                }
+            }
+        }
+    }
+    fn array_element(&self, t: TypeId) -> Type {
+        match self.m.ty(t) {
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => self.m.ty(elem),
+            t => t,
+        }
+    }
+    /// Checks that each function is reached from an entry point and none from itself.
+    fn calls(&mut self) {
+        self.place = text!("calls");
+        let callees: Table<FuncId, List<FuncId>> = self
+            .m
+            .funcs
+            .iter()
+            .map(|(_, f)| {
+                let insts = f.body.order.as_slice().iter();
+                insts
+                    .map(|i| &f.body.insts[*i])
+                    .filter(|i| i.op == Op::Call)
+                    .map(|i| FuncId(i.data))
+                    .collect()
+            })
+            .collect();
+        // Functions leave in an order in which callers come first. What is left over is in a circle.
+        let mut callers: Table<FuncId, usize> = Table::new();
+        callers.resize(self.m.funcs.len(), 0);
+        for (_, c) in callees.iter() {
+            for &f in c {
+                callers[f] += 1;
+            }
+        }
+        let is_entry = |f: FuncId| self.m.entries.iter().any(|(_, e)| e.func == f);
+        let mut unused = false;
+        let mut called = false;
+        let mut open = List::new();
+        for f in self.m.funcs.ids() {
+            if callers[f] == 0 {
+                unused |= !is_entry(f);
+                open.push(f);
+            } else {
+                called |= is_entry(f);
+            }
+        }
+        let mut seen = 0;
+        while let Some(f) = open.pop() {
+            seen += 1;
+            for &g in &callees[f] {
+                callers[g] -= 1;
+                if callers[g] == 0 {
+                    open.push(g);
+                }
+            }
+        }
+        let circle = seen < self.m.funcs.len();
+        self.check(!unused, || text!("no entry point reaches some function"));
+        self.check(!called, || {
+            text!("the function of an entry point is called")
+        });
+        self.check(!circle, || text!("some function calls itself"));
+    }
+    fn signature(&mut self, f: &Func<Target>, entry: bool) {
+        let params: List<TypeId> = f
+            .body
+            .params()
+            .iter()
+            .map(|v| f.body.values[v])
+            .chain([f.result])
+            .collect();
+        for &p in &params {
+            let ok = match self.m.ty(p) {
+                Type::Ptr { to, .. } => !self.m.has_resource(to),
+                _ => !self.m.has_resource(p),
+            };
+            self.check(ok, || text!("a resource is passed to it or returned"));
+        }
+        if !entry {
+            return;
+        }
+        let void = matches!(self.m.ty(f.result), Type::Void);
+        if self.platform.lang.has_global_varyings() {
+            self.check(f.params.is_empty() && void, || {
+                text!("an entry point has parameters or a result")
+            });
+            return;
+        }
+        for (k, p) in f.params.iter().enumerate() {
+            self.varying(params[k], p.io);
+        }
+        if !void {
+            self.varying(f.result, f.result_io);
+        }
+    }
+    /// A parameter or the result of an entry point.
+    fn varying(&mut self, t: TypeId, io: Option<Io>) {
+        let ok = match self.m.ty(t) {
+            Type::Struct(s) => {
+                let fields = &self.m.structs[s].fields;
+                io.is_none()
+                    && fields
+                        .iter()
+                        .all(|f| f.io.is_some() && !matches!(self.m.ty(f.ty), Type::Struct(_)))
+            }
+            Type::Ptr { .. } => false,
+            _ => io.is_some(),
+        };
+        self.check(ok, || {
+            text!("a parameter or the result is neither a varying nor a struct of varyings")
+        });
+    }
+    fn body(&mut self, b: &Body<Target>) {
+        if let Some(i) = unstructured_jump(b) {
+            self.check(false, || text!("the form of jump ^{} is not allowed", i.0));
+        }
+        let defs = b.definitions();
+        for (id, i) in b.insts.iter() {
+            let args: List<TypeId> = b.args(id).iter().map(|&v| self.m.val_type(b, v)).collect();
+            // Where the address of a resource may come from: a global, or an element of one.
+            let bound = |c: &Self, v: Val| {
+                let direct = |v: Val| {
+                    let c = v.as_const::<ConstId>().map(|k| c.m.consts.get(k));
+                    matches!(c, Some(Const::Global(_)))
+                };
+                let def = v.as_value().and_then(|v| defs[v]);
+                direct(v)
+                    || def.is_some_and(|d| b.insts[d].op == Op::ElemPtr && direct(b.args(d)[0]))
+            };
+            for v in i.results.iter() {
+                let t = b.values[v];
+                let ok = match self.m.ty(t) {
+                    // A query is a variable of its own kind and never a value.
+                    Type::Ptr {
+                        space: Space::Local,
+                        to,
+                    } => !self.m.has_resource(to) || matches!(self.m.ty(to), Type::RayQuery { .. }),
+                    Type::Ptr {
+                        space: Space::Handle,
+                        ..
+                    } => i.op == Op::ElemPtr,
+                    ty if ty.is_resource() => i.op == Op::Load && bound(self, b.args(id)[0]),
+                    _ => !self.m.has_resource(t),
+                };
+                self.check(ok, || text!("%{} is a resource in a wrong place", v.0));
+            }
+            match i.op {
+                Op::Load | Op::Store => {
+                    if let Type::Ptr { to, space } = self.m.ty(args[0])
+                        && is_memory(space)
+                    {
+                        let to = self.m.ty(to);
+                        let ok = to.width().is_some() || matches!(to, Type::Ptr { .. });
+                        self.check(ok, || {
+                            text!("{} moves more than one scalar or vector", i.op.name())
+                        });
+                    }
+                }
+                Op::Call => {
+                    for (&a, &t) in b.args(id).iter().zip(&args) {
+                        let Type::Ptr { space, .. } = self.m.ty(t) else {
+                            continue;
+                        };
+                        let def = a.as_value().map(|v| defs[v]);
+                        let whole = def.is_some_and(|d| d.is_none_or(|d| b.insts[d].op == Op::Var));
+                        self.check(whole || space == Space::Device, || {
+                            text!("a part of a variable is passed to a function")
+                        });
+                    }
+                }
+                Op::Elem | Op::WithElem => {
+                    let spirv = self.platform.lang == Lang::Spirv;
+                    let vector = matches!(self.m.ty(args[0]), Type::Vector(..));
+                    let fixed = b.args(id)[1].as_value().is_none();
+                    let ok = fixed || vector || !(spirv || self.platform.lang == Lang::Wgsl);
+                    self.check(ok, || text!("{} has a variable index", i.op.name()));
+                }
+                Op::SystemValue => {
+                    self.check(false, || text!("a system value is not a varying"));
+                }
+                _ => {}
+            }
+        }
+    }
+}

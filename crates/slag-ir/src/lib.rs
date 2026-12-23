@@ -14,6 +14,7 @@ pub mod target;
 pub mod term;
 pub mod types;
 pub mod verify;
+pub mod verify_target;
 
 pub use body::*;
 pub use module::*;
@@ -27,3 +28,4 @@ pub use target::{Lang, Platform};
 pub use term::{Calc, ListId, Pass, Sym, Term, TermId, Terms};
 pub use types::*;
 pub use verify::{assert_valid, verify};
+pub use verify_target::{unstructured_jump, verify_target};
