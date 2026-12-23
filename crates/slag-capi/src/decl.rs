@@ -1,34 +1,79 @@
-//! Declares what hosts see, for Rust and as text for `slag.h`.
+//! Declares what hosts see, once as Rust items and once as data.
 //!
-//! The header is made from the same declarations as the code, so the two cannot differ.
+//! The forms for other languages, such as `slag.h`, are made from the data, so they cannot differ from the code.
 
-/// A type that has a name in C.
+/// A type as C has it.
+#[derive(Clone, Copy, Debug)]
+pub enum Type {
+    /// A number, `char`, `void`, or something that this interface declares.
+    Named(&'static str),
+    Pointer {
+        to: &'static Type,
+        is_const: bool,
+    },
+    Array(&'static Type, usize),
+}
+
+/// A name with its comment, one line after the other.
+#[derive(Clone, Copy, Debug)]
+pub struct Item {
+    pub name: &'static str,
+    pub about: &'static [&'static str],
+}
+
+#[derive(Debug)]
+pub struct Record {
+    pub item: Item,
+    pub size: usize,
+    pub fields: &'static [Field],
+}
+
+/// Sizes and offsets are those of the machine for which slag has been compiled.
+#[derive(Debug)]
+pub struct Field {
+    pub item: Item,
+    pub ty: Type,
+    pub offset: usize,
+}
+
+#[derive(Debug)]
+pub struct Constants {
+    pub item: Item,
+    pub ty: Type,
+    pub values: &'static [(Item, i64)],
+}
+
+#[derive(Debug)]
+pub struct Function {
+    pub item: Item,
+    pub arguments: &'static [(&'static str, Type)],
+    /// Empty for functions that return nothing.
+    pub result: &'static [Type],
+}
+
+/// Everything that hosts see.
+pub struct Interface {
+    pub constants: &'static [Constants],
+    /// Objects of which hosts only have pointers.
+    pub objects: &'static [Item],
+    pub records: &'static [Record],
+    pub functions: &'static [Function],
+}
+
+/// A Rust type that has a counterpart in C.
 pub trait InC {
-    const IS_POINTER: bool = false;
-    /// The declaration of something with this type. `name` may already have a star before it or brackets after it.
-    fn declare(name: &str) -> String;
+    const TYPE: Type;
 }
 
-/// The stars stand at the type, and not at the name.
-fn joined(before: &str, name: &str) -> String {
-    let space = match name.chars().next() {
-        None | Some('*') => "",
-        _ => " ",
-    };
-    format!("{before}{space}{name}")
-}
-
-macro_rules! names_in_c {
+macro_rules! named_in_c {
     ($($ty:ty = $name:literal)*) => {
         $(impl InC for $ty {
-            fn declare(name: &str) -> String {
-                joined($name, name)
-            }
+            const TYPE: Type = Type::Named($name);
         })*
     };
 }
 
-names_in_c! {
+named_in_c! {
     core::ffi::c_char = "char"
     core::ffi::c_void = "void"
     usize = "size_t"
@@ -41,73 +86,42 @@ names_in_c! {
 }
 
 impl<T: InC> InC for *mut T {
-    const IS_POINTER: bool = true;
-    fn declare(name: &str) -> String {
-        T::declare(&joined("*", name))
-    }
+    const TYPE: Type = Type::Pointer {
+        to: &T::TYPE,
+        is_const: false,
+    };
 }
 
 impl<T: InC> InC for *const T {
-    const IS_POINTER: bool = true;
-    fn declare(name: &str) -> String {
-        match T::IS_POINTER {
-            true => T::declare(&joined("const*", name)),
-            false => format!("const {}", T::declare(&joined("*", name))),
-        }
-    }
+    const TYPE: Type = Type::Pointer {
+        to: &T::TYPE,
+        is_const: true,
+    };
 }
 
 impl<T: InC, const N: usize> InC for [T; N] {
-    fn declare(name: &str) -> String {
-        T::declare(&format!("{name}[{N}]"))
-    }
+    const TYPE: Type = Type::Array(&T::TYPE, N);
 }
 
-/// Writes the lines of a Rust comment as one of C.
-pub fn comment(out: &mut String, indent: &str, lines: &[&str]) {
-    if lines.is_empty() {
-        return;
-    }
-    let text: Vec<&str> = lines.iter().map(|l| l.trim()).collect();
-    let next = format!("\n{indent}   ");
-    let text = text.join(&next).replace('`', "'");
-    out.push_str(&format!("{indent}/* {text} */\n"));
-}
-
-pub fn function(out: &mut String, lines: &[&str], arguments: &[String], declare: Declare) {
-    comment(out, "", lines);
-    let arguments = match arguments {
-        [] => "void".to_string(),
-        a => a.join(", "),
-    };
-    out.push_str(&declare(&arguments));
-    out.push_str(";\n\n");
-}
-
-/// Makes the declaration of a function from the text of its arguments.
-type Declare<'a> = &'a dyn Fn(&str) -> String;
-
-macro_rules! opaque {
-    ($($(#[doc = $doc:literal])* $name:ident)*) => {
-        $(impl $crate::decl::InC for $crate::$name {
-            fn declare(name: &str) -> String {
-                $crate::decl::named(stringify!($name), name)
-            }
-        })*
-        pub fn opaque_types(out: &mut String) {
-            $(
-                $crate::decl::comment(out, "", &[$($doc),*]);
-                let name = stringify!($name);
-                out.push_str(&format!("typedef struct {name} {name};\n\n"));
-            )*
+macro_rules! item {
+    ($name:ident $($doc:literal)*) => {
+        $crate::decl::Item {
+            name: stringify!($name),
+            about: &[$($doc),*],
         }
     };
 }
-pub(crate) use opaque;
+pub(crate) use item;
 
-pub fn named(ty: &str, name: &str) -> String {
-    joined(ty, name)
+macro_rules! objects {
+    ($($(#[doc = $doc:literal])* $name:ident)*) => {
+        $(impl $crate::decl::InC for $crate::$name {
+            const TYPE: $crate::decl::Type = $crate::decl::Type::Named(stringify!($name));
+        })*
+        const OBJECTS: &[$crate::decl::Item] = &[$($crate::decl::item!($name $($doc)*)),*];
+    };
 }
+pub(crate) use objects;
 
 /// Structs. The host fills some of them in, and slag the others.
 macro_rules! records {
@@ -122,33 +136,18 @@ macro_rules! records {
                 $($(#[doc = $about])* pub $field: $ty,)*
             }
             impl $crate::decl::InC for $name {
-                fn declare(name: &str) -> String {
-                    $crate::decl::named(stringify!($name), name)
-                }
+                const TYPE: $crate::decl::Type = $crate::decl::Type::Named(stringify!($name));
             }
         )*
-        pub fn records(out: &mut String) {
-            $(
-                $crate::decl::comment(out, "", &[$($doc),*]);
-                out.push_str(concat!("struct ", stringify!($name), " {\n"));
-                $(
-                    $crate::decl::comment(out, "\t", &[$($about),*]);
-                    // `type` is a word of Rust but not of C.
-                    let name = stringify!($field).trim_start_matches("r#");
-                    let field = <$ty as $crate::decl::InC>::declare(name);
-                    out.push_str(&format!("\t{field};\n"));
-                )*
-                out.push_str("};\n\n");
-            )*
-        }
-        /// Structs can point to each other, so their names come first.
-        pub fn record_names(out: &mut String) {
-            $(
-                let name = stringify!($name);
-                out.push_str(&format!("typedef struct {name} {name};\n"));
-            )*
-            out.push('\n');
-        }
+        pub const RECORDS: &[$crate::decl::Record] = &[$($crate::decl::Record {
+            item: $crate::decl::item!($name $($doc)*),
+            size: size_of::<$name>(),
+            fields: &[$($crate::decl::Field {
+                item: $crate::decl::item!($field $($about)*),
+                ty: <$ty as $crate::decl::InC>::TYPE,
+                offset: core::mem::offset_of!($name, $field),
+            }),*],
+        }),*];
     };
 }
 pub(crate) use records;
@@ -165,24 +164,14 @@ macro_rules! constants {
             pub struct $name(pub $int);
             $($(#[doc = $about])* pub const $value: $name = $name($number);)*
             impl $crate::decl::InC for $name {
-                fn declare(name: &str) -> String {
-                    $crate::decl::named(stringify!($name), name)
-                }
+                const TYPE: $crate::decl::Type = $crate::decl::Type::Named(stringify!($name));
             }
         )*
-        pub fn constants(out: &mut String) {
-            $(
-                $crate::decl::comment(out, "", &[$($doc),*]);
-                let ty = <$int as $crate::decl::InC>::declare(stringify!($name));
-                out.push_str(&format!("typedef {ty};\nenum {{\n"));
-                $(
-                    $crate::decl::comment(out, "\t", &[$($about),*]);
-                    let (value, number) = (stringify!($value), $number);
-                    out.push_str(&format!("\t{value} = {number},\n"));
-                )*
-                out.push_str("};\n\n");
-            )*
-        }
+        pub const CONSTANTS: &[$crate::decl::Constants] = &[$($crate::decl::Constants {
+            item: $crate::decl::item!($name $($doc)*),
+            ty: <$int as $crate::decl::InC>::TYPE,
+            values: &[$(($crate::decl::item!($value $($about)*), $number)),*],
+        }),*];
     };
 }
 pub(crate) use constants;
@@ -199,18 +188,11 @@ macro_rules! functions {
             #[unsafe(no_mangle)]
             pub unsafe extern "C" fn $name($($arg: $ty),*) $(-> $ret)? $body
         )*
-        fn functions(out: &mut String) {
-            $(
-                let arguments: Vec<String> =
-                    vec![$(<$ty as $crate::decl::InC>::declare(stringify!($arg))),*];
-                $crate::decl::function(out, &[$($doc),*], &arguments, &|a: &str| {
-                    let call = format!("{}({a})", stringify!($name));
-                    $(return <$ret as $crate::decl::InC>::declare(&call);)?
-                    #[allow(unreachable_code)]
-                    $crate::decl::named("void", &call)
-                });
-            )*
-        }
+        const FUNCTIONS: &[$crate::decl::Function] = &[$($crate::decl::Function {
+            item: $crate::decl::item!($name $($doc)*),
+            arguments: &[$((stringify!($arg), <$ty as $crate::decl::InC>::TYPE)),*],
+            result: &[$(<$ret as $crate::decl::InC>::TYPE)?],
+        }),*];
     };
 }
 pub(crate) use functions;

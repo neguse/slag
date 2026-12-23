@@ -1,0 +1,12 @@
+{
+	"name": "slag",
+	"version": "0.1.0",
+	"description": "Compiles Slang shaders",
+	"license": "Apache-2.0 WITH LLVM-exception",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": { "types": "./slag.d.ts", "default": "./slag.js" },
+		"./slag.wasm": "./slag.wasm"
+	}
+}

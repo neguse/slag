@@ -1,0 +1,143 @@
+// Uses slag.js in the way that a page does.
+//
+//     node test.mjs slag.wasm
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { Defect, Session, load } from "./slag.js";
+
+const slag = await load(await readFile(process.argv[2]));
+
+const files = {
+	"shaders/main.slang": `
+import scale;
+
+struct Material { float4 color; Texture2D<float4> map; };
+ParameterBlock<Material> material;
+SamplerState smooth;
+RWStructuredBuffer<float> output;
+
+[shader("compute")]
+[numthreads(4, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    float4 texel = material.map.SampleLevel(smooth, float2(0.5, 0.5), 0);
+    output[id.x] = scaled(material.color[id.x]) + texel.x;
+}
+`,
+	"shaders/scale.slang": "module scale; public float scaled(float x) { return x * 2; }",
+};
+const read = async (path) => files[path] ?? null;
+const main = (...formats) => ({
+	modules: [{ files: ["shaders/main.slang"] }],
+	targets: formats.map((format) => ({ format })),
+});
+
+test("the module needs nothing from the page", () => {
+	assert.deepEqual(WebAssembly.Module.imports(slag.module), []);
+});
+
+test("a page fetches what is missing and gets code", async () => {
+	const session = await slag.createSession();
+	const result = await session.compileWith(main("wgsl", "spirv", "metal"), read);
+	assert.equal(result.status, "ok", result.messages[0]?.page);
+	assert.match(result.source(0), /@compute/);
+	assert.deepEqual([...result.code(1).slice(0, 4)], [3, 2, 35, 7]);
+	assert.match(result.source(2), /\[\[kernel\]\]/);
+	assert.equal(result.code(3), null);
+	assert.deepEqual(result.sources, Object.keys(files));
+	const [block, sampler, output] = result.reflection().scope.parameters;
+	assert.equal(block.name, "material");
+	assert.equal(block.type.kind, "parameter_block");
+	assert.deepEqual(block.type.element.fields.map((f) => f.name), ["color", "map"]);
+	assert.equal(block.type.element.fields[1].type.shape, "2d");
+	assert.equal(output.type.stride, 4);
+	assert.deepEqual(sampler.offsets, [{ space: "descriptor", set: 0, index: 0 }]);
+	assert.equal(JSON.parse(result.json()).parameters.length, 3);
+	result.dispose();
+	assert.throws(() => result.text, /disposed/);
+});
+
+test("without a way to read files, the result says what is missing", async () => {
+	const session = await slag.createSession();
+	const { status, missing } = session.compile(main("wgsl"));
+	assert.equal(status, "need_source");
+	assert.deepEqual(missing, [
+		{ written: "shaders/main.slang", from: "", need: "main", candidates: ["shaders/main.slang"] },
+	]);
+	const result = await session.compileWith(main("wgsl"), async () => null);
+	assert.equal(result.status, "failed");
+	assert.equal(result.messages[0].code, "E00001");
+});
+
+test("messages have places and fixes", async () => {
+	const session = await slag.createSession();
+	session.provide("a.slang", "float3 f(float4 v)\n{\n    return v;\n}\n");
+	const { messages } = session.compile({ modules: [{ files: ["a.slang"] }] });
+	assert.equal(messages.length, 1);
+	const [{ severity, place, fixes, help }] = messages;
+	assert.equal(severity, "error");
+	assert.deepEqual(place, { path: "a.slang", line: 3, column: 12, endLine: 3, endColumn: 13 });
+	assert.equal(fixes[0].replacement, ".xyz");
+	assert.equal(help[0], "'.xyz' takes the first 3 components");
+});
+
+test("a compute shader runs without a GPU", async () => {
+	const session = await slag.createSession();
+	const program = await session.compileWith(main("interpreter"), read);
+	const output = new Float32Array(4);
+	const counter = new Uint32Array(1);
+	const ran = program.run({
+		inputs: [
+			{ path: "material.color", data: new Float32Array([1, 2, 3, 4]) },
+			{ kind: "texture", path: "material.map", data: new Uint8Array([255, 0, 0, 255]), format: "rgba8", shape: "2d" },
+			{ kind: "sampler", path: "smooth", sampler: { min: "linear", mag: "linear" } },
+			{ kind: "buffer", path: "output", data: output, output, counter },
+		],
+	});
+	assert.equal(ran.status, "ok", ran.messages[0]?.page);
+	assert.deepEqual([...output], [3, 5, 7, 9]);
+	assert.deepEqual(ran.events, []);
+	assert.equal(program.run({ maxWork: 10, groups: [100, 1, 1] }).status, "failed");
+});
+
+test("mistakes of the page are exceptions that say what is wrong", async () => {
+	const session = await slag.createSession();
+	const told = (request) => {
+		try {
+			session.compile(request);
+		} catch (e) {
+			assert(e instanceof TypeError, e);
+			return e.message;
+		}
+		assert.fail("nothing was thrown");
+	};
+	assert.equal(told({}), "request->modules is empty, so there is nothing to compile");
+	assert.match(told(main("wgls")), /^request.targets\[0\].format is 'wgls', but it has to be one of 'check_only', 'spirv'/);
+	assert.equal(told({ ...main("wgsl"), target: [] }), "request has no 'target'");
+	assert.equal(told({ modules: "a.slang" }), "request.modules has to be an array");
+	assert.equal(told({ modules: ["a.slang"] }), "request.modules[0] has to be an object, and not a.slang");
+	assert.equal(told({ ...main("wgsl"), searchPaths: [1] }), "request.searchPaths[0] has to be text or bytes, and not 1");
+	assert.equal(session.compile({ ...main("wgsl"), isComplete: true }).status, "failed");
+});
+
+test("work in small steps gives the same code", async () => {
+	const session = await slag.createSession();
+	const atOnce = await session.compileWith(main("wgsl"), read);
+	const other = await slag.createSession();
+	const inSteps = await other.compileWith({ ...main("wgsl"), workPerCall: 1000 }, read);
+	assert.equal(inSteps.source(), atOnce.source());
+});
+
+test("after a defect only that session is lost", async () => {
+	const { exports } = await WebAssembly.instantiate(slag.module, {});
+	const broken = () => {
+		throw new WebAssembly.RuntimeError("unreachable");
+	};
+	const session = new Session({ exports: { ...exports, slag_compile: broken } });
+	assert.throws(() => session.compile(main("wgsl")), Defect);
+	assert.throws(() => session.provide("a", "b"), Defect);
+	const other = await slag.createSession();
+	assert.equal((await other.compileWith(main("wgsl"), read)).status, "ok");
+});

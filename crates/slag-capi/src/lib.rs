@@ -5,7 +5,7 @@
 //! No Rust panic leaves these functions. slag never panics because of a shader, so a panic is a defect of slag, and the host gets its text.
 #![allow(non_camel_case_types)]
 
-mod decl;
+pub mod decl;
 mod guard;
 mod header;
 mod read;
@@ -14,23 +14,32 @@ mod result;
 mod run;
 mod types;
 
+pub use guard::last_defect;
 pub use header::header;
 pub use result::slag_result;
 pub use types::*;
 
-use decl::{functions, opaque};
+use decl::{Interface, functions, objects};
 use guard::guarded;
 use read::{Wrong, bytes, text};
 use slag::Session;
 use slag::base::Text;
 
-opaque! {
+objects! {
     /// Keeps the sources that the host provides, and what has been found out about them.
     /// A session belongs to one thread at a time. Create one for each thread to compile in parallel.
     slag_session
     /// What came out of a call. A result does not change, and it can be used on any thread and after the session is gone.
     slag_result
 }
+
+/// All that `slag.h` declares.
+pub const INTERFACE: Interface = Interface {
+    constants: CONSTANTS,
+    objects: OBJECTS,
+    records: RECORDS,
+    functions: FUNCTIONS,
+};
 
 /// `None` after a defect, because nobody knows what state it left behind.
 pub struct slag_session(Option<Session>);

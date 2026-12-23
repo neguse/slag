@@ -172,9 +172,9 @@ impl Maker<'_> {
             fields: ptr::null(),
             field_count: 0,
             shape: SLAG_SHAPE_NONE,
-            is_array: 0,
-            is_multisampled: 0,
-            is_compared: 0,
+            is_array: SLAG_FALSE,
+            is_multisampled: SLAG_FALSE,
+            is_compared: SLAG_FALSE,
             access: SLAG_ACCESS_READ,
             uses: self.arena.list(&uses),
             use_count: uses.len(),
@@ -266,12 +266,12 @@ impl Maker<'_> {
             Type::Texture(x) => {
                 numbers(self.r.types.get(x.elem));
                 out.shape = slag_shape(number(&TexShape::ALL, x.shape) + 1);
-                out.is_array = x.array as u32;
-                out.is_multisampled = x.multisample as u32;
-                out.is_compared = x.depth as u32;
+                out.is_array = slag_bool(x.array as u32);
+                out.is_multisampled = slag_bool(x.multisample as u32);
+                out.is_compared = slag_bool(x.depth as u32);
                 out.access = slag_access(number(&slag::ir::Access::ALL, x.access));
             }
-            Type::Sampler { compare } => out.is_compared = compare as u32,
+            Type::Sampler { compare } => out.is_compared = slag_bool(compare as u32),
             Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => {
                 out.access = slag_access(number(&slag::ir::Access::ALL, access));
             }
@@ -356,7 +356,7 @@ impl Maker<'_> {
             result: result.map_or(ptr::null(), |v| self.variable(v)),
             used: self.arena.list(&used),
             used_count: used.len(),
-            runs_per_sample: layout.sample_rate as u32,
+            runs_per_sample: slag_bool(layout.sample_rate as u32),
             attributes: self.attributes(&e.attrs),
             attribute_count: e.attrs.len(),
         };

@@ -42,6 +42,13 @@ enum {
 	SLAG_INTERNAL_ERROR = 6,
 };
 
+/* What is neither 0 nor 1 is a mistake. */
+typedef uint32_t slag_bool;
+enum {
+	SLAG_FALSE = 0,
+	SLAG_TRUE = 1,
+};
+
 typedef uint32_t slag_language;
 enum {
 	/* The file name decides: '.hlsl', the names of GLSL, or else Slang. */
@@ -392,21 +399,21 @@ struct slag_target_desc {
 	slag_rules constant_rules;
 	/* The same for other buffers. */
 	slag_rules storage_rules;
-	/* 1 to get a code for each entry point instead of one for all. */
-	uint32_t separate;
+	/* To get a code for each entry point instead of one for all. */
+	slag_bool separate;
 	slag_lines lines;
-	/* 1 if only the reflection is wanted. */
-	uint32_t only_reflection;
+	/* If only the reflection is wanted. */
+	slag_bool only_reflection;
 	/* How the entry point is called in the code. Empty to keep its name where the language allows it. */
 	slag_str entry_name;
 	const slag_shift* shifts;
 	size_t shift_count;
-	/* 1 to bind the buffer with the loose parameters at 'globals_set' and 'globals_binding', on Vulkan and WebGPU. */
-	uint32_t has_globals_binding;
+	/* To bind the buffer with the loose parameters at 'globals_set' and 'globals_binding', on Vulkan and WebGPU. */
+	slag_bool has_globals_binding;
 	uint32_t globals_set;
 	uint32_t globals_binding;
-	/* 1 to look for a free descriptor set for bindless resources from 'bindless_set' on. */
-	uint32_t has_bindless_set;
+	/* To look for a free descriptor set for bindless resources from 'bindless_set' on. */
+	slag_bool has_bindless_set;
 	uint32_t bindless_set;
 };
 
@@ -429,9 +436,9 @@ struct slag_request {
 	uint32_t language_version;
 	/* For matrices whose type does not say it. */
 	slag_matrix_order matrix_order;
-	/* 1 if every source has been provided. Then one that is missing is a mistake, and nothing is asked for. */
-	uint32_t is_complete;
-	uint32_t all_warnings_are_errors;
+	/* Every source has been provided. Then one that is missing is a mistake, and nothing is asked for. */
+	slag_bool is_complete;
+	slag_bool all_warnings_are_errors;
 	/* The numbers of warnings that count as errors. */
 	const uint32_t* errors;
 	size_t error_count;
@@ -553,10 +560,10 @@ struct slag_type {
 	const slag_variable* const* fields;
 	size_t field_count;
 	slag_shape shape;
-	uint32_t is_array;
-	uint32_t is_multisampled;
+	slag_bool is_array;
+	slag_bool is_multisampled;
 	/* Used with a sampler that compares, or itself such a sampler. */
-	uint32_t is_compared;
+	slag_bool is_compared;
 	slag_access access;
 	const slag_use* uses;
 	size_t use_count;
@@ -617,8 +624,8 @@ struct slag_entry {
 	const slag_variable* result;
 	const slag_used* used;
 	size_t used_count;
-	/* 1 if it runs once for each sample. */
-	uint32_t runs_per_sample;
+	/* It runs once for each sample, and not once for each pixel. */
+	slag_bool runs_per_sample;
 	const slag_attribute* attributes;
 	size_t attribute_count;
 };
@@ -667,7 +674,7 @@ struct slag_input {
 	slag_str path;
 	/* What is there before the run. Texels come level by level, then layer by layer, slice by slice and row by row. */
 	slag_bytes data;
-	/* Where to copy what is there after the run, at most 'output_size' bytes. It may be the memory of 'data'. */
+	/* Where to copy what is there after the run, as much as there is room for. It may be the memory of 'data'. */
 	void* output;
 	size_t output_size;
 	/* The hidden counter of a structured buffer, before and after the run. NULL if it does not matter. */
@@ -683,8 +690,8 @@ struct slag_input {
 	uint32_t layers;
 	uint32_t levels;
 	uint32_t samples;
-	/* 1 if red, green and blue are stored in the curve of sRGB. */
-	uint32_t is_srgb;
+	/* Red, green and blue are stored in the curve of sRGB. */
+	slag_bool is_srgb;
 	/* NULL for a sampler with the values that zeros mean. */
 	const slag_sampler_desc* sampler;
 };
@@ -706,10 +713,10 @@ struct slag_run_desc {
 	uint64_t max_text;
 	/* Threads in a wave. */
 	uint32_t wave_size;
-	/* 1 to run the last thread first. A correct shader gives the same results. */
-	uint32_t is_reversed;
-	/* 1 to run each wave alone until it reaches a barrier. */
-	uint32_t is_by_wave;
+	/* To run the last thread first. A correct shader gives the same results. */
+	slag_bool is_reversed;
+	/* To run each wave alone until it reaches a barrier. */
+	slag_bool is_by_wave;
 };
 
 struct slag_event {

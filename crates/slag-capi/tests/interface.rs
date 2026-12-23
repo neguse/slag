@@ -418,10 +418,10 @@ fn mistakes_of_the_host_are_named() {
     let no_format = "request->targets[1].format is 99, which has no meaning";
     assert_eq!(told(&asked.request()), no_format);
     asked.targets[1].format = SLAG_METAL;
-    asked.targets[0].separate = 2;
+    asked.targets[0].separate = slag_bool(2);
     let no_flag = "request->targets[0].separate is 2, but it has to be 0 or 1";
     assert_eq!(told(&asked.request()), no_flag);
-    asked.targets[0].separate = 0;
+    asked.targets[0].separate = SLAG_FALSE;
     let entries = [slag_entry_desc {
         module: 1,
         name: text("main"),

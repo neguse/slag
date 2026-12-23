@@ -1,6 +1,7 @@
 //! Writes `slag.h`.
 
-use crate::types;
+use crate::INTERFACE;
+use crate::decl::{Item, Type};
 
 const START: &str = "\
 /* The C interface of slag, which compiles Slang shaders.
@@ -47,14 +48,81 @@ static inline slag_str slag_text(const char* text) {
 #endif
 ";
 
+/// The declaration of something with this type. The name may already have a star before it or brackets after it.
+fn declare(ty: &Type, name: &str) -> String {
+    let join = |before: &str| match name.chars().next() {
+        // The stars stand at the type, and not at the name.
+        None | Some('*') => format!("{before}{name}"),
+        _ => format!("{before} {name}"),
+    };
+    match *ty {
+        Type::Named(n) => join(n),
+        Type::Array(of, len) => declare(of, &format!("{name}[{len}]")),
+        Type::Pointer { to, is_const } => match (is_const, to) {
+            (false, _) => declare(to, &join("*")),
+            (true, Type::Pointer { .. }) => declare(to, &join("const*")),
+            (true, _) => format!("const {}", declare(to, &join("*"))),
+        },
+    }
+}
+
+/// `type` is a word of Rust but not of C.
+fn plain(name: &str) -> &str {
+    name.trim_start_matches("r#")
+}
+
+fn comment(out: &mut String, indent: &str, item: Item) {
+    if !item.about.is_empty() {
+        let lines: Vec<&str> = item.about.iter().map(|l| l.trim()).collect();
+        let text = lines.join(&format!("\n{indent}   ")).replace('`', "'");
+        out.push_str(&format!("{indent}/* {text} */\n"));
+    }
+}
+
 /// The whole header.
 pub fn header() -> String {
     let mut out = START.to_string();
-    types::constants(&mut out);
-    crate::opaque_types(&mut out);
-    types::record_names(&mut out);
-    types::records(&mut out);
-    crate::functions(&mut out);
+    for c in INTERFACE.constants {
+        comment(&mut out, "", c.item);
+        out.push_str(&format!(
+            "typedef {};\nenum {{\n",
+            declare(&c.ty, c.item.name)
+        ));
+        for (value, number) in c.values {
+            comment(&mut out, "\t", *value);
+            out.push_str(&format!("\t{} = {number},\n", value.name));
+        }
+        out.push_str("};\n\n");
+    }
+    for o in INTERFACE.objects {
+        comment(&mut out, "", *o);
+        out.push_str(&format!("typedef struct {0} {0};\n\n", o.name));
+    }
+    // Structs can point to each other, so their names come first.
+    for r in INTERFACE.records {
+        out.push_str(&format!("typedef struct {0} {0};\n", r.item.name));
+    }
+    out.push('\n');
+    for r in INTERFACE.records {
+        comment(&mut out, "", r.item);
+        out.push_str(&format!("struct {} {{\n", r.item.name));
+        for f in r.fields {
+            comment(&mut out, "\t", f.item);
+            out.push_str(&format!("\t{};\n", declare(&f.ty, plain(f.item.name))));
+        }
+        out.push_str("};\n\n");
+    }
+    for f in INTERFACE.functions {
+        comment(&mut out, "", f.item);
+        let arguments: Vec<String> = f.arguments.iter().map(|(n, t)| declare(t, n)).collect();
+        let arguments = match arguments.is_empty() {
+            true => "void".to_string(),
+            false => arguments.join(", "),
+        };
+        let result = f.result.first().unwrap_or(&Type::Named("void"));
+        let call = format!("{}({arguments})", f.item.name);
+        out.push_str(&format!("{};\n\n", declare(result, &call)));
+    }
     out.push_str(END);
     out
 }

@@ -1,0 +1,81 @@
+// Compiles Slang shaders with slag.wasm.
+//
+//     const slag = await load("slag.wasm");
+//     const session = await slag.createSession();
+//     const request = { modules: [{ files: ["main.slang"] }], targets: [{ format: "wgsl" }] };
+//     const result = await session.compileWith(request, async (path) => {
+//         const response = await fetch(path);
+//         return response.ok ? response.text() : null;
+//     });
+//     for (const m of result.messages) console.log(m.page);
+//     if (result.status === "ok") device.createShaderModule({ code: result.source() });
+
+import type { Event, Format, Message, Missing, Reflection, Request, RunDesc, Status } from "./interface.js";
+export type * from "./interface.js";
+
+type Content = string | ArrayBuffer | ArrayBufferView;
+
+/** Instead of the number of a descriptor set. */
+export const ALL_SETS: number;
+
+/** Loads slag.wasm from an address, a response or bytes. */
+export function load(source: string | URL | Response | ArrayBuffer | ArrayBufferView | WebAssembly.Module): Promise<Slag>;
+
+/** The compiled module. It can be sent to a worker, and used there with `new Slag(module)`. */
+export class Slag {
+	constructor(module: WebAssembly.Module);
+	readonly module: WebAssembly.Module;
+	/** Each session has a memory of its own, which goes away with it. */
+	createSession(): Promise<Session>;
+}
+
+/** Keeps the sources that the host provides, and what has been found out about them. */
+export class Session {
+	/**
+	 * Provides a source, or replaces the one with the same path.
+	 * Paths with the same identity are the same file. Without an identity, the path is taken for it.
+	 */
+	provide(path: string, content: Content, identity?: string): void;
+	/** Says that there is no file with this path. */
+	provideAbsent(path: string): void;
+	/**
+	 * Compiles a program from the sources that have been provided.
+	 * If the status is `need_source`, provide what `missing` lists and call it again. If it is `paused`, call it again.
+	 * Throws a `TypeError` if the request makes no sense, and a `Defect` if slag has met one of its own mistakes.
+	 */
+	compile(request: Request): Result;
+	/** Compiles a program, and asks for missing sources. `read` gives `null` if there is no such file. */
+	compileWith(request: Request, read: (path: string) => Promise<Content | null | undefined>): Promise<Result>;
+	/** Whether this build knows a format. */
+	hasFormat(format: Format): boolean;
+	/** 1002003 for 1.2.3. */
+	readonly version: number;
+}
+
+/** What came out of a call. Targets and entry points go by their position in the request. */
+export class Result {
+	readonly status: Status;
+	readonly missing: Missing[];
+	readonly messages: Message[];
+	/** The paths of all files that were read. */
+	readonly sources: string[];
+	statusOf(target?: number): Status;
+	/** The code that contains an entry point, or `null` if there is none. */
+	code(target?: number, entry?: number): Uint8Array | null;
+	/** The code as text. */
+	source(target?: number, entry?: number): string | null;
+	reflection(target?: number): Reflection | null;
+	/** The reflection in the form that `slangc -reflection-json` has. */
+	json(target?: number): string | null;
+	/** Runs a compute entry point on the CPU, if the target has the format `interpreter`. */
+	run(description?: RunDesc): Result;
+	/** What a program printed when it ran. */
+	readonly text: string;
+	/** What happened when a program ran that a shader should avoid. */
+	readonly events: Event[];
+	/** Frees the memory now, and not when the result is forgotten. */
+	dispose(): void;
+}
+
+/** slag has met one of its own mistakes. The session cannot be used any more, but others can. */
+export class Defect extends Error {}

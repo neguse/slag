@@ -22,6 +22,11 @@ constants! {
         /// slag has a defect. The message of the result describes it. The session cannot be used any more.
         SLAG_INTERNAL_ERROR = 6,
     }
+    /// What is neither 0 nor 1 is a mistake.
+    slag_bool: u32 {
+        SLAG_FALSE = 0,
+        SLAG_TRUE = 1,
+    }
     slag_language: u32 {
         /// The file name decides: `.hlsl`, the names of GLSL, or else Slang.
         SLAG_LANGUAGE_FROM_NAME = 0,
@@ -293,21 +298,21 @@ records! {
         constant_rules: slag_rules,
         /// The same for other buffers.
         storage_rules: slag_rules,
-        /// 1 to get a code for each entry point instead of one for all.
-        separate: u32,
+        /// To get a code for each entry point instead of one for all.
+        separate: slag_bool,
         lines: slag_lines,
-        /// 1 if only the reflection is wanted.
-        only_reflection: u32,
+        /// If only the reflection is wanted.
+        only_reflection: slag_bool,
         /// How the entry point is called in the code. Empty to keep its name where the language allows it.
         entry_name: slag_str,
         shifts: *const slag_shift,
         shift_count: usize,
-        /// 1 to bind the buffer with the loose parameters at `globals_set` and `globals_binding`, on Vulkan and WebGPU.
-        has_globals_binding: u32,
+        /// To bind the buffer with the loose parameters at `globals_set` and `globals_binding`, on Vulkan and WebGPU.
+        has_globals_binding: slag_bool,
         globals_set: u32,
         globals_binding: u32,
-        /// 1 to look for a free descriptor set for bindless resources from `bindless_set` on.
-        has_bindless_set: u32,
+        /// To look for a free descriptor set for bindless resources from `bindless_set` on.
+        has_bindless_set: slag_bool,
         bindless_set: u32,
     }
     /// One program, and what the host wants to have of it.
@@ -329,9 +334,9 @@ records! {
         language_version: u32,
         /// For matrices whose type does not say it.
         matrix_order: slag_matrix_order,
-        /// 1 if every source has been provided. Then one that is missing is a mistake, and nothing is asked for.
-        is_complete: u32,
-        all_warnings_are_errors: u32,
+        /// Every source has been provided. Then one that is missing is a mistake, and nothing is asked for.
+        is_complete: slag_bool,
+        all_warnings_are_errors: slag_bool,
         /// The numbers of warnings that count as errors.
         errors: *const u32,
         error_count: usize,
@@ -443,10 +448,10 @@ records! {
         fields: *const *const slag_variable,
         field_count: usize,
         shape: slag_shape,
-        is_array: u32,
-        is_multisampled: u32,
+        is_array: slag_bool,
+        is_multisampled: slag_bool,
         /// Used with a sampler that compares, or itself such a sampler.
-        is_compared: u32,
+        is_compared: slag_bool,
         access: slag_access,
         uses: *const slag_use,
         use_count: usize,
@@ -503,8 +508,8 @@ records! {
         result: *const slag_variable,
         used: *const slag_used,
         used_count: usize,
-        /// 1 if it runs once for each sample.
-        runs_per_sample: u32,
+        /// It runs once for each sample, and not once for each pixel.
+        runs_per_sample: slag_bool,
         attributes: *const slag_attribute,
         attribute_count: usize,
     }
@@ -549,7 +554,7 @@ records! {
         path: slag_str,
         /// What is there before the run. Texels come level by level, then layer by layer, slice by slice and row by row.
         data: slag_bytes,
-        /// Where to copy what is there after the run, at most `output_size` bytes. It may be the memory of `data`.
+        /// Where to copy what is there after the run, as much as there is room for. It may be the memory of `data`.
         output: *mut c_void,
         output_size: usize,
         /// The hidden counter of a structured buffer, before and after the run. NULL if it does not matter.
@@ -565,8 +570,8 @@ records! {
         layers: u32,
         levels: u32,
         samples: u32,
-        /// 1 if red, green and blue are stored in the curve of sRGB.
-        is_srgb: u32,
+        /// Red, green and blue are stored in the curve of sRGB.
+        is_srgb: slag_bool,
         /// NULL for a sampler with the values that zeros mean.
         sampler: *const slag_sampler_desc,
     }
@@ -587,10 +592,10 @@ records! {
         max_text: u64,
         /// Threads in a wave.
         wave_size: u32,
-        /// 1 to run the last thread first. A correct shader gives the same results.
-        is_reversed: u32,
-        /// 1 to run each wave alone until it reaches a barrier.
-        is_by_wave: u32,
+        /// To run the last thread first. A correct shader gives the same results.
+        is_reversed: slag_bool,
+        /// To run each wave alone until it reaches a barrier.
+        is_by_wave: slag_bool,
     }
     slag_event {
         size: usize,

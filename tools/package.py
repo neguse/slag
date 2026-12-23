@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Builds the library in the form that hosts embed: one static library for each platform, and slag.h.
+"""Builds the library in the form that hosts embed.
 
     python3 tools/package.py --out DIR [TARGET ...]
 
 A target is a Rust one, such as aarch64-apple-ios. Without any, it is the one of this machine.
+Each platform gets a static library to use with slag.h. wasm32-unknown-unknown gets a module with its JavaScript.
 
 The code of slag comes with parts of the Rust standard library, whose names clash with those of another Rust library in the same application.
 So each static library holds a single object file in which only the functions of slag.h can be seen.
@@ -11,6 +12,7 @@ Only what these functions need is taken into it, because a linker cannot take ap
 """
 
 import argparse
+import gzip
 import os
 import pathlib
 import re
@@ -23,6 +25,8 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HEADER = ROOT / "crates/slag-capi/include/slag.h"
 EXAMPLES = ROOT / "crates/slag-capi/examples"
+SCRIPTS = ROOT / "crates/slag-wasm/js"
+WASM = "wasm32-unknown-unknown"
 
 # The oldest system that the library runs on, by the end of the Rust target: SDK, name for the linker, version, option of clang.
 APPLE = {
@@ -54,16 +58,17 @@ def rust_tool(name, *arguments):
 
 def build(target):
     """The library as Rust makes it."""
-    command = ["cargo", "rustc", "-p", "slag-capi", "--lib", "--profile", "embed", "--crate-type", "staticlib", "--target", target]
+    package, kind, name = ("slag-wasm", "cdylib", "slag_wasm.wasm") if target == WASM else ("slag-capi", "staticlib", "libslag_capi.a")
+    command = ["cargo", "rustc", "-p", package, "--lib", "--profile", "embed", "--crate-type", kind, "--target", target]
     environment = dict(os.environ)
     for end, (_, _, version, _) in APPLE.items():
         if target.endswith(end):
-            name = {"apple-darwin": "MACOSX"}.get(end, "IPHONEOS")
-            environment[f"{name}_DEPLOYMENT_TARGET"] = version
+            system = {"apple-darwin": "MACOSX"}.get(end, "IPHONEOS")
+            environment[f"{system}_DEPLOYMENT_TARGET"] = version
     run(*command, cwd=ROOT, env=environment)
     metadata = run("cargo", "metadata", "--format-version", "1", "--no-deps", cwd=ROOT)
     folder = re.search(r'"target_directory":"([^"]+)"', metadata)[1]
-    return pathlib.Path(folder) / target / "embed/libslag_capi.a"
+    return pathlib.Path(folder) / target / "embed" / name
 
 
 def apple(target, library, out, folder):
@@ -128,7 +133,7 @@ def compiler(target):
     return None
 
 
-def try_out(target, library, out, folder, is_host):
+def try_out(target, library, folder, is_host):
     """Links the examples and gives the size that the library adds to an application."""
     cc = compiler(target)
     if not cc:
@@ -147,6 +152,38 @@ def try_out(target, library, out, folder, is_host):
     return added
 
 
+def wasm(made, out):
+    """Puts the module next to its JavaScript, and tries both out."""
+    for name in ("slag.js", "slag.d.ts", "interface.d.ts", "package.json"):
+        shutil.copy(SCRIPTS / name, out)
+    module = out / "slag.wasm"
+    shutil.copy(made, module)
+    size = f"{module.stat().st_size / 1e6:.1f} MB, {len(gzip.compress(module.read_bytes())) / 1e6:.2f} MB with gzip"
+    if not shutil.which("node"):
+        return size + ", not tried out, because there is no node here"
+    tests = subprocess.run(["node", "--test-reporter=spec", SCRIPTS / "test.mjs", module], text=True, stdout=subprocess.PIPE)
+    if tests.returncode:
+        sys.exit(tests.stdout)
+    return size
+
+
+def library(target, made, out, host):
+    """Makes the static library, looks at its names and links something with it."""
+    whole = out / "libslag.a"
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        if "-apple-" in target:
+            apple(target, made, whole, folder)
+        elif "-linux-" in target:
+            elf(made, whole, folder)
+        else:
+            sys.exit(f"this script does not know how to put together a library for {target}")
+        needs = check_names(whole)
+        added = try_out(target, whole, folder, target == host)
+    size = f"{whole.stat().st_size / 1e6:.1f} MB, needs {len(needs)} functions of the system"
+    return size + (f", adds {added / 1e6:.1f} MB to an application" if added else ", not linked, because there is no C compiler for it here")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=pathlib.Path, required=True)
@@ -156,22 +193,10 @@ def main():
     (arguments.out / "include").mkdir(parents=True, exist_ok=True)
     shutil.copy(HEADER, arguments.out / "include")
     for target in arguments.targets or [host]:
+        out = arguments.out / target
+        out.mkdir(exist_ok=True)
         made = build(target)
-        library = arguments.out / target / "libslag.a"
-        library.parent.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory() as folder:
-            folder = pathlib.Path(folder)
-            if "-apple-" in target:
-                apple(target, made, library, folder)
-            elif "-linux-" in target:
-                elf(made, library, folder)
-            else:
-                sys.exit(f"this script does not know how to put together a library for {target}")
-            needs = check_names(library)
-            added = try_out(target, library, arguments.out, folder, target == host)
-        size = f"{library.stat().st_size / 1e6:.1f} MB"
-        size += f", adds {added / 1e6:.1f} MB to an application" if added else ", not linked, because there is no C compiler for it here"
-        print(f"{library}: {size}, needs {len(needs)} functions of the system")
+        print(f"{out}: {wasm(made, out) if target == WASM else library(target, made, out, host)}")
 
 
 main()

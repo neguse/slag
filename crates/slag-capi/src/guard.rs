@@ -45,6 +45,19 @@ pub fn guarded<R>(f: impl FnOnce() -> R) -> Result<R, String> {
     result.map_err(|_| what.unwrap_or_default())
 }
 
+/// The text of the panic that is going on, with a NUL byte at the end.
+///
+/// Only for WebAssembly, where a panic cannot be caught, so nothing changes the text afterwards.
+pub fn last_defect() -> *const u8 {
+    DEFECT.with(|d| match &mut *d.borrow_mut() {
+        Some(text) => {
+            text.push('\0');
+            text.as_ptr()
+        }
+        None => c"".as_ptr().cast(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

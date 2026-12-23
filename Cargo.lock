@@ -122,3 +122,10 @@ version = "0.1.0"
 dependencies = [
  "slag-base",
 ]
+
+[[package]]
+name = "slag-wasm"
+version = "0.1.0"
+dependencies = [
+ "slag-capi",
+]

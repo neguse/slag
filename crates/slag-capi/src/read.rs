@@ -107,11 +107,11 @@ fn unknown<T>(name: &str, value: u32) -> Result<T> {
     wrong(format!("{name} is {value}, which has no meaning"))
 }
 
-pub fn flag(value: u32, name: &str) -> Result<bool> {
+pub fn flag(value: slag_bool, name: &str) -> Result<bool> {
     match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        n => wrong(format!("{name} is {n}, but it has to be 0 or 1")),
+        SLAG_FALSE => Ok(false),
+        SLAG_TRUE => Ok(true),
+        slag_bool(n) => wrong(format!("{name} is {n}, but it has to be 0 or 1")),
     }
 }
 
