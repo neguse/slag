@@ -1,0 +1,72 @@
+error[E30702]: a shader of the 'vertex' stage cannot give 'SV_VertexID'
+ --> semantics.slang:4:10
+  |
+4 |     uint number : SV_VertexID;
+  |          ^^^^^^
+  |
+help: a value that only the program uses needs a name without 'SV_'
+
+error[E30702]: a shader of the 'fragment' stage cannot read 'SV_VertexID'
+ --> semantics.slang:4:10
+  |
+4 |     uint number : SV_VertexID;
+  |          ^^^^^^
+  |
+help: a value that only the program uses needs a name without 'SV_'
+
+error[E30701]: 'SV_VertexID' has the type 'uint', and not 'uint2'
+ --> semantics.slang:9:20
+  |
+9 | Shown corner(uint2 number : SV_VertexID, uint instance : sv_instanceid, bool view : SV_ViewID)
+  |                    ^^^^^^
+  |
+help: write 'uint' and convert the value
+
+error[E30701]: 'SV_ViewID' has the type 'uint', and not 'bool'
+ --> semantics.slang:9:78
+  |
+9 | Shown corner(uint2 number : SV_VertexID, uint instance : sv_instanceid, bool view : SV_ViewID)
+  |                                                                              ^^^^
+  |
+help: write 'uint' and convert the value
+
+error[E30705]: a fragment shader gives one depth, but 'SV_DepthLessEqual' comes after 'SV_Depth'
+  --> semantics.slang:16:18
+   |
+16 |     float near : SV_DepthLessEqual;
+   |                  ^^^^^^^^^^^^^^^^^
+   |
+help: keep the one that says most about the depth
+
+error[E30702]: a shader of the 'fragment' stage cannot give 'SV_IsFrontFace'
+  --> semantics.slang:26:16
+   |
+26 |     inout bool front : SV_IsFrontFace,
+   |                ^^^^^
+   |
+help: a value that only the program uses needs a name without 'SV_'
+
+error[E49999]: the hardware has no value 'SV_Nothing'
+  --> semantics.slang:29:10
+   |
+29 |     uint other : SV_Nothing,
+   |          ^^^^^
+   |
+help: write a name such as 'SV_Position', or one without 'SV_' for a value of the program
+
+error[E30703]: each primitive of a mesh has one 'SV_CullPrimitive', so it cannot stand among the vertices
+  --> semantics.slang:39:10
+   |
+39 |     bool hidden : SV_CullPrimitive;
+   |          ^^^^^^
+   |
+help: move it into the struct of an 'out primitives' parameter
+
+error[E30701]: 'SV_GroupIndex' has the type 'uint', and not 'float'
+  --> semantics.slang:45:39
+   |
+45 | void mesh(int2 id : SV_GroupID, float where : SV_GroupIndex, out vertices Vertex v[3], out indices uint3 t[1])
+   |                                       ^^^^^
+   |
+help: write 'uint' and convert the value
+

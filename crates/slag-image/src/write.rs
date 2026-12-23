@@ -213,6 +213,11 @@ impl Writer<'_> {
                 out.push(((Table::Extended, head), NameClass::default()));
                 return;
             }
+            // Only signatures of entry points ask for one, so no name of the program can mean it.
+            DeclKind::Semantic => {
+                out.push(((Table::Magic, decl.name), NameClass::default()));
+                return;
+            }
             DeclKind::Struct if decl.ty.is_some() => class(true, has_generics),
             DeclKind::Struct | DeclKind::Class | DeclKind::Enum | DeclKind::Interface => {
                 class(true, true)

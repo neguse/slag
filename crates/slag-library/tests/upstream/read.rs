@@ -426,14 +426,35 @@ impl Reader<'_> {
                 inside.path = format!("{}{name}::", around.path);
                 self.members(d, &inside, out);
             }
-            DeclKind::Syntax | DeclKind::Attribute | DeclKind::Semantic => {
+            DeclKind::Syntax | DeclKind::Attribute => {
                 item.kind = Kind::Word;
                 let what = match decl.kind {
                     DeclKind::Syntax => "syntax",
-                    DeclKind::Attribute => "attribute",
-                    _ => "semantic",
+                    _ => "attribute",
                 };
                 item.name = format!("{what} {}", item.name);
+                out.items.push(item);
+            }
+            DeclKind::Semantic => {
+                item.kind = Kind::Word;
+                item.name = format!("semantic {}", item.name);
+                for &a in self.tree.members(decl.members) {
+                    let accessor = &self.tree.decls[a];
+                    let which = match accessor.kind {
+                        DeclKind::Get => "get",
+                        _ => "set",
+                    };
+                    let ty = accessor.ty.map(|e| self.term(e, &inside.names));
+                    let ty = ty.map(|t| show(&t, &item.generics));
+                    let (own, says) = self.required(a);
+                    out.items.push(Item {
+                        name: format!("{}.{which} : {}", item.name, ty.unwrap_or_default()),
+                        need: own,
+                        says,
+                        place: self.place(accessor.name_span),
+                        ..item.clone()
+                    });
+                }
                 out.items.push(item);
             }
             DeclKind::FuncExtension => {

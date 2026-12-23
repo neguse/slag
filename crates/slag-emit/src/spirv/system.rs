@@ -452,6 +452,36 @@ impl Emitter<'_> {
                 Bool,
                 Some(capability::MeshShadingEXT),
             ),
+            System::WaveIndex => (
+                built_in::SubgroupId,
+                Ints(1),
+                Some(capability::GroupNonUniform),
+            ),
+            System::WaveCount => (
+                built_in::NumSubgroups,
+                Ints(1),
+                Some(capability::GroupNonUniform),
+            ),
+            System::DeviceIndex => (
+                built_in::DeviceIndex,
+                Ints(1),
+                Some(capability::DeviceGroup),
+            ),
+            System::FragSize => (
+                built_in::FragSizeEXT,
+                Ints(2),
+                Some(capability::FragmentDensityEXT),
+            ),
+            System::FragInvocationCount => (
+                built_in::FragInvocationCountEXT,
+                Ints(1),
+                Some(capability::FragmentDensityEXT),
+            ),
+            System::SamplePosition => (
+                built_in::SamplePosition,
+                Floats(2),
+                Some(capability::SampleRateShading),
+            ),
             System::WaveLaneCount => (
                 built_in::SubgroupSize,
                 Ints(1),

@@ -805,16 +805,18 @@ impl World {
         self.diags.push(d);
         Ok(())
     }
-    /// What reading a system value needs, for those that need more than the stage.
-    fn system_use(&self, ast: &Ast, d: Option<DeclId>) -> Option<Use> {
-        let system = System::Barycentrics;
-        let m = ast.mods(d?).iter().find(|m| {
-            m.kind == ModKind::Semantic && System::from_semantic(self.name(m.name)) == Some(system)
-        })?;
-        Some(Use {
-            what: What::Word(system.name(), Cap::find("fragmentshaderbarycentric")?),
-            span: m.span,
-        })
+    /// What the values of the hardware need that a declaration names, for those that need more than the stage.
+    fn system_uses(&mut self, ast: &Ast, d: Option<DeclId>, out: &mut List<Use>) {
+        let Some(d) = d else { return };
+        for m in ast.mods(d).iter().filter(|m| m.kind == ModKind::Semantic) {
+            for cap in self.needs_of_semantic(m.name) {
+                let word = System::from_semantic(self.name(m.name)).map_or("", System::name);
+                out.push(Use {
+                    what: What::Word(word, cap),
+                    span: m.span,
+                });
+            }
+        }
     }
     /// The types that the parameters and the result of an entry point are made of, and the system values that not every device has.
     ///
@@ -835,7 +837,7 @@ impl World {
         for (t, written, span, d) in all {
             let ast = self.ast_of(f);
             let span = written.map_or(span, |e| ast.expr_tokens[named_part(&ast, e)]);
-            out.extend(self.system_use(&ast, d));
+            self.system_uses(&ast, d, &mut out);
             let mut seen = Set::new();
             let mut open = List::from([t]);
             while let Some(t) = open.pop().filter(|_| seen.len() < MOST) {
@@ -855,7 +857,8 @@ impl World {
                     span,
                 });
                 for field in self.fields_of(sym)? {
-                    out.extend(self.system_use(&self.ast_of(field), Some(self.syms[field].decl)));
+                    let d = self.syms[field].decl;
+                    self.system_uses(&self.ast_of(field), Some(d), &mut out);
                     let ty = self.type_of(field)?;
                     open.push(self.fill(ty, args)?);
                 }

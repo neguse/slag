@@ -43,11 +43,16 @@ void layers(
             give(to, corners[i], layer);
 }
 
+struct End
+{
+    float4 place : SV_Position;
+}
+
 [shader("geometry")]
 [maxvertexcount(1)]
-void centers(lineadj float4 ends[4] : SV_Position, inout PointStream<Shown> to)
+void centers(lineadj End ends[4], inout PointStream<Shown> to)
 {
     Shown s = {};
-    s.place = (ends[1] + ends[2]) / 2;
+    s.place = (ends[1].place + ends[2].place) / 2;
     to.Append(s);
 }

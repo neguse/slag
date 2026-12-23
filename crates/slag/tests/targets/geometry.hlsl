@@ -22,9 +22,14 @@ struct Shown_0
     uint layer_1 : SV_RenderTargetArrayIndex;
 };
 
-struct Shown_1
+struct End_0
 {
     float4 place_2 : SV_Position;
+};
+
+struct Shown_1
+{
+    float4 place_3 : SV_Position;
     float3 color_1 : COLOR;
     uint layer_2 : SV_RenderTargetArrayIndex;
 };
@@ -64,8 +69,8 @@ void layers(triangle Corner_0 corners_0[3L], uint primitive_0 : SV_PrimitiveID, 
 
 [shader("geometry")]
 [maxvertexcount(1)]
-void centers(lineadj float4 ends_0[4L] : SV_Position, inout PointStream<Shown_1> to_1)
+void centers(lineadj End_0 ends_0[4L], inout PointStream<Shown_1> to_1)
 {
-    Shown_1 _S3 = { (ends_0[1L] + ends_0[2L]) / 2.0f, (float3)0.0f, 0U };
+    Shown_1 _S3 = { (ends_0[1L].place_2 + ends_0[2L].place_2) / 2.0f, (float3)0.0f, 0U };
     to_1.Append(_S3);
 }

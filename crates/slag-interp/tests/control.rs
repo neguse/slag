@@ -593,6 +593,25 @@ entry compute \"main\" main threads 2 1 1";
     assert_eq!(run(ir, [2, 3, 1], &[("out", room(4))]).words("out"), once);
 }
 
+/// The last wave of a group can have fewer threads than the others.
+#[test]
+fn threads_know_their_wave_in_the_group() {
+    let ir = "param @out: structured<uint, rw, c> in handle
+fn main(%0/i: uint sys(SV_GroupIndex 0)) -> void {
+  %1 = system_value.SV_WaveIndex : uint
+  %2 = system_value.wave_count : uint
+  %3 = mul %2, uint(10) : uint
+  %4 = add %3, %1 : uint
+  %5 = load @out : structured<uint, rw, c>
+  %6 = buf_ptr %5, %0 : ptr<storage, uint>
+  store %6, %4
+  return
+}
+entry compute \"main\" main threads 3 2 1";
+    let found = run(ir, [1; 3], &[("out", room(6))]).words("out");
+    assert_eq!(found, [20, 20, 20, 20, 21, 21]);
+}
+
 #[test]
 fn a_program_that_ends_itself_stops_the_run() {
     let ir = |limit: u32| {

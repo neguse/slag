@@ -675,6 +675,15 @@ system_values! {
     WaveLaneCount "SV_WaveLaneCount",
     WaveLaneIndex "SV_WaveLaneIndex",
     QuadLaneIndex "SV_QuadLaneIndex",
+    /// Which of the waves of its group a thread is in.
+    WaveIndex "SV_WaveIndex",
+    DeviceIndex "SV_DeviceIndex",
+    /// The pixels in each direction that one run of a fragment shader is for.
+    FragSize "SV_FragSize",
+    /// The most runs of a fragment shader for each pixel.
+    FragInvocationCount "SV_FragInvocationCount",
+    /// Where in the pixel the sample is, from 0 to 1.
+    SamplePosition "SV_VulkanSamplePosition",
     /// The numbers of the vertices that make a primitive of a mesh. No semantic names this one and the next, but other words do.
     PrimitiveIndices "primitive_indices",
     /// What an amplification shader gives to the mesh shaders that it starts.
@@ -683,6 +692,8 @@ system_values! {
     GroupCount "group_count",
     /// The threads in a group in each direction.
     GroupSize "group_size",
+    /// The waves in a group.
+    WaveCount "wave_count",
 }
 
 impl System {

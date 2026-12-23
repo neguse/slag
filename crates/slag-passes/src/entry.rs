@@ -848,6 +848,13 @@ impl Context<'_> {
             next.location = next.location.map(|l| l.saturating_add(1));
         }
         let how = w.how;
+        if io.system == Some(System::InstanceId) && (how.output || s.stage != Stage::Vertex) {
+            // Only the first stage gets the number from the hardware. It can give it to the next one like any other value.
+            io.system = None;
+        } else if io.system.is_none() && is_of_hardware(self.names.get(io.semantic)) {
+            let what = text!("the semantic '{}'", self.names.get(io.semantic));
+            self.diags.push(Diag::unsupported(s.span, what));
+        }
         let factor = matches!(
             io.system,
             Some(System::TessFactor | System::InsideTessFactor)
@@ -1527,6 +1534,12 @@ fn system_io(names: &mut Names, s: System) -> Io {
         system: Some(s),
         ..Io::default()
     }
+}
+
+/// Whether a semantic names a value of the hardware, which no stage can give under another name.
+fn is_of_hardware(semantic: &str) -> bool {
+    let start = semantic.as_bytes().get(..3);
+    start.is_some_and(|s| s.eq_ignore_ascii_case(b"SV_"))
 }
 
 /// The values that have to be asked for to compute this one.

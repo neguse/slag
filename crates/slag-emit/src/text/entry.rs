@@ -85,6 +85,8 @@ fn input(s: System) -> Option<Builtin> {
             uint(1),
         ),
         System::QuadLaneIndex => ("thread_index_in_quadgroup", "", uint(1)),
+        System::WaveIndex => ("simdgroup_index_in_threadgroup", "subgroup_id", uint(1)),
+        System::WaveCount => ("", "num_subgroups", uint(1)),
         _ => return None,
     };
     Some(Builtin { metal, wgsl, ty })
@@ -639,7 +641,15 @@ impl Emitter<'_> {
         if known.is_empty() {
             self.lacks_system(s);
         }
-        if self.lang == Lang::Wgsl && matches!(s, System::WaveLaneCount | System::WaveLaneIndex) {
+        if self.lang == Lang::Wgsl
+            && matches!(
+                s,
+                System::WaveLaneCount
+                    | System::WaveLaneIndex
+                    | System::WaveIndex
+                    | System::WaveCount
+            )
+        {
             self.head("enable subgroups;");
         }
         let d = self.declare_text(&ty, name);
@@ -1089,7 +1099,12 @@ impl Emitter<'_> {
             | System::PointSize
             | System::WaveLaneCount
             | System::WaveLaneIndex
-            | System::QuadLaneIndex => true,
+            | System::QuadLaneIndex
+            | System::WaveIndex
+            | System::DeviceIndex
+            | System::FragSize
+            | System::FragInvocationCount
+            | System::SamplePosition => true,
             _ => self.is_elsewhere(s),
         };
         if missing {
@@ -1364,6 +1379,24 @@ impl Emitter<'_> {
                 Scalar::U32,
                 "GL_KHR_shader_subgroup_basic",
             ),
+            System::WaveIndex => ("gl_SubgroupID", Scalar::U32, "GL_KHR_shader_subgroup_basic"),
+            System::WaveCount => (
+                "gl_NumSubgroups",
+                Scalar::U32,
+                "GL_KHR_shader_subgroup_basic",
+            ),
+            System::DeviceIndex => ("gl_DeviceIndex", Scalar::I32, "GL_EXT_device_group"),
+            System::FragSize => (
+                "gl_FragSizeEXT",
+                Scalar::I32,
+                "GL_EXT_fragment_invocation_density",
+            ),
+            System::FragInvocationCount => (
+                "gl_FragInvocationCountEXT",
+                Scalar::I32,
+                "GL_EXT_fragment_invocation_density",
+            ),
+            System::SamplePosition => ("gl_SamplePosition", Scalar::F32, ""),
             System::QuadLaneIndex => (
                 "gl_SubgroupInvocationID & 3U",
                 Scalar::U32,

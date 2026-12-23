@@ -54,7 +54,7 @@ pub enum Table {
     Declared,
     /// The names of the types that it extends. The empty name is for extensions of anything.
     Extended,
-    /// The names in `[__magic("...")]`.
+    /// The names in `[__magic("...")]` and those of semantics.
     Magic,
 }
 

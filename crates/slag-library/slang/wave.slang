@@ -159,8 +159,39 @@ uint4 WaveMatch<T : ANY, let N : int, let M : int>(matrix<T, N, M> value)
 [require(MOST, subgroup_basic)] [__op("wave.lane_index")] uint WaveGetLaneIndex();
 [require(cuda_glsl_hlsl_metal_spirv, quad_control)] [__op("wave.quad_any")] bool QuadAny(bool expr);
 [require(cuda_glsl_hlsl_metal_spirv, quad_control)] [__op("wave.quad_all")] bool QuadAll(bool expr);
-[require(MOST, subgroup_workgroup_index)] uint WaveGetNumWaves();
-[require(MOST, subgroup_workgroup_index)] uint WaveGetWaveIndex();
+[__op("system_value.wave_count")] uint __waveCount();
+[__op("system_value.SV_WaveIndex")] uint __waveIndex();
+[__op("system_value.SV_GroupIndex")] uint __threadIndex();
+// Where the language does not say more, the threads of a wave follow each other in the group, and only the last wave can have fewer.
+[require(MOST, subgroup_workgroup_index)] uint WaveGetNumWaves()
+{
+    __target_switch
+    {
+    case hlsl:
+    case metal:
+        __stage_switch
+        {
+        case compute:
+        case mesh:
+        case amplification:
+            int3 size = WorkgroupSize();
+            uint most = WaveGetLaneCount();
+            return (uint(size.x * size.y * size.z) + most - 1) / most;
+        default:
+            static_assert(false, "WaveGetNumWaves needs a stage that runs in groups");
+            return 0;
+        }
+    default: return __waveCount();
+    }
+}
+[require(MOST, subgroup_workgroup_index)] uint WaveGetWaveIndex()
+{
+    __target_switch
+    {
+    case hlsl: return __threadIndex() / WaveGetLaneCount();
+    default: return __waveIndex();
+    }
+}
 [require(glsl_hlsl_metal_spirv, helper_lane)] bool IsHelperLane();
 
 [require(MOST, subgroup_ballot)] uint4 WaveGetActiveMulti() { return WaveActiveBallot(true); }

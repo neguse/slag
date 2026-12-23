@@ -510,6 +510,7 @@ impl World {
             }
         }
         self.check_primitives(e, sym, &sig.params)?;
+        self.check_semantics(e, sym, &sig)?;
         Ok(())
     }
     /// Whether a value of this type contains a texture, buffer, sampler or something else without a size in bytes.

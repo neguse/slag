@@ -411,6 +411,52 @@ fn atomics_on_unsigned_texels_take_signed_values() {
     );
 }
 
+/// Only the vertex shader has the number from the hardware.
+#[test]
+fn a_vertex_shader_can_pass_the_number_of_its_instance_on() {
+    let source = "struct V { float4 place : SV_Position; uint id : SV_InstanceID; }
+[shader(\"vertex\")] V vs(uint id : SV_InstanceID) { return { float4(0), id }; }
+[shader(\"pixel\")] float4 ps(V v) : SV_Target { return v.id; }";
+    let main = [("vs", Stage::Vertex), ("ps", Stage::Fragment)];
+    let expected = [
+        (Lang::Spirv, "OpDecorate %v_id Location 0"),
+        (Lang::Glsl, "layout(location = 0) flat in uint v_id_0;"),
+        (Lang::Hlsl, "nointerpolation uint id_2 : SV_InstanceID;"),
+        (Lang::Metal, "[[user(SV_InstanceID)]] [[flat]];"),
+        (Lang::Wgsl, "@location(0) @interpolate(flat)"),
+    ];
+    for (lang, says) in expected {
+        let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &[lang]));
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        let code = code_of(&a, 0);
+        assert!(code.contains(says), "{code}");
+    }
+}
+
+#[test]
+fn a_fragment_shader_knows_how_often_it_runs() {
+    let source = "[shader(\"pixel\")] float4 main(float2 at : SV_VulkanSamplePosition, int2 size : SV_FragSize, int most : SV_FragInvocationCount, uint device : SV_DeviceIndex) : SV_Target
+{ return float4(at, size) * most + device; }";
+    let main = [("main", Stage::Fragment)];
+    let langs = [Lang::Spirv, Lang::Glsl, Lang::Metal];
+    let answer = |l| session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &[l]));
+    let [spirv, glsl, metal] = langs.map(answer);
+    for name in [
+        "SamplePosition",
+        "FragSizeEXT",
+        "FragInvocationCountEXT",
+        "DeviceIndex",
+    ] {
+        assert!(
+            code_of(&spirv, 0).contains(&format!("BuiltIn {name}")),
+            "{name}"
+        );
+        assert!(code_of(&glsl, 0).contains(&format!("gl_{name}")), "{name}");
+    }
+    assert_eq!(metal.status, Status::Failed);
+    assert!(metal.messages.iter().all(|m| &*m.code == "E55202"));
+}
+
 /// A handle is a number, and the array that it counts in has the type of the resource.
 #[test]
 fn handles_name_subpass_inputs() {

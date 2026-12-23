@@ -153,7 +153,7 @@ impl World {
         Ok(())
     }
     /// The word by which the compiler knows a type of the library, or nothing.
-    fn magic_of(&self, t: TermId) -> Text {
+    pub(crate) fn magic_of(&self, t: TermId) -> Text {
         let magic = match self.head_read(t) {
             Some((sym, _)) => self.magic.get(&sym),
             None => None,

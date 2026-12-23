@@ -4,10 +4,19 @@
 //! Only a search for a name or for extensions, and a function that makes a type of the library, have to look into the image.
 
 use crate::world::*;
-use slag_base::{List, Meter, Name, Names, Span};
+use slag_base::{List, Meter, Name, Names, Span, Text};
 use slag_image::{Image, Table};
 use slag_ir::{Scalar, Sym};
-use slag_syntax::{Ast, Decl, DeclKind, NameClass, Tokens};
+use slag_syntax::{Ast, Decl, DeclId, DeclKind, NameClass, Tokens};
+
+/// The name under which the library has a semantic. Programs can write it in small and large letters.
+pub(crate) fn semantic_key(name: &str) -> Text {
+    let mut out = Text::new();
+    for c in name.chars() {
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
 
 impl World {
     /// Starts with the modules of an image that every program sees. Hardly anything of them has been read.
@@ -101,6 +110,14 @@ impl World {
         }
         place(&self.known)
     }
+    /// What the library says about a value of the hardware.
+    pub(crate) fn semantic(&mut self, name: Name) -> Option<(UnitId, DeclId)> {
+        let key = self.names.lookup(&semantic_key(self.names.get(name)))?;
+        if !self.semantics.contains_key(&key) {
+            self.read_everywhere(Table::Magic, key);
+        }
+        self.semantics.get(&key).copied()
+    }
     pub(crate) fn scalar_type(&mut self, s: Scalar) -> Sym {
         self.library_type(s.name(), |k| k.scalar[s as usize])
     }
@@ -109,7 +126,7 @@ impl World {
         let Some((image, number)) = self.modules[m].image else {
             return;
         };
-        for table in [Table::Declared, Table::Extended] {
+        for table in [Table::Declared, Table::Extended, Table::Magic] {
             for e in image.entries(number, table) {
                 self.read(m, table, e.name);
             }

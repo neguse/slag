@@ -295,6 +295,8 @@ impl<'a, P: Expanded> World<'a, P> {
             System::WaveLaneIndex => index % self.wave(),
             System::QuadLaneIndex => index % 4,
             _ if !has_groups => return None,
+            System::WaveIndex => index / self.wave(),
+            System::WaveCount => (x * y * self.threads[2]).div_ceil(self.wave()),
             System::GroupIndex => index,
             System::GroupId => *self.group.get(k)?,
             System::GroupThreadId => *own.get(k)?,

@@ -1,7 +1,6 @@
 # The checker reads these words itself, because they have a syntax or a meaning that no declaration can give them.
 missing: syntax *
 missing: attribute *
-missing: semantic *
 missing: _AttributeTargets*
 missing: SideEffectBehavior*
 

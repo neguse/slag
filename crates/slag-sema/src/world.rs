@@ -442,6 +442,8 @@ pub struct World {
     pub known: Known,
     /// The magic name of library types: what the rest of the compiler knows them by.
     pub magic: Map<Sym, Name>,
+    /// What the library says about the values of the hardware, by the names of their semantics.
+    pub(crate) semantics: Map<Name, (UnitId, DeclId)>,
     /// Library functions that are a single instruction.
     pub ops: Map<Sym, (Op, u32)>,
     pub usings: Map<Sym, List<(UnitId, DeclId)>>,
@@ -696,6 +698,7 @@ impl World {
             named: Map::new(),
             known: Known::default(),
             magic: Map::new(),
+            semantics: Map::new(),
             ops: Map::new(),
             usings: Map::new(),
             opened: Map::new(),
@@ -1066,6 +1069,13 @@ impl World {
             | DeclKind::RequireCapability
             | DeclKind::ModuleName
             | DeclKind::Implementing => {
+                return None;
+            }
+            // Only the library can say what the hardware has.
+            DeclKind::Semantic => {
+                if flags & flag::LIBRARY != 0 {
+                    self.semantics.insert(name, (unit, d));
+                }
                 return None;
             }
             _ => Kind::Other,

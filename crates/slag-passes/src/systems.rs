@@ -10,7 +10,9 @@ pub fn system_type(p: &Platform, s: System, declared: Type) -> Type {
             Type::Scalar(Scalar::F32)
         }
         System::Barycentrics => Type::Vector(Scalar::F32, 3),
-        System::PointCoord => Type::Vector(Scalar::F32, 2),
+        System::PointCoord | System::SamplePosition => Type::Vector(Scalar::F32, 2),
+        System::FragSize => Type::Vector(Scalar::I32, 2),
+        System::FragInvocationCount => Type::Scalar(Scalar::I32),
         System::IsFrontFace => Type::Scalar(Scalar::Bool),
         System::InnerCoverage if p.lang.is_khronos() => Type::Scalar(Scalar::Bool),
         System::DispatchThreadId
@@ -84,6 +86,12 @@ pub fn has_system(p: &Platform, s: System, stage: Stage, output: bool) -> bool {
         System::GroupCount => takes(&GROUPS) && (khronos || wgsl),
         System::WaveLaneCount | System::WaveLaneIndex => !output,
         System::QuadLaneIndex => !output && (khronos || metal),
+        System::WaveIndex => takes(&GROUPS) && !d3d,
+        System::WaveCount => takes(&GROUPS) && (khronos || wgsl),
+        System::DeviceIndex => !output && khronos,
+        System::FragSize | System::FragInvocationCount | System::SamplePosition => {
+            takes(&[Fragment]) && khronos
+        }
         System::GsInstanceId => takes(&[Geometry]),
         System::OutputControlPointId => takes(&[Hull]),
         System::TessFactor | System::InsideTessFactor => gives(&[Hull]) || takes(&[Domain]),
