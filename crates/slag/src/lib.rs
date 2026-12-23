@@ -321,6 +321,8 @@ struct Job {
     outputs: List<Output>,
     /// The program, as long as it is not complete.
     open: Option<Expansion>,
+    /// What has come up for that program. A call that goes on with it must not take these for mistakes in modules, because then it would stop before it has found the others.
+    found: Diags,
     /// The complete programs. There is only one, unless the source asks what the target is.
     programs: List<Expanded>,
     names: Shared<Names>,
@@ -458,6 +460,7 @@ impl Session {
                     conformances: List::new(),
                     outputs: List::new(),
                     open: None,
+                    found: Diags::new(),
                     programs: List::new(),
                     names: Shared::default(),
                     sources: Shared::default(),
@@ -740,14 +743,16 @@ impl Front {
         let x = job
             .open
             .get_or_insert_with(|| Expansion::new(program, core::mem::take(bodies)));
-        self.world.run(|w| x.run(w))?;
+        let r = self.world.run(|w| x.run(w));
+        job.found.append(&mut self.new_messages());
+        r?;
         let Some(x) = job.open.take() else {
             unreachable!("it has just been finished");
         };
         let target = x.uses_target().then_some(target);
         let (module, bodies, refused) = x.finish();
         self.bodies = bodies;
-        let messages = self.new_messages();
+        let messages = core::mem::take(&mut job.found);
         job.programs.push(Expanded {
             target,
             module: (!messages.has_errors()).then_some(module),

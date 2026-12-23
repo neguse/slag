@@ -171,7 +171,7 @@ fn derivatives_in_small_pieces_report_the_same() {
     for source in files {
         let whole = pages(&session(&[("m.slang", source)]).compile(&request));
         assert!(!whole.is_empty());
-        for work in [30, 40, 100, 170, 290] {
+        for work in (30..300).step_by(3) {
             let mut s = session(&[("m.slang", source)]);
             let (last, calls) = in_pieces(&mut s, &request, work);
             assert!(calls > 1);
