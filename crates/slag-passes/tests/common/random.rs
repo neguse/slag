@@ -1221,6 +1221,36 @@ impl Gen<'_> {
         self.m.scalar_const(s, bits)
     }
 
+    /// A field or element of a struct or array that is a value here.
+    fn part_of_value(&mut self, t: TypeId, holds: bool) -> Option<Val> {
+        let mut found = Vec::new();
+        for &(v, ty) in &self.vals {
+            match self.m.ty(ty) {
+                Type::Struct(s) => {
+                    let fields = self.m.structs[s].fields.iter().enumerate();
+                    let fit = fields.filter(|(_, f)| f.ty == t);
+                    found.extend(fit.map(|(k, _)| (v, Op::Field, k as u32)));
+                }
+                // Which resource an unknown element is may be impossible to say.
+                Type::Array { elem, len, .. } if elem == t && !holds => {
+                    found.push((v, Op::Elem, len));
+                }
+                _ => {}
+            }
+        }
+        if found.is_empty() {
+            return None;
+        }
+        let (v, op, n) = found[self.r.below(found.len())];
+        Some(match op {
+            Op::Field => self.b.val(op, n, &[v], t),
+            _ => {
+                let i = self.index(n);
+                self.b.val(op, 0, &[v, i], t)
+            }
+        })
+    }
+
     /// Some value of the type.
     pub fn value(&mut self, t: TypeId, depth: usize) -> Val {
         if self.r.chance(35) {
@@ -1230,6 +1260,12 @@ impl Gen<'_> {
             }
         }
         let holds = self.m.has_resource(t);
+        if self.r.chance(15)
+            && let Some(v) = self.part_of_value(t, holds)
+        {
+            self.vals.push((v, t));
+            return v;
+        }
         if holds && matches!(self.m.ty(t), Type::Struct(_)) && self.r.chance(6) {
             // The resources in it must not be used, but the data beside them may.
             return Val::constant(self.m.consts.add(Const::Zero(t)));
