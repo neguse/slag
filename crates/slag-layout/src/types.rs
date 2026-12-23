@@ -3,7 +3,7 @@
 use crate::rules::*;
 use crate::size::Size;
 use crate::{Class, LayoutId, Layouts, Offset, Options, Shape, TypeLayout, Use, Var, VarLayout};
-use slag_base::{Diag, Diags, List, Map, Span};
+use slag_base::{Code, Diag, Diags, List, Map, Severity, Span};
 use slag_ir::*;
 
 /// How deep types may contain each other. Deeper ones are reported, so that a request cannot exhaust the stack.
@@ -204,6 +204,8 @@ pub struct Builder<'a, P: Expanded> {
     /// The declaration that is being laid out, for messages.
     pub span: Span,
     pub depth: u32,
+    /// The size of this declaration is lost, and the reason has been reported.
+    pub lost: bool,
 }
 
 impl<P: Expanded> Builder<'_, P> {
@@ -212,6 +214,7 @@ impl<P: Expanded> Builder<'_, P> {
     }
     /// The layout of a type, and of all that its pointers lead to.
     pub fn layout(&mut self, ty: TypeId, origin: Origin, set: RuleSet) -> Made {
+        self.lost = false;
         let made = self.make(ty, origin, set);
         // Types that point to themselves would never end if a pointer had to know its target first.
         while let Some((ty, origin, set)) = self.out.later.pop() {
@@ -227,8 +230,8 @@ impl<P: Expanded> Builder<'_, P> {
         if self.depth >= MAX_DEPTH {
             self.diags.push(
                 Diag::new(
-                    slag_base::Severity::Error,
-                    slag_base::Code::upstream(39997),
+                    Severity::Error,
+                    Code::upstream(39997),
                     self.span,
                     "the type contains other types too deeply to be laid out",
                 )
@@ -236,6 +239,7 @@ impl<P: Expanded> Builder<'_, P> {
                     "types may be nested {MAX_DEPTH} levels deep"
                 )),
             );
+            self.lost = true;
             return self.leaf(ty, origin, set, Info::bytes(Size::UNKNOWN, 1), None);
         }
         if set.values == Values::Slots(Class::Slot) {
@@ -245,6 +249,18 @@ impl<P: Expanded> Builder<'_, P> {
         self.depth += 1;
         let made = self.compute(ty, origin, set);
         self.depth -= 1;
+        if made.info.size == Size::UNKNOWN && !self.lost {
+            self.lost = true;
+            self.diags.push(
+                Diag::new(
+                    Severity::Error,
+                    Code::UNSUPPORTED,
+                    self.span,
+                    "the type has more than 2^64 bytes",
+                )
+                .help("make its arrays shorter"),
+            );
+        }
         self.out.cache.insert(key, made);
         made
     }
@@ -539,6 +555,12 @@ impl<P: Expanded> Builder<'_, P> {
         let e = self.make(elem, origin, set);
         if e.info.size == Size::UNBOUNDED {
             return self.unsupported("an array whose elements have no length");
+        }
+        // It would take every descriptor set there is, and nothing after it could be bound.
+        if len.is_none() && !count_of(&self.out.types[e.id].uses, Class::Set).is_zero() {
+            return self.unsupported(
+                "an array without a length whose elements need descriptor sets of their own",
+            );
         }
         let (info, stride) = self.array(e.info, len, set);
         let info = info.data();

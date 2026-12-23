@@ -11,7 +11,7 @@ use crate::rules::{Family, Resource, RuleSet};
 use crate::size::Size;
 use crate::types::{Builder, Fields, Made, count_of, offset_mut};
 use crate::{Class, LayoutId, Layouts, Offset, Options, Scope, TypeLayout, Use, Var, VarLayout};
-use slag_base::{Diag, Diags, Id, List, Map, Name, Names, Span, Text, text};
+use slag_base::{Code, Diag, Diags, Id, List, Map, Name, Names, Severity, Span, Text, text};
 use slag_ir::*;
 
 /// The numbers of one class in one set that are taken.
@@ -74,6 +74,16 @@ impl Ranges {
     }
     fn contains(&self, index: Size) -> bool {
         self.0.iter().any(|r| r.begin <= index && index < r.end)
+    }
+    /// The first number at or after `from` that nobody has.
+    /// It goes from range to range, because one array can take billions of numbers.
+    fn free_from(&self, from: Size) -> Size {
+        self.0
+            .iter()
+            .fold(from, |at, r| match r.begin <= at && at < r.end {
+                true => r.end,
+                false => at,
+            })
     }
     fn overlapping(&self, begin: Size, end: Size) -> Option<&Range> {
         self.0.iter().find(|r| begin < r.end && r.begin < end)
@@ -166,6 +176,7 @@ pub fn assign<P: Expanded>(
             diags,
             span: Span::NONE,
             depth: 0,
+            lost: false,
         },
         names,
         used: Map::new(),
@@ -260,7 +271,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
             self.complete(Some(p.global), p.layout, &mut p.bound);
         }
         let mut scopes = List::new();
-        for e in &entries {
+        for (i, e) in entries.iter().enumerate() {
             let explicit = self.has_explicit_fields(e.contents);
             scopes.push(match explicit {
                 true => {
@@ -270,6 +281,9 @@ impl<'a, P: Expanded> Binder<'a, P> {
                 false => {
                     let mut bound = List::new();
                     self.complete(None, e.scope, &mut bound);
+                    let entry = &module.entries[EntryId::new(i)];
+                    let span = module.funcs[entry.func].span;
+                    self.check_numbers(span, self.names.get(entry.name), &bound);
                     offsets_of(bound)
                 }
             });
@@ -285,6 +299,9 @@ impl<'a, P: Expanded> Binder<'a, P> {
             for p in params.iter_mut() {
                 self.shift(p);
             }
+        }
+        for p in &params {
+            self.check_numbers(self.span(p.global), self.name(p.global), &p.bound);
         }
 
         let set = Family::of(options.platform.lang).constant(Rules::Target, options);
@@ -373,12 +390,11 @@ impl<'a, P: Expanded> Binder<'a, P> {
             return;
         }
         let wanted = options.bindless_set.unwrap_or(0);
-        let mut at = Size::from(wanted);
-        while self.sets.contains(at) {
-            at += Size::ONE;
-        }
+        let at = self.sets.free_from(Size::from(wanted));
         self.sets.add(None, at, at + Size::ONE);
-        let found = at.small().unwrap_or(u32::MAX);
+        let Some(found) = at.small() else {
+            return;
+        };
         if options.bindless_set.is_some() && found != wanted {
             self.types.diags.push(
                 Diag::warning(
@@ -456,8 +472,8 @@ impl<'a, P: Expanded> Binder<'a, P> {
     fn register(&mut self, word: Name, space: Name, span: Span) -> Option<Register> {
         let split = |s: &'a str| s.split_at(s.trim_end_matches(|c: char| c.is_ascii_digit()).len());
         let number = |s: &str| {
-            s.bytes().fold(0u32, |n, c| {
-                n.saturating_mul(10).saturating_add((c - b'0') as u32)
+            s.bytes().try_fold(0u32, |n, c| {
+                n.checked_mul(10)?.checked_add((c - b'0') as u32)
             })
         };
         let (letters, digits) = split(self.names.get(word));
@@ -488,6 +504,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                     .help(text!("write for example '{letters}0'")),
             );
         }
+        let mut index = number(digits);
         let mut set = 0;
         let written = self.names.get(space);
         if !written.is_empty() {
@@ -511,7 +528,10 @@ impl<'a, P: Expanded> Binder<'a, P> {
                     "write for example 'space0'",
                 ))
             } else {
-                set = number(digits);
+                match number(digits) {
+                    Some(n) => set = n,
+                    None => index = None,
+                }
                 None
             };
             if let Some((code, message, help)) = problem {
@@ -520,10 +540,22 @@ impl<'a, P: Expanded> Binder<'a, P> {
                     .push(Diag::error(code, span, message).help(help));
             }
         }
+        let Some(index) = index else {
+            self.types.diags.push(
+                Diag::new(
+                    Severity::Error,
+                    Code::UNSUPPORTED,
+                    span,
+                    "the number of the register is above 4294967295",
+                )
+                .help("use a smaller number"),
+            );
+            return None;
+        };
         Some(Register {
             letter: letters.chars().next().unwrap_or(' '),
             class,
-            index: number(digits),
+            index,
             set,
         })
     }
@@ -1104,6 +1136,24 @@ impl<'a, P: Expanded> Binder<'a, P> {
         }
     }
 
+    /// Reports numbers that no target can write, which would otherwise be cut off somewhere on the way.
+    fn check_numbers(&mut self, span: Span, name: &str, bound: &[Bound]) {
+        let is_lost = |b: &Bound| {
+            let last = b.index + Size::new(b.count.finite().unwrap_or(1).saturating_sub(1));
+            b.class != Class::Bytes && !b.count.is_zero() && last.small().is_none()
+        };
+        if bound.iter().any(is_lost) {
+            self.types.diags.push(
+                Diag::new(
+                    Severity::Error,
+                    Code::UNSUPPORTED,
+                    span,
+                    text!("the numbers up to 4294967295 are not enough to bind '{name}'"),
+                )
+                .help("give the arrays before it a length, or move them to another descriptor set or register space"),
+            );
+        }
+    }
     /// Moves registers to the numbers that the host wants, and looks for descriptors that are already there.
     fn shift(&mut self, p: &mut Param) {
         for b in p.bound.iter_mut() {
@@ -1171,8 +1221,17 @@ impl<'a, P: Expanded> Binder<'a, P> {
                 .help("put it into a 'ConstantBuffer', which can be bound"),
             );
         }
-        let note = module.globals[global].note;
-        if note.is_some_and(|n| module.notes[n].implicit) {
+        let g = &module.globals[global];
+        if matches!(g.kind, GlobalKind::Specialization(_)) {
+            self.types.diags.push(
+                Diag::warning(
+                    39019,
+                    span,
+                    text!("the target has no specialization constants, so the host sets '{name}' in a buffer"),
+                )
+                .help("add 'static' to always use the value that is written here"),
+            );
+        } else if g.note.is_some_and(|n| module.notes[n].implicit) {
             self.types.diags.push(
                 Diag::warning(
                     39019,

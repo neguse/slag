@@ -358,6 +358,7 @@ impl Layouts {
             diags,
             span: Span::NONE,
             depth: 0,
+            lost: false,
         };
         builder.layout(ty, Origin::Same, set).id
     }
