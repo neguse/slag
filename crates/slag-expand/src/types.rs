@@ -365,7 +365,7 @@ impl Expansion {
                 self.module.consts.add(Const::Scalar(s, bits))
             }
             Term::Calc {
-                op: op @ (Calc::Target | Calc::Stage),
+                op: op @ (Calc::Target | Calc::Stage | Calc::Demand),
                 args,
                 ..
             } => {

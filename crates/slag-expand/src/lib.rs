@@ -24,8 +24,8 @@ pub struct Program {
     pub entries: List<Entry>,
     /// The order in memory of matrices for which the source gives none.
     pub major: Major,
-    /// What the target has. Only `__target_switch` looks at it, see [`Expansion::uses_target`].
-    pub target: Need,
+    /// What the target has. Only `__target_switch` and `__requireCapability` look at it, see [`Expansion::uses_target`].
+    pub target: Offer,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,6 +91,7 @@ pub struct Expansion {
     /// Functions with a `__stage_switch`.
     stage_dependent: Set<FuncId>,
     uses_target: bool,
+    demands: List<choice::Demand>,
     /// The next entry point, whose variables exist and whose function has not been copied.
     open_entry: Option<entry::Open>,
 }
@@ -120,6 +121,7 @@ impl Expansion {
             current: None,
             stage_dependent: Set::new(),
             uses_target: false,
+            demands: List::new(),
             open_entry: None,
         }
     }
@@ -143,6 +145,7 @@ impl Expansion {
         self.functions(w)?;
         w.settle(|w| self.finish_structs(w))?;
         self.compute_starts();
+        self.check_demands(w);
         Ok(())
     }
     /// Copies all functions that something uses.

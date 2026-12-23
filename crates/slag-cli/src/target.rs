@@ -2,9 +2,9 @@
 
 use crate::args::Bad;
 use slag::base::Text;
-use slag::ir::{BindClass, Lang, Platform, Rules};
+use slag::ir::{BindClass, Cap, Lang, Platform, Rules, Stage};
 use slag::layout::Shift;
-use slag::{CodeTarget, Lines};
+use slag::{CodeTarget, Lines, Profile};
 
 /// In which form the code is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,18 +67,23 @@ fn newest(lang: Lang) -> (u8, u8) {
     }
 }
 
-/// The language and the version that a profile names, such as `spirv_1_3` or `vs_6_0`.
-fn version_of(profile: &str) -> Option<(Lang, (u8, u8))> {
-    let mut parts = profile.split('_');
+/// The language and the version that a profile or a capability names, such as `spirv_1_3` or `vs_6_0`.
+fn version_of(name: &str) -> Option<(Lang, (u8, u8))> {
+    let mut parts = name.trim_start_matches('_').split('_');
     let family = parts.next()?;
     let mut number = || parts.next()?.parse::<u16>().ok();
     let (first, second) = (number()?, number());
     Some(match family {
-        "glsl" => (Lang::Glsl, (first as u8 / 100, (first % 100) as u8)),
-        "spirv" => (Lang::Spirv, (first as u8, second? as u8)),
-        "metallib" => (Lang::Metal, (first as u8, second? as u8)),
+        "glsl" | "GLSL" => (Lang::Glsl, (first as u8 / 100, (first % 100) as u8)),
+        "spirv" | "SPIRV" => (Lang::Spirv, (first as u8, second? as u8)),
+        "metallib" | "METAL" => (Lang::Metal, (first as u8, second? as u8)),
         _ => (Lang::Hlsl, (first as u8, second? as u8)),
     })
+}
+
+/// The mistake of a name that is no profile and no capability.
+fn unknown(name: &str) -> Bad {
+    Bad::Wrong(14, format!("there is no profile or capability '{name}'"))
 }
 
 impl TargetArgs {
@@ -93,8 +98,28 @@ impl TargetArgs {
         })
     }
 
-    pub fn set_profile(&mut self, name: &str) {
+    /// Follows `-profile`, whose value can go on with capabilities. Gives the stage in the name.
+    pub fn set_profile(&mut self, value: &str) -> Result<Option<Stage>, Bad> {
+        let (name, more) = value.split_once('+').unwrap_or((value, ""));
+        let profile = Profile::named(name).ok_or_else(|| unknown(name))?;
+        self.options.profile = Some(profile);
         self.version = version_of(name).or(self.version);
+        self.add_capabilities(more)?;
+        Ok(profile.stage)
+    }
+
+    fn add_capabilities(&mut self, names: &str) -> Result<(), Bad> {
+        for name in names.split('+').filter(|n| !n.is_empty()) {
+            let cap = Cap::find(name).ok_or_else(|| unknown(name))?;
+            self.options.capabilities.push(cap);
+            // A later version replaces the one of the profile, because the target has both.
+            if let (Some((l, new)), Some((of, old))) = (version_of(name), self.version)
+                && l == of
+            {
+                self.version = Some((l, new.max(old)));
+            }
+        }
+        Ok(())
     }
 
     /// Follows an option about one target. Returns `false` for an option that is not one of these.
@@ -150,6 +175,7 @@ impl TargetArgs {
                     }
                 });
             }
+            "-capability" => self.add_capabilities(&value()?)?,
             "-g0" => self.options.lines = Lines::None,
             "-g1" => self.options.lines = Lines::Lines,
             "-g" | "-g2" | "-g3" => self.options.lines = Lines::Full,
@@ -201,7 +227,7 @@ mod tests {
     #[test]
     fn a_profile_only_sets_the_version_of_its_language() {
         let mut all = TargetArgs::default();
-        all.set_profile("spirv_1_3");
+        all.set_profile("spirv_1_3").unwrap();
         let version = |name: &str| {
             let t = all.with_name(name).unwrap().target(true);
             t.layout.platform.version

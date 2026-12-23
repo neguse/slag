@@ -19,7 +19,7 @@ pub mod verify;
 pub mod verify_target;
 
 pub use body::*;
-pub use caps::{Cap, Lack, Need};
+pub use caps::{Cap, Lack, Need, Offer, Rule, listed};
 pub use module::*;
 pub use note::*;
 pub use op::{

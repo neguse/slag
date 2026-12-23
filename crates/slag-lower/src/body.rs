@@ -8,8 +8,8 @@ use slag_ir::{
     Val, flags,
 };
 use slag_sema::{
-    Checked, GenericsId, JumpId, Kind, LocalId, Made, NodeId, NodeKind, Picks, RefId, Res, Step,
-    StepId, Tree, World,
+    Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, Picks, RefId, Res, Step, StepId,
+    Tree, World,
 };
 
 /// A function whose generic parameters are still open.
@@ -537,12 +537,7 @@ impl Lower<'_> {
     }
     fn default_arg(&mut self, func: TermId, index: u32, ty: TermId) -> Res<Val> {
         let callee = callee_of(self.w, func);
-        let made = if self.w.kind(callee) == Kind::Field {
-            Made::Init(callee)
-        } else {
-            Made::Default(callee, index)
-        };
-        let s = self.w.value_function(made)?;
+        let s = self.w.default_function(callee, index)?;
         let args = match self.w.terms.get(func) {
             Term::Ref { args, .. } => args,
             // The default of a requirement is written in the interface, which sees the type and the proof.

@@ -27,11 +27,11 @@ fn names_are_known_with_and_without_the_mark_of_the_library() {
 #[test]
 fn a_name_says_what_each_target_needs() {
     assert_eq!(
-        need("fragmentshaderbarycentric").show().as_str(),
+        format!("{:?}", need("fragmentshaderbarycentric")),
         "{sm_6_1 || GL_EXT_fragment_shader_barycentric || metal || spvFragmentBarycentricKHR}"
     );
     assert_eq!(
-        need("raytracing_position").show().as_str(),
+        format!("{:?}", need("raytracing_position")),
         "{anyhit/closesthit + GL_EXT_ray_tracing + GL_EXT_ray_tracing_position_fetch || anyhit/closesthit + spvRayTracingPositionFetchKHR}"
     );
 }
@@ -51,7 +51,7 @@ fn the_same_set_is_equal_however_it_was_made() {
         all(&["metal", "compute"]),
     );
     assert_eq!(v.or(&f).or(&c), c.or(&v).or(&f));
-    assert_eq!(v.or(&f).show().as_str(), "{vertex/fragment + metal}");
+    assert_eq!(format!("{:?}", v.or(&f)), "{vertex/fragment + metal}");
 }
 
 #[test]
@@ -114,7 +114,10 @@ fn a_declaration_allows_its_code_only_what_it_names() {
     );
     assert_eq!(
         need("hlsl").allows(&all(&["hlsl", "fragment"]), false),
-        Err(Lack::Stage(cap("vertex")))
+        Err(Lack::Stage {
+            stage: cap("vertex"),
+            target: cap("hlsl")
+        })
     );
     assert_eq!(Need::default().allows(&need("wgsl"), true), Ok(()));
 }

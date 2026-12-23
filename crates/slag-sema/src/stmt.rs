@@ -166,7 +166,9 @@ impl World {
     /// Checks the body of a function. `None` when it has none.
     pub fn check_body(&mut self, s: Sym) -> Res<Option<Checked>> {
         if let Some(&made) = self.made.get(&s) {
-            return self.check_made(s, made).map(Some);
+            let checked = self.check_made(s, made)?;
+            self.record_uses(s, &checked);
+            return Ok(Some(checked));
         }
         let Some(range) = self.decl(s).body else {
             return Ok(None);
@@ -187,7 +189,9 @@ impl World {
             let checked = self.check_statements(s, ast, root);
             let found = core::mem::replace(&mut self.comparisons, outer);
             if found.is_empty() {
-                return checked.map(Some);
+                let checked = checked?;
+                self.record_uses(s, &checked);
+                return Ok(Some(checked));
             }
             checked?;
             self.diags.truncate(messages);
@@ -651,7 +655,7 @@ impl Fx<'_> {
                 self.unsupported(span, "'__intrinsic_asm'");
                 Ok(self.nothing())
             }
-            Stmt::RequireCapability(_) => Ok(self.nothing()),
+            Stmt::RequireCapability(names) => self.demand(names, span),
         }
     }
     fn unused_comparison(&mut self, e: ExprId) {

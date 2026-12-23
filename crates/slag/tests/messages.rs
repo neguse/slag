@@ -38,7 +38,7 @@ macro_rules! messages {
     };
 }
 
-messages! { calls constraints interfaces modules names numbers repeats statements values }
+messages! { calls capabilities constraints interfaces modules names numbers repeats statements values }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

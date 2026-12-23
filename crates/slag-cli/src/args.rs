@@ -59,6 +59,8 @@ const IGNORED: &[(&str, usize)] = &[
     ("-fp-mode", 1),
     ("-skip-spirv-validation", 0),
     ("-whole-program", 0),
+    // A target never has more than the command line says.
+    ("-restrictive-capability-check", 0),
 ];
 
 fn language(name: &str) -> Option<Language> {
@@ -78,21 +80,6 @@ fn version(name: &str) -> Option<u32> {
         "2026" | "202b" => 2026,
         "2027" | "202c" => 2027,
         "latest" => 2026,
-        _ => return None,
-    })
-}
-
-/// The stage in the name of a profile, such as `ps_5_0`.
-fn stage_of_profile(name: &str) -> Option<Stage> {
-    Some(match name.split('_').next()? {
-        "vs" => Stage::Vertex,
-        "ps" => Stage::Fragment,
-        "gs" => Stage::Geometry,
-        "hs" => Stage::Hull,
-        "ds" => Stage::Domain,
-        "cs" => Stage::Compute,
-        "ms" => Stage::Mesh,
-        "as" => Stage::Amplification,
         _ => return None,
     })
 }
@@ -145,6 +132,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         }
         match a.as_str() {
             "-target" => out.targets.push(common.with_name(&value()?)?),
+            "-ignore-capabilities" => out.request.ignore_capabilities = true,
             "-no-codegen" => only_layout = true,
             "-entry" => entries.push(EntryRequest {
                 module: 0,
@@ -163,8 +151,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-profile" => {
                 let name = value()?;
                 let target = out.targets.last_mut().unwrap_or(&mut common);
-                target.set_profile(&name);
-                if let Some(s) = stage_of_profile(&name) {
+                if let Some(s) = target.set_profile(&name)? {
                     match entries.last_mut() {
                         Some(e) => e.stage = e.stage.or(Some(s)),
                         None => stage = stage.or(Some(s)),

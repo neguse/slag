@@ -7,7 +7,7 @@
 use slag_base::{
     Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id,
 };
-use slag_ir::{Op, Scalar, Sym, TermId, Terms};
+use slag_ir::{Need, Op, Scalar, Sym, TermId, Terms};
 use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Options, Tokens, WhereKind, Word};
 
 id!(
@@ -15,7 +15,9 @@ id!(
     UnitId,
     ModuleId,
     GenericsId,
-    SigId
+    SigId,
+    /// What a declaration needs from the target. Number 0 stands for nothing.
+    NeedId
 );
 
 /// What went wrong is in the diagnostics, or the calculation has to wait.
@@ -383,6 +385,15 @@ pub struct World {
     /// Extensions whose target has not been looked at.
     pub(crate) new_extensions: List<Sym>,
     pub attrs: AttrNames,
+    /// `None` for a function whose answer has to be found again.
+    pub(crate) needs: Map<Sym, Option<NeedId>>,
+    pub(crate) need_table: Set<Need>,
+    /// What the bodies of functions use, for those outside of the library.
+    pub(crate) uses: Map<Sym, Shared<List<crate::uses::Use>>>,
+    /// Members with the requirements that they fulfil, whose needs have not been compared.
+    pub(crate) fulfilled: List<(Sym, Sym)>,
+    /// Nothing is said about capabilities, as the host wants it.
+    pub ignores_needs: bool,
 }
 
 macro_rules! attr_names {
@@ -435,6 +446,8 @@ attr_names! {
     early_depth "earlydepthstencil",
     differential "Differential",
     enum_tag "__Tag",
+    require "require",
+    indexing_64 "Shader64BitIndexing",
 }
 
 impl Default for World {
@@ -508,6 +521,11 @@ impl World {
             made: Map::new(),
             firsts: Map::new(),
             value_functions: Map::new(),
+            needs: Map::new(),
+            need_table: [Need::default()].into_iter().collect(),
+            uses: Map::new(),
+            fulfilled: List::new(),
+            ignores_needs: false,
             extensions: Map::new(),
             new_extensions: List::new(),
             attrs,

@@ -4,9 +4,18 @@
 
 use crate::func::{Copying, Replace};
 use crate::{Expansion, Instance};
-use slag_base::{Diag, List, Map, text};
+use slag_base::{Diag, List, Map, Span, text};
 use slag_ir::*;
 use slag_sema::World;
+
+/// A `__requireCapability` that something reaches.
+#[derive(Clone, Debug)]
+pub(crate) struct Demand {
+    /// The function that has it, or the position of the entry point.
+    by: Result<FuncId, usize>,
+    need: Need,
+    at: Span,
+}
 
 impl Expansion {
     /// The number of the case to take, for [`Calc::Target`] and [`Calc::Stage`]. `caps` has the numbers of all cases.
@@ -18,6 +27,15 @@ impl Expansion {
             .filter_map(|&t| w.terms.as_int(t))
             .map(|n| u16::try_from(n).ok().map(Cap))
             .collect();
+        if op == Calc::Demand {
+            let needs = caps.iter().flatten().map(|c| c.need());
+            self.demands.push(Demand {
+                by: self.current.ok_or(self.entries_done),
+                need: needs.fold(Need::default(), |all, n| all.and(&n)),
+                at: self.at,
+            });
+            return Cap::DEFAULT;
+        }
         let has = if op == Calc::Stage {
             if let Some(f) = self.current {
                 self.stage_dependent.insert(f);
@@ -25,7 +43,7 @@ impl Expansion {
             self.stage.map(Need::of_stage).unwrap_or_default()
         } else {
             self.uses_target = true;
-            self.program.target.clone()
+            self.program.target.has.clone()
         };
         match has.best_case(&caps) {
             Some(i) => caps[i].map_or(Cap::DEFAULT, |c| c.0 as i64),
@@ -56,15 +74,48 @@ impl Expansion {
             );
             let names = |m: &List<Cap>| {
                 let names: List<&str> = m.iter().map(|c| c.public_name()).collect();
-                text!("'{}'", names.join(" + "))
+                text!("'-capability {}'", names.join("+"))
             };
             let names: List<_> = more.iter().map(names).collect();
             Diag::error(41011, self.at, text).help(text!(
-                "compile with '-capability' and {}, or add a 'default:'",
+                "compile with {}, or add a 'default:'",
                 names.join(" or ")
             ))
         };
         w.diags.push(d);
+    }
+    /// Compares what the entry points demand on their way with what the target has.
+    pub(crate) fn check_demands(&mut self, w: &mut World) {
+        for (i, e) in self.module.entries.iter() {
+            let mut reached: List<FuncId> = List::from([e.func]);
+            let mut next = 0;
+            while let Some(&f) = reached.get(next).filter(|_| !self.demands.is_empty()) {
+                next += 1;
+                for (_, i) in self.module.funcs[f].body.insts.iter() {
+                    if i.op == Op::Call && !reached.contains(&FuncId(i.data)) {
+                        reached.push(FuncId(i.data));
+                    }
+                }
+            }
+            for d in &self.demands {
+                self.uses_target = true;
+                let is_reached = match d.by {
+                    Ok(f) => reached.contains(&f),
+                    Err(entry) => entry == i.0 as usize,
+                };
+                let Err(missing) = self.program.target.check(e.stage, &d.need) else {
+                    continue;
+                };
+                if is_reached {
+                    let place = self.module.funcs[e.func].span;
+                    let name = w.name(e.name);
+                    let found =
+                        slag_sema::shortage(name, e.stage, place, &self.program.target, &missing);
+                    let found = found.note(d.at, "it is demanded here");
+                    w.diags.push(found);
+                }
+            }
+        }
     }
     /// Gets ready for an entry point of another stage. What depends on the stage has to be copied again for it.
     pub(crate) fn leave_stage(&mut self, w: &mut World) {

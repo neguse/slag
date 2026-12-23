@@ -73,6 +73,7 @@ pub(crate) struct Reading {
     pub version: u32,
     /// The host has given everything that there is.
     pub complete: bool,
+    pub ignore_capabilities: bool,
 }
 
 /// Looks for files among those that the host has given.

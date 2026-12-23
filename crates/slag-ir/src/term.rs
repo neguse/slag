@@ -136,6 +136,8 @@ pub enum Calc {
     Target,
     /// The same for the stage of the entry point.
     Stage,
+    /// Always [`crate::Cap::DEFAULT`]. The arguments are capabilities that the target has to have where this is reached.
+    Demand,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -840,7 +842,8 @@ fn calculate(op: Calc, of: TermId, n: &[i64]) -> Option<i64> {
         | Calc::Holds
         | Calc::Same
         | Calc::Target
-        | Calc::Stage => return None,
+        | Calc::Stage
+        | Calc::Demand => return None,
     })
 }
 

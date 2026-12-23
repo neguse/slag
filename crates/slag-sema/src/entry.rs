@@ -5,7 +5,7 @@ use crate::stmt::Around;
 use crate::tree::NodeKind;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, Text, text};
-use slag_ir::{Pass, Stage, Sym, Term, TermId};
+use slag_ir::{Cap, Pass, Stage, Sym, Term, TermId};
 use slag_syntax::{Expr, Operand, Options, Tokens};
 
 /// A function with its generic arguments, and the stage for which it runs.
@@ -101,12 +101,18 @@ impl World {
         Ok(chosen.map(|(sym, args)| self.terms.add(Term::Ref { sym, args })))
     }
     /// The stage that the attributes of a function name.
-    fn stage_of(&self, s: Sym) -> Option<Stage> {
+    pub(crate) fn stage_of(&self, s: Sym) -> Option<Stage> {
         let ast = self.ast_of(s);
         let d = self.syms[s].decl;
         if let Some(m) = ast.attr(d, self.attrs.shader) {
             return match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
-                Some(Expr::Str(n)) => Stage::from_name(self.name(n)),
+                Some(Expr::Str(n)) => {
+                    let need = Cap::find(self.name(n))?.need();
+                    match *need.common_stages() {
+                        [one] => Stage::from_name(one.public_name()),
+                        _ => None,
+                    }
+                }
                 _ => None,
             };
         }
@@ -149,7 +155,7 @@ impl World {
         let marked = self.stage_of(sym);
         let stage = match (stage, marked) {
             (Some(asked), Some(marked)) => {
-                if asked != marked {
+                if asked != marked && !self.ignores_needs {
                     self.diags.push(Diag::warning(
                         38006,
                         span,

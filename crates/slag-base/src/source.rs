@@ -342,6 +342,15 @@ impl Sources {
         let (a, b) = (span.start.0 - s.base, span.end.0.wrapping_sub(s.base));
         s.text.get(a as usize..b as usize).unwrap_or("")
     }
+    /// The word that starts at a place, or one character.
+    pub fn word_at(&self, at: Loc) -> Span {
+        let is_word = |n: usize| {
+            let text = self.text(Span::at(at, n));
+            text.len() == n && text.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        };
+        let len = (1..).take_while(|&n| is_word(n)).last();
+        Span::at(at, len.unwrap_or(1))
+    }
     /// The first word of a span, or its first character when no word starts there.
     pub fn first_word(&self, span: Span) -> Span {
         let text = self.text(span);

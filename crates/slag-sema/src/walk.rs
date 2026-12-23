@@ -17,6 +17,14 @@ impl World {
         for s in all {
             self.check_declaration(s)?;
         }
+        let units = self.units.iter().filter(|(_, u)| u.module == m);
+        let units: slag_base::List<UnitId> = units.map(|(id, _)| id).collect();
+        for u in units {
+            let ast = self.units[u].ast.clone();
+            for d in crate::need::module_names(&ast) {
+                self.check_modifiers(u, &ast, d);
+            }
+        }
         Ok(())
     }
     fn check_declaration(&mut self, s: Sym) -> Res<()> {

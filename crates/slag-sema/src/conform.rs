@@ -732,6 +732,13 @@ impl World {
         self.terms.add(Term::Ref { sym: s, args })
     }
 
+    /// The function for the value that a parameter or a field gets when nobody names one.
+    pub fn default_function(&mut self, owner: Sym, index: u32) -> Res<Sym> {
+        self.value_function(match self.kind(owner) {
+            Kind::Field => Made::Init(owner),
+            _ => Made::Default(owner, index),
+        })
+    }
     /// The function without parameters that gives the default of a parameter or the initial value of a variable.
     pub fn value_function(&mut self, made: Made) -> Res<Sym> {
         let (owner, index, result) = match made {

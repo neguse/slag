@@ -1,0 +1,277 @@
+error[E36100]: 'onlySpirv' is only for 'spirv', which the rest of 'both' excludes
+ --> capabilities.slang:8:33
+  |
+8 | int both() { return between() + onlySpirv(); }
+  |                                 ^^^^^^^^^ the rest is only for 'hlsl'
+  |
+note: 'onlySpirv' is declared here with '[require(spirv)]'
+ --> capabilities.slang:5:5
+  |
+5 | int onlySpirv() { return 2; }
+  |     ---------
+  |
+help: move code for different targets into the cases of a '__target_switch'
+
+error[E36108]: 'forTwo' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities.slang:12:12
+   |
+12 | public int forTwo() { return between(); }
+   |            ^^^^^^
+   |
+note: 'between' is used here
+  --> capabilities.slang:12:30
+   |
+12 | public int forTwo() { return between(); }
+   |                              -------
+   |
+note: 'onlyHlsl' is used here
+ --> capabilities.slang:6:24
+  |
+6 | int between() { return onlyHlsl(); }
+  |                        --------
+  |
+note: 'onlyHlsl' is declared here with '[require(hlsl)]'
+ --> capabilities.slang:3:5
+  |
+3 | int onlyHlsl() { return 1; }
+  |     --------
+  |
+help: take 'spirv' out of the '[require]' of 'forTwo', or use a '__target_switch' with a case for 'spirv'
+
+error[E36104]: 'early' needs 'sm_6_6', which its '[require]' does not name
+  --> capabilities.slang:17:12
+   |
+17 | public int early() { return late(); }
+   |            ^^^^^
+   |
+note: 'late' is used here
+  --> capabilities.slang:17:29
+   |
+17 | public int early() { return late(); }
+   |                             ----
+   |
+note: 'late' is declared here with '[require(sm_6_6)]'
+  --> capabilities.slang:15:5
+   |
+15 | int late() { return 3; }
+   |     ----
+   |
+help: add 'sm_6_6' to the '[require]' of 'early'
+
+error[E36101]: the code of this case is only for 'hlsl', which the case excludes
+  --> capabilities.slang:24:9
+   |
+23 |     case spirv:
+   |          ----- this is for 'spirv'
+24 |         return onlyHlsl();
+   |         ^^^^^^
+   |
+help: move the code into a case for a target that has what it needs
+
+error[E36117]: 'compute' is declared for the stage 'compute' on 'hlsl', but uses something that is not available there
+  --> capabilities.slang:32:13
+   |
+32 | public void compute() { stop(); }
+   |             ^^^^^^^
+   |
+note: 'stop' is used here
+  --> capabilities.slang:32:25
+   |
+32 | public void compute() { stop(); }
+   |                         ----
+   |
+note: 'discard' is only for the stage 'fragment'
+  --> capabilities.slang:30:15
+   |
+30 | void stop() { discard; }
+   |               -------
+   |
+help: name in the '[require]' of 'compute' only stages that have it, or use a '__stage_switch' with a case for 'compute'
+
+error[E36110]: 'area' needs 'sm_6_6', which 'IShape' does not allow
+  --> capabilities.slang:42:9
+   |
+42 |     int area() { return 1; }
+   |         ^^^^
+   |
+note: 'area' is declared here with '[require(hlsl)]'
+  --> capabilities.slang:37:9
+   |
+37 |     int area();
+   |         ----
+   |
+help: add 'sm_6_6' to the '[require]' of the requirement, or do without it
+
+error[E36119]: 'area' is not available for 'hlsl', which 'IShape' asks for
+  --> capabilities.slang:47:9
+   |
+47 |     int area() { return 1; }
+   |         ^^^^
+   |
+note: 'area' is declared here with '[require(hlsl)]'
+  --> capabilities.slang:37:9
+   |
+37 |     int area();
+   |         ----
+   |
+help: add 'hlsl' to the '[require]' of 'area', or take it out of that of the requirement
+
+error[E36100]: this extension is only for 'spirv', which 'OfHlsl' excludes
+  --> capabilities.slang:53:11
+   |
+53 | extension OfHlsl
+   |           ^^^^^^ 'OfHlsl' is only for 'hlsl'
+   |
+note: 'OfHlsl' is declared here with '[require(hlsl)]'
+  --> capabilities.slang:51:8
+   |
+51 | struct OfHlsl { int x; }
+   |        ------
+   |
+help: add the targets of 'OfHlsl' to the '[require]', or take it out
+
+error[E36105]: there is no capability 'nothing'
+  --> capabilities.slang:58:17
+   |
+58 | [require(spirv, nothing)]
+   |                 ^^^^^^^
+   |
+
+error[E36106]: '[require]' takes names of capabilities
+  --> capabilities.slang:60:10
+   |
+60 | [require("hlsl")]
+   |          ^^^^^^
+   |
+help: write a name such as 'spirv' or 'sm_6_0' without quotes
+
+warning[E36113]: '_sm_6_0' is a name for the core library, and it can change
+  --> capabilities.slang:62:2
+   |
+62 | [require(_sm_6_0)]
+   |  ^^^^^^^
+   |
+help: write 'sm_6_0'
+
+error[E31001]: '[require]' needs the name of a capability
+  --> capabilities.slang:64:2
+   |
+64 | [require()]
+   |  ^^^^^^^
+   |
+help: write one, as in '[require(spirv)]'
+
+error[E36111]: no target has all the capabilities of this '[require]' together
+  --> capabilities.slang:66:2
+   |
+66 | [require(hlsl, spirv)]
+   |  ^^^^^^^
+   |
+help: write a '[require(...)]' of its own for each target: '[require(hlsl)] [require(spirv)]'
+
+error[E36116]: 'raytracing' is no single stage
+  --> capabilities.slang:68:2
+   |
+68 | [shader("raytracing")]
+   |  ^^^^^^
+   |
+help: name one stage, such as 'vertex', 'fragment' or 'compute'
+
+error[E36114]: 'NeedsMore' needs 'sm_6_6', and 'IOnlyHlsl' does not
+  --> capabilities.slang:74:8
+   |
+74 | struct NeedsMore : IOnlyHlsl {}
+   |        ^^^^^^^^^
+   |
+note: 'IOnlyHlsl' is declared here with '[require(hlsl)]'
+  --> capabilities.slang:72:11
+   |
+72 | interface IOnlyHlsl {}
+   |           ---------
+   |
+help: add 'sm_6_6' to the '[require]' of 'IOnlyHlsl', or take it out of that of 'NeedsMore'
+
+error[E36118]: 'Elsewhere' is not available for 'hlsl'
+  --> capabilities.slang:76:8
+   |
+76 | struct Elsewhere : IOnlyHlsl {}
+   |        ^^^^^^^^^ 'IOnlyHlsl' is available there, so 'Elsewhere' has to be, too
+   |
+note: 'IOnlyHlsl' is declared here with '[require(hlsl)]'
+  --> capabilities.slang:72:11
+   |
+72 | interface IOnlyHlsl {}
+   |           ---------
+   |
+help: add 'hlsl' to the '[require]' of 'Elsewhere', or take it out of that of 'IOnlyHlsl'
+
+error[E36108]: 'InMorePlaces' is available for the target 'spirv', and 'IOnlyHlsl' is not
+  --> capabilities.slang:79:8
+   |
+79 | struct InMorePlaces : IOnlyHlsl {}
+   |        ^^^^^^^^^^^^
+   |
+note: 'IOnlyHlsl' is declared here with '[require(hlsl)]'
+  --> capabilities.slang:72:11
+   |
+72 | interface IOnlyHlsl {}
+   |           ---------
+   |
+help: take 'spirv' out of the '[require]' of 'InMorePlaces', or add it to that of 'IOnlyHlsl'
+
+error[E36102]: 'onlySpirv' is only for 'spirv', which the rest of this case excludes
+  --> capabilities.slang:90:33
+   |
+90 |         return b ? onlyHlsl() : onlySpirv();
+   |                                 ^^^^^^^^^ the rest is only for 'hlsl'
+   |
+note: 'onlySpirv' is declared here with '[require(spirv)]'
+ --> capabilities.slang:5:5
+  |
+5 | int onlySpirv() { return 2; }
+  |     ---------
+  |
+help: move code for different targets into the cases of a '__target_switch'
+
+error[E36120]: the case 'spirv_1_3' needs 'spvRayQueryKHR' but not 'spvGroupNonUniform', which an earlier case for the same target needs
+  --> capabilities.slang:93:10
+   |
+93 |     case spirv_1_3:
+   |          ^^^^^^^^^
+   |
+help: write the cases for one target so that each needs everything that the one before needs
+
+error[E36101]: the '[require]' of 'narrow' excludes the case 'spirv'
+   --> capabilities.slang:103:10
+    |
+103 |     case spirv: return 2;
+    |          ^^^^^ 'narrow' is only for 'hlsl'
+    |
+note: 'narrow' is declared here with '[require(hlsl)]'
+  --> capabilities.slang:98:5
+   |
+98 | int narrow()
+   |     ------
+   |
+help: remove the case, or add '[require(spirv)]' to 'narrow'
+
+error[E36117]: 'sampleAnywhere' is declared for the stage 'vertex' on 'hlsl', but uses something that is not available there
+   --> capabilities.slang:108:13
+    |
+108 | public void sampleAnywhere() { stop(); }
+    |             ^^^^^^^^^^^^^^
+    |
+note: 'stop' is used here
+   --> capabilities.slang:108:32
+    |
+108 | public void sampleAnywhere() { stop(); }
+    |                                ----
+    |
+note: 'discard' is only for the stage 'fragment'
+  --> capabilities.slang:30:15
+   |
+30 | void stop() { discard; }
+   |               -------
+   |
+help: name in the '[require]' of 'sampleAnywhere' only stages that have it, or use a '__stage_switch' with a case for 'vertex'
+

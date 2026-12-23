@@ -1,5 +1,6 @@
 //! From an expanded program to the code for one target.
 
+use crate::Profile;
 use crate::{Runnable, Status};
 use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{spirv, text};
@@ -42,7 +43,7 @@ pub struct CodeTarget {
     /// What the target has besides its language, as one name for a version and as single features.
     ///
     /// With any of these, a program that needs more is refused.
-    pub profile: Option<Cap>,
+    pub profile: Option<Profile>,
     pub capabilities: List<Cap>,
 }
 

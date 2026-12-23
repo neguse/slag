@@ -7,7 +7,8 @@
 use crate::caps_table::{ATOMS, NAMES, ROWS, SETS, STAGES, TARGETS, WORDS};
 use crate::module::Stage;
 use crate::target::Lang;
-use slag_base::{List, Text, text};
+use core::fmt;
+use slag_base::{List, Text, list, text};
 
 /// A name for a capability, which is its position in the order of the names.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -86,7 +87,7 @@ impl Iterator for Bits {
 }
 
 /// A set of features, without targets and stages.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub struct Atoms([u64; WORDS]);
 
 impl Atoms {
@@ -121,7 +122,7 @@ impl Atoms {
 }
 
 /// What some stages of one target need.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Cell {
     target: u8,
     /// One bit for each stage.
@@ -134,7 +135,7 @@ struct Cell {
 /// The default says nothing: the code runs everywhere.
 /// Otherwise it runs only for the targets and stages that are listed.
 /// Equal needs have equal fields, because cells are sorted and those that only differ in the stages are one.
-#[derive(Clone, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Default)]
 pub struct Need {
     cells: List<Cell>,
     /// Parts of the code exclude each other, so it runs nowhere.
@@ -146,7 +147,8 @@ pub struct Need {
 pub enum Lack {
     /// The code does not run for a target that the declaration promises.
     Target(Cap),
-    Stage(Cap),
+    /// The code does not run in a stage that the declaration promises for a target.
+    Stage { stage: Cap, target: Cap },
     /// The code runs for a target or stage that the declaration does not name.
     Beyond(Cap),
     /// The code needs features that the declaration does not name.
@@ -236,6 +238,15 @@ impl Need {
     /// One need for each target.
     pub fn by_target(&self) -> impl Iterator<Item = Need> {
         Bits(self.targets()).map(|t| self.filtered(|c| c.target == t))
+    }
+    pub fn target_names(&self) -> List<Cap> {
+        let all = Bits(self.targets());
+        all.map(|t| Cap(TARGETS[t as usize])).collect()
+    }
+    /// Whether some part needs this feature.
+    pub fn mentions(&self, feature: Cap) -> bool {
+        let atom = ATOMS.iter().position(|&a| a == feature.0);
+        atom.is_some_and(|a| self.cells.iter().any(|c| c.atoms.has(a)))
     }
     /// The target, if there is only one.
     pub fn only_target(&self) -> Option<Cap> {
@@ -400,7 +411,10 @@ impl Need {
                 return Err(Lack::Beyond(first(&STAGES, other & !own)));
             }
             if own & !other != 0 {
-                return Err(Lack::Stage(first(&STAGES, own & !other)));
+                return Err(Lack::Stage {
+                    stage: first(&STAGES, own & !other),
+                    target: Cap(TARGETS[t as usize]),
+                });
             }
             let missing = self.part(t, u16::MAX).missing(code);
             if !missing.is_empty() {
@@ -444,31 +458,133 @@ impl Need {
         }
         best.map(|(_, i)| i)
     }
-    /// The text of messages: `{vertex/fragment + sm_6_0 || spirv_1_4}`. Without stages it holds for all of them.
-    pub fn show(&self) -> Text {
-        let mut out = Text::from("{");
+    /// The targets and stages, as messages name them: `'hlsl' or 'spirv' in the stage 'fragment'`. What is needed there is left out.
+    pub fn places(&self) -> Text {
+        let mut groups: List<(u16, List<Cap>)> = List::new();
+        for t in Bits(self.targets()) {
+            let (stages, name) = (self.stages(t), Cap(TARGETS[t as usize]));
+            match groups.iter_mut().find(|g| g.0 == stages) {
+                Some(g) => g.1.push(name),
+                None => groups.push((stages, list![name])),
+            }
+        }
+        let everywhere = Need::named("any_target").targets().count_ones() as usize;
+        let mut out = Text::new();
+        for (i, (stages, targets)) in groups.iter().enumerate() {
+            let some = targets.len() < everywhere;
+            out.push_str(if i > 0 { "; " } else { "" });
+            if some {
+                out.push_str(&listed(targets, " or "));
+            }
+            if *stages != u16::MAX {
+                let names: List<Cap> = Bits(*stages).map(|s| Cap(STAGES[s as usize])).collect();
+                out.push_str(if some { " in " } else { "" });
+                out.push_str(if names.len() > 1 {
+                    "the stages "
+                } else {
+                    "the stage "
+                });
+                out.push_str(&listed(&names, " or "));
+            }
+        }
+        match out.is_empty() {
+            true => Text::from("every target"),
+            false => out,
+        }
+    }
+}
+
+/// A list for a sentence, such as `'a', 'b' and 'c'` with `last` as ` and `.
+pub fn listed(caps: &[Cap], last: &str) -> Text {
+    let mut out = Text::new();
+    for (i, c) in caps.iter().enumerate() {
+        let before = match i {
+            0 => "",
+            _ if i + 1 == caps.len() => last,
+            _ => ", ",
+        };
+        out.push_str(before);
+        out.push_str(&text!("'{}'", c.public_name()));
+    }
+    out
+}
+
+/// Everything: `{vertex/fragment + sm_6_0 || spirv_1_4}`. Without stages it holds for all of them.
+impl fmt::Debug for Need {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("{")?;
         for (i, c) in self.cells.iter().enumerate() {
-            let mut parts: List<&str> = List::new();
+            f.write_str(if i > 0 { " || " } else { "" })?;
+            for (k, s) in Bits(c.stages).enumerate().filter(|_| c.stages != u16::MAX) {
+                f.write_str(if k > 0 { "/" } else { "" })?;
+                f.write_str(Cap(STAGES[s as usize]).public_name())?;
+            }
+            f.write_str(if c.stages != u16::MAX { " + " } else { "" })?;
             // Every target that is a text brings the first of these atoms, so it says nothing.
             let mut atoms = c.atoms.essence();
             atoms.retain(|a| a.name() != "textualTarget");
             // A feature of one target says already which one it is.
             let bound = |a: &Cap| a.rows().iter().all(|r| r.0 == 1 << c.target);
             if !atoms.iter().any(bound) {
-                parts.push(Cap(TARGETS[c.target as usize]).public_name());
+                atoms.insert(0, Cap(TARGETS[c.target as usize]));
             }
-            parts.extend(atoms.iter().map(|a| a.public_name()));
-            out.push_str(if i > 0 { " || " } else { "" });
-            if c.stages != u16::MAX {
-                for (k, s) in Bits(c.stages).enumerate() {
-                    out.push_str(if k > 0 { "/" } else { "" });
-                    out.push_str(Cap(STAGES[s as usize]).public_name());
-                }
-                out.push_str(" + ");
-            }
-            out.push_str(&parts.join(" + "));
+            let parts: List<&str> = atoms.iter().map(|a| a.public_name()).collect();
+            f.write_str(&parts.join(" + "))?;
         }
-        out.push('}');
-        out
+        f.write_str(if self.impossible { "impossible}" } else { "}" })
+    }
+}
+
+/// What a target has, and what that means for code that needs more.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Offer {
+    pub has: Need,
+    pub rule: Rule,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rule {
+    /// Everything runs. What the target has only decides between the cases of a `__target_switch`.
+    Any,
+    /// The code needs to be for the target and the stage. What it needs there, the output asks for.
+    Open,
+    /// Somebody said what the target has, so code that needs more does not run.
+    Limit,
+}
+
+impl Offer {
+    /// What there is for an entry point.
+    fn in_stage(&self, stage: Stage) -> Need {
+        let place = self.has.and(&Need::of_stage(stage));
+        match stage {
+            Stage::RayGeneration
+            | Stage::Intersection
+            | Stage::AnyHit
+            | Stage::ClosestHit
+            | Stage::Miss
+            | Stage::Callable => place.and(&Need::named("raytracing")),
+            _ => place,
+        }
+    }
+    /// Whether code runs in a stage, and otherwise what is missing. An empty list says that it is not for this target and stage at all.
+    pub fn check(&self, stage: Stage, need: &Need) -> Result<(), List<Cap>> {
+        if self.rule == Rule::Any {
+            return Ok(());
+        }
+        let place = self.in_stage(stage);
+        if place.is_impossible() || need.is_impossible() || place.excludes(need) {
+            return Err(List::new());
+        }
+        if self.rule == Rule::Open || need.is_empty() || place.covers_some(need) {
+            return Ok(());
+        }
+        Err(place.missing(need))
+    }
+    /// Whether something in the code is what keeps it from running.
+    pub fn is_lacking(&self, stage: Stage, need: &Need, missing: &[Cap]) -> bool {
+        match missing {
+            [] => self.in_stage(stage).excludes(need),
+            _ => missing.iter().any(|&c| need.mentions(c)),
+        }
     }
 }

@@ -361,6 +361,7 @@ impl Show<'_> {
             Calc::Same => " is ",
             Calc::Target => "target",
             Calc::Stage => "stage",
+            Calc::Demand => "demand",
         };
         match (op, self.w.terms.list(args)) {
             (Calc::Neg | Calc::BitNot | Calc::Not | Calc::Cast, &[a]) => {
@@ -374,7 +375,8 @@ impl Show<'_> {
                 | Calc::Select
                 | Calc::Holds
                 | Calc::Target
-                | Calc::Stage,
+                | Calc::Stage
+                | Calc::Demand,
                 _,
             ) => {
                 out.push_str(sign);

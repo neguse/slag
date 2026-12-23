@@ -259,6 +259,7 @@ impl World {
         };
         let is_value = matches!(self.kind(r), Kind::Assoc | Kind::Global);
         if let Some(m) = by {
+            self.fulfilled.push((m, r));
             if self.syms[m].parent == s {
                 seen.used.insert(m);
                 if self.has_default(r)

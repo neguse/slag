@@ -8,7 +8,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Range, Span, Text, text};
 use slag_ir::{Calc, Cap, Scalar, TermId};
-use slag_syntax::{CaseId, Expr};
+use slag_syntax::{ArgId, CaseId, Expr};
 
 impl Fx<'_> {
     pub(crate) fn choice(
@@ -58,6 +58,27 @@ impl Fx<'_> {
             labels,
         });
         let cases = self.t.cases.extend(out);
+        Ok(self.step(Step::Switch { id, value, cases }))
+    }
+    /// `__requireCapability(...)`, which asks for something only where it is reached.
+    ///
+    /// It becomes a `switch` without cases, whose constant fails to have a value when the target lacks one of the names.
+    pub(crate) fn demand(&mut self, names: Range<ArgId>, span: Span) -> Res<StepId> {
+        let int = TermId::scalar(Scalar::I32);
+        let mut caps: List<TermId> = List::new();
+        for e in List::from(self.ast.args(names)) {
+            let at = self.ast.expr_spans[e];
+            if let Expr::Name(name) = self.ast.exprs[e]
+                && let Some(cap) = self.w.capability(name, at)
+            {
+                caps.push(self.w.terms.value(int, cap.0 as u64));
+            }
+        }
+        let value = self.w.terms.calc(Calc::Demand, int, &caps);
+        let value = self.constant_node(value, int, span);
+        let id = self.push_jump(Name::NONE, false, true);
+        self.jumps.pop();
+        let cases = Range::EMPTY;
         Ok(self.step(Step::Switch { id, value, cases }))
     }
     /// What the cases name, without the names that cannot stand there.
@@ -150,7 +171,7 @@ impl Fx<'_> {
                             span,
                             text!("'{written}' cannot be a case of '__target_switch', because it does not belong to one target"),
                         )
-                        .label(span, text!("it stands for {}", need.show()))
+                        .here(text!("it stands for {}", need.places()))
                         .help("write a case for each target"),
                     );
                     return None;

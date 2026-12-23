@@ -22,6 +22,7 @@ use slag_sema::{EntryPoint, ModuleId, World};
 
 pub use inputs::{Bound, Inputs, Misfit};
 pub use message::{Fix, Label, Message, Place};
+pub use offer::Profile;
 pub use output::{Code, CodeTarget, Lines, Output, Reflected, Target};
 pub use slag_base as base;
 pub use slag_emit as emit;
@@ -116,6 +117,8 @@ pub struct Request {
     /// The host has given everything that there is, so nothing is missing: it does not exist.
     pub complete: bool,
     pub warnings: WarningRules,
+    /// Says nothing about capabilities, and lets everything run everywhere as far as the output can express it.
+    pub ignore_capabilities: bool,
     pub limits: Limits,
 }
 
@@ -165,6 +168,7 @@ impl Default for Request {
             major: Major::Row,
             complete: false,
             warnings: WarningRules::default(),
+            ignore_capabilities: false,
             limits: Limits::default(),
         }
     }
@@ -248,7 +252,7 @@ struct Front {
 /// A program with everything that its entry points reach.
 struct Expanded {
     /// What the targets have for which it was made. `None` when it is the same for all.
-    target: Option<slag_ir::Need>,
+    target: Option<slag_ir::Offer>,
     /// `None` when it has mistakes.
     module: Option<Module<Mono>>,
     messages: Diags,
@@ -268,6 +272,15 @@ struct Job {
     sources: Shared<Sources>,
     /// What is wrong with the entry points and the targets. Mistakes in modules stay with the modules, for the next request.
     messages: Diags,
+}
+
+impl Job {
+    /// Adds what was found for the target whose output comes next.
+    fn add_for_next(&mut self, found: Diags) {
+        let (this, all) = (self.outputs.len() as u32, self.request.targets.iter());
+        let count = all.filter(|t| **t != Target::None).count();
+        self.messages.add_for_target(found, this, count);
+    }
 }
 
 /// Sources, and what was found out about them.
@@ -314,6 +327,7 @@ impl Session {
             defines: request.defines.clone(),
             version: request.version,
             complete: request.complete,
+            ignore_capabilities: request.ignore_capabilities,
         };
         let usable = self.front.as_ref().is_some_and(|f| {
             f.reading == reading
@@ -323,10 +337,12 @@ impl Session {
         if !usable {
             // It is about sources that have changed.
             self.job = None;
+            let mut world = self.library.clone();
+            world.ignores_needs = request.ignore_capabilities;
             self.front = Some(Front {
                 reading,
                 modules: request.modules.clone(),
-                world: self.library.clone(),
+                world,
                 loaded: Modules::default(),
                 main: List::new(),
                 bodies: Bodies::default(),
@@ -419,6 +435,7 @@ impl Front {
         while let Some(t) = job.request.targets.get(job.outputs.len()).cloned() {
             let output = match t {
                 Target::None => Output::empty(Status::Ok),
+                _ if !self.allows(job, &t)? => Output::empty(Status::Failed),
                 _ => {
                     let program = self.expand(job, &t)?;
                     self.output(job, &t, program)
@@ -468,6 +485,7 @@ impl Front {
             for s in w.run(|w| load::functions(w, m))? {
                 w.run(|w| self.bodies.get(w, s).map(|_| ()))?;
             }
+            self.world.run(|w| w.check_needs(m))?;
             let mut found = self.new_messages();
             self.messages.append(&mut found);
             if self.shown(job).has_errors() {
@@ -513,9 +531,25 @@ impl Front {
         }
         Ok(out)
     }
+    /// Whether the entry points need only what a target has.
+    fn allows(&mut self, job: &mut Job, target: &Target) -> Result<bool, Stop> {
+        let offer = target.offer(job.request.ignore_capabilities);
+        let profile = match target {
+            Target::Code(t) => t.profile.and_then(|p| p.stage),
+            _ => None,
+        };
+        for &e in job.entries.iter().flat_map(|l| l.iter()) {
+            self.world
+                .run(|w| w.check_entry_needs(e, &offer, profile))?;
+        }
+        let found = self.new_messages();
+        let fits = !found.has_errors();
+        job.add_for_next(found);
+        Ok(fits)
+    }
     /// Makes the program that the entry points reach, if there is none yet for such a target. Gives its position.
     fn expand(&mut self, job: &mut Job, target: &Target) -> Result<usize, Stop> {
-        let target = target.offers();
+        let target = target.offer(job.request.ignore_capabilities);
         let fits = |p: &Expanded| p.target.as_ref().is_none_or(|t| *t == target);
         if let Some(i) = job.programs.iter().position(fits) {
             return Ok(i);
@@ -560,12 +594,8 @@ impl Front {
         Ok(job.programs.len() - 1)
     }
     fn output(&mut self, job: &mut Job, target: &Target, program: usize) -> Output {
-        let (this, all) = (job.outputs.len() as u32, job.request.targets.iter());
-        let count = all.filter(|t| **t != Target::None).count();
-        let program = &job.programs[program];
-        job.messages
-            .add_for_target(program.messages.clone(), this, count);
-        let Some(module) = &program.module else {
+        job.add_for_next(job.programs[program].messages.clone());
+        let Some(module) = &job.programs[program].module else {
             return Output::empty(Status::Failed);
         };
         let target = match target {
@@ -611,7 +641,7 @@ impl Front {
                 names: Shared::new(names),
             });
         }
-        job.messages.add_for_target(found, this, count);
+        job.add_for_next(found);
         out
     }
 }

@@ -1,0 +1,1112 @@
+//! What declarations need from the target, and whether that agrees with what they say.
+//!
+//! `[require(...)]` says what a declaration needs. Without it, a function needs what its body uses.
+//! Library functions are not looked into, because they say it.
+
+use crate::access::Access;
+use crate::uses::{Cases, Use, What, uses_of, uses_of_type};
+use crate::world::*;
+use slag_base::{Diag, List, Loc, Map, Set, Shared, Span, Text, text};
+use slag_ir::{Cap, Lack, Need, Offer, Rule, Stage, Sym, Term, listed};
+use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier};
+
+/// Code whose needs are being added up.
+#[derive(Clone, Copy)]
+enum Place {
+    /// All of a function, or the type of a variable.
+    Decl(Sym),
+    /// One case of a switch.
+    Case(Sym),
+}
+
+impl Place {
+    fn function(self) -> Sym {
+        match self {
+            Place::Decl(s) | Place::Case(s) => s,
+        }
+    }
+}
+
+// Facts.
+
+impl World {
+    pub fn need(&self, id: NeedId) -> &Need {
+        self.need_table.at(id.0 as usize)
+    }
+    fn add_need(&mut self, n: Need) -> NeedId {
+        NeedId(self.need_table.intern(n) as u32)
+    }
+    /// What a declaration needs to be used.
+    pub fn need_of(&mut self, s: Sym) -> Res<NeedId> {
+        if self.ignores_needs {
+            return Ok(NeedId(0));
+        }
+        loop {
+            if let Some(&Some(id)) = self.needs.get(&s) {
+                return Ok(id);
+            }
+            match self.has_body(s) {
+                true => self.find_needs(s)?,
+                false => self.store_need(s)?,
+            }
+        }
+    }
+    /// Whether what the declaration needs depends on what other functions need.
+    fn has_body(&self, s: Sym) -> bool {
+        let is_function = matches!(
+            self.kind(s),
+            Kind::Func | Kind::Ctor | Kind::Get | Kind::Set | Kind::RefGet
+        );
+        is_function && !self.has(s, flag::LIBRARY)
+    }
+    fn store_need(&mut self, s: Sym) -> Res<()> {
+        self.meter.work(4);
+        self.meter.cut()?;
+        let need = self.settle(|w| w.find_need(s))?;
+        let id = self.add_need(need);
+        self.needs.insert(s, Some(id));
+        Ok(())
+    }
+    /// Answers for a function and all that it calls.
+    ///
+    /// Functions that call each other need the same things, so each group of them is answered as one, after all that they call.
+    /// The groups come from Tarjan's algorithm. It has its own stack, because programs can have long chains of calls.
+    fn find_needs(&mut self, root: Sym) -> Res<()> {
+        struct Open {
+            sym: Sym,
+            callees: List<Sym>,
+            next: usize,
+            /// The first of the functions without an answer that this one leads to.
+            low: usize,
+        }
+        let mut numbers: Map<Sym, usize> = Map::new();
+        let mut path: List<Open> = List::new();
+        let mut waiting: List<Sym> = List::new();
+        let mut enter = Some(root);
+        loop {
+            if let Some(sym) = enter.take() {
+                let low = numbers.len();
+                numbers.insert(sym, low);
+                waiting.push(sym);
+                path.push(Open {
+                    sym,
+                    callees: self.callees(sym)?,
+                    next: 0,
+                    low,
+                });
+            }
+            let Some(top) = path.last_mut() else {
+                return Ok(());
+            };
+            if let Some(&c) = top.callees.get(top.next) {
+                top.next += 1;
+                if !matches!(self.needs.get(&c), Some(Some(_))) {
+                    match numbers.get(&c) {
+                        Some(&n) => top.low = top.low.min(n),
+                        None => enter = Some(c),
+                    }
+                }
+                continue;
+            }
+            let Some(done) = path.pop() else {
+                return Ok(());
+            };
+            if let Some(caller) = path.last_mut() {
+                caller.low = caller.low.min(done.low);
+            }
+            if done.low == numbers[&done.sym] {
+                let start = waiting.iter().rposition(|&s| s == done.sym);
+                let group = waiting.split_off(start.unwrap_or(0));
+                if group.len() == 1 && !done.callees.contains(&done.sym) {
+                    self.store_need(done.sym)?;
+                } else if let Err(e) = self.find_common_needs(&group) {
+                    // What is stored for them until now is only a part.
+                    for &s in &group {
+                        self.needs.insert(s, None);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+    }
+    /// Answers for functions that call each other: starts with nothing, and goes on until no answer changes.
+    fn find_common_needs(&mut self, group: &[Sym]) -> Res<()> {
+        let places: Map<Sym, usize> = group.iter().copied().zip(0..).collect();
+        let mut callers: List<List<usize>> = group.iter().map(|_| List::new()).collect();
+        for (i, &s) in group.iter().enumerate() {
+            self.needs.insert(s, Some(NeedId(0)));
+            for c in self.callees(s)? {
+                if let Some(&c) = places.get(&c) {
+                    callers[c].push(i);
+                }
+            }
+        }
+        let mut open: List<usize> = (0..group.len()).collect();
+        let mut is_open: List<bool> = group.iter().map(|_| true).collect();
+        while let Some(i) = open.pop() {
+            is_open[i] = false;
+            self.meter.work(4);
+            self.meter.cut()?;
+            // Only the final answers are worth a message.
+            let messages = self.diags.len();
+            let found = self.find_need(group[i])?;
+            self.diags.truncate(messages);
+            let old = self.need_of(group[i])?;
+            // An answer never gets smaller, so this comes to an end.
+            let new = self.need(old).and(&found);
+            let new = self.add_need(new);
+            if new == old {
+                continue;
+            }
+            self.needs.insert(group[i], Some(new));
+            for &c in &callers[i] {
+                if !is_open[c] {
+                    is_open[c] = true;
+                    open.push(c);
+                }
+            }
+        }
+        for &s in group {
+            self.settle(|w| w.find_need(s))?;
+        }
+        Ok(())
+    }
+    /// The functions whose needs count for a function.
+    fn callees(&mut self, s: Sym) -> Res<List<Sym>> {
+        let mut out = List::new();
+        let uses = self.body_uses(s)?;
+        let mut open: List<&Use> = uses.iter().collect();
+        while let Some(u) = open.pop() {
+            let callee = match &u.what {
+                What::Decl(f) => *f,
+                What::Default(f, i) => self.default_function(*f, *i)?,
+                What::Choice(c) => {
+                    open.extend(c.bodies.iter().flat_map(|b| b.1.iter()));
+                    continue;
+                }
+                What::Word(..) => continue,
+            };
+            if self.has_body(callee) {
+                out.push(callee);
+            }
+        }
+        Ok(out)
+    }
+    fn find_need(&mut self, s: Sym) -> Res<Need> {
+        match self.kind(s) {
+            _ if self.has_body(s) => {
+                let used = self.used_need(s)?;
+                self.compare_with_declared(s, used)
+            }
+            Kind::Func
+            | Kind::Ctor
+            | Kind::Get
+            | Kind::Set
+            | Kind::RefGet
+            | Kind::Struct
+            | Kind::Class
+            | Kind::Enum
+            | Kind::Interface
+            | Kind::Extension
+            | Kind::Subscript
+            | Kind::Property => self.declared_need(s),
+            Kind::Base => {
+                let t = self.type_of(s)?;
+                match self.head(t) {
+                    Some((base, _)) => {
+                        let id = self.need_of(base)?;
+                        Ok(self.need(id).clone())
+                    }
+                    None => Ok(Need::default()),
+                }
+            }
+            Kind::Global | Kind::Field => {
+                let t = self.type_of(s)?;
+                let mut need = Need::default();
+                let uses = uses_of_type(self, t, self.syms[s].span);
+                self.add_uses(&mut need, &uses, Place::Decl(s))?;
+                Ok(need)
+            }
+            Kind::Module => Ok(united(&self.own_requires(s))),
+            _ => Ok(Need::default()),
+        }
+    }
+    /// The capabilities in each `[require]` of a declaration, also those that no target has together.
+    pub(crate) fn own_requires(&self, s: Sym) -> List<Need> {
+        let d = &self.syms[s];
+        let mut out = List::new();
+        if d.kind == Kind::Module {
+            let module = self.units[d.unit].module;
+            for (_, u) in self.units.iter().filter(|(_, u)| u.module == module) {
+                for d in module_names(&u.ast) {
+                    self.requires_of(&u.ast, d, &mut out);
+                }
+            }
+        } else if d.flags & flag::MADE == 0 {
+            self.requires_of(&self.units[d.unit].ast, d.decl, &mut out);
+        }
+        out
+    }
+    fn requires_of(&self, ast: &Ast, d: DeclId, out: &mut List<Need>) {
+        for m in ast.mods(d).iter().filter(|m| m.kind == ModKind::Attribute) {
+            if m.name == self.attrs.require {
+                out.push(self.required_by(ast, m));
+            } else if m.name == self.attrs.indexing_64 {
+                out.push(Need::named("spvShader64BitIndexingEXT"));
+            }
+        }
+    }
+    fn required_by(&self, ast: &Ast, m: &Modifier) -> Need {
+        let names = ast.args(m.args).iter().filter_map(|&e| match ast.exprs[e] {
+            Expr::Name(n) => Cap::find(self.name(n)),
+            _ => None,
+        });
+        names.fold(Need::default(), |all, c| all.and(&c.need()))
+    }
+    /// What the attributes say, together with those of everything around the declaration.
+    pub(crate) fn declared_need(&mut self, s: Sym) -> Res<Need> {
+        let mut out = Need::default();
+        let mut at = s;
+        while !at.is_none() {
+            let mut own = match self.kind(at) {
+                Kind::Module => {
+                    let id = self.need_of(at)?;
+                    self.need(id).clone()
+                }
+                _ => united(&self.own_requires(at)),
+            };
+            if self.kind(at) == Kind::Class {
+                // Only code on the host can count the references to an object.
+                own = own.and(&Need::named("cpu_host_cpp"));
+                if own.is_impossible() {
+                    return Ok(own);
+                }
+            }
+            out = out.and_where_possible(&own);
+            at = self.syms[at].parent;
+        }
+        Ok(match self.stage_of(s) {
+            Some(stage) if !out.is_empty() => out.and(&Need::of_stage(stage)),
+            _ => out,
+        })
+    }
+    /// The function belongs to a value.
+    fn has_this(&self, s: Sym) -> bool {
+        self.owner(s).is_some() && !self.has(s, flag::STATIC) && self.kind(s) != Kind::Ctor
+    }
+    /// What the parameters and the body of a function need, and the type that it belongs to.
+    fn used_need(&mut self, s: Sym) -> Res<Need> {
+        let mut need = Need::default();
+        let place = Place::Decl(s);
+        let sig = self.sig(s)?;
+        for p in self.sig_table[sig].params.clone().iter() {
+            let uses = uses_of_type(self, p.ty, p.span);
+            self.add_uses(&mut need, &uses, place)?;
+        }
+        let uses = self.body_uses(s)?;
+        self.add_uses(&mut need, &uses, place)?;
+        if self.has_this(s)
+            && let Some(owner) = self.owner(s)
+            && matches!(
+                self.kind(owner),
+                Kind::Struct | Kind::Class | Kind::Enum | Kind::Interface
+            )
+        {
+            let used = Use {
+                what: What::Decl(owner),
+                span: self.syms[s].span,
+            };
+            self.add_uses(&mut need, &[used], place)?;
+        }
+        Ok(need)
+    }
+    /// What the body of a function uses. Bodies are checked before anybody asks what they need, except for those that nobody wrote.
+    fn body_uses(&mut self, s: Sym) -> Res<Shared<List<Use>>> {
+        if !self.uses.contains_key(&s) && self.has(s, flag::MADE) {
+            self.check_body(s)?;
+        }
+        Ok(self.uses.get(&s).cloned().unwrap_or_default())
+    }
+    /// Keeps what a body uses, because its tree is not kept.
+    pub(crate) fn record_uses(&mut self, s: Sym, checked: &crate::tree::Checked) {
+        if !self.has(s, flag::LIBRARY) && !self.ignores_needs {
+            let uses = uses_of(self, checked);
+            self.uses.insert(s, Shared::new(uses));
+        }
+    }
+    /// What a body needs according to what it uses, whatever the function says about itself.
+    pub fn need_of_body(&mut self, s: Sym) -> Res<Need> {
+        let Some(checked) = self.check_body(s)? else {
+            return Ok(Need::default());
+        };
+        let uses = uses_of(self, &checked);
+        let mut need = Need::default();
+        self.add_uses(&mut need, &uses, Place::Decl(s))?;
+        Ok(need)
+    }
+    fn need_of_use(&mut self, what: &What, place: Place) -> Res<Need> {
+        Ok(match what {
+            What::Decl(s) => {
+                let id = self.need_of(*s)?;
+                self.need(id).clone()
+            }
+            What::Default(s, i) => {
+                let made = self.default_function(*s, *i)?;
+                let id = self.need_of(made)?;
+                self.need(id).clone()
+            }
+            What::Word(_, cap) => cap.need(),
+            What::Choice(c) => self.need_of_choice(c, place)?,
+        })
+    }
+    /// Adds up what several things need.
+    fn add_uses(&mut self, sum: &mut Need, uses: &[Use], place: Place) -> Res<()> {
+        for u in uses {
+            let need = self.need_of_use(&u.what, place)?;
+            let both = sum.and(&need);
+            if both.is_impossible() && !sum.is_impossible() && !need.is_impossible() {
+                self.report_conflict(u, &need, sum, place)?;
+            }
+            *sum = both;
+        }
+        Ok(())
+    }
+    /// What a switch needs over all targets: for each of them what the case for it needs.
+    fn need_of_choice(&mut self, c: &Cases, place: Place) -> Res<Need> {
+        let f = place.function();
+        // What the function says limits only the switches directly in it.
+        let require = match place {
+            Place::Decl(f) => self.own_requires(f).into_iter().next(),
+            Place::Case(_) => None,
+        };
+        let mut sum = Need::default();
+        let mut bodies: List<Option<Need>> = c.bodies.iter().map(|_| None).collect();
+        let mut told: List<Span> = List::new();
+        // `default` stands for what the others leave.
+        let named = c.labels.iter().filter(|l| l.cap.is_some());
+        for l in named.chain(c.labels.iter().filter(|l| l.cap.is_none())) {
+            let case = match l.cap {
+                Some(cap) => {
+                    let need = cap.need();
+                    if let Some(r) = &require {
+                        let reaches = |n: &Need| !r.and(n).is_impossible();
+                        let written = l.written.map(Cap::need).unwrap_or_default();
+                        if reaches(&written) {
+                            if !reaches(&need) {
+                                continue;
+                            }
+                        } else if !told.contains(&l.span) {
+                            told.push(l.span);
+                            self.report_unreachable_case(l.span, cap, f, r);
+                        }
+                    }
+                    need
+                }
+                None => {
+                    let all = require.clone().unwrap_or_else(|| Need::named("any_target"));
+                    match c.by_stage {
+                        true => all.stages_beyond(&sum),
+                        false => all.targets_beyond(&sum),
+                    }
+                }
+            };
+            let i = l.case as usize;
+            let body = match &bodies[i] {
+                Some(b) => b.clone(),
+                None => {
+                    let mut b = Need::default();
+                    self.add_uses(&mut b, &c.bodies[i].1, Place::Case(f))?;
+                    bodies[i] = Some(b.clone());
+                    b
+                }
+            };
+            let both = case.and(&body);
+            if both.is_impossible() && !body.is_impossible() {
+                self.report_wrong_case(c.bodies[i].0, l.span, &case, &body);
+            }
+            match sum.or_weaker(&both, c.by_stage) {
+                Ok(n) => sum = n,
+                Err(earlier) => self.report_case_conflict(l.span, l.cap, &both, &earlier),
+            }
+        }
+        Ok(sum)
+    }
+    /// The needs of a function are what it says, if everybody can see that. Otherwise both what it says and what it uses.
+    fn compare_with_declared(&mut self, s: Sym, used: Need) -> Res<Need> {
+        let declared = self.declared_need(s)?;
+        if declared.is_empty() || declared.is_impossible() {
+            return Ok(if declared.is_empty() { used } else { declared });
+        }
+        let both = used.and(&declared);
+        let is_public = self.access_of(s) == Access::Public;
+        if is_public && let Err(lack) = declared.allows(&used, false) {
+            self.report_lack(s, &lack)?;
+        }
+        Ok(if is_public { declared } else { both })
+    }
+}
+
+/// One `[require]` after the other is a choice. One that is wrong in itself is reported where it stands and does not count.
+fn united(all: &[Need]) -> Need {
+    let possible = all.iter().filter(|n| !n.is_impossible());
+    possible.fold(Need::default(), |sum, n| sum.or(n))
+}
+
+/// The part of an expression whose name says what it uses.
+fn named_part(ast: &Ast, mut e: ExprId) -> ExprId {
+    while let Expr::Call { func: inner, .. }
+    | Expr::Generic { base: inner, .. }
+    | Expr::Paren(inner) = ast.exprs[e]
+    {
+        e = inner;
+    }
+    e
+}
+
+/// The declarations that give a module its name, which carry the attributes of the module.
+pub(crate) fn module_names(ast: &Ast) -> impl Iterator<Item = DeclId> {
+    let all = ast.root.map(|r| ast.members(ast.decls[r].members));
+    let all = all.unwrap_or_default().iter().copied();
+    all.filter(|&d| ast.decls[d].kind == DeclKind::ModuleName)
+}
+
+// Checks.
+
+impl World {
+    /// Compares what the declarations of a module say about capabilities with each other and with their bodies.
+    ///
+    /// The bodies of the module and of those that it imports have to be checked before.
+    pub fn check_needs(&mut self, m: ModuleId) -> Res<()> {
+        if self.ignores_needs {
+            return Ok(());
+        }
+        let all: List<Sym> = self
+            .syms
+            .iter()
+            .filter(|(s, d)| {
+                !s.is_none() && d.flags & flag::MADE == 0 && self.units[d.unit].module == m
+            })
+            .map(|(s, _)| s)
+            .collect();
+        for s in all {
+            self.need_of(s)?;
+            match self.kind(s) {
+                Kind::Extension => self.check_extension(s, s)?,
+                Kind::Func
+                | Kind::Ctor
+                | Kind::Get
+                | Kind::Set
+                | Kind::RefGet
+                | Kind::Subscript
+                | Kind::Property
+                    if self.kind(s) == Kind::Ctor || !self.has(s, flag::STATIC) =>
+                {
+                    let around = |k: Kind| k == Kind::Extension || k.is_type();
+                    if let Some(e) = self.enclosing(self.syms[s].parent, around)
+                        && self.kind(e) == Kind::Extension
+                    {
+                        self.check_extension(s, e)?;
+                    }
+                }
+                Kind::Base => self.check_inheritance(s)?,
+                _ => {}
+            }
+        }
+        for (own, asked) in core::mem::take(&mut self.fulfilled) {
+            self.check_fulfilled(own, asked)?;
+        }
+        Ok(())
+    }
+    /// An extension, and each member of it, has to be possible somewhere where the extended type is.
+    fn check_extension(&mut self, s: Sym, extension: Sym) -> Res<()> {
+        let own = self.own_requires(s);
+        let own = united(&own);
+        let target = self.type_of(extension)?;
+        if own.is_empty() {
+            return Ok(());
+        }
+        let Some((t, _)) = self.head(target) else {
+            return Ok(());
+        };
+        let of = self.need_of(t)?;
+        let of = self.need(of).clone();
+        if !own.is_impossible() && !of.is_impossible() && own.and(&of).is_impossible() {
+            let what = match s == extension {
+                true => Text::from("this extension"),
+                false => text!("'{}'", self.title(s)),
+            };
+            let name = self.title(t);
+            let d = Diag::error(
+                36100,
+                self.syms[s].span,
+                text!(
+                    "{what} is only for {}, which '{name}' excludes",
+                    own.places()
+                ),
+            )
+            .here(text!("'{name}' is only for {}", of.places()))
+            .help(text!(
+                "add the targets of '{name}' to the '[require]', or take it out"
+            ));
+            let d = self.note_decl(d, t);
+            self.diags.push(d);
+        }
+        Ok(())
+    }
+    /// Compares a type with one that it inherits from or conforms to.
+    fn check_inheritance(&mut self, base: Sym) -> Res<()> {
+        let s = self.syms[base].parent;
+        let t = self.type_of(base)?;
+        let Some((above, _)) = self.head(t) else {
+            return Ok(());
+        };
+        let (above_need, own) = (self.need_of(above)?, self.need_of(s)?);
+        let Err(lack) = self.need(above_need).allows(self.need(own), true) else {
+            return Ok(());
+        };
+        let (name, above_name) = (self.title(s), text!("{}", self.sym_name(above)));
+        let span = self.syms[s].span;
+        let promise = text!("'{above_name}' is available there, so '{name}' has to be, too");
+        let found = match lack {
+            Lack::Beyond(c) => {
+                let (code, what) = match c.stage() {
+                    Some(_) => (36117, "stage"),
+                    None => (36108, "target"),
+                };
+                let c = c.public_name();
+                let d = Diag::error(
+                    code,
+                    span,
+                    text!("'{name}' is available for the {what} '{c}', and '{above_name}' is not"),
+                );
+                List::from([d.help(text!(
+                    "take '{c}' out of the '[require]' of '{name}', or add it to that of '{above_name}'"
+                ))])
+            }
+            Lack::Target(c) | Lack::Stage { stage: c, .. } => {
+                let c = c.public_name();
+                let d = Diag::error(36118, span, text!("'{name}' is not available for '{c}'"));
+                List::from([d.here(promise).help(text!(
+                    "add '{c}' to the '[require]' of '{name}', or take it out of that of '{above_name}'"
+                ))])
+            }
+            Lack::Features(caps) => {
+                let each = caps.iter().map(|c| {
+                    let c = c.public_name();
+                    let d = Diag::error(
+                        36114,
+                        span,
+                        text!("'{name}' needs '{c}', and '{above_name}' does not"),
+                    );
+                    d.help(text!(
+                        "add '{c}' to the '[require]' of '{above_name}', or take it out of that of '{name}'"
+                    ))
+                });
+                each.collect()
+            }
+        };
+        for d in found {
+            let d = self.note_decl(d, above);
+            self.diags.push(d);
+        }
+        Ok(())
+    }
+    /// Compares a member with the requirement of the interface that it fulfils.
+    fn check_fulfilled(&mut self, own: Sym, asked: Sym) -> Res<()> {
+        // Modules of the first version did not have to say anything.
+        if self.version_of(own) <= 2018 {
+            return Ok(());
+        }
+        if self.declared_need(own)?.is_empty() && self.declared_need(asked)?.is_empty() {
+            return Ok(());
+        }
+        let (wanted, need) = (self.need_of(asked)?, self.need_of(own)?);
+        let Err(lack) = self.need(wanted).allows(self.need(need), true) else {
+            return Ok(());
+        };
+        let name = self.title(own);
+        let i = text!("{}", self.sym_name(self.syms[asked].parent));
+        let span = self.syms[own].span;
+        let found = match lack {
+            Lack::Beyond(c) => {
+                let (code, what) = match c.stage() {
+                    Some(_) => (36117, "stage"),
+                    None => (36108, "target"),
+                };
+                let c = c.public_name();
+                let text = text!(
+                    "'{name}' is available for the {what} '{c}', which '{i}' does not ask for"
+                );
+                List::from([Diag::error(code, span, text)
+                    .help(text!("take '{c}' out of the '[require]' of '{name}', or add it to that of the requirement"))])
+            }
+            Lack::Target(c) | Lack::Stage { stage: c, .. } => {
+                let c = c.public_name();
+                let text = text!("'{name}' is not available for '{c}', which '{i}' asks for");
+                List::from([Diag::error(36119, span, text)
+                    .help(text!("add '{c}' to the '[require]' of '{name}', or take it out of that of the requirement"))])
+            }
+            Lack::Features(caps) => {
+                let each = caps.iter().map(|c| {
+                    let c = c.public_name();
+                    let text = text!("'{name}' needs '{c}', which '{i}' does not allow");
+                    Diag::error(36110, span, text).help(text!(
+                        "add '{c}' to the '[require]' of the requirement, or do without it"
+                    ))
+                });
+                each.collect()
+            }
+        };
+        for d in found {
+            let d = self.note_decl(d, asked);
+            self.diags.push(d);
+        }
+        Ok(())
+    }
+}
+
+// Entry points.
+
+/// Says that an entry point does not run on a target. `missing` is the answer of [`Offer::check`].
+pub fn shortage(name: &str, stage: Stage, place: Span, offer: &Offer, missing: &[Cap]) -> Diag {
+    let target = offer.has.only_target().map_or("target", Cap::public_name);
+    let stage = stage.name();
+    if missing.is_empty() {
+        return Diag::error(
+            36107,
+            place,
+            text!("'{name}' cannot run in the '{stage}' stage for the target '{target}'"),
+        );
+    }
+    let all = listed(missing, " and ");
+    let names: List<&str> = missing.iter().map(|c| c.public_name()).collect();
+    Diag::error(
+        41013,
+        place,
+        text!("'{name}' needs {all}, which is more than the profile and the capabilities of the target '{target}' allow"),
+    )
+    .help(text!(
+        "compile with '-capability {}', or with a profile that has it",
+        names.join("+")
+    ))
+}
+
+impl World {
+    /// Compares what an entry point needs with what a target has.
+    ///
+    /// `profile` is the stage in the name of the profile, which says only what somebody expected.
+    pub fn check_entry_needs(
+        &mut self,
+        e: crate::EntryPoint,
+        offer: &Offer,
+        profile: Option<Stage>,
+    ) -> Res<()> {
+        let Term::Ref { sym, args } = self.terms.get(e.func) else {
+            return Ok(());
+        };
+        if self.ignores_needs || offer.rule == Rule::Any {
+            return Ok(());
+        }
+        let place = self.syms[sym].span;
+        if let (Some(expected), Some(marked)) = (profile, self.stage_of(sym))
+            && expected != marked
+        {
+            let attribute = self.ast_of(sym);
+            let attribute = attribute.attr(self.syms[sym].decl, self.attrs.shader);
+            if let Some(span) = attribute.map(|m| m.span) {
+                let d = Diag::warning(
+                    36112,
+                    self.sources.first_word(span),
+                    text!(
+                        "'{}' runs in the '{}' stage, but the profile of the target is for '{}'",
+                        self.sym_name(sym),
+                        marked.name(),
+                        expected.name()
+                    ),
+                );
+                self.diags
+                    .push(d.help("choose a profile without a stage, such as 'sm_6_0'"));
+            }
+        }
+        let sig = self.sig(sym)?;
+        let sig = self.fill_sig(sig, args)?;
+        let mut uses = List::from([Use {
+            what: What::Decl(sym),
+            span: place,
+        }]);
+        // Everything that the host chose for this entry point counts, and types with arguments of their own.
+        for t in List::from(self.terms.list(args)) {
+            uses.extend(uses_of_type(self, t, place));
+        }
+        for (t, span) in sig
+            .params
+            .iter()
+            .map(|p| (p.ty, p.span))
+            .chain([(sig.result, place)])
+        {
+            if let Some((s, _)) = self.head(t)
+                && self.kind(s) == Kind::Struct
+            {
+                uses.push(Use {
+                    what: What::Decl(s),
+                    span,
+                });
+            }
+        }
+        let mut need = Need::default();
+        for u in &uses {
+            let one = self.need_of_use(&u.what, Place::Decl(sym))?;
+            need = need.and(&one);
+        }
+        let Err(missing) = offer.check(e.stage, &need) else {
+            return Ok(());
+        };
+        let name = text!("{}", self.sym_name(sym));
+        let mut d = shortage(&name, e.stage, place, offer, &missing);
+        for u in &uses {
+            let one = self.need_of_use(&u.what, Place::Decl(sym))?;
+            if one.is_empty() || !offer.is_lacking(e.stage, &one, &missing) {
+                continue;
+            }
+            let What::Decl(s) = u.what else { continue };
+            if s == sym {
+                d = self.explain(d, s, &|n| offer.is_lacking(e.stage, n, &missing))?;
+            } else {
+                d = d.note(u.span, text!("'{}' is used here", self.title(s)));
+                d = self.note_decl(d, s);
+            }
+        }
+        self.diags.push(d);
+        Ok(())
+    }
+}
+
+// Messages.
+
+impl World {
+    /// How messages call a declaration.
+    fn title(&self, s: Sym) -> Text {
+        let d = &self.syms[s];
+        match d.kind {
+            Kind::Ctor => text!("{}.__init", self.sym_name(d.parent)),
+            Kind::Subscript => text!("{}.__subscript", self.sym_name(d.parent)),
+            Kind::Get | Kind::Set | Kind::RefGet => self.title(d.parent),
+            // This stands for what a type inherits from.
+            Kind::Base => match self.types.get(&s) {
+                Some(&Fact::Done(t)) => match self.head_read(t) {
+                    Some((above, _)) => self.title(above),
+                    None => Text::from(self.sym_name(d.parent)),
+                },
+                _ => Text::from(self.sym_name(d.parent)),
+            },
+            _ => Text::from(self.sym_name(s)),
+        }
+    }
+    /// Points at a declaration and repeats what it says about its needs.
+    fn note_decl(&mut self, d: Diag, s: Sym) -> Diag {
+        let name = self.title(s);
+        let says = self.requires_as_written(s);
+        // The library has no place that a user could change.
+        if self.has(s, flag::LIBRARY) {
+            return d.note(Span::NONE, text!("'{name}' of the core library has {says}"));
+        }
+        let text = match says.is_empty() {
+            true => text!("'{name}' is declared here"),
+            false => text!("'{name}' is declared here with {says}"),
+        };
+        d.note(self.syms[s].span, text)
+    }
+    /// The nearest `[require(...)]`s around a declaration, with short names instead of what they stand for.
+    fn requires_as_written(&self, s: Sym) -> Text {
+        let mut out = Text::new();
+        let mut at = s;
+        while !at.is_none() && out.is_empty() {
+            let d = &self.syms[at];
+            if d.flags & flag::MADE == 0 && d.kind != Kind::Module {
+                let ast = &self.units[d.unit].ast;
+                let all = ast.mods(d.decl).iter();
+                for m in all.filter(|m| m.kind == ModKind::Attribute) {
+                    if m.name != self.attrs.require {
+                        continue;
+                    }
+                    let names = ast.args(m.args).iter().filter_map(|&e| match ast.exprs[e] {
+                        Expr::Name(n) => Some(self.name(n)),
+                        _ => None,
+                    });
+                    let names: List<&str> = names.collect();
+                    out.push_str(if out.is_empty() { "'" } else { " " });
+                    out.push_str(&text!("[require({})]", names.join(", ")));
+                }
+            }
+            at = d.parent;
+        }
+        out.push_str(if out.is_empty() { "" } else { "'" });
+        out
+    }
+    /// The word that stands for a use in the body of a function, such as the name of what it calls.
+    fn word_of_use(&mut self, f: Sym, span: Span) -> Res<Span> {
+        let messages = self.diags.len();
+        let around = match self.made.get(&f) {
+            Some(_) => None,
+            None => self.decl(f).body,
+        };
+        let mut found = None;
+        // The tree of the body is not kept, because only mistakes need it again.
+        if let Some(range) = around {
+            let (tokens, options) = {
+                let u = &self.units[self.syms[f].unit];
+                (u.tokens.clone(), u.options)
+            };
+            let (ast, _) = self.parse_within(f, &[], |around, cx| {
+                slag_syntax::parse_body(&tokens, range, options, around, cx)
+            })?;
+            self.diags.truncate(messages);
+            let mut all = ast.expr_spans.ids().rev();
+            found = match all.find(|&e| ast.expr_spans[e] == span) {
+                Some(e) => Some(ast.expr_tokens[named_part(&ast, e)]),
+                // A variable stands for its type.
+                None => {
+                    let mut all = ast.decls.iter();
+                    let of = all.find(|(_, d)| d.name_span == span);
+                    let ty = of.and_then(|(_, d)| d.ty);
+                    ty.map(|t| ast.expr_tokens[named_part(&ast, t)])
+                }
+            };
+        }
+        Ok(found.unwrap_or_else(|| self.sources.first_word(span)))
+    }
+    fn report_conflict(&mut self, u: &Use, need: &Need, sum: &Need, place: Place) -> Res<()> {
+        let f = place.function();
+        let word = self.word_of_use(f, u.span)?;
+        let name = self.title(f);
+        let (need, sum) = (need.places(), sum.places());
+        let what = match &u.what {
+            What::Decl(s) | What::Default(s, _) => text!("'{}'", self.title(*s)),
+            What::Word(w, _) => text!("'{w}'"),
+            What::Choice(c) => text!("this '{}'", c.name()),
+        };
+        let code = match (place, &u.what) {
+            (Place::Case(_), _) => 36102,
+            (_, What::Decl(_)) => 36100,
+            _ => 36101,
+        };
+        let whole = match place {
+            Place::Decl(_) => text!("'{name}'"),
+            Place::Case(_) => Text::from("this case"),
+        };
+        let mut d = Diag::error(
+            code,
+            word,
+            text!("{what} is only for {need}, which the rest of {whole} excludes"),
+        )
+        .here(text!("the rest is only for {sum}"));
+        if let What::Decl(s) = u.what {
+            d = self.note_decl(d, s);
+        }
+        self.diags
+            .push(d.help("move code for different targets into the cases of a '__target_switch'"));
+        Ok(())
+    }
+    fn report_unreachable_case(&mut self, span: Span, cap: Cap, f: Sym, require: &Need) {
+        let cap = cap.public_name();
+        let name = self.title(f);
+        let d = Diag::error(
+            36101,
+            span,
+            text!("the '[require]' of '{name}' excludes the case '{cap}'"),
+        )
+        .here(match require.is_impossible() {
+            true => Text::from("no target has everything in that '[require]'"),
+            false => text!("'{name}' is only for {}", require.places()),
+        })
+        .help(text!(
+            "remove the case, or add '[require({cap})]' to '{name}'"
+        ));
+        let d = self.note_decl(d, f);
+        self.diags.push(d);
+    }
+    fn report_wrong_case(&mut self, body: Loc, label: Span, case: &Need, need: &Need) {
+        let word = self.sources.word_at(body);
+        let (case, need) = (case.places(), need.places());
+        let d = Diag::error(
+            36101,
+            word,
+            text!("the code of this case is only for {need}, which the case excludes"),
+        )
+        .label(label, text!("this is for {case}"))
+        .help("move the code into a case for a target that has what it needs");
+        self.diags.push(d);
+    }
+    fn report_case_conflict(&mut self, span: Span, cap: Option<Cap>, new: &Need, old: &Need) {
+        let name = match cap {
+            Some(c) => text!("case '{}'", c.public_name()),
+            None => Text::from("'default'"),
+        };
+        let more = listed(&old.missing(new), " and ");
+        let less = listed(&new.missing(old), " and ");
+        let d = Diag::error(
+            36120,
+            span,
+            text!("the {name} needs {more} but not {less}, which an earlier case for the same target needs"),
+        )
+        .help("write the cases for one target so that each needs everything that the one before needs");
+        self.diags.push(d);
+    }
+    /// Says that a function uses more than its `[require]` allows, and what brings it in.
+    fn report_lack(&mut self, s: Sym, lack: &Lack) -> Res<()> {
+        let name = self.title(s);
+        let span = self.syms[s].span;
+        match lack {
+            Lack::Target(t) => {
+                let need = t.need();
+                let t = t.public_name();
+                let d = Diag::error(
+                    36108,
+                    span,
+                    text!(
+                        "'{name}' is declared for the target '{t}', but uses something that is not available there"
+                    ),
+                );
+                let d = self.explain(d, s, &|n| n.excludes(&need))?;
+                self.diags.push(d.help(text!(
+                    "take '{t}' out of the '[require]' of '{name}', or use a '__target_switch' with a case for '{t}'"
+                )));
+            }
+            Lack::Stage { stage, target } => {
+                let need = target.need().and(&stage.need());
+                let (stage, target) = (stage.public_name(), target.public_name());
+                let d = Diag::error(
+                    36117,
+                    span,
+                    text!(
+                        "'{name}' is declared for the stage '{stage}' on '{target}', but uses something that is not available there"
+                    ),
+                );
+                let d = self.explain(d, s, &|n| n.excludes(&need))?;
+                self.diags.push(d.help(text!(
+                    "name in the '[require]' of '{name}' only stages that have it, or use a '__stage_switch' with a case for '{stage}'"
+                )));
+            }
+            Lack::Beyond(c) => {
+                self.explain_feature(s, *c, 36104)?;
+            }
+            Lack::Features(caps) => {
+                for &c in caps.iter() {
+                    self.explain_feature(s, c, 36104)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn explain_feature(&mut self, s: Sym, c: Cap, code: u32) -> Res<()> {
+        let name = self.title(s);
+        let d = Diag::error(
+            code,
+            self.syms[s].span,
+            text!(
+                "'{name}' needs '{}', which its '[require]' does not name",
+                c.public_name()
+            ),
+        );
+        let d = self.explain(d, s, &|n| n.mentions(c))?;
+        self.diags.push(d.help(text!(
+            "add '{}' to the '[require]' of '{name}'",
+            c.public_name()
+        )));
+        Ok(())
+    }
+    /// Follows a need from use to use until the declaration that brings it in.
+    pub(crate) fn explain(
+        &mut self,
+        mut d: Diag,
+        from: Sym,
+        has_it: &dyn Fn(&Need) -> bool,
+    ) -> Res<Diag> {
+        // Everything that it looks at has been reported before.
+        let messages = self.diags.len();
+        let mut seen: Set<Sym> = [from].into_iter().collect();
+        // Each use with the declaration that has it.
+        let mut path: List<(Sym, Use)> = List::new();
+        let mut at = from;
+        loop {
+            let Some(u) = self.first_use(at, &seen, has_it)? else {
+                // Functions that call each other can lead away from the cause.
+                match path.pop() {
+                    Some((caller, _)) => at = caller,
+                    None => break,
+                }
+                continue;
+            };
+            let next = match &u.what {
+                What::Decl(s) => Some(*s),
+                _ => None,
+            };
+            path.push((at, u));
+            let Some(s) = next else { break };
+            seen.insert(s);
+            at = s;
+            if !self.has_body(s) || !self.own_requires(s).is_empty() {
+                break;
+            }
+        }
+        let last = path.len().saturating_sub(1);
+        for (i, (by, u)) in path.iter().enumerate() {
+            // The middle of a long way helps nobody.
+            if (8..last).contains(&i) {
+                continue;
+            }
+            let word = self.word_of_use(*by, u.span)?;
+            let text = match &u.what {
+                What::Decl(s) => text!("'{}' is used here", self.title(*s)),
+                What::Default(..) => Text::from("the value for what is left out here needs it"),
+                What::Word(w, cap) => text!("'{w}' is only for {}", cap.need().places()),
+                What::Choice(c) => {
+                    let need = self.need_of_choice(c, Place::Decl(*by))?;
+                    text!("this '{}' is only for {}", c.name(), need.places())
+                }
+            };
+            d = d.note(word, text);
+            if let (What::Decl(s), true) = (&u.what, i == last) {
+                d = self.note_decl(d, *s);
+            }
+        }
+        self.diags.truncate(messages);
+        Ok(d)
+    }
+    /// The first thing that a function uses, in its parameters or its body, for which the question is answered with yes.
+    fn first_use(
+        &mut self,
+        s: Sym,
+        seen: &Set<Sym>,
+        has_it: &dyn Fn(&Need) -> bool,
+    ) -> Res<Option<Use>> {
+        if !self.has_body(s) {
+            return Ok(None);
+        }
+        let mut uses = List::new();
+        let sig = self.sig(s)?;
+        for p in self.sig_table[sig].params.iter() {
+            uses.extend(uses_of_type(self, p.ty, p.span));
+        }
+        uses.extend(self.body_uses(s)?.iter().cloned());
+        for u in uses {
+            if matches!(&u.what, What::Decl(s) if seen.contains(s)) {
+                continue;
+            }
+            let need = self.need_of_use(&u.what, Place::Decl(s))?;
+            if !need.is_empty() && has_it(&need) {
+                return Ok(Some(u));
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl Cases {
+    fn name(&self) -> &'static str {
+        match self.by_stage {
+            true => "__stage_switch",
+            false => "__target_switch",
+        }
+    }
+}

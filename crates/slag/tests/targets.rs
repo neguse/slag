@@ -4,8 +4,8 @@ mod common;
 
 use common::*;
 use slag::base::List;
-use slag::ir::{GlobalId, Lang, Platform, Stage};
-use slag::{Answer, Code, CodeTarget, EntryRequest, Limits, Request, Status, Target};
+use slag::ir::{Cap, GlobalId, Lang, Platform, Stage};
+use slag::{Answer, Code, CodeTarget, EntryRequest, Limits, Profile, Request, Status, Target};
 use std::path::Path;
 
 const LANGS: [(Lang, &str); 5] = [
@@ -317,17 +317,101 @@ fn a_target_without_a_case_is_refused() {
         [numthreads(1, 1, 1)] void main() { b[0] = kind(); }";
     let main = [("main", Stage::Compute)];
     let langs = [Lang::Metal, Lang::Spirv, Lang::Hlsl];
-    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &langs));
-    let found: Vec<_> = a
-        .messages
-        .iter()
-        .map(|m| (m.code.as_str(), &m.targets[..]))
-        .collect();
-    assert_eq!(
-        found,
-        [("E41009", &[0][..]), ("E41011", &[1])],
-        "{}",
-        pages(&a)
-    );
-    assert_eq!(a.outputs[2].status, Status::Ok);
+    let mut r = request_for("m.slang", &main, &langs);
+    for (ignore, metal) in [(false, "E36107"), (true, "E41009")] {
+        r.ignore_capabilities = ignore;
+        let a = session(&[("m.slang", source)]).compile(&r);
+        let mut found = codes_with_targets(&a);
+        found.sort_by_key(|f| f.1);
+        assert_eq!(
+            found,
+            [(metal, &[0][..]), ("E41011", &[1])],
+            "{}",
+            pages(&a)
+        );
+        assert_eq!(a.outputs[2].status, Status::Ok);
+    }
+}
+
+fn codes_with_targets(a: &Answer) -> Vec<(&str, &[u32])> {
+    let all = a.messages.iter();
+    all.map(|m| (m.code.as_str(), &m.targets[..])).collect()
+}
+
+/// The messages for one entry point of a source and one target.
+fn needs(
+    source: &str,
+    entry: (&str, Stage),
+    lang: Lang,
+    change: impl Fn(&mut CodeTarget),
+) -> Answer {
+    let mut r = request_for("m.slang", &[entry], &[lang]);
+    let Target::Code(t) = &mut r.targets[0] else {
+        unreachable!()
+    };
+    change(t);
+    session(&[("m.slang", source)]).compile(&r)
+}
+
+#[test]
+fn an_entry_point_runs_only_where_its_code_does() {
+    let source = "RWStructuredBuffer<int> b;
+        [require(hlsl)] int one() { return 1; }
+        int two() { return one() + 1; }
+        void stop() { discard; }
+        interface I { int get(); }
+        [require(metal)] struct M : I { int get() { return 1; } }
+        [numthreads(1, 1, 1)] void main() { b[0] = two(); }
+        [numthreads(1, 1, 1)] void stops() { stop(); }
+        [numthreads(1, 1, 1)] void generic<T : I>() { b[0] = T().get(); }
+        [numthreads(1, 1, 1)] void demands() { if (b[0] > 0) deep(); }
+        void deep() { __requireCapability(hlsl); }";
+    let codes = |entry, lang| {
+        let a = needs(source, (entry, Stage::Compute), lang, |_| {});
+        let codes: Vec<String> = a.messages.iter().map(|m| m.code.to_string()).collect();
+        assert_eq!(codes.is_empty(), a.status == Status::Ok, "{}", pages(&a));
+        codes.join(" ")
+    };
+    assert_eq!(codes("main", Lang::Hlsl), "");
+    assert_eq!(codes("main", Lang::Spirv), "E36107");
+    assert_eq!(codes("stops", Lang::Hlsl), "E36107");
+    assert_eq!(codes("generic<M>", Lang::Metal), "");
+    assert_eq!(codes("generic<M>", Lang::Hlsl), "E36107");
+    assert_eq!(codes("demands", Lang::Hlsl), "");
+    assert_eq!(codes("demands", Lang::Metal), "E36107");
+}
+
+#[test]
+fn a_profile_is_a_limit() {
+    let source = "RWStructuredBuffer<int> b;
+        [require(hlsl, sm_6_6)] [require(spirv, spvGroupNonUniformVote)] int late() { return 1; }
+        [shader(\"compute\")] [numthreads(1, 1, 1)] void main() { b[0] = late(); }";
+    let main = ("main", Stage::Compute);
+    let with = |lang, profile: &str, caps: &[&str]| {
+        let a = needs(source, main, lang, |t| {
+            t.profile = Profile::named(profile);
+            t.capabilities = caps.iter().map(|c| Cap::find(c).unwrap()).collect();
+        });
+        let all = a.messages.iter().map(|m| m.code.to_string());
+        let codes: Vec<String> = all.collect();
+        (codes.join(" "), a.status, pages(&a))
+    };
+    let (codes, status, page) = with(Lang::Hlsl, "sm_6_0", &[]);
+    assert_eq!((&codes[..], status), ("E41013", Status::Failed), "{page}");
+    assert!(page.contains("'-capability sm_6_6'"), "{page}");
+    assert!(page.contains("'late' is used here"), "{page}");
+    let fine = |lang, profile, caps: &[&str]| {
+        let (codes, status, page) = with(lang, profile, caps);
+        assert_eq!((&codes[..], status), ("", Status::Ok), "{page}");
+    };
+    // Without a profile the output asks for what the code needs.
+    fine(Lang::Hlsl, "", &[]);
+    fine(Lang::Hlsl, "sm_6_6", &[]);
+    fine(Lang::Hlsl, "sm_6_0", &["_sm_6_6"]);
+    fine(Lang::Hlsl, "cs_6_7", &[]);
+    fine(Lang::Spirv, "spirv_1_3", &["spvGroupNonUniformVote"]);
+    assert_eq!(with(Lang::Spirv, "spirv_1_3", &[]).0, "E41013");
+    // The stage in the name of a profile is only what somebody expected.
+    let (codes, status, page) = with(Lang::Hlsl, "ps_6_6", &[]);
+    assert_eq!((&codes[..], status), ("E36112", Status::Ok), "{page}");
 }
