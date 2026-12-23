@@ -25,6 +25,8 @@ pub fn read(text: &str) -> (Module<Mono>, Names) {
 }
 
 /// Compares the text of a module with what a test expects.
+///
+/// `SLAG_ACTUAL` names a directory for texts that differ, one file for each test.
 pub fn expect(text: &str, expected: &str) {
     let expected = trimmed(expected);
     let same = text
@@ -32,6 +34,12 @@ pub fn expect(text: &str, expected: &str) {
         .zip(expected.lines())
         .take_while(|(a, b)| a == b)
         .count();
+    if text != expected
+        && let Ok(dir) = std::env::var("SLAG_ACTUAL")
+        && let Some(test) = std::thread::current().name()
+    {
+        std::fs::write(format!("{dir}/{test}.txt"), text).unwrap();
+    }
     assert!(
         text == expected,
         "line {} differs from what is expected:\n{text}",

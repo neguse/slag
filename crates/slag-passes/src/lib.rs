@@ -6,12 +6,15 @@
 
 pub mod calls;
 pub mod cases;
+pub mod compact;
 pub mod draft;
+pub mod entry;
 pub mod facts;
 pub mod fold;
 pub mod promote;
 pub mod reduce;
 pub mod structure;
+pub mod systems;
 pub mod tidy;
 
 pub use facts::{Facts, Shape, Tables, split};

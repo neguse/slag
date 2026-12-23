@@ -1,0 +1,364 @@
+//! Entry points in the form of each target.
+
+mod common;
+
+use common::*;
+use slag_base::{Diags, Names};
+use slag_ir::*;
+use slag_passes::*;
+
+fn legal(lang: Lang, text: &str) -> Result<(Module<Mono>, Names), String> {
+    let (mut m, mut names) = read(text);
+    let mut diags = Diags::new();
+    let done = entry::legalize_entries(
+        &mut m,
+        &Platform::new(lang),
+        &mut names,
+        &mut diags,
+        &entry::Given,
+    );
+    if done.is_none() {
+        return Err(diags
+            .iter()
+            .map(|d| format!("{}: {}\n", d.code, d.message))
+            .collect());
+    }
+    let (mut t, funcs) = split(&mut m);
+    for (_, f) in funcs.iter_mut() {
+        clean(&mut f.body, &mut t);
+    }
+    let order = calls::callees_first(&m, &names, &mut diags).unwrap();
+    let m: Module<Mono> = compact::compact(&m, &order);
+    let problems = verify(&m, &names);
+    assert!(problems.is_empty(), "{problems:#?}\n{}", print(&m, &names));
+    Ok((m, names))
+}
+
+fn check(lang: Lang, text: &str, expected: &str) {
+    let (m, names) = legal(lang, text).unwrap();
+    expect(&print(&m, &names), expected);
+}
+
+const VERTEX: &str = r#"
+struct In { position: float3 io(POSITION 0), color: float4 io(COLOR 0), id: uint sys(SV_VertexID 0) }
+struct Out { at: float4 sys(SV_Position 0), color: float4 io(COLOR 0), kind: uint io(KIND 0) }
+fn main(%0/input: $In) -> $Out {
+  %1 = field.0 %0 : float3
+  %2 = make %1, float(1.0) : float4
+  %3 = field.1 %0 : float4
+  %4 = field.2 %0 : uint
+  %5 = make %2, %3, %4 : $Out
+  return %5
+}
+entry vertex "main" main
+"#;
+
+#[test]
+fn varyings_of_khronos_targets_are_globals() {
+    check(
+        Lang::Spirv,
+        VERTEX,
+        r#"
+        input @input.position: float3 in input io(POSITION 0 loc 0) entry 0
+        input @input.color: float4 in input io(COLOR 0 loc 1) entry 0
+        input @SV_VulkanVertexID: uint in input sys(SV_VulkanVertexID 0) entry 0
+        input @SV_StartVertexLocation: uint in input sys(SV_StartVertexLocation 0) entry 0
+        output @entryPointParam_main.at: float4 in output sys(SV_Position 0) entry 0
+        output @entryPointParam_main.color: float4 in output io(COLOR 0 loc 0) entry 0
+        output @entryPointParam_main.kind: uint in output io(KIND 0 loc 1 flat) entry 0
+        fn main() -> void {
+          %0 = load @input.position : float3
+          %1 = load @input.color : float4
+          %2 = load @SV_VulkanVertexID : uint
+          %3 = load @SV_StartVertexLocation : uint
+          %4 = sub %2, %3 : uint
+          %5 = make %0, float(1.0) : float4
+          store @entryPointParam_main.at, %5
+          store @entryPointParam_main.color, %1
+          store @entryPointParam_main.kind, %4
+          return
+        }
+        entry vertex "main" main
+        "#,
+    );
+}
+
+#[test]
+fn metal_has_one_struct_for_what_comes_from_another_stage() {
+    check(
+        Lang::Metal,
+        VERTEX,
+        r#"
+        struct In { position: float3 io(POSITION 0 loc 0), color: float4 io(COLOR 0 loc 1) }
+        struct Out { at: float4 sys(SV_Position 0), color: float4 io(COLOR 0 loc 0), kind: uint io(KIND 0 loc 1 flat) }
+        fn main(%0/input: $In, %1/input_id: uint sys(SV_VulkanVertexID 0)) -> $Out {
+          %2 = field.0 %0 : float3
+          %3 = field.1 %0 : float4
+          %4 = make %2, float(1.0) : float4
+          %5 = make %4, %3, %1 : $Out
+          return %5
+        }
+        entry vertex "main" main
+        "#,
+    );
+}
+
+#[test]
+fn hlsl_keeps_the_structs_of_the_source() {
+    check(
+        Lang::Hlsl,
+        VERTEX,
+        r#"
+        struct In { position: float3 io(POSITION 0 loc 0), color: float4 io(COLOR 0 loc 1), id: uint sys(SV_VertexID 0) }
+        struct Out { at: float4 sys(SV_Position 0), color: float4 io(COLOR 0 loc 0), kind: uint io(KIND 0 loc 1 flat) }
+        fn main(%0/input: $In) -> $Out {
+          %1 = field.0 %0 : float3
+          %2 = field.1 %0 : float4
+          %3 = field.2 %0 : uint
+          %4 = make %1, float(1.0) : float4
+          %5 = make %4, %2, %3 : $Out
+          return %5
+        }
+        entry vertex "main" main
+        "#,
+    );
+}
+
+const PIXEL: &str = r#"
+struct Surface { color: float4 sys(SV_Target 0), extra: float4 sys(SV_Target 1) }
+fn main(%0/at: uint2 sys(SV_Position 0), %1/front: uint sys(SV_IsFrontFace 0), %2/on: bool io(ON 0), %3/m: float2x3 io(M 0), %4/depth: out ptr<local, float> sys(SV_Depth 0)) -> $Surface {
+  %5 = swizzle.xyxy %0 : uint4
+  %6 = cast %5 : float4
+  if^0 %2 {
+    store %4, float(0.5)
+    break^0
+  } else {
+    discard
+    break^0
+  }
+  %7 = elem %3, uint(1) : float3
+  %8 = cast %1 : float
+  %9 = make %7, %8 : float4
+  %10 = make %6, %9 : $Surface
+  return %10
+}
+entry fragment "main" main
+"#;
+
+#[test]
+fn system_values_are_converted_to_the_types_of_the_program() {
+    check(
+        Lang::Glsl,
+        PIXEL,
+        r#"
+        input @at: float4 in input sys(SV_Position 0) entry 0
+        input @front: bool in input sys(SV_IsFrontFace 0) entry 0
+        input @on: uint in input io(ON 0 loc 0 flat) entry 0
+        input @m.1: float3 in input io(M 1 loc 2) entry 0
+        output @depth: float in output sys(SV_Depth 0) entry 0
+        output @entryPointParam_main.color: float4 in output sys(SV_Target 0 loc 0) entry 0
+        output @entryPointParam_main.extra: float4 in output sys(SV_Target 1 loc 1) entry 0
+        fn main() -> void {
+          %0 = load @at : float4
+          %1 = swizzle.xy %0 : float2
+          %2/at = cast %1 : uint2
+          %3 = load @front : bool
+          %4/front = cast %3 : uint
+          %5 = load @on : uint
+          %6/on = cast %5 : bool
+          %7 = load @m.1 : float3
+          %8 = swizzle.xyxy %2 : uint4
+          %9 = cast %8 : float4
+          if^10 %6 {
+            break^10
+          } else {
+            discard
+            break^10
+          }
+          %10 = cast %4 : float
+          %11 = make %7, %10 : float4
+          store @depth, float(0.5)
+          store @entryPointParam_main.color, %9
+          store @entryPointParam_main.extra, %11
+          return
+        }
+        entry fragment "main" main
+        "#,
+    );
+}
+
+#[test]
+fn an_out_parameter_becomes_a_part_of_the_result() {
+    check(
+        Lang::Wgsl,
+        PIXEL,
+        r#"
+        struct main_Input { on: uint io(ON 0 loc 0 flat), m_0: float3 io(M 0 loc 1), m_1: float3 io(M 1 loc 2) }
+        struct Surface { depth: float sys(SV_Depth 0), color: float4 sys(SV_Target 0 loc 0), extra: float4 sys(SV_Target 1 loc 1) }
+        fn main(%0/at: float4 sys(SV_Position 0), %1/front: bool sys(SV_IsFrontFace 0), %2/input: $main_Input) -> $Surface {
+          %3 = swizzle.xy %0 : float2
+          %4/at = cast %3 : uint2
+          %5/front = cast %1 : uint
+          %6 = field.0 %2 : uint
+          %7/on = cast %6 : bool
+          %8 = field.2 %2 : float3
+          %9 = swizzle.xyxy %4 : uint4
+          %10 = cast %9 : float4
+          if^8 %7 {
+            break^8
+          } else {
+            discard
+            break^8
+          }
+          %11 = cast %5 : float
+          %12 = make %8, %11 : float4
+          %13 = make float(0.5), %10, %12 : $Surface
+          return %13
+        }
+        entry fragment "main" main
+        "#,
+    );
+}
+
+const CLIP: &str = r#"
+struct Out { at: float4 sys(SV_Position 0), more: float[2] sys(SV_ClipDistance 1), first: float2 sys(SV_ClipDistance 0) }
+fn main(%0/id: uint sys(SV_InstanceID 0), %1/color: inout ptr<local, float3> io(COLOR 0)) -> $Out {
+  %2 = cast %0 : float
+  %3 = splat %2 : float4
+  %4 = make %2, float(1.0) : float[2]
+  %5 = make float(2.0), %2 : float2
+  %6 = make %3, %4, %5 : $Out
+  %7 = load %1 : float3
+  %8 = neg %7 : float3
+  store %1, %8
+  return %6
+}
+entry vertex "main" main
+"#;
+
+#[test]
+fn metal_takes_all_clip_distances_as_one_array() {
+    check(
+        Lang::Metal,
+        CLIP,
+        r#"
+        struct main_Input { color: float3 io(COLOR 0 loc 0) }
+        struct Out { color: float3 io(COLOR 0 loc 0), at: float4 sys(SV_Position 0), more: float[4] sys(SV_ClipDistance 0) }
+        fn main(%0/SV_VulkanInstanceID: uint sys(SV_VulkanInstanceID 0), %1/SV_StartInstanceLocation: uint sys(SV_StartInstanceLocation 0), %2/input: $main_Input) -> $Out {
+          %3/id = sub %0, %1 : uint
+          %4/color = field.0 %2 : float3
+          %5 = cast %3 : float
+          %6 = splat %5 : float4
+          %7/color = neg %4 : float3
+          %8 = make float(2.0), %5, %5, float(1.0) : float[4]
+          %9 = make %7, %6, %8 : $Out
+          return %9
+        }
+        entry vertex "main" main
+        "#,
+    );
+}
+
+const LANES: &str = r#"
+fn lane() -> uint { %0 = system_value.SV_WaveLaneIndex : uint return %0 }
+fn main(%0/id: uint2 sys(SV_DispatchThreadID 0)) -> void {
+  %1 = call lane() : uint
+  %2 = system_value.SV_WaveLaneIndex : uint
+  printf "%u %u", %1, %2
+  return
+}
+entry compute "main" main threads 8 8 1
+"#;
+
+#[test]
+fn functions_read_system_values_from_a_global() {
+    check(
+        Lang::Spirv,
+        LANES,
+        r#"
+        input @SV_WaveLaneIndex: uint in input sys(SV_WaveLaneIndex 0)
+        fn lane() -> uint {
+          %0 = load @SV_WaveLaneIndex : uint
+          return %0
+        }
+        fn main() -> void {
+          %0 = call lane() : uint
+          %1 = load @SV_WaveLaneIndex : uint
+          printf "%u %u", %0, %1
+          return
+        }
+        entry compute "main" main threads 8 8 1
+        "#,
+    );
+}
+
+#[test]
+fn a_metal_entry_point_hands_system_values_to_functions() {
+    check(
+        Lang::Metal,
+        LANES,
+        r#"
+        static @SV_WaveLaneIndex: uint in private
+        fn lane() -> uint {
+          %0 = load @SV_WaveLaneIndex : uint
+          return %0
+        }
+        fn main(%0/id: uint3 sys(SV_DispatchThreadID 0), %1/SV_WaveLaneIndex: uint sys(SV_WaveLaneIndex 0)) -> void {
+          store @SV_WaveLaneIndex, %1
+          %2 = call lane() : uint
+          %3 = load @SV_WaveLaneIndex : uint
+          printf "%u %u", %2, %3
+          return
+        }
+        entry compute "main" main threads 8 8 1
+        "#,
+    );
+}
+
+#[test]
+fn hlsl_asks_for_lanes_with_an_operation() {
+    check(
+        Lang::Hlsl,
+        LANES,
+        r#"
+        fn lane() -> uint {
+          %0 = wave.lane_index : uint
+          return %0
+        }
+        fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {
+          %1 = call lane() : uint
+          %2 = wave.lane_index : uint
+          printf "%u %u", %1, %2
+          return
+        }
+        entry compute "main" main threads 8 8 1
+        "#,
+    );
+}
+
+/// The report for the pixel shader when its parameter `on` is declared in another way.
+fn error(lang: Lang, declared: &str, condition: &str) -> Option<String> {
+    let old = "%2/on: bool io(ON 0)";
+    assert!(PIXEL.contains(old));
+    let text = PIXEL
+        .replace(old, &format!("%2/on: {declared}"))
+        .replace("if^0 %2", &format!("if^0 {condition}"));
+    legal(lang, &text).err()
+}
+
+#[test]
+fn values_that_a_target_does_not_have_are_reported() {
+    assert_eq!(
+        error(Lang::Wgsl, "bool sys(SV_InnerCoverage 0)", "%2").unwrap(),
+        "E55202: `SV_InnerCoverage` is not supported as an input of a fragment shader for wgsl\n"
+    );
+    assert_eq!(
+        error(Lang::Metal, "float2 sys(SV_SampleIndex 0)", "true").unwrap(),
+        "E55203: `SV_SampleIndex` has the type `uint`, and the type in the program does not fit\n"
+    );
+    // Metal has no conservative rasterization, so no pixel is covered entirely.
+    assert_eq!(
+        error(Lang::Metal, "bool sys(SV_InnerCoverage 0)", "%2"),
+        None
+    );
+}
