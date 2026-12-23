@@ -341,6 +341,21 @@ impl<P: Expanded> Eval<'_, P> {
                         };
                     }
                 }
+                Op::MatMul => {
+                    let ty = |v: Val| match (v.as_value(), v.as_const::<ConstId>()) {
+                        (Some(v), _) => self.m.ty(f.b.values[v]),
+                        (_, Some(c)) => match self.m.consts.get(c) {
+                            Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => {
+                                self.m.ty(*t)
+                            }
+                            c => panic!("{c:?} is no factor"),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let types = f.b.args(id);
+                    let (l, r) = (ty(types[0]), ty(types[1]));
+                    vec![self.product((&args[0], l), (&args[1], r))?]
+                }
                 _ => {
                     let tys: Vec<TypeId> = i.results.iter().map(|v| f.b.values[v]).collect();
                     self.inst(i, &args, &tys)?
@@ -383,11 +398,6 @@ impl<P: Expanded> Eval<'_, P> {
         let ptr = |v: &V| match v {
             V::Ptr(c, p) => Ok((*c, p.clone())),
             _ => Err(Stop::Undefined),
-        };
-        let part = |v: &V, i: u64| match v {
-            V::Agg(p) => p.get(i as usize).cloned().unwrap_or(V::Undef),
-            V::Num(..) if i == 0 => v.clone(),
-            _ => V::Undef,
         };
         let with = |v: &V, i: u64, new: V| match v {
             V::Agg(p) => {
@@ -597,70 +607,6 @@ impl<P: Expanded> Eval<'_, P> {
                         .collect(),
                 ))
             }
-            Op::MatMul => {
-                let row = |v: &V, n: u64| part(v, n);
-                let wide = |v: &V| match v {
-                    V::Agg(p) => p.len() as u64,
-                    _ => 1,
-                };
-                let deep = |v: &V| matches!(v, V::Agg(p) if matches!(p[0], V::Agg(_)));
-                let (l, r) = (&a[0], &a[1]);
-                let sum = |e: &mut Self, xs: Vec<(V, V)>| -> Out<V> {
-                    let mut s: Option<V> = None;
-                    for (x, y) in xs {
-                        let p = e.elementwise(Op::Mul, &[x, y])?;
-                        s = Some(match s {
-                            None => p,
-                            Some(s) => e.elementwise(Op::Add, &[s, p])?,
-                        });
-                    }
-                    Ok(s.unwrap_or(V::Undef))
-                };
-                let entry = |e: &mut Self, i: Option<u64>, j: Option<u64>| {
-                    let inner = if deep(r) {
-                        wide(r)
-                    } else {
-                        wide(l.first_row())
-                    };
-                    let xs = (0..inner)
-                        .map(|k| {
-                            let x = match i {
-                                Some(i) => part(&row(l, i), k),
-                                None => part(l, k),
-                            };
-                            let y = match j {
-                                Some(j) => part(&row(r, k), j),
-                                None => part(r, k),
-                            };
-                            (x, y)
-                        })
-                        .collect();
-                    sum(e, xs)
-                };
-                let mut out = Vec::new();
-                match (deep(l), deep(r)) {
-                    (true, true) => {
-                        for i in 0..wide(l) {
-                            let mut line = Vec::new();
-                            for j in 0..wide(r.first_row()) {
-                                line.push(entry(self, Some(i), Some(j))?);
-                            }
-                            out.push(V::Agg(line));
-                        }
-                    }
-                    (true, false) => {
-                        for i in 0..wide(l) {
-                            out.push(entry(self, Some(i), None)?);
-                        }
-                    }
-                    _ => {
-                        for j in 0..wide(r.first_row()) {
-                            out.push(entry(self, None, Some(j))?);
-                        }
-                    }
-                }
-                one(V::Agg(out))
-            }
             Op::Cast | Op::BitCast => {
                 let to = self.m.ty(tys[0]).scalar().expect("numbers");
                 if i.op == Op::Cast {
@@ -719,6 +665,51 @@ impl<P: Expanded> Eval<'_, P> {
             }
         }
     }
+    /// A vector on the left is a row, and one on the right is a column.
+    fn product(&self, l: (&V, Type), r: (&V, Type)) -> Out<V> {
+        let size = |t: Type| match t {
+            Type::Matrix { rows, cols, .. } => (rows as u64, cols as u64),
+            t => (1, t.width().unwrap() as u64),
+        };
+        let at = |(v, t): (&V, Type), i: u64, k: u64| match t {
+            // The row of a matrix with one column is a number.
+            Type::Matrix { cols: 1, .. } => part(v, i),
+            Type::Matrix { .. } => part(&part(v, i), k),
+            _ => part(v, k),
+        };
+        let inner = size(l.1).1;
+        let entry = |i: u64, j: u64| {
+            let mut sum = None;
+            for k in 0..inner {
+                let y = match r.1 {
+                    Type::Matrix { .. } => at(r, k, j),
+                    _ => part(r.0, k),
+                };
+                let p = self.elementwise(Op::Mul, &[at(l, i, k), y])?;
+                sum = Some(match sum {
+                    None => p,
+                    Some(s) => self.elementwise(Op::Add, &[s, p])?,
+                });
+            }
+            Ok(sum.expect("a factor is not empty"))
+        };
+        let (rows, cols) = (size(l.1).0, size(r.1).1);
+        let line = |n: u64, f: &dyn Fn(u64) -> Out<V>| -> Out<V> {
+            let mut all = (0..n).map(f).collect::<Out<Vec<V>>>()?;
+            Ok(match n {
+                1 => all.remove(0),
+                _ => V::Agg(all),
+            })
+        };
+        match (l.1, r.1) {
+            (Type::Matrix { .. }, Type::Matrix { .. }) => (0..rows)
+                .map(|i| line(cols, &|j| entry(i, j)))
+                .collect::<Out<Vec<V>>>()
+                .map(V::Agg),
+            (Type::Matrix { .. }, _) => line(rows, &|i| entry(i, 0)),
+            _ => line(cols, &|j| entry(0, j)),
+        }
+    }
     fn elementwise(&self, op: Op, a: &[V]) -> Out<V> {
         if a.iter().any(|x| matches!(x, V::Agg(_))) {
             let n = a
@@ -752,12 +743,11 @@ impl<P: Expanded> Eval<'_, P> {
     }
 }
 
-impl V {
-    fn first_row(&self) -> &V {
-        match self {
-            V::Agg(p) if matches!(p[0], V::Agg(_)) => &p[0],
-            v => v,
-        }
+fn part(v: &V, i: u64) -> V {
+    match v {
+        V::Agg(p) => p.get(i as usize).cloned().unwrap_or(V::Undef),
+        V::Num(..) if i == 0 => v.clone(),
+        _ => V::Undef,
     }
 }
 
