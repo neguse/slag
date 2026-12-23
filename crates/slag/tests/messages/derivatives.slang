@@ -38,6 +38,21 @@ float third(float x) { return x; }
 
 // What cannot be differentiated at all.
 [Differentiable] float by_reference(__ref float x) { return x; }
+enum Problem { none, negative }
+[Differentiable] float root(float x) throws Problem { if (x < 0) throw Problem.negative; return sqrt(x); }
+float later(float x) throws Problem { return x; }
+[ForwardDerivativeOf(later)] DifferentialPair<float> later_forward(DifferentialPair<float> x) { return x; }
+
+// A derivative that goes back would have to write to a whole pack.
+interface IPart : IDifferentiable { [Differentiable] float get(); }
+[Differentiable] float sum<each T : IPart>(expand each T parts)
+{
+    float s = 0;
+    expand s += (each parts).get();
+    return s;
+}
+extension float : IPart { [Differentiable] float get() { return this; } }
+float back(float x) { var p = diffPair(x); bwd_diff(sum<float>)(p, 1.0); return p.d; }
 
 // Promises of an interface.
 interface IShape

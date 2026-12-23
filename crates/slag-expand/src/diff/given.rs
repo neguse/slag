@@ -53,7 +53,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
 
     let mut params: List<GenericParam> = List::new();
     let mut types = List::new();
-    for p in env.w.params_with_this(sym)?.iter().zip(&shape.params) {
+    for p in env.w.passed_params(sym)?.iter().zip(&shape.params) {
         params.push(GenericParam {
             name: p.0.name,
             pass: p.1.pass,

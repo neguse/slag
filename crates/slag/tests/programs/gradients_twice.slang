@@ -21,9 +21,13 @@ struct P : IDifferentiable { float a; float b; }
 [Differentiable] float a6(float x) { P p = { x * x, x }; return p.a * p.b; }
 [Differentiable] void s(inout float y, float x) { y = x * x; }
 [Differentiable] float a7(float x) { float y = x; s(y, x); return y * x; }
+[Differentiable] float a8(float x) {
+    Tuple<float, float> t = makeTuple(x * x, x);
+    return t._0 * t._1;
+}
 
 #define D(F) [Differentiable] float d##F(float x) { return fwd_diff(F)(diffPair(x, 1.0)).d; }
-D(a1) D(a2) D(a3) D(a4) D(a5) D(a6) D(a7)
+D(a1) D(a2) D(a3) D(a4) D(a5) D(a6) D(a7) D(a8)
 #define T(F) { var p = diffPair(3.0); bwd_diff(d##F)(p, 1.0); var q = diffPair(3.0); bwd_diff(F)(q, 1.0); printf("%f %f %f %f\n", d##F(3.0), fwd_diff(d##F)(diffPair(3.0, 1.0)).d, p.d, q.d); }
 [Differentiable] float c3(Conditional<float, true> c) { return c.get().value * 2; }
 [Differentiable] Optional<float> c4(Conditional<float, true> c) { return c.get(); }
@@ -47,7 +51,7 @@ float pl(float x) { var p = diffPair(x); bwd_diff(r)(p, 1.0); return p.d; }
 void main()
 {
     {
-        T(a1) T(a2) T(a3) T(a4) T(a5) T(a6) T(a7)
+        T(a1) T(a2) T(a3) T(a4) T(a5) T(a6) T(a7) T(a8)
     }
     {
  printf("%f\n", fwd_diff(dc3)(diffPair(3.0, 1.0)).d);

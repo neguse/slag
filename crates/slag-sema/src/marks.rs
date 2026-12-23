@@ -41,6 +41,9 @@ impl World {
                 self.check_trivial(s, &ast, d);
                 self.check_requirement_marks(s, &ast, d);
                 self.check_reference_params(s, &ast, d)?;
+                if self.derivative_mark(&ast, d).is_some() && self.can_throw(s)? {
+                    self.report_throwing(s);
+                }
                 self.check_borrows(s, &ast, d)
             }
             _ => Ok(()),
@@ -204,6 +207,21 @@ impl World {
         }
         Ok(())
     }
+    pub(crate) fn can_throw(&mut self, f: Sym) -> Res<bool> {
+        let sig = self.sig(f)?;
+        Ok(self.sig_table[sig].throws != TermId::VOID)
+    }
+    /// A derivative and what the reverse derivative keeps for it have no place for an error.
+    pub(crate) fn report_throwing(&mut self, f: Sym) {
+        let what = text!(
+            "'{}' can throw an error, which no derivative and no function with a derivative can do",
+            self.sym_name(f)
+        );
+        let d = Diag::error(38105, self.syms[f].span, what);
+        self.diags.push(d.help(
+            "return a value that says what went wrong, or remove what asks for the derivative",
+        ));
+    }
     /// A borrowed value has no room for the derivative that a caller gets back.
     fn check_borrows(&mut self, f: Sym, ast: &Ast, d: DeclId) -> Res<()> {
         if self.derivative_mark(ast, d).is_none() {
@@ -290,7 +308,7 @@ impl World {
         }
         let ast = self.ast_of(f);
         let is_marked = self.derivative_mark(&ast, self.syms[f].decl).is_some();
-        if !is_marked && !self.reference_params(f)?.is_empty() {
+        if !is_marked && (self.can_throw(f)? || !self.reference_params(f)?.is_empty()) {
             return Ok(false);
         }
         let level = self.marked_level(f);

@@ -22,7 +22,10 @@ pub(crate) fn whole(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFunc>>
     let mut params: List<GenericParam> = List::new();
     let mut types = List::new();
     for p in sig.params.iter() {
-        let ty = p.ty;
+        if env.w.is_function(p.ty) {
+            continue;
+        }
+        let ty = env.w.as_tuple(p.ty);
         params.push(GenericParam {
             name: p.name,
             pass: p.pass,

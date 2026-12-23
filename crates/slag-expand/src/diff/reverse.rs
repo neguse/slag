@@ -859,7 +859,9 @@ impl Reverse<'_, '_> {
         let args = List::from(self.body.args(id));
         let loops = self.places.loops[self.places.insts[id]].clone();
         let sig = self.m.w.derived_at(Derived::Backward, info.func)?;
-        let passes: List<Pass> = sig.params.iter().map(|p| p.pass).collect();
+        let params = sig.params.iter();
+        let params = params.filter(|p| !self.m.w.is_function(p.ty));
+        let passes: List<Pass> = params.map(|p| p.pass).collect();
         let mut passes = passes.iter().copied();
         let mut given = List::new();
         let mut back = List::new();
@@ -890,13 +892,13 @@ impl Reverse<'_, '_> {
                 self.m.unboxed(kept, p.ty)
             };
             let mut ty = p.ty;
-            if let Some(d) = p.dual {
+            if let Some(dual) = p.dual {
                 let d = match shadow {
                     Some(s) if p.pass == Pass::InOut => self.m.load(s)?,
-                    _ => self.m.zero_value(d.ty)?,
+                    _ => self.m.zero_value(dual.ty)?,
                 };
-                ty = p.dual.map_or(ty, |d| d.pair);
-                v = self.m.op(Op::Make, &[v, d], ty);
+                ty = dual.pair;
+                v = self.m.pair(v, d, dual)?;
             }
             let pass = passes.next().unwrap_or(Pass::In);
             if pass == Pass::In {

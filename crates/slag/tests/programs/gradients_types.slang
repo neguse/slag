@@ -30,6 +30,9 @@ typealias Nested = Tuple<float, Tuple<float, float>>;
     o._0 = a._0 * a._1._1;
     return o;
 }
+[Differentiable] float tg(float x) { Tuple<float, int> t = makeTuple(x * x, 3); return t._0 * x; }
+[Differentiable] float th(float x) { let t = makeTuple(x * x, float3(x)); return t._0 * t._1.y; }
+[Differentiable] float tk(Tuple<float, float3> t) { return t._0 * t._1.y; }
 
 void main()
 {
@@ -82,5 +85,15 @@ void main()
   let a = makeTuple(2.0, makeTuple(3.0, 4.0)); let o = makeTuple(1.0, makeTuple(10.0, 100.0));
   let r = fwd_diff(tf)(diffPair(a, o)); printf("%f %f %f\n", r.d._0, r.d._1._0, r.d._1._1);
   var p = diffPair(a); bwd_diff(tf)(p, o); printf("%f %f %f\n", p.d._0, p.d._1._0, p.d._1._1);
+  printf("%f %f\n", fwd_diff(tg)(diffPair(3.0, 1.0)).d, fwd_diff(th)(diffPair(3.0, 1.0)).d);
+  var q = diffPair(3.0);
+  bwd_diff(tg)(q, 1.0);
+  printf("%f\n", q.d);
+  q = diffPair(3.0);
+  bwd_diff(th)(q, 1.0);
+  printf("%f\n", q.d);
+  var t = diffPair(makeTuple(2.0, float3(3, 4, 5)));
+  bwd_diff(tk)(t, 1.0);
+  printf("%f %f\n", t.d._0, t.d._1.y);
     }
 }

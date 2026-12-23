@@ -46,3 +46,27 @@ error[E38037]: a function that calls a reverse derivative cannot be differentiat
    |
 help: nest 'fwd_diff', or use 'bwd_diff' once on a function that uses 'fwd_diff'
 
+error[E41022]: the derivative gets lost here, because the type of a function in a parameter has no reverse derivative
+  --> derivative_losses.slang:25:83
+   |
+25 | [Differentiable] float by_function(functype(float) -> float f, float x) { return f(x) * x; }
+   |                                                                                   ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted, or take a value of 'IDifferentiableFunc' instead of a function
+
+error[E41022]: the derivative gets lost here, because a lambda has no reverse derivative
+  --> derivative_losses.slang:29:17
+   |
+29 |     return twice(x);
+   |                 ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted, or call a function with '[Differentiable]' instead
+
+error[E41022]: the derivative gets lost here, because 'plain' has no reverse derivative
+  --> derivative_losses.slang:37:24
+   |
+37 |     expand sum += plain((each parts).get());
+   |                        ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted, or mark 'plain' with '[Differentiable]'
+

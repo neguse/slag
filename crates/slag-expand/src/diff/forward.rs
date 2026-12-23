@@ -147,8 +147,8 @@ impl Forward<'_, '_> {
         };
         let (value, d) = if pass == Pass::In {
             let mut parts = [
-                self.m.b.val(Op::Field, 0, &[new], part.ty),
-                self.m.b.val(Op::Field, 1, &[new], dual.ty),
+                self.m.half(0, new, dual, part.ty),
+                self.m.half(1, new, dual, dual.ty),
             ];
             if is_copy {
                 for (v, ty) in parts.iter_mut().zip([part.ty, dual.ty]) {
@@ -224,7 +224,7 @@ impl Forward<'_, '_> {
                 let mut args = self.old.args(id);
                 if let (Some(d), Some(&old)) = (self.result.dual, self.old.body.args(id).first()) {
                     let dv = self.full(old, d.ty)?;
-                    args[0] = self.m.op(Op::Make, &[args[0], dv], d.pair);
+                    args[0] = self.m.pair(args[0], dv, d)?;
                 }
                 self.m.b.emit(Op::Return, 0, &args, &[]);
             }
@@ -411,7 +411,7 @@ impl Forward<'_, '_> {
             };
             if p.pass == Pass::In {
                 let d = self.full(old, dual.ty)?;
-                args.push(self.m.op(Op::Make, &[a, d], dual.pair));
+                args.push(self.m.pair(a, d, dual)?);
                 continue;
             }
             let mut pair = None;
@@ -421,7 +421,7 @@ impl Forward<'_, '_> {
                     Some(d) => self.m.load(d)?,
                     None => self.m.zero_value(dual.ty)?,
                 };
-                pair = Some(self.m.op(Op::Make, &[v, d], dual.pair));
+                pair = Some(self.m.pair(v, d, dual)?);
             }
             if by_value {
                 args.extend(pair);
@@ -454,9 +454,9 @@ impl Forward<'_, '_> {
             match shape.result.dual {
                 Some(d) => {
                     let ty = self.old.body.values[r];
-                    let p = self.m.b.val(Op::Field, 0, &[v], ty);
+                    let p = self.m.half(0, v, d, ty);
                     self.old.map(&mut self.m, r, p);
-                    self.duals[r] = Some(self.m.b.val(Op::Field, 1, &[v], d.ty));
+                    self.duals[r] = Some(self.m.half(1, v, d, d.ty));
                 }
                 None => self.old.map(&mut self.m, r, v),
             }
@@ -467,11 +467,11 @@ impl Forward<'_, '_> {
                 continue;
             };
             let pair = self.m.load(place)?;
-            let v = self.m.b.val(Op::Field, 0, &[pair], p.ty);
+            let v = self.m.half(0, pair, dual, p.ty);
             let a = self.old.val(olds[n]);
             self.m.store(a, v);
             if let Some(d) = self.dual(olds[n]) {
-                let v = self.m.b.val(Op::Field, 1, &[pair], dual.ty);
+                let v = self.m.half(1, pair, dual, dual.ty);
                 self.m.store(d, v);
             }
         }

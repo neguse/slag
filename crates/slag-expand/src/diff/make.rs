@@ -1,6 +1,6 @@
 //! Helpers to write instructions whose types are terms.
 
-use super::{Diff, Env};
+use super::{Diff, Dual, Env};
 use slag_base::{List, Map, Span, text};
 use slag_ir::*;
 use slag_lower::Bodies;
@@ -251,24 +251,45 @@ impl<'a> Make<'a> {
         let at = self.address_type(ty);
         self.b.val(Op::FieldPtr, i, &[a], at)
     }
+    /// A value together with its derivative. For a pack this is a pack of pairs.
+    pub fn pair(&mut self, v: Val, d: Val, dual: Dual) -> Res<Val> {
+        if !self.w.is_tuple(dual.pair) {
+            return Ok(self.op(Op::Make, &[v, d], dual.pair));
+        }
+        let mut parts = List::new();
+        for (i, pair) in self.w.tuple_items(dual.pair).into_iter().enumerate() {
+            let halves = self.fields(pair)?;
+            let x = self.b.val(Op::Field, i as u32, &[v], halves[0]);
+            let y = self.b.val(Op::Field, i as u32, &[d], halves[1]);
+            parts.push(self.op(Op::Make, &[x, y], pair));
+        }
+        Ok(self.tuple(&parts, dual.pair))
+    }
+    /// The value in such a pair for `half` 0, and the derivative for 1. `ty` is its type.
+    pub fn half(&mut self, half: u32, pair: Val, of: Dual, ty: TermId) -> Val {
+        if !self.w.is_tuple(of.pair) {
+            return self.b.val(Op::Field, half, &[pair], ty);
+        }
+        let mut parts = List::new();
+        let types = self.w.tuple_items(ty);
+        for (i, p) in self.w.tuple_items(of.pair).into_iter().enumerate() {
+            let p = self.b.val(Op::Field, i as u32, &[pair], p);
+            parts.push(self.b.val(Op::Field, half, &[p], types[i]));
+        }
+        self.tuple(&parts, ty)
+    }
+    /// A tuple of some elements. An empty one is a constant, because nothing makes it.
+    fn tuple(&mut self, parts: &[Val], ty: TermId) -> Val {
+        match parts {
+            [] => self.zero(ty),
+            _ => self.op(Op::Make, parts, ty),
+        }
+    }
     /// The sum of two derivatives of one type.
     pub fn sum(&mut self, a: Val, b: Val, ty: TermId) -> Res<Val> {
         let number = self.w.element(ty).as_scalar().is_some_and(Scalar::is_float);
         if number && self.w.as_array(ty).is_none() {
             return Ok(self.add(a, b, ty));
-        }
-        if self
-            .w
-            .head(ty)
-            .is_some_and(|(s, _)| s == self.w.known.tuple)
-        {
-            let mut parts = List::new();
-            for (i, t) in self.w.tuple_items(ty).into_iter().enumerate() {
-                let x = self.b.val(Op::Field, i as u32, &[a], t);
-                let y = self.b.val(Op::Field, i as u32, &[b], t);
-                parts.push(self.sum(x, y, t)?);
-            }
-            return Ok(self.op(Op::Make, &parts, ty));
         }
         let dadd = self.w.attrs.dadd;
         match self.requirement(ty, dadd)? {
@@ -309,10 +330,7 @@ impl<'a> Make<'a> {
             return Ok(List::from([self.w.terms.list(args)[0], TermId::BOOL]));
         }
         if sym == self.w.known.tuple {
-            return Ok(match self.w.terms.get(self.w.terms.list(args)[0]) {
-                Term::Pack(items) => List::from(self.w.terms.list(items)),
-                _ => List::new(),
-            });
+            return Ok(self.w.tuple_items(ty));
         }
         let mut out = List::new();
         for f in self
@@ -322,7 +340,8 @@ impl<'a> Make<'a> {
             .chain(self.w.fields_of(sym)?)
         {
             let t = self.w.type_of(f)?;
-            out.push(self.w.fill(t, args)?);
+            let t = self.w.fill(t, args)?;
+            out.push(self.w.as_tuple(t));
         }
         Ok(out)
     }
@@ -390,6 +409,14 @@ pub(crate) enum FieldDual {
 pub(crate) fn const_type(w: &mut World, t: TermId) -> Res<TermId> {
     Ok(match w.terms.get(t) {
         Term::Value { ty, .. } | Term::Composite { ty, .. } | Term::Calc { ty, .. } => ty,
+        Term::Pack(items) => {
+            let mut types = List::new();
+            for t in List::from(w.terms.list(items)) {
+                types.push(const_type(w, t)?);
+            }
+            let pack = w.terms.pack_type(&types);
+            w.as_tuple(pack)
+        }
         Term::Text(_) => TermId::STRING,
         Term::Void => TermId::VOID,
         Term::Ref { sym, args } => {

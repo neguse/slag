@@ -602,7 +602,9 @@ impl Fx<'_> {
                 } else {
                     Place::Var
                 };
-                let l = self.declare_local(Name::NONE, p.ty, p.span, place, None);
+                let function = self.w.function_of_param(self.cx, p);
+                let function = function.map(|i| self.w.terms.param(i));
+                let l = self.declare_local(Name::NONE, p.ty, p.span, place, function);
                 self.local_node(l, span)
             })
             .collect()
@@ -693,6 +695,13 @@ impl Fx<'_> {
             return Ok(TermId::ERROR);
         }
         let have = self.w.plain_sig_at(by, by_args)?;
+        let ast = self.w.ast_of(by);
+        if have.throws != TermId::VOID
+            && self.w.derivative_mark(&ast, self.w.syms[by].decl).is_none()
+        {
+            self.w.report_throwing(by);
+            return Ok(TermId::ERROR);
+        }
         let skip = this.is_some() as usize;
         self.check_params(&params, &have.params[skip.min(have.params.len())..], at)?;
         self.check_result(kind, by, wanted.result, have.result)?;
@@ -867,13 +876,17 @@ impl Fx<'_> {
     /// A function that receives a variable by reference cannot get a derivative from someone else either.
     fn check_references(&mut self, f: Sym, at: Span) -> Res<bool> {
         let params = self.w.reference_params(f)?;
-        if params.is_empty() {
+        let can_throw = self.w.can_throw(f)?;
+        if params.is_empty() && !can_throw {
             return Ok(true);
         }
         let ast = self.w.ast_of(f);
         // A mark of the function itself has the same message.
         if self.w.derivative_mark(&ast, self.w.syms[f].decl).is_some() {
             return Ok(false);
+        }
+        if can_throw {
+            self.w.report_throwing(f);
         }
         for p in params {
             let (f, name) = (

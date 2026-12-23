@@ -3,20 +3,25 @@
 //! Derivatives are taken from this form: every type in it is known, so it is known which values have a derivative.
 
 use super::make::Make;
+use super::packs::Element;
 use super::{Diff, Env};
 use slag_base::{List, Shared, Span, Stop};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc, GenericParam};
 use slag_sema::{Res, Role, World};
 
-type Copying<'a> = Copier<'a, Generic, Generic>;
+pub(super) type Copying<'a> = Copier<'a, Generic, Generic>;
 
-struct Close<'a> {
-    w: &'a mut World,
+pub(super) struct Close<'a> {
+    pub w: &'a mut World,
     bodies: &'a mut Bodies,
     d: &'a mut Diff,
-    at: Span,
+    pub at: Span,
     args: ListId,
+    /// The elements for which the `expand` around are copied, the innermost last.
+    pub elements: List<Element>,
+    /// How many copies the `expand` of this function have made.
+    pub copies: u32,
     /// Copying cannot stop in the middle, so the reason to stop waits here until the end.
     stop: Option<Stop>,
 }
@@ -39,18 +44,22 @@ pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Sha
     };
     let mut params = List::new();
     for p in f.params.iter() {
+        let ty = w.fill(p.ty, args)?;
         params.push(GenericParam {
-            ty: w.fill(p.ty, args)?,
+            ty: w.as_tuple(ty),
             ..*p
         });
     }
     let result = w.fill(f.result, args)?;
+    let result = w.as_tuple(result);
     let mut c = Close {
         w,
         bodies,
         d,
         at,
         args,
+        elements: List::new(),
+        copies: 0,
         stop: None,
     };
     let mut body = Copier::run(&f.body, &mut c);
@@ -83,7 +92,7 @@ fn calling(w: &mut World, sym: Sym, func: TermId) -> Res<GenericFunc> {
     let result = w.sig_table[sig].result;
     let mut params = List::new();
     let mut types = List::new();
-    for p in w.params_with_this(sym)? {
+    for p in w.passed_params(sym)? {
         let (pass, ty) = (p.pass, p.ty);
         types.push(match pass {
             Pass::In => ty,
@@ -126,7 +135,7 @@ enum Hidden {
 }
 
 impl Close<'_> {
-    fn caught<T>(&mut self, r: Res<T>) -> Option<T> {
+    pub fn caught<T>(&mut self, r: Res<T>) -> Option<T> {
         match r {
             Ok(x) => Some(x),
             Err(stop) => {
@@ -135,11 +144,12 @@ impl Close<'_> {
             }
         }
     }
-    fn fill(&mut self, t: TermId) -> TermId {
+    pub fn fill(&mut self, t: TermId) -> TermId {
         let r = self.w.fill(t, self.args);
-        self.caught(r).unwrap_or(TermId::ERROR)
+        let t = self.caught(r).unwrap_or(TermId::ERROR);
+        self.at_element(t)
     }
-    fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TermId {
+    pub fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TermId {
         match v.as_value() {
             Some(v) => c.out.ty(v),
             None => {
@@ -182,7 +192,7 @@ impl Close<'_> {
         }
         let cx = self.w.generics(req)?;
         let mut roles = List::new();
-        for p in self.w.params_with_this(req)? {
+        for p in self.w.passed_params(req)? {
             roles.push(self.w.role(cx, p.ty, p.no_diff)?);
         }
         let sig = self.w.sig(req)?;
@@ -259,7 +269,7 @@ impl Close<'_> {
         let types: List<TermId> = old
             .results
             .iter()
-            .map(|r| self.fill(c.src.values[r]))
+            .map(|r| self.ty(c.src.values[r]))
             .collect();
         let hides_all = matches!(h, Hidden::All);
         let op = match self.w.terms.get(func) {
@@ -289,7 +299,7 @@ impl Close<'_> {
             c.out.emit(Op::Store, 0, &[a, v], &[]);
         }
     }
-    fn env(&mut self) -> Env<'_> {
+    pub fn env(&mut self) -> Env<'_> {
         Env {
             w: self.w,
             bodies: self.bodies,
@@ -306,12 +316,13 @@ impl Close<'_> {
         args: &[Val],
         (op, data): (Op, u32),
     ) {
+        let args = &self.spread_args(c, sym, args)[..];
         let r = slag_lower::passes(self.w, sym, args.len());
         let Some(passes) = self.caught(r) else {
             return;
         };
         let old = c.src.insts[id].results;
-        let mut results: List<TermId> = old.iter().map(|r| self.fill(c.src.values[r])).collect();
+        let mut results: List<TermId> = old.iter().map(|r| self.ty(c.src.values[r])).collect();
         let own = results.len();
         let mut plain = List::new();
         let mut outs: List<Val> = List::new();
@@ -358,7 +369,8 @@ impl Close<'_> {
 
 impl Edit<Generic, Generic> for Close<'_> {
     fn ty(&mut self, t: TermId) -> TermId {
-        self.fill(t)
+        let t = self.fill(t);
+        self.w.as_tuple(t)
     }
     fn constant(&mut self, t: TermId) -> Val {
         Val::constant(self.fill(t))
@@ -369,6 +381,9 @@ impl Edit<Generic, Generic> for Close<'_> {
     fn inst(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         self.w.meter.work(1);
         let i = c.src.insts[id];
+        if self.packs(c, id) {
+            return true;
+        }
         match i.op {
             Op::Call => {
                 let callee = TermId(i.data);
@@ -395,11 +410,8 @@ impl Edit<Generic, Generic> for Close<'_> {
                 let Some(cond) = known else {
                     return false;
                 };
-                let results: List<TermId> = i
-                    .results
-                    .iter()
-                    .map(|r| self.fill(c.src.values[r]))
-                    .collect();
+                let results: List<TermId> =
+                    i.results.iter().map(|r| self.ty(c.src.values[r])).collect();
                 let new = c.out.begin(Op::Block, 0, &[], 1, &results);
                 c.map_target(id, new);
                 c.region_to(id, (cond == 0) as usize, new, 0, self);
@@ -410,7 +422,7 @@ impl Edit<Generic, Generic> for Close<'_> {
             }
             Op::Cast => {
                 let args = c.vals(c.src.args(id), self);
-                let to = self.fill(c.src.values[i.results.at(0)]);
+                let to = self.ty(c.src.values[i.results.at(0)]);
                 let from = self.val_type(c, args[0]);
                 if !self.w.same_type(from, to) || i.flags & flags::NO_DIFF != 0 {
                     return false;
@@ -420,7 +432,7 @@ impl Edit<Generic, Generic> for Close<'_> {
             }
             op if super::rules::has_definition(op) => {
                 let args = c.vals(c.src.args(id), self);
-                let ty = self.fill(c.src.values[i.results.at(0)]);
+                let ty = self.ty(c.src.values[i.results.at(0)]);
                 let v = self.with_make(c, |m| super::rules::define(m, op, &args, ty));
                 c.map(
                     i.results.at(0),

@@ -3,12 +3,12 @@
 //! Here all packs are known, and the value of a pack is the struct that a tuple of the same elements is.
 
 use crate::func::{Copying, Replace};
-use slag_base::{Diag, List, text};
+use slag_base::{Diag, List, Span, Text, text};
 use slag_ir::*;
 use slag_sema::Kind;
 
 /// How many copies the `expand` of one function may make. Those that lie in each other multiply.
-const MAX_COPIES: u32 = 1 << 16;
+pub(crate) const MAX_COPIES: u32 = 1 << 16;
 
 /// An `expand` that is being copied for one of its elements.
 #[derive(Clone, Copy)]
@@ -18,6 +18,20 @@ pub(crate) struct Element {
     index: usize,
     /// What the region gave.
     value: Option<Val>,
+}
+
+pub(crate) fn too_many() -> Text {
+    text!("more than {MAX_COPIES} copies of what 'expand' repeats in a function")
+}
+/// Something that needs one value got a pack with this many.
+pub(crate) fn not_one(at: Span, count: usize) -> Diag {
+    let what = text!("one value is needed here, but this pack has {count} elements");
+    Diag::error(41202, at, what).help("repeat what uses the pack with 'expand' and 'each'")
+}
+/// The first pack says how often something is repeated, and there has to be an element of the others each time.
+pub(crate) fn too_short(at: Span) -> Diag {
+    let what = "a pack in this 'expand' has fewer elements than the first one";
+    Diag::error(39999, at, what).help("write the pack with the fewest elements first")
 }
 
 impl Replace<'_> {
@@ -126,17 +140,7 @@ impl Replace<'_> {
                 match self.elements_of(pack) {
                     None if pack.is_error() => self.give_nothing(c, id),
                     Some(types) if is_only && types.len() != 1 => {
-                        self.w.diags.push(
-                            Diag::error(
-                                41202,
-                                self.x.at,
-                                text!(
-                                    "one value is needed here, but this pack has {} elements",
-                                    types.len()
-                                ),
-                            )
-                            .help("repeat what uses the pack with 'expand' and 'each'"),
-                        );
+                        self.w.diags.push(not_one(self.x.at, types.len()));
                         self.give_nothing(c, id);
                     }
                     Some(types) if index + left_out < types.len() => {
@@ -252,16 +256,8 @@ impl Replace<'_> {
         }
         true
     }
-    /// The first pack says how often something is repeated, and there has to be an element of the others each time.
     fn too_short(&mut self) {
-        self.w.diags.push(
-            Diag::error(
-                39999,
-                self.x.at,
-                "a pack in this 'expand' has fewer elements than the first one",
-            )
-            .help("write the pack with the fewest elements first"),
-        );
+        self.w.diags.push(too_short(self.x.at));
     }
     /// Copies the region of an `expand` once for each element.
     fn repeat(&mut self, c: &mut Copying<'_>, id: InstId) {
@@ -280,12 +276,7 @@ impl Replace<'_> {
                 // All `expand` around this one stop as well, but only the first one says why.
                 if self.copies == MAX_COPIES {
                     self.copies += 1;
-                    self.x.unsupported(
-                        self.w,
-                        text!(
-                            "more than {MAX_COPIES} copies of what 'expand' repeats in a function"
-                        ),
-                    );
+                    self.x.unsupported(self.w, too_many());
                 }
                 self.give_nothing(c, id);
                 return;

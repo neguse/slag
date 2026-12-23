@@ -15,6 +15,7 @@ mod forward;
 mod given;
 mod loss;
 mod make;
+mod packs;
 mod reverse;
 mod rules;
 mod straight;
@@ -391,7 +392,9 @@ impl<'a> Env<'a> {
         let v = self.w.view(func)?;
         let mut params = List::new();
         for p in v.params.iter() {
-            params.push(self.part(&v, p.ty, p.pass, p.no_diff)?);
+            if !self.w.is_function(p.ty) {
+                params.push(self.part(&v, p.ty, p.pass, p.no_diff)?);
+            }
         }
         Ok(Shape {
             params,
@@ -407,17 +410,23 @@ impl<'a> Env<'a> {
             // Nobody can say where the derivative of a plain address would be.
             _ if pass == Pass::Ref => None,
             (Role::Value { differential, .. } | Role::Pointer { differential, .. }, Some(pair)) => {
+                let is_pointer = matches!(role, Role::Pointer { .. });
+                if is_pointer && self.w.terms.is_pack_type(ty) {
+                    self.unsupported("a pack of pointers with derivatives");
+                }
+                let (ty, pair) = (self.w.fill(differential, args)?, self.w.fill(pair, args)?);
                 Some(Dual {
-                    ty: self.w.fill(differential, args)?,
-                    pair: self.w.fill(pair, args)?,
-                    is_pointer: matches!(role, Role::Pointer { .. }),
+                    ty: self.w.as_tuple(ty),
+                    pair: self.w.as_tuple(pair),
+                    is_pointer,
                 })
             }
             _ => None,
         };
+        let ty = self.w.fill(ty, args)?;
         Ok(Part {
             pass,
-            ty: self.w.fill(ty, args)?,
+            ty: self.w.as_tuple(ty),
             dual,
         })
     }

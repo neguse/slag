@@ -21,7 +21,25 @@ float plain(float x) { return x * 2; }
     return p.d;
 }
 
+// The type of a function in a parameter does not say whether there is a derivative, and a lambda has none.
+[Differentiable] float by_function(functype(float) -> float f, float x) { return f(x) * x; }
+[Differentiable] float by_lambda(float x)
+{
+    let twice = (float y) => y * 2;
+    return twice(x);
+}
+
+// What is repeated for a pack.
+interface IPart : IDifferentiable { [Differentiable] float get(); }
+[Differentiable] float by_pack<each T : IPart>(expand each T parts)
+{
+    float sum = 0;
+    expand sum += plain((each parts).get());
+    return sum;
+}
+
 // All of these say that they mean it.
+[Differentiable] float function_on_purpose(functype(float) -> float f, float x) { return no_diff f(x) * x; }
 [Differentiable] float on_purpose(float x) { buffer[0] = detach(x); return no_diff(plain(x)); }
 
 void main() { }

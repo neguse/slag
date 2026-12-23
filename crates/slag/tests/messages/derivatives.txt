@@ -151,16 +151,40 @@ note: this asks for a derivative
    |
 help: remove that attribute if nobody needs the derivative, or pass the parameter by value
 
-error[E38105]: 'grow' has no forward derivative, but the interface promises one
-  --> derivatives.slang:51:11
+error[E38105]: 'root' can throw an error, which no derivative and no function with a derivative can do
+  --> derivatives.slang:42:24
    |
-51 |     float grow(float r) { return r; }
+42 | [Differentiable] float root(float x) throws Problem { if (x < 0) throw Problem.negative; return sqrt(x); }
+   |                        ^^^^
+   |
+help: return a value that says what went wrong, or remove what asks for the derivative
+
+error[E38105]: 'later' can throw an error, which no derivative and no function with a derivative can do
+  --> derivatives.slang:43:7
+   |
+43 | float later(float x) throws Problem { return x; }
+   |       ^^^^^
+   |
+help: return a value that says what went wrong, or remove what asks for the derivative
+
+error[S0001]: slag does not support 'bwd_diff' of a function that takes a pack yet
+  --> derivatives.slang:55:44
+   |
+55 | float back(float x) { var p = diffPair(x); bwd_diff(sum<float>)(p, 1.0); return p.d; }
+   |                                            ^^^^^^^^
+   |
+help: call it in a function without a pack, and differentiate that
+
+error[E38105]: 'grow' has no forward derivative, but the interface promises one
+  --> derivatives.slang:66:11
+   |
+66 |     float grow(float r) { return r; }
    |           ^^^^
    |
 note: 'IShape' asks for it
-  --> derivatives.slang:46:28
+  --> derivatives.slang:61:28
    |
-46 |     [Differentiable] float grow(float r);
+61 |     [Differentiable] float grow(float r);
    |                            ----
    |
 help: write '[Differentiable]' in front of 'grow'

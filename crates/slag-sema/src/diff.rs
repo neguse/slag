@@ -369,8 +369,7 @@ impl World {
 
     /// The type that holds values of these types between the two halves of a reverse derivative.
     pub fn context_type(&mut self, types: &[TermId]) -> TermId {
-        let items = self.terms.add_list(types);
-        let pack = self.terms.add(Term::Pack(items));
+        let pack = self.terms.pack(types);
         let context = self.library_type("context", |k| k.context);
         self.terms.reference(context, &[pack])
     }
@@ -423,15 +422,8 @@ impl World {
     }
     /// The types of the elements of a tuple.
     pub fn tuple_items(&self, ty: TermId) -> List<TermId> {
-        match self.terms.get(ty) {
-            Term::Ref { sym, args } if sym == self.known.tuple => {
-                match self.terms.get(self.terms.list(args)[0]) {
-                    Term::Pack(items) => List::from(self.terms.list(items)),
-                    _ => List::new(),
-                }
-            }
-            _ => List::new(),
-        }
+        let types = self.tuple_pack(ty).and_then(|p| self.elements(p));
+        types.map(List::from).unwrap_or_default()
     }
     /// The function that runs when a value of a type is called.
     pub fn call_operator(&mut self, ty: TermId) -> Res<Option<TermId>> {
@@ -461,6 +453,9 @@ impl World {
         if ty.is_error() || interface.is_none() {
             return Ok(None);
         }
+        if self.terms.is_pack_type(ty) {
+            return self.differentials(cx, ty, interface);
+        }
         let i = self.interface(interface);
         let Some(proof) = self.find_proof(cx, ty, i)? else {
             return Ok(None);
@@ -475,6 +470,32 @@ impl World {
         });
         let t = self.norm(t)?;
         Ok((!t.is_error()).then_some((proof, t)))
+    }
+    /// The same for a pack in which each element has a derivative. Both parts of the answer are packs.
+    fn differentials(
+        &mut self,
+        cx: GenericsId,
+        pack: TermId,
+        interface: Sym,
+    ) -> Res<Option<(TermId, TermId)>> {
+        let (mut proofs, mut types) = (List::new(), List::new());
+        for entry in self.terms.entries(pack) {
+            let (ty, over) = self.terms.repeated(entry);
+            let Some((mut proof, mut ty)) = self.differential_by(cx, ty, interface)? else {
+                return Ok(None);
+            };
+            if let Some(over) = over {
+                proof = self.terms.expand(proof, over);
+                ty = self.terms.expand(ty, over);
+            }
+            proofs.push(proof);
+            types.push(ty);
+        }
+        if types.is_empty() {
+            return Ok(None);
+        }
+        let proof = self.terms.pack(&proofs);
+        Ok(Some((proof, self.terms.pack_type(&types))))
     }
     /// The proof that a value of an interface has a derivative, because every value that it can hold has one.
     ///
@@ -550,7 +571,22 @@ impl World {
             Role::Value { proof, .. } => (self.library_type("pair", |k| k.pair), proof),
             Role::Pointer { proof, .. } => (self.library_type("ptr_pair", |k| k.ptr_pair), proof),
         };
-        Some(self.terms.reference(sym, &[ty, proof]))
+        if !self.terms.is_pack_type(ty) {
+            return Some(self.terms.reference(sym, &[ty, proof]));
+        }
+        // The pair of a pack is a pack of pairs.
+        let mut pairs = List::new();
+        let proofs = self.terms.entries(proof);
+        for (entry, proof) in self.terms.entries(ty).into_iter().zip(proofs) {
+            let (ty, over) = self.terms.repeated(entry);
+            let (proof, _) = self.terms.repeated(proof);
+            let pair = self.terms.reference(sym, &[ty, proof]);
+            pairs.push(match over {
+                Some(over) => self.terms.expand(pair, over),
+                None => pair,
+            });
+        }
+        Some(self.terms.pack_type(&pairs))
     }
 
     // Signatures.
@@ -574,6 +610,12 @@ impl World {
         }
         out.extend(sig.params);
         Ok(out)
+    }
+    /// The same without those that take functions. The arguments of the function say which functions these are, so nothing is passed.
+    pub fn passed_params(&mut self, f: Sym) -> Res<List<Param>> {
+        let mut params = self.params_with_this(f)?;
+        params.retain(|p| !self.is_function(p.ty));
+        Ok(params)
     }
     /// A function as its derivatives see it, for the arguments that it has.
     ///
@@ -1028,7 +1070,9 @@ impl Fx<'_> {
                 continue;
             }
             // The declaration of such a function has the message, and no call of the derivative can be right.
-            if !self.w.has(c.sym, flag::LIBRARY) && !self.w.reference_params(c.sym)?.is_empty() {
+            let has_message =
+                self.w.can_throw(c.sym)? || !self.w.reference_params(c.sym)?.is_empty();
+            if has_message && !self.w.has(c.sym, flag::LIBRARY) {
                 return Ok(self.error_node(span));
             }
             self.check_promised(c.sym, at);
@@ -1081,10 +1125,19 @@ impl Fx<'_> {
         let Some((how, of)) = self.w.origin(f) else {
             return Ok(true);
         };
-        if self.w.has_mode(of, how != Derived::Forward)? {
-            return Ok(true);
-        }
         let at = self.w.sources.first_word(name);
+        if self.w.has_mode(of, how != Derived::Forward)? {
+            let sig = self.w.sig(f)?;
+            let mut params = self.w.sig_table[sig].params.iter();
+            let writes = params.any(|p| p.pass.writes() && self.w.terms.is_pack_type(p.ty));
+            if writes {
+                // Nothing can stand for the places of several arguments at once.
+                let what = "'bwd_diff' of a function that takes a pack";
+                let d = Diag::unsupported(at, what);
+                self.report(d.help("call it in a function without a pack, and differentiate that"));
+            }
+            return Ok(!writes);
+        }
         self.report(self.lacks_derivative(how, of, at));
         Ok(false)
     }

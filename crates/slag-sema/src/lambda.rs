@@ -58,6 +58,13 @@ struct Taken {
     field: Sym,
 }
 
+impl World {
+    /// Whether a function is what the struct of a lambda does when it is called.
+    pub fn is_lambda(&self, f: Sym) -> bool {
+        self.lambda_bodies.contains_key(&f)
+    }
+}
+
 impl Fx<'_> {
     pub(crate) fn lambda(&mut self, decl: DeclId, body: StmtId, span: Span) -> Res<NodeId> {
         let owner = self.lambda_struct(decl)?;

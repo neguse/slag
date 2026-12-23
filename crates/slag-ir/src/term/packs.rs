@@ -200,6 +200,13 @@ impl Terms {
             }
         }
     }
+    /// What an entry of a pack repeats, and for which packs. The second part is `None` for a single element.
+    pub fn repeated(&self, entry: TermId) -> (TermId, Option<TermId>) {
+        match self.get(entry) {
+            Term::Expand { pattern, over } => (pattern, Some(over)),
+            _ => (entry, None),
+        }
+    }
     /// Whether the type is that of a pack of values.
     pub fn is_pack_type(&self, t: TermId) -> bool {
         matches!(self.get(t), Term::Pack(_) | Term::Expand { .. })

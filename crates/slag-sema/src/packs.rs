@@ -114,6 +114,18 @@ impl World {
         }
         out
     }
+    /// The type as that of a value outside of a pack, and the same for an address. Both forms are the same struct in the end.
+    pub fn as_tuple(&mut self, t: TermId) -> TermId {
+        if let Term::Mode { pass, ty } = self.terms.get(t) {
+            let ty = self.as_tuple(ty);
+            return self.terms.add(Term::Mode { pass, ty });
+        }
+        if !self.terms.is_pack_type(t) {
+            return t;
+        }
+        let tuple = self.library_type("tuple", |k| k.tuple);
+        self.terms.reference(tuple, &[t])
+    }
     pub fn is_tuple(&self, t: TermId) -> bool {
         self.tuple_pack(t).is_some()
     }

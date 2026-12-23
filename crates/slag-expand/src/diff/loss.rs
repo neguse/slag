@@ -104,7 +104,7 @@ pub fn check_derivatives(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<()
 }
 /// Whether each parameter says that it has no derivative.
 fn w_params(w: &mut World, sym: Sym) -> Res<List<bool>> {
-    Ok(w.params_with_this(sym)?.iter().map(|p| p.no_diff).collect())
+    Ok(w.passed_params(sym)?.iter().map(|p| p.no_diff).collect())
 }
 
 fn join(into: &mut State, from: &State) -> bool {
@@ -250,13 +250,34 @@ impl Flow<'_> {
                 continue;
             }
             let sym = slag_lower::callee_of(self.w, TermId(i.data));
+            let args = self.body.args(id);
+            if let Term::Param(_) = self.w.terms.get(TermId(i.data)) {
+                // The type of a parameter that takes a function does not say that the function has a derivative.
+                let mut params = List::new();
+                for &a in args {
+                    let ty = self.ty(a)?;
+                    params.push((Pass::In, self.can(ty)? && !self.is_constant(a)));
+                }
+                let is_exempt = i.flags & flags::NO_DIFF != 0 || !params.iter().any(|p| p.1);
+                self.calls.insert(
+                    id,
+                    Callee {
+                        level: Level::None,
+                        params,
+                        is_exempt,
+                        gives_pointer: false,
+                        is_library: false,
+                        detaches: false,
+                    },
+                );
+                continue;
+            }
             if sym.is_none() {
                 continue;
             }
-            let args = self.body.args(id);
             let mut params = List::new();
             let mut is_exempt = true;
-            for (p, &a) in self.w.params_with_this(sym)?.iter().zip(args) {
+            for (p, &a) in self.w.passed_params(sym)?.iter().zip(args) {
                 let ty = self.ty(a)?;
                 let can = !p.no_diff && self.can(ty)?;
                 is_exempt &= !can || self.is_constant(a);
@@ -487,9 +508,13 @@ impl Flow<'_> {
         self.starts = Map::new();
         self.ends = Map::new();
     }
-    /// Whether a `switch` can go past all of its cases.
+    /// Whether a `switch` can go past all of its cases, or a pack has no elements.
     fn can_miss(&self, id: InstId) -> bool {
-        self.body.insts[id].op == Op::Switch && !self.body.cases_of(id).iter().any(|c| c.default)
+        match self.body.insts[id].op {
+            Op::Switch => !self.body.cases_of(id).iter().any(|c| c.default),
+            Op::Expand => true,
+            _ => false,
+        }
     }
 
     // Backward: from which values is a derivative expected?
@@ -527,7 +552,21 @@ impl Flow<'_> {
                 continue;
             }
             let sym = slag_lower::callee_of(self.w, TermId(i.data));
-            let name = text!("{}", self.w.sym_name(sym));
+            let (name, or) = if let Term::Param(_) = self.w.terms.get(TermId(i.data)) {
+                (
+                    text!("the type of a function in a parameter"),
+                    text!("take a value of 'IDifferentiableFunc' instead of a function"),
+                )
+            } else if self.w.is_lambda(sym) {
+                (
+                    text!("a lambda"),
+                    text!("call a function with '[Differentiable]' instead"),
+                )
+            } else {
+                let name = text!("'{}'", self.w.sym_name(sym));
+                let or = text!("mark {name} with '[Differentiable]'");
+                (name, or)
+            };
             let which = match needed {
                 Level::Both => "reverse",
                 _ => "forward",
@@ -535,8 +574,8 @@ impl Flow<'_> {
             self.report(
                 41022,
                 i.loc,
-                text!("the derivative gets lost here, because '{name}' has no {which} derivative"),
-                text!("write 'no_diff' in front of the call if no derivative is wanted, or mark '{name}' with '[Differentiable]'"),
+                text!("the derivative gets lost here, because {name} has no {which} derivative"),
+                text!("write 'no_diff' in front of the call if no derivative is wanted, or {or}"),
             );
         }
         Ok(())
@@ -561,6 +600,10 @@ impl Flow<'_> {
                 Op::Break => {
                     let target = InstId(i.data);
                     s = self.end(target);
+                    if self.body.insts[target].op == Op::Expand {
+                        // The next element may follow.
+                        join(&mut s, &self.start(self.body.insts[target].regions.at(0)));
+                    }
                     for (&a, r) in args.iter().zip(self.body.insts[target].results.iter()) {
                         if self.on[r] {
                             self.set(a)?;
@@ -691,6 +734,9 @@ impl Flow<'_> {
                 Op::Break => {
                     let target = InstId(i.data);
                     self.reach_end(target, &s);
+                    if self.body.insts[target].op == Op::Expand {
+                        self.reach_start(self.body.insts[target].regions.at(0), &s);
+                    }
                     for (&a, r) in args.iter().zip(self.body.insts[target].results.iter()) {
                         if self.is_on(a) {
                             self.set(Val::value(r))?;
@@ -777,6 +823,8 @@ fn is_plain(op: Op) -> bool {
             | Op::WithSwizzle
             | Op::Cast
             | Op::Select
+            | Op::Each
+            | Op::Take
             | Op::Neg
             | Op::Add
             | Op::Sub

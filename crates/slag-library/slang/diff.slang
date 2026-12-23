@@ -236,11 +236,13 @@ extension Tuple<T> : IDifferentiable
     [Differentiable]
     static Differential dzero()
     {
-        return {};
+        return makeTuple(expand (each T).dzero());
     }
-    // Derivatives add tuples item by item and never call this.
     [Differentiable]
-    static Differential dadd(Differential a, Differential b);
+    static Differential dadd(Differential a, Differential b)
+    {
+        return makeTuple(expand (each T).dadd(each a, each b));
+    }
 }
 
 // Derivatives of functions whose bodies look at bits.

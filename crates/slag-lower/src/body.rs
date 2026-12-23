@@ -1098,11 +1098,13 @@ impl Lower<'_> {
             NodeKind::Part { base, index } => {
                 let mut p = self.place(base)?;
                 p.parts.push((Part::Field(index), ty));
+                p.loc = self.t.nodes[n].at;
                 p
             }
             NodeKind::Parts { base, picks } => {
                 let mut p = self.place(base)?;
                 p.parts.push((Part::Fields(picks), ty));
+                p.loc = self.t.nodes[n].at;
                 p
             }
             NodeKind::Index { base, index } => {

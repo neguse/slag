@@ -74,7 +74,9 @@ impl World {
     }
     /// Whether a field only holds the bits of others.
     pub fn is_shared_by_bits(&self, field: Sym) -> bool {
-        self.kind(field) == Kind::Field && self.has(field, flag::MADE)
+        // A struct that is made as a whole has no fields of some bits.
+        let is_made = |s| self.has(s, flag::MADE);
+        self.kind(field) == Kind::Field && is_made(field) && !is_made(self.syms[field].parent)
     }
     /// The fields of a struct as the source has them, whether they share an integer or not.
     pub(crate) fn written_fields(&self, s: Sym) -> List<Sym> {
