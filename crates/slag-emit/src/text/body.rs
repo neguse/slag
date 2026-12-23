@@ -428,6 +428,14 @@ impl<'a> Emitter<'a> {
         {
             self.unsupported("copying a struct with fields that are used atomically");
         }
+        if how.atomic && matches!(t, Type::Array { .. }) {
+            let copy = self.namer.temp();
+            let d = self.declare(ty, &copy, Stored::default());
+            self.put(text!("var {d};"));
+            let copy = Expr::atom(copy);
+            self.copy_atomics(place, &copy, t, true);
+            return copy;
+        }
         if how.packed && matches!(t, Type::Vector(..)) {
             let name = self.type_name(ty);
             return Expr::call(&name, &[place.arg(self.lang)]);
@@ -447,13 +455,18 @@ impl<'a> Emitter<'a> {
     fn store(&mut self, place: &Expr, value: &Expr, v: Val) {
         let body = self.body();
         let how = place.stored;
+        let ty = self.val_type(body, v);
         if how.atomic {
-            let a = self.address(place);
-            let e = Expr::call("atomicStore", &[a, value.arg(self.lang)]);
-            self.put(text!("{};", e.text));
+            let mut value = value.clone();
+            if let Type::Array { .. } = ty {
+                // Only what is in a variable can be indexed by another variable.
+                let copy = self.namer.temp();
+                self.put(text!("var {copy} = {};", value.text));
+                value = Expr::atom(copy);
+            }
+            self.copy_atomics(place, &value, ty, false);
             return;
         }
-        let ty = self.val_type(body, v);
         if let Some(native) = how.native
             && let Some(s) = ty.scalar()
             && s != native
@@ -468,6 +481,29 @@ impl<'a> Emitter<'a> {
             _ => value.text.clone(),
         };
         self.put(text!("{} = {value};", place.text));
+    }
+    /// Copies between a place that WGSL reaches only through atomic functions and a value of the same shape.
+    fn copy_atomics(&mut self, place: &Expr, value: &Expr, t: Type, loads: bool) {
+        if let Type::Array { elem, len, stride } = t {
+            if stride != 0 {
+                self.unsupported("copying a whole array out of a buffer");
+            }
+            let k = self.namer.temp();
+            self.put(text!(
+                "for(var {k} : i32 = i32(0); {k} < i32({len}); {k} = {k} + i32(1))"
+            ));
+            self.open();
+            let elem = self.m.ty(elem);
+            self.copy_atomics(&place.index(&k), &value.index(&k), elem, loads);
+            self.close();
+            return;
+        }
+        let a = self.address(place);
+        self.put(if loads {
+            text!("{} = atomicLoad({a});", value.text)
+        } else {
+            text!("atomicStore({a}, {});", value.arg(self.lang))
+        });
     }
     fn store_swizzle(&mut self, place: &Expr, s: Swizzle, v: &Expr) {
         if self.lang != Lang::Wgsl || s.len() == 1 {
