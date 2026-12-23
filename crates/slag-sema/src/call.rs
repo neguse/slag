@@ -156,7 +156,7 @@ impl Fx<'_> {
                 let value = self.convert(n, inner, Site::Implicit)?;
                 return self.convert(value, t, Site::Explicit);
             }
-            return self.cast(t, n, span);
+            return self.cast_by_call(t, n, span);
         }
         if self.is_hidden(t) {
             // Its interfaces say how to make one. Without arguments it is zero when they do not.

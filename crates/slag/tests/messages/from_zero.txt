@@ -1,0 +1,16 @@
+error[E30513]: '(...)0' needs a type without constructors, but 'Made' has some
+ --> from_zero.slang:8:14
+  |
+8 |     Made a = (Made)0;
+  |              ^^^^^^^
+  |
+help: write 'Made(...)' with what a constructor needs
+
+error[E30523]: the list has 1 values, but 'Empty' takes only 0
+ --> from_zero.slang:9:15
+  |
+9 |     Empty b = Empty(0);
+  |               ^^^^^^^^
+  |                     - this value is left over
+  |
+

@@ -614,17 +614,12 @@ impl Fx<'_> {
                         .all(|c| c.proof.is_some())
             }
             Parts::Fields(base, fields) => {
-                if let Some(b) = base
-                    && self.has_defaults(b)?
-                {
-                    return Ok(true);
-                }
-                for (f, t) in fields {
-                    if self.w.decl(f).init.is_some() || self.has_defaults(t)? {
+                for t in base.into_iter().chain(fields.iter().map(|f| f.1)) {
+                    if self.has_defaults(t)? || self.has_empty_ctor(t)? {
                         return Ok(true);
                     }
                 }
-                false
+                fields.iter().any(|f| self.w.decl(f.0).init.is_some())
             }
         })
     }

@@ -633,8 +633,64 @@ impl Fx<'_> {
         }))
     }
 
-    /// `(ty)value` and `ty(value)`.
+    /// Whether `(ty)0` and `ty(0)` mean a value whose parts nobody writes, as for a struct of the user.
+    fn is_zero_of(&mut self, to: TermId, n: NodeId) -> Res<bool> {
+        let node = self.t.nodes[n];
+        let is_zero = match node.kind {
+            NodeKind::Const(v) => node.literal && self.w.terms.as_int(v) == Some(0),
+            _ => false,
+        };
+        let Some((sym, _)) = self.w.head(to).filter(|_| is_zero) else {
+            return Ok(false);
+        };
+        Ok(self.w.kind(sym) == Kind::Struct
+            && self.w.shape(to).is_none()
+            && !self.w.has(sym, flag::LIBRARY)
+            && !self.w.is_endless(to)?)
+    }
+    fn has_own_ctor(&mut self, ty: TermId) -> Res<bool> {
+        let ctors = self.members(ty, None, self.w.attrs.ctor)?;
+        Ok(ctors.iter().any(|c| c.proof.is_none()))
+    }
+    /// `ty(value)`
+    pub(crate) fn cast_by_call(&mut self, to: TermId, n: NodeId, span: Span) -> Res<NodeId> {
+        // A constructor of the type gets the zero. Without one the first field is made from it.
+        if self.is_zero_of(to, n)? && !self.has_own_ctor(to)? {
+            let mut fields = slag_base::List::new();
+            if let Some((sym, _)) = self.w.head(to) {
+                self.settable_fields(to, self.w.access_of(sym), &mut fields)?;
+            }
+            let first = match fields.first() {
+                Some(&(t, _)) if self.w.as_array(t).is_none() => self.cast_by_call(t, n, span)?,
+                _ => n,
+            };
+            let first = self.refs(&[first]);
+            let list = self.node(NodeKind::List(first), TermId::INIT_LIST, span);
+            return self.convert(list, to, Site::Explicit);
+        }
+        self.cast_value(to, n, span)
+    }
+    /// `(ty)value`
     pub(crate) fn cast(&mut self, to: TermId, n: NodeId, span: slag_base::Span) -> Res<NodeId> {
+        if self.is_zero_of(to, n)? {
+            // It gives every part what the part starts with, so the type may not say itself how to make it.
+            if self.has_own_ctor(to)? {
+                let t = self.show(to);
+                let d = Diag::error(
+                    30513,
+                    span,
+                    text!("'(...)0' needs a type without constructors, but '{t}' has some"),
+                );
+                self.report(d.help(text!("write '{t}(...)' with what a constructor needs")));
+                return Ok(self.error_node(span));
+            }
+            let empty = self.refs(&[]);
+            let list = self.node(NodeKind::List(empty), TermId::INIT_LIST, span);
+            return self.convert(list, to, Site::Explicit);
+        }
+        self.cast_value(to, n, span)
+    }
+    fn cast_value(&mut self, to: TermId, n: NodeId, span: Span) -> Res<NodeId> {
         if to.is_error() || self.is_error(n) {
             return Ok(self.error_node(span));
         }
@@ -647,19 +703,6 @@ impl Fx<'_> {
                 true => Ok(self.node(NodeKind::Retype(n), to, span)),
                 false => self.needs_new(to, span),
             };
-        }
-        // `(Struct)0` sets every field to zero.
-        if self.t.nodes[n].literal
-            && let NodeKind::Const(v) = self.t.nodes[n].kind
-            && self.w.terms.as_int(v) == Some(0)
-            && let Some((sym, _)) = self.w.head(to)
-            && matches!(self.w.kind(sym), Kind::Struct)
-            && self.w.shape(to).is_none()
-            && !self.w.has(sym, flag::LIBRARY)
-        {
-            let empty = self.refs(&[]);
-            let list = self.node(NodeKind::List(empty), TermId::INIT_LIST, span);
-            return self.convert(list, to, Site::Explicit);
         }
         let any = self.is_hidden(to);
         if !any
