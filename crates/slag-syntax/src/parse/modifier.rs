@@ -27,6 +27,9 @@ impl Parser<'_, '_> {
                 Owner::Param => self.word(),
                 Owner::Other => self.keyword(),
             };
+            if key.can_be_hidden() && self.is_changed() {
+                return;
+            }
             match key {
                 Key::Modifier(word) => self.word_modifier(word),
                 Key::Layout => self.layout(),
@@ -37,6 +40,28 @@ impl Parser<'_, '_> {
                 _ => return,
             }
         }
+    }
+
+    /// Whether the name at the cursor is that of a variable, as in `point.x = 1`, although `point` is also a modifier.
+    /// If nobody has declared it, that is the mistake to report.
+    fn is_changed(&self) -> bool {
+        matches!(
+            self.next_kind(1),
+            Kind::Dot
+                | Kind::Assign
+                | Kind::PlusEq
+                | Kind::MinusEq
+                | Kind::StarEq
+                | Kind::SlashEq
+                | Kind::PercentEq
+                | Kind::ShlEq
+                | Kind::ShrEq
+                | Kind::AmpEq
+                | Kind::PipeEq
+                | Kind::CaretEq
+                | Kind::PlusPlus
+                | Kind::MinusMinus
+        )
     }
 
     fn add_modifier(&mut self, kind: ModKind, name: Name, data: u32, args: usize, start: usize) {

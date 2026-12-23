@@ -258,6 +258,8 @@ fn a_keyword_can_be_a_name() {
             "(var linear int = 1) (= linear 2)",
         ),
         ("a.if; a.case.this;", "(. a if) (. (. a case) this)"),
+        // Nobody has declared this one, which is for others to report.
+        ("point.x += 1;", "(= + (. point x) 1)"),
         (
             "float4 sample = 1; sample.x;",
             "(var sample float4 = 1) (. sample x)",
