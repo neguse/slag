@@ -1,8 +1,8 @@
 //! Turns what the emitter collected into a finished program.
 
-use super::emit::{Emitter, Program};
+use super::emit::Emitter;
 use super::flags::Needs;
-use super::ir::{Const, Function, MdId, Ty, Value};
+use super::ir::{Const, Function, MdId, Module, Ty, Value};
 use super::table::op;
 use super::{container, hash, parts, write};
 use slag_base::{List, list};
@@ -24,7 +24,13 @@ const LAYOUT: &str =
 const LAYOUT_16: &str =
     "e-m:e-p:32:32-i1:32-i8:8-i16:16-i32:32-i64:64-f16:16-f32:32-f64:64-n8:16:32:64";
 
-pub fn finish(mut e: Emitter) -> Option<Program> {
+/// A finished module, and the parts of its container.
+pub struct Finished {
+    pub module: Module,
+    pub parts: List<(container::Name, List<u8>)>,
+}
+
+pub fn finish(mut e: Emitter) -> Option<Finished> {
     let from_buffers = e.stage() == Stage::Vertex;
     let placed = e.inputs.place(from_buffers);
     if let Err(what) = placed.and_then(|()| e.outputs.place(false)) {
@@ -84,25 +90,26 @@ pub fn finish(mut e: Emitter) -> Option<Program> {
     let f = e.add_function()?;
     let entry = e.entry_node(Value::Func(f), resources, &needs);
     e.out.add_named("dx.entryPoints", entry);
+    e.finish_debug(f);
 
     let bitcode = write(&e.out);
     let bytes: List<u8> = bitcode.iter().flat_map(|w| w.to_le_bytes()).collect();
     let mut hash = list![0, 0, 0, 0];
     hash.extend_from_slice(&hash::md5(&bytes));
-    let list = [
+    let parts = list![
         (*b"SFI0", needs.features.to_le_bytes()[..].into()),
         (*b"ISG1", parts::signature(&e.inputs, false)),
         (*b"OSG1", parts::signature(&e.outputs, true)),
         (*b"PSV0", e.validation_part(&depends, uses_view)),
         (*b"HASH", hash),
         (
-            *b"DXIL",
+            container::CODE,
             container::program(parts::shader_kind(e.stage()), minor, &bitcode),
         ),
     ];
-    Some(Program {
-        container: container::pack(&list),
+    Some(Finished {
         module: e.out,
+        parts,
     })
 }
 

@@ -26,6 +26,7 @@ mod print;
 mod read;
 mod resource;
 mod signature;
+mod source;
 mod table;
 mod texture;
 mod threads;

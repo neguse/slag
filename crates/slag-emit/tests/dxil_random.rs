@@ -183,7 +183,7 @@ fn random_shaders_compute_the_same_in_dxil() {
         }
         let wanted = bound.written();
         let entries: Vec<EntryId> = new.entries.ids().collect();
-        let options = dxil::Options { debug: false };
+        let options = dxil::Options::default();
         let made = dxil::emit(
             &new,
             &platform,

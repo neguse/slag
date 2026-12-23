@@ -3,6 +3,7 @@
 use super::ir::{
     Attribute, Binary, BlockId, Const, FnId, Function, InstId, Module, Op, Value, VarId, attribute,
 };
+use super::source::{is_left, is_note, settle_notes};
 use slag_base::{List, Map, Set, Table};
 
 /// Replaces what always gives one value, and drops instructions whose results are not used.
@@ -15,6 +16,7 @@ pub fn tidy(f: &mut Function, m: &mut Module) {
     forward_stores(f);
     drop_unused(f, m);
     join_blocks(f);
+    settle_notes(f, m);
     drop_functions(f, m);
     drop_variables(f, m);
 }
@@ -23,6 +25,9 @@ pub fn tidy(f: &mut Function, m: &mut Module) {
 fn replace(f: &mut Function, same: &Map<Value, Value>) {
     for a in f.args.iter_mut() {
         *a = last(same, *a);
+    }
+    for (_, v) in f.local.iter_mut() {
+        *v = last(same, *v);
     }
     for block in f.blocks.iter_mut() {
         block.1.retain(|&i| !same.contains_key(&Value::Inst(i)));
@@ -349,6 +354,13 @@ fn drop_once(f: &mut Function, m: &Module) {
             {
                 used[a] = true;
                 todo.push(a);
+            }
+        }
+    }
+    for block in f.blocks.iter() {
+        for &i in block.1 {
+            if is_note(f, i, m) {
+                used[i] = is_left(f, f.args(i)[0], &used);
             }
         }
     }

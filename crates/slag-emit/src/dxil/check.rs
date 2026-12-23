@@ -137,7 +137,12 @@ fn fits(m: &Module, f: &Function, op: Op, ty: TyId, inner: Option<TyId>, args: &
         (Op::Call(callee), args) => match m.ty(m.funcs[callee].ty) {
             Ty::Func { ret, params, .. } => {
                 let mut pairs = params.iter().zip(args);
-                *ret == ty && params.len() == args.len() && pairs.all(|(&t, &v)| is(v, t))
+                let is_told = |v: Value| matches!(v, Value::Md(_) | Value::Local(_));
+                let mut fits = |(&t, &v): (&TyId, &Value)| match m.ty(t) {
+                    Ty::Metadata => is_told(v),
+                    _ => is(v, t),
+                };
+                *ret == ty && params.len() == args.len() && pairs.all(&mut fits)
             }
             _ => false,
         },

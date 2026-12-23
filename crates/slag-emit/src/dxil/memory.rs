@@ -158,9 +158,8 @@ impl Emitter<'_> {
             let inst = &mut self.build.f.insts[i];
             inst.inner = Some(ty);
             inst.align = natural_alignment(self.out.ty(self.t.scalar(stored(scalar))));
-            if self.options.debug && name != Name::NONE {
-                let name = self.name_of(name);
-                self.build.f.names.insert(Value::Inst(i), name);
+            if self.options.lines.is_some() && name != Name::NONE {
+                self.name_value(Value::Inst(i), self.name_of(name));
             }
             parts.push(Part {
                 scalar,

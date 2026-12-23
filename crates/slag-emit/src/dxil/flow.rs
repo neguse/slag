@@ -121,7 +121,9 @@ impl<'a> Emitter<'a> {
                     break;
                 }
                 self.loc = self.b.insts[i].loc;
+                self.describe_waiting();
                 self.instruction(i);
+                self.introduce(self.b.insts[i].results);
             }
             self.spills.truncate(spills);
             self.build.close_scope();
@@ -319,6 +321,7 @@ impl<'a> Emitter<'a> {
         let phis: List<LlInst> = types.iter().map(|&t| self.phi(t, &[])).collect();
         let values: List<Value> = phis.iter().map(|&p| Value::Inst(p)).collect();
         self.set_all(params, &values);
+        self.introduce(params);
 
         self.open_frame(Some(id));
         let at = self.frames.len() - 1;
@@ -332,6 +335,7 @@ impl<'a> Emitter<'a> {
             let types = self.types_of(params);
             let v = self.meet(next, &steps, &types);
             self.set_all(params, &v);
+            self.introduce(params);
             self.region(step);
             last = self.frames[at].next.take();
             if let Some(l) = &last {

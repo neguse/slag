@@ -29,6 +29,7 @@ impl Emitter<'_> {
                 self.set_leaves(v, &out);
             }
         }
+        self.introduce(self.b.params());
         if self.stage() == Stage::Fragment || self.stage() == Stage::Vertex {
             let t = self.func.result;
             self.declare_outputs(t, self.func.result_io);

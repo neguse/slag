@@ -208,9 +208,9 @@ pub(crate) fn write(
                 Code::Spirv(words)
             }
             Lang::Dxil => {
-                let options = dxil::Options {
-                    debug: target.lines != Lines::None,
-                };
+                // The tools for DXIL know only one form, which has everything.
+                let lines = (target.lines != Lines::None).then_some(sources);
+                let options = dxil::Options { lines };
                 let p = dxil::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Dxil(p.container)
             }

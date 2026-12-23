@@ -12,6 +12,11 @@ const PROGRAM: usize = 24;
 
 pub type Name = [u8; 4];
 
+/// The part with the program.
+pub const CODE: Name = *b"DXIL";
+/// The part with the program and what it tells about its source.
+pub const TOLD: Name = *b"ILDB";
+
 /// Puts the parts together.
 pub fn pack(parts: &[(Name, List<u8>)]) -> List<u8> {
     let mut out: List<u8> = list![];
@@ -82,9 +87,10 @@ pub fn unpack(bytes: &[u8]) -> Option<List<(Name, &[u8])>> {
     Some(out)
 }
 
-/// The bitcode of a container.
+/// The bitcode of a container, with names and places in the source if it has them.
 pub fn bitcode(bytes: &[u8]) -> Option<&[u8]> {
     let parts = unpack(bytes)?;
-    let (_, program) = parts.iter().find(|(n, _)| n == b"DXIL")?;
+    let find = |name| parts.iter().find(|(n, _)| *n == name);
+    let (_, program) = find(TOLD).or_else(|| find(CODE))?;
     program.get(PROGRAM..)
 }

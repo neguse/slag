@@ -4,7 +4,7 @@ use super::build::is_repeatable;
 use super::emit::Emitter;
 use super::ir::*;
 use super::table::{Attr, OPS, Row};
-use slag_base::{List, list, text};
+use slag_base::{List, Text, list, text};
 use slag_ir::Scalar;
 
 /// Types that are needed all the time.
@@ -182,13 +182,6 @@ impl Emitter<'_> {
         for &letter in &row.types.as_bytes()[1..] {
             params.push(self.special_type(letter, of));
         }
-        let ty = self.out.add_type(Ty::Func {
-            ret,
-            params,
-            varargs: false,
-        });
-        let ptr = self.out.ptr(ty, 0);
-        let mut f = Function::new(name, ty, ptr);
         let mut kinds: List<Attribute> = list![];
         // In the order in which LLVM keeps them.
         match row.attr {
@@ -204,12 +197,29 @@ impl Emitter<'_> {
             _ => {}
         }
         let repeatable = is_repeatable(row, &kinds);
-        f.attributes = self.out.attribute_set(list![(u32::MAX, kinds)]);
-        let f = self.out.funcs.push(f);
+        let f = self.declare(name, ret, params, kinds);
         if repeatable {
             self.repeatable.insert(f);
         }
         self.ops.insert((row.class, of), f);
         (f, ret)
+    }
+    /// A function without a body.
+    pub fn declare(
+        &mut self,
+        name: Text,
+        ret: TyId,
+        params: List<TyId>,
+        attributes: List<Attribute>,
+    ) -> FnId {
+        let ty = self.out.add_type(Ty::Func {
+            ret,
+            params,
+            varargs: false,
+        });
+        let ptr = self.out.ptr(ty, 0);
+        let mut f = Function::new(name, ty, ptr);
+        f.attributes = self.out.attribute_set(list![(u32::MAX, attributes)]);
+        self.out.funcs.push(f)
     }
 }

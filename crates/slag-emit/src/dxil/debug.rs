@@ -4,11 +4,17 @@ use super::ir::MdId;
 use slag_base::{List, Text, list, text};
 
 pub const LOCATION: u32 = 7;
+pub const SUBRANGE: u32 = 13;
+pub const BASIC_TYPE: u32 = 15;
 pub const FILE: u32 = 16;
+pub const DERIVED_TYPE: u32 = 17;
+pub const COMPOSITE_TYPE: u32 = 18;
 pub const SUBROUTINE_TYPE: u32 = 19;
 pub const COMPILE_UNIT: u32 = 20;
 pub const SUBPROGRAM: u32 = 21;
-const EXPRESSION: u32 = 29;
+pub const LEXICAL_BLOCK_FILE: u32 = 23;
+pub const LOCAL_VARIABLE: u32 = 28;
+pub const EXPRESSION: u32 = 29;
 
 /// The name in the text, then each part in the order of the text: its name, the number of its field, and its kind.
 /// Field 0 always says whether the node is distinct.
@@ -18,14 +24,14 @@ const EXPRESSION: u32 = 29;
 fn layout(code: u32) -> &'static str {
     match code {
         LOCATION => "DILocation line 1I column 2i scope 3N inlinedAt 4m",
-        13 => "DISubrange count 1I lowerBound 2z",
+        SUBRANGE => "DISubrange count 1I lowerBound 2z",
         14 => "DIEnumerator name 2S value 1Z",
-        15 => "DIBasicType name 2s size 3i align 4i encoding 5e",
+        BASIC_TYPE => "DIBasicType name 2s size 3i align 4i encoding 5e",
         FILE => "DIFile filename 1S directory 2S",
-        17 => {
+        DERIVED_TYPE => {
             "DIDerivedType tag 1T name 2s scope 5m file 3m line 4i baseType 6M size 7i align 8i offset 9i flags 10f extraData 11m"
         }
-        18 => {
+        COMPOSITE_TYPE => {
             "DICompositeType tag 1T name 2s scope 5m file 3m line 4i baseType 6m size 7i align 8i offset 9i flags 10f elements 11m runtimeLang 12i vtableHolder 13m templateParams 14m identifier 15s"
         }
         SUBROUTINE_TYPE => "DISubroutineType flags 1f types 2M",
@@ -36,14 +42,16 @@ fn layout(code: u32) -> &'static str {
             "DISubprogram name 2s linkageName 3s scope 1M file 4m line 5i type 6m isLocal 7b isDefinition 8b scopeLine 9i containingType 10m virtuality 11i virtualIndex 12i flags 13f isOptimized 14b function 15m templateParams 16m declaration 17m variables 18m"
         }
         22 => "DILexicalBlock scope 1M file 2m line 3i column 4i",
-        23 => "DILexicalBlockFile scope 1M file 2m discriminator 3I",
+        LEXICAL_BLOCK_FILE => "DILexicalBlockFile scope 1M file 2m discriminator 3I",
         24 => "DINamespace name 3s scope 1M file 2m line 4i",
         25 => "DITemplateTypeParameter name 1s type 2M",
         26 => "DITemplateValueParameter name 2s type 3m value 4M",
         27 => {
             "DIGlobalVariable name 2s linkageName 3s scope 1M file 4m line 5i type 6m isLocal 7b isDefinition 8b variable 9m declaration 10m"
         }
-        28 => "DILocalVariable tag 1T name 3s arg 7i scope 2M file 4m line 5i type 6m flags 8f",
+        LOCAL_VARIABLE => {
+            "DILocalVariable tag 1T name 3s arg 7i scope 2M file 4m line 5i type 6m flags 8f"
+        }
         EXPRESSION => "DIExpression",
         _ => "DINode",
     }

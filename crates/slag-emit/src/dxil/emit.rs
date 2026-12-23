@@ -8,8 +8,9 @@ use super::ir::{self as ll, FnId, TyId, Value};
 use super::memory::{Object, Place};
 use super::resource::{Bound, Handle};
 use super::signature::Signature;
+use super::source::Told;
 use super::table::stage;
-use super::{check, module, tidy};
+use super::{check, container, module, tidy};
 use slag_base::*;
 use slag_ir::*;
 
@@ -20,9 +21,9 @@ pub const NEWEST: u8 = 9;
 
 /// What the host asks for besides the platform.
 #[derive(Clone, Copy, Default)]
-pub struct Options {
-    /// Write names of values and places in the source.
-    pub debug: bool,
+pub struct Options<'a> {
+    /// The source that the program tells about: its files, and the places, names and types of what it computes.
+    pub lines: Option<&'a Sources>,
 }
 
 /// A finished shader.
@@ -44,7 +45,7 @@ pub enum Known {
 pub struct Emitter<'a> {
     pub m: &'a Module<Target>,
     pub names: &'a Names,
-    pub options: &'a Options,
+    pub options: &'a Options<'a>,
     diags: &'a mut Diags,
     /// The second number of the shader model that the output has: 6.`minor`.
     pub minor: u8,
@@ -65,7 +66,7 @@ pub struct Emitter<'a> {
     pub depth: u32,
     /// The place of the instruction that is being written.
     pub loc: Loc,
-    known: Map<ValueId, Known>,
+    pub known: Map<ValueId, Known>,
     leaves: List<Value>,
     shapes: Map<TypeId, List<Scalar>>,
     /// Memory of the shader itself.
@@ -90,6 +91,7 @@ pub struct Emitter<'a> {
     pub native_16: bool,
     /// Indices that the program marks as different between threads.
     pub nonuniform: Set<Value>,
+    pub told: Told,
     reported: Set<Text>,
     failed: bool,
 }
@@ -126,17 +128,34 @@ pub fn emit(
     let (mut minor, limit) = models(platform);
     // Some things are written in another way in later shader models, so a program that needs one is written again.
     // The number only grows, so this ends.
-    loop {
-        let mut e = Emitter::new(m, entry, minor, limit, options, names, &mut *diags);
+    let plain = Options::default();
+    let mut program = loop {
+        let mut e = Emitter::new(m, entry, minor, limit, &plain, names, &mut *diags);
         e.run();
         if e.failed {
             return None;
         }
         if e.wants == minor {
-            return module::finish(e);
+            break module::finish(e)?;
         }
         minor = e.wants;
+    };
+    if options.lines.is_some() {
+        // What is told about the source must not change what runs, so it is in a second copy that only tools read.
+        let mut e = Emitter::new(m, entry, minor, limit, options, names, &mut *diags);
+        e.run();
+        if e.failed {
+            return None;
+        }
+        let told = module::finish(e)?;
+        let bitcode = told.parts.into_iter().find(|p| p.0 == container::CODE)?;
+        program.parts.push((container::TOLD, bitcode.1));
+        program.module = told.module;
     }
+    Some(Program {
+        module: program.module,
+        container: container::pack(&program.parts),
+    })
 }
 
 /// The first and the last shader model that the program may have, as 6.x.
@@ -172,7 +191,7 @@ impl<'a> Emitter<'a> {
         entry: EntryId,
         minor: u8,
         limit: u8,
-        options: &'a Options,
+        options: &'a Options<'a>,
         names: &'a Names,
         diags: &'a mut Diags,
     ) -> Emitter<'a> {
@@ -226,6 +245,7 @@ impl<'a> Emitter<'a> {
             sent: List::new(),
             native_16: false,
             nonuniform: Set::new(),
+            told: Told::default(),
             reported: Set::new(),
             failed: false,
         }
@@ -531,11 +551,6 @@ impl<'a> Emitter<'a> {
             .unwrap_or(Scalar::U32)
     }
 
-    // Debug information.
-
-    pub fn place_of(&mut self, _: Loc) -> Option<ll::Loc> {
-        None
-    }
     pub fn add_function(&mut self) -> Option<FnId> {
         let empty = self.empty_function();
         let f = core::mem::replace(&mut self.build.f, empty);

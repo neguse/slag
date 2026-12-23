@@ -3,6 +3,7 @@
 use super::emit::Emitter;
 use super::ir::{Binary, Cast, Const, Function, InstId, Op, Ty, TyId, Value};
 use super::resource::{Class, Detail, Record, kind};
+use super::source::is_note;
 use super::table::op;
 use slag_ir::Stage;
 
@@ -88,6 +89,10 @@ impl Emitter<'_> {
         let mut flags = 0;
         for (_, block) in f.blocks.iter() {
             for &i in block {
+                // Notes have numbers of 64 bits, but nothing computes with them.
+                if is_note(f, i, &self.out) {
+                    continue;
+                }
                 self.add_types(f, i, &mut flags);
                 if let Some((op, args)) = self.operation(f, i) {
                     self.add_operation(f, i, op, args, &mut flags);

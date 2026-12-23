@@ -5,10 +5,14 @@ mod common;
 use slag::base::Text;
 use slag::emit::dxil;
 use slag::ir::{Lang, Platform, Stage};
-use slag::{Answer, Code, CodeTarget, EntryRequest, Profile, Target};
+use slag::{Answer, Code, CodeTarget, EntryRequest, Lines, Profile, Target};
 
 /// Compiles the function `main` for a shader model `6.minor`, or for the oldest one that is enough.
 fn compile(source: &str, stage: Stage, minor: Option<u8>) -> Answer {
+    compile_with(source, stage, minor, Lines::None)
+}
+
+fn compile_with(source: &str, stage: Stage, minor: Option<u8>, lines: Lines) -> Answer {
     let mut request = common::request("main.slang");
     request.entries.push(EntryRequest {
         module: 0,
@@ -24,6 +28,7 @@ fn compile(source: &str, stage: Stage, minor: Option<u8>) -> Answer {
     }
     let mut target = CodeTarget::new(platform);
     target.profile = profile;
+    target.lines = lines;
     request.targets = [Target::Code(target)].into();
     common::session(&[("main.slang", source)]).compile(&request)
 }
@@ -286,4 +291,55 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = WaveActiveSum(id.x); 
     );
     let old = compile(source, Stage::Compute, Some(5));
     assert_eq!(old.messages[0].code.to_string(), "E41013");
+}
+
+#[test]
+fn a_second_program_tells_about_the_source_without_changing_the_first() {
+    let source = "
+struct Light { float3 color; float power; };
+StructuredBuffer<Light> lights;
+RWStructuredBuffer<float4> outs;
+float3 shade(float3 base, float strength)
+{
+    float3 lit = base * strength;
+    return lit + 1;
+}
+[numthreads(4, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    float weights[4];
+    for (int step = 0; step < 4; step++)
+        weights[step] = lights[step].power;
+    outs[id.x] = float4(shade(lights[id.y].color, weights[id.x & 3]), 1);
+}
+";
+    let container = |lines| {
+        let answer = compile_with(source, Stage::Compute, None, lines);
+        let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
+            panic!("{}", common::pages(&answer));
+        };
+        container.to_vec()
+    };
+    let (plain, told) = (container(Lines::None), container(Lines::Full));
+    let mut parts = dxil::container::unpack(&told).unwrap();
+    assert_eq!(parts.pop().unwrap().0, *b"ILDB");
+    assert_eq!(parts, dxil::container::unpack(&plain).unwrap());
+
+    let read = |bytes: &[u8]| {
+        let module = dxil::read(dxil::container::bitcode(bytes).unwrap()).unwrap();
+        dxil::print(&module).to_string()
+    };
+    let (plain, told) = (read(&plain), read(&told));
+    assert!(!plain.contains("!DI") && !plain.contains("lit"));
+    assert!(told.contains("!DIFile(filename: \"main.slang\""));
+    // The function that is written into its caller keeps its own lines, and its variables their names.
+    let at = told.lines().find(|l| l.contains("%lit.i0 = fmul")).unwrap();
+    let node = at.split("!dbg ").nth(1).unwrap().split(' ').next().unwrap();
+    assert!(told.contains(&format!("{node} = !DILocation(line: 7, column: 23")));
+    for variable in ["id", "lit", "weights", "step", "strength"] {
+        let name = format!("!DILocalVariable(tag: DW_TAG_auto_variable, name: \"{variable}\"");
+        assert!(told.contains(&name), "{variable}\n{told}");
+    }
+    assert!(told.contains("call void @llvm.dbg.declare(metadata [4 x float]* %weights"));
+    assert!(told.contains("!DIBasicType(name: \"float\", size: 32"));
 }
