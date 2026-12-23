@@ -161,6 +161,49 @@ struct Packed : IDifferentiable { int a : 4; int b : 12; float x; float y; }
     return unpacked(p) + (float)p.b;
 }
 
+// The derivative of a type that keeps a pack, when the promise for its elements is inherited.
+struct Kept<each T : IPart> : IPart
+{
+    Tuple<expand each T> parts;
+    float scale;
+    [Differentiable] float get()
+    {
+        float product = scale;
+        expand product *= (each parts).get();
+        return product;
+    }
+}
+[Differentiable] float of_kept(float x)
+{
+    Kept<float, float> k;
+    k.parts = makeTuple(x, x * x);
+    k.scale = x;
+    return k.get() * k.parts._1;
+}
+
+extension<each T : IPart> Tuple<expand each T> : IPart
+{
+    [Differentiable] float get()
+    {
+        float product = 1;
+        expand product *= (each this).get();
+        return product;
+    }
+}
+[Differentiable] float sum_of<each T : IPart>(expand each T parts)
+{
+    float sum = 0;
+    expand sum += (each parts).get();
+    return sum;
+}
+[Differentiable] float of_tuples(float x)
+{
+    Tuple<float, float> all[2];
+    all[0] = makeTuple(x, x * x);
+    all[1] = makeTuple(x * 3, 1.0);
+    return sum_of(x, all[0], makeTuple(all[1], x));
+}
+
 #define SHOW(f, x) \
     { \
         var a = diffPair(x); \
@@ -196,6 +239,8 @@ void main()
     SHOW(of_errors, -3.0)
     SHOW(of_defer, 3.0)
     SHOW(of_bits, 3.0)
+    SHOW(of_kept, 3.0)
+    SHOW(of_tuples, 3.0)
 
     // The names of the derivatives, each with a pack.
     printf("%f\n", fwd_diff(squares<float, float>)(diffPair(3.0, 1.0), diffPair(5.0, 1.0)).d);

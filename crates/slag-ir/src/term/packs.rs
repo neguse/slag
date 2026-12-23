@@ -231,6 +231,25 @@ impl Terms {
 
     /// One element of a pack, for the expansion that lies `out` levels further out than the closest one.
     pub fn each(&mut self, pack: TermId, out: u8) -> TermId {
+        // What a pack of proofs leads to is found for each proof by itself.
+        // With a second way to write it, a type that is reached through both would not be equal to itself.
+        let (mut pack, mut path) = (pack, List::new());
+        while let Term::Proj {
+            witness,
+            req,
+            args: ListId::EMPTY,
+        } = self.get(pack)
+        {
+            path.push(req);
+            pack = witness;
+        }
+        let first = self.each_of(pack, out);
+        path.iter().rev().fold(first, |witness, &req| {
+            let args = ListId::EMPTY;
+            self.add(Term::Proj { witness, req, args })
+        })
+    }
+    fn each_of(&mut self, pack: TermId, out: u8) -> TermId {
         let Term::Expand { pattern, .. } = self.get(pack) else {
             return self.add(Term::Each { pack, out });
         };
