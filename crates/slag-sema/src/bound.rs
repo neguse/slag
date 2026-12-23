@@ -7,7 +7,7 @@
 use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::Name;
+use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::{Scalar, TermId};
 use slag_syntax::{BinaryOp, Expr, ExprId, Stmt, StmtId, UnaryOp};
 
@@ -50,65 +50,184 @@ fn common(a: Scalar, b: Scalar) -> Scalar {
 
 impl Fx<'_> {
     /// The number of repetitions that the header of a `for` loop promises, and the variable that it counts with.
+    ///
+    /// Also warns about headers that cannot mean what they say.
     pub(crate) fn repetitions(
         &mut self,
         init: Option<StmtId>,
         cond: Option<ExprId>,
         step: Option<ExprId>,
+        span: Span,
     ) -> Res<Option<(TermId, LocalId)>> {
         let (Some(init), Some(cond), Some(step)) = (init, cond, step) else {
             return Ok(None);
         };
         let quiet = core::mem::replace(&mut self.quiet, true);
-        let n = self.count(init, cond, step);
+        let mut found = List::new();
+        let n = self.count(init, cond, step, span, &mut found);
         self.quiet = quiet;
+        for d in found {
+            self.report(d);
+        }
         Ok(n?.map(|(n, var)| (self.w.terms.int(n), var)))
     }
-    fn count(&mut self, init: StmtId, cond: ExprId, step: ExprId) -> Res<Option<(i64, LocalId)>> {
+    fn count(
+        &mut self,
+        init: StmtId,
+        cond: ExprId,
+        step: ExprId,
+        span: Span,
+        found: &mut List<Diag>,
+    ) -> Res<Option<(i64, LocalId)>> {
         let Some((var, first)) = self.start_of(init) else {
             return Ok(None);
         };
-        let Some((mut op, left, right)) = self.comparison(cond) else {
+        let Some((op, left, right)) = self.comparison(cond) else {
             return Ok(None);
         };
-        let Some((by, down)) = self.step_of(step, var) else {
-            return Ok(None);
+        // Which side is the variable that the condition looks at.
+        let ast = self.ast.clone();
+        let name = |e: ExprId| match ast.exprs[e] {
+            Expr::Name(n) => Some(n),
+            _ => None,
         };
-        let end = if self.ast.exprs[left] == Expr::Name(var) {
-            right
-        } else if self.ast.exprs[right] == Expr::Name(var) {
-            op = match op {
-                BinaryOp::Lt => BinaryOp::Gt,
-                BinaryOp::Le => BinaryOp::Ge,
-                BinaryOp::Gt => BinaryOp::Lt,
-                _ => BinaryOp::Le,
-            };
-            left
+        let (l, r) = (name(left), name(right));
+        let is_left = if self.is_constant(right)? {
+            true
+        } else if self.is_constant(left)? {
+            false
         } else {
-            return Ok(None);
+            l == Some(var) || r != Some(var)
         };
-        let own = if self.ast.exprs[left] == Expr::Name(var) {
-            left
+        let ((own, checked), end) = if is_left {
+            ((left, l), right)
         } else {
-            right
+            ((right, r), left)
         };
-        let own = self.value(own)?;
-        let NodeKind::Local(counter) = self.t.nodes[own].kind else {
+        let op = match op {
+            op if is_left => op,
+            BinaryOp::Lt => BinaryOp::Gt,
+            BinaryOp::Le => BinaryOp::Ge,
+            BinaryOp::Gt => BinaryOp::Lt,
+            _ => BinaryOp::Le,
+        };
+        let Some((changed, by, down)) = self.step_of(step) else {
             return Ok(None);
         };
-        let Some(own) = self.ty(own).as_scalar() else {
+        let Expr::Name(moved) = self.ast.exprs[changed] else {
             return Ok(None);
         };
+        let (cond_at, step_at) = (self.ast.expr_tokens[cond], self.ast.expr_tokens[step]);
+        let var_name = text!("{}", self.w.name(var));
+        if moved != var {
+            if checked == Some(var) {
+                let moved = text!("{}", self.w.name(moved));
+                found.push(
+                    Diag::warning(
+                        30507,
+                        self.ast.expr_spans[changed],
+                        text!("this loop starts and tests '{var_name}', but it changes '{moved}'"),
+                    )
+                    .help(text!("change '{var_name}' here")),
+                );
+            }
+            return Ok(None);
+        }
         let by = match by {
-            Some(e) => self.constant_number(e)?,
+            Some(e) if self.is_constant(e)? => self.constant_number(e)?,
+            Some(_) => return Ok(None),
             None => Some((Scalar::I32, 1)),
         };
-        let (Some((_, first)), Some((ty, end)), Some((_, by))) =
-            (self.constant_number(first)?, self.constant_number(end)?, by)
-        else {
+        if checked != Some(var) {
+            if let (Some(l), Some(_)) = (checked, name(own)) {
+                let l = text!("{}", self.w.name(l));
+                found.push(
+                    Diag::warning(
+                        30508,
+                        cond_at,
+                        text!("this loop starts and changes '{var_name}', but it tests '{l}'"),
+                    )
+                    .help(text!("test '{var_name}' here")),
+                );
+            }
+            return Ok(None);
+        }
+        let own = self.value(own)?;
+        let (Some(ty), Some((_, by))) = (self.ty(own).as_scalar(), by) else {
             return Ok(None);
         };
-        Ok(steps(own, first, (ty, end), op, by, down).map(|n| (n, counter)))
+        let (first, end) = (self.constant_number(first)?, self.constant_number(end)?);
+        let mut n = None;
+        if let (Some((_, first)), Some((end_ty, end)), Some(_)) = (first, end, range(ty)) {
+            if let Some(seen) = converted(end_ty, first)
+                && seen != first
+            {
+                let t = self.show(TermId::scalar(end_ty));
+                found.push(
+                    Diag::warning(
+                        30527,
+                        cond_at,
+                        text!("the comparison is made with the type '{t}', where the first value {first} becomes {seen}"),
+                    )
+                    .help("give both sides the same type"),
+                );
+            }
+            if !holds(ty, end) {
+                let t = self.show(TermId::scalar(ty));
+                found.push(
+                    Diag::warning(
+                        30528,
+                        cond_at,
+                        text!("'{var_name}' has the type '{t}', which cannot hold {end}"),
+                    )
+                    .help("give the variable a larger type"),
+                );
+            }
+            n = steps(ty, first, (end_ty, end), op, by, down);
+        }
+        if n == Some(0) {
+            let at = self.w.sources.first_word(span);
+            found.push(
+                Diag::warning(30514, at, "this loop never runs, so it is removed")
+                    .help("correct the first value or the condition"),
+            );
+            return Ok(match self.t.nodes[own].kind {
+                NodeKind::Local(counter) => Some((0, counter)),
+                _ => None,
+            });
+        }
+        let falls = matches!(op, BinaryOp::Gt | BinaryOp::Ge);
+        if by == 0 {
+            found.push(
+                Diag::warning(
+                    30512,
+                    step_at,
+                    text!("this step leaves '{var_name}' as it is"),
+                )
+                .help("use another number than 0"),
+            );
+        } else if (by > 0) == (down != falls) {
+            found.push(
+                Diag::warning(
+                    30511,
+                    step_at,
+                    text!("this step moves '{var_name}' away from the end of the loop"),
+                )
+                .help("turn the step or the condition round"),
+            );
+        }
+        Ok(match (n, self.t.nodes[own].kind) {
+            (Some(n), NodeKind::Local(counter)) => Some((n, counter)),
+            _ => None,
+        })
+    }
+    /// Whether an expression has a value that is known before the program runs, although it can depend on generic arguments.
+    fn is_constant(&mut self, e: ExprId) -> Res<bool> {
+        let n = self.value(e)?;
+        let Some(s) = self.ty(n).as_scalar().filter(|s| s.is_int()) else {
+            return Ok(false);
+        };
+        Ok(self.try_constant(e, TermId::scalar(s))?.is_some())
     }
     /// The variable of `int i = 0` or `i = 0` and its first value.
     fn start_of(&self, init: StmtId) -> Option<(Name, ExprId)> {
@@ -147,9 +266,9 @@ impl Fx<'_> {
             _ => None,
         }
     }
-    /// How much a step adds to the variable, where `None` means 1, and whether it takes it away instead.
-    fn step_of(&self, step: ExprId, var: Name) -> Option<(Option<ExprId>, bool)> {
-        let (changed, by, down) = match self.ast.exprs[step] {
+    /// What a step changes, how much it adds, where `None` means 1, and whether it takes that away instead.
+    fn step_of(&self, step: ExprId) -> Option<(ExprId, Option<ExprId>, bool)> {
+        Some(match self.ast.exprs[step] {
             Expr::Unary { op, arg } => match op {
                 UnaryOp::PreInc | UnaryOp::PostInc => (arg, None, false),
                 UnaryOp::PreDec | UnaryOp::PostDec => (arg, None, true),
@@ -165,8 +284,7 @@ impl Fx<'_> {
                 _ => return None,
             },
             _ => return None,
-        };
-        (self.ast.exprs[changed] == Expr::Name(var)).then_some((by, down))
+        })
     }
     fn constant_number(&mut self, e: ExprId) -> Res<Option<Constant>> {
         let n = self.value(e)?;

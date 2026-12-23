@@ -761,14 +761,12 @@ impl Fx<'_> {
             }
             let y = self.convert(y, ty, Site::Argument)?;
             let n = self.convert(n, ty, Site::Argument)?;
-            self.report(
-                Diag::warning(
-                    30056,
-                    span,
-                    "'?:' with a vector as its condition computes both results",
-                )
-                .help("write 'select(...)' to say that this is intended"),
-            );
+            let what = "'?:' with a vector as its condition computes both results";
+            let d = match self.differentiable {
+                true => Diag::error(30055, span, what),
+                false => Diag::warning(30056, span, what),
+            };
+            self.report(d.help("write 'select(...)' to say that this is intended"));
             return Ok(self.op(Op::Select, &[c, y, n], ty, span));
         }
         let c = self.convert(c, TermId::BOOL, Site::Argument)?;

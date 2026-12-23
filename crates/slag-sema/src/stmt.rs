@@ -635,7 +635,7 @@ impl Fx<'_> {
                     None => None,
                 };
                 self.starts_loop = false;
-                let counted = self.repetitions(header.0, header.1, header.2)?;
+                let counted = self.repetitions(header.0, header.1, header.2, span)?;
                 let cond = match cond {
                     Some(c) => Some(self.condition(c)?),
                     None => None,
@@ -654,10 +654,12 @@ impl Fx<'_> {
                 if !self.is_hlsl() {
                     self.names.truncate(names);
                 }
-                let (mut times, mut counter) = (self.most_repetitions(mods)?, None);
-                if let (None, Some((n, l))) = (times, counted) {
-                    (times, counter) = (Some(n), Some(l));
-                }
+                let times = self.most_repetitions(mods)?;
+                let counted = counted.map(|(n, by)| Counted {
+                    times: n,
+                    by,
+                    spare: self.spare_repetitions(mods, times, n),
+                });
                 let l = self.step(Step::Loop {
                     id,
                     cond,
@@ -666,7 +668,7 @@ impl Fx<'_> {
                     after: false,
                     unroll: self.asks_to_unroll(mods),
                     times,
-                    counter,
+                    counted,
                 });
                 Ok(match init {
                     Some(i) => self.sequence(&[i, l]),
@@ -690,7 +692,7 @@ impl Fx<'_> {
                     after: false,
                     unroll,
                     times,
-                    counter: None,
+                    counted: None,
                 }))
             }
             Stmt::DoWhile { body, cond } => {
@@ -708,7 +710,7 @@ impl Fx<'_> {
                     after: true,
                     unroll,
                     times,
-                    counter: None,
+                    counted: None,
                 }))
             }
             Stmt::Switch { value, cases } => self.switch(value, cases, label),
@@ -892,6 +894,20 @@ impl Fx<'_> {
             return Ok(None);
         };
         self.try_constant(e, TermId::scalar(slag_ir::Scalar::I32))
+    }
+    /// The `[MaxIters]` of a loop that runs less often than it says.
+    fn spare_repetitions(
+        &self,
+        mods: &[Modifier],
+        said: Option<TermId>,
+        n: TermId,
+    ) -> Option<Span> {
+        let name = self.w.attrs.max_iters;
+        let m = mods
+            .iter()
+            .find(|m| m.kind == ModKind::Attribute && m.name == name)?;
+        let said = self.w.terms.as_int(said?)?;
+        (self.w.terms.as_int(n)? < said).then(|| self.w.mark_span(m))
     }
     pub(crate) fn push_jump(&mut self, label: Name, is_loop: bool, is_switch: bool) -> JumpId {
         let id = JumpId(self.t.jumps);

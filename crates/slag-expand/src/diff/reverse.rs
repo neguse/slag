@@ -490,7 +490,7 @@ impl Reverse<'_, '_> {
             return n;
         }
         if !self.failed {
-            let at = slag_base::Span::at(self.body.insts[l].loc, 1);
+            let at = self.m.w.sources.token(self.body.insts[l].loc);
             self.m.w.diags.push(
                 slag_base::Diag::error(
                     30510,

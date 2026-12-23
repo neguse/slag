@@ -5,7 +5,7 @@
 //! Going forward, it finds the values that carry a derivative; one of them must not be stored where there is no room for it.
 
 use super::make::const_type;
-use slag_base::{Diag, List, Map, Span, Table, Text, text};
+use slag_base::{Diag, List, Map, Table, Text, text};
 use slag_ir::*;
 use slag_lower::Bodies;
 use slag_sema::{Derived, GenericsId, Kind, Level, Res, Role, World};
@@ -118,7 +118,7 @@ fn join(into: &mut State, from: &State) -> bool {
 
 impl Flow<'_> {
     fn report(&mut self, code: u32, loc: slag_base::Loc, message: Text, help: Text) {
-        let d = Diag::error(code, Span::at(loc, 1), message);
+        let d = Diag::error(code, self.w.sources.token(loc), message);
         self.w.diags.push(d.help(help));
     }
     fn ty(&mut self, v: Val) -> Res<TermId> {
@@ -190,7 +190,7 @@ impl Flow<'_> {
                 let name = text!("{}", self.w.sym_name(member));
                 let d = Diag::warning(
                     31159,
-                    Span::at(i.loc, 1),
+                    self.w.sources.token(i.loc),
                     text!(
                         "'{name}' has no derivative here, because the type around it is not differentiable"
                     ),

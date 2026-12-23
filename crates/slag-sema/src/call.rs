@@ -624,7 +624,7 @@ impl Fx<'_> {
                 if node.ty != p.ty {
                     a.cost += 800;
                 }
-                if node.place != Place::Var || !self.can_write_as(node.ty, p.ty) {
+                if !self.is_place_for(n, p.ty) {
                     place_problem.get_or_insert(Problem::NotAPlace(i));
                 }
             }
@@ -648,6 +648,11 @@ impl Fx<'_> {
         }
         a.stage = Stage::Fits;
         Ok(a)
+    }
+    /// Whether a function can write a value of this type to an argument.
+    fn is_place_for(&self, n: NodeId, ty: TermId) -> bool {
+        let node = self.t.nodes[self.boxed(n, ty)];
+        node.place == Place::Var && self.can_write_as(node.ty, ty)
     }
     /// Whether a place of one type can stand for a place of another one while a function writes to it.
     fn can_write_as(&self, from: TermId, to: TermId) -> bool {
@@ -1206,37 +1211,37 @@ impl Fx<'_> {
                 )
                 .here(why)
             }
-            Problem::NotAPlace(i) => {
-                let n = args[i];
-                let mut d = Diag::error(
-                    30047,
-                    self.span(n),
-                    text!("'{fname}' writes to this argument, so it has to be a variable"),
-                );
-                let ty = self.ty(n);
-                if let Term::Dyn(_) = self.w.terms.get(a.params[i].ty)
-                    && !self.w.terms.has_opened(ty)
-                {
-                    let (from, to) = (self.show(ty), self.show(a.params[i].ty));
-                    d = Diag::error(
-                        30077,
-                        span,
-                        text!("'{fname}' writes a value of the interface '{to}', but this variable can only have values of type '{from}'"),
-                    )
-                    .label(self.span(n), "this variable")
-                    .help(text!("give '{fname}' a type parameter with the constraint '{to}', or make the variable one of type '{to}'"))
-                    .token(self.token_of(span));
-                } else if self.t.nodes[n].place == Place::Var {
-                    let (from, to) = (self.show(self.ty(n)), self.show(a.params[i].ty));
-                    d = Diag::error(
-                        30047,
-                        self.span(n),
-                        text!(
-                            "'{fname}' writes a value of type '{to}', but this variable has the type '{from}'"
-                        ),
-                    );
+            Problem::NotAPlace(_) => {
+                for (&n, p) in args.iter().zip(&a.params) {
+                    if !p.pass.writes() || self.is_place_for(n, p.ty) {
+                        continue;
+                    }
+                    let (ty, here) = (self.ty(n), self.span(n));
+                    let (from, to) = (self.show(ty), self.show(p.ty));
+                    let is_boxed = matches!(self.w.terms.get(p.ty), Term::Dyn(_))
+                        && !self.w.terms.has_opened(ty);
+                    let d = if is_boxed {
+                        Diag::error(
+                            30077,
+                            span,
+                            text!("'{fname}' writes a value of the interface '{to}', but this variable can only have values of type '{from}'"),
+                        )
+                        .label(here, "this variable")
+                        .help(text!("give '{fname}' a type parameter with the constraint '{to}', or make the variable one of type '{to}'"))
+                        .token(self.token_of(span))
+                    } else {
+                        let what = if self.t.nodes[n].place == Place::Var {
+                            text!(
+                                "'{fname}' writes a value of type '{to}', but this variable has the type '{from}'"
+                            )
+                        } else {
+                            text!("'{fname}' writes to this argument, so it has to be a variable")
+                        };
+                        Diag::error(30047, self.token_of(here), what)
+                    };
+                    self.report(d.note_code(40011, at, text!("candidate: {sig}")));
                 }
-                d
+                return Ok(());
             }
             Problem::FixedThis => {
                 let at = a.cand.this.map_or(span, |n| self.span(n));
@@ -1256,7 +1261,6 @@ impl Fx<'_> {
             Problem::None => return Ok(()),
         };
         let d = match a.problem {
-            Problem::NotAPlace(_) => d,
             Problem::NoThis => d.token(self.token_of(name)),
             Problem::GenericCount { .. } => d.token(self.token_of(name)),
             _ if d.token.is_some() => d,

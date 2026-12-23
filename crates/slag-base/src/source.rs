@@ -362,6 +362,26 @@ impl Sources {
         };
         Span::at(span.start, len)
     }
+    /// The word or operator that starts at a place.
+    pub fn token(&self, at: Loc) -> Span {
+        let Some(id) = self.find(at) else {
+            return Span::at(at, 1);
+        };
+        let rest = self.items[id].base + self.items[id].len - at.0;
+        let text = self.text(Span::at(at, rest as usize));
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let is_operator = |c: char| "+-*/%&|^<>=!".contains(c);
+        let first = text.chars().next().unwrap_or(' ');
+        let len = |fits: &dyn Fn(char) -> bool| text.find(|c| !fits(c)).unwrap_or(text.len());
+        let len = if is_word(first) {
+            len(&is_word)
+        } else if is_operator(first) {
+            len(&is_operator)
+        } else {
+            1
+        };
+        Span::at(at, len.max(1))
+    }
     pub fn bytes(&self) -> usize {
         self.items.bytes()
             + self

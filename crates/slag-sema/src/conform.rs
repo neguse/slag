@@ -1210,7 +1210,7 @@ impl World {
         Ok(List::from(self.extensions.get(&sym).map_or(&[][..], |l| l)))
     }
     /// Sorts new extensions by the declaration that they extend.
-    fn settle_extensions(&mut self) -> Res<()> {
+    pub(crate) fn settle_extensions(&mut self) -> Res<()> {
         while let Some(e) = self.new_extensions.pop() {
             if e == self.known.both_proof {
                 continue;

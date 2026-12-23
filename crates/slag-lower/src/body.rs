@@ -1758,11 +1758,12 @@ impl Lower<'_> {
                 after,
                 unroll,
                 times,
-                counter,
+                counted,
             } => {
+                let bound = times.or(counted.map(|c| c.times));
                 let l = self
                     .b
-                    .begin(Op::Loop, times.map_or(0, |t| t.0), &[], 2, &[]);
+                    .begin(Op::Loop, bound.map_or(0, |t| t.0), &[], 2, &[]);
                 self.b.set_flags(l, unroll);
                 self.jumps.insert(
                     id,
@@ -1780,9 +1781,23 @@ impl Lower<'_> {
                     self.b.jump(Op::Continue, l, &[]);
                 }
                 self.close();
-                if counter.is_some_and(|c| self.writes(c) > 1) {
-                    // The body moves the variable too, so the header does not say how often it runs.
-                    self.b.set_data(l, 0);
+                if let Some(c) = counted {
+                    // When the body moves the variable too, the header does not say how often it runs.
+                    let holds = self.writes(c.by) <= 1;
+                    if !holds && times.is_none() {
+                        self.b.set_data(l, 0);
+                    }
+                    if let (true, Some(at)) = (holds, c.spare) {
+                        let n = self.w.terms.as_int(c.times).unwrap_or(0);
+                        self.w.diags.push(
+                            Diag::warning(
+                                30519,
+                                at,
+                                text!("this loop runs at most {n} times, which is less than '[MaxIters]' says"),
+                            )
+                            .help(text!("write '[MaxIters({n})]', or leave the attribute out")),
+                        );
+                    }
                 }
                 self.open(l, 1);
                 if let Some(s) = step {

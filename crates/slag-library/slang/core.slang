@@ -80,8 +80,8 @@ interface IInteger : IArithmetic, ILogical, __IMinMax
 interface IDifferentiable
 {
     associatedtype Differential : IDifferentiable;
-    static Differential dzero();
-    static Differential dadd(Differential a, Differential b);
+    [Differentiable] static Differential dzero();
+    [Differentiable] static Differential dadd(Differential a, Differential b);
 }
 
 interface IFloat : IArithmetic, IDifferentiable, __IMinMax
@@ -243,7 +243,7 @@ INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz, __BuiltinInt32Type, __BuiltinInt64Type)
     { \
         ARITHMETIC \
         [__op("cast")] __init(float value); \
-        [__op("cast")] float toFloat(); \
+        [Differentiable] [__op("cast")] float toFloat(); \
         [Differentiable] This scale<T : __BuiltinFloatingPointType>(T scale) { return this * __cast<NAME>(scale); } \
         [Differentiable] static NAME getPi() { return NAME(3.14159265358979323846264338328); } \
         typealias __Bits = BITS; \

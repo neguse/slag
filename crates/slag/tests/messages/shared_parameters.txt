@@ -41,10 +41,10 @@ note: candidate: func fill(__ref int[4], int) -> void
   |
 
 error[E30047]: 'InterlockedAdd' writes to this argument, so it has to be a variable
-  --> shared_parameters.slang:13:95
+  --> shared_parameters.slang:13:98
    |
 13 | void fixed(const groupshared int[4] all) { all[0] = 1; fill(all, 1); sum(all); InterlockedAdd(all[0], 1); }
-   |                                                                                               ^^^^^^
+   |                                                                                                  ^
    |
 note: candidate: func InterlockedAdd<T>(__ref T, T) -> void
 

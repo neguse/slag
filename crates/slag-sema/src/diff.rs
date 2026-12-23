@@ -8,7 +8,7 @@ use crate::check::Fx;
 use crate::custom::{Custom, Head};
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Range, Span, text};
+use slag_base::{Diag, List, Name, Range, Span, list, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 use slag_syntax::{Ast, Expr, ExprId, ModKind, Word};
 
@@ -717,6 +717,26 @@ impl World {
         let args = self.terms.identity(count);
         Ok(self.terms.add(Term::Ref { sym: n, args }))
     }
+    /// The name in the `[DerivativeMember(D.name)]` of a field. An extension can add it to a field that it repeats with `extern`.
+    pub(crate) fn written_place(&mut self, field: Sym) -> Res<Option<Name>> {
+        self.settle_extensions()?;
+        let (name, owner) = (self.syms[field].name, self.syms[field].parent);
+        let mut all = list![field];
+        for &e in self.extensions.get(&owner).into_iter().flatten() {
+            let repeated = self.named_in(e, name).iter().copied();
+            all.extend(repeated.filter(|&f| self.has(f, flag::EXTERN)));
+        }
+        for f in all {
+            let ast = self.ast_of(f);
+            if let Some(m) = ast.attr(self.syms[f].decl, self.attrs.derivative_member)
+                && let Some(&e) = ast.args(m.args).first()
+                && let Expr::Member { name, .. } = ast.exprs[e]
+            {
+                return Ok(Some(name));
+            }
+        }
+        Ok(None)
+    }
     /// The field of the differential type that holds the derivative of a field.
     pub fn derivative_field(&mut self, field: Sym, differential: TermId) -> Res<Option<Sym>> {
         let Some((d, _)) = self.head(differential) else {
@@ -725,14 +745,12 @@ impl World {
         if self.syms[field].parent == d {
             return Ok(Some(field));
         }
-        let mut name = self.syms[field].name;
-        let ast = self.ast_of(field);
-        if let Some(m) = ast.attr(self.syms[field].decl, self.attrs.derivative_member)
-            && let Some(&e) = ast.args(m.args).first()
-            && let Expr::Member { name: other, .. } = ast.exprs[e]
-        {
-            name = other;
-        }
+        let name = match self.written_place(field)? {
+            Some(name) => name,
+            // The compiler takes the names over when it makes the type.
+            None if self.has(d, flag::MADE) => self.syms[field].name,
+            None => return Ok(None),
+        };
         let found = self.named_in(d, name).iter().copied();
         Ok(found.into_iter().find(|&f| self.kind(f) == Kind::Field))
     }
@@ -755,7 +773,8 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         };
         let mut out: List<Cand> = List::new();
-        let mut bound = None;
+        let (mut bound, mut without) = (None, None);
+        let at = self.w.sources.first_word(span);
         for c in List::from(self.t.cands(set)) {
             let kind = self.w.kind(c.sym);
             if !matches!(kind, Kind::Func | Kind::Ctor) && !kind.is_accessor() {
@@ -769,6 +788,11 @@ impl Fx<'_> {
             if self.given_candidates(how, c, &mut out)? {
                 continue;
             }
+            if !self.w.has_mode(c.sym, how != Derived::Forward)? {
+                without = Some(c.sym);
+                continue;
+            }
+            self.check_promised(c.sym, at);
             let sym = self.w.derived(how, c.sym)?;
             out.push(Cand {
                 sym,
@@ -777,8 +801,19 @@ impl Fx<'_> {
             });
         }
         if out.is_empty() {
-            let d = match bound {
-                Some(s) => {
+            let d = match (without, bound) {
+                (Some(s), _) => {
+                    let name = text!("{}", self.w.sym_name(s));
+                    let (way, mark) = match how {
+                        Derived::Forward => ("forward", "ForwardDifferentiable"),
+                        _ => ("backward", "Differentiable"),
+                    };
+                    let place = self.w.syms[s].span;
+                    Diag::error(30027, at, text!("'{name}' has no {way} derivative"))
+                        .note(place, text!("'{name}' is declared here"))
+                        .help(text!("write '[{mark}]' in front of '{name}'"))
+                }
+                (None, Some(s)) => {
                     let name = text!("{}", self.w.sym_name(s));
                     Diag::error(
                         30098,
@@ -787,7 +822,7 @@ impl Fx<'_> {
                     )
                     .help(text!("name it through its type and give the value as the first argument, as in 'fwd_diff(Type::{name})(value, ...)'"))
                 }
-                None => Diag::error(33070, self.span(n), "a derivative needs a function"),
+                _ => Diag::error(33070, self.span(n), "a derivative needs a function"),
             };
             self.report(d);
             return Ok(self.error_node(span));
@@ -798,6 +833,26 @@ impl Fx<'_> {
     }
 
     /// `no_diff value`
+    /// An interface can leave it open whether a function has a derivative.
+    fn check_promised(&mut self, f: Sym, at: Span) {
+        let maybe = self.w.attrs.maybe_differentiable;
+        if self.w.is_made(f) || self.w.has(f, flag::LIBRARY) {
+            return;
+        }
+        if self.w.ast_of(f).attr(self.w.syms[f].decl, maybe).is_some() {
+            let name = text!("{}", self.w.sym_name(f));
+            self.report(
+                Diag::error(
+                    30403,
+                    at,
+                    text!("the interface does not promise that '{name}' has a derivative"),
+                )
+                .help(
+                    "write '[Differentiable]' instead of '[MaybeDifferentiable]' in the interface",
+                ),
+            );
+        }
+    }
     pub(crate) fn no_diff(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
         let n = self.expr(e)?;
         if self.is_error(n) {

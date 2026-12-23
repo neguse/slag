@@ -2,6 +2,7 @@
 //!
 //! No other question depends on this. Who uses a member that is missing gets an error term, about which nothing is said, because it is reported here.
 
+use crate::marks::Kept;
 use crate::world::*;
 use slag_base::{Diag, List, Set, Text, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
@@ -13,6 +14,8 @@ struct Seen {
     interfaces: Set<TermId>,
     /// The members that fulfil a requirement.
     used: Set<Sym>,
+    /// A member lacks a derivative that is asked for. One message says enough about that.
+    lacks_derivative: bool,
 }
 
 impl World {
@@ -314,6 +317,15 @@ impl World {
         let is_value = matches!(self.kind(r), Kind::Assoc | Kind::Global);
         if let Some(m) = by {
             self.fulfilled.push((m, r));
+            let kept = match seen.lacks_derivative {
+                true => Kept::Yes,
+                false => self.keeps_promise(m, r)?,
+            };
+            if kept != Kept::Yes {
+                seen.used.insert(m);
+                seen.lacks_derivative = kept == Kept::No;
+                return Ok(());
+            }
             if self.syms[m].parent == s {
                 seen.used.insert(m);
                 if self.has_default(r)

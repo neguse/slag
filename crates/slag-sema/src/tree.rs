@@ -203,6 +203,16 @@ pub enum NodeKind {
     },
 }
 
+/// How often a `for` loop runs, found from its header.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Counted {
+    pub times: TermId,
+    /// The variable that counts. The number only holds when the body leaves it alone.
+    pub by: LocalId,
+    /// The `[MaxIters]` that promises more than that.
+    pub spare: Option<Span>,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Step {
     Expr(NodeId),
@@ -227,8 +237,8 @@ pub enum Step {
         unroll: u16,
         /// How often the loop runs at most, when its attributes say so.
         times: Option<TermId>,
-        /// The variable from which `times` was found. It only holds when the body leaves that alone.
-        counter: Option<LocalId>,
+        /// The same as its header says it.
+        counted: Option<Counted>,
     },
     Switch {
         id: JumpId,

@@ -158,7 +158,7 @@ impl World {
         Ok(())
     }
     /// The function that an attribute of `f` names, with the parameters of `f`.
-    fn named_custom(&mut self, kind: Custom, f: Sym) -> Res<Option<TermId>> {
+    pub(crate) fn named_custom(&mut self, kind: Custom, f: Sym) -> Res<Option<TermId>> {
         let ast = self.ast_of(f);
         let name = kind.attribute(&self.attrs);
         if name.is_none() || self.is_made(f) {
@@ -170,7 +170,7 @@ impl World {
         let Some(&e) = ast.args(m.args).first() else {
             return Ok(None);
         };
-        let at = m.span;
+        let at = self.mark_span(m);
         let t = self.custom_fact((kind, f, e), |fx| fx.find_derivative(kind, f, e, at))?;
         Ok(Some(t))
     }
@@ -179,7 +179,7 @@ impl World {
         let ast = self.ast_of(o.by);
         let name = o.kind.attribute_of(&self.attrs);
         let attr = ast.attr(self.syms[o.by].decl, name);
-        let at = attr.map_or(ast.expr_spans[o.target], |m| m.span);
+        let at = attr.map_or(ast.expr_spans[o.target], |m| self.mark_span(m));
         self.custom_fact((o.kind, o.by, o.target), |fx| fx.find_original(o, at))
     }
     /// Whether a derivative of this kind belongs to the same value as the function.
@@ -211,15 +211,19 @@ impl World {
 
     /// Whether the program gives something of this kind for a function, at least for some generic arguments.
     pub(crate) fn has_custom(&mut self, kind: Custom, f: Sym) -> Res<bool> {
-        if self.named_custom(kind, f)?.is_some() {
-            return Ok(true);
+        Ok(self.any_custom(kind, f)?.is_some())
+    }
+    /// The function that the program gives for some generic arguments of `f`. `f` itself when that has been found to be wrong.
+    pub(crate) fn any_custom(&mut self, kind: Custom, f: Sym) -> Res<Option<Sym>> {
+        if let Some(t) = self.named_custom(kind, f)? {
+            return Ok(Some(t.head(self).unwrap_or(f)));
         }
         for o in self.offers_for(f) {
             if o.kind == kind && self.offer_target(o)?.head(self) == Some(f) {
-                return Ok(true);
+                return Ok(Some(o.by));
             }
         }
-        Ok(false)
+        Ok(None)
     }
     /// What the program gives for a function with these arguments. An error term when it is wrong, which has been reported.
     pub fn custom(&mut self, kind: Custom, func: TermId) -> Res<Option<TermId>> {
@@ -528,10 +532,14 @@ impl Fx<'_> {
                 });
             }
         }
-        if let [c] = cands[..]
-            && !self.check_this(kind, f, c.sym, at)?
-        {
-            return Ok(TermId::ERROR);
+        if let [c] = cands[..] {
+            if self.is_requirement(c.sym) {
+                self.report_requirement(31153, at);
+                return Ok(TermId::ERROR);
+            }
+            if !self.check_this(kind, f, c.sym, at)? {
+                return Ok(TermId::ERROR);
+            }
         }
         let args = self.samples(&params, span);
         let t = match self.find_callee(&cands, &args, span)? {

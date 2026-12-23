@@ -71,6 +71,7 @@ impl World {
         if matches!(self.kind(s), Kind::Struct | Kind::Class) {
             self.check_reference_fields(s)?;
         }
+        self.check_marks(s)?;
         match self.kind(s) {
             Kind::RefGet => self.check_place_accessor(s)?,
             Kind::Interface => self.check_interface(s)?,
