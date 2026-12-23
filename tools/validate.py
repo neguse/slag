@@ -16,6 +16,7 @@ import concurrent.futures
 import functools
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,7 @@ TARGETS = {
     "wgsl": ("wgsl", [["naga"], ["tint", "--format", "none"]]),
     "glsl": ("glsl", [["glslangValidator", "-V", "--target-env", "vulkan1.3", "-o", os.devnull]]),
     "hlsl": ("hlsl", [["dxc", "-T", "{profile}", "-enable-16bit-types", "-Fo", os.devnull]]),
+    "dxil": ("dxil", [["dxv"]]),
 }
 # A library holds all entry points of a file. Only the profile of a stage makes DXC check what goes in and out of an entry point.
 PROFILES = {"vertex": "vs", "hull": "hs", "domain": "ds", "geometry": "gs", "fragment": "ps", "compute": "cs", "mesh": "ms", "amplification": "as"}
@@ -38,6 +40,17 @@ PROFILES = {"vertex": "vs", "hull": "hs", "domain": "ds", "geometry": "gs", "fra
 
 # What the files with shaders end in. The code for the targets lies beside them.
 SOURCES = (".slang", ".vert", ".frag", ".comp")
+# What stands before the name of an entry point: the stage, other attributes and the type of the result.
+ENTRY = re.compile(r'\[shader\("(\w+)"\)\](?:\s*\[[^\]]*\]+)*\s*[\w<>:,.]+\s+(\w+)\s*\(')
+
+
+def programs(file, target):
+    """The options that choose entry points, for each program that a file gives. One of DXIL has only one entry point."""
+    if target != "dxil":
+        return [[]]
+    entries = ENTRY.findall(pathlib.Path(file).read_text())
+    # A file of GLSL has one, whose stage its ending tells.
+    return [["-stage", stage, "-entry", entry] for stage, entry in entries] or [[]]
 
 
 def run(command):
@@ -111,10 +124,10 @@ def main():
         return experimental + [word for name in named for word in ("-capability", name)]
 
     def check(job):
-        number, file, target = job
+        number, (file, target, chosen) = job
         ending, _ = TARGETS[target]
         out = folder / f"{number}-{pathlib.Path(file).stem}.{ending}"
-        code, text = run([args.slagc, file, "-target", target, *options(file), "-o", str(out)])
+        code, text = run([args.slagc, file, "-target", target, *chosen, *options(file), "-o", str(out)])
         if code != 0:
             return target, "not compiled", file, text
         if judges[target] is None:
@@ -122,7 +135,7 @@ def main():
         code, text = judged(judges[target], out)
         return target, "accepted" if code == 0 else "rejected", file, text
 
-    jobs = [(n, f, t) for n, f in enumerate(files) for t in targets(f)]
+    jobs = list(enumerate((f, t, p) for f in files for t in targets(f) for p in programs(f, t)))
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(check, jobs))
     bad = [r for r in results if r[1] in ("not compiled", "rejected")]

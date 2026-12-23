@@ -532,6 +532,39 @@ fn a_target_has_what_the_host_says() {
     assert_eq!(session.compile(&request).status(), SLAG_OK);
 }
 
+/// A container of DXIL names a shader model, and without a wish of the host it is the oldest one that is enough.
+#[test]
+fn a_container_for_direct3d_has_the_oldest_shader_model_that_is_enough() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "RWStructuredBuffer<uint> b;
+        [shader(\"compute\")] [WaveSize(4)] [numthreads(4, 1, 1)]
+        void main(uint3 id : SV_DispatchThreadID) { b[id.x] = WaveReadLaneFirst(id.x); }",
+    );
+    let mut asked = Asked::new("main.slang", &[SLAG_DXIL]);
+    // The part with the bitcode begins with the kind of the shader and its model.
+    let model = |r: &Result| {
+        let code = r.code(0, 0);
+        assert_eq!(&code[..4], b"DXBC");
+        let at = code.windows(4).rposition(|w| w == b"DXIL").unwrap();
+        (code[at - 8] >> 4, code[at - 8] & 15)
+    };
+    let r = session.compile(&asked.request());
+    assert_eq!(r.status(), SLAG_OK, "{}", r.first_text());
+    assert_eq!(model(&r), (6, 6));
+    (
+        asked.targets[0].version_major,
+        asked.targets[0].version_minor,
+    ) = (6, 8);
+    assert_eq!(model(&session.compile(&asked.request())), (6, 8));
+    (
+        asked.targets[0].version_major,
+        asked.targets[0].version_minor,
+    ) = (6, 5);
+    assert_eq!(session.compile(&asked.request()).status(), SLAG_FAILED);
+}
+
 /// Fields of some bits lie in memory as the program that fills the buffer has them.
 #[test]
 fn a_host_says_how_bits_are_packed() {
@@ -725,7 +758,7 @@ fn structs_can_have_the_size_of_another_version() {
 #[test]
 fn the_library_says_what_it_can_do() {
     let known = |f| unsafe { slag_has_format(f) } == 1;
-    assert!(known(SLAG_SPIRV) && known(SLAG_INTERPRETER));
+    assert!(known(SLAG_SPIRV) && known(SLAG_INTERPRETER) && known(SLAG_DXIL));
     assert!(!known(slag_format(99)));
     assert_eq!(unsafe { slag_version() }, 1000);
 }

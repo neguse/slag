@@ -70,6 +70,8 @@ enum {
 	SLAG_GLSL = 5,
 	/* A program for 'slag_run'. It has no code. */
 	SLAG_INTERPRETER = 6,
+	/* A container for Direct3D 12, with the digest that it checks. It has one entry point. */
+	SLAG_DXIL = 7,
 };
 
 typedef uint32_t slag_stage;
@@ -437,7 +439,7 @@ struct slag_target_desc {
 	size_t size;
 	slag_format format;
 	/* The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3.
-	   For HLSL it is the shader model.
+	   For HLSL and DXIL it is the shader model. DXIL without a version has the oldest one that is enough.
 	   What this version does not have is a mistake to use, unless 'capabilities' names it. */
 	uint32_t version_major;
 	uint32_t version_minor;

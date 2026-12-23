@@ -12,18 +12,19 @@ use slag::{
 };
 use std::path::Path;
 
-const LANGS: [(Lang, &str); 5] = [
+const LANGS: [(Lang, &str); 6] = [
     (Lang::Spirv, "spvasm"),
     (Lang::Metal, "metal"),
     (Lang::Wgsl, "wgsl"),
     (Lang::Glsl, "glsl"),
     (Lang::Hlsl, "hlsl"),
+    (Lang::Dxil, "ll"),
 ];
 
 fn target(lang: Lang) -> Target {
     let mut t = CodeTarget::new(Platform::new(lang));
-    // A GLSL file has only one entry point.
-    t.separate = lang == Lang::Glsl;
+    // A GLSL file has only one entry point, and so has a container of DXIL.
+    t.separate = matches!(lang, Lang::Glsl | Lang::Dxil);
     Target::Code(t)
 }
 
@@ -392,7 +393,7 @@ fn material() {
 fn constants() {
     let entry = [("compute_main", Stage::Compute)];
     check("constants", &entry);
-    let [spirv, metal, wgsl, glsl, _] = LANGS;
+    let [spirv, metal, wgsl, glsl, ..] = LANGS;
     check_for(&[spirv, metal, wgsl, glsl], "constants/group_size", &entry);
     check_for(&[metal, wgsl], "constants/dependent", &entry);
 }
@@ -421,7 +422,7 @@ fn what_a_target_cannot_leave_to_the_host_is_an_error_for_that_target() {
 #[test]
 fn pointers() {
     let entry = [("compute_main", Stage::Compute)];
-    let [spirv, metal, _, glsl, _] = LANGS;
+    let [spirv, metal, _, glsl, ..] = LANGS;
     check_for(&[spirv, metal], "pointers/aligned", &entry);
     check_for(&[spirv], "pointers/coherent", &entry);
     check_for(&[spirv, metal], "pointers/handles", &entry);

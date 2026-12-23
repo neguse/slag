@@ -52,9 +52,12 @@ static slag_result* compile(slag_session* session, const slag_request* request) 
 }
 
 static slag_format format_of(const char* name) {
-	static const char* const names[] = {"", "spirv", "metal", "wgsl", "hlsl", "glsl"};
-	for (slag_format f = SLAG_SPIRV; f <= SLAG_GLSL; f++) {
-		if (strcmp(names[f], name) == 0) return f;
+	static const struct {
+		const char* name;
+		slag_format format;
+	} all[] = {{"spirv", SLAG_SPIRV}, {"metal", SLAG_METAL}, {"wgsl", SLAG_WGSL}, {"hlsl", SLAG_HLSL}, {"glsl", SLAG_GLSL}, {"dxil", SLAG_DXIL}};
+	for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+		if (strcmp(all[i].name, name) == 0) return all[i].format;
 	}
 	return SLAG_CHECK_ONLY;
 }
@@ -81,7 +84,7 @@ int main(int argc, char** argv) {
 	slag_request request = {sizeof request};
 	slag_status status;
 	if (argc != 4 || !(target.format = format_of(argv[2]))) {
-		fprintf(stderr, "usage: compile <file> <spirv|metal|wgsl|hlsl|glsl> <output>\n");
+		fprintf(stderr, "usage: compile <file> <spirv|metal|wgsl|hlsl|glsl|dxil> <output>\n");
 		return 2;
 	}
 	if (slag_session_create(NULL, &session) != SLAG_OK) return 1;

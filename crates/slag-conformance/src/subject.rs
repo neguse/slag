@@ -182,10 +182,10 @@ pub fn compile_args(test: &Test) -> Vec<String> {
     args
 }
 
-/// Asks for SPIR-V as text, because the harness prints it that way and a program prints it as binary.
+/// Asks for SPIR-V and DXIL as text, because the harness prints them that way and a program prints them as binary.
 ///
 /// Some options work with the binary form only, so those lines keep it.
-pub fn print_spirv_as_text(args: &mut [String]) {
+pub fn print_binary_as_text(args: &mut [String]) {
     let keeps_binary = |arg: &String| {
         arg == "-o"
             || arg == "-incomplete-library"
@@ -196,8 +196,8 @@ pub fn print_spirv_as_text(args: &mut [String]) {
         return;
     }
     for index in 1..args.len() {
-        if args[index - 1] == "-target" && args[index] == "spirv" {
-            args[index] = "spirv-asm".into();
+        if args[index - 1] == "-target" && matches!(args[index].as_str(), "spirv" | "dxil") {
+            args[index].push_str("-asm");
         }
     }
 }
@@ -257,8 +257,11 @@ mod tests {
             "-O0 a/c.slang -DX"
         );
         let mut binary = compile_args(&test("//TEST:SIMPLE:-target spirv"));
-        print_spirv_as_text(&mut binary);
+        print_binary_as_text(&mut binary);
         assert_eq!(binary.join(" "), "-O0 a/b.slang -target spirv-asm");
+        let mut binary = compile_args(&test("//TEST:SIMPLE:-target dxil"));
+        print_binary_as_text(&mut binary);
+        assert_eq!(binary.join(" "), "-O0 a/b.slang -target dxil-asm");
     }
 
     #[test]

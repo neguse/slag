@@ -1,4 +1,4 @@
-// targets: spirv metal glsl hlsl
+// targets: spirv metal glsl hlsl dxil
 // Memory that threads of other groups see while the shader still runs.
 
 struct Counts

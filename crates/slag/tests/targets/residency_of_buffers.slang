@@ -1,4 +1,4 @@
-// targets: hlsl
+// targets: hlsl dxil
 // Only HLSL tells whether what a buffer gives was in memory.
 
 StructuredBuffer<float3> items;

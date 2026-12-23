@@ -1,4 +1,4 @@
-// targets: spirv hlsl
+// targets: spirv hlsl dxil
 // Loads and samples that also tell whether all of their texels were in memory.
 
 Texture2D<float4> colors;

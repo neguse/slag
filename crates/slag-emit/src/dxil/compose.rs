@@ -12,7 +12,7 @@ impl Emitter<'_> {
         }
         let i = &self.b.insts[id];
         let args = self.b.args(id);
-        self.build.precise = i.flags & flags::PRECISE != 0 && !i.op.gives_address();
+        self.build.precise = i.is_precise();
         // Every instruction stands here by name, so that a new one cannot be forgotten.
         match i.op {
             Op::Var => self.var(i),

@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // Inputs of a fragment shader at other places than the pixel.
 
 struct Input

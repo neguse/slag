@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl metal
+// targets: spirv glsl hlsl metal dxil
 // Resources whose accesses follow the order in which the primitives were drawn.
 
 RasterizerOrderedTexture2D<float4> layers;

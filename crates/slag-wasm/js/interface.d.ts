@@ -29,6 +29,7 @@ export type Language =
  * What to make of a program.
  * - `check_only`: Only messages.
  * - `interpreter`: A program for `run`. It has no code.
+ * - `dxil`: A container for Direct3D 12, with the digest that it checks. It has one entry point.
  */
 export type Format =
 	| "check_only"
@@ -37,7 +38,8 @@ export type Format =
 	| "wgsl"
 	| "hlsl"
 	| "glsl"
-	| "interpreter";
+	| "interpreter"
+	| "dxil";
 
 /** - `none`: The attribute of the function decides. */
 export type Stage =
@@ -332,7 +334,7 @@ export interface TargetDesc {
 	format?: Format;
 	/**
 	 * The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3.
-	 * For HLSL it is the shader model.
+	 * For HLSL and DXIL it is the shader model. DXIL without a version has the oldest one that is enough.
 	 * What this version does not have is a mistake to use, unless `capabilities` names it.
 	 */
 	versionMajor?: number;

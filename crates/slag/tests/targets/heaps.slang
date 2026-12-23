@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // Resources that the host names by numbers in memory.
 
 struct Object

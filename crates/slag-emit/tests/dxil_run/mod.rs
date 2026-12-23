@@ -364,6 +364,9 @@ impl<'a> Machine<'a> {
                 Const::Aggregate(_, items) => {
                     V::Many(items.iter().map(|&v| self.constant(v)).collect::<R<_>>()?)
                 }
+                Const::Null(t) if let Ty::Struct { fields, .. } = self.m.ty(*t) => {
+                    V::Many(vec![0; fields.len()])
+                }
                 _ => V::Bits(self.constant(v)?),
             },
             _ => return Err(format!("the operand {v:?}")),
@@ -458,6 +461,7 @@ impl<'a> Machine<'a> {
                     false => wrap(bits, int_op(op, bits, a, b)?),
                 })
             }
+            Op::Cast(_) if matches!(self.m.ty(inst.ty), Ty::Ptr(..)) => self.value(t, args[0])?,
             Op::Cast(op) => {
                 let (from, n) = (self.size_of(args[0])?, self.num(t, args[0])?);
                 V::Bits(convert(op, from, self.bits(inst.ty)?, n)?)
@@ -466,6 +470,8 @@ impl<'a> Machine<'a> {
                 let (a, b) = (self.num(t, args[0])?, self.num(t, args[1])?);
                 V::Bits(compare(p, self.size_of(args[0])?, a, b) as u64)
             }
+            // Other compilers note where a variable begins and ends.
+            Op::Call(f) if self.m.funcs[f].name.starts_with("llvm.") => return Ok(None),
             Op::Call(_) => match self.call(t, i)? {
                 Done::Value(v) => v,
                 Done::Nothing => return Ok(None),

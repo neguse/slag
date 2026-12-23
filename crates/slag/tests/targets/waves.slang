@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // Operations over the threads of a wave that have the same key.
 
 RWStructuredBuffer<uint> keys;

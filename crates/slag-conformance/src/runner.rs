@@ -152,7 +152,7 @@ impl Lab {
         let directive = &test.directive;
         let prefix = directive.option("filecheck").unwrap_or_default();
         let mut args = subject::compile_args(test);
-        subject::print_spirv_as_text(&mut args);
+        subject::print_binary_as_text(&mut args);
         let mut run = self.subject.slangc(args)?;
         if let Err(tool) = self.disassemble(&mut run.output)? {
             return Ok(Outcome {

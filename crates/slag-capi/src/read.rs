@@ -254,6 +254,7 @@ pub fn language(f: slag_format) -> Option<Lang> {
         SLAG_WGSL => Lang::Wgsl,
         SLAG_HLSL => Lang::Hlsl,
         SLAG_GLSL => Lang::Glsl,
+        SLAG_DXIL => Lang::Dxil,
         _ => return None,
     })
 }
