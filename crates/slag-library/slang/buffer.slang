@@ -3,7 +3,7 @@
 #define ALL cpp_cuda_glsl_hlsl_metal_spirv_wgsl_llvm
 #define NOT_METAL cpp_cuda_glsl_hlsl_spirv_wgsl_llvm
 
-[__magic("layout")] interface IBufferDataLayout {}
+[sealed] [__magic("layout")] interface IBufferDataLayout {}
 
 [__magic("rules target")] struct DefaultDataLayout : IBufferDataLayout {}
 [__magic("rules target")] struct DefaultPushConstantDataLayout : IBufferDataLayout {}
@@ -109,8 +109,8 @@ COMPARE(>=)
 [require(SPV_KHR_vulkan_memory_model)] [__op("load")] T loadCoherent<let alignment : int, let scope : MemoryScope, T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER ptr);
 [require(SPV_KHR_vulkan_memory_model)] [__op("store")] void storeCoherent<let alignment : int, let scope : MemoryScope, T, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, Access.ReadWrite, S, L> ptr, T value);
 
-[__op("ptr_offset")] POINTER operator+ <T, TInt : __BuiltinIntegerType, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER p, TInt offset);
-POINTER operator- <T, TInt : __BuiltinIntegerType, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER p, TInt offset)
+[__op("ptr_offset")] POINTER operator+ <T, let A : Access, let S : AddressSpace, L : IBufferDataLayout, TInt : __BuiltinIntegerType>(POINTER p, TInt offset);
+POINTER operator- <T, let A : Access, let S : AddressSpace, L : IBufferDataLayout, TInt : __BuiltinIntegerType>(POINTER p, TInt offset)
 {
     return __pointerOffset(p, -__cast<int64_t>(offset));
 }
@@ -221,7 +221,7 @@ struct RWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IRWArr
 {
     [require(NOT_METAL, structuredbuffer_rw)] DIMENSIONS_AND_COUNT
     LOADS(structuredbuffer_rw)
-    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer_rw)] [__op("buf_ptr")] ref; }
+    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer_rw)] [__op("buf_ptr")] [nonmutating] ref; }
     [require(hlsl)] [__op("buf_count.1")] uint IncrementCounter();
     [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
 }
@@ -232,7 +232,7 @@ struct RasterizerOrderedStructuredBuffer<T, L : IBufferDataLayout = DefaultDataL
 {
     [require(NOT_METAL, structuredbuffer_rw)] DIMENSIONS_AND_COUNT
     LOADS(structuredbuffer_rw)
-    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer_rw)] [__op("buf_ptr")] ref; }
+    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer_rw)] [__op("buf_ptr")] [nonmutating] ref; }
     [require(hlsl)] [__op("buf_count.1")] uint IncrementCounter();
     [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
 }
@@ -269,7 +269,7 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     RAW_LOAD(Load4, uint4, KIND) \
     [require(ALL, KIND)] [__op("byte_load")] T Load<T>(uint location); \
     [require(ALL, KIND)] [__op("byte_load")] T LoadAligned<T>(uint location); \
-    [require(ALL, KIND)] T LoadAligned<T>(uint location, uint alignment) { return Load<T>(location); }
+    [require(ALL, KIND)] T LoadAligned<T>(uint location, constexpr uint alignment) { return Load<T>(location); }
 
 // What atomic operations need on a word, and on two words together.
 #define WORDS cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_cuda_metal
@@ -295,7 +295,7 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     RAW_STORE(Store3, uint3) \
     RAW_STORE(Store4, uint4) \
     [require(ALL)] [__op("byte_store")] void Store<T>(uint address, T value); \
-    [require(ALL)] void Store<T>(uint address, T value, uint alignment) { Store<T>(address, value); } \
+    [require(ALL)] void Store<T>(uint address, T value, constexpr uint alignment) { Store<T>(address, value); } \
     [require(ALL)] [__op("byte_store")] void StoreAligned<T>(uint address, T value); \
     RAW_ATOMIC(InterlockedAdd, __atomicAdd) \
     RAW_ATOMIC(InterlockedAnd, __atomicAnd) \
@@ -341,9 +341,9 @@ struct RasterizerOrderedByteAddressBuffer
 
 // Atomic operations.
 
-interface IAtomicable {}
-interface IArithmeticAtomicable : IAtomicable, IArithmetic {}
-interface IBitAtomicable : IArithmeticAtomicable, IInteger {}
+[sealed] interface IAtomicable {}
+[sealed] interface IArithmeticAtomicable : IAtomicable, IArithmetic {}
+[sealed] interface IBitAtomicable : IArithmeticAtomicable, IInteger {}
 
 #define ATOMIC(NAME, FUNCTION, OP, BOUND) \
     [__op(OP)] T FUNCTION<T>(__ref T dest, T value); \

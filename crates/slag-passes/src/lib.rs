@@ -21,6 +21,7 @@ pub mod promote;
 pub mod reduce;
 pub mod resources;
 pub mod statics;
+pub mod strings;
 pub mod structure;
 pub mod systems;
 pub mod tidy;

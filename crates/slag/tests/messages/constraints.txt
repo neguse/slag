@@ -23,7 +23,7 @@ note: candidate: func +<T>(T, T) -> T
 note: 'T' does not conform to 'IFloat', which the generic parameter asks for
 note: candidate: func +<T>(T, T) -> T
 note: 'T' does not conform to 'IDifferentiableArithmetic', which the generic parameter asks for
-note: candidate: func +<T, TInt, A, S, L>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
+note: candidate: func +<T, A, S, L, TInt>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
 note: 'T' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
 
 error[E39999]: 'first' cannot be called with (Whole, int)

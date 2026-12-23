@@ -660,10 +660,12 @@ impl Fx<'_> {
                     Some(c) => Some(self.condition(c)?),
                     None => None,
                 };
+                self.wants_commas = true;
                 let step = match step {
                     Some(e) => Some(self.value(e)?),
                     None => None,
                 };
+                self.wants_commas = false;
                 if let Some(n) = step {
                     self.check_dropped(n);
                 }

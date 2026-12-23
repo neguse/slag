@@ -199,7 +199,7 @@ impl Replace<'_> {
         let extent = self.extent_for(t, order, known);
         extent.is_some_and(|(size, _)| size == 0) && !self.x.holds_handle(t)
     }
-    fn extent(&mut self, t: TypeId) -> Option<(u64, u64)> {
+    pub(crate) fn extent(&mut self, t: TypeId) -> Option<(u64, u64)> {
         self.extent_for(t, Order::Memory, &mut Sizes::new())
     }
     fn extent_for(&mut self, t: TypeId, order: Order, known: &mut Sizes) -> Option<(u64, u64)> {

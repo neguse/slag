@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod again;
+mod ask;
 mod bits;
 mod choice;
 mod defaults;

@@ -77,14 +77,6 @@ pub struct Hashed {
     pub hash: u32,
 }
 
-/// The number that `getStringHash` gives for a text.
-pub fn string_hash(text: &str) -> u32 {
-    text.bytes().fold(0u32, |h, b| {
-        // Upstream reads the bytes as signed numbers.
-        (b as i8 as u32).wrapping_add(h.wrapping_mul(65599))
-    })
-}
-
 impl Reflection {
     /// Describes a module whose parameters have been laid out. The module must not have changed since then.
     pub fn new<P: Expanded>(module: &Module<P>, layouts: Layouts, names: &Names) -> Reflection {

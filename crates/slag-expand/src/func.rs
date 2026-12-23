@@ -167,6 +167,15 @@ impl Replace<'_> {
             .iter()
             .map(|r| Edit::<Generic, Mono>::ty(self, c.src.values[r]))
             .collect();
+        let magic = Text::from(self.magic(sym));
+        if !magic.is_empty() {
+            let to = results.first().copied();
+            let to = to.unwrap_or_else(|| self.x.void());
+            if let Some(v) = self.answer(c, &magic, func, &args, to) {
+                self.instead(c, id, v);
+                return;
+            }
+        }
         if let Some(&(op, data)) = self.w.ops.get(&sym) {
             self.instruction(c, id, sym, (op, data), args, results);
             return;
@@ -226,7 +235,7 @@ impl Replace<'_> {
         }
         Ok(args)
     }
-    fn magic(&self, s: Sym) -> &str {
+    pub(crate) fn magic(&self, s: Sym) -> &str {
         self.w.magic.get(&s).map_or("", |&m| self.w.name(m))
     }
     /// Reports an index that is wrong with these generic arguments, or with the numbers of this program. The checker has found those that are always wrong.
@@ -471,6 +480,16 @@ impl Replace<'_> {
                 self.emit(c, id, &args, to);
             }
             // The constant of an interface may be a variable for one type and a number for another.
+            Op::StringHash => {
+                // The host looks the text up in the reflection data.
+                let args = c.vals(src.args(id), self);
+                if let Some(k) = args[0].as_const()
+                    && let &Const::String(text) = self.x.module.consts.get(k)
+                {
+                    self.x.module.hashed.push(text);
+                }
+                return false;
+            }
             Op::Load if src.args(id)[0].as_value().is_none() => {
                 let args = c.vals(src.args(id), self);
                 if let Type::Ptr { .. } = self.type_at(c, args[0]) {

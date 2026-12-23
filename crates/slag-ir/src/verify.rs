@@ -821,6 +821,11 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             Op::Printf => matches!(ty(self, 0)?, Type::String) && results.is_empty(),
             Op::NonUniform => self.same(args, results, 1),
+            Op::StringHash => {
+                one(1)
+                    && matches!(ty(self, 0)?, Type::String)
+                    && matches!(self.m.ty(results[0]), Type::Scalar(Scalar::I32))
+            }
         })
     }
     fn same(&self, args: &[TypeId], results: &[TypeId], n: usize) -> bool {

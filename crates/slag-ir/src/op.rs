@@ -363,6 +363,8 @@ ops! {
     Call "call" Writes;
     /// `[format string, values]`
     Printf "printf" Writes;
+    /// `[string] -> int` by which the host finds the text again. Targets need a text that is known when compiling.
+    StringHash "string_hash" Pure;
     /// The host is told that a value it chose is not uniform across threads: `[index] -> index`.
     NonUniform "nonuniform" Pure;
 }
@@ -665,6 +667,14 @@ impl Barrier {
             device: b & 16 != 0,
         }
     }
+}
+
+/// The number that [`Op::StringHash`] gives for a text.
+pub fn string_hash(text: &str) -> u32 {
+    text.bytes().fold(0u32, |h, b| {
+        // Upstream reads the bytes as signed numbers.
+        (b as i8 as u32).wrapping_add(h.wrapping_mul(65599))
+    })
 }
 
 impl Op {

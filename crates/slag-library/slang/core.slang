@@ -108,21 +108,30 @@ interface IDifferentiableArithmetic : IArithmetic, IDifferentiable
     [Differentiable] This neg();
 }
 
-[__magic("builtin")]
+// Only this module can add types to an interface that is sealed, so the instructions know all types they can meet.
+
+/// What the elements of cooperative vectors and matrices can be.
+[sealed] interface ICoopElement
+{
+    [OverloadRank(-1)] __init(int val);
+}
+[sealed] interface IFloatingPointCoopElement : ICoopElement {}
+
+[sealed] [__magic("builtin")]
 interface __BuiltinType {}
-interface __BuiltinScalarType : __BuiltinType {}
-[__magic("arithmetic")]
-interface __BuiltinArithmeticType : __BuiltinScalarType, IArithmetic {}
-[__magic("logical")]
+[sealed] interface __BuiltinScalarType : __BuiltinType {}
+[sealed] [__magic("arithmetic")]
+interface __BuiltinArithmeticType : __BuiltinScalarType, IArithmetic, ICoopElement {}
+[sealed] [__magic("logical")]
 interface __BuiltinLogicalType : __BuiltinScalarType, ILogical {}
-interface __BuiltinSignedArithmeticType : __BuiltinArithmeticType {}
-[__magic("integer")]
+[sealed] interface __BuiltinSignedArithmeticType : __BuiltinArithmeticType {}
+[sealed] [__magic("integer")]
 interface __BuiltinIntegerType : __BuiltinArithmeticType, IInteger {}
-interface __BuiltinInt32Type : __BuiltinIntegerType {}
-interface __BuiltinInt64Type : __BuiltinIntegerType {}
-interface __BuiltinRealType : __BuiltinSignedArithmeticType {}
-[__magic("floating")]
-interface __BuiltinFloatingPointType : __BuiltinRealType, IFloat
+[sealed] interface __BuiltinInt32Type : __BuiltinIntegerType {}
+[sealed] interface __BuiltinInt64Type : __BuiltinIntegerType {}
+[sealed] interface __BuiltinRealType : __BuiltinSignedArithmeticType {}
+[sealed] [__magic("floating")]
+interface __BuiltinFloatingPointType : __BuiltinRealType, IFloat, IFloatingPointCoopElement
 {
     [Differentiable] static This getPi();
     // The unsigned integer of the same size.
@@ -156,6 +165,9 @@ interface __Both<A, B> : A, B {}
 extension<T, A, B> T : __Both<A, B> where T : A where T : B {}
 
 // Numbers.
+//
+// A conformance that a type names itself counts more in overload resolution than one that follows from another.
+// So the types name all interfaces, also those that others contain.
 
 [__magic("void")]
 struct void : __BuiltinType {}
@@ -168,9 +180,11 @@ struct void : __BuiltinType {}
 [__op("shr")] T __shr<T>(T value, T count);
 
 [__magic("bool")]
-struct bool : __BuiltinLogicalType
+struct bool : __BuiltinType, __BuiltinLogicalType, __BuiltinScalarType, IRangedValue
 {
     [__op("cast")] __implicit_conversion(450) __init<E : __EnumType>(E value);
+    static const bool maxValue = true;
+    static const bool minValue = false;
     [__op("eq")] bool equals(This other);
     bool lessThan(This other) { return !this & other; }
     bool lessThanOrEquals(This other) { return !this | other; }
@@ -203,7 +217,7 @@ struct bool : __BuiltinLogicalType
 
 #define INTEGER(NAME, LOW, HIGH, ...) \
     [__magic(#NAME)] \
-    struct NAME : __BuiltinIntegerType, __BuiltinLogicalType, IRangedValue, __VA_ARGS__ \
+    struct NAME : __BuiltinType, __BuiltinArithmeticType, __BuiltinIntegerType, __BuiltinInt32Type, __BuiltinInt64Type, __BuiltinLogicalType, __BuiltinScalarType, IRangedValue __VA_ARGS__ \
     { \
         ARITHMETIC \
         [__op("cast")] __init(int64_t value); \
@@ -225,21 +239,21 @@ struct bool : __BuiltinLogicalType
         static const This maxValue = HIGH; \
     }
 
-INTEGER(int8_t, -128, 127, __BuiltinSignedArithmeticType)
-INTEGER(int16_t, -32768, 32767, __BuiltinSignedArithmeticType)
-INTEGER(int, -2147483648, 2147483647, __BuiltinSignedArithmeticType, __BuiltinInt32Type, IBitAtomicable)
-INTEGER(int64_t, -9223372036854775807LL - 1, 9223372036854775807LL, __BuiltinSignedArithmeticType, __BuiltinInt64Type, IBitAtomicable)
-INTEGER(uint8_t, 0, 255, __BuiltinType)
-INTEGER(uint16_t, 0, 65535, __BuiltinType)
-INTEGER(uint, 0, 4294967295U, __BuiltinInt32Type, IBitAtomicable)
-INTEGER(uint64_t, 0, 18446744073709551615ULL, __BuiltinInt64Type, IBitAtomicable)
+INTEGER(int8_t, -128, 127, , __BuiltinSignedArithmeticType)
+INTEGER(int16_t, -32768, 32767, , __BuiltinSignedArithmeticType)
+INTEGER(int, -2147483648, 2147483647, , __BuiltinSignedArithmeticType, IBitAtomicable)
+INTEGER(int64_t, -9223372036854775807LL - 1, 9223372036854775807LL, , __BuiltinSignedArithmeticType, IBitAtomicable)
+INTEGER(uint8_t, 0, 255)
+INTEGER(uint16_t, 0, 65535)
+INTEGER(uint, 0, 4294967295U, , IBitAtomicable)
+INTEGER(uint64_t, 0, 18446744073709551615ULL, , IBitAtomicable)
 // The limits are the ones that hold where an address has 32 bits.
-INTEGER(intptr_t, 0x80000000z, 0x7FFFFFFFz, __BuiltinSignedArithmeticType, __BuiltinInt32Type, __BuiltinInt64Type)
-INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz, __BuiltinInt32Type, __BuiltinInt64Type)
+INTEGER(intptr_t, 0x80000000z, 0x7FFFFFFFz, , __BuiltinSignedArithmeticType)
+INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz)
 
-#define FLOATING(NAME, BITS, HIGH) \
+#define FLOATING(NAME, BITS, LOW, HIGH) \
     [__magic(#NAME)] \
-    struct NAME : __BuiltinFloatingPointType, IRangedValue, IArithmeticAtomicable \
+    struct NAME : __BuiltinType, __BuiltinFloatingPointType, __BuiltinRealType, __BuiltinSignedArithmeticType, __BuiltinArithmeticType, __BuiltinScalarType, IRangedValue, IArithmeticAtomicable \
     { \
         ARITHMETIC \
         [__op("cast")] __init(float value); \
@@ -251,12 +265,12 @@ INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz, __BuiltinInt32Type, __BuiltinInt64Type)
         static NAME dzero() { return 0; } \
         static NAME dadd(NAME a, NAME b) { return a + b; } \
         static const This maxValue = HIGH; \
-        static const This minValue = -HIGH; \
+        static const This minValue = LOW; \
     }
 
-FLOATING(half, uint16_t, half(65504.0))
-FLOATING(float, uint, 340282346638528859811704183484516925440.0f)
-FLOATING(double, uint64_t, 1.7976931348623157e308L)
+FLOATING(half, uint16_t, half(-65504), half(65504))
+FLOATING(float, uint, -340282346638528859811704183484516925440.0f, 340282346638528859811704183484516925440.0f)
+FLOATING(double, uint64_t, -1.7976931348623157e308L, 1.7976931348623157e308L)
 
 typealias int32_t = int;
 typealias uint32_t = uint;
@@ -474,11 +488,11 @@ matrix<T, R, C, L> __cut<T, let R : int, let C : int, let L : MatrixLayoutMode, 
 #define FROM_ALL3(C) [Differentiable] __init(ROW##C(0), ROW##C(1), ROW##C(2)) { this = { V##C(0), V##C(1), V##C(2) }; }
 #define FROM_ALL4(C) [Differentiable] __init(ROW##C(0), ROW##C(1), ROW##C(2), ROW##C(3)) { this = { V##C(0), V##C(1), V##C(2), V##C(3) }; }
 
-#define ADD_ROW2(C) [Differentiable] __init(matrix<T, 1, C, L> value, vector<T, C> row1) { this = { value[0], row1 }; }
-#define ADD_ROW3(C) [Differentiable] __init(matrix<T, 2, C, L> value, vector<T, C> row2) { this = { value[0], value[1], row2 }; }
-#define ADD_ROW4(C) [Differentiable] __init(matrix<T, 3, C, L> value, vector<T, C> row3) { this = { value[0], value[1], value[2], row3 }; }
+#define ADD_ROW2(C) [Differentiable] __init(matrix<T, 1, C> value, vector<T, C> row1) { this = { value[0], row1 }; }
+#define ADD_ROW3(C) [Differentiable] __init(matrix<T, 2, C> value, vector<T, C> row2) { this = { value[0], value[1], row2 }; }
+#define ADD_ROW4(C) [Differentiable] __init(matrix<T, 3, C> value, vector<T, C> row3) { this = { value[0], value[1], value[2], row3 }; }
 
-THIN_MATRIX(1, 1, CUT(1,1,1,2) CUT(1,1,1,3) CUT(1,1,1,4) CUT(1,1,2,1) CUT(1,1,2,2) CUT(1,1,2,3) CUT(1,1,2,4) CUT(1,1,3,1) CUT(1,1,3,2) CUT(1,1,3,3) CUT(1,1,3,4) CUT(1,1,4,1) CUT(1,1,4,2) CUT(1,1,4,3) CUT(1,1,4,4))
+THIN_MATRIX(1, 1, FROM_ALL1(1) FROM_ROWS1(1) CUT(1,1,1,2) CUT(1,1,1,3) CUT(1,1,1,4) CUT(1,1,2,1) CUT(1,1,2,2) CUT(1,1,2,3) CUT(1,1,2,4) CUT(1,1,3,1) CUT(1,1,3,2) CUT(1,1,3,3) CUT(1,1,3,4) CUT(1,1,4,1) CUT(1,1,4,2) CUT(1,1,4,3) CUT(1,1,4,4))
 THIN_MATRIX(1, 2, FROM_ALL1(2) FROM_ROWS1(2) CUT(1,2,1,3) CUT(1,2,1,4) CUT(1,2,2,2) CUT(1,2,2,3) CUT(1,2,2,4) CUT(1,2,3,2) CUT(1,2,3,3) CUT(1,2,3,4) CUT(1,2,4,2) CUT(1,2,4,3) CUT(1,2,4,4))
 THIN_MATRIX(1, 3, FROM_ALL1(3) FROM_ROWS1(3) CUT(1,3,1,4) CUT(1,3,2,3) CUT(1,3,2,4) CUT(1,3,3,3) CUT(1,3,3,4) CUT(1,3,4,3) CUT(1,3,4,4))
 THIN_MATRIX(1, 4, FROM_ALL1(4) FROM_ROWS1(4) CUT(1,4,2,4) CUT(1,4,3,4) CUT(1,4,4,4))
@@ -486,11 +500,11 @@ THIN_MATRIX(2, 1, FROM_ALL2(1) FROM_ROWS2(1) CUT(2,1,2,2) CUT(2,1,2,3) CUT(2,1,2
 MATRIX(2, 2, FROM_ALL2(2) FROM_ROWS2(2) ADD_ROW2(2) CUT(2,2,2,3) CUT(2,2,2,4) CUT(2,2,3,2) CUT(2,2,3,3) CUT(2,2,3,4) CUT(2,2,4,2) CUT(2,2,4,3) CUT(2,2,4,4) [Differentiable] __init(vector<T, 4> value) { this = { value.xy, value.zw }; })
 MATRIX(2, 3, FROM_ALL2(3) FROM_ROWS2(3) ADD_ROW2(3) CUT(2,3,2,4) CUT(2,3,3,3) CUT(2,3,3,4) CUT(2,3,4,3) CUT(2,3,4,4))
 MATRIX(2, 4, FROM_ALL2(4) FROM_ROWS2(4) ADD_ROW2(4) CUT(2,4,3,4) CUT(2,4,4,4))
-THIN_MATRIX(3, 1, FROM_ALL3(1) FROM_ROWS3(1) CUT(3,1,3,2) CUT(3,1,3,3) CUT(3,1,3,4) CUT(3,1,4,1) CUT(3,1,4,2) CUT(3,1,4,3) CUT(3,1,4,4))
+THIN_MATRIX(3, 1, FROM_ALL3(1) FROM_ROWS3(1) ADD_ROW3(1) CUT(3,1,3,2) CUT(3,1,3,3) CUT(3,1,3,4) CUT(3,1,4,1) CUT(3,1,4,2) CUT(3,1,4,3) CUT(3,1,4,4))
 MATRIX(3, 2, FROM_ALL3(2) FROM_ROWS3(2) ADD_ROW3(2) CUT(3,2,3,3) CUT(3,2,3,4) CUT(3,2,4,2) CUT(3,2,4,3) CUT(3,2,4,4))
 MATRIX(3, 3, FROM_ALL3(3) FROM_ROWS3(3) ADD_ROW3(3) CUT(3,3,3,4) CUT(3,3,4,3) CUT(3,3,4,4))
 MATRIX(3, 4, FROM_ALL3(4) FROM_ROWS3(4) ADD_ROW3(4) CUT(3,4,4,4))
-THIN_MATRIX(4, 1, FROM_ALL4(1) FROM_ROWS4(1) CUT(4,1,4,2) CUT(4,1,4,3) CUT(4,1,4,4))
+THIN_MATRIX(4, 1, FROM_ALL4(1) FROM_ROWS4(1) ADD_ROW4(1) CUT(4,1,4,2) CUT(4,1,4,3) CUT(4,1,4,4))
 MATRIX(4, 2, FROM_ALL4(2) FROM_ROWS4(2) ADD_ROW4(2) CUT(4,2,4,3) CUT(4,2,4,4))
 MATRIX(4, 3, FROM_ALL4(3) FROM_ROWS4(3) ADD_ROW4(3) CUT(4,3,4,4))
 MATRIX(4, 4, FROM_ALL4(4) FROM_ROWS4(4) ADD_ROW4(4))
@@ -706,6 +720,9 @@ struct __Result<T, E> {}
 [OverloadRank(-10)] T operator^ <T : ILogical>(T v0, T v1) { return v0.bitXor(v1); }
 [OverloadRank(-10)] T operator&& <T : ILogical>(T v0, T v1) { return v0.and(v1); }
 [OverloadRank(-10)] T operator|| <T : ILogical>(T v0, T v1) { return v0.or(v1); }
+T operator&= <T : ILogical>(inout T v0, T v1) { v0 = v0 & v1; return v0; }
+T operator|= <T : ILogical>(inout T v0, T v1) { v0 = v0 | v1; return v0; }
+T operator^= <T : ILogical>(inout T v0, T v1) { v0 = v0 ^ v1; return v0; }
 [OverloadRank(-10)] __prefix T operator~ <T : ILogical>(T v0) { return v0.bitNot(); }
 [OverloadRank(-10)] __prefix T operator! <T : ILogical>(T v0) { return v0.not(); }
 
@@ -718,9 +735,15 @@ struct __Result<T, E> {}
 
 // Functions that choose, compare and print.
 
+/// The left side has been computed before the right one, so nothing is left to do.
+U operator, <T, U>(T left, U right) { return right; }
+
 [__op("select")] T select<T>(bool condition, T ifTrue, T ifFalse);
 [__op("select")] vector<T, N> select<T, let N : int>(vector<bool, N> condition, vector<T, N> ifTrue, vector<T, N> ifFalse);
 [__op("select")] matrix<T, N, M> select<T, let N : int, let M : int>(matrix<bool, N, M> condition, matrix<T, N, M> ifTrue, matrix<T, N, M> ifFalse);
+
+Optional<T> select<T>(bool condition, __none_t ifTrue, T ifFalse) { return select(condition, Optional<T>(none), Optional<T>(ifFalse)); }
+Optional<T> select<T>(bool condition, T ifTrue, __none_t ifFalse) { return select(condition, Optional<T>(ifTrue), Optional<T>(none)); }
 
 [OverloadRank(-10)] [__op("and")] bool and(bool v0, bool v1);
 [OverloadRank(-10)] [__op("and")] vector<bool, N> and<let N : int>(vector<bool, N> v0, vector<bool, N> v1);
@@ -750,7 +773,7 @@ T createDynamicObject<T>(uint typeId) { return createDynamicObject<T, uint>(type
 /// Uses a value for nothing, so that no warning says that it is unused.
 void unused<T>(inout T value) {}
 /// Says that it is intended that nothing writes to a variable.
-void unmodified<T>(inout T value) {}
+[__magic("nothing")] void unmodified<T>(out T value);
 
 [require(cpp_cuda_glsl_hlsl_metal_spirv_llvm, printf)] [require(slangvm)] [__op("printf")] void printf<each T>(NativeString format, expand each T args);
 

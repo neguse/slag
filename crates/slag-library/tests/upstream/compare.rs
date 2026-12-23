@@ -121,16 +121,20 @@ impl Library {
     }
 
     fn conforms(&self, t: &Term, to: &Term, given: &[(Term, Term)], depth: u32) -> bool {
+        self.reaches(t, to, given, depth, depth)
+    }
+    /// Whether at most `steps` conformances lead from a type to an interface. `depth` ends the search for what they need.
+    fn reaches(&self, t: &Term, to: &Term, given: &[(Term, Term)], steps: u32, depth: u32) -> bool {
         if t == to {
             return true;
         }
-        if depth == 0 {
+        if steps == 0 || depth == 0 {
             return false;
         }
         let found = given.iter().filter(|(l, _)| l == t);
         if found
             .into_iter()
-            .any(|(_, i)| self.conforms(i, to, &[], depth - 1))
+            .any(|(_, i)| self.reaches(i, to, &[], steps - 1, depth - 1))
         {
             return true;
         }
@@ -141,7 +145,7 @@ impl Library {
             let result = i.result.as_ref().unwrap();
             form(i.owner.as_ref().unwrap(), t, &mut values, &mut computed)
                 && computed.is_empty()
-                && self.conforms(&result.with(&values), to, &[], depth - 1)
+                && self.reaches(&result.with(&values), to, &[], steps - 1, depth - 1)
                 && self.hold(&i.bounds, &values, given, depth - 1)
         })
     }
@@ -455,8 +459,10 @@ impl Search<'_> {
         }
         let key = (item.kind, item.name.as_str(), item.params.len());
         let candidates = self.index.get(&key).map_or(&[][..], |c| &c[..]);
-        if matches!(item.kind, Kind::Type | Kind::Alias) {
-            let found = candidates.first().map(|c| self.types(item, c));
+        // The name of a type inside another one is found like a function: extensions may give it several meanings.
+        if item.kind == Kind::Type || item.kind == Kind::Alias && item.owner.is_none() {
+            let all = candidates.iter().map(|c| self.types(item, c));
+            let found = all.min_by_key(|d| d.len());
             return vec![(item.clone(), found)];
         }
         let mut item = item.clone();
@@ -523,8 +529,12 @@ impl Search<'_> {
 
     fn conformance(&self, item: &Item, depth: u32) -> Vec<(Item, Option<Vec<Pair>>)> {
         let (t, to) = (item.owner.as_ref().unwrap(), item.result.as_ref().unwrap());
-        if self.by.conforms(t, to, &item.bounds, 8) {
-            return vec![(item.clone(), Some(Vec::new()))];
+        // The number of steps counts in overload resolution.
+        let steps = |lib: &Library| (1..=8).find(|&n| lib.reaches(t, to, &item.bounds, n, 8));
+        if let Some(ours) = steps(self.by) {
+            let theirs = steps(self.of).unwrap_or(1);
+            let differ = (theirs != ours).then(|| ("steps", theirs.to_string(), ours.to_string()));
+            return vec![(item.clone(), Some(differ.into_iter().collect()))];
         }
         for i in 0..item.generics.len() {
             if depth == 0 || !(t.mentions(i) || to.mentions(i)) {

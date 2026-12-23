@@ -209,8 +209,7 @@ impl Fx<'_> {
 
     pub(crate) fn binary(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
         if op == BinaryOp::Comma {
-            let ty = self.ty(r);
-            return Ok(self.node(NodeKind::Comma(l, r), ty, span));
+            return self.comma(l, r, span);
         }
         if self.is_error(l) || self.is_error(r) {
             return Ok(self.error_node(span));
@@ -310,6 +309,25 @@ impl Fx<'_> {
             return Ok(self.op(whole, &[result], TermId::BOOL, span));
         }
         Ok(result)
+    }
+    fn comma(&mut self, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
+        // Since 2026 a comma in parentheses makes a tuple, so only older programs can mean something else.
+        if !self.wants_commas && self.w.version_of(self.scope) < 2026 {
+            self.report(
+                Diag::warning(41024, span, "this comma drops the value on its left side")
+                    .help("write two statements if both sides matter"),
+            );
+        }
+        if let Some(name) = self.w.names.lookup(BinaryOp::Comma.text()) {
+            let mut own = self.visible_functions(name)?;
+            // What the library says about the operator is what happens without a function.
+            own.retain(|c| !self.w.has(c.sym, flag::LIBRARY));
+            if !own.is_empty() {
+                return self.resolve(own, &[l, r], span, span);
+            }
+        }
+        let ty = self.ty(r);
+        Ok(self.node(NodeKind::Comma(l, r), ty, span))
     }
     /// The operands as numbers, when one is an enum and no operator for enums fits them.
     ///

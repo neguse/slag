@@ -2,7 +2,7 @@
 
 use crate::{
     calls, clean, compact, constants, entry, memory, ops, pairs, pointers, resources, split,
-    statics, structure, tidy, values,
+    statics, strings, structure, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -60,6 +60,7 @@ pub fn legalize(
     calls::inline(&mut m, &order, diags, |m, f| {
         m.funcs[f].inline == Inline::Always
             || resources::needs_inlining(m, f)
+            || strings::has_text(m, f)
             || users[f]
             || has_places && pointers::wants_inlining(m, f)
     })?;
@@ -73,6 +74,7 @@ pub fn legalize(
         }
         clean_all(&mut m, &order);
     }
+    strings::hash_texts(&mut m, &order, names, diags)?;
 
     let shrunk = resources::split_resources(&mut m, platform, names, diags, layouts)?;
     // The pass has left out what nobody calls.

@@ -99,6 +99,8 @@ pub struct Fx<'w> {
     pub(crate) sees_all: bool,
     /// A declaration that its own name does not mean here, but something further out.
     itself: Option<Sym>,
+    /// A comma is usual here, as in the step of a `for`. Anywhere else it may be a mistake.
+    pub(crate) wants_commas: bool,
 }
 
 impl<'w> Fx<'w> {
@@ -146,6 +148,7 @@ impl<'w> Fx<'w> {
             guards_shared: false,
             sees_all: false,
             itself: is_beside.then_some(s),
+            wants_commas: false,
         })
     }
     /// For the type of a declaration, as in `struct S { Light Light; }`, where the first name does not mean the member.
@@ -195,6 +198,7 @@ impl<'w> Fx<'w> {
             guards_shared: false,
             sees_all: false,
             itself: None,
+            wants_commas: false,
         }
     }
 

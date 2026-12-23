@@ -1,12 +1,12 @@
 // Textures and samplers.
 
-interface __ITextureShape
+[sealed] interface __ITextureShape
 {
     // Components of a coordinate, and of an offset in it.
     static const int dimensions;
     static const int planeDimensions;
 }
-interface __ITextureShape1D2D3D : __ITextureShape {}
+[sealed] interface __ITextureShape1D2D3D : __ITextureShape {}
 
 #define SHAPE(NAME, MAGIC, BASE, COORDINATE, OFFSET) \
     [__magic(MAGIC)] \
@@ -22,7 +22,7 @@ SHAPE(__Shape3D, "shape 3d", __ITextureShape1D2D3D, 3, 3)
 SHAPE(__ShapeCube, "shape cube", __ITextureShape, 3, 2)
 [require(cpp_glsl_hlsl_metal_spirv)] SHAPE(__ShapeBuffer, "shape buffer", __ITextureShape, 1, 1)
 
-interface ITexelElement
+[sealed] interface ITexelElement
 {
     associatedtype Element : __BuiltinArithmeticType;
     static const int elementCount;
@@ -53,6 +53,19 @@ TEXEL_VECTOR(uint8_t)
 TEXEL_VECTOR(uint16_t)
 TEXEL_VECTOR(uint)
 
+// Texels have at most 16 bytes, so there are only two of these numbers.
+#define TEXEL_PAIR(T) \
+    extension vector<T, 2> : ITexelElement \
+    { \
+        typealias Element = T; \
+        static const int elementCount = 2; \
+        [OverloadRank(-1)] [__op("splat")] __init(Element x); \
+    }
+
+TEXEL_PAIR(double)
+TEXEL_PAIR(uint64_t)
+TEXEL_PAIR(int64_t)
+
 [__magic("sampler")]
 struct SamplerState {}
 
@@ -77,7 +90,7 @@ struct _Texture<T : ITexelElement, Shape : __ITextureShape, let isArray : int, l
 
 #define LOCATION vector<float, Shape.dimensions + isArray>
 #define SLOPE vector<float, Shape.dimensions>
-#define OFFSET vector<int, Shape.planeDimensions>
+#define OFFSET constexpr vector<int, Shape.planeDimensions>
 
 // Sampling. A combined texture brings its own sampler, so there the first parameter is missing.
 // `STATE` and `COMPARISON` are macros without parameters that give the parameter with its comma, or nothing.
@@ -104,9 +117,9 @@ struct _Texture<T : ITexelElement, Shape : __ITextureShape, let isArray : int, l
     [require(NOT_CUDA, texture_sm_4_0)] [__op("tex_sample.level.offset")] T SampleLevel(STATE() LOCATION location, float level, OFFSET offset); \
     [require(hlsl_spirv, sm_5_0)] [__op("tex_sample.level.offset.status")] T SampleLevel(STATE() LOCATION location, float level, OFFSET offset, out uint status); \
     NEEDS_GRAD [__op("tex_sample.grad")] T SampleGrad(STATE() LOCATION location, SLOPE gradX, SLOPE gradY); \
-    [require(NOT_CUDA, texture_sm_4_0)] [__op("tex_sample.grad.offset")] T SampleGrad(STATE() LOCATION location, SLOPE gradX, SLOPE gradY, vector<int, Shape.dimensions> offset); \
-    NEEDS_GRAD_CLAMP [__op("tex_sample.grad.offset.min")] T SampleGrad(STATE() LOCATION location, SLOPE gradX, SLOPE gradY, vector<int, Shape.dimensions> offset, float lodClamp); \
-    [require(hlsl_spirv, sm_5_0)] [__op("tex_sample.grad.offset.min.status")] T SampleGrad(STATE() LOCATION location, SLOPE gradX, SLOPE gradY, vector<int, Shape.dimensions> offset, float lodClamp, out uint status); \
+    [require(NOT_CUDA, texture_sm_4_0)] [__op("tex_sample.grad.offset")] T SampleGrad(STATE() LOCATION location, SLOPE gradX, SLOPE gradY, constexpr vector<int, Shape.dimensions> offset); \
+    NEEDS_GRAD_CLAMP [__op("tex_sample.grad.offset.min")] T SampleGrad(STATE() LOCATION location, SLOPE gradX, SLOPE gradY, constexpr vector<int, Shape.dimensions> offset, float lodClamp); \
+    [require(hlsl_spirv, sm_5_0)] [__op("tex_sample.grad.offset.min.status")] T SampleGrad(STATE() LOCATION location, SLOPE gradX, SLOPE gradY, constexpr vector<int, Shape.dimensions> offset, float lodClamp, out uint status); \
     [require(NOT_CPU, texture_shadow)] [__op("tex_sample.compare")] float SampleCmp(COMPARISON() LOCATION location, float compareValue); \
     [require(NOT_CPU, texture_shadow)] [__op("tex_sample.compare.offset")] float SampleCmp(COMPARISON() LOCATION location, float compareValue, OFFSET offset); \
     [require(hlsl_spirv, sm_5_0)] [__op("tex_sample.compare.offset.min.status")] float SampleCmp(COMPARISON() LOCATION location, float compareValue, OFFSET offset, float clamp, out uint status); \
@@ -153,7 +166,7 @@ extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isM
 #define GATHER(NAME, STATE, COMPARED, OP, TARGETS) \
     [require(TARGETS, texture_gather)] [__op(OP)] FOUR NAME(STATE() LOCATION location COMPARED()); \
     [require(hlsl, texture_gather)] [__op(OP ".status")] FOUR NAME(STATE() LOCATION location COMPARED(), out uint status); \
-    [require(NOT_CPU, texture_gather)] [__op(OP ".offset")] FOUR NAME(STATE() LOCATION location COMPARED(), OFFSET offset); \
+    [require(NOT_CPU, texture_gather)] [__op(OP ".offset")] FOUR NAME(STATE() LOCATION location COMPARED(), vector<int, Shape.planeDimensions> offset); \
     [require(hlsl, texture_gather)] [__op(OP ".offset.status")] FOUR NAME(STATE() LOCATION location COMPARED(), OFFSET offset, out uint status); \
     [require(NOT_CPU, texture_gather)] [__op(OP ".offsets")] FOUR NAME(STATE() LOCATION location COMPARED(), OFFSET offset1, OFFSET offset2, OFFSET offset3, OFFSET offset4); \
     [require(hlsl, texture_gather)] [__op(OP ".offsets.status")] FOUR NAME(STATE() LOCATION location COMPARED(), OFFSET offset1, OFFSET offset2, OFFSET offset3, OFFSET offset4, out uint status);
@@ -187,8 +200,8 @@ extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let sam
     ANY_TEXTURE(SHAPE, ARRAY, 0, 0) \
     { \
         [require(ALL, texture_sm_4_1)] T Load(vector<int, LAST> location) { return __textureLoad<T>(this, location.PLACE, location.LEVEL); } \
-        [require(ALL, texture_sm_4_1)] T Load(vector<int, LAST> location, vector<int, AXES> offset) { return __textureLoad<T>(this, location.PLACE, location.LEVEL, offset); } \
-        [require(hlsl_spirv, texture_sm_4_1_samplerless)] T Load(vector<int, LAST> location, vector<int, AXES> offset, out uint status) { return __textureLoad<T>(this, location.PLACE, location.LEVEL, offset, status); } \
+        [require(ALL, texture_sm_4_1)] T Load(vector<int, LAST> location, constexpr vector<int, AXES> offset) { return __textureLoad<T>(this, location.PLACE, location.LEVEL, offset); } \
+        [require(hlsl_spirv, texture_sm_4_1_samplerless)] T Load(vector<int, LAST> location, constexpr vector<int, AXES> offset, out uint status) { return __textureLoad<T>(this, location.PLACE, location.LEVEL, offset, status); } \
         __subscript(vector<uint, COMPONENTS> location) -> T { [require(ALL, texture_sm_4_1)] get { return __textureLoad<T>(this, location, 0); } } \
     }
 #define MULTISAMPLE_LOADS(ARRAY, COMPONENTS, LAST, PLACE, SAMPLE) \
@@ -196,8 +209,8 @@ extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let sam
     { \
         [require(NOT_CPU, texture_sm_4_1)] [__op("tex_load")] T Load(vector<int, COMPONENTS> location, int sampleIndex); \
         [require(glsl_hlsl_spirv_wgsl, texture_sm_4_1)] T Load(vector<int, LAST> locationAndSampleIndex) { return this.Load(locationAndSampleIndex.PLACE, locationAndSampleIndex.SAMPLE); } \
-        [require(NOT_CPU, texture_sm_4_1)] [__op("tex_load.offset")] T Load(vector<int, COMPONENTS> location, int sampleIndex, int2 offset); \
-        [require(hlsl_spirv, texture_sm_4_1_samplerless)] [__op("tex_load.offset.status")] T Load(vector<int, COMPONENTS> location, int sampleIndex, int2 offset, out uint status); \
+        [require(NOT_CPU, texture_sm_4_1)] [__op("tex_load.offset")] T Load(vector<int, COMPONENTS> location, int sampleIndex, constexpr int2 offset); \
+        [require(hlsl_spirv, texture_sm_4_1_samplerless)] [__op("tex_load.offset.status")] T Load(vector<int, COMPONENTS> location, int sampleIndex, constexpr int2 offset, out uint status); \
         __subscript(vector<uint, COMPONENTS> location) -> T { [require(NOT_CPU, texture_sm_4_1)] get { return __textureLoad<T>(this, location, 0); } } \
         __subscript(vector<uint, COMPONENTS> location, int sampleIndex) -> T { [require(NOT_CPU, texture_sm_4_1)] [__op("tex_load")] get; } \
     }
@@ -229,19 +242,19 @@ STORAGE_TEXTURE(0, 1)
     STORAGE_LOADS(IMAGE)
     STORE(IMAGE)
     [require(cpp_cuda_hlsl_metal_spirv_wgsl, texture_sm_4_1)] [require(glsl, IMAGE)]
-    __subscript(UNSIGNED_TEXEL location) -> T { [require(ALL, texture_sm_4_1)] [__op("tex_load")] get; [require(ALL, texture_sm_4_1)] [__op("tex_store")] set; }
+    __subscript(UNSIGNED_TEXEL location) -> T { [require(ALL, texture_sm_4_1)] [__op("tex_load")] get; [require(ALL, texture_sm_4_1)] [__op("tex_store")] [nonmutating] set; }
 }
 STORAGE_TEXTURE(0, 2)
 {
     STORE(IMAGE)
-    __subscript(UNSIGNED_TEXEL location) -> T { [__op("tex_store")] set; }
+    __subscript(UNSIGNED_TEXEL location) -> T { [__op("tex_store")] [nonmutating] set; }
 }
 STORAGE_TEXTURE(0, 3)
 {
     STORAGE_LOADS(ORDERED_IMAGE)
     STORE(ORDERED_IMAGE)
     [require(cpp_cuda_hlsl_metal_spirv_wgsl, texture_sm_4_1)] [require(glsl, ORDERED_IMAGE)]
-    __subscript(UNSIGNED_TEXEL location) -> T { [require(ALL, texture_sm_4_1)] [__op("tex_load")] get; [require(ALL, texture_sm_4_1)] [__op("tex_store")] set; }
+    __subscript(UNSIGNED_TEXEL location) -> T { [require(ALL, texture_sm_4_1)] [__op("tex_load")] get; [require(ALL, texture_sm_4_1)] [__op("tex_store")] [nonmutating] set; }
 }
 STORAGE_TEXTURE(1, 1)
 {
@@ -249,7 +262,7 @@ STORAGE_TEXTURE(1, 1)
     [require(cpp_hlsl_spirv, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] T Load(TEXEL location, int sampleIndex, TEXEL offset);
     [require(cpp_hlsl)] [require(spirv, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] T Load(TEXEL location, int sampleIndex, TEXEL offset, out uint status);
     [require(cpp_hlsl_metal_spirv_wgsl, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)]
-    __subscript(UNSIGNED_TEXEL location, int sampleIndex) -> T { [require(cpp_glsl_hlsl_spirv_wgsl, texture_sm_4_1_compute_fragment)] get; [require(cpp_glsl_hlsl_spirv, texture_sm_4_1_compute_fragment)] set; }
+    __subscript(UNSIGNED_TEXEL location, int sampleIndex) -> T { [require(cpp_glsl_hlsl_spirv_wgsl, texture_sm_4_1_compute_fragment)] get; [require(cpp_glsl_hlsl_spirv, texture_sm_4_1_compute_fragment)] [nonmutating] set; }
 }
 
 // `texture.mips[level][location]` and `texture.sample[index][location]`.
@@ -360,12 +373,12 @@ TEXEL_BUFFER(0) : IArray<T>
 TEXEL_BUFFER(1)
 {
     TEXEL_BUFFER_LOADS(image_size, texture_sm_4_1_compute_fragment)
-    __subscript(uint index) -> T { [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_load")] get; [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_store")] set; }
+    __subscript(uint index) -> T { [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_load")] get; [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_store")] [nonmutating] set; }
 }
 TEXEL_BUFFER(2)
 {
     TEXEL_BUFFER_LOADS(image_size, texture_sm_4_1_compute_fragment)
-    __subscript(uint index) -> T { [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_load")] get; [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_store")] set; }
+    __subscript(uint index) -> T { [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_load")] get; [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_store")] [nonmutating] set; }
 }
 
 typealias Buffer<T : ITexelElement, let format : int = 0> = _Texture<T, __ShapeBuffer, 0, 0, 0, 0, 0, 0, format>;

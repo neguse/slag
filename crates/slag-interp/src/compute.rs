@@ -4,7 +4,7 @@ use crate::machine::{Code, Strand, World, var_pointer};
 use crate::regions::on_stack;
 use crate::scalar;
 use crate::{Event, Fault};
-use slag_base::{Diag, List, Loc, Span, text};
+use slag_base::{Diag, List, Loc, Name, Span, text};
 use slag_ir::*;
 
 /// Runs a block for each active thread.
@@ -157,6 +157,11 @@ impl Strand {
                 }
             }
             Op::NonUniform => self.copy(a, out, slots),
+            Op::StringHash => each!(self, t, {
+                let text = Name(self.get(a, t) as u32);
+                let hash = string_hash(c.program.names.get(text));
+                self.set(out, t, Scalar::I32.wrap(hash.into()));
+            }),
             Op::Field => {
                 let at = self.field_slot(c, first, i.data);
                 self.copy(a + at, out, slots);
