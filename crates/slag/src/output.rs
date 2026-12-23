@@ -175,7 +175,11 @@ pub(crate) fn write(
                     Lines::Lines => spirv::Debug::Lines(sources),
                     Lines::Full => spirv::Debug::Full(sources),
                 };
-                let options = spirv::Options { debug };
+                let demote = Cap::find("SPV_EXT_demote_to_helper_invocation");
+                let options = spirv::Options {
+                    debug,
+                    can_demote: demote.is_some_and(|c| target.offers().mentions(c)),
+                };
                 let words = spirv::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Spirv(words)
             }

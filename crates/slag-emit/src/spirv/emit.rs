@@ -19,6 +19,8 @@ pub const TOO_LONG: &str = "an instruction with more than 65535 words in SPIR-V"
 #[derive(Clone, Copy, Default)]
 pub struct Options<'a> {
     pub debug: Debug<'a>,
+    /// The host has promised `SPV_EXT_demote_to_helper_invocation`, so `discard` lets the pixel go on as a helper even before version 1.6.
+    pub can_demote: bool,
 }
 
 /// How a global appears in the module.

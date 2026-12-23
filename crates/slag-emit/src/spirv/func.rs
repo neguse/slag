@@ -480,7 +480,10 @@ impl<'a> Body<'_, 'a> {
             Op::Discard => {
                 // Only the later instruction lets the pixel go on as a helper of its neighbours.
                 // The older one must not stand in the code that repeats a loop.
-                if self.e.w.allows((1, 6)) || self.frames.iter().any(|f| f.stepping) {
+                if self.e.w.allows((1, 6))
+                    || self.e.options.can_demote
+                    || self.frames.iter().any(|f| f.stepping)
+                {
                     self.e.capability(capability::DemoteToHelperInvocation);
                     self.stmt(op::DemoteToHelperInvocation, &[]);
                 } else {

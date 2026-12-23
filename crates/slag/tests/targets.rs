@@ -405,6 +405,24 @@ fn a_function_of_the_library_runs_only_where_it_is_declared_to() {
 }
 
 #[test]
+fn a_promised_extension_chooses_the_later_discard() {
+    let source = "[shader(\"fragment\")] float4 main(float x : X) : SV_Target { if (x > 0) discard; return x; }";
+    let with = |extension: &str| {
+        let a = needs(source, ("main", Stage::Fragment), Lang::Spirv, |t| {
+            t.layout.platform.version = (1, 4);
+            t.profile = Profile::named("spirv_1_4");
+            t.capabilities.extend(Cap::find(extension));
+        });
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        code_of(&a, 0)
+    };
+    assert!(with("").contains("OpKill"));
+    let code = with("SPV_EXT_demote_to_helper_invocation");
+    assert!(code.contains("OpDemoteToHelperInvocation"), "{code}");
+    assert!(!code.contains("OpKill"), "{code}");
+}
+
+#[test]
 fn some_shapes_of_textures_need_more_in_glsl() {
     let source = "TextureCubeArray<float4> cubes; Texture1DArray<float4> lines; Texture2DArray<float4> planes;
         SamplerState s; SamplerComparisonState c; WTexture2D<float4> written;

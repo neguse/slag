@@ -88,7 +88,10 @@ fn write(
         m,
         &platform,
         &entries,
-        &Options { debug },
+        &Options {
+            debug,
+            ..Options::default()
+        },
         names,
         &mut diags,
     ) {
