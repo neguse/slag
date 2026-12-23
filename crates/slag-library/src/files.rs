@@ -19,6 +19,7 @@ pub const CORE: &[File] = files![
     "core.slang",
     "diff.slang",
     "types.slang",
+    "small.slang",
     "math.slang",
     "buffer.slang",
     "size.slang",

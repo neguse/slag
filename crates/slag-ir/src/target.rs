@@ -152,6 +152,7 @@ impl Platform {
     /// Whether values of the scalar type exist. What is missing is reported, not imitated.
     pub fn has_scalar(&self, s: Scalar) -> bool {
         match self.lang {
+            lang if s.is_only_stored() => matches!(lang, Lang::Spirv | Lang::Interp),
             Lang::Wgsl => matches!(
                 s,
                 Scalar::Bool | Scalar::I32 | Scalar::U32 | Scalar::F32 | Scalar::F16

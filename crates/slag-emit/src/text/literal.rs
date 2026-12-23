@@ -2,33 +2,15 @@
 
 use super::expr::{Expr, Prec};
 use super::types::scalar_name;
-use slag_base::{Text, float::from_f16_bits, text};
+use slag_base::{Text, text};
 use slag_ir::{Lang, Scalar};
 
 /// A literal for the bits of a scalar. Floats have to be finite.
 pub fn scalar(lang: Lang, s: Scalar, bits: u64) -> Expr {
     match s {
         Scalar::Bool => Expr::atom(if bits != 0 { "true" } else { "false" }),
-        s if s.is_float() => float(lang, s, value(s, bits)),
+        s if s.is_float() => float(lang, s, s.float_value(bits)),
         s => int(lang, s, bits),
-    }
-}
-
-/// The number that the bits of a float stand for.
-pub fn value(s: Scalar, bits: u64) -> f64 {
-    match s {
-        Scalar::F16 => from_f16_bits(bits as u16) as f64,
-        Scalar::F32 => f32::from_bits(bits as u32) as f64,
-        _ => f64::from_bits(bits),
-    }
-}
-
-/// The bits of a number in a float type.
-pub fn bits_of(s: Scalar, x: f64) -> u64 {
-    match s {
-        Scalar::F16 => slag_base::float::to_f16_bits(x) as u64,
-        Scalar::F32 => (x as f32).to_bits() as u64,
-        _ => x.to_bits(),
     }
 }
 

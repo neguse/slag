@@ -157,6 +157,9 @@ fn scalar_name(s: Scalar) -> &'static str {
         Scalar::U32 => "uint32",
         Scalar::U64 => "uint64",
         Scalar::F16 => "float16",
+        Scalar::E4M3 => "float_e4m3",
+        Scalar::E5M2 => "float_e5m2",
+        Scalar::BFloat16 => "bfloat16",
         Scalar::F32 => "float32",
         Scalar::F64 => "float64",
     }

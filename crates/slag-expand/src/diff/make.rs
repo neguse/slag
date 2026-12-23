@@ -194,7 +194,7 @@ impl<'a> Make<'a> {
     pub fn number(&mut self, ty: TermId, x: f64) -> Val {
         let elem = self.w.element(ty);
         let bits = match elem.as_scalar() {
-            Some(s) => slag_sema::float_bits(s, x),
+            Some(s) => s.float_bits(x),
             None => 0,
         };
         let v = Val::constant(self.w.terms.value(elem, bits));

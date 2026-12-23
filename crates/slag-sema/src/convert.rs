@@ -3,7 +3,7 @@
 //! The costs decide between overloads, so they have to be those of upstream.
 //! Conversions do not follow each other on their own: a value either becomes the wanted type in one step or not at all.
 
-use crate::check::{Fx, float_bits};
+use crate::check::Fx;
 use crate::infer::number_cost;
 use crate::tree::*;
 use crate::world::*;
@@ -62,15 +62,13 @@ impl World {
 /// The value of a number in another type, as a program computes it.
 pub(crate) fn cast_bits(from: Scalar, to: Scalar, bits: u64) -> u64 {
     let float = match from {
-        Scalar::F16 => slag_base::float::from_f16_bits(bits as u16) as f64,
-        Scalar::F32 => f32::from_bits(bits as u32) as f64,
-        Scalar::F64 => f64::from_bits(bits),
+        s if s.is_float() => s.float_value(bits),
         _ if from.is_signed() => bits as i64 as f64,
         _ => bits as f64,
     };
     match to {
         Scalar::Bool if from.is_float() => (float != 0.0) as u64,
-        _ if to.is_float() => float_bits(to, float),
+        _ if to.is_float() => to.float_bits(float),
         // Out of range is undefined in the source language. `as` gives the nearest value on every machine.
         _ if from.is_float() && to == Scalar::U64 => float as u64,
         _ if from.is_float() => to.wrap(float as i64 as u64),

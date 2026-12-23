@@ -610,12 +610,8 @@ fn scalar_text(s: Scalar, bits: u64) -> Text {
     let n = s.name();
     match s {
         Scalar::Bool => text!("{}", bits != 0),
-        Scalar::F16 | Scalar::F32 | Scalar::F64 => {
-            let v = match s {
-                Scalar::F16 => slag_base::float::from_f16_bits(bits as u16) as f64,
-                Scalar::F32 => f32::from_bits(bits as u32) as f64,
-                _ => f64::from_bits(bits),
-            };
+        s if s.is_float() => {
+            let v = s.float_value(bits);
             if !v.is_finite() {
                 text!("{n}(0x{bits:x})")
             } else if s == Scalar::F32 {

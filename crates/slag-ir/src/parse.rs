@@ -1118,6 +1118,7 @@ impl<P: Expanded> Parser<'_, P> {
 fn numeric(w: &str) -> Option<Type> {
     let s = Scalar::ALL
         .into_iter()
+        .chain(Scalar::STORED)
         .filter(|s| w.starts_with(s.name()))
         .max_by_key(|s| s.name().len())?;
     let rest = &w[s.name().len()..];
@@ -1147,9 +1148,9 @@ fn scalar_bits(s: Scalar, n: &str) -> Option<u64> {
         return u64::from_str_radix(h, 16).ok();
     }
     Some(match s {
-        Scalar::F64 => n.parse::<f64>().ok()?.to_bits(),
+        // Read as `f32`, so that the text is rounded once.
         Scalar::F32 => n.parse::<f32>().ok()?.to_bits() as u64,
-        Scalar::F16 => slag_base::float::to_f16_bits(n.parse::<f64>().ok()?) as u64,
+        s if s.is_float() => s.float_bits(n.parse::<f64>().ok()?),
         Scalar::U64 => n.parse::<u64>().ok()?,
         _ => n.parse::<i64>().ok()? as u64,
     })

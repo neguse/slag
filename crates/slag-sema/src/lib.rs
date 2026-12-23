@@ -56,7 +56,7 @@ mod uses;
 mod walk;
 pub mod world;
 
-pub use check::{Fx, float_bits};
+pub use check::Fx;
 pub use custom::Custom;
 pub use diff::{Derived, Level, Role, View};
 pub use entry::{EntryPoint, Inside};

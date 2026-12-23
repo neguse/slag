@@ -3,7 +3,7 @@
 use super::emit::TOO_LONG;
 use super::func::Body;
 use super::names::{capability, glsl, op, storage_class};
-use super::types::{float_bits, like, vector};
+use super::types::{like, vector};
 use slag_base::{List, text};
 use slag_ir::*;
 
@@ -69,7 +69,7 @@ impl Body<'_, '_> {
     }
     fn number(&mut self, t: Type, x: f64) -> u32 {
         let s = t.scalar().unwrap_or(Scalar::F32);
-        self.e.repeat(t, float_bits(s, x))
+        self.e.repeat(t, s.float_bits(x))
     }
     pub fn integer(&mut self, t: Type, n: i64) -> u32 {
         let s = t.scalar().unwrap_or(Scalar::U32);

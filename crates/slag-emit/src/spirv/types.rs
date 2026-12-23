@@ -1,7 +1,7 @@
 //! Types and constants.
 
 use super::emit::Emitter;
-use super::names::{capability, decoration, dim, image_format, op, storage_class};
+use super::names::{capability, decoration, dim, fp_encoding, image_format, op, storage_class};
 use slag_base::{List, text};
 use slag_ir::*;
 
@@ -92,7 +92,23 @@ impl Emitter<'_> {
                     Scalar::F64 => self.capability(capability::Float64),
                     _ => {}
                 }
-                if s.is_float() {
+                let encoding = match s {
+                    Scalar::BFloat16 => {
+                        self.capability(capability::BFloat16TypeKHR);
+                        Some(fp_encoding::BFloat16KHR)
+                    }
+                    Scalar::E4M3 | Scalar::E5M2 => {
+                        self.capability(capability::Float8EXT);
+                        Some(match s {
+                            Scalar::E4M3 => fp_encoding::Float8E4M3EXT,
+                            _ => fp_encoding::Float8E5M2EXT,
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(e) = encoding {
+                    self.w.declare(op::TypeFloat, None, &[bits, e])
+                } else if s.is_float() {
                     self.w.declare(op::TypeFloat, None, &[bits])
                 } else {
                     let signed = s.is_signed() as u32;
@@ -467,7 +483,7 @@ impl Emitter<'_> {
     }
     /// A float constant of any width.
     pub fn float(&mut self, s: Scalar, x: f64) -> u32 {
-        self.number(s, float_bits(s, x))
+        self.number(s, s.float_bits(x))
     }
     /// A scalar or a vector with the same number in every component.
     pub fn repeat(&mut self, t: Type, bits: u64) -> u32 {
@@ -536,14 +552,5 @@ impl Emitter<'_> {
                 self.internal(text!("an address or a text is used as a value"))
             }
         }
-    }
-}
-
-/// The bits of a float of a given width.
-pub fn float_bits(s: Scalar, x: f64) -> u64 {
-    match s {
-        Scalar::F16 => slag_base::float::to_f16_bits(x) as u64,
-        Scalar::F64 => x.to_bits(),
-        _ => (x as f32).to_bits() as u64,
     }
 }

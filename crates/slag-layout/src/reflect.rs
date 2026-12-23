@@ -276,9 +276,7 @@ fn reachable_globals<P: Expanded>(code: &Module<P>, func: FuncId) -> List<Global
 fn default_value(consts: &Consts, id: ConstId) -> AttrArg {
     match *consts.get(id) {
         Const::Scalar(s, bits) => match s {
-            Scalar::F64 => AttrArg::Float(f64::from_bits(bits)),
-            Scalar::F32 => AttrArg::Float(f32::from_bits(bits as u32) as f64),
-            Scalar::F16 => AttrArg::Float(slag_base::float::from_f16_bits(bits as u16) as f64),
+            s if s.is_float() => AttrArg::Float(s.float_value(bits)),
             _ => AttrArg::Int(bits as i64),
         },
         Const::String(text) => AttrArg::String(text),

@@ -225,6 +225,11 @@ impl Expansion {
                 flags: self.number(w, a.first().copied())? as u32,
             },
             "texture" => Type::Texture(self.texture(w, &a)?),
+            "stored" => {
+                let named = |s: &Scalar| s.name() == detail;
+                let found = Scalar::STORED.into_iter().find(named);
+                Type::Scalar(found.unwrap_or(Scalar::BFloat16))
+            }
             // What a condition leaves out is there, but holds nothing.
             "conditional" => match self.number(w, a.get(1).copied())? {
                 0 => Type::Struct(self.absent(w)),

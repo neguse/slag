@@ -5,6 +5,7 @@
 
 use crate::note::NoteId;
 use crate::op::Op;
+use slag_base::float::{BFLOAT16, E4M3, E5M2, F16};
 use slag_base::{Id, List, Name, Set, Span, Table, id};
 
 id!(
@@ -30,9 +31,14 @@ pub enum Scalar {
     F16,
     F32,
     F64,
+    /// Floats that nothing calculates with. They are only stored and converted.
+    E4M3,
+    E5M2,
+    BFloat16,
 }
 
 impl Scalar {
+    /// The types that the language calculates with.
     pub const ALL: [Scalar; 12] = [
         Scalar::Bool,
         Scalar::I8,
@@ -47,6 +53,7 @@ impl Scalar {
         Scalar::F32,
         Scalar::F64,
     ];
+    pub const STORED: [Scalar; 3] = [Scalar::E4M3, Scalar::E5M2, Scalar::BFloat16];
     pub fn name(self) -> &'static str {
         match self {
             Scalar::Bool => "bool",
@@ -61,20 +68,49 @@ impl Scalar {
             Scalar::F16 => "half",
             Scalar::F32 => "float",
             Scalar::F64 => "double",
+            Scalar::E4M3 => "FloatE4M3",
+            Scalar::E5M2 => "FloatE5M2",
+            Scalar::BFloat16 => "BFloat16",
         }
     }
     /// Width of a value. A `bool` has no width of its own; in memory it takes the space its layout gives it.
     pub fn bits(self) -> u32 {
         match self {
             Scalar::Bool => 1,
-            Scalar::I8 | Scalar::U8 => 8,
-            Scalar::I16 | Scalar::U16 | Scalar::F16 => 16,
+            Scalar::I8 | Scalar::U8 | Scalar::E4M3 | Scalar::E5M2 => 8,
+            Scalar::I16 | Scalar::U16 | Scalar::F16 | Scalar::BFloat16 => 16,
             Scalar::I32 | Scalar::U32 | Scalar::F32 => 32,
             Scalar::I64 | Scalar::U64 | Scalar::F64 => 64,
         }
     }
     pub fn is_float(self) -> bool {
-        matches!(self, Scalar::F16 | Scalar::F32 | Scalar::F64)
+        matches!(self, Scalar::F16 | Scalar::F32 | Scalar::F64) || self.is_only_stored()
+    }
+    /// Whether nothing calculates with the type.
+    pub fn is_only_stored(self) -> bool {
+        Scalar::STORED.contains(&self)
+    }
+    /// The number that the bits of a float stand for, which is exact.
+    pub fn float_value(self, bits: u64) -> f64 {
+        match self {
+            Scalar::F16 => F16.value_of(bits as u32),
+            Scalar::E4M3 => E4M3.value_of(bits as u32),
+            Scalar::E5M2 => E5M2.value_of(bits as u32),
+            Scalar::BFloat16 => BFLOAT16.value_of(bits as u32),
+            Scalar::F64 => f64::from_bits(bits),
+            _ => f32::from_bits(bits as u32) as f64,
+        }
+    }
+    /// The bits of the nearest number in a float type.
+    pub fn float_bits(self, x: f64) -> u64 {
+        match self {
+            Scalar::F16 => F16.bits_of(x) as u64,
+            Scalar::E4M3 => E4M3.bits_of(x) as u64,
+            Scalar::E5M2 => E5M2.bits_of(x) as u64,
+            Scalar::BFloat16 => BFLOAT16.bits_of(x) as u64,
+            Scalar::F64 => x.to_bits(),
+            _ => (x as f32).to_bits() as u64,
+        }
     }
     pub fn is_signed(self) -> bool {
         matches!(self, Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64)
@@ -110,8 +146,8 @@ impl Scalar {
             Scalar::I8 => bits as i8 as i64 as u64,
             Scalar::I16 => bits as i16 as i64 as u64,
             Scalar::I32 => bits as i32 as i64 as u64,
-            Scalar::U8 => bits as u8 as u64,
-            Scalar::U16 | Scalar::F16 => bits as u16 as u64,
+            Scalar::U8 | Scalar::E4M3 | Scalar::E5M2 => bits as u8 as u64,
+            Scalar::U16 | Scalar::F16 | Scalar::BFloat16 => bits as u16 as u64,
             Scalar::U32 | Scalar::F32 => bits as u32 as u64,
             Scalar::I64 | Scalar::U64 | Scalar::F64 => bits,
         }

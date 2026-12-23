@@ -5,7 +5,7 @@
 //! devices may replace subnormal numbers by zero, and NaN has many forms.
 
 use crate::*;
-use slag_base::{List, Set, Table, float};
+use slag_base::{List, Set, Table};
 
 /// The tables of a module whose functions are being changed.
 pub struct Tables<'a> {
@@ -467,10 +467,10 @@ fn number(op: Op, s: Scalar, to: Scalar, a: &[u64]) -> Option<u64> {
 /// The value of a float that is zero or normal in its own type.
 fn read(s: Scalar, bits: u64) -> Option<f64> {
     let (x, normal) = match s {
-        Scalar::F16 => {
-            let x = float::from_f16_bits(bits as u16);
-            (x as f64, bits & 0x7c00 != 0)
-        }
+        Scalar::F16 => (s.float_value(bits), bits & 0x7c00 != 0),
+        Scalar::E4M3 => (s.float_value(bits), bits & 0x78 != 0),
+        Scalar::E5M2 => (s.float_value(bits), bits & 0x7c != 0),
+        Scalar::BFloat16 => (s.float_value(bits), bits & 0x7f80 != 0),
         Scalar::F32 => {
             let x = f32::from_bits(bits as u32);
             (x as f64, x.is_normal())
@@ -485,11 +485,7 @@ fn read(s: Scalar, bits: u64) -> Option<f64> {
 
 /// Rounds to a type and refuses what is not zero or normal there.
 fn write(s: Scalar, x: f64) -> Option<u64> {
-    let bits = match s {
-        Scalar::F16 => float::to_f16_bits(x) as u64,
-        Scalar::F32 => (x as f32).to_bits() as u64,
-        _ => x.to_bits(),
-    };
+    let bits = s.float_bits(x);
     let back = read(s, bits)?;
     // A small number that rounds to zero was not zero before.
     (back != 0.0 || x == 0.0).then_some(bits)

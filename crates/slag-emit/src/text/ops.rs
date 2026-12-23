@@ -389,10 +389,10 @@ impl Emitter<'_> {
 
     fn number(&mut self, s: Scalar, bits: u64) -> Expr {
         self.shape_name(Type::Scalar(s));
-        if !s.is_float() || literal::value(s, bits).is_finite() {
+        if !s.is_float() || s.float_value(bits).is_finite() {
             return literal::scalar(self.lang, s, bits);
         }
-        let x = literal::value(s, bits);
+        let x = s.float_value(bits);
         if self.lang == Lang::Wgsl {
             // A constant expression must be finite, so the bits go through a function.
             let f = self.helper("float_from_bits", |name| {
@@ -1630,7 +1630,7 @@ impl Emitter<'_> {
                     "W" => literal::scalar(lang, Scalar::U32, scalar.bits() as u64),
                     n if scalar.is_float() => {
                         // Rounded to the type first, as the compiler would do with the number in the source.
-                        let bits = literal::bits_of(scalar, n.parse().unwrap_or(0.0));
+                        let bits = scalar.float_bits(n.parse().unwrap_or(0.0));
                         literal::scalar(lang, scalar, bits)
                     }
                     n => literal::scalar(lang, scalar, n.parse().unwrap_or(0)),

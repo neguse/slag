@@ -1465,7 +1465,7 @@ impl<'w> Fx<'w> {
                     _ => Scalar::F32,
                 };
                 let ty = TermId::scalar(s);
-                let bits = float_bits(s, f64::from_bits(bits));
+                let bits = s.float_bits(f64::from_bits(bits));
                 let v = self.w.terms.value(ty, bits);
                 Ok(self.constant_node(v, ty, span))
             }
@@ -2254,15 +2254,6 @@ fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> TermId {
         IntSuffix::LL if n <= i64::MAX as u64 || !other => Scalar::I64,
         _ => Scalar::U64,
     })
-}
-
-/// The bits of a number in a type.
-pub fn float_bits(s: Scalar, v: f64) -> u64 {
-    match s {
-        Scalar::F16 => slag_base::float::to_f16_bits(v) as u64,
-        Scalar::F32 => (v as f32).to_bits() as u64,
-        _ => v.to_bits(),
-    }
 }
 
 /// Reads `xyzw`, `rgba` or `stpq` names. All letters have to come from one set.

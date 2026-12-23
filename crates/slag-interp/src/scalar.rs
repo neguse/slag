@@ -9,7 +9,6 @@
 //! - Every calculation that has NaN as its result gives the same NaN.
 
 use crate::math::{self, F16, F32, F64, Format};
-use slag_base::float;
 use slag_ir::{Op, Packing, Scalar};
 
 pub type Unary = fn(Scalar, u64) -> u64;
@@ -27,25 +26,17 @@ pub fn format(s: Scalar) -> Format {
     }
 }
 
-/// The value of a float component. It is exact for all three types.
+/// The value of a float component. It is exact.
 pub fn to_f64(s: Scalar, a: u64) -> f64 {
-    match s {
-        Scalar::F16 => float::from_f16_bits(a as u16) as f64,
-        Scalar::F64 => f64::from_bits(a),
-        _ => f32::from_bits(a as u32) as f64,
-    }
+    s.float_value(a)
 }
 
 /// Rounds to a float type.
 pub fn from_f64(s: Scalar, x: f64) -> u64 {
-    if x.is_nan() {
+    if x.is_nan() && !s.is_only_stored() {
         return format(s).nan();
     }
-    match s {
-        Scalar::F16 => float::to_f16_bits(x) as u64,
-        Scalar::F64 => x.to_bits(),
-        _ => (x as f32).to_bits() as u64,
-    }
+    s.float_bits(x)
 }
 
 fn from_f32(x: f32) -> u64 {

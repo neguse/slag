@@ -59,6 +59,8 @@ fn glsl_vector(s: Scalar) -> &'static str {
         Scalar::F16 => "f16vec",
         Scalar::F32 => "vec",
         Scalar::F64 => "dvec",
+        // `shape_name` says that GLSL does not have these.
+        Scalar::E4M3 | Scalar::E5M2 | Scalar::BFloat16 => "vec",
     }
 }
 
