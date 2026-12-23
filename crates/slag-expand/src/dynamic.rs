@@ -376,6 +376,9 @@ fn chosen(w: &mut World, t: TermId, with: &[(TermId, TermId)]) -> Res<TermId> {
 impl Replace<'_> {
     /// Handles an instruction that has to do with values of interface types. `false` leaves it to the others.
     pub(crate) fn dynamic(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        if self.without_box(c, id) {
+            return true;
+        }
         let i = c.src.insts[id];
         let args = List::from(c.src.args(id));
         match i.op {
@@ -402,15 +405,17 @@ impl Replace<'_> {
                 }
             }
             Op::OpenDyn => {
-                let v = c.val(args[0], self);
                 let to = self.term_of(c, Val::value(i.results.at(0)));
-                if let Term::Opened { id, .. } = self.w.terms.get(to) {
-                    self.opened.insert(id, v);
-                    if crate::sites::is_never_written(c, args[0]) {
-                        self.unset.insert(id, ());
+                if let Term::Opened { id: number, .. } = self.w.terms.get(to) {
+                    let v = c.val(args[0], self);
+                    self.opened.insert(number, v);
+                    if self.known.is_empty(args[0]) {
+                        self.unset.insert(number, ());
                     }
+                    self.instead(c, id, v);
+                } else {
+                    self.take_known(c, id, args[0], to);
                 }
-                self.instead(c, id, v);
             }
             Op::IsDyn | Op::AsType => {
                 let from = self.term_of(c, args[0]);
@@ -420,6 +425,17 @@ impl Replace<'_> {
                 };
                 if self.w.terms.has_opened(from) || self.w.terms.has_opened(ty) {
                     self.choose(c, id);
+                } else if let Some(inside) = self.known.inside(args[0]) {
+                    let same = self.w.without_proofs(inside) == self.w.without_proofs(ty);
+                    if i.op == Op::IsDyn {
+                        let b = Const::Scalar(Scalar::Bool, same.into());
+                        let b = Val::constant(self.x.module.consts.add(b));
+                        self.instead(c, id, b);
+                    } else if same {
+                        self.take_known(c, id, args[0], ty);
+                    } else {
+                        self.give_nothing(c, id);
+                    }
                 } else if let Term::Dyn(interface) = self.w.terms.get(from) {
                     let work = match i.op {
                         Op::IsDyn => Work::Test(interface, ty),
@@ -466,6 +482,17 @@ impl Replace<'_> {
             _ => return false,
         }
         true
+    }
+    /// Takes a value out of a box whose type the function itself says.
+    fn take_known(&mut self, c: &mut Copying<'_>, id: InstId, from: Val, ty: TermId) {
+        let interface = self.term_of(c, from);
+        match self.w.terms.get(interface) {
+            Term::Dyn(i) if !self.known.is_plain(from) => self.work(c, id, Work::Take(i, ty)),
+            _ => {
+                let v = c.val(from, self);
+                self.instead(c, id, v);
+            }
+        }
     }
     /// The type of an operand as a term.
     pub(crate) fn term_of(&mut self, c: &Copying<'_>, v: Val) -> TermId {

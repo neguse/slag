@@ -2,7 +2,6 @@
 
 use crate::Expansion;
 use crate::dynamic::Work;
-use crate::func::Copying;
 use slag_base::{Diag, List, Map, Severity, Span, Text, text};
 use slag_ir::*;
 use slag_sema::{Res, World, flag};
@@ -90,33 +89,4 @@ impl Expansion {
         }
         Ok(())
     }
-}
-
-/// Whether an operand reads a local variable of a function that nothing writes to.
-pub(crate) fn is_never_written(c: &Copying<'_>, v: Val) -> bool {
-    let Operand::Value(v) = v.operand::<TermId>() else {
-        return false;
-    };
-    let load = c
-        .src
-        .insts
-        .iter()
-        .find(|(_, i)| i.results.first() == Some(v));
-    let Some((load, _)) = load.filter(|(_, i)| i.op == Op::Load) else {
-        return false;
-    };
-    let from = c.src.args(load)[0];
-    let Operand::Value(a) = from.operand::<TermId>() else {
-        return false;
-    };
-    let is_var = c
-        .src
-        .insts
-        .iter()
-        .any(|(_, i)| i.op == Op::Var && i.results.first() == Some(a));
-    is_var
-        && c.src
-            .insts
-            .iter()
-            .all(|(id, i)| i.op == Op::Load || !c.src.args(id).contains(&from))
 }

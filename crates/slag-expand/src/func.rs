@@ -1,6 +1,7 @@
 //! Copies the generic body of a function for one set of arguments.
 
 use crate::bits::Order;
+use crate::known::Known;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
@@ -19,6 +20,8 @@ pub(crate) struct Replace<'a> {
     pub outside: Option<Span>,
     /// The function opens a value of an interface type, so its types can depend on what is inside.
     pub opens: bool,
+    /// The boxes of which the function itself says what is in them.
+    pub known: Known,
     /// The value that was opened under each number.
     pub opened: Map<u32, Val>,
     /// Those of them that come from a variable that never gets a value.
@@ -36,6 +39,7 @@ impl<'a> Replace<'a> {
             stop: None,
             outside: None,
             opens: false,
+            known: Known::default(),
             opened: Map::new(),
             unset: Map::new(),
             chosen: Map::new(),
@@ -55,6 +59,8 @@ impl Replace<'_> {
     }
     pub(crate) fn fill(&mut self, t: TermId) -> TermId {
         let r = self.w.fill(t, self.args);
+        let t = self.caught(r).unwrap_or(TermId::ERROR);
+        let r = self.known.replace(self.w, t);
         self.caught(r).unwrap_or(TermId::ERROR)
     }
     pub(crate) fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TypeId {
@@ -657,6 +663,7 @@ impl Expansion {
         }
         let result = Edit::<Generic, Mono>::ty(&mut r, generic.result);
         let mut c = Copier::new(&generic.body, Builder::new(&types));
+        r.find_known(&c);
         let own = generic.body.params().iter().enumerate();
         let own = own.filter(|(n, _)| uniforms.get(*n).is_none_or(|g| g.is_none()));
         for (n, (_, v)) in own.enumerate() {
