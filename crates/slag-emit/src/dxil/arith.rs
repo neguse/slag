@@ -283,6 +283,21 @@ impl Emitter<'_> {
                     Op::ReverseBits => op::BFREV,
                     _ => return None,
                 };
+                let tests = matches!(op, op::IS_NAN | op::IS_INF | op::IS_FINITE);
+                if tests && s.bits() == 64 {
+                    // There is no operation for `double`, but comparisons tell the same.
+                    if op == op::IS_NAN {
+                        return Some(self.cmp(Pred::Uno, a, a));
+                    }
+                    let (size, most) = (self.math(op::F_ABS, &[a]), self.real(s, f64::INFINITY));
+                    let how = [Pred::Oeq, Pred::Olt][(op == op::IS_FINITE) as usize];
+                    return Some(self.cmp(how, size, most));
+                }
+                if tests && s.bits() == 16 && self.minor < 9 {
+                    // These take `half` only since shader model 6.9.
+                    let a = self.cast(Cast::FpExt, a, self.t.float);
+                    return Some(self.math(op, &[a]));
+                }
                 self.math(op, &[a])
             }
         })
@@ -312,6 +327,7 @@ impl Emitter<'_> {
     pub fn need_neighbours(&mut self, what: &str) {
         if self.stage() != Stage::Fragment {
             self.need(6, &text!("{what} in a {} shader", self.stage().name()));
+            self.neighbours.get_or_insert(self.loc);
         }
     }
     fn binary(&mut self, op: Op, s: Scalar, a: Value, b: Value, t: Scalar) -> Option<Value> {

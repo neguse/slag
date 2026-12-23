@@ -160,21 +160,22 @@ impl Emitter<'_> {
             let stage = self.stage().name();
             self.unsupported(text!("'{}' of DXIL in a {stage} shader", row.name));
         }
+        let own = overload(self.out.ty(of));
+        // Another operation of the class may have made the function, and that one can take more types.
+        if let Some((letter, suffix)) = own
+            && !row.takes(letter)
+        {
+            self.unsupported(text!(
+                "'{}' for numbers of the type {suffix} in DXIL",
+                row.name
+            ));
+        }
         let ret = self.special_type(row.types.as_bytes()[0], of);
         if let Some(&f) = self.ops.get(&(row.class, of)) {
             return (f, ret);
         }
-        let name = match overload(self.out.ty(of)) {
-            Some((letter, suffix)) => {
-                if !row.takes(letter) {
-                    let of = self.out.ty(of).clone();
-                    self.unsupported(text!(
-                        "'{}' for values of the type {of:?} in DXIL",
-                        row.name
-                    ));
-                }
-                text!("dx.op.{}.{suffix}", row.class)
-            }
+        let name = match own {
+            Some((_, suffix)) => text!("dx.op.{}.{suffix}", row.class),
             None => text!("dx.op.{}", row.class),
         };
         let mut params = list![self.t.int];

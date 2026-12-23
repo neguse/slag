@@ -1,6 +1,8 @@
 //! Removes what nobody uses from a function that is finished.
 
-use super::ir::{Attribute, BlockId, FnId, Function, InstId, Module, Op, Value, attribute};
+use super::ir::{
+    Attribute, BlockId, Const, FnId, Function, InstId, Module, Op, Value, VarId, attribute,
+};
 use slag_base::{List, Map, Set, Table};
 
 /// Replaces phis that always give one value, and drops instructions whose results are not used.
@@ -8,6 +10,59 @@ pub fn tidy(f: &mut Function, m: &mut Module) {
     join_phis(f);
     drop_unused(f, m);
     drop_functions(f, m);
+    drop_variables(f, m);
+    fill_undefined(f, m);
+}
+
+/// Drops variables of the module that no instruction uses any more, which the validator refuses.
+fn drop_variables(f: &mut Function, m: &mut Module) {
+    let mut used: Set<VarId> = Set::new();
+    for (_, block) in f.blocks.iter() {
+        for a in block.iter().flat_map(|&i| f.args(i)) {
+            if let Value::Var(v) = *a {
+                used.insert(v);
+            }
+        }
+    }
+    let mut place: Map<VarId, VarId> = Map::new();
+    let mut kept = Table::new();
+    for (id, v) in m.vars.iter() {
+        if used.contains(&id) {
+            place.insert(id, kept.push(v.clone()));
+        }
+    }
+    m.vars = kept;
+    for a in f.args.iter_mut() {
+        if let Value::Var(v) = a
+            && let Some(&new) = place.get(v)
+        {
+            *v = new;
+        }
+    }
+}
+
+/// Gives a value to what the source left open, because an instruction of DXIL must not read an undefined value.
+///
+/// Calls keep theirs, where they stand for arguments that an operation does not have.
+fn fill_undefined(f: &mut Function, m: &mut Module) {
+    let mut open: List<usize> = List::new();
+    for (_, block) in f.blocks.iter() {
+        for &i in block {
+            let i = &f.insts[i];
+            if matches!(i.op, Op::Phi | Op::Call(_)) {
+                continue;
+            }
+            let (start, len) = i.args;
+            open.extend((start..start + len).map(|a| a as usize));
+        }
+    }
+    for at in open {
+        if let Value::Const(c) = f.args[at]
+            && let Const::Undef(t) = *m.constant(c)
+        {
+            f.args[at] = m.add_const(Const::Null(t));
+        }
+    }
 }
 
 /// Drops declarations that nobody calls any more, which the validator refuses.

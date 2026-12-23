@@ -79,6 +79,8 @@ pub struct Emitter<'a> {
     pub spills: List<(ValueId, u32)>,
     /// The arrays of which code reads an element that is known only when it runs, with their lengths.
     pub indexed: Map<ValueId, usize>,
+    /// The first place that compares neighbouring threads, outside of fragment shaders.
+    pub neighbours: Option<Loc>,
     pub bound: Bound,
     pub inputs: Signature,
     pub outputs: Signature,
@@ -201,6 +203,7 @@ impl<'a> Emitter<'a> {
             globals: Map::new(),
             tables: Map::new(),
             spills: List::new(),
+            neighbours: None,
             indexed: super::memory::indexed(m, &func.body),
             bound: Bound::default(),
             inputs: Signature::default(),
@@ -218,6 +221,12 @@ impl<'a> Emitter<'a> {
         ) {
             self.loc = self.func.span.start;
             self.unsupported(format_args!("a {} shader in DXIL", self.entry.stage.name()));
+            return;
+        }
+        let is_open = |n: &Count| !matches!(n, Count::Known(_));
+        if self.entry.stage == Stage::Compute && self.entry.threads.iter().any(is_open) {
+            self.loc = self.func.span.start;
+            self.unsupported("groups of threads whose size is a specialization constant in DXIL");
             return;
         }
         self.find_resources();
@@ -238,6 +247,7 @@ impl<'a> Emitter<'a> {
                 self.internal(text!("`{op}` in DXIL has operands of other types"));
             }
             self.build.f = f;
+            self.check_limits();
         }
     }
     fn empty_function(&self) -> ll::Function {

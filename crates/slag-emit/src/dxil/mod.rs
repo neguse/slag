@@ -17,6 +17,7 @@ mod flow;
 mod hash;
 mod io;
 pub mod ir;
+mod limits;
 mod memory;
 mod module;
 mod ops;
