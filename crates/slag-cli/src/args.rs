@@ -27,6 +27,8 @@ pub struct Args {
     pub targets: Vec<TargetArgs>,
     /// Where to write what the host can ask about the program.
     pub reflection: Option<String>,
+    /// What looks like a mistake on the command line, with the numbers of `slangc`.
+    pub warnings: Vec<(u32, String)>,
 }
 
 /// Why the command line cannot be followed.
@@ -68,6 +70,9 @@ const IGNORED: &[(&str, usize)] = &[
     ("-whole-program", 0),
 ];
 
+/// The number of the module of an entry point before the file of one was given.
+const NO_MODULE: u32 = u32::MAX;
+
 /// Asks for messages that programs read.
 pub const ROWS: &str = "-enable-machine-readable-diagnostics";
 
@@ -76,6 +81,36 @@ fn language(name: &str) -> Option<Language> {
         "slang" => Language::Slang,
         "hlsl" => Language::Hlsl,
         "glsl" => Language::Glsl,
+        _ => return None,
+    })
+}
+
+fn language_name(l: Language) -> &'static str {
+    match l {
+        Language::Slang => "slang",
+        Language::Hlsl => "hlsl",
+        Language::Glsl => "glsl",
+    }
+}
+
+/// The stage that the name of a GLSL file stands for.
+fn stage_of_file(path: &str) -> Option<Stage> {
+    let (_, ending) = path.rsplit_once('.')?;
+    Some(match ending {
+        "vert" => Stage::Vertex,
+        "frag" => Stage::Fragment,
+        "geom" => Stage::Geometry,
+        "tesc" => Stage::Hull,
+        "tese" => Stage::Domain,
+        "comp" => Stage::Compute,
+        "mesh" => Stage::Mesh,
+        "task" => Stage::Amplification,
+        "rgen" => Stage::RayGeneration,
+        "rint" => Stage::Intersection,
+        "rahit" => Stage::AnyHit,
+        "rchit" => Stage::ClosestHit,
+        "rmiss" => Stage::Miss,
+        "rcall" => Stage::Callable,
         _ => return None,
     })
 }
@@ -124,6 +159,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         rows: false,
         targets: Vec::new(),
         reflection: None,
+        warnings: Vec::new(),
     };
     // What stands before the first `-target` holds for all of them.
     let mut common = TargetArgs::default();
@@ -133,6 +169,9 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     // Every file that is not Slang is a module of its own. All Slang files together are one.
     let mut slang: Option<usize> = None;
     let mut current: Option<Language> = None;
+    let mut all_glsl = false;
+    // The module of the file before an `-entry`.
+    let mut unit: Option<usize> = None;
     // The stage before the first `-entry`.
     let mut stage = None;
     let mut entries: List<EntryRequest> = List::new();
@@ -165,7 +204,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-experimental-feature" => out.request.experimental = true,
             "-no-codegen" => only_layout = true,
             "-entry" => entries.push(EntryRequest {
-                module: 0,
+                module: unit.map_or(NO_MODULE, |m| m as u32),
                 name: word(&value()?),
                 stage,
                 arguments: List::new(),
@@ -235,6 +274,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                     format!("there is no language version '{name}'"),
                 ))?;
             }
+            "-allow-glsl" => all_glsl = true,
             "-I" => out.request.search.push(word(&value()?)),
             "-D" => define(&mut out.request, &value()?),
             "-matrix-layout-row-major" => out.request.major = Major::Row,
@@ -276,8 +316,12 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                     }
                 };
                 match slang.filter(|_| is_slang) {
-                    Some(m) => out.request.modules[m].files.push(word(file)),
+                    Some(m) => {
+                        unit = Some(m);
+                        out.request.modules[m].files.push(word(file));
+                    }
                     None => {
+                        unit = Some(out.request.modules.len());
                         if is_slang {
                             slang = Some(out.request.modules.len());
                         }
@@ -317,7 +361,26 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         let what = "a stage is given, but no '-entry' says which function has it";
         return Err(Bad::Wrong(33, what.into()));
     }
-    if stage.is_some() && entries.is_empty() {
+    let is_alone = out.request.modules.len() == 1;
+    for e in entries.iter_mut() {
+        if is_alone {
+            e.module = 0;
+        } else if e.module == NO_MODULE {
+            let what = "an '-entry' stands before all of several files; write it behind the one with the function";
+            return Err(Bad::Wrong(20, what.into()));
+        }
+    }
+    // The name of a file says nothing once another language than the one that has such names is given.
+    let named: Vec<Option<Stage>> = out
+        .request
+        .modules
+        .iter()
+        .map(|m| match m.language {
+            None | Some(Language::Glsl) => stage_of_file(&m.files[0]),
+            _ => None,
+        })
+        .collect();
+    if stage.or(named[0].filter(|_| is_alone)).is_some() && entries.is_empty() {
         entries.push(EntryRequest {
             module: 0,
             name: word("main"),
@@ -326,7 +389,31 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         });
     }
     for e in entries.iter_mut() {
-        e.stage = e.stage.or(stage);
+        let named = named[e.module as usize];
+        e.stage = e.stage.or(stage).or(named);
+        if let (Some(a), Some(b)) = (e.stage, named)
+            && a != b
+            && out.action != Action::RunMain
+        {
+            let what = format!(
+                "'{}' gets the stage '{}', but the name of the file stands for '{}'",
+                e.name,
+                a.name(),
+                b.name()
+            );
+            out.warnings.push((32, what));
+        }
+    }
+    if all_glsl {
+        let what = "'-allow-glsl' makes every file a GLSL file and will go; write '-lang glsl' before the files that are";
+        out.warnings.push((117, what.into()));
+        for m in out.request.modules.iter_mut() {
+            if let Some(l) = m.language.filter(|l| *l != Language::Glsl) {
+                let what = format!("'-allow-glsl' overrides '-lang {}'", language_name(l));
+                out.warnings.push((129, what));
+            }
+            m.language = Some(Language::Glsl);
+        }
     }
     if out.targets.is_empty() {
         // The names of the files say what they are.
@@ -401,6 +488,44 @@ mod tests {
             parse("a.hlsl b.hlsl -stage fragment"),
             Err(Bad::Wrong(33, _))
         ));
+    }
+
+    #[test]
+    fn the_name_of_a_glsl_file_gives_the_stage() {
+        let stages = |args| {
+            let a = parse(args).unwrap();
+            let entries = a.request.entries.iter();
+            let stages: Vec<_> = entries.map(|e| (e.module, e.stage)).collect();
+            let warnings: Vec<_> = a.warnings.iter().map(|(n, _)| *n).collect();
+            (stages, warnings)
+        };
+        let (frag, vert) = (Some(Stage::Fragment), Some(Stage::Vertex));
+        assert_eq!(stages("a.frag"), (vec![(0, frag)], vec![]));
+        assert_eq!(stages("a.frag -entry main"), (vec![(0, frag)], vec![]));
+        assert_eq!(stages("-stage vertex a.frag"), (vec![(0, vert)], vec![32]));
+        assert_eq!(stages("-lang hlsl a.frag -entry f").0, [(0, None)]);
+        assert_eq!(stages("a.glsl"), (vec![], vec![]));
+        assert_eq!(
+            stages("a.vert -entry main b.frag -entry main"),
+            (vec![(0, vert), (1, frag)], vec![])
+        );
+        assert!(matches!(
+            parse("-entry main a.vert b.frag"),
+            Err(Bad::Wrong(20, _))
+        ));
+    }
+
+    #[test]
+    fn the_old_option_for_glsl_holds_for_all_files() {
+        let a = parse("a.slang -lang hlsl b.hlsl -allow-glsl").unwrap();
+        assert!(
+            a.request
+                .modules
+                .iter()
+                .all(|m| m.language == Some(Language::Glsl))
+        );
+        let warnings: Vec<_> = a.warnings.iter().map(|(n, _)| *n).collect();
+        assert_eq!(warnings, [117, 129]);
     }
 
     #[test]

@@ -541,10 +541,16 @@ impl Loader<'_> {
             return Ok(None);
         }
         let mut parts = List::new();
+        // A GLSL file has the names of GLSL without an import.
+        let is_glsl = |id| matches!(self.m.read.get(id), Some(Some(f)) if f.options.glsl);
+        let glsl = match files.iter().any(is_glsl) {
+            true => self.w.library_module(GLSL),
+            false => None,
+        };
         for id in files {
             parts.extend(self.m.read.get_mut(&id).and_then(Option::take));
         }
-        let mut all = List::new();
+        let mut all: List<ModuleId> = glsl.into_iter().collect();
         let mut exports = List::new();
         for &(m, _, exported) in inside.iter() {
             if !all.contains(&m) {

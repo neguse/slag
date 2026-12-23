@@ -116,3 +116,17 @@ fn names_of_glsl_need_the_import() {
     assert_eq!(answer.status, Status::Failed);
     assert!(codes(&answer).contains(&"E30015"), "{}", pages(&answer));
 }
+
+/// A file of GLSL has the names of GLSL without asking for them, whether its name or its first line says what it is.
+#[test]
+fn a_file_of_glsl_needs_no_import() {
+    let source = "#version 450
+layout(local_size_x = 1) in;
+layout(binding = 0, r32f) uniform image2D target;
+void main() { imageStore(target, ivec2(0, 0), vec4(1.0)); }
+";
+    for file in ["fill.comp", "fill.slang"] {
+        let code = code(file, source, Stage::Compute, Lang::Glsl);
+        assert!(code.contains("imageStore(target_0"), "{code}");
+    }
+}

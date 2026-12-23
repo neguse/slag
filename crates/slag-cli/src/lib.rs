@@ -60,9 +60,14 @@ fn warn_about_options(words: &[String], rows: bool, system: &mut dyn System) {
         "'{}' numbers the bits from the top, unlike MSVC; write '-bitfield-packing-rules legacy-msb-first-msvc' for that, or 'msvc' for the order of MSVC",
         args::OLD_PACKING
     );
+    warn(134, &what, rows, system);
+}
+
+/// Says that something on the command line looks like a mistake.
+fn warn(code: u32, what: &str, rows: bool, system: &mut dyn System) {
     match rows {
-        true => system.print_error(&row(Diag::warning(134, Span::NONE, what))),
-        false => complain!(system, "warning[{}]: {what}", Code::upstream(134)),
+        true => system.print_error(&row(Diag::warning(code, Span::NONE, what))),
+        false => complain!(system, "warning[{}]: {what}", Code::upstream(code)),
     }
 }
 
@@ -89,6 +94,9 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
             return UNSUPPORTED;
         }
     };
+    for (code, what) in &args.warnings {
+        warn(*code, what, rows, system);
+    }
     let job = match &args.action {
         Action::RunJob(path) => match read_job(path, system) {
             Ok(j) => Some(j),

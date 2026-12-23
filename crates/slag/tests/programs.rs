@@ -10,11 +10,10 @@ fn folder() -> std::path::PathBuf {
 
 /// The files of a program. The ending of the first one says the language.
 fn sources(name: &str) -> Vec<(String, String)> {
-    let main = folder().join(name).with_extension("hlsl");
-    common::sources(&match main.exists() {
-        true => main,
-        false => main.with_extension("slang"),
-    })
+    let main = folder().join(name);
+    let other = ["hlsl", "glsl"].map(|e| main.with_extension(e));
+    let other = other.into_iter().find(|p| p.exists());
+    common::sources(&other.unwrap_or(main.with_extension("slang")))
 }
 
 fn request(main: &str) -> slag::Request {
@@ -44,7 +43,7 @@ macro_rules! programs {
     };
 }
 
-programs! { address_numbers arrays atomics bitfields bits calls choices classes classes_generic classes_made constraints control dialect dynamic_objects enums errors errors_dynamic extensions from_zero functions functions_as_values generics gradients_custom gradients_dynamic gradients_forward gradients_generic gradients_host gradients_library gradients_linking gradients_only_back gradients_packs gradients_pointers gradients_reverse gradients_shapes gradients_twice gradients_types interface_arguments interface_combinations interface_values interfaces lambdas library_functional library_glsl library_numerics linking lists members_of_members named_instructions names numbers operators optional_constraints optional_from_list optionals pack_ends packs places pointers recursion replaced_defaults results sizes small_floats structs thrown_address tuple_values tuples types unsigned_words vectors vectors_generic }
+programs! { address_numbers arrays atomics bitfields bits calls choices classes classes_generic classes_made constraints control dialect dynamic_objects enums errors errors_dynamic extensions from_zero functions functions_as_values generics glsl_operators gradients_custom gradients_dynamic gradients_forward gradients_generic gradients_host gradients_library gradients_linking gradients_only_back gradients_packs gradients_pointers gradients_reverse gradients_shapes gradients_twice gradients_types interface_arguments interface_combinations interface_values interfaces lambdas library_functional library_glsl library_numerics linking lists members_of_members named_instructions names numbers operators optional_constraints optional_from_list optionals pack_ends packs places pointers recursion replaced_defaults results sizes small_floats structs thrown_address tuple_values tuples types unsigned_words vectors vectors_generic }
 
 #[test]
 fn every_program_in_the_folder_has_a_test() {

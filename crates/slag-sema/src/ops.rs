@@ -225,6 +225,9 @@ impl Fx<'_> {
         if let Some((l, r)) = self.pointer_and_number(op, l, r)? {
             return self.binary(op, l, r, span);
         }
+        if self.is_glsl_operator(op, a, b)? {
+            return self.operator_call(op.text(), &[l, r], span, 0);
+        }
         let Some(shape) = self.common_shape(a, b) else {
             return self.operator_call(op.text(), &[l, r], span, 0);
         };
@@ -309,6 +312,26 @@ impl Fx<'_> {
             return Ok(self.op(whole, &[result], TermId::BOOL, span));
         }
         Ok(result)
+    }
+    /// Whether the module with the names of GLSL has the function for an operator: a product of linear algebra, or a comparison of whole vectors.
+    ///
+    /// Like upstream, matrices that do not go together in a product are multiplied element by element.
+    fn is_glsl_operator(&mut self, op: BinaryOp, a: TermId, b: TermId) -> Res<bool> {
+        if !self.w.modules[self.w.units[self.unit].module].glsl_operators {
+            return Ok(false);
+        }
+        let (Some((a, x)), Some((b, y))) = (self.w.shape(a), self.w.shape(b)) else {
+            return Ok(false);
+        };
+        Ok(match (op, a, b) {
+            (BinaryOp::Eq | BinaryOp::Ne, Shape::Vector(n), Shape::Vector(m)) => n == m,
+            // The rows are what GLSL calls columns.
+            (BinaryOp::Mul, Shape::Matrix(n, _), Shape::Matrix(_, m) | Shape::Vector(m))
+            | (BinaryOp::Mul, Shape::Vector(n), Shape::Matrix(_, m)) => {
+                n == m && self.family(x)?.float && self.family(y)?.float
+            }
+            _ => false,
+        })
     }
     fn comma(&mut self, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
         // Since 2026 a comma in parentheses makes a tuple, so only older programs can mean something else.

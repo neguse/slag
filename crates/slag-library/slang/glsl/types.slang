@@ -56,6 +56,23 @@ extension<T, let N : int> Array<T, N>
     int length() { return N; }
 }
 
+// The products of linear algebra. The checker comes here only with operands that go together.
+#define FLOAT __BuiltinFloatingPointType
+[ForceInline]
+matrix<T, R, L> operator*<T : FLOAT, let L : int, let C : int, let R : int>(matrix<T, C, L> left, matrix<T, R, C> right) { return mul(right, left); }
+[ForceInline]
+vector<T, R> operator*<T : FLOAT, let C : int, let R : int>(vector<T, C> left, matrix<T, R, C> right) { return mul(right, left); }
+[ForceInline]
+vector<T, C> operator*<T : FLOAT, let C : int, let R : int>(matrix<T, R, C> left, vector<T, R> right) { return mul(right, left); }
+
+// Vectors are equal as a whole. An integer is also a logical type, so the first two win for it.
+#define EQUAL(RANK, CLASS) \
+    [ForceInline] [OverloadRank(RANK)] bool operator==<T : CLASS, let N : int>(vector<T, N> left, vector<T, N> right) { return all(equal(left, right)); } \
+    [ForceInline] [OverloadRank(RANK)] bool operator!=<T : CLASS, let N : int>(vector<T, N> left, vector<T, N> right) { return any(notEqual(left, right)); }
+
+EQUAL(1, __BuiltinArithmeticType)
+EQUAL(0, __BuiltinLogicalType)
+
 // Textures that bring their sampler.
 
 #define SAMPLERS(NAME, TYPE) \

@@ -180,6 +180,10 @@ pub struct Module {
     /// Those of the imports that a module importing this one sees as well.
     pub exports: List<ModuleId>,
     pub library: bool,
+    /// The operators on vectors and matrices mean what they mean in GLSL.
+    ///
+    /// Like upstream, this also holds for a Slang file that imports the module with the names of GLSL.
+    pub glsl_operators: bool,
     /// Where the declarations come from that nobody has asked for yet, with the number of the module there.
     pub image: Option<(slag_image::Image, usize)>,
 }
@@ -895,7 +899,13 @@ impl World {
             imports,
             exports,
             library,
+            glsl_operators: false,
             image: None,
+        });
+        let glsl = self.names.lookup("glsl");
+        self.modules[module].glsl_operators = self.imported(module).iter().any(|&m| {
+            let m = &self.modules[m];
+            m.library && Some(m.name) == glsl
         });
         for f in files {
             self.add_file(module, f);
