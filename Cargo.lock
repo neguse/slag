@@ -35,7 +35,6 @@ version = "0.1.0"
 dependencies = [
  "slag-base",
  "slag-ir",
- "slag-layout",
 ]
 
 [[package]]
