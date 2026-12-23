@@ -156,3 +156,25 @@ entry compute \"cs\" f threads 1 1 1
         ]
     );
 }
+
+#[test]
+fn rows_of_one_number_are_numbers_in_hlsl() {
+    // glslang cannot make such matrices, so the text is compared.
+    let source = "static @thin: uint3x1 in private
+static @n: uint in private
+fn f() -> void {
+  %0/i = load @n : uint
+  %1 = elem_ptr @thin, %0 : ptr<private, uint>
+  store %1, uint(5)
+  %2/m = load @thin : uint3x1
+  store @thin, zero<uint3x1>
+  %3 = elem %2, uint(1) : uint
+  store @n, %3
+  return
+}
+entry compute \"cs\" f threads 1 1 1
+";
+    let text = print(source, Lang::Hlsl).unwrap();
+    assert!(text.contains(" thin_0[n_0].x = 5U;"), "{text}");
+    assert!(text.contains(" n_0 = m_0[1U].x;"), "{text}");
+}

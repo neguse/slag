@@ -335,6 +335,10 @@ impl Emitter<'_> {
             let member = self.element(elem, stride, base.stored).member;
             e.text.push_str(&member);
         }
+        if self.lang == Lang::Hlsl && matches!(ty, Type::Matrix { cols: 1, .. }) {
+            // The row is a vector of one there, which is no number as an index or in a `switch`.
+            e.text.push_str(".x");
+        }
         e.stored(base.stored)
     }
 
