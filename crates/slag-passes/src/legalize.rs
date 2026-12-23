@@ -9,6 +9,9 @@ use slag_layout::Layouts;
 
 /// How deep types may contain each other. Passes and emitters follow them by recursion.
 const NESTED: u32 = 100;
+/// The members that a type may have, counted with those of its members. Arrays count as one element.
+/// Passes look at each of them, and structs that contain the same struct twice double the number at each level.
+const MEMBERS: u32 = 1 << 16;
 /// How deep statements may contain each other at the end. Emitters follow them by recursion and use more stack for each than passes do.
 const DEPTH: usize = 180;
 
@@ -107,11 +110,12 @@ fn clean_all(m: &mut Module<Mono>, order: &[FuncId]) {
     }
 }
 
-/// Reports types that contain others too often.
+/// Reports types that contain others too often or too many of them.
 fn check_types(m: &Module<Mono>, diags: &mut Diags) -> Option<()> {
     // The depth of each struct, from the structs in its fields. A pointer ends the way, so there are no circles.
-    let mut depth: Table<TypeId, u32> = Table::new();
-    depth.resize(m.types.len(), 0);
+    // The second number counts the members.
+    let mut depth: Table<TypeId, (u32, u32)> = Table::new();
+    depth.resize(m.types.len(), (0, 1));
     for _ in 0..=NESTED {
         let mut changed = false;
         for (id, t) in m.types.iter() {
@@ -123,27 +127,33 @@ fn check_types(m: &Module<Mono>, diags: &mut Diags) -> Option<()> {
                 | Type::StructuredBuffer { elem, .. } => depth[elem],
                 Type::Struct(s) => {
                     let fields = m.structs[s].fields.iter();
-                    fields.map(|f| depth[f.ty]).max().unwrap_or(0)
+                    fields.fold((0, 1), |(deep, all), f| {
+                        let (d, n) = depth[f.ty];
+                        (deep.max(d), u32::saturating_add(all, n))
+                    })
                 }
                 _ => continue,
             };
-            if depth[id] <= inner {
-                depth[id] = inner + 1;
-                changed = true;
-            }
+            let new = (inner.0 + 1, inner.1);
+            changed |= depth[id] != new;
+            depth[id] = new;
         }
-        // Types are nearly always added after those that they contain, so this ends after a few rounds.
-        if !changed {
-            return Some(());
-        }
-        if let Some((id, _)) = depth.iter().find(|(_, d)| **d > NESTED) {
+        let too_much = |(_, d): &(TypeId, &(u32, u32))| d.0 > NESTED || d.1 > MEMBERS;
+        if let Some((id, d)) = depth.iter().find(too_much) {
             let span = match m.types.get(id) {
                 Type::Struct(s) => m.structs[s].span,
                 _ => Span::NONE,
             };
-            let what = text!("types that contain each other more than {NESTED} levels deep");
+            let what = match d.0 > NESTED {
+                true => text!("types that contain each other more than {NESTED} levels deep"),
+                false => text!("a type with more than {MEMBERS} members"),
+            };
             diags.push(Diag::unsupported(span, what));
             return None;
+        }
+        // Types are nearly always added after those that they contain, so this ends after a few rounds.
+        if !changed {
+            break;
         }
     }
     Some(())

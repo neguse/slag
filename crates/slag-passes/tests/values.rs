@@ -367,6 +367,32 @@ fn deep_programs_are_reported_before_they_need_too_much_stack() {
     assert!(why.contains("levels deep"), "{found:?}");
 }
 
+/// Each level holds the one before twice, so a pass that looks at every member would not come back.
+#[test]
+fn types_with_too_many_members_are_reported() {
+    let doubled = |levels: u32| {
+        let mut text = String::from("struct S0 { x: uint, y: uint }\n");
+        for k in 1..levels {
+            text += &format!("struct S{k} {{ x: $S{0}, y: $S{0} }}\n", k - 1);
+        }
+        let last = levels - 1;
+        text += &format!(
+            "fn same(%0: $S{last}) -> $S{last} {{\n  %1 = var : ptr<local, $S{last}>\n  store %1, %0\n  %2 = load %1 : $S{last}\n  return %2\n}}\n"
+        );
+        text + &compute(&format!(
+            "  %3 = call same(zero<$S{last}>) : $S{last}\n  byte_store %1, uint(0), %2\n"
+        ))
+    };
+    for lang in [Lang::Spirv, Lang::Metal, Lang::Hlsl] {
+        let why = "slag does not support a type with more than 65536 members yet";
+        assert_eq!(
+            errors(lang, &doubled(40)),
+            [("S0001".to_string(), why.to_string())]
+        );
+        assert_eq!(errors(lang, &doubled(8)), []);
+    }
+}
+
 #[test]
 fn what_has_no_place_in_memory_is_reported_once() {
     let text = r#"
