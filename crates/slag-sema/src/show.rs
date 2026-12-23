@@ -206,6 +206,7 @@ impl Show<'_> {
     }
     fn declared(&mut self, sym: Sym, args: ListId, out: &mut Text) {
         let w = self.w;
+        let start = out.len();
         out.push_str(match w.kind(sym) {
             Kind::Block => w.block_name(sym),
             _ => w.sym_name(sym),
@@ -230,7 +231,12 @@ impl Show<'_> {
             .take(own.1)
             .filter(|&t| !self.is_proof(t));
         let mut first = true;
-        let shown: slag_base::List<TermId> = shown.collect();
+        let mut shown: slag_base::List<TermId> = shown.collect();
+        if let Some((name, arguments)) = w.texture_name(sym, &shown) {
+            out.truncate(start);
+            out.push_str(&name);
+            shown = arguments;
+        }
         for t in shown {
             out.push_str(if first { "<" } else { ", " });
             first = false;

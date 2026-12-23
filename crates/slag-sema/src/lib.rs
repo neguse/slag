@@ -54,6 +54,7 @@ mod size;
 mod specialized;
 mod stages;
 mod stmt;
+mod textures;
 mod threads;
 pub mod tree;
 mod unknown;
