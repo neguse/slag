@@ -473,7 +473,7 @@ impl Expansion {
                 continue;
             }
             self.at = ast.expr_spans[a];
-            match self.number(w, Some(v)) {
+            match self.number(w, Some(v))? {
                 n if n > 0 => *o = n as u32,
                 n => w.diags.push(Diag::error(
                     31102,

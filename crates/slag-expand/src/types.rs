@@ -15,6 +15,8 @@ pub(crate) struct OpenStruct {
     term: TermId,
     /// How many structs led to this one, each by the type of a field.
     depth: u32,
+    /// Its fields are being looked up. A length among them can ask for the size of other structs, which need their fields first.
+    is_busy: bool,
 }
 
 /// How many structs may point to each other. Those that contain each other are limited by the checker.
@@ -43,8 +45,15 @@ impl Expansion {
         self.module.types.add(Type::Void)
     }
     /// The number that a generic argument stands for.
-    pub(crate) fn number(&mut self, w: &mut World, t: Option<TermId>) -> i64 {
-        match t.and_then(|t| w.terms.as_int(t)) {
+    pub(crate) fn number(&mut self, w: &mut World, t: Option<TermId>) -> Res<i64> {
+        let known = match t {
+            Some(t) => match w.terms.as_int(t) {
+                None => self.measured(w, t, 0)?.and_then(|t| w.terms.as_int(t)),
+                n => n,
+            },
+            None => None,
+        };
+        Ok(match known {
             Some(n) => n,
             None => {
                 let calc = t.filter(|&t| {
@@ -66,7 +75,7 @@ impl Expansion {
                 }
                 1
             }
-        }
+        })
     }
     fn scalar_of(&mut self, w: &mut World, t: TermId) -> Res<Scalar> {
         let id = self.ty(w, t)?;
@@ -133,7 +142,7 @@ impl Expansion {
         Ok(match kind {
             "vector" => {
                 let scalar = self.scalar_of(w, arg(0))?;
-                match self.number(w, a.get(1).copied()) {
+                match self.number(w, a.get(1).copied())? {
                     1 => Type::Scalar(scalar),
                     n @ 2..=4 => Type::Vector(scalar, n as u8),
                     n => {
@@ -144,8 +153,8 @@ impl Expansion {
             }
             "matrix" => {
                 let scalar = self.scalar_of(w, arg(0))?;
-                let rows = self.number(w, a.get(1).copied());
-                let cols = self.number(w, a.get(2).copied());
+                let rows = self.number(w, a.get(1).copied())?;
+                let cols = self.number(w, a.get(2).copied())?;
                 if !(1..=4).contains(&rows) || !(1..=4).contains(&cols) {
                     self.unsupported(w, text!("a matrix of {rows} rows and {cols} columns"));
                     return Ok(Type::Scalar(scalar));
@@ -154,7 +163,7 @@ impl Expansion {
                     scalar,
                     rows: rows as u8,
                     cols: cols as u8,
-                    major: match self.number(w, a.get(3).copied()) {
+                    major: match self.number(w, a.get(3).copied())? {
                         1 => Major::Row,
                         2 => Major::Column,
                         _ => self.major,
@@ -166,7 +175,7 @@ impl Expansion {
                 if arg(1) == TermId::UNSIZED {
                     return Ok(Type::RuntimeArray { elem, stride: 0 });
                 }
-                let len = self.number(w, a.get(1).copied());
+                let len = self.number(w, a.get(1).copied())?;
                 Type::Array {
                     elem,
                     len: u32::try_from(len).unwrap_or(0),
@@ -196,11 +205,11 @@ impl Expansion {
             },
             "accel" => Type::AccelerationStructure,
             "ray_query" => Type::RayQuery {
-                flags: self.number(w, a.first().copied()) as u32,
+                flags: self.number(w, a.first().copied())? as u32,
             },
             "texture" => Type::Texture(self.texture(w, &a)?),
             // What a condition leaves out is there, but holds nothing.
-            "conditional" => match self.number(w, a.get(1).copied()) {
+            "conditional" => match self.number(w, a.get(1).copied())? {
                 0 => Type::Struct(self.absent(w)),
                 _ => {
                     let id = self.ty(w, arg(0))?;
@@ -226,7 +235,7 @@ impl Expansion {
             },
         })
     }
-    fn rules(&mut self, w: &World, t: TermId) -> Rules {
+    pub(crate) fn rules(&mut self, w: &World, t: TermId) -> Rules {
         let magic = match w.terms.get(t) {
             Term::Ref { sym, .. } => w.magic.get(&sym).map_or("", |&m| w.name(m)),
             _ => "",
@@ -251,7 +260,7 @@ impl Expansion {
             .unwrap_or(TexShape::D2);
         let elem = self.ty(w, arg(0).unwrap_or(TermId::ERROR))?;
         // The numbers of `access` and `format` are those of upstream's library.
-        let access = match self.number(w, arg(5)) {
+        let access = match self.number(w, arg(5))? {
             0 => Access::Read,
             1 => Access::ReadWrite,
             2 => Access::Write,
@@ -263,13 +272,13 @@ impl Expansion {
         };
         Ok(Texture {
             shape,
-            array: self.number(w, arg(2)) != 0,
-            multisample: self.number(w, arg(3)) != 0,
-            depth: self.number(w, arg(6)) == 1,
-            combined: self.number(w, arg(7)) != 0,
+            array: self.number(w, arg(2))? != 0,
+            multisample: self.number(w, arg(3))? != 0,
+            depth: self.number(w, arg(6))? == 1,
+            combined: self.number(w, arg(7))? != 0,
             access,
             elem,
-            format: Format(self.number(w, arg(8)) as u8),
+            format: Format(self.number(w, arg(8))? as u8),
         })
     }
 
@@ -330,24 +339,38 @@ impl Expansion {
                 .help(text!("structs may point to each other {MAX_POINTED} levels deep")),
             );
         } else if !is_endless {
-            self.open_structs.push(OpenStruct { id, term: t, depth });
+            self.open_structs.push(OpenStruct {
+                id,
+                term: t,
+                depth,
+                is_busy: false,
+            });
         }
         Ok(id)
     }
     /// Looks up the fields of all structs that have been mentioned.
     pub(crate) fn finish_structs(&mut self, w: &mut World) -> Res<()> {
         let at = self.at;
-        while let Some(&s) = self.open_structs.last() {
-            let count = self.open_structs.len();
-            self.struct_depth = s.depth;
+        while let Some(i) = self.open_structs.iter().rposition(|s| !s.is_busy) {
+            let s = self.open_structs[i];
+            self.open_structs[i].is_busy = true;
+            let around = core::mem::replace(&mut self.struct_depth, s.depth);
             let fields = self.fields_of(w, s.term);
-            self.struct_depth = 0;
+            self.struct_depth = around;
+            // Whatever the fields have added stands behind this one. After a stop it has to be looked up again.
+            self.open_structs[i].is_busy = false;
             self.module.structs[s.id].fields = fields?;
-            // The fields may have added more structs behind this one.
-            self.open_structs.remove(count - 1);
+            self.open_structs.remove(i);
         }
         self.at = at;
         Ok(())
+    }
+    /// How many structs need to know something before their fields are known.
+    pub(crate) fn waiting_structs(&self) -> usize {
+        self.open_structs.iter().filter(|s| s.is_busy).count()
+    }
+    pub(crate) fn is_open(&self, s: StructId) -> bool {
+        self.open_structs.iter().any(|o| o.id == s)
     }
     fn fields_of(&mut self, w: &mut World, t: TermId) -> Res<List<Field>> {
         let mut out: List<Field> = List::new();
@@ -436,6 +459,10 @@ impl Expansion {
                 let n = self.choose(w, op, args);
                 self.module.consts.add(Const::Scalar(Scalar::I32, n as u64))
             }
+            Term::Calc { .. } => match self.measured(w, t, 0)? {
+                Some(t) => return self.constant(w, t),
+                None => return Ok(None),
+            },
             Term::Text(name) => self.module.consts.add(Const::String(name)),
             Term::Void => {
                 let v = self.void();

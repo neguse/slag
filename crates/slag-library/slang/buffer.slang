@@ -3,7 +3,7 @@
 #define ALL cpp_cuda_glsl_hlsl_metal_spirv_wgsl_llvm
 #define NOT_METAL cpp_cuda_glsl_hlsl_spirv_wgsl_llvm
 
-interface IBufferDataLayout {}
+[__magic("layout")] interface IBufferDataLayout {}
 
 [__magic("rules target")] struct DefaultDataLayout : IBufferDataLayout {}
 [__magic("rules target")] struct DefaultPushConstantDataLayout : IBufferDataLayout {}

@@ -1,11 +1,20 @@
-//! What `sizeof` and `alignof` give for types whose size is the same on every target.
+//! `sizeof` and `alignof`, and what they give for types whose size is the same on every target.
 //!
-//! The value can be a generic argument, so it has to be known before a target is chosen.
-//! Upstream counts without the padding after the last field, unlike the layouts of memory.
+//! A size can be a generic argument, so it gets a number here if it can, before a target is chosen.
+//! Otherwise its term stays, and gets its number in the expanded program.
+//!
+//! There are two terms, because upstream has two answers for a `bool`.
+//! `sizeof` of a type that is known where it is written has no layout, and a `bool` is one byte in it.
+//! With a layout, a `bool` is as large as in the memory of most targets, and `sizeof(T)` of a generic parameter always has one.
+//! The size of a struct whose fields depend on generic parameters is counted like that, too.
+//! Both count without the padding after the last field, unlike the layouts of memory.
 
+use crate::check::Fx;
+use crate::tree::*;
 use crate::world::*;
-use slag_base::List;
+use slag_base::{Diag, List, Map, Span};
 use slag_ir::{Calc, Scalar, Term, TermId};
+use slag_syntax::ExprId;
 
 /// Bytes and alignment of a type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,6 +27,9 @@ struct Size {
 ///
 /// Structs that contain themselves are refused before, but arrays of arrays can go as deep as the source does.
 const MAX_NESTED: u32 = 160;
+
+/// What is known already. Structs can contain the same ones so often that nobody could count each of them.
+type Known = Map<TermId, Option<Size>>;
 
 const EMPTY: Size = Size { bytes: 0, align: 1 };
 
@@ -48,18 +60,33 @@ impl World {
         let Term::Calc { op, ty, args } = self.terms.get(t) else {
             return Ok(t);
         };
-        let of = match (op, self.terms.list(args)) {
-            (Calc::SizeOf | Calc::AlignOf, &[of]) if !self.is_open(of) => of,
-            // Terms compare two types themselves, unless one of them had to wait for the program.
-            (Calc::Same, &[a, b]) if !self.is_open(a) && !self.is_open(b) => {
-                return Ok(self.terms.value(ty, (a == b) as u64));
-            }
-            _ => return Ok(t),
-        };
-        if self.is_endless(of)? {
+        // Terms compare two types themselves, unless one of them had to wait for the program.
+        if let (Calc::Same, &[a, b]) = (op, self.terms.list(args))
+            && !self.is_open(a)
+            && !self.is_open(b)
+        {
+            return Ok(self.terms.value(ty, (a == b) as u64));
+        }
+        if !matches!(op, Calc::SizeOf | Calc::AlignOf) {
             return Ok(t);
         }
-        Ok(match self.size_of(of, 0)? {
+        let args = List::from(self.terms.list(args));
+        let is_stored = args.len() > 1;
+        if self.is_open(args[0]) || is_stored && args[1] != self.scalar_layout() {
+            return Ok(t);
+        }
+        if self.is_endless(args[0])? {
+            return Ok(t);
+        }
+        let mut size = None;
+        if !is_stored {
+            size = self.size_of(args[0], false, 0, &mut Map::new())?;
+        }
+        // The other answer is also the one for what the first cannot measure.
+        if size.is_none() {
+            size = self.size_of(args[0], true, 0, &mut Map::new())?;
+        }
+        Ok(match size {
             Some(s) => {
                 let n = if op == Calc::SizeOf { s.bytes } else { s.align };
                 self.terms.value(ty, n)
@@ -67,14 +94,34 @@ impl World {
             None => t,
         })
     }
-    fn size_of(&mut self, t: TermId, depth: u32) -> Res<Option<Size>> {
+    fn size_of(
+        &mut self,
+        t: TermId,
+        is_stored: bool,
+        depth: u32,
+        known: &mut Known,
+    ) -> Res<Option<Size>> {
         self.meter.work(1);
         if depth > MAX_NESTED {
             return Ok(None);
         }
-        let depth = depth + 1;
+        if let Some(&size) = known.get(&t) {
+            return Ok(size);
+        }
+        let size = self.count(t, is_stored, depth + 1, known)?;
+        known.insert(t, size);
+        Ok(size)
+    }
+    fn count(
+        &mut self,
+        t: TermId,
+        is_stored: bool,
+        depth: u32,
+        known: &mut Known,
+    ) -> Res<Option<Size>> {
         if let Some(s) = t.as_scalar() {
             let bytes = match s {
+                Scalar::Bool if is_stored => 4,
                 Scalar::Bool => 1,
                 s => s.bits() as u64 / 8,
             };
@@ -87,7 +134,7 @@ impl World {
             return Ok(Some(EMPTY));
         }
         if let Term::Norm { ty, .. } = self.terms.get(t) {
-            return self.size_of(ty, depth);
+            return self.size_of(ty, is_stored, depth, known);
         }
         let repeated = match self.as_vector(t).or_else(|| self.as_array(t)) {
             Some((elem, n)) => Some((elem, self.terms.as_int(n))),
@@ -97,16 +144,20 @@ impl World {
             }),
         };
         if let Some((elem, n)) = repeated {
-            let elem = self.size_of(elem, depth)?;
+            let elem = self.size_of(elem, is_stored, depth, known)?;
             return Ok(elem.zip(n).and_then(|(e, n)| e.times(n)));
         }
         if let Some(inner) = self.optional_content(t) {
-            let inner = self.size_of(inner, depth)?;
-            return Ok(inner.and_then(|i| Size { bytes: 1, align: 1 }.then(i)));
+            let inner = self.size_of(inner, is_stored, depth, known)?;
+            // The two answers differ here as well.
+            return Ok(inner.and_then(|i| match is_stored {
+                true => i.then(Size { bytes: 4, align: 4 }),
+                false => Size { bytes: 1, align: 1 }.then(i),
+            }));
         }
         if let Some(e) = self.is_enum(t) {
             let tag = self.tag_type(e)?;
-            return self.size_of(tag, depth);
+            return self.size_of(tag, is_stored, depth, known);
         }
         let Term::Ref { sym, args } = self.terms.get(t) else {
             return Ok(None);
@@ -127,6 +178,9 @@ impl World {
             }
             for f in self.fields_of(sym)? {
                 let ty = self.type_of(f)?;
+                if !is_stored && self.terms.has_params(ty) {
+                    return Ok(None);
+                }
                 parts.push(self.fill(ty, args)?);
             }
         } else {
@@ -134,9 +188,78 @@ impl World {
         }
         let mut size = Some(EMPTY);
         for p in parts {
-            let next = self.size_of(p, depth)?;
+            let next = self.size_of(p, is_stored, depth, known)?;
             size = size.zip(next).and_then(|(a, b)| a.then(b));
         }
         Ok(size)
+    }
+}
+
+impl World {
+    fn scalar_layout(&mut self) -> TermId {
+        let sym = self.library_type("rules scalar", |k| k.scalar_layout);
+        self.terms.reference(sym, &[])
+    }
+}
+
+impl Fx<'_> {
+    /// `sizeof` or `alignof` of a type or of the type of a value.
+    pub(crate) fn measure(
+        &mut self,
+        op: Calc,
+        of: ExprId,
+        layout: Option<ExprId>,
+        span: Span,
+    ) -> Res<NodeId> {
+        let int = TermId::scalar(Scalar::I32);
+        let n = self.expr(of)?;
+        let t = match self.t.nodes[n].kind {
+            NodeKind::Type(_) => self.as_type(n)?,
+            _ => self.ty(n),
+        };
+        if t.is_error() {
+            return Ok(self.error_node(span));
+        }
+        if matches!(t, TermId::OVERLOAD | TermId::INIT_LIST) {
+            let d = Diag::error(30099, span, "only types and values have a size");
+            self.report(d.help("write a type, a variable or a call"));
+            return Ok(self.error_node(span));
+        }
+        let scalar = self.w.scalar_layout();
+        let layout = match layout {
+            Some(e) => match self.layout(e)? {
+                Some(l) => l,
+                None => return Ok(self.error_node(span)),
+            },
+            None => scalar,
+        };
+        let is_known = layout == scalar && !self.w.is_open(t);
+        let args = [t, layout];
+        let v = self.w.terms.calc(op, int, &args[..2 - is_known as usize]);
+        let v = self.w.norm(v)?;
+        Ok(self.constant_node(v, int, span))
+    }
+    /// A type that names the rules of a layout.
+    fn layout(&mut self, e: ExprId) -> Res<Option<TermId>> {
+        let n = self.expr(e)?;
+        let span = self.span(n);
+        if self.is_error(n) {
+            return Ok(None);
+        }
+        let l = match self.t.nodes[n].kind {
+            NodeKind::Type(_) => self.as_type(n)?,
+            _ => TermId::VOID,
+        };
+        if l.is_error() {
+            return Ok(None);
+        }
+        let wanted = self.w.library_type("layout", |k| k.layout);
+        let wanted = self.w.terms.reference(wanted, &[]);
+        if self.w.find_proof(self.cx, l, wanted)?.is_none() {
+            let d = Diag::error(30086, span, "this is not the name of a layout");
+            self.report(d.help("write 'ScalarDataLayout', 'Std430DataLayout' or another type that conforms to 'IBufferDataLayout'"));
+            return Ok(None);
+        }
+        Ok(Some(l))
     }
 }

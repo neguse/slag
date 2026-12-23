@@ -323,6 +323,9 @@ pub struct Known {
     pub enum_type: Sym,
     pub differentiable: Sym,
     pub matrix_layout: Sym,
+    /// The interface of [`slag_ir::Rules`] and the ones without padding.
+    pub layout: Sym,
+    pub scalar_layout: Sym,
     pub string: Sym,
     /// The interface that `A & B` stands for, and the extension that says which types fulfil it.
     pub both: Sym,
@@ -1046,6 +1049,8 @@ impl World {
                     "enum" => Some(&mut k.enum_type),
                     "differentiable" => Some(&mut k.differentiable),
                     "matrix_layout" => Some(&mut k.matrix_layout),
+                    "layout" => Some(&mut k.layout),
+                    "rules scalar" => Some(&mut k.scalar_layout),
                     "string" => Some(&mut k.string),
                     "both" => Some(&mut k.both),
                     "both_proof" => Some(&mut k.both_proof),

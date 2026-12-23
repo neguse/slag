@@ -13,6 +13,7 @@ mod entry;
 mod func;
 mod known;
 mod sites;
+mod size;
 mod types;
 
 use slag_base::{Diags, List, Map, Name, Set, Span};

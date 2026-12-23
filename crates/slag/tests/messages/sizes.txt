@@ -1,0 +1,40 @@
+error[E30099]: only types and values have a size
+ --> sizes.slang:3:12
+  |
+3 |     return sizeof(count) + sizeof({ 1, 2 }) + sizeof(float3, L) + sizeof(float3, 14) + alignof(float3, int);
+  |            ^^^^^^^^^^^^^
+  |
+help: write a type, a variable or a call
+
+error[E30099]: only types and values have a size
+ --> sizes.slang:3:28
+  |
+3 |     return sizeof(count) + sizeof({ 1, 2 }) + sizeof(float3, L) + sizeof(float3, 14) + alignof(float3, int);
+  |                            ^^^^^^^^^^^^^^^^
+  |
+help: write a type, a variable or a call
+
+error[E30086]: this is not the name of a layout
+ --> sizes.slang:3:62
+  |
+3 |     return sizeof(count) + sizeof({ 1, 2 }) + sizeof(float3, L) + sizeof(float3, 14) + alignof(float3, int);
+  |                                                              ^
+  |
+help: write 'ScalarDataLayout', 'Std430DataLayout' or another type that conforms to 'IBufferDataLayout'
+
+error[E30086]: this is not the name of a layout
+ --> sizes.slang:3:82
+  |
+3 |     return sizeof(count) + sizeof({ 1, 2 }) + sizeof(float3, L) + sizeof(float3, 14) + alignof(float3, int);
+  |                                                                                  ^^
+  |
+help: write 'ScalarDataLayout', 'Std430DataLayout' or another type that conforms to 'IBufferDataLayout'
+
+error[E30086]: this is not the name of a layout
+ --> sizes.slang:3:104
+  |
+3 |     return sizeof(count) + sizeof({ 1, 2 }) + sizeof(float3, L) + sizeof(float3, 14) + alignof(float3, int);
+  |                                                                                                        ^^^
+  |
+help: write 'ScalarDataLayout', 'Std430DataLayout' or another type that conforms to 'IBufferDataLayout'
+

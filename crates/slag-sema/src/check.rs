@@ -1955,23 +1955,11 @@ impl<'w> Fx<'w> {
         let args = List::from(self.ast.args(args));
         let int = TermId::scalar(Scalar::I32);
         match (what, &args[..]) {
-            (Special::SizeOf | Special::AlignOf, [e]) => {
-                let n = self.expr(*e)?;
-                let t = match self.t.nodes[n].kind {
-                    NodeKind::Type(_) | NodeKind::Overload(_) => self.as_type(n)?,
-                    _ => self.ty(n),
-                };
-                if t.is_error() {
-                    return Ok(self.error_node(span));
-                }
-                let op = if what == Special::SizeOf {
-                    Calc::SizeOf
-                } else {
-                    Calc::AlignOf
-                };
-                let v = self.w.terms.calc(op, int, &[t]);
-                let v = self.w.norm(v)?;
-                Ok(self.constant_node(v, int, span))
+            (Special::SizeOf, &[e, ref layout @ ..]) => {
+                self.measure(Calc::SizeOf, e, layout.first().copied(), span)
+            }
+            (Special::AlignOf, &[e, ref layout @ ..]) => {
+                self.measure(Calc::AlignOf, e, layout.first().copied(), span)
             }
             (Special::CountOf, [e]) => {
                 let n = self.expr(*e)?;
