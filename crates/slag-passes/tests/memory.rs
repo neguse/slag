@@ -224,3 +224,178 @@ fn main(%0/i: uint) -> void {
         "{scalar}"
     );
 }
+
+/// One struct with numbers, resources and pointers is what the host fills there.
+#[test]
+fn a_block_with_resources_is_one_struct_on_metal() {
+    check(
+        Lang::Metal,
+        r#"
+struct Inner { tint: float4, map: tex<2d, float4>, gain: float }
+struct Light { color: float3, shadows: tex<2d, float4>[2] }
+struct Nested { shift: float2, map: tex<2d, float4> }
+struct Plain { all: float4, on: bool }
+struct Material { rough: float3, extra: structured<float4, ro>, inner: $Inner, many: tex<2d, float4>[3], nested: block<$Nested>, lights: $Light[3], plain: cbuffer<$Plain>, last: float }
+param @first: bytes<ro> in handle
+param @mat: block<$Material> in handle
+param @plain: block<$Plain> in handle
+fn main(%0/at: int2, %1/i: uint) -> float4 {
+  %2 = load @mat : block<$Material>
+  %3 = const_ptr %2 : ptr<uniform, $Material>
+  %4 = field_ptr.5 %3 : ptr<uniform, $Light[3]>
+  %5 = elem_ptr %4, %1 : ptr<uniform, $Light>
+  %6 = load %5 : $Light
+  %7 = field.0 %6 : float3
+  %8 = field.1 %6 : tex<2d, float4>[2]
+  %9 = elem %8, uint(1) : tex<2d, float4>
+  %10 = tex_load %9, %0, int(0) : float4
+  %11 = load %3 : $Material
+  %12 = field.3 %11 : tex<2d, float4>[3]
+  %13 = elem %12, %1 : tex<2d, float4>
+  %14 = tex_load %13, %0, int(0) : float4
+  %15 = field.2 %11 : $Inner
+  %16 = field.1 %15 : tex<2d, float4>
+  %17 = tex_load %16, %0, int(0) : float4
+  %18 = field.2 %15 : float
+  %19 = field.4 %11 : block<$Nested>
+  %20 = const_ptr %19 : ptr<uniform, $Nested>
+  %21 = load %20 : $Nested
+  %22 = field.0 %21 : float2
+  %23 = field.1 %21 : tex<2d, float4>
+  %24 = tex_load %23, %0, int(0) : float4
+  %25 = field.6 %11 : cbuffer<$Plain>
+  %26 = const_ptr %25 : ptr<uniform, $Plain>
+  %27 = load %26 : $Plain
+  %28 = field.1 %27 : bool
+  %29 = field.1 %11 : structured<float4, ro>
+  %30 = buf_ptr %29, %1 : ptr<storage, float4>
+  %31 = load %30 : float4
+  %32 = field.7 %11 : float
+  %33 = make %7, %18 : float4
+  %34 = make %22, %22 : float4
+  %35 = select %28, %33, %34 : float4
+  %36 = add %10, %14 : float4
+  %37 = add %36, %17 : float4
+  %38 = add %37, %24 : float4
+  %39 = add %38, %31 : float4
+  %40 = splat %32 : float4
+  %41 = add %39, %40 : float4
+  %42 = add %41, %35 : float4
+  %43 = load @plain : block<$Plain>
+  %44 = const_ptr %43 : ptr<uniform, $Plain>
+  %45 = field_ptr.0 %44 : ptr<uniform, float4>
+  %46 = load %45 : float4
+  %47 = add %42, %46 : float4
+  return %47
+}
+"#,
+        r#"
+        struct Material [metal size 208 align 16] { rough: float3 @0, inner: $Inner @32, lights: $Light[3 by 32] @96, last: float @200 }
+        struct Inner [metal size 32 align 16] { tint: float4 @0, gain: float @24 }
+        struct Light [metal size 32 align 16] { color: float3 @0 }
+        struct Nested [metal size 16 align 8] { shift: float2 @0 }
+        struct Plain#4 [metal size 32 align 16] { all: float4 @0, on: uint8_t @16 }
+        struct Plain#5 [metal size 32 align 16] { all: float4 @0, on: uint8_t @16 }
+        param @mat: block<$Material, metal> in handle bind(buffer 0 1)
+        param @mat.extra: structured<float4, ro, c> in handle bind(buffer 0 1) bind(buffer 1 16)
+        param @mat.inner.map: tex<2d, float4> in handle bind(buffer 0 1) bind(buffer 1 48)
+        param @mat.many: tex<2d, float4>[3 by 8] in handle bind(buffer 0 1) bind(buffer 1 64)
+        param @mat.nested: block<$Nested, metal> in handle bind(buffer 0 1) bind(buffer 1 88)
+        param @mat.nested.map: tex<2d, float4> in handle bind(buffer 0 1) bind(buffer 1 88) bind(buffer 2 8)
+        param @mat.lights.shadows: tex<2d, float4>[2 by 8][3 by 32] in handle bind(buffer 0 1) bind(buffer 1 112)
+        param @mat.plain: cbuffer<$Plain#4, metal> in handle bind(buffer 0 1) bind(buffer 1 192)
+        param @plain: block<$Plain#5, metal> in handle bind(buffer 0 2)
+        fn main(%0/at: int2, %1/i: uint) -> float4 {
+          %2 = load @mat : block<$Material, metal>
+          %3 = const_ptr %2 : ptr<uniform, $Material>
+          %4 = field_ptr.2 %3 : ptr<uniform, $Light[3 by 32]>
+          %5 = elem_ptr %4, %1 : ptr<uniform, $Light>
+          %6 = field_ptr.0 %5 : ptr<uniform, float3>
+          %7 = load %6 : float3
+          %8 = elem_ptr @mat.lights.shadows, %1 : ptr<handle, tex<2d, float4>[2 by 8]>
+          %9 = elem_ptr %8, uint(1) : ptr<handle, tex<2d, float4>>
+          %10 = load %9 : tex<2d, float4>
+          %11 = tex_load %10, %0, int(0) : float4
+          %12 = elem_ptr @mat.many, %1 : ptr<handle, tex<2d, float4>>
+          %13 = load %12 : tex<2d, float4>
+          %14 = tex_load %13, %0, int(0) : float4
+          %15 = load @mat.inner.map : tex<2d, float4>
+          %16 = tex_load %15, %0, int(0) : float4
+          %17 = load @mat : block<$Material, metal>
+          %18 = const_ptr %17 : ptr<uniform, $Material>
+          %19 = field_ptr.1 %18 : ptr<uniform, $Inner>
+          %20 = field_ptr.1 %19 : ptr<uniform, float>
+          %21 = load %20 : float
+          %22 = load @mat.nested : block<$Nested, metal>
+          %23 = const_ptr %22 : ptr<uniform, $Nested>
+          %24 = field_ptr.0 %23 : ptr<uniform, float2>
+          %25 = load %24 : float2
+          %26 = load @mat.nested.map : tex<2d, float4>
+          %27 = tex_load %26, %0, int(0) : float4
+          %28 = load @mat.plain : cbuffer<$Plain#4, metal>
+          %29 = const_ptr %28 : ptr<uniform, $Plain#4>
+          %30 = field_ptr.1 %29 : ptr<uniform, uint8_t>
+          %31 = load %30 : uint8_t
+          %32 = cast %31 : bool
+          %33 = load @mat.extra : structured<float4, ro, c>
+          %34 = buf_ptr %33, %1 : ptr<storage, float4>
+          %35 = load %34 : float4
+          %36 = load @mat : block<$Material, metal>
+          %37 = const_ptr %36 : ptr<uniform, $Material>
+          %38 = field_ptr.3 %37 : ptr<uniform, float>
+          %39 = load %38 : float
+          %40 = make %7, %21 : float4
+          %41 = swizzle.xyxy %25 : float4
+          %42 = select %32, %40, %41 : float4
+          %43 = add %11, %14 : float4
+          %44 = add %43, %16 : float4
+          %45 = add %44, %27 : float4
+          %46 = add %45, %35 : float4
+          %47 = splat %39 : float4
+          %48 = add %46, %47 : float4
+          %49 = add %48, %42 : float4
+          %50 = load @plain : block<$Plain#5, metal>
+          %51 = const_ptr %50 : ptr<uniform, $Plain#5>
+          %52 = field_ptr.0 %51 : ptr<uniform, float4>
+          %53 = load %52 : float4
+          %54 = add %49, %53 : float4
+          return %54
+        }
+        "#,
+    );
+}
+
+/// The numbers say what the struct looks like, so they are declared although the shader reads only a texture.
+#[test]
+fn a_block_of_which_only_a_resource_is_used_keeps_its_numbers() {
+    check(
+        Lang::Metal,
+        r#"
+struct Light { color: float3, shadow: bytes<ro> }
+struct Lights { all: $Light[4], more: block<$Light>, count: uint }
+param @lights: block<$Lights> in handle
+fn main(%0/i: uint) -> uint {
+  %1 = load @lights : block<$Lights>
+  %2 = const_ptr %1 : ptr<uniform, $Lights>
+  %3 = load %2 : $Lights
+  %4 = field.0 %3 : $Light[4]
+  %5 = elem %4, %0 : $Light
+  %6 = field.1 %5 : bytes<ro>
+  %7 = byte_load.4 %6, uint(0) : uint
+  return %7
+}
+"#,
+        r#"
+        struct Lights [metal size 144 align 16] { all: $Light[4 by 32] @0, count: uint @136 }
+        struct Light [metal size 32 align 16] { color: float3 @0 }
+        param @lights: block<$Lights, metal> in handle bind(buffer 0 0)
+        param @lights.all.shadow: bytes<ro>[4 by 32] in handle bind(buffer 0 0) bind(buffer 1 16)
+        fn main(%0/i: uint) -> uint {
+          %1 = elem_ptr @lights.all.shadow, %0 : ptr<handle, bytes<ro>>
+          %2 = load %1 : bytes<ro>
+          %3 = byte_load.4 %2, uint(0) : uint
+          return %3
+        }
+        "#,
+    );
+}

@@ -302,3 +302,85 @@ fn main() -> uint {
         "E38204: the elements of the structured buffer `list` contain a resource\n"
     );
 }
+
+/// The way to a handle in an argument buffer has one byte offset for each pointer in it.
+#[test]
+fn a_block_that_metal_cannot_reach_is_refused() {
+    let refused = |param: &str, way: &str| {
+        let text = format!(
+            r#"
+struct In {{ b: bytes<ro> }}
+struct Out {{ c: cbuffer<$In> }}
+param @p: {param} in handle
+fn main(%0/i: uint) -> uint {{
+{way}
+  %8 = byte_load %7, %0 : uint
+  return %8
+}}
+"#
+        );
+        refused(Lang::Metal, &text)
+    };
+    assert_eq!(
+        refused(
+            "block<$In>[2]",
+            "  %1 = elem_ptr @p, %0 : ptr<handle, block<$In>>
+  %2 = load %1 : block<$In>
+  %3 = const_ptr %2 : ptr<uniform, $In>
+  %4 = field_ptr.0 %3 : ptr<uniform, bytes<ro>>
+  %7 = load %4 : bytes<ro>",
+        ),
+        "S0001: slag does not support an array of parameter blocks that contain resources, on Metal yet\n"
+    );
+    assert_eq!(
+        refused(
+            "block<$Out>",
+            "  %1 = load @p : block<$Out>
+  %2 = const_ptr %1 : ptr<uniform, $Out>
+  %3 = field_ptr.0 %2 : ptr<uniform, cbuffer<$In>>
+  %4 = load %3 : cbuffer<$In>
+  %5 = const_ptr %4 : ptr<uniform, $In>
+  %6 = field_ptr.0 %5 : ptr<uniform, bytes<ro>>
+  %7 = load %6 : bytes<ro>",
+        ),
+        "S0001: slag does not support a constant buffer that contains resources, in a parameter block on Metal yet\n"
+    );
+    assert_eq!(
+        refused(
+            "block<cbuffer<$In>>",
+            "  %1 = load @p : block<cbuffer<$In>>
+  %2 = const_ptr %1 : ptr<uniform, cbuffer<$In>>
+  %3 = load %2 : cbuffer<$In>
+  %4 = const_ptr %3 : ptr<uniform, $In>
+  %5 = field_ptr.0 %4 : ptr<uniform, bytes<ro>>
+  %7 = load %5 : bytes<ro>",
+        ),
+        "S0001: slag does not support a constant buffer whose content is itself a resource yet\n"
+    );
+}
+
+/// A module may declare parameters for other entry points.
+#[test]
+fn a_parameter_that_is_not_used_is_not_refused() {
+    check(
+        Lang::Metal,
+        r#"
+struct In { b: bytes<ro> }
+param @p: block<$In>[2] in handle
+param @one: bytes<ro> in handle
+fn main() -> uint {
+  %0 = load @one : bytes<ro>
+  %1 = byte_load %0, uint(0) : uint
+  return %1
+}
+"#,
+        r#"
+        param @one: bytes<ro> in handle bind(buffer 0 2)
+        fn main() -> uint {
+          %0 = load @one : bytes<ro>
+          %1 = byte_load %0, uint(0) : uint
+          return %1
+        }
+        "#,
+    );
+}

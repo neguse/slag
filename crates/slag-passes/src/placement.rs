@@ -1,10 +1,10 @@
 //! The questions that passes ask about places, answered by the layouts of the module.
 
 use crate::entry::Locations;
-use crate::resources::Bindings;
+use crate::resources::{Bindings, Place};
 use slag_base::List;
 use slag_ir::*;
-use slag_layout::{Class, LayoutId, Layouts, Offset, Shape, Var};
+use slag_layout::{Class, LayoutId, Layouts, Offset, Shape, Size, Var, VarLayout};
 
 impl Locations for Layouts {
     fn location(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<u32> {
@@ -41,8 +41,16 @@ impl Locations for Layouts {
 }
 
 impl Bindings for Layouts {
-    fn binding(&self, global: GlobalId, path: &[u32]) -> List<Binding> {
-        Layouts::binding(self, global, path)
+    fn place(&self, global: GlobalId, path: &[u32]) -> Result<Place, &'static str> {
+        if self.options.platform.lang == Lang::Metal
+            && let Some(place) = in_argument_buffer(self, global, path)?
+        {
+            return Ok(place);
+        }
+        Ok(Place {
+            bindings: self.binding(global, path),
+            strides: None,
+        })
     }
     fn scope(&self, entry: Option<EntryId>) -> List<Binding> {
         let scope = match entry {
@@ -82,6 +90,91 @@ impl Bindings for Layouts {
     fn is_loose(&self, global: GlobalId) -> bool {
         let var = self.globals.get(global);
         var.is_some_and(|v| v.offset(Class::Specialization).is_none())
+    }
+}
+
+/// The place of a resource in a parameter block of Metal, or nothing if it is in none.
+fn in_argument_buffer(
+    layouts: &Layouts,
+    global: GlobalId,
+    path: &[u32],
+) -> Result<Option<Place>, &'static str> {
+    // The bytes of a resource or pointer in an argument buffer.
+    const HANDLE: Size = Size::new(8);
+    // One more step on the way, as the contract with emitters describes it.
+    let step_to = |way: &List<Binding>, byte| Binding {
+        class: BindClass::MetalBuffer,
+        set: way.len() as u32,
+        index: byte,
+    };
+    let Some(var) = layouts.globals.get(global) else {
+        return Ok(None);
+    };
+    let mut at = var.layout;
+    // The bindings that lead to the block in which the walk is, and the byte in it.
+    let mut way: List<Binding> = List::new();
+    let mut byte = 0u32;
+    let mut strides = List::new();
+    for k in 0..=path.len() {
+        while let Shape::Array { elem, stride } = layouts.types[at].shape {
+            let stride = u32::try_from(stride);
+            strides.push(stride.map_err(|_| "an array of more than 4 gigabytes")?);
+            at = elem;
+        }
+        let Some(&step) = path.get(k) else { break };
+        match &layouts.types[at].shape {
+            Shape::Container {
+                block: true,
+                contents,
+                ..
+            } => {
+                if !strides.is_empty() {
+                    return Err("an array of parameter blocks that contain resources, on Metal");
+                }
+                match way.is_empty() {
+                    true => way = layouts.binding(global, &path[..k]),
+                    false => way.push(step_to(&way, byte)),
+                }
+                let inside = contents_in_bytes(layouts, contents);
+                at = inside.ok_or("a parameter block without a layout")?;
+                byte = 0;
+            }
+            Shape::Container { .. } if !way.is_empty() => {
+                return Err(
+                    "a constant buffer that contains resources, in a parameter block on Metal",
+                );
+            }
+            _ => {}
+        }
+        let Some(field) = layouts.field(at, step) else {
+            return Ok(None);
+        };
+        let start = field.bytes().small().and_then(|n| byte.checked_add(n));
+        byte = start.ok_or("a parameter block of more than 4 gigabytes")?;
+        at = field.layout;
+    }
+    if way.is_empty() {
+        return Ok(None);
+    }
+    if layouts.types[at].size() > HANDLE {
+        return Err("a resource that consists of two, in a parameter block on Metal");
+    }
+    way.push(step_to(&way, byte));
+    Ok(Some(Place {
+        bindings: way,
+        strides: Some(strides),
+    }))
+}
+
+/// The layout in bytes of what a constant buffer or parameter block contains.
+///
+/// Layout counts the members of an argument buffer of Metal one by one, because hosts name them so.
+/// The struct that the shader reads has bytes.
+pub fn contents_in_bytes(layouts: &Layouts, contents: &VarLayout) -> Option<LayoutId> {
+    let t = &layouts.types[contents.layout];
+    match t.count(Class::Slot).is_zero() {
+        true => Some(contents.layout),
+        false => layouts.argument_bytes(t.ty?, t.origin),
     }
 }
 

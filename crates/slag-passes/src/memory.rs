@@ -7,7 +7,7 @@
 //! Only those parts of a value are loaded that something uses.
 
 use crate::facts::{Facts, Shape, Tables, split};
-use crate::placement::layout_at;
+use crate::placement::{contents_in_bytes, layout_at};
 use crate::reduce;
 use crate::resources::Shrunk;
 use slag_base::{Diag, Diags, List, Loc, Map, Span, Table, text};
@@ -181,7 +181,9 @@ impl Context<'_> {
         loop {
             at = match &self.layouts.types[at].shape {
                 layout::Shape::Array { elem, .. } => *elem,
-                layout::Shape::Container { contents, .. } => return Some(contents.layout),
+                layout::Shape::Container { contents, .. } => {
+                    return contents_in_bytes(&self.layouts, contents);
+                }
                 layout::Shape::Buffer { elem } => return Some(*elem),
                 _ => return None,
             };

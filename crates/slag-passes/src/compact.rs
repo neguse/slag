@@ -1,6 +1,6 @@
 //! Leaves out everything that no entry point uses.
 
-use slag_base::{List, Table};
+use slag_base::{List, Set, Table};
 use slag_ir::*;
 
 /// Copies the functions in this order, with the globals, structs, types and constants that they need.
@@ -78,6 +78,24 @@ impl<P: Expanded, Q: Expanded> Compactor<'_, P, Q> {
                 {
                     used[*g] = true;
                 }
+            }
+        }
+        // The struct of an argument buffer has numbers and resources, and an emitter learns about its members from the numbers.
+        // So these stay if anything else in the buffer is used.
+        let mut around: Set<&[Binding]> = Set::new();
+        for (id, g) in m.globals.iter() {
+            if used[id] && g.bindings.iter().all(|b| b.class == BindClass::MetalBuffer) {
+                for n in 1..g.bindings.len() {
+                    around.insert(&g.bindings[..n]);
+                }
+            }
+        }
+        for (id, g) in m.globals.iter() {
+            if let Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } =
+                m.types.get(g.ty)
+                && !m.has_resource(elem)
+            {
+                used[id] |= around.contains(&g.bindings[..]);
             }
         }
         for (id, g) in m.globals.iter() {

@@ -163,7 +163,7 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
         g.buffers([uint, float3, bool_, inner_ty]);
     }
     if o.resources {
-        g.parameters([uint, float3, inner_ty, outer_ty]);
+        g.parameters([uint, float3, bool_, inner_ty, outer_ty]);
     }
     for k in 0..o.functions {
         g.function(k, k + 1 == o.functions);
@@ -289,7 +289,11 @@ impl Gen<'_> {
             let mut all = g.m.globals.iter();
             all.find(|(_, x)| g.names.get(x.name) == n).unwrap().0
         };
-        for n in ["items", "longs", "fixed", "cbRich", "cbLong"] {
+        let mut all = vec!["items", "longs", "fixed", "cbRich", "cbLong"];
+        if self.o.resources {
+            all.extend(["cbLarge", "blockLarge", "blockOuter", "blockDeep"]);
+        }
+        for n in all {
             if self.r.chance(50) {
                 continue;
             }
@@ -307,7 +311,7 @@ impl Gen<'_> {
                         _ => self.vars.push((p, elem)),
                     }
                 }
-                Type::ConstantBuffer { elem, .. } => {
+                Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
                     let to = self.m.types.ptr(elem, Space::Uniform);
                     let p = self.b.val(Op::ConstPtr, 0, &[h], to);
                     self.reads.push((p, elem));
@@ -463,7 +467,7 @@ impl Gen<'_> {
         });
     }
 
-    fn parameters(&mut self, [uint, float3, inner, outer]: [TypeId; 4]) {
+    fn parameters(&mut self, [uint, float3, bool_, inner, outer]: [TypeId; 5]) {
         let m = &mut self.m;
         let names = &mut *self.names;
         let raw = m.types.add(Type::ByteBuffer {
@@ -501,9 +505,40 @@ impl Gen<'_> {
         };
         let (cb_large, cb_outer, cb_small) = (buffer(large), buffer(outer), buffer(small));
         let cbs = m.types.array(cb_small, 3);
+        let block = |m: &mut Module<Mono>, elem| {
+            m.types.add(Type::ParameterBlock {
+                elem,
+                rules: Rules::Target,
+            })
+        };
+        let (block_large, block_outer) = (block(m, large), block(m, outer));
+        // The way to a value takes the first field.
+        let deep = define(
+            m,
+            "Deep",
+            &[
+                ("b", block_large),
+                ("on", bool_),
+                ("rows", grid),
+                ("k", uint),
+            ],
+        );
+        let block_deep = block(m, deep);
+        let two = m.types.array(raw, 2);
+        let pack = define(m, "Pack", &[("rs", two), ("v", float3)]);
+        let packs = m.types.array(pack, 3);
+        let bag = define(m, "Bag", &[("packs", packs), ("k", uint)]);
+        let block_bag = block(m, bag);
+        let cb_bag = m.types.add(Type::ConstantBuffer {
+            elem: bag,
+            rules: Rules::Target,
+        });
         for (name, ty, gives) in [
             ("raws", raws, raw),
             ("one", raw, raw),
+            ("bag", bag, raw),
+            ("cbBag", cb_bag, raw),
+            ("blockBag", block_bag, raw),
             ("small", small, small),
             ("smalls", smalls, small),
             ("grid", grid, small),
@@ -511,6 +546,10 @@ impl Gen<'_> {
             ("large", large, large),
             ("cbLarge", cb_large, large),
             ("cbOuter", cb_outer, outer),
+            ("blockLarge", block_large, large),
+            ("blockOuter", block_outer, outer),
+            ("blockDeep", block_deep, large),
+            ("deep", deep, large),
             ("cbs", cbs, small),
             ("loose", outer, outer),
             ("scale", uint, uint),
@@ -555,8 +594,11 @@ impl Gen<'_> {
         let mut space = self.m.globals[g].space;
         let mut loaded = false;
         while ty != t {
-            if !loaded && self.r.chance(20) && !matches!(self.m.ty(ty), Type::ConstantBuffer { .. })
-            {
+            let is_buffer = matches!(
+                self.m.ty(ty),
+                Type::ConstantBuffer { .. } | Type::ParameterBlock { .. }
+            );
+            if !loaded && !is_buffer && self.r.chance(20) {
                 at = self.b.val(Op::Load, 0, &[at], ty);
                 loaded = true;
             }
@@ -574,7 +616,15 @@ impl Gen<'_> {
                     };
                     at = self.b.val(op, 0, &[at, i], to);
                 }
-                Type::ConstantBuffer { elem, .. } => {
+                Type::Struct(s) => {
+                    ty = self.m.structs[s].fields[0].ty;
+                    let (op, to) = match loaded {
+                        true => (Op::Field, ty),
+                        false => (Op::FieldPtr, self.m.types.ptr(ty, space)),
+                    };
+                    at = self.b.val(op, 0, &[at], to);
+                }
+                Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
                     if !loaded {
                         at = self.b.val(Op::Load, 0, &[at], ty);
                     }
@@ -997,8 +1047,18 @@ impl Gen<'_> {
     }
     fn part_of(&mut self, from: (Val, TypeId), stop: usize) -> Option<(Val, TypeId)> {
         let (mut p, mut t) = from;
-        let space = self.space(p);
+        let mut space = self.space(p);
         while !self.r.chance(stop) {
+            if let Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } =
+                self.m.ty(t)
+            {
+                let h = self.b.val(Op::Load, 0, &[p], t);
+                space = Space::Uniform;
+                t = elem;
+                let to = self.m.types.ptr(t, space);
+                p = self.b.val(Op::ConstPtr, 0, &[h], to);
+                continue;
+            }
             let (op, data, index, to) = match self.m.ty(t) {
                 Type::Struct(s) => {
                     let n = self.m.structs[s].fields.len();
@@ -1158,7 +1218,8 @@ impl Gen<'_> {
         if self.r.chance(35) {
             for _ in 0..3 {
                 let part = match self.reads.len() {
-                    n if n > 0 && self.r.chance(40) => {
+                    // Only one place may give each kind of resource, or nobody could say which one a variable has.
+                    n if n > 0 && !(holds && self.fixed) && self.r.chance(40) => {
                         let from = self.reads[self.r.below(n)];
                         self.part_of(from, 25)
                     }

@@ -175,7 +175,10 @@ impl<'a> Source<'a> {
                     self.resources(b, bytes, elem, *l, name, index * len as u64 + k, at);
                 }
             }
-            (Type::ConstantBuffer { elem, .. }, Shape::Container { contents, .. }) => {
+            (
+                Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. },
+                Shape::Container { contents, .. },
+            ) => {
                 let mut inner = vec![0; self.size(contents.layout).max(16)];
                 self.place(b, &mut inner, elem, contents.layout, name, index, 0);
                 let h = b.host.add_buffer(&inner);
@@ -287,13 +290,13 @@ impl<'a> Source<'a> {
                 continue;
             }
             let name = self.names.get(g.name).to_string();
-            let (elem, n) = match new.ty(g.ty) {
-                Type::Array { elem, len, .. } => (elem, len),
-                _ => (g.ty, 1),
-            };
+            let (mut elem, mut n) = (g.ty, 1);
+            while let Type::Array { elem: e, len, .. } = new.ty(elem) {
+                (elem, n) = (e, n * len);
+            }
             // Buffers with a length take 16 bytes in the memory of the interpreter, and those without one 8.
             let size = match new.ty(elem) {
-                Type::ConstantBuffer { .. } => 8,
+                Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => 8,
                 _ => 16,
             };
             for k in 0..n as u64 {
@@ -316,7 +319,7 @@ impl<'a> Source<'a> {
         index: u64,
     ) -> (Handle, Option<Option<Vec<Leaf>>>) {
         match new.ty(ty) {
-            Type::ConstantBuffer { elem, .. } => {
+            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
                 let mut leaves = Vec::new();
                 if name == "globalParams" {
                     let Type::Struct(s) = new.ty(elem) else {
@@ -369,7 +372,9 @@ impl<'a> Source<'a> {
             loop {
                 ty = match self.m.ty(ty) {
                     Type::Array { elem, .. } if resource => elem,
-                    Type::ConstantBuffer { elem, .. } | Type::StructuredBuffer { elem, .. } => {
+                    Type::ConstantBuffer { elem, .. }
+                    | Type::ParameterBlock { elem, .. }
+                    | Type::StructuredBuffer { elem, .. } => {
                         return elem;
                     }
                     _ => return ty,

@@ -16,10 +16,20 @@ use crate::reduce;
 use slag_base::{Diag, Diags, List, Loc, Map, Names, Span, Table, Text, text};
 use slag_ir::*;
 
+/// Where a resource is.
+#[derive(Default)]
+pub struct Place {
+    pub bindings: List<Binding>,
+    /// Inside an argument buffer of Metal, the bytes between the elements of each array around the resource, the outermost array first.
+    /// Elsewhere the elements of all arrays follow each other, and this is `None`.
+    pub strides: Option<List<u32>>,
+}
+
 /// Where layout has put things.
 pub trait Bindings {
-    /// The binding of the resource that is reached from a global through these fields. Arrays and buffers do not count as steps.
-    fn binding(&self, global: GlobalId, path: &[u32]) -> List<Binding>;
+    /// The place of the resource that is reached from a global through these fields. Arrays and buffers do not count as steps.
+    /// The error names a construct for which the target has no place.
+    fn place(&self, global: GlobalId, path: &[u32]) -> Result<Place, &'static str>;
     /// The binding of the buffer with the loose data of the module or of an entry point.
     fn scope(&self, entry: Option<EntryId>) -> List<Binding>;
     /// Whether a specialization constant is data that the host sets in that buffer, because the target has no such constants.
@@ -61,6 +71,7 @@ pub fn split_resources(
         platform,
         diags,
         globals: Map::new(),
+        refused: Map::new(),
         shrunk: Shrunk::default(),
         types: Map::new(),
         scopes: Map::new(),
@@ -133,12 +144,22 @@ enum Part {
     Parts(List<Part>),
 }
 
+/// A global for one resource that was a part of another global.
+#[derive(Clone)]
+struct Separate {
+    global: GlobalId,
+    /// The lengths of the arrays that have become one, or nothing if they are still arrays of arrays.
+    lengths: Option<List<u32>>,
+}
+
 struct Splitter<'a> {
     platform: &'a Platform,
     diags: &'a mut Diags,
-    /// The new global for each resource in the old ones, by its fields. With it the lengths of the arrays around it.
-    globals: Map<(GlobalId, List<u32>), (GlobalId, List<u32>)>,
+    /// The new global for each resource in the old ones, by its fields.
+    globals: Map<(GlobalId, List<u32>), Separate>,
     shrunk: Shrunk,
+    /// What the target cannot express in a parameter. It is reported and taken away when something uses that part.
+    refused: Map<GlobalId, Option<Text>>,
     /// The type that is left of each type without its resources.
     types: Map<TypeId, Option<TypeId>>,
     /// The buffer that holds the data of a global, and its field there.
@@ -206,19 +227,26 @@ impl Splitter<'_> {
                 lengths: List::new(),
             };
             let name: Text = names.get(global.name).into();
-            self.leaves(
-                m,
-                names,
-                &mut walk,
-                name,
-                global.ty,
-                &mut found,
-                global.span,
-            );
+            self.leaves(m, names, &mut walk, name, global.ty, &mut found, g);
             for leaf in found {
+                let place = match bindings.place(g, &leaf.path) {
+                    Ok(place) => place,
+                    Err(what) => {
+                        self.refuse(g, what);
+                        continue;
+                    }
+                };
                 let mut ty = leaf.ty;
                 let total = leaf.lengths.iter().try_fold(1u32, |n, &l| n.checked_mul(l));
-                if let [first, ..] = leaf.lengths[..] {
+                if let Some(strides) = &place.strides {
+                    for (&len, &stride) in leaf.lengths.iter().zip(strides).rev() {
+                        let elem = ty;
+                        ty = m.types.add(match len {
+                            0 => Type::RuntimeArray { elem, stride },
+                            _ => Type::Array { elem, len, stride },
+                        });
+                    }
+                } else if let [first, ..] = leaf.lengths[..] {
                     ty = match (first, total) {
                         (0, _) => m.types.add(Type::RuntimeArray {
                             elem: ty,
@@ -226,8 +254,7 @@ impl Splitter<'_> {
                         }),
                         (_, Some(n)) => m.types.array(ty, n),
                         (_, None) => {
-                            let what = "an array of more than 4294967295 resources";
-                            self.diags.push(Diag::unsupported(global.span, what));
+                            self.refuse(g, "an array of more than 4294967295 resources");
                             continue;
                         }
                     };
@@ -236,16 +263,17 @@ impl Splitter<'_> {
                     name: names.add(&leaf.name),
                     ty,
                     space: Space::Handle,
-                    bindings: bindings.binding(g, &leaf.path),
+                    bindings: place.bindings,
                     ..global.clone()
                 });
                 self.shrunk.globals.insert(new, (g, leaf.path.clone()));
                 let key = (g, leaf.path);
-                if self.globals.contains_key(&key) {
-                    let what = "a constant buffer whose content is itself a resource";
-                    self.diags.push(Diag::unsupported(global.span, what));
-                }
-                self.globals.insert(key, (new, leaf.lengths));
+                let lengths = place.strides.is_none().then_some(leaf.lengths);
+                let new = Separate {
+                    global: new,
+                    lengths,
+                };
+                self.globals.insert(key, new);
             }
             if let Some(ty) = self.without_resources(m, global.ty) {
                 loose
@@ -292,6 +320,10 @@ impl Splitter<'_> {
             }
         }
     }
+    /// Notes why a part of a parameter has no global of its own.
+    fn refuse(&mut self, g: GlobalId, what: impl Into<Text>) {
+        self.refused.get_or_insert_with(g, || Some(what.into()));
+    }
     /// Lists the resources in a type.
     #[allow(clippy::too_many_arguments)]
     fn leaves(
@@ -302,28 +334,28 @@ impl Splitter<'_> {
         name: Text,
         ty: TypeId,
         out: &mut List<Leaf>,
-        span: Span,
+        g: GlobalId,
     ) {
-        if out.len() >= LEAVES || !holds_in(m, ty) {
-            if out.len() == LEAVES {
-                let what = format_args!("a parameter with more than {LEAVES} resources");
-                self.diags.push(Diag::unsupported(span, what));
-            }
+        if !holds_in(m, ty) {
+            return;
+        }
+        if out.len() >= LEAVES {
+            self.refuse(g, text!("a parameter with more than {LEAVES} resources"));
             return;
         }
         match m.types.get(ty) {
             Type::Array { elem, len, .. } => {
                 w.lengths.push(len.max(1));
-                self.leaves(m, names, w, name, elem, out, span);
+                self.leaves(m, names, w, name, elem, out, g);
                 w.lengths.pop();
             }
             Type::RuntimeArray { elem, .. } => {
                 if !w.lengths.is_empty() {
-                    let what = "an array without a length inside another array";
-                    self.diags.push(Diag::unsupported(span, what));
+                    self.refuse(g, "an array without a length inside another array");
+                    return;
                 }
                 w.lengths.push(0);
-                self.leaves(m, names, w, name, elem, out, span);
+                self.leaves(m, names, w, name, elem, out, g);
                 w.lengths.pop();
             }
             Type::Struct(s) => {
@@ -331,7 +363,7 @@ impl Splitter<'_> {
                     let f = &m.structs[s].fields[k];
                     let (name, ty) = (text!("{name}.{}", names.get(f.name)), f.ty);
                     w.path.push(k as u32);
-                    self.leaves(m, names, w, name, ty, out, span);
+                    self.leaves(m, names, w, name, ty, out, g);
                     w.path.pop();
                 }
             }
@@ -342,14 +374,6 @@ impl Splitter<'_> {
                     lengths: w.lengths.clone(),
                     ty,
                 };
-                if matches!(t, Type::ParameterBlock { elem, .. } if holds_in(m, elem))
-                    && self.platform.lang == Lang::Metal
-                {
-                    // The host sees one argument buffer, and separate parameters would be bound somewhere else.
-                    let what = "a 'ParameterBlock' that contains resources, on Metal";
-                    self.diags.push(Diag::unsupported(span, what));
-                    return;
-                }
                 let (elem, rules) = match t {
                     Type::ConstantBuffer { elem, rules } => (elem, rules),
                     Type::ParameterBlock { elem, rules } => (elem, rules),
@@ -357,7 +381,7 @@ impl Splitter<'_> {
                         self.diags.push(
                             Diag::error(
                                 38204,
-                                span,
+                                m.globals[g].span,
                                 text!("the elements of the structured buffer `{name}` contain a resource"),
                             )
                             .here("only data can be in a buffer")
@@ -370,13 +394,22 @@ impl Splitter<'_> {
                         return;
                     }
                 };
+                let mut content = m.types.get(elem);
+                while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = content {
+                    content = m.types.get(elem);
+                }
+                if content.is_resource() {
+                    // Only fields tell a buffer from what is in it.
+                    self.refuse(g, "a constant buffer whose content is itself a resource");
+                    return;
+                }
                 if let Some(data) = self.without_resources(m, elem) {
                     out.push(leaf(m.types.add(match t {
                         Type::ParameterBlock { .. } => Type::ParameterBlock { elem: data, rules },
                         _ => Type::ConstantBuffer { elem: data, rules },
                     })));
                 }
-                self.leaves(m, names, w, name, elem, out, span);
+                self.leaves(m, names, w, name, elem, out, g);
             }
         }
     }
@@ -972,7 +1005,14 @@ impl Rewrite<'_, '_, '_> {
                 _ => None,
             })
             .collect();
-        let (new, lengths) = self.s.globals.get(&(g, fields))?.clone();
+        let Some(new) = self.s.globals.get(&(g, fields)).cloned() else {
+            if let Some(what) = self.s.refused.get_mut(&g).and_then(Option::take) {
+                let span = self.t.globals[g].span;
+                self.s.diags.push(Diag::unsupported(span, what));
+            }
+            self.failed = true;
+            return None;
+        };
         let indices: List<Val> = steps
             .iter()
             .filter_map(|s| match s {
@@ -980,8 +1020,20 @@ impl Rewrite<'_, '_, '_> {
                 _ => None,
             })
             .collect();
-        let mut at = Val::constant(self.t.consts.add(Const::Global(new)));
-        let mut ty = self.t.globals[new].ty;
+        let mut at = Val::constant(self.t.consts.add(Const::Global(new.global)));
+        let mut ty = self.t.globals[new.global].ty;
+        let element = |t: &Tables, ty| match t.types.get(ty) {
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => Some(elem),
+            _ => None,
+        };
+        let Some(lengths) = new.lengths else {
+            for i in indices {
+                ty = element(self.t, ty)?;
+                let ptr = self.t.types.ptr(ty, Space::Handle);
+                at = c.out.val(Op::ElemPtr, 0, &[at, i], ptr);
+            }
+            return Some(c.out.val(Op::Load, 0, &[at], ty));
+        };
         if let [first, rest @ ..] = &indices[..] {
             let uint = self.uint_ty();
             let made = |c: &Copier<'_, Mono, Mono>, v: Val| {
@@ -999,12 +1051,8 @@ impl Rewrite<'_, '_, '_> {
             if differs && !made(c, index) {
                 index = c.out.val(Op::NonUniform, 0, &[index], uint);
             }
-            let (Type::Array { elem, .. } | Type::RuntimeArray { elem, .. }) = self.t.types.get(ty)
-            else {
-                return None;
-            };
-            ty = elem;
-            let ptr = self.t.types.ptr(elem, Space::Handle);
+            ty = element(self.t, ty)?;
+            let ptr = self.t.types.ptr(ty, Space::Handle);
             at = c.out.val(Op::ElemPtr, 0, &[at, index], ptr);
         }
         Some(c.out.val(Op::Load, 0, &[at], ty))
@@ -1024,7 +1072,6 @@ impl Rewrite<'_, '_, '_> {
             }),
         };
         let Some((handle, field, rest)) = found else {
-            // Declaring the global has failed and has been reported.
             self.failed = true;
             let ptr = self.t.types.ptr(ty, Space::Uniform);
             return Facts::<Mono>::undef(self.t, ptr);
