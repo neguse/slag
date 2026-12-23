@@ -221,7 +221,13 @@ impl<P: Expanded> Eval<'_, P> {
             b: &f.body,
             values: vec![V::Undef; f.body.values.len()],
         };
-        for (v, a) in f.body.params().iter().zip(args) {
+        for ((v, a), p) in f.body.params().iter().zip(args).zip(&f.params) {
+            if p.mode == Mode::Out
+                && let V::Ptr(cell, path) = &a
+                && let Type::Ptr { to, .. } = m.ty(f.body.values[v])
+            {
+                self.write(*cell, path, fill(m, to, &|_| V::Undef))?;
+            }
             frame.values[v.0 as usize] = a;
         }
         match self.region(&mut frame, f.body.root)? {
@@ -806,7 +812,9 @@ fn scalar(op: Op, a: &[(Scalar, u64)]) -> Out<V> {
             Op::Trunc => y(0).trunc(),
             Op::Round => y(0).round_ties_even(),
             Op::Frac => y(0) - y(0).floor(),
-            Op::Saturate => y(0).max(0.0).min(1.0),
+            // A NaN becomes 0.
+            Op::Saturate if y(0) > 0.0 => y(0).min(1.0),
+            Op::Saturate => 0.0,
             Op::Min => y(0).min(y(1)),
             Op::Max => y(0).max(y(1)),
             Op::Step => (y(1) >= y(0)) as u32 as f64,

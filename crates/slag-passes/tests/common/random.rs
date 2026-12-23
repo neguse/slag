@@ -410,7 +410,7 @@ impl Gen<'_> {
         params.extend(self.some_types());
         let step = self.some_types();
         let mut first = vec![self.m.int(0)];
-        first.extend(self.values(&params[1..].to_vec()));
+        first.extend(self.values(&params[1..]));
         let id = self.b.begin(Op::Loop, 0, &first, 2, &tys);
         let ps: Vec<Val> = self.b.open(id, 0, &params).iter().map(Val::value).collect();
         let (vals, vars) = (self.vals.len(), self.vars.len());
@@ -460,7 +460,7 @@ impl Gen<'_> {
         }
         let one = self.m.int(1);
         let mut next = vec![self.b.val(Op::Add, 0, &[ps[0], one], int)];
-        next.extend(self.values(&params[1..].to_vec()));
+        next.extend(self.values(&params[1..]));
         self.b.jump(Op::Next, id, &next);
         self.b.close();
         self.vals.truncate(vals);

@@ -11,15 +11,15 @@ use slag_ir::*;
 /// Rounds after which the rest is left as it is. Each round costs a copy of the body.
 const ROUNDS: usize = 8;
 
-/// Simplifies a body. With `keep_loops`, a loop that runs once stays a loop:
-/// after control flow has got its final form, such a loop is there because something breaks out of its middle.
-pub fn tidy<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F, keep_loops: bool) {
+/// Simplifies a body. With `structured`, jumps have already got their final form and keep it.
+/// A loop that runs once then stays, because it is there for something that breaks out of its middle.
+pub fn tidy<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F, structured: bool) {
     for _ in 0..ROUNDS {
         let plan = Plan::new(body, facts);
         let mut edit = Tidy {
             facts,
             plan: &plan,
-            keep_loops,
+            structured,
             spliced: Table::new(),
             changes: 0,
         };
@@ -402,7 +402,7 @@ impl Plan {
 struct Tidy<'a, F> {
     facts: &'a mut F,
     plan: &'a Plan,
-    keep_loops: bool,
+    structured: bool,
     /// Constructs whose content has been put in their place.
     spliced: Table<InstId, bool>,
     changes: usize,
@@ -551,7 +551,8 @@ impl<F> Tidy<'_, F> {
         if let Some(k) = only {
             let once = i.op == Op::Loop;
             let region = i.regions.at(k);
-            if !(once && self.keep_loops && self.plan.deep[id]) {
+            // Jumps from deep inside a `block` have no counterpart in structured languages.
+            if !(self.structured && self.plan.deep[id]) {
                 if once {
                     for (v, &a) in src.regions[region].params.iter().zip(src.args(id)) {
                         if self.plan.keeps(v) {

@@ -1,0 +1,394 @@
+//! Which functions call which, and putting functions in the place of their calls.
+
+use crate::facts::{Facts, Tables, split};
+use slag_base::{Diag, Diags, List, Loc, Names, Span, Table, text};
+use slag_ir::*;
+
+/// How many constructs may contain each other. The passes, emitters and compilers of targets recurse over them.
+pub const DEPTH: usize = 250;
+/// The instructions that a program may have after inlining. A chain of functions that call the next one twice doubles each time.
+const SIZE: usize = 1 << 22;
+
+/// The functions that entry points reach, each after all that it calls. Reports a function that reaches itself.
+///
+/// A module without entry points is a part of a program, and all its functions count.
+pub fn callees_first<P: Expanded>(
+    m: &Module<P>,
+    names: &Names,
+    diags: &mut Diags,
+) -> Option<List<FuncId>> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum State {
+        New,
+        Open,
+        Done,
+    }
+    let mut state = Table::new();
+    state.resize(m.funcs.len(), State::New);
+    let mut out = List::new();
+    let roots: List<FuncId> = if m.entries.is_empty() {
+        m.funcs.ids().collect()
+    } else {
+        m.entries.iter().map(|(_, e)| e.func).collect()
+    };
+    for root in roots {
+        // Each open function with the position in its instructions, which are searched in the order of the text.
+        let mut open: List<(FuncId, List<InstId>, usize)> = List::new();
+        if state[root] == State::New {
+            state[root] = State::Open;
+            open.push((root, m.funcs[root].body.walk(), 0));
+        }
+        while let Some((f, order, at)) = open.last_mut() {
+            let f = *f;
+            let Some(&i) = order.get(*at) else {
+                state[f] = State::Done;
+                out.push(f);
+                open.pop();
+                continue;
+            };
+            *at += 1;
+            let i = &m.funcs[f].body.insts[i];
+            if i.op != Op::Call {
+                continue;
+            }
+            let g = FuncId(i.data);
+            match state[g] {
+                State::New => {
+                    state[g] = State::Open;
+                    open.push((g, m.funcs[g].body.walk(), 0));
+                }
+                State::Open => {
+                    let name = names.get(m.funcs[g].name);
+                    diags.push(
+                        Diag::error(
+                            55201,
+                            Span::at(i.loc, 1),
+                            text!("`{name}` calls itself, which shaders cannot do"),
+                        )
+                        .here("this call leads back to the function that contains it")
+                        .label(m.funcs[g].span, text!("`{name}` is declared here"))
+                        .help("replace the recursion by a loop, with an array as the stack if it needs one"),
+                    );
+                    return None;
+                }
+                State::Done => {}
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Whether an operand is the address of a whole variable or a parameter.
+fn is_whole<P: Phase>(b: &Body<P>, defs: &Table<ValueId, Option<InstId>>, v: Val) -> bool {
+    v.as_value()
+        .is_some_and(|v| defs[v].is_none_or(|d| b.insts[d].op == Op::Var))
+}
+
+/// Gives every `out` and `inout` argument a variable of its own, unless it is one already.
+///
+/// This is what the source language says: the value is copied in and copied back.
+/// Afterwards a pointer argument is the address of a whole variable, or belongs to a parameter that is a reference.
+pub fn copy_arguments<P: Expanded>(m: &mut Module<P>, f: FuncId) {
+    let modes: Table<FuncId, List<Mode>> = m
+        .funcs
+        .iter()
+        .map(|(_, f)| f.params.iter().map(|p| p.mode).collect())
+        .collect();
+    let (mut tables, funcs) = split(m);
+    let b = &funcs[f].body;
+    let defs = b.definitions();
+    let is_copied = |b: &Body<P>, mode: Mode, v: Val| {
+        matches!(mode, Mode::Out | Mode::InOut) && !is_whole(b, &defs, v)
+    };
+    let any = b.order.as_slice().iter().any(|&i| {
+        b.insts[i].op == Op::Call
+            && modes[FuncId(b.insts[i].data)]
+                .iter()
+                .zip(b.args(i))
+                .any(|(mode, a)| is_copied(b, *mode, *a))
+    });
+    if !any {
+        return;
+    }
+    struct Copy<'a, 'b, C> {
+        t: &'a mut Tables<'b>,
+        modes: &'a Table<FuncId, List<Mode>>,
+        is_copied: C,
+    }
+    impl<P: Expanded, C: Fn(&Body<P>, Mode, Val) -> bool> Edit<P, P> for Copy<'_, '_, C> {
+        fn ty(&mut self, ty: TypeId) -> TypeId {
+            ty
+        }
+        fn constant(&mut self, c: ConstId) -> Val {
+            Val::constant(c)
+        }
+        fn callee(&mut self, f: FuncId) -> FuncId {
+            f
+        }
+        fn inst(&mut self, c: &mut Copier<'_, P, P>, id: InstId) -> bool {
+            let i = c.src.insts[id];
+            if i.op != Op::Call {
+                return false;
+            }
+            let old = c.src.args(id);
+            let mut args = c.vals(old, self);
+            // The address, the variable and the type of what is in it.
+            let mut back: List<(Val, Val, TypeId)> = List::new();
+            for (k, mode) in self.modes[FuncId(i.data)].iter().enumerate() {
+                if !(self.is_copied)(c.src, *mode, old[k]) {
+                    continue;
+                }
+                let ptr = Facts::<P>::ty_of(self.t, &c.out, args[k]);
+                let ty = Facts::<P>::pointee(self.t, ptr);
+                let local = Facts::<P>::local(self.t, ty);
+                let var = c.out.val(Op::Var, 0, &[], local);
+                if *mode == Mode::InOut {
+                    let v = c.out.val(Op::Load, 0, &[args[k]], ty);
+                    c.out.emit(Op::Store, 0, &[var, v], &[]);
+                }
+                back.push((args[k], var, ty));
+                args[k] = var;
+            }
+            let results: List<TypeId> = i.results.iter().map(|v| c.src.values[v]).collect();
+            let new = c.out.emit(Op::Call, i.data, &args, &results);
+            c.out.set_flags(new, i.flags);
+            for (to, var, ty) in back {
+                let v = c.out.val(Op::Load, 0, &[var], ty);
+                c.out.emit(Op::Store, 0, &[to, v], &[]);
+            }
+            if let Some(v) = i.results.first() {
+                let new = c.out.result(new, 0);
+                c.map(v, new);
+            }
+            true
+        }
+    }
+    let new = Copier::run(
+        b,
+        &mut Copy {
+            t: &mut tables,
+            modes: &modes,
+            is_copied,
+        },
+    );
+    funcs[f].body = new;
+}
+
+/// Puts the bodies of functions in the place of their calls.
+///
+/// `wanted` chooses functions. A call that passes an address other than that of a whole variable is always replaced,
+/// because no target has a type for all addresses.
+pub fn inline<P: Expanded>(
+    m: &mut Module<P>,
+    order: &[FuncId],
+    diags: &mut Diags,
+    wanted: impl Fn(&Module<P>, FuncId) -> bool,
+) -> Option<()> {
+    let wanted: Table<FuncId, bool> = m.funcs.ids().map(|f| wanted(m, f)).collect();
+    let mut size = 0;
+    for &f in order {
+        let b = &m.funcs[f].body;
+        let defs = b.definitions();
+        let mut here: Table<InstId, bool> = Table::new();
+        here.resize(b.insts.len(), false);
+        let mut any = false;
+        let mut total = b.insts.len();
+        for &i in b.order.as_slice() {
+            if b.insts[i].op != Op::Call {
+                continue;
+            }
+            let g = FuncId(b.insts[i].data);
+            let params = &m.funcs[g].body;
+            let pointers = params.params().iter().zip(b.args(i)).any(|(p, &a)| {
+                let device = matches!(
+                    m.types.get(params.values[p]),
+                    Type::Ptr {
+                        space: Space::Device,
+                        ..
+                    }
+                );
+                let pointer = matches!(m.types.get(params.values[p]), Type::Ptr { .. });
+                pointer && !device && !is_whole(b, &defs, a)
+            });
+            here[i] = wanted[g] || pointers;
+            any |= here[i];
+            total += if here[i] { params.insts.len() } else { 0 };
+        }
+        if any && size + total < SIZE {
+            let (mut tables, funcs) = split(m);
+            let new = Copier::run(
+                &funcs[f].body,
+                &mut Inliner {
+                    t: &mut tables,
+                    funcs,
+                    here: &here,
+                },
+            );
+            funcs[f].body = new;
+        }
+        size += total;
+        let span = m.funcs[f].span;
+        if size >= SIZE {
+            diags.push(
+                Diag::error(
+                    55204,
+                    span,
+                    "the program becomes too large when its functions are put in place of their calls",
+                )
+                .help("call fewer functions that take resources or are marked `[ForceInline]`"),
+            );
+            return None;
+        }
+        if m.funcs[f].body.depth() > DEPTH {
+            diags.push(too_deep(span));
+            return None;
+        }
+    }
+    Some(())
+}
+
+/// The report for a function whose statements contain each other too often.
+pub fn too_deep(span: Span) -> Diag {
+    Diag::error(
+        55204,
+        span,
+        text!("more than {DEPTH} statements contain each other in this function"),
+    )
+    .here("counted with the functions that it calls")
+    .help("move inner statements into a function of their own, or use a `switch` for a long chain of `else if`")
+}
+
+/// Copies a body and replaces some calls by the bodies of their functions.
+struct Inliner<'a, 'b, P: Expanded> {
+    t: &'a mut Tables<'b>,
+    funcs: &'a Table<FuncId, Func<P>>,
+    here: &'a Table<InstId, bool>,
+}
+
+impl<P: Expanded> Edit<P, P> for Inliner<'_, '_, P> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, P, P>, id: InstId) -> bool {
+        if !self.here[id] {
+            return false;
+        }
+        let i = c.src.insts[id];
+        let args = c.vals(c.src.args(id), self);
+        let result = expand(
+            self.t,
+            &self.funcs[FuncId(i.data)],
+            &mut c.out,
+            &args,
+            i.loc,
+        );
+        if let Some(v) = i.results.first() {
+            // A function that never returns gives no value, and nothing after it runs.
+            let ty = c.src.values[v];
+            let new = result.unwrap_or_else(|| Facts::<P>::undef(self.t, ty));
+            c.map(v, new);
+        }
+        true
+    }
+}
+
+/// Appends the body of a function and gives its result.
+pub fn expand<P: Expanded>(
+    t: &mut Tables<'_>,
+    f: &Func<P>,
+    out: &mut Builder<P>,
+    args: &[Val],
+    loc: Loc,
+) -> Option<Val> {
+    let b = &f.body;
+    // The code runs straight to its end when only the last instruction returns.
+    let last = b.terminator(b.root);
+    let straight = b
+        .order
+        .as_slice()
+        .iter()
+        .all(|&i| b.insts[i].op != Op::Return || Some(i) == last);
+    out.loc = loc;
+    let void = matches!(t.types.get(f.result), Type::Void);
+    let block = (!straight).then(|| {
+        let results: &[TypeId] = if void { &[] } else { &[f.result] };
+        let i = out.begin(Op::Block, 0, &[], 1, results);
+        out.open(i, 0, &[]);
+        i
+    });
+    let taken = core::mem::replace(out, Builder::new(&[]));
+    let mut inner = Copier::new(b, taken);
+    for (p, &a) in b.params().iter().zip(args) {
+        inner.map(p, a);
+    }
+    let mut edit = Expansion {
+        t,
+        block,
+        result: None,
+    };
+    inner.region_insts(b.root, &mut edit);
+    let result = edit.result;
+    *out = inner.out;
+    match block {
+        Some(i) => {
+            out.close();
+            (!void).then(|| out.result(i, 0))
+        }
+        None => result,
+    }
+}
+
+/// Copies the body of a function into its caller.
+struct Expansion<'a, 'b> {
+    t: &'a mut Tables<'b>,
+    /// What a `return` leaves, if it is not simply the end.
+    block: Option<InstId>,
+    result: Option<Val>,
+}
+
+impl<P: Expanded> Edit<P, P> for Expansion<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, P, P>, id: InstId) -> bool {
+        let i = c.src.insts[id];
+        match i.op {
+            Op::Return => {
+                let args = c.vals(c.src.args(id), self);
+                match self.block {
+                    Some(b) => c.out.jump(Op::Break, b, &args),
+                    None => self.result = args.first().copied(),
+                }
+                true
+            }
+            Op::FieldPtr | Op::ElemPtr => {
+                // The argument may point into other memory than the type of the parameter says.
+                let args = c.vals(c.src.args(id), self);
+                let old = i.results.at(0);
+                let base = Facts::<P>::ty_of(self.t, &c.out, args[0]);
+                let (Type::Ptr { space, .. }, Type::Ptr { to, .. }) =
+                    (self.t.types.get(base), self.t.types.get(c.src.values[old]))
+                else {
+                    return false;
+                };
+                let ty = self.t.types.ptr(to, space);
+                let new = c.out.val(i.op, i.data, &args, ty);
+                c.map(old, new);
+                true
+            }
+            _ => false,
+        }
+    }
+}
