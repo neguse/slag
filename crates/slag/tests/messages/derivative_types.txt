@@ -99,3 +99,19 @@ error[E38110]: 'dzero' has no forward derivative, but the interface promises one
 note: 'IDifferentiable' asks for it
 help: write '[Differentiable]' in front of 'dzero'
 
+error[E41031]: the derivative of 'Derived' has no room for what it inherits from 'Base'
+  --> derivative_types.slang:38:8
+   |
+38 | struct Derived : Base, IDifferentiable { float b; }
+   |        ^^^^^^^
+   |
+help: make a field of type 'Base' instead
+
+warning[E30816]: structs that inherit from structs will go away
+  --> derivative_types.slang:38:18
+   |
+38 | struct Derived : Base, IDifferentiable { float b; }
+   |                  ^^^^
+   |
+help: make a field of type 'Base' instead
+

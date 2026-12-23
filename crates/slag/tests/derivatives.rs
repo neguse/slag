@@ -543,3 +543,36 @@ fn functions_may_end_without_a_result() {
     );
     assert_eq!(printed, "6.000000\n6.000000\n0.000000\n");
 }
+
+/// These only show when the derivative is made, not when the function is checked.
+#[test]
+fn derivatives_that_cannot_be_made_are_reported() {
+    let recursion = "[Differentiable] float f(float x, int n)
+        {
+            if (n <= 0) return 0;
+            return x + f(x * 0.5, n - 1);
+        }
+        void main() { var p = diffPair(2.0f); bwd_diff(f)(p, 3, 1.0f); }";
+    let mixed = "struct Place : IDifferentiablePtrType { typealias Differential = Place; uint at; }
+        typedef DifferentialPtrPair<Place> Places;
+        [ForwardDerivative(d)] float f(inout Place p, float x) { return x; }
+        DifferentialPair<float> d(inout Places p, DifferentialPair<float> x) { return x; }
+        [ForwardDifferentiable] float g(float x) { Place p = { 2 }; return f(p, x); }
+        void main() { fwd_diff(g)(diffPair(1.0f, 1.0f)); }";
+    let misfit = "struct Two : IDifferentiable { float a; int b; }
+        struct Box<T : IDifferentiable> : IDifferentiable
+        {
+            typedef Box<T> Differential;
+            T v;
+            [Differentiable] static Box<T> dzero() { return {}; }
+            [Differentiable] static Box<T> dadd(Box<T> a, Box<T> b) { return a; }
+        }
+        [Differentiable] float f(Box<Two> b) { return b.v.a; }
+        void main() { Box<Two> b, d; fwd_diff(f)(diffPair(b, d)); }";
+    for (code, source) in [("E55201", recursion), ("E30118", mixed), ("S0001", misfit)] {
+        let request = common::request_to_run("a.slang");
+        let answer = common::session(&[("a.slang", source)]).compile(&request);
+        let pages = common::pages(&answer);
+        assert!(pages.contains(&format!("error[{code}]")), "{pages}");
+    }
+}

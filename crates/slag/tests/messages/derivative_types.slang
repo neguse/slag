@@ -34,4 +34,7 @@ struct Sum : IDifferentiable
     static Sum dzero() { return {}; }
 }
 
+struct Base { float a; }
+struct Derived : Base, IDifferentiable { float b; }
+
 void main() { }

@@ -687,12 +687,19 @@ impl World {
         let Some((s, _)) = self.struct_of(ty) else {
             return Ok(TermId::ERROR);
         };
-        if self.struct_base(s)?.is_some() {
-            let span = self.syms[s].span;
-            self.diags.push(Diag::unsupported(
-                span,
-                "the derivative of a struct that inherits from another one",
-            ));
+        if let Some(base) = self.struct_base(s)? {
+            let (name, base) = (text!("{}", self.sym_name(s)), self.type_of(base)?);
+            let base = self.show(base);
+            self.diags.push(
+                Diag::error(
+                    41031,
+                    self.syms[s].span,
+                    text!(
+                        "the derivative of '{name}' has no room for what it inherits from '{base}'"
+                    ),
+                )
+                .help(text!("make a field of type '{base}' instead")),
+            );
             return Ok(TermId::ERROR);
         }
         // Everything that may have to wait comes before the first new declaration.
