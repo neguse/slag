@@ -261,18 +261,27 @@ impl World {
 
     /// Whether a function has a derivative in this direction for its callers.
     pub(crate) fn has_mode(&mut self, f: Sym, is_backward: bool) -> Res<bool> {
+        self.has_mode_after(f, is_backward, 0)
+    }
+    /// The same after `steps` functions that name others. They can name each other in a circle, which leads to no derivative.
+    fn has_mode_after(&mut self, f: Sym, is_backward: bool, steps: u32) -> Res<bool> {
+        /// More steps than anybody writes, and few enough for the stack.
+        const MOST: u32 = 32;
+        if steps > MOST {
+            return Ok(false);
+        }
         match self.made.get(&f) {
             Some(&Made::Derived(Derived::Forward, f)) => {
                 return match self.named_custom(Custom::Forward, f)? {
                     Some(t) => match self.head(t) {
-                        Some((by, _)) => self.has_mode(by, is_backward),
+                        Some((by, _)) => self.has_mode_after(by, is_backward, steps + 1),
                         None => Ok(true),
                     },
                     None => Ok(true),
                 };
             }
             Some(Made::Derived(..)) => return Ok(false),
-            Some(&Made::Given(_, by)) => return self.has_mode(by, is_backward),
+            Some(&Made::Given(_, by)) => return self.has_mode_after(by, is_backward, steps + 1),
             Some(_) => return Ok(true),
             None => {}
         }
@@ -298,7 +307,9 @@ impl World {
             }
         }
         match self.any_custom(Custom::Primal, f)? {
-            Some(by) => self.has_mode(by, is_backward),
+            // A name that leads to nothing has been reported.
+            Some(by) if by == f => Ok(true),
+            Some(by) => self.has_mode_after(by, is_backward, steps + 1),
             None => Ok(false),
         }
     }

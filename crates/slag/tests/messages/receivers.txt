@@ -54,3 +54,11 @@ error[E30120]: 'value' belongs to a value, but there is no 'this' here
    |
 help: only what is 'static' can be used here
 
+error[E31002]: '[mutating]' is only possible at a function
+  --> receivers.slang:17:6
+   |
+17 |     [mutating] property int half { get { return value / 2; } }
+   |      ^^^^^^^^
+   |
+help: write it in front of a function, or of 'get' and 'set'
+

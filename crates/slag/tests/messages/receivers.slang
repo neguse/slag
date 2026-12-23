@@ -14,4 +14,5 @@ struct Counter
     static int half() { return this.count / 2; }
     static int current() { return this.value; }
     void room(int[this.value] list) { }
+    [mutating] property int half { get { return value / 2; } }
 }

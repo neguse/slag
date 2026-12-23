@@ -124,9 +124,6 @@ impl World {
     pub(crate) fn check_receiver(&mut self, s: Sym) -> Res<()> {
         let d = self.syms[s];
         let is_function = matches!(d.kind, Kind::Func | Kind::Ctor) || d.kind.is_accessor();
-        if !is_function && !matches!(d.kind, Kind::Subscript | Kind::Property) {
-            return Ok(());
-        }
         let names = &self.attrs;
         let passes = [
             names.mutating,
@@ -143,6 +140,13 @@ impl World {
             return Ok(());
         };
         let name = text!("{}", self.name(m.name));
+        if !is_function {
+            let what = text!("'[{name}]' is only possible at a function");
+            let d = Diag::error(31002, m.span, what);
+            self.diags
+                .push(d.help("write it in front of a function, or of 'get' and 'set'"));
+            return Ok(());
+        }
         for more in found {
             let other = text!("{}", self.name(more.name));
             let what = match other == name {
@@ -152,7 +156,7 @@ impl World {
             let d = Diag::error(31202, more.span, what).help("remove one of them");
             self.diags.push(d);
         }
-        if is_function && self.this_pass(s).is_none() {
+        if self.this_pass(s).is_none() {
             let why = match d.kind {
                 Kind::Ctor => "a constructor makes the value, so nobody passes one to it",
                 _ if self.owner(s).is_some() => "the function is 'static'",
