@@ -202,7 +202,10 @@ fn instruction(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
     };
     let sig = w.sig(s)?;
     let sig = w.sig_table[sig].clone();
-    let is_plain = sig.this.is_none() && sig.params.iter().all(|p| p.pass == Pass::In);
+    // The instruction gives only the value, but callers of a function that throws expect more.
+    let is_plain = sig.this.is_none()
+        && sig.throws == TermId::VOID
+        && sig.params.iter().all(|p| p.pass == Pass::In);
     if !is_plain || sig.params.len() != operands {
         return Ok(None);
     }
