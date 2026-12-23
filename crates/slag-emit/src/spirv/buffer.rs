@@ -168,7 +168,7 @@ impl Body<'_, '_> {
     /// The number of the element that a byte offset is in, for elements of `1 << shift` bytes.
     fn word(&mut self, offset: Val, shift: u32) -> u32 {
         if let Some(n) = self.const_int(offset) {
-            return self.e.uint((n >> shift) as u32);
+            return self.e.uint(n as u32 >> shift);
         }
         let t = self.type_of(offset);
         let uint = Type::Scalar(Scalar::U32);
@@ -181,26 +181,30 @@ impl Body<'_, '_> {
     fn word_at(&mut self, h: &Handle, offset: Val, start: u32, k: u32) -> u32 {
         let uint = Type::Scalar(Scalar::U32);
         let at = match self.const_int(offset) {
-            Some(n) => self.e.uint((n >> 2) as u32 + k),
+            Some(n) => self.e.uint((n as u32 >> 2) + k),
             None if k == 0 => start,
             None => {
                 let k = self.e.uint(k);
                 self.op(op::IAdd, uint, &[start, k])
             }
         };
+        self.word_ptr(h, at)
+    }
+    /// The pointer to the word with the number that the id `at` gives.
+    fn word_ptr(&mut self, h: &Handle, at: u32) -> u32 {
         let zero = self.e.int(0);
         let p = self.inside(h, None, TypeId(0), &[zero, at]);
-        let ty = self.e.ty(uint);
+        let ty = self.e.scalar(Scalar::U32);
         self.chain(p.base, p.class, ty, &p.path, p.nonuniform)
     }
     /// Where a narrow number starts: the pointer to its word, and the bit in it.
     fn narrow_at(&mut self, h: &Handle, offset: Val, byte: u32) -> (u32, u32) {
         let uint = Type::Scalar(Scalar::U32);
         if let Some(n) = self.const_int(offset) {
-            let at = n as u32 + byte;
-            let start = self.e.uint(0);
-            let p = self.word_at(h, offset, start, (at >> 2) - (n as u32 >> 2));
-            return (p, self.e.uint(8 * (at & 3)));
+            // Addresses wrap around like those that the shader computes.
+            let at = (n as u32).wrapping_add(byte);
+            let word = self.e.uint(at >> 2);
+            return (self.word_ptr(h, word), self.e.uint(8 * (at & 3)));
         }
         let t = self.type_of(offset);
         let v = self.id(offset);
@@ -213,10 +217,7 @@ impl Body<'_, '_> {
         };
         let (two, three) = (self.e.uint(2), self.e.uint(3));
         let at = self.op(op::ShiftRightLogical, uint, &[v, two]);
-        let zero = self.e.int(0);
-        let p = self.inside(h, None, TypeId(0), &[zero, at]);
-        let ty = self.e.ty(uint);
-        let p = self.chain(p.base, p.class, ty, &p.path, p.nonuniform);
+        let p = self.word_ptr(h, at);
         let bit = self.op(op::BitwiseAnd, uint, &[v, three]);
         (p, self.op(op::ShiftLeftLogical, uint, &[bit, three]))
     }

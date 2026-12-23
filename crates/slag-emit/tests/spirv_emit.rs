@@ -214,6 +214,24 @@ fn a_target_that_is_too_old_is_an_error() {
 }
 
 #[test]
+fn numbers_at_the_limits_are_written() {
+    // The bytes of a value that starts at the end of the address space go on at its beginning.
+    let narrow = "%2 = byte_load.0 %0, uint(4294967295) : uint16_t2 %3 = bitcast %2 : uint byte_store.0 %0, uint(0), %3";
+    let words = compile(&compute("", narrow), (1, 5)).unwrap();
+    let text = text(&words);
+    assert!(text.contains("%raw %int_0 %uint_1073741823\n"));
+    assert!(text.contains("%raw %int_0 %uint_0\n"));
+    let bodies = [
+        "%2 = byte_load.0 %0, int(-4) : uint4 byte_store.0 %0, uint(0), %2",
+        "byte_store.0 %0, int(-1), const<uint8_t3>{uint8_t(1), uint8_t(2), uint8_t(3)}",
+        "%2 = var : ptr<local, uint[4]> store %2, zero<uint[4]> %3 = elem_ptr %2, int(-1) : ptr<local, uint> %4 = load %3 : uint byte_store.0 %0, uint(0), %4",
+    ];
+    for body in bodies {
+        assert!(compile(&compute("", body), (1, 5)).is_ok(), "{body}");
+    }
+}
+
+#[test]
 fn what_cannot_be_written_is_an_error() {
     let texture = "param @t: tex<2d, float4> in handle bind(descriptor 0 1)
         param @s: sampler in handle bind(descriptor 0 2)
@@ -250,6 +268,19 @@ fn what_cannot_be_written_is_an_error() {
         (
             "fn main() -> void { return } entry geometry \"main\" main".to_string(),
             "geometry shaders in SPIR-V",
+        ),
+        (
+            "output @far: float[1000000000] in output sys(SV_ClipDistance 0)
+            fn main() -> void { store @far, zero<float[1000000000]> return } entry vertex \"main\" main"
+                .to_string(),
+            "more than 64 numbers in SV_ClipDistance in SPIR-V",
+        ),
+        (
+            compute(
+                "",
+                "%2 = splat %1 : uint[4000000000] %3 = elem %2, uint(1) : uint byte_store.0 %0, uint(0), %3",
+            ),
+            "an instruction with more than 65535 words in SPIR-V",
         ),
     ];
     for (source, what) in cases {

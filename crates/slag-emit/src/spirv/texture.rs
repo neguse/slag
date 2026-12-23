@@ -118,9 +118,6 @@ impl Body<'_, '_> {
         }
         self.op(op::CompositeExtract, ty, &[both, 1])
     }
-    fn is_constant(v: Val) -> bool {
-        v.is_const()
-    }
 
     pub fn texture(&mut self, i: &Inst, args: &[Val]) {
         if i.flags & flags::COHERENT != 0
@@ -206,7 +203,7 @@ impl Body<'_, '_> {
         }
         if s.offset {
             let v = next();
-            if !Self::is_constant(v) {
+            if !v.is_const() {
                 self.e
                     .unsupported("an offset that is not a constant, when sampling in SPIR-V,");
             }
@@ -254,7 +251,7 @@ impl Body<'_, '_> {
         let ty = vector(scalar, 4);
         let offset = |b: &mut Self, v: Val| {
             let mut x = Extras::default();
-            if Self::is_constant(v) {
+            if v.is_const() {
                 x.add(image_operands::ConstOffset, &[b.id(v)]);
             } else {
                 b.e.capability(capability::ImageGatherExtended);
@@ -264,7 +261,7 @@ impl Body<'_, '_> {
         };
         if s.offsets {
             let offsets = [next(), next(), next(), next()];
-            if offsets.iter().all(|&v| Self::is_constant(v)) {
+            if offsets.iter().all(|v| v.is_const()) {
                 self.e.capability(capability::ImageGatherExtended);
                 let ids = self.ids(&offsets);
                 let elem = self.type_of(offsets[0]);
@@ -413,13 +410,7 @@ impl Body<'_, '_> {
             self.mark_nonuniform(texel);
         }
         let values = self.ids(&args[2..]);
-        let id = self.atomic_op(i, texel, t, &values);
-        // The types agree, because only texels of one 32- or 64-bit number can be changed this way.
-        if t.width() != Some(1) {
-            self.e
-                .unsupported("atomic instructions on textures with vectors in SPIR-V");
-        }
-        id
+        self.atomic_op(i, texel, t, &values)
     }
 }
 

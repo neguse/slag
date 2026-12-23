@@ -26,6 +26,9 @@ struct BuiltIn {
     needs: Option<u32>,
 }
 
+/// More distances than any device takes. Each is loaded and stored on its own, so there has to be a limit.
+const MOST_DISTANCES: u32 = 64;
+
 impl Emitter<'_> {
     /// Whether one of the stages, given as bits, is this one.
     fn is_in(stages: u32, stage: Stage) -> bool {
@@ -155,12 +158,23 @@ impl Emitter<'_> {
             Form::Ints(n) if !output && lengths.is_empty() => self.sign_in_use(b.number, int, n),
             Form::Ints(n) => vector(int, n),
             Form::Bool => Type::Scalar(Scalar::Bool),
+            Form::Array(..) if !lengths.is_empty() => {
+                self.unsupported(format_args!("an array for {} in SPIR-V", s.name()));
+                return Slot::Constant(0);
+            }
             Form::Array(s, len) => {
                 let s = if s.is_int() { int } else { s };
                 return self.spread(&b, class, s, len, 0, stages);
             }
             Form::Distances => {
                 let (first, len) = self.distances(s, t, global);
+                if len > MOST_DISTANCES {
+                    self.unsupported(format_args!(
+                        "more than {MOST_DISTANCES} numbers in {} in SPIR-V",
+                        s.name()
+                    ));
+                    return Slot::Constant(0);
+                }
                 return self.spread(&b, class, Scalar::F32, len, first, stages);
             }
         };
@@ -244,7 +258,9 @@ impl Emitter<'_> {
     /// Where the distances of a global start in the array that all distances of one kind share, and the length of the array.
     fn distances(&self, s: System, t: Type, global: Option<GlobalId>) -> (u32, u32) {
         let count = |t: Type| match t {
-            Type::Array { elem, len, .. } => len * self.m.ty(elem).width().unwrap_or(1),
+            Type::Array { elem, len, .. } => {
+                len.saturating_mul(self.m.ty(elem).width().unwrap_or(1))
+            }
             t => t.width().unwrap_or(1),
         };
         let Some(me) = global.map(|g| &self.m.globals[g]) else {
@@ -256,9 +272,9 @@ impl Emitter<'_> {
             let same = g.io.and_then(|io| io.system) == Some(s);
             if same && g.kind == me.kind && g.entry == me.entry {
                 let n = count(self.m.ty(g.ty));
-                len += n;
+                len = n.saturating_add(len);
                 if index(g) < index(me) {
-                    first += n;
+                    first = n.saturating_add(first);
                 }
             }
         }

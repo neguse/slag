@@ -1119,7 +1119,7 @@ impl<'a> Body<'_, 'a> {
         let index = match p.spread.take() {
             Some(0) | None => index,
             Some(first) => match self.const_int(args[1]) {
-                Some(n) => self.e.int((first as u64 + n) as i32),
+                Some(n) => self.e.int(first.wrapping_add(n as u32) as i32),
                 None => {
                     let t = self.type_of(args[1]);
                     let first = self.e.repeat(t, first as u64);

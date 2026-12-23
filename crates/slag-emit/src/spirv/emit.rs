@@ -13,6 +13,8 @@ use super::types::{Content, Marked};
 use slag_base::*;
 use slag_ir::*;
 
+pub const TOO_LONG: &str = "an instruction with more than 65535 words in SPIR-V";
+
 /// What the host asks for besides the platform.
 #[derive(Clone, Copy, Default)]
 pub struct Options<'a> {
@@ -139,7 +141,7 @@ pub fn emit(
         }
     }
     if e.w.overflow {
-        e.unsupported("an instruction with more than 65535 words in SPIR-V");
+        e.unsupported(TOO_LONG);
     }
     if e.failed {
         return None;
@@ -668,7 +670,7 @@ impl<'a> Emitter<'a> {
         let binding = match (found.clone().nth(number), found.next()) {
             (Some(b), _) => *b,
             (None, Some(b)) => Binding {
-                index: b.index + number as u32,
+                index: b.index.saturating_add(number as u32),
                 ..*b
             },
             _ => {

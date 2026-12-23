@@ -127,7 +127,7 @@ impl Assembler {
         }
         let next = self.bound;
         let id = *self.ids.get_or_insert_with(Text::from(name), || next);
-        self.bound = self.bound.max(id + 1);
+        self.bound = self.bound.max(id.saturating_add(1));
         Ok(id)
     }
     fn inst(&mut self, tokens: &[Token], words: &mut List<u32>) -> Result<(), Text> {
@@ -351,7 +351,7 @@ fn hex_float(s: &str, (exponent_bits, fraction_bits): (u32, u32)) -> Option<u64>
     };
     fraction >>= 52 - fraction_bits;
     let bias = (1i64 << (exponent_bits - 1)) - 1;
-    let biased = exponent.parse::<i64>().ok()? + bias;
+    let biased = exponent.parse::<i64>().ok()?.checked_add(bias)?;
     if biased >= 1 << exponent_bits || biased < -(fraction_bits as i64) {
         return None;
     }
