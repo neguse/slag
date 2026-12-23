@@ -95,6 +95,16 @@ void conversions()
     printf("%d %d\n", int(vec2(1.0) == vec2(1.0)), int(ivec3(1, 2, 3) != ivec3(1, 2, 4)));
 }
 
+// Without a letter behind it, a number of 32 bits is an `int` also when its highest bit is set.
+void literals(int n)
+{
+    uint h = 0x811C9DC5;
+    h = (h ^ 0xdeadbeef) * 0x9E3779B9;
+    printf("literals %u %d %d\n", h, 0xffffffff >> 1, 3000000000 / 2);
+    printf("%d %d %d\n", int(n > 0xfffffff0), int(uint(n) > 0xfffffff0u), int(0x80000000 < 0));
+    printf("%.1f %.1f\n", float(0xffffffff), float(0xffffffffu));
+}
+
 void statements(int n)
 {
     switch (n)
@@ -118,6 +128,7 @@ void main()
     constructors();
     products();
     conversions();
+    literals(5);
     statements(next());
     statements(0);
     printf("calls %d\n", calls);

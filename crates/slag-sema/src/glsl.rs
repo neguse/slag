@@ -1,13 +1,24 @@
 //! What looks like Slang in a file of GLSL and means something else.
 
-use crate::check::Fx;
+use crate::check::{Fx, int_type};
 use crate::tree::{NodeId, NodeKind};
 use crate::world::*;
 use slag_base::{Code, Diag, Severity, Span, text};
-use slag_ir::{Sym, Term, TermId};
-use slag_syntax::Word;
+use slag_ir::{Scalar, Sym, Term, TermId};
+use slag_syntax::{IntSuffix, Radix, Word};
 
 const NO_DIAGONAL: Code = Code::own(201);
+
+/// The type and the bits of an integer literal.
+///
+/// Without a letter behind it, a number of up to 32 bits is an `int` with these bits, also when the highest one is set.
+/// Hash functions depend on that, because `0xffffffff >> 1` is -1 then.
+pub(crate) fn int(n: u64, suffix: IntSuffix, radix: Radix) -> (TermId, u64) {
+    match (suffix, u32::try_from(n)) {
+        (IntSuffix::None, Ok(bits)) => (TermId::scalar(Scalar::I32), bits as i32 as i64 as u64),
+        _ => (int_type(n, suffix, radix), n),
+    }
+}
 
 // Variables outside of functions. In Slang the host provides each of them that is not `static`.
 // In GLSL only those are its own that say so, or whose type is that of a resource.

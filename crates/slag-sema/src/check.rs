@@ -1478,7 +1478,10 @@ impl<'w> Fx<'w> {
                 self.entity(out, span)
             }
             Expr::Int(n, suffix, radix) => {
-                let ty = int_type(n, suffix, radix);
+                let (ty, n) = match self.w.units[self.unit].options.glsl {
+                    true => crate::glsl::int(n, suffix, radix),
+                    false => (int_type(n, suffix, radix), n),
+                };
                 let v = self.w.terms.value(ty, n);
                 let n = self.constant_node(v, ty, span);
                 self.t.nodes[n].literal = true;
@@ -2294,7 +2297,7 @@ impl<'w> Fx<'w> {
 /// The type of an integer literal.
 ///
 /// One that does not fit a signed type gets the unsigned type of the same size only when it is written in another base than ten.
-fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> TermId {
+pub(crate) fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> TermId {
     let other = radix == Radix::Other;
     TermId::scalar(match suffix {
         IntSuffix::Z if n <= i64::MAX as u64 || !other => return TermId::INT_PTR,
