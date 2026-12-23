@@ -749,8 +749,11 @@ impl World {
         let n = self.generics_table[cx].params.len() as u32 + own.len() as u32;
         // The function sees the parameters of the type and those of the requirement.
         let mut g = self.generics_table[cx].clone();
+        (g.outer, g.own) = (g.params.len() as u32, 0);
         if let Some(&Some(r)) = self.generics.get(&req) {
             let r = &self.generics_table[r];
+            // A requirement without parameters shares the entry of its interface.
+            g.own = if own.is_empty() { 0 } else { r.own };
             let start = r.params.len() - own.len();
             for p in &r.params[start..] {
                 g.params.push(*p);

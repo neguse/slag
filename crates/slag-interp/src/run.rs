@@ -188,6 +188,19 @@ impl<P: Expanded> Program<'_, P> {
         })
     }
 
+    /// Whether there is anything to read in a parameter of this type.
+    fn has_contents(&self, t: TypeId) -> bool {
+        match self.module.types.get(t) {
+            Type::Struct(s) => {
+                let fields = &self.module.structs[s].fields;
+                fields.iter().any(|f| self.has_contents(f.ty))
+            }
+            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                self.has_contents(elem)
+            }
+            _ => true,
+        }
+    }
     /// Finds parameters that the host forgot. Their contents would be read as zeros, which looks like a wrong result.
     fn check_params(&self, entry: EntryId, host: &Host) -> Result<(), Fault> {
         for f in self.reachable(entry) {
@@ -196,7 +209,10 @@ impl<P: Expanded> Program<'_, P> {
                     continue;
                 };
                 let global = &self.module.globals[*g];
-                if global.kind == GlobalKind::Param && host.param(*g).is_none() {
+                if global.kind == GlobalKind::Param
+                    && host.param(*g).is_none()
+                    && self.has_contents(global.ty)
+                {
                     let message = text!(
                         "nothing is bound to the parameter '{}'",
                         self.names.get(global.name)

@@ -17,6 +17,8 @@ use slag_syntax::{
 pub(crate) enum Entry {
     Local(LocalId),
     Sym(Sym),
+    /// Another name, declared at this place, for a type that belongs to a local variable.
+    Type(TermId, Span),
 }
 
 /// A statement that `break` or `continue` can name.
@@ -237,7 +239,7 @@ impl<'w> Fx<'w> {
         Ok(Some(self.w.generics_table[g].outer + at as u32))
     }
     /// A generic parameter as an expression.
-    fn param_node(&mut self, i: u32, span: Span) -> NodeId {
+    pub(crate) fn param_node(&mut self, i: u32, span: Span) -> NodeId {
         let p = self.w.generics_table[self.cx].params[i as usize];
         let term = self.w.terms.param(i);
         match p.kind {
@@ -247,7 +249,7 @@ impl<'w> Fx<'w> {
     }
     /// The declarations that a name can mean outside of the body, from the inside outwards.
     /// Functions of all scopes count. Everything else hides what is further out.
-    fn lookup(&mut self, name: Name, span: Span) -> Res<Result<NodeId, List<Cand>>> {
+    pub(crate) fn lookup(&mut self, name: Name, span: Span) -> Res<Result<NodeId, List<Cand>>> {
         let mut out: List<Cand> = List::new();
         let mut distance = 0;
         let mut s = self.scope;
@@ -452,6 +454,7 @@ impl<'w> Fx<'w> {
         let local = self.names.iter().rev().find(|(n, _)| *n == name);
         match local.map(|&(_, e)| e) {
             Some(Entry::Local(l)) => return Ok(self.local_node(l, span)),
+            Some(Entry::Type(t, _)) => return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span)),
             Some(Entry::Sym(sym)) => {
                 let n = self.w.generics_table[self.cx].params.len() as u32;
                 let outer = self.w.terms.identity(n);

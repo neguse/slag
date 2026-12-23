@@ -551,12 +551,7 @@ impl Infer {
                 }
                 match proof {
                     Some(t) => {
-                        // A function that asks for the interface itself goes before one that asks for what it is derived from.
-                        let mut at = t;
-                        while let Term::Proj { witness, .. } = w.terms.get(at) {
-                            self.cost += 1;
-                            at = witness;
-                        }
+                        self.cost += steps_up(w, t);
                         self.found[i] = Some(Found {
                             term: t,
                             fixed: true,
@@ -709,6 +704,19 @@ impl World {
         }
         Ok(best)
     }
+}
+
+/// How many interfaces lie between the one that something conforms to by itself and the one that a proof is about.
+/// A function whose constraint is nearer goes first.
+fn steps_up(w: &World, mut proof: TermId) -> u32 {
+    let mut steps = 0;
+    while let Term::Proj { witness, req, .. } = w.terms.get(proof)
+        && w.kind(req) == Kind::Base
+    {
+        steps += 1;
+        proof = witness;
+    }
+    steps
 }
 
 /// What an implicit conversion between numbers costs. The amounts are those of upstream, because they decide between overloads.

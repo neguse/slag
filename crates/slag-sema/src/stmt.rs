@@ -388,6 +388,21 @@ impl Fx<'_> {
         // What the interface has under this name is the requirement itself.
         let mut cands = self.members(ty, this, name)?;
         cands.retain(|c| c.proof.is_none());
+        // The generic arguments of the requirement may show in none of its parameters.
+        let g = self.w.generics(s)?;
+        let (outer, own) = (self.w.generics_table[g].outer, self.w.generics_table[g].own);
+        if own > 0 && !self.w.kind(s).is_accessor() {
+            let given: List<NodeId> = (outer..outer + own)
+                .map(|i| self.param_node(i, span))
+                .collect();
+            let given = self.refs(&given);
+            for c in cands.iter_mut() {
+                let g = self.w.generics(c.sym)?;
+                if self.w.generics_table[g].own == own {
+                    c.given = given;
+                }
+            }
+        }
         let place = self.resolve(cands, args, span, span)?;
         let Some(v) = stored else {
             return Ok(place);
@@ -973,11 +988,38 @@ impl Fx<'_> {
             return Ok(());
         };
         for d in List::from(self.ast.members(decls)) {
-            if self.is_type_decl(d) {
+            if self.is_type_decl(d) && !self.belongs_to_value(d)? {
                 self.declare_inside(d)?;
             }
         }
         Ok(())
+    }
+    /// Whether a declaration names a type that is a member of a local variable, as in `typealias T = value.Item`.
+    /// Such a type exists only from the declaration on.
+    fn belongs_to_value(&mut self, d: DeclId) -> Res<bool> {
+        let decl = self.ast.decls[d];
+        let Some(mut e) = decl.ty.filter(|_| decl.kind == DeclKind::TypeAlias) else {
+            return Ok(false);
+        };
+        let mut is_member = false;
+        while let Expr::Member { base, .. } = self.ast.exprs[e] {
+            is_member = true;
+            e = base;
+        }
+        let Expr::Name(name) = self.ast.exprs[e] else {
+            return Ok(false);
+        };
+        if !is_member {
+            return Ok(false);
+        }
+        let entry = self.names.iter().rev().find(|(n, _)| *n == name);
+        Ok(match entry {
+            Some((_, e)) => matches!(e, Entry::Local(_)),
+            None => {
+                let found = self.lookup(name, self.ast.expr_spans[e])?;
+                found.is_err_and(|c| c.is_empty())
+            }
+        })
     }
     fn is_type_decl(&self, d: DeclId) -> bool {
         matches!(
@@ -996,7 +1038,17 @@ impl Fx<'_> {
         if is_var && !self.ast.has(d, Word::Static) {
             return self.local_var(d);
         }
-        if decl.kind == DeclKind::Error || self.is_type_decl(d) {
+        if decl.kind == DeclKind::Error {
+            return Ok(None);
+        }
+        if self.is_type_decl(d) {
+            if self.belongs_to_value(d)?
+                && let Some(e) = decl.ty
+            {
+                self.conflict(decl.name, decl.name_span);
+                let t = self.type_expr(e)?;
+                self.names.push((decl.name, Entry::Type(t, decl.name_span)));
+            }
             return Ok(None);
         }
         let s = self.declare_inside(d)?;
@@ -1047,6 +1099,7 @@ impl Fx<'_> {
             .map(|&(_, e)| e);
         let at = match old {
             Some(Entry::Local(l)) => self.t.locals[l].span,
+            Some(Entry::Type(_, at)) => at,
             Some(Entry::Sym(s)) if self.w.kind(s) != Kind::Func => self.w.syms[s].span,
             _ => return,
         };
