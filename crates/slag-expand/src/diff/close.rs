@@ -7,7 +7,7 @@ use super::{Diff, Env};
 use slag_base::{List, Shared, Span, Stop};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc, GenericParam};
-use slag_sema::{Res, World};
+use slag_sema::{Res, Role, World};
 
 type Copying<'a> = Copier<'a, Generic, Generic>;
 
@@ -60,6 +60,17 @@ pub(crate) fn closed(env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<
     })))
 }
 
+/// What a call through an interface hides.
+enum Hidden {
+    /// The requirement is not differentiable, so no derivative goes through the call.
+    All,
+    Some {
+        params: List<bool>,
+        passes: List<Pass>,
+        result: bool,
+    },
+}
+
 impl Close<'_> {
     fn caught<T>(&mut self, r: Res<T>) -> Option<T> {
         match r {
@@ -101,9 +112,145 @@ impl Close<'_> {
         core::mem::swap(&mut m.b, &mut c.out);
         self.caught(r)
     }
+    /// Which parameters, and lastly the result, have a derivative that a caller through an interface cannot see.
+    ///
+    /// The requirement says what callers know. Its `This` need not be differentiable although the type is.
+    /// `None` when the callers see everything.
+    fn hidden(&mut self, callee: TermId, func: TermId) -> Res<Option<Hidden>> {
+        let Term::Proj { req, .. } = self.w.terms.get(callee) else {
+            return Ok(None);
+        };
+        if !self.w.kind(req).is_callable() {
+            return Ok(None);
+        }
+        if !self.w.is_differentiable(req)? {
+            return Ok(Some(Hidden::All));
+        }
+        let cx = self.w.generics(req)?;
+        let mut roles = List::new();
+        for p in self.w.params_with_this(req)? {
+            roles.push(self.w.role(cx, p.ty, p.no_diff)?);
+        }
+        let sig = self.w.sig(req)?;
+        let (result, no_diff) = {
+            let s = &self.w.sig_table[sig];
+            (s.result, s.no_diff_result)
+        };
+        let result = self.w.role(cx, result, no_diff)? == Role::Plain;
+        let shape = self.env().shape(func)?;
+        let params: List<bool> = roles
+            .iter()
+            .zip(&shape.params)
+            .map(|(r, p)| *r == Role::Plain && p.dual.is_some())
+            .collect();
+        let result = result && shape.result.dual.is_some();
+        if !result && !params.iter().any(|&h| h) {
+            return Ok(None);
+        }
+        let passes = shape.params.iter().map(|p| p.pass).collect();
+        Ok(Some(Hidden::Some {
+            params,
+            passes,
+            result,
+        }))
+    }
+    /// The same value without its derivative.
+    fn plain(&mut self, c: &mut Copying<'_>, v: Val) -> Val {
+        let ty = self.val_type(c, v);
+        let new = c.out.emit(Op::Cast, 0, &[v], &[ty]);
+        c.out.set_flags(new, flags::NO_DIFF);
+        c.out.result(new, 0)
+    }
+    /// A call through an interface that hides some derivatives. `callee` is a function or an instruction.
+    fn call_hidden(&mut self, c: &mut Copying<'_>, id: InstId, func: TermId, h: &Hidden) {
+        let mut args = c.vals(c.src.args(id), self);
+        let mut back = List::new();
+        let hides_result = match h {
+            Hidden::All => false,
+            Hidden::Some {
+                params,
+                passes,
+                result,
+            } => {
+                for (i, (&hides, &pass)) in params.iter().zip(passes).enumerate() {
+                    if !hides {
+                        continue;
+                    }
+                    if pass == Pass::In {
+                        args[i] = self.plain(c, args[i]);
+                        continue;
+                    }
+                    let a = args[i];
+                    let at = self.val_type(c, a);
+                    let Term::Mode { ty, .. } = self.w.terms.get(at) else {
+                        continue;
+                    };
+                    let place = c.out.emit(Op::Var, 0, &[], &[at]);
+                    let place = c.out.result(place, 0);
+                    if pass != Pass::Out {
+                        let v = c.out.val(Op::Load, 0, &[a], ty);
+                        let v = self.plain(c, v);
+                        c.out.emit(Op::Store, 0, &[place, v], &[]);
+                    }
+                    args[i] = place;
+                    if pass != Pass::ConstRef {
+                        back.push((a, place, ty));
+                    }
+                }
+                *result
+            }
+        };
+        let old = c.src.insts[id];
+        let types: List<TermId> = old
+            .results
+            .iter()
+            .map(|r| self.fill(c.src.values[r]))
+            .collect();
+        let hides_all = matches!(h, Hidden::All);
+        let op = match self.w.terms.get(func) {
+            Term::Ref { sym, .. } if !hides_all => self.w.ops.get(&sym).map(|&op| (sym, op)),
+            _ => None,
+        };
+        if let Some((sym, op)) = op {
+            self.instruction(c, id, sym, &args, op);
+        } else {
+            let new = c.out.emit(Op::Call, func.0, &args, &types);
+            let more = if hides_all { flags::NO_DIFF } else { 0 };
+            c.out.set_flags(new, old.flags | more);
+            for (o, n) in old.results.iter().zip(c.out.results(new).iter()) {
+                c.map(o, Val::value(n));
+            }
+        }
+        if hides_result {
+            for r in old.results.iter() {
+                let v = c.vals(&[Val::value(r)], self)[0];
+                let v = self.plain(c, v);
+                c.map(r, v);
+            }
+        }
+        for (a, place, ty) in back {
+            let v = c.out.val(Op::Load, 0, &[place], ty);
+            let v = self.plain(c, v);
+            c.out.emit(Op::Store, 0, &[a, v], &[]);
+        }
+    }
+    fn env(&mut self) -> Env<'_> {
+        Env {
+            w: self.w,
+            bodies: self.bodies,
+            d: self.d,
+            at: self.at,
+        }
+    }
     /// A call that turns out to be a single instruction.
-    fn instruction(&mut self, c: &mut Copying<'_>, id: InstId, sym: Sym, (op, data): (Op, u32)) {
-        let args = c.vals(c.src.args(id), self);
+    fn instruction(
+        &mut self,
+        c: &mut Copying<'_>,
+        id: InstId,
+        sym: Sym,
+        args: &[Val],
+        (op, data): (Op, u32),
+    ) {
         let r = slag_lower::passes(self.w, sym, args.len());
         let Some(passes) = self.caught(r) else {
             return;
@@ -161,14 +308,21 @@ impl Edit<Generic, Generic> for Close<'_> {
         let i = c.src.insts[id];
         match i.op {
             Op::Call => {
-                let func = self.fill(TermId(i.data));
+                let callee = TermId(i.data);
+                let func = self.fill(callee);
+                let hidden = self.hidden(callee, func);
+                if let Some(h) = self.caught(hidden).flatten() {
+                    self.call_hidden(c, id, func, &h);
+                    return true;
+                }
                 let Term::Ref { sym, .. } = self.w.terms.get(func) else {
                     return false;
                 };
                 let Some(&op) = self.w.ops.get(&sym) else {
                     return false;
                 };
-                self.instruction(c, id, sym, op);
+                let args = c.vals(c.src.args(id), self);
+                self.instruction(c, id, sym, &args, op);
                 true
             }
             // The other side may only make sense for other arguments, for which a constraint holds.
@@ -195,7 +349,7 @@ impl Edit<Generic, Generic> for Close<'_> {
                 let args = c.vals(c.src.args(id), self);
                 let to = self.fill(c.src.values[i.results.at(0)]);
                 let from = self.val_type(c, args[0]);
-                if !self.w.same_type(from, to) {
+                if !self.w.same_type(from, to) || i.flags & flags::NO_DIFF != 0 {
                     return false;
                 }
                 c.map(i.results.at(0), args[0]);

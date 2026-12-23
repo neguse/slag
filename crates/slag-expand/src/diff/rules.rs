@@ -535,8 +535,16 @@ pub(crate) fn backward<'a>(
                 let FieldDual::Field(at) = m.field_dual(t, inst.data)? else {
                     continue;
                 };
-                let zero = m.zero(to);
-                m.b.val(Op::WithField, at, &[zero, d], to)
+                if m.w.optional_content(to).is_some() {
+                    // The value may be read before anybody asks whether there is one.
+                    let whole = v.arg(0)?;
+                    let m = v.make();
+                    let has = m.b.val(Op::Field, 1, &[whole], TermId::BOOL);
+                    m.op(Op::Make, &[d, has], to)
+                } else {
+                    let zero = m.zero(to);
+                    m.b.val(Op::WithField, at, &[zero, d], to)
+                }
             }
             Op::Elem => {
                 let i = v.arg(1)?;

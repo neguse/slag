@@ -19,6 +19,10 @@ error[E39999]: no '+' takes arguments of type (T, T)
   |
 note: candidate: func +<T>(T, T) -> T
 note: 'T' does not conform to 'IArithmetic', which the generic parameter asks for
+note: candidate: func +<T>(T, T) -> T
+note: 'T' does not conform to 'IFloat', which the generic parameter asks for
+note: candidate: func +<T>(T, T) -> T
+note: 'T' does not conform to 'IDifferentiableArithmetic', which the generic parameter asks for
 note: candidate: func +<T, TInt, A, S, L>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
 note: 'T' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
 

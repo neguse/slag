@@ -238,4 +238,8 @@ error[E39999]: no '-' takes arguments of type (Plain)
    |
 note: candidate: func -<T>(T) -> T
 note: 'Plain' does not conform to 'IArithmetic', which the generic parameter asks for
+note: candidate: func -<T>(T) -> T
+note: 'Plain' does not conform to 'IFloat', which the generic parameter asks for
+note: candidate: func -<T>(T) -> T
+note: 'Plain' does not conform to 'IDifferentiableArithmetic', which the generic parameter asks for
 

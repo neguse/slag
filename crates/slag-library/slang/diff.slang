@@ -171,3 +171,24 @@ extension<T : IDifferentiable, let hasValue : bool> Conditional<T, hasValue> : I
         return dzero();
     }
 }
+
+// Derivatives of functions whose bodies look at bits.
+
+[Differentiable] [ForwardDerivativeOf(copysign)]
+DifferentialPair<vector<T, N>> __copysign_forward<T : __BuiltinFloatingPointType, let N : int>(
+    DifferentialPair<vector<T, N>> x, DifferentialPair<vector<T, N>> y)
+{
+    return diffPair(copysign(x.p, y.p), __copysign_slope(x.p, y.p) * x.d);
+}
+[BackwardDerivativeOf(copysign)]
+void __copysign_backward<T : __BuiltinFloatingPointType, let N : int>(
+    inout DifferentialPair<vector<T, N>> x, inout DifferentialPair<vector<T, N>> y, vector<T, N> d)
+{
+    x = diffPair(x.p, __copysign_slope(x.p, y.p) * d);
+    y = diffPair(y.p);
+}
+/// The derivative for the first argument. It is zero where one of the two is zero.
+vector<T, N> __copysign_slope<T : __BuiltinFloatingPointType, let N : int>(vector<T, N> x, vector<T, N> y)
+{
+    return __cast<vector<T, N>>(sign(x) * sign(y));
+}

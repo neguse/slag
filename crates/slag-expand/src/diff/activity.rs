@@ -15,6 +15,8 @@ pub(crate) struct CallInfo {
     pub shape: Shape,
     /// No derivative goes through it.
     pub is_constant: bool,
+    /// The way back through it does more than to compute derivatives.
+    pub acts: bool,
 }
 
 pub(crate) struct Activity {
@@ -59,12 +61,14 @@ impl Activity {
                     let is_constant = i.flags & flags::NO_DIFF != 0
                         || m.env().treatment(func)? == Treatment::Constant
                         || shape.params.len() != i.args.len();
+                    let acts = !is_constant && m.env().acts_back(func)?;
                     a.calls.insert(
                         id,
                         CallInfo {
                             func,
                             shape,
                             is_constant,
+                            acts,
                         },
                     );
                 }
@@ -148,7 +152,8 @@ impl Activity {
                         let any = pairs.any(|(p, &a)| {
                             p.dual.is_some() && p.pass != Pass::Out && is_on(&on, a)
                         });
-                        if !any {
+                        // What the program gives for the way back may use the derivative of a result that depends on no input.
+                        if !any && !c.acts {
                             continue;
                         }
                         for (p, &a) in c.shape.params.iter().zip(args) {
@@ -235,7 +240,8 @@ impl Activity {
                                 && matches!(p.pass, Pass::Out | Pass::InOut)
                                 && self.root(a).is_some_and(|r| on[r]);
                         }
-                        if !any {
+                        // It may also give an input a derivative that comes from no output.
+                        if !any && !c.acts {
                             continue;
                         }
                         for (p, &a) in c.shape.params.iter().zip(args) {
@@ -272,7 +278,8 @@ impl Activity {
             let is_here = match i.op {
                 Op::Store | Op::StoreSwizzle => self.is_active_place(args[0]),
                 Op::Call => {
-                    i.results.iter().any(|r| self.values[r])
+                    self.calls[&id].acts
+                        || i.results.iter().any(|r| self.values[r])
                         || args.iter().any(|&a| self.is_active_place(a))
                 }
                 Op::Var => false,

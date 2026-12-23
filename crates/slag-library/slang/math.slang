@@ -174,7 +174,7 @@ TERNARY(lerp, "lerp", FLOAT, x, y, s)
     NEEDS [__op(OP)] matrix<T, N, M, L> NAME<T : INT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
     NEEDS [OverloadRank(-1)] [__op(OP)] VECTOR NAME VECTORS(NUMBER)(VECTOR x, VECTOR y); \
     NEEDS [OverloadRank(-1)] [__op(OP)] matrix<T, N, M, L> NAME<T : NUMBER, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
-    NEEDS [OverloadRank(-11)] T NAME<T : IFloat>(T x, T y) { return x.METHOD(y); } \
+    NEEDS [OverloadRank(-11)] [Differentiable] T NAME<T : IFloat>(T x, T y) { return x.METHOD(y); } \
     NEEDS [OverloadRank(-12)] T NAME<T : IInteger>(T x, T y) { return x.METHOD(y); }
 
 EXTREMUM(max, "max", __max)
@@ -191,6 +191,7 @@ NEEDS matrix<int, N, M> sign MATRICES(__BuiltinSignedArithmeticType)(MATRIX_ x) 
 #define BITS vector<T.__Bits, N>
 
 [require(ALL)]
+[Differentiable]
 T copysign SCALARS(FLOAT)(T x, T y)
 {
     return copysign(vector<T, 1>(x), vector<T, 1>(y)).x;
@@ -224,17 +225,20 @@ VECTOR nextafter VECTORS(FLOAT)(VECTOR x, VECTOR y)
     return result;
 }
 
-NEEDS void sincos SCALARS(FLOAT)(T x, out T s, out T c)
+NEEDS [Differentiable]
+void sincos SCALARS(FLOAT)(T x, out T s, out T c)
 {
     s = sin(x);
     c = cos(x);
 }
-NEEDS void sincos VECTORS(FLOAT)(VECTOR x, out VECTOR s, out VECTOR c)
+NEEDS [Differentiable]
+void sincos VECTORS(FLOAT)(VECTOR x, out VECTOR s, out VECTOR c)
 {
     s = sin(x);
     c = cos(x);
 }
-NEEDS void sincos<T : FLOAT, let N : int, let M : int, let L1 : MatrixLayoutMode, let L2 : MatrixLayoutMode>(MATRIX_ x, out matrix<T, N, M, L1> s, out matrix<T, N, M, L2> c)
+NEEDS [Differentiable]
+void sincos<T : FLOAT, let N : int, let M : int, let L1 : MatrixLayoutMode, let L2 : MatrixLayoutMode>(MATRIX_ x, out matrix<T, N, M, L1> s, out matrix<T, N, M, L2> c)
 {
     s = sin(x);
     c = cos(x);
@@ -384,10 +388,10 @@ T determinant VECTORS(INT)(matrix<T, N, N> m)
 [__op("mul")] T __product<T>(T x, T y);
 
 [require(NOT_WGSL, sm_4_0_version)] [__op("mul")] T mul SCALARS(NUMBER)(T x, T y);
-[require(NOT_WGSL, sm_4_0_version)] VECTOR mul VECTORS(NUMBER)(VECTOR x, T y) { return __product(x, VECTOR(y)); }
-[require(NOT_WGSL, sm_4_0_version)] VECTOR mul VECTORS(NUMBER)(T x, VECTOR y) { return __product(VECTOR(x), y); }
-[require(NOT_WGSL, sm_4_0_version)] MATRIX_ mul MATRICES(NUMBER)(MATRIX_ x, T y) { return __product(x, MATRIX_(y)); }
-[require(NOT_WGSL, sm_4_0_version)] MATRIX_ mul MATRICES(NUMBER)(T x, MATRIX_ y) { return __product(MATRIX_(x), y); }
+[require(NOT_WGSL, sm_4_0_version)] [Differentiable] VECTOR mul VECTORS(NUMBER)(VECTOR x, T y) { return __product(x, VECTOR(y)); }
+[require(NOT_WGSL, sm_4_0_version)] [Differentiable] VECTOR mul VECTORS(NUMBER)(T x, VECTOR y) { return __product(VECTOR(x), y); }
+[require(NOT_WGSL, sm_4_0_version)] [Differentiable] MATRIX_ mul MATRICES(NUMBER)(MATRIX_ x, T y) { return __product(x, MATRIX_(y)); }
+[require(NOT_WGSL, sm_4_0_version)] [Differentiable] MATRIX_ mul MATRICES(NUMBER)(T x, MATRIX_ y) { return __product(MATRIX_(x), y); }
 NEEDS [__op("dot")] T mul VECTORS(FLOAT)(VECTOR x, VECTOR y);
 NEEDS [__op("dot")] T mul VECTORS(INT)(VECTOR x, VECTOR y);
 NEEDS [__op("matmul")] vector<T, M> mul MATRICES(FLOAT)(VECTOR left, MATRIX_ right);
@@ -626,11 +630,13 @@ NEEDS int16_t4 unpackInt4x8ToInt16(uint packedValue) { return __cast<int16_t4>(u
 
 // Small functions from earlier versions of HLSL.
 
+[Differentiable]
 vector<T, 4> dst SCALARS(FLOAT)(vector<T, 4> x, vector<T, 4> y)
 {
     return vector<T, 4>(__cast<T>(1), x.y * y.y, x.z, y.w);
 }
-[require(NOT_WGSL, sm_4_0_version)] float4 lit(float n_dot_l, float n_dot_h, float m)
+[require(NOT_WGSL, sm_4_0_version)] [Differentiable]
+float4 lit(float n_dot_l, float n_dot_h, float m)
 {
     bool dark = n_dot_l < 0 || n_dot_h < 0;
     return float4(1, max(n_dot_l, 0.0f), dark ? 0.0f : pow(n_dot_h, m), 1);

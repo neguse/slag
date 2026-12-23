@@ -86,9 +86,26 @@ interface IDifferentiable
 
 interface IFloat : IArithmetic, IDifferentiable, __IMinMax
 {
-    __init(float value);
-    float toFloat();
-    This scale<T : __BuiltinFloatingPointType>(T scale);
+    [Differentiable] __init(float value);
+    [Differentiable] float toFloat();
+    [Differentiable] This add(This other);
+    [Differentiable] This sub(This other);
+    [Differentiable] This mul(This other);
+    [Differentiable] This div(This other);
+    [Differentiable] This mod(This other);
+    [Differentiable] This neg();
+    [Differentiable] __init(This value);
+    [Differentiable] This scale<T : __BuiltinFloatingPointType>(T scale);
+}
+
+/// Arithmetic that has derivatives, for types that are no numbers.
+interface IDifferentiableArithmetic : IArithmetic, IDifferentiable
+{
+    [Differentiable] This add(This other);
+    [Differentiable] This sub(This other);
+    [Differentiable] This mul(This other);
+    [Differentiable] This div(This other);
+    [Differentiable] This neg();
 }
 
 [__magic("builtin")]
@@ -226,7 +243,7 @@ INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz, __BuiltinInt32Type, __BuiltinInt64Type)
         ARITHMETIC \
         [__op("cast")] __init(float value); \
         [__op("cast")] float toFloat(); \
-        This scale<T : __BuiltinFloatingPointType>(T scale) { return this * __cast<NAME>(scale); } \
+        [Differentiable] This scale<T : __BuiltinFloatingPointType>(T scale) { return this * __cast<NAME>(scale); } \
         typealias __Bits = BITS; \
         typealias Differential = NAME; \
         static NAME dzero() { return 0; } \
@@ -276,8 +293,8 @@ struct Array<T, let N : int> : IRWArray<T>
     int getCount() { return N; }
     __subscript(int index) -> T
     {
-        get { return this[index]; }
-        set { this[index] = newValue; }
+        [Differentiable] get { return this[index]; }
+        [Differentiable] set { this[index] = newValue; }
     }
 }
 
@@ -288,8 +305,8 @@ struct vector<T = float, let N : int = 4> : IRWArray<T>
     int getCount() { return N; }
     __subscript(int index) -> T
     {
-        get { return this[index]; }
-        set { this[index] = newValue; }
+        [Differentiable] get { return this[index]; }
+        [Differentiable] set { this[index] = newValue; }
     }
 }
 
@@ -307,8 +324,8 @@ struct matrix<T = float, let R : int = 4, let C : int = 4, let L : MatrixLayoutM
     int getCount() { return R; }
     __subscript(int index) -> vector<T, C>
     {
-        get { return this[index]; }
-        set { this[index] = newValue; }
+        [Differentiable] get { return this[index]; }
+        [Differentiable] set { this[index] = newValue; }
     }
 }
 
@@ -336,11 +353,11 @@ extension<T> vector<T, 4>
     // The missing component is a copy of its neighbour, which programs from before the 2026 language rely on.
     [deprecated("a component is missing")]
     [RemovedSince(2026, "a component is missing")]
-    __init(vector<T, 2> xy, T z) { this = vector<T, 4>(xy.x, xy.y, z, z); }
+    [Differentiable] __init(vector<T, 2> xy, T z) { this = vector<T, 4>(xy.x, xy.y, z, z); }
     [deprecated("a component is missing")]
     [RemovedSince(2026, "a component is missing")]
-    __init(T x, vector<T, 2> yz) { this = vector<T, 4>(x, x, yz.x, yz.y); }
-    __init<let L : MatrixLayoutMode>(matrix<T, 2, 2, L> value) { this = vector<T, 4>(value[0], value[1]); }
+    [Differentiable] __init(T x, vector<T, 2> yz) { this = vector<T, 4>(x, x, yz.x, yz.y); }
+    [Differentiable] __init<let L : MatrixLayoutMode>(matrix<T, 2, 2, L> value) { this = vector<T, 4>(value[0], value[1]); }
 }
 
 extension<T : __BuiltinIntegerType, let N : int> vector<T, N> : IInteger
@@ -385,13 +402,13 @@ extension<T : __BuiltinFloatingPointType, let N : int> vector<T, N> : IFloat
     [__op("div")] This div(This other);
     [__op("rem")] This mod(This other);
     [__op("neg")] This neg();
-    This scale<U : __BuiltinFloatingPointType>(U s) { return this * __cast<T>(s); }
-    float toFloat() { return __cast<float>(this[0]); }
+    [Differentiable] This scale<U : __BuiltinFloatingPointType>(U s) { return this * __cast<T>(s); }
+    [Differentiable] float toFloat() { return __cast<float>(this[0]); }
     [__op("min")] override This __min(This other);
     [__op("max")] override This __max(This other);
     [__op("cast")] __init(This value);
     [OverloadRank(-1)] __init(int v) { this = vector<T, N>(__cast<T>(v)); }
-    [OverloadRank(-1)] __init(float v) { this = vector<T, N>(__cast<T>(v)); }
+    [OverloadRank(-1)] [Differentiable] __init(float v) { this = vector<T, N>(__cast<T>(v)); }
 }
 
 extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : MatrixLayoutMode> matrix<T, N, M, L> : IFloat
@@ -405,13 +422,13 @@ extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : Matr
     [__op("div")] This div(This other);
     [__op("rem")] This mod(This other);
     [__op("neg")] This neg();
-    This scale<U : __BuiltinFloatingPointType>(U s) { return this * __cast<T>(s); }
-    float toFloat() { return __cast<float>(this[0][0]); }
+    [Differentiable] This scale<U : __BuiltinFloatingPointType>(U s) { return this * __cast<T>(s); }
+    [Differentiable] float toFloat() { return __cast<float>(this[0][0]); }
     [__op("min")] override This __min(This other);
     [__op("max")] override This __max(This other);
     [__op("cast")] __init(This value);
     [OverloadRank(-1)] __init(int v) { this = matrix<T, N, M, L>(__cast<T>(v)); }
-    [OverloadRank(-1)] __init(float v) { this = matrix<T, N, M, L>(__cast<T>(v)); }
+    [OverloadRank(-1)] [Differentiable] __init(float v) { this = matrix<T, N, M, L>(__cast<T>(v)); }
 }
 
 // A matrix is made from all its elements, from its rows, from a larger matrix by leaving something out,
@@ -425,8 +442,9 @@ extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : Matr
 #define V2(r) vector<T, 2>(m##r##0, m##r##1)
 #define V3(r) vector<T, 3>(m##r##0, m##r##1, m##r##2)
 #define V4(r) vector<T, 4>(m##r##0, m##r##1, m##r##2, m##r##3)
-#define CUT(R, C, RR, CC) __init(matrix<T, RR, CC, L> value) { this = __cut<T, R, C, L, RR, CC, L>(value); }
+#define CUT(R, C, RR, CC) [Differentiable] __init(matrix<T, RR, CC, L> value) { this = __cut<T, R, C, L, RR, CC, L>(value); }
 
+[Differentiable]
 matrix<T, R, C, L> __cut<T, let R : int, let C : int, let L : MatrixLayoutMode, let RR : int, let CC : int, let LL : MatrixLayoutMode>(matrix<T, RR, CC, LL> value)
 {
     matrix<T, R, C, L> result;
@@ -449,21 +467,21 @@ matrix<T, R, C, L> __cut<T, let R : int, let C : int, let L : MatrixLayoutMode, 
 #define FROM_ROWS3(C) [__op("make")] __init(vector<T, C> row0, vector<T, C> row1, vector<T, C> row2);
 #define FROM_ROWS4(C) [__op("make")] __init(vector<T, C> row0, vector<T, C> row1, vector<T, C> row2, vector<T, C> row3);
 
-#define FROM_ALL1(C) __init(ROW##C(0)) { this = { V##C(0) }; }
-#define FROM_ALL2(C) __init(ROW##C(0), ROW##C(1)) { this = { V##C(0), V##C(1) }; }
-#define FROM_ALL3(C) __init(ROW##C(0), ROW##C(1), ROW##C(2)) { this = { V##C(0), V##C(1), V##C(2) }; }
-#define FROM_ALL4(C) __init(ROW##C(0), ROW##C(1), ROW##C(2), ROW##C(3)) { this = { V##C(0), V##C(1), V##C(2), V##C(3) }; }
+#define FROM_ALL1(C) [Differentiable] __init(ROW##C(0)) { this = { V##C(0) }; }
+#define FROM_ALL2(C) [Differentiable] __init(ROW##C(0), ROW##C(1)) { this = { V##C(0), V##C(1) }; }
+#define FROM_ALL3(C) [Differentiable] __init(ROW##C(0), ROW##C(1), ROW##C(2)) { this = { V##C(0), V##C(1), V##C(2) }; }
+#define FROM_ALL4(C) [Differentiable] __init(ROW##C(0), ROW##C(1), ROW##C(2), ROW##C(3)) { this = { V##C(0), V##C(1), V##C(2), V##C(3) }; }
 
-#define ADD_ROW2(C) __init(matrix<T, 1, C, L> value, vector<T, C> row1) { this = { value[0], row1 }; }
-#define ADD_ROW3(C) __init(matrix<T, 2, C, L> value, vector<T, C> row2) { this = { value[0], value[1], row2 }; }
-#define ADD_ROW4(C) __init(matrix<T, 3, C, L> value, vector<T, C> row3) { this = { value[0], value[1], value[2], row3 }; }
+#define ADD_ROW2(C) [Differentiable] __init(matrix<T, 1, C, L> value, vector<T, C> row1) { this = { value[0], row1 }; }
+#define ADD_ROW3(C) [Differentiable] __init(matrix<T, 2, C, L> value, vector<T, C> row2) { this = { value[0], value[1], row2 }; }
+#define ADD_ROW4(C) [Differentiable] __init(matrix<T, 3, C, L> value, vector<T, C> row3) { this = { value[0], value[1], value[2], row3 }; }
 
 THIN_MATRIX(1, 1, CUT(1,1,1,2) CUT(1,1,1,3) CUT(1,1,1,4) CUT(1,1,2,1) CUT(1,1,2,2) CUT(1,1,2,3) CUT(1,1,2,4) CUT(1,1,3,1) CUT(1,1,3,2) CUT(1,1,3,3) CUT(1,1,3,4) CUT(1,1,4,1) CUT(1,1,4,2) CUT(1,1,4,3) CUT(1,1,4,4))
 THIN_MATRIX(1, 2, FROM_ALL1(2) FROM_ROWS1(2) CUT(1,2,1,3) CUT(1,2,1,4) CUT(1,2,2,2) CUT(1,2,2,3) CUT(1,2,2,4) CUT(1,2,3,2) CUT(1,2,3,3) CUT(1,2,3,4) CUT(1,2,4,2) CUT(1,2,4,3) CUT(1,2,4,4))
 THIN_MATRIX(1, 3, FROM_ALL1(3) FROM_ROWS1(3) CUT(1,3,1,4) CUT(1,3,2,3) CUT(1,3,2,4) CUT(1,3,3,3) CUT(1,3,3,4) CUT(1,3,4,3) CUT(1,3,4,4))
 THIN_MATRIX(1, 4, FROM_ALL1(4) FROM_ROWS1(4) CUT(1,4,2,4) CUT(1,4,3,4) CUT(1,4,4,4))
 THIN_MATRIX(2, 1, FROM_ALL2(1) FROM_ROWS2(1) CUT(2,1,2,2) CUT(2,1,2,3) CUT(2,1,2,4) CUT(2,1,3,1) CUT(2,1,3,2) CUT(2,1,3,3) CUT(2,1,3,4) CUT(2,1,4,1) CUT(2,1,4,2) CUT(2,1,4,3) CUT(2,1,4,4))
-MATRIX(2, 2, FROM_ALL2(2) FROM_ROWS2(2) ADD_ROW2(2) CUT(2,2,2,3) CUT(2,2,2,4) CUT(2,2,3,2) CUT(2,2,3,3) CUT(2,2,3,4) CUT(2,2,4,2) CUT(2,2,4,3) CUT(2,2,4,4) __init(vector<T, 4> value) { this = { value.xy, value.zw }; })
+MATRIX(2, 2, FROM_ALL2(2) FROM_ROWS2(2) ADD_ROW2(2) CUT(2,2,2,3) CUT(2,2,2,4) CUT(2,2,3,2) CUT(2,2,3,3) CUT(2,2,3,4) CUT(2,2,4,2) CUT(2,2,4,3) CUT(2,2,4,4) [Differentiable] __init(vector<T, 4> value) { this = { value.xy, value.zw }; })
 MATRIX(2, 3, FROM_ALL2(3) FROM_ROWS2(3) ADD_ROW2(3) CUT(2,3,2,4) CUT(2,3,3,3) CUT(2,3,3,4) CUT(2,3,4,3) CUT(2,3,4,4))
 MATRIX(2, 4, FROM_ALL2(4) FROM_ROWS2(4) ADD_ROW2(4) CUT(2,4,3,4) CUT(2,4,4,4))
 THIN_MATRIX(3, 1, FROM_ALL3(1) FROM_ROWS3(1) CUT(3,1,3,2) CUT(3,1,3,3) CUT(3,1,3,4) CUT(3,1,4,1) CUT(3,1,4,2) CUT(3,1,4,3) CUT(3,1,4,4))
@@ -537,6 +555,7 @@ struct Conditional<T, let hasValue : bool>
 {
     internal property T value { [__op("cast")] get; }
     [__op("cast")] __implicit_conversion(150) __init(T val);
+    [Differentiable]
     public Optional<T> get()
     {
         if (hasValue)
@@ -544,7 +563,7 @@ struct Conditional<T, let hasValue : bool>
         else
             return none;
     }
-    [mutating] public void set(T newValue)
+    [mutating] [Differentiable] public void set(T newValue)
     {
         if (hasValue)
             this = Conditional<T, hasValue>(newValue);
@@ -553,6 +572,7 @@ struct Conditional<T, let hasValue : bool>
 
 extension<T> Optional<T>
 {
+    [Differentiable]
     __implicit_conversion(10) __init<let condHasValue : bool>(Conditional<T, condHasValue> condVal)
     {
         if (condHasValue)
@@ -663,6 +683,21 @@ struct __Result<T, E> {}
 [OverloadRank(-3)] T operator% <T : IArithmetic>(T v0, T v1) { return v0.mod(v1); }
 [OverloadRank(-3)] __prefix T operator- <T : IArithmetic>(T v0) { return v0.neg(); }
 [OverloadRank(-3)] __prefix T operator+ <T : IArithmetic>(T v0) { return v0; }
+
+[Differentiable] [OverloadRank(-2)] T operator+ <T : IFloat>(T v0, T v1) { return v0.add(v1); }
+[Differentiable] [OverloadRank(-2)] T operator- <T : IFloat>(T v0, T v1) { return v0.sub(v1); }
+[Differentiable] [OverloadRank(-2)] T operator* <T : IFloat>(T v0, T v1) { return v0.mul(v1); }
+[Differentiable] [OverloadRank(-2)] T operator/ <T : IFloat>(T v0, T v1) { return v0.div(v1); }
+[Differentiable] [OverloadRank(-2)] T operator% <T : IFloat>(T v0, T v1) { return v0.mod(v1); }
+[Differentiable] [OverloadRank(-2)] __prefix T operator- <T : IFloat>(T v0) { return v0.neg(); }
+[Differentiable] [OverloadRank(-2)] __prefix T operator+ <T : IFloat>(T v0) { return v0; }
+
+[Differentiable] [OverloadRank(-1)] T operator+ <T : IDifferentiableArithmetic>(T v0, T v1) { return v0.add(v1); }
+[Differentiable] [OverloadRank(-1)] T operator- <T : IDifferentiableArithmetic>(T v0, T v1) { return v0.sub(v1); }
+[Differentiable] [OverloadRank(-1)] T operator* <T : IDifferentiableArithmetic>(T v0, T v1) { return v0.mul(v1); }
+[Differentiable] [OverloadRank(-1)] T operator/ <T : IDifferentiableArithmetic>(T v0, T v1) { return v0.div(v1); }
+[Differentiable] [OverloadRank(-1)] __prefix T operator- <T : IDifferentiableArithmetic>(T v0) { return v0.neg(); }
+[Differentiable] [OverloadRank(-1)] __prefix T operator+ <T : IDifferentiableArithmetic>(T v0) { return v0; }
 
 [OverloadRank(-10)] T operator& <T : ILogical>(T v0, T v1) { return v0.bitAnd(v1); }
 [OverloadRank(-10)] T operator| <T : ILogical>(T v0, T v1) { return v0.bitOr(v1); }

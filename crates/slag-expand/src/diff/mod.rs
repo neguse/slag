@@ -33,6 +33,8 @@ pub(crate) struct Diff {
     /// The bodies of functions with all arguments filled in.
     closed: Map<TermId, Option<Shared<GenericFunc>>>,
     splits: Map<TermId, Option<Split>>,
+    /// Whether a function calls a way back that the program gives. It may do more than to compute derivatives.
+    acts: Map<TermId, bool>,
     /// The functions whose bodies are being made.
     open: List<TermId>,
     /// The functions that are being split.
@@ -208,6 +210,7 @@ impl<'a> Env<'a> {
     /// How the parameters and the result of a function take part in its derivatives.
     ///
     /// This follows from the generic declaration: a parameter of a type `T` that need not be differentiable has no derivative, whatever `T` is.
+    /// Functions of the library stand for instructions, for which the real type counts.
     pub fn shape(&mut self, func: TermId) -> Res<Shape> {
         let Term::Ref { sym, args } = self.w.terms.get(func) else {
             return Ok(Shape {
@@ -220,7 +223,11 @@ impl<'a> Env<'a> {
                 has_this: false,
             });
         };
-        let cx = self.w.generics(sym)?;
+        let cx = if self.w.is_library(sym) {
+            None
+        } else {
+            Some(self.w.generics(sym)?)
+        };
         let sig = self.w.sig(sym)?;
         let sig = self.w.sig_table[sig].clone();
         let mut params = List::new();
@@ -235,12 +242,16 @@ impl<'a> Env<'a> {
     }
     fn part(
         &mut self,
-        cx: GenericsId,
+        cx: Option<GenericsId>,
         args: ListId,
-        ty: TermId,
+        mut ty: TermId,
         pass: Pass,
         no_diff: bool,
     ) -> Res<Part> {
+        if cx.is_none() {
+            ty = self.w.fill(ty, args)?;
+        }
+        let cx = cx.unwrap_or(GenericsId(0));
         let role = self.w.role(cx, ty, no_diff)?;
         let pair = self.w.pair_type(ty, role);
         let dual = match (role, pair) {
@@ -260,6 +271,34 @@ impl<'a> Env<'a> {
             ty: self.w.fill(ty, args)?,
             dual,
         })
+    }
+    /// Whether the way back through a call does something that nobody may leave out.
+    pub fn acts_back(&mut self, func: TermId) -> Res<bool> {
+        let key = self.w.without_proofs(func);
+        if let Some(&a) = self.d.acts.get(&key) {
+            return Ok(a);
+        }
+        let Term::Ref { sym, .. } = self.w.terms.get(func) else {
+            return Ok(false);
+        };
+        if self.w.is_library(sym) || self.treatment(func)? == Treatment::Constant {
+            return Ok(false);
+        }
+        // Until the answer is known, a function that calls itself does nothing more than what else is in it.
+        self.d.acts.insert(key, false);
+        let mut acts = self.w.custom(Custom::Backward, func)?.is_some()
+            || self.w.custom(Custom::Apply, func)?.is_some();
+        if !acts && let Some(f) = self.source(func)? {
+            for id in f.body.walk() {
+                let i = f.body.insts[id];
+                acts = acts
+                    || i.op == Op::Call
+                        && i.flags & flags::NO_DIFF == 0
+                        && self.acts_back(TermId(i.data))?;
+            }
+        }
+        self.d.acts.insert(key, acts);
+        Ok(acts)
     }
     pub fn is_trivial(&mut self, func: TermId) -> bool {
         match self.w.terms.get(func) {
