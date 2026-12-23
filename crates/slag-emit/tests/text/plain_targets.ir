@@ -1,0 +1,15 @@
+// metal wgsl hlsl
+// Outputs of fragment shaders that have semantics of their own. They go to the render targets of their locations.
+struct O { a: float4 io(COLOR 0 loc 0), b: float4 io(MYTHING 0 loc 2), depth: float sys(SV_Depth 0) }
+fn several(%0/uv: float2 io(TEXCOORD 0 loc 0)) -> $O {
+  %1 = make %0, float(0), float(1) : float4
+  %2 = swizzle.wzyx %1 : float4
+  %3 = make %1, %2, float(0.5) : $O
+  return %3
+}
+fn single(%0/uv: float2 io(TEXCOORD 0 loc 0)) -> float4 io(COLOR 0 loc 1) {
+  %1 = make %0, %0 : float4
+  return %1
+}
+entry fragment "several_fs" several
+entry fragment "single_fs" single

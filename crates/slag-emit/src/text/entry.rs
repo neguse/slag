@@ -311,6 +311,10 @@ impl Emitter<'_> {
                     t.push_str("[earlydepthstencil]\n");
                 }
                 let semantic = match &func.result_io {
+                    Some(io) if stage == Stage::Fragment => {
+                        let io = self.render_target(io);
+                        self.semantic(&io)
+                    }
                     Some(io) => self.semantic(io),
                     None => Text::new(),
                 };
@@ -678,15 +682,31 @@ impl Emitter<'_> {
     }
     /// Finds the structs that can carry the attributes of an entry point themselves.
     pub fn find_returned(&mut self, entries: &[EntryId]) {
-        if !matches!(self.lang, Lang::Metal | Lang::Wgsl) {
-            return;
-        }
         let m = self.m;
         for &e in entries {
             let func = &m.funcs[m.entries[e].func];
             let Type::Struct(s) = m.ty(func.result) else {
                 continue;
             };
+            if self.lang == Lang::Hlsl {
+                let mut fields = m.structs[s].fields.iter();
+                let plain = fields.any(|f| f.io.is_some_and(|io| io.system.is_none()));
+                if m.entries[e].stage != Stage::Fragment || !plain {
+                    continue;
+                }
+                // The fields get other semantics for this use, which would be wrong for all others.
+                let shared = entries.iter().any(|&o| {
+                    let g = &m.funcs[m.entries[o].func];
+                    let mut inputs = g.body.params().iter().map(|v| m.ty(g.body.values[v]));
+                    inputs.any(|t| t == Type::Struct(s))
+                        || m.entries[o].stage != Stage::Fragment && g.result == func.result
+                });
+                if shared {
+                    self.unsupported("a struct that is the result of a fragment shader and also something else, without SV_Target, in hlsl");
+                }
+                self.returned.insert(s, Stage::Fragment);
+                continue;
+            }
             let fits = m.structs[s].fields.iter().all(|f| {
                 let t = m.ty(f.ty);
                 // An array has to be written in the form of C there, which cannot be copied.
@@ -779,6 +799,10 @@ impl Emitter<'_> {
     /// What stands before and after the field of a struct because of its semantic.
     pub fn field_io(&mut self, s: StructId, field: u32, io: &Io) -> (Text, Text) {
         match self.lang {
+            Lang::Hlsl if self.returned.get(&s) == Some(&Stage::Fragment) => {
+                let io = self.render_target(io);
+                (Text::new(), self.semantic(&io))
+            }
             Lang::Hlsl => (interpolation_hlsl(&io.interp), self.semantic(io)),
             Lang::Metal | Lang::Wgsl => {
                 let Some(&stage) = self.returned.get(&s) else {
@@ -795,8 +819,24 @@ impl Emitter<'_> {
             _ => Default::default(),
         }
     }
+    /// An output of a fragment shader. One with a semantic of its own goes to the render target of its location, because nothing else receives it.
+    fn render_target(&mut self, io: &Io) -> Io {
+        if io.system.is_some() {
+            return *io;
+        }
+        Io {
+            system: Some(System::Target),
+            index: self.location(io),
+            ..*io
+        }
+    }
     /// The attribute of something that passes between stages.
     fn varying_attribute(&mut self, stage: Stage, is_input: bool, io: &Io, t: Type) -> Text {
+        let io = &if stage == Stage::Fragment && !is_input {
+            self.render_target(io)
+        } else {
+            *io
+        };
         if io.interp.per_vertex {
             self.unsupported(format_args!(
                 "a value for each vertex as an input in {}",
