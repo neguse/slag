@@ -1,0 +1,54 @@
+//! Compares the pages that people read with expected ones, for programs with typical mistakes.
+//!
+//! With `SLAG_BLESS=1` the expected pages are written anew. What changes has to be read then, because these texts are what a user sees.
+
+mod common;
+
+use std::path::Path;
+
+fn check(name: &str) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/messages");
+    let file = format!("{name}.slang");
+    let source = std::fs::read_to_string(folder.join(&file)).unwrap();
+    let mut request = common::request(&file);
+    request.complete = true;
+    let answer = common::session(&[(&file, &source)]).compile(&request);
+    let pages = common::pages(&answer);
+    let expected = folder.join(format!("{name}.txt"));
+    if std::env::var_os("SLAG_BLESS").is_some() {
+        std::fs::write(&expected, &pages).unwrap();
+        return;
+    }
+    let wanted = std::fs::read_to_string(&expected).unwrap();
+    for (i, (a, b)) in pages.lines().zip(wanted.lines()).enumerate() {
+        assert_eq!(a, b, "line {} of {name}.txt", i + 1);
+    }
+    assert_eq!(pages, wanted);
+}
+
+macro_rules! messages {
+    ($($name:ident)*) => {
+        $(
+            #[test]
+            fn $name() {
+                check(stringify!($name));
+            }
+        )*
+        const ALL: &[&str] = &[$(stringify!($name)),*];
+    };
+}
+
+messages! { calls constraints interfaces modules names numbers statements values }
+
+#[test]
+fn every_file_in_the_folder_has_a_test() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/messages");
+    let mut found: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "slang"))
+        .map(|p| p.file_stem().unwrap().to_str().unwrap().into())
+        .collect();
+    found.sort();
+    assert_eq!(found, ALL);
+}

@@ -1,0 +1,121 @@
+warning[E30081]: this conversion from 'float' to 'int' may lose something
+ --> values.slang:2:29
+  |
+2 | int whole(float x) { return x; }
+  |                             ^
+  |
+help: write 'int(...)' if that is what you want
+
+error[E30019]: a value of type 'float3' is needed here, but this is 'float2'
+ --> values.slang:5:23
+  |
+5 |     float3 position = float2(1, 2);
+  |                       ^^^^^^^^^^^^
+  |
+
+error[E39999]: no constructor takes arguments of type (float3, int, int)
+ --> values.slang:6:20
+  |
+6 |     float4 color = float4(position, 1, 2);
+  |                    ^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: candidate: float4(float2, float, float): argument 1 is 'float3' instead of 'float2'
+note: candidate: float4(float, float2, float): argument 1 is 'float3' instead of 'float'
+note: candidate: float4(float, float, float2): argument 1 is 'float3' instead of 'float'
+
+error[E30019]: a value of type 'Point' is needed here, but this is 'int'
+ --> values.slang:7:15
+  |
+7 |     Point p = 3;
+  |               ^
+  |
+help: 'Point(...)' converts it
+
+error[E30523]: the list has 3 values, but 'Point' takes only 2
+ --> values.slang:8:15
+  |
+8 |     Point q = { 1, 2, 3 };
+  |               ^^^^^^^^^^^
+  |                       - this value is left over
+  |
+
+error[E30019]: a value of type 'float2' is needed here, but this is 'float3'
+ --> values.slang:9:18
+  |
+9 |     float2 cut = float3(1, 2, 3);
+  |                  ^^^^^^^^^^^^^^^
+  |
+
+warning[E30081]: this conversion from 'float' to 'int' may lose something
+  --> values.slang:10:13
+   |
+10 |     int i = 2.5;
+   |             ^^^
+   |
+help: write 'int(...)' if that is what you want
+
+warning[E40016]: 5000000000 does not fit into 'uint', which makes it 705032704
+  --> values.slang:11:16
+   |
+11 |     uint big = 5000000000;
+   |                ^^^^^^^^^^
+   |
+help: choose a larger type, or write the number that is meant
+
+error[E30019]: a value of type 'bool' is needed here, but this is 'String'
+  --> values.slang:12:14
+   |
+12 |     bool b = "text";
+   |              ^^^^^^
+   |
+
+error[E30523]: the list has 4 values, but 'int[3]' takes only 3
+  --> values.slang:13:19
+   |
+13 |     int list[3] = { 1, 2, 3, 4 };
+   |                   ^^^^^^^^^^^^^^
+   |                              - this value is left over
+   |
+
+error[E30029]: index 3 is outside of 'int[3]', which has 3 elements
+  --> values.slang:14:21
+   |
+14 |     int past = list[3];
+   |                     ^
+   |
+
+error[E30019]: a value of type 'float' is needed here, but this is 'Point'
+  --> values.slang:15:15
+   |
+15 |     float m = p;
+   |               ^
+   |
+
+error[E30620]: 'unknown' needs a type or an initial value
+  --> values.slang:16:9
+   |
+16 |     let unknown;
+   |         ^^^^^^^
+   |
+
+error[E30002]: division by zero
+  --> values.slang:17:20
+   |
+17 |     int zero = 1 / 0;
+   |                    ^
+   |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> values.slang:19:5
+   |
+19 |     fixed = 2;
+   |     ^^^^^
+   |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> values.slang:20:5
+   |
+20 |     5 = i;
+   |     ^
+   |
+

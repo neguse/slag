@@ -1,0 +1,611 @@
+//! Compiles Slang.
+//!
+//! A [`Session`] keeps the sources that the host gives and what has been found out about them.
+//! [`Session::compile`] answers a [`Request`]. It never calls the host: when a source is missing it says which one, and the host calls again.
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod load;
+mod path;
+
+use load::{Modules, Rules, Store};
+use slag_base::{Code, Diag, Diags, List, Names, Severity, Sources, Stop, Text, text};
+use slag_expand::{Entry, Expansion, Program};
+use slag_ir::{Major, Module, Mono, Stage};
+use slag_lower::Bodies;
+use slag_sema::{EntryPoint, ModuleId, World};
+
+pub use slag_base as base;
+pub use slag_interp as interp;
+pub use slag_ir as ir;
+
+/// The language of a source, when it is not the one of its file extension.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Language {
+    Slang,
+    Hlsl,
+    Glsl,
+}
+
+impl Language {
+    fn of_extension(ext: &str) -> Language {
+        match ext {
+            "hlsl" | "fx" => Language::Hlsl,
+            "glsl" | "vert" | "frag" | "geom" | "tesc" | "tese" | "comp" | "mesh" | "task"
+            | "rgen" | "rint" | "rahit" | "rchit" | "rmiss" | "rcall" => Language::Glsl,
+            _ => Language::Slang,
+        }
+    }
+    /// The macros that differ from those of a Slang source.
+    fn defines(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Language::Slang => &[],
+            Language::Hlsl => &[("__HLSL__", "1"), ("__SLANG__", "0")],
+            Language::Glsl => &[("__HLSL__", "0"), ("__SLANG__", "0")],
+        }
+    }
+}
+
+/// What a missing source is needed for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Need {
+    /// The request names it.
+    Main,
+    Include,
+    Import,
+    /// `__include`, a further file of the same module.
+    Part,
+}
+
+/// A source that the host has to look for.
+///
+/// It is the first of the candidates that exists. The host gives that one, and says of those before it that they do not exist.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Missing {
+    /// The name as the source has it.
+    pub written: Text,
+    /// The file that asks for it. Empty for the request.
+    pub from: Text,
+    pub need: Need,
+    pub candidates: List<Text>,
+}
+
+/// One translation unit of a request.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct ModuleRequest {
+    /// Empty to use the name in the source, or that of the first file.
+    pub name: Text,
+    pub files: List<Text>,
+    pub language: Option<Language>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct EntryRequest {
+    /// The number of the module in the request.
+    pub module: u32,
+    /// The name of a function, with its generic arguments if it has any.
+    pub name: Text,
+    /// Not needed when the function has a `[shader]` attribute.
+    pub stage: Option<Stage>,
+}
+
+/// What to make of the program.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Target {
+    /// Nothing. The program is only checked.
+    None,
+    /// The form that the interpreter runs.
+    Interpreter,
+}
+
+/// One program and what the host wants to have of it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Request {
+    pub modules: List<ModuleRequest>,
+    /// Without any, all functions with a `[shader]` attribute are entry points.
+    pub entries: List<EntryRequest>,
+    pub targets: List<Target>,
+    /// Folders in which to look for files after the one of the file that asks.
+    pub search: List<Text>,
+    pub defines: List<(Text, Text)>,
+    /// The language version for sources that do not name one.
+    pub version: u32,
+    /// The order in memory of matrices for which the source gives none.
+    pub major: Major,
+    /// The host has given everything that there is, so nothing is missing: it does not exist.
+    pub complete: bool,
+    pub warnings: WarningRules,
+    pub limits: Limits,
+}
+
+/// What becomes of warnings, after the source has said what it wants.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct WarningRules {
+    pub all_are_errors: bool,
+    /// The numbers of warnings that count as errors.
+    pub errors: List<u32>,
+    /// The numbers of warnings that are left out.
+    pub hidden: List<u32>,
+}
+
+impl WarningRules {
+    fn apply(&self, all: Diags) -> Diags {
+        if *self == WarningRules::default() {
+            return all;
+        }
+        let listed = |l: &List<u32>, d: &Diag| l.iter().any(|&n| Code::upstream(n) == d.code);
+        let mut out = Diags::new();
+        for d in all.iter() {
+            let mut d = d.clone();
+            if d.severity == Severity::Warning {
+                if listed(&self.hidden, &d) {
+                    continue;
+                }
+                if self.all_are_errors || listed(&self.errors, &d) {
+                    d.severity = Severity::Error;
+                }
+            }
+            out.push(d);
+        }
+        out
+    }
+}
+
+impl Default for Request {
+    fn default() -> Self {
+        Request {
+            modules: List::new(),
+            entries: List::new(),
+            targets: List::new(),
+            search: List::new(),
+            defines: List::new(),
+            version: 2018,
+            major: Major::Row,
+            complete: false,
+            warnings: WarningRules::default(),
+            limits: Limits::default(),
+        }
+    }
+}
+
+/// How much a request may take. Work is counted and not timed, so the same request always stops at the same place.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Limits {
+    /// After this much work a call returns at the next place where it can go on later.
+    pub work_per_call: Option<u64>,
+    pub work_per_request: Option<u64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Status {
+    Ok,
+    /// The program has mistakes, which the messages describe.
+    Failed,
+    /// The host has to give sources and call again.
+    NeedSource,
+    /// The work allowed for one call is done. The same request goes on from there.
+    Paused,
+    /// The work allowed for the request is done.
+    Limit,
+}
+
+/// A program that the interpreter can run.
+#[derive(Clone)]
+pub struct Runnable {
+    pub module: Module<Mono>,
+    pub names: Names,
+    sources: Sources,
+}
+
+impl Runnable {
+    /// What a run that ended early has to say, with the lines of the source.
+    pub fn explain(&self, fault: &interp::Fault) -> List<Message> {
+        let mut diags = Diags::new();
+        match fault {
+            interp::Fault::Diag(found) => found.iter().for_each(|d| diags.push(d.clone())),
+            interp::Fault::Stop(_) => {}
+        }
+        messages(&diags, &self.sources)
+    }
+}
+
+/// What came out for one target.
+#[derive(Clone)]
+pub struct Output {
+    pub status: Status,
+    pub program: Option<Runnable>,
+}
+
+/// One message about the sources.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Message {
+    pub severity: Severity,
+    /// The number, such as `E30019`.
+    pub code: Text,
+    pub text: Text,
+    /// For people: the lines of the source with marks.
+    pub page: Text,
+    /// For programs: a line for each place, with fields that tabs separate.
+    pub rows: Text,
+}
+
+/// The answer to a request. It does not refer to the session.
+#[derive(Clone)]
+pub struct Answer {
+    pub status: Status,
+    pub missing: List<Missing>,
+    /// The paths of all files that were read, first those of the request, each followed by what it includes and imports.
+    pub files: List<Text>,
+    pub messages: List<Message>,
+    /// In the order of the request.
+    pub outputs: List<Output>,
+}
+
+/// Everything that depends on sources, and not on entry points and targets.
+struct Front {
+    rules: Rules,
+    modules: List<ModuleRequest>,
+    world: World,
+    loaded: Modules,
+    main: List<ModuleId>,
+    bodies: Bodies,
+    /// How many of the loaded modules have been checked.
+    checked: usize,
+    messages: Diags,
+}
+
+/// A request on its way. What it has reached is kept when a call ends early.
+struct Job {
+    request: Request,
+    entries: Option<List<EntryPoint>>,
+    /// The results so far, in the order of the targets.
+    outputs: List<Output>,
+    /// The program for the target after those.
+    open: Option<Expansion>,
+    /// What is wrong with the entry points and the targets. Mistakes in modules stay with the modules, for the next request.
+    messages: Diags,
+}
+
+/// Sources, and what was found out about them.
+///
+/// A session belongs to one thread at a time. It can go on after every answer, whatever its status is.
+pub struct Session {
+    store: Store,
+    /// The core library, from which every program starts.
+    library: World,
+    front: Option<Front>,
+    /// The last request, as long as it is unfinished.
+    job: Option<Job>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Session::new()
+    }
+}
+
+impl Session {
+    pub fn new() -> Session {
+        let mut library = World::new();
+        load::library(&mut library);
+        Session {
+            store: Store::default(),
+            library,
+            front: None,
+            job: None,
+        }
+    }
+    /// Messages about the core library itself, which has none unless it is broken.
+    pub fn library_messages(&self) -> List<Message> {
+        messages(&self.library.diags, &self.library.sources)
+    }
+    /// Gives a source, or replaces the one with the same path.
+    ///
+    /// Two paths with the same identity are the same file. Without an identity the path is taken for it.
+    pub fn provide(&mut self, path: &str, identity: &str, content: &str) {
+        self.store.provide(path, identity, content);
+    }
+    /// Says that a file does not exist.
+    pub fn provide_absent(&mut self, path: &str) {
+        self.store.provide_absent(path);
+    }
+
+    pub fn compile(&mut self, request: &Request) -> Answer {
+        let rules = Rules {
+            search: request.search.clone(),
+            defines: request.defines.clone(),
+            version: request.version,
+            complete: request.complete,
+        };
+        let usable = self.front.as_ref().is_some_and(|f| {
+            f.rules == rules && f.modules == request.modules && !f.loaded.is_outdated(&self.store)
+        });
+        if !usable {
+            // It is about sources that have changed.
+            self.job = None;
+            self.front = Some(Front {
+                rules,
+                modules: request.modules.clone(),
+                world: self.library.clone(),
+                loaded: Modules::default(),
+                main: List::new(),
+                bodies: Bodies::default(),
+                checked: 0,
+                messages: Diags::new(),
+            });
+        }
+        let Some(front) = &mut self.front else {
+            unreachable!("it has just been made");
+        };
+        let mut job = match self.job.take() {
+            Some(j) if j.request == *request => j,
+            old => {
+                if let Some(x) = old.and_then(|j| j.open) {
+                    front.bodies = x.finish().1;
+                }
+                let meter = &mut front.world.meter;
+                meter.begin_request(request.limits.work_per_request);
+                Job {
+                    request: request.clone(),
+                    entries: None,
+                    outputs: List::new(),
+                    open: None,
+                    messages: Diags::new(),
+                }
+            }
+        };
+        front.world.meter.begin_call(request.limits.work_per_call);
+        let r = front.answer(&self.store, &mut job);
+        let shown = front.shown(&job);
+        let status = match &r {
+            Ok(()) if job.outputs.iter().any(|o| o.status != Status::Ok) || shown.has_errors() => {
+                Status::Failed
+            }
+            Ok(()) => Status::Ok,
+            Err(Stop::NeedSource) => Status::NeedSource,
+            Err(Stop::Paused) => Status::Paused,
+            Err(Stop::Limit | Stop::Deep) => Status::Limit,
+        };
+        let is_unfinished = matches!(status, Status::NeedSource | Status::Paused);
+        let mut outputs = List::new();
+        if is_unfinished {
+            self.job = Some(job);
+        } else {
+            if let Some(x) = job.open {
+                front.bodies = x.finish().1;
+            }
+            outputs = job.outputs;
+            let none = Output {
+                status,
+                program: None,
+            };
+            outputs.resize(request.targets.len(), none);
+        }
+        Answer {
+            status,
+            missing: front.loaded.take_missing(),
+            files: front.loaded.files(&front.world.sources),
+            messages: match is_unfinished {
+                true => List::new(),
+                false => messages(&shown, &front.world.sources),
+            },
+            outputs,
+        }
+    }
+}
+
+impl Front {
+    /// The messages that have come up since the last time.
+    fn new_messages(&mut self) -> Diags {
+        let mut found = self.world.take_settled();
+        found.append(&mut core::mem::take(&mut self.world.diags));
+        found
+    }
+    fn answer(&mut self, store: &Store, job: &mut Job) -> Result<(), Stop> {
+        let r = self.check(store, job);
+        let mut found = self.new_messages();
+        self.messages.append(&mut found);
+        r?;
+        if self.shown(job).has_errors() {
+            return Ok(());
+        }
+        if job.entries.is_none() {
+            let entries = self.entries(&job.request);
+            job.messages.append(&mut self.new_messages());
+            job.entries = Some(entries?);
+        }
+        if self.shown(job).has_errors() {
+            return Ok(());
+        }
+        while let Some(&t) = job.request.targets.get(job.outputs.len()) {
+            let output = self.output(job, t)?;
+            job.outputs.push(output);
+        }
+        Ok(())
+    }
+    /// The messages as the host gets them.
+    fn shown(&self, job: &Job) -> Diags {
+        let mut all = self.messages.clone();
+        all.append(&mut job.messages.clone());
+        let all = self.loaded.shown(all, &self.world.sources);
+        job.request.warnings.apply(all)
+    }
+    /// Loads and checks all modules.
+    fn check(&mut self, store: &Store, job: &Job) -> Result<(), Stop> {
+        let mut stop = None;
+        for (i, m) in self.modules.clone().iter().enumerate() {
+            if self.main.len() > i {
+                continue;
+            }
+            match self.loaded.main(
+                &mut self.world,
+                store,
+                &self.rules,
+                &m.name,
+                &m.files,
+                m.language,
+            ) {
+                Ok(Some(id)) if stop.is_none() => self.main.push(id),
+                Ok(_) => {}
+                Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
+                Err(s) => return Err(s),
+            }
+        }
+        if let Some(s) = stop {
+            return Err(s);
+        }
+        while !self.loaded.failed
+            && let Some(&m) = self.loaded.order.get(self.checked)
+        {
+            let w = &mut self.world;
+            w.run(|w| w.check_declarations(m))?;
+            for s in w.run(|w| load::functions(w, m))? {
+                w.run(|w| self.bodies.get(w, s).map(|_| ()))?;
+            }
+            let mut found = self.new_messages();
+            self.messages.append(&mut found);
+            if self.shown(job).has_errors() {
+                self.report_importers(m);
+                break;
+            }
+            self.checked += 1;
+        }
+        Ok(())
+    }
+    /// Says at each import that leads to a broken module why the file with the import has not been checked.
+    fn report_importers(&mut self, broken: ModuleId) {
+        let mut open = List::from([broken]);
+        let mut seen = List::from([broken]);
+        while let Some(m) = open.pop() {
+            for (&(from, to), &span) in self.loaded.import_spans.iter() {
+                if to != m || seen.contains(&from) {
+                    continue;
+                }
+                let name = self.world.modules[m].name;
+                let name = text!(
+                    "this file was not checked, because the module '{}' has mistakes",
+                    self.world.names.get(name)
+                );
+                self.messages.push(Diag::error(39999, span, name));
+                seen.push(from);
+                open.push(from);
+            }
+        }
+    }
+    fn entries(&mut self, request: &Request) -> Result<List<EntryPoint>, Stop> {
+        let mut out = List::new();
+        let main = self.main.clone();
+        if request.entries.is_empty() {
+            for &m in main.iter() {
+                out.extend(self.world.run(|w| w.marked_entries(m))?);
+            }
+        }
+        for e in request.entries.iter() {
+            if let Some(&m) = main.get(e.module as usize) {
+                out.extend(self.world.run(|w| w.find_entry(m, &e.name, e.stage))?);
+            }
+        }
+        Ok(out)
+    }
+    fn output(&mut self, job: &mut Job, target: Target) -> Result<Output, Stop> {
+        if target == Target::None {
+            return Ok(Output {
+                status: Status::Ok,
+                program: None,
+            });
+        }
+        let bodies = &mut self.bodies;
+        let program = Program {
+            modules: self.main.clone(),
+            entries: job
+                .entries
+                .iter()
+                .flat_map(|l| l.iter())
+                .map(|e| Entry {
+                    func: e.func,
+                    stage: e.stage,
+                    name: match self.world.terms.get(e.func) {
+                        slag_ir::Term::Ref { sym, .. } => self.world.syms[sym].name,
+                        _ => slag_base::Name::NONE,
+                    },
+                })
+                .collect(),
+            major: job.request.major,
+        };
+        let x = job
+            .open
+            .get_or_insert_with(|| Expansion::new(program, core::mem::take(bodies)));
+        self.world.run(|w| x.run(w))?;
+        let Some(x) = job.open.take() else {
+            unreachable!("it has just been finished");
+        };
+        let (module, bodies) = x.finish();
+        self.bodies = bodies;
+        let mut found = self.new_messages();
+        let failed = found.has_errors();
+        job.messages.append(&mut found);
+        if failed {
+            return Ok(Output {
+                status: Status::Failed,
+                program: None,
+            });
+        }
+        Ok(Output {
+            status: Status::Ok,
+            program: Some(Runnable {
+                module,
+                names: self.world.names.clone(),
+                sources: self.world.sources.clone(),
+            }),
+        })
+    }
+}
+
+fn messages(diags: &Diags, sources: &Sources) -> List<Message> {
+    let mut out = List::new();
+    for d in diags.iter() {
+        let (mut rows, mut page) = (Text::new(), Text::new());
+        slag_base::diag::render_rows(d, sources, &mut rows);
+        slag_base::diag::render_page(d, sources, &mut page);
+        out.push(Message {
+            severity: d.severity,
+            code: text!("{}", d.code),
+            text: d.message.clone(),
+            page,
+            rows,
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::println;
+
+    /// Checks everything in the core library, also what no test uses.
+    #[test]
+    fn the_core_library_has_no_mistakes() {
+        let mut w = World::new();
+        load::library(&mut w);
+        let mut bodies = Bodies::default();
+        let mut stops = 0;
+        for m in w.modules.ids().collect::<List<_>>() {
+            if w.run(|w| w.check_declarations(m)).is_err() {
+                stops += 1;
+            }
+            for s in w.run(|w| load::functions(w, m)).unwrap() {
+                let r = w.run(|w| bodies.get(w, s).map(|_| ()));
+                stops += r.is_err() as usize;
+            }
+        }
+        let mut all = w.take_settled();
+        all.append(&mut w.diags);
+        let found = messages(&all, &w.sources);
+        for m in found.iter() {
+            println!("{}", m.page);
+        }
+        assert_eq!((found.len(), stops), (0, 0));
+    }
+}

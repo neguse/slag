@@ -1,0 +1,50 @@
+// Loops, switches, labels and deferred statements.
+int count(int n)
+{
+    defer printf("leave %d\n", n);
+    if (n > 2)
+        return n * 10;
+    defer { printf("small %d\n", n); }
+    return n;
+}
+bool noisy(bool b) { printf("asked "); return b; }
+void main()
+{
+    int sum = 0;
+    for (int i = 0; i < 10; i++)
+    {
+        if (i == 3) continue;
+        if (i == 7) break;
+        sum += i;
+    }
+    printf("%d\n", sum);
+    int n = 0;
+    do { n++; } while (n < 5);
+    while (true) { if (--n == 1) break; }
+    printf("%d\n", n);
+    for (int k = 0; k < 4; k++)
+    {
+        switch (k)
+        {
+        case 0:
+        case 1: printf("low "); break;
+        case 2: printf("two "); // falls through
+        default: printf("rest "); break;
+        }
+    }
+    printf("\n");
+outer:
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+        {
+            if (j == 2) continue;
+            if (i == 1) break outer;
+            printf("(%d %d)", i, j);
+        }
+    printf("\n");
+    printf("%d %d\n", count(1), count(3));
+    printf("%d\n", int(noisy(false) && noisy(true)));
+    printf("%d\n", int(noisy(true) || noisy(true)));
+    int picked = n > 0 ? 1 : 2;
+    printf("%d\n", picked);
+}

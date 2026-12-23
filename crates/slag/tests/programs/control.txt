@@ -1,0 +1,11 @@
+18
+1
+low low two rest rest 
+(0 0)(0 1)
+small 1
+leave 1
+leave 3
+1 30
+asked 0
+asked 1
+1

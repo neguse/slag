@@ -1,0 +1,97 @@
+warning[E41010]: 'late' can end without returning a value
+ --> statements.slang:1:5
+  |
+1 | int late(bool b)
+  |     ^^^^
+  |
+help: add a 'return' at the end
+
+error[E30019]: a value of type 'void' is needed here, but this is 'int'
+ --> statements.slang:5:23
+  |
+5 | void value() { return 1; }
+  |                       ^
+  |
+
+error[E30006]: this 'return' needs a value of type 'int'
+ --> statements.slang:6:14
+  |
+6 | int none() { return; }
+  |              ^^^^^^^
+  |
+
+warning[E30058]: the result of '==' is not used
+  --> statements.slang:10:5
+   |
+10 |     x == 2;
+   |     ^^^^^^
+   |
+help: '=' changes the value of a variable
+
+error[E30057]: this condition changes a variable
+  --> statements.slang:11:9
+   |
+11 |     if (x = 2) { }
+   |         ^^^^^
+   |
+help: write '==' to compare, or put the assignment into parentheses
+
+error[E30605]: this 'case' has a value that another one has
+  --> statements.slang:12:33
+   |
+12 |     switch (x) { case 1: break; case 1: break; default: break; default: break; }
+   |                                 ^^^^^^^
+   |                       - the first 'case' with this value
+   |
+
+error[E30602]: a 'switch' has at most one 'default'
+  --> statements.slang:12:64
+   |
+12 |     switch (x) { case 1: break; case 1: break; default: break; default: break; }
+   |                                                                ^^^^^^^^
+   |                                                -------- the first 'default'
+   |
+
+error[E30607]: 'switch' needs an integer or an enum, but this is 'float'
+  --> statements.slang:13:13
+   |
+13 |     switch (1.5) { default: break; }
+   |             ^^^
+   |
+
+error[E30004]: 'continue' is only allowed inside a loop
+  --> statements.slang:14:5
+   |
+14 |     continue;
+   |     ^^^^^^^^^
+   |
+
+error[E30053]: no statement around this 'break' has the label 'outer'
+  --> statements.slang:15:20
+   |
+15 |     while (true) { break outer; }
+   |                    ^^^^^^^^^^^^
+   |
+
+error[E30110]: 'return' cannot leave a 'defer'
+  --> statements.slang:16:15
+   |
+16 |     { defer { return; } }
+   |               ^^^^^^^
+   |
+
+error[E20001]: missing `;`
+  --> statements.slang:17:14
+   |
+17 |     int y = x
+   |              ^ add `;` here
+   |
+
+error[E20001]: missing `)`
+  --> statements.slang:19:31
+   |
+19 |     for (int i = 0; i < 3; i++ { }
+   |                               ^ add `)` here
+   |         - this `(` is still open
+   |
+

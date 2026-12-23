@@ -1,0 +1,21 @@
+[package]
+name = "slag"
+description = "Compiles Slang: sessions and requests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+slag-base = { path = "../slag-base" }
+slag-syntax = { path = "../slag-syntax" }
+slag-ir = { path = "../slag-ir" }
+slag-sema = { path = "../slag-sema" }
+slag-lower = { path = "../slag-lower" }
+slag-library = { path = "../slag-library" }
+slag-expand = { path = "../slag-expand" }
+slag-interp = { path = "../slag-interp" }
+
+[lints]
+workspace = true

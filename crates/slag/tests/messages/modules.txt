@@ -1,0 +1,60 @@
+error[E15300]: cannot find the file `none.h`
+ --> modules.slang:1:10
+  |
+1 | #include "none.h"
+  |          ^^^^^^^^
+  |
+help: check the path, and that its folder is one of those that are searched
+
+warning[E15205]: `UNKNOWN` is not a macro, so it counts as 0 here
+ --> modules.slang:2:5
+  |
+2 | #if UNKNOWN > 1
+  |     ^^^^^^^
+  |
+help: write `defined(UNKNOWN)` to ask whether it is defined
+
+warning[E15401]: the macro `NEVER` is not defined, so there is nothing to undo
+ --> modules.slang:5:8
+  |
+5 | #undef NEVER
+  |        ^^^^^
+  |
+
+error[E15900]: #error: this is wrong
+ --> modules.slang:6:2
+  |
+6 | #error this is wrong
+  |  ^^^^^
+  |
+
+error[E30015]: the name 'y' is not declared
+ --> modules.slang:7:29
+  |
+7 | void main() { int x = TWICE(y); int z = TWICE(1, 2); }
+  |                             ^
+  |
+
+error[E15501]: the macro `TWICE` takes 1 argument, but this call has 2
+ --> modules.slang:7:46
+  |
+7 | void main() { int x = TWICE(y); int z = TWICE(1, 2); }
+  |                                              ^^^^^^
+  |
+note: the macro is defined here
+ --> modules.slang:4:9
+  |
+4 | #define TWICE(x) ((x) * 2)
+  |         -----
+  |
+
+error[E15000]: this `#if` has no `#endif`
+ --> modules.slang:8:2
+  |
+8 | #if 1
+  |  ^^
+9 | 
+  | - the file ends here
+  |
+help: add `#endif` where the condition should end
+

@@ -1,0 +1,93 @@
+warning[E40016]: 300 does not fit into 'uint8_t', which makes it 44
+ --> numbers.slang:1:40
+  |
+1 | enum Level : uint8_t { Low = 1, High = 300 }
+  |                                        ^^^
+  |
+help: choose a larger type, or write the number that is meant
+
+warning[E40016]: 256 does not fit into 'uint8_t', which makes it 0
+ --> numbers.slang:3:30
+  |
+3 | static const uint8_t limit = 256;
+  |                              ^^^
+  |
+help: choose a larger type, or write the number that is meant
+
+warning[E40016]: 5000000000 does not fit into 'int', which makes it 705032704
+ --> numbers.slang:7:13
+  |
+7 |     int i = 5000000000;
+  |             ^^^^^^^^^^
+  |
+help: choose a larger type, or write the number that is meant
+
+warning[E40016]: -200 does not fit into 'int8_t', which makes it 56
+ --> numbers.slang:8:20
+  |
+8 |     int8_t small = -200;
+  |                    ^^^^
+  |
+help: choose a larger type, or write the number that is meant
+
+warning[E30082]: this 'float' becomes a 'double', which can be slow
+ --> numbers.slang:9:10
+  |
+9 |     slow(f);
+  |          ^
+  |
+help: write 'double(...)' if that is what you want
+
+warning[E30081]: this conversion from 'float' to 'half' may lose something
+  --> numbers.slang:10:14
+   |
+10 |     half h = f;
+   |              ^
+   |
+help: write 'half(...)' if that is what you want
+
+error[E10012]: this number needs more than 64 bits
+  --> numbers.slang:11:13
+   |
+11 |     int j = 99999999999999999999;
+   |             ^^^^^^^^^^^^^^^^^^^^
+   |
+help: the largest number is 18446744073709551615
+
+error[E10003]: `8` is not a digit in base 8
+  --> numbers.slang:12:14
+   |
+12 |     int k = 089;
+   |              ^
+   |
+help: remove the leading `0` to write a decimal number
+
+warning[E31200]: this constructor is deprecated: a component is missing
+  --> numbers.slang:13:16
+   |
+13 |     float4 v = float4(float2(1, 2), 3);
+   |                ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E30019]: a value of type 'bool3' is needed here, but this is 'float4'
+  --> numbers.slang:14:15
+   |
+14 |     bool3 b = v;
+   |               ^
+   |
+
+warning[E30081]: this conversion from 'float' to 'int' may lose something
+  --> numbers.slang:15:13
+   |
+15 |     int m = f % 2;
+   |             ^^^^^
+   |
+help: write 'int(...)' if that is what you want
+
+error[E39999]: '<<' works on integers, but this is 'float'
+  --> numbers.slang:16:13
+   |
+16 |     int s = f << 1;
+   |             ^
+   |
+

@@ -1,0 +1,155 @@
+error[E39999]: too few arguments: 1 is given, and 2 are needed
+  --> calls.slang:10:5
+   |
+10 |     area(1);
+   |     ^^^^
+   |
+note: candidate: func area(float, float) -> float
+ --> calls.slang:1:7
+  |
+1 | float area(float width, float height) { return width * height; }
+  |       ----
+  |
+
+error[E39999]: too many arguments: 3 are given, and 2 are needed
+  --> calls.slang:11:5
+   |
+11 |     area(1, 2, 3);
+   |     ^^^^
+   |
+note: candidate: func area(float, float) -> float
+ --> calls.slang:1:7
+  |
+1 | float area(float width, float height) { return width * height; }
+  |       ----
+  |
+
+error[E30019]: a value of type 'float' is needed here, but this is 'String'
+  --> calls.slang:12:10
+   |
+12 |     area("wide", 2);
+   |          ^^^^^^
+   |
+
+error[E39999]: more than one function fits arguments of type (int, int) equally well
+  --> calls.slang:13:5
+   |
+13 |     pick(1, 1);
+   |     ^^^^
+   |
+note: candidate: func pick(int, float) -> int
+ --> calls.slang:2:5
+  |
+2 | int pick(int a, float b) { return 1; }
+  |     ----
+  |
+note: candidate: func pick(float, int) -> int
+ --> calls.slang:3:5
+  |
+3 | int pick(float a, int b) { return 2; }
+  |     ----
+  |
+help: convert the arguments to the types of the function that is meant
+
+error[E30047]: 'change' writes to this argument, so it has to be a variable
+  --> calls.slang:14:12
+   |
+14 |     change(3);
+   |            ^
+   |
+note: candidate: func change(inout int) -> void
+ --> calls.slang:4:6
+  |
+4 | void change(inout int x) { x += 1; }
+  |      ------
+  |
+
+error[E30047]: 'change' writes a value of type 'int', but this variable has the type 'float'
+  --> calls.slang:15:25
+   |
+15 |     float f = 1; change(f);
+   |                         ^
+   |
+note: candidate: func change(inout int) -> void
+ --> calls.slang:4:6
+  |
+4 | void change(inout int x) { x += 1; }
+  |      ------
+  |
+
+error[E30050]: 'add' changes the value it is called on, but this value cannot be changed
+  --> calls.slang:17:5
+   |
+17 |     c.add();
+   |     ^
+   |
+note: candidate: func add() -> void
+ --> calls.slang:5:41
+  |
+5 | struct Counter { int n; [mutating] void add() { n++; } int get() { return n; } }
+  |                                         ---
+  |
+
+error[E30100]: 'get' belongs to a value, but there is no value here
+  --> calls.slang:18:5
+   |
+18 |     Counter.get();
+   |     ^^^^^^^^^^^
+   |
+note: candidate: func get() -> int
+ --> calls.slang:5:60
+  |
+5 | struct Counter { int n; [mutating] void add() { n++; } int get() { return n; } }
+  |                                                            ---
+  |
+
+error[E39999]: 'larger' cannot be called with (Plain, Plain)
+  --> calls.slang:20:5
+   |
+20 |     larger(a, b);
+   |     ^^^^^^ 'Plain' does not conform to 'IComparable'
+   |
+note: candidate: func larger<T>(T, T) -> T
+ --> calls.slang:6:3
+  |
+6 | T larger<T : IComparable>(T a, T b) { return a.lessThan(b) ? b : a; }
+  |   ------
+  |
+
+error[E39999]: 'larger' cannot be called with (int, Plain)
+  --> calls.slang:21:5
+   |
+21 |     larger(1, a);
+   |     ^^^^^^ 'T' would have to be both 'int' and 'Plain'
+   |
+note: candidate: func larger<T>(T, T) -> T
+ --> calls.slang:6:3
+  |
+6 | T larger<T : IComparable>(T a, T b) { return a.lessThan(b) ? b : a; }
+  |   ------
+  |
+
+error[E30016]: a value of type 'int' cannot be called
+  --> calls.slang:22:16
+   |
+22 |     int n = 1; n(2);
+   |                ^
+   |
+
+error[E39999]: more than one function fits arguments of type (int, int) equally well
+  --> calls.slang:23:16
+   |
+23 |     float3 v = float3(1, 2);
+   |                ^^^^^^^^^^^^
+   |
+note: candidate: float3(float2, float)
+note: candidate: float3(float, float2)
+help: convert the arguments to the types of the function that is meant
+
+error[E30060]: a type is needed here, but this is the function 'main'
+  --> calls.slang:24:5
+   |
+24 |     main.x;
+   |     ^^^^
+   |
+

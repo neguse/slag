@@ -1,0 +1,257 @@
+//! What a host sees of a session: which sources it asks for, when it stops, and what it says about several files.
+
+mod common;
+
+use common::*;
+use slag::base::List;
+use slag::{Limits, Need, Status, WarningRules};
+
+const MAIN: &str = r#"
+import shapes.round;
+import my_colors;
+void main() { printf("%d %d\n", area(2), red()); }
+"#;
+const ROUND: &str = "public int area(int r) { return 3 * r * r; }";
+const COLORS: &str = "public int red() { return 255; }";
+
+#[test]
+fn missing_sources_are_asked_for_together() {
+    let mut s = session(&[]);
+    let request = request_to_run("src/main.slang");
+    let a = s.compile(&request);
+    assert_eq!(a.status, Status::NeedSource);
+    assert_eq!(a.missing.len(), 1);
+    assert_eq!(a.missing[0].need, Need::Main);
+
+    s.provide("src/main.slang", "", MAIN);
+    let a = s.compile(&request);
+    assert_eq!(a.status, Status::NeedSource);
+    let asked: Vec<(&str, &str, Vec<&str>)> = a
+        .missing
+        .iter()
+        .map(|m| {
+            let names = m.candidates.iter().map(|c| c.as_str()).collect();
+            (m.written.as_str(), m.from.as_str(), names)
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            (
+                "shapes/round",
+                "src/main.slang",
+                vec!["src/shapes/round.slang", "src/shapes/round.slang.md"]
+            ),
+            (
+                "my_colors",
+                "src/main.slang",
+                vec![
+                    "src/my_colors.slang",
+                    "src/my-colors.slang",
+                    "src/my_colors.slang.md",
+                    "src/my-colors.slang.md"
+                ]
+            ),
+        ]
+    );
+    assert!(a.messages.is_empty());
+
+    s.provide("src/shapes/round.slang", "", ROUND);
+    s.provide_absent("src/my_colors.slang");
+    s.provide("src/my-colors.slang", "", COLORS);
+    let a = s.compile(&request);
+    assert_eq!(run(&a), "12 255\n");
+    let files: Vec<&str> = a.files.iter().map(|f| f.as_str()).collect();
+    assert_eq!(
+        files,
+        [
+            "src/main.slang",
+            "src/shapes/round.slang",
+            "src/my-colors.slang"
+        ]
+    );
+}
+
+#[test]
+fn folders_are_searched_in_their_order() {
+    let mut s = session(&[("a/main.slang", "#include \"x.h\"\nint f() { return X; }")]);
+    let mut request = request("a/main.slang");
+    request.search = List::from([text("lib"), text("/sys")]);
+    let a = s.compile(&request);
+    let candidates: Vec<&str> = a.missing[0].candidates.iter().map(|c| c.as_str()).collect();
+    assert_eq!(candidates, ["a/x.h", "lib/x.h", "/sys/x.h"]);
+    assert_eq!(a.missing[0].need, Need::Include);
+    s.provide_absent("a/x.h");
+    s.provide("lib/x.h", "", "#define X 1\n");
+    assert_eq!(s.compile(&request).status, Status::Ok);
+}
+
+#[test]
+fn a_file_that_does_not_exist_is_a_mistake() {
+    let mut s = session(&[("m.slang", "import nothing;\nvoid main() {}")]);
+    let mut request = request_to_run("m.slang");
+    request.complete = true;
+    let a = s.compile(&request);
+    assert_eq!((a.status, codes(&a)), (Status::Failed, vec!["E00001"]));
+    // The same session can do what is asked next.
+    s.provide("nothing.slang", "", "");
+    assert_eq!(s.compile(&request).status, Status::Ok);
+}
+
+#[test]
+fn a_new_version_of_a_source_replaces_the_old_one() {
+    let mut s = session(&[
+        ("src/main.slang", MAIN),
+        ("src/shapes/round.slang", ROUND),
+        ("src/my_colors.slang", COLORS),
+    ]);
+    let request = request_to_run("src/main.slang");
+    assert_eq!(run(&s.compile(&request)), "12 255\n");
+    s.provide("src/my_colors.slang", "", "public int red() { return 1; }");
+    assert_eq!(run(&s.compile(&request)), "12 1\n");
+    s.provide("src/my_colors.slang", "", "public int blue() { return 1; }");
+    let a = s.compile(&request);
+    assert_eq!((a.status, codes(&a)), (Status::Failed, vec!["E30015"]));
+}
+
+#[test]
+fn a_mistake_in_a_request_does_not_stay() {
+    let mut s = session(&[("m.slang", "void main() { printf(\"yes\\n\"); }")]);
+    let mut wrong = request_to_run("m.slang");
+    wrong.entries[0].name = text("other");
+    let a = s.compile(&wrong);
+    assert_eq!((a.status, codes(&a)), (Status::Failed, vec!["E38000"]));
+    assert_eq!(run(&s.compile(&request_to_run("m.slang"))), "yes\n");
+    assert_eq!(codes(&s.compile(&wrong)), ["E38000"]);
+}
+
+#[test]
+fn work_in_small_pieces_gives_the_same_result() {
+    let source = include_str!("programs/generics.slang");
+    let request = request_to_run("m.slang");
+    let whole = run(&session(&[("m.slang", source)]).compile(&request));
+    let mut s = session(&[("m.slang", source)]);
+    let mut pieces = request.clone();
+    pieces.limits = Limits {
+        work_per_call: Some(300),
+        ..Limits::default()
+    };
+    let mut calls = 1;
+    let last = loop {
+        let a = s.compile(&pieces);
+        if a.status != Status::Paused {
+            break a;
+        }
+        calls += 1;
+        assert!(calls < 10_000, "the request does not come to an end");
+    };
+    assert!(calls > 1);
+    assert_eq!(run(&last), whole);
+}
+
+#[test]
+fn a_request_can_be_limited() {
+    let mut s = session(&[("m.slang", include_str!("programs/generics.slang"))]);
+    let mut request = request_to_run("m.slang");
+    request.limits.work_per_request = Some(1000);
+    assert_eq!(s.compile(&request).status, Status::Limit);
+    request.limits.work_per_request = None;
+    assert_eq!(s.compile(&request).status, Status::Ok);
+}
+
+#[test]
+fn messages_come_in_the_order_of_inclusion() {
+    let files = [
+        (
+            "m.slang",
+            "import second;\n#include \"first.h\"\nvoid f() { a; }",
+        ),
+        ("first.h", "void g() { b; }\n"),
+        (
+            "second.slang",
+            "public void h() { int unused = 1; if (unused == 2) unused == 3; }",
+        ),
+    ];
+    let one = session(&files).compile(&request("m.slang"));
+    let mut turned = files;
+    turned.reverse();
+    let two = session(&turned).compile(&request("m.slang"));
+    assert_eq!(codes(&one), ["E30015", "E30015", "E30058"]);
+    let of = |i: usize| one.messages[i].rows.as_str().split('\t').nth(2).unwrap();
+    assert_eq!(
+        [of(0), of(1), of(2)],
+        ["m.slang", "first.h", "second.slang"]
+    );
+    assert_eq!(pages(&one), pages(&two));
+}
+
+#[test]
+fn a_broken_import_is_reported_at_the_import() {
+    let a = session(&[
+        ("m.slang", "import part;\nvoid f() { unknown; }"),
+        ("part.slang", "int g() { return x; }"),
+    ])
+    .compile(&request("m.slang"));
+    // What follows from the broken module is not worth a message.
+    assert_eq!(codes(&a), ["E39999", "E30015"]);
+    assert!(a.messages[0].text.contains("'part'"));
+}
+
+#[test]
+fn warnings_can_be_turned_off_and_raised() {
+    let source = "void f(float x)\n{\n    int a = x;\n#pragma warning(disable : 30081)\n    int b = x;\n#pragma warning(default : 30081)\n    int c = x;\n}";
+    let mut s = session(&[("m.slang", source)]);
+    let mut r = request("m.slang");
+    let a = s.compile(&r);
+    assert_eq!(
+        (a.status, codes(&a)),
+        (Status::Ok, vec!["E30081", "E30081"])
+    );
+    r.warnings = WarningRules {
+        errors: List::from([30081]),
+        ..WarningRules::default()
+    };
+    assert_eq!(s.compile(&r).status, Status::Failed);
+    r.warnings = WarningRules {
+        hidden: List::from([30081]),
+        ..WarningRules::default()
+    };
+    let a = s.compile(&r);
+    assert_eq!((a.status, codes(&a)), (Status::Ok, vec![]));
+}
+
+#[test]
+fn code_in_a_markdown_file_is_a_module() {
+    let text = "# Colors\n\nWe need `red`.\n\n```slang\npublic int red() { return 7; }\n```\n\n```sh\nnot slang\n```\n";
+    let mut s = session(&[
+        (
+            "m.slang",
+            "import colors;\nvoid main() { printf(\"%d\\n\", red()); }",
+        ),
+        ("colors.slang.md", text),
+    ]);
+    s.provide_absent("colors.slang");
+    assert_eq!(run(&s.compile(&request_to_run("m.slang"))), "7\n");
+}
+
+#[test]
+fn macros_of_the_request_are_known() {
+    let mut s = session(&[(
+        "m.slang",
+        "void main() { printf(\"%d\\n\", N + (EMPTY 1)); }",
+    )]);
+    let mut r = request_to_run("m.slang");
+    r.defines = List::from([(text("N"), text("41")), (text("EMPTY"), text(""))]);
+    assert_eq!(run(&s.compile(&r)), "42\n");
+}
+
+#[test]
+fn files_with_one_identity_are_one_file() {
+    let mut s = session(&[(
+        "m.slang",
+        "#include \"a/x.h\"\n#include \"b/x.h\"\nvoid main() { printf(\"%d\\n\", x); }",
+    )]);
+    s.provide("a/x.h", "same", "#pragma once\nstatic const int x = 4;\n");
+    s.provide("b/x.h", "same", "#pragma once\nstatic const int x = 4;\n");
+    assert_eq!(run(&s.compile(&request_to_run("m.slang"))), "4\n");
+}

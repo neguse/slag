@@ -1,0 +1,76 @@
+//! What the tests of whole programs share.
+#![allow(dead_code)]
+
+use slag::base::{List, Meter, Text};
+use slag::{Answer, EntryRequest, ModuleRequest, Request, Session, Status, Target};
+
+pub fn text(s: &str) -> Text {
+    Text::from(s)
+}
+
+/// A request for one file that is checked, and that the interpreter can run when it has a function `main`.
+pub fn request(file: &str) -> Request {
+    let mut r = Request::default();
+    r.modules.push(ModuleRequest {
+        files: List::from([text(file)]),
+        ..ModuleRequest::default()
+    });
+    r.targets.push(Target::None);
+    r
+}
+
+pub fn request_to_run(file: &str) -> Request {
+    let mut r = request(file);
+    r.entries.push(EntryRequest {
+        module: 0,
+        name: text("main"),
+        stage: Some(slag::ir::Stage::Compute),
+    });
+    r.targets = List::from([Target::Interpreter]);
+    r
+}
+
+pub fn session(files: &[(&str, &str)]) -> Session {
+    let mut s = Session::new();
+    for (path, content) in files {
+        s.provide(path, "", content);
+    }
+    s
+}
+
+/// The numbers of all messages, in the order in which they are shown.
+pub fn codes(a: &Answer) -> Vec<&str> {
+    a.messages.iter().map(|m| m.code.as_str()).collect()
+}
+
+/// All messages as people see them.
+pub fn pages(a: &Answer) -> String {
+    a.messages.iter().map(|m| format!("{}\n", m.page)).collect()
+}
+
+/// What `main` prints.
+pub fn run(a: &Answer) -> String {
+    assert_eq!(a.status, Status::Ok, "{}", pages(a));
+    let p = a.outputs[0]
+        .program
+        .as_ref()
+        .expect("a program was asked for");
+    let program = slag::interp::Program::new(&p.module, &p.names)
+        .unwrap_or_else(|f| panic!("{:?}", p.explain(&f)));
+    let report = slag::interp::dispatch(
+        &program,
+        slag::ir::EntryId(0),
+        [1, 1, 1],
+        &mut slag::interp::Host::new(),
+        &slag::interp::Options::default(),
+        &mut Meter::unlimited(),
+    )
+    .unwrap_or_else(|f| panic!("{:?}", p.explain(&f)));
+    report.text.as_str().into()
+}
+
+/// Checks and runs a program that has only one file.
+pub fn run_source(source: &str) -> String {
+    let answer = session(&[("test.slang", source)]).compile(&request_to_run("test.slang"));
+    run(&answer)
+}

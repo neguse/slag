@@ -1,0 +1,143 @@
+error[E38100]: 'IShape' asks for 'corners', which 'Square' does not have
+ --> interfaces.slang:2:17
+  |
+2 | struct Square : IShape { float side; float area() { return side * side; } }
+  |                 ^^^^^^
+  |
+note: add 'static func corners() -> int'
+ --> interfaces.slang:1:92
+  |
+1 | interface IShape { float area(); float scaled(float by) { return area() * by; } static int corners(); associatedtype Unit : IArithmetic; }
+  |                                                                                            -------
+  |
+
+error[E38100]: 'IShape' asks for 'Unit', which 'Square' does not have
+ --> interfaces.slang:2:17
+  |
+2 | struct Square : IShape { float side; float area() { return side * side; } }
+  |                 ^^^^^^
+  |
+note: add 'typealias Unit = ...'
+ --> interfaces.slang:1:118
+  |
+1 | interface IShape { float area(); float scaled(float by) { return area() * by; } static int corners(); associatedtype Unit : IArithmetic; }
+  |                                                                                                                      ----
+  |
+
+error[E38029]: 'IShape' does not conform to 'IArithmetic', as 'IShape' asks for
+ --> interfaces.slang:3:15
+  |
+3 | struct Disc : IShape
+  |               ^^^^^^
+  |
+note: it is asked for here
+ --> interfaces.slang:1:125
+  |
+1 | interface IShape { float area(); float scaled(float by) { return area() * by; } static int corners(); associatedtype Unit : IArithmetic; }
+  |                                                                                                                             -----------
+  |
+
+error[E38105]: 'area' has to take 0 parameters
+ --> interfaces.slang:7:9
+  |
+7 |     int area(int digits) { return 3; }
+  |         ^^^^
+  |
+note: 'IShape' asks for 'func area() -> float'
+ --> interfaces.slang:1:26
+  |
+1 | interface IShape { float area(); float scaled(float by) { return area() * by; } static int corners(); associatedtype Unit : IArithmetic; }
+  |                          ----
+  |
+
+error[E30853]: 'scaled' replaces what 'IShape' does by default, so it needs 'override'
+ --> interfaces.slang:8:11
+  |
+8 |     float scaled(float by) { return by; }
+  |           ^^^^^^
+  |
+note: the default is declared here
+ --> interfaces.slang:1:40
+  |
+1 | interface IShape { float area(); float scaled(float by) { return area() * by; } static int corners(); associatedtype Unit : IArithmetic; }
+  |                                        ------
+  |
+help: write 'override' before the declaration
+
+error[E38105]: 'corners' has to be 'static'
+ --> interfaces.slang:9:9
+  |
+9 |     int corners() { return 0; }
+  |         ^^^^^^^
+  |
+note: 'IShape' asks for 'static func corners() -> int'
+ --> interfaces.slang:1:92
+  |
+1 | interface IShape { float area(); float scaled(float by) { return area() * by; } static int corners(); associatedtype Unit : IArithmetic; }
+  |                                                                                            -------
+  |
+
+error[E30854]: 'round' is marked 'override', but no interface asks for it
+  --> interfaces.slang:10:20
+   |
+10 |     override float round() { return r; }
+   |                    ^^^^^
+   |
+help: remove 'override', or check the name and the parameters
+
+warning[E30816]: structs that inherit from structs will go away
+  --> interfaces.slang:13:18
+   |
+13 | struct Derived : Base { int y; }
+   |                  ^^^^
+   |
+help: make a field of type 'Base' instead
+
+error[E32000]: 'float' is no integer type, so it cannot store an enum
+  --> interfaces.slang:14:13
+   |
+14 | enum Kind : float { A, B }
+   |             ^^^^^
+   |
+help: name the integer type that stores the enum, for example 'uint'
+
+error[E30813]: an extension can add interfaces, but 'Base' is none
+  --> interfaces.slang:15:20
+   |
+15 | extension Square : Base { }
+   |                    ^^^^
+   |
+
+error[E39999]: 'use' cannot be called with (Base)
+  --> interfaces.slang:20:5
+   |
+20 |     use(b);
+   |     ^^^ 'Base' does not conform to 'IShape'
+   |
+note: candidate: func use<T>(T) -> void
+  --> interfaces.slang:16:6
+   |
+16 | void use<T : IShape>(T t) { }
+   |      ---
+   |
+
+error[E39999]: 'use' cannot be called with (int)
+  --> interfaces.slang:21:5
+   |
+21 |     use<int>(1);
+   |     ^^^^^^^^ 'int' does not conform to 'IShape'
+   |
+note: candidate: func use<T>(T) -> void
+  --> interfaces.slang:16:6
+   |
+16 | void use<T : IShape>(T t) { }
+   |      ---
+   |
+
+error[E30027]: 'perimeter' is not a member of 'Square'
+  --> interfaces.slang:23:7
+   |
+23 |     s.perimeter();
+   |       ^^^^^^^^^
+   |
+

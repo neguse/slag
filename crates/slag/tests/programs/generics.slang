@@ -1,0 +1,58 @@
+// Generic functions and types, interfaces with associated types, extensions.
+interface IShape
+{
+    associatedtype Unit : IArithmetic;
+    static const int corners;
+    Unit area();
+    int doubled() { return corners * 2; }
+}
+struct Square : IShape
+{
+    typealias Unit = float;
+    static const int corners = 4;
+    float side;
+    float area() { return side * side; }
+}
+struct Cells : IShape
+{
+    typealias Unit = int;
+    static const int corners = 6;
+    int n;
+    int area() { return n; }
+    override int doubled() { return -1; }
+}
+S.Unit both<S : IShape>(S a, S b) { return a.area() + b.area(); }
+T pick<T>(bool first, T a, T b) { return first ? a : b; }
+int sum<let N : int>(int values[N])
+{
+    int s = 0;
+    for (int i = 0; i < N; i++) s += values[i];
+    return s;
+}
+struct Pair<A, B = int>
+{
+    A a;
+    B b;
+    Pair<B, A> swapped() { Pair<B, A> p; p.a = b; p.b = a; return p; }
+}
+extension<T : IShape> T { int cornersTwice() { return T.corners * 2; } }
+extension int { int squared() { return this * this; } }
+struct Ring<T, let N : int> where T : IArithmetic
+{
+    T items[N];
+    T total() { T t = T(0); for (int i = 0; i < N; i++) t = t + items[i]; return t; }
+}
+void main()
+{
+    Square s = { 3 };
+    Cells c = { 5 };
+    printf("%g %d\n", both(s, s), both(c, c));
+    printf("%d %d %d %d\n", s.doubled(), c.doubled(), s.cornersTwice(), c.cornersTwice());
+    printf("%d %g\n", pick(true, 1, 2), pick(false, 1.5, 2.5));
+    int v[3] = { 1, 2, 3 };
+    printf("%d %d\n", sum(v), (5).squared());
+    Pair<float> p = { 1.5, 2 };
+    printf("%d %g\n", p.swapped().a, p.swapped().b);
+    Ring<float, 2> r = { { 0.25, 0.5 } };
+    printf("%g\n", r.total());
+}

@@ -1,0 +1,56 @@
+error[E38029]: 'IPair' asks for two equal types here, but they are 'int' and 'float'
+ --> constraints.slang:4:15
+  |
+4 | struct Both : IPair { typedef int A; typedef float B; }
+  |               ^^^^^
+  |
+note: it is asked for here
+ --> constraints.slang:2:68
+  |
+2 | interface IPair { associatedtype A; associatedtype B; __constraint A == B; }
+  |                                                                    ------
+  |
+
+error[E39999]: no '+' takes arguments of type (T, T)
+ --> constraints.slang:7:29
+  |
+7 | T sum<T>(T a, T b) { return a + b; }
+  |                             ^^^^^
+  |
+note: candidate: func +<T>(T, T) -> T: 'T' does not conform to 'IArithmetic'
+note: candidate: func +<T, TInt, A, S, L>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>: 'T' does not conform to '__BuiltinIntegerType'
+
+error[E39999]: 'first' cannot be called with (Whole, int)
+  --> constraints.slang:11:5
+   |
+11 |     first(w, 1);
+   |     ^^^^^ 'float' and 'int' have to be equal
+   |
+note: candidate: func first<T, U>(T, U) -> int
+ --> constraints.slang:5:5
+  |
+5 | int first<T, U>(T a, U b) where T.Half == U where T : INumber { return a.count(); }
+  |     -----
+  |
+
+error[E39999]: 'second' cannot be called with (Whole, float)
+  --> constraints.slang:12:5
+   |
+12 |     second(w, 2.0);
+   |     ^^^^^^ 'float' does not conform to 'INumber'
+   |
+note: candidate: func second<T, U>(T, U) -> int
+ --> constraints.slang:6:5
+  |
+6 | int second<T, U>(T a, U b) where T : INumber where U : INumber where T.Half == U.Half { return 1; }
+  |     ------
+  |
+
+error[E41402]: this condition is not known when the program is compiled
+  --> constraints.slang:15:19
+   |
+15 |     static_assert(n == 3, "never");
+   |                   ^^^^^^
+   |
+help: use only constants, types and generic parameters in it
+

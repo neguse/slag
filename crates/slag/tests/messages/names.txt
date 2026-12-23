@@ -1,0 +1,102 @@
+error[E30027]: 'intensty' is not a member of 'Light'
+ --> names.slang:4:29
+  |
+4 |     float brightnes = light.intensty;
+  |                             ^^^^^^^^
+  |
+help: did you mean 'intensity'?
+
+error[E30015]: the name 'lihgt' is not declared
+ --> names.slang:5:16
+  |
+5 |     float3 c = lihgt.color * brightnes;
+  |                ^^^^^
+  |
+help: did you mean 'light'?
+
+error[E30600]: 'secret' cannot be used here, because it is private
+ --> names.slang:6:19
+  |
+6 |     int n = light.secret;
+  |                   ^^^^^^
+  |
+note: 'secret' is declared here
+ --> names.slang:1:59
+  |
+1 | struct Light { float3 color; float intensity; private int secret; }
+  |                                                           ------
+  |
+
+error[E30027]: 'float3' has no component 'xyzw'
+ --> names.slang:7:14
+  |
+7 |     return c.xyzw + uv.z + sine(uv.x);
+  |              ^^^^
+  |
+
+error[E30027]: 'float2' has no component 'z'
+ --> names.slang:7:24
+  |
+7 |     return c.xyzw + uv.z + sine(uv.x);
+  |                        ^
+  |
+
+error[E30015]: the name 'sine' is not declared
+ --> names.slang:7:28
+  |
+7 |     return c.xyzw + uv.z + sine(uv.x);
+  |                            ^^^^
+  |
+help: did you mean 'sin'?
+
+error[E30015]: the name 'Ligth' is not declared
+ --> names.slang:9:1
+  |
+9 | Ligth missing;
+  | ^^^^^
+  |
+help: did you mean 'Light'?
+
+error[E38101]: there is no 'this' here, because this code does not belong to a value
+  --> names.slang:10:35
+   |
+10 | float twice(float x) { return x * this.scale; }
+   |                                   ^^^^
+   |
+
+error[E30106]: a value is needed here, but 'Light' is a type
+  --> names.slang:13:5
+   |
+13 |     Light = 3;
+   |     ^^^^^
+   |
+help: 'Light(...)' makes a value of this type
+
+error[E30106]: a value is needed here, but 'Light' is a type
+  --> names.slang:14:15
+   |
+14 |     float f = Light;
+   |               ^^^^^
+   |
+help: 'Light(...)' makes a value of this type
+
+error[E30200]: 'a' is already declared in this block
+  --> names.slang:16:9
+   |
+16 |     int a = 2;
+   |         ^
+   |
+note: the first 'a' is declared here
+  --> names.slang:15:9
+   |
+15 |     int a = 1;
+   |         -
+   |
+
+error[E30003]: 'break' is only allowed inside a loop or 'switch'
+  --> names.slang:17:5
+   |
+17 |     break;
+   |     ^^^^^^
+   |
+
