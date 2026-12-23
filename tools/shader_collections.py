@@ -111,13 +111,21 @@ def difference(a, b, path=""):
 
 
 def without_places(layout):
-    """A description that does not say where the data of a buffer is."""
+    """A description that says neither where the data of a buffer is nor how much there is."""
+    is_data = lambda x: isinstance(x, dict) and x.get("kind") == "uniform"
     if isinstance(layout, list):
-        return [without_places(x) for x in layout]
+        return [without_places(x) for x in layout if not is_data(x)]
     if not isinstance(layout, dict):
         return layout
-    is_data = layout.get("binding", {}).get("kind") == "uniform"
-    return {k: without_places(v) for k, v in layout.items() if not (is_data and k == "binding")}
+    return {k: without_places(v) for k, v in layout.items() if not (k == "binding" and is_data(v))}
+
+
+def without_more_texts(ours, theirs):
+    """The first description without the texts that only it lists, which are those of code that nobody reaches."""
+    known = theirs.get("hashedStrings", {})
+    texts = {k: v for k, v in ours.get("hashedStrings", {}).items() if k in known}
+    rest = {k: v for k, v in ours.items() if k != "hashedStrings"}
+    return {**rest, "hashedStrings": texts} if texts else rest
 
 
 def compare(job):
@@ -136,6 +144,7 @@ def compare(job):
         # Upstream's code follows this attribute, but its description leaves it out.
         if "vk::offset" in path.read_text(errors="replace"):
             read = [without_places(r) for r in read]
+        read[0] = without_more_texts(*read)
         if found := difference(*read):
             slag, message = "another layout", found
     return target, path.name, entry, stage, slag, message, upstream, why
