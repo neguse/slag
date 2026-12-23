@@ -124,7 +124,10 @@ impl World {
     /// Reports a word about `this` where a function has none, and in classes, which give every function the reference to the object.
     pub(crate) fn check_receiver(&mut self, s: Sym) -> Res<()> {
         let d = self.syms[s];
-        let is_function = matches!(d.kind, Kind::Func | Kind::Ctor) || d.kind.is_accessor();
+        // At anything else, the table of attributes reports them.
+        if !matches!(d.kind, Kind::Func | Kind::Ctor) && !d.kind.is_accessor() {
+            return Ok(());
+        }
         let names = &self.attrs;
         let passes = [
             names.mutating,
@@ -141,13 +144,6 @@ impl World {
             return Ok(());
         };
         let name = text!("{}", self.name(m.name));
-        if !is_function {
-            let what = text!("'[{name}]' is only possible at a function");
-            let d = Diag::error(31002, m.span, what);
-            self.diags
-                .push(d.help("write it in front of a function, or of 'get' and 'set'"));
-            return Ok(());
-        }
         for more in found {
             let other = text!("{}", self.name(more.name));
             let what = match other == name {

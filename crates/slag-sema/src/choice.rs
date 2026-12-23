@@ -58,7 +58,12 @@ impl Fx<'_> {
             labels,
         });
         let cases = self.t.cases.extend(out);
-        Ok(self.step(Step::Switch { id, value, cases }))
+        Ok(self.step(Step::Switch {
+            id,
+            value,
+            cases,
+            hint: 0,
+        }))
     }
     /// `__requireCapability(...)`, which asks for something only where it is reached.
     ///
@@ -79,7 +84,12 @@ impl Fx<'_> {
         let id = self.push_jump(Name::NONE, false, true);
         self.jumps.pop();
         let cases = Range::EMPTY;
-        Ok(self.step(Step::Switch { id, value, cases }))
+        Ok(self.step(Step::Switch {
+            id,
+            value,
+            cases,
+            hint: 0,
+        }))
     }
     /// What the cases name, without the names that cannot stand there.
     ///

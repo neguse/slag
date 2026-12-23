@@ -227,6 +227,8 @@ pub enum Step {
         cond: NodeId,
         yes: StepId,
         no: Option<StepId>,
+        /// What the source tells the compiler of the target, as `slag_ir::flags`. This is also in loops and `switch`.
+        hint: u16,
     },
     Loop {
         id: JumpId,
@@ -235,8 +237,7 @@ pub enum Step {
         body: StepId,
         /// The condition is tested after the body.
         after: bool,
-        /// `UNROLL` and `FORCE_UNROLL`.
-        unroll: u16,
+        hint: u16,
         /// How often the loop runs at most, when its attributes say so.
         times: Option<TermId>,
         /// The same as its header says it.
@@ -246,6 +247,7 @@ pub enum Step {
         id: JumpId,
         value: NodeId,
         cases: Range<CaseId>,
+        hint: u16,
     },
     /// A statement that `break` with its label can leave.
     Labeled {

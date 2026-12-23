@@ -226,7 +226,7 @@ impl Collector<'_> {
                     self.step(s);
                 }
             }
-            Step::If { cond, yes, no } => {
+            Step::If { cond, yes, no, .. } => {
                 self.node(cond);
                 self.step(yes);
                 if let Some(s) = no {
@@ -241,7 +241,9 @@ impl Collector<'_> {
                 }
                 self.step(body);
             }
-            Step::Switch { id, value, cases } => {
+            Step::Switch {
+                id, value, cases, ..
+            } => {
                 let choice = t.choices.iter().find(|c| c.id == id);
                 let Some(c) = choice else {
                     self.node(value);

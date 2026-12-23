@@ -585,16 +585,6 @@ impl Fx<'_> {
         Ok(self.sequence(&[r]))
     }
     fn stmt_at(&mut self, s: StmtId, mods: &[Modifier], label: Name) -> Res<StepId> {
-        if !matches!(
-            self.ast.stmts[s],
-            Stmt::For { .. }
-                | Stmt::While { .. }
-                | Stmt::DoWhile { .. }
-                | Stmt::Label { .. }
-                | Stmt::Attributed { .. }
-        ) {
-            self.no_loop(mods);
-        }
         let span = self.ast.stmt_spans[s];
         match self.ast.stmts[s] {
             Stmt::Error | Stmt::Empty => Ok(self.nothing()),
@@ -639,7 +629,13 @@ impl Fx<'_> {
                     None => None,
                 };
                 self.names.truncate(names);
-                Ok(self.step(Step::If { cond, yes, no }))
+                let hint = self.hint(mods);
+                Ok(self.step(Step::If {
+                    cond,
+                    yes,
+                    no,
+                    hint,
+                }))
             }
             Stmt::For {
                 init,
@@ -689,7 +685,7 @@ impl Fx<'_> {
                     step,
                     body,
                     after: false,
-                    unroll: self.asks_to_unroll(mods),
+                    hint: self.hint(mods),
                     times,
                     counted,
                 });
@@ -705,7 +701,7 @@ impl Fx<'_> {
                 let body = self.scoped(body)?;
                 self.jumps.pop();
                 self.names.truncate(names);
-                let unroll = self.asks_to_unroll(mods);
+                let hint = self.hint(mods);
                 let times = self.most_repetitions(mods)?;
                 Ok(self.step(Step::Loop {
                     id,
@@ -713,9 +709,9 @@ impl Fx<'_> {
                     step: None,
                     body,
                     after: false,
-                    unroll,
-                    times,
                     counted: None,
+                    hint,
+                    times,
                 }))
             }
             Stmt::DoWhile { body, cond } => {
@@ -723,7 +719,7 @@ impl Fx<'_> {
                 let body = self.scoped(body)?;
                 self.jumps.pop();
                 let cond = self.condition(cond)?;
-                let unroll = self.asks_to_unroll(mods);
+                let hint = self.hint(mods);
                 let times = self.most_repetitions(mods)?;
                 Ok(self.step(Step::Loop {
                     id,
@@ -731,12 +727,12 @@ impl Fx<'_> {
                     step: None,
                     body,
                     after: true,
-                    unroll,
-                    times,
                     counted: None,
+                    hint,
+                    times,
                 }))
             }
-            Stmt::Switch { value, cases } => self.switch(value, cases, label),
+            Stmt::Switch { value, cases } => self.switch(value, cases, label, self.hint(mods)),
             Stmt::Break(name) => self.leave(name, false, span),
             Stmt::Continue(name) => self.leave(name, true, span),
             Stmt::Return(e) => self.return_(e, span),
@@ -890,23 +886,20 @@ impl Fx<'_> {
     fn is_hlsl(&self) -> bool {
         self.w.units[self.unit].options.hlsl
     }
-    fn no_loop(&mut self, mods: &[Modifier]) {
-        if !self.quiet {
-            self.w.check_loop_marks(mods);
-        }
-    }
-    fn asks_to_unroll(&self, mods: &[Modifier]) -> u16 {
-        let says = |name| {
-            mods.iter()
-                .any(|m| m.kind == ModKind::Attribute && m.name == name)
-        };
-        if says(self.w.attrs.force_unroll) {
-            flags::UNROLL | flags::FORCE_UNROLL
-        } else if says(self.w.attrs.unroll) {
-            flags::UNROLL
-        } else {
-            0
-        }
+    /// What attributes tell the compiler of the target about a jump.
+    fn hint(&self, mods: &[Modifier]) -> u16 {
+        let a = &self.w.attrs;
+        let known = [
+            (a.branch, flags::BRANCH),
+            (a.flatten, flags::FLATTEN),
+            (a.unroll, flags::UNROLL),
+            (a.force_unroll, flags::UNROLL | flags::FORCE_UNROLL),
+            (a.loop_, flags::KEEP_LOOP),
+        ];
+        let attributes = mods.iter().filter(|m| m.kind == ModKind::Attribute);
+        attributes
+            .filter_map(|m| known.iter().find(|k| k.0 == m.name))
+            .fold(0, |all, k| all | k.1)
     }
     /// How often a loop runs at most, as its attributes say.
     fn most_repetitions(&mut self, mods: &[Modifier]) -> Res<Option<TermId>> {
@@ -924,13 +917,6 @@ impl Fx<'_> {
             // HLSL has this one, and there it is only a wish.
             Some(&e) if m.name == self.w.attrs.unroll => self.try_constant(e, int),
             Some(&e) => self.constant(e, int).map(Some),
-            None if m.name == self.w.attrs.max_iters => {
-                let d = Diag::error(31001, self.w.mark_span(m), "'[MaxIters]' needs a number");
-                self.report(
-                    d.help("write how often the loop runs at most, such as '[MaxIters(8)]'"),
-                );
-                Ok(None)
-            }
             None => Ok(None),
         }
     }
@@ -1051,6 +1037,7 @@ impl Fx<'_> {
         value: ExprId,
         cases: slag_base::Range<slag_syntax::CaseId>,
         label: Name,
+        hint: u16,
     ) -> Res<StepId> {
         let v = self.value(value)?;
         let mut v = self.decided(v)?;
@@ -1145,6 +1132,7 @@ impl Fx<'_> {
             id,
             value: v,
             cases,
+            hint,
         }))
     }
     /// `$for`, which repeats its body while compiling.
@@ -1242,8 +1230,6 @@ impl Fx<'_> {
         let decl = self.ast.decls[d];
         let is_var = matches!(decl.kind, DeclKind::Var | DeclKind::Let);
         if is_var && !self.ast.has(d, Word::Static) {
-            let ast = self.ast.clone();
-            self.no_loop(ast.mods(d));
             return self.local_var(d);
         }
         if decl.kind == DeclKind::Error {

@@ -539,6 +539,66 @@ fn attributes_say_how_threads_work_together() {
     assert!(!code.contains("earlydepthstencil"), "{code}");
 }
 
+/// They change how fast a shader is, and not what it computes, so a target without a word for them gets nothing.
+#[test]
+fn hints_at_jumps_reach_the_target() {
+    let source = "RWBuffer<int> o;
+[shader(\"compute\")] [numthreads(4, 1, 1)] void main(int i : SV_GroupIndex)
+{
+    int n = i;
+    [branch] if (i > 1) n += o[7];
+    [flatten] if (i > 2) n += o[8];
+    [unroll] for (int k = 0; k < 4; k++) n += k * n;
+    [loop] while (n < 20) n += i + 1;
+    [branch] switch (n) { case 1: o[1] = 3; break; default: o[2] = 3; break; }
+    o[i] = n;
+}";
+    let expected: [(Lang, &[&str]); 4] = [
+        (
+            Lang::Spirv,
+            &[
+                " DontFlatten",
+                " Flatten",
+                " Unroll",
+                " DontUnroll",
+                " DontFlatten",
+            ],
+        ),
+        (
+            Lang::Glsl,
+            &[
+                "[[dont_flatten]]\n    if",
+                "[[flatten]]\n    if",
+                "[[unroll]]\n    for",
+                "[[dont_unroll]]\n    for",
+                "[[dont_flatten]]\n    switch",
+            ],
+        ),
+        (
+            Lang::Hlsl,
+            &[
+                "[branch]\n    if",
+                "[flatten]\n    if",
+                "[unroll]\n    for",
+                "[loop]\n    for",
+                "[branch]\n    switch",
+            ],
+        ),
+        (Lang::Metal, &["kernel"]),
+    ];
+    for (lang, words) in expected {
+        let request = request_for("m.slang", &[("main", Stage::Compute)], &[lang]);
+        let a = session(&[("m.slang", source)]).compile(&request);
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        let code = code_of(&a, 0);
+        let mut rest = code.as_str();
+        for word in words {
+            let at = rest.find(word).unwrap_or_else(|| panic!("{word}\n{code}"));
+            rest = &rest[at + word.len()..];
+        }
+    }
+}
+
 /// Vulkan has these numbers, and the other targets go by the semantics.
 #[test]
 fn the_source_can_choose_the_places_of_outputs() {

@@ -88,7 +88,6 @@ impl World {
             self.check_pointer_modifiers(ast, p);
             self.refuse_coherent(ast, p);
             self.check_shared_parameter(ast, p);
-            self.check_loop_marks(ast.mods(p));
         }
     }
     /// Reports that a pointer is declared as coherent, which only loads and stores can be.

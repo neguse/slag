@@ -63,6 +63,7 @@ const RULES: &[Rule] = &[
     ("DerivativeGroupLinear", 0, 0, FUNCTION),
     ("DerivativeGroupQuad", 0, 0, FUNCTION),
     ("DerivativeMember", 1, 1, ANY),
+    ("Differentiable", 0, 1, CALLABLE),
     ("DllExport", 0, 0, FUNCTION),
     ("DllImport", 1, 2, FUNCTION),
     ("ExperimentalModule", 0, 0, MODULE),

@@ -27,10 +27,6 @@ impl World {
         let d = self.syms[s].decl;
         let kind = self.kind(s);
         let is_function = matches!(kind, Kind::Func | Kind::Ctor) || kind.is_accessor();
-        self.check_loop_marks(ast.mods(d));
-        if is_function || matches!(kind, Kind::Property | Kind::Subscript | Kind::Struct) {
-            self.check_places(&ast, d, is_function);
-        }
         match kind {
             Kind::Struct => {
                 self.check_both_kinds(s)?;
@@ -92,47 +88,6 @@ impl World {
             d.help("write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct"),
         );
         Ok(())
-    }
-    /// Reports the attributes that tell a derivative how often a loop runs, at something that is no loop.
-    pub(crate) fn check_loop_marks(&mut self, mods: &[Modifier]) {
-        for m in mods.iter().filter(|m| m.kind == ModKind::Attribute) {
-            if m.name == self.attrs.max_iters || m.name == self.attrs.force_unroll {
-                let what = text!("'[{}]' has no meaning here", self.name(m.name));
-                let d = Diag::error(31002, self.mark_span(m), what);
-                self.diags.push(d.help("write it in front of a loop"));
-            }
-        }
-    }
-    /// Attributes that ask for derivatives belong to functions, and some of them name another function.
-    fn check_places(&mut self, ast: &Ast, d: DeclId, is_function: bool) {
-        let n = &self.attrs;
-        let plain = [
-            n.differentiable,
-            n.forward_differentiable,
-            n.backward_differentiable,
-        ];
-        let naming = [
-            n.forward_derivative,
-            n.forward_derivative_of,
-            n.backward_derivative,
-            n.backward_derivative_of,
-            n.primal_substitute,
-            n.primal_substitute_of,
-        ];
-        for m in ast.mods(d).iter().filter(|m| m.kind == ModKind::Attribute) {
-            let name = text!("{}", self.name(m.name));
-            if !is_function && (plain.contains(&m.name) || naming.contains(&m.name)) {
-                let d = Diag::error(
-                    31002,
-                    self.mark_span(m),
-                    text!("'[{name}]' has no meaning here"),
-                );
-                let help = "write it in front of a function, a constructor, or 'get' and 'set'";
-                self.diags.push(d.help(help));
-            } else if naming.contains(&m.name) && ast.args(m.args).len() != 1 {
-                self.diags.push(one_name_needed(self.mark_span(m), &name));
-            }
-        }
     }
     /// A derivative cannot be zero and follow the body at the same time.
     fn check_trivial(&mut self, f: Sym, ast: &Ast, d: DeclId) {
@@ -724,8 +679,6 @@ impl World {
             return Ok(());
         };
         let &[e] = ast.args(m.args) else {
-            self.diags
-                .push(one_name_needed(self.mark_span(m), "DerivativeMember"));
             return Ok(());
         };
         let owner = self.syms[f].parent;
@@ -777,11 +730,6 @@ impl World {
         let at = self.mark_span(m);
         self.settle(|w| Fx::for_decl(w, f)?.check_place(e, at, around, wanted))
     }
-}
-
-fn one_name_needed(at: Span, name: &str) -> Diag {
-    Diag::error(31001, at, text!("'[{name}]' needs exactly one name"))
-        .help(text!("write '[{name}(name)]'"))
 }
 
 impl Fx<'_> {

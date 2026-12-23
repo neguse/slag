@@ -787,7 +787,7 @@ impl<'a> Emitter<'a> {
         self.declare_results(i);
         let [then, other] = [inst.regions.at(0), inst.regions.at(1)];
         if !(self.is_empty(i, then) && self.is_empty(i, other)) {
-            self.hint(inst.flags, "[branch]", "[flatten]");
+            self.hint(inst);
         }
         if self.is_empty(i, then) {
             if self.is_empty(i, other) {
@@ -825,15 +825,30 @@ impl<'a> Emitter<'a> {
                 .iter()
                 .all(|v| self.frame.plan.uses[v] == 0)
     }
-    /// Writes the hint of the source for a branch, in the one language that has such hints.
-    fn hint(&mut self, flags: u16, first: &str, second: &str) {
-        if self.lang != Lang::Hlsl {
+    /// Writes the hint of the source for a jump, in the languages that have such hints.
+    fn hint(&mut self, inst: &Inst) {
+        use body::flags::*;
+        // Both forms use the lowest bits.
+        let known = match inst.op {
+            Op::Loop => [
+                (UNROLL, "unroll", "unroll"),
+                (KEEP_LOOP, "loop", "dont_unroll"),
+            ],
+            _ => [
+                (BRANCH, "branch", "dont_flatten"),
+                (FLATTEN, "flatten", "flatten"),
+            ],
+        };
+        let Some((_, hlsl, glsl)) = known.into_iter().find(|k| inst.flags & k.0 != 0) else {
             return;
-        }
-        if flags & body::flags::BRANCH != 0 {
-            self.put(first);
-        } else if flags & body::flags::FLATTEN != 0 {
-            self.put(second);
+        };
+        match self.lang {
+            Lang::Hlsl => self.put(text!("[{hlsl}]")),
+            Lang::Glsl => {
+                self.extension("GL_EXT_control_flow_attributes");
+                self.put(text!("[[{glsl}]]"));
+            }
+            _ => {}
         }
     }
 
@@ -849,7 +864,7 @@ impl<'a> Emitter<'a> {
             self.unsupported("a switch on an integer of 64 bits in glsl");
         }
         self.declare_results(i);
-        self.hint(inst.flags, "[branch]", "[flatten]");
+        self.hint(inst);
         self.put(text!("switch({})", x.text));
         self.put("{");
         for (case, r) in body.cases_of(i).iter().zip(inst.regions.iter()) {
@@ -941,9 +956,7 @@ impl<'a> Emitter<'a> {
             exit.params = params;
             exit.step = once.then_some(step_params);
         }
-        if self.lang == Lang::Hlsl && inst.flags & body::flags::KEEP_LOOP != 0 {
-            self.put("[loop]");
-        }
+        self.hint(inst);
         self.put("for(;;)");
         self.open();
         if once {

@@ -40,13 +40,13 @@ note: 'n' is a parameter, and its value comes with each call
    |
 help: make it a generic parameter, such as `let n : int`, if every call knows the value
 
-error[E31001]: '[MaxIters]' needs a number
+error[E31001]: '[MaxIters]' takes one argument, but none is given
   --> derivative_repetitions.slang:14:6
    |
 14 |     [MaxIters] while (x < 30) x *= x;
    |      ^^^^^^^^
    |
-help: write how often the loop runs at most, such as '[MaxIters(8)]'
+help: write as many as it takes
 
 error[E31002]: '[MaxIters]' has no meaning here
   --> derivative_repetitions.slang:26:2
@@ -54,7 +54,7 @@ error[E31002]: '[MaxIters]' has no meaning here
 26 | [MaxIters(2)] struct Wrong { [ForceUnroll] int field; }
    |  ^^^^^^^^
    |
-help: write it in front of a loop
+help: write it before a loop, or remove it
 
 error[E31002]: '[ForceUnroll]' has no meaning here
   --> derivative_repetitions.slang:26:31
@@ -62,7 +62,7 @@ error[E31002]: '[ForceUnroll]' has no meaning here
 26 | [MaxIters(2)] struct Wrong { [ForceUnroll] int field; }
    |                               ^^^^^^^^^^^
    |
-help: write it in front of a loop
+help: write it before a loop, or remove it
 
 error[E31002]: '[ForceUnroll]' has no meaning here
   --> derivative_repetitions.slang:27:2
@@ -70,7 +70,7 @@ error[E31002]: '[ForceUnroll]' has no meaning here
 27 | [ForceUnroll] int misplaced([MaxIters(2)] int x)
    |  ^^^^^^^^^^^
    |
-help: write it in front of a loop
+help: write it before a loop, or remove it
 
 error[E31002]: '[MaxIters]' has no meaning here
   --> derivative_repetitions.slang:27:30
@@ -78,7 +78,7 @@ error[E31002]: '[MaxIters]' has no meaning here
 27 | [ForceUnroll] int misplaced([MaxIters(2)] int x)
    |                              ^^^^^^^^
    |
-help: write it in front of a loop
+help: write it before a loop, or remove it
 
 error[E31002]: '[MaxIters]' has no meaning here
   --> derivative_repetitions.slang:29:6
@@ -86,7 +86,7 @@ error[E31002]: '[MaxIters]' has no meaning here
 29 |     [MaxIters(2)] int y = x;
    |      ^^^^^^^^
    |
-help: write it in front of a loop
+help: write it before a loop, or remove it
 
 error[E31002]: '[MaxIters]' has no meaning here
   --> derivative_repetitions.slang:30:6
@@ -94,5 +94,5 @@ error[E31002]: '[MaxIters]' has no meaning here
 30 |     [MaxIters(2)] if (y > 2) y = 2;
    |      ^^^^^^^^
    |
-help: write it in front of a loop
+help: write it before a loop, or remove it
 

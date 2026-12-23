@@ -1758,9 +1758,15 @@ impl Lower<'_> {
                 }
                 self.defers.truncate(defers);
             }
-            Step::If { cond, yes, no } => {
+            Step::If {
+                cond,
+                yes,
+                no,
+                hint,
+            } => {
                 let c = self.value(cond)?;
                 let i = self.b.begin(Op::If, 0, &[c], 2, &[]);
+                self.b.set_flags(i, hint);
                 for (r, side) in [(0, Some(yes)), (1, no)] {
                     self.open(i, r);
                     if let Some(s) = side {
@@ -1777,7 +1783,7 @@ impl Lower<'_> {
                 step,
                 body,
                 after,
-                unroll,
+                hint,
                 times,
                 counted,
             } => {
@@ -1785,7 +1791,7 @@ impl Lower<'_> {
                 let l = self
                     .b
                     .begin(Op::Loop, bound.map_or(0, |t| t.0), &[], 2, &[]);
-                self.b.set_flags(l, unroll);
+                self.b.set_flags(l, hint);
                 self.jumps.insert(
                     id,
                     Target {
@@ -1831,7 +1837,12 @@ impl Lower<'_> {
                 self.close();
                 self.b.end_unless_left(l);
             }
-            Step::Switch { id, value, cases } => {
+            Step::Switch {
+                id,
+                value,
+                cases,
+                hint,
+            } => {
                 let choice = match self.t.nodes[value].kind {
                     NodeKind::Const(t) => match self.w.terms.get(t) {
                         Term::Calc { op, .. } => Some(op),
@@ -1853,6 +1864,7 @@ impl Lower<'_> {
                 }
                 let refs: List<(&[Val], bool)> = list.iter().map(|(v, d)| (&v[..], *d)).collect();
                 let i = self.b.begin_switch(v, &refs, &[]);
+                self.b.set_flags(i, hint);
                 self.jumps.insert(
                     id,
                     Target {

@@ -106,13 +106,13 @@ error[E30015]: the name 'missing' is not declared
    |                     ^^^^^^^
    |
 
-error[E31001]: '[ForwardDerivative]' needs exactly one name
+error[E31001]: '[ForwardDerivative]' takes one argument, but none is given
   --> derivatives.slang:30:2
    |
 30 | [ForwardDerivative] float fifth(float x) { return x; }
    |  ^^^^^^^^^^^^^^^^^
    |
-help: write '[ForwardDerivative(name)]'
+help: write as many as it takes
 
 error[E38105]: 'other_values' has derivatives for other values than 'sixth', which it stands for
   --> derivatives.slang:33:24
