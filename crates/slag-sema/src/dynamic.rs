@@ -193,13 +193,8 @@ impl Fx<'_> {
                 }
             }
             Parts::Fields(..) if is_error => {
-                let mut fields = List::new();
-                if let Some((sym, _)) = self.w.head(ty)
-                    && self.settable_fields(ty, self.w.access_of(sym), &mut fields)?
-                {
-                    let least = fields.iter().rposition(|f| !f.1).map_or(0, |i| i + 1);
-                    let types: List<TermId> = fields.iter().map(|f| f.0).collect();
-                    self.report_field_count(ty, &types, least, 0, at)?;
+                if let Some(given) = self.given(ty)? {
+                    self.report_field_count(ty, &given, 0, at)?;
                 }
                 return Ok(true);
             }

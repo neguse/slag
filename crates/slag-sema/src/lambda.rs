@@ -4,19 +4,19 @@
 //! Only the body says what the fields and the result are. So it is checked where the lambda stands, and everything that is known about the struct is written down then.
 
 use crate::check::{Entry, Fx, Jump};
-use crate::fold::Folded;
+use crate::fold::Answers;
 use crate::query::pass_of;
 use crate::shared::is_shared;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Range, Span, Table, Text, text};
+use slag_base::{Diag, List, Name, Range, Span, Text, text};
 use slag_ir::{Pass, Sym, Term, TermId};
 use slag_syntax::{DeclId, ExprId, MemberId, StmtId, Word};
 
 /// What belongs to the code around a lambda while the body of the lambda is checked.
 pub(crate) struct Around {
     tree: Tree,
-    folds: Table<NodeId, Folded>,
+    answers: Answers,
     jumps: List<Jump>,
     throws: TermId,
     uncovered: List<(NodeId, TermId)>,
@@ -73,7 +73,7 @@ impl Fx<'_> {
         let g = self.w.generics(call)?;
         self.lambdas.push(Around {
             tree: core::mem::take(&mut self.t),
-            folds: core::mem::take(&mut self.folds),
+            answers: core::mem::take(&mut self.answers),
             jumps: core::mem::take(&mut self.jumps),
             // Nothing can say that a lambda throws.
             throws: core::mem::replace(&mut self.throws, TermId::VOID),
@@ -101,7 +101,7 @@ impl Fx<'_> {
             .expect("only this function takes it away");
         self.names.truncate(around.names);
         let tree = core::mem::replace(&mut self.t, around.tree);
-        self.folds = around.folds;
+        self.answers = around.answers;
         self.jumps = around.jumps;
         self.throws = around.throws;
         self.uncovered = around.uncovered;

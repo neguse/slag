@@ -112,15 +112,23 @@ impl Fx<'_> {
         self.cost_of(n, to, site)
     }
     /// The same for an expression, which may be a literal or a list.
+    ///
+    /// The lists in a list are tried before the list itself is made, so the answers for lists are kept.
     pub(crate) fn cost_of(&mut self, n: NodeId, to: TermId, site: Site) -> Res<Option<u32>> {
+        let is_list = matches!(self.t.nodes[n].kind, NodeKind::List(_));
+        if is_list && let Some(fits) = self.answers.fits(n, to) {
+            return Ok(fits.then_some(0));
+        }
         let quiet = core::mem::replace(&mut self.quiet, true);
         let marks = (self.t.nodes.len(), self.t.refs.len());
         let r = self.try_convert(n, to, site);
         self.t.nodes.truncate(marks.0);
         self.t.refs.truncate(marks.1);
-        // The next nodes get the same numbers.
-        self.folds.truncate(marks.0);
+        self.answers.truncate(marks.0);
         self.quiet = quiet;
+        if is_list && let Ok(r) = &r {
+            self.answers.keep_fits(n, to, r.is_some());
+        }
         let limit = if site == Site::Explicit {
             u32::MAX
         } else {
@@ -705,7 +713,7 @@ impl Fx<'_> {
             && !self.w.has(sym, flag::LIBRARY)
             && !self.w.is_endless(to)?)
     }
-    fn has_own_ctor(&mut self, ty: TermId) -> Res<bool> {
+    pub(crate) fn has_own_ctor(&mut self, ty: TermId) -> Res<bool> {
         let ctors = self.members(ty, None, self.w.attrs.ctor)?;
         Ok(ctors.iter().any(|c| c.proof.is_none()))
     }
@@ -713,12 +721,9 @@ impl Fx<'_> {
     pub(crate) fn cast_by_call(&mut self, to: TermId, n: NodeId, span: Span) -> Res<NodeId> {
         // A constructor of the type gets the zero. Without one the first field is made from it.
         if self.is_zero_of(to, n)? && !self.has_own_ctor(to)? {
-            let mut fields = slag_base::List::new();
-            if let Some((sym, _)) = self.w.head(to) {
-                self.settable_fields(to, self.w.access_of(sym), &mut fields)?;
-            }
-            let first = match fields.first() {
-                Some(&(t, _)) if self.w.as_array(t).is_none() => self.cast_by_call(t, n, span)?,
+            let given = self.given(to)?.unwrap_or_default();
+            let first = match given.types.first() {
+                Some(&t) if self.w.as_array(t).is_none() => self.cast_by_call(t, n, span)?,
                 _ => n,
             };
             let first = self.refs(&[first]);
@@ -764,11 +769,13 @@ impl Fx<'_> {
             };
         }
         let any = self.is_hidden(to);
-        if !any
-            && self.cost_of(n, to, Site::Implicit)?.is_none()
-            && let Some(n) = self.construct_from_fields(to, &[n], span)?
-        {
-            return Ok(n);
+        if !any && self.cost_of(n, to, Site::Implicit)?.is_none() {
+            if self.has_base_with_ctor(to)? {
+                return self.report_base_with_ctor(to, span);
+            }
+            if let Some(n) = self.construct_from_fields(to, &[n], span)? {
+                return Ok(n);
+            }
         }
         if self.w.shape(to).is_none() && self.cost_of(n, to, Site::Explicit)?.is_none() {
             let ctors = self.members(to, None, self.w.attrs.ctor)?;

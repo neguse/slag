@@ -4,11 +4,11 @@
 
 use crate::access::Access;
 use crate::diff::Derived;
-use crate::fold::Folded;
+use crate::fold::Answers;
 use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Table, Text, text};
+use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Text, text};
 use slag_ir::{Calc, ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{
     Ast, BinaryOp, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Radix, Special, Via,
@@ -85,8 +85,7 @@ pub struct Fx<'w> {
     pub(crate) known_parts: Map<(crate::init::Asked, TermId), bool>,
     /// The packs that each `expand` around has used so far, as they are written outside of it.
     pub(crate) expansions: List<List<TermId>>,
-    /// What [`Fx::fold`] has found out about the first nodes.
-    pub(crate) folds: Table<NodeId, Folded>,
+    pub(crate) answers: Answers,
     /// The code around each lambda whose body is being checked, from the outside inwards.
     pub(crate) lambdas: List<crate::lambda::Around>,
     /// How often each lambda has been checked.
@@ -141,7 +140,7 @@ impl<'w> Fx<'w> {
             makes_object: false,
             known_parts: Map::new(),
             expansions: List::new(),
-            folds: Table::new(),
+            answers: Answers::default(),
             lambdas: List::new(),
             lambda_counts: Map::new(),
             differentiable: false,
@@ -191,7 +190,7 @@ impl<'w> Fx<'w> {
             makes_object: false,
             known_parts: Map::new(),
             expansions: List::new(),
-            folds: Table::new(),
+            answers: Answers::default(),
             lambdas: List::new(),
             lambda_counts: Map::new(),
             differentiable: false,
@@ -445,6 +444,10 @@ impl<'w> Fx<'w> {
         let mut out: List<Cand> = List::new();
         for f in facets.iter() {
             if self.w.named_in(f.scope, name).is_empty() {
+                continue;
+            }
+            // A constructor of the base makes only a part of the value.
+            if f.up > 0 && f.proof.is_none() && name == self.w.attrs.ctor {
                 continue;
             }
             let (start, is_asked) = (out.len(), self.w.kind(f.scope) == Kind::Interface);

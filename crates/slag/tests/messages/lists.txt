@@ -1,0 +1,131 @@
+warning[E30816]: structs that inherit from structs will go away
+ --> lists.slang:4:19
+  |
+4 | struct FromMade : Made { int y; }
+  |                   ^^^^
+  |
+help: make a field of type 'Made' instead
+
+warning[E30816]: structs that inherit from structs will go away
+ --> lists.slang:6:20
+  |
+6 | struct FromPlain : Plain { float b; }
+  |                    ^^^^^
+  |
+help: make a field of type 'Plain' instead
+
+error[E30513]: nothing makes a value of 'FromMade', because only its base has constructors
+  --> lists.slang:18:19
+   |
+18 |     FromMade f1 = { 1, 2 };
+   |                   ^^^^^^^^
+   |
+help: give 'FromMade' a constructor of its own, or set its fields one by one
+
+error[E30513]: nothing makes a value of 'FromMade', because only its base has constructors
+  --> lists.slang:19:19
+   |
+19 |     FromMade f2 = FromMade(1);
+   |                   ^^^^^^^^^^^
+   |
+help: give 'FromMade' a constructor of its own, or set its fields one by one
+
+error[E30513]: nothing makes a value of 'FromMade', because only its base has constructors
+  --> lists.slang:20:19
+   |
+20 |     FromMade f3 = {};
+   |                   ^^
+   |
+help: give 'FromMade' a constructor of its own, or set its fields one by one
+
+error[E39999]: too few arguments: 0 are given, and at least 1 is needed
+  --> lists.slang:21:16
+   |
+21 |     Holder h = {};
+   |                ^^
+   |
+note: candidate: Holder(FromMade, int), one for each field
+ --> lists.slang:8:8
+  |
+8 | struct Holder { FromMade f; int e = 2; }
+  |        ------
+  |
+
+error[E39999]: too many arguments: 4 are given, and at most 2 are needed
+  --> lists.slang:25:20
+   |
+25 |     FromPlain p2 = { 1, 2, 3, 4 };
+   |                    ^^^^^^^^^^^^^^
+   |
+note: candidate: FromPlain(float3, float), one for each field
+ --> lists.slang:6:8
+  |
+6 | struct FromPlain : Plain { float b; }
+  |        ---------
+  |
+
+error[E39999]: too many arguments: 4 are given, and at most 2 are needed
+  --> lists.slang:27:17
+   |
+27 |     Hidden n2 = { 1, 2, 3, 4 };
+   |                 ^^^^^^^^^^^^^^
+   |
+note: candidate: Hidden(float3, float), one for each field
+ --> lists.slang:9:8
+  |
+9 | struct Hidden { float3 a; private static const int N = 3; float b; }
+  |        ------
+  |
+
+error[E39999]: too many arguments: 5 are given, and at most 3 are needed
+  --> lists.slang:29:19
+   |
+29 |     Textured t2 = { tex, 1, 2, 3, 4 };
+   |                   ^^^^^^^^^^^^^^^^^^^
+   |
+note: candidate: Textured(Texture2D<float4>, float3, float), one for each field
+ --> lists.slang:7:8
+  |
+7 | struct Textured { Texture2D t; float3 c; float d; }
+  |        --------
+  |
+
+error[E39999]: too few arguments: 0 are given, and at least 1 is needed
+  --> lists.slang:32:19
+   |
+32 |     Textured t3 = {};
+   |                   ^^
+   |
+note: candidate: Textured(Texture2D<float4>, float3, float), one for each field
+ --> lists.slang:7:8
+  |
+7 | struct Textured { Texture2D t; float3 c; float d; }
+  |        --------
+  |
+
+error[E39999]: too few arguments: 0 are given, and at least 1 is needed
+  --> lists.slang:33:19
+   |
+33 |     Textured t4 = Textured();
+   |                   ^^^^^^^^^^
+   |
+note: candidate: Textured(Texture2D<float4>, float3, float), one for each field
+ --> lists.slang:7:8
+  |
+7 | struct Textured { Texture2D t; float3 c; float d; }
+  |        --------
+  |
+
+error[E39999]: too few arguments: 0 are given, and at least 1 is needed
+  --> lists.slang:34:10
+   |
+34 |     take({});
+   |          ^^
+   |
+note: candidate: Textured(Texture2D<float4>, float3, float), one for each field
+ --> lists.slang:7:8
+  |
+7 | struct Textured { Texture2D t; float3 c; float d; }
+  |        --------
+  |
+

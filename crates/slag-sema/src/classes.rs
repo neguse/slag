@@ -4,6 +4,7 @@
 //! What may be absent is an `Optional`, so every way to get an empty value of a class is an error.
 
 use crate::check::Fx;
+use crate::init::Given;
 use crate::init::Rest;
 use crate::meaning::Wanted;
 use crate::tree::*;
@@ -358,7 +359,7 @@ impl Fx<'_> {
             return self.choose(Some(t), cands, args, span, span).map(Some);
         }
         if !args.is_empty() {
-            self.report_field_count(t, &[], 0, args.len(), span)?;
+            self.report_field_count(t, &Given::default(), args.len(), span)?;
             return Ok(Some(self.error_node(span)));
         }
         let mut out = List::new();
@@ -431,11 +432,8 @@ impl Fx<'_> {
     /// Reports a field that a list or a call leaves out, although it holds a reference. Its struct cannot be made without it.
     pub(crate) fn missing_field(&mut self, owner: TermId, field: Sym, span: Span) -> Res<NodeId> {
         let (t, name) = (self.show(owner), text!("{}", self.w.sym_name(field)));
-        let mut fields = List::new();
-        if let Some((sym, _)) = self.w.head(owner) {
-            self.settable_fields(owner, self.w.access_of(sym), &mut fields)?;
-        }
-        let types: List<Text> = fields.iter().map(|f| self.show(f.0)).collect();
+        let given = self.given(owner)?.unwrap_or_default();
+        let types: List<Text> = given.types.iter().map(|&t| self.show(t)).collect();
         let at = self
             .w
             .head(owner)

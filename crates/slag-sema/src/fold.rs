@@ -6,7 +6,7 @@
 use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::List;
+use slag_base::{Id, List, Table};
 use slag_ir::{Calc, Op, Term, TermId};
 
 /// What is known about the value of a node.
@@ -16,6 +16,33 @@ pub(crate) enum Folded {
     /// It is only known while the program runs.
     Nothing,
     To(TermId),
+}
+
+/// What has been found out about the first nodes of a tree. It holds for as long as the nodes are there.
+#[derive(Default)]
+pub(crate) struct Answers {
+    folds: Table<NodeId, Folded>,
+    /// For a list, the types that somebody wanted it for, and whether it can give them a value.
+    fits: Table<NodeId, List<(TermId, bool)>>,
+}
+
+impl Answers {
+    /// Forgets the nodes from this one on. The next ones get the same numbers.
+    pub(crate) fn truncate(&mut self, len: usize) {
+        self.folds.truncate(len);
+        self.fits.truncate(len);
+    }
+    /// Whether a list can give a value to a type, if somebody has asked before.
+    pub(crate) fn fits(&self, list: NodeId, to: TermId) -> Option<bool> {
+        let known = self.fits.get(list)?;
+        known.iter().find(|k| k.0 == to).map(|k| k.1)
+    }
+    pub(crate) fn keep_fits(&mut self, list: NodeId, to: TermId, fits: bool) {
+        if self.fits.len() <= list.index() {
+            self.fits.resize(list.index() + 1, List::new());
+        }
+        self.fits[list].push((to, fits));
+    }
 }
 
 /// The calculation that an instruction stands for, and whether its operands change places.
@@ -95,20 +122,21 @@ impl Fx<'_> {
         if let NodeKind::Const(t) = self.t.nodes[n].kind {
             return Ok(Some(t));
         }
-        self.folds.resize(self.t.nodes.len(), Folded::NotAsked);
+        let len = self.t.nodes.len();
+        self.answers.folds.resize(len, Folded::NotAsked);
         let mut chain = List::new();
         let mut next = Some(n);
         while let Some(n) = next
-            && self.folds[n] == Folded::NotAsked
+            && self.answers.folds[n] == Folded::NotAsked
         {
             chain.push(n);
             next = self.first_counted(n);
         }
         while let Some(n) = chain.pop() {
             let v = self.fold_at(n)?;
-            self.folds[n] = v.map_or(Folded::Nothing, Folded::To);
+            self.answers.folds[n] = v.map_or(Folded::Nothing, Folded::To);
         }
-        Ok(match self.folds[n] {
+        Ok(match self.answers.folds[n] {
             Folded::To(t) => Some(t),
             _ => None,
         })

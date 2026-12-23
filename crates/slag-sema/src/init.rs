@@ -1,6 +1,7 @@
 //! Initial values: `{ ... }`, and what a variable gets when nothing is written.
 //!
-//! A list is read like in C: braces inside may be left out, and what is missing becomes the default of its field, or zero.
+//! `{a, b}` for a struct means `S(a, b)` if the values fit the fields in this way.
+//! Otherwise a list is read like in C: braces inside may be left out, and what is missing becomes the default of its field, or zero.
 
 use crate::access::Access;
 use crate::check::Fx;
@@ -41,11 +42,20 @@ pub(crate) enum Parts {
     None,
 }
 
+/// What makes a struct without constructors: a value for each field that everybody who sees the struct sees too, with those of its base first.
+#[derive(Default)]
+pub(crate) struct Given {
+    pub(crate) types: List<TermId>,
+    /// How many of them nobody can leave out.
+    pub(crate) least: usize,
+}
+
 /// A question about a type and all its parts. Structs can contain the same ones very often, so the answers are kept.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Asked {
     Empty,
     Defaults,
+    Plain,
 }
 
 impl Fx<'_> {
@@ -136,15 +146,22 @@ impl Fx<'_> {
                 return self.list_to_constructor(to, &args, span);
             }
         }
+        if self.has_base_with_ctor(to)? {
+            return self.report_base_with_ctor(to, span).map(Some);
+        }
+        if let Some(given) = self.given(to)?
+            && (self.takes(&given, &args)? || !self.is_plain(to)?)
+            // For these there is a message about the field.
+            && !(args.is_empty() && self.needs_reference(to)?)
+        {
+            return self.set_fields(to, &given, &args, span).map(Some);
+        }
         if args.is_empty() {
             return self.default_value(to, span).map(Some);
         }
         if self.is_abstract(to) {
             // The interface says which constructors every type has.
             return self.list_to_constructor(to, &args, span);
-        }
-        if self.has_mixed_access(to)? {
-            return self.construct_from_fields(to, &args, span);
         }
         if self.w.shape(to).is_some() && to.as_scalar().is_none() {
             // `{x}` means `float4(x)`, and only a list without a matching constructor is read part by part.
@@ -240,48 +257,54 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<Option<NodeId>> {
-        let Some((sym, _)) = self.w.head(ty) else {
+        // Without arguments all fields have their defaults, whether they can be seen or not.
+        if args.is_empty() {
+            return Ok(None);
+        }
+        let Some(given) = self.given(ty)? else {
             return Ok(None);
         };
-        // Without arguments all fields have their defaults, whether they can be seen or not.
-        if args.is_empty()
-            || self.w.kind(sym) != Kind::Struct
-            || !matches!(self.parts(ty)?, Parts::Fields(..))
-        {
-            return Ok(None);
+        self.set_fields(ty, &given, args, span).map(Some)
+    }
+    fn set_fields(
+        &mut self,
+        ty: TermId,
+        given: &Given,
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<NodeId> {
+        if args.len() < given.least || args.len() > given.types.len() {
+            self.report_field_count(ty, given, args.len(), span)?;
+            return Ok(self.error_node(span));
         }
-        let mut fields = List::new();
-        if !self.settable_fields(ty, self.w.access_of(sym), &mut fields)? {
-            return Ok(None);
-        }
-        let least = fields.iter().rposition(|f| !f.1).map_or(0, |i| i + 1);
-        let types: List<TermId> = fields.iter().map(|f| f.0).collect();
-        if args.len() < least || args.len() > types.len() {
-            self.report_field_count(ty, &types, least, args.len(), span)?;
-            return Ok(Some(self.error_node(span)));
+        if args.is_empty() {
+            return self.default_value(ty, span);
         }
         let mut values = List::new();
-        for (&n, &t) in args.iter().zip(types.iter()) {
+        for (&n, &t) in args.iter().zip(given.types.iter()) {
             values.push(self.convert(n, t, Site::Argument)?);
         }
         if values.iter().any(|&n| self.is_error(n)) {
-            return Ok(Some(self.error_node(span)));
+            return Ok(self.error_node(span));
         }
-        let access = self.w.access_of(sym);
+        let access = self.access_to(ty);
         let mut next = values.into_iter();
         let rest = &mut Rest::default();
         self.with_fields(ty, access, &mut next, rest, span)
-            .map(Some)
     }
-    /// The types of the fields that everybody who sees the struct sees too, with those of its base first, and whether they can be left out.
-    ///
-    /// It is `false` when the struct or its base has a constructor, which then decides what is given.
-    pub(crate) fn settable_fields(
-        &mut self,
-        ty: TermId,
-        access: Access,
-        out: &mut List<(TermId, bool)>,
-    ) -> Res<bool> {
+    /// Who sees a struct.
+    fn access_to(&mut self, ty: TermId) -> Access {
+        let head = self.w.head(ty);
+        head.map_or(Access::Public, |(sym, _)| self.w.access_of(sym))
+    }
+    /// What a call or a list gives to a struct. `None` for other types, and when the struct or its base has a constructor, which then decides that.
+    pub(crate) fn given(&mut self, ty: TermId) -> Res<Option<Given>> {
+        let mut given = Given::default();
+        let access = self.access_to(ty);
+        let is_all = self.add_fields(ty, access, &mut given)?;
+        Ok(is_all.then_some(given))
+    }
+    fn add_fields(&mut self, ty: TermId, access: Access, out: &mut Given) -> Res<bool> {
         let ctors = self.members(ty, None, self.w.attrs.ctor)?;
         if ctors.iter().any(|c| c.proof.is_none()) {
             return Ok(false);
@@ -290,27 +313,101 @@ impl Fx<'_> {
             return Ok(false);
         };
         if let Some(b) = base
-            && !self.settable_fields(b, access, out)?
+            && !self.add_fields(b, access, out)?
         {
             return Ok(false);
         }
         for (f, t) in fields {
             if self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
-                out.push((t, self.w.decl(f).init.is_some() || self.has_empty_value(t)?));
+                out.types.push(t);
+                if self.w.decl(f).init.is_none() && !self.has_empty_value(t)? {
+                    out.least = out.types.len();
+                }
             }
         }
         Ok(true)
     }
-    /// Whether some field can be seen by more or by less code than the struct.
-    /// A list then gives values to the fields that everybody sees, and leaves the others to their defaults.
-    fn has_mixed_access(&mut self, ty: TermId) -> Res<bool> {
-        let Parts::Fields(_, fields) = self.parts(ty)? else {
+    /// Whether each value of a list can become the field at its place, as in a call.
+    fn takes(&mut self, given: &Given, args: &[NodeId]) -> Res<bool> {
+        if args.len() < given.least || args.len() > given.types.len() {
             return Ok(false);
-        };
-        let access = self.w.head(ty).map(|(sym, _)| self.w.access_of(sym));
-        Ok(fields
-            .iter()
-            .any(|f| Some(self.w.access_of(f.0)) != access && !self.w.is_shared_by_bits(f.0)))
+        }
+        for (&n, &t) in args.iter().zip(given.types.iter()) {
+            if self.cost_of(n, t, Site::Argument)?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    /// Whether a list may give the values of a type one after the other, without regard to where its fields begin.
+    ///
+    /// Types that say more about themselves than what they consist of can only be made as a call would make them.
+    fn is_plain(&mut self, ty: TermId) -> Res<bool> {
+        if self.w.shape(ty).is_some()
+            || self.w.is_enum(ty).is_some()
+            || self.w.pointee(ty).is_some()
+            || self.is_abstract(ty)
+        {
+            return Ok(true);
+        }
+        if let Some(&known) = self.known_parts.get(&(Asked::Plain, ty)) {
+            return Ok(known);
+        }
+        let found = self.find_plain(ty)?;
+        self.known_parts.insert((Asked::Plain, ty), found);
+        Ok(found)
+    }
+    fn find_plain(&mut self, ty: TermId) -> Res<bool> {
+        if self.w.is_class(ty) || self.w.holds_resources(ty)? {
+            return Ok(false);
+        }
+        if let Some((e, n)) = self.w.as_array(ty) {
+            return Ok(n != TermId::UNSIZED && self.is_plain(e)?);
+        }
+        if let Term::Dyn(_) = self.w.terms.get(ty) {
+            return Ok(self.ast.version < 2026);
+        }
+        match self.parts(ty)? {
+            Parts::Items(types) => self.all(&types, Fx::is_plain),
+            Parts::Fields(None, fields) => {
+                let types: List<TermId> = fields.iter().map(|f| f.1).collect();
+                Ok(!self.has_own_ctor(ty)?
+                    && self.has_one_access(ty)
+                    && self.all(&types, Fx::is_plain)?)
+            }
+            Parts::Fields(Some(_), _) => Ok(false),
+            Parts::Same(..) | Parts::None => Ok(!self.has_own_ctor(ty)?),
+        }
+    }
+    fn all(&mut self, types: &[TermId], holds: fn(&mut Self, TermId) -> Res<bool>) -> Res<bool> {
+        for &t in types {
+            if !holds(self, t)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    /// Whether everybody who sees a struct sees all variables in it, also the static ones.
+    fn has_one_access(&mut self, ty: TermId) -> bool {
+        let access = self.access_to(ty);
+        let vars = self.w.head(ty).map(|(sym, _)| self.w.children_of(sym));
+        vars.unwrap_or_default().iter().all(|&v| {
+            !matches!(self.w.kind(v), Kind::Field | Kind::Global)
+                || self.w.is_shared_by_bits(v)
+                || self.w.access_of(v) == access
+        })
+    }
+    /// Whether a struct has no constructor, but inherits from one that has some. Nothing says what these get, so there is no way to make it.
+    pub(crate) fn has_base_with_ctor(&mut self, ty: TermId) -> Res<bool> {
+        let has_base = matches!(self.parts(ty)?, Parts::Fields(Some(_), _));
+        Ok(has_base && !self.has_own_ctor(ty)? && self.given(ty)?.is_none())
+    }
+    pub(crate) fn report_base_with_ctor(&mut self, ty: TermId, span: Span) -> Res<NodeId> {
+        let t = self.show(ty);
+        let what = text!("nothing makes a value of '{t}', because only its base has constructors");
+        let help = text!("give '{t}' a constructor of its own, or set its fields one by one");
+        self.report(Diag::error(30513, span, what).help(help));
+        Ok(self.error_node(span))
     }
     /// Whether there is a value of the type that nobody has to give, as there is none of a texture.
     fn has_empty_value(&mut self, ty: TermId) -> Res<bool> {
@@ -325,6 +422,13 @@ impl Fx<'_> {
         Ok(found)
     }
     fn find_empty_value(&mut self, ty: TermId) -> Res<bool> {
+        // The elements of a tuple make it, whatever constructors the library gives it.
+        if let Parts::Items(types) = self.parts(ty)? {
+            return self.all(&types, Fx::has_empty_value);
+        }
+        if self.has_base_with_ctor(ty)? {
+            return Ok(false);
+        }
         let ctors = self.members(ty, None, self.w.attrs.ctor)?;
         let mut has_ctor = false;
         for c in ctors.iter().filter(|c| c.proof.is_none()) {
@@ -561,7 +665,6 @@ impl Fx<'_> {
         let parts = self.parts(ty)?;
         self.read_parts(ty, parts, rest, span)
     }
-    /// Calls the constructor without parameters that a program declares for a type.
     /// What `T()` gives for a struct without constructors. `None` when it has some.
     pub(crate) fn empty_value(&mut self, ty: TermId, span: Span) -> Res<Option<NodeId>> {
         let ctors = self.members(ty, None, self.w.attrs.ctor)?;
@@ -575,6 +678,7 @@ impl Fx<'_> {
         let cands = self.members(ty, None, self.w.attrs.ctor)?;
         self.any_without_args(&cands)
     }
+    /// Calls the constructor without parameters that a program declares for a type.
     fn call_empty_ctor(&mut self, ty: TermId, span: Span) -> Res<Option<NodeId>> {
         if self.w.shape(ty).is_some() || self.w.as_array(ty).is_some() {
             return Ok(None);

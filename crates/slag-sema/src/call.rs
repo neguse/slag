@@ -5,6 +5,7 @@
 use crate::check::Fx;
 use crate::convert::{EXPLICIT, Site};
 use crate::infer::{Infer, Unsolved};
+use crate::init::Given;
 use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
@@ -1061,12 +1062,11 @@ impl Fx<'_> {
     pub(crate) fn report_field_count(
         &mut self,
         t: TermId,
-        fields: &[TermId],
-        least: usize,
+        given: &Given,
         got: usize,
         span: Span,
     ) -> Res<()> {
-        let name = self.show(t);
+        let (name, fields) = (self.show(t), &given.types);
         let mut sig = text!("{name}(");
         for (i, &f) in fields.iter().enumerate() {
             if i > 0 {
@@ -1078,7 +1078,7 @@ impl Fx<'_> {
         let mut d = Diag::error(
             39999,
             span,
-            count_text("arguments", got, least, fields.len()),
+            count_text("arguments", got, given.least, fields.len()),
         );
         if let Some((s, _)) = self.w.head(t) {
             let at = self.w.syms[s].span;
