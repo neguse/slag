@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use slag_base::{Diag, Diags, Span};
+use slag_base::{Diag, Diags, Names, Span};
 use slag_ir::*;
 use slag_passes::*;
 
@@ -25,6 +25,17 @@ fn check(lang: Lang, text: &str, expected: &str) {
     let text = print(&m, &names).to_string();
     assert!(problems.is_empty(), "{problems:#?}\n{text}");
     expect(&text, expected);
+}
+
+/// The module after all passes.
+fn legal(lang: Lang, text: &str) -> (Module<Target>, Names) {
+    let (mut m, mut names) = read(text);
+    let platform = Platform::new(lang);
+    let mut diags = Diags::new();
+    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
+    let done = legalize(m, &layouts, &platform, &mut names, &mut diags);
+    let problems: Vec<_> = diags.iter().map(|d| d.message.to_string()).collect();
+    (done.unwrap_or_else(|| panic!("{problems:?}")), names)
 }
 
 /// The errors of all passes: number, line and message.
@@ -650,5 +661,67 @@ entry fragment \"main\" main
     assert_eq!(
         only(Lang::Spirv, fragment),
         "slag does not support a pointer that is passed from one stage to the next yet"
+    );
+}
+
+/// Generic code has such parameters. They take up no place, and there is nothing in them to read or write.
+#[test]
+fn a_parameter_without_data_vanishes() {
+    let text = |code: &str| {
+        format!(
+            r#"
+struct Empty {{ }}
+struct Outer {{ e: $Empty, all: $Empty[2] }}
+param @loose: $Outer in uniform
+param @unused: cbuffer<$Empty> in handle
+param @k: cbuffer<$Outer> in handle
+param @list: structured<$Outer, rw> in handle
+param @many: structured<$Empty, rw>[] in handle
+param @out: structured<uint, rw> in handle
+fn main(%0: uint3 sys(SV_DispatchThreadID 0)) -> void {{
+  %1 = swizzle.x %0 : uint
+{code}
+  %40 = load @out : structured<uint, rw>
+  %41 = buf_ptr %40, uint(0) : ptr<storage, uint>
+  store %41, %1
+  return
+}}
+entry compute "main" main threads 1 1 1
+"#
+        )
+    };
+    let quiet = text(
+        "  %2 = load @k : cbuffer<$Outer>
+  %3 = const_ptr %2 : ptr<uniform, $Outer>
+  %4 = field_ptr.1 %3 : ptr<uniform, $Empty[2]>
+  %5 = elem_ptr %4, %1 : ptr<uniform, $Empty>
+  %6 = load %5 : $Empty
+  %7 = load @loose : $Outer
+  %8 = load @list : structured<$Outer, rw>
+  %9 = buf_ptr %8, %1 : ptr<storage, $Outer>
+  store %9, %7
+  %10 = field_ptr.0 %9 : ptr<storage, $Empty>
+  store %10, %6
+  %11 = elem_ptr @many, %1 : ptr<handle, structured<$Empty, rw>>
+  %12 = load %11 : structured<$Empty, rw>
+  %13 = buf_ptr %12, %1 : ptr<storage, $Empty>
+  store %13, %6",
+    );
+    for lang in [Lang::Spirv, Lang::Hlsl, Lang::Metal, Lang::Wgsl] {
+        let (m, names) = legal(lang, &quiet);
+        let params = m
+            .globals
+            .iter()
+            .filter(|(_, g)| g.kind == GlobalKind::Param);
+        let left: Vec<_> = params.map(|(_, g)| names.get(g.name)).collect();
+        assert_eq!(left, ["out"], "{lang:?}");
+        let ops = m.funcs.iter().map(|(_, f)| f.body.insts.len());
+        assert!(ops.sum::<usize>() < 10, "{}", print(&m, &names));
+    }
+    let length = text("  %2 = load @list : structured<$Outer, rw>\n  %3 = buf_len %2 : uint");
+    let used = length.replace("store %41, %1", "store %41, %3");
+    assert_eq!(
+        errors(Lang::Spirv, &used)[0].1,
+        "slag does not support the length or the counter of a buffer without any data yet"
     );
 }

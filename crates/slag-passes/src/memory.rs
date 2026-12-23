@@ -38,6 +38,7 @@ pub fn legalize_memory(
         raw: Map::new(),
         values: Map::new(),
         elements: Map::new(),
+        empty: Set::new(),
         starts: Map::new(),
         alignments: Map::new(),
     };
@@ -68,6 +69,8 @@ struct Context<'a> {
     values: Map<TypeId, TypeId>,
     /// What is in the buffer that a global names, or in each buffer of an array: the old type and its layout.
     elements: Map<GlobalId, (TypeId, LayoutId)>,
+    /// Buffers without any data, which a target cannot declare. Nothing is read or written there, so they vanish.
+    empty: Set<GlobalId>,
     /// Where the fields of a struct begin, also those without data.
     starts: Map<(StructId, LayoutId), List<u64>>,
     /// The alignments of types without data and of what is in them.
@@ -146,8 +149,7 @@ impl Context<'_> {
             let before = self.diags.errors();
             let Some(new) = self.stored(m, elem, at, span) else {
                 if self.diags.errors() == before {
-                    let what = "a buffer without any data";
-                    self.diags.push(Diag::unsupported(span, what));
+                    self.empty.insert(g);
                 }
                 continue;
             };
@@ -1377,6 +1379,12 @@ impl Rewrite<'_, '_, '_> {
     }
     /// What the buffer holds: the old type, its layout and the type in memory.
     fn content(&mut self, buffer: Val, loc: Loc) -> Option<(TypeId, LayoutId, TypeId)> {
+        if self
+            .handle(buffer)
+            .is_some_and(|g| self.c.empty.contains(&g))
+        {
+            return None;
+        }
         let found = self.handle(buffer).and_then(|g| {
             let (ty, at) = *self.c.elements.get(&g)?;
             Some((ty, at, self.stored(ty, at)?))
@@ -1583,6 +1591,20 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let stored = self.t.types.vector(s, n);
                 let v = self.store_value(c, v, part, stored);
                 c.out.emit(Op::StoreSwizzle, i.data, &[p.ptr, v], &[]);
+            }
+            Op::BufLen | Op::BufCount | Op::BufAppend | Op::BufConsume
+                if self
+                    .handle(args[0])
+                    .is_some_and(|g| self.c.empty.contains(&g)) =>
+            {
+                let what = "the length or the counter of a buffer without any data";
+                let span = Span::at(i.loc, 1);
+                self.c.diags.push(Diag::unsupported(span, what));
+                if let Some(v) = result {
+                    let ty = self.ty(src.values[v]);
+                    let none = self.undef(ty);
+                    c.map(v, none);
+                }
             }
             Op::BufStride => {
                 let content = self.content(args[0], i.loc);
