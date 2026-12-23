@@ -27,13 +27,25 @@ struct Leaf {
     value: Val,
 }
 
-/// How the numbers of a matrix follow each other.
+/// What is inside of a value.
+#[derive(Default)]
+struct Leaves {
+    numbers: List<Leaf>,
+    /// Resources, which have no bits and stay what they are. The values that they become are matched by type and order.
+    handles: List<(TypeId, Val)>,
+    /// The types of the resources that have a new place.
+    placed: List<TypeId>,
+}
+
+/// How the numbers of a matrix follow each other, and what happens to resources.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Order {
     /// By rows, whatever the type says. This is what `bit_cast` does, which takes only numbers of the same size.
     Rows,
     /// The way in which memory has the matrix, because a host writes the bits.
     Memory,
+    /// Like [`Order::Memory`], for values inside of a box, which has places of their own for resources.
+    Box,
 }
 
 fn size_of(s: Scalar) -> u64 {
@@ -51,6 +63,21 @@ fn bits_type(s: Scalar) -> Scalar {
         4 => Scalar::U32,
         _ => Scalar::U64,
     }
+}
+
+/// Whether a value of this type names something that a program cannot look into.
+fn is_handle(t: Type) -> bool {
+    matches!(
+        t,
+        Type::Texture(_)
+            | Type::Sampler { .. }
+            | Type::ByteBuffer { .. }
+            | Type::StructuredBuffer { .. }
+            | Type::ConstantBuffer { .. }
+            | Type::ParameterBlock { .. }
+            | Type::AccelerationStructure
+            | Type::String
+    )
 }
 
 impl Replace<'_> {
@@ -94,10 +121,10 @@ impl Replace<'_> {
                 (a != b).then_some(Uneven { from: a, to: b, at }),
             );
         }
-        let mut leaves = List::new();
+        let mut leaves = Leaves::default();
         let made = self
             .spread(c, v, from, 0, order, &mut leaves)
-            .and_then(|_| self.gather(c, to, 0, order, &leaves));
+            .and_then(|_| self.gather(c, to, 0, order, &mut leaves));
         match made {
             Some(v) => v,
             None => {
@@ -136,9 +163,15 @@ impl Replace<'_> {
         c.out.val(Op::Make, 0, &parts, to)
     }
     fn extent(&mut self, t: TypeId) -> Option<(u64, u64)> {
+        self.extent_for(t, Order::Memory)
+    }
+    fn extent_for(&mut self, t: TypeId, order: Order) -> Option<(u64, u64)> {
         let r = self.x.finish_structs(self.w);
         self.caught(r)?;
-        self.x.extent(t)
+        match order {
+            Order::Box => self.x.extent_inside(t),
+            _ => self.x.extent(t),
+        }
     }
     fn fields(&mut self, s: StructId) -> Option<List<TypeId>> {
         let r = self.x.finish_structs(self.w);
@@ -152,7 +185,7 @@ impl Replace<'_> {
         )
     }
     /// The parts of a composite type, each with its place. `None` for anything else.
-    fn parts(&mut self, t: TypeId) -> Option<List<(TypeId, u64)>> {
+    fn parts(&mut self, t: TypeId, order: Order) -> Option<List<(TypeId, u64)>> {
         let (elem, n) = match self.x.module.types.get(t) {
             Type::Vector(s, n) => (self.x.module.types.scalar(s), n as u64),
             Type::Array { elem, len, .. } => (elem, len as u64),
@@ -160,7 +193,7 @@ impl Replace<'_> {
                 let mut at = 0u64;
                 let mut out = List::new();
                 for f in self.fields(s)? {
-                    let (n, a) = self.extent(f)?;
+                    let (n, a) = self.extent_for(f, order)?;
                     at = at.next_multiple_of(a);
                     out.push((f, at));
                     at = at.checked_add(n)?;
@@ -169,7 +202,7 @@ impl Replace<'_> {
             }
             _ => return None,
         };
-        let (size, align) = self.extent(elem)?;
+        let (size, align) = self.extent_for(elem, order)?;
         let stride = size.next_multiple_of(align);
         if n > MAX_LEAVES as u64 {
             return None;
@@ -208,8 +241,12 @@ impl Replace<'_> {
         t: TypeId,
         at: u64,
         order: Order,
-        out: &mut List<Leaf>,
+        out: &mut Leaves,
     ) -> Option<()> {
+        if order == Order::Box && is_handle(self.x.module.types.get(t)) {
+            out.handles.push((t, v));
+            return (out.handles.len() <= MAX_LEAVES).then_some(());
+        }
         if let Type::Ptr { .. } = self.x.module.types.get(t) {
             let number = self.x.module.types.scalar(Scalar::U64);
             let v = c.out.val(Op::PtrToInt, 0, &[v], number);
@@ -232,15 +269,15 @@ impl Replace<'_> {
             return Some(());
         }
         if let Type::Scalar(scalar) = self.x.module.types.get(t) {
-            out.push(Leaf {
+            out.numbers.push(Leaf {
                 at,
                 scalar,
                 value: v,
             });
-            return (out.len() <= MAX_LEAVES).then_some(());
+            return (out.numbers.len() <= MAX_LEAVES).then_some(());
         }
         let is_struct = matches!(self.x.module.types.get(t), Type::Struct(_));
-        for (i, (part, offset)) in self.parts(t)?.into_iter().enumerate() {
+        for (i, (part, offset)) in self.parts(t, order)?.into_iter().enumerate() {
             let v = if is_struct {
                 c.out.val(Op::Field, i as u32, &[v], part)
             } else {
@@ -257,17 +294,26 @@ impl Replace<'_> {
         t: TypeId,
         at: u64,
         order: Order,
-        leaves: &[Leaf],
+        leaves: &mut Leaves,
     ) -> Option<Val> {
+        if order == Order::Box && is_handle(self.x.module.types.get(t)) {
+            let before = leaves.placed.iter().filter(|p| **p == t).count();
+            leaves.placed.push(t);
+            let mut same = leaves.handles.iter().filter(|(ty, _)| *ty == t);
+            // The value in the box has another type, which has no resource like this one.
+            let none = || Val::constant(self.x.module.consts.add(Const::Undef(t)));
+            return Some(same.nth(before).map_or_else(none, |(_, v)| *v));
+        }
+        let numbers = &leaves.numbers;
         if let Type::Ptr { .. } = self.x.module.types.get(t) {
-            let v = self.gather_number(c, Scalar::U64, at, leaves);
+            let v = self.gather_number(c, Scalar::U64, at, numbers);
             return Some(c.out.val(Op::IntToPtr, 0, &[v], t));
         }
         if let Some((s, places)) = Self::matrix_places(self.x.module.types.get(t), order) {
             let line = self.x.module.types.vector(s, places[0].len() as u32);
             let mut rows = List::new();
             for row in places {
-                let number = |offset| self.gather_number(c, s, at + offset, leaves);
+                let number = |offset| self.gather_number(c, s, at + offset, numbers);
                 let numbers: List<Val> = row.into_iter().map(number).collect();
                 rows.push(match &numbers[..] {
                     &[one] => one,
@@ -277,10 +323,10 @@ impl Replace<'_> {
             return Some(c.out.val(Op::Make, 0, &rows, t));
         }
         if let Type::Scalar(s) = self.x.module.types.get(t) {
-            return Some(self.gather_number(c, s, at, leaves));
+            return Some(self.gather_number(c, s, at, numbers));
         }
         let mut parts = List::new();
-        for (part, offset) in self.parts(t)? {
+        for (part, offset) in self.parts(t, order)? {
             parts.push(self.gather(c, part, at + offset, order, leaves)?);
             if parts.len() > MAX_LEAVES {
                 return None;
@@ -360,6 +406,38 @@ impl Expansion {
     }
     /// The size and the alignment of a type whose structs all have their fields. `None` for one whose bits are not known.
     pub(crate) fn extent(&self, t: TypeId) -> Option<(u64, u64)> {
+        self.extent_with(t, &|_| None)
+    }
+    /// The same for a value inside of a box, where resources take up no bits.
+    pub(crate) fn extent_inside(&self, t: TypeId) -> Option<(u64, u64)> {
+        self.extent_with(t, &|t| is_handle(t).then_some((0, 1)))
+    }
+    /// The types of the resources inside of a value, in their order.
+    pub(crate) fn handles_in(&self, t: TypeId, out: &mut List<TypeId>) {
+        match self.module.types.get(t) {
+            Type::Array { elem, len, .. } => {
+                for _ in 0..len {
+                    let before = out.len();
+                    self.handles_in(elem, out);
+                    if out.len() == before || out.len() > MAX_LEAVES {
+                        break;
+                    }
+                }
+            }
+            Type::Struct(s) => {
+                for f in &self.module.structs[s].fields {
+                    self.handles_in(f.ty, out);
+                }
+            }
+            x if is_handle(x) => out.push(t),
+            _ => {}
+        }
+    }
+    fn extent_with(
+        &self,
+        t: TypeId,
+        other: &dyn Fn(Type) -> Option<(u64, u64)>,
+    ) -> Option<(u64, u64)> {
         // What follows may use the gap behind the last element or field.
         let repeated = |(size, align): (u64, u64), n: u64| {
             let stride = size.next_multiple_of(align);
@@ -380,19 +458,19 @@ impl Expansion {
             ),
             Type::Ptr { .. } => Some((8, 8)),
             Type::Array { elem, len, .. } => {
-                let e = self.extent(elem)?;
+                let e = self.extent_with(elem, other)?;
                 repeated(e, len as u64)
             }
             Type::Struct(s) => {
                 let (mut size, mut align) = (0u64, 1);
                 for f in &self.module.structs[s].fields {
-                    let (n, a) = self.extent(f.ty)?;
+                    let (n, a) = self.extent_with(f.ty, other)?;
                     size = size.next_multiple_of(a).checked_add(n)?;
                     align = align.max(a);
                 }
                 Some((size, align))
             }
-            _ => None,
+            t => other(t),
         }
     }
 }

@@ -1,0 +1,26 @@
+// Mistakes with values of interfaces that the checker finds.
+interface IShape { float area(); bool same(This other); static int count(); }
+interface IEmpty { }
+struct Disc : IShape { float r; float area() { return r; } bool same(Disc d) { return d.r == r; } static int count() { return 1; } }
+struct Plain { float r; }
+
+float measure<T : IShape>(T t) { return t.area(); }
+float size_of<T>() { return 1; }
+T made<T : IShape>() { return T(); }
+void replace(inout IShape s) { s = Disc(1); }
+
+float wrong(IShape a, IShape b, Plain p)
+{
+    a.same(b);
+    IShape c = p;
+    int n = IShape.count();
+    made<IShape>();
+    replace(Disc(2));
+    IShape empty = {};
+    return measure(p);
+}
+
+[anyValueSize(40000)] interface ILarge { int get(); }
+struct Slots { IShape item; __subscript(int i) -> IShape { ref { return item; } } }
+dyn struct Marked { int x; }
+interface IAll : IShape & IMissing { }

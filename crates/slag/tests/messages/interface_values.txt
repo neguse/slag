@@ -1,0 +1,103 @@
+error[E30019]: a value of type 'some IShape' is needed here, but this is 'some IShape'
+  --> interface_values.slang:14:12
+   |
+14 |     a.same(b);
+   |            ^
+   |
+note: two values of the interface 'IShape' can have different types, so nothing says that these are equal
+help: write a generic function with the constraint 'IShape', in which both values have the same type
+
+error[E30019]: a value of type 'IShape' is needed here, but this is 'Plain'
+  --> interface_values.slang:15:16
+   |
+15 |     IShape c = p;
+   |                ^
+   |
+
+error[E39999]: 'count' cannot be called with ()
+  --> interface_values.slang:16:13
+   |
+16 |     int n = IShape.count();
+   |             ^^^^^^^^^^^^ nothing says what 'This' is
+   |
+note: candidate: func count() -> int
+ --> interface_values.slang:2:68
+  |
+2 | interface IShape { float area(); bool same(This other); static int count(); }
+  |                                                                    -----
+  |
+
+error[E33180]: 'made' needs a type that is known while compiling, but 'IShape' depends on a value of an interface
+  --> interface_values.slang:17:5
+   |
+17 |     made<IShape>();
+   |     ^^^^^^^^^^^^^^
+   |
+help: give the type parameter an interface as its constraint, and let the argument say what it is
+
+error[E30077]: 'replace' writes a value of the interface 'IShape', but this variable can only have values of type 'Disc'
+  --> interface_values.slang:18:5
+   |
+18 |     replace(Disc(2));
+   |     ^^^^^^^^^^^^^^^^
+   |             ------- this variable
+   |
+note: candidate: func replace(inout IShape) -> void
+  --> interface_values.slang:10:6
+   |
+10 | void replace(inout IShape s) { s = Disc(1); }
+   |      -------
+   |
+help: give 'replace' a type parameter with the constraint 'IShape', or make the variable one of type 'IShape'
+
+warning[E30521]: an empty value of the interface 'IShape' has no type, so nothing can be called on it
+  --> interface_values.slang:19:20
+   |
+19 |     IShape empty = {};
+   |                    ^^
+   |
+help: give it a value of a type that conforms to 'IShape', or leave out the initial value
+
+error[E38029]: 'Plain' does not conform to 'IShape', which the generic parameter asks for
+  --> interface_values.slang:20:12
+   |
+20 |     return measure(p);
+   |            ^^^^^^^
+   |
+note: candidate: func measure<T>(T) -> float
+ --> interface_values.slang:7:7
+  |
+7 | float measure<T : IShape>(T t) { return t.area(); }
+  |       -------
+  |
+
+error[E31121]: 'anyValueSize' cannot be larger than 32767
+  --> interface_values.slang:23:2
+   |
+23 | [anyValueSize(40000)] interface ILarge { int get(); }
+   |  ^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E52012]: a 'ref' accessor cannot give a value of type 'IShape', because it has a value of an interface in it
+  --> interface_values.slang:24:60
+   |
+24 | struct Slots { IShape item; __subscript(int i) -> IShape { ref { return item; } } }
+   |                                                            ^^^
+   |
+help: write 'get' and 'set' instead
+
+error[E31201]: the modifier 'dyn' is not allowed here
+  --> interface_values.slang:25:1
+   |
+25 | dyn struct Marked { int x; }
+   | ^^^
+   |
+help: write it before an interface or before the type of a variable
+
+error[E30015]: the name 'IMissing' is not declared
+  --> interface_values.slang:26:27
+   |
+26 | interface IAll : IShape & IMissing { }
+   |                           ^^^^^^^^
+   |
+

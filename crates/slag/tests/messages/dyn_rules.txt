@@ -1,0 +1,55 @@
+error[E33072]: the 'dyn' interface 'IGeneric' cannot have generic parameters
+ --> dyn_rules.slang:4:15
+  |
+4 | dyn interface IGeneric<T> { T get(); }
+  |               ^^^^^^^^
+  |
+
+error[E33077]: the 'dyn' interface 'IDerived' cannot inherit from 'IOpen', which is not 'dyn'
+ --> dyn_rules.slang:6:26
+  |
+6 | dyn interface IDerived : IOpen { }
+  |                          ^^^^^
+  |
+help: declare 'IOpen' with 'dyn interface'
+
+error[E33073]: a 'dyn' interface cannot have an associated type
+ --> dyn_rules.slang:9:20
+  |
+9 |     associatedtype Item;
+  |                    ^^^^
+  |
+help: remove it, or declare 'IMembers' without 'dyn'
+
+error[E33074]: a 'dyn' interface cannot have a generic method
+  --> dyn_rules.slang:11:9
+   |
+11 |     int pick<T>(T t);
+   |         ^^^^
+   |
+help: remove it, or declare 'IMembers' without 'dyn'
+
+error[E33075]: a 'dyn' interface cannot have a [mutating] method
+  --> dyn_rules.slang:12:21
+   |
+12 |     [mutating] void change();
+   |                     ^^^^^^
+   |
+help: remove it, or declare 'IMembers' without 'dyn'
+
+error[E33080]: 'Texture' conforms to the 'dyn' interface 'IBase', but its field 't' has no bits
+  --> dyn_rules.slang:17:36
+   |
+17 | struct Texture : IBase { Texture2D t; int get() { return 0; } }
+   |                                    ^
+   |
+help: remove the field, or declare the interface without 'dyn'
+
+error[E30524]: there is no empty value of the interface 'IBase'
+  --> dyn_rules.slang:23:19
+   |
+23 |     IBase empty = {};
+   |                   ^^
+   |
+help: give it a value of a type that conforms to 'IBase', or leave out the initial value
+

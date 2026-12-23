@@ -34,9 +34,10 @@ struct Member {
 }
 
 /// What is in the struct for the bits of a value.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 enum Room {
-    Bytes(u64),
+    /// Words for this number of bytes, and a place for each of these resources.
+    Bytes(u64, List<TypeId>),
     /// A value of the only type that there is, which has something without bits in it, such as a texture.
     Value(TypeId),
 }
@@ -58,7 +59,7 @@ struct Box {
 }
 
 /// The bits of a value whose type depends on that of an opened one, such as an associated type.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Bits {
     /// The type with its opened types numbered.
     term: TermId,
@@ -115,6 +116,8 @@ pub(crate) struct Dynamic {
     exported: List<TermId>,
     /// The types that have no bits, all of which have been reported.
     pub whole: Map<TypeId, ()>,
+    /// What to say about types with resources inside, on targets where a variable cannot have a resource.
+    pub refused: Map<TermId, Diag>,
     /// The types about which something has been reported.
     reported: Map<TermId, ()>,
     /// Some value of an interface comes from a mistake, so messages about types that are missing and about sizes would mislead.
@@ -163,7 +166,7 @@ impl Expansion {
             interface,
             id,
             bits,
-            room: Room::Bytes(0),
+            room: Room::Bytes(0, List::new()),
             fixed,
             members: List::new(),
             bare: Map::new(),
@@ -202,7 +205,7 @@ impl Expansion {
                     Bits {
                         term,
                         id,
-                        room: Room::Bytes(0),
+                        room: Room::Bytes(0, List::new()),
                     },
                 );
                 return Ok(Some(Type::Struct(id)));
@@ -632,7 +635,7 @@ impl Replace<'_> {
                 Diag::error(
                     50101,
                     self.x.at,
-                    "nothing has given the variable of an interface a value, so there is no function to call",
+                    "nothing has put a value into the variable of this call, so there is no function to call",
                 )
                 .help("give the variable a value of a type that conforms to the interface first"),
             );
@@ -860,13 +863,13 @@ impl Expansion {
             let mut same = true;
             for i in 0..self.dynamic.boxes.len() {
                 let b = self.dynamic.boxes.entry_at(i).1;
-                let (id, old, fixed) = (b.bits, b.room, b.fixed);
+                let (id, old, fixed) = (b.bits, b.room.clone(), b.fixed);
                 let inside = b.members.iter().map(|m| m.ty);
                 let inside: List<TermId> = inside.chain(b.bare.keys().copied()).collect();
                 let room = self.room_for(w, id, &inside, DEFAULT_SIZE, fixed)?;
                 if room != old {
+                    self.give_room(w, id, &room);
                     self.dynamic.boxes.value_at_mut(i).room = room;
-                    self.give_room(w, id, room);
                     same = false;
                 }
             }
@@ -875,7 +878,7 @@ impl Expansion {
                     term,
                     id,
                     room: old,
-                } = *self.dynamic.bits.entry_at(i).1;
+                } = self.dynamic.bits.entry_at(i).1.clone();
                 let mut numbers = Numbers::default();
                 numbers.replace(w, term)?;
                 let mut inside = List::new();
@@ -887,8 +890,8 @@ impl Expansion {
                 }
                 let room = self.room_for(w, id, &inside, 0, None)?;
                 if room != old {
+                    self.give_room(w, id, &room);
                     self.dynamic.bits.value_at_mut(i).room = room;
-                    self.give_room(w, id, room);
                     same = false;
                 }
             }
@@ -924,22 +927,39 @@ impl Expansion {
             }
         }
         let mut size = fixed.unwrap_or(least);
+        let mut handles: List<TypeId> = List::new();
         for &t in types {
             let own = self.size_inside(w, t)?;
             match fixed {
                 Some(n) if own > n => self.report_size(w, t, own, n),
                 _ => size = size.max(own),
             }
+            // Types share the places for resources of the same type.
+            let ty = self.ty(w, t)?;
+            let mut inside = List::new();
+            self.handles_in(ty, &mut inside);
+            for (i, h) in inside.iter().enumerate() {
+                let count = |l: &[TypeId]| l.iter().filter(|x| *x == h).count();
+                if count(&inside[..=i]) > count(&handles) {
+                    handles.push(*h);
+                }
+            }
         }
-        Ok(Room::Bytes(size))
+        Ok(Room::Bytes(size, handles))
     }
-    fn give_room(&mut self, w: &mut World, id: StructId, room: Room) {
+    fn give_room(&mut self, w: &mut World, id: StructId, room: &Room) {
         let word = self.module.types.scalar(Scalar::U32);
         self.module.structs[id].fields = match room {
-            Room::Bytes(size) => (0..size.div_ceil(4))
-                .map(|i| Field::new(w.names.add(&text!("word{i}")), word))
-                .collect(),
-            Room::Value(t) => List::from([Field::new(w.names.add("value"), t)]),
+            Room::Bytes(size, handles) => {
+                let words = (0..size.div_ceil(4)).map(|i| (text!("word{i}"), word));
+                let handles = handles.iter().enumerate();
+                let handles = handles.map(|(i, &t)| (text!("resource{i}"), t));
+                words
+                    .chain(handles)
+                    .map(|(name, t)| Field::new(w.names.add(&name), t))
+                    .collect()
+            }
+            Room::Value(t) => List::from([Field::new(w.names.add("value"), *t)]),
         };
     }
     /// The type of the value that this struct for bits has as it is.
@@ -947,10 +967,10 @@ impl Expansion {
         let Type::Struct(s) = self.module.types.get(t) else {
             return None;
         };
-        let boxes = self.dynamic.boxes.values().map(|b| (b.bits, b.room));
-        let bits = self.dynamic.bits.values().map(|b| (b.id, b.room));
+        let boxes = self.dynamic.boxes.values().map(|b| (b.bits, &b.room));
+        let bits = self.dynamic.bits.values().map(|b| (b.id, &b.room));
         boxes.chain(bits).find_map(|(id, room)| match room {
-            Room::Value(t) if id == s => Some(t),
+            Room::Value(t) if id == s => Some(*t),
             _ => None,
         })
     }
@@ -974,16 +994,22 @@ impl Expansion {
         {
             return Ok(size);
         }
-        self.dynamic.whole.insert(ty, ());
         let at = w.head(t).map(|(s, _)| w.syms[s].span);
-        self.report_once(w, t, |name, used| {
-            Diag::error(
-                41014,
-                at.unwrap_or(used),
-                text!("a value of type '{name}' cannot be put into a value of an interface, because it contains something that has no bits"),
-            )
-            .help("a resource or sampler can only be inside of it when this is the only type that values of the interface have")
-        });
+        let name = w.show(t);
+        let d = Diag::error(
+            41014,
+            at.unwrap_or(self.at),
+            text!("a value of type '{name}' cannot be put into a value of an interface, because it contains something that has no bits"),
+        )
+        .help("a resource or sampler can only be inside of it when this is the only type that values of the interface have");
+        if let Some((size, _)) = self.extent_inside(ty)
+            && !w.is_unique(t)?
+        {
+            self.dynamic.refused.insert(t, d);
+            return Ok(size);
+        }
+        self.dynamic.whole.insert(ty, ());
+        self.report_once(w, t, |_, _| d);
         Ok(0)
     }
     /// Whether a value is nothing more than its bits, so that a copy of them is a copy of the value.
@@ -1221,10 +1247,10 @@ impl Replace<'_> {
         self.repack(c, v, ty, to, |r, c, v, ty, to| {
             let boxes = &r.x.dynamic.boxes;
             let Type::Struct(s) = r.x.module.types.get(to) else {
-                return r.bit_cast(c, v, to, Order::Memory);
+                return r.bit_cast(c, v, to, Order::Box);
             };
             let Some(i) = boxes.values().position(|b| b.id == s) else {
-                return r.bit_cast(c, v, to, Order::Memory);
+                return r.bit_cast(c, v, to, Order::Box);
             };
             let members = &boxes.entry_at(i).1.members;
             let key = r.w.without_proofs(ty);
@@ -1241,7 +1267,7 @@ impl Replace<'_> {
         let b = self.x.dynamic.boxes.entry_at(i).1;
         let (id, bits) = (b.id, b.bits);
         let bits = self.x.module.types.add(Type::Struct(bits));
-        let bits = self.bit_cast(c, v, bits, Order::Memory);
+        let bits = self.bit_cast(c, v, bits, Order::Box);
         let pair = self.x.module.types.vector(Scalar::U32, 2);
         let parts = [number, self.x.number_constant(0)];
         let number = match self.consts(&parts) {
@@ -1268,7 +1294,7 @@ impl Replace<'_> {
                 }
                 None => v,
             };
-            r.bit_cast(c, v, to, Order::Memory)
+            r.bit_cast(c, v, to, Order::Box)
         })
     }
     /// Applies a function to each element of an array, or to the value when it is none.

@@ -16,7 +16,7 @@ use load::{Modules, Reading, Store};
 use message::messages;
 use slag_base::{Diag, Diags, List, Loc, Names, Severity, Shared, Sources, Span, Stop, Text, text};
 use slag_expand::{Conformance, Entry, Expansion, Program};
-use slag_ir::{Major, Module, Mono, Rules, Stage};
+use slag_ir::{Lang, Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
 use slag_sema::{EntryPoint, Inside, ModuleId, World};
 
@@ -283,6 +283,8 @@ struct Expanded {
     /// `None` when it has mistakes.
     module: Option<Module<Mono>>,
     messages: Diags,
+    /// What is wrong with it on targets where a variable cannot have a resource.
+    refused: Diags,
 }
 
 /// A request on its way. What it has reached is kept when a call ends early.
@@ -656,13 +658,14 @@ impl Front {
             unreachable!("it has just been finished");
         };
         let target = x.uses_target().then_some(target);
-        let (module, bodies) = x.finish();
+        let (module, bodies, refused) = x.finish();
         self.bodies = bodies;
         let messages = self.new_messages();
         job.programs.push(Expanded {
             target,
             module: (!messages.has_errors()).then_some(module),
             messages,
+            refused,
         });
         job.names = Shared::new(self.world.names.clone());
         job.sources = Shared::new(self.world.sources.clone());
@@ -704,7 +707,15 @@ impl Front {
         self.world.meter.work(size);
         let mut names = Names::clone(&job.names);
         let mut found = Diags::new();
-        let written = output::write(module.clone(), target, &mut names, &job.sources, &mut found);
+        let has_handles = target.layout.platform.lang == Lang::Metal;
+        let refused = &job.programs[program].refused;
+        let written = match has_handles || !refused.has_errors() {
+            true => output::write(module.clone(), target, &mut names, &job.sources, &mut found),
+            false => {
+                found = refused.clone();
+                None
+            }
+        };
         let mut out = Output::empty(match written {
             Some(_) => Status::Ok,
             None => Status::Failed,

@@ -14,7 +14,7 @@ mod known;
 mod sites;
 mod types;
 
-use slag_base::{List, Map, Name, Set, Span};
+use slag_base::{Diags, List, Map, Name, Set, Span};
 use slag_ir::*;
 use slag_lower::Bodies;
 use slag_sema::{ModuleId, Res, World};
@@ -189,7 +189,12 @@ impl Expansion {
         self.uses_target
     }
     /// The finished program, which only makes sense when no error has been reported.
-    pub fn finish(self) -> (Module<Mono>, Bodies) {
-        (self.module, self.bodies)
+    /// The program, and what is wrong with it for all targets on which only parameters can be resources.
+    pub fn finish(mut self) -> (Module<Mono>, Bodies, Diags) {
+        let mut refused = Diags::new();
+        for (_, d) in core::mem::take(&mut self.dynamic.refused).iter() {
+            refused.push(d.clone());
+        }
+        (self.module, self.bodies, refused)
     }
 }

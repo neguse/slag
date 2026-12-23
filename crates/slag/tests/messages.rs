@@ -10,7 +10,11 @@ fn check(name: &str) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/messages");
     let file = format!("{name}.slang");
     let source = std::fs::read_to_string(folder.join(&file)).unwrap();
-    let mut request = common::request(&file);
+    // Some mistakes show only when the functions are put together for an entry point.
+    let mut request = match source.contains("[shader(") {
+        true => common::request_to_run(&file),
+        false => common::request(&file),
+    };
     request.complete = true;
     let answer = common::session(&[(&file, &source)]).compile(&request);
     let pages = common::pages(&answer);
@@ -38,7 +42,7 @@ macro_rules! messages {
     };
 }
 
-messages! { calls capabilities capabilities_of_values constraints interfaces modules names numbers repeats statements values }
+messages! { calls capabilities capabilities_of_values constraints dyn_rules interface_values interfaces modules names numbers objects repeats statements values }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

@@ -133,6 +133,24 @@ fn the_reflection_tells_where_each_target_binds_the_parameters() {
     );
 }
 
+#[test]
+fn values_of_interfaces_hold_resources_only_where_variables_can() {
+    let source = "interface IColor { float4 get(); }
+struct Image : IColor { Texture2D t; float4 get() { return t.Load(int3(0)); } }
+struct Plain : IColor { float4 c; float4 get() { return c; } }
+Texture2D image;
+RWStructuredBuffer<float4> b;
+IColor pick(uint i) { if (i == 0) return Image(image); return Plain(1); }
+[numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID) { b[0] = pick(i.x).get(); }";
+    let main = [("main", Stage::Compute)];
+    let langs = [Lang::Metal, Lang::Hlsl];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &langs));
+    assert_eq!(a.outputs[0].status, Status::Ok);
+    assert_eq!(a.outputs[1].status, Status::Failed);
+    let refused = a.messages.iter().find(|m| m.code.as_str() == "E41014");
+    assert_eq!(refused.unwrap().targets[..], [1]);
+}
+
 const DOUBLE: &str = "RWStructuredBuffer<double> b;\n[numthreads(1, 1, 1)] void main() { b[0] *= 2; }\n[numthreads(1, 1, 1)] void other() { b[1] = 0; }";
 
 #[test]

@@ -1,0 +1,41 @@
+error[E41019]: 'B' is too large for the values of the interface
+ --> objects.slang:8:8
+  |
+8 | struct B : IKnown, ISmall { int x; int y; int get() { return x + y; } }
+  |        ^
+  |
+note: it has 8 bytes, but the interface says that its values have at most 4
+help: write a larger number into 'anyValueSize', or make the type smaller
+
+error[E52010]: a '__constref' parameter cannot have the type 'IKnown', because it has a value of an interface in it
+  --> objects.slang:19:31
+   |
+19 | void shared(__constref IKnown k) { }
+   |                               ^
+   |
+help: pass it with 'in' or 'inout'
+
+error[E50100]: no type is known that a value of 'INobody' could have
+  --> objects.slang:25:30
+   |
+25 |     output[0] = nobody[n].get();
+   |                              ^
+   |
+help: name the types that the host puts into it with the request
+
+error[E52008]: this call depends on the type inside of a value of 'IKnown', which has the attribute [Specialize]
+  --> objects.slang:26:29
+   |
+26 |     output[1] = known(n).get();
+   |                             ^
+   |
+help: make the type known where the function is called, or remove [Specialize] from 'IKnown'
+
+error[E50101]: nothing has put a value into the variable of this call, so there is no function to call
+  --> objects.slang:30:26
+   |
+30 |     output[4] = unset.get();
+   |                          ^
+   |
+help: give the variable a value of a type that conforms to the interface first
+
