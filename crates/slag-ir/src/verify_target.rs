@@ -444,6 +444,10 @@ impl Checker<'_> {
                     ty if ty.is_resource() && i.op == Op::TexPart => {
                         self.platform.lang == Lang::Spirv && matches!(ty, Type::Texture(_))
                     }
+                    // Only Vulkan finds what a ray can hit by an address.
+                    Type::AccelerationStructure if i.op == Op::AccelAt => {
+                        self.platform.lang.is_khronos()
+                    }
                     ty if ty.is_resource() => i.op == Op::Load && bound(self, b.args(id)[0]),
                     _ => !self.m.has_resource(t),
                 };

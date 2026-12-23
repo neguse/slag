@@ -136,7 +136,7 @@ struct DummyRayPayload_0
 };
 
 rayPayloadInEXT
-DummyRayPayload_0 payload_0;
+DummyRayPayload_0 nothing_0;
 
 layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
 {

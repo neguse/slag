@@ -1,0 +1,126 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 68
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayQueryKHR
+               OpExtension "SPV_KHR_ray_query"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %nearest "nearest"
+               OpName %scene "scene"
+               OpName %mask "mask"
+               OpName %query "query"
+               OpName %main "main"
+               OpName %id "id"
+               OpName %GlobalParams "GlobalParams"
+               OpMemberName %GlobalParams 0 "world"
+               OpName %globalParams "globalParams"
+               OpName %bindless "bindless"
+               OpName %Node "Node"
+               OpMemberName %Node 0 "scene"
+               OpMemberName %Node 1 "mask"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %nodes "nodes"
+               OpName %bindless_0 "bindless"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %distances "distances"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpMemberDecorate %GlobalParams 0 Offset 0
+               OpDecorate %GlobalParams Block
+               OpDecorate %globalParams Binding 0
+               OpDecorate %globalParams DescriptorSet 0
+               OpMemberDecorate %Node 0 Offset 0
+               OpMemberDecorate %Node 1 Offset 8
+               OpDecorate %_runtimearr_Node ArrayStride 16
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %nodes Binding 1
+               OpDecorate %nodes DescriptorSet 0
+               OpDecorate %nodes NonWritable
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %distances Binding 2
+               OpDecorate %distances DescriptorSet 0
+      %float = OpTypeFloat 32
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+          %6 = OpTypeFunction %float %v2uint %uint
+         %10 = OpTypeRayQueryKHR
+%_ptr_Function_10 = OpTypePointer Function %10
+         %13 = OpTypeAccelerationStructureKHR
+     %uint_1 = OpConstant %uint 1
+    %v3float = OpTypeVector %float 3
+    %float_0 = OpConstant %float 0
+         %18 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+    %float_1 = OpConstant %float 1
+         %20 = OpConstantComposite %v3float %float_0 %float_0 %float_1
+  %float_100 = OpConstant %float 100
+       %bool = OpTypeBool
+       %void = OpTypeVoid
+         %26 = OpTypeFunction %void
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%GlobalParams = OpTypeStruct %v2uint
+%_ptr_Uniform_GlobalParams = OpTypePointer Uniform %GlobalParams
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams Uniform
+%_ptr_Uniform_v2uint = OpTypePointer Uniform %v2uint
+       %Node = OpTypeStruct %v2uint %uint
+%_runtimearr_Node = OpTypeRuntimeArray %Node
+%StructuredBuffer = OpTypeStruct %_runtimearr_Node
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+      %nodes = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_0 = OpConstant %uint 0
+%_ptr_StorageBuffer_v2uint = OpTypePointer StorageBuffer %v2uint
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+  %distances = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+   %uint_255 = OpConstant %uint 255
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+    %nearest = OpFunction %float None %6
+      %scene = OpFunctionParameter %v2uint
+       %mask = OpFunctionParameter %uint
+          %9 = OpLabel
+      %query = OpVariable %_ptr_Function_10 Function
+         %14 = OpConvertUToAccelerationStructureKHR %13 %scene
+               OpRayQueryInitializeKHR %query %14 %uint_1 %mask %18 %float_0 %20 %float_100
+         %23 = OpRayQueryProceedKHR %bool %query
+         %24 = OpRayQueryGetIntersectionTKHR %float %query %uint_1
+               OpReturnValue %24
+               OpFunctionEnd
+       %main = OpFunction %void None %26
+         %27 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %38 = OpAccessChain %_ptr_Uniform_v2uint %globalParams %int_0
+   %bindless = OpLoad %v2uint %38
+         %40 = OpCompositeExtract %uint %id 0
+         %48 = OpAccessChain %_ptr_StorageBuffer_uint %nodes %int_0 %40 %int_1
+         %49 = OpLoad %uint %48
+         %51 = OpINotEqual %bool %49 %uint_0
+               OpSelectionMerge %52 None
+               OpBranchConditional %51 %53 %52
+         %53 = OpLabel
+         %54 = OpCompositeExtract %uint %id 0
+         %56 = OpAccessChain %_ptr_StorageBuffer_v2uint %nodes %int_0 %54 %int_0
+ %bindless_0 = OpLoad %v2uint %56
+               OpBranch %52
+         %52 = OpLabel
+         %58 = OpPhi %v2uint %bindless %27 %bindless_0 %53
+         %59 = OpCompositeExtract %uint %id 0
+         %65 = OpFunctionCall %float %nearest %58 %uint_255
+         %67 = OpAccessChain %_ptr_StorageBuffer_float %distances %int_0 %59
+               OpStore %67 %65
+               OpReturn
+               OpFunctionEnd

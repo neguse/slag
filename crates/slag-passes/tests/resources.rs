@@ -56,7 +56,10 @@ fn assert_named(m: &Module<Mono>, names: &Names) {
         let b = &f.body;
         let defs = b.definitions();
         let holds = |t: TypeId| match m.ty(t) {
-            Type::Ptr { to, .. } => m.has_resource(to),
+            // A query is a variable by itself.
+            Type::Ptr { to, .. } => {
+                m.has_resource(to) && !matches!(m.ty(to), Type::RayQuery { .. })
+            }
             _ => m.has_resource(t),
         };
         for (v, &ty) in b.values.iter() {
@@ -65,7 +68,7 @@ fn assert_named(m: &Module<Mono>, names: &Names) {
             }
             let op = defs[v].map(|i| b.insts[i].op);
             assert!(
-                matches!(op, Some(Op::Load | Op::ElemPtr)),
+                matches!(op, Some(Op::Load | Op::ElemPtr | Op::AccelAt)),
                 "{v:?} is a resource from {op:?}\n{}",
                 print(m, names)
             );
@@ -259,6 +262,59 @@ fn main(%0/c: bool, %1/i: uint) -> uint {
         }
         "#,
     );
+}
+
+#[test]
+fn a_choice_between_addresses_of_structures_is_an_address() {
+    let text = "
+fn trace(%0/scene: accel, %1/mask: uint) -> void {
+  %2 = var : ptr<local, rayquery<0>>
+  ray_query.trace %2, %0, uint(0), %1, zero<float3>, float(0.0), zero<float3>, float(1.0)
+  return
+}
+fn main(%0/c: bool, %1/a: uint2, %2/b: uint2) -> void {
+  %3 = accel_at %1 : accel
+  %4 = if^1 %0 : accel {
+    %5 = accel_at %2 : accel
+    break^1 %5
+  } else {
+    break^1 %3
+  }
+  call trace(%4, uint(255))
+  return
+}
+";
+    let expected = "
+fn trace(%0: uint2, %1/mask: uint) -> void {
+  %2 = var : ptr<local, rayquery<0>>
+  %3 = accel_at %0 : accel
+  ray_query.trace %2, %3, uint(0), %1, zero<float3>, float(0.0), zero<float3>, float(1.0)
+  return
+}
+fn main(%0/c: bool, %1/a: uint2, %2/b: uint2) -> void {
+  %3 = select %0, %2, %1 : uint2
+  call trace(%3, uint(255))
+  return
+}
+";
+    check(Lang::Spirv, text, expected);
+}
+
+#[test]
+fn an_address_and_a_binding_of_structures_are_no_choice() {
+    let text = "
+param @scene: accel in handle
+fn main(%0/c: bool, %1/a: uint2) -> void {
+  %2 = accel_at %1 : accel
+  %3 = load @scene : accel
+  %4 = select %0, %2, %3 : accel
+  %5 = var : ptr<local, rayquery<0>>
+  ray_query.trace %5, %4, uint(0), uint(255), zero<float3>, float(0.0), zero<float3>, float(1.0)
+  return
+}
+";
+    let why = "which resource this is depends on values that are known only when the shader runs";
+    assert_eq!(refused(Lang::Spirv, text), format!("E56004: {why}\n"));
 }
 
 #[test]

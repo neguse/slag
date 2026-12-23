@@ -819,6 +819,11 @@ impl<P: Expanded> Verifier<'_, P> {
                 (Type::Texture(whole), Type::Sampler { .. }) => one(1) && whole.combined,
                 _ => false,
             },
+            Op::AccelAt => {
+                one(1)
+                    && matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2))
+                    && matches!(self.m.ty(results[0]), Type::AccelerationStructure)
+            }
             Op::DescriptorHeap => match self.m.ty(*results.first()?) {
                 Type::RuntimeArray { elem, .. } => {
                     one(1) && self.is_index(args[0]) && self.m.ty(elem).is_resource()

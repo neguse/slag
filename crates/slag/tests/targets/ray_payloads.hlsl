@@ -138,13 +138,13 @@ void numbers(inout RayPayload_t_1 list_1)
 }
 
 [shader("miss")]
-void none(inout DummyRayPayload_0 payload_4)
+void none(inout DummyRayPayload_0 nothing_0)
 {
     results_0[1L] = (float4)3.0f;
 }
 
 [shader("miss")]
-void without(inout DummyRayPayload_0 payload_5)
+void without(inout DummyRayPayload_0 payload_4)
 {
     results_0[1L] = (float4)4.0f;
 }
@@ -157,16 +157,16 @@ void part(inout Part_0 p_0, HitAttributes_t_0 attributes_0)
 }
 
 [shader("closesthit")]
-void place(inout DummyRayPayload_0 payload_6, HitAttributes_t_0 at_0)
+void place(inout DummyRayPayload_0 payload_5, HitAttributes_t_0 at_0)
 {
     results_0[1L] = at_0.data_3.xyxy;
 }
 
 [shader("anyhit")]
-void both(inout RayPayload_t_2 payload_7, HitAttributes_t_1 at_1)
+void both(inout RayPayload_t_2 payload_6, HitAttributes_t_1 at_1)
 {
-    payload_7.count_0 = 3U;
-    payload_7.said_1.seen_0 = payload_7.said_1.left_0 * at_1.data_4[1L];
+    payload_6.count_0 = 3U;
+    payload_6.said_1.seen_0 = payload_6.said_1.left_0 * at_1.data_4[1L];
 }
 
 [shader("callable")]

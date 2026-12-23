@@ -291,6 +291,7 @@ fn rays_that_a_shader_follows_itself() {
         ],
     );
     check("query_extras", &[("main", Stage::Compute)]);
+    check("ray_addresses", &[("main", Stage::Compute)]);
 }
 
 #[test]

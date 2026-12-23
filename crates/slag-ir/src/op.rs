@@ -340,6 +340,8 @@ ops! {
     TexCombine "tex_combine" Pure;
     /// `[texture with its own sampler] -> texture` or the sampler, as the type of the result says.
     TexPart "tex_part" Pure;
+    /// `[uint2] -> acceleration structure` whose address in the memory of the device has these halves, the lower one first.
+    AccelAt "accel_at" Pure;
 
     /// `[uint2] -> resource` that a number of the host names. The second component is that of the sampler if the resource has one of its own.
     Descriptor "descriptor" Reads;

@@ -1,6 +1,6 @@
 //! Textures and images.
 
-use super::func::{Body, Handle};
+use super::func::{Body, Handle, Value};
 use super::names::{capability, image_format, image_operands, memory_semantics, op, storage_class};
 use super::types::{like, vector};
 use slag_base::{List, text};
@@ -38,6 +38,12 @@ impl Body<'_, '_> {
     }
     /// Loads what the host has bound for a texture, a sampler or an acceleration structure.
     pub fn bound(&mut self, v: Val) -> u32 {
+        // What the program found by its address has no variable.
+        if let (Type::AccelerationStructure, Some(v)) = (self.type_of(v), v.as_value())
+            && let Value::Id(id) = self.values[v]
+        {
+            return id;
+        }
         let Some(h) = self.handle(v) else { return 0 };
         let whole = self.bound_whole(&h);
         match self.type_of(v) {

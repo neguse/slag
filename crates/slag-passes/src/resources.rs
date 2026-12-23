@@ -136,6 +136,8 @@ enum Origin {
     Data,
     /// A resource, or something with resources that is still in its global.
     Place(GlobalId, List<Step<()>>),
+    /// An acceleration structure of which the program knows the address, so that no global is needed to name it.
+    Address,
     Parts(List<Origin>),
     /// It depends on the run which declaration this is.
     Several,
@@ -147,6 +149,7 @@ enum Part {
     Nothing,
     Data(Val),
     Place(GlobalId, List<Step<Val>>),
+    Address(Val),
     Parts(List<Part>),
 }
 
@@ -775,6 +778,7 @@ impl Analysis<'_, '_, '_> {
                 Origin::Place(g, s) => Origin::Place(g, extended(&s, Step::Contents)),
                 o => o,
             },
+            Op::AccelAt => Origin::Address,
             Op::Make | Op::TexCombine => Origin::Parts(args.iter().map(|a| self.of(*a)).collect()),
             Op::TexPart => {
                 let k = part_number(self.t, ty);
@@ -936,6 +940,7 @@ fn payload_types(t: T, o: &Origin, ty: TypeId, uint: TypeId, out: &mut List<Type
             let indices = s.iter().filter(|s| matches!(s, Step::Index(_)));
             out.extend(indices.map(|_| uint));
         }
+        Origin::Address => out.push(t.types.vector(Scalar::U32, 2)),
         Origin::Parts(p) => {
             let tys = parts_of(t, ty);
             for (o, ty) in p.iter().zip(tys) {
@@ -960,6 +965,7 @@ fn rebuild(o: &Origin, given: &mut impl Iterator<Item = Val>) -> Part {
             };
             Part::Place(*g, s.iter().map(step).collect())
         }
+        Origin::Address => Part::Address(next()),
         Origin::Parts(p) => {
             let mut parts = List::new();
             for o in p {
@@ -1100,6 +1106,7 @@ impl Rewrite<'_, '_, '_> {
         match (a, b) {
             (Part::Nothing, p) | (p, Part::Nothing) => p.clone(),
             (Part::Data(a), Part::Data(b)) => Part::Data(one(self, c, *a, *b)),
+            (Part::Address(a), Part::Address(b)) => Part::Address(one(self, c, *a, *b)),
             (Part::Place(g, a), Part::Place(h, b)) if g == h && same_steps(a, b) => {
                 let mut steps = List::new();
                 for (a, b) in a.iter().zip(b) {
@@ -1130,6 +1137,11 @@ impl Rewrite<'_, '_, '_> {
         match (o, p) {
             (Origin::Nothing | Origin::Several, _) => {}
             (Origin::Data, p) => out.push(self.data(c, p, ty)),
+            (Origin::Address, Part::Address(v)) => out.push(v),
+            (Origin::Address, _) => {
+                let ty = self.t.types.vector(Scalar::U32, 2);
+                out.push(Facts::<Mono>::undef(self.t, ty));
+            }
             (Origin::Place(..), Part::Place(_, s)) => {
                 out.extend(s.iter().filter_map(|s| match s {
                     Step::Index(k) => Some(*k),
@@ -1540,6 +1552,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         let whole = self.part(c, *first);
         let part = match i.op {
             Op::Load if matches!(whole, Part::Data(_)) => return false,
+            Op::AccelAt => Part::Address(c.val(*first, self)),
             Op::Load => {
                 if self.of_static(*first) {
                     self.report(i.loc);
@@ -1701,6 +1714,10 @@ impl Rewrite<'_, '_, '_> {
         for (a, part) in parts {
             let v = match part {
                 Part::Data(v) => Some(v),
+                Part::Address(v) => {
+                    let ty = whole_type(self.t, src, a);
+                    Some(c.out.val(Op::AccelAt, 0, &[v], ty))
+                }
                 Part::Place(g, s) if !self.is_address(src, a) => self.handle(c, g, &s),
                 Part::Nothing if !self.failed && !self.of_static(a) => {
                     self.failed = true;

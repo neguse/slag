@@ -324,6 +324,7 @@ impl Emitter<'_> {
             | Op::BufPtr
             | Op::BytePtr
             | Op::Field
+            | Op::AccelAt
             | Op::SystemValue => true,
             Op::Load => {
                 let result = body.result(i).map(|v| self.m.ty(body.values[v]));

@@ -171,6 +171,9 @@ T __descriptorOfNumber<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
 [require(glsl_hlsl_spirv_wgsl, descriptor_handle)]
 T getDescriptorFromDynamicResourceHeap<T : IOpaqueDescriptor>(DescriptorHandle<T> handleValue, constexpr BindlessDescriptorOptions bindlessOptions)
 {
+    // Vulkan has no array for these. The handle is the address that the device gives for the structure.
+    if (T.kind == DescriptorKind.AccelerationStructure)
+        return __accelerationStructureAt<T>(uint2(handleValue));
     let binding = bindlessOptions == BindlessDescriptorOptions.None ? uint(BINDING(DefaultVkBindlessBindings)) : uint(BINDING(VkMutableBindlessBindings));
     return __getDynamicResourceHeap<T>(binding)[uint2(handleValue).x];
 }

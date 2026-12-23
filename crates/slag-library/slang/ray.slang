@@ -29,8 +29,10 @@ struct RayDesc
 [__magic("accel")]
 struct RaytracingAccelerationStructure
 {
-    [require(glsl_spirv)] __init(uint64_t address);
+    [require(glsl_spirv)] __init(uint64_t address) { this = __accelerationStructureAt<This>(bit_cast<uint2>(address)); }
 }
+// The halves of the address, the lower one first. Shaders without numbers of 64 bits can use this too.
+[__op("accel_at")] T __accelerationStructureAt<T>(uint2 address);
 extension RaytracingAccelerationStructure : __IDynamicResourceCastable<__DynamicResourceKind.General>
 {
     static const DescriptorKind kind = DescriptorKind.AccelerationStructure;

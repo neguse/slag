@@ -740,6 +740,7 @@ impl Emitter<'_> {
             | Op::TexFeedback
             | Op::TexLod
             | Op::TexAtomic => self.texture(i, args, &types, t),
+            Op::AccelAt => Expr::call("accelerationStructureEXT", &[args[0].arg(self.lang)]),
             Op::RayQuery | Op::RayQueryGet => self.ray_query(inst, args, t),
             Op::HitObject | Op::HitObjectGet | Op::ReorderThread => self.hit_object(inst, args, t),
             Op::TraceRay | Op::CallShader | Op::ReportHit | Op::EndHit | Op::RayGet => {

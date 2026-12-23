@@ -665,6 +665,12 @@ impl<'a> Body<'_, 'a> {
                 // It ends the block like a jump.
                 self.block = 0;
             }
+            Op::AccelAt => {
+                let address = self.id(args[0]);
+                let convert = op::ConvertUToAccelerationStructureKHR;
+                let id = self.op(convert, Type::AccelerationStructure, &[address]);
+                self.set(i, 0, id);
+            }
             Op::TraceRay => self.trace_ray(args),
             Op::CallShader => self.call_shader(args),
             Op::ReportHit => self.report_hit(i, args),

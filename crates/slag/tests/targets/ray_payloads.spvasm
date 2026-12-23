@@ -10,7 +10,7 @@
                OpEntryPoint RayGenerationKHR %every "every" %payload_0 %scene %payload_2 %payload_3 %payload_5 %payload_7 %data %data_0 %results
                OpEntryPoint MissKHR %number "number" %color_0
                OpEntryPoint MissKHR %numbers "numbers" %list_0
-               OpEntryPoint MissKHR %none "none" %results %payload_9
+               OpEntryPoint MissKHR %none "none" %results %nothing
                OpEntryPoint MissKHR %without "without" %results
                OpEntryPoint ClosestHitKHR %part "part" %p %170
                OpEntryPoint ClosestHitKHR %place "place" %results %at
@@ -79,7 +79,7 @@
                OpName %change "change"
                OpName %x "x"
                OpName %empty "empty"
-               OpName %payload_9 "payload"
+               OpName %nothing "nothing"
                OpDecorate %payload_0 Location 0
                OpDecorate %scene Binding 0
                OpDecorate %scene DescriptorSet 0
@@ -191,7 +191,7 @@
 %_ptr_IncomingCallableDataKHR_float = OpTypePointer IncomingCallableDataKHR %float
           %x = OpVariable %_ptr_IncomingCallableDataKHR_float IncomingCallableDataKHR
 %_ptr_IncomingRayPayloadKHR_DummyRayPayload = OpTypePointer IncomingRayPayloadKHR %DummyRayPayload
-  %payload_9 = OpVariable %_ptr_IncomingRayPayloadKHR_DummyRayPayload IncomingRayPayloadKHR
+    %nothing = OpVariable %_ptr_IncomingRayPayloadKHR_DummyRayPayload IncomingRayPayloadKHR
       %trace = OpFunction %void None %21
     %payload = OpFunctionParameter %_ptr_Function_v4float
        %miss = OpFunctionParameter %uint

@@ -485,7 +485,7 @@ impl Places {
                     _ => !matches!(stage, Stage::RayGeneration | Stage::Intersection),
                 };
                 let is_wanted = match self.khronos {
-                    true => role != Role::Attributes && mine.count() > 0,
+                    true => role != Role::Attributes && mine.clone().count() > 0,
                     false => is_wanted,
                 };
                 if !is_wanted {
@@ -499,7 +499,8 @@ impl Places {
                     }
                     _ => self.wrap(m, names, role, None),
                 };
-                (names.add(role.word()), ty)
+                let own = mine.clone().next().map(|i| i.name);
+                (own.unwrap_or_else(|| names.add(role.word())), ty)
             }
             [one] => {
                 let form = self.form(m, names, role, one.ty);
