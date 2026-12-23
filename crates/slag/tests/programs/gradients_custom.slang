@@ -70,6 +70,14 @@ float rough(float x) { return x * x; }
 struct Fixed : IDifferentiable { typedef NullDifferential Differential; int by; }
 [Differentiable] float of_fixed(Fixed f, float x) { return f.by * x; }
 
+// Functions that only name an instruction have the derivative of the instruction.
+[Differentiable] __intrinsic_op(mul) float times(float a, float b);
+[Differentiable] __intrinsic_op(div) vector<T, N> over<T : __BuiltinFloatingPointType, let N : int>(vector<T, N> a, vector<T, N> b);
+[Differentiable]
+float named(float x) { return times(x, x) * over(float2(x, 1), float2(2, x)).y; }
+[ForwardDerivative(scale_forward)] __intrinsic_op(mul) float3 scale(float a, float3 b);
+DifferentialPair<float3> scale_forward(DifferentialPair<float> a, DifferentialPair<float3> b) { return diffPair(a.p * b.p, a.d * b.p + a.p * b.d); }
+
 void main()
 {
     printf("%f %f\n", fwd_diff(cube)(diffPair(2.0, 1.0)).d, fwd_diff(square)(diffPair(2.0, 1.0)).d);
@@ -106,4 +114,9 @@ void main()
     x = diffPair(2.0);
     bwd_diff(of_fixed)(pf, x, 1.0);
     printf("%f %f\n", pf.d.dummy, x.d);
+
+    var n = diffPair(3.0);
+    bwd_diff(named)(n, 1.0);
+    printf("%f %f %f\n", fwd_diff(named)(diffPair(3.0, 1.0)).d, n.d, fwd_diff(times)(diffPair(3.0, 1.0), diffPair(5.0, 0.0)).d);
+    printf("%f\n", fwd_diff(scale)(diffPair(2.0, 1.0), diffPair(float3(1, 2, 3), float3(0))).d.z);
 }

@@ -49,7 +49,8 @@ impl World {
     pub fn named_instruction(&self, s: Sym) -> Option<(Op, usize)> {
         let ast = self.ast_of(s);
         let decl = &ast.decls[self.syms[s].decl];
-        if decl.kind != DeclKind::Func || decl.body.is_some() || self.has(s, flag::LIBRARY) {
+        let is_other = self.has(s, flag::LIBRARY) || self.is_made(s);
+        if decl.kind != DeclKind::Func || decl.body.is_some() || is_other {
             return None;
         }
         let mut mods = ast.mods(self.syms[s].decl).iter();

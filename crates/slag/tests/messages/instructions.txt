@@ -1,28 +1,35 @@
 error[S0001]: slag does not support the instruction of 'greater<Pair>' for these types yet
-  --> instructions.slang:20:21
+  --> instructions.slang:21:21
    |
-20 |     bool b = greater(p, p);
+21 |     bool b = greater(p, p);
    |                     ^
    |
 
 error[S0001]: slag does not support the function 'hold', which has no body yet
-  --> instructions.slang:21:17
+  --> instructions.slang:22:17
    |
-21 |     int n = hold(3);
+22 |     int n = hold(3);
    |                 ^
    |
 
 error[S0001]: slag does not support the function 'wrong_count', which has no body yet
-  --> instructions.slang:22:25
+  --> instructions.slang:23:25
    |
-22 |     bool c = wrong_count(3);
+23 |     bool c = wrong_count(3);
    |                         ^
    |
 
 error[S0001]: slag does not support the function 'failing', which has no body yet
-  --> instructions.slang:23:14
+  --> instructions.slang:24:14
    |
-23 |     do { n = try failing(1, 2); } catch { }
+24 |     do { n = try failing(1, 2); } catch { }
    |              ^
+   |
+
+error[S0001]: slag does not support the instruction of 'scale' for these types yet
+  --> instructions.slang:25:31
+   |
+25 |     float3 d = fwd_diff(scale)(diffPair(1.0), diffPair(float3(1.0))).d;
+   |                               ^
    |
 

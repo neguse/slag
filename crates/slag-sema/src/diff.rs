@@ -27,7 +27,8 @@ pub enum Derived {
 }
 
 impl Derived {
-    fn given_by(self) -> Custom {
+    /// With what a program gives such a derivative itself.
+    pub fn given_by(self) -> Custom {
         match self {
             Derived::Forward => Custom::Forward,
             _ => Custom::Backward,

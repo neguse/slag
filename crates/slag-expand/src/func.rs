@@ -757,6 +757,11 @@ impl Expansion {
         };
         self.check_references(w, sym, args)?;
         self.check_functions(w, sym, args)?;
+        if !self.fits_instruction(w, i.func)? {
+            let name = w.show(i.func);
+            self.unsupported(w, text!("the instruction of '{name}' for these types"));
+            return Ok(None);
+        }
         let mut r = Replace::new(self, w, args);
         r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();
@@ -789,14 +794,6 @@ impl Expansion {
             });
         }
         let result = Edit::<Generic, Mono>::ty(&mut r, generic.result);
-        if let Some((op, _)) = r.w.named_instruction(sym)
-            && !r.x.can_compute(op, &types, result)
-        {
-            // The program chose the types, and nothing has compared them with the instruction.
-            let name = r.w.show(i.func);
-            r.x.unsupported(r.w, text!("the instruction of '{name}' for these types"));
-            return Ok(None);
-        }
         let mut c = Copier::new(&generic.body, Builder::new(&types));
         r.find_known(&c);
         let own = generic.body.params().iter().enumerate();
@@ -832,6 +829,40 @@ impl Expansion {
             inline,
             span: generic.span,
         }))
+    }
+    /// Whether the instruction that a function names computes values of its types. The program chose them, and nothing else compares them.
+    fn fits_instruction(&mut self, w: &mut World, mut func: TermId) -> Res<bool> {
+        // A derivative has the instruction of its function in it, unless the program gives another body.
+        while let Term::Ref { sym, args } = w.terms.get(func) {
+            if let Some((how, f)) = w.original(sym, args)? {
+                if w.custom(how.given_by(), f)?.is_some() {
+                    break;
+                }
+                func = f;
+                continue;
+            }
+            let Some((op, count)) = w.named_instruction(sym) else {
+                break;
+            };
+            let sig = w.sig(sym)?;
+            let sig = w.sig_table[sig].clone();
+            if sig.params.len() != count {
+                // Then it has no body.
+                break;
+            }
+            let mut r = Replace::new(self, w, args);
+            let operands: List<TypeId> = sig
+                .params
+                .iter()
+                .map(|p| Edit::<Generic, Mono>::ty(&mut r, p.ty))
+                .collect();
+            let result = Edit::<Generic, Mono>::ty(&mut r, sig.result);
+            return match r.stop {
+                Some(stop) => Err(stop),
+                None => Ok(self.can_compute(op, &operands, result)),
+            };
+        }
+        Ok(true)
     }
     /// Whether an instruction computes such a value from such operands, in every component.
     fn can_compute(&mut self, op: Op, operands: &[TypeId], result: TypeId) -> bool {

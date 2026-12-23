@@ -4,6 +4,7 @@ __intrinsic_op(cmpGT) bool greater<T>(T x, T y);
 __intrinsic_op(retain) int hold(int x);
 __intrinsic_op(cmpGT) bool wrong_count(int x);
 __intrinsic_op(add) int failing(int x, int y) throws int;
+[Differentiable] __intrinsic_op(mul) float3 scale(float a, float3 b);
 
 struct Pair
 {
@@ -21,4 +22,5 @@ void main()
     int n = hold(3);
     bool c = wrong_count(3);
     do { n = try failing(1, 2); } catch { }
+    float3 d = fwd_diff(scale)(diffPair(1.0), diffPair(float3(1.0))).d;
 }
