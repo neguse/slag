@@ -9,6 +9,7 @@ struct Filled<T> { T x; }
 struct Cell { int x; }
 struct Holder { static Cell shared; }
 Holder holder() { return {}; }
+struct Wrapped { int x; [require(spirv)] __init(int v) { x = v; } }
 
 [require(hlsl)]
 int constant() { return Limits.most; }
@@ -16,3 +17,5 @@ int constant() { return Limits.most; }
 int throughValue() { return holder().shared.x; }
 [require(hlsl)]
 void made() { let f = Filled<int>(); }
+[require(hlsl)]
+int converted(int i) { return Wrapped(i).x; }

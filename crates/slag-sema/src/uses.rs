@@ -159,7 +159,14 @@ impl Collector<'_> {
                 self.term(ty, span);
             }
             NodeKind::Call { func, args } => {
-                self.member(func, span);
+                // `T(x)` converts `x`, just as `T t = x` does, so both have the place of the value.
+                let place = match (self.w.terms.get(func), self.t.args(args)) {
+                    (Term::Ref { sym, .. }, &[value]) if self.w.kind(sym) == Kind::Ctor => {
+                        self.t.nodes[value].span
+                    }
+                    _ => span,
+                };
+                self.member(func, place);
                 self.term(ty, span);
                 self.nodes(args);
             }

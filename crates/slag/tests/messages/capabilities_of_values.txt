@@ -6,15 +6,15 @@ error[E36105]: there is no capability 'nothing'
   |
 
 error[E36108]: 'constant' is declared for the target 'hlsl', but uses something that is not available there
-  --> capabilities_of_values.slang:14:5
+  --> capabilities_of_values.slang:15:5
    |
-14 | int constant() { return Limits.most; }
+15 | int constant() { return Limits.most; }
    |     ^^^^^^^^
    |
 note: 'most' is used here
-  --> capabilities_of_values.slang:14:32
+  --> capabilities_of_values.slang:15:32
    |
-14 | int constant() { return Limits.most; }
+15 | int constant() { return Limits.most; }
    |                                ----
    |
 note: 'most' is declared here
@@ -32,15 +32,15 @@ note: this says what 'most' needs
 help: take 'hlsl' out of the '[require]' of 'constant', or use a '__target_switch' with a case for 'hlsl'
 
 error[E36108]: 'throughValue' is declared for the target 'hlsl', but uses something that is not available there
-  --> capabilities_of_values.slang:16:5
+  --> capabilities_of_values.slang:17:5
    |
-16 | int throughValue() { return holder().shared.x; }
+17 | int throughValue() { return holder().shared.x; }
    |     ^^^^^^^^^^^^
    |
 note: 'shared' is used here
-  --> capabilities_of_values.slang:16:38
+  --> capabilities_of_values.slang:17:38
    |
-16 | int throughValue() { return holder().shared.x; }
+17 | int throughValue() { return holder().shared.x; }
    |                                      ------
    |
 note: 'shared' is declared here
@@ -52,15 +52,15 @@ note: 'shared' is declared here
 help: take 'hlsl' out of the '[require]' of 'throughValue', or use a '__target_switch' with a case for 'hlsl'
 
 error[E36108]: 'made' is declared for the target 'hlsl', but uses something that is not available there
-  --> capabilities_of_values.slang:18:6
+  --> capabilities_of_values.slang:19:6
    |
-18 | void made() { let f = Filled<int>(); }
+19 | void made() { let f = Filled<int>(); }
    |      ^^^^
    |
 note: 'Filled' is used here
-  --> capabilities_of_values.slang:18:23
+  --> capabilities_of_values.slang:19:23
    |
-18 | void made() { let f = Filled<int>(); }
+19 | void made() { let f = Filled<int>(); }
    |                       ------
    |
 note: 'Filled' is declared here
@@ -76,4 +76,30 @@ note: this says what 'Filled' needs
   |  -------
   |
 help: take 'hlsl' out of the '[require]' of 'made', or use a '__target_switch' with a case for 'hlsl'
+
+error[E36108]: 'converted' is declared for the target 'hlsl', but uses something that is not available there
+  --> capabilities_of_values.slang:21:5
+   |
+21 | int converted(int i) { return Wrapped(i).x; }
+   |     ^^^^^^^^^
+   |
+note: 'Wrapped.__init' is used here
+  --> capabilities_of_values.slang:21:39
+   |
+21 | int converted(int i) { return Wrapped(i).x; }
+   |                                       -
+   |
+note: 'Wrapped.__init' is declared here
+  --> capabilities_of_values.slang:12:42
+   |
+12 | struct Wrapped { int x; [require(spirv)] __init(int v) { x = v; } }
+   |                                          ------
+   |
+note: this says what 'Wrapped.__init' needs
+  --> capabilities_of_values.slang:12:26
+   |
+12 | struct Wrapped { int x; [require(spirv)] __init(int v) { x = v; } }
+   |                          -------
+   |
+help: take 'hlsl' out of the '[require]' of 'converted', or use a '__target_switch' with a case for 'hlsl'
 
