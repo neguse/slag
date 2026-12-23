@@ -13,6 +13,21 @@ slagは、シェーダー言語[Slang](https://shader-slang.org/)の処理系を
 - エラーを読めば、どこをどう直すかが分かる。
 - 第三者のライブラリに依存しない。
 
+## エディタで使う
+
+`slagd` は、Slangのソースを書く人を助ける言語サーバーである。
+間違いの表示、説明、定義と参照の検索、補完、引数の案内、名前の変更、色分け、書式に答える。
+
+```sh
+cargo build --release -p slag-lsp
+```
+
+`target/release/slagd` ができるので、`slangd` の代わりにこのファイルを起動するようにエディタを設定する。
+引数は要らず、標準入力と標準出力で言語サーバープロトコルを話す。
+`slang.additionalSearchPaths` や `slang.predefinedMacros` などの設定は、`slangd` と同じ名前で読む。
+書式には[clang-format](https://clang.llvm.org/docs/ClangFormat.html)を使う。
+`PATH` にないときは、`slang.format.clangFormatLocation` で場所を指す。
+
 ## 文書
 
 | 文書 | 内容 |
