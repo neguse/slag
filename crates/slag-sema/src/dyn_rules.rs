@@ -4,12 +4,12 @@
 
 use crate::equal::constraint_at;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Span, text};
+use slag_base::{Diag, List, Name, Set, Span, text};
 use slag_ir::{Sym, Term, TermId};
 use slag_syntax::{Expr, Word};
 
-/// How deeply types may be nested in each other.
-const MAX_NESTED: u32 = 64;
+/// How many different types are looked for inside of one.
+pub(crate) const MAX_INSIDE: usize = 1 << 12;
 
 /// What makes it impossible to copy a value into a box of a fixed size.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -161,7 +161,7 @@ impl World {
         }
         for f in self.fields_of(s) {
             let t = self.type_of(f)?;
-            let (code, what) = match self.obstacle(t, 0)? {
+            let (code, what) = match self.obstacle(t)? {
                 Some(Obstacle::Unsized) => (33079, "has no size"),
                 Some(Obstacle::Opaque) => (33080, "has no bits"),
                 Some(Obstacle::Unique) => (33081, "cannot be copied"),
@@ -204,55 +204,72 @@ impl World {
     }
     /// Whether a value of an interface is somewhere in a type.
     pub fn holds_interface(&mut self, t: TermId) -> Res<bool> {
-        self.interface_inside(t, false, 0)
+        self.interface_inside(t, false)
     }
     /// Whether a value of a [COM] interface is somewhere in a type. It is a pointer, whose uses are counted.
     pub fn holds_com(&mut self, t: TermId) -> Res<bool> {
-        self.interface_inside(t, true, 0)
+        self.interface_inside(t, true)
     }
-    fn interface_inside(&mut self, t: TermId, wants_com: bool, depth: u32) -> Res<bool> {
-        self.meter.work(1);
-        if depth > MAX_NESTED {
-            return Ok(false);
-        }
-        if let Some((elem, _)) = self.as_array(t) {
-            return self.interface_inside(elem, wants_com, depth + 1);
-        }
-        if let Some(inner) = self.optional_content(t) {
-            return self.interface_inside(inner, wants_com, depth + 1);
-        }
-        let (sym, args) = match self.terms.get(t) {
-            Term::Dyn(i) => {
-                let com = self.attrs.com;
-                let is_com = self.interface_of(i).is_some_and(|s| self.has_attr(s, com));
-                return Ok(is_com == wants_com);
+    fn interface_inside(&mut self, t: TermId, wants_com: bool) -> Res<bool> {
+        let found = self.search_type(t, |w, t| {
+            let Term::Dyn(i) = w.terms.get(t) else {
+                return Ok(None);
+            };
+            let com = w.attrs.com;
+            let is_com = w.interface_of(i).is_some_and(|s| w.has_attr(s, com));
+            Ok((is_com == wants_com).then_some(()))
+        })?;
+        Ok(found.is_some())
+    }
+    /// Looks at a type and at everything that its values contain until `look` finds something.
+    ///
+    /// Each type is looked at once, because structs can contain the same ones very often.
+    fn search_type<R>(
+        &mut self,
+        t: TermId,
+        mut look: impl FnMut(&mut World, TermId) -> Res<Option<R>>,
+    ) -> Res<Option<R>> {
+        let mut seen = Set::new();
+        let mut open = List::from([t]);
+        while let Some(t) = open.pop() {
+            // A type without an end is reported where it is declared.
+            if !seen.insert(t) || seen.len() > MAX_INSIDE {
+                continue;
             }
-            Term::Ref { sym, args } => (sym, args),
-            _ => return Ok(false),
-        };
-        let mut parts = List::new();
-        if sym == self.known.tuple {
-            if let Some(&Term::Pack(items)) = self
-                .terms
-                .list(args)
-                .first()
-                .map(|&t| self.terms.get(t))
-                .as_ref()
-            {
-                parts.extend_from_slice(self.terms.list(items));
+            self.meter.work(1);
+            if let Some(found) = look(self, t)? {
+                return Ok(Some(found));
             }
-        } else if self.kind(sym) == Kind::Struct && !self.magic.contains_key(&sym) {
-            for f in self.fields_of(sym) {
-                let ty = self.type_of(f)?;
-                parts.push(self.fill(ty, args)?);
+            if let Some((elem, _)) = self.as_array(t) {
+                open.push(elem);
+                continue;
             }
+            if let Some(inner) = self.optional_content(t) {
+                open.push(inner);
+                continue;
+            }
+            let Term::Ref { sym, args } = self.terms.get(t) else {
+                continue;
+            };
+            let first = open.len();
+            if sym == self.known.tuple {
+                let items = self.terms.list(args).first().map(|&t| self.terms.get(t));
+                if let Some(Term::Pack(items)) = items {
+                    open.extend_from_slice(self.terms.list(items));
+                }
+            } else if self.kind(sym) == Kind::Struct && !self.magic.contains_key(&sym) {
+                if let Some(b) = self.struct_base(sym)? {
+                    let ty = self.type_of(b)?;
+                    open.push(self.fill(ty, args)?);
+                }
+                for f in self.fields_of(sym) {
+                    let ty = self.type_of(f)?;
+                    open.push(self.fill(ty, args)?);
+                }
+            }
+            open[first..].reverse();
         }
-        for p in parts {
-            if self.interface_inside(p, wants_com, depth + 1)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Ok(None)
     }
     /// Checks an accessor that gives the place of a value.
     pub(crate) fn check_place_accessor(&mut self, s: Sym) -> Res<()> {
@@ -308,57 +325,30 @@ impl World {
     }
     /// Whether a value has to stay where it is, because a copy of it would be something else.
     pub fn is_unique(&mut self, t: TermId) -> Res<bool> {
-        self.unique_inside(t, 0)
-    }
-    fn unique_inside(&mut self, t: TermId, depth: u32) -> Res<bool> {
-        self.meter.work(1);
-        if depth > MAX_NESTED {
-            return Ok(false);
-        }
-        if let Some((elem, _)) = self.as_array(t) {
-            return self.unique_inside(elem, depth + 1);
-        }
-        let Term::Ref { sym, args } = self.terms.get(t) else {
-            return Ok(false);
-        };
-        if self.has_attr(sym, self.attrs.unique) {
-            return Ok(true);
-        }
-        if let Some(&magic) = self.magic.get(&sym) {
-            return Ok(self.name(magic) == "atomic");
-        }
-        if self.kind(sym) != Kind::Struct {
-            return Ok(false);
-        }
-        for f in self.fields_of(sym) {
-            let ty = self.type_of(f)?;
-            let ty = self.fill(ty, args)?;
-            if self.unique_inside(ty, depth + 1)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-    fn obstacle(&mut self, t: TermId, depth: u32) -> Res<Option<Obstacle>> {
-        self.meter.work(1);
-        // A type that contains itself is reported where it is declared.
-        if depth > MAX_NESTED {
-            return Ok(None);
-        }
-        if let Some((elem, len)) = self.as_array(t) {
-            return match len == TermId::UNSIZED {
-                true => Ok(Some(Obstacle::Unsized)),
-                false => self.obstacle(elem, depth + 1),
+        let found = self.search_type(t, |w, t| {
+            let Term::Ref { sym, .. } = w.terms.get(t) else {
+                return Ok(None);
             };
-        }
-        let Term::Ref { sym, args } = self.terms.get(t) else {
-            return Ok(None);
-        };
-        if self.has_attr(sym, self.attrs.unique) {
-            return Ok(Some(Obstacle::Unique));
-        }
-        if let Some(&magic) = self.magic.get(&sym) {
-            let word = self.name(magic).split(' ').next().unwrap_or("");
+            let is_atomic = w.magic.get(&sym).is_some_and(|&m| w.name(m) == "atomic");
+            Ok((is_atomic || w.has_attr(sym, w.attrs.unique)).then_some(()))
+        })?;
+        Ok(found.is_some())
+    }
+    fn obstacle(&mut self, t: TermId) -> Res<Option<Obstacle>> {
+        self.search_type(t, |w, t| {
+            if w.as_array(t).is_some_and(|(_, len)| len == TermId::UNSIZED) {
+                return Ok(Some(Obstacle::Unsized));
+            }
+            let Term::Ref { sym, .. } = w.terms.get(t) else {
+                return Ok(None);
+            };
+            if w.has_attr(sym, w.attrs.unique) {
+                return Ok(Some(Obstacle::Unique));
+            }
+            let Some(&magic) = w.magic.get(&sym) else {
+                return Ok(None);
+            };
+            let word = w.name(magic).split(' ').next().unwrap_or("");
             let is_opaque = [
                 "texture",
                 "sampler",
@@ -370,19 +360,7 @@ impl World {
                 "ray_query",
             ]
             .contains(&word);
-            return Ok(is_opaque.then_some(Obstacle::Opaque));
-        }
-        if self.kind(sym) != Kind::Struct {
-            return Ok(None);
-        }
-        for f in self.fields_of(sym) {
-            let ty = self.type_of(f)?;
-            let ty = self.fill(ty, args)?;
-            let found = self.obstacle(ty, depth + 1)?;
-            if found.is_some() {
-                return Ok(found);
-            }
-        }
-        Ok(None)
+            Ok(is_opaque.then_some(Obstacle::Opaque))
+        })
     }
 }

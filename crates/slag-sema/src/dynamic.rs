@@ -5,14 +5,17 @@
 
 use crate::check::Fx;
 use crate::convert::Site;
+use crate::dyn_rules::MAX_INSIDE;
 use crate::init::Parts;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Span, text};
+use slag_base::{Diag, List, Set, Span, text};
 use slag_ir::{Calc, ListId, Op, Scalar, Sym, Term, TermId};
 
 /// The largest number that `[anyValueSize]` takes.
 const MAX_SIZE: u64 = 0x7fff;
+/// How deeply structs may lie in each other for messages about their fields.
+const MAX_NESTED: u32 = 64;
 
 impl World {
     /// Where the type of a field stands.
@@ -112,41 +115,53 @@ impl Fx<'_> {
 
     /// Whether some value of an interface is left open when nothing in the type gets a value.
     pub(crate) fn needs_object(&mut self, ty: TermId) -> Res<bool> {
-        if let Term::Dyn(_) = self.w.terms.get(ty) {
-            return Ok(true);
+        let mut seen = Set::new();
+        let mut open = List::from([ty]);
+        while let Some(ty) = open.pop() {
+            // Structs can contain the same types very often, and one without an end is reported where it is declared.
+            if !seen.insert(ty) || seen.len() > MAX_INSIDE {
+                continue;
+            }
+            self.w.meter.work(1);
+            if let Term::Dyn(_) = self.w.terms.get(ty) {
+                return Ok(true);
+            }
+            match self.parts(ty)? {
+                Parts::Same(e, _) => open.push(e),
+                Parts::Items(types) => open.extend_from_slice(&types),
+                Parts::Fields(base, fields) => {
+                    let ctors = self.members(ty, None, self.w.attrs.ctor)?;
+                    if ctors.iter().any(|c| c.proof.is_none()) {
+                        continue;
+                    }
+                    open.extend(base);
+                    let fields = fields.iter();
+                    let empty = fields.filter(|(f, _)| self.w.decl(*f).init.is_none());
+                    open.extend(empty.map(|&(_, t)| t));
+                }
+                Parts::None => {}
+            }
         }
-        Ok(match self.parts(ty)? {
-            Parts::Same(e, _) => self.needs_object(e)?,
-            Parts::Items(types) => {
-                for t in types {
-                    if self.needs_object(t)? {
-                        return Ok(true);
-                    }
-                }
-                false
-            }
-            Parts::Fields(base, fields) => {
-                let ctors = self.members(ty, None, self.w.attrs.ctor)?;
-                if ctors.iter().any(|c| c.proof.is_none()) {
-                    return Ok(false);
-                }
-                for (f, t) in fields {
-                    if self.w.decl(f).init.is_none() && self.needs_object(t)? {
-                        return Ok(true);
-                    }
-                }
-                match base {
-                    Some(b) => self.needs_object(b)?,
-                    None => false,
-                }
-            }
-            Parts::None => false,
-        })
+        Ok(false)
     }
     /// Reports that an empty value leaves values of interfaces open. Returns whether that is an error.
     ///
     /// Older versions of the language only advise against it.
     pub(crate) fn no_object(&mut self, ty: TermId, at: Span) -> Res<bool> {
+        self.report_objects(ty, at, &mut Set::new(), 0)
+    }
+    /// The fields of a struct are reported once, however often the struct is somewhere inside.
+    fn report_objects(
+        &mut self,
+        ty: TermId,
+        at: Span,
+        seen: &mut Set<TermId>,
+        depth: u32,
+    ) -> Res<bool> {
+        if depth > MAX_NESTED {
+            return Ok(false);
+        }
+        let depth = depth + 1;
         let is_error = self.ast.version >= 2026;
         if let Term::Dyn(_) = self.w.terms.get(ty) {
             let t = self.show(ty);
@@ -171,10 +186,10 @@ impl Fx<'_> {
             return Ok(is_error);
         }
         match self.parts(ty)? {
-            Parts::Same(e, _) => return self.no_object(e, at),
+            Parts::Same(e, _) => return self.report_objects(e, at, seen, depth),
             Parts::Items(types) => {
                 for t in types {
-                    if self.needs_object(t)? && self.no_object(t, at)? {
+                    if self.needs_object(t)? && self.report_objects(t, at, seen, depth)? {
                         return Ok(true);
                     }
                 }
@@ -192,15 +207,16 @@ impl Fx<'_> {
             }
             // With initial values for other fields, the empty value is made field by field, and each field comes back here.
             Parts::Fields(..) if self.has_defaults(ty)? => {}
+            Parts::Fields(..) if !seen.insert(ty) => {}
             Parts::Fields(base, fields) => {
                 if let Some(b) = base
                     && self.needs_object(b)?
                 {
-                    self.no_object(b, at)?;
+                    self.report_objects(b, at, seen, depth)?;
                 }
                 for (f, t) in fields {
                     if self.needs_object(t)? {
-                        self.no_object(t, self.w.type_place(f))?;
+                        self.report_objects(t, self.w.type_place(f), seen, depth)?;
                     }
                 }
             }
