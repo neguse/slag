@@ -172,7 +172,7 @@ V run(InputPatch<V, 3> v, uint i : SV_OutputControlPointID) {{ return v[i]; }}"
 fn metal_has_one_type_for_an_attachment() {
     let source = "[[vk::input_attachment_index(0)]] SubpassInput<int4> old;
 float4 run() : SV_Target { return old.SubpassLoad(); }";
-    assert_eq!(said(Stage::Fragment, Lang::Metal, source), ["S0500 2"]);
+    assert_eq!(said(Stage::Fragment, Lang::Metal, source), ["S0501 2"]);
     assert_eq!(said(Stage::Fragment, Lang::Spirv, source), [""; 0]);
 }
 
