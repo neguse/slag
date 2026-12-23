@@ -456,6 +456,7 @@ impl Loader<'_> {
             return Ok(());
         }
         let ext = Text::from(path::extension(&self.w.sources.get(id).path));
+        let asked = language;
         let language = language.unwrap_or(Language::of_extension(&ext));
         let (store, reading) = (self.store, self.reading);
         let found = &mut self.m.found;
@@ -483,6 +484,30 @@ impl Loader<'_> {
             let unit = slag_syntax::preprocess(id, &defines, &mut finder, &mut cx)?;
             let own = unit.language;
             let glsl = own.map_or(language == Language::Glsl, |l| l.glsl);
+            let is_other = |l: &slag_syntax::Language| match l.glsl {
+                true => language != Language::Glsl,
+                false => language != Language::Slang,
+            };
+            if let Some(l) = own.filter(is_other) {
+                let written = if l.glsl { "GLSL" } else { "Slang" };
+                let expected = match language {
+                    Language::Slang => "Slang",
+                    Language::Hlsl => "HLSL",
+                    Language::Glsl => "GLSL",
+                };
+                let (reason, help) = match asked {
+                    Some(_) => (
+                        text!("the options ask for {expected}"),
+                        text!("ask for {written}, or remove the line"),
+                    ),
+                    None => (
+                        text!("its name is that of a file of {expected}"),
+                        text!("rename the file, or say with '-lang' what it contains"),
+                    ),
+                };
+                let what = text!("this line makes the file one of {written}, although {reason}");
+                cx.diags.push(Diag::warning(120, l.span, what).help(help));
+            }
             let options = Options {
                 version: match own {
                     Some(l) if !l.glsl => l.version,

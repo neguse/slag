@@ -1,5 +1,5 @@
 error[E31201]: 'readonly' is not allowed at a member
- --> glsl_images.slang:8:20
+ --> glsl_images.glsl:8:20
   |
 8 |     struct Inner { readonly int value; } inner;
   |                    ^^^^^^^^
@@ -7,13 +7,13 @@ error[E31201]: 'readonly' is not allowed at a member
 help: write it at a resource outside of the type
 
 error[E30048]: this image is 'readonly', but the parameter 'image' is not
-  --> glsl_images.slang:11:45
+  --> glsl_images.glsl:11:45
    |
 11 | void reads(readonly uimage2D image) { plain(image); }
    |                                             ^^^^^
    |
 note: the parameter is declared here
-  --> glsl_images.slang:10:21
+  --> glsl_images.glsl:10:21
    |
 10 | void plain(uimage2D image) {}
    |                     -----
@@ -21,7 +21,7 @@ note: the parameter is declared here
 help: write 'readonly' before the type of the parameter
 
 error[E31206]: 'writeonly' is allowed only at parameters that are images
-  --> glsl_images.slang:12:13
+  --> glsl_images.glsl:12:13
    |
 12 | void number(writeonly int value) {}
    |             ^^^^^^^^^
@@ -29,7 +29,7 @@ error[E31206]: 'writeonly' is allowed only at parameters that are images
 help: remove the modifier
 
 error[E31201]: 'coherent' is about memory that other threads see at the same time, which a variable of a function is not
-  --> glsl_images.slang:16:5
+  --> glsl_images.glsl:16:5
    |
 16 |     coherent int local = 0;
    |     ^^^^^^^^
@@ -37,13 +37,13 @@ error[E31201]: 'coherent' is about memory that other threads see at the same tim
 help: remove the modifier
 
 error[E30048]: this image is 'coherent', but the parameter 'image' is not
-  --> glsl_images.slang:17:11
+  --> glsl_images.glsl:17:11
    |
 17 |     plain(shared_image);
    |           ^^^^^^^^^^^^
    |
 note: the parameter is declared here
-  --> glsl_images.slang:10:21
+  --> glsl_images.glsl:10:21
    |
 10 | void plain(uimage2D image) {}
    |                     -----
@@ -51,13 +51,13 @@ note: the parameter is declared here
 help: write 'coherent' before the type of the parameter
 
 error[E30048]: this image is 'readonly', but the parameter 'image' is not
-  --> glsl_images.slang:18:11
+  --> glsl_images.glsl:18:11
    |
 18 |     plain(source);
    |           ^^^^^^
    |
 note: the parameter is declared here
-  --> glsl_images.slang:10:21
+  --> glsl_images.glsl:10:21
    |
 10 | void plain(uimage2D image) {}
    |                     -----
@@ -65,13 +65,13 @@ note: the parameter is declared here
 help: write 'readonly' before the type of the parameter
 
 error[E30048]: this image is 'coherent', but the parameter 'image' is not
-  --> glsl_images.slang:21:11
+  --> glsl_images.glsl:21:11
    |
 21 |     reads(shared_image);
    |           ^^^^^^^^^^^^
    |
 note: the parameter is declared here
-  --> glsl_images.slang:11:30
+  --> glsl_images.glsl:11:30
    |
 11 | void reads(readonly uimage2D image) { plain(image); }
    |                              -----

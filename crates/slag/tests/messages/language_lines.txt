@@ -1,0 +1,22 @@
+warning[E00120]: this line makes the file one of GLSL, although its name is that of a file of Slang
+ --> language_lines.slang:1:2
+  |
+1 | #version 450
+  |  ^^^^^^^
+  |
+help: rename the file, or say with '-lang' what it contains
+
+error[E00121]: one file cannot be both GLSL and Slang
+ --> language_lines.slang:4:2
+  |
+4 | #lang slang 2026
+  |  ^^^^
+  |
+note: the language was chosen here
+ --> language_lines.slang:1:2
+  |
+1 | #version 450
+  |  -------
+  |
+help: keep only one of `#version` and `#lang`
+

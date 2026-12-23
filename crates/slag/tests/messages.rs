@@ -8,13 +8,14 @@ use std::path::Path;
 
 fn check(name: &str) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/messages");
-    let file = format!("{name}.slang");
-    let sources = common::sources(&folder.join(&file));
+    let files = ["slang", "glsl"].map(|e| format!("{name}.{e}"));
+    let file = files.iter().find(|f| folder.join(f).exists()).unwrap();
+    let sources = common::sources(&folder.join(file));
     // Some mistakes show only when the functions are put together for an entry point.
     let text = &sources[0].1;
     let mut request = match text.contains("[shader(") {
-        true if text.contains(" main(") => common::request_to_run(&file),
-        _ => common::request(&file),
+        true if text.contains(" main(") => common::request_to_run(file),
+        _ => common::request(file),
     };
     // Without a function `main` all entry points are compiled, for a target that has every stage.
     if text.contains("[shader(") && request.entries.is_empty() {
@@ -49,7 +50,7 @@ macro_rules! messages {
     };
 }
 
-messages! { accesses atomics attributes bitfields buffers calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constraint_types constraints core_words cycles derivative_bodies derivative_links derivative_losses derivative_repetitions derivative_types derivatives dyn_rules endless errors from_zero functions_as_values glsl_counters glsl_images glsl_layouts glsl_memory glsl_values hit_objects hit_vendors host_circles host_constants host_defaults indices instructions interface_contents interface_values interfaces lambdas late_constants library_modules link_time linking lists literals meanings members_of_members modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs pointers push_constants qualifiers ray_attributes ray_parameters ray_payloads ray_queries receivers repeats results semantics shared_parameters sizes statements uniform_results unknown_functions values warnings }
+messages! { accesses atomics attributes bitfields buffers calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constraint_types constraints core_words cycles derivative_bodies derivative_links derivative_losses derivative_repetitions derivative_types derivatives dyn_rules endless errors from_zero functions_as_values glsl_counters glsl_images glsl_layouts glsl_memory glsl_values hit_objects hit_vendors host_circles host_constants host_defaults indices instructions interface_contents interface_values interfaces lambdas language_lines late_constants library_modules link_time linking lists literals meanings members_of_members modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs pointers push_constants qualifiers ray_attributes ray_parameters ray_payloads ray_queries receivers repeats results semantics shared_parameters sizes statements uniform_results unknown_functions values warnings }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {
@@ -57,7 +58,7 @@ fn every_file_in_the_folder_has_a_test() {
     let mut found: Vec<String> = std::fs::read_dir(folder)
         .unwrap()
         .map(|f| f.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "slang"))
+        .filter(|p| p.extension().is_some_and(|e| e == "slang" || e == "glsl"))
         .map(|p| p.file_stem().unwrap().to_str().unwrap().into())
         .collect();
     found.sort();
