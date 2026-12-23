@@ -719,6 +719,9 @@ impl World {
                 signed: w == Word::Snorm,
                 ty,
             }),
+            // These are words of the language, so a type of the program with the name of the number changes nothing.
+            Word::Unsigned => TermId::scalar(Scalar::U32),
+            Word::Signed => TermId::scalar(Scalar::I32),
             Word::Vertices => self.outlet("outlet vertices", |k| k.vertices, ty),
             Word::Indices => self.outlet("outlet indices", |k| k.indices, ty),
             Word::Primitives => self.outlet("outlet primitives", |k| k.primitives, ty),
