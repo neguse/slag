@@ -1,0 +1,27 @@
+//! From source text to a syntax tree.
+//!
+//! The stages are: [`lex`] turns text into tokens, [`preprocess`] follows directives and expands macros, and [`parse`] builds the tree.
+//! None of them looks at the outside world. A missing source ends the stage with [`Stop::NeedSource`], and the host tries again.
+#![no_std]
+#![forbid(unsafe_code)]
+
+pub mod ast;
+pub mod lex;
+pub mod parse;
+pub mod preprocess;
+pub mod token;
+
+pub use ast::*;
+pub use parse::{NameClass, Options, Oracle, parse_body, parse_module};
+pub use preprocess::{Files, preprocess};
+pub use token::{Kind, Token, TokenId, TokenRange, Tokens};
+
+use slag_base::{Diags, Meter, Names, Sources};
+
+/// The parts of a session that every stage writes to.
+pub struct Context<'a> {
+    pub names: &'a mut Names,
+    pub sources: &'a mut Sources,
+    pub diags: &'a mut Diags,
+    pub meter: &'a mut Meter,
+}
