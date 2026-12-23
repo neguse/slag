@@ -13,7 +13,7 @@ mod path;
 
 use load::{Modules, Reading, Store};
 use message::messages;
-use slag_base::{Diag, Diags, List, Names, Severity, Shared, Sources, Stop, Text, text};
+use slag_base::{Diag, Diags, List, Loc, Names, Severity, Shared, Sources, Span, Stop, Text, text};
 use slag_expand::{Entry, Expansion, Program};
 use slag_ir::{Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
@@ -212,6 +212,10 @@ impl Runnable {
             interp::Fault::Stop(_) => {}
         }
         messages(&diags, &self.sources, &[])
+    }
+    /// Where the source has something that a run reports.
+    pub fn place(&self, at: Loc) -> Place {
+        message::place(&self.sources, Span::at(at, 0))
     }
 }
 

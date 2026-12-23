@@ -1,0 +1,620 @@
+//! The structs and numbers that cross the border.
+//!
+//! In structs that the host fills in, zero always means the default, so that a host only writes what it wants to be different.
+
+use crate::decl::{constants, records};
+use core::ffi::{c_char, c_void};
+
+constants! {
+    /// What became of a call.
+    slag_status: i32 {
+        SLAG_OK = 0,
+        /// The program has mistakes. The messages describe them.
+        SLAG_FAILED = 1,
+        /// Provide what `slag_result_missing` lists, and call again.
+        SLAG_NEED_SOURCE = 2,
+        /// The work allowed for one call is done. Call again with the same request to go on.
+        SLAG_PAUSED = 3,
+        /// The work allowed for the request is done.
+        SLAG_LIMIT = 4,
+        /// The host made a mistake. The message of the result says which one.
+        SLAG_INVALID_ARGUMENT = 5,
+        /// slag has a defect. The message of the result describes it. The session cannot be used any more.
+        SLAG_INTERNAL_ERROR = 6,
+    }
+    slag_language: u32 {
+        /// The file name decides: `.hlsl`, the names of GLSL, or else Slang.
+        SLAG_LANGUAGE_FROM_NAME = 0,
+        SLAG_LANGUAGE_SLANG = 1,
+        SLAG_LANGUAGE_HLSL = 2,
+        SLAG_LANGUAGE_GLSL = 3,
+    }
+    /// What to make of a program.
+    slag_format: u32 {
+        /// Only messages.
+        SLAG_CHECK_ONLY = 0,
+        SLAG_SPIRV = 1,
+        SLAG_METAL = 2,
+        SLAG_WGSL = 3,
+        SLAG_HLSL = 4,
+        SLAG_GLSL = 5,
+        /// A program for `slag_run`. It has no code.
+        SLAG_INTERPRETER = 6,
+    }
+    slag_stage: u32 {
+        /// The attribute of the function decides.
+        SLAG_STAGE_NONE = 0,
+        SLAG_STAGE_VERTEX = 1,
+        SLAG_STAGE_HULL = 2,
+        SLAG_STAGE_DOMAIN = 3,
+        SLAG_STAGE_GEOMETRY = 4,
+        SLAG_STAGE_FRAGMENT = 5,
+        SLAG_STAGE_COMPUTE = 6,
+        SLAG_STAGE_RAY_GENERATION = 7,
+        SLAG_STAGE_INTERSECTION = 8,
+        SLAG_STAGE_ANY_HIT = 9,
+        SLAG_STAGE_CLOSEST_HIT = 10,
+        SLAG_STAGE_MISS = 11,
+        SLAG_STAGE_CALLABLE = 12,
+        SLAG_STAGE_MESH = 13,
+        SLAG_STAGE_AMPLIFICATION = 14,
+    }
+    slag_matrix_order: u32 {
+        /// Rows lie one after the other.
+        SLAG_ROW_MAJOR = 0,
+        SLAG_COLUMN_MAJOR = 1,
+    }
+    /// How data lies in a buffer.
+    slag_rules: u32 {
+        /// Those that are usual for the target.
+        SLAG_RULES_DEFAULT = 0,
+        SLAG_RULES_STD140 = 1,
+        SLAG_RULES_STD430 = 2,
+        /// Every number is aligned to its own size.
+        SLAG_RULES_SCALAR = 3,
+        SLAG_RULES_D3D_CONSTANT_BUFFER = 4,
+        SLAG_RULES_D3D_STRUCTURED_BUFFER = 5,
+        SLAG_RULES_METAL = 6,
+        SLAG_RULES_WGSL = 7,
+        SLAG_RULES_C = 8,
+    }
+    /// How much the code tells about its source.
+    slag_lines: u32 {
+        SLAG_LINES_NONE = 0,
+        SLAG_LINES_FILES_AND_LINES = 1,
+        /// Also the texts of the files, functions and variables, where the language has a form for them.
+        SLAG_LINES_FULL = 2,
+    }
+    slag_need: u32 {
+        /// The request names the file.
+        SLAG_NEED_MAIN = 0,
+        SLAG_NEED_INCLUDE = 1,
+        SLAG_NEED_IMPORT = 2,
+        /// `__include`, a further file of the same module.
+        SLAG_NEED_PART = 3,
+    }
+    slag_severity: u32 {
+        SLAG_NOTE = 0,
+        SLAG_WARNING = 1,
+        SLAG_ERROR = 2,
+    }
+    /// What bindings and sizes count.
+    slag_space: u32 {
+        /// Bytes of a buffer.
+        SLAG_SPACE_BYTES = 0,
+        /// Vulkan and WebGPU: bindings of a descriptor set or bind group.
+        SLAG_SPACE_DESCRIPTOR = 1,
+        /// D3D: registers `b`, `t`, `u` and `s`. The set is the register space.
+        SLAG_SPACE_B_REGISTER = 2,
+        SLAG_SPACE_T_REGISTER = 3,
+        SLAG_SPACE_U_REGISTER = 4,
+        SLAG_SPACE_S_REGISTER = 5,
+        SLAG_SPACE_METAL_BUFFER = 6,
+        SLAG_SPACE_METAL_TEXTURE = 7,
+        SLAG_SPACE_METAL_SAMPLER = 8,
+        /// Members of a Metal argument buffer.
+        SLAG_SPACE_METAL_ARGUMENT = 9,
+        SLAG_SPACE_PUSH_CONSTANT = 10,
+        SLAG_SPACE_SHADER_RECORD = 11,
+        SLAG_SPACE_INPUT_ATTACHMENT = 12,
+        /// Whole descriptor sets, bind groups or register spaces.
+        SLAG_SPACE_SET = 13,
+        /// How many sets to add to those of everything inside.
+        SLAG_SPACE_FIRST_SET = 14,
+        /// Locations of what comes from the stage before.
+        SLAG_SPACE_INPUT = 15,
+        SLAG_SPACE_OUTPUT = 16,
+        SLAG_SPACE_SPECIALIZATION_CONSTANT = 17,
+        SLAG_SPACE_RAY_PAYLOAD = 18,
+        SLAG_SPACE_HIT_ATTRIBUTE = 19,
+        SLAG_SPACE_CALLABLE_PAYLOAD = 20,
+    }
+    slag_type_kind: u32 {
+        /// Something that has no layout, such as the result of a function without one.
+        SLAG_TYPE_NONE = 0,
+        SLAG_TYPE_SCALAR = 1,
+        SLAG_TYPE_VECTOR = 2,
+        SLAG_TYPE_MATRIX = 3,
+        SLAG_TYPE_ARRAY = 4,
+        SLAG_TYPE_STRUCT = 5,
+        SLAG_TYPE_CONSTANT_BUFFER = 6,
+        /// A constant buffer together with the resources of its struct.
+        SLAG_TYPE_PARAMETER_BLOCK = 7,
+        SLAG_TYPE_STRUCTURED_BUFFER = 8,
+        /// `ByteAddressBuffer` and its relatives.
+        SLAG_TYPE_RAW_BUFFER = 9,
+        /// Also typed buffers, whose shape is `SLAG_SHAPE_BUFFER`.
+        SLAG_TYPE_TEXTURE = 10,
+        SLAG_TYPE_SAMPLER = 11,
+        /// A texture and its sampler in one parameter.
+        SLAG_TYPE_TEXTURE_AND_SAMPLER = 12,
+        SLAG_TYPE_ACCELERATION_STRUCTURE = 13,
+        SLAG_TYPE_POINTER = 14,
+        /// The vertices that a geometry shader writes.
+        SLAG_TYPE_STREAM = 15,
+        /// Something else. `name` says what.
+        SLAG_TYPE_OTHER = 16,
+    }
+    slag_scalar: u32 {
+        SLAG_SCALAR_NONE = 0,
+        SLAG_BOOL = 1,
+        SLAG_INT8 = 2,
+        SLAG_INT16 = 3,
+        SLAG_INT32 = 4,
+        SLAG_INT64 = 5,
+        SLAG_UINT8 = 6,
+        SLAG_UINT16 = 7,
+        SLAG_UINT32 = 8,
+        SLAG_UINT64 = 9,
+        SLAG_FLOAT16 = 10,
+        SLAG_FLOAT32 = 11,
+        SLAG_FLOAT64 = 12,
+    }
+    slag_shape: u32 {
+        SLAG_SHAPE_NONE = 0,
+        SLAG_SHAPE_1D = 1,
+        SLAG_SHAPE_2D = 2,
+        SLAG_SHAPE_3D = 3,
+        SLAG_SHAPE_CUBE = 4,
+        /// A row of texels without mip levels.
+        SLAG_SHAPE_BUFFER = 5,
+    }
+    slag_access: u32 {
+        SLAG_ACCESS_READ = 0,
+        SLAG_ACCESS_READ_WRITE = 1,
+        SLAG_ACCESS_WRITE = 2,
+        SLAG_ACCESS_ORDERED = 3,
+        SLAG_ACCESS_APPEND = 4,
+        SLAG_ACCESS_CONSUME = 5,
+    }
+    slag_argument_kind: u32 {
+        SLAG_ARGUMENT_OTHER = 0,
+        SLAG_ARGUMENT_INTEGER = 1,
+        SLAG_ARGUMENT_NUMBER = 2,
+        SLAG_ARGUMENT_TEXT = 3,
+    }
+    /// What the host gives to a program that runs in the interpreter.
+    slag_input_kind: u32 {
+        /// Bytes that go to a place, such as a field of a constant buffer.
+        SLAG_INPUT_DATA = 0,
+        /// A buffer. If the parameter is a pointer, it points to the buffer.
+        SLAG_INPUT_BUFFER = 1,
+        SLAG_INPUT_TEXTURE = 2,
+        SLAG_INPUT_SAMPLER = 3,
+    }
+    slag_filter: u32 {
+        SLAG_FILTER_NEAREST = 0,
+        SLAG_FILTER_LINEAR = 1,
+    }
+    /// What a coordinate outside of 0 to 1 means.
+    slag_address: u32 {
+        SLAG_ADDRESS_WRAP = 0,
+        SLAG_ADDRESS_MIRROR = 1,
+        SLAG_ADDRESS_CLAMP = 2,
+        SLAG_ADDRESS_BORDER = 3,
+        SLAG_ADDRESS_MIRROR_ONCE = 4,
+    }
+    slag_compare: u32 {
+        SLAG_COMPARE_NEVER = 0,
+        SLAG_COMPARE_LESS = 1,
+        SLAG_COMPARE_EQUAL = 2,
+        SLAG_COMPARE_LESS_EQUAL = 3,
+        SLAG_COMPARE_GREATER = 4,
+        SLAG_COMPARE_NOT_EQUAL = 5,
+        SLAG_COMPARE_GREATER_EQUAL = 6,
+        SLAG_COMPARE_ALWAYS = 7,
+    }
+    /// Something that a shader should not do. The interpreter goes on with a fixed result, but a GPU may do something else.
+    slag_event_kind: u32 {
+        SLAG_EVENT_READ_OUTSIDE = 0,
+        SLAG_EVENT_WRITE_OUTSIDE = 1,
+        /// Nothing is bound to a resource that is used.
+        SLAG_EVENT_MISSING_RESOURCE = 2,
+        /// Something was read before it was written.
+        SLAG_EVENT_UNDEFINED = 3,
+        SLAG_EVENT_DIVISION_BY_ZERO = 4,
+        /// Only some threads of a group reached a barrier.
+        SLAG_EVENT_SPLIT_BARRIER = 5,
+        SLAG_EVENT_UNREACHABLE = 6,
+    }
+}
+
+records! {
+    /// Text in UTF-8. What slag returns also ends with a NUL byte that `size` does not count.
+    slag_str {
+        data: *const c_char,
+        size: usize,
+    }
+    /// What slag returns also ends with a NUL byte that `size` does not count.
+    slag_bytes {
+        data: *const c_void,
+        size: usize,
+    }
+    slag_define {
+        name: slag_str,
+        value: slag_str,
+    }
+    slag_session_desc {
+        size: usize,
+    }
+    /// One translation unit. Its files make up one module.
+    slag_module_desc {
+        size: usize,
+        /// Empty to use the name that the source gives, or that of the first file.
+        name: slag_str,
+        files: *const slag_str,
+        file_count: usize,
+        language: slag_language,
+    }
+    slag_entry_desc {
+        size: usize,
+        /// The position of the module in the request.
+        module: u32,
+        stage: slag_stage,
+        /// The name of the function, with its generic arguments if it has any, such as `shade<Metal>`.
+        name: slag_str,
+    }
+    /// Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU.
+    slag_shift {
+        /// One of the four kinds of registers.
+        space: slag_space,
+        /// The descriptor set, or `SLAG_ALL_SETS`.
+        set: u32,
+        by: u32,
+    }
+    slag_target_desc {
+        size: usize,
+        format: slag_format,
+        /// The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3.
+        /// For HLSL it is the shader model.
+        version_major: u32,
+        version_minor: u32,
+        /// How constant buffers lie in memory, unless their type says it.
+        constant_rules: slag_rules,
+        /// The same for other buffers.
+        storage_rules: slag_rules,
+        /// 1 to get a code for each entry point instead of one for all.
+        separate: u32,
+        lines: slag_lines,
+        /// 1 if only the reflection is wanted.
+        only_reflection: u32,
+        /// How the entry point is called in the code. Empty to keep its name where the language allows it.
+        entry_name: slag_str,
+        shifts: *const slag_shift,
+        shift_count: usize,
+        /// 1 to bind the buffer with the loose parameters at `globals_set` and `globals_binding`, on Vulkan and WebGPU.
+        has_globals_binding: u32,
+        globals_set: u32,
+        globals_binding: u32,
+        /// 1 to look for a free descriptor set for bindless resources from `bindless_set` on.
+        has_bindless_set: u32,
+        bindless_set: u32,
+    }
+    /// One program, and what the host wants to have of it.
+    slag_request {
+        size: usize,
+        modules: *const slag_module_desc,
+        module_count: usize,
+        /// Without any, all functions with a `[shader]` attribute are entry points.
+        entries: *const slag_entry_desc,
+        entry_count: usize,
+        targets: *const slag_target_desc,
+        target_count: usize,
+        /// Folders in which to look for files after the one of the file that asks.
+        search_paths: *const slag_str,
+        search_path_count: usize,
+        defines: *const slag_define,
+        define_count: usize,
+        /// The language version for sources that do not name one, such as 2026.
+        language_version: u32,
+        /// For matrices whose type does not say it.
+        matrix_order: slag_matrix_order,
+        /// 1 if every source has been provided. Then one that is missing is a mistake, and nothing is asked for.
+        is_complete: u32,
+        all_warnings_are_errors: u32,
+        /// The numbers of warnings that count as errors.
+        errors: *const u32,
+        error_count: usize,
+        /// The numbers of warnings that are left out.
+        hidden: *const u32,
+        hidden_count: usize,
+        /// How much work one call may do before it returns `SLAG_PAUSED`. Work is counted and not timed.
+        work_per_call: u64,
+        work_per_request: u64,
+    }
+    /// A source that the host has to look for.
+    /// Provide the first candidate that exists, and say of those before it that they are absent.
+    /// If none exists, say so of all.
+    slag_missing {
+        size: usize,
+        /// The name as the source has it.
+        written: slag_str,
+        /// The file that asks for it. Empty if the request does.
+        from: slag_str,
+        need: slag_need,
+        candidates: *const slag_str,
+        candidate_count: usize,
+    }
+    /// A part of a file. Lines and columns start at 1, and columns count bytes. The end is after the last character.
+    /// Without a file, the path is empty and all numbers are 0.
+    slag_place {
+        path: slag_str,
+        line: u32,
+        column: u32,
+        end_line: u32,
+        end_column: u32,
+    }
+    slag_label {
+        place: slag_place,
+        text: slag_str,
+    }
+    /// Replacing the text at the place removes the problem.
+    slag_fix {
+        place: slag_place,
+        replacement: slag_str,
+    }
+    slag_message {
+        size: usize,
+        severity: slag_severity,
+        /// Such as `E30019`.
+        code: slag_str,
+        text: slag_str,
+        /// The word or sign to which an editor goes.
+        place: slag_place,
+        /// First what has to change, then what it conflicts with.
+        labels: *const slag_label,
+        label_count: usize,
+        notes: *const slag_label,
+        note_count: usize,
+        /// How to solve the problem.
+        help: *const slag_str,
+        help_count: usize,
+        fixes: *const slag_fix,
+        fix_count: usize,
+        /// The positions of the targets for which it holds. None if it holds for all.
+        targets: *const u32,
+        target_count: usize,
+        /// Everything as text for people, with lines of the source.
+        page: slag_str,
+        /// Everything as lines for programs, with fields that tabs separate.
+        rows: slag_str,
+    }
+    /// How much of a space something takes up. The size is `SLAG_UNBOUNDED` if only the host knows it.
+    slag_use {
+        space: slag_space,
+        count: u64,
+    }
+    /// A place in a space, counted from the start of what contains it.
+    slag_offset {
+        space: slag_space,
+        set: u32,
+        index: u64,
+    }
+    /// An argument of an attribute.
+    slag_argument {
+        kind: slag_argument_kind,
+        integer: i64,
+        number: f64,
+        text: slag_str,
+    }
+    /// An attribute that the source declares.
+    slag_attribute {
+        name: slag_str,
+        arguments: *const slag_argument,
+        argument_count: usize,
+    }
+    /// A type, with where its parts are.
+    slag_type {
+        size: usize,
+        kind: slag_type_kind,
+        /// The name of a struct. Empty for others.
+        name: slag_str,
+        /// For numbers, vectors and matrices. A number has 1 row and 1 column.
+        scalar: slag_scalar,
+        rows: u32,
+        columns: u32,
+        matrix_order: slag_matrix_order,
+        /// What arrays, buffers, textures, pointers and streams consist of or lead to.
+        element: *const slag_type,
+        /// How many elements an array has, or `SLAG_UNBOUNDED`.
+        count: u64,
+        /// The distance in bytes between elements, or between the parts of a vector or matrix.
+        stride: u64,
+        fields: *const *const slag_variable,
+        field_count: usize,
+        shape: slag_shape,
+        is_array: u32,
+        is_multisampled: u32,
+        /// Used with a sampler that compares, or itself such a sampler.
+        is_compared: u32,
+        access: slag_access,
+        uses: *const slag_use,
+        use_count: usize,
+        /// In bytes.
+        alignment: u32,
+        /// For constant buffers and parameter blocks, where the buffer itself is bound.
+        buffer: *const slag_variable,
+        attributes: *const slag_attribute,
+        attribute_count: usize,
+    }
+    /// A parameter, a field, or the result of an entry point.
+    slag_variable {
+        size: usize,
+        /// Empty if it has none. What a struct inherits is a field called `$base`.
+        name: slag_str,
+        r#type: *const slag_type,
+        /// For a parameter, these are its bindings.
+        offsets: *const slag_offset,
+        offset_count: usize,
+        /// By which stages and the hardware know it.
+        semantic: slag_str,
+        semantic_index: u32,
+        /// How texels are stored, such as `rgba8`.
+        format: slag_str,
+        attributes: *const slag_attribute,
+        attribute_count: usize,
+    }
+    /// Parameters that belong together.
+    slag_scope {
+        parameters: *const *const slag_variable,
+        parameter_count: usize,
+        /// The buffer with those that are plain data. NULL if there are none.
+        buffer: *const slag_variable,
+    }
+    /// A binding that the code of an entry point uses.
+    slag_used {
+        space: slag_space,
+        set: u32,
+        index: u32,
+        count: u64,
+    }
+    slag_entry {
+        size: usize,
+        name: slag_str,
+        stage: slag_stage,
+        /// Threads in a group, for stages that have groups.
+        threads: [u32; 3],
+        /// The parameters that the host sets.
+        scope: slag_scope,
+        /// All parameters in the order of the source, also those that come from the stage before.
+        parameters: *const *const slag_variable,
+        parameter_count: usize,
+        /// NULL if it returns nothing.
+        result: *const slag_variable,
+        used: *const slag_used,
+        used_count: usize,
+        /// 1 if it runs once for each sample.
+        runs_per_sample: u32,
+        attributes: *const slag_attribute,
+        attribute_count: usize,
+    }
+    /// A text of which the program knows only a number.
+    slag_hashed {
+        text: slag_str,
+        hash: u32,
+    }
+    /// The parameters of a program and where they are bound.
+    slag_reflection {
+        size: usize,
+        /// The parameters that all entry points share.
+        scope: slag_scope,
+        entries: *const *const slag_entry,
+        entry_count: usize,
+        /// For `getStringHash`.
+        texts: *const slag_hashed,
+        text_count: usize,
+        /// The descriptor set for bindless resources, or `SLAG_ALL_SETS` if there is none.
+        bindless_set: u32,
+    }
+    slag_sampler_desc {
+        size: usize,
+        min: slag_filter,
+        mag: slag_filter,
+        mip: slag_filter,
+        /// For the three coordinates.
+        address: [slag_address; 3],
+        border: [f32; 4],
+        compare: slag_compare,
+        lod_bias: f32,
+        min_lod: f32,
+        /// 0 for no limit.
+        max_lod: f32,
+        max_anisotropy: u32,
+    }
+    /// Something for a parameter, or for a part of one.
+    slag_input {
+        size: usize,
+        kind: slag_input_kind,
+        /// As in the source, such as `params.lights[2]`. `#n` is the parameter or field with position n, counted from 0.
+        path: slag_str,
+        /// What is there before the run. Texels come level by level, then layer by layer, slice by slice and row by row.
+        data: slag_bytes,
+        /// Where to copy what is there after the run, at most `output_size` bytes. It may be the memory of `data`.
+        output: *mut c_void,
+        output_size: usize,
+        /// The hidden counter of a structured buffer, before and after the run. NULL if it does not matter.
+        counter: *mut u32,
+        /// How texels are stored, such as `rgba8`. Not needed for a typed buffer.
+        format: slag_str,
+        shape: slag_shape,
+        /// Of the largest level of a texture. 0 counts as 1, here and in the next three.
+        width: u32,
+        height: u32,
+        depth: u32,
+        /// A cube has six for each of its elements.
+        layers: u32,
+        levels: u32,
+        samples: u32,
+        /// 1 if red, green and blue are stored in the curve of sRGB.
+        is_srgb: u32,
+        /// NULL for a sampler with the values that zeros mean.
+        sampler: *const slag_sampler_desc,
+    }
+    slag_run_desc {
+        size: usize,
+        /// The positions of the target and the entry point in the request.
+        target: u32,
+        entry: u32,
+        /// How many groups run along each axis. 0 counts as 1.
+        groups: [u32; 3],
+        inputs: *const slag_input,
+        input_count: usize,
+        /// After how much work to stop with `SLAG_LIMIT`.
+        max_work: u64,
+        /// How many bytes the values and variables of the threads may take.
+        max_memory: u64,
+        /// How many bytes `printf` may write.
+        max_text: u64,
+        /// Threads in a wave.
+        wave_size: u32,
+        /// 1 to run the last thread first. A correct shader gives the same results.
+        is_reversed: u32,
+        /// 1 to run each wave alone until it reaches a barrier.
+        is_by_wave: u32,
+    }
+    slag_event {
+        size: usize,
+        kind: slag_event_kind,
+        /// How often it happened.
+        count: u64,
+        /// Where it happened first.
+        place: slag_place,
+    }
+}
+
+/// A size that only the host knows.
+pub const SLAG_UNBOUNDED: u64 = u64::MAX;
+/// Instead of the number of a descriptor set.
+pub const SLAG_ALL_SETS: u32 = u32::MAX;
+
+/// A struct that the host fills in. It is made of zeros and its size.
+///
+/// # Safety
+/// It starts with its size as a `usize`, and every bit pattern is a value.
+pub unsafe trait FromHost: Copy {}
+macro_rules! from_host {
+    ($($name:ident)*) => { $(unsafe impl FromHost for $name {})* };
+}
+from_host! {
+    slag_session_desc slag_module_desc slag_entry_desc slag_target_desc slag_request slag_sampler_desc slag_input slag_run_desc
+}

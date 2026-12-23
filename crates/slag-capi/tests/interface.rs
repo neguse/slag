@@ -1,0 +1,543 @@
+//! Calls the C functions in the way that a host does.
+
+use slag_capi::*;
+use std::ffi::{CStr, c_void};
+use std::ptr::{null, null_mut};
+
+/// A struct with zeros and its size, as in `slag_request r = { sizeof r };`.
+fn new<T: FromHost>() -> T {
+    unsafe {
+        let mut t = std::mem::zeroed::<T>();
+        (&raw mut t).cast::<usize>().write(size_of::<T>());
+        t
+    }
+}
+
+fn text(t: &str) -> slag_str {
+    slag_str {
+        data: t.as_ptr().cast(),
+        size: t.len(),
+    }
+}
+
+fn bytes<T>(all: &[T]) -> slag_bytes {
+    slag_bytes {
+        data: all.as_ptr().cast(),
+        size: size_of_val(all),
+    }
+}
+
+/// Also checks that the text ends with a NUL byte.
+fn read<'a>(t: slag_str) -> &'a str {
+    let ended = unsafe { CStr::from_ptr(t.data) };
+    assert_eq!(ended.count_bytes(), t.size);
+    ended.to_str().unwrap()
+}
+
+fn list<'a, T>(p: *const T, n: usize) -> &'a [T] {
+    match n {
+        0 => &[],
+        _ => unsafe { std::slice::from_raw_parts(p, n) },
+    }
+}
+
+struct Session(*mut slag_session);
+
+impl Session {
+    fn new() -> Session {
+        let mut s = null_mut();
+        assert_eq!(unsafe { slag_session_create(null(), &mut s) }, SLAG_OK);
+        Session(s)
+    }
+    fn provide(&self, path: &str, content: &str) {
+        let content = bytes(content.as_bytes());
+        let status = unsafe { slag_provide_source(self.0, text(path), text(""), content) };
+        assert_eq!(status, SLAG_OK);
+    }
+    fn compile(&self, request: &slag_request) -> Result {
+        let mut out = null_mut();
+        let status = unsafe { slag_compile(self.0, request, &mut out) };
+        assert_eq!(status, unsafe { slag_result_status(out) });
+        Result(out)
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        unsafe { slag_session_destroy(self.0) }
+    }
+}
+
+struct Result(*mut slag_result);
+
+impl Result {
+    fn status(&self) -> slag_status {
+        unsafe { slag_result_status(self.0) }
+    }
+    fn messages(&self) -> Vec<slag_message> {
+        let one = |i| unsafe { slag_result_message(self.0, i).as_ref() };
+        (0..).map_while(one).copied().collect()
+    }
+    fn first_text(&self) -> &str {
+        self.messages().first().map_or("", |m| read(m.text))
+    }
+    fn code(&self, target: u32, entry: u32) -> &[u8] {
+        let code = unsafe { slag_result_code(self.0, target, entry) };
+        assert!(!code.data.is_null());
+        list(code.data.cast(), code.size)
+    }
+}
+
+impl Drop for Result {
+    fn drop(&mut self) {
+        unsafe { slag_result_destroy(self.0) }
+    }
+}
+
+/// Everything that a request points to.
+struct Asked {
+    files: Vec<slag_str>,
+    modules: Vec<slag_module_desc>,
+    targets: Vec<slag_target_desc>,
+}
+
+impl Asked {
+    fn new(file: &'static str, formats: &[slag_format]) -> Asked {
+        let files = vec![text(file)];
+        let module = slag_module_desc {
+            files: files.as_ptr(),
+            file_count: 1,
+            ..new()
+        };
+        let target = |&format| slag_target_desc { format, ..new() };
+        Asked {
+            files,
+            modules: vec![module],
+            targets: formats.iter().map(target).collect(),
+        }
+    }
+    fn request(&self) -> slag_request {
+        assert_eq!(self.modules[0].files, self.files.as_ptr());
+        slag_request {
+            modules: self.modules.as_ptr(),
+            module_count: self.modules.len(),
+            targets: self.targets.as_ptr(),
+            target_count: self.targets.len(),
+            ..new()
+        }
+    }
+}
+
+const SHADER: &str = r#"
+import scale;
+
+struct Material { float4 color; Texture2D<float4> map; };
+ParameterBlock<Material> material;
+SamplerState smooth;
+RWStructuredBuffer<float> output;
+
+[shader("compute")]
+[numthreads(4, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    float4 texel = material.map.SampleLevel(smooth, float2(0.5, 0.5), 0);
+    output[id.x] = scaled(material.color[id.x]) + texel.x;
+    if (id.x == 0)
+        printf("%d threads\n", 4);
+}
+"#;
+const SCALE: &str = "module scale; public float scaled(float x) { return x * 2; }";
+
+#[test]
+fn a_host_provides_what_is_missing_and_gets_code_for_all_targets() {
+    let asked = Asked::new("a/main.slang", &[SLAG_SPIRV, SLAG_METAL, SLAG_WGSL]);
+    let session = Session::new();
+    let first = session.compile(&asked.request());
+    assert_eq!(first.status(), SLAG_NEED_SOURCE);
+    let missing = unsafe { &*slag_result_missing(first.0, 0) };
+    assert_eq!(missing.need, SLAG_NEED_MAIN);
+    assert_eq!(read(missing.written), "a/main.slang");
+    session.provide("a/main.slang", SHADER);
+
+    let second = session.compile(&asked.request());
+    assert_eq!(second.status(), SLAG_NEED_SOURCE);
+    let missing = unsafe { &*slag_result_missing(second.0, 0) };
+    assert_eq!(missing.need, SLAG_NEED_IMPORT);
+    assert_eq!(read(missing.from), "a/main.slang");
+    let candidates = list(missing.candidates, missing.candidate_count);
+    assert_eq!(read(candidates[0]), "a/scale.slang");
+    assert!(unsafe { slag_result_missing(second.0, 1) }.is_null());
+    session.provide("a/scale.slang", SCALE);
+
+    // `printf` has no form in MSL and WGSL, which is a mistake for those targets only.
+    let third = session.compile(&asked.request());
+    assert_eq!(third.status(), SLAG_FAILED);
+    let of = |t| unsafe { slag_result_target_status(third.0, t) };
+    assert_eq!([of(0), of(1), of(2)], [SLAG_OK, SLAG_FAILED, SLAG_FAILED]);
+    assert_eq!(of(3), SLAG_INVALID_ARGUMENT);
+    let code = third.code(0, 0);
+    assert_eq!(code[..4], 0x0723_0203u32.to_le_bytes());
+    assert!(code.as_ptr().cast::<u32>().is_aligned());
+    assert!(unsafe { slag_result_code(third.0, 1, 0) }.data.is_null());
+    let sources = (0..2).map(|i| read(unsafe { slag_result_source(third.0, i) }));
+    assert_eq!(
+        sources.collect::<Vec<_>>(),
+        ["a/main.slang", "a/scale.slang"]
+    );
+    assert!(unsafe { slag_result_source(third.0, 2) }.data.is_null());
+
+    session.provide(
+        "a/main.slang",
+        &SHADER
+            .replace("printf", "// printf")
+            .replace("if (id.x == 0)", ""),
+    );
+    let fourth = session.compile(&asked.request());
+    assert_eq!(fourth.status(), SLAG_OK, "{}", fourth.first_text());
+    // A result does not need its session.
+    drop(session);
+    let metal = std::str::from_utf8(fourth.code(1, 0)).unwrap();
+    assert!(metal.contains("[[kernel]]"), "{metal}");
+    assert!(
+        std::str::from_utf8(fourth.code(2, 0))
+            .unwrap()
+            .contains("@compute")
+    );
+}
+
+#[test]
+fn the_reflection_tells_where_parameters_are() {
+    let asked = Asked::new("main.slang", &[SLAG_SPIRV]);
+    let session = Session::new();
+    session.provide("main.slang", SHADER);
+    session.provide("scale.slang", SCALE);
+    let result = session.compile(&asked.request());
+    let r = unsafe { &*slag_result_reflection(result.0, 0) };
+    let params = list(r.scope.parameters, r.scope.parameter_count);
+    let params: Vec<_> = params.iter().map(|&p| unsafe { &*p }).collect();
+    let names: Vec<_> = params.iter().map(|p| read(p.name)).collect();
+    assert_eq!(names, ["material", "smooth", "output"]);
+
+    let block = unsafe { &*params[0].r#type };
+    assert_eq!(block.kind, SLAG_TYPE_PARAMETER_BLOCK);
+    let material = unsafe { &*block.element };
+    assert_eq!(read(material.name), "Material");
+    let fields = list(material.fields, material.field_count);
+    let map = unsafe { &*fields[1] };
+    assert_eq!(read(map.name), "map");
+    let texture = unsafe { &*map.r#type };
+    assert_eq!(
+        (texture.kind, texture.shape),
+        (SLAG_TYPE_TEXTURE, SLAG_SHAPE_2D)
+    );
+    assert_eq!((texture.scalar, texture.columns), (SLAG_FLOAT32, 4));
+    let offsets = list(map.offsets, map.offset_count);
+    // The buffer with the color has the first binding of the set.
+    let at = offsets.iter().find(|o| o.space == SLAG_SPACE_DESCRIPTOR);
+    assert_eq!(at.map(|o| o.index), Some(1));
+
+    let output = unsafe { &*params[2].r#type };
+    assert_eq!(output.kind, SLAG_TYPE_STRUCTURED_BUFFER);
+    assert_eq!((output.stride, output.access), (4, SLAG_ACCESS_READ_WRITE));
+
+    let entries = list(r.entries, r.entry_count);
+    let main = unsafe { &*entries[0] };
+    assert_eq!((read(main.name), main.stage), ("main", SLAG_STAGE_COMPUTE));
+    assert_eq!(main.threads, [4, 1, 1]);
+    let used = list(main.used, main.used_count);
+    assert_eq!(used.len(), 4);
+
+    let json = read(unsafe { slag_result_json(result.0, 0) });
+    assert!(json.contains("\"name\": \"material\""), "{json}");
+    assert_eq!(
+        unsafe { slag_result_json(result.0, 0) }.data,
+        json.as_ptr().cast()
+    );
+}
+
+#[test]
+fn a_program_runs_on_the_cpu() {
+    let asked = Asked::new("main.slang", &[SLAG_INTERPRETER]);
+    let session = Session::new();
+    session.provide("main.slang", SHADER);
+    session.provide("scale.slang", SCALE);
+    let program = session.compile(&asked.request());
+    assert_eq!(program.status(), SLAG_OK, "{}", program.first_text());
+
+    let color = [1f32, 2.0, 3.0, 4.0];
+    let texel = [255u8, 0, 0, 255];
+    let mut output = [0f32; 4];
+    let linear = slag_sampler_desc {
+        min: SLAG_FILTER_LINEAR,
+        mag: SLAG_FILTER_LINEAR,
+        ..new()
+    };
+    let inputs = [
+        slag_input {
+            path: text("material.color"),
+            data: bytes(&color),
+            ..new()
+        },
+        slag_input {
+            kind: SLAG_INPUT_TEXTURE,
+            path: text("material.map"),
+            data: bytes(&texel),
+            format: text("rgba8"),
+            shape: SLAG_SHAPE_2D,
+            ..new()
+        },
+        slag_input {
+            kind: SLAG_INPUT_SAMPLER,
+            path: text("smooth"),
+            sampler: &linear,
+            ..new()
+        },
+        slag_input {
+            kind: SLAG_INPUT_BUFFER,
+            path: text("output"),
+            data: bytes(&output.clone()),
+            output: output.as_mut_ptr().cast::<c_void>(),
+            output_size: size_of_val(&output),
+            ..new()
+        },
+    ];
+    let mut desc = slag_run_desc {
+        inputs: inputs.as_ptr(),
+        input_count: inputs.len(),
+        ..new()
+    };
+    let run = |desc: &slag_run_desc| {
+        let mut out = null_mut();
+        unsafe { slag_run(program.0, desc, &mut out) };
+        Result(out)
+    };
+    let ran = run(&desc);
+    assert_eq!(ran.status(), SLAG_OK, "{}", ran.first_text());
+    assert_eq!(output, [3.0, 5.0, 7.0, 9.0]);
+    assert_eq!(read(unsafe { slag_result_text(ran.0) }), "4 threads\n");
+    assert!(unsafe { slag_result_event(ran.0, 0) }.is_null());
+
+    // The buffer is too small for two groups, which a shader should not do.
+    desc.groups = [2, 1, 1];
+    let ran = run(&desc);
+    let event = unsafe { &*slag_result_event(ran.0, 0) };
+    assert_eq!((event.kind, event.count), (SLAG_EVENT_READ_OUTSIDE, 4));
+    assert_eq!(
+        (read(event.place.path), event.place.line),
+        ("main.slang", 14)
+    );
+
+    desc.max_work = 10;
+    assert_eq!(run(&desc).status(), SLAG_LIMIT);
+    desc.input_count = 3;
+    desc.max_work = 0;
+    let ran = run(&desc);
+    assert_eq!(ran.status(), SLAG_FAILED);
+    assert_eq!(read(ran.messages()[0].code), "E52013");
+}
+
+#[test]
+fn a_message_has_places_and_ways_to_fix_it() {
+    let asked = Asked::new("main.slang", &[]);
+    let session = Session::new();
+    session.provide("main.slang", "float3 f(float4 v)\n{\n    return v;\n}\n");
+    let result = session.compile(&asked.request());
+    assert_eq!(result.status(), SLAG_FAILED);
+    let all = result.messages();
+    let m = &all[0];
+    assert_eq!((m.severity, read(m.code)), (SLAG_ERROR, "E30019"));
+    let at = &m.place;
+    assert_eq!((read(at.path), at.line, at.column), ("main.slang", 3, 12));
+    assert_eq!((at.end_line, at.end_column), (3, 13));
+    let help = list(m.help, m.help_count);
+    assert_eq!(read(help[0]), "'.xyz' takes the first 3 components");
+    let fix = &list(m.fixes, m.fix_count)[0];
+    assert_eq!((fix.place.line, fix.place.column), (3, 13));
+    assert_eq!(read(fix.replacement), ".xyz");
+    assert!(read(m.page).contains("return v;"));
+    assert!(read(m.rows).starts_with("E30019\terror\tmain.slang\t3\t12\t3\t13\t"));
+}
+
+#[test]
+fn work_can_be_done_in_small_steps() {
+    let asked = Asked::new("main.slang", &[SLAG_SPIRV, SLAG_HLSL]);
+    let session = Session::new();
+    session.provide("main.slang", SHADER);
+    session.provide("scale.slang", SCALE);
+    let at_once = session.compile(&asked.request());
+
+    let session = Session::new();
+    session.provide("main.slang", SHADER);
+    session.provide("scale.slang", SCALE);
+    let request = slag_request {
+        work_per_call: 100,
+        ..asked.request()
+    };
+    let mut calls = 0;
+    let in_steps = loop {
+        let r = session.compile(&request);
+        calls += 1;
+        if r.status() != SLAG_PAUSED {
+            break r;
+        }
+    };
+    assert!(calls > 10, "{calls}");
+    for target in [0, 1] {
+        assert_eq!(at_once.code(target, 0), in_steps.code(target, 0));
+    }
+    let request = slag_request {
+        work_per_request: 100,
+        ..asked.request()
+    };
+    assert_eq!(Session::new().compile(&request).status(), SLAG_NEED_SOURCE);
+    let session = Session::new();
+    session.provide("main.slang", SHADER);
+    session.provide("scale.slang", SCALE);
+    assert_eq!(session.compile(&request).status(), SLAG_LIMIT);
+}
+
+/// Every wrong value is reported by the name that it has in the header.
+#[test]
+fn mistakes_of_the_host_are_named() {
+    let session = Session::new();
+    let told = |request: &slag_request| {
+        let r = session.compile(request);
+        assert_eq!(r.status(), SLAG_INVALID_ARGUMENT);
+        r.first_text().to_string()
+    };
+    let mut asked = Asked::new("main.slang", &[SLAG_SPIRV, SLAG_METAL]);
+    let mut request = asked.request();
+    request.size = 0;
+    let no_size = "request.size is not set to the size of the struct";
+    assert_eq!(told(&request), no_size);
+    request = asked.request();
+    request.targets = null();
+    let no_targets = "request->targets is NULL, but there should be 2";
+    assert_eq!(told(&request), no_targets);
+    asked.targets[1].format = slag_format(99);
+    let no_format = "request->targets[1].format is 99, which has no meaning";
+    assert_eq!(told(&asked.request()), no_format);
+    asked.targets[1].format = SLAG_METAL;
+    asked.targets[0].separate = 2;
+    let no_flag = "request->targets[0].separate is 2, but it has to be 0 or 1";
+    assert_eq!(told(&asked.request()), no_flag);
+    asked.targets[0].separate = 0;
+    let entries = [slag_entry_desc {
+        module: 1,
+        name: text("main"),
+        ..new()
+    }];
+    request = asked.request();
+    (request.entries, request.entry_count) = (entries.as_ptr(), 1);
+    let no_module = "request->entries[0].module is 1, but the request has 1 modules";
+    assert_eq!(told(&request), no_module);
+    let latin = [0xe9u8];
+    let search = [slag_str {
+        data: latin.as_ptr().cast(),
+        size: 1,
+    }];
+    request = asked.request();
+    (request.search_paths, request.search_path_count) = (search.as_ptr(), 1);
+    assert_eq!(told(&request), "request->search_paths[0] is not UTF-8");
+    assert_eq!(told(&unsafe { std::mem::zeroed() }), no_size);
+
+    let mut out = null_mut();
+    unsafe {
+        assert_eq!(
+            slag_compile(null_mut(), &request, &mut out),
+            SLAG_INVALID_ARGUMENT
+        );
+        assert_eq!(Result(out).first_text(), "session is NULL");
+        assert_eq!(
+            slag_compile(session.0, null(), &mut out),
+            SLAG_INVALID_ARGUMENT
+        );
+        assert_eq!(Result(out).first_text(), "request is NULL");
+        assert_eq!(
+            slag_compile(session.0, &request, null_mut()),
+            SLAG_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            slag_session_create(null(), null_mut()),
+            SLAG_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            slag_provide_absent(null_mut(), text("a")),
+            SLAG_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            slag_provide_absent(session.0, search[0]),
+            SLAG_INVALID_ARGUMENT
+        );
+        assert_eq!(slag_result_status(null()), SLAG_INVALID_ARGUMENT);
+        assert!(slag_result_message(null(), 0).is_null());
+        assert_eq!(slag_run(null(), null(), &mut out), SLAG_INVALID_ARGUMENT);
+        assert_eq!(Result(out).first_text(), "program is NULL");
+        slag_session_destroy(null_mut());
+        slag_result_destroy(null_mut());
+    }
+}
+
+/// A host that was built with an older or newer header works, as long as it asks for nothing that slag does not know.
+#[test]
+fn structs_can_have_the_size_of_another_version() {
+    #[repr(C)]
+    struct Newer {
+        known: slag_target_desc,
+        more: [u64; 2],
+    }
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "[shader(\"compute\")] [numthreads(1,1,1)] void main() {}",
+    );
+    let asked = Asked::new("main.slang", &[]);
+    let compile = |targets: *const slag_target_desc, count| {
+        session.compile(&slag_request {
+            targets,
+            target_count: count,
+            ..asked.request()
+        })
+    };
+    let newer = |format, more| Newer {
+        known: slag_target_desc {
+            size: size_of::<Newer>(),
+            format,
+            ..new()
+        },
+        more,
+    };
+    let two = [newer(SLAG_SPIRV, [0, 0]), newer(SLAG_METAL, [0, 0])];
+    let r = compile(two.as_ptr().cast(), 2);
+    assert_eq!(r.status(), SLAG_OK, "{}", r.first_text());
+    assert!(
+        std::str::from_utf8(r.code(1, 0))
+            .unwrap()
+            .contains("kernel")
+    );
+    let r = compile([newer(SLAG_SPIRV, [0, 1])].as_ptr().cast(), 1);
+    assert_eq!(r.status(), SLAG_INVALID_ARGUMENT);
+    assert!(
+        r.first_text().contains("does not know"),
+        "{}",
+        r.first_text()
+    );
+
+    // An old header with nothing after the format, and with other data behind the struct.
+    let old = [size_of::<usize>() + 8, SLAG_WGSL.0 as usize, 77, 77];
+    let r = compile(old.as_ptr().cast(), 1);
+    assert_eq!(r.status(), SLAG_OK, "{}", r.first_text());
+    assert!(
+        std::str::from_utf8(r.code(0, 0))
+            .unwrap()
+            .contains("@compute")
+    );
+}
+
+#[test]
+fn the_library_says_what_it_can_do() {
+    let known = |f| unsafe { slag_has_format(f) } == 1;
+    assert!(known(SLAG_SPIRV) && known(SLAG_INTERPRETER));
+    assert!(!known(slag_format(99)));
+    assert_eq!(unsafe { slag_version() }, 1000);
+}

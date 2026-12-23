@@ -52,7 +52,7 @@ pub struct Message {
     pub rows: Text,
 }
 
-fn place(sources: &Sources, span: Span) -> Place {
+pub(crate) fn place(sources: &Sources, span: Span) -> Place {
     // Whoever reads the message can change the call of a macro, and not what came out of it.
     let span = sources.visible(span);
     let (Some(a), Some(b)) = (sources.place(span.start), sources.place(span.end)) else {

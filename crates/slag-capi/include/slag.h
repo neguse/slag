@@ -1,0 +1,802 @@
+/* The C interface of slag, which compiles Slang shaders.
+
+   This file is made from the source of slag. Do not change it by hand.
+
+   A host creates a session, provides sources, and calls 'slag_compile' with a request.
+   slag never reads files and never calls the host. If a source is missing, the result says which one, and the host calls again.
+
+   Set all structs to zero before you fill them in, and set 'size' to the size of the struct. Zero always means the default.
+   Structs with a 'size' can grow in later versions. The others never change.
+   Everything that a function takes is copied before it returns. */
+#ifndef SLAG_H
+#define SLAG_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* A size that only the host knows. */
+#define SLAG_UNBOUNDED UINT64_MAX
+/* Instead of the number of a descriptor set. */
+#define SLAG_ALL_SETS UINT32_MAX
+
+/* What became of a call. */
+typedef int32_t slag_status;
+enum {
+	SLAG_OK = 0,
+	/* The program has mistakes. The messages describe them. */
+	SLAG_FAILED = 1,
+	/* Provide what 'slag_result_missing' lists, and call again. */
+	SLAG_NEED_SOURCE = 2,
+	/* The work allowed for one call is done. Call again with the same request to go on. */
+	SLAG_PAUSED = 3,
+	/* The work allowed for the request is done. */
+	SLAG_LIMIT = 4,
+	/* The host made a mistake. The message of the result says which one. */
+	SLAG_INVALID_ARGUMENT = 5,
+	/* slag has a defect. The message of the result describes it. The session cannot be used any more. */
+	SLAG_INTERNAL_ERROR = 6,
+};
+
+typedef uint32_t slag_language;
+enum {
+	/* The file name decides: '.hlsl', the names of GLSL, or else Slang. */
+	SLAG_LANGUAGE_FROM_NAME = 0,
+	SLAG_LANGUAGE_SLANG = 1,
+	SLAG_LANGUAGE_HLSL = 2,
+	SLAG_LANGUAGE_GLSL = 3,
+};
+
+/* What to make of a program. */
+typedef uint32_t slag_format;
+enum {
+	/* Only messages. */
+	SLAG_CHECK_ONLY = 0,
+	SLAG_SPIRV = 1,
+	SLAG_METAL = 2,
+	SLAG_WGSL = 3,
+	SLAG_HLSL = 4,
+	SLAG_GLSL = 5,
+	/* A program for 'slag_run'. It has no code. */
+	SLAG_INTERPRETER = 6,
+};
+
+typedef uint32_t slag_stage;
+enum {
+	/* The attribute of the function decides. */
+	SLAG_STAGE_NONE = 0,
+	SLAG_STAGE_VERTEX = 1,
+	SLAG_STAGE_HULL = 2,
+	SLAG_STAGE_DOMAIN = 3,
+	SLAG_STAGE_GEOMETRY = 4,
+	SLAG_STAGE_FRAGMENT = 5,
+	SLAG_STAGE_COMPUTE = 6,
+	SLAG_STAGE_RAY_GENERATION = 7,
+	SLAG_STAGE_INTERSECTION = 8,
+	SLAG_STAGE_ANY_HIT = 9,
+	SLAG_STAGE_CLOSEST_HIT = 10,
+	SLAG_STAGE_MISS = 11,
+	SLAG_STAGE_CALLABLE = 12,
+	SLAG_STAGE_MESH = 13,
+	SLAG_STAGE_AMPLIFICATION = 14,
+};
+
+typedef uint32_t slag_matrix_order;
+enum {
+	/* Rows lie one after the other. */
+	SLAG_ROW_MAJOR = 0,
+	SLAG_COLUMN_MAJOR = 1,
+};
+
+/* How data lies in a buffer. */
+typedef uint32_t slag_rules;
+enum {
+	/* Those that are usual for the target. */
+	SLAG_RULES_DEFAULT = 0,
+	SLAG_RULES_STD140 = 1,
+	SLAG_RULES_STD430 = 2,
+	/* Every number is aligned to its own size. */
+	SLAG_RULES_SCALAR = 3,
+	SLAG_RULES_D3D_CONSTANT_BUFFER = 4,
+	SLAG_RULES_D3D_STRUCTURED_BUFFER = 5,
+	SLAG_RULES_METAL = 6,
+	SLAG_RULES_WGSL = 7,
+	SLAG_RULES_C = 8,
+};
+
+/* How much the code tells about its source. */
+typedef uint32_t slag_lines;
+enum {
+	SLAG_LINES_NONE = 0,
+	SLAG_LINES_FILES_AND_LINES = 1,
+	/* Also the texts of the files, functions and variables, where the language has a form for them. */
+	SLAG_LINES_FULL = 2,
+};
+
+typedef uint32_t slag_need;
+enum {
+	/* The request names the file. */
+	SLAG_NEED_MAIN = 0,
+	SLAG_NEED_INCLUDE = 1,
+	SLAG_NEED_IMPORT = 2,
+	/* '__include', a further file of the same module. */
+	SLAG_NEED_PART = 3,
+};
+
+typedef uint32_t slag_severity;
+enum {
+	SLAG_NOTE = 0,
+	SLAG_WARNING = 1,
+	SLAG_ERROR = 2,
+};
+
+/* What bindings and sizes count. */
+typedef uint32_t slag_space;
+enum {
+	/* Bytes of a buffer. */
+	SLAG_SPACE_BYTES = 0,
+	/* Vulkan and WebGPU: bindings of a descriptor set or bind group. */
+	SLAG_SPACE_DESCRIPTOR = 1,
+	/* D3D: registers 'b', 't', 'u' and 's'. The set is the register space. */
+	SLAG_SPACE_B_REGISTER = 2,
+	SLAG_SPACE_T_REGISTER = 3,
+	SLAG_SPACE_U_REGISTER = 4,
+	SLAG_SPACE_S_REGISTER = 5,
+	SLAG_SPACE_METAL_BUFFER = 6,
+	SLAG_SPACE_METAL_TEXTURE = 7,
+	SLAG_SPACE_METAL_SAMPLER = 8,
+	/* Members of a Metal argument buffer. */
+	SLAG_SPACE_METAL_ARGUMENT = 9,
+	SLAG_SPACE_PUSH_CONSTANT = 10,
+	SLAG_SPACE_SHADER_RECORD = 11,
+	SLAG_SPACE_INPUT_ATTACHMENT = 12,
+	/* Whole descriptor sets, bind groups or register spaces. */
+	SLAG_SPACE_SET = 13,
+	/* How many sets to add to those of everything inside. */
+	SLAG_SPACE_FIRST_SET = 14,
+	/* Locations of what comes from the stage before. */
+	SLAG_SPACE_INPUT = 15,
+	SLAG_SPACE_OUTPUT = 16,
+	SLAG_SPACE_SPECIALIZATION_CONSTANT = 17,
+	SLAG_SPACE_RAY_PAYLOAD = 18,
+	SLAG_SPACE_HIT_ATTRIBUTE = 19,
+	SLAG_SPACE_CALLABLE_PAYLOAD = 20,
+};
+
+typedef uint32_t slag_type_kind;
+enum {
+	/* Something that has no layout, such as the result of a function without one. */
+	SLAG_TYPE_NONE = 0,
+	SLAG_TYPE_SCALAR = 1,
+	SLAG_TYPE_VECTOR = 2,
+	SLAG_TYPE_MATRIX = 3,
+	SLAG_TYPE_ARRAY = 4,
+	SLAG_TYPE_STRUCT = 5,
+	SLAG_TYPE_CONSTANT_BUFFER = 6,
+	/* A constant buffer together with the resources of its struct. */
+	SLAG_TYPE_PARAMETER_BLOCK = 7,
+	SLAG_TYPE_STRUCTURED_BUFFER = 8,
+	/* 'ByteAddressBuffer' and its relatives. */
+	SLAG_TYPE_RAW_BUFFER = 9,
+	/* Also typed buffers, whose shape is 'SLAG_SHAPE_BUFFER'. */
+	SLAG_TYPE_TEXTURE = 10,
+	SLAG_TYPE_SAMPLER = 11,
+	/* A texture and its sampler in one parameter. */
+	SLAG_TYPE_TEXTURE_AND_SAMPLER = 12,
+	SLAG_TYPE_ACCELERATION_STRUCTURE = 13,
+	SLAG_TYPE_POINTER = 14,
+	/* The vertices that a geometry shader writes. */
+	SLAG_TYPE_STREAM = 15,
+	/* Something else. 'name' says what. */
+	SLAG_TYPE_OTHER = 16,
+};
+
+typedef uint32_t slag_scalar;
+enum {
+	SLAG_SCALAR_NONE = 0,
+	SLAG_BOOL = 1,
+	SLAG_INT8 = 2,
+	SLAG_INT16 = 3,
+	SLAG_INT32 = 4,
+	SLAG_INT64 = 5,
+	SLAG_UINT8 = 6,
+	SLAG_UINT16 = 7,
+	SLAG_UINT32 = 8,
+	SLAG_UINT64 = 9,
+	SLAG_FLOAT16 = 10,
+	SLAG_FLOAT32 = 11,
+	SLAG_FLOAT64 = 12,
+};
+
+typedef uint32_t slag_shape;
+enum {
+	SLAG_SHAPE_NONE = 0,
+	SLAG_SHAPE_1D = 1,
+	SLAG_SHAPE_2D = 2,
+	SLAG_SHAPE_3D = 3,
+	SLAG_SHAPE_CUBE = 4,
+	/* A row of texels without mip levels. */
+	SLAG_SHAPE_BUFFER = 5,
+};
+
+typedef uint32_t slag_access;
+enum {
+	SLAG_ACCESS_READ = 0,
+	SLAG_ACCESS_READ_WRITE = 1,
+	SLAG_ACCESS_WRITE = 2,
+	SLAG_ACCESS_ORDERED = 3,
+	SLAG_ACCESS_APPEND = 4,
+	SLAG_ACCESS_CONSUME = 5,
+};
+
+typedef uint32_t slag_argument_kind;
+enum {
+	SLAG_ARGUMENT_OTHER = 0,
+	SLAG_ARGUMENT_INTEGER = 1,
+	SLAG_ARGUMENT_NUMBER = 2,
+	SLAG_ARGUMENT_TEXT = 3,
+};
+
+/* What the host gives to a program that runs in the interpreter. */
+typedef uint32_t slag_input_kind;
+enum {
+	/* Bytes that go to a place, such as a field of a constant buffer. */
+	SLAG_INPUT_DATA = 0,
+	/* A buffer. If the parameter is a pointer, it points to the buffer. */
+	SLAG_INPUT_BUFFER = 1,
+	SLAG_INPUT_TEXTURE = 2,
+	SLAG_INPUT_SAMPLER = 3,
+};
+
+typedef uint32_t slag_filter;
+enum {
+	SLAG_FILTER_NEAREST = 0,
+	SLAG_FILTER_LINEAR = 1,
+};
+
+/* What a coordinate outside of 0 to 1 means. */
+typedef uint32_t slag_address;
+enum {
+	SLAG_ADDRESS_WRAP = 0,
+	SLAG_ADDRESS_MIRROR = 1,
+	SLAG_ADDRESS_CLAMP = 2,
+	SLAG_ADDRESS_BORDER = 3,
+	SLAG_ADDRESS_MIRROR_ONCE = 4,
+};
+
+typedef uint32_t slag_compare;
+enum {
+	SLAG_COMPARE_NEVER = 0,
+	SLAG_COMPARE_LESS = 1,
+	SLAG_COMPARE_EQUAL = 2,
+	SLAG_COMPARE_LESS_EQUAL = 3,
+	SLAG_COMPARE_GREATER = 4,
+	SLAG_COMPARE_NOT_EQUAL = 5,
+	SLAG_COMPARE_GREATER_EQUAL = 6,
+	SLAG_COMPARE_ALWAYS = 7,
+};
+
+/* Something that a shader should not do. The interpreter goes on with a fixed result, but a GPU may do something else. */
+typedef uint32_t slag_event_kind;
+enum {
+	SLAG_EVENT_READ_OUTSIDE = 0,
+	SLAG_EVENT_WRITE_OUTSIDE = 1,
+	/* Nothing is bound to a resource that is used. */
+	SLAG_EVENT_MISSING_RESOURCE = 2,
+	/* Something was read before it was written. */
+	SLAG_EVENT_UNDEFINED = 3,
+	SLAG_EVENT_DIVISION_BY_ZERO = 4,
+	/* Only some threads of a group reached a barrier. */
+	SLAG_EVENT_SPLIT_BARRIER = 5,
+	SLAG_EVENT_UNREACHABLE = 6,
+};
+
+/* Keeps the sources that the host provides, and what has been found out about them.
+   A session belongs to one thread at a time. Create one for each thread to compile in parallel. */
+typedef struct slag_session slag_session;
+
+/* What came out of a call. A result does not change, and it can be used on any thread and after the session is gone. */
+typedef struct slag_result slag_result;
+
+typedef struct slag_str slag_str;
+typedef struct slag_bytes slag_bytes;
+typedef struct slag_define slag_define;
+typedef struct slag_session_desc slag_session_desc;
+typedef struct slag_module_desc slag_module_desc;
+typedef struct slag_entry_desc slag_entry_desc;
+typedef struct slag_shift slag_shift;
+typedef struct slag_target_desc slag_target_desc;
+typedef struct slag_request slag_request;
+typedef struct slag_missing slag_missing;
+typedef struct slag_place slag_place;
+typedef struct slag_label slag_label;
+typedef struct slag_fix slag_fix;
+typedef struct slag_message slag_message;
+typedef struct slag_use slag_use;
+typedef struct slag_offset slag_offset;
+typedef struct slag_argument slag_argument;
+typedef struct slag_attribute slag_attribute;
+typedef struct slag_type slag_type;
+typedef struct slag_variable slag_variable;
+typedef struct slag_scope slag_scope;
+typedef struct slag_used slag_used;
+typedef struct slag_entry slag_entry;
+typedef struct slag_hashed slag_hashed;
+typedef struct slag_reflection slag_reflection;
+typedef struct slag_sampler_desc slag_sampler_desc;
+typedef struct slag_input slag_input;
+typedef struct slag_run_desc slag_run_desc;
+typedef struct slag_event slag_event;
+
+/* Text in UTF-8. What slag returns also ends with a NUL byte that 'size' does not count. */
+struct slag_str {
+	const char* data;
+	size_t size;
+};
+
+/* What slag returns also ends with a NUL byte that 'size' does not count. */
+struct slag_bytes {
+	const void* data;
+	size_t size;
+};
+
+struct slag_define {
+	slag_str name;
+	slag_str value;
+};
+
+struct slag_session_desc {
+	size_t size;
+};
+
+/* One translation unit. Its files make up one module. */
+struct slag_module_desc {
+	size_t size;
+	/* Empty to use the name that the source gives, or that of the first file. */
+	slag_str name;
+	const slag_str* files;
+	size_t file_count;
+	slag_language language;
+};
+
+struct slag_entry_desc {
+	size_t size;
+	/* The position of the module in the request. */
+	uint32_t module;
+	slag_stage stage;
+	/* The name of the function, with its generic arguments if it has any, such as 'shade<Metal>'. */
+	slag_str name;
+};
+
+/* Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. */
+struct slag_shift {
+	/* One of the four kinds of registers. */
+	slag_space space;
+	/* The descriptor set, or 'SLAG_ALL_SETS'. */
+	uint32_t set;
+	uint32_t by;
+};
+
+struct slag_target_desc {
+	size_t size;
+	slag_format format;
+	/* The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3.
+	   For HLSL it is the shader model. */
+	uint32_t version_major;
+	uint32_t version_minor;
+	/* How constant buffers lie in memory, unless their type says it. */
+	slag_rules constant_rules;
+	/* The same for other buffers. */
+	slag_rules storage_rules;
+	/* 1 to get a code for each entry point instead of one for all. */
+	uint32_t separate;
+	slag_lines lines;
+	/* 1 if only the reflection is wanted. */
+	uint32_t only_reflection;
+	/* How the entry point is called in the code. Empty to keep its name where the language allows it. */
+	slag_str entry_name;
+	const slag_shift* shifts;
+	size_t shift_count;
+	/* 1 to bind the buffer with the loose parameters at 'globals_set' and 'globals_binding', on Vulkan and WebGPU. */
+	uint32_t has_globals_binding;
+	uint32_t globals_set;
+	uint32_t globals_binding;
+	/* 1 to look for a free descriptor set for bindless resources from 'bindless_set' on. */
+	uint32_t has_bindless_set;
+	uint32_t bindless_set;
+};
+
+/* One program, and what the host wants to have of it. */
+struct slag_request {
+	size_t size;
+	const slag_module_desc* modules;
+	size_t module_count;
+	/* Without any, all functions with a '[shader]' attribute are entry points. */
+	const slag_entry_desc* entries;
+	size_t entry_count;
+	const slag_target_desc* targets;
+	size_t target_count;
+	/* Folders in which to look for files after the one of the file that asks. */
+	const slag_str* search_paths;
+	size_t search_path_count;
+	const slag_define* defines;
+	size_t define_count;
+	/* The language version for sources that do not name one, such as 2026. */
+	uint32_t language_version;
+	/* For matrices whose type does not say it. */
+	slag_matrix_order matrix_order;
+	/* 1 if every source has been provided. Then one that is missing is a mistake, and nothing is asked for. */
+	uint32_t is_complete;
+	uint32_t all_warnings_are_errors;
+	/* The numbers of warnings that count as errors. */
+	const uint32_t* errors;
+	size_t error_count;
+	/* The numbers of warnings that are left out. */
+	const uint32_t* hidden;
+	size_t hidden_count;
+	/* How much work one call may do before it returns 'SLAG_PAUSED'. Work is counted and not timed. */
+	uint64_t work_per_call;
+	uint64_t work_per_request;
+};
+
+/* A source that the host has to look for.
+   Provide the first candidate that exists, and say of those before it that they are absent.
+   If none exists, say so of all. */
+struct slag_missing {
+	size_t size;
+	/* The name as the source has it. */
+	slag_str written;
+	/* The file that asks for it. Empty if the request does. */
+	slag_str from;
+	slag_need need;
+	const slag_str* candidates;
+	size_t candidate_count;
+};
+
+/* A part of a file. Lines and columns start at 1, and columns count bytes. The end is after the last character.
+   Without a file, the path is empty and all numbers are 0. */
+struct slag_place {
+	slag_str path;
+	uint32_t line;
+	uint32_t column;
+	uint32_t end_line;
+	uint32_t end_column;
+};
+
+struct slag_label {
+	slag_place place;
+	slag_str text;
+};
+
+/* Replacing the text at the place removes the problem. */
+struct slag_fix {
+	slag_place place;
+	slag_str replacement;
+};
+
+struct slag_message {
+	size_t size;
+	slag_severity severity;
+	/* Such as 'E30019'. */
+	slag_str code;
+	slag_str text;
+	/* The word or sign to which an editor goes. */
+	slag_place place;
+	/* First what has to change, then what it conflicts with. */
+	const slag_label* labels;
+	size_t label_count;
+	const slag_label* notes;
+	size_t note_count;
+	/* How to solve the problem. */
+	const slag_str* help;
+	size_t help_count;
+	const slag_fix* fixes;
+	size_t fix_count;
+	/* The positions of the targets for which it holds. None if it holds for all. */
+	const uint32_t* targets;
+	size_t target_count;
+	/* Everything as text for people, with lines of the source. */
+	slag_str page;
+	/* Everything as lines for programs, with fields that tabs separate. */
+	slag_str rows;
+};
+
+/* How much of a space something takes up. The size is 'SLAG_UNBOUNDED' if only the host knows it. */
+struct slag_use {
+	slag_space space;
+	uint64_t count;
+};
+
+/* A place in a space, counted from the start of what contains it. */
+struct slag_offset {
+	slag_space space;
+	uint32_t set;
+	uint64_t index;
+};
+
+/* An argument of an attribute. */
+struct slag_argument {
+	slag_argument_kind kind;
+	int64_t integer;
+	double number;
+	slag_str text;
+};
+
+/* An attribute that the source declares. */
+struct slag_attribute {
+	slag_str name;
+	const slag_argument* arguments;
+	size_t argument_count;
+};
+
+/* A type, with where its parts are. */
+struct slag_type {
+	size_t size;
+	slag_type_kind kind;
+	/* The name of a struct. Empty for others. */
+	slag_str name;
+	/* For numbers, vectors and matrices. A number has 1 row and 1 column. */
+	slag_scalar scalar;
+	uint32_t rows;
+	uint32_t columns;
+	slag_matrix_order matrix_order;
+	/* What arrays, buffers, textures, pointers and streams consist of or lead to. */
+	const slag_type* element;
+	/* How many elements an array has, or 'SLAG_UNBOUNDED'. */
+	uint64_t count;
+	/* The distance in bytes between elements, or between the parts of a vector or matrix. */
+	uint64_t stride;
+	const slag_variable* const* fields;
+	size_t field_count;
+	slag_shape shape;
+	uint32_t is_array;
+	uint32_t is_multisampled;
+	/* Used with a sampler that compares, or itself such a sampler. */
+	uint32_t is_compared;
+	slag_access access;
+	const slag_use* uses;
+	size_t use_count;
+	/* In bytes. */
+	uint32_t alignment;
+	/* For constant buffers and parameter blocks, where the buffer itself is bound. */
+	const slag_variable* buffer;
+	const slag_attribute* attributes;
+	size_t attribute_count;
+};
+
+/* A parameter, a field, or the result of an entry point. */
+struct slag_variable {
+	size_t size;
+	/* Empty if it has none. What a struct inherits is a field called '$base'. */
+	slag_str name;
+	const slag_type* type;
+	/* For a parameter, these are its bindings. */
+	const slag_offset* offsets;
+	size_t offset_count;
+	/* By which stages and the hardware know it. */
+	slag_str semantic;
+	uint32_t semantic_index;
+	/* How texels are stored, such as 'rgba8'. */
+	slag_str format;
+	const slag_attribute* attributes;
+	size_t attribute_count;
+};
+
+/* Parameters that belong together. */
+struct slag_scope {
+	const slag_variable* const* parameters;
+	size_t parameter_count;
+	/* The buffer with those that are plain data. NULL if there are none. */
+	const slag_variable* buffer;
+};
+
+/* A binding that the code of an entry point uses. */
+struct slag_used {
+	slag_space space;
+	uint32_t set;
+	uint32_t index;
+	uint64_t count;
+};
+
+struct slag_entry {
+	size_t size;
+	slag_str name;
+	slag_stage stage;
+	/* Threads in a group, for stages that have groups. */
+	uint32_t threads[3];
+	/* The parameters that the host sets. */
+	slag_scope scope;
+	/* All parameters in the order of the source, also those that come from the stage before. */
+	const slag_variable* const* parameters;
+	size_t parameter_count;
+	/* NULL if it returns nothing. */
+	const slag_variable* result;
+	const slag_used* used;
+	size_t used_count;
+	/* 1 if it runs once for each sample. */
+	uint32_t runs_per_sample;
+	const slag_attribute* attributes;
+	size_t attribute_count;
+};
+
+/* A text of which the program knows only a number. */
+struct slag_hashed {
+	slag_str text;
+	uint32_t hash;
+};
+
+/* The parameters of a program and where they are bound. */
+struct slag_reflection {
+	size_t size;
+	/* The parameters that all entry points share. */
+	slag_scope scope;
+	const slag_entry* const* entries;
+	size_t entry_count;
+	/* For 'getStringHash'. */
+	const slag_hashed* texts;
+	size_t text_count;
+	/* The descriptor set for bindless resources, or 'SLAG_ALL_SETS' if there is none. */
+	uint32_t bindless_set;
+};
+
+struct slag_sampler_desc {
+	size_t size;
+	slag_filter min;
+	slag_filter mag;
+	slag_filter mip;
+	/* For the three coordinates. */
+	slag_address address[3];
+	float border[4];
+	slag_compare compare;
+	float lod_bias;
+	float min_lod;
+	/* 0 for no limit. */
+	float max_lod;
+	uint32_t max_anisotropy;
+};
+
+/* Something for a parameter, or for a part of one. */
+struct slag_input {
+	size_t size;
+	slag_input_kind kind;
+	/* As in the source, such as 'params.lights[2]'. '#n' is the parameter or field with position n, counted from 0. */
+	slag_str path;
+	/* What is there before the run. Texels come level by level, then layer by layer, slice by slice and row by row. */
+	slag_bytes data;
+	/* Where to copy what is there after the run, at most 'output_size' bytes. It may be the memory of 'data'. */
+	void* output;
+	size_t output_size;
+	/* The hidden counter of a structured buffer, before and after the run. NULL if it does not matter. */
+	uint32_t* counter;
+	/* How texels are stored, such as 'rgba8'. Not needed for a typed buffer. */
+	slag_str format;
+	slag_shape shape;
+	/* Of the largest level of a texture. 0 counts as 1, here and in the next three. */
+	uint32_t width;
+	uint32_t height;
+	uint32_t depth;
+	/* A cube has six for each of its elements. */
+	uint32_t layers;
+	uint32_t levels;
+	uint32_t samples;
+	/* 1 if red, green and blue are stored in the curve of sRGB. */
+	uint32_t is_srgb;
+	/* NULL for a sampler with the values that zeros mean. */
+	const slag_sampler_desc* sampler;
+};
+
+struct slag_run_desc {
+	size_t size;
+	/* The positions of the target and the entry point in the request. */
+	uint32_t target;
+	uint32_t entry;
+	/* How many groups run along each axis. 0 counts as 1. */
+	uint32_t groups[3];
+	const slag_input* inputs;
+	size_t input_count;
+	/* After how much work to stop with 'SLAG_LIMIT'. */
+	uint64_t max_work;
+	/* How many bytes the values and variables of the threads may take. */
+	uint64_t max_memory;
+	/* How many bytes 'printf' may write. */
+	uint64_t max_text;
+	/* Threads in a wave. */
+	uint32_t wave_size;
+	/* 1 to run the last thread first. A correct shader gives the same results. */
+	uint32_t is_reversed;
+	/* 1 to run each wave alone until it reaches a barrier. */
+	uint32_t is_by_wave;
+};
+
+struct slag_event {
+	size_t size;
+	slag_event_kind kind;
+	/* How often it happened. */
+	uint64_t count;
+	/* Where it happened first. */
+	slag_place place;
+};
+
+/* The version of the library: 1002003 for 1.2.3. */
+uint32_t slag_version(void);
+
+/* 1 if this build of the library knows the format, or else 0. */
+uint32_t slag_has_format(slag_format format);
+
+/* 'desc' can be NULL. Sessions take little to create, so a host can use one for a single request. */
+slag_status slag_session_create(const slag_session_desc* desc, slag_session** out);
+
+/* NULL is fine, here and in 'slag_result_destroy'. */
+void slag_session_destroy(slag_session* session);
+
+/* Provides a source, or replaces the one with the same path.
+   Paths with the same identity are the same file. Without an identity, the path is taken for it.
+   The content is UTF-8. Bytes that are not become replacement characters. */
+slag_status slag_provide_source(slag_session* session, slag_str path, slag_str identity, slag_bytes content);
+
+/* Says that there is no file with this path. */
+slag_status slag_provide_absent(slag_session* session, slag_str path);
+
+/* Compiles a program. The status is also that of the result.
+   On 'SLAG_NEED_SOURCE', provide what 'slag_result_missing' lists and call again with the same request.
+   On 'SLAG_PAUSED', call again with the same request.
+   If one target fails, the status is 'SLAG_FAILED', but the others still have their code.
+   '*out' is never NULL afterwards, so there is always a message that says what is wrong. Destroy the result. */
+slag_status slag_compile(slag_session* session, const slag_request* request, slag_result** out);
+
+/* Runs a compute entry point on the CPU. The program is the result of 'slag_compile' with the target 'SLAG_INTERPRETER'.
+   '*out' gets the text that the program printed, messages, and what happened that a shader should avoid. */
+slag_status slag_run(const slag_result* program, const slag_run_desc* desc, slag_result** out);
+
+/* Frees a result and everything that its functions returned. */
+void slag_result_destroy(slag_result* result);
+
+slag_status slag_result_status(const slag_result* result);
+
+/* The missing source with this position, or NULL after the last one. */
+const slag_missing* slag_result_missing(const slag_result* result, size_t index);
+
+/* The message with this position, or NULL after the last one. */
+const slag_message* slag_result_message(const slag_result* result, size_t index);
+
+/* The path of a file that was read. After the last one, 'data' is NULL.
+   A host that keeps the code can compile again when one of these files changes. */
+slag_str slag_result_source(const slag_result* result, size_t index);
+
+/* The status of one target, by its position in the request. */
+slag_status slag_result_target_status(const slag_result* result, uint32_t target);
+
+/* The code that contains an entry point, by its position in the request. 'data' is NULL if there is none.
+   If the request names no entry points, they have the order of the source.
+   SPIR-V consists of 32-bit words with the least significant byte first, and 'data' is aligned for them. */
+slag_bytes slag_result_code(const slag_result* result, uint32_t target, uint32_t entry);
+
+/* The parameters and their bindings, or NULL if the target failed. */
+const slag_reflection* slag_result_reflection(const slag_result* result, uint32_t target);
+
+/* The same as JSON, in the form that 'slangc -reflection-json' has. */
+slag_str slag_result_json(const slag_result* result, uint32_t target);
+
+/* What a program printed when it ran. */
+slag_str slag_result_text(const slag_result* result);
+
+/* Something that happened when a program ran, or NULL after the last one. */
+const slag_event* slag_result_event(const slag_result* result, size_t index);
+
+/* Text that ends with a NUL byte. */
+static inline slag_str slag_text(const char* text) {
+	slag_str out;
+	out.data = text;
+	out.size = text ? strlen(text) : 0;
+	return out;
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
