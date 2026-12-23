@@ -1,0 +1,161 @@
+//! What interfaces and extensions may contain, and where `private` means something.
+
+use crate::world::*;
+use slag_base::{Diag, text};
+use slag_ir::{Sym, Term};
+use slag_syntax::{ModKind, Word};
+
+impl World {
+    /// Checks a declaration against the one that it stands in.
+    pub(crate) fn check_place_in_type(&mut self, s: Sym) -> Res<()> {
+        let d = self.syms[s];
+        // A base and a constraint share the modifiers of the declaration that they belong to.
+        if self.has(s, flag::LIBRARY | flag::MADE)
+            || matches!(d.kind, Kind::Base | Kind::Constraint)
+        {
+            return Ok(());
+        }
+        self.check_private(s);
+        match self.kind(d.parent) {
+            Kind::Interface => self.check_asked(s),
+            Kind::Extension if d.kind == Kind::Field => {
+                self.diags.push(
+                    Diag::error(
+                        31400,
+                        d.span,
+                        "an extension cannot add a variable to each value",
+                    )
+                    .help("declare it in the type itself, or make it 'static'"),
+                );
+                Ok(())
+            }
+            Kind::Property if self.kind(self.syms[d.parent].parent) == Kind::Interface => {
+                let all = self.children_of(d.parent);
+                // The parser has reported a property where only some accessors have a body.
+                if !self.is_unwritten(s) && all.iter().all(|&a| self.decl(a).body.is_some()) {
+                    self.no_default(s, "an accessor of a property");
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+    /// `private` hides a member from what is outside of its type, so there has to be a type.
+    fn check_private(&mut self, s: Sym) {
+        let d = self.syms[s];
+        let outside = [Kind::Module, Kind::Namespace, Kind::Interface];
+        if !self.has(s, flag::PRIVATE) || !outside.contains(&self.kind(d.parent)) {
+            return;
+        }
+        let ast = self.ast_of(s);
+        let word = ModKind::Word(Word::Private);
+        let at = ast.mods(d.decl).iter().find(|m| m.kind == word);
+        let at = at.map_or(d.span, |m| m.span);
+        let help = match self.kind(d.parent) {
+            Kind::Interface => {
+                "remove it, because everybody who uses the interface sees what it asks for"
+            }
+            _ => "write 'internal' to hide it from other modules",
+        };
+        self.diags
+            .push(Diag::error(30603, at, "'private' is only for members of a type").help(help));
+    }
+    fn check_asked(&mut self, s: Sym) -> Res<()> {
+        let d = self.syms[s];
+        let name = text!("{}", self.sym_name(s));
+        if self.has(s, flag::OVERRIDE) {
+            self.diags.push(
+                Diag::error(
+                    30312,
+                    d.span,
+                    text!("'{name}' is asked for by an interface, which cannot override anything"),
+                )
+                .help("remove 'override', or give the method to a type that conforms to the interface"),
+            );
+        }
+        match d.kind {
+            Kind::Ctor if self.decl(s).body.is_some() => {
+                self.no_default(s, "a constructor");
+                return Ok(());
+            }
+            Kind::Field | Kind::Global => {}
+            _ => return Ok(()),
+        }
+        if d.kind == Kind::Field {
+            self.diags.push(
+                Diag::error(31400, d.span, "an interface cannot have variables").help(text!(
+                    "ask for a property: 'property {name} : T {{ get; set; }}'"
+                )),
+            );
+        }
+        if d.kind == Kind::Field || !self.has(s, flag::CONST) {
+            self.diags.push(
+                Diag::error(
+                    30303,
+                    d.span,
+                    text!("an interface can only ask for the value '{name}' as a constant"),
+                )
+                .help("declare it with 'static const'"),
+            );
+            return Ok(());
+        }
+        if self.decl(s).init.is_some() {
+            self.diags.push(
+                Diag::error(
+                    30623,
+                    d.span,
+                    text!("'{name}' gets its value from the types that conform to the interface"),
+                )
+                .help("remove the initial value"),
+            );
+        }
+        let t = self.type_of(s)?;
+        if t.as_scalar().is_some_and(|k| k.is_float()) {
+            let t = self.show(t);
+            self.diags.push(
+                Diag::error(
+                    30306,
+                    d.span,
+                    text!("an interface cannot ask for the constant '{name}' of the type '{t}', but only for integers and 'bool'"),
+                )
+                .help("ask for a static method that returns the value"),
+            );
+        }
+        Ok(())
+    }
+    fn no_default(&mut self, s: Sym, what: &str) {
+        self.diags.push(
+            Diag::error(
+                30317,
+                self.syms[s].span,
+                text!("{what} cannot have a default implementation in an interface"),
+            )
+            .help("remove the body, and write it in the types that conform to the interface"),
+        );
+    }
+    /// Warns about a conforming type whose values cannot be copied, because a value of an interface is a copy.
+    pub(crate) fn check_copies(&mut self, s: Sym, base: Sym, interface: Sym) -> Res<()> {
+        let ty = match self.kind(s) {
+            Kind::Extension => self.type_of(s)?,
+            _ => self.this_type(s)?,
+        };
+        let Term::Ref { sym, .. } = self.terms.get(ty) else {
+            return Ok(());
+        };
+        if self.has(s, flag::LIBRARY) || !self.has_attr(sym, self.attrs.unique) {
+            return Ok(());
+        }
+        let (t, i) = (self.show(ty), text!("{}", self.sym_name(interface)));
+        self.diags.push(
+            Diag::warning(
+                38109,
+                self.syms[base].span,
+                text!("values of '{t}' cannot be copied, so they cannot become values of '{i}'"),
+            )
+            .help(text!(
+                "use '{i}' only as a constraint of generic parameters"
+            )),
+        );
+        Ok(())
+    }
+}

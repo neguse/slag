@@ -34,6 +34,7 @@ impl World {
             };
             if self.kind(s) != Kind::Interface {
                 self.check_conforming(s, b, i)?;
+                self.check_copies(s, b, i)?;
             }
             // Every enum has the first of these by itself, and the compiler adds what the second one needs.
             let is_given = [self.known.enum_type, self.known.differentiable].contains(&i);

@@ -281,7 +281,7 @@ impl World {
         let d = self.syms[interface].decl;
         ast.has(d, Word::Dyn) || ast.attr(d, self.attrs.value_size).is_some()
     }
-    fn has_attr(&self, s: Sym, name: Name) -> bool {
+    pub(crate) fn has_attr(&self, s: Sym, name: Name) -> bool {
         self.ast_of(s).attr(self.syms[s].decl, name).is_some()
     }
     fn check_guid(&mut self, s: Sym) {

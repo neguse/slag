@@ -623,7 +623,8 @@ impl Expansion {
         };
         let Some(generic) = self.bodies.get(w, sym)? else {
             // A function without a body has no meaning here. Errors in a body have been reported.
-            if w.kind(sym) != Kind::Global && w.decl(sym).body.is_none() && !w.is_made(sym) {
+            let has_none = w.decl(sym).body.is_none() || w.is_unwritten(sym);
+            if w.kind(sym) != Kind::Global && has_none && !w.is_made(sym) {
                 let name = w.show(i.func);
                 self.unsupported(w, text!("the function '{name}', which has no body"));
             }

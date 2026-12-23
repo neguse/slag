@@ -173,6 +173,9 @@ impl World {
         let Some(range) = self.decl(s).body else {
             return Ok(None);
         };
+        if self.is_unwritten(s) {
+            return Ok(None);
+        }
         let (tokens, options) = {
             let u = &self.units[self.syms[s].unit];
             (u.tokens.clone(), u.options)

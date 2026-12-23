@@ -584,14 +584,17 @@ impl World {
     /// Whether an interface itself says what a requirement does for a type that has nothing of its own.
     pub(crate) fn has_default(&self, req: Sym) -> bool {
         match self.kind(req) {
-            // An accessor that nobody wrote stands for the braces around it.
             Kind::Property | Kind::Subscript => self.children_of(req).iter().any(|&c| {
-                self.kind(c).is_accessor()
-                    && self.syms[c].decl != self.syms[req].decl
-                    && self.decl(c).body.is_some()
+                self.kind(c).is_accessor() && !self.is_unwritten(c) && self.decl(c).body.is_some()
             }),
             _ => self.decl(req).body.is_some(),
         }
+    }
+    /// Whether this is the `get` of a property that names no accessors, as in `property int p { }`.
+    /// It shares the declaration of the property, whose braces are not the body of a function.
+    pub fn is_unwritten(&self, s: Sym) -> bool {
+        let d = &self.syms[s];
+        d.kind.is_accessor() && d.decl == self.syms[d.parent].decl
     }
     /// A signature for these arguments.
     pub fn fill_sig(&mut self, s: SigId, args: ListId) -> Res<Sig> {
