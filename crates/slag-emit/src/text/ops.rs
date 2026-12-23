@@ -849,12 +849,12 @@ impl Emitter<'_> {
                     .strip_prefix(&*name)
                     .and_then(|t| t.strip_prefix('(')?.strip_suffix(')'))
                     .unwrap_or(&count.text);
-                let known = digits
-                    .as_bytes()
-                    .iter()
-                    .all(|b| b.is_ascii_digit() || matches!(b, b'U' | b'L'));
+                let fits = digits
+                    .trim_end_matches(['U', 'L'])
+                    .parse()
+                    .is_ok_and(|n: u32| n < scalar.bits());
                 let promoted = lang == Lang::Metal && !vector && scalar.bits() < 32;
-                if (lang == Lang::Glsl || promoted) && !known {
+                if (lang == Lang::Glsl || promoted) && !fits {
                     // A shift by the width or more has no defined result in GLSL.
                     // MSL counts modulo 32 for small integers, because it widens them first.
                     let mask = self.number(scalar, scalar.bits() as u64 - 1);
@@ -1478,13 +1478,11 @@ impl Emitter<'_> {
                         )
                     });
                     let part = &"xyzw"[..n as usize];
-                    let wide = |t: &Text| {
-                        match n {
-                            1 => text!("{v}(u32({t}))"),
-                            4 => text!("{v}({t})"),
-                            n => text!("{v}(vec{n}<u32>({t}), vec{}<u32>())", 4 - n),
-                        }
-                        .replace("vec1<u32>()", "u32(0)")
+                    let wide = |t: &Text| match n {
+                        1 => text!("{v}(u32({t}))"),
+                        2 => text!("{v}(vec2<u32>({t}), vec2<u32>())"),
+                        3 => text!("{v}(vec3<u32>({t}), u32(0))"),
+                        _ => text!("{v}({t})"),
                     };
                     let high = text!("{name}({f}({}, {}).{part})", wide(&x), wide(&y));
                     if signed {
