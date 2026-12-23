@@ -96,7 +96,7 @@ pub fn legalize(
     let order: List<FuncId> = m.funcs.ids().collect();
     clean_all(&mut m, &order);
     pairs::check(&m, &shrunk, diags);
-    memory::legalize_memory(&mut m, layouts, &shrunk, diags)?;
+    memory::legalize_memory(&mut m, platform.lang, layouts, &shrunk, diags)?;
     values::legalize_types(&mut m, platform);
     // Some instructions are a problem only with certain constants, so these have to be known.
     clean_all(&mut m, &order);

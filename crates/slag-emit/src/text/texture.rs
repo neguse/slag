@@ -388,6 +388,10 @@ impl Emitter<'_> {
                 let sampler = (!t.combined).then(|| &args[1]);
                 let c = &args[args.len() - 1];
                 match self.lang {
+                    Lang::Metal if t.shape == TexShape::D1 => {
+                        self.unsupported("the level that a one-dimensional texture would be sampled from in metal");
+                        literal::float(self.lang, Scalar::F32, 0.0)
+                    }
                     Lang::Metal => {
                         let f = if clamped {
                             "calculate_clamped_lod"
@@ -573,6 +577,9 @@ impl Emitter<'_> {
         };
         if traits.compare && matches!(level, Level::Bias | Level::Gradient) {
             self.unsupported("a bias or a gradient for a depth texture in wgsl");
+        }
+        if t.shape == TexShape::D1 && matches!(level, Level::Bias | Level::Gradient) {
+            self.unsupported("a bias or a gradient for a one-dimensional texture in wgsl");
         }
         if p.min_level.is_some() {
             self.unsupported("a smallest level for a sample in wgsl");
@@ -1276,6 +1283,13 @@ impl Emitter<'_> {
         let lang = self.lang;
         let mut list = self.texel_place(t, &args[1], coord, None);
         let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::U32);
+        if s == Scalar::F16 || lang == Lang::Metal && s.is_float() {
+            self.unsupported(format_args!(
+                "atomic instructions on textures of {} in {}",
+                s.name(),
+                lang.name()
+            ));
+        }
         match lang {
             Lang::Metal => {
                 let f = match op {

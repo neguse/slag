@@ -114,6 +114,10 @@ fn atomic_name(op: Atomic) -> [&'static str; 4] {
     }
 }
 
+fn is_long(t: Type) -> bool {
+    t.scalar().is_some_and(|s| s.is_int() && s.bits() == 64)
+}
+
 impl Emitter<'_> {
     /// Writes the atomic instructions that are statements in the language. Tells whether this was one.
     pub fn atomic_statement(&mut self, i: InstId) -> bool {
@@ -155,6 +159,9 @@ impl Emitter<'_> {
                     (e.text, text!("{expected}.x"))
                 } else {
                     self.put(text!("{old} = {};", compare.text));
+                    if types.get(1).is_some_and(|t| is_long(*t)) {
+                        self.unsupported("compareExchange on ulong in metal");
+                    }
                     let place = self.atomic_place(&args[0], types[0]);
                     let e = Expr::call(
                         "atomic_compare_exchange_weak_explicit",
@@ -281,6 +288,13 @@ impl Emitter<'_> {
         let name = match s {
             Scalar::I32 => "atomic_int",
             Scalar::U32 => "atomic_uint",
+            Scalar::F32 | Scalar::U64 if space == Space::Shared => {
+                self.unsupported(format_args!(
+                    "atomic instructions on {} in groupshared memory in metal",
+                    s.name()
+                ));
+                "atomic_uint"
+            }
             Scalar::F32 => "atomic_float",
             Scalar::U64 => "atomic_ulong",
             _ => {
@@ -311,26 +325,39 @@ impl Emitter<'_> {
                 let known = lane.is_some_and(|l| l.as_const::<ConstId>().is_some());
                 self.wave(Wave::from_bits(inst.data), args, known, types, t)
             }
-            _ => self.atomic(inst.data, args, types, t),
+            _ => {
+                let is_used = inst.results.iter().any(|v| self.frame.plan.uses[v] > 0);
+                self.atomic(inst.data, args, types, t, is_used)
+            }
         }
     }
 
-    fn atomic(&mut self, data: u32, args: &[Expr], types: &[Type], t: Type) -> Expr {
+    fn atomic(&mut self, data: u32, args: &[Expr], types: &[Type], t: Type, is_used: bool) -> Expr {
         let op = Atomic::from_bits(data);
         let lang = self.lang;
         let s = t.scalar().unwrap_or(Scalar::U32);
         let names = atomic_name(op);
         match lang {
             Lang::Metal => {
-                if s == Scalar::U64 {
-                    self.unsupported(
-                        "atomic instructions on ulong that give the old value in metal",
-                    );
-                }
                 let mut list = List::from([self.atomic_place(&args[0], types[0])]);
                 list.extend(args.get(1).map(|v| v.text.clone()));
                 list.push(metal_order(data, 0).into());
-                Expr::call(&text!("atomic_{}_explicit", names[0]), &list)
+                let name = match op {
+                    // Metal has only these two for 64 bits, and they give nothing.
+                    Atomic::Min if s == Scalar::U64 && !is_used => "min",
+                    Atomic::Max if s == Scalar::U64 && !is_used => "max",
+                    _ if s == Scalar::U64 => {
+                        self.unsupported(
+                            "atomic instructions on ulong other than min and max without the old value in metal",
+                        );
+                        names[0]
+                    }
+                    _ => names[0],
+                };
+                if s == Scalar::U64 {
+                    self.need_version((2, 4), "atomic instructions on ulong");
+                }
+                Expr::call(&text!("atomic_{name}_explicit"), &list)
             }
             Lang::Wgsl => {
                 if s.is_float() {
@@ -346,7 +373,7 @@ impl Emitter<'_> {
                     if op == Atomic::CompareExchange {
                         self.unsupported("compareExchange on floats in glsl");
                     }
-                    if matches!(op, Atomic::Min | Atomic::Max) {
+                    if matches!(op, Atomic::Min | Atomic::Max) || s == Scalar::F16 {
                         self.extension("GL_EXT_shader_atomic_float2");
                     }
                 }
@@ -511,7 +538,7 @@ impl Emitter<'_> {
         if lang == Lang::Glsl && !extension.is_empty() {
             self.extension(&text!("GL_KHR_shader_subgroup_{extension}"));
         }
-        if lang == Lang::Glsl && (!extension.is_empty() || partly.is_some()) {
+        if lang == Lang::Glsl && (!extension.is_empty() || w == Wave::Match || partly.is_some()) {
             let small = match types.first().and_then(|t| t.scalar()) {
                 Some(Scalar::I8 | Scalar::U8) => "int8",
                 Some(Scalar::I16 | Scalar::U16) => "int16",
@@ -522,6 +549,13 @@ impl Emitter<'_> {
             if !small.is_empty() {
                 self.extension(&text!("GL_EXT_shader_subgroup_extended_types_{small}"));
             }
+        }
+        if lang == Lang::Metal && types.first().is_some_and(|t| is_long(*t)) {
+            self.unsupported(format_args!(
+                "the wave operation `{}` on integers of 64 bits in metal",
+                w.name()
+            ));
+            return Expr::atom("0");
         }
         if let Some(partly) = partly {
             let Some(f) = partly_name(lang, w, names[slot], partly) else {

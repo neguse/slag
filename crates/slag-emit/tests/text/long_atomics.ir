@@ -1,0 +1,12 @@
+// metal hlsl glsl
+// The largest of integers with 64 bits, which Metal finds without giving the old value.
+param @b: structured<uint64_t, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = load @b : structured<uint64_t, rw, std430>
+  %2 = buf_ptr %1, %0 : ptr<storage, uint64_t>
+  %3 = atomic.max %2, uint64_t(7) : uint64_t
+  %4 = atomic.min %2, uint64_t(9) : uint64_t
+  return
+}
+entry compute "main_cs" main threads 4 1 1

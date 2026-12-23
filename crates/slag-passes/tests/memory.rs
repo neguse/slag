@@ -13,7 +13,7 @@ fn stored(platform: Platform, text: &str) -> String {
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
     let shrunk =
         resources::split_resources(&mut m, &platform, &mut names, &mut diags, &layouts).unwrap();
-    let done = memory::legalize_memory(&mut m, &layouts, &shrunk, &mut diags);
+    let done = memory::legalize_memory(&mut m, platform.lang, &layouts, &shrunk, &mut diags);
     let problems: Vec<_> = diags.iter().map(|d| d.message.to_string()).collect();
     assert!(done.is_some(), "{problems:?}");
     let (mut t, funcs) = split(&mut m);
@@ -431,9 +431,48 @@ fn main(%0/i: uint) -> void {
 }
 
 #[test]
+fn without_instructions_for_them_the_counter_of_a_queue_moves_first() {
+    check(
+        Lang::Glsl,
+        r#"
+param @from: structured<float2, consume> in handle
+param @to: structured<float2, append> in handle
+fn main() -> void {
+  %1 = load @from : structured<float2, consume>
+  %2 = buf_consume %1 : float2
+  %3 = load @to : structured<float2, append>
+  buf_append %3, %2
+  return
+}
+"#,
+        r#"
+        param @from: structured<float2, consume, std430> in handle bind(descriptor 0 0)
+        param @to: structured<float2, append, std430> in handle bind(descriptor 0 2)
+        fn main() -> void {
+          %0 = load @from : structured<float2, consume, std430>
+          %1 = buf_count.-1 %0 : uint
+          %2 = buf_ptr %0, %1 : ptr<storage, float2>
+          %3 = le %1, uint(2147483647) : bool
+          %4 = if^4 %3 : float2 {
+            %5 = load %2 : float2
+            break^4 %5
+          } else {
+            break^4 zero<float2>
+          }
+          %6 = load @to : structured<float2, append, std430>
+          %7 = buf_count.1 %6 : uint
+          %8 = buf_ptr %6, %7 : ptr<storage, float2>
+          store %8, %4
+          return
+        }
+        "#,
+    );
+}
+
+#[test]
 fn whole_elements_are_appended_and_consumed_in_the_form_of_the_buffer() {
     check(
-        Lang::Spirv,
+        Lang::Hlsl,
         r#"
 struct Item { on: bool, m: float2x3, tail: bool2[2], n: float3 }
 param @from: structured<$Item, consume> in handle
@@ -450,15 +489,15 @@ fn main() -> void {
 }
 "#,
         r#"
-        struct Item [std430 size 80 align 16] { on: uint @0, m: float3[2 by 16] @16, tail: uint2[2 by 8] @48, n: float3 @64 }
-        param @from: structured<$Item, consume, std430> in handle bind(descriptor 0 0)
-        param @to: structured<$Item, append, std430> in handle bind(descriptor 0 2)
+        struct Item [d3dsb size 56 align 4] { on: uint @0, m: float3[2 by 12] @4, tail: uint2[2 by 8] @28, n: float3 @44 }
+        param @from: structured<$Item, consume, d3dsb> in handle bind(u 0 0)
+        param @to: structured<$Item, append, d3dsb> in handle bind(u 0 1)
         fn main() -> void {
-          %0 = load @from : structured<$Item, consume, std430>
+          %0 = load @from : structured<$Item, consume, d3dsb>
           %1 = buf_consume %0 : $Item
           %2 = field.0 %1 : uint
           %3 = cast %2 : bool
-          %4 = field.1 %1 : float3[2 by 16]
+          %4 = field.1 %1 : float3[2 by 12]
           %5 = field.2 %1 : uint2[2 by 8]
           %6 = elem %5, uint(0) : uint2
           %7 = cast %6 : bool2
@@ -466,7 +505,7 @@ fn main() -> void {
           %9 = cast %8 : bool2
           %10 = field.3 %1 : float3
           %11 = not %3 : bool
-          %12 = load @to : structured<$Item, append, std430>
+          %12 = load @to : structured<$Item, append, d3dsb>
           %13 = cast %11 : uint
           %14 = cast %7 : uint2
           %15 = cast %9 : uint2

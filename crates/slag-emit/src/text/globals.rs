@@ -669,8 +669,9 @@ impl Emitter<'_> {
             self.views.insert((g, s), name.clone());
             let (t, len) = self.resource_array(global.ty);
             let elem = self.shape_name(Type::Scalar(s));
-            if let Type::ByteBuffer { access } = t {
-                self.raw_glsl(g, access, len, &elem, &name);
+            match t {
+                Type::ByteBuffer { access } => self.raw_glsl(g, access, len, &elem, &name),
+                _ => self.counter_glsl(g, len, &name),
             }
         }
         let index = buffer.text.strip_prefix(&*own).unwrap_or_default();
@@ -684,11 +685,19 @@ impl Emitter<'_> {
         elem: &str,
         name: &str,
     ) {
-        let (place, dims) = self.place_glsl(g, len);
+        let (place, dims) = self.place_glsl(g, len, 0);
         let block = self.namer.fresh("ByteAddressBuffer");
         let q = self.access_glsl(access);
         self.decls.push_str(&text!(
             "layout(std430, {place}) {q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
+        ));
+    }
+    /// The counter of an append or consume buffer is a buffer at the binding after it.
+    fn counter_glsl(&mut self, g: GlobalId, len: Option<Option<u32>>, name: &str) {
+        let (place, dims) = self.place_glsl(g, len, 1);
+        let block = self.namer.fresh("Counter");
+        self.decls.push_str(&text!(
+            "layout(std430, {place}) buffer {block}\n{{\n    uint _data[];\n}} {name}{dims};\n\n"
         ));
     }
     /// The number of a subpass input among the attachments that the pass reads.
@@ -697,8 +706,8 @@ impl Emitter<'_> {
         all.find(|b| b.class == BindClass::InputAttachment)
             .map(|b| b.index)
     }
-    /// Where a resource is bound, and how many of them there are.
-    fn place_glsl(&mut self, g: GlobalId, len: Option<Option<u32>>) -> (Text, Text) {
+    /// Where a resource is bound, or something that belongs to it and is bound `behind` it, and how many of them there are.
+    fn place_glsl(&mut self, g: GlobalId, len: Option<Option<u32>>, behind: u32) -> (Text, Text) {
         let dims = match len {
             None => Text::new(),
             Some(Some(n)) => text!("[{n}]"),
@@ -711,8 +720,10 @@ impl Emitter<'_> {
             "push_constant".into()
         } else {
             match self.binding(g, BindClass::Descriptor) {
-                Some(b) if b.set != 0 => text!("binding = {}, set = {}", b.index, b.set),
-                Some(b) => text!("binding = {}", b.index),
+                Some(b) if b.set != 0 => {
+                    text!("binding = {}, set = {}", b.index + behind, b.set)
+                }
+                Some(b) => text!("binding = {}", b.index + behind),
                 None => Text::new(),
             }
         };
@@ -723,7 +734,7 @@ impl Emitter<'_> {
             self.raw_glsl(g, access, len, "uint", name);
             return;
         }
-        let (place, dims) = self.place_glsl(g, len);
+        let (place, dims) = self.place_glsl(g, len, 0);
         let how = self.target_stored(t, Traits::default());
         let rules = match how.abi {
             Abi::Std140 => "std140",
@@ -787,16 +798,12 @@ impl Emitter<'_> {
         };
         self.decls.push_str(&text!("{line}\n\n"));
     }
-    fn access_glsl(&mut self, access: Access) -> &'static str {
+    fn access_glsl(&self, access: Access) -> &'static str {
         match access {
             Access::Read => "readonly ",
             Access::Write => "writeonly ",
-            // The two functions around the accesses keep the order.
-            Access::ReadWrite | Access::Ordered => "",
-            _ => {
-                self.unsupported(format_args!("{} buffers in glsl", access.name()));
-                ""
-            }
+            // The two functions around the accesses keep the order of an ordered buffer.
+            _ => "",
         }
     }
     pub fn block_name(&mut self, kind: &str, elem: TypeId) -> Text {

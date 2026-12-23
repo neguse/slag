@@ -89,6 +89,20 @@ impl Emitter<'_> {
             Op::BufConsume if lang == Lang::Hlsl => {
                 Expr::atom(text!("{}.Consume()", buffer.primary()))
             }
+            Op::BufCount if let (Lang::Glsl, Some(g)) = (lang, global) => {
+                let counter = self.view_glsl(g, buffer, Scalar::U32);
+                let place = counter.member(lang, "_data").index("0").text;
+                let by = inst.data as i32;
+                let step = super::literal::scalar(lang, Scalar::U32, inst.data as u64).text;
+                let old = Expr::atom(text!("atomicAdd({place}, {step})"));
+                // An increment gives the number before it, a decrement the one after it.
+                if by < 0 {
+                    let by = Expr::atom(text!("{}U", by.unsigned_abs()));
+                    Expr::infix(lang, "-", Prec::Additive, &old, &by)
+                } else {
+                    old
+                }
+            }
             Op::BufCount | Op::BufAppend | Op::BufConsume => {
                 self.unsupported(format_args!(
                     "{}, which needs a second buffer for the counter, in {}",

@@ -24,12 +24,14 @@ const PARTS: usize = 1 << 14;
 /// Resources have to be named by globals already. Gives `None` when something has no place in memory.
 pub fn legalize_memory(
     m: &mut Module<Mono>,
+    lang: Lang,
     layouts: &Layouts,
     shrunk: &Shrunk,
     diags: &mut Diags,
 ) -> Option<()> {
     let before = diags.errors();
     let mut c = Context {
+        lang,
         layouts: layouts.clone(),
         shrunk,
         diags,
@@ -56,6 +58,7 @@ pub fn legalize_memory(
 }
 
 struct Context<'a> {
+    lang: Lang,
     layouts: Layouts,
     shrunk: &'a Shrunk,
     diags: &'a mut Diags,
@@ -1076,6 +1079,49 @@ impl Rewrite<'_, '_, '_> {
         c.out.jump(Op::Next, l, &[next]);
         c.out.close();
     }
+    /// Moves the counter of a buffer, and gives the number that belongs to the thread with the element of this number.
+    ///
+    /// Only Direct3D has instructions for buffers with a counter. Elsewhere the counter is a buffer of its own, and the elements are like others.
+    fn counted(
+        &mut self,
+        c: C,
+        buffer: Val,
+        (ty, layout, stored): (TypeId, LayoutId, TypeId),
+        by: i32,
+    ) -> (Val, Place) {
+        let uint = Facts::<Mono>::uint_ty(self.t);
+        let n = c.out.val(Op::BufCount, by as u32, &[buffer], uint);
+        let to = self.t.types.ptr(stored, Space::Storage);
+        let place = Place {
+            ptr: c.out.val(Op::BufPtr, 0, &[buffer, n], to),
+            space: Space::Storage,
+            ty,
+            stored,
+            layout,
+            row: None,
+            told: MemoryUse::default(),
+        };
+        (n, place)
+    }
+    /// Takes the last element, or gives zeros when there is none.
+    fn consume(&mut self, c: C, buffer: Val, element: (TypeId, LayoutId, TypeId)) -> Val {
+        let to = self.ty(element.0);
+        let bool_ = Facts::<Mono>::bool_ty(self.t);
+        let (n, place) = self.counted(c, buffer, element, -1);
+        // The counter of an empty buffer goes below zero.
+        let last = self.uint(i32::MAX as u32);
+        let has_one = c.out.val(Op::Le, 0, &[n, last], bool_);
+        let choice = c.out.begin(Op::If, 0, &[has_one], 2, &[to]);
+        c.out.open(choice, 0, &[]);
+        let v = self.load(c, place, &Need::WHOLE);
+        c.out.jump(Op::Break, choice, &[v]);
+        c.out.close();
+        c.out.open(choice, 1, &[]);
+        let none = Val::constant(self.t.consts.add(Const::Zero(to)));
+        c.out.jump(Op::Break, choice, &[none]);
+        c.out.close();
+        c.out.result(choice, 0)
+    }
     fn variable(&mut self, c: C, ty: TypeId) -> Val {
         let ptr = Facts::<Mono>::local(self.t, ty);
         c.out.val(Op::Var, 0, &[], ptr)
@@ -1780,6 +1826,22 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     }
                     return true;
                 };
+                if !self.c.lang.is_d3d() {
+                    let buffer = c.val(args[0], self);
+                    let element = (ty, at, stored);
+                    match (i.op, result) {
+                        (Op::BufConsume, Some(v)) => {
+                            let new = self.consume(c, buffer, element);
+                            c.map(v, new);
+                        }
+                        _ => {
+                            let v = c.val(args[1], self);
+                            let place = self.counted(c, buffer, element, 1).1;
+                            self.store(c, place, v);
+                        }
+                    }
+                    return true;
+                }
                 // The whole element is one value here, so no loop can go over a part of it.
                 if !self.is_small(ty, false, i.loc) {
                     if let Some(v) = result {

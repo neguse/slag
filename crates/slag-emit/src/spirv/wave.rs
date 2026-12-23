@@ -15,9 +15,16 @@ impl Body<'_, '_> {
         }
         let t = self.e.m.ty(self.b.values[r]);
         let of = args.first().map_or(Type::Void, |&a| self.type_of(a));
-        let ids = self.ids(args);
+        let mut ids = self.ids(args);
         let w = Wave::from_bits(i.data);
         let second = args.get(1).map_or(Type::Void, |&a| self.type_of(a));
+        if matches!(w, Wave::ReadLane | Wave::Shuffle) {
+            // The number of a thread has to be unsigned.
+            ids[1] = match self.const_int(args[1]) {
+                Some(n) => self.e.uint(n as u32),
+                None => self.convert(ids[1], second, Type::Scalar(Scalar::U32)),
+            };
+        }
         if !size_is_known(w, args, second) {
             self.e
                 .unsupported("clusters of a wave whose size is not a constant");

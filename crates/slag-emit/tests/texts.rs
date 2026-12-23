@@ -72,7 +72,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
         "%0 = load @b : structured<float, rw, std430>
          %1 = buf_count.1 %0 : uint",
-        "metal wgsl glsl",
+        "metal wgsl",
         "S0001",
     ),
     (
@@ -80,7 +80,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
         "%0 = load @b : structured<float, rw, std430>
          %1 = buf_count.2 %0 : uint",
-        "metal wgsl hlsl glsl",
+        "metal wgsl hlsl",
         "S0001",
     ),
     (
@@ -176,6 +176,34 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          store @sink, %2",
         "wgsl",
         "E56105",
+    ),
+    (
+        "waves over integers of 64 bits",
+        "static @wide: int64_t in private",
+        "%0 = load @wide : int64_t
+         %1 = wave.sum %0 : int64_t
+         %2 = cast %1 : uint
+         store @sink, %2",
+        "metal wgsl",
+        "S0001 E55200",
+    ),
+    (
+        "atomic instructions on groupshared floats",
+        "shared @all: float in shared",
+        "%0 = atomic.add @all, float(1) : float",
+        "metal wgsl hlsl",
+        "S0001",
+    ),
+    (
+        "atomic instructions that give an integer of 64 bits",
+        "param @b: structured<uint64_t, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : structured<uint64_t, rw, std430>
+         %1 = buf_ptr %0, uint(0) : ptr<storage, uint64_t>
+         %2 = atomic.max %1, uint64_t(1) : uint64_t
+         %3 = cast %2 : uint
+         store @sink, %3",
+        "metal wgsl",
+        "S0001 E55200",
     ),
     (
         "integers of 16 bits",

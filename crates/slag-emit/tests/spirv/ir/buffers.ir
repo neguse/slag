@@ -39,8 +39,12 @@ fn main() -> void {
   store %15, %17
   %18 = load @app : structured<float2, append, std430>
   %19 = load @con : structured<float2, consume, std430>
-  %20 = buf_consume %19 : float2
-  buf_append %18, %20
+  %44 = buf_count.-1 %19 : uint
+  %45 = buf_ptr %19, %44 : ptr<storage, float2>
+  %20 = load %45 : float2
+  %46 = buf_count.1 %18 : uint
+  %47 = buf_ptr %18, %46 : ptr<storage, float2>
+  store %47, %20
   %21 = load @cb : cbuffer<$Item, scalar>
   %22 = const_ptr %21 : ptr<uniform, $Item>
   %23 = field_ptr.0 %22 : ptr<uniform, float3>

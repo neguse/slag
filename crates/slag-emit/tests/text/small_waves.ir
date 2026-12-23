@@ -1,0 +1,17 @@
+// glsl
+// Operations over waves on types that need an extension of their own.
+param @h: structured<half2, rw, std430> in handle bind(descriptor 0 0)
+param @o: structured<uint4, rw, std430> in handle bind(descriptor 0 1)
+input @id: uint in input sys(SV_GroupIndex 0)
+fn main() -> void {
+  %0 = load @id : uint
+  %1 = load @h : structured<half2, rw, std430>
+  %2 = buf_ptr %1, %0 : ptr<storage, half2>
+  %3 = load %2 : half2
+  %4 = wave.match %3 : uint4
+  %5 = load @o : structured<uint4, rw, std430>
+  %6 = buf_ptr %5, %0 : ptr<storage, uint4>
+  store %6, %4
+  return
+}
+entry compute "main_cs" main threads 4 1 1

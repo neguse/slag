@@ -67,6 +67,7 @@ fn takes_double(lang: Lang, op: Op) -> bool {
             op,
             Op::Exp
                 | Op::Exp2
+                | Op::Exp10
                 | Op::Log
                 | Op::Log2
                 | Op::Log10
@@ -1024,7 +1025,11 @@ impl Emitter<'_> {
                     let e = Expr::infix(lang, sign, prec, &a, &b);
                     return self.narrow(e, op, types[0]);
                 }
-                if scalar == Scalar::F64 && !takes_double(lang, op) {
+                // Only the form with an exponent of integers has a version for doubles in GLSL, because the other one goes through `exp2`.
+                let raises = lang == Lang::Glsl
+                    && op == Op::Ldexp
+                    && types[1].scalar().is_some_and(|s| s.is_float());
+                if scalar == Scalar::F64 && (raises || !takes_double(lang, op)) {
                     // The compiler of HLSL would round the operand to a float and say nothing.
                     self.unsupported(format_args!("{} on double in {}", op.name(), lang.name()));
                 }

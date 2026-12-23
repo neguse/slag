@@ -102,21 +102,6 @@ impl Body<'_, '_> {
                 };
                 self.set(i, 0, r);
             }
-            (Op::BufAppend, Type::StructuredBuffer { elem, .. }) => {
-                let at = self.count_up(&h, 1);
-                let v = self.id(args[1]);
-                let p = self.inside(&h, None, elem, &[zero, at]);
-                self.store(&p, v, Access::flags(i.flags));
-            }
-            (Op::BufConsume, Type::StructuredBuffer { elem, .. }) => {
-                let old = self.count_up(&h, -1);
-                let uint = Type::Scalar(Scalar::U32);
-                let one = self.integer(uint, -1);
-                let at = self.op(op::IAdd, uint, &[old, one]);
-                let p = self.inside(&h, None, elem, &[zero, at]);
-                let v = self.load(&p, Access::flags(i.flags));
-                self.set(i, 0, v);
-            }
             (Op::ByteLoad, _) => {
                 let v = self.load_bytes(i, &h, args[1], t);
                 self.set(i, 0, v);

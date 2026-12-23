@@ -1,0 +1,19 @@
+// glsl
+// A buffer with a counter, whose counter is a buffer at the next binding, and which can be one of an array.
+param @from: structured<float4, consume, std430> in handle bind(descriptor 0 0)
+param @to: structured<float4, append, std430>[3] in handle bind(descriptor 0 2)
+input @id: uint in input sys(SV_GroupIndex 0)
+fn main() -> void {
+  %0 = load @id : uint
+  %1 = load @from : structured<float4, consume, std430>
+  %2 = buf_count.-1 %1 : uint
+  %3 = buf_ptr %1, %2 : ptr<storage, float4>
+  %4 = load %3 : float4
+  %5 = elem_ptr @to, %0 : ptr<handle, structured<float4, append, std430>>
+  %6 = load %5 : structured<float4, append, std430>
+  %7 = buf_count.1 %6 : uint
+  %8 = buf_ptr %6, %7 : ptr<storage, float4>
+  store %8, %4
+  return
+}
+entry compute "main_cs" main threads 3 1 1
