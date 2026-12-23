@@ -38,6 +38,7 @@ impl World {
             Kind::Extension => self.check_differential(s, s),
             Kind::Field | Kind::Global => self.check_member(s, &ast, d),
             _ if is_function => {
+                self.check_trivial(s, &ast, d);
                 self.check_requirement_marks(s, &ast, d);
                 self.check_reference_params(s, &ast, d)?;
                 self.check_borrows(s, &ast, d)
@@ -74,6 +75,27 @@ impl World {
             } else if naming.contains(&m.name) && ast.args(m.args).len() != 1 {
                 self.diags.push(one_name_needed(self.mark_span(m), &name));
             }
+        }
+    }
+    /// A derivative cannot be zero and follow the body at the same time.
+    fn check_trivial(&mut self, f: Sym, ast: &Ast, d: DeclId) {
+        if !self.is_marked(f) {
+            return;
+        }
+        if let Some(m) = ast.attr(d, self.attrs.treat_as_differentiable) {
+            self.diags.push(
+                Diag::error(
+                    39999,
+                    self.mark_span(m),
+                    "this makes the derivative zero, but another attribute asks for one that follows the body",
+                )
+                .help("keep only one of the two attributes"),
+            );
+        } else if let Some(m) = ast.attr(d, self.attrs.has_trivial_forward) {
+            self.diags.push(Diag::unsupported(
+                self.mark_span(m),
+                "a function whose forward derivative is zero, but whose reverse derivative follows the body",
+            ));
         }
     }
     fn check_requirement_marks(&mut self, f: Sym, ast: &Ast, d: DeclId) {
@@ -117,6 +139,7 @@ impl World {
             n.forward_differentiable,
             n.backward_differentiable,
             n.treat_as_differentiable,
+            n.has_trivial_forward,
             n.forward_derivative,
             n.forward_derivative_of,
             n.backward_derivative,
@@ -251,8 +274,10 @@ impl World {
             Some(Made::Derived(..)) => return Ok(false),
             Some(&Made::Given(_, by)) => return self.has_mode(by, is_backward),
             Some(_) => return Ok(true),
-            None if self.is_trivial(f) => return Ok(true),
             None => {}
+        }
+        if let Some(level) = self.trivial_level(f) {
+            return Ok(level == Level::Both || !is_backward);
         }
         let ast = self.ast_of(f);
         let is_marked = self.derivative_mark(&ast, self.syms[f].decl).is_some();

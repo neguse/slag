@@ -10,6 +10,20 @@ interface IDifferentiablePtrType
     associatedtype Differential : IDifferentiablePtrType;
 }
 
+/// A derivative for types that have none of their own.
+struct NullDifferential : IDifferentiable
+{
+    typedef NullDifferential Differential;
+
+    // An empty struct could not be stored everywhere.
+    float dummy;
+
+    [Differentiable]
+    static Differential dzero() { return { 0.0f }; }
+    [Differentiable]
+    static Differential dadd(Differential, Differential) { return { 0.0f }; }
+}
+
 /// A value together with its derivative.
 [__magic("pair")]
 struct DifferentialPair<T : IDifferentiable> : IDifferentiable

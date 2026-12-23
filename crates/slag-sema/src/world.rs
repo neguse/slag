@@ -580,6 +580,7 @@ attr_names! {
     backward_differentiable "BackwardDifferentiable",
     maybe_differentiable "MaybeDifferentiable",
     treat_as_differentiable "TreatAsDifferentiable",
+    has_trivial_forward "HasTrivialForwardDerivative",
     forward_derivative "ForwardDerivative",
     forward_derivative_of "ForwardDerivativeOf",
     backward_derivative "BackwardDerivative",

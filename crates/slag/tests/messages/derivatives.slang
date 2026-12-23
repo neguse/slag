@@ -29,6 +29,10 @@ float third(float x) { return x; }
 [BackwardDerivative(missing)] float fourth(float x) { return x; }
 [ForwardDerivative] float fifth(float x) { return x; }
 
+// What asks for two things at once.
+[TreatAsDifferentiable] [Differentiable] float zero_or_not(float x) { return x * x; }
+[HasTrivialForwardDerivative] [Differentiable] float half_zero(float x) { return x * x; }
+
 // What cannot be differentiated at all.
 [Differentiable] float by_reference(__ref float x) { return x; }
 

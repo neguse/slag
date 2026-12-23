@@ -61,6 +61,15 @@ float rough(float x) { return x * x; }
     return cube(x) + square(x) * s.apply(x) + y * z + flat(x);
 }
 
+// The forward derivative of these is zero, whatever they compute.
+[HasTrivialForwardDerivative] float still(float x) { return x * x; }
+[HasTrivialForwardDerivative] void stills(float x, out float y, inout float z) { y = x * x; z = z * x; }
+[ForwardDifferentiable] float half_still(float x) { return still(x) * x; }
+
+// A type without a derivative of its own can still say that it is differentiable.
+struct Fixed : IDifferentiable { typedef NullDifferential Differential; int by; }
+[Differentiable] float of_fixed(Fixed f, float x) { return f.by * x; }
+
 void main()
 {
     printf("%f %f\n", fwd_diff(cube)(diffPair(2.0, 1.0)).d, fwd_diff(square)(diffPair(2.0, 1.0)).d);
@@ -86,4 +95,15 @@ void main()
     x = diffPair(3.0);
     bwd_diff(rough)(x, 1.0);
     printf("%f\n", x.d);
+    DifferentialPair<float> y;
+    var z = diffPair(2.0, 5.0);
+    fwd_diff(stills)(diffPair(3.0, 1.0), y, z);
+    printf("%f %f %f %f\n", y.p, y.d, z.p, z.d);
+    printf("%f %f\n", fwd_diff(still)(diffPair(3.0, 1.0)).d, fwd_diff(half_still)(diffPair(3.0, 1.0)).d);
+    Fixed f = { 3 };
+    printf("%f\n", fwd_diff(of_fixed)(diffPair(f, Fixed.dzero()), diffPair(3.0, 1.0)).d);
+    var pf = diffPair(f);
+    x = diffPair(2.0);
+    bwd_diff(of_fixed)(pf, x, 1.0);
+    printf("%f %f\n", pf.d.dummy, x.d);
 }

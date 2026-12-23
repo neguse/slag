@@ -114,30 +114,45 @@ error[E31001]: '[ForwardDerivative]' needs exactly one name
    |
 help: write '[ForwardDerivative(name)]'
 
-error[E38038]: 'by_reference' cannot be differentiated, because it receives 'x' by reference
-  --> derivatives.slang:33:49
+error[E39999]: this makes the derivative zero, but another attribute asks for one that follows the body
+  --> derivatives.slang:33:2
    |
-33 | [Differentiable] float by_reference(__ref float x) { return x; }
+33 | [TreatAsDifferentiable] [Differentiable] float zero_or_not(float x) { return x * x; }
+   |  ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: keep only one of the two attributes
+
+error[S0001]: slag does not support a function whose forward derivative is zero, but whose reverse derivative follows the body yet
+  --> derivatives.slang:34:2
+   |
+34 | [HasTrivialForwardDerivative] [Differentiable] float half_zero(float x) { return x * x; }
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E38038]: 'by_reference' cannot be differentiated, because it receives 'x' by reference
+  --> derivatives.slang:37:49
+   |
+37 | [Differentiable] float by_reference(__ref float x) { return x; }
    |                                                 ^
    |
 note: this asks for a derivative
-  --> derivatives.slang:33:2
+  --> derivatives.slang:37:2
    |
-33 | [Differentiable] float by_reference(__ref float x) { return x; }
+37 | [Differentiable] float by_reference(__ref float x) { return x; }
    |  --------------
    |
 help: remove that attribute if nobody needs the derivative, or pass the parameter by value
 
 error[E38105]: 'grow' has no forward derivative, but the interface promises one
-  --> derivatives.slang:44:11
+  --> derivatives.slang:48:11
    |
-44 |     float grow(float r) { return r; }
+48 |     float grow(float r) { return r; }
    |           ^^^^
    |
 note: 'IShape' asks for it
-  --> derivatives.slang:39:28
+  --> derivatives.slang:43:28
    |
-39 |     [Differentiable] float grow(float r);
+43 |     [Differentiable] float grow(float r);
    |                            ----
    |
 help: write '[Differentiable]' in front of 'grow'

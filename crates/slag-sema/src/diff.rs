@@ -224,8 +224,8 @@ impl World {
             Some(_) => return Ok(Level::Both),
             None => {}
         }
-        if self.is_trivial(f) {
-            return Ok(Level::Both);
+        if let Some(level) = self.trivial_level(f) {
+            return Ok(level);
         }
         let mut level = self.marked_level(f);
         for (kind, has) in [
@@ -291,10 +291,24 @@ impl World {
             .get(&f)
             .is_some_and(|&m| self.name(m) == "detach")
     }
+    /// Which derivatives of a function are zero because it says so.
+    pub(crate) fn trivial_level(&self, f: Sym) -> Option<Level> {
+        if self.is_made(f) {
+            return None;
+        }
+        let ast = self.ast_of(f);
+        let says = |name| ast.attr(self.syms[f].decl, name).is_some();
+        if says(self.attrs.treat_as_differentiable) {
+            Some(Level::Both)
+        } else if says(self.attrs.has_trivial_forward) {
+            Some(Level::Forward)
+        } else {
+            None
+        }
+    }
     /// Whether a function says that all its derivatives are zero.
     pub fn is_trivial(&self, f: Sym) -> bool {
-        let name = self.attrs.treat_as_differentiable;
-        !self.is_made(f) && self.ast_of(f).attr(self.syms[f].decl, name).is_some()
+        self.trivial_level(f).is_some()
     }
 
     // Types.
