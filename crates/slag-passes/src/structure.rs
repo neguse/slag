@@ -13,7 +13,7 @@
 
 use crate::draft::Draft;
 use crate::facts::Facts;
-use slag_base::{List, Table};
+use slag_base::{List, Set, Table};
 use slag_ir::*;
 
 /// How many constructs may move the code that follows them into themselves.
@@ -58,7 +58,7 @@ fn plain_step<P: Phase>(d: &mut Draft<P>, breaks: &mut Table<InstId, List<InstId
     let mut leaves = false;
     let mut continues: List<InstId> = List::new();
     let mut open: List<(RegionId, bool)> = List::from([(step, true), (body, false)]);
-    let mut inside: List<InstId> = List::new();
+    let mut inside: Set<InstId> = Set::new();
     let mut targets: List<InstId> = List::new();
     while let Some((r, in_step)) = open.pop() {
         for &i in &d.regions[r].insts {
@@ -71,7 +71,7 @@ fn plain_step<P: Phase>(d: &mut Draft<P>, breaks: &mut Table<InstId, List<InstId
                 _ => {}
             }
             if in_step && inst.op.has_regions() {
-                inside.push(i);
+                inside.insert(i);
             }
             open.extend(inst.regions.iter().map(|r| (*r, in_step)));
         }
@@ -231,11 +231,12 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
                 .collect();
             self.breaks[c].push(j);
         }
-        self.breaks[t].retain(|j| *j != last && !inside.contains(j));
         for j in inside {
             self.d.insts[j].data = c.0;
             self.breaks[c].push(j);
         }
+        let insts = &self.d.insts;
+        self.breaks[t].retain(|j| *j != last && insts[*j].data == t.0);
         let mut results = List::new();
         for k in 0..self.d.insts[t].results.len() {
             let ty = self.d.values[self.d.insts[t].results[k]];
@@ -408,16 +409,20 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
     /// Removes jumps from the lists that are no longer part of the program.
     fn forget(&mut self, insts: List<InstId>) {
         let mut open = insts;
+        let mut targets: Set<InstId> = Set::new();
         while let Some(i) = open.pop() {
             if self.op(i) == Op::Break {
-                let t = InstId(self.d.insts[i].data);
-                self.breaks[t].retain(|j| *j != i);
+                targets.insert(InstId(self.d.insts[i].data));
             }
             self.d.insts[i].op = Op::Unreachable;
             for k in 0..self.d.insts[i].regions.len() {
                 let r = self.d.insts[i].regions[k];
                 open.append(&mut self.d.cut(r, 0));
             }
+        }
+        let insts = &self.d.insts;
+        for t in targets.iter() {
+            self.breaks[*t].retain(|j| insts[*j].op == Op::Break);
         }
     }
 
@@ -564,13 +569,16 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
                 extra[*k] = a;
             }
             args.append(&mut extra);
-            if goal.0 == Op::Break {
-                self.breaks[InstId(goal.1)].retain(|x| *x != j);
-            }
             self.d.insts[j].op = Op::Break;
             self.d.insts[j].data = t.0;
             self.d.insts[j].args = args;
             self.breaks[t].push(j);
+        }
+        for &(op, data) in &goals {
+            if op == Op::Break {
+                let insts = &self.d.insts;
+                self.breaks[InstId(data)].retain(|j| insts[*j].data == data);
+            }
         }
         let mut results: List<Val> = List::new();
         for &ty in &slots {
