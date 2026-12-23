@@ -3,6 +3,7 @@
 //! # The job file
 //!
 //! `slagc <file> -entry <name> -stage compute <options> -run <job>` compiles the shader, runs it in the interpreter, and prints the output buffers.
+//! The options are those of `slangc`, among them `-lang <language>` before the file, `-DTARGETS_CPU` or the like, and `-matrix-layout-row-major`.
 //! `<job>` is a text file with one item on each line, and single spaces between the words of an item.
 //!
 //! ```text
@@ -23,8 +24,12 @@
 //! acceleration-structure <path>
 //! ```
 //!
-//! - Numbers are decimal, and `words` are 32-bit words in hexadecimal without a prefix. The words of a buffer or of data are its memory in little-endian order. The words of a buffer already cover `count` elements of `stride` bytes, and a stride of 0 means a buffer without a structure.
+//! - Types have no spaces inside, as in `Material<1,2>`.
+//! - Numbers are decimal, and `words` are 32-bit words in hexadecimal without a prefix. The words of a buffer or of data are its memory in little-endian order. The words of a buffer give all of it.
+//! - `<count>` is the number of elements in a buffer, and `<stride>` is the size of one in bytes. A stride of 0 means a buffer without a structure, which counts words.
 //! - A path starts at a global parameter or at a parameter of the entry point, as in `a.b[1].c`. A step `#2` is the third field or element of its parent, and `#2` at the start is the third parameter that is not a varying one, with the global parameters first. A path goes through a constant buffer or a parameter block without a step of its own.
+//! - `conformance` makes a type available for dynamic dispatch through an interface, and the number is its id if the test asks for one.
+//! - `<counter>` is the first value of the counter that belongs to the buffer.
 //! - `global-type` and `entry-type` give the arguments for generic parameters and for parameters behind an interface, in order. `__Dynamic` asks for dynamic dispatch.
 //! - `object` says that the value at the path is created with this type. It comes before the items for its content, whose paths go on from the same path. It appears for constant buffers and parameter blocks, for values behind an interface, and for buffers whose elements are listed one by one.
 //! - `specialize` gives the type arguments for the value at the path, which its other items describe.
@@ -38,7 +43,7 @@
 //! ```
 //!
 //! The element type is the scalar type of one element: `bool`, `int8_t`, `uint8_t`, `int16_t`, `uint16_t`, `int32_t`, `uint32_t`, `int64_t`, `uint64_t`, `intptr_t`, `uintptr_t`, `half`, `float`, or `double`. For a vector or a matrix it is the type of its parts, and `-` stands for everything else.
-//! The exit code is 0 after a normal end.
+//! The exit code is 0 after a normal end, and 77 with a diagnostic when `slagc` does not support something yet.
 
 use std::fmt::Write;
 
@@ -150,14 +155,19 @@ pub fn print(options: &Options, inputs: &Inputs) -> Result<String, String> {
         options.entry
     );
     for name in &inputs.global_types {
-        let _ = writeln!(text, "global-type {name}");
+        let _ = writeln!(text, "global-type {}", compact(name));
     }
     for name in &inputs.entry_types {
-        let _ = writeln!(text, "entry-type {name}");
+        let _ = writeln!(text, "entry-type {}", compact(name));
     }
     for one in &inputs.conformances {
         let id = one.id.map_or("-".to_string(), |id| id.to_string());
-        let _ = writeln!(text, "conformance {} {} {id}", one.derived, one.base);
+        let _ = writeln!(
+            text,
+            "conformance {} {} {id}",
+            compact(&one.derived),
+            compact(&one.base)
+        );
     }
     for (index, field) in inputs.fields.iter().enumerate() {
         let path = field.name.clone().unwrap_or(format!("#{index}"));
@@ -177,8 +187,10 @@ fn print_input(text: &mut String, path: &str, input: &Input) -> Result<(), Strin
                 .counter
                 .map_or("-".to_string(), |counter| counter.to_string());
             let format = buffer.format.as_deref().unwrap_or("-");
-            let (stride, count) = (buffer.stride, buffer.count);
-            let words = print_words(&buffer.words());
+            let stride = buffer.stride;
+            let words = buffer.words();
+            let count = words.len() * 4 / if stride == 0 { 4 } else { stride };
+            let words = print_words(&words);
             let _ = writeln!(
                 text,
                 "buffer {path} {stride} {count} {counter} {format} {direction}{words}"
@@ -208,19 +220,22 @@ fn print_input(text: &mut String, path: &str, input: &Input) -> Result<(), Strin
             }
         }
         Value::Object { type_name, content } => {
-            let _ = writeln!(
-                text,
-                "object {path} {}",
-                type_name.as_deref().unwrap_or("-")
-            );
+            let name = type_name.as_deref().map_or("-".to_string(), compact);
+            let _ = writeln!(text, "object {path} {name}");
             print_input(text, path, content)?;
         }
         Value::Specialize { types, content } => {
+            let types: Vec<String> = types.iter().map(|name| compact(name)).collect();
             let _ = writeln!(text, "specialize {path} {}", types.join(" "));
             print_input(text, path, content)?;
         }
     }
     Ok(())
+}
+
+/// Removes the spaces of a type, because a space ends a word of the job file.
+fn compact(name: &str) -> String {
+    name.split_whitespace().collect()
 }
 
 fn print_words(words: &[u32]) -> String {
@@ -340,7 +355,7 @@ mod tests {
     fn writes_a_job_file() {
         let lines = "\
 //TEST_INPUT: ubuffer(data=[1 q], stride=4):out,name=b
-//TEST_INPUT: set c = new C{ x: 2, [1.0] }
+//TEST_INPUT: set c = new C<1, 2>{ x: 2, [1.0] }
 //TEST_INPUT: Sampler:name=s
 //TEST_INPUT: type_conformance A:I = 3";
         let options = read("//TEST:COMPARE_COMPUTE:");
@@ -352,9 +367,9 @@ slag-job 1
 entry computeMain
 dispatch 1 1 1
 conformance A I 3
-buffer b 4 1 - - out 1 0 0
+buffer b 4 3 - - out 1 0 0
 address b 1 q
-object c C
+object c C<1,2>
 data c.x 2
 data c.#1[0] 3f800000
 sampler s linear plain

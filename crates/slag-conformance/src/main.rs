@@ -486,10 +486,12 @@ impl Options {
                 row.upstream = old.upstream.clone();
                 row.slag = old.slag.clone();
             }
-            if row.slag.is_empty() {
-                let source = fs::read(root.join(&test.path)).unwrap_or_default();
-                let source = String::from_utf8_lossy(&source);
-                let (state, reason) = match scope::out_of_slag(test, &source) {
+            let source = fs::read(root.join(&test.path)).unwrap_or_default();
+            let excluded = scope::out_of_slag(test, &String::from_utf8_lossy(&source));
+            let is_unset = row.slag.iter().all(|cell| cell.state == State::OutOfScope);
+            // The rules of the scope decide alone what is out of it, so a changed rule also changes old rows.
+            if excluded.is_some() || is_unset {
+                let (state, reason) = match excluded {
                     Some(reason) => (State::OutOfScope, reason),
                     None => (State::Undecided, "no-slagc"),
                 };
@@ -500,7 +502,8 @@ impl Options {
             }
             if row.upstream.is_empty() {
                 let methods = runner::methods(test.kind, Side::Upstream).iter();
-                let new = |name: &&str| ledger::Cell::new(name, State::Undecided, Some("not-run"));
+                let new =
+                    |name: &&str| ledger::Cell::new(name, State::Undecided, Some(ledger::NOT_RUN));
                 row.upstream = methods.map(new).collect();
             }
             ledger.rows.insert(key, row);

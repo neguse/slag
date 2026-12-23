@@ -264,11 +264,12 @@ impl Lab {
             .subject
             .interpret(args)
             .map_err(|error| error.to_string())?;
-        // The harness runs the interpreter in its own process, where every failure counts as 1.
+        // `slangi` returns the result of `main`, and the harness takes every result that is not negative for a success.
+        // Its own failure is the negative number `SLANG_FAIL`, whose lowest byte is 5.
         if self.subject.side == Side::Upstream
             && let Exit::Code(code) = run.output.exit
         {
-            run.output.exit = Exit::Code((code != 0) as i32);
+            run.output.exit = Exit::Code((code == 5 || code > 127) as i32);
         }
         let prefix = directive.option("filecheck").unwrap_or_default();
         let text = judge::harness_text(&run.output);

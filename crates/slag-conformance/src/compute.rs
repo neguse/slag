@@ -268,7 +268,6 @@ impl Lab {
         let file = self.scratch_file(&format!("{}-{}.job", test.path, test.directive.index));
         fs::write(&file, job::print(options, inputs)?)?;
         let mut args = kernel_args(test, options, target, &[]);
-        args.extend(conformance_args(&inputs.conformances));
         args.extend(["-run".to_string(), file]);
         let run = self.subject.slangc(args)?;
         let judgement = match run.output.exit {

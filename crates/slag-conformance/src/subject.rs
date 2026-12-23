@@ -5,7 +5,7 @@
 //!
 //! - `-enable-machine-readable-diagnostics` prints the same tab-separated rows as `slangc`.
 //! - It exits with [`UNSUPPORTED_EXIT`] when it stops at something that it does not implement yet, after a diagnostic that says so.
-//! - `slagc <file> <options> -run-main` takes the place of `slangi <file> <options>`. It runs `main`, or the function after `-entry`. The standard output holds only the text that the program prints. The exit code is 0 after a normal end, and 1 if the program does not compile or stops with an error.
+//! - `slagc <file> <options> -run-main` takes the place of `slangi <file> <options>`. It runs `main`, or the function after `-entry`. The standard output holds only the text that the program prints. The exit code is 0 after a normal end, whatever `main` returns, and 1 if the program does not compile or stops with an error.
 //! - `slagc <file> <options> -run <job>` runs a compute shader. The module `job` describes the job file and the output.
 
 use std::fmt::Write;
@@ -183,9 +183,14 @@ pub fn compile_args(test: &Test) -> Vec<String> {
 
 /// Asks for SPIR-V as text, because the harness prints it that way and a program prints it as binary.
 ///
-/// Separate debug information exists only for the binary form, so those lines keep it.
+/// Some options work with the binary form only, so those lines keep it.
 pub fn print_spirv_as_text(args: &mut [String]) {
-    let keeps_binary = |arg: &String| arg == "-o" || arg.starts_with("-separate-debug-info");
+    let keeps_binary = |arg: &String| {
+        arg == "-o"
+            || arg == "-incomplete-library"
+            || arg.starts_with("-source-embed")
+            || arg.starts_with("-separate-debug-info")
+    };
     if args.iter().any(keeps_binary) {
         return;
     }

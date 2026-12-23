@@ -10,7 +10,15 @@ use crate::work::Test;
 const TARGETS: [(&str, &[&str]); 5] = [
     (
         "out-cuda",
-        &["cuda", "cuh", "ptx", "torch", "torch-binding", "pytorch"],
+        &[
+            "cuda",
+            "cu",
+            "cuh",
+            "ptx",
+            "torch",
+            "torch-binding",
+            "pytorch",
+        ],
     ),
     (
         "out-cpp",
@@ -57,7 +65,7 @@ const TARGETS: [(&str, &[&str]); 5] = [
 ];
 
 /// Options that ask for something outside the scope, with the reason. A trailing `*` accepts any ending.
-const OPTIONS: [(&str, &[&str]); 6] = [
+const OPTIONS: [(&str, &[&str]); 4] = [
     (
         "out-ir",
         &[
@@ -69,22 +77,11 @@ const OPTIONS: [(&str, &[&str]); 6] = [
         ],
     ),
     (
-        "out-record",
-        &[
-            "-dump-repro*",
-            "-load-repro*",
-            "-extract-repro",
-            "-record*",
-            "-replay*",
-        ],
-    ),
-    (
         "out-coverage",
         &["-trace-*coverage", "-coverage*", "-trace-coverage*"],
     ),
     ("out-pass-through", &["-pass-through"]),
     ("out-nvapi", &["-nvapi-slot"]),
-    ("out-doc", &["-doc"]),
 ];
 
 fn matches(pattern: &str, arg: &str) -> bool {
@@ -148,7 +145,6 @@ pub fn out_of_slag(test: &Test, source: &str) -> Option<&'static str> {
     // A line that also writes a target of slag stays in the scope.
     if let Some(reason) = targets.first().and_then(|target| reason_of(target))
         && targets.iter().all(|target| reason_of(target).is_some())
-        && test.kind != Kind::Reflection
     {
         return Some(reason);
     }

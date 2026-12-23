@@ -80,9 +80,14 @@ pub fn missing_tool(command: &str, output: &Output) -> Option<String> {
 
 /// Returns true if upstream stopped because of its own defect.
 pub fn is_internal_error(output: &Output) -> bool {
+    /// The exit code that upstream's tools reserve for this.
+    const INTERNAL_ERROR: i32 = 3;
     let has_marker =
         |text: &str| text.contains("internal error[") || text.contains("\tinternal error\t");
-    !matches!(output.exit, Exit::Code(_)) || has_marker(&output.stderr_text())
+    match output.exit {
+        Exit::Code(code) => code == INTERNAL_ERROR || has_marker(&output.stderr_text()),
+        _ => true,
+    }
 }
 
 pub fn exit_code(directive: &Directive, output: &Output, default: i32) -> Judgement {

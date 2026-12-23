@@ -185,12 +185,17 @@ pub enum Verdict {
     Skipped(String),
 }
 
+/// The reason of a line that no run has reached yet.
+pub const NOT_RUN: &str = "not-run";
+
 /// Merges a verdict into the old cell of the same method.
 ///
 /// A person may have written the old state or its reason, so a run only replaces what it contradicts.
+/// Without the tool, a run says nothing about the state, but it can say why a line was never judged.
 pub fn merge(old: Option<&Cell>, method: &str, verdict: &Verdict) -> Cell {
     let (state, reason) = match verdict {
         Verdict::Skipped(tool) => {
+            let old = old.filter(|old| old.reason.as_deref() != Some(NOT_RUN));
             return old
                 .cloned()
                 .unwrap_or(Cell::new(method, State::Undecided, Some(tool)));
@@ -259,6 +264,8 @@ mod tests {
             (new.state, new.reason.as_deref()),
             (State::Undecided, Some("tool-dxc"))
         );
+        let unreached = Cell::new("text", State::Undecided, Some(NOT_RUN));
+        assert_eq!(merge(Some(&unreached), "text", &skipped), new);
     }
 
     #[test]
