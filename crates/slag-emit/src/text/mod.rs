@@ -114,6 +114,8 @@ struct Emitter<'a> {
     forms: Map<(StructId, Abi), StructForm>,
     /// How arrays are declared, by the type and distance of their elements and how they are stored.
     elements: Map<(TypeId, u32, Stored), Element>,
+    /// The structs around the contents of constant buffers for which HLSL wants a struct.
+    contents: Map<(TypeId, Stored), Text>,
     extents: Table<TypeId, Extent>,
     /// The place of each global that has been declared.
     globals: Map<GlobalId, Expr>,
@@ -192,6 +194,7 @@ impl<'a> Emitter<'a> {
             fields: Map::new(),
             forms: Map::new(),
             elements: Map::new(),
+            contents: Map::new(),
             extents: Table::new(),
             globals: Map::new(),
             constants: Map::new(),

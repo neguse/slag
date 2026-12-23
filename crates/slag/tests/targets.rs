@@ -303,6 +303,11 @@ fn blocks() {
 }
 
 #[test]
+fn lists() {
+    check("lists", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn material() {
     check("material", &[("fragment_main", Stage::Fragment)]);
 }

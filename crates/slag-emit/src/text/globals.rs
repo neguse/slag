@@ -563,15 +563,23 @@ impl Emitter<'_> {
             }
             t => ("", self.resource_type(t, Some(g))),
         };
-        if len.is_some() && !matches!(t, Type::Texture(_) | Type::Sampler { .. }) {
-            let message = "array of resource types not supported in WGSL";
-            let help = "use one buffer, and choose a part of it by an index";
-            self.lacks(56105, message.into(), help.into());
-        }
-        let ty = match len {
-            None => ty,
-            Some(Some(n)) => text!("binding_array<{ty}, i32({n})>"),
-            Some(None) => text!("binding_array<{ty}>"),
+        let ty = match (t, len) {
+            (_, None) => ty,
+            // An array takes one binding, so the host gives one buffer in which the blocks follow each other.
+            (Type::ConstantBuffer { elem, .. }, Some(Some(n))) if self.starts_rows(elem) => {
+                text!("array<{ty}, i32({n})>")
+            }
+            (Type::Texture(_) | Type::Sampler { .. }, Some(Some(n))) => {
+                text!("binding_array<{ty}, i32({n})>")
+            }
+            (Type::Texture(_) | Type::Sampler { .. }, Some(None)) => text!("binding_array<{ty}>"),
+            _ => {
+                let message = "array of resource types not supported in WGSL";
+                let help = "use one buffer, and choose a part of it by an index";
+                self.span = self.m.globals[g].span;
+                self.lacks(56105, message.into(), help.into());
+                return;
+            }
         };
         if let Some(b) = self.binding(g, BindClass::Descriptor) {
             self.decls.push_str(&text!(
@@ -579,6 +587,16 @@ impl Emitter<'_> {
                 b.index,
                 b.set
             ));
+        }
+    }
+
+    /// Whether the elements of an array of this type begin at multiples of 16 bytes, as WGSL wants it in constant buffers.
+    fn starts_rows(&self, t: TypeId) -> bool {
+        match self.m.ty(t) {
+            // The first field of such a struct says so.
+            Type::Struct(_) => true,
+            Type::Vector(s, n) => s.bits() * n as u32 > 64,
+            _ => false,
         }
     }
 
@@ -591,6 +609,30 @@ impl Emitter<'_> {
             _ => "ResourceDescriptorHeap",
         };
         Expr::atom(text!("{ty}({heap}[{HOLE}])"))
+    }
+
+    /// Whether HLSL declares a constant buffer by the type of its content, and not by a block around it.
+    pub fn names_content(&self, g: GlobalId) -> bool {
+        let global = &self.m.globals[g];
+        self.lang == Lang::Hlsl
+            && (self.resource_array(global.ty).1.is_some()
+                || self.is_push(g)
+                || global.kind == GlobalKind::Heap)
+    }
+    /// The type of the content of such a buffer, which has to be a struct.
+    fn content_hlsl(&mut self, elem: TypeId, how: Stored) -> Text {
+        if let Type::Struct(_) = self.m.ty(elem) {
+            return self.type_as(elem, how);
+        }
+        if let Some(name) = self.contents.get(&(elem, how)) {
+            return name.clone();
+        }
+        let d = self.declare(elem, "_data", how);
+        let name = self.block_name("Content", elem);
+        self.decls
+            .push_str(&text!("struct {name}\n{{\n    {d};\n}};\n\n"));
+        self.contents.insert((elem, how), name.clone());
+        name
     }
 
     fn param_hlsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
@@ -639,8 +681,8 @@ impl Emitter<'_> {
                     BindClass::ResourceRegister => ("tbuffer", "TextureBuffer"),
                     _ => ("cbuffer", "ConstantBuffer"),
                 };
-                if len.is_some() || !push.is_empty() {
-                    let ty = self.type_as(elem, how);
+                if self.names_content(g) {
+                    let ty = self.content_hlsl(elem, how);
                     text!("{push}{kind}<{ty}> {name}{dims}{register};")
                 } else {
                     let d = self.declare(elem, name, how);
@@ -915,7 +957,7 @@ impl Emitter<'_> {
             }
             (Lang::Hlsl, Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. }) => {
                 let how = self.target_stored(t, traits);
-                text!("ConstantBuffer<{}>", self.type_as(elem, how))
+                text!("ConstantBuffer<{}>", self.content_hlsl(elem, how))
             }
             (Lang::Hlsl, Type::ByteBuffer { access }) => match access {
                 Access::Read => "ByteAddressBuffer".into(),

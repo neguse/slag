@@ -44,6 +44,9 @@ impl Emitter<'_> {
                 match lang {
                     Lang::Metal => Expr::deref(buffer),
                     Lang::Glsl if !is_struct => buffer.member(lang, "_data"),
+                    Lang::Hlsl if !is_struct && global.is_some_and(|g| self.names_content(g)) => {
+                        buffer.member(lang, "_data")
+                    }
                     _ => buffer.clone(),
                 }
                 .stored(how)

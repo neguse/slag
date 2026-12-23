@@ -77,7 +77,13 @@ impl Body<'_, '_> {
                 // Content that is not a struct has one around it.
                 let wrapped = !matches!(self.e.m.ty(elem), Type::Struct(_));
                 let path = if wrapped { &[zero][..] } else { &[] };
-                let p = self.inside(&h, None, elem, path);
+                let mut p = self.inside(&h, None, elem, path);
+                if !wrapped && self.is_kept(i, &p) {
+                    // The struct of a buffer is not the type that the same struct has elsewhere.
+                    let ty = self.e.bound_type(h.global);
+                    p.base = self.chain(p.base, p.class, ty, &p.path, p.nonuniform);
+                    p.path.clear();
+                }
                 self.set_place(i, p);
             }
             (Op::BufPtr, Type::StructuredBuffer { elem, .. }) => {

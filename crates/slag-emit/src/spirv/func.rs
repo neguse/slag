@@ -698,13 +698,18 @@ impl<'a> Body<'_, 'a> {
     pub fn is_used(&self, i: &Inst) -> bool {
         i.results.iter().any(|v| self.uses[v] != 0)
     }
+    /// Whether a place is used several times and is not a pointer yet.
+    pub fn is_kept(&self, i: &Inst, p: &Place) -> bool {
+        let uses = i.results.first().map_or(0, |v| self.uses[v]);
+        uses > 1 && p.spread.is_none() && !p.path.is_empty()
+    }
     /// Sets a result that is a pointer. One that is used several times gets its pointer now, so that the way to it is written once.
     pub fn set_place(&mut self, i: &Inst, mut p: Place) {
         let Some(v) = i.results.first() else { return };
         if let Type::Ptr { to, .. } = self.e.m.ty(self.b.values[v]) {
             p.to = to;
         }
-        if self.uses[v] > 1 && p.spread.is_none() && !p.path.is_empty() {
+        if self.is_kept(i, &p) {
             p.base = self.pointer(&p);
             p.path.clear();
         }
