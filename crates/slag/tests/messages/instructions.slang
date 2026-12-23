@@ -1,0 +1,22 @@
+// Declarations that only the compiler could fill in.
+
+__intrinsic_op(cmpGT) bool greater<T>(T x, T y);
+__intrinsic_op(retain) int hold(int x);
+__intrinsic_op(cmpGT) bool wrong_count(int x);
+
+struct Pair
+{
+    int a;
+    int b;
+}
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void main()
+{
+    Pair p = { 1, 2 };
+    bool fine = greater(1.0, 2.0);
+    bool b = greater(p, p);
+    int n = hold(3);
+    bool c = wrong_count(3);
+}

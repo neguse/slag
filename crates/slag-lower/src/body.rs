@@ -129,7 +129,7 @@ pub fn lower_function(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
     let s = w.definition_of(s)?;
     let errors = w.diags.errors();
     let Some(checked) = w.check_body(s)? else {
-        return Ok(None);
+        return instruction(w, s);
     };
     // The tree of a wrong body has holes.
     if w.diags.errors() > errors {
@@ -145,6 +145,35 @@ pub fn lower_function(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
         }
     }
 }
+/// The body of a function that only names an instruction.
+fn instruction(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
+    let Some((op, operands)) = w.named_instruction(s) else {
+        return Ok(None);
+    };
+    let sig = w.sig(s)?;
+    let sig = w.sig_table[sig].clone();
+    let is_plain = sig.this.is_none() && sig.params.iter().all(|p| p.pass == Pass::In);
+    if !is_plain || sig.params.len() != operands {
+        return Ok(None);
+    }
+    let types: List<TermId> = sig.params.iter().map(|p| p.ty).collect();
+    let mut b = Builder::new(&types);
+    let args: List<Val> = (0..operands).map(|k| b.param(k)).collect();
+    let value = b.val(op, 0, &args, sig.result);
+    b.emit(Op::Return, 0, &[value], &[]);
+    let params = sig.params.iter().map(|p| GenericParam {
+        name: p.name,
+        pass: p.pass,
+        ty: p.ty,
+    });
+    Ok(Some(GenericFunc {
+        params: params.collect(),
+        result: sig.result,
+        body: b.finish(),
+        span: w.syms[s].span,
+    }))
+}
+
 fn lower_checked(
     w: &mut World,
     s: Sym,

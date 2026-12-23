@@ -630,7 +630,7 @@ impl Expansion {
             return Ok(id);
         }
         self.depths.insert(id, depth);
-        self.waiting.push((id, i));
+        self.waiting.push((id, i, self.at));
         Ok(id)
     }
     /// The type of the address that a function returns, which its body decides.
@@ -640,13 +640,15 @@ impl Expansion {
     }
     /// Copies the body of a function now, if it is still waiting.
     fn complete(&mut self, w: &mut World, f: FuncId) -> Res<()> {
-        let Some(at) = self.waiting.iter().position(|(id, _)| *id == f) else {
+        let Some((_, i, at)) = self.waiting.iter().find(|(id, ..)| *id == f).cloned() else {
             return Ok(());
         };
-        let i = self.waiting[at].1.clone();
-        let around = self.current.replace(f);
+        let around = (
+            self.current.replace(f),
+            core::mem::replace(&mut self.at, at),
+        );
         let func = self.copy(w, &i, &[]);
-        self.current = around;
+        (self.current, self.at) = around;
         let func = func?;
         if let Some(func) = func {
             let old = &self.module.funcs[f];
@@ -656,14 +658,14 @@ impl Expansion {
                 ..func
             };
         }
-        if let Some(at) = self.waiting.iter().position(|(id, _)| *id == f) {
-            self.waiting.remove(at);
+        if let Some(k) = self.waiting.iter().position(|(id, ..)| *id == f) {
+            self.waiting.remove(k);
         }
         Ok(())
     }
     /// Copies the function that has been waiting for the longest time. Gives `false` when none is left.
     pub(crate) fn next_function(&mut self, w: &mut World) -> Res<bool> {
-        let Some(&(f, _)) = self.waiting.first() else {
+        let Some(&(f, ..)) = self.waiting.first() else {
             return Ok(false);
         };
         self.complete(w, f)?;
@@ -728,6 +730,14 @@ impl Expansion {
             });
         }
         let result = Edit::<Generic, Mono>::ty(&mut r, generic.result);
+        if let Some((op, _)) = r.w.named_instruction(sym)
+            && !r.x.can_compute(op, &types, result)
+        {
+            // The program chose the types, and nothing has compared them with the instruction.
+            let name = r.w.show(i.func);
+            r.x.unsupported(r.w, text!("the instruction of '{name}' for these types"));
+            return Ok(None);
+        }
         let mut c = Copier::new(&generic.body, Builder::new(&types));
         r.find_known(&c);
         let own = generic.body.params().iter().enumerate();
@@ -756,6 +766,25 @@ impl Expansion {
             inline,
             span: generic.span,
         }))
+    }
+    /// Whether an instruction computes such a value from such operands, in every component.
+    fn can_compute(&mut self, op: Op, operands: &[TypeId], result: TypeId) -> bool {
+        let first = operands[0];
+        let ty = self.module.types.get(first);
+        let (Some(s), Some(width)) = (ty.scalar(), ty.width()) else {
+            return false;
+        };
+        let compared = self.module.types.vector(Scalar::Bool, width);
+        let is_number = s != Scalar::Bool;
+        let (fits, gives) = match op {
+            Op::Eq | Op::Ne => (true, compared),
+            Op::Lt | Op::Le | Op::Gt | Op::Ge => (is_number, compared),
+            Op::And | Op::Or => (!is_number, first),
+            Op::BitAnd | Op::BitOr | Op::BitXor | Op::BitNot => (!s.is_float(), first),
+            Op::Shl | Op::Shr => (s.is_int(), first),
+            _ => (is_number, first),
+        };
+        fits && gives == result && operands.iter().all(|&t| t == first)
     }
     fn address_returned(&mut self, body: &Body<Mono>) -> Option<TypeId> {
         let v = body.insts.iter().find_map(|(id, i)| match i.op {

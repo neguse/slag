@@ -1,0 +1,21 @@
+error[S0001]: slag does not support the instruction of 'greater<Pair>' for these types yet
+  --> instructions.slang:19:21
+   |
+19 |     bool b = greater(p, p);
+   |                     ^
+   |
+
+error[S0001]: slag does not support the function 'hold', which has no body yet
+  --> instructions.slang:20:17
+   |
+20 |     int n = hold(3);
+   |                 ^
+   |
+
+error[S0001]: slag does not support the function 'wrong_count', which has no body yet
+  --> instructions.slang:21:25
+   |
+21 |     bool c = wrong_count(3);
+   |                         ^
+   |
+

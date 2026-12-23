@@ -100,8 +100,8 @@ pub struct Expansion {
     globals: Map<TermId, GlobalId>,
     bodies: Bodies,
     instances: Map<Instance, FuncId>,
-    /// Functions that have a number and no body yet.
-    waiting: List<(FuncId, Instance)>,
+    /// Functions that have a number and no body yet, with the first place that needs them.
+    waiting: List<(FuncId, Instance, Span)>,
     /// How many generic functions called each other with new arguments to get to a function.
     depths: Map<FuncId, u32>,
     starts: List<Start>,

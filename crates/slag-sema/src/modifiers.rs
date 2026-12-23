@@ -2,7 +2,7 @@
 
 use crate::world::*;
 use slag_base::{Diag, Name, Span, Text, text};
-use slag_ir::{Cap, Need, Sym};
+use slag_ir::{Cap, Need, Op, Sym};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Word};
 
 /// Words with which upstream's core library says that the compiler knows what a declaration means.
@@ -14,7 +14,58 @@ const MAGIC: [&str; 5] = [
     "__magic_type",
 ];
 
+/// The word with which a function without a body names an instruction of upstream.
+const INSTRUCTION: &str = "__intrinsic_op";
+
+/// The instructions of upstream that compute numbers from numbers, with the ones that do the same here and the number of their operands.
+///
+/// Programs name some of them to declare functions that other languages have.
+const INSTRUCTIONS: [(&str, Op, usize); 21] = [
+    ("add", Op::Add, 2),
+    ("sub", Op::Sub, 2),
+    ("mul", Op::Mul, 2),
+    ("div", Op::Div, 2),
+    ("irem", Op::Rem, 2),
+    ("frem", Op::Rem, 2),
+    ("neg", Op::Neg, 1),
+    ("shl", Op::Shl, 2),
+    ("shr", Op::Shr, 2),
+    ("and", Op::BitAnd, 2),
+    ("or", Op::BitOr, 2),
+    ("xor", Op::BitXor, 2),
+    ("bitnot", Op::BitNot, 1),
+    ("logicalAnd", Op::And, 2),
+    ("logicalOr", Op::Or, 2),
+    ("cmpEQ", Op::Eq, 2),
+    ("cmpNE", Op::Ne, 2),
+    ("cmpLT", Op::Lt, 2),
+    ("cmpLE", Op::Le, 2),
+    ("cmpGT", Op::Gt, 2),
+    ("cmpGE", Op::Ge, 2),
+];
+
 impl World {
+    /// The instruction that a function of the program stands for, with the number of its operands.
+    pub fn named_instruction(&self, s: Sym) -> Option<(Op, usize)> {
+        let ast = self.ast_of(s);
+        let decl = &ast.decls[self.syms[s].decl];
+        if decl.kind != DeclKind::Func || decl.body.is_some() || self.has(s, flag::LIBRARY) {
+            return None;
+        }
+        let mods = ast.mods(self.syms[s].decl).iter();
+        let m = mods
+            .filter(|m| m.kind == ModKind::Library && self.names.get(m.name) == INSTRUCTION)
+            .last()?;
+        let [name] = ast.args(m.args) else {
+            return None;
+        };
+        let Expr::Name(name) = ast.exprs[*name] else {
+            return None;
+        };
+        let name = self.names.get(name);
+        let known = INSTRUCTIONS.iter().find(|(n, ..)| *n == name)?;
+        Some((known.1, known.2))
+    }
     /// Whether something outside of the program says what a function does: an instruction of the target, or another library.
     pub fn is_defined_outside(&self, s: Sym) -> bool {
         let ast = self.ast_of(s);
@@ -156,6 +207,10 @@ impl World {
                         .fix(m.span, "")
                 }
                 (ModKind::BitField, _) => Diag::unsupported(m.span, "fields of some bits"),
+                // Only calls need to know what the function does.
+                (ModKind::Library, DeclKind::Func) if self.names.get(m.name) == INSTRUCTION => {
+                    continue;
+                }
                 (ModKind::Library, _) if MAGIC.contains(&self.names.get(m.name)) => {
                     let name = self.names.get(m.name);
                     Diag::unsupported(m.span, text!("'{name}' outside of the core library"))
