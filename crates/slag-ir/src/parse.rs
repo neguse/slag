@@ -6,6 +6,7 @@ use crate::body::*;
 use crate::module::*;
 use crate::note::*;
 use crate::op::*;
+use crate::print::NAMELESS;
 use crate::types::*;
 use slag_base::{Id, List, Loc, Map, Name, Names, Span, Table, Text, text};
 
@@ -449,7 +450,7 @@ impl<P: Expanded> Parser<'_, P> {
         self.expect('(')?;
         let n = self.word()?;
         let mut io = Io {
-            semantic: self.names.add(&n),
+            semantic: self.names.add(if &*n == NAMELESS { "" } else { &n }),
             index: self.num()?,
             ..Io::default()
         };

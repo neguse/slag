@@ -18,7 +18,7 @@ fn fold(%0/a: float, %1/p: inout ptr<local, float>) -> float noinline {
   store %1, %3
   return %3
 }
-fn shade(%0/uv: float2 io(TEXCOORD 0 loc 0)) -> float4 sys(SV_Target 0) {
+fn shade(%0/uv: float2 io(_ 0 loc 0)) -> float4 sys(SV_Target 0) {
   %1 = load @lights : structured<$Light, ro, target>
   %2 = buf_len %1 : uint
   %3, %4/total = loop^2!2 (%5/i: uint = uint(0), %6/acc: float = float(0.0)) : uint, float {

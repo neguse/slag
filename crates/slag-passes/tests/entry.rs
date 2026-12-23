@@ -350,6 +350,72 @@ fn error(lang: Lang, declared: &str, condition: &str) -> Option<String> {
     legal(lang, &text).err()
 }
 
+const NAMELESS: &str = r#"
+struct Out { at: float4 sys(SV_Position 0), color: float4 io(_ 0 loc 0), uv: float2 io(_ 0 loc 3), glow: float2 io(GLOW 1 loc 4) }
+fn main(%0/at: float4 io(_ 0 loc 0), %1/uv: float2 io(_ 0 loc 2)) -> $Out {
+  %2 = make %0, %0, %1, %1 : $Out
+  return %2
+}
+entry vertex "main" main
+"#;
+
+/// Metal and D3D pair the values of two stages by name, and a source for Vulkan often gives only locations.
+#[test]
+fn values_without_a_semantic_are_named_after_their_location() {
+    check(
+        Lang::Metal,
+        NAMELESS,
+        r#"
+        struct main_Input { at: float4 io(_SLANG_ATTR 0 loc 0), uv: float2 io(_SLANG_ATTR 2 loc 2) }
+        struct Out { at: float4 sys(SV_Position 0), color: float4 io(_SLANG_ATTR 0 loc 0), uv: float2 io(_SLANG_ATTR 3 loc 3), glow: float2 io(GLOW 1 loc 4) }
+        fn main(%0/input: $main_Input) -> $Out {
+          %1/at = field.0 %0 : float4
+          %2/uv = field.1 %0 : float2
+          %3 = make %1, %1, %2, %2 : $Out
+          return %3
+        }
+        entry vertex "main" main
+        "#,
+    );
+    check(
+        Lang::Hlsl,
+        NAMELESS,
+        r#"
+        struct Out { at: float4 sys(SV_Position 0), color: float4 io(_SLANG_ATTR 0 loc 0), uv: float2 io(_SLANG_ATTR 3 loc 3), glow: float2 io(GLOW 1 loc 4) }
+        fn main(%0/at: float4 io(_SLANG_ATTR 0 loc 0), %1/uv: float2 io(_SLANG_ATTR 2 loc 2)) -> $Out {
+          %2 = make %0, %0, %1, %1 : $Out
+          return %2
+        }
+        entry vertex "main" main
+        "#,
+    );
+    let (m, names) = legal(Lang::Wgsl, NAMELESS).unwrap();
+    assert!(!print(&m, &names).contains("_SLANG_ATTR"));
+}
+
+#[test]
+fn a_vertex_shader_without_a_position_is_reported_where_nothing_else_could_give_one() {
+    let flat = "fn main(%0/a: float4 io(A 0)) -> float4 io(COLOR 0) {\n  return %0\n}\nentry vertex \"main\" main\n";
+    let empty = "fn main() -> void {\n  return\n}\nentry vertex \"main\" main\n";
+    let report = |lang: Lang, text: &str| legal(lang, text).err().unwrap_or_default();
+    assert_eq!(
+        report(Lang::Metal, flat),
+        "S0500: a vertex shader for metal has to give a position\n"
+    );
+    assert_eq!(
+        report(Lang::Wgsl, flat),
+        "S0500: a vertex shader for wgsl has to give a position\n"
+    );
+    assert_eq!(
+        report(Lang::Wgsl, empty),
+        "S0500: a vertex shader for wgsl has to give a position\n"
+    );
+    // Metal can run a vertex shader without drawing anything, and elsewhere a geometry shader can follow.
+    assert_eq!(report(Lang::Metal, empty), "");
+    assert_eq!(report(Lang::Spirv, flat), "");
+    assert_eq!(report(Lang::Hlsl, flat), "");
+}
+
 #[test]
 fn values_that_a_target_does_not_have_are_reported() {
     assert_eq!(

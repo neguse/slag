@@ -22,6 +22,9 @@ use crate::types::*;
 use core::fmt::{self, Display, Write};
 use slag_base::{Id, List, Map, Name, Names, Table, Text, text};
 
+/// Stands for the semantic of a value that has only a location, because the text form needs a word there.
+pub(crate) const NAMELESS: &str = "_";
+
 pub struct Printer<'a, P: Expanded> {
     pub module: &'a Module<P>,
     pub names: &'a Names,
@@ -369,7 +372,10 @@ impl<'a, P: Expanded> Printer<'a, P> {
         let word = if io.system.is_some() { "sys" } else { "io" };
         let name = match io.system {
             Some(s) => s.name(),
-            None => self.names.get(io.semantic),
+            None => match self.names.get(io.semantic) {
+                "" => NAMELESS,
+                name => name,
+            },
         };
         self.put(format_args!(" {word}({name} {}", io.index));
         if let Some(l) = io.location {

@@ -8,12 +8,18 @@ use crate::calls::expand;
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::reduce;
 use crate::systems::{Source, has_system, source_of, system_type};
-use slag_base::{Diag, Diags, List, Map, Name, Names, Span, Table, Text, text};
+use slag_base::{Code, Diag, Diags, List, Map, Name, Names, Severity, Span, Table, Text, text};
 use slag_ir::*;
 
 /// More values than any device passes between stages.
 /// Structs that contain the same struct twice double the number at each level, so a short program can have too many.
 const MAX_VALUES: usize = 1 << 12;
+
+/// The semantic of values that have only a location, with the location as its index.
+/// Upstream uses the same name for Metal, so stages from both compilers fit together.
+const NAMELESS: &str = "_SLANG_ATTR";
+
+const NO_POSITION: Code = Code::own(500);
 
 /// Where values between stages go, as layout decided it.
 pub trait Locations {
@@ -306,6 +312,7 @@ impl Context<'_> {
                 self.add_output(&mut s, l);
             }
         }
+        self.check_position(&s);
         if self.diags.errors() > self.before {
             return;
         }
@@ -500,6 +507,10 @@ impl Context<'_> {
             let decided = self.locations.location(s.id, w.param, &w.path);
             let at = decided.or(io.location).unwrap_or(*next);
             io.location = Some(at);
+            if self.names.get(io.semantic).is_empty() && self.pairs_by_name() {
+                io.semantic = self.names.add(NAMELESS);
+                io.index = at;
+            }
             let size = match self.m.types.get(ty) {
                 Type::Array { len, .. } => len,
                 Type::Matrix { rows, .. } => rows as u32,
@@ -519,6 +530,10 @@ impl Context<'_> {
             io.interp.flat |= !ends && number.is_some_and(|n| !n.is_float() || n == Scalar::F64);
         }
         Leaf { ty, name, io }
+    }
+    /// Whether the target finds the value of the stage before by its name, and not by its location.
+    fn pairs_by_name(&self) -> bool {
+        self.platform.lang == Lang::Metal || self.platform.lang.is_d3d()
     }
     /// Counts values, and reports it once when they are too many.
     fn count(&mut self, s: &mut Shell, n: u32) {
@@ -657,6 +672,36 @@ impl Context<'_> {
             group: None,
             at: At::Open,
         });
+    }
+    /// Reports a vertex shader that gives no position to a target that cannot do without.
+    ///
+    /// Elsewhere a stage after it can give the position, but these targets have none that could.
+    fn check_position(&mut self, s: &Shell) {
+        let must = match self.platform.lang {
+            Lang::Wgsl => true,
+            // Without any output nothing is drawn, and that is allowed.
+            Lang::Metal => !s.outputs.is_empty(),
+            _ => false,
+        };
+        let is_there = s
+            .outputs
+            .iter()
+            .any(|o| o.io.system == Some(System::Position));
+        if s.stage != Stage::Vertex || !must || is_there {
+            return;
+        }
+        let d = Diag::new(
+            Severity::Error,
+            NO_POSITION,
+            s.span,
+            text!(
+                "a vertex shader for {} has to give a position",
+                self.platform.lang.name()
+            ),
+        )
+        .here("this entry point gives none")
+        .help("add an output with the semantic `SV_Position`");
+        self.diags.push(d);
     }
     fn merges_distances(&self) -> bool {
         matches!(self.platform.lang, Lang::Metal | Lang::Wgsl)
