@@ -27,6 +27,7 @@ pub mod placement;
 pub mod pointers;
 pub mod precise;
 pub mod promote;
+pub mod rays;
 pub mod reduce;
 pub mod resources;
 pub mod sampling;

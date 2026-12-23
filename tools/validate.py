@@ -43,7 +43,7 @@ def run(command):
 
 # How upstream's compiler reads generated code, where the compiler of the platform is missing. It has to know the entry point.
 UPSTREAM = {
-    "glsl": "-pass-through glslang -emit-spirv-via-glsl -profile glsl_460 -target spirv -entry main -stage {stage} -o {out}.spv",
+    "glsl": "-pass-through glslang -emit-spirv-via-glsl -profile glsl_460+spirv_1_4 -target spirv -entry main -stage {stage} -o {out}.spv",
     "hlsl": "-lang hlsl -target spirv -entry {entry} -stage {stage} -o {out}.spv",
 }
 
@@ -114,7 +114,7 @@ def main():
         code, text = judged(judges[target], out)
         return target, "accepted" if code == 0 else "rejected", file, text
 
-    jobs = [(n, f, t) for n, f in enumerate(files) for t in TARGETS]
+    jobs = [(n, f, t) for n, f in enumerate(files) for t in targets(f)]
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(check, jobs))
     bad = [r for r in results if r[1] in ("not compiled", "rejected")]

@@ -277,6 +277,36 @@ fn rays_that_a_shader_follows_itself() {
 }
 
 #[test]
+fn shaders_that_rays_run() {
+    check(
+        "ray_stages",
+        &[
+            ("start", Stage::RayGeneration),
+            ("sky", Stage::Miss),
+            ("shade", Stage::ClosestHit),
+            ("filter", Stage::AnyHit),
+            ("intersect", Stage::Intersection),
+            ("lamp", Stage::Callable),
+        ],
+    );
+    check(
+        "ray_payloads",
+        &[
+            ("every", Stage::RayGeneration),
+            ("number", Stage::Miss),
+            ("numbers", Stage::Miss),
+            ("none", Stage::Miss),
+            ("without", Stage::Miss),
+            ("part", Stage::ClosestHit),
+            ("place", Stage::ClosestHit),
+            ("both", Stage::AnyHit),
+            ("change", Stage::Callable),
+            ("empty", Stage::Intersection),
+        ],
+    );
+}
+
+#[test]
 fn stages_that_make_vertices() {
     let (geometry, mesh) = (Stage::Geometry, Stage::Mesh);
     check("geometry", &[("layers", geometry), ("centers", geometry)]);
@@ -1148,6 +1178,40 @@ fn descriptors_in_heaps_have_the_strides_that_the_host_asks_for() {
     let uses = largest.matches(&format!("ArrayStrideIdEXT {id}\n")).count();
     assert_eq!(uses, 2, "{largest}");
     assert_eq!(largest.matches("ArrayStrideIdEXT").count(), 3, "{largest}");
+}
+
+/// Their descriptors are addresses, whose size every device agrees on.
+#[test]
+fn acceleration_structures_in_a_heap_are_8_bytes_apart() {
+    let source = "RWStructuredBuffer<float> results;
+[shader(\"raygeneration\")] void main(uniform DescriptorHandle<RaytracingAccelerationStructure> scene)
+{
+    float payload = 1;
+    TraceRay(scene, RAY_FLAG_NONE, 0xff, 0, 0, 0, { float3(0), 0, float3(1), 1 }, payload);
+    results[0] = payload;
+}";
+    let compile = |stride| {
+        let entries = [("main", Stage::RayGeneration)];
+        let mut r = request_for("m.slang", &entries, &[Lang::Spirv]);
+        let Target::Code(t) = &mut r.targets[0] else {
+            unreachable!()
+        };
+        t.capabilities
+            .push(Cap::find("spvDescriptorHeapEXT").unwrap());
+        t.heap_strides.resource = stride;
+        session(&[("m.slang", source)]).compile(&r)
+    };
+    for (stride, bytes) in [
+        (HeapStride::Size, 8),
+        (HeapStride::Largest, 8),
+        (HeapStride::Bytes(32), 32),
+    ] {
+        let code = code_of(&compile(stride), 0);
+        let said = format!("ArrayStride {bytes}\n");
+        assert_eq!(code.matches(&said).count(), 1, "{code}");
+    }
+    let said = pages(&compile(HeapStride::Bytes(4)));
+    assert_eq!(said.matches("E57005").count(), 1, "{said}");
 }
 
 #[test]

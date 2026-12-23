@@ -408,6 +408,19 @@ ops! {
     RayQuery "ray_query" Writes;
     /// `[address of the query] -> value`. `data` is a [`crate::RayValue`], with [`crate::rays::COMMITTED`] for the closest hit so far.
     RayQueryGet "ray_query_get" Reads;
+    /// `[acceleration structure, flags, mask, offset and stride of the records with the shaders of the hit, number of the miss shader,
+    /// origin, smallest distance, direction, largest distance, address of the payload]`, and the time of the ray if it has one.
+    /// Runs the shaders of what the ray hits. All of them see the payload, and it holds what they have left.
+    TraceRay "trace_ray" Writes;
+    /// `[number of the shader, address of the data]`. Runs a callable shader.
+    CallShader "call_shader" Writes;
+    /// `[distance, kind, attributes] -> bool`. An intersection shader has found a hit. Gives whether it counts, and then [`crate::RayValue::Distance`] is this one.
+    /// Where attributes are a variable of their own, the target stores them there before and gives only the first two operands.
+    ReportHit "report_hit" Writes;
+    /// Ends an any-hit shader. `data` is a [`crate::HitEnd`]. What comes after it never runs, also not in the functions that called this one.
+    EndHit "end_hit" Writes;
+    /// `[] -> value` for the ray and the hit for which a shader runs. `data` is a [`crate::RayValue`].
+    RayGet "ray_get" Reads;
     /// `[address] -> value` that all threads of a group get at the same time. It waits for them like a barrier.
     UniformLoad "uniform_load" Cross;
 
@@ -941,6 +954,7 @@ impl Op {
                 | Determinant
                 | Inverse
                 | RayQueryGet
+                | RayGet
         ) || self.has_regions()
     }
     /// Whether an unused instruction can be dropped.

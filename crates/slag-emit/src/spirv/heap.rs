@@ -8,6 +8,7 @@ use super::emit::{Emitter, Slot, View};
 use super::func::{Body, Handle};
 use super::names::{built_in, capability, decoration, op, storage_class};
 use super::types::Marked;
+use slag_base::{Diag, text};
 use slag_ir::*;
 
 /// How far apart the descriptors in a heap are.
@@ -63,7 +64,10 @@ impl Emitter<'_> {
         };
         let array = self.marked(Marked::Descriptors(elem), |e| {
             // The array has to follow the number that its decoration names.
-            let stride = e.heap_stride(elem, is_sampler);
+            let stride = match t {
+                Type::AccelerationStructure => Err(e.address_stride()),
+                _ => e.heap_stride(elem, is_sampler),
+            };
             let array = e.w.declare_new(op::TypeRuntimeArray, None, &[elem]);
             match stride {
                 Ok(id) => e.w.decorate_id(array, decoration::ArrayStrideIdEXT, id),
@@ -97,6 +101,24 @@ impl Emitter<'_> {
             (HeapStride::Bytes(n), _) if !is_sampler => Err(n),
             (HeapStride::Largest, _) if !is_sampler => Ok(self.largest_descriptor()),
             _ => Ok(self.descriptor_size(elem)),
+        }
+    }
+    /// How far apart acceleration structures are, whose descriptors are addresses on every device.
+    fn address_stride(&mut self) -> u32 {
+        const SIZE: u32 = 8;
+        match self.options.heap_strides.resource {
+            HeapStride::Bytes(n) if n < SIZE => {
+                let what = text!(
+                    "the stride of {n} bytes of the resource heap is too small for an acceleration structure"
+                );
+                let d = Diag::error(57005, self.span(), what)
+                    .here("this shader takes an acceleration structure from the heap")
+                    .help(text!("use a stride of at least {SIZE} bytes"));
+                self.report(d);
+                SIZE
+            }
+            HeapStride::Bytes(n) => n,
+            _ => SIZE,
         }
     }
     fn descriptor_size(&mut self, ty: u32) -> u32 {

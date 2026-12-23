@@ -665,6 +665,11 @@ impl<'a> Body<'_, 'a> {
                 // It ends the block like a jump.
                 self.block = 0;
             }
+            Op::TraceRay => self.trace_ray(args),
+            Op::CallShader => self.call_shader(args),
+            Op::ReportHit => self.report_hit(i, args),
+            Op::EndHit => self.end_hit(i),
+            Op::RayGet => self.ray_get(i),
             Op::RayQuery => self.ray_query(i, args),
             Op::RayQueryGet => self.ray_query_get(i, args),
             Op::DebugBreak => self.debug_break(),
@@ -1072,7 +1077,10 @@ impl<'a> Body<'_, 'a> {
         match slot {
             Slot::Constant(id) => id,
             Slot::Heap { .. } => self.e.internal(text!("a whole heap was loaded")),
-            Slot::Variable { id, .. } => self.op(op::Load, t, &[id]),
+            Slot::Variable { id, .. } => {
+                let words = self.e.volatile_load(id);
+                self.op(op::Load, t, &words)
+            }
             Slot::Spread { id, class, first } => {
                 let n = match t {
                     Type::Array { len, .. } => len,
@@ -1081,7 +1089,8 @@ impl<'a> Body<'_, 'a> {
                 self.load_spread(id, class, &[], first, t, n)
             }
             Slot::Convert { id, ty } => {
-                let v = self.op(op::Load, ty, &[id]);
+                let words = self.e.volatile_load(id);
+                let v = self.op(op::Load, ty, &words);
                 self.fit(v, ty, t)
             }
             Slot::Difference { id, start, ty } => {

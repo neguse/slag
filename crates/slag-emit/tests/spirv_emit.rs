@@ -272,10 +272,6 @@ fn what_cannot_be_written_is_an_error() {
             "comparing and exchanging floats in one instruction in SPIR-V",
         ),
         (
-            "fn main() -> void { return } entry raygeneration \"main\" main".to_string(),
-            "raygeneration shaders in SPIR-V",
-        ),
-        (
             "output @far: float[1000000000] in output sys(SV_ClipDistance 0)
             fn main() -> void { store @far, zero<float[1000000000]> return } entry vertex \"main\" main"
                 .to_string(),

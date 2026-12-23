@@ -110,7 +110,7 @@ pub fn has_stage(p: &Platform, stage: Stage) -> bool {
         Stage::Vertex | Stage::Fragment | Stage::Compute => true,
         Stage::Hull | Stage::Domain | Stage::Geometry => p.lang.is_khronos() || p.lang.is_d3d(),
         Stage::Mesh | Stage::Amplification => p.lang != Lang::Wgsl,
-        _ => false,
+        _ => p.lang.is_khronos() || p.lang.is_d3d(),
     }
 }
 

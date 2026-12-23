@@ -6,7 +6,7 @@
 use crate::body::*;
 use crate::module::*;
 use crate::op::*;
-use crate::rays::{RayStep, RayValue};
+use crate::rays::{RayStep, RayValue, trace_operands};
 use crate::types::*;
 use slag_base::{Id, List, Names, Table, Text, text};
 
@@ -987,6 +987,32 @@ impl<P: Expanded> Verifier<'_, P> {
                 let ty = RayValue::from_bits(i.data).ty(&mut self.m.types);
                 one(1) && self.is_query(args[0]) && self.is_alike(results[0], ty)
             }
+            Op::RayGet => {
+                let ty = RayValue::from_bits(i.data).ty(&mut self.m.types);
+                one(0) && self.is_alike(results[0], ty)
+            }
+            Op::TraceRay => {
+                let wanted = trace_operands(&mut self.m.types);
+                let (first, rest) = args.split_at_checked(wanted.len())?;
+                let float = |t: &TypeId| self.m.ty(*t) == Type::Scalar(Scalar::F32);
+                first == &wanted[..]
+                    && results.is_empty()
+                    && matches!(rest, [p, time @ ..] if self.is_address(*p) && time.len() <= 1 && time.iter().all(float))
+            }
+            Op::CallShader => {
+                let index = Type::Scalar(Scalar::U32);
+                args.len() == 2
+                    && results.is_empty()
+                    && ty(self, 0)? == index
+                    && self.is_address(args[1])
+            }
+            Op::ReportHit => {
+                let [float, uint, bool_] =
+                    [Scalar::F32, Scalar::U32, Scalar::Bool].map(|s| self.m.types.scalar(s));
+                matches!(args, [t, kind] | [t, kind, _] if *t == float && *kind == uint)
+                    && *results == [bool_]
+            }
+            Op::EndHit => args.is_empty() && results.is_empty(),
             Op::Interlock | Op::DebugBreak => args.is_empty() && results.is_empty(),
             Op::UniformLoad => {
                 one(1) && matches!(ty(self, 0)?, Type::Ptr { to, .. } if to == results[0])
@@ -1021,6 +1047,9 @@ impl<P: Expanded> Verifier<'_, P> {
     fn is_alike(&self, a: TypeId, b: TypeId) -> bool {
         let shapes = [a, b].map(|t| shape(self.m.ty(t)));
         a == b || shapes[0].is_some() && shapes[0] == shapes[1]
+    }
+    fn is_address(&self, t: TypeId) -> bool {
+        matches!(self.m.ty(t), Type::Ptr { .. })
     }
     /// Whether it is the address of a query.
     fn is_query(&self, t: TypeId) -> bool {

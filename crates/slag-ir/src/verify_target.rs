@@ -14,9 +14,11 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
         return problems;
     }
     let mut is_entry: Table<FuncId, bool> = m.funcs.ids().map(|_| false).collect();
+    let mut is_of_rays = is_entry.clone();
     for (_, e) in m.entries.iter() {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
             is_entry[f] = true;
+            is_of_rays[f] = e.stage.is_of_rays();
         }
     }
     let mut c = Checker {
@@ -25,6 +27,7 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
         platform,
         names,
         is_entry,
+        is_of_rays,
         place: Text::new(),
         problems: List::new(),
     };
@@ -35,6 +38,11 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
         let f = &m.funcs[id];
         c.place = text!("function {}", names.get(f.name));
         c.signature(f, c.is_entry[id]);
+        if c.is_of_rays[id] {
+            c.exchanged(f);
+        } else if c.is_entry[id] {
+            c.varyings(f);
+        }
         c.body(&f.body);
     }
     problems.append(&mut c.problems);
@@ -99,6 +107,8 @@ struct Checker<'a> {
     platform: &'a Platform,
     names: &'a Names,
     is_entry: Table<FuncId, bool>,
+    /// Entry points that a ray runs, or that start rays.
+    is_of_rays: Table<FuncId, bool>,
     place: Text,
     problems: List<Text>,
 }
@@ -333,22 +343,35 @@ impl Checker<'_> {
             };
             self.check(ok, || text!("a resource is passed to it or returned"));
         }
-        if !entry {
-            return;
-        }
-        let void = matches!(self.m.ty(f.result), Type::Void);
-        if self.platform.lang.has_global_varyings() {
+        if entry && self.platform.lang.has_global_varyings() {
+            let void = matches!(self.m.ty(f.result), Type::Void);
             self.check(f.params.is_empty() && void, || {
                 text!("an entry point has parameters or a result")
             });
-            return;
         }
-        for (k, p) in f.params.iter().enumerate() {
-            self.varying(params[k], p.io);
+    }
+    /// What an entry point gets from the stage before and gives to the stage after.
+    fn varyings(&mut self, f: &Func<Target>) {
+        for (p, v) in f.params.iter().zip(f.body.params().iter()) {
+            self.varying(f.body.values[v], p.io);
         }
-        if !void {
+        if !matches!(self.m.ty(f.result), Type::Void) {
             self.varying(f.result, f.result_io);
         }
+    }
+    /// What a shader exchanges with those that a ray runs. Direct3D wants structs.
+    fn exchanged(&mut self, f: &Func<Target>) {
+        let structs = f.body.params().iter().all(|v| {
+            let t = match self.m.ty(f.body.values[v]) {
+                Type::Ptr { to, .. } => self.m.ty(to),
+                t => t,
+            };
+            matches!(t, Type::Struct(_))
+        });
+        let void = matches!(self.m.ty(f.result), Type::Void);
+        self.check(structs && void, || {
+            text!("a payload or the attributes of a hit are not a struct")
+        });
     }
     /// Whether a type is a struct of varyings.
     fn is_group(&self, t: TypeId) -> bool {

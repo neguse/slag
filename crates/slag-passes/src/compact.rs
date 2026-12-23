@@ -79,6 +79,9 @@ impl<P: Expanded, Q: Expanded> Compactor<'_, P, Q> {
         let m = self.old;
         let mut used: Table<GlobalId, bool> = Table::new();
         used.resize(m.globals.len(), false);
+        for (id, g) in m.globals.iter() {
+            used[id] = g.space.is_received();
+        }
         for &f in order {
             for v in m.funcs[f].body.args.as_slice() {
                 if let Some(c) = v.as_const::<ConstId>()

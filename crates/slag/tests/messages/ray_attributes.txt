@@ -1,0 +1,11 @@
+error[S0504]: an intersection shader for Vulkan can report hits with only one type of attributes
+  --> ray_attributes.slang:6:30
+   |
+ 6 | void box(float t) { ReportHit(t, 1, Box(t)); }
+   |                              ^
+   ...
+11 |     ReportHit(1, 0, Sphere(1));
+   |              - another type is reported here
+   |
+help: put all attributes into one struct, and use it for every hit
+

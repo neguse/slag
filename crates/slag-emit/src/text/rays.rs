@@ -1,4 +1,4 @@
-//! Rays that a shader follows by itself.
+//! Rays: those that a shader follows by itself, and the shaders that a ray runs.
 
 use super::expr::{Expr, Prec};
 use super::*;
@@ -109,6 +109,66 @@ fn names(v: RayValue) -> Names {
         SweptParameter => (["", ""], "IntersectionLSSHitValue", ""),
         IsSphere => (["", ""], "SphereHit", ""),
         IsSwept => (["", ""], "LSSHit", ""),
+        // Only a shader that a ray runs has them.
+        LaunchIndex | LaunchSize | HitKind | Time => (["", ""], "", ""),
+    }
+}
+
+/// The function of HLSL and the variable of GLSL with a value of the ray or the hit for which a shader runs.
+/// An empty name means that the language has none.
+fn stage_names(v: RayValue) -> [&'static str; 2] {
+    use RayValue::*;
+    match v {
+        LaunchIndex => ["DispatchRaysIndex", "gl_LaunchIDEXT"],
+        LaunchSize => ["DispatchRaysDimensions", "gl_LaunchSizeEXT"],
+        HitKind => ["HitKind", "gl_HitKindEXT"],
+        Time => ["", "gl_CurrentRayTimeNV"],
+        MinDistance => ["RayTMin", "gl_RayTminEXT"],
+        Distance => ["RayTCurrent", "gl_RayTmaxEXT"],
+        Flags => ["RayFlags", "gl_IncomingRayFlagsEXT"],
+        WorldOrigin => ["WorldRayOrigin", "gl_WorldRayOriginEXT"],
+        WorldDirection => ["WorldRayDirection", "gl_WorldRayDirectionEXT"],
+        ObjectOrigin => ["ObjectRayOrigin", "gl_ObjectRayOriginEXT"],
+        ObjectDirection => ["ObjectRayDirection", "gl_ObjectRayDirectionEXT"],
+        ObjectToWorld => ["ObjectToWorld4x3", "gl_ObjectToWorldEXT"],
+        WorldToObject => ["WorldToObject4x3", "gl_WorldToObjectEXT"],
+        InstanceIndex => ["InstanceIndex", "gl_InstanceID"],
+        InstanceId => ["InstanceID", "gl_InstanceCustomIndexEXT"],
+        PrimitiveIndex => ["PrimitiveIndex", "gl_PrimitiveID"],
+        GeometryIndex => ["GeometryIndex", "gl_GeometryIndexEXT"],
+        TrianglePositions => ["", "gl_HitTriangleVertexPositionsEXT"],
+        ClusterId => ["", "gl_ClusterIDNV"],
+        SpherePosition => ["", "gl_HitSpherePositionNV"],
+        SphereRadius => ["", "gl_HitSphereRadiusNV"],
+        SweptPositions => ["", "gl_HitLSSPositionsNV"],
+        SweptRadii => ["", "gl_HitLSSRadiiNV"],
+        IsSphere => ["", "gl_HitIsSphereNV"],
+        IsSwept => ["", "gl_HitIsLSSNV"],
+        HitType | RecordOffset | Barycentrics | FrontFace | NonOpaqueBox | SweptParameter => {
+            ["", ""]
+        }
+    }
+}
+
+/// Who uses a field of a payload.
+pub fn access_hlsl(access: PayloadAccess) -> Text {
+    let mut t = Text::new();
+    for (word, set) in [("read", access.read), ("write", access.write)] {
+        let Some(set) = set else { continue };
+        let stages: List<Text> = PayloadAccess::names(set).map(Text::from).collect();
+        t.push_str(&text!(" : {}", Expr::call(word, &stages).text));
+    }
+    t
+}
+
+/// The extension of GLSL for what only some vendors have.
+fn vendor_extension(v: RayValue) -> Option<&'static str> {
+    use RayValue::*;
+    match v {
+        ClusterId => Some("GL_NV_cluster_acceleration_structure"),
+        SpherePosition | SphereRadius | SweptPositions | SweptRadii | SweptParameter | IsSphere
+        | IsSwept => Some("GL_NV_linear_swept_spheres"),
+        _ => None,
     }
 }
 
@@ -321,12 +381,7 @@ impl Emitter<'_> {
     ) -> Expr {
         use RayValue::*;
         self.need_rays("GL_EXT_ray_query");
-        let vendor = match v {
-            ClusterId => Some("GL_NV_cluster_acceleration_structure"),
-            SpherePosition | SphereRadius | SweptPositions | SweptRadii | SweptParameter
-            | IsSphere | IsSwept => Some("GL_NV_linear_swept_spheres"),
-            _ => None,
-        };
+        let vendor = vendor_extension(v);
         if let Some(extension) = vendor {
             self.extension(extension);
         }
@@ -364,6 +419,154 @@ impl Emitter<'_> {
                 Expr::call("uint", &[Expr::call(&name, &all).text])
             }
             _ => Expr::call(&name, &all),
+        }
+    }
+    /// The word before a variable of GLSL with a value that shaders exchange. `None` for other memory.
+    pub fn exchanged(&mut self, g: GlobalId) -> Option<Text> {
+        let global = &self.m.globals[g];
+        let word = match global.space {
+            Space::Payload => {
+                self.extension("GL_EXT_mesh_shader");
+                return Some("taskPayloadSharedEXT ".into());
+            }
+            Space::RayPayload => "rayPayloadEXT",
+            Space::RayPayloadIn => "rayPayloadInEXT",
+            Space::CallableData => "callableDataEXT",
+            Space::CallableDataIn => "callableDataInEXT",
+            Space::HitAttribute => "hitAttributeEXT",
+            _ => return None,
+        };
+        self.need_rays("GL_EXT_ray_tracing");
+        Some(match self.payload_number(g) {
+            Some(n) => text!("layout(location = {n}) {word}\n"),
+            None => text!("{word}\n"),
+        })
+    }
+    /// The number by which an instruction names the variable: its place among those of the same memory.
+    fn payload_number(&self, g: GlobalId) -> Option<usize> {
+        let space = self.m.globals[g].space;
+        if !matches!(space, Space::RayPayload | Space::CallableData) {
+            return None;
+        }
+        let mut all = self.m.globals.iter().filter(|(_, o)| o.space == space);
+        all.position(|(id, _)| id == g)
+    }
+    /// The same for the operand of an instruction.
+    fn payload_name(&mut self, i: &Inst, at: usize) -> Text {
+        let body = self.body();
+        let v = body.args[i.args.at(at)];
+        let global = v.as_const().and_then(|c| match self.m.consts.get(c) {
+            Const::Global(g) => Some(*g),
+            _ => None,
+        });
+        match global.and_then(|g| self.payload_number(g)) {
+            Some(n) => text!("{n}"),
+            None => {
+                self.unsupported("a payload that is not in a variable of its own in GLSL");
+                "0".into()
+            }
+        }
+    }
+    /// An instruction that runs another shader, or says something about the hit for which this one runs.
+    pub fn ray_stage(&mut self, i: &Inst, args: &[Expr], result: Type) -> Expr {
+        let glsl = match self.lang {
+            Lang::Glsl => true,
+            Lang::Hlsl => false,
+            _ => {
+                self.lacks_operation(i.op.name());
+                return Expr::atom("0");
+            }
+        };
+        if glsl {
+            self.need_rays("GL_EXT_ray_tracing");
+        }
+        let mut texts: List<Text> = args.iter().map(|a| a.arg(self.lang)).collect();
+        match i.op {
+            Op::TraceRay if glsl => {
+                texts[10] = self.payload_name(i, 10);
+                let name = match texts.len() {
+                    12 => {
+                        // Here the time comes before the payload.
+                        texts.swap(10, 11);
+                        self.extension("GL_NV_ray_tracing_motion_blur");
+                        "traceRayMotionNV"
+                    }
+                    _ => "traceRayEXT",
+                };
+                Expr::call(name, &texts)
+            }
+            Op::TraceRay => {
+                if texts.len() > 11 {
+                    self.unsupported("rays with a time in HLSL");
+                }
+                let ray = self.namer.temp();
+                let [origin, min, direction, max] = [6, 7, 8, 9].map(|k| texts[k].clone());
+                self.put(text!(
+                    "RayDesc {ray} = {{ {origin}, {min}, {direction}, {max} }};"
+                ));
+                let payload = texts[10].clone();
+                texts.truncate(6);
+                texts.extend([ray, payload]);
+                Expr::call("TraceRay", &texts)
+            }
+            Op::CallShader if glsl => {
+                texts[1] = self.payload_name(i, 1);
+                Expr::call("executeCallableEXT", &texts)
+            }
+            Op::CallShader => Expr::call("CallShader", &texts),
+            Op::ReportHit if glsl => Expr::call("reportIntersectionEXT", &texts),
+            Op::ReportHit => {
+                let body = self.body();
+                let ty = self.val_type(body, body.args[i.args.at(2)]);
+                let is_name = |t: &Text| t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                // DXC finds the type of the attributes only by a variable.
+                if let (Type::Struct(s), false) = (ty, is_name(&texts[2])) {
+                    let ty = self.struct_name(s, Abi::Value);
+                    let hit = self.namer.temp();
+                    self.put(text!("{ty} {hit} = {};", texts[2]));
+                    texts[2] = hit;
+                }
+                Expr::call("ReportHit", &texts)
+            }
+            Op::EndHit => {
+                let names = match HitEnd::from_bits(i.data) {
+                    HitEnd::Ignore => ["IgnoreHit()", "ignoreIntersectionEXT"],
+                    HitEnd::Accept => ["AcceptHitAndEndSearch()", "terminateRayEXT"],
+                };
+                Expr::atom(names[glsl as usize])
+            }
+            _ => self.ray_value(RayValue::from_bits(i.data), glsl, result),
+        }
+    }
+    fn ray_value(&mut self, v: RayValue, glsl: bool, t: Type) -> Expr {
+        let name = stage_names(v)[glsl as usize];
+        if name.is_empty() {
+            self.unsupported(match glsl {
+                true => "this value outside of a query in GLSL",
+                false => "what only NVAPI can answer about a ray in HLSL",
+            });
+            return Expr::atom("0");
+        }
+        if !glsl {
+            return Expr::call(name, &[]);
+        }
+        let more = match v {
+            RayValue::Time => Some("GL_NV_ray_tracing_motion_blur"),
+            RayValue::TrianglePositions => Some("GL_EXT_ray_tracing_position_fetch"),
+            v => vendor_extension(v),
+        };
+        if let Some(extension) = more {
+            self.extension(extension);
+        }
+        use RayValue::*;
+        match v {
+            // These have a sign there.
+            InstanceIndex | InstanceId | PrimitiveIndex | GeometryIndex | ClusterId
+                if t.scalar() == Some(Scalar::U32) =>
+            {
+                Expr::call("uint", &[name.into()])
+            }
+            _ => Expr::atom(name),
         }
     }
     /// The parameters of MSL for the flags of a ray.

@@ -442,13 +442,14 @@ impl Emitter<'_> {
         }
         let d = self.declare(global.ty, &name, how);
         let init = init.map(|i| text!(" = {}", i.text)).unwrap_or_default();
+        let exchanged = match self.lang {
+            Lang::Glsl => self.exchanged(g),
+            _ => None,
+        };
         let line = match (global.kind, self.lang) {
+            _ if exchanged.is_some() => text!("{}{d};", exchanged.unwrap_or_default()),
             (GlobalKind::Shared, Lang::Wgsl) => text!("var<workgroup> {d};"),
             (GlobalKind::Shared, Lang::Hlsl) => text!("groupshared {d};"),
-            (GlobalKind::Shared, _) if global.space == Space::Payload => {
-                self.extension("GL_EXT_mesh_shader");
-                text!("taskPayloadSharedEXT {d};")
-            }
             (GlobalKind::Shared, _) => text!("shared {d};"),
             (GlobalKind::Specialization(n), Lang::Metal) => {
                 // MSL gives such a constant no value of its own. A second one chooses between the two.
@@ -765,6 +766,9 @@ impl Emitter<'_> {
         };
         let place = if self.is_push(g) {
             "push_constant".into()
+        } else if m_has(self.m, g, BindClass::ShaderRecord) {
+            self.need_rays("GL_EXT_ray_tracing");
+            "shaderRecordEXT".into()
         } else {
             match self.binding(g, BindClass::Descriptor) {
                 Some(b) if b.set != 0 => {
@@ -800,13 +804,15 @@ impl Emitter<'_> {
         };
         let line = match t {
             Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
-                if rules == "std430" && !self.is_push(g) {
+                let is_record = m_has(self.m, g, BindClass::ShaderRecord);
+                let kind = if is_record { "buffer" } else { "uniform" };
+                if rules == "std430" && !self.is_push(g) && !is_record {
                     // By itself, GLSL has these rules only for storage buffers and push constants.
                     self.extension("GL_EXT_scalar_block_layout");
                 }
                 let block = self.block_name("block", elem);
                 let body = self.block_body(elem, how);
-                text!("layout({rules}, {place}) uniform {block}\n{{\n{body}}} {name}{dims};")
+                text!("layout({rules}, {place}) {kind} {block}\n{{\n{body}}} {name}{dims};")
             }
             Type::StructuredBuffer { elem, access, .. } => {
                 let block = self.block_name("StructuredBuffer", elem);
@@ -966,7 +972,11 @@ impl Emitter<'_> {
             },
             (Lang::Hlsl, Type::AccelerationStructure) => "RaytracingAccelerationStructure".into(),
             (Lang::Glsl, Type::AccelerationStructure) => {
-                self.need_rays("GL_EXT_ray_query");
+                let has_stages = self.m.entries.iter().any(|(_, e)| e.stage.is_of_rays());
+                self.need_rays(match has_stages {
+                    true => "GL_EXT_ray_tracing",
+                    false => "GL_EXT_ray_query",
+                });
                 "accelerationStructureEXT".into()
             }
             (lang, t) => {

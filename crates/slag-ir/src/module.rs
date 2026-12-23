@@ -92,6 +92,14 @@ impl Stage {
         };
         Stage::ALL.iter().copied().find(|v| v.name() == s)
     }
+    /// Whether rays or shaders that follow them run it.
+    pub fn is_of_rays(self) -> bool {
+        use Stage::*;
+        matches!(
+            self,
+            RayGeneration | Intersection | AnyHit | ClosestHit | Miss | Callable
+        )
+    }
 }
 
 /// The kinds of numbers with which hosts name a binding. Which ones are used depends on the target.

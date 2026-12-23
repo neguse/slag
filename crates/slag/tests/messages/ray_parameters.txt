@@ -1,0 +1,16 @@
+warning[E38040]: 'at' has no semantic, so it is treated as 'uniform'
+ --> ray_parameters.slang:9:46
+  |
+9 | [shader("raygeneration")] void starts(float2 at) {}
+  |                                              ^^
+  |
+help: write 'uniform' if the host provides the value
+
+error[S0801]: the host sets 'p', so the entry point cannot write it
+  --> ray_parameters.slang:10:50
+   |
+10 | [shader("raygeneration")] void gives(out Payload p) { p.color = 1; }
+   |                                                  ^
+   |
+help: remove 'out' or 'inout', and write the result to a buffer
+

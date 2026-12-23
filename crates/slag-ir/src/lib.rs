@@ -31,7 +31,7 @@ pub use op::{
 };
 pub use parse::{parse, parse_ok};
 pub use print::print;
-pub use rays::{RayStep, RayValue};
+pub use rays::{HitEnd, PayloadAccess, RayStep, RayValue};
 pub use setup::*;
 pub use target::{Lang, Platform};
 pub use term::{BadShape, Calc, ListId, Pass, Shape, Sym, Term, TermId, Terms};

@@ -2,7 +2,7 @@
 
 use crate::{
     attributes, calls, clean, coherence, compact, constants, descriptors, entry, interlock,
-    literals, memory, neighbours, objects, ops, pairs, pieces, pointers, precise, resources,
+    literals, memory, neighbours, objects, ops, pairs, pieces, pointers, precise, rays, resources,
     sampling, split, statics, strings, structure, subpass, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
@@ -45,6 +45,7 @@ pub fn legalize(
     if platform.lang != Lang::Interp {
         precise::mark(&mut m, platform, diags);
         objects::settle(&mut m, names, diags)?;
+        rays::legalize_stages(&mut m, platform, names, diags)?;
         pieces::inline_users(&mut m, names, diags)?;
         entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
     }

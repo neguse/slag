@@ -228,6 +228,17 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 self.io(f.io);
                 self.format(f.format);
                 self.put(if f.coherent { " coherent" } else { "" });
+                if let Some(a) = f.access {
+                    for (word, set) in [("read", a.read), ("write", a.write)] {
+                        let Some(set) = set else { continue };
+                        self.put(format_args!(" {word}("));
+                        for (k, name) in crate::PayloadAccess::names(set).enumerate() {
+                            self.put(if k > 0 { ", " } else { "" });
+                            self.put(name);
+                        }
+                        self.put(")");
+                    }
+                }
                 self.note(f.note);
             }
             self.put(" }\n");
@@ -764,6 +775,8 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
         Op::Clock => w.add(true, Scope::from_bits(d).name()),
         Op::TessFactors => w.add(true, crate::TessFactors::from_bits(d).name()),
         Op::RayQuery => w.add(true, crate::RayStep::from_bits(d).name()),
+        Op::EndHit => w.add(true, crate::HitEnd::from_bits(d).name()),
+        Op::RayGet => w.add(true, crate::RayValue::from_bits(d).name()),
         Op::RayQueryGet => {
             w.add(true, crate::RayValue::from_bits(d).name());
             w.add(d & crate::rays::COMMITTED != 0, "committed");

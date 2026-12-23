@@ -609,6 +609,7 @@ impl Expansion {
                 io: crate::entry::io_of(w, f),
                 format: crate::entry::format_of_member(w, f),
                 coherent,
+                access: w.payload_access(f),
                 note,
                 ..Field::new(name, ty)
             });

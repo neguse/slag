@@ -121,7 +121,7 @@ impl Emitter<'_> {
         t
     }
     /// The same for GLSL, which wants it before the first use of the arrays that it gives a length.
-    pub fn setup_glsl(&mut self, e: &EntryPoint) -> Text {
+    pub fn setup_glsl(&mut self, id: EntryId, e: &EntryPoint) -> Text {
         let s = &e.setup;
         let mut lines: List<Text> = List::new();
         let gives = |line: &str| match s.gives {
@@ -188,6 +188,15 @@ impl Emitter<'_> {
                 lines.push(text!("layout({gives}) out;"));
             }
             Stage::Amplification => self.extension("GL_EXT_mesh_shader"),
+            s if s.is_of_rays() => {
+                self.need_rays("GL_EXT_ray_tracing");
+                let m = self.m;
+                // The shader that sends them expects them, also when nobody reads them here.
+                let is_mine = |g: &Global| g.space.is_received() && g.entry == Some(id);
+                for (g, _) in m.globals.iter().filter(|(_, g)| is_mine(g)) {
+                    self.global(g);
+                }
+            }
             _ => {}
         }
         let mut t = Text::new();

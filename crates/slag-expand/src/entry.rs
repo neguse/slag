@@ -2,10 +2,12 @@
 
 use crate::func::Replace;
 use crate::{Entry, Expansion, Instance};
-use slag_base::{Diag, List, Name, Span, text};
+use slag_base::{Code, Diag, List, Name, Severity, Span, text};
 use slag_ir::*;
 use slag_sema::{Kind, ModuleId, Res, ThreadCount, World, flag, wrong_thread_count};
 use slag_syntax::{Ast, DeclId, Expr, ModKind, Word};
+
+const WRITTEN: Code = Code::own(801);
 
 /// An entry point whose parameters have been looked at.
 #[derive(Clone, Default, Debug)]
@@ -132,7 +134,7 @@ fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
                     "index" => At::Index(n),
                     "input_attachment_index" => At::InputAttachment(n),
                     "push_constant" => At::PushConstant,
-                    "shaderRecordEXT" => At::ShaderRecord,
+                    "shaderRecordEXT" | "shaderRecordNV" => At::ShaderRecord,
                     _ => continue,
                 }
             }
@@ -457,9 +459,23 @@ impl Expansion {
                 None => (None, false, None),
             };
             let named = io.is_some_and(|io| !io.semantic.is_none());
-            let mut is_uniform = asked || self.is_bound(ty);
-            if !is_uniform && !has_varyings && !named && !self.has_semantics(ty) {
-                let name = text!("{}", w.name(p.name));
+            let is_bound = self.is_bound(ty);
+            let is_written = matches!(p.pass, Pass::Out | Pass::InOut) && !is_bound;
+            let mut is_uniform = asked || is_bound;
+            let has_no_place = !is_uniform && !has_varyings && !named && !self.has_semantics(ty);
+            let name = text!("{}", w.name(p.name));
+            if is_written && (is_uniform || has_no_place) {
+                w.diags.push(
+                    Diag::new(
+                        Severity::Error,
+                        WRITTEN,
+                        p.span,
+                        text!("the host sets '{name}', so the entry point cannot write it"),
+                    )
+                    .help("remove 'out' or 'inout', and write the result to a buffer"),
+                );
+                is_uniform = true;
+            } else if has_no_place {
                 w.diags.push(
                     Diag::warning(
                         38040,

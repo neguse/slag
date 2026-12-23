@@ -367,8 +367,13 @@ impl Emitter<'_> {
         if let Some(form) = self.forms.get_mut(&(s, abi)) {
             form.open = None;
         }
+        let payload = match self.lang == Lang::Hlsl && def.fields.iter().any(|f| f.access.is_some())
+        {
+            true => "[raypayload] ",
+            false => "",
+        };
         self.decls
-            .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
+            .push_str(&text!("struct {payload}{name}\n{{\n{body}}};\n\n"));
         name
     }
     /// The declaration that is used for a struct under some rules.
@@ -415,10 +420,13 @@ impl Emitter<'_> {
             };
             let name = self.field_name(s, i as u32);
             let d = self.declare(f.ty, &name, how);
-            let (before, after) = match f.io {
+            let (before, mut after) = match f.io {
                 Some(io) => self.field_io(s, i as u32, &io),
                 None => Default::default(),
             };
+            if self.lang == Lang::Hlsl {
+                after.push_str(&f.access.map(super::rays::access_hlsl).unwrap_or_default());
+            }
             let end = if self.lang == Lang::Wgsl { ',' } else { ';' };
             body.push_str(&text!("    {before}{d}{after}{end}\n"));
         }

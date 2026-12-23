@@ -22,7 +22,17 @@ names! {
 }
 
 names! {
-    /// What [`crate::Op::RayQueryGet`] gives.
+    /// How an any-hit shader ends before its last statement.
+    HitEnd {
+        /// The hit does not count, and the search goes on.
+        Ignore "ignore",
+        /// The hit counts, and the search is over.
+        Accept "accept",
+    }
+}
+
+names! {
+    /// What [`crate::Op::RayQueryGet`] and [`crate::Op::RayGet`] give. Each of them has only some of these.
     ///
     /// The words "candidate" and "committed" say which of the two hits of a query is meant. A query has both at the same time.
     RayValue {
@@ -64,6 +74,13 @@ names! {
         SweptParameter "swept_parameter",
         IsSphere "is_sphere",
         IsSwept "is_swept",
+        /// Which of the rays that the host has started this is, and how many there are.
+        LaunchIndex "launch_index",
+        LaunchSize "launch_size",
+        /// The number from the intersection shader, or one for each side of a triangle.
+        HitKind "hit_kind",
+        /// When in the movement of the scene the ray is.
+        Time "time",
     }
 }
 
@@ -76,7 +93,10 @@ impl RayValue {
         use RayValue::*;
         let float3 = Type::Vector(Scalar::F32, 3);
         let t = match self {
-            Distance | MinDistance | SphereRadius | SweptParameter => Type::Scalar(Scalar::F32),
+            Distance | MinDistance | SphereRadius | SweptParameter | Time => {
+                Type::Scalar(Scalar::F32)
+            }
+            LaunchIndex | LaunchSize => Type::Vector(Scalar::U32, 3),
             Barycentrics => Type::Vector(Scalar::F32, 2),
             WorldOrigin | WorldDirection | ObjectOrigin | ObjectDirection | SpherePosition => {
                 float3
@@ -97,7 +117,7 @@ impl RayValue {
             }
             FrontFace | NonOpaqueBox | IsSphere | IsSwept => Type::Scalar(Scalar::Bool),
             HitType | Flags | InstanceIndex | InstanceId | PrimitiveIndex | GeometryIndex
-            | RecordOffset | ClusterId => Type::Scalar(Scalar::U32),
+            | RecordOffset | ClusterId | HitKind => Type::Scalar(Scalar::U32),
         };
         types.add(t)
     }
@@ -124,5 +144,40 @@ impl RayStep {
             RayStep::Abort | RayStep::CommitTriangle => (List::new(), None),
             RayStep::CommitBox => (List::from([float]), None),
         }
+    }
+}
+
+/// The types of the operands of [`crate::Op::TraceRay`] before the payload.
+pub fn trace_operands(types: &mut Types) -> [TypeId; 10] {
+    let scene = types.add(Type::AccelerationStructure);
+    let [uint, float] = [Scalar::U32, Scalar::F32].map(|s| types.scalar(s));
+    let float3 = types.vector(Scalar::F32, 3);
+    [
+        scene, uint, uint, uint, uint, uint, float3, float, float3, float,
+    ]
+}
+
+/// Which shaders read a field of a payload and which ones write it. Direct3D wants to know this from version 6.7 on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct PayloadAccess {
+    /// A bit for each of [`PayloadAccess::STAGES`]. `None` when the source says nothing.
+    pub read: Option<u8>,
+    pub write: Option<u8>,
+}
+
+impl PayloadAccess {
+    /// The shader that starts the ray, and those that the ray runs.
+    pub const STAGES: [&'static str; 4] = ["caller", "anyhit", "closesthit", "miss"];
+    pub const ALL: u8 = 0xf;
+
+    /// The names of the stages in a set.
+    pub fn names(set: u8) -> impl Iterator<Item = &'static str> {
+        let all = Self::STAGES.iter().enumerate();
+        all.filter(move |(k, _)| set >> k & 1 != 0).map(|(_, n)| *n)
+    }
+    /// The bit of a stage.
+    pub fn bit(name: &str) -> Option<u8> {
+        let at = Self::STAGES.iter().position(|s| *s == name)?;
+        Some(1 << at)
     }
 }

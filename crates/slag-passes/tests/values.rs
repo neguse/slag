@@ -810,3 +810,30 @@ entry compute "main" main threads 1 1 1
         "slag does not support the length or the counter of a buffer without any data yet"
     );
 }
+
+/// Languages without empty structs lose the field, and the numbers of the ones behind it change also in memory that threads share.
+#[test]
+fn fields_behind_one_without_content_keep_their_values() {
+    check(
+        Lang::Glsl,
+        r#"
+struct Empty { }
+struct Slot { nothing: $Empty, count: uint, sum: uint }
+shared @slot: $Slot in shared
+fn main() -> void {
+  %0 = field_ptr.2 @slot : ptr<shared, uint>
+  store %0, uint(7)
+  return
+}
+"#,
+        r#"
+struct Slot { count: uint, sum: uint }
+shared @slot: $Slot in shared
+fn main() -> void {
+  %0 = field_ptr.1 @slot : ptr<shared, uint>
+  store %0, uint(7)
+  return
+}
+"#,
+    );
+}

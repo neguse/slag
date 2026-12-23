@@ -18,6 +18,7 @@ pub fn legalize_types(m: &mut Module<Mono>, platform: &Platform) {
     let mut c = Context {
         platform,
         types: Map::new(),
+        globals: m.globals.iter().map(|(_, g)| g.ty).collect(),
     };
     let old: List<TypeId> = m.types.iter().map(|(id, _)| id).collect();
     for &t in &old {
@@ -91,6 +92,8 @@ struct Context<'a> {
     platform: &'a Platform,
     /// What each type becomes. `None` when nothing of it is left.
     types: Map<TypeId, Option<TypeId>>,
+    /// The types that the globals had before. The instructions of the source count the fields of these.
+    globals: Table<GlobalId, TypeId>,
 }
 
 impl Context<'_> {
@@ -512,8 +515,10 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         }
         if matches!(i.op, Op::Field | Op::WithField | Op::FieldPtr) {
             let from = self.type_of(src, args[0]);
-            let of = match self.t.types.get(from) {
-                Type::Ptr { to, .. } => to,
+            let global = args[0].as_const().map(|c| self.t.consts.get(c));
+            let of = match (global, self.t.types.get(from)) {
+                (Some(Const::Global(g)), _) => self.c.globals[*g],
+                (_, Type::Ptr { to, .. }) => to,
                 _ => from,
             };
             let k = self.field_index(of, i.data);

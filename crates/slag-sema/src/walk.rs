@@ -98,6 +98,7 @@ impl World {
             Kind::Interface => self.check_interface(s)?,
             Kind::Field => {
                 self.check_field_modifiers(s);
+                self.check_payload_field(s);
                 self.check_memory_of_field(s);
                 let t = self.type_of(s)?;
                 self.check_coherent(s, t);

@@ -6,6 +6,9 @@ use slag_ir::*;
 const PROGRAM: &str = r#"
 struct Light [std430 size 48 align 16] { pos: float3 @0, power: float @12, m: float2[2 by 8] @16, rest: uint[by 4] @32 }
 struct Vary { pos: float4 sys(SV_Position 0), uv: float2 io(TEXCOORD 1 loc 0 noperspective) }
+struct Said { a: float read(caller, anyhit) write(miss), b: float read() write(caller) }
+param @scene: accel in handle
+static @sent: $Said in ray_payload
 param @lights: structured<$Light, ro, target> in handle bind(descriptor 0 1)
 param @tint: float4 in uniform bind(buffer 0 2) entry 0
 param @img: tex<2d, float4, array, rw, format rgba8> in handle
@@ -70,6 +73,20 @@ fn mesh(%0: outlet<vertices, float4[3]>, %1: outlet<indices, uint3[1]>, %2: uint
   outlet_set %1, uint(0), zero<uint3>
   return
 }
+fn trace(%0: inout ptr<local, $Said>, %1: float2) -> void {
+  %2 = load @scene : accel
+  %3 = ray_get.instance_index : uint
+  trace_ray %2, uint(0), uint(255), uint(0), %3, uint(0), zero<float3>, float(0.0), zero<float3>, float(1.0), @sent, float(0.5)
+  call_shader uint(1), %0
+  end_hit.ignore
+  return
+}
+fn find() -> void {
+  %0 = ray_get.distance : float
+  %1 = report_hit %0, uint(3), zero<float2> : bool
+  %2 = report_hit %0, uint(3) : bool
+  return
+}
 fn amplify(%0: float4, %1: float) -> void {
   %2 = var "p" : ptr<local, float4>
   %3, %4 = tess_factors.ProcessQuadTessFactorsAvg %0, %1 : float4, float2
@@ -81,6 +98,8 @@ entry compute "cs" shade threads 8 8 1 wide_indices
 entry geometry "gs" stream setup(takes triangleadj, gives triangle, vertices 6, instances 2)
 entry hull "hs" shade setup(gives triangle_cw, domain tri, partitioning fractional_odd, vertices 3, max_factor 8.5, patch fold, made 1)
 entry mesh "ms" mesh threads 4 1 1 setup(gives triangle, vertices 3, primitives 1)
+entry anyhit "ah" trace
+entry intersection "is" find
 entry amplification "as" amplify threads 1 1 1
 "#;
 

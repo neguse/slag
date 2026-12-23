@@ -741,6 +741,9 @@ impl Emitter<'_> {
             | Op::TexLod
             | Op::TexAtomic => self.texture(i, args, &types, t),
             Op::RayQuery | Op::RayQueryGet => self.ray_query(inst, args, t),
+            Op::TraceRay | Op::CallShader | Op::ReportHit | Op::EndHit | Op::RayGet => {
+                self.ray_stage(inst, args, t)
+            }
             Op::Atomic | Op::Barrier | Op::Wave => self.thread_op(i, args, &types, t),
             op => self.compute(op, inst.data, args, &types, t),
         }

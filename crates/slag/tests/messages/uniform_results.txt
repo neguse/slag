@@ -1,0 +1,24 @@
+error[S0801]: the host sets 'sum', so the entry point cannot write it
+ --> uniform_results.slang:6:34
+  |
+6 | void counts(uniform inout float4 sum, out uint count) { sum += 1; count = 1; results[0] = sum; }
+  |                                  ^^^
+  |
+help: remove 'out' or 'inout', and write the result to a buffer
+
+error[S0801]: the host sets 'count', so the entry point cannot write it
+ --> uniform_results.slang:6:48
+  |
+6 | void counts(uniform inout float4 sum, out uint count) { sum += 1; count = 1; results[0] = sum; }
+  |                                                ^^^^^
+  |
+help: remove 'out' or 'inout', and write the result to a buffer
+
+error[S0801]: the host sets 'color', so the entry point cannot write it
+  --> uniform_results.slang:12:50
+   |
+12 | [shader("raygeneration")] void starts(out float3 color) { color = 1; }
+   |                                                  ^^^^^
+   |
+help: remove 'out' or 'inout', and write the result to a buffer
+

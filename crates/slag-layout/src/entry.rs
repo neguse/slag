@@ -68,15 +68,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
     let options = b.types.options;
     let entry = &module.entries[id];
     let func = &module.funcs[entry.func];
-    let is_ray = matches!(
-        entry.stage,
-        Stage::AnyHit
-            | Stage::Callable
-            | Stage::ClosestHit
-            | Stage::Intersection
-            | Stage::Miss
-            | Stage::RayGeneration
-    );
+    let is_ray = entry.stage.is_of_rays();
     let family = b.types.family();
     let set = match (options.platform.lang.is_khronos(), is_ray) {
         (true, true) => family.record(options),

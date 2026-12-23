@@ -387,6 +387,10 @@ impl Context<'_> {
             self.diags.push(Diag::unsupported(span, what));
             return;
         }
+        if e.stage.is_of_rays() {
+            // What they exchange already has the form of the target.
+            return;
+        }
         let mut s = Shell {
             id,
             stage: e.stage,

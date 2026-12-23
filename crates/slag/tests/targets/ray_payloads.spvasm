@@ -1,0 +1,359 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 208
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint RayGenerationKHR %every "every" %payload_0 %scene %payload_2 %payload_3 %payload_5 %payload_7 %data %data_0 %results
+               OpEntryPoint MissKHR %number "number" %color_0
+               OpEntryPoint MissKHR %numbers "numbers" %list_0
+               OpEntryPoint MissKHR %none "none" %results %payload_9
+               OpEntryPoint MissKHR %without "without" %results
+               OpEntryPoint ClosestHitKHR %part "part" %p %170
+               OpEntryPoint ClosestHitKHR %place "place" %results %at
+               OpEntryPoint AnyHitKHR %both "both" %payload_8 %at_1
+               OpEntryPoint CallableKHR %change "change" %x
+               OpEntryPoint IntersectionKHR %empty "empty"
+               OpSource Slang 1
+               OpName %trace "trace"
+               OpName %payload "payload"
+               OpName %miss "miss"
+               OpName %payload_0 "payload"
+               OpName %scene "scene"
+               OpName %trace_0 "trace"
+               OpName %payload_1 "payload"
+               OpName %miss_0 "miss"
+               OpName %payload_2 "payload"
+               OpName %trace_1 "trace"
+               OpName %miss_1 "miss"
+               OpName %DummyRayPayload "DummyRayPayload"
+               OpMemberName %DummyRayPayload 0 "_slang_dummy"
+               OpName %payload_3 "payload"
+               OpName %Part "Part"
+               OpMemberName %Part 0 "hit"
+               OpMemberName %Part 1 "turn"
+               OpName %trace_2 "trace"
+               OpName %payload_4 "payload"
+               OpName %miss_2 "miss"
+               OpName %payload_5 "payload"
+               OpName %Said "Said"
+               OpMemberName %Said 0 "seen"
+               OpMemberName %Said 1 "left"
+               OpName %trace_3 "trace"
+               OpName %payload_6 "payload"
+               OpName %miss_3 "miss"
+               OpName %payload_7 "payload"
+               OpName %every "every"
+               OpName %color "color"
+               OpName %list "list"
+               OpName %parts "parts"
+               OpName %said "said"
+               OpName %data "data"
+               OpName %DummyCallablePayload "DummyCallablePayload"
+               OpMemberName %DummyCallablePayload 0 "_slang_dummy"
+               OpName %data_0 "data"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %results "results"
+               OpName %number "number"
+               OpName %color_0 "color"
+               OpName %numbers "numbers"
+               OpName %list_0 "list"
+               OpName %none "none"
+               OpName %without "without"
+               OpName %part "part"
+               OpName %p "p"
+               OpName %place "place"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %both "both"
+               OpName %RayPayload_t "RayPayload_t"
+               OpMemberName %RayPayload_t 0 "said"
+               OpMemberName %RayPayload_t 1 "count"
+               OpName %payload_8 "payload"
+               OpName %at_1 "at"
+               OpName %at_2 "at"
+               OpName %change "change"
+               OpName %x "x"
+               OpName %empty "empty"
+               OpName %payload_9 "payload"
+               OpDecorate %scene Binding 0
+               OpDecorate %scene DescriptorSet 0
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %results Binding 1
+               OpDecorate %results DescriptorSet 0
+               OpDecorate %170 BuiltIn WorldRayOriginKHR
+       %void = OpTypeVoid
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Function_v4float = OpTypePointer Function %v4float
+       %uint = OpTypeInt 32 0
+         %21 = OpTypeFunction %void %_ptr_Function_v4float %uint
+%_ptr_RayPayloadKHR_v4float = OpTypePointer RayPayloadKHR %v4float
+  %payload_0 = OpVariable %_ptr_RayPayloadKHR_v4float RayPayloadKHR
+         %28 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_28 = OpTypePointer UniformConstant %28
+      %scene = OpVariable %_ptr_UniformConstant_28 UniformConstant
+     %uint_0 = OpConstant %uint 0
+   %uint_255 = OpConstant %uint 255
+     %uint_1 = OpConstant %uint 1
+    %v3float = OpTypeVector %float 3
+    %float_0 = OpConstant %float 0
+         %37 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+    %float_1 = OpConstant %float 1
+         %39 = OpConstantComposite %v3float %float_1 %float_1 %float_1
+        %int = OpTypeInt 32 1
+      %int_3 = OpConstant %int 3
+%_arr_float_int_3 = OpTypeArray %float %int_3
+%_ptr_Function__arr_float_int_3 = OpTypePointer Function %_arr_float_int_3
+         %45 = OpTypeFunction %void %_ptr_Function__arr_float_int_3 %uint
+%_ptr_RayPayloadKHR__arr_float_int_3 = OpTypePointer RayPayloadKHR %_arr_float_int_3
+  %payload_2 = OpVariable %_ptr_RayPayloadKHR__arr_float_int_3 RayPayloadKHR
+         %54 = OpTypeFunction %void %uint
+%DummyRayPayload = OpTypeStruct %uint
+%_ptr_RayPayloadKHR_DummyRayPayload = OpTypePointer RayPayloadKHR %DummyRayPayload
+  %payload_3 = OpVariable %_ptr_RayPayloadKHR_DummyRayPayload RayPayloadKHR
+       %bool = OpTypeBool
+%mat2v3float = OpTypeMatrix %v3float 2
+       %Part = OpTypeStruct %bool %mat2v3float
+%_ptr_Function_Part = OpTypePointer Function %Part
+         %65 = OpTypeFunction %void %_ptr_Function_Part %uint
+%_ptr_RayPayloadKHR_Part = OpTypePointer RayPayloadKHR %Part
+  %payload_5 = OpVariable %_ptr_RayPayloadKHR_Part RayPayloadKHR
+       %Said = OpTypeStruct %float %float
+%_ptr_Function_Said = OpTypePointer Function %Said
+         %76 = OpTypeFunction %void %_ptr_Function_Said %uint
+%_ptr_RayPayloadKHR_Said = OpTypePointer RayPayloadKHR %Said
+  %payload_7 = OpVariable %_ptr_RayPayloadKHR_Said RayPayloadKHR
+         %85 = OpTypeFunction %void
+         %88 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
+    %float_2 = OpConstant %float 2
+    %float_3 = OpConstant %float 3
+         %93 = OpConstantComposite %_arr_float_int_3 %float_1 %float_2 %float_3
+     %uint_2 = OpConstant %uint 2
+      %false = OpConstantFalse %bool
+         %99 = OpConstantNull %mat2v3float
+        %100 = OpConstantComposite %Part %false %99
+     %uint_3 = OpConstant %uint 3
+        %106 = OpConstantNull %Said
+     %uint_4 = OpConstant %uint 4
+%_ptr_CallableDataKHR_float = OpTypePointer CallableDataKHR %float
+       %data = OpVariable %_ptr_CallableDataKHR_float CallableDataKHR
+      %int_1 = OpConstant %int 1
+%_ptr_Function_float = OpTypePointer Function %float
+%DummyCallablePayload = OpTypeStruct %uint
+%_ptr_CallableDataKHR_DummyCallablePayload = OpTypePointer CallableDataKHR %DummyCallablePayload
+     %data_0 = OpVariable %_ptr_CallableDataKHR_DummyCallablePayload CallableDataKHR
+      %int_0 = OpConstant %int 0
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+    %results = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+      %int_2 = OpConstant %int 2
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+%_ptr_IncomingRayPayloadKHR_v4float = OpTypePointer IncomingRayPayloadKHR %v4float
+    %color_0 = OpVariable %_ptr_IncomingRayPayloadKHR_v4float IncomingRayPayloadKHR
+%_ptr_IncomingRayPayloadKHR_float = OpTypePointer IncomingRayPayloadKHR %float
+%_ptr_IncomingRayPayloadKHR__arr_float_int_3 = OpTypePointer IncomingRayPayloadKHR %_arr_float_int_3
+     %list_0 = OpVariable %_ptr_IncomingRayPayloadKHR__arr_float_int_3 IncomingRayPayloadKHR
+        %155 = OpConstantComposite %v4float %float_3 %float_3 %float_3 %float_3
+    %float_4 = OpConstant %float 4
+        %159 = OpConstantComposite %v4float %float_4 %float_4 %float_4 %float_4
+%_ptr_IncomingRayPayloadKHR_Part = OpTypePointer IncomingRayPayloadKHR %Part
+          %p = OpVariable %_ptr_IncomingRayPayloadKHR_Part IncomingRayPayloadKHR
+%_ptr_IncomingRayPayloadKHR_bool = OpTypePointer IncomingRayPayloadKHR %bool
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+        %170 = OpVariable %_ptr_Input_v3float Input
+%_ptr_IncomingRayPayloadKHR_v3float = OpTypePointer IncomingRayPayloadKHR %v3float
+    %v2float = OpTypeVector %float 2
+%_ptr_HitAttributeKHR_v2float = OpTypePointer HitAttributeKHR %v2float
+         %at = OpVariable %_ptr_HitAttributeKHR_v2float HitAttributeKHR
+%RayPayload_t = OpTypeStruct %Said %uint
+%_ptr_IncomingRayPayloadKHR_RayPayload_t = OpTypePointer IncomingRayPayloadKHR %RayPayload_t
+  %payload_8 = OpVariable %_ptr_IncomingRayPayloadKHR_RayPayload_t IncomingRayPayloadKHR
+%_ptr_IncomingRayPayloadKHR_Said = OpTypePointer IncomingRayPayloadKHR %Said
+%_arr_float_int_2 = OpTypeArray %float %int_2
+%_ptr_HitAttributeKHR__arr_float_int_2 = OpTypePointer HitAttributeKHR %_arr_float_int_2
+       %at_1 = OpVariable %_ptr_HitAttributeKHR__arr_float_int_2 HitAttributeKHR
+%_ptr_IncomingRayPayloadKHR_uint = OpTypePointer IncomingRayPayloadKHR %uint
+%_ptr_IncomingCallableDataKHR_float = OpTypePointer IncomingCallableDataKHR %float
+          %x = OpVariable %_ptr_IncomingCallableDataKHR_float IncomingCallableDataKHR
+%_ptr_IncomingRayPayloadKHR_DummyRayPayload = OpTypePointer IncomingRayPayloadKHR %DummyRayPayload
+  %payload_9 = OpVariable %_ptr_IncomingRayPayloadKHR_DummyRayPayload IncomingRayPayloadKHR
+      %trace = OpFunction %void None %21
+    %payload = OpFunctionParameter %_ptr_Function_v4float
+       %miss = OpFunctionParameter %uint
+         %24 = OpLabel
+         %25 = OpLoad %v4float %payload
+               OpStore %payload_0 %25
+         %31 = OpLoad %28 %scene
+               OpTraceRayKHR %31 %uint_0 %uint_255 %uint_0 %uint_1 %miss %37 %float_0 %39 %float_1 %payload_0
+         %40 = OpLoad %v4float %payload_0
+               OpStore %payload %40
+               OpReturn
+               OpFunctionEnd
+    %trace_0 = OpFunction %void None %45
+  %payload_1 = OpFunctionParameter %_ptr_Function__arr_float_int_3
+     %miss_0 = OpFunctionParameter %uint
+         %48 = OpLabel
+         %49 = OpLoad %_arr_float_int_3 %payload_1
+               OpStore %payload_2 %49
+         %52 = OpLoad %28 %scene
+               OpTraceRayKHR %52 %uint_0 %uint_255 %uint_0 %uint_1 %miss_0 %37 %float_0 %39 %float_1 %payload_2
+         %53 = OpLoad %_arr_float_int_3 %payload_2
+               OpStore %payload_1 %53
+               OpReturn
+               OpFunctionEnd
+    %trace_1 = OpFunction %void None %54
+     %miss_1 = OpFunctionParameter %uint
+         %56 = OpLabel
+         %57 = OpLoad %28 %scene
+               OpTraceRayKHR %57 %uint_0 %uint_255 %uint_0 %uint_1 %miss_1 %37 %float_0 %39 %float_1 %payload_3
+               OpReturn
+               OpFunctionEnd
+    %trace_2 = OpFunction %void None %65
+  %payload_4 = OpFunctionParameter %_ptr_Function_Part
+     %miss_2 = OpFunctionParameter %uint
+         %68 = OpLabel
+         %69 = OpLoad %Part %payload_4
+               OpStore %payload_5 %69
+         %72 = OpLoad %28 %scene
+               OpTraceRayKHR %72 %uint_0 %uint_255 %uint_0 %uint_1 %miss_2 %37 %float_0 %39 %float_1 %payload_5
+         %73 = OpLoad %Part %payload_5
+               OpStore %payload_4 %73
+               OpReturn
+               OpFunctionEnd
+    %trace_3 = OpFunction %void None %76
+  %payload_6 = OpFunctionParameter %_ptr_Function_Said
+     %miss_3 = OpFunctionParameter %uint
+         %79 = OpLabel
+         %80 = OpLoad %Said %payload_6
+               OpStore %payload_7 %80
+         %83 = OpLoad %28 %scene
+               OpTraceRayKHR %83 %uint_0 %uint_255 %uint_0 %uint_1 %miss_3 %37 %float_0 %39 %float_1 %payload_7
+         %84 = OpLoad %Said %payload_7
+               OpStore %payload_6 %84
+               OpReturn
+               OpFunctionEnd
+      %every = OpFunction %void None %85
+         %86 = OpLabel
+      %color = OpVariable %_ptr_Function_v4float Function
+       %list = OpVariable %_ptr_Function__arr_float_int_3 Function
+         %97 = OpVariable %_ptr_Function_Part Function
+       %said = OpVariable %_ptr_Function_Said Function
+               OpStore %color %88
+         %89 = OpFunctionCall %void %trace %color %uint_0
+               OpStore %list %93
+         %94 = OpFunctionCall %void %trace_0 %list %uint_1
+         %96 = OpFunctionCall %void %trace_1 %uint_2
+               OpStore %97 %100
+        %102 = OpFunctionCall %void %trace_2 %97 %uint_3
+        %103 = OpLoad %Part %97
+      %parts = OpCompositeExtract %mat2v3float %103 1
+               OpStore %said %106
+        %108 = OpFunctionCall %void %trace_3 %said %uint_4
+        %109 = OpLoad %v4float %color
+        %110 = OpCompositeExtract %float %109 1
+               OpStore %data %110
+               OpExecuteCallableKHR %uint_0 %data
+        %113 = OpLoad %float %data
+        %116 = OpAccessChain %_ptr_Function_float %color %int_1
+               OpStore %116 %113
+               OpExecuteCallableKHR %uint_1 %data_0
+        %125 = OpLoad %v4float %color
+        %127 = OpAccessChain %_ptr_Function_float %list %int_2
+        %128 = OpLoad %float %127
+        %129 = OpCompositeConstruct %v4float %128 %128 %128 %128
+        %130 = OpFMul %v4float %125 %129
+        %131 = OpCompositeExtract %v3float %parts 1
+        %132 = OpVectorShuffle %v4float %131 %131 0 1 2 2
+        %133 = OpAccessChain %_ptr_Function_float %said %int_0
+        %134 = OpLoad %float %133
+        %135 = OpCompositeConstruct %v4float %134 %134 %134 %134
+        %136 = OpFMul %v4float %132 %135
+        %137 = OpFAdd %v4float %130 %136
+        %139 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_0
+               OpStore %139 %137
+               OpReturn
+               OpFunctionEnd
+     %number = OpFunction %void None %85
+        %140 = OpLabel
+        %144 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %color_0 %int_3
+               OpStore %144 %float_2
+               OpReturn
+               OpFunctionEnd
+    %numbers = OpFunction %void None %85
+        %145 = OpLabel
+        %148 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %list_0 %int_1
+        %149 = OpLoad %float %148
+        %150 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %list_0 %int_0
+        %151 = OpLoad %float %150
+        %152 = OpFAdd %float %149 %151
+        %153 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %list_0 %int_1
+               OpStore %153 %152
+               OpReturn
+               OpFunctionEnd
+       %none = OpFunction %void None %85
+        %154 = OpLabel
+        %156 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_1
+               OpStore %156 %155
+               OpReturn
+               OpFunctionEnd
+    %without = OpFunction %void None %85
+        %157 = OpLabel
+        %160 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_1
+               OpStore %160 %159
+               OpReturn
+               OpFunctionEnd
+       %part = OpFunction %void None %85
+        %161 = OpLabel
+        %165 = OpAccessChain %_ptr_IncomingRayPayloadKHR_bool %p %int_0
+        %166 = OpLoad %bool %165
+        %167 = OpLogicalNot %bool %166
+        %168 = OpAccessChain %_ptr_IncomingRayPayloadKHR_bool %p %int_0
+               OpStore %168 %167
+        %171 = OpLoad %v3float %170
+        %173 = OpAccessChain %_ptr_IncomingRayPayloadKHR_v3float %p %int_1 %int_1
+               OpStore %173 %171
+               OpReturn
+               OpFunctionEnd
+      %place = OpFunction %void None %85
+        %174 = OpLabel
+       %at_0 = OpLoad %v2float %at
+        %179 = OpVectorShuffle %v4float %at_0 %at_0 0 1 0 1
+        %180 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_1
+               OpStore %180 %179
+               OpReturn
+               OpFunctionEnd
+       %both = OpFunction %void None %85
+        %181 = OpLabel
+        %186 = OpAccessChain %_ptr_IncomingRayPayloadKHR_Said %payload_8 %int_0
+       %at_2 = OpLoad %_arr_float_int_2 %at_1
+        %192 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %payload_8 %int_1
+               OpStore %192 %uint_3
+        %193 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %186 %int_1
+        %194 = OpLoad %float %193
+        %195 = OpCompositeExtract %float %at_2 1
+        %196 = OpFMul %float %194 %195
+        %197 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %186 %int_0
+               OpStore %197 %196
+               OpReturn
+               OpFunctionEnd
+     %change = OpFunction %void None %85
+        %198 = OpLabel
+        %201 = OpLoad %float %x
+        %202 = OpFMul %float %201 %float_2
+               OpStore %x %202
+               OpReturn
+               OpFunctionEnd
+      %empty = OpFunction %void None %85
+        %203 = OpLabel
+        %204 = OpReportIntersectionKHR %bool %float_1 %uint_0
+        %205 = OpReportIntersectionKHR %bool %float_2 %uint_0
+               OpReturn
+               OpFunctionEnd

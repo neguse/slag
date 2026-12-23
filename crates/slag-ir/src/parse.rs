@@ -303,6 +303,10 @@ impl<P: Expanded> Parser<'_, P> {
             f.io = self.io()?;
             f.format = self.format()?;
             f.coherent = self.eat_word("coherent");
+            let [read, write] = [self.stages_of("read")?, self.stages_of("write")?];
+            if read.is_some() || write.is_some() {
+                f.access = Some(crate::PayloadAccess { read, write });
+            }
             f.note = self.note()?;
             fields.push(f);
             self.eat(',');
@@ -311,6 +315,23 @@ impl<P: Expanded> Parser<'_, P> {
         self.m.structs[id].memory = memory;
         self.m.structs[id].note = note;
         Ok(())
+    }
+    /// `read(caller, anyhit)`: a set of stages that use a field of a payload.
+    fn stages_of(&mut self, word: &str) -> R<Option<u8>> {
+        if !self.eat_word(word) {
+            return Ok(None);
+        }
+        self.expect('(')?;
+        let mut set = 0;
+        while !self.eat(')') {
+            let name = self.word()?;
+            let Some(bit) = crate::PayloadAccess::bit(&name) else {
+                return self.fail("a stage of a payload");
+            };
+            set |= bit;
+            self.eat(',');
+        }
+        Ok(Some(set))
     }
     fn note(&mut self) -> R<Option<NoteId>> {
         if !self.eat_word("note") {
@@ -1337,6 +1358,8 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
         Op::Clock => Scope::from_name(first?)? as u32,
         Op::TessFactors => crate::TessFactors::from_name(first?)? as u32,
         Op::RayQuery => crate::RayStep::from_name(first?)? as u32,
+        Op::EndHit => crate::HitEnd::from_name(first?)? as u32,
+        Op::RayGet => crate::RayValue::from_name(first?)? as u32,
         Op::RayQueryGet => {
             let of = match words.get(1).map(|w| &**w) {
                 None => 0,

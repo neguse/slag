@@ -278,9 +278,7 @@ impl Emitter<'_> {
         let stage = entry.stage;
         self.span = m.funcs[f].span;
         let known = match self.lang {
-            Lang::Hlsl | Lang::Glsl => {
-                stage <= Stage::Compute || stage == Stage::Mesh || stage == Stage::Amplification
-            }
+            Lang::Hlsl | Lang::Glsl => true,
             Lang::Metal => matches!(
                 stage,
                 Stage::Vertex

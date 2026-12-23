@@ -1,0 +1,183 @@
+RaytracingAccelerationStructure scene_0 : register(t0);
+
+RWStructuredBuffer<float4> results_0 : register(u0);
+
+struct RayPayload_t_0
+{
+    float4 data_0;
+};
+
+struct RayPayload_t_1
+{
+    float data_1[3L];
+};
+
+struct DummyRayPayload_0
+{
+    uint _slang_dummy_0;
+};
+
+struct Part_0
+{
+    bool hit_0;
+    float2x3 turn_0;
+};
+
+struct Said_0
+{
+    float seen_0;
+    float left_0;
+};
+
+static const float _S9[3L] = { 1.0f, 2.0f, 3.0f };
+
+static const Part_0 _S10 = { false, (float2x3)0.0f };
+
+struct ForceVarIntoStructTemporarily_t_0
+{
+    float data_2;
+};
+
+struct DummyCallablePayload_0
+{
+    uint _slang_dummy_1;
+};
+
+struct HitAttributes_t_0
+{
+    float2 data_3;
+};
+
+struct RayPayload_t_2
+{
+    Said_0 said_1;
+    uint count_0;
+};
+
+struct HitAttributes_t_1
+{
+    float data_4[2L];
+};
+
+struct DummyHitAttributes_0
+{
+    uint _slang_dummy_2;
+};
+
+static const DummyHitAttributes_0 _S15 = { 0U };
+
+void trace_0(inout float4 payload_0, uint miss_0)
+{
+    RayPayload_t_0 _S1;
+    _S1.data_0 = payload_0;
+    RayDesc _S2 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
+    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_0, _S2, _S1);
+    payload_0 = _S1.data_0;
+}
+
+void trace_1(inout float payload_1[3L], uint miss_1)
+{
+    RayPayload_t_1 _S3;
+    _S3.data_1 = payload_1;
+    RayDesc _S4 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
+    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_1, _S4, _S3);
+    payload_1 = _S3.data_1;
+}
+
+void trace_2(uint miss_2)
+{
+    DummyRayPayload_0 _S5;
+    RayDesc _S6 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
+    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_2, _S6, _S5);
+}
+
+void trace_3(inout Part_0 payload_2, uint miss_3)
+{
+    RayDesc _S7 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
+    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_3, _S7, payload_2);
+}
+
+void trace_4(inout Said_0 payload_3, uint miss_4)
+{
+    RayDesc _S8 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
+    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_4, _S8, payload_3);
+}
+
+[shader("raygeneration")]
+void every()
+{
+    float4 color_0 = (float4)1.0f;
+    trace_0(color_0, 0U);
+    float list_0[3L] = _S9;
+    trace_1(list_0, 1U);
+    trace_2(2U);
+    Part_0 _S11 = _S10;
+    trace_3(_S11, 3U);
+    Part_0 _S12 = _S11;
+    Said_0 said_0 = (Said_0)0;
+    trace_4(said_0, 4U);
+    ForceVarIntoStructTemporarily_t_0 _S13;
+    _S13.data_2 = color_0.y;
+    CallShader(0U, _S13);
+    color_0.y = _S13.data_2;
+    DummyCallablePayload_0 _S14;
+    CallShader(1U, _S14);
+    results_0[int(0)] = color_0 * list_0[2L] + _S12.turn_0[1L].xyzz * said_0.seen_0;
+}
+
+[shader("miss")]
+void number(inout RayPayload_t_0 color_1)
+{
+    color_1.data_0.w = 2.0f;
+}
+
+[shader("miss")]
+void numbers(inout RayPayload_t_1 list_1)
+{
+    list_1.data_1[1L] = list_1.data_1[1L] + list_1.data_1[int(0)];
+}
+
+[shader("miss")]
+void none(inout DummyRayPayload_0 payload_4)
+{
+    results_0[1L] = (float4)3.0f;
+}
+
+[shader("miss")]
+void without(inout DummyRayPayload_0 payload_5)
+{
+    results_0[1L] = (float4)4.0f;
+}
+
+[shader("closesthit")]
+void part(inout Part_0 p_0, HitAttributes_t_0 attributes_0)
+{
+    p_0.hit_0 = !p_0.hit_0;
+    p_0.turn_0[1L] = WorldRayOrigin();
+}
+
+[shader("closesthit")]
+void place(inout DummyRayPayload_0 payload_6, HitAttributes_t_0 at_0)
+{
+    results_0[1L] = at_0.data_3.xyxy;
+}
+
+[shader("anyhit")]
+void both(inout RayPayload_t_2 payload_7, HitAttributes_t_1 at_1)
+{
+    payload_7.count_0 = 3U;
+    payload_7.said_1.seen_0 = payload_7.said_1.left_0 * at_1.data_4[1L];
+}
+
+[shader("callable")]
+void change(inout ForceVarIntoStructTemporarily_t_0 x_0)
+{
+    x_0.data_2 = x_0.data_2 * 2.0f;
+}
+
+[shader("intersection")]
+void empty()
+{
+    ReportHit(1.0f, 0U, _S15);
+    ReportHit(2.0f, 0U, _S15);
+}

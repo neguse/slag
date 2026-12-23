@@ -257,7 +257,7 @@ impl<'a> Emitter<'a> {
                 *self.stages.get_or_insert_with(f, || 0) |= 1 << entry.stage as u32;
             }
             if self.lang == Lang::Glsl {
-                let lines = self.setup_glsl(entry);
+                let lines = self.setup_glsl(e, entry);
                 self.decls.push_str(&lines);
             }
         }

@@ -284,13 +284,14 @@ impl Emitter<'_> {
             vector(s, n)
         }
     }
-    fn built_in_variable(&mut self, number: u32, class: u32, ty: u32, flat: bool) -> u32 {
+    pub fn built_in_variable(&mut self, number: u32, class: u32, ty: u32, flat: bool) -> u32 {
         if let Some(&id) = self.built_ins.get(&(number, class, ty)) {
             return id;
         }
         let ptr = Some(self.pointer(class, ty));
         let id = self.w.declare_new(op::Variable, ptr, &[class]);
         self.w.decorate(id, decoration::BuiltIn, &[number]);
+        self.mark_volatile(id, number);
         if flat {
             self.w.decorate(id, decoration::Flat, &[]);
         }

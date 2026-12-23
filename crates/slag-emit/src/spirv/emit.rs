@@ -8,6 +8,7 @@ use super::module::{Lacking, Writer};
 use super::names::{
     built_in, capability, decoration, execution_mode, execution_model, op, scope, storage_class,
 };
+use super::rays::class_of;
 use super::read;
 use super::texture::{atomic_format, has_word};
 use super::types::{Content, Marked};
@@ -89,6 +90,8 @@ pub struct Emitter<'a> {
     pub funcs: Table<FuncId, FuncInfo>,
     pub slots: Map<GlobalId, Slot>,
     pub built_ins: Map<(u32, u32, u32), u32>,
+    /// The input variables whose loads have to say that the value can change.
+    pub volatile: Set<u32>,
     views: Map<(GlobalId, View), u32>,
     bound_types: Map<GlobalId, u32>,
     pub heaps: Heaps,
@@ -133,6 +136,7 @@ pub fn emit(
         funcs: Table::new(),
         slots: Map::new(),
         built_ins: Map::new(),
+        volatile: Set::new(),
         views: Map::new(),
         bound_types: Map::new(),
         heaps: Heaps::default(),
@@ -183,7 +187,7 @@ const VULKAN: u32 = 3;
 impl<'a> Emitter<'a> {
     // Messages.
 
-    fn span(&self) -> Span {
+    pub fn span(&self) -> Span {
         Span::at(self.loc, 1)
     }
     pub fn report(&mut self, d: Diag) {
@@ -346,10 +350,7 @@ impl<'a> Emitter<'a> {
         self.loc = self.m.funcs[e.func].span.start;
         let reached = self.reached(e.func);
         let func = self.funcs[e.func].id;
-        let Some(model) = self.model(e.stage) else {
-            self.unsupported(format_args!("{} shaders in SPIR-V", e.stage.name()));
-            return;
-        };
+        let model = self.model(e.stage);
         self.modes(e, func, &reached);
         let mut words = List::from([model, func]);
         super::asm::push_string(&mut words, self.names.get(e.name));
@@ -363,14 +364,25 @@ impl<'a> Emitter<'a> {
                 }
             }
         }
+        for (g, global) in self.m.globals.iter() {
+            if all && global.space.is_received() && global.entry == Some(id) {
+                let stage = 1 << e.stage as u32;
+                if let Slot::Variable { id, .. } = self.slot(g, stage) {
+                    variables.push(id);
+                }
+            }
+        }
         variables.sort_unstable();
         variables.dedup();
         words.extend_from_slice(&variables);
         self.w.put(|s| &mut s.entries, op::EntryPoint, &words);
         self.describe_entry(e.func);
     }
-    fn model(&mut self, stage: Stage) -> Option<u32> {
-        Some(match stage {
+    fn model(&mut self, stage: Stage) -> u32 {
+        if stage.is_of_rays() {
+            self.need_rays();
+        }
+        match stage {
             Stage::Vertex => execution_model::Vertex,
             Stage::Fragment => execution_model::Fragment,
             Stage::Compute => execution_model::GLCompute,
@@ -395,8 +407,13 @@ impl<'a> Emitter<'a> {
                     _ => execution_model::TaskEXT,
                 }
             }
-            _ => return None,
-        })
+            Stage::RayGeneration => execution_model::RayGenerationKHR,
+            Stage::Intersection => execution_model::IntersectionKHR,
+            Stage::AnyHit => execution_model::AnyHitKHR,
+            Stage::ClosestHit => execution_model::ClosestHitKHR,
+            Stage::Miss => execution_model::MissKHR,
+            Stage::Callable => execution_model::CallableKHR,
+        }
     }
     fn mode(&mut self, func: u32, mode: u32, words: &[u32]) {
         let mut all = List::from([func, mode]);
@@ -635,11 +652,13 @@ impl<'a> Emitter<'a> {
         }
         let slot = match g.kind {
             GlobalKind::Param | GlobalKind::Heap => self.param(id),
-            GlobalKind::Static => self.variable(g, storage_class::Private),
-            GlobalKind::Shared if g.space == Space::Payload => {
-                self.variable(g, storage_class::TaskPayloadWorkgroupEXT)
+            GlobalKind::Static | GlobalKind::Shared => {
+                let own = match g.kind {
+                    GlobalKind::Static => storage_class::Private,
+                    _ => storage_class::Workgroup,
+                };
+                self.variable(g, class_of(g.space).unwrap_or(own))
             }
-            GlobalKind::Shared => self.variable(g, storage_class::Workgroup),
             GlobalKind::Const => match g.init {
                 Some(c) => Slot::Constant(self.constant(c)),
                 None => Slot::Constant(self.internal(text!("a constant has no value"))),
@@ -721,6 +740,7 @@ impl<'a> Emitter<'a> {
         let g = &self.m.globals[id];
         let (t, lengths) = self.resource(g.ty);
         let pushed = |b: &Binding| b.class == BindClass::PushConstant;
+        let recorded = |b: &Binding| b.class == BindClass::ShaderRecord;
         let (class, ty) = match t {
             Type::Texture(t) => {
                 let t = named_format(self.m, id, t);
@@ -756,6 +776,9 @@ impl<'a> Emitter<'a> {
             Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
                 let class = if g.bindings.iter().any(pushed) || g.space == Space::Push {
                     storage_class::PushConstant
+                } else if g.bindings.iter().any(recorded) {
+                    self.need_rays();
+                    storage_class::ShaderRecordBufferKHR
                 } else {
                     storage_class::Uniform
                 };
@@ -845,7 +868,7 @@ impl<'a> Emitter<'a> {
             ty = self.array(ty, len, 0);
         }
         let id = self.new_variable(class, ty, None, name);
-        if class == storage_class::PushConstant {
+        if class == storage_class::PushConstant || class == storage_class::ShaderRecordBufferKHR {
             return id;
         }
         let mut found = g

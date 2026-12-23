@@ -50,56 +50,72 @@ struct BuiltInTriangleIntersectionAttributes
 
 // The stages.
 
-[require(MOST, raytracing_raygen_closesthit_miss_callable)] void CallShader<Payload>(uint shaderIndex, inout Payload payload);
+[__op("call_shader")] [require(MOST, raytracing_raygen_closesthit_miss_callable)] void CallShader<Payload>(uint shaderIndex, inout Payload payload);
 
-[require(MOST, raytracing_raygen_closesthit_miss)]
-void TraceRay<payload_t>(RaytracingAccelerationStructure AccelerationStructure, uint RayFlags, uint InstanceInclusionMask, uint RayContributionToHitGroupIndex, uint MultiplierForGeometryContributionToHitGroupIndex, uint MissShaderIndex, RayDesc Ray, inout payload_t Payload);
-[require(glsl_spirv, raytracing_motionblur_raygen_closesthit_miss)]
-void TraceMotionRay<payload_t>(RaytracingAccelerationStructure AccelerationStructure, uint RayFlags, uint InstanceInclusionMask, uint RayContributionToHitGroupIndex, uint MultiplierForGeometryContributionToHitGroupIndex, uint MissShaderIndex, RayDesc Ray, float CurrentTime, inout payload_t Payload);
+#define SCENE RaytracingAccelerationStructure AccelerationStructure, uint RayFlags, uint InstanceInclusionMask
+#define RECORDS uint RayContributionToHitGroupIndex, uint MultiplierForGeometryContributionToHitGroupIndex, uint MissShaderIndex
+#define RAY AccelerationStructure, RayFlags, InstanceInclusionMask, RayContributionToHitGroupIndex, MultiplierForGeometryContributionToHitGroupIndex, MissShaderIndex, Ray.Origin, Ray.TMin, Ray.Direction, Ray.TMax
+[__op("trace_ray")] internal void __trace_ray<T>(SCENE, RECORDS, float3 origin, float tMin, float3 direction, float tMax, __ref T payload);
+[__op("trace_ray")] internal void __trace_moving_ray<T>(SCENE, RECORDS, float3 origin, float tMin, float3 direction, float tMax, __ref T payload, float time);
+[require(MOST, raytracing_raygen_closesthit_miss)] [ForceInline]
+void TraceRay<payload_t>(SCENE, RECORDS, RayDesc Ray, inout payload_t Payload) { __trace_ray(RAY, Payload); }
+[require(glsl_spirv, raytracing_motionblur_raygen_closesthit_miss)] [ForceInline]
+void TraceMotionRay<payload_t>(SCENE, RECORDS, RayDesc Ray, float CurrentTime, inout payload_t Payload) { __trace_moving_ray(RAY, Payload, CurrentTime); }
+#undef SCENE
+#undef RECORDS
+#undef RAY
 
-[require(MOST, raytracing_intersection)] bool ReportHit<A>(float tHit, uint hitKind, A attributes);
+[__op("report_hit")] [require(MOST, raytracing_intersection)] bool ReportHit<A>(float tHit, uint hitKind, A attributes);
 // Only OptiX takes the attributes one by one.
 [require(MOST, raytracing_intersection)] [ForceInline]
 bool ReportHitOptix<each T : __BuiltinIntegerType>(float tHit, uint hitKind, expand each T attribs) { return ReportHit(tHit, hitKind, makeTuple(expand each attribs)); }
-[require(MOST, raytracing_anyhit)] void IgnoreHit();
-[require(MOST, raytracing_anyhit)] void AcceptHitAndEndSearch();
+[__op("end_hit.ignore")] [require(MOST, raytracing_anyhit)] void IgnoreHit();
+[__op("end_hit.accept")] [require(MOST, raytracing_anyhit)] void AcceptHitAndEndSearch();
 
-#define VALUE(TYPE, NAME, WHAT, NEEDED) [NonUniformReturn] NEEDED TYPE NAME();
+#define VALUE(TYPE, NAME, WHAT, NEEDED) [__op("ray_get." WHAT)] [NonUniformReturn] NEEDED TYPE NAME();
+// The same value in another form.
+#define SAME(TYPE, NAME, FORM, NEEDED) [ForceInline] [NonUniformReturn] NEEDED TYPE NAME() { return FORM; }
 #define NEEDS [require(MOST, raytracing_allstages)]
-VALUE(uint3, DispatchRaysIndex, "launch_id", NEEDS)
-NEEDS uint3 DispatchRaysDimensions();
+VALUE(uint3, DispatchRaysIndex, "launch_index", NEEDS)
+[__op("ray_get.launch_size")] NEEDS uint3 DispatchRaysDimensions();
 #undef NEEDS
 #define NEEDS [require(MOST, raytracing_anyhit_closesthit_intersection_miss)]
-VALUE(float3, WorldRayOrigin, "world_ray_origin", NEEDS)
-VALUE(float3, WorldRayDirection, "world_ray_direction", NEEDS)
-VALUE(float, RayTMin, "ray_t_min", NEEDS)
-VALUE(float, RayTCurrent, "ray_t_current", NEEDS)
-NEEDS uint RayFlags();
+VALUE(float3, WorldRayOrigin, "world_origin", NEEDS)
+VALUE(float3, WorldRayDirection, "world_direction", NEEDS)
+VALUE(float, RayTMin, "min_distance", NEEDS)
+VALUE(float, RayTCurrent, "distance", NEEDS)
+[__op("ray_get.flags")] NEEDS uint RayFlags();
 #undef NEEDS
 #define NEEDS [require(MOST, raytracing_anyhit_closesthit_intersection)]
 VALUE(uint, InstanceIndex, "instance_index", NEEDS)
-VALUE(uint, InstanceID, "instance_custom_index", NEEDS)
+VALUE(uint, InstanceID, "instance_id", NEEDS)
 VALUE(uint, PrimitiveIndex, "primitive_index", NEEDS)
 VALUE(uint, GeometryIndex, "geometry_index", NEEDS)
 VALUE(float4x3, ObjectToWorld4x3, "object_to_world", NEEDS)
 VALUE(float4x3, WorldToObject4x3, "world_to_object", NEEDS)
-VALUE(float3x4, ObjectToWorld3x4, "", NEEDS)
-VALUE(float3x4, WorldToObject3x4, "", NEEDS)
+SAME(float3x4, ObjectToWorld3x4, transpose(ObjectToWorld4x3()), NEEDS)
+SAME(float3x4, WorldToObject3x4, transpose(WorldToObject4x3()), NEEDS)
 #undef NEEDS
 [NonUniformReturn] float3x4 ObjectToWorld() { return ObjectToWorld3x4(); }
 [NonUniformReturn] float3x4 WorldToObject() { return WorldToObject3x4(); }
-VALUE(float3, ObjectRayOrigin, "object_ray_origin", [require(raytracing_object_space_ray)])
-VALUE(float3, ObjectRayDirection, "object_ray_direction", [require(raytracing_object_space_ray)])
+VALUE(float3, ObjectRayOrigin, "object_origin", [require(raytracing_object_space_ray)])
+VALUE(float3, ObjectRayDirection, "object_direction", [require(raytracing_object_space_ray)])
 VALUE(uint, HitKind, "hit_kind", [require(MOST, raytracing_anyhit_closesthit)])
-VALUE(float, RayCurrentTime, "ray_time", [require(glsl_spirv, raytracing_motionblur_anyhit_closesthit_intersection_miss)])
-VALUE(int, GetClusterID, "cluster_id", [require(MOST, raytracing_anyhit_closesthit)])
+VALUE(float, RayCurrentTime, "time", [require(glsl_spirv, raytracing_motionblur_anyhit_closesthit_intersection_miss)])
+[__op("ray_get.cluster_id")] internal uint __cluster();
+SAME(int, GetClusterID, __cluster(), [require(MOST, raytracing_anyhit_closesthit)])
 #define NEEDS [require(cuda_hlsl_spirv, raytracing_lss)]
-VALUE(float4, GetSpherePositionAndRadius, "", NEEDS)
-VALUE(float2x4, GetLssPositionsAndRadii, "", NEEDS)
-VALUE(bool, IsSphereHit, "is_sphere_hit", NEEDS)
-VALUE(bool, IsLssHit, "is_lss_hit", NEEDS)
+[__op("ray_get.sphere_position")] internal float3 __sphere();
+[__op("ray_get.sphere_radius")] internal float __radius();
+[__op("ray_get.swept_positions")] internal float3[2] __ends();
+[__op("ray_get.swept_radii")] internal float[2] __radii();
+SAME(float4, GetSpherePositionAndRadius, float4(__sphere(), __radius()), NEEDS)
+SAME(float2x4, GetLssPositionsAndRadii, __swept(__ends(), __radii()), NEEDS)
+VALUE(bool, IsSphereHit, "is_sphere", NEEDS)
+VALUE(bool, IsLssHit, "is_swept", NEEDS)
 #undef NEEDS
-[require(glsl_spirv, raytracing_position)] float3 HitTriangleVertexPosition(uint index);
+[__op("ray_get.triangle_positions")] internal float3[3] __corners();
+[require(glsl_spirv, raytracing_position)] [ForceInline] float3 HitTriangleVertexPosition(uint index) { return __corners()[index]; }
 
 static const uint HIT_KIND_TRIANGLE_FRONT_FACE = 254;
 static const uint HIT_KIND_TRIANGLE_BACK_FACE = 255;
@@ -145,8 +161,6 @@ static const RAYQUERY_FLAG RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS = 0x01;
 #define GET_BOTH(TYPE, NAME, WHAT, NEEDED) \
     GET(TYPE, Candidate##NAME, WHAT, NEEDED) \
     GET(TYPE, Committed##NAME, WHAT ".committed", NEEDED)
-// The same value by another name or in another form.
-#define SAME(TYPE, NAME, VALUE, NEEDED) [ForceInline] [NonUniformReturn] NEEDED TYPE NAME() { return VALUE; }
 #define SAME_BOTH(TYPE, NAME, VALUE, NEEDED) \
     SAME(TYPE, Candidate##NAME, Candidate##VALUE, NEEDED) \
     SAME(TYPE, Committed##NAME, Committed##VALUE, NEEDED)

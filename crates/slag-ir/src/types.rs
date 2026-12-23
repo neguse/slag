@@ -191,10 +191,25 @@ pub enum Space {
     Device,
     /// What an amplification shader gives to all mesh shaders that it starts. Only target IR has it.
     Payload,
+    /// What a shader gives to those that a ray runs, and gets back from them. Only target IR has this and the following.
+    RayPayload,
+    /// The same memory as the shaders see it that the ray runs.
+    RayPayloadIn,
+    /// What a shader exchanges with a callable shader.
+    CallableData,
+    CallableDataIn,
+    /// What an intersection shader says about a hit, or a triangle.
+    HitAttribute,
+    /// The same for a hit that a program keeps.
+    HitObjectAttribute,
 }
 
 impl Space {
-    pub const ALL: [Space; 11] = [
+    /// Whether an entry point gets its payload or data there. It belongs to the interface even if the shader ignores it.
+    pub fn is_received(self) -> bool {
+        matches!(self, Space::RayPayloadIn | Space::CallableDataIn)
+    }
+    pub const ALL: [Space; 17] = [
         Space::Local,
         Space::Private,
         Space::Shared,
@@ -206,6 +221,12 @@ impl Space {
         Space::Handle,
         Space::Device,
         Space::Payload,
+        Space::RayPayload,
+        Space::RayPayloadIn,
+        Space::CallableData,
+        Space::CallableDataIn,
+        Space::HitAttribute,
+        Space::HitObjectAttribute,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -220,6 +241,12 @@ impl Space {
             Space::Handle => "handle",
             Space::Device => "device",
             Space::Payload => "payload",
+            Space::RayPayload => "ray_payload",
+            Space::RayPayloadIn => "ray_payload_in",
+            Space::CallableData => "callable_data",
+            Space::CallableDataIn => "callable_data_in",
+            Space::HitAttribute => "hit_attribute",
+            Space::HitObjectAttribute => "hit_object_attribute",
         }
     }
 }
@@ -731,6 +758,8 @@ pub struct Field {
     pub format: Format,
     /// Other threads see what the shader writes there, or to the resource, while it still runs.
     pub coherent: bool,
+    /// Set when the struct is a payload whose declaration says who uses the field.
+    pub access: Option<crate::PayloadAccess>,
     pub note: Option<NoteId>,
 }
 
@@ -743,6 +772,7 @@ impl Field {
             offset: None,
             format: Format::UNKNOWN,
             coherent: false,
+            access: None,
             note: None,
         }
     }

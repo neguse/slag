@@ -1,0 +1,24 @@
+error[E40000]: the field 'color' of a ray payload does not say who uses it
+ --> ray_payloads.slang:3:38
+  |
+3 | [raypayload] struct Partial { float4 color; float reach : read(caller) : write(miss); };
+  |                                      ^^^^^
+  |
+help: write `: read(caller) : write(closesthit, miss)` with the stages that read and write it
+
+error[E40001]: 'anyht' is not a stage that can use a ray payload
+ --> ray_payloads.slang:4:50
+  |
+4 | [raypayload] struct Unknown { float reach : read(anyht, caller) : write(vertex); };
+  |                                                  ^^^^^
+  |
+help: the stages are 'caller', 'anyhit', 'closesthit' and 'miss'
+
+error[E40001]: 'vertex' is not a stage that can use a ray payload
+ --> ray_payloads.slang:4:73
+  |
+4 | [raypayload] struct Unknown { float reach : read(anyht, caller) : write(vertex); };
+  |                                                                         ^^^^^^
+  |
+help: the stages are 'caller', 'anyhit', 'closesthit' and 'miss'
+
