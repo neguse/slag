@@ -194,6 +194,15 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "metal wgsl",
         "",
     ),
+    (
+        "reading from a lane of a quad that only the shader knows",
+        "",
+        "%0 = system_value.SV_GroupIndex  : uint
+         %1 = wave.quad_read_lane uint(7), %0 : uint
+         store @sink, %1",
+        "wgsl",
+        "S0001",
+    ),
     // The passes replace these two. Nothing may be left out without a word if one of them comes through.
     (
         "going on into the next region of a switch",

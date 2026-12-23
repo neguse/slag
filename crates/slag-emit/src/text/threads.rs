@@ -257,7 +257,11 @@ impl Emitter<'_> {
         let inst = &body.insts[i];
         match inst.op {
             Op::Barrier => self.barrier(Barrier::from_bits(inst.data)),
-            Op::Wave => self.wave(Wave::from_bits(inst.data), args, types, t),
+            Op::Wave => {
+                let lane = body.args(i).get(1);
+                let known = lane.is_some_and(|l| l.as_const::<ConstId>().is_some());
+                self.wave(Wave::from_bits(inst.data), args, known, types, t)
+            }
             _ => self.atomic(Atomic::from_bits(inst.data), args, types, t),
         }
     }
@@ -401,7 +405,8 @@ impl Emitter<'_> {
         }
     }
 
-    fn wave(&mut self, w: Wave, args: &[Expr], types: &[Type], t: Type) -> Expr {
+    /// `known_lane` tells whether the lane to read from is a constant.
+    fn wave(&mut self, w: Wave, args: &[Expr], known_lane: bool, types: &[Type], t: Type) -> Expr {
         let lang = self.lang;
         match w {
             Wave::LaneCount => return self.system_value(System::WaveLaneCount, t),
@@ -411,7 +416,11 @@ impl Emitter<'_> {
         if lang == Lang::Wgsl {
             self.head("enable subgroups;");
         }
-        let texts: List<Text> = args.iter().map(|a| a.arg(lang)).collect();
+        let mut texts: List<Text> = args.iter().map(|a| a.arg(lang)).collect();
+        if let (Lang::Wgsl, Some(lane), Some(&ty)) = (lang, args.get(1), types.get(1)) {
+            // By the specification any integer names a lane, but some compilers take only `u32`.
+            texts[1] = self.cast(lane, ty, Type::Scalar(Scalar::U32)).text;
+        }
         let slot = match lang {
             Lang::Metal => 0,
             Lang::Wgsl => 1,
@@ -424,6 +433,16 @@ impl Emitter<'_> {
         };
         if lang == Lang::Glsl && !extension.is_empty() {
             self.extension(&text!("GL_KHR_shader_subgroup_{extension}"));
+            let small = match types.first().and_then(|t| t.scalar()) {
+                Some(Scalar::I8 | Scalar::U8) => "int8",
+                Some(Scalar::I16 | Scalar::U16) => "int16",
+                Some(Scalar::I64 | Scalar::U64) => "int64",
+                Some(Scalar::F16) => "float16",
+                _ => "",
+            };
+            if !small.is_empty() {
+                self.extension(&text!("GL_EXT_shader_subgroup_extended_types_{small}"));
+            }
         }
         let boolean = matches!(types.first(), Some(Type::Scalar(Scalar::Bool)));
         match (lang, w) {
@@ -482,7 +501,7 @@ impl Emitter<'_> {
             }
             (Lang::Wgsl, Wave::QuadReadLane) => {
                 // The number of the lane has to be a constant there.
-                if args[1].is_word() || args[1].text.starts_with("u32(") {
+                if known_lane {
                     return Expr::call("quadBroadcast", &texts);
                 }
                 self.unsupported("reading from a lane of a quad that is not a constant in wgsl");

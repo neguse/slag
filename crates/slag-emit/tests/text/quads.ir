@@ -19,8 +19,10 @@ fn main() -> void {
   %14 = gt %1, uint(2) : bool
   %15 = wave.count_true %14 : uint
   %16 = wave.prefix_count_true %14 : uint
-  %17 = wave.read_lane %1, uint(2) : uint
-  %18 = add %15, %16 : uint
+  %17 = wave.read_lane %1, int(2) : uint
+  %27 = cast %1 : int
+  %28 = wave.shuffle %15, %27 : uint
+  %18 = add %28, %16 : uint
   %19 = add %18, %17 : uint
   %20 = cast %19 : float
   %21 = wave.ballot %14 : uint4
