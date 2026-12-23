@@ -13,11 +13,16 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
     if !problems.is_empty() {
         return problems;
     }
+    let mut is_entry: Table<FuncId, bool> = m.funcs.ids().map(|_| false).collect();
+    for (_, e) in m.entries.iter() {
+        is_entry[e.func] = true;
+    }
     let mut c = Checker {
         // Asking for the type of an operand may add types, so the tables are a copy.
         m: m.clone(),
         platform,
         names,
+        is_entry,
         place: Text::new(),
         problems: List::new(),
     };
@@ -26,9 +31,8 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
     c.calls();
     for id in m.funcs.ids() {
         let f = &m.funcs[id];
-        let entry = m.entries.iter().any(|(_, e)| e.func == id);
         c.place = text!("function {}", names.get(f.name));
-        c.signature(f, entry);
+        c.signature(f, c.is_entry[id]);
         c.body(&f.body);
     }
     problems.append(&mut c.problems);
@@ -92,6 +96,7 @@ struct Checker<'a> {
     m: Module<Target>,
     platform: &'a Platform,
     names: &'a Names,
+    is_entry: Table<FuncId, bool>,
     place: Text,
     problems: List<Text>,
 }
@@ -237,16 +242,15 @@ impl Checker<'_> {
                 callers[f] += 1;
             }
         }
-        let is_entry = |f: FuncId| self.m.entries.iter().any(|(_, e)| e.func == f);
         let mut unused = false;
         let mut called = false;
         let mut open = List::new();
         for f in self.m.funcs.ids() {
             if callers[f] == 0 {
-                unused |= !is_entry(f);
+                unused |= !self.is_entry[f];
                 open.push(f);
             } else {
-                called |= is_entry(f);
+                called |= self.is_entry[f];
             }
         }
         let mut seen = 0;
