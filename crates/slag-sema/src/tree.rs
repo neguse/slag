@@ -1,0 +1,291 @@
+//! A checked body.
+//!
+//! Every expression has a type here, every name is resolved, and every conversion is a node of its own.
+//! The declaration may still be generic: the terms can contain its parameters.
+
+use slag_base::{Name, Range, Span, Table, id};
+use slag_ir::{ListId, Op, Pass, Swizzle, Sym, TermId};
+
+id!(
+    NodeId, RefId, StepId, StepRefId, LocalId, CaseId, JumpId, SetId, CandId
+);
+
+/// What may be done with the result of an expression.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    /// It is only a value.
+    Value,
+    /// It is stored somewhere, but the program may not change it.
+    Fixed,
+    /// It can be changed.
+    Var,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Node {
+    pub kind: NodeKind,
+    pub ty: TermId,
+    pub span: Span,
+    pub place: Place,
+    /// An integer that stands in the source as a number. It converts at a lower cost than other integers.
+    pub literal: bool,
+}
+
+/// Up to four elements of a matrix, each as row and column.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Picks(u32);
+
+impl Picks {
+    pub fn new(elements: &[(u32, u32)]) -> Picks {
+        let mut bits = elements.len() as u32;
+        for (i, (r, c)) in elements.iter().enumerate() {
+            bits |= (r << 2 | c) << (4 + 4 * i);
+        }
+        Picks(bits)
+    }
+    pub fn len(self) -> usize {
+        (self.0 & 15) as usize
+    }
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+    pub fn get(self, i: usize) -> (u32, u32) {
+        let e = self.0 >> (4 + 4 * i);
+        (e >> 2 & 3, e & 3)
+    }
+    pub fn is_distinct(self) -> bool {
+        (0..self.len()).all(|i| (0..i).all(|j| self.get(i) != self.get(j)))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum NodeKind {
+    /// Something that was wrong and has been reported.
+    Error,
+
+    // These have no value. A finished body contains none of them.
+    /// The expression names a type.
+    Type(TermId),
+    /// A namespace or module.
+    Scope(Sym),
+    /// Functions or generic types with one name, from which the context has to choose.
+    Overload(SetId),
+    /// `{ ... }` before its type is known.
+    List(Range<RefId>),
+
+    Const(TermId),
+    Local(LocalId),
+    This,
+    /// A variable outside of functions, with its arguments.
+    Global(TermId),
+    /// A function that is not called here.
+    Func(TermId),
+    Field {
+        base: NodeId,
+        field: Sym,
+    },
+    /// The part of a struct that belongs to the struct it inherits from.
+    Super(NodeId),
+    /// An element of an array, a component of a vector or a row of a matrix.
+    Index {
+        base: NodeId,
+        index: NodeId,
+    },
+    Swizzle {
+        base: NodeId,
+        mask: Swizzle,
+    },
+    Picks {
+        base: NodeId,
+        picks: Picks,
+    },
+    /// `this` comes first for functions that have it. The parameters of the function say how each argument is passed.
+    Call {
+        func: TermId,
+        args: Range<RefId>,
+    },
+    /// A property or subscript. What it does depends on whether it is read or written.
+    Access {
+        member: TermId,
+        args: Range<RefId>,
+    },
+    /// The value that the declaration of `func` gives for a parameter that the call leaves out.
+    DefaultArg {
+        func: TermId,
+        index: u32,
+    },
+    Op {
+        op: Op,
+        data: u32,
+        args: Range<RefId>,
+    },
+    /// Numbers in the same shape.
+    Cast(NodeId),
+    /// The same value under another type.
+    Retype(NodeId),
+    /// One scalar for every element of a vector or matrix.
+    Splat(NodeId),
+    /// The fields, elements, rows or components in order.
+    Make(Range<RefId>),
+    /// Zero in every part.
+    Zero,
+    Deref(NodeId),
+    AddressOf(NodeId),
+    /// Only one of the two values is computed.
+    Select {
+        cond: NodeId,
+        yes: NodeId,
+        no: NodeId,
+    },
+    And(NodeId, NodeId),
+    Or(NodeId, NodeId),
+    Assign {
+        place: NodeId,
+        value: NodeId,
+    },
+    /// Reads a place once, computes `value` from [`NodeKind::Current`] and writes it back.
+    /// The result is the old value for `post`, otherwise the place.
+    Update {
+        place: NodeId,
+        value: NodeId,
+        post: bool,
+    },
+    Current,
+    Comma(NodeId, NodeId),
+    /// Declares a variable inside a condition and gives its value.
+    Let(LocalId, NodeId),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Step {
+    Expr(NodeId),
+    Var {
+        local: LocalId,
+        init: Option<NodeId>,
+    },
+    Block(Range<StepRefId>),
+    If {
+        cond: NodeId,
+        yes: StepId,
+        no: Option<StepId>,
+    },
+    Loop {
+        id: JumpId,
+        cond: Option<NodeId>,
+        step: Option<NodeId>,
+        body: StepId,
+        /// The condition is tested after the body.
+        after: bool,
+        unroll: bool,
+    },
+    Switch {
+        id: JumpId,
+        value: NodeId,
+        cases: Range<CaseId>,
+    },
+    /// A statement that `break` with its label can leave.
+    Labeled {
+        id: JumpId,
+        body: StepId,
+    },
+    Break(JumpId),
+    Continue(JumpId),
+    Return(Option<NodeId>),
+    Discard,
+    Defer(StepId),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Case {
+    /// Constants. The type is that of the value of the `switch`.
+    pub values: Range<RefId>,
+    pub default: bool,
+    pub body: StepId,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Local {
+    pub name: Name,
+    pub ty: TermId,
+    pub span: Span,
+    /// Set for parameters.
+    pub pass: Option<Pass>,
+    pub place: Place,
+    /// The value, when it is known while compiling.
+    pub value: Option<TermId>,
+}
+
+/// One declaration that a name may mean.
+#[derive(Clone, Copy, Debug)]
+pub struct Cand {
+    pub sym: Sym,
+    /// The arguments for the parameters of everything around the declaration.
+    pub outer: ListId,
+    /// The proof through which an interface's member was found.
+    pub proof: Option<TermId>,
+    pub this: Option<NodeId>,
+    /// Generic arguments that the program wrote.
+    pub given: Range<RefId>,
+    /// Found in an extension of a type parameter, which every other declaration beats.
+    pub free: bool,
+    /// How many scopes lie between the use and the declaration.
+    pub distance: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Tree {
+    pub nodes: Table<NodeId, Node>,
+    pub refs: Table<RefId, NodeId>,
+    pub steps: Table<StepId, Step>,
+    pub step_refs: Table<StepRefId, StepId>,
+    pub cases: Table<CaseId, Case>,
+    pub locals: Table<LocalId, Local>,
+    pub cands: Table<CandId, Cand>,
+    pub sets: Table<SetId, Range<CandId>>,
+    pub jumps: u32,
+}
+
+impl Tree {
+    pub fn args(&self, r: Range<RefId>) -> &[NodeId] {
+        self.refs.slice(r)
+    }
+    pub fn cands(&self, s: SetId) -> &[Cand] {
+        self.cands.slice(self.sets[s])
+    }
+    pub fn bytes(&self) -> usize {
+        self.nodes.bytes()
+            + self.refs.bytes()
+            + self.steps.bytes()
+            + self.step_refs.bytes()
+            + self.cases.bytes()
+            + self.locals.bytes()
+            + self.cands.bytes()
+            + self.sets.bytes()
+    }
+}
+
+/// What the checker makes of the body of a function, or of an initial value.
+#[derive(Clone, Debug, Default)]
+pub struct Checked {
+    pub tree: Tree,
+    /// The parameters, in order.
+    pub params: Range<LocalId>,
+    /// The statements of a function.
+    pub root: Option<StepId>,
+    /// The expression, for an initial value.
+    pub value: Option<NodeId>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_keep_rows_and_columns() {
+        let p = Picks::new(&[(0, 3), (2, 1), (3, 3)]);
+        assert_eq!(p.len(), 3);
+        assert_eq!((p.get(0), p.get(1), p.get(2)), ((0, 3), (2, 1), (3, 3)));
+        assert!(p.is_distinct());
+        assert!(!Picks::new(&[(1, 1), (1, 1)]).is_distinct());
+    }
+}

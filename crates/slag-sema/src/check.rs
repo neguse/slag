@@ -1,0 +1,1824 @@
+//! Checks expressions: finds what names mean and gives every part a type.
+//!
+//! The same code reads types, because a type is an expression whose result is a type.
+
+use crate::tree::*;
+use crate::world::*;
+use slag_base::{Diag, List, Name, Range, Shared, Span, Text, text};
+use slag_ir::{Calc, ListId, Op, Pass, Scalar, Swizzle, Sym, Term, TermId};
+use slag_syntax::{
+    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Special, Via,
+};
+
+/// What a name declared inside a body means.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Entry {
+    Local(LocalId),
+    Sym(Sym),
+}
+
+/// A statement that `break` or `continue` can name.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Jump {
+    pub id: JumpId,
+    pub label: Name,
+    pub is_loop: bool,
+    pub is_switch: bool,
+    /// The jump would leave a `defer`.
+    pub blocked: bool,
+}
+
+/// Checks the expressions and statements of one declaration.
+pub struct Fx<'w> {
+    pub w: &'w mut World,
+    pub(crate) unit: UnitId,
+    pub(crate) ast: Shared<Ast>,
+    /// The declaration that contains the code. Names are looked up from here outwards.
+    pub(crate) scope: Sym,
+    /// The generic parameters that the code may use.
+    pub(crate) cx: GenericsId,
+    pub(crate) t: Tree,
+    pub(crate) names: List<(Name, Entry)>,
+    /// The type whose members can be used without `this`, and what may be done with `this`.
+    pub(crate) this: Option<(Sym, Place)>,
+    /// The result type of the function around the code.
+    pub(crate) result: TermId,
+    pub(crate) jumps: List<Jump>,
+    /// Set while candidates are only tried. Nothing is reported then.
+    pub(crate) quiet: bool,
+    /// Where the names of the innermost block start in `names`.
+    pub(crate) block_start: usize,
+    pub(crate) in_defer: bool,
+    /// The unit for declarations inside the body, once there is one.
+    pub(crate) body_unit: Option<UnitId>,
+}
+
+impl<'w> Fx<'w> {
+    /// For the types and values inside a declaration.
+    pub fn for_decl(w: &'w mut World, s: Sym) -> Res<Fx<'w>> {
+        let cx = w.generics(s)?;
+        let d = w.syms[s];
+        // What stands after the colon of a type is outside of that type. Only its generic parameters can be used there.
+        let scope = if d.kind == Kind::Base { d.parent } else { s };
+        let ast = w.units[d.unit].ast.clone();
+        Ok(Fx {
+            w,
+            unit: d.unit,
+            ast,
+            scope,
+            cx,
+            t: Tree::default(),
+            names: List::new(),
+            this: None,
+            result: TermId::VOID,
+            jumps: List::new(),
+            quiet: false,
+            block_start: 0,
+            in_defer: false,
+            body_unit: None,
+        })
+    }
+    /// For names in a scope that is not a declaration with types, such as a module.
+    pub(crate) fn for_scope(w: &'w mut World, unit: UnitId, scope: Sym) -> Fx<'w> {
+        let ast = w.units[unit].ast.clone();
+        Fx {
+            unit,
+            ast,
+            scope,
+            ..Fx::for_types(w, GenericsId(0))
+        }
+    }
+    /// For questions about types that come from no source.
+    pub(crate) fn for_types(w: &'w mut World, cx: GenericsId) -> Fx<'w> {
+        Fx {
+            w,
+            unit: UnitId(0),
+            ast: Shared::default(),
+            scope: Sym::NONE,
+            cx,
+            t: Tree::default(),
+            names: List::new(),
+            this: None,
+            result: TermId::VOID,
+            jumps: List::new(),
+            quiet: true,
+            block_start: 0,
+            in_defer: false,
+            body_unit: None,
+        }
+    }
+
+    // Nodes.
+
+    pub(crate) fn node(&mut self, kind: NodeKind, ty: TermId, span: Span) -> NodeId {
+        self.placed(kind, ty, span, Place::Value)
+    }
+    pub(crate) fn placed(
+        &mut self,
+        kind: NodeKind,
+        ty: TermId,
+        span: Span,
+        place: Place,
+    ) -> NodeId {
+        self.w.meter.work(1);
+        self.t.nodes.push(Node {
+            kind,
+            ty,
+            span,
+            place,
+            literal: false,
+        })
+    }
+    pub(crate) fn error_node(&mut self, span: Span) -> NodeId {
+        self.node(NodeKind::Error, TermId::ERROR, span)
+    }
+    pub(crate) fn constant_node(&mut self, value: TermId, ty: TermId, span: Span) -> NodeId {
+        self.node(NodeKind::Const(value), ty, span)
+    }
+    pub(crate) fn refs(&mut self, nodes: &[NodeId]) -> Range<RefId> {
+        self.t.refs.extend(nodes.iter().copied())
+    }
+    pub(crate) fn ty(&self, n: NodeId) -> TermId {
+        self.t.nodes[n].ty
+    }
+    pub(crate) fn span(&self, n: NodeId) -> Span {
+        self.t.nodes[n].span
+    }
+    pub(crate) fn is_error(&self, n: NodeId) -> bool {
+        self.t.nodes[n].kind == NodeKind::Error || self.t.nodes[n].ty == TermId::ERROR
+    }
+
+    // Messages.
+
+    pub(crate) fn report(&mut self, d: Diag) {
+        if !self.quiet {
+            self.w.diags.push(d);
+        }
+    }
+    pub(crate) fn error(&mut self, code: u32, span: Span, message: impl Into<Text>) {
+        self.report(Diag::error(code, span, message));
+    }
+    pub(crate) fn unsupported(&mut self, span: Span, what: impl core::fmt::Display) -> NodeId {
+        self.report(Diag::unsupported(span, what));
+        self.error_node(span)
+    }
+    pub(crate) fn show(&self, t: TermId) -> Text {
+        self.w.show_in(t, Some(&self.w.generics_table[self.cx]))
+    }
+    /// Describes a node for a message that expected something else.
+    pub(crate) fn describe(&self, n: NodeId) -> Text {
+        match self.t.nodes[n].kind {
+            NodeKind::Type(t) => text!("the type '{}'", self.show(t)),
+            NodeKind::Scope(s) => text!("the namespace '{}'", self.w.sym_name(s)),
+            NodeKind::Overload(s) => match self.t.cands(s).first() {
+                Some(c) => text!("the function '{}'", self.w.sym_name(c.sym)),
+                None => Text::from("a function"),
+            },
+            NodeKind::List(_) => Text::from("an initializer list"),
+            _ => text!("a value of type '{}'", self.show(self.ty(n))),
+        }
+    }
+
+    // Names.
+
+    /// Whether the declaration can contain members that code inside it uses without `this`.
+    fn has_members(k: Kind) -> bool {
+        matches!(
+            k,
+            Kind::Struct | Kind::Class | Kind::Interface | Kind::Extension | Kind::Enum
+        )
+    }
+    /// The position of a generic parameter among those that the declaration sees.
+    fn generic_param(&mut self, s: Sym, name: Name) -> Res<Option<u32>> {
+        if !self.w.has(s, flag::HAS_GENERICS) || self.w.kind(s) == Kind::Base {
+            return Ok(None);
+        }
+        let ast = self.w.ast_of(s);
+        let decl = ast.decls[self.w.syms[s].decl];
+        let at = ast
+            .members(decl.generics)
+            .iter()
+            .position(|&p| ast.decls[p].name == name);
+        let Some(at) = at else { return Ok(None) };
+        let g = self.w.generics(s)?;
+        Ok(Some(self.w.generics_table[g].outer + at as u32))
+    }
+    /// A generic parameter as an expression.
+    fn param_node(&mut self, i: u32, span: Span) -> NodeId {
+        let p = self.w.generics_table[self.cx].params[i as usize];
+        let term = self.w.terms.param(i);
+        match p.kind {
+            ParamKind::Value | ParamKind::ValuePack => self.constant_node(term, p.ty, span),
+            _ => self.node(NodeKind::Type(term), TermId::TYPE, span),
+        }
+    }
+    /// The declarations that a name can mean outside of the body, from the inside outwards.
+    /// Functions of all scopes count. Everything else hides what is further out.
+    fn lookup(&mut self, name: Name, span: Span) -> Res<Result<NodeId, List<Cand>>> {
+        let mut out: List<Cand> = List::new();
+        let mut distance = 0;
+        let mut s = self.scope;
+        while !s.is_none() {
+            if let Some(i) = self.generic_param(s, name)? {
+                if out.is_empty() {
+                    return Ok(Ok(self.param_node(i, span)));
+                }
+                break;
+            }
+            let kind = self.w.kind(s);
+            let before = out.len();
+            if Fx::has_members(kind) && s != self.scope {
+                let ty = self.w.this_type(s)?;
+                let this = match self.this {
+                    Some((owner, _)) if owner == s => Some(self.this_node(span)?),
+                    _ => None,
+                };
+                let found = self.members(ty, this, name)?;
+                out.extend(found);
+            } else if !matches!(kind, Kind::Base) {
+                let outer = {
+                    let n = self.w.inner_generics(s)?;
+                    let n = self.w.generics_table[n].params.len() as u32;
+                    self.w.terms.identity(n)
+                };
+                self.named(s, name, outer, &mut out)?;
+            }
+            for c in out[before..].iter_mut() {
+                c.distance = distance;
+            }
+            if out
+                .iter()
+                .any(|c| !matches!(self.w.kind(c.sym), Kind::Func))
+            {
+                break;
+            }
+            s = self.w.syms[s].parent;
+            distance += 1;
+        }
+        // The core library lies around every module.
+        let start = out.len();
+        if out.iter().all(|c| matches!(self.w.kind(c.sym), Kind::Func)) {
+            self.named_in_library(name, &mut out);
+            for c in out[start..].iter_mut() {
+                c.distance = distance;
+            }
+        }
+        // What is not a function hides functions further out, and is hidden by functions further in.
+        if let Some(at) = out
+            .iter()
+            .position(|c| !matches!(self.w.kind(c.sym), Kind::Func))
+        {
+            if at == 0 {
+                out.truncate(1);
+            } else {
+                let k = self.w.kind(out[at].sym);
+                if !matches!(k, Kind::Subscript | Kind::Ctor) {
+                    out.truncate(at);
+                }
+            }
+        }
+        Ok(Err(out))
+    }
+    /// What a namespace, module or function declares under a name, with what `using` and `import` add.
+    pub(crate) fn named(
+        &mut self,
+        s: Sym,
+        name: Name,
+        outer: ListId,
+        out: &mut List<Cand>,
+    ) -> Res<()> {
+        let mut add = |sym: Sym| {
+            if !out.iter().any(|c| c.sym == sym) {
+                out.push(Cand {
+                    sym,
+                    outer,
+                    proof: None,
+                    this: None,
+                    given: Range::EMPTY,
+                    free: false,
+                    distance: 0,
+                });
+            }
+        };
+        for &c in self.w.named_in(s, name) {
+            add(c);
+        }
+        for ns in self.w.opened_by(s)? {
+            for &c in self.w.named_in(ns, name) {
+                add(c);
+            }
+        }
+        if self.w.kind(s) == Kind::Module {
+            for m in self.w.imported(self.w.module_of(s)) {
+                for &c in self.w.named_in(self.w.modules[m].root, name) {
+                    add(c);
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn named_in_library(&mut self, name: Name, out: &mut List<Cand>) {
+        for m in self.w.libraries(self.w.units[self.unit].module) {
+            for &sym in self.w.named_in(self.w.modules[m].root, name) {
+                out.push(Cand {
+                    sym,
+                    outer: ListId::EMPTY,
+                    proof: None,
+                    this: None,
+                    given: Range::EMPTY,
+                    free: false,
+                    distance: 0,
+                });
+            }
+        }
+    }
+    /// The members of a type with this name. `this` is the value before the dot.
+    pub(crate) fn members(
+        &mut self,
+        ty: TermId,
+        this: Option<NodeId>,
+        name: Name,
+    ) -> Res<List<Cand>> {
+        let facets = self.w.facets(self.cx, ty)?;
+        let mut out: List<Cand> = List::new();
+        for f in facets.iter() {
+            if self.w.named_in(f.scope, name).is_empty() {
+                continue;
+            }
+            let this = match this {
+                Some(n) if f.up > 0 => Some(self.upcast(n, f.up)?),
+                t => t,
+            };
+            let free = self.w.kind(f.scope) == Kind::Extension && {
+                let t = self.w.type_of(f.scope)?;
+                matches!(self.w.terms.get(t), Term::Param(_))
+            };
+            for s in List::from(self.w.named_in(f.scope, name)) {
+                let k = self.w.kind(s);
+                if matches!(k, Kind::Base | Kind::Other) {
+                    continue;
+                }
+                let cand = Cand {
+                    sym: s,
+                    outer: f.args,
+                    proof: f.proof,
+                    this,
+                    given: Range::EMPTY,
+                    free,
+                    distance: 0,
+                };
+                if matches!(k, Kind::Func | Kind::Ctor | Kind::Subscript) {
+                    out.push(cand);
+                } else if out.is_empty() {
+                    return Ok(List::from([cand]));
+                }
+            }
+        }
+        Ok(out)
+    }
+    /// The part of a value that belongs to the struct `up` steps further up.
+    fn upcast(&mut self, n: NodeId, up: u32) -> Res<NodeId> {
+        let mut n = n;
+        for _ in 0..up {
+            let facets = self.w.facets(self.cx, self.ty(n))?;
+            let Some(base) = facets
+                .iter()
+                .find(|f| f.up == 1 && f.proof.is_none())
+                .map(|f| f.term)
+            else {
+                return Ok(n);
+            };
+            let (span, place) = (self.span(n), self.t.nodes[n].place);
+            n = self.placed(NodeKind::Super(n), base, span, place);
+        }
+        Ok(n)
+    }
+    pub(crate) fn this_node(&mut self, span: Span) -> Res<NodeId> {
+        match self.this {
+            Some((owner, place)) => {
+                let ty = self.w.this_type(owner)?;
+                Ok(self.placed(NodeKind::This, ty, span, place))
+            }
+            None => {
+                self.error(
+                    38101,
+                    span,
+                    "there is no 'this' here, because this code does not belong to a value",
+                );
+                Ok(self.error_node(span))
+            }
+        }
+    }
+
+    fn name(&mut self, name: Name, span: Span) -> Res<NodeId> {
+        let local = self.names.iter().rev().find(|(n, _)| *n == name);
+        match local.map(|&(_, e)| e) {
+            Some(Entry::Local(l)) => return Ok(self.local_node(l, span)),
+            Some(Entry::Sym(sym)) => {
+                let n = self.w.generics_table[self.cx].params.len() as u32;
+                let outer = self.w.terms.identity(n);
+                return self.entity(
+                    List::from([Cand {
+                        sym,
+                        outer,
+                        proof: None,
+                        this: None,
+                        given: Range::EMPTY,
+                        free: false,
+                        distance: 0,
+                    }]),
+                    span,
+                );
+            }
+            None => {}
+        }
+        match self.lookup(name, span)? {
+            Ok(n) => Ok(n),
+            Err(cands) if !cands.is_empty() => self.entity(cands, span),
+            Err(_) => {
+                self.undefined(name, span);
+                Ok(self.error_node(span))
+            }
+        }
+    }
+    pub(crate) fn local_node(&mut self, l: LocalId, span: Span) -> NodeId {
+        let v = self.t.locals[l];
+        if let Some(value) = v.value {
+            return self.constant_node(value, v.ty, span);
+        }
+        self.placed(NodeKind::Local(l), v.ty, span, v.place)
+    }
+    fn undefined(&mut self, name: Name, span: Span) {
+        let mut d = Diag::error(
+            30015,
+            span,
+            text!("the name '{}' is not declared", self.w.name(name)),
+        );
+        if let Some(near) = self.similar(name) {
+            let near = text!("{}", self.w.name(near));
+            d = d.help(text!("did you mean '{near}'?")).fix(span, near);
+        }
+        self.report(d);
+    }
+    /// A visible name that differs by a typing mistake.
+    fn similar(&self, name: Name) -> Option<Name> {
+        let wanted = self.w.name(name);
+        let mut best: Option<(usize, Name)> = None;
+        let mut look = |n: Name| {
+            let t = self.w.name(n);
+            // One mistake in a short name, two in a longer one.
+            let limit = if wanted.len() < 5 { 1 } else { 2 };
+            if let Some(d) = distance(wanted, t, limit)
+                && best.is_none_or(|(b, _)| d < b)
+            {
+                best = Some((d, n));
+            }
+        };
+        self.names.iter().rev().for_each(|&(n, _)| look(n));
+        let mut s = self.scope;
+        while !s.is_none() {
+            for &c in self.w.children_of(s) {
+                look(self.w.syms[c].name);
+            }
+            s = self.w.syms[s].parent;
+        }
+        let from = self.w.units[self.unit].module;
+        for m in self
+            .w
+            .imported(from)
+            .into_iter()
+            .chain(self.w.libraries(from))
+        {
+            for &c in self.w.children_of(self.w.modules[m].root) {
+                look(self.w.syms[c].name);
+            }
+        }
+        best.map(|(_, n)| n)
+    }
+
+    /// Turns what a name can mean into an expression.
+    pub(crate) fn entity(&mut self, cands: List<Cand>, span: Span) -> Res<NodeId> {
+        let Some(&c) = cands.first() else {
+            return Ok(self.error_node(span));
+        };
+        let kind = self.w.kind(c.sym);
+        let generic = matches!(
+            kind,
+            Kind::Struct | Kind::Class | Kind::Interface | Kind::Alias | Kind::Assoc
+        ) && self.has_own_params(c.sym)?;
+        if generic || matches!(kind, Kind::Func | Kind::Ctor | Kind::Subscript) {
+            let range = self.t.cands.extend(cands);
+            let set = self.t.sets.push(range);
+            return Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span));
+        }
+        if kind.is_type() {
+            let t = self.type_ref(c, c.outer)?;
+            return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
+        }
+        match kind {
+            Kind::Module | Kind::Namespace => {
+                Ok(self.node(NodeKind::Scope(c.sym), TermId::VOID, span))
+            }
+            Kind::Case => {
+                let ty = self.w.type_of(c.sym)?;
+                let value = self.w.value_of(c.sym)?.unwrap_or(TermId::ERROR);
+                Ok(self.constant_node(value, ty, span))
+            }
+            Kind::Global => {
+                let ty = self.w.type_of(c.sym)?;
+                let ty = self.w.fill(ty, c.outer)?;
+                if let Some(witness) = c.proof {
+                    let t = self.w.terms.add(Term::Proj {
+                        witness,
+                        req: c.sym,
+                        args: ListId::EMPTY,
+                    });
+                    let t = self.w.norm(t)?;
+                    return Ok(self.constant_node(t, ty, span));
+                }
+                if let Some(v) = self.w.value_of(c.sym)? {
+                    let v = self.w.fill(v, c.outer)?;
+                    return Ok(self.constant_node(v, ty, span));
+                }
+                let changes = self.w.has(c.sym, flag::STATIC) && !self.w.is_constant(c.sym)
+                    || self.w.has(c.sym, flag::SHARED);
+                let t = self.w.terms.add(Term::Ref {
+                    sym: c.sym,
+                    args: c.outer,
+                });
+                let place = if changes { Place::Var } else { Place::Fixed };
+                Ok(self.placed(NodeKind::Global(t), ty, span, place))
+            }
+            Kind::Block => {
+                let content = self.w.self_ref(c.sym)?;
+                let ty = self.w.constant_buffer(content)?;
+                Ok(self.placed(NodeKind::Global(content), ty, span, Place::Fixed))
+            }
+            Kind::Field => {
+                let parent = self.w.syms[c.sym].parent;
+                let base = if self.w.kind(parent) == Kind::Block {
+                    let content = self.w.self_ref(parent)?;
+                    let ty = self.w.constant_buffer(content)?;
+                    let g = self.placed(NodeKind::Global(content), ty, span, Place::Fixed);
+                    self.placed(NodeKind::Deref(g), content, span, Place::Fixed)
+                } else {
+                    match c.this {
+                        Some(n) => n,
+                        None => {
+                            let name = text!("{}", self.w.sym_name(c.sym));
+                            self.error(
+                                30100,
+                                span,
+                                text!("'{name}' belongs to a value, but there is no value here"),
+                            );
+                            return Ok(self.error_node(span));
+                        }
+                    }
+                };
+                self.field(base, c.sym, c.outer, span)
+            }
+            Kind::Property => {
+                let member = self.member_ref(c, c.outer)?;
+                let ty = self.w.sig(c.sym)?;
+                let ty = self.w.sig_table[ty].result;
+                let ty = self.w.fill(ty, c.outer)?;
+                let writes = self.w.accessor(c.sym, Kind::Set).is_some()
+                    || self.w.accessor(c.sym, Kind::RefGet).is_some();
+                let mut args = List::new();
+                if !self.w.has(c.sym, flag::STATIC) {
+                    match c.this {
+                        Some(n) => args.push(n),
+                        None => return self.this_node(span),
+                    }
+                }
+                let args = self.refs(&args);
+                let place = if writes { Place::Var } else { Place::Value };
+                Ok(self.placed(NodeKind::Access { member, args }, ty, span, place))
+            }
+            _ => Ok(self.error_node(span)),
+        }
+    }
+    pub(crate) fn field(
+        &mut self,
+        base: NodeId,
+        field: Sym,
+        outer: ListId,
+        span: Span,
+    ) -> Res<NodeId> {
+        let ty = self.w.type_of(field)?;
+        let ty = self.w.fill(ty, outer)?;
+        let place = if self.w.has(field, flag::CONST) && self.t.nodes[base].place == Place::Var {
+            Place::Fixed
+        } else {
+            self.t.nodes[base].place
+        };
+        Ok(self.placed(NodeKind::Field { base, field }, ty, span, place))
+    }
+    pub(crate) fn has_own_params(&mut self, s: Sym) -> Res<bool> {
+        if !self.w.has(s, flag::HAS_GENERICS) {
+            return Ok(false);
+        }
+        let g = self.w.generics(s)?;
+        Ok(self.w.generics_table[g].own > 0)
+    }
+    /// The term for a declaration that was found, with all of its arguments.
+    /// A member of an interface stays a question to the proof until the type is known.
+    pub(crate) fn member_ref(&mut self, c: Cand, args: ListId) -> Res<TermId> {
+        let t = match c.proof {
+            Some(witness) => {
+                let n = self.w.terms.list(c.outer).len();
+                let own = List::from(&self.w.terms.list(args)[n..]);
+                let args = self.w.terms.add_list(&own);
+                Term::Proj {
+                    witness,
+                    req: c.sym,
+                    args,
+                }
+            }
+            None => Term::Ref { sym: c.sym, args },
+        };
+        let t = self.w.terms.add(t);
+        self.w.norm(t)
+    }
+    /// The type that a type declaration stands for with these arguments.
+    pub(crate) fn type_ref(&mut self, c: Cand, args: ListId) -> Res<TermId> {
+        if let Some(&t) = self.w.builtin.get(&c.sym) {
+            return Ok(t);
+        }
+        match self.w.kind(c.sym) {
+            Kind::Alias => {
+                let t = self.w.type_of(c.sym)?;
+                self.w.fill(t, args)
+            }
+            _ => self.member_ref(c, args),
+        }
+    }
+
+    // Types.
+
+    /// The type that an expression names. An interface stays an interface.
+    pub fn type_expr(&mut self, e: ExprId) -> Res<TermId> {
+        let n = self.expr(e)?;
+        self.as_type(n)
+    }
+    /// The type that an expression names, as the type of a value.
+    pub fn value_type(&mut self, e: ExprId) -> Res<TermId> {
+        let t = self.type_expr(e)?;
+        Ok(self.w.as_value_type(t))
+    }
+    pub(crate) fn as_type(&mut self, n: NodeId) -> Res<TermId> {
+        let node = self.t.nodes[n];
+        match node.kind {
+            NodeKind::Error => Ok(TermId::ERROR),
+            NodeKind::Type(t) => Ok(t),
+            NodeKind::Overload(set) => {
+                let c = self.t.cands(set)[0];
+                if self.w.kind(c.sym).is_type() {
+                    return self.apply_type(c, &[], node.span);
+                }
+                self.not_a_type(n);
+                Ok(TermId::ERROR)
+            }
+            _ => {
+                self.not_a_type(n);
+                Ok(TermId::ERROR)
+            }
+        }
+    }
+    fn not_a_type(&mut self, n: NodeId) {
+        let what = self.describe(n);
+        self.error(
+            30060,
+            self.span(n),
+            text!("a type is needed here, but this is {what}"),
+        );
+    }
+    /// A type or a constant, for places that take both.
+    pub fn term_expr(&mut self, e: ExprId) -> Res<TermId> {
+        let n = self.expr(e)?;
+        self.as_term(n)
+    }
+    fn as_term(&mut self, n: NodeId) -> Res<TermId> {
+        match self.t.nodes[n].kind {
+            NodeKind::Type(t) => Ok(self.w.as_value_type(t)),
+            NodeKind::Overload(_) | NodeKind::Error => {
+                let t = self.as_type(n)?;
+                Ok(self.w.as_value_type(t))
+            }
+            _ => match self.fold(n)? {
+                Some(v) => Ok(v),
+                None => {
+                    self.not_constant(n);
+                    Ok(TermId::ERROR)
+                }
+            },
+        }
+    }
+    pub(crate) fn not_constant(&mut self, n: NodeId) {
+        if !self.is_error(n) {
+            self.error(
+                39999,
+                self.span(n),
+                "the value of this expression has to be known while compiling",
+            );
+        }
+    }
+    /// The value of an expression that has to be known while compiling.
+    pub fn constant(&mut self, e: ExprId, ty: TermId) -> Res<TermId> {
+        let n = self.value(e)?;
+        self.constant_of(n, ty)
+    }
+    pub(crate) fn constant_of(&mut self, n: NodeId, ty: TermId) -> Res<TermId> {
+        let n = self.convert(n, ty, crate::convert::Site::Implicit)?;
+        if self.is_error(n) {
+            return Ok(TermId::ERROR);
+        }
+        match self.fold(n)? {
+            Some(v) => Ok(v),
+            None => {
+                self.not_constant(n);
+                Ok(TermId::ERROR)
+            }
+        }
+    }
+    /// The value of an initial value, if it is a number that is known while compiling.
+    pub fn try_constant(&mut self, e: ExprId, ty: TermId) -> Res<Option<TermId>> {
+        if ty.as_scalar().is_none() && self.w.is_enum(ty).is_none() {
+            return Ok(None);
+        }
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let n = self.value(e)?;
+        let n = self.convert(n, ty, crate::convert::Site::Implicit)?;
+        self.quiet = quiet;
+        if self.is_error(n) {
+            return Ok(None);
+        }
+        self.fold(n)
+    }
+    /// The type of a variable that is declared without one.
+    pub fn type_of_init(&mut self, e: ExprId) -> Res<TermId> {
+        let n = self.value(e)?;
+        Ok(self.natural_type(n))
+    }
+    /// The type that a variable gets from its initial value.
+    pub(crate) fn natural_type(&mut self, n: NodeId) -> TermId {
+        match self.ty(n) {
+            TermId::INIT_LIST | TermId::NONE | TermId::NULL | TermId::OVERLOAD => {
+                let what = self.describe(n);
+                self.error(
+                    30019,
+                    self.span(n),
+                    text!("the type of the variable cannot be taken from {what}"),
+                );
+                TermId::ERROR
+            }
+            t => t,
+        }
+    }
+
+    /// Applies generic arguments that were written to a type declaration.
+    pub(crate) fn apply_type(&mut self, c: Cand, given: &[NodeId], span: Span) -> Res<TermId> {
+        let g = self.w.generics(c.sym)?;
+        let own = self.w.generics_table[g].own as usize;
+        let start = self.w.generics_table[g].outer as usize;
+        let packs = (0..own).any(|i| self.w.generics_table[g].params[start + i].kind.is_pack());
+        if given.len() > own && !packs {
+            self.w.wrong_arg_count(c.sym, span, given.len())?;
+            return Ok(TermId::ERROR);
+        }
+        let mut infer = crate::infer::Infer::new(self.w, g);
+        for (i, &t) in List::from(self.w.terms.list(c.outer)).iter().enumerate() {
+            infer.give(i, t);
+        }
+        if !self.give_args(&mut infer, g, given)? {
+            return Ok(TermId::ERROR);
+        }
+        match infer.solve(self.w, self.cx)? {
+            Ok(s) => self.type_ref(c, s.args),
+            Err(e) => {
+                let missing = matches!(e, crate::infer::Unsolved::Missing(_));
+                let name = text!("{}", self.w.sym_name(c.sym));
+                let d = if missing && given.is_empty() {
+                    Diag::error(
+                        30408,
+                        span,
+                        text!("the generic type '{name}' needs arguments: '{name}<...>'"),
+                    )
+                } else {
+                    let why = self.explain(g, e);
+                    Diag::error(
+                        38029,
+                        span,
+                        text!("'{name}' cannot be used with these generic arguments"),
+                    )
+                    .here(why)
+                };
+                self.report(d);
+                Ok(TermId::ERROR)
+            }
+        }
+    }
+    /// Hands written generic arguments to the inference. Returns false when one of them is wrong, which has been reported.
+    pub(crate) fn give_args(
+        &mut self,
+        infer: &mut crate::infer::Infer,
+        g: GenericsId,
+        given: &[NodeId],
+    ) -> Res<bool> {
+        let start = self.w.generics_table[g].outer as usize;
+        let own = self.w.generics_table[g].own as usize;
+        let mut at = 0;
+        for i in 0..own {
+            if at >= given.len() {
+                break;
+            }
+            let p = self.w.generics_table[g].params[start + i];
+            // A pack takes everything that the parameters after it leave.
+            let take = if p.kind.is_pack() {
+                (given.len() - at).saturating_sub(own - i - 1)
+            } else {
+                1
+            };
+            let mut items = List::new();
+            for &n in &given[at..at + take] {
+                let term = match p.kind {
+                    ParamKind::Value | ParamKind::ValuePack => {
+                        let ty = infer.preview(self.w, p.ty)?.unwrap_or(p.ty);
+                        self.constant_of(n, ty)?
+                    }
+                    _ => {
+                        let t = self.as_type(n)?;
+                        self.w.as_value_type(t)
+                    }
+                };
+                if term.is_error() {
+                    return Ok(false);
+                }
+                items.push(term);
+            }
+            at += take;
+            let term = if !p.kind.is_pack() {
+                items[0]
+            } else if let [one] = &items[..]
+                && self.is_pack_term(*one)
+            {
+                *one
+            } else {
+                let items = self.w.terms.add_list(&items);
+                self.w.terms.add(Term::Pack(items))
+            };
+            infer.give(start + i, term);
+        }
+        Ok(true)
+    }
+    fn is_pack_term(&self, t: TermId) -> bool {
+        match self.w.terms.get(t) {
+            Term::Param(i) => self.w.generics_table[self.cx]
+                .params
+                .get(i as usize)
+                .is_some_and(|p| p.kind.is_pack()),
+            Term::Pack(_) => true,
+            _ => false,
+        }
+    }
+    /// Says why generic arguments could not be found.
+    pub(crate) fn explain(&mut self, g: GenericsId, e: crate::infer::Unsolved) -> Text {
+        use crate::infer::Unsolved::*;
+        let name = |s: &Self, i: u32| {
+            let n = s.w.generics_table[g].params.get(i as usize).map(|p| p.name);
+            text!("{}", s.w.name(n.unwrap_or(Name::NONE)))
+        };
+        match e {
+            Missing(i) => text!("nothing says what '{}' is", name(self, i)),
+            Conflict(i, a, b) => text!(
+                "'{}' would have to be both '{}' and '{}'",
+                name(self, i),
+                self.show(a),
+                self.show(b)
+            ),
+            Proof(t, i) => text!("'{}' does not conform to '{}'", self.show(t), self.show(i)),
+            NotEqual(a, b) => text!("'{}' and '{}' have to be equal", self.show(a), self.show(b)),
+            NoConversion(to, from) => text!(
+                "'{}' cannot be converted to '{}'",
+                self.show(from),
+                self.show(to)
+            ),
+        }
+    }
+    /// The declaration that a type expression is about, without looking at its arguments.
+    /// [`Sym::NONE`] stands for a generic parameter.
+    pub(crate) fn head_of(&mut self, e: ExprId) -> Res<Option<Sym>> {
+        let sym = match self.ast.exprs[e] {
+            Expr::Name(name) | Expr::GlobalName(name) => {
+                match self.lookup(name, self.ast.expr_spans[e])? {
+                    Ok(_) => return Ok(Some(Sym::NONE)),
+                    Err(c) => c.first().map(|c| c.sym),
+                }
+            }
+            Expr::Generic { base, .. } | Expr::ModType { base, .. } | Expr::Paren(base) => {
+                return self.head_of(base);
+            }
+            Expr::Index { .. } => Some(self.w.known.array),
+            Expr::PtrType(_) => Some(self.w.known.ptr),
+            Expr::Tuple { .. } => Some(self.w.known.tuple),
+            Expr::Member { .. } => {
+                let quiet = core::mem::replace(&mut self.quiet, true);
+                let n = self.expr(e)?;
+                self.quiet = quiet;
+                match self.t.nodes[n].kind {
+                    NodeKind::Type(t) => return Ok(self.w.head(t).map(|(s, _)| s)),
+                    NodeKind::Overload(set) => Some(self.t.cands(set)[0].sym),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match sym {
+            Some(s) if self.w.kind(s) == Kind::Alias => match self.w.decl(s).ty {
+                Some(t) => Fx::for_decl(self.w, s)?.head_of(t),
+                None => Ok(None),
+            },
+            s => Ok(s),
+        }
+    }
+
+    // Expressions.
+
+    /// An expression that has to have a value.
+    pub fn value(&mut self, e: ExprId) -> Res<NodeId> {
+        let n = self.expr(e)?;
+        self.need_value(n)
+    }
+    pub(crate) fn need_value(&mut self, n: NodeId) -> Res<NodeId> {
+        let node = self.t.nodes[n];
+        match node.kind {
+            NodeKind::Type(t) => {
+                let t = self.show(t);
+                self.report(
+                    Diag::error(
+                        30106,
+                        node.span,
+                        text!("a value is needed here, but '{t}' is a type"),
+                    )
+                    .help(text!("'{t}(...)' makes a value of this type")),
+                );
+                Ok(self.error_node(node.span))
+            }
+            NodeKind::Scope(s) => {
+                let name = text!("{}", self.w.sym_name(s));
+                self.error(
+                    30106,
+                    node.span,
+                    text!("a value is needed here, but '{name}' is a namespace"),
+                );
+                Ok(self.error_node(node.span))
+            }
+            NodeKind::Overload(set) if self.w.kind(self.t.cands(set)[0].sym).is_type() => {
+                let name = text!("{}", self.w.sym_name(self.t.cands(set)[0].sym));
+                self.error(
+                    30106,
+                    node.span,
+                    text!("a value is needed here, but '{name}' is a type"),
+                );
+                Ok(self.error_node(node.span))
+            }
+            _ => Ok(n),
+        }
+    }
+
+    pub fn expr(&mut self, e: ExprId) -> Res<NodeId> {
+        let span = self.ast.expr_spans[e];
+        self.w.depth += 1;
+        let r = self.expr_at(e, span);
+        self.w.depth -= 1;
+        r
+    }
+    fn expr_at(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
+        match self.ast.exprs[e] {
+            Expr::Error => Ok(self.error_node(span)),
+            Expr::Name(name) => self.name(name, span),
+            Expr::GlobalName(name) => {
+                let root = self.w.modules[self.w.units[self.unit].module].root;
+                let mut out = List::new();
+                self.named(root, name, ListId::EMPTY, &mut out)?;
+                self.named_in_library(name, &mut out);
+                if out.is_empty() {
+                    self.undefined(name, span);
+                    return Ok(self.error_node(span));
+                }
+                self.entity(out, span)
+            }
+            Expr::Int(n, suffix) => {
+                let s = self.int_type(n, suffix, span);
+                let ty = TermId::scalar(s);
+                let v = self.w.terms.value(ty, n);
+                let n = self.constant_node(v, ty, span);
+                self.t.nodes[n].literal = true;
+                Ok(n)
+            }
+            Expr::Float(bits, suffix) => {
+                let s = match suffix {
+                    FloatSuffix::Half => Scalar::F16,
+                    FloatSuffix::Double => Scalar::F64,
+                    _ => Scalar::F32,
+                };
+                let ty = TermId::scalar(s);
+                let bits = float_bits(s, f64::from_bits(bits));
+                let v = self.w.terms.value(ty, bits);
+                Ok(self.constant_node(v, ty, span))
+            }
+            Expr::Str(text) => {
+                let v = self.w.terms.add(Term::Text(text));
+                Ok(self.constant_node(v, TermId::STRING, span))
+            }
+            Expr::Bool(b) => {
+                let v = self.w.terms.bool(b);
+                Ok(self.constant_node(v, TermId::BOOL, span))
+            }
+            Expr::Null => Ok(self.constant_node(TermId::NULL, TermId::NULL, span)),
+            Expr::None => Ok(self.constant_node(TermId::NONE, TermId::NONE, span)),
+            Expr::This => self.this_node(span),
+            Expr::ThisType => {
+                let mut s = self.scope;
+                while !s.is_none() && !Fx::has_members(self.w.kind(s)) {
+                    s = self.w.syms[s].parent;
+                }
+                if s.is_none() {
+                    self.error(38103, span, "'This' only exists inside of a type");
+                    return Ok(self.error_node(span));
+                }
+                let t = self.w.this_type(s)?;
+                Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
+            }
+            Expr::ReturnVal => Ok(self.unsupported(span, "'__return_val'")),
+            Expr::Member { base, name, via } => {
+                let b = self.expr(base)?;
+                self.member(b, name, via, span)
+            }
+            Expr::Index { base, args } => {
+                let b = self.expr(base)?;
+                self.index(b, args, span)
+            }
+            Expr::Call { func, args } => self.call(func, args, span),
+            Expr::Generic { base, args } => self.generic(base, args, span),
+            Expr::Unary { op, arg } => self.unary(op, arg, span),
+            Expr::Binary {
+                op: BinaryOp::BitAnd,
+                left,
+                right,
+            } => {
+                let l = self.expr(left)?;
+                if matches!(self.t.nodes[l].kind, NodeKind::Type(_)) {
+                    return Ok(self.unsupported(span, "a combination of interfaces here"));
+                }
+                let l = self.need_value(l)?;
+                let r = self.value(right)?;
+                self.binary(BinaryOp::BitAnd, l, r, span)
+            }
+            Expr::Binary { op, left, right } => {
+                let l = self.value(left)?;
+                let r = self.value(right)?;
+                self.binary(op, l, r, span)
+            }
+            Expr::Assign { op, left, right } => self.assign(op, left, right, span),
+            Expr::Select { cond, yes, no } => self.select(cond, yes, no, span),
+            Expr::Cast { ty, value } => {
+                let t = self.value_type(ty)?;
+                let v = self.value(value)?;
+                self.cast(t, v, span)
+            }
+            Expr::Paren(e) => {
+                let n = self.expr(e)?;
+                // Parentheses keep a place a place. Only the marked range grows.
+                Ok(n)
+            }
+            Expr::Tuple { args } => self.tuple(args, span),
+            Expr::List { args } => {
+                let mut items = List::new();
+                for &a in List::from(self.ast.args(args)).iter() {
+                    items.push(self.value(a)?);
+                }
+                let items = self.refs(&items);
+                Ok(self.node(NodeKind::List(items), TermId::INIT_LIST, span))
+            }
+            Expr::Lambda { .. } => Ok(self.unsupported(span, "a lambda expression")),
+            Expr::Special { what, args } => self.special(what, args, span),
+            Expr::Is { value, ty } => {
+                let v = self.value(value)?;
+                let t = self.value_type(ty)?;
+                let from = self.ty(v);
+                if self.w.terms.has_error(t) || self.w.terms.has_error(from) {
+                    return Ok(self.error_node(span));
+                }
+                // Between two known types the answer is known now.
+                let known = |t: TermId| {
+                    !self.w.terms.has_params(t)
+                        && !matches!(self.w.terms.get(t), Term::Dyn(_) | Term::Opened { .. })
+                };
+                if known(t) && known(from) {
+                    let yes = self.w.same_type(from, t);
+                    let b = self.w.terms.bool(yes);
+                    return Ok(self.constant_node(b, TermId::BOOL, span));
+                }
+                Ok(self.unsupported(span, "'is' with a type that is not known here"))
+            }
+            Expr::As { .. } => Ok(self.unsupported(span, "'as'")),
+            Expr::Try(_) => Ok(self.unsupported(span, "'try'")),
+            Expr::NoDiff(e) => self.expr(e),
+            Expr::Expand(_) => Ok(self.unsupported(span, "'expand' of values")),
+            Expr::Each(e) => {
+                let n = self.expr(e)?;
+                match self.t.nodes[n].kind {
+                    NodeKind::Type(t) => {
+                        let t = self.w.terms.add(Term::Each(t));
+                        Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
+                    }
+                    _ => Ok(self.unsupported(span, "'each' of a value")),
+                }
+            }
+            Expr::New { .. } => Ok(self.unsupported(span, "'new'")),
+            Expr::SpirvAsm(_) => Ok(self.unsupported(span, "'spirv_asm'")),
+            Expr::Let(d) => self.let_condition(d, span),
+            Expr::PtrType(e) => {
+                let t = self.value_type(e)?;
+                let t = self.w.pointer(t)?;
+                Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
+            }
+            Expr::FuncType { params, result } => {
+                let mut ps = List::new();
+                for p in List::from(self.ast.args(params)) {
+                    let mut pass = Pass::In;
+                    if let Expr::ModType { mods, .. } = self.ast.exprs[p] {
+                        for m in self.ast.mods.slice(mods) {
+                            pass = match m.kind {
+                                ModKind::Word(slag_syntax::Word::Out) => Pass::Out,
+                                ModKind::Word(slag_syntax::Word::InOut) => Pass::InOut,
+                                _ => pass,
+                            };
+                        }
+                    }
+                    let ty = self.value_type(p)?;
+                    ps.push(if pass == Pass::In {
+                        ty
+                    } else {
+                        self.w.terms.add(Term::Mode { pass, ty })
+                    });
+                }
+                let result = self.value_type(result)?;
+                let params = self.w.terms.add_list(&ps);
+                let t = self.w.terms.add(Term::Func {
+                    params,
+                    result,
+                    throws: TermId::VOID,
+                });
+                Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
+            }
+            Expr::ModType { mods, base } => {
+                let mut t = self.type_expr(base)?;
+                let words: List<slag_syntax::Word> = self
+                    .ast
+                    .mods
+                    .slice(mods)
+                    .iter()
+                    .filter_map(|m| match m.kind {
+                        ModKind::Word(w) => Some(w),
+                        _ => None,
+                    })
+                    .collect();
+                for w in words {
+                    t = self.w.with_word(t, w);
+                }
+                Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
+            }
+            Expr::SomeType(_) => Ok(self.unsupported(span, "'some'")),
+            Expr::DynType(e) => {
+                let t = self.value_type(e)?;
+                Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
+            }
+            Expr::InferredType => Ok(self.error_node(span)),
+        }
+    }
+    fn int_type(&mut self, n: u64, suffix: IntSuffix, span: Span) -> Scalar {
+        let small = n <= i32::MAX as u64;
+        let unsigned_small = n <= u32::MAX as u64;
+        match suffix {
+            IntSuffix::None | IntSuffix::L if small => Scalar::I32,
+            IntSuffix::U | IntSuffix::UL if unsigned_small => Scalar::U32,
+            IntSuffix::None | IntSuffix::L | IntSuffix::LL | IntSuffix::Z => {
+                // Only a literal in another base than ten can become unsigned by its size.
+                let decimal = !self.w.sources.text(span).starts_with('0');
+                match suffix {
+                    IntSuffix::None | IntSuffix::L if !decimal && unsigned_small => Scalar::U32,
+                    _ if n > i64::MAX as u64 && !decimal => Scalar::U64,
+                    _ => Scalar::I64,
+                }
+            }
+            _ => Scalar::U64,
+        }
+    }
+    fn generic(
+        &mut self,
+        base: ExprId,
+        args: Range<slag_syntax::ArgId>,
+        span: Span,
+    ) -> Res<NodeId> {
+        let b = self.expr(base)?;
+        let mut given = List::new();
+        for a in List::from(self.ast.args(args)) {
+            given.push(self.expr(a)?);
+        }
+        let node = self.t.nodes[b];
+        match node.kind {
+            NodeKind::Error => Ok(b),
+            NodeKind::Overload(set) => {
+                let c = self.t.cands(set)[0];
+                if self.w.kind(c.sym).is_type() {
+                    let t = self.apply_type(c, &given, span)?;
+                    if t.is_error() {
+                        return Ok(self.error_node(span));
+                    }
+                    return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
+                }
+                let given = self.refs(&given);
+                let cands: List<Cand> = self
+                    .t
+                    .cands(set)
+                    .iter()
+                    .map(|&c| Cand { given, ..c })
+                    .collect();
+                let range = self.t.cands.extend(cands);
+                let set = self.t.sets.push(range);
+                Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span))
+            }
+            _ => {
+                let what = self.describe(b);
+                self.error(
+                    39999,
+                    node.span,
+                    text!("generic arguments need a generic declaration, but this is {what}"),
+                );
+                Ok(self.error_node(span))
+            }
+        }
+    }
+
+    // Members.
+
+    /// Follows buffers, references and pointers to the value that has the members.
+    pub(crate) fn auto_deref(&mut self, n: NodeId) -> NodeId {
+        let mut n = n;
+        loop {
+            let ty = self.ty(n);
+            let span = self.span(n);
+            if let Some(inner) = self.w.buffer_content(ty) {
+                n = self.placed(NodeKind::Deref(n), inner, span, Place::Fixed);
+            } else if let Some(inner) = self.w.pointee(ty) {
+                n = self.placed(NodeKind::Deref(n), inner, span, Place::Var);
+            } else {
+                return n;
+            }
+        }
+    }
+    pub(crate) fn member(&mut self, base: NodeId, name: Name, via: Via, span: Span) -> Res<NodeId> {
+        let node = self.t.nodes[base];
+        match node.kind {
+            NodeKind::Error => return Ok(self.error_node(span)),
+            NodeKind::Scope(s) => {
+                let mut out = List::new();
+                self.named(s, name, ListId::EMPTY, &mut out)?;
+                if out.is_empty() {
+                    let (n, s) = (
+                        text!("{}", self.w.name(name)),
+                        text!("{}", self.w.sym_name(s)),
+                    );
+                    self.error(30027, span, text!("'{n}' is not declared in '{s}'"));
+                    return Ok(self.error_node(span));
+                }
+                return self.entity(out, span);
+            }
+            NodeKind::Type(_) | NodeKind::Overload(_) => {
+                let ty = self.as_type(base)?;
+                if ty.is_error() {
+                    return Ok(self.error_node(span));
+                }
+                let found = self.members(ty, None, name)?;
+                if found.is_empty() {
+                    self.no_member(name, ty, span);
+                    return Ok(self.error_node(span));
+                }
+                return self.entity(found, span);
+            }
+            _ => {}
+        }
+        if self.is_error(base) {
+            return Ok(self.error_node(span));
+        }
+        if via == Via::Arrow && self.w.pointee(node.ty).is_none() {
+            let t = self.show(node.ty);
+            self.report(
+                Diag::error(
+                    30101,
+                    span,
+                    text!("'->' needs a pointer, but this is a value of type '{t}'"),
+                )
+                .help("use '.' to select a member of a value"),
+            );
+            return Ok(self.error_node(span));
+        }
+        let base = self.auto_deref(base);
+        let ty = self.ty(base);
+        if let Some(n) = self.swizzle(base, name, span)? {
+            return Ok(n);
+        }
+        let found = self.members(ty, Some(base), name)?;
+        if found.is_empty() {
+            self.no_member(name, ty, span);
+            return Ok(self.error_node(span));
+        }
+        self.entity(found, span)
+    }
+    fn no_member(&mut self, name: Name, ty: TermId, span: Span) {
+        let mut d = Diag::error(
+            30027,
+            span,
+            text!(
+                "'{}' is not a member of '{}'",
+                self.w.name(name),
+                self.show(ty)
+            ),
+        );
+        let wanted = text!("{}", self.w.name(name));
+        let mut best: Option<(usize, Name)> = None;
+        if let Ok(facets) = self.w.facets(self.cx, ty) {
+            for f in facets.iter() {
+                for &c in self.w.children_of(f.scope) {
+                    let n = self.w.syms[c].name;
+                    if let Some(d) = distance(&wanted, self.w.name(n), 2)
+                        && best.is_none_or(|(b, _)| d < b)
+                    {
+                        best = Some((d, n));
+                    }
+                }
+            }
+        }
+        if let Some((_, n)) = best {
+            d = d.help(text!("did you mean '{}'?", self.w.name(n)));
+        }
+        self.report(d);
+    }
+    /// Components of a vector, elements of a matrix, or a scalar repeated.
+    fn swizzle(&mut self, base: NodeId, name: Name, span: Span) -> Res<Option<NodeId>> {
+        let ty = self.ty(base);
+        let place = self.t.nodes[base].place;
+        let text = text!("{}", self.w.name(name));
+        if let Some([elem, rows, cols, _]) = self.w.as_matrix(ty) {
+            let (Some(r), Some(c)) = (self.w.terms.as_int(rows), self.w.terms.as_int(cols)) else {
+                return Ok(None);
+            };
+            let Some(picks) = matrix_picks(&text, r as u32, c as u32) else {
+                return Ok(None);
+            };
+            let ty = match picks.len() {
+                1 => elem,
+                n => {
+                    let n = self.w.terms.int(n as i64);
+                    self.w.vector(elem, n)
+                }
+            };
+            let place = if picks.is_distinct() {
+                place
+            } else {
+                Place::Value
+            };
+            return Ok(Some(self.placed(
+                NodeKind::Picks { base, picks },
+                ty,
+                span,
+                place,
+            )));
+        }
+        let (elem, len) = match self.w.as_vector(ty) {
+            Some((e, n)) => match self.w.terms.as_int(n) {
+                Some(n) => (e, n as u32),
+                // The length is not known. Only a component that every vector has can be selected.
+                None => (e, 1),
+            },
+            None if ty.as_scalar().is_some() => (ty, 1),
+            None => return Ok(None),
+        };
+        let Some(mask) = vector_mask(&text) else {
+            return Ok(None);
+        };
+        if mask.iter().any(|c| c >= len) {
+            let t = self.show(ty);
+            self.error(30052, span, text!("'{t}' has no component '{text}'"));
+            return Ok(Some(self.error_node(span)));
+        }
+        let ty = match mask.len() {
+            1 => elem,
+            n => {
+                let n = self.w.terms.int(n as i64);
+                self.w.vector(elem, n)
+            }
+        };
+        let place = if mask.is_distinct() {
+            place
+        } else {
+            Place::Value
+        };
+        Ok(Some(self.placed(
+            NodeKind::Swizzle { base, mask },
+            ty,
+            span,
+            place,
+        )))
+    }
+
+    // Subscripts.
+
+    fn index(&mut self, base: NodeId, args: Range<slag_syntax::ArgId>, span: Span) -> Res<NodeId> {
+        let node = self.t.nodes[base];
+        let args = List::from(self.ast.args(args));
+        let is_type = match node.kind {
+            NodeKind::Error => return Ok(self.error_node(span)),
+            NodeKind::Type(_) => true,
+            NodeKind::Overload(s) => self.w.kind(self.t.cands(s)[0].sym).is_type(),
+            _ => false,
+        };
+        if is_type {
+            let elem = self.as_type(base)?;
+            let elem = self.w.as_value_type(elem);
+            let len = match &args[..] {
+                [] => TermId::UNSIZED,
+                [e] => {
+                    let n = self.value(*e)?;
+                    self.array_length(n)?
+                }
+                _ => {
+                    self.error(30013, span, "an array has one length");
+                    TermId::ERROR
+                }
+            };
+            if elem == TermId::VOID {
+                self.error(
+                    30009,
+                    node.span,
+                    "'void' has no values, so there is no array of it",
+                );
+                return Ok(self.error_node(span));
+            }
+            if len.is_error() || elem.is_error() {
+                return Ok(self.error_node(span));
+            }
+            let t = self.w.array(elem, len);
+            return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
+        }
+        let mut given = List::new();
+        for a in args {
+            given.push(self.value(a)?);
+        }
+        let base = match self.w.pointee(node.ty) {
+            // A pointer is indexed like an array.
+            Some(_) => base,
+            None => self.auto_deref(base),
+        };
+        let ty = self.ty(base);
+        if self.is_error(base) || given.iter().any(|&n| self.is_error(n)) {
+            return Ok(self.error_node(span));
+        }
+        let elem = if let Some((elem, _)) = self.w.as_array(ty) {
+            Some(elem)
+        } else if let Some((elem, _)) = self.w.as_vector(ty) {
+            Some(elem)
+        } else if let Some([elem, _, cols, _]) = self.w.as_matrix(ty) {
+            Some(self.w.vector(elem, cols))
+        } else {
+            None
+        };
+        if let (Some(elem), &[i]) = (elem, &given[..]) {
+            let it = self.ty(i);
+            let index = if it.as_scalar().is_some_and(Scalar::is_int) {
+                i
+            } else {
+                self.convert(
+                    i,
+                    TermId::scalar(Scalar::I32),
+                    crate::convert::Site::Argument,
+                )?
+            };
+            if self.is_error(index) {
+                return Ok(self.error_node(span));
+            }
+            self.check_bounds(ty, index)?;
+            let place = self.t.nodes[base].place;
+            return Ok(self.placed(NodeKind::Index { base, index }, elem, span, place));
+        }
+        let cands = self.members(ty, Some(base), self.w.attrs.subscript)?;
+        if cands.is_empty() {
+            let t = self.show(ty);
+            self.error(
+                30013,
+                span,
+                text!("a value of type '{t}' cannot be indexed"),
+            );
+            return Ok(self.error_node(span));
+        }
+        self.resolve(cands, &given, span, node.span)
+    }
+    fn array_length(&mut self, n: NodeId) -> Res<TermId> {
+        let ty = self.ty(n);
+        if ty.is_error() {
+            return Ok(TermId::ERROR);
+        }
+        let ty = if ty.as_scalar().is_some_and(Scalar::is_int) || self.w.is_enum(ty).is_some() {
+            ty
+        } else {
+            TermId::scalar(Scalar::I32)
+        };
+        let len = self.constant_of(n, ty)?;
+        let len = self
+            .w
+            .terms
+            .calc(Calc::Cast, TermId::scalar(Scalar::I32), &[len]);
+        if self.w.terms.as_int(len).is_some_and(|n| n < 0) {
+            self.error(
+                30025,
+                self.span(n),
+                "the length of an array cannot be negative",
+            );
+            return Ok(TermId::ERROR);
+        }
+        Ok(len)
+    }
+    fn check_bounds(&mut self, ty: TermId, index: NodeId) -> Res<()> {
+        let len = match (self.w.as_array(ty), self.w.as_vector(ty)) {
+            (Some((_, n)), _) | (_, Some((_, n))) => self.w.terms.as_int(n),
+            _ => self.w.as_matrix(ty).and_then(|m| self.w.terms.as_int(m[1])),
+        };
+        let Some(len) = len else { return Ok(()) };
+        let Some(i) = self.fold(index)?.and_then(|t| self.w.terms.as_int(t)) else {
+            return Ok(());
+        };
+        if i < 0 || i >= len {
+            let t = self.show(ty);
+            self.error(
+                30029,
+                self.span(index),
+                text!("index {i} is outside of '{t}', which has {len} elements"),
+            );
+        }
+        Ok(())
+    }
+
+    // Others.
+
+    fn tuple(&mut self, args: Range<slag_syntax::ArgId>, span: Span) -> Res<NodeId> {
+        let mut items = List::new();
+        for a in List::from(self.ast.args(args)) {
+            items.push(self.expr(a)?);
+        }
+        let types = !items.is_empty()
+            && items
+                .iter()
+                .all(|&n| matches!(self.t.nodes[n].kind, NodeKind::Type(_)));
+        let tuple = self.w.known.tuple;
+        if tuple.is_none() {
+            return Ok(self.unsupported(span, "a tuple"));
+        }
+        let mut parts = List::new();
+        for &n in &items {
+            parts.push(if types {
+                let t = self.as_type(n)?;
+                self.w.as_value_type(t)
+            } else {
+                self.ty(n)
+            });
+        }
+        let parts = self.w.terms.add_list(&parts);
+        let pack = self.w.terms.add(Term::Pack(parts));
+        let t = self.w.terms.reference(tuple, &[pack]);
+        if types {
+            return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
+        }
+        let items = self.refs(&items);
+        Ok(self.node(NodeKind::Make(items), t, span))
+    }
+    fn special(
+        &mut self,
+        what: Special,
+        args: Range<slag_syntax::ArgId>,
+        span: Span,
+    ) -> Res<NodeId> {
+        let args = List::from(self.ast.args(args));
+        let int = TermId::scalar(Scalar::I32);
+        match (what, &args[..]) {
+            (Special::SizeOf | Special::AlignOf, [e, ..]) => {
+                let n = self.expr(*e)?;
+                let t = match self.t.nodes[n].kind {
+                    NodeKind::Type(_) | NodeKind::Overload(_) => self.as_type(n)?,
+                    _ => self.ty(n),
+                };
+                if t.is_error() {
+                    return Ok(self.error_node(span));
+                }
+                let op = if what == Special::SizeOf {
+                    Calc::SizeOf
+                } else {
+                    Calc::AlignOf
+                };
+                let v = self.w.terms.calc(op, int, &[t]);
+                Ok(self.constant_node(v, int, span))
+            }
+            (Special::CountOf, [e]) => {
+                let n = self.expr(*e)?;
+                let t = match self.t.nodes[n].kind {
+                    NodeKind::Type(_) => self.as_type(n)?,
+                    NodeKind::Const(t) => t,
+                    _ => self.ty(n),
+                };
+                let v = match self.w.terms.get(t) {
+                    Term::Ref { sym, args } if sym == self.w.known.tuple => {
+                        let p = self.w.terms.list(args)[0];
+                        self.w.terms.calc(Calc::Count, int, &[p])
+                    }
+                    _ => match self.w.as_array(t).or_else(|| self.w.as_vector(t)) {
+                        Some((_, n)) => n,
+                        None => self.w.terms.calc(Calc::Count, int, &[t]),
+                    },
+                };
+                Ok(self.constant_node(v, int, span))
+            }
+            (Special::AddressOf, [e]) => {
+                let n = self.value(*e)?;
+                self.address_of(n, span)
+            }
+            _ => Ok(self.unsupported(span, "this built-in function")),
+        }
+    }
+    pub(crate) fn address_of(&mut self, n: NodeId, span: Span) -> Res<NodeId> {
+        if self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        if self.t.nodes[n].place == Place::Value {
+            self.error(30079, span, "only something that is stored has an address");
+            return Ok(self.error_node(span));
+        }
+        let ty = self.w.pointer(self.ty(n))?;
+        Ok(self.node(NodeKind::AddressOf(n), ty, span))
+    }
+    pub(crate) fn op(&mut self, op: Op, args: &[NodeId], ty: TermId, span: Span) -> NodeId {
+        let args = self.refs(args);
+        self.node(NodeKind::Op { op, data: 0, args }, ty, span)
+    }
+    pub(crate) fn declare_local(
+        &mut self,
+        name: Name,
+        ty: TermId,
+        span: Span,
+        place: Place,
+        value: Option<TermId>,
+    ) -> LocalId {
+        let l = self.t.locals.push(Local {
+            name,
+            ty,
+            span,
+            pass: None,
+            place,
+            value,
+        });
+        self.names.push((name, Entry::Local(l)));
+        l
+    }
+    fn let_condition(&mut self, d: DeclId, span: Span) -> Res<NodeId> {
+        let decl = self.ast.decls[d];
+        let Some(init) = decl.init else {
+            return Ok(self.error_node(span));
+        };
+        let v = self.value(init)?;
+        let opt = self.ty(v);
+        // `if (let x = maybe)` gives `x` the value inside.
+        let inner = match self.w.terms.get(opt) {
+            Term::Ref { sym, args } if sym == self.w.known.optional && !sym.is_none() => {
+                self.w.terms.list(args)[0]
+            }
+            _ => {
+                if !self.is_error(v) {
+                    let t = self.show(opt);
+                    self.error(
+                        30019,
+                        self.span(v),
+                        text!("'let' in a condition needs an 'Optional', but this is '{t}'"),
+                    );
+                }
+                return Ok(self.error_node(span));
+            }
+        };
+        let place = if decl.kind == DeclKind::Let {
+            Place::Fixed
+        } else {
+            Place::Var
+        };
+        let l = self.declare_local(decl.name, inner, decl.name_span, place, None);
+        Ok(self.node(NodeKind::Let(l, v), TermId::BOOL, span))
+    }
+}
+
+/// The bits of a number in a type.
+pub(crate) fn float_bits(s: Scalar, v: f64) -> u64 {
+    match s {
+        Scalar::F16 => slag_base::float::to_f16_bits(v) as u64,
+        Scalar::F32 => (v as f32).to_bits() as u64,
+        _ => v.to_bits(),
+    }
+}
+
+/// Reads `xyzw`, `rgba` or `stpq` names. All letters have to come from one set.
+fn vector_mask(name: &str) -> Option<Swizzle> {
+    if name.is_empty() || name.len() > 4 {
+        return None;
+    }
+    ["xyzw", "rgba", "stpq"].iter().find_map(|set| {
+        let mut c = [0; 4];
+        for (i, l) in name.chars().enumerate() {
+            c[i] = set.find(l)? as u32;
+        }
+        Some(Swizzle::new(&c[..name.len()]))
+    })
+}
+
+/// Reads `_m00_m11` or `_11_22`, which count from zero and from one.
+fn matrix_picks(name: &str, rows: u32, cols: u32) -> Option<Picks> {
+    let mut out: [(u32, u32); 4] = [(0, 0); 4];
+    let mut n = 0;
+    let zero = name.starts_with("_m");
+    let mut rest = name;
+    while !rest.is_empty() {
+        rest = rest.strip_prefix(if zero { "_m" } else { "_" })?;
+        let mut digits = rest.chars();
+        let (r, c) = (digits.next()?.to_digit(10)?, digits.next()?.to_digit(10)?);
+        rest = digits.as_str();
+        let (r, c) = if zero {
+            (r, c)
+        } else {
+            (r.checked_sub(1)?, c.checked_sub(1)?)
+        };
+        if r >= rows || c >= cols || n == 4 {
+            return None;
+        }
+        out[n] = (r, c);
+        n += 1;
+    }
+    (n > 0).then(|| Picks::new(&out[..n]))
+}
+
+/// The number of letters to change, add, drop or swap to turn one name into the other, if it is at most `limit`.
+fn distance(a: &str, b: &str, limit: usize) -> Option<usize> {
+    if a == b || a.is_empty() || b.is_empty() || a.len().abs_diff(b.len()) > limit {
+        return None;
+    }
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut before: List<usize> = List::new();
+    let mut last: List<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row: List<usize> = List::from([i]);
+        for j in 1..=b.len() {
+            let same = (a[i - 1] != b[j - 1]) as usize;
+            let mut d = (last[j] + 1).min(row[j - 1] + 1).min(last[j - 1] + same);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d = d.min(before[j - 2] + 1);
+            }
+            row.push(d);
+        }
+        before = core::mem::replace(&mut last, row);
+    }
+    let d = last[b.len()];
+    (d <= limit && d < a.len()).then_some(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn component_names() {
+        assert_eq!(vector_mask("zyx"), Some(Swizzle::new(&[2, 1, 0])));
+        assert_eq!(vector_mask("ra"), Some(Swizzle::new(&[0, 3])));
+        assert_eq!(vector_mask("xg"), None);
+        assert_eq!(vector_mask("length"), None);
+        assert_eq!(
+            matrix_picks("_m01_m10", 2, 2),
+            Some(Picks::new(&[(0, 1), (1, 0)]))
+        );
+        assert_eq!(matrix_picks("_12", 2, 2), Some(Picks::new(&[(0, 1)])));
+        assert_eq!(matrix_picks("_m22", 2, 2), None);
+        assert_eq!(matrix_picks("_11_m00", 2, 2), None);
+    }
+
+    #[test]
+    fn names_with_one_mistake_are_near() {
+        assert_eq!(distance("lenght", "length", 2), Some(1));
+        assert_eq!(distance("colour", "color", 2), Some(1));
+        assert_eq!(distance("a", "b", 2), None);
+        assert_eq!(distance("position", "normal", 2), None);
+    }
+}

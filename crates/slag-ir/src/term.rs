@@ -61,6 +61,12 @@ impl Sym {
     }
 }
 
+impl Default for Sym {
+    fn default() -> Self {
+        Sym::NONE
+    }
+}
+
 /// How a parameter of a function type is passed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 #[repr(u8)]
@@ -261,6 +267,8 @@ struct Info {
     /// One more than the largest parameter in the term, or 0 when it has none.
     params: u32,
     error: bool,
+    /// There is a [`Term::Proj`] somewhere.
+    proj: bool,
 }
 
 /// All terms of a session.
@@ -335,12 +343,21 @@ impl Terms {
         let mut i = Info {
             params: 0,
             error: t == Term::Error,
+            proj: matches!(t, Term::Proj { .. }),
         };
-        let mut one = |t: TermId| {
-            let x = self.info(t);
+        for x in self.parts(t) {
+            let x = self.info(x);
             i.params = i.params.max(x.params);
             i.error |= x.error;
-        };
+            i.proj |= x.proj;
+        }
+        if let Term::Param(n) = t {
+            i.params = n + 1;
+        }
+        i
+    }
+    /// The terms directly inside a term.
+    pub fn parts(&self, t: Term) -> impl Iterator<Item = TermId> {
         let (list, a, b) = match t {
             Term::Ref { args, .. } => (args, None, None),
             Term::Proj { witness, args, .. } => (args, Some(witness), None),
@@ -359,14 +376,17 @@ impl Terms {
             Term::Opened { interface, .. } => (ListId::EMPTY, Some(interface), None),
             _ => (ListId::EMPTY, None, None),
         };
-        for &x in self.list(list) {
-            one(x);
+        self.list(list).iter().copied().chain(a).chain(b)
+    }
+    /// Whether some parameter in the term fulfils the condition.
+    pub fn any_param(&self, t: TermId, f: &mut impl FnMut(u32) -> bool) -> bool {
+        if !self.has_params(t) {
+            return false;
         }
-        a.into_iter().chain(b).for_each(one);
-        if let Term::Param(n) = t {
-            i.params = n + 1;
+        match self.get(t) {
+            Term::Param(n) => f(n),
+            x => self.parts(x).any(|p| self.any_param(p, f)),
         }
-        i
     }
     /// Adds a term as it is. [`Terms::calc`] and the checker's functions simplify first.
     pub fn add(&mut self, t: Term) -> TermId {
@@ -403,6 +423,13 @@ impl Terms {
     }
     pub fn has_error(&self, t: TermId) -> bool {
         self.info(t).error
+    }
+    pub fn has_proj(&self, t: TermId) -> bool {
+        self.info(t).proj
+    }
+    /// One more than the largest parameter in the term.
+    pub fn param_count(&self, t: TermId) -> u32 {
+        self.info(t).params
     }
     pub fn list_has_params(&self, l: ListId) -> bool {
         self.list(l).iter().any(|&t| self.has_params(t))

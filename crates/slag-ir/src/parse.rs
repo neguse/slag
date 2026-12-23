@@ -1027,6 +1027,14 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
     })
 }
 
+/// Reads an instruction with its data, such as `tex_sample.level.offset`.
+pub fn parse_op(text: &str) -> Option<(Op, u32)> {
+    let mut words = text.split('.');
+    let op = Op::from_name(words.next()?)?;
+    let words: List<Text> = words.map(Text::from).collect();
+    Some((op, data_bits(op, &words)?))
+}
+
 /// Reads a module and gives up with the message when it is wrong. For tests.
 pub fn parse_ok<P: Expanded>(source: &str, names: &mut Names) -> Module<P> {
     match parse(source, names) {

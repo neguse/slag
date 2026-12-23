@@ -1,0 +1,530 @@
+//! Conversions between types, and what they cost.
+//!
+//! The costs decide between overloads, so they have to be those of upstream.
+//! Conversions do not follow each other on their own: a value either becomes the wanted type in one step or not at all.
+
+use crate::check::{Fx, float_bits};
+use crate::infer::scalar_cost;
+use crate::tree::*;
+use crate::world::*;
+use slag_base::{Diag, text};
+use slag_ir::{Scalar, Swizzle, Sym, Term, TermId};
+use slag_syntax::{Expr, ModKind, Word};
+
+/// Conversions that cost this much only happen when the program asks for them.
+pub const EXPLICIT: u32 = 90000;
+/// An implicit conversion from this cost on is worth a warning, because it can lose something.
+const DOUBTFUL: u32 = 500;
+
+/// Where a conversion happens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Site {
+    Implicit,
+    Argument,
+    Explicit,
+}
+
+/// How the elements of a number type are arranged.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Shape {
+    Scalar,
+    Vector(TermId),
+    Matrix(TermId, TermId),
+}
+
+impl World {
+    /// The shape and the element type of a number, vector or matrix. The element may be a parameter.
+    pub(crate) fn shape(&self, t: TermId) -> Option<(Shape, TermId)> {
+        if let Some((e, n)) = self.as_vector(t) {
+            Some((Shape::Vector(n), e))
+        } else if let Some([e, r, c, _]) = self.as_matrix(t) {
+            Some((Shape::Matrix(r, c), e))
+        } else {
+            t.as_scalar().map(|_| (Shape::Scalar, t))
+        }
+    }
+    /// What the library says an implicit call of this constructor costs. `None` when it has to be written.
+    pub(crate) fn implicit_cost(&self, ctor: Sym) -> Option<u32> {
+        let d = &self.syms[ctor];
+        let ast = &self.units[d.unit].ast;
+        ast.mods(d.decl).iter().find_map(|m| match m.kind {
+            ModKind::Library if m.name == self.attrs.implicit => {
+                match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
+                    Some(Expr::Int(n, _)) => Some(n as u32),
+                    _ => Some(DOUBTFUL),
+                }
+            }
+            ModKind::Word(Word::ImplicitConversion) => Some(DOUBTFUL),
+            _ => None,
+        })
+    }
+}
+
+/// The value of a number in another type, as a program computes it.
+pub(crate) fn cast_bits(from: Scalar, to: Scalar, bits: u64) -> u64 {
+    let float = match from {
+        Scalar::F16 => slag_base::float::from_f16_bits(bits as u16) as f64,
+        Scalar::F32 => f32::from_bits(bits as u32) as f64,
+        Scalar::F64 => f64::from_bits(bits),
+        _ if from.is_signed() => bits as i64 as f64,
+        _ => bits as f64,
+    };
+    match to {
+        Scalar::Bool if from.is_float() => (float != 0.0) as u64,
+        _ if to.is_float() => float_bits(to, float),
+        // Out of range is undefined in the source language. `as` gives the nearest value on every machine.
+        _ if from.is_float() && to == Scalar::U64 => float as u64,
+        _ if from.is_float() => to.wrap(float as i64 as u64),
+        _ => to.wrap(bits),
+    }
+}
+
+impl Fx<'_> {
+    /// What it costs to convert a value of one type to another, without reporting anything.
+    pub(crate) fn conversion_cost(
+        &mut self,
+        from: TermId,
+        to: TermId,
+        implicit: bool,
+    ) -> Res<Option<u32>> {
+        let n = self.node(NodeKind::Current, from, slag_base::Span::NONE);
+        let site = if implicit {
+            Site::Implicit
+        } else {
+            Site::Explicit
+        };
+        self.cost_of(n, to, site)
+    }
+    /// The same for an expression, which may be a literal or a list.
+    pub(crate) fn cost_of(&mut self, n: NodeId, to: TermId, site: Site) -> Res<Option<u32>> {
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let marks = (self.t.nodes.len(), self.t.refs.len());
+        let r = self.try_convert(n, to, site);
+        self.t.nodes.truncate(marks.0);
+        self.t.refs.truncate(marks.1);
+        self.quiet = quiet;
+        let limit = if site == Site::Explicit {
+            u32::MAX
+        } else {
+            EXPLICIT
+        };
+        Ok(r?.map(|(_, c)| c).filter(|&c| c < limit))
+    }
+
+    /// Converts an expression and says so when that is not possible.
+    pub(crate) fn convert(&mut self, n: NodeId, to: TermId, site: Site) -> Res<NodeId> {
+        if self.ty(n) == to {
+            return Ok(n);
+        }
+        let span = self.span(n);
+        if self.is_error(n) || self.w.terms.has_error(to) {
+            return Ok(self.error_node(span));
+        }
+        if let Some((r, cost)) = self.try_convert(n, to, site)?
+            && (cost < EXPLICIT || site == Site::Explicit)
+        {
+            if site != Site::Explicit {
+                self.warn_about_loss(n, to, cost)?;
+            }
+            return Ok(r);
+        }
+        self.mismatch(n, to)?;
+        Ok(self.error_node(span))
+    }
+    fn mismatch(&mut self, n: NodeId, to: TermId) -> Res<()> {
+        // Problems inside a list have been reported where they are.
+        if matches!(self.t.nodes[n].kind, NodeKind::List(_)) {
+            return Ok(());
+        }
+        let what = match self.ty(n) {
+            TermId::NONE | TermId::NULL | TermId::OVERLOAD => self.describe(n),
+            t => text!("'{}'", self.show(t)),
+        };
+        let mut d = Diag::error(
+            30019,
+            self.span(n),
+            text!(
+                "a value of type '{}' is needed here, but this is {what}",
+                self.show(to)
+            ),
+        );
+        if self.ty(n) != TermId::OVERLOAD && self.cost_of(n, to, Site::Explicit)?.is_some() {
+            let t = self.show(to);
+            d = d.help(text!("'{t}(...)' converts it"));
+        }
+        self.report(d);
+        Ok(())
+    }
+    /// Warns when a conversion that nobody wrote may change the value.
+    fn warn_about_loss(&mut self, n: NodeId, to: TermId, cost: u32) -> Res<()> {
+        if self.quiet || cost < DOUBTFUL || self.w.units[self.unit].options.library {
+            return Ok(());
+        }
+        if let Some(s) = to.as_scalar()
+            && (s.is_int() || s == Scalar::F16)
+            && let Some(v) = self.fold(n)?.and_then(|v| self.w.terms.as_int(v))
+        {
+            let fits = match s {
+                Scalar::F16 => v.unsigned_abs() <= 2048,
+                _ => s.wrap(v as u64) == v as u64,
+            };
+            if fits {
+                return Ok(());
+            }
+        }
+        let (from, to) = (self.show(self.ty(n)), self.show(to));
+        self.report(
+            Diag::warning(
+                30081,
+                self.span(n),
+                text!("this conversion from '{from}' to '{to}' may lose something"),
+            )
+            .help(text!("write '{to}(...)' if that is what you want")),
+        );
+        Ok(())
+    }
+
+    /// Converts an expression in one step. `None` when there is no way, about which nothing has been said.
+    pub(crate) fn try_convert(
+        &mut self,
+        n: NodeId,
+        to: TermId,
+        site: Site,
+    ) -> Res<Option<(NodeId, u32)>> {
+        let node = self.t.nodes[n];
+        let (from, span) = (node.ty, node.span);
+        if from == to {
+            return Ok(Some((n, 0)));
+        }
+        if self.w.terms.has_error(from) || self.w.terms.has_error(to) {
+            return Ok(Some((self.error_node(span), 0)));
+        }
+        if let NodeKind::List(items) = node.kind {
+            return Ok(self.fill_from_list(items, to, span)?.map(|n| (n, 0)));
+        }
+        let retype = |fx: &mut Self, cost: u32| {
+            Ok(Some((
+                fx.placed(NodeKind::Retype(n), to, span, node.place),
+                cost,
+            )))
+        };
+        if self.w.same_type(from, to) {
+            return retype(self, 0);
+        }
+        if let NodeKind::Overload(set) = node.kind {
+            return self.choose_function(set, to, span);
+        }
+        if let Term::Norm { ty, .. } = self.w.terms.get(from) {
+            let inner = self.placed(NodeKind::Retype(n), ty, span, node.place);
+            return self.try_convert(inner, to, site);
+        }
+        if let Term::Norm { ty, .. } = self.w.terms.get(to) {
+            let Some((n, cost)) = self.try_convert(n, ty, site)? else {
+                return Ok(None);
+            };
+            let place = self.t.nodes[n].place;
+            return Ok(Some((
+                self.placed(NodeKind::Retype(n), to, span, place),
+                cost,
+            )));
+        }
+        // An array with a known length may be passed where any length is accepted.
+        if site == Site::Argument
+            && let (Some((a, _)), Some((b, TermId::UNSIZED))) =
+                (self.w.as_array(from), self.w.as_array(to))
+            && self.w.same_type(a, b)
+        {
+            return retype(self, 30);
+        }
+        if from == TermId::NULL && self.w.pointee(to).is_some() {
+            return Ok(Some((self.node(NodeKind::Zero, to, span), 150)));
+        }
+        if let Some(inner) = self.w.optional_content(to) {
+            if from == TermId::NONE {
+                return Ok(Some((self.node(NodeKind::Zero, to, span), 150)));
+            }
+            if self.w.optional_content(from).is_none()
+                && let Some((v, _)) = self.try_convert(n, inner, site)?
+            {
+                let yes = self.w.terms.bool(true);
+                let yes = self.constant_node(yes, TermId::BOOL, span);
+                let parts = self.refs(&[yes, v]);
+                return Ok(Some((self.node(NodeKind::Make(parts), to, span), 150)));
+            }
+        }
+        if let Some(e) = self.w.is_enum(from) {
+            let tag = self.w.tag_type(e)?;
+            if tag == to {
+                return retype(self, 150);
+            }
+            if site != Site::Explicit || to.as_scalar().is_some() || self.w.shape(to).is_some() {
+                let as_tag = self.node(NodeKind::Retype(n), tag, span);
+                if let Some((r, cost)) = self.try_convert(as_tag, to, site)? {
+                    return Ok(Some((r, cost + 150)));
+                }
+            }
+        }
+        if site == Site::Explicit
+            && let Some(e) = self.w.is_enum(to)
+        {
+            let tag = self.w.tag_type(e)?;
+            if let Some((v, cost)) = self.try_convert(n, tag, site)? {
+                return Ok(Some((
+                    self.node(NodeKind::Retype(v), to, span),
+                    cost + EXPLICIT,
+                )));
+            }
+        }
+        if let (Some([a, b, c, _]), Some([e, f, g, _])) =
+            (self.w.as_matrix(from), self.w.as_matrix(to))
+            && (a, b, c) == (e, f, g)
+        {
+            return retype(self, 5);
+        }
+        if let Term::Dyn(interface) = self.w.terms.get(to)
+            && self.w.find_proof(self.cx, from, interface)?.is_some()
+        {
+            let n = self.unsupported(span, "a value of an interface type");
+            return Ok(Some((n, 50)));
+        }
+        if self.w.head(to).is_some() && self.w.head(from).is_some() && from.as_scalar().is_none() {
+            let base = self
+                .w
+                .facets(self.cx, from)?
+                .iter()
+                .find(|f| f.up > 0 && f.proof.is_none() && f.term == to)
+                .map(|f| f.up);
+            if let Some(up) = base {
+                let mut r = n;
+                for _ in 0..up {
+                    let Some(t) = self.base_struct(self.ty(r))? else {
+                        return Ok(None);
+                    };
+                    r = self.placed(NodeKind::Super(r), t, span, node.place);
+                }
+                return Ok(Some((r, 50)));
+            }
+        }
+        if let Some(inner) = self.w.buffer_content(from) {
+            let inner = self.placed(NodeKind::Deref(n), inner, span, Place::Fixed);
+            return Ok(self
+                .try_convert(inner, to, site)?
+                .map(|(n, cost)| (n, cost + 10)));
+        }
+        if let Some(r) = self.convert_number(n, to, site)? {
+            return Ok(Some(r));
+        }
+        self.convert_by_constructor(n, to, site)
+    }
+    pub(crate) fn base_struct(&mut self, t: TermId) -> Res<Option<TermId>> {
+        Ok(self
+            .w
+            .facets(self.cx, t)?
+            .iter()
+            .find(|f| f.up == 1 && f.proof.is_none() && self.w.kind(f.scope) != Kind::Extension)
+            .map(|f| f.term))
+    }
+
+    /// Conversions between numbers, vectors and matrices.
+    fn convert_number(&mut self, n: NodeId, to: TermId, site: Site) -> Res<Option<(NodeId, u32)>> {
+        let from = self.ty(n);
+        let span = self.span(n);
+        let (Some((s, a)), Some((t, b))) = (self.w.shape(from), self.w.shape(to)) else {
+            return Ok(None);
+        };
+        let explicit = site == Site::Explicit;
+        let elem = match (a.as_scalar(), b.as_scalar()) {
+            _ if a == b => Some(0),
+            (Some(x), Some(y)) => Some(scalar_cost(x, y)),
+            _ => self.conversion_cost(a, b, !explicit)?,
+        };
+        let Some(elem) = elem else { return Ok(None) };
+        let cast = |fx: &mut Self, n: NodeId, t: TermId| fx.cast_node(n, t);
+        let one = self.w.terms.int(1);
+        Ok(match (s, t) {
+            (Shape::Scalar, Shape::Scalar) => {
+                let mut cost = elem;
+                if self.t.nodes[n].literal
+                    && let (Some(x), Some(y)) = (a.as_scalar(), b.as_scalar())
+                    && y.is_int()
+                    && let NodeKind::Const(v) = self.t.nodes[n].kind
+                    && let Some(v) = self.w.terms.as_int(v)
+                    && value_bits(v) <= y.bits()
+                {
+                    cost = match (x.is_signed(), y.is_signed()) {
+                        (true, false) => 32,
+                        (false, true) => 81,
+                        _ => 23,
+                    };
+                }
+                Some((cast(self, n, to), cost))
+            }
+            (Shape::Vector(x), Shape::Vector(y)) if x == y => Some((cast(self, n, to), elem)),
+            (Shape::Matrix(r, c), Shape::Matrix(p, q)) if (r, c) == (p, q) => {
+                Some((cast(self, n, to), elem))
+            }
+            (Shape::Scalar, Shape::Vector(_)) => {
+                let v = cast(self, n, b);
+                Some((self.node(NodeKind::Splat(v), to, span), elem + 2))
+            }
+            (Shape::Vector(x), Shape::Scalar) if x == one && (elem == 0 || explicit) => {
+                let place = self.t.nodes[n].place;
+                let mask = Swizzle::new(&[0]);
+                let v = self.placed(NodeKind::Swizzle { base: n, mask }, a, span, place);
+                Some((cast(self, v, to), elem + 1))
+            }
+            (Shape::Vector(x), Shape::Vector(_)) if x == one && (elem == 0 || explicit) => {
+                let mask = Swizzle::new(&[0]);
+                let v = self.node(NodeKind::Swizzle { base: n, mask }, a, span);
+                let v = cast(self, v, b);
+                Some((self.node(NodeKind::Splat(v), to, span), elem + 3))
+            }
+            (Shape::Scalar, Shape::Matrix(..)) => {
+                let cost = match a.as_scalar() {
+                    _ if a == b => 10,
+                    Some(Scalar::I32) if b.as_scalar().is_none_or(Scalar::is_float) => 410,
+                    Some(Scalar::F32) if b.as_scalar().is_none_or(Scalar::is_float) => 10,
+                    _ if explicit => elem + 10,
+                    _ => return Ok(None),
+                };
+                let v = cast(self, n, b);
+                Some((self.node(NodeKind::Splat(v), to, span), cost))
+            }
+            _ => None,
+        })
+    }
+    /// Converts numbers in the same shape. Constants are converted right away.
+    pub(crate) fn cast_node(&mut self, n: NodeId, to: TermId) -> NodeId {
+        let node = self.t.nodes[n];
+        if node.ty == to {
+            return n;
+        }
+        if let NodeKind::Const(v) = node.kind
+            && let (Some(from), Some(s)) = (node.ty.as_scalar(), to.as_scalar())
+            && let Term::Value { bits, .. } = self.w.terms.get(v)
+        {
+            let v = self.w.terms.value(to, cast_bits(from, s, bits));
+            return self.constant_node(v, to, node.span);
+        }
+        // The place stays known, because some conversions are possible for places that are written.
+        self.placed(NodeKind::Cast(n), to, node.span, Place::Value)
+    }
+
+    /// Conversions that a constructor of the target type declares.
+    fn convert_by_constructor(
+        &mut self,
+        n: NodeId,
+        to: TermId,
+        site: Site,
+    ) -> Res<Option<(NodeId, u32)>> {
+        let Some((sym, _)) = self.w.head(to) else {
+            return Ok(None);
+        };
+        if site == Site::Explicit {
+            let made = self.try_construct(to, &[n], self.span(n))?;
+            return Ok(made.map(|n| (n, EXPLICIT)));
+        }
+        // Only the library can declare constructors that run without being asked for.
+        if !self.w.has(sym, flag::LIBRARY) {
+            return Ok(None);
+        }
+        let from = self.ty(n);
+        let cands = self.members(to, None, self.w.attrs.ctor)?;
+        let mut best: Option<(TermId, u32)> = None;
+        for c in cands {
+            let Some(cost) = self.w.implicit_cost(c.sym) else {
+                continue;
+            };
+            if best.is_some_and(|(_, b)| b <= cost) {
+                continue;
+            }
+            let sig = self.w.sig(c.sym)?;
+            let [p] = &self.w.sig_table[sig].params[..] else {
+                continue;
+            };
+            let p = p.ty;
+            let g = self.w.generics(c.sym)?;
+            let mut infer = crate::infer::Infer::new(self.w, g);
+            infer.exact = true;
+            for (i, &t) in slag_base::List::from(self.w.terms.list(c.outer))
+                .iter()
+                .enumerate()
+            {
+                infer.give(i, t);
+            }
+            if !infer.unify(self.w, self.cx, p, from)? {
+                continue;
+            }
+            let Ok(s) = infer.solve(self.w, self.cx)? else {
+                continue;
+            };
+            if self.w.fill(p, s.args)? == from {
+                best = Some((self.member_ref(c, s.args)?, cost));
+            }
+        }
+        Ok(best.map(|(func, cost)| {
+            let args = self.refs(&[n]);
+            let span = self.span(n);
+            (self.node(NodeKind::Call { func, args }, to, span), cost)
+        }))
+    }
+
+    /// `(ty)value` and `ty(value)`.
+    pub(crate) fn cast(&mut self, to: TermId, n: NodeId, span: slag_base::Span) -> Res<NodeId> {
+        if to.is_error() || self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        // `(Struct)0` sets every field to zero.
+        if self.t.nodes[n].literal
+            && let NodeKind::Const(v) = self.t.nodes[n].kind
+            && self.w.terms.as_int(v) == Some(0)
+            && let Some((sym, _)) = self.w.head(to)
+            && matches!(self.w.kind(sym), Kind::Struct)
+            && self.w.shape(to).is_none()
+            && !self.w.has(sym, flag::LIBRARY)
+        {
+            let empty = self.refs(&[]);
+            let list = self.node(NodeKind::List(empty), TermId::INIT_LIST, span);
+            return self.convert(list, to, Site::Explicit);
+        }
+        let n = self.convert(n, to, Site::Explicit)?;
+        if self.is_error(n) {
+            return Ok(n);
+        }
+        // The result is a new value, even when the type was right before.
+        let node = self.t.nodes[n];
+        Ok(match node.kind {
+            NodeKind::Const(_) => self.node(node.kind, to, span),
+            _ if node.place != Place::Value => self.node(NodeKind::Retype(n), to, span),
+            _ => {
+                self.t.nodes[n].span = span;
+                n
+            }
+        })
+    }
+}
+
+/// How many bits a number needs without its sign.
+fn value_bits(v: i64) -> u32 {
+    64 - v.unsigned_abs().leading_zeros()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_keep_their_value_or_the_nearest() {
+        use Scalar::*;
+        let f = |x: f32| x.to_bits() as u64;
+        assert_eq!(cast_bits(I32, F32, -3i64 as u64), f(-3.0));
+        assert_eq!(cast_bits(F32, I32, f(-2.9)), -2i64 as u64);
+        assert_eq!(cast_bits(F32, Bool, f(0.5)), 1);
+        assert_eq!(cast_bits(I32, U32, -1i64 as u64), u32::MAX as u64);
+        assert_eq!(cast_bits(U64, F64, u64::MAX), (u64::MAX as f64).to_bits());
+        assert_eq!(cast_bits(F32, F16, f(1.0)), 0x3c00);
+        assert_eq!(value_bits(255), 8);
+        assert_eq!(value_bits(-256), 9);
+        assert_eq!(value_bits(0), 0);
+    }
+}

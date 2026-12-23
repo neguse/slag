@@ -1,0 +1,828 @@
+//! Statements, and the bodies of functions.
+
+use crate::check::{Entry, Fx, Jump};
+use crate::convert::Site;
+use crate::tree::*;
+use crate::world::*;
+use slag_base::{Diag, List, Name, Shared, Span, text};
+use slag_ir::{Pass, Scalar, Sym, Term, TermId};
+use slag_syntax::{
+    BinaryOp, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, NameClass, Oracle, Stmt, StmtId,
+    Word,
+};
+
+/// How often `$for` may repeat its body.
+const MAX_REPEATED: i64 = 1 << 12;
+
+/// Answers the parser of a body from the names that are declared around it.
+struct Around<'a> {
+    w: &'a World,
+    scope: Sym,
+}
+
+impl Around<'_> {
+    fn class(&self, syms: &[Sym]) -> Option<NameClass> {
+        let mut found = None;
+        for &s in syms {
+            let c = found.get_or_insert(NameClass::default());
+            c.is_type |= self.w.kind(s).is_type();
+            c.is_generic |= self.w.has(s, flag::HAS_GENERICS);
+        }
+        found
+    }
+    fn param(&self, s: Sym, name: Name) -> Option<NameClass> {
+        let d = &self.w.syms[s];
+        if !self.w.has(s, flag::HAS_GENERICS) || d.kind == Kind::Base {
+            return None;
+        }
+        let ast = &self.w.units[d.unit].ast;
+        let p = ast
+            .members(ast.decls[d.decl].generics)
+            .iter()
+            .map(|&p| &ast.decls[p])
+            .find(|p| p.name == name)?;
+        Some(NameClass {
+            is_type: matches!(p.kind, DeclKind::TypeParam | DeclKind::TypePackParam),
+            is_generic: false,
+        })
+    }
+    /// The members of a type, and those that it gets from elsewhere as far as that is known already.
+    fn member(&self, s: Sym, name: Name, depth: u32) -> Option<NameClass> {
+        let direct = self.class(self.w.named_in(s, name));
+        if direct.is_some() || depth == 0 {
+            return direct;
+        }
+        let around = self
+            .w
+            .children_of(s)
+            .iter()
+            .copied()
+            .filter(|&b| self.w.kind(b) == Kind::Base)
+            .chain((self.w.kind(s) == Kind::Extension).then_some(s));
+        for b in around {
+            if let Some(Fact::Done(t)) = self.w.types.get(&b)
+                && let Some((head, _)) = self.w.head(*t)
+                && head != s
+                && let Some(c) = self.member(head, name, depth - 1)
+            {
+                return Some(c);
+            }
+        }
+        None
+    }
+}
+
+impl Oracle for Around<'_> {
+    fn classify(&mut self, name: Name) -> Option<NameClass> {
+        let mut s = self.scope;
+        while !s.is_none() {
+            if let Some(c) = self.param(s, name).or_else(|| self.member(s, name, 4)) {
+                return Some(c);
+            }
+            if let Some(l) = self.w.opened.get(&s) {
+                for &ns in l.iter() {
+                    if let Some(c) = self.class(self.w.named_in(ns, name)) {
+                        return Some(c);
+                    }
+                }
+            }
+            s = self.w.syms[s].parent;
+        }
+        let from = self.w.module_of(self.scope);
+        self.w
+            .imported(from)
+            .iter()
+            .chain(self.w.libraries(from).iter())
+            .find_map(|&m| self.class(self.w.named_in(self.w.modules[m].root, name)))
+    }
+}
+
+impl World {
+    /// Checks the body of a function. `None` when it has none.
+    pub fn check_body(&mut self, s: Sym) -> Res<Option<Checked>> {
+        if let Some(&made) = self.made.get(&s) {
+            return self.check_made(s, made).map(Some);
+        }
+        let Some(range) = self.decl(s).body else {
+            return Ok(None);
+        };
+        let unit = self.syms[s].unit;
+        // What `using` opens has to be known before the parser asks for names.
+        let mut p = s;
+        while !p.is_none() {
+            self.opened_by(p)?;
+            p = self.syms[p].parent;
+        }
+        let (tokens, options) = {
+            let u = &self.units[unit];
+            (u.tokens.clone(), u.options)
+        };
+        // The parser writes to these parts of the session while it reads the rest.
+        let mut names = core::mem::take(&mut self.names);
+        let mut sources = core::mem::take(&mut self.sources);
+        let mut diags = core::mem::take(&mut self.diags);
+        let mut meter = core::mem::take(&mut self.meter);
+        let parsed = {
+            let mut around = Around { w: self, scope: s };
+            let mut cx = slag_syntax::Context {
+                names: &mut names,
+                sources: &mut sources,
+                diags: &mut diags,
+                meter: &mut meter,
+            };
+            slag_syntax::parse_body(&tokens, range, options, &mut around, &mut cx)
+        };
+        self.names = names;
+        self.sources = sources;
+        self.diags = diags;
+        self.meter = meter;
+        let (ast, root) = parsed?;
+
+        let mut fx = Fx::for_decl(self, s)?;
+        let params = fx.enter_function(s)?;
+        fx.ast = Shared::new(ast);
+        let root = fx.stmt(root)?;
+        let tree = core::mem::take(&mut fx.t);
+        Ok(Some(Checked {
+            tree,
+            params,
+            root: Some(root),
+            value: None,
+        }))
+    }
+    /// Checks the initial value of a variable or field.
+    pub fn check_init(&mut self, s: Sym) -> Res<Option<Checked>> {
+        let Some(e) = self.decl(s).init else {
+            return Ok(None);
+        };
+        let ty = self.type_of(s)?;
+        self.check_value(s, e, ty).map(Some)
+    }
+    /// Checks the default value of a parameter.
+    pub fn check_default(&mut self, s: Sym, index: u32) -> Res<Option<Checked>> {
+        let sig = self.sig(s)?;
+        let p = self.sig_table[sig].params[index as usize];
+        let init = p.decl.and_then(|d| self.ast_of(s).decls[d].init);
+        match init {
+            Some(e) => self.check_value(s, e, p.ty).map(Some),
+            None => Ok(None),
+        }
+    }
+    fn check_value(&mut self, s: Sym, e: ExprId, ty: TermId) -> Res<Checked> {
+        let mut fx = Fx::for_decl(self, s)?;
+        let n = fx.value(e)?;
+        let n = fx.convert(n, ty, Site::Implicit)?;
+        Ok(Checked {
+            value: Some(n),
+            tree: core::mem::take(&mut fx.t),
+            ..Checked::default()
+        })
+    }
+    /// The body of a function that nobody wrote.
+    fn check_made(&mut self, s: Sym, made: Made) -> Res<Checked> {
+        let sig = self.sig(s)?;
+        let sig = self.sig_table[sig].clone();
+        let span = self.syms[s].span;
+        let mut fx = Fx::for_decl(self, s)?;
+        let params = fx.enter_function(s)?;
+        let args: List<NodeId> = params.iter().map(|l| fx.local_node(l, span)).collect();
+        let value = match made {
+            Made::Field(field) => {
+                let this = fx.this_node(span)?;
+                let owner = sig.this_type;
+                let outer = match fx.w.head(owner) {
+                    Some((_, a)) => a,
+                    None => slag_ir::ListId::EMPTY,
+                };
+                let place = fx.field(this, field, outer, span)?;
+                match args.first() {
+                    Some(&v) => {
+                        let ty = fx.ty(place);
+                        fx.node(NodeKind::Assign { place, value: v }, ty, span)
+                    }
+                    None => place,
+                }
+            }
+            Made::Forward(target) => {
+                let this = match sig.this {
+                    Some(_) => Some(fx.this_node(span)?),
+                    None => None,
+                };
+                let Term::Ref { sym, args: outer } = fx.w.terms.get(target) else {
+                    return Ok(Checked::default());
+                };
+                let cand = Cand {
+                    sym,
+                    outer,
+                    proof: None,
+                    this,
+                    given: slag_base::Range::EMPTY,
+                    free: false,
+                    distance: 0,
+                };
+                fx.resolve(List::from([cand]), &args, span, span)?
+            }
+        };
+        let root = if sig.result == TermId::VOID {
+            fx.step(Step::Expr(value))
+        } else {
+            let v = fx.convert(value, sig.result, Site::Implicit)?;
+            fx.step(Step::Return(Some(v)))
+        };
+        Ok(Checked {
+            tree: core::mem::take(&mut fx.t),
+            params,
+            root: Some(root),
+            value: None,
+        })
+    }
+}
+
+impl Fx<'_> {
+    /// Declares the parameters and `this`.
+    fn enter_function(&mut self, s: Sym) -> Res<slag_base::Range<LocalId>> {
+        let sig = self.w.sig(s)?;
+        let sig = self.w.sig_table[sig].clone();
+        let start = self.t.locals.len() as u32;
+        let ast = self.w.ast_of(s);
+        for p in sig.params.iter() {
+            let fixed = p.pass == Pass::ConstRef || p.decl.is_some_and(|d| ast.has(d, Word::Const));
+            let place = if fixed { Place::Fixed } else { Place::Var };
+            let l = self.declare_local(p.name, p.ty, p.span, place, None);
+            self.t.locals[l].pass = Some(p.pass);
+        }
+        let ctor = self.w.kind(s) == Kind::Ctor;
+        if let Some(owner) = self.w.owner(s)
+            && (sig.this.is_some() || ctor)
+        {
+            let changes = ctor || sig.this.is_some_and(Pass::writes);
+            let place = if changes { Place::Var } else { Place::Fixed };
+            self.this = Some((owner, place));
+        }
+        self.result = if ctor { TermId::VOID } else { sig.result };
+        Ok(slag_base::Range::new(start, self.t.locals.len() as u32))
+    }
+    pub(crate) fn step(&mut self, s: Step) -> StepId {
+        self.w.meter.work(1);
+        self.t.steps.push(s)
+    }
+    fn sequence(&mut self, steps: &[StepId]) -> StepId {
+        if let &[one] = steps {
+            return one;
+        }
+        let r = self.t.step_refs.extend(steps.iter().copied());
+        self.step(Step::Block(r))
+    }
+    fn nothing(&mut self) -> StepId {
+        self.step(Step::Block(slag_base::Range::EMPTY))
+    }
+
+    fn stmt(&mut self, s: StmtId) -> Res<StepId> {
+        self.w.depth += 1;
+        let r = self.stmt_at(s, &[], Name::NONE);
+        self.w.depth -= 1;
+        r
+    }
+    /// Checks a statement in a scope of its own.
+    fn scoped(&mut self, s: StmtId) -> Res<StepId> {
+        let names = self.names.len();
+        let r = self.stmt(s)?;
+        self.names.truncate(names);
+        Ok(r)
+    }
+    fn stmt_at(&mut self, s: StmtId, mods: &[Modifier], label: Name) -> Res<StepId> {
+        let span = self.ast.stmt_spans[s];
+        match self.ast.stmts[s] {
+            Stmt::Error | Stmt::Empty => Ok(self.nothing()),
+            Stmt::Block(items) => {
+                let names = self.names.len();
+                let mut out = List::new();
+                for i in List::from(self.ast.items(items)) {
+                    self.block_start = names;
+                    out.push(self.stmt(i)?);
+                }
+                self.names.truncate(names);
+                Ok(self.sequence(&out))
+            }
+            Stmt::Expr(e) => {
+                let n = self.value(e)?;
+                self.unused_comparison(e);
+                Ok(self.step(Step::Expr(n)))
+            }
+            Stmt::Decl(decls) => {
+                let mut out = List::new();
+                for d in List::from(self.ast.members(decls)) {
+                    if let Some(s) = self.local_decl(d)? {
+                        out.push(s);
+                    }
+                }
+                Ok(self.sequence(&out))
+            }
+            Stmt::If { cond, yes, no } => {
+                let names = self.names.len();
+                let cond = self.condition(cond)?;
+                let yes = self.scoped(yes)?;
+                self.names.truncate(names);
+                let no = match no {
+                    Some(n) => Some(self.scoped(n)?),
+                    None => None,
+                };
+                Ok(self.step(Step::If { cond, yes, no }))
+            }
+            Stmt::For {
+                init,
+                cond,
+                step,
+                body,
+            } => {
+                let names = self.names.len();
+                self.block_start = names;
+                let init = match init {
+                    Some(i) => Some(self.stmt(i)?),
+                    None => None,
+                };
+                let cond = match cond {
+                    Some(c) => Some(self.condition(c)?),
+                    None => None,
+                };
+                let step = match step {
+                    Some(e) => Some(self.value(e)?),
+                    None => None,
+                };
+                let id = self.push_jump(label, true, false);
+                let body = self.scoped(body)?;
+                self.jumps.pop();
+                self.names.truncate(names);
+                let l = self.step(Step::Loop {
+                    id,
+                    cond,
+                    step,
+                    body,
+                    after: false,
+                    unroll: self.asks_to_unroll(mods),
+                });
+                Ok(match init {
+                    Some(i) => self.sequence(&[i, l]),
+                    None => l,
+                })
+            }
+            Stmt::While { cond, body } => {
+                let names = self.names.len();
+                let cond = self.condition(cond)?;
+                let id = self.push_jump(label, true, false);
+                let body = self.scoped(body)?;
+                self.jumps.pop();
+                self.names.truncate(names);
+                let unroll = self.asks_to_unroll(mods);
+                Ok(self.step(Step::Loop {
+                    id,
+                    cond: Some(cond),
+                    step: None,
+                    body,
+                    after: false,
+                    unroll,
+                }))
+            }
+            Stmt::DoWhile { body, cond } => {
+                let id = self.push_jump(label, true, false);
+                let body = self.scoped(body)?;
+                self.jumps.pop();
+                let cond = self.condition(cond)?;
+                let unroll = self.asks_to_unroll(mods);
+                Ok(self.step(Step::Loop {
+                    id,
+                    cond: Some(cond),
+                    step: None,
+                    body,
+                    after: true,
+                    unroll,
+                }))
+            }
+            Stmt::Switch { value, cases } => self.switch(value, cases, label),
+            Stmt::Break(name) => self.leave(name, false, span),
+            Stmt::Continue(name) => self.leave(name, true, span),
+            Stmt::Return(e) => self.return_(e, span),
+            Stmt::Discard => Ok(self.step(Step::Discard)),
+            Stmt::Defer(body) => {
+                let before: List<bool> = self.jumps.iter().map(|j| j.blocked).collect();
+                for j in self.jumps.iter_mut() {
+                    j.blocked = true;
+                }
+                let in_defer = core::mem::replace(&mut self.in_defer, true);
+                let body = self.scoped(body)?;
+                self.in_defer = in_defer;
+                for (j, b) in self.jumps.iter_mut().zip(before) {
+                    j.blocked = b;
+                }
+                Ok(self.step(Step::Defer(body)))
+            }
+            Stmt::Label { name, body } => {
+                let mut inner = body;
+                while let Stmt::Attributed { body, .. } = self.ast.stmts[inner] {
+                    inner = body;
+                }
+                // A loop or `switch` takes the label itself, so that `continue` can use it too.
+                if matches!(
+                    self.ast.stmts[inner],
+                    Stmt::For { .. }
+                        | Stmt::While { .. }
+                        | Stmt::DoWhile { .. }
+                        | Stmt::Switch { .. }
+                ) {
+                    return self.stmt_at(body, mods, name);
+                }
+                let id = self.push_jump(name, false, false);
+                let body = self.scoped(body)?;
+                self.jumps.pop();
+                Ok(self.step(Step::Labeled { id, body }))
+            }
+            Stmt::Attributed { mods: m, body } => {
+                let mut all = List::from(mods);
+                all.extend_from_slice(self.ast.mods.slice(m));
+                self.stmt_at(body, &all, label)
+            }
+            Stmt::CompileTimeFor {
+                name,
+                first,
+                last,
+                body,
+            } => self.repeat(name, first, last, body, span),
+            Stmt::Throw(_) => {
+                self.unsupported(span, "'throw'");
+                Ok(self.nothing())
+            }
+            Stmt::Catch { .. } => {
+                self.unsupported(span, "'catch'");
+                Ok(self.nothing())
+            }
+            Stmt::TargetSwitch(_) => {
+                self.unsupported(span, "'__target_switch'");
+                Ok(self.nothing())
+            }
+            Stmt::StageSwitch(_) => {
+                self.unsupported(span, "'__stage_switch'");
+                Ok(self.nothing())
+            }
+            Stmt::IntrinsicAsm(_) => {
+                self.unsupported(span, "'__intrinsic_asm'");
+                Ok(self.nothing())
+            }
+            Stmt::RequireCapability(_) => Ok(self.nothing()),
+        }
+    }
+    fn unused_comparison(&mut self, e: ExprId) {
+        if let Expr::Binary {
+            op: BinaryOp::Eq, ..
+        } = self.ast.exprs[e]
+        {
+            let span = self.ast.expr_spans[e];
+            self.report(
+                Diag::warning(30058, span, "the result of '==' is not used")
+                    .help("'=' changes the value of a variable"),
+            );
+        }
+    }
+    fn condition(&mut self, e: ExprId) -> Res<NodeId> {
+        if let Expr::Assign { op: None, .. } = self.ast.exprs[e] {
+            let span = self.ast.expr_spans[e];
+            self.report(
+                Diag::error(30057, span, "this condition changes a variable")
+                    .help("write '==' to compare, or put the assignment into parentheses"),
+            );
+            return Ok(self.error_node(span));
+        }
+        let n = self.value(e)?;
+        self.convert(n, TermId::BOOL, Site::Implicit)
+    }
+    fn asks_to_unroll(&self, mods: &[Modifier]) -> bool {
+        mods.iter().any(|m| {
+            m.kind == ModKind::Attribute
+                && (m.name == self.w.attrs.unroll || m.name == self.w.attrs.force_unroll)
+        })
+    }
+    fn push_jump(&mut self, label: Name, is_loop: bool, is_switch: bool) -> JumpId {
+        let id = JumpId(self.t.jumps);
+        self.t.jumps += 1;
+        self.jumps.push(Jump {
+            id,
+            label,
+            is_loop,
+            is_switch,
+            blocked: false,
+        });
+        id
+    }
+    fn leave(&mut self, label: Name, again: bool, span: Span) -> Res<StepId> {
+        let target = self
+            .jumps
+            .iter()
+            .rev()
+            .find(|j| match label {
+                Name::NONE => j.is_loop || j.is_switch && !again,
+                l => j.label == l,
+            })
+            .copied();
+        let word = if again { "continue" } else { "break" };
+        let Some(j) = target else {
+            if label.is_none() {
+                let (code, what) = if again {
+                    (30004, "a loop")
+                } else {
+                    (30003, "a loop or 'switch'")
+                };
+                self.error(code, span, text!("'{word}' is only allowed inside {what}"));
+            } else {
+                let l = text!("{}", self.w.name(label));
+                self.error(
+                    30053,
+                    span,
+                    text!("no statement around this '{word}' has the label '{l}'"),
+                );
+            }
+            return Ok(self.nothing());
+        };
+        if j.blocked {
+            let code = if again { 30109 } else { 30108 };
+            self.error(code, span, text!("'{word}' cannot leave a 'defer'"));
+            return Ok(self.nothing());
+        }
+        if again && !j.is_loop {
+            self.error(30054, span, "'continue' needs the label of a loop");
+            return Ok(self.nothing());
+        }
+        Ok(self.step(if again {
+            Step::Continue(j.id)
+        } else {
+            Step::Break(j.id)
+        }))
+    }
+    fn return_(&mut self, e: Option<ExprId>, span: Span) -> Res<StepId> {
+        if self.in_defer {
+            self.error(30110, span, "'return' cannot leave a 'defer'");
+            return Ok(self.nothing());
+        }
+        let result = self.result;
+        let value = match e {
+            Some(e) => {
+                let n = self.value(e)?;
+                if result == TermId::VOID && self.ty(n) == TermId::VOID {
+                    // `return f();` in a function without a result.
+                    let s = self.step(Step::Expr(n));
+                    let r = self.step(Step::Return(None));
+                    return Ok(self.sequence(&[s, r]));
+                }
+                Some(self.convert(n, result, Site::Implicit)?)
+            }
+            None => {
+                if result != TermId::VOID && !result.is_error() {
+                    let t = self.show(result);
+                    self.error(
+                        30006,
+                        span,
+                        text!("this 'return' needs a value of type '{t}'"),
+                    );
+                }
+                None
+            }
+        };
+        Ok(self.step(Step::Return(value)))
+    }
+    fn switch(
+        &mut self,
+        value: ExprId,
+        cases: slag_base::Range<slag_syntax::CaseId>,
+        label: Name,
+    ) -> Res<StepId> {
+        let mut v = self.value(value)?;
+        let mut ty = self.ty(v);
+        if ty == TermId::BOOL {
+            v = self.convert(v, TermId::scalar(Scalar::I32), Site::Implicit)?;
+            ty = self.ty(v);
+        }
+        let countable = self.is_int(ty) || self.w.is_enum(ty).is_some();
+        if !countable && !self.is_error(v) {
+            let t = self.show(ty);
+            self.error(
+                30607,
+                self.span(v),
+                text!("'switch' needs an integer or an enum, but this is '{t}'"),
+            );
+            v = self.error_node(self.span(v));
+            ty = TermId::ERROR;
+        }
+        let id = self.push_jump(label, false, true);
+        let mut seen: List<(TermId, Span)> = List::new();
+        let mut default: Option<Span> = None;
+        let mut out: List<Case> = List::new();
+        let names = self.names.len();
+        for c in cases.iter() {
+            let c = self.ast.cases[c];
+            let mut values = List::new();
+            for e in List::from(self.ast.args(c.values)) {
+                let n = self.value(e)?;
+                if ty.is_error() {
+                    continue;
+                }
+                let k = self.constant_of(n, ty)?;
+                if k.is_error() {
+                    continue;
+                }
+                let at = self.ast.expr_spans[e];
+                if let Some(&(_, first)) = seen.iter().find(|(t, _)| *t == k) {
+                    self.report(
+                        Diag::error(
+                            30605,
+                            c.span,
+                            "this 'case' has a value that another one has",
+                        )
+                        .label(first, "the first 'case' with this value"),
+                    );
+                    continue;
+                }
+                seen.push((k, at));
+                values.push(self.constant_node(k, ty, at));
+            }
+            if c.default {
+                if let Some(first) = default {
+                    self.report(
+                        Diag::error(30600, c.span, "a 'switch' has at most one 'default'")
+                            .label(first, "the first 'default'"),
+                    );
+                    continue;
+                }
+                default = Some(c.span);
+            }
+            let mut body = List::new();
+            for i in List::from(self.ast.items(c.body)) {
+                self.block_start = names;
+                body.push(self.stmt(i)?);
+            }
+            let body = self.sequence(&body);
+            let values = self.refs(&values);
+            out.push(Case {
+                values,
+                default: c.default,
+                body,
+            });
+        }
+        self.names.truncate(names);
+        self.jumps.pop();
+        let cases = self.t.cases.extend(out);
+        Ok(self.step(Step::Switch {
+            id,
+            value: v,
+            cases,
+        }))
+    }
+    /// `$for`, which repeats its body while compiling.
+    fn repeat(
+        &mut self,
+        name: Name,
+        first: Option<ExprId>,
+        last: ExprId,
+        body: StmtId,
+        span: Span,
+    ) -> Res<StepId> {
+        let int = TermId::scalar(Scalar::I32);
+        let first = match first {
+            Some(e) => self.constant(e, int)?,
+            None => self.w.terms.int(0),
+        };
+        let last = self.constant(last, int)?;
+        let (Some(a), Some(b)) = (self.w.terms.as_int(first), self.w.terms.as_int(last)) else {
+            if !first.is_error() && !last.is_error() {
+                self.unsupported(
+                    span,
+                    "'$for' with a range that depends on generic arguments",
+                );
+            }
+            return Ok(self.nothing());
+        };
+        if b.saturating_sub(a) > MAX_REPEATED {
+            self.unsupported(span, "'$for' with this many repetitions");
+            return Ok(self.nothing());
+        }
+        let mut out = List::new();
+        for i in a..b {
+            let names = self.names.len();
+            let v = self.w.terms.int(i);
+            self.declare_local(name, int, span, Place::Fixed, Some(v));
+            out.push(self.scoped(body)?);
+            self.names.truncate(names);
+        }
+        Ok(self.sequence(&out))
+    }
+
+    // Declarations inside a body.
+
+    fn local_decl(&mut self, d: DeclId) -> Res<Option<StepId>> {
+        let decl = self.ast.decls[d];
+        let is_var = matches!(decl.kind, DeclKind::Var | DeclKind::Let);
+        if is_var && !self.ast.has(d, Word::Static) {
+            return self.local_var(d);
+        }
+        if decl.kind == DeclKind::Error {
+            return Ok(None);
+        }
+        self.conflict(decl.name, decl.name_span);
+        // Everything else is a declaration like outside, only that its name ends with the block.
+        let unit = match self.body_unit {
+            Some(u) => u,
+            None => {
+                let outer = self.w.units[self.unit].clone();
+                let u = self.w.units.push(Unit {
+                    ast: self.ast.clone(),
+                    ..outer
+                });
+                self.body_unit = Some(u);
+                u
+            }
+        };
+        let ast = self.ast.clone();
+        let Some(s) = self.w.declare(unit, &ast, d, self.scope) else {
+            return Ok(None);
+        };
+        self.w.syms[s].flags |= flag::LOCAL;
+        self.names.push((decl.name, Entry::Sym(s)));
+        if is_var {
+            self.w.type_of(s)?;
+        }
+        Ok(None)
+    }
+    /// Reports a second declaration of a name in the same block.
+    fn conflict(&mut self, name: Name, span: Span) {
+        let old = self.names[self.block_start.min(self.names.len())..]
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|&(_, e)| e);
+        let at = match old {
+            Some(Entry::Local(l)) => self.t.locals[l].span,
+            Some(Entry::Sym(s)) if self.w.kind(s) != Kind::Func => self.w.syms[s].span,
+            _ => return,
+        };
+        let name = text!("{}", self.w.name(name));
+        self.report(
+            Diag::error(
+                30200,
+                span,
+                text!("'{name}' is already declared in this block"),
+            )
+            .note(at, text!("the first '{name}' is declared here")),
+        );
+    }
+    fn local_var(&mut self, d: DeclId) -> Res<Option<StepId>> {
+        let decl = self.ast.decls[d];
+        let ast = self.ast.clone();
+        let written = decl.ty.filter(|&e| ast.exprs[e] != Expr::InferredType);
+        let mut ty = match written {
+            Some(e) => {
+                let t = self.value_type(e)?;
+                self.w.with_modifiers(t, &ast, d)
+            }
+            None => TermId::ERROR,
+        };
+        if ty == TermId::VOID {
+            let at = written.map_or(decl.name_span, |e| ast.expr_spans[e]);
+            self.error(
+                30009,
+                at,
+                "'void' has no values, so there is no variable of it",
+            );
+            ty = TermId::ERROR;
+        }
+        let mut init = None;
+        if let Some(e) = decl.init {
+            let n = self.value(e)?;
+            if written.is_none() {
+                ty = self.natural_type(n);
+            } else if self.w.is_unsized_array(ty) {
+                ty = self.complete_array(ty, e)?;
+            }
+            init = Some(self.convert(n, ty, Site::Implicit)?);
+        } else if written.is_none() {
+            let name = text!("{}", self.w.name(decl.name));
+            self.error(
+                30620,
+                decl.name_span,
+                text!("'{name}' needs a type or an initial value"),
+            );
+        } else {
+            init = self.implicit_value(ty, decl.name_span)?;
+        }
+        self.conflict(decl.name, decl.name_span);
+        let constant = ast.has(d, Word::Const);
+        let place = if constant || decl.kind == DeclKind::Let {
+            Place::Fixed
+        } else {
+            Place::Var
+        };
+        let countable =
+            ty.as_scalar().is_some_and(|s| !s.is_float()) || self.w.is_enum(ty).is_some();
+        let value = match init {
+            Some(n) if constant && countable && !self.is_error(n) => self.fold(n)?,
+            _ => None,
+        };
+        let local = self.declare_local(decl.name, ty, decl.name_span, place, value);
+        Ok(Some(self.step(Step::Var { local, init })))
+    }
+}

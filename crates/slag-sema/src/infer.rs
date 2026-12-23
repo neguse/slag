@@ -1,0 +1,671 @@
+//! Finds the generic arguments that a use leaves out.
+//!
+//! The declaration that is used and the place that uses it both have parameters, and both count from 0.
+//! Terms of the declaration are therefore never mixed with terms of the user: a parameter of the declaration only stands on the left side of [`Infer::unify`], and what is found belongs to the user.
+
+use crate::check::Fx;
+use crate::world::*;
+use slag_base::{List, Map};
+use slag_ir::{ListId, Scalar, Term, TermId};
+
+#[derive(Clone, Copy, Debug)]
+struct Found {
+    term: TermId,
+    /// The program wrote it, or an argument that is written to has this type. It does not give way to another candidate.
+    fixed: bool,
+    /// Only a guess, which any other candidate replaces.
+    weak: bool,
+}
+
+/// All arguments of a declaration.
+#[derive(Clone, Copy, Debug)]
+pub struct Solved {
+    pub args: ListId,
+    /// What it costs that arguments had to become another type to fulfil a constraint.
+    pub cost: u32,
+}
+
+/// Why the arguments could not be found.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Unsolved {
+    /// Nothing says what this parameter is.
+    Missing(u32),
+    /// Two uses of this parameter need different things.
+    Conflict(u32, TermId, TermId),
+    /// The type does not conform to the interface.
+    Proof(TermId, TermId),
+    /// `where` asks for two equal types.
+    NotEqual(TermId, TermId),
+    /// `where` asks for a conversion from the second type to the first.
+    NoConversion(TermId, TermId),
+}
+
+pub struct Infer {
+    generics: GenericsId,
+    found: List<Option<Found>>,
+    conflict: Option<Unsolved>,
+    /// Types have to be equal. Nothing is converted.
+    pub exact: bool,
+    /// The argument is written to, so its type has to stay.
+    pub writes: bool,
+    cost: u32,
+}
+
+impl Infer {
+    pub fn new(w: &World, generics: GenericsId) -> Infer {
+        let mut found = List::new();
+        found.resize(w.generics_table[generics].params.len(), None);
+        Infer {
+            generics,
+            found,
+            conflict: None,
+            exact: false,
+            writes: false,
+            cost: 0,
+        }
+    }
+    /// Sets the argument for a parameter.
+    pub fn give(&mut self, i: usize, term: TermId) {
+        self.found[i] = Some(Found {
+            term,
+            fixed: true,
+            weak: false,
+        });
+    }
+    fn ready(&self, w: &World, t: TermId) -> bool {
+        !w.terms.any_param(t, &mut |n| {
+            self.found.get(n as usize).is_none_or(|f| f.is_none())
+        })
+    }
+    /// The term with everything filled in that has been found. Only for terms that are [`Infer::ready`].
+    fn filled(&self, w: &mut World, t: TermId) -> Res<TermId> {
+        let args: List<TermId> = self
+            .found
+            .iter()
+            .map(|f| f.map_or(TermId::ERROR, |f| f.term))
+            .collect();
+        let args = w.terms.add_list(&args);
+        w.fill(t, args)
+    }
+    /// The same for a parameter type of the declaration, if everything in it is known.
+    pub fn preview(&self, w: &mut World, t: TermId) -> Res<Option<TermId>> {
+        if self.ready(w, t) {
+            self.filled(w, t).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Compares a type of the declaration with a type of the user, and notes what that says about the parameters.
+    pub fn unify(&mut self, w: &mut World, cx: GenericsId, p: TermId, a: TermId) -> Res<bool> {
+        if p == a || w.terms.has_error(a) {
+            return Ok(true);
+        }
+        if !w.terms.has_params(p) {
+            return Ok(w.same_type(p, a));
+        }
+        match (w.terms.get(p), w.terms.get(a)) {
+            (Term::Param(i), _) => self.bind(w, i as usize, a),
+            (Term::Ref { sym: s, args: x }, Term::Ref { sym: t, args: y }) if s == t => {
+                let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
+                self.unify_lists(w, cx, &x, &y)
+            }
+            (Term::Ref { sym, args }, _) => {
+                if self.exact {
+                    return Ok(false);
+                }
+                if w.as_vector(p).is_some() && a.as_scalar().is_some() {
+                    // A scalar becomes a vector. Its length is one unless something else says more.
+                    let (elem, n) = (w.terms.list(args)[0], w.terms.list(args)[1]);
+                    if let Term::Param(i) = w.terms.get(n)
+                        && self.found[i as usize].is_none()
+                    {
+                        let one = w.terms.int(1);
+                        self.found[i as usize] = Some(Found {
+                            term: one,
+                            fixed: false,
+                            weak: true,
+                        });
+                    }
+                    return self.unify(w, cx, elem, a);
+                }
+                if let Some(inner) = w.buffer_content(a) {
+                    return self.unify(w, cx, p, inner);
+                }
+                // A base of the type may be what is asked for.
+                let base = w
+                    .facets(cx, a)?
+                    .iter()
+                    .find(|f| f.scope == sym && f.up > 0)
+                    .map(|f| f.args);
+                match base {
+                    Some(y) => {
+                        let (x, y) = (List::from(w.terms.list(args)), List::from(w.terms.list(y)));
+                        self.unify_lists(w, cx, &x, &y)
+                    }
+                    None => Ok(false),
+                }
+            }
+            (Term::Dyn(x), Term::Dyn(y)) => self.unify(w, cx, x, y),
+            (Term::Dyn(x), _) => self.unify_interface(w, cx, x, a),
+            (
+                Term::Func {
+                    params: x,
+                    result: r,
+                    ..
+                },
+                Term::Func {
+                    params: y,
+                    result: s,
+                    ..
+                },
+            ) => {
+                let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
+                Ok(self.unify_lists(w, cx, &x, &y)? && self.unify(w, cx, r, s)?)
+            }
+            (Term::Mode { pass: x, ty: p }, Term::Mode { pass: y, ty: a }) => {
+                Ok(x == y && self.unify(w, cx, p, a)?)
+            }
+            (Term::Norm { signed: x, ty: p }, Term::Norm { signed: y, ty: a }) => {
+                Ok(x == y && self.unify(w, cx, p, a)?)
+            }
+            (_, Term::Norm { ty, .. }) => self.unify(w, cx, p, ty),
+            (Term::Expand(x), Term::Expand(y)) => self.unify(w, cx, x, y),
+            (Term::Expand(_), Term::Pack(items)) => {
+                let y = List::from(w.terms.list(items));
+                self.unify_lists(w, cx, &[p], &y)
+            }
+            (Term::Each(x), Term::Each(y)) => self.unify(w, cx, x, y),
+            (Term::Pack(x), Term::Pack(y)) => {
+                let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
+                self.unify_lists(w, cx, &x, &y)
+            }
+            // Nothing can be learned from a computed value or an associated type. The result is compared at the end.
+            (Term::Calc { .. } | Term::Proj { .. } | Term::Value { .. }, _) => Ok(true),
+            _ => Ok(false),
+        }
+    }
+    fn unify_lists(
+        &mut self,
+        w: &mut World,
+        cx: GenericsId,
+        x: &[TermId],
+        y: &[TermId],
+    ) -> Res<bool> {
+        let Some(at) = x
+            .iter()
+            .position(|&p| matches!(w.terms.get(p), Term::Expand(_)))
+        else {
+            if x.len() != y.len() {
+                return Ok(false);
+            }
+            for (&p, &a) in x.iter().zip(y) {
+                if !self.unify(w, cx, p, a)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        };
+        // One expansion takes everything that the entries around it leave.
+        let after = x.len() - at - 1;
+        if y.len() < at + after {
+            return Ok(false);
+        }
+        let (middle, end) = (&y[at..y.len() - after], &y[y.len() - after..]);
+        for (&p, &a) in x[..at].iter().zip(y).chain(x[at + 1..].iter().zip(end)) {
+            if !self.unify(w, cx, p, a)? {
+                return Ok(false);
+            }
+        }
+        let Term::Expand(pattern) = w.terms.get(x[at]) else {
+            return Ok(false);
+        };
+        if let [one] = middle
+            && let Term::Expand(q) = w.terms.get(*one)
+        {
+            return self.unify(w, cx, pattern, q);
+        }
+        let mut packs: Map<u32, List<TermId>> = Map::new();
+        for &a in middle {
+            if !self.unify_element(w, cx, pattern, a, &mut packs)? {
+                return Ok(false);
+            }
+        }
+        if middle.is_empty() {
+            w.terms.any_param(pattern, &mut |n| {
+                packs.insert(n, List::new());
+                false
+            });
+        }
+        let packs: List<(u32, List<TermId>)> = packs.iter().map(|(&i, l)| (i, l.clone())).collect();
+        for (i, items) in packs {
+            if !self.is_pack(w, i) {
+                continue;
+            }
+            let items = w.terms.add_list(&items);
+            let pack = w.terms.add(Term::Pack(items));
+            if !self.bind(w, i as usize, pack)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    fn is_pack(&self, w: &World, i: u32) -> bool {
+        w.generics_table[self.generics]
+            .params
+            .get(i as usize)
+            .is_some_and(|p| p.kind.is_pack())
+    }
+    /// Compares one element with a pattern, and collects what it says about the packs in the pattern.
+    fn unify_element(
+        &mut self,
+        w: &mut World,
+        cx: GenericsId,
+        p: TermId,
+        a: TermId,
+        packs: &mut Map<u32, List<TermId>>,
+    ) -> Res<bool> {
+        match (w.terms.get(p), w.terms.get(a)) {
+            (Term::Each(q), _) => match w.terms.get(q) {
+                Term::Param(i) => {
+                    packs.get_or_insert_with(i, List::new).push(a);
+                    Ok(true)
+                }
+                _ => Ok(true),
+            },
+            (Term::Ref { sym: s, args: x }, Term::Ref { sym: t, args: y }) if s == t => {
+                for i in 0..w.terms.list(x).len().min(w.terms.list(y).len()) {
+                    let (p, a) = (w.terms.list(x)[i], w.terms.list(y)[i]);
+                    if !self.unify_element(w, cx, p, a, packs)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            _ => self.unify(w, cx, p, a),
+        }
+    }
+    /// Finds the interface among those of a type, and compares its arguments.
+    fn unify_interface(
+        &mut self,
+        w: &mut World,
+        cx: GenericsId,
+        interface: TermId,
+        a: TermId,
+    ) -> Res<bool> {
+        let Term::Ref { sym, .. } = w.terms.get(interface) else {
+            return Ok(false);
+        };
+        let facets = w.facets(cx, a)?;
+        for f in facets
+            .iter()
+            .filter(|f| f.proof.is_some() && f.scope == sym)
+        {
+            if self.unify(w, cx, interface, f.term)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    fn bind(&mut self, w: &mut World, i: usize, a: TermId) -> Res<bool> {
+        let Some(p) = w.generics_table[self.generics].params.get(i).copied() else {
+            return Ok(false);
+        };
+        if p.kind.is_pack()
+            != matches!(
+                w.terms.get(a),
+                Term::Pack(_) | Term::Param(_) | Term::Expand(_)
+            )
+            && p.kind.is_pack()
+        {
+            return Ok(false);
+        }
+        let new = Found {
+            term: a,
+            fixed: self.writes,
+            weak: false,
+        };
+        let Some(old) = self.found[i] else {
+            self.found[i] = Some(new);
+            return Ok(true);
+        };
+        if w.same_type(old.term, a) {
+            if new.fixed || old.weak {
+                self.found[i] = Some(new);
+            }
+            return Ok(true);
+        }
+        if old.weak {
+            self.found[i] = Some(new);
+            return Ok(true);
+        }
+        if p.kind.is_proof() {
+            // Different proofs of the same fact.
+            return Ok(true);
+        }
+        if self.exact {
+            return Ok(false);
+        }
+        if old.fixed {
+            return Ok(!new.fixed);
+        }
+        let joined = if new.fixed {
+            Some(a)
+        } else if p.kind == ParamKind::Type {
+            w.join(old.term, a)
+        } else {
+            None
+        };
+        match joined {
+            Some(term) => {
+                self.found[i] = Some(Found { term, ..new });
+                Ok(true)
+            }
+            None => {
+                self.conflict
+                    .get_or_insert(Unsolved::Conflict(i as u32, old.term, a));
+                Ok(false)
+            }
+        }
+    }
+
+    /// Finds what is still missing, and the proofs of all constraints.
+    pub fn solve(mut self, w: &mut World, cx: GenericsId) -> Res<Result<Solved, Unsolved>> {
+        if let Some(c) = self.conflict {
+            return Ok(Err(c));
+        }
+        let n = self.found.len();
+        // Constraints may say what a parameter is. Defaults only count when they do not.
+        for last in [false, true] {
+            for i in 0..n {
+                let p = w.generics_table[self.generics].params[i];
+                if self.found[i].is_some_and(|f| !f.weak) && !p.kind.is_proof() {
+                    continue;
+                }
+                if !p.kind.is_proof() {
+                    if self.found[i].is_some() || !last {
+                        continue;
+                    }
+                    let Some(d) = p.default.filter(|&d| self.ready(w, d)) else {
+                        return Ok(Err(Unsolved::Missing(i as u32)));
+                    };
+                    let term = self.filled(w, d)?;
+                    self.found[i] = Some(Found {
+                        term,
+                        fixed: false,
+                        weak: false,
+                    });
+                } else if self.found[i].is_none()
+                    && let Err(e) = self.prove(w, cx, i, last)?
+                {
+                    return Ok(Err(e));
+                }
+            }
+        }
+        let args: List<TermId> = self
+            .found
+            .iter()
+            .map(|f| f.map_or(TermId::ERROR, |f| f.term))
+            .collect();
+        let args = w.terms.add_list(&args);
+        Ok(Ok(Solved {
+            args,
+            cost: self.cost,
+        }))
+    }
+    /// Finds the proof for a constraint. When `last` is not set, a constraint that cannot be decided yet is left for later.
+    fn prove(
+        &mut self,
+        w: &mut World,
+        cx: GenericsId,
+        i: usize,
+        last: bool,
+    ) -> Res<Result<(), Unsolved>> {
+        let p = w.generics_table[self.generics].params[i];
+        let mut set = |term| {
+            self.found[i] = Some(Found {
+                term,
+                fixed: true,
+                weak: false,
+            });
+        };
+        if w.terms.has_error(p.ty) || w.terms.has_error(p.subject) {
+            set(TermId::ERROR);
+            return Ok(Ok(()));
+        }
+        if !self.ready(w, p.subject) && !matches!(p.kind, ParamKind::Equal { .. }) {
+            return Ok(match last {
+                false => Ok(()),
+                true => Err(Unsolved::Missing(self.first_missing(w, p.subject))),
+            });
+        }
+        match p.kind {
+            ParamKind::Conforms { optional } => {
+                let mut subject = self.filled(w, p.subject)?;
+                if !self.ready(w, p.ty) {
+                    self.unify_interface(w, cx, p.ty, subject)?;
+                    if !self.ready(w, p.ty) {
+                        return Ok(match last {
+                            false => Ok(()),
+                            true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                        });
+                    }
+                }
+                let interface = self.filled(w, p.ty)?;
+                let mut proof = w.find_proof(cx, subject, interface)?;
+                if proof.is_none()
+                    && let Term::Param(k) = w.terms.get(p.subject)
+                    && let Some(s) = subject.as_scalar()
+                    && self.found[k as usize].is_some_and(|f| !f.fixed)
+                    && !self.exact
+                    && let Some((t, cost)) = w.promote(cx, s, interface)?
+                {
+                    self.cost += cost;
+                    subject = t;
+                    self.found[k as usize] = Some(Found {
+                        term: t,
+                        fixed: false,
+                        weak: false,
+                    });
+                    proof = w.find_proof(cx, subject, interface)?;
+                }
+                match proof {
+                    Some(t) => {
+                        self.found[i] = Some(Found {
+                            term: t,
+                            fixed: true,
+                            weak: false,
+                        });
+                        Ok(Ok(()))
+                    }
+                    None if optional => {
+                        self.found[i] = Some(Found {
+                            term: TermId::NONE,
+                            fixed: true,
+                            weak: false,
+                        });
+                        Ok(Ok(()))
+                    }
+                    None => Ok(Err(Unsolved::Proof(subject, interface))),
+                }
+            }
+            ParamKind::Equal { .. } => {
+                let (x, y) = (self.ready(w, p.subject), self.ready(w, p.ty));
+                match (x, y) {
+                    (true, false) => {
+                        let a = self.filled(w, p.subject)?;
+                        self.unify(w, cx, p.ty, a)?;
+                    }
+                    (false, true) => {
+                        let a = self.filled(w, p.ty)?;
+                        self.unify(w, cx, p.subject, a)?;
+                    }
+                    _ => {}
+                }
+                if !self.ready(w, p.subject) || !self.ready(w, p.ty) {
+                    return Ok(match last {
+                        false => Ok(()),
+                        true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                    });
+                }
+                let (a, b) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
+                if !w.same_type(a, b) {
+                    return Ok(Err(Unsolved::NotEqual(a, b)));
+                }
+                self.found[i] = Some(Found {
+                    term: TermId::REFL,
+                    fixed: true,
+                    weak: false,
+                });
+                Ok(Ok(()))
+            }
+            ParamKind::Convert { implicit } => {
+                if !self.ready(w, p.ty) {
+                    return Ok(match last {
+                        false => Ok(()),
+                        true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                    });
+                }
+                let (to, from) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
+                if Fx::for_types(w, cx)
+                    .conversion_cost(from, to, implicit)?
+                    .is_none()
+                {
+                    return Ok(Err(Unsolved::NoConversion(to, from)));
+                }
+                self.found[i] = Some(Found {
+                    term: TermId::REFL,
+                    fixed: true,
+                    weak: false,
+                });
+                Ok(Ok(()))
+            }
+            _ => Ok(Ok(())),
+        }
+    }
+    fn first_missing(&self, w: &World, t: TermId) -> u32 {
+        let mut first = 0;
+        w.terms.any_param(t, &mut |n| {
+            first = n;
+            self.found.get(n as usize).is_none_or(|f| f.is_none())
+        });
+        first
+    }
+}
+
+impl World {
+    /// The type that two arguments for one parameter can both become.
+    pub(crate) fn join(&mut self, a: TermId, b: TermId) -> Option<TermId> {
+        if a == b {
+            return Some(a);
+        }
+        if let (Some(x), Some(y)) = (a.as_scalar(), b.as_scalar()) {
+            let (to_a, to_b) = (scalar_cost(y, x), scalar_cost(x, y));
+            return if to_a > to_b {
+                Some(b)
+            } else if to_b > to_a {
+                Some(a)
+            } else if x == Scalar::Bool {
+                Some(b)
+            } else if y == Scalar::Bool {
+                Some(a)
+            } else {
+                None
+            };
+        }
+        match (self.as_vector(a), self.as_vector(b)) {
+            (Some((x, n)), Some((y, m))) if n == m => {
+                let e = self.join(x, y)?;
+                Some(self.vector(e, n))
+            }
+            (Some((x, n)), None) if b.as_scalar().is_some() => {
+                let e = self.join(x, b)?;
+                Some(self.vector(e, n))
+            }
+            (None, Some((y, n))) if a.as_scalar().is_some() => {
+                let e = self.join(a, y)?;
+                Some(self.vector(e, n))
+            }
+            _ => None,
+        }
+    }
+    /// The number type that conforms and that `s` becomes at the lowest cost.
+    fn promote(
+        &mut self,
+        cx: GenericsId,
+        s: Scalar,
+        interface: TermId,
+    ) -> Res<Option<(TermId, u32)>> {
+        let mut best: Option<(TermId, u32)> = None;
+        for t in Scalar::ALL {
+            let cost = scalar_cost(s, t);
+            if t == s || best.is_some_and(|(_, c)| c <= cost) {
+                continue;
+            }
+            let ty = TermId::scalar(t);
+            if self.find_proof(cx, ty, interface)?.is_some() {
+                best = Some((ty, cost));
+            }
+        }
+        Ok(best)
+    }
+}
+
+/// What an implicit conversion between numbers costs. The amounts are those of upstream, because they decide between overloads.
+pub(crate) fn scalar_cost(from: Scalar, to: Scalar) -> u32 {
+    // `bool` counts as an unsigned integer of one bit.
+    let bits = |s: Scalar| if s == Scalar::Bool { 1 } else { s.bits() };
+    let (f, t) = (bits(from), bits(to));
+    let same_kind = from.is_float() == to.is_float() && from.is_signed() == to.is_signed();
+    match (from, to) {
+        _ if from == to => 0,
+        _ if same_kind => {
+            if t > f {
+                150
+            } else {
+                900
+            }
+        }
+        (Scalar::Bool, Scalar::I32) => 120,
+        (_, to) if to.is_signed() && !from.is_float() => match t.cmp(&f) {
+            core::cmp::Ordering::Greater => 200,
+            core::cmp::Ordering::Equal => 300,
+            core::cmp::Ordering::Less => 900,
+        },
+        (from, _) if from.is_signed() && !to.is_float() && t >= f => 250,
+        (from, Scalar::F16) if from.is_int() => 500,
+        (from, to) if from.is_int() && to.is_float() => 400,
+        _ => 900,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn number_conversions_cost_what_they_cost_upstream() {
+        use Scalar::*;
+        // The rows are the sources, in the order of the columns.
+        let order = [Bool, I8, I16, I32, I64, F16, F32, F64, U8, U16, U32, U64];
+        let table: [[u32; 12]; 12] = [
+            [0, 200, 200, 120, 200, 900, 900, 900, 150, 150, 150, 150],
+            [900, 0, 150, 150, 150, 500, 400, 400, 250, 250, 250, 250],
+            [900, 900, 0, 150, 150, 500, 400, 400, 900, 250, 250, 250],
+            [900, 900, 900, 0, 150, 500, 400, 400, 900, 900, 250, 250],
+            [900, 900, 900, 900, 0, 500, 400, 400, 900, 900, 900, 250],
+            [900, 900, 900, 900, 900, 0, 150, 150, 900, 900, 900, 900],
+            [900, 900, 900, 900, 900, 900, 0, 150, 900, 900, 900, 900],
+            [900, 900, 900, 900, 900, 900, 900, 0, 900, 900, 900, 900],
+            [900, 300, 200, 200, 200, 500, 400, 400, 0, 150, 150, 150],
+            [900, 900, 300, 200, 200, 500, 400, 400, 900, 0, 150, 150],
+            [900, 900, 900, 300, 200, 500, 400, 400, 900, 900, 0, 150],
+            [900, 900, 900, 900, 300, 500, 400, 400, 900, 900, 900, 0],
+        ];
+        for (i, &from) in order.iter().enumerate() {
+            for (j, &to) in order.iter().enumerate() {
+                assert_eq!(scalar_cost(from, to), table[i][j], "{from:?} to {to:?}");
+            }
+        }
+    }
+}

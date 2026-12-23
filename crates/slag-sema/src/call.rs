@@ -1,0 +1,959 @@
+//! Calls: which function is meant, and how its arguments are passed.
+//!
+//! The order in which candidates win follows upstream, including the sum of all conversion costs as the first measure.
+
+use crate::check::Fx;
+use crate::convert::{EXPLICIT, Site};
+use crate::infer::Infer;
+use crate::tree::*;
+use crate::world::*;
+use core::cmp::Ordering;
+use slag_base::{Diag, List, Range, Span, Text, text};
+use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
+use slag_syntax::{ArgId, Expr, ExprId, ModKind};
+
+/// How many candidates a message lists.
+const LISTED: usize = 10;
+
+/// How far a candidate came. Later is better.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Stage {
+    Arity,
+    Generics,
+    Types,
+    Places,
+    Fits,
+}
+
+/// Why a candidate does not fit.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Problem {
+    None,
+    Count {
+        least: usize,
+        most: usize,
+    },
+    Unsolved(crate::infer::Unsolved),
+    Argument {
+        index: usize,
+        wanted: TermId,
+    },
+    /// The argument has to be something that can be written to.
+    NotAPlace(usize),
+    /// The function changes `this`, which cannot be changed here.
+    FixedThis,
+    /// The function needs a value to belong to.
+    NoThis,
+}
+
+/// A candidate with everything that was found out about it.
+#[derive(Clone, Debug)]
+struct Attempt {
+    cand: Cand,
+    args: ListId,
+    /// The parameters after the generic arguments are filled in. A pack becomes several entries.
+    params: List<Param>,
+    stage: Stage,
+    problem: Problem,
+    cost: u32,
+}
+
+impl World {
+    /// A number with which the library orders functions that fit equally well.
+    fn overload_rank(&self, s: Sym) -> i64 {
+        let d = &self.syms[s];
+        let ast = &self.units[d.unit].ast;
+        let find = ast
+            .mods(d.decl)
+            .iter()
+            .find(|m| m.kind == ModKind::Attribute && m.name == self.attrs.rank);
+        let Some(m) = find else { return 0 };
+        match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
+            Some(Expr::Int(n, _)) => n as i64,
+            Some(Expr::Unary { arg, .. }) => match ast.exprs[arg] {
+                Expr::Int(n, _) => -(n as i64),
+                _ => 0,
+            },
+            _ => 0,
+        }
+    }
+}
+
+impl Fx<'_> {
+    pub(crate) fn call(&mut self, func: ExprId, args: Range<ArgId>, span: Span) -> Res<NodeId> {
+        let f = self.expr(func)?;
+        let mut given = List::new();
+        for a in List::from(self.ast.args(args)) {
+            given.push(self.value(a)?);
+        }
+        let node = self.t.nodes[f];
+        if self.is_error(f) || given.iter().any(|&n| self.is_error(n)) {
+            return Ok(self.error_node(span));
+        }
+        match node.kind {
+            NodeKind::Type(t) => self.construct(t, &given, span),
+            NodeKind::Overload(set) => {
+                let cands = List::from(self.t.cands(set));
+                if self.w.kind(cands[0].sym).is_type() {
+                    return self.construct_generic(cands[0], &given, span, node.span);
+                }
+                self.resolve(cands, &given, span, node.span)
+            }
+            NodeKind::Scope(_) => {
+                let what = self.describe(f);
+                self.error(33070, node.span, text!("{what} cannot be called"));
+                Ok(self.error_node(span))
+            }
+            _ => {
+                let base = self.auto_deref(f);
+                let ty = self.ty(base);
+                let cands = self.members(ty, Some(base), self.w.attrs.call)?;
+                if cands.is_empty() {
+                    let t = self.show(ty);
+                    self.error(
+                        30016,
+                        node.span,
+                        text!("a value of type '{t}' cannot be called"),
+                    );
+                    return Ok(self.error_node(span));
+                }
+                self.resolve(cands, &given, span, node.span)
+            }
+        }
+    }
+
+    // Making values of a type.
+
+    /// `Type(args)`
+    pub(crate) fn construct(&mut self, t: TermId, args: &[NodeId], span: Span) -> Res<NodeId> {
+        if t.is_error() {
+            return Ok(self.error_node(span));
+        }
+        let t = self.w.as_value_type(t);
+        if let &[n] = args {
+            return self.cast(t, n, span);
+        }
+        let cands = self.members(t, None, self.w.attrs.ctor)?;
+        let own = cands.iter().any(|c| c.proof.is_none());
+        if own {
+            let cands: List<Cand> = cands.into_iter().filter(|c| c.proof.is_none()).collect();
+            // A type without a constructor for no arguments gives zeros.
+            if args.is_empty() && !self.any_without_args(&cands)? {
+                return Ok(self.node(NodeKind::Zero, t, span));
+            }
+            return self.resolve(cands, args, span, span);
+        }
+        self.construct_from_fields(t, args, span)
+    }
+    fn any_without_args(&mut self, cands: &[Cand]) -> Res<bool> {
+        for c in cands {
+            let sig = self.w.sig(c.sym)?;
+            if self.w.sig_table[sig].params.iter().all(|p| p.has_default) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// A struct without constructors takes one argument for each field.
+    fn construct_from_fields(&mut self, t: TermId, args: &[NodeId], span: Span) -> Res<NodeId> {
+        let items = self.refs(args);
+        let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
+        self.convert(list, t, Site::Explicit)
+    }
+    /// `Type(args)` without a message when it does not work.
+    pub(crate) fn try_construct(
+        &mut self,
+        t: TermId,
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<Option<NodeId>> {
+        let cands: List<Cand> = self
+            .members(t, None, self.w.attrs.ctor)?
+            .into_iter()
+            .filter(|c| c.proof.is_none())
+            .collect();
+        if cands.is_empty() {
+            return Ok(None);
+        }
+        let mut tried = self.attempt_all(&cands, args)?;
+        let best = self.best(&mut tried)?;
+        match best {
+            Some(i) if tried[i].stage == Stage::Fits => {
+                self.finish(&tried[i].clone(), args, span).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+    /// `Generic(args)`, where the arguments decide the generic arguments.
+    fn construct_generic(
+        &mut self,
+        c: Cand,
+        args: &[NodeId],
+        span: Span,
+        name: Span,
+    ) -> Res<NodeId> {
+        // With defaults for everything the type is complete without the arguments.
+        let g = self.w.generics(c.sym)?;
+        let g = &self.w.generics_table[g];
+        let complete = g.params[g.outer as usize..]
+            .iter()
+            .take(g.own as usize)
+            .all(|p| p.default.is_some());
+        if complete {
+            let t = self.apply_type(c, &[], name)?;
+            return self.construct(t, args, span);
+        }
+        // Constructors see the parameters of the type, so finding their arguments finds those of the type.
+        let outer = self.w.terms.list(c.outer).len() as u32;
+        let ctors = List::from(self.w.named_in(c.sym, self.w.attrs.ctor));
+        let g = self.w.generics(c.sym)?;
+        for s in &ctors {
+            let sig = self.w.sig(*s)?;
+            let params = self.w.sig_table[sig].params.clone();
+            if params.len() != args.len() || self.has_own_params(*s)? {
+                continue;
+            }
+            let mut infer = Infer::new(self.w, g);
+            for i in 0..outer {
+                infer.give(i as usize, self.w.terms.list(c.outer)[i as usize]);
+            }
+            for (p, &a) in params.iter().zip(args) {
+                infer.unify(self.w, self.cx, p.ty, self.ty(a))?;
+            }
+            if let Ok(s) = infer.solve(self.w, self.cx)? {
+                let t = self.type_ref(c, s.args)?;
+                return self.construct(t, args, span);
+            }
+        }
+        if ctors.is_empty() {
+            let mut infer = Infer::new(self.w, g);
+            for i in 0..outer {
+                infer.give(i as usize, self.w.terms.list(c.outer)[i as usize]);
+            }
+            let fields: List<Sym> = self.fields(c.sym);
+            for (&f, &a) in fields.iter().zip(args) {
+                let p = self.w.type_of(f)?;
+                infer.unify(self.w, self.cx, p, self.ty(a))?;
+            }
+            if let Ok(s) = infer.solve(self.w, self.cx)? {
+                let t = self.type_ref(c, s.args)?;
+                return self.construct(t, args, span);
+            }
+        }
+        // Says which arguments are missing.
+        self.apply_type(c, &[], name)?;
+        Ok(self.error_node(span))
+    }
+    /// The fields of a struct in order, without those of the struct it inherits from.
+    pub(crate) fn fields(&self, s: Sym) -> List<Sym> {
+        self.w
+            .children_of(s)
+            .iter()
+            .copied()
+            .filter(|&c| self.w.kind(c) == Kind::Field)
+            .collect()
+    }
+
+    // Choosing among candidates.
+
+    /// Calls the best candidate, or says why none can be called.
+    pub(crate) fn resolve(
+        &mut self,
+        cands: List<Cand>,
+        args: &[NodeId],
+        span: Span,
+        name: Span,
+    ) -> Res<NodeId> {
+        let mut tried = self.attempt_all(&cands, args)?;
+        match self.best(&mut tried)? {
+            Some(i) if tried[i].stage == Stage::Fits => {
+                let a = tried[i].clone();
+                self.finish(&a, args, span)
+            }
+            Some(i) if tried.len() == 1 || matches!(tried[i].stage, Stage::Places) => {
+                let a = tried[i].clone();
+                self.report_one(&a, args, span, name)?;
+                Ok(self.error_node(span))
+            }
+            None if tried.iter().any(|a| a.stage == Stage::Fits) => {
+                self.report_ambiguous(&tried, args, name)?;
+                Ok(self.error_node(span))
+            }
+            _ => {
+                self.report_none(&tried, args, name)?;
+                Ok(self.error_node(span))
+            }
+        }
+    }
+    fn attempt_all(&mut self, cands: &[Cand], args: &[NodeId]) -> Res<List<Attempt>> {
+        let mut out = List::new();
+        for &c in cands {
+            out.push(self.attempt(c, args)?);
+        }
+        Ok(out)
+    }
+    /// Finds out whether one candidate can take the arguments, and at what cost.
+    fn attempt(&mut self, cand: Cand, args: &[NodeId]) -> Res<Attempt> {
+        self.w.meter.work(4);
+        let sig = self.w.sig(cand.sym)?;
+        let (params, this, variadic) = {
+            let s = &self.w.sig_table[sig];
+            (s.params.clone(), s.this, s.variadic)
+        };
+        let g = self.w.generics(cand.sym)?;
+        let mut a = Attempt {
+            cand,
+            args: cand.outer,
+            params: List::new(),
+            stage: Stage::Arity,
+            problem: Problem::None,
+            cost: 0,
+        };
+        let packs = params
+            .iter()
+            .filter(|p| matches!(self.w.terms.get(p.ty), Term::Expand(_)))
+            .count();
+        let least = params
+            .iter()
+            .filter(|p| !p.has_default && !matches!(self.w.terms.get(p.ty), Term::Expand(_)))
+            .count();
+        let most = if packs > 0 || variadic {
+            usize::MAX
+        } else {
+            params.len()
+        };
+        if args.len() < least || args.len() > most {
+            a.problem = Problem::Count { least, most };
+            return Ok(a);
+        }
+
+        a.stage = Stage::Generics;
+        let total = self.w.generics_table[g].params.len();
+        if total > self.w.terms.list(cand.outer).len() {
+            let mut infer = Infer::new(self.w, g);
+            for (i, &t) in List::from(self.w.terms.list(cand.outer)).iter().enumerate() {
+                infer.give(i, t);
+            }
+            let given = List::from(self.t.args(cand.given));
+            if given.len() > self.w.generics_table[g].own as usize && packs == 0 {
+                a.problem = Problem::Count { least, most };
+                return Ok(a);
+            }
+            let quiet = core::mem::replace(&mut self.quiet, true);
+            let ok = self.give_args(&mut infer, g, &given)?;
+            self.quiet = quiet;
+            if !ok {
+                a.problem = Problem::NoThis;
+                a.stage = Stage::Arity;
+                return Ok(a);
+            }
+            self.unify_args(&mut infer, &params, args)?;
+            match infer.solve(self.w, self.cx)? {
+                Ok(s) => {
+                    a.args = s.args;
+                    a.cost = s.cost;
+                }
+                Err(e) => {
+                    a.problem = Problem::Unsolved(e);
+                    return Ok(a);
+                }
+            }
+        } else if !cand.given.is_empty() {
+            a.problem = Problem::Count { least, most };
+            return Ok(a);
+        }
+
+        a.stage = Stage::Types;
+        for p in params.iter() {
+            let ty = self.w.fill(p.ty, a.args)?;
+            match self.w.terms.get(ty) {
+                Term::Pack(items) => {
+                    for ty in List::from(self.w.terms.list(items)) {
+                        a.params.push(Param { ty, ..*p });
+                    }
+                    a.cost += 500;
+                }
+                _ => a.params.push(Param { ty, ..*p }),
+            }
+        }
+        if args.len() > a.params.len() && !variadic {
+            a.problem = Problem::Count { least, most };
+            a.stage = Stage::Arity;
+            return Ok(a);
+        }
+        let mut place_problem = None;
+        for (i, &n) in args.iter().enumerate() {
+            let Some(p) = a.params.get(i).copied() else {
+                break;
+            };
+            let Some(cost) = self.cost_of(n, p.ty, Site::Argument)? else {
+                a.problem = Problem::Argument {
+                    index: i,
+                    wanted: p.ty,
+                };
+                return Ok(a);
+            };
+            a.cost = a.cost.saturating_add(cost);
+            if p.pass.writes() {
+                let node = self.t.nodes[n];
+                if node.ty != p.ty {
+                    a.cost += 800;
+                }
+                if node.place != Place::Var || !self.can_write_as(node.ty, p.ty) {
+                    place_problem.get_or_insert(Problem::NotAPlace(i));
+                }
+            }
+        }
+
+        a.stage = Stage::Places;
+        match (this, cand.this) {
+            (Some(_), None) => {
+                a.problem = Problem::NoThis;
+                return Ok(a);
+            }
+            (Some(Pass::InOut | Pass::Out), Some(n)) if self.t.nodes[n].place != Place::Var => {
+                a.problem = Problem::FixedThis;
+                return Ok(a);
+            }
+            _ => {}
+        }
+        if let Some(p) = place_problem {
+            a.problem = p;
+            return Ok(a);
+        }
+        a.stage = Stage::Fits;
+        Ok(a)
+    }
+    /// Whether a place of one type can stand for a place of another one while a function writes to it.
+    fn can_write_as(&self, from: TermId, to: TermId) -> bool {
+        if from == to || self.w.same_type(from, to) {
+            return true;
+        }
+        if self.w.is_unsized_array(to) {
+            return true;
+        }
+        let (Some((s, a)), Some((t, b))) = (self.w.shape(from), self.w.shape(to)) else {
+            return false;
+        };
+        // Integers of one size only differ in how their bits are read.
+        s == t
+            && match (a.as_scalar(), b.as_scalar()) {
+                (Some(x), Some(y)) => x.is_int() && y.is_int() && x.bits() == y.bits(),
+                _ => a == b,
+            }
+    }
+    fn unify_args(&mut self, infer: &mut Infer, params: &[Param], args: &[NodeId]) -> Res<()> {
+        let pack = params
+            .iter()
+            .position(|p| matches!(self.w.terms.get(p.ty), Term::Expand(_)));
+        let after = pack.map_or(0, |at| params.len() - at - 1);
+        for (i, p) in params.iter().enumerate() {
+            let arg = match pack {
+                Some(at) if i == at => {
+                    let end = args.len().saturating_sub(after).max(at);
+                    let types: List<TermId> = args[at.min(args.len())..end]
+                        .iter()
+                        .map(|&n| self.arg_type(n))
+                        .collect();
+                    let items = self.w.terms.add_list(&types);
+                    let t = self.w.terms.add(Term::Pack(items));
+                    infer.unify(self.w, self.cx, p.ty, t)?;
+                    continue;
+                }
+                Some(at) if i > at => args.len().checked_sub(params.len() - i),
+                _ => Some(i),
+            };
+            let Some(&n) = arg.and_then(|i| args.get(i)) else {
+                continue;
+            };
+            let t = self.arg_type(n);
+            if matches!(
+                t,
+                TermId::INIT_LIST | TermId::NONE | TermId::NULL | TermId::OVERLOAD
+            ) {
+                continue;
+            }
+            infer.writes = p.pass.writes();
+            infer.unify(self.w, self.cx, p.ty, t)?;
+            infer.writes = false;
+        }
+        Ok(())
+    }
+    fn arg_type(&self, n: NodeId) -> TermId {
+        match self.w.terms.get(self.ty(n)) {
+            Term::Norm { ty, .. } => ty,
+            _ => self.ty(n),
+        }
+    }
+    /// The index of the best candidate. `None` when two are equally good.
+    fn best(&mut self, tried: &mut List<Attempt>) -> Res<Option<usize>> {
+        let mut best: Option<usize> = None;
+        let mut tie = false;
+        for i in 0..tried.len() {
+            let Some(b) = best else {
+                best = Some(i);
+                continue;
+            };
+            match self.compare(&tried[i], &tried[b])? {
+                Ordering::Less => {
+                    best = Some(i);
+                    tie = false;
+                }
+                Ordering::Equal => tie = true,
+                Ordering::Greater => {}
+            }
+        }
+        // A tie only counts if the best one does not win against everything seen before it.
+        if tie && let Some(b) = best {
+            for i in 0..tried.len() {
+                if i != b && self.compare(&tried[b], &tried[i])? != Ordering::Less {
+                    if tried[b].stage != Stage::Fits {
+                        return Ok(Some(b));
+                    }
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(best)
+    }
+    /// `Less` when `a` is better.
+    fn compare(&mut self, a: &Attempt, b: &Attempt) -> Res<Ordering> {
+        if a.stage != b.stage {
+            return Ok(b.stage.cmp(&a.stage));
+        }
+        if a.stage != Stage::Fits {
+            return Ok(Ordering::Equal);
+        }
+        if a.cost != b.cost {
+            return Ok(a.cost.cmp(&b.cost));
+        }
+        let (ga, gb) = (
+            self.has_own_params(a.cand.sym)?,
+            self.has_own_params(b.cand.sym)?,
+        );
+        let o = self.compare_place(&a.cand, &b.cand, ga || gb)?;
+        if o != Ordering::Equal {
+            return Ok(o);
+        }
+        let implicit = |s: &Self, c: &Cand| s.w.implicit_cost(c.sym).is_some();
+        let (x, y) = (implicit(self, &a.cand), implicit(self, &b.cand));
+        if x != y {
+            return Ok(y.cmp(&x));
+        }
+        if ga != gb {
+            return Ok(ga.cmp(&gb));
+        }
+        if !ga && a.cand.distance != b.cand.distance {
+            return Ok(a.cand.distance.cmp(&b.cand.distance));
+        }
+        let rank = self
+            .w
+            .overload_rank(b.cand.sym)
+            .cmp(&self.w.overload_rank(a.cand.sym));
+        if rank != Ordering::Equal {
+            return Ok(rank);
+        }
+        // Without another difference the declaration that asks for fewer generic arguments wins.
+        let count = |s: &mut Self, c: &Cand| -> Res<u32> {
+            let g = s.w.generics(c.sym)?;
+            Ok(s.w.generics_table[g].own)
+        };
+        let (x, y) = (count(self, &a.cand)?, count(self, &b.cand)?);
+        Ok(x.cmp(&y))
+    }
+    /// Compares where two candidates are declared.
+    fn compare_place(&mut self, a: &Cand, b: &Cand, generic: bool) -> Res<Ordering> {
+        let parent = |s: &Self, c: &Cand| s.w.syms[c.sym].parent;
+        let (pa, pb) = (parent(self, a), parent(self, b));
+        let wanted = |s: &Self, p: Sym| s.w.kind(p) == Kind::Interface;
+        let (ra, rb) = (wanted(self, pa), wanted(self, pb));
+        if ra != rb && !a.free && !b.free {
+            return Ok(ra.cmp(&rb));
+        }
+        if generic {
+            return Ok(Ordering::Equal);
+        }
+        let (ea, eb) = (
+            self.w.has(a.sym, flag::EXTERN),
+            self.w.has(b.sym, flag::EXTERN),
+        );
+        if ea != eb {
+            return Ok(ea.cmp(&eb));
+        }
+        if a.free != b.free {
+            return Ok(a.free.cmp(&b.free));
+        }
+        let ext = |s: &Self, p: Sym| s.w.kind(p) == Kind::Extension;
+        let (xa, xb) = (ext(self, pa), ext(self, pb));
+        if xa != xb {
+            return Ok(xa.cmp(&xb));
+        }
+        if xa {
+            let (x, y) = (
+                self.w.has(pa, flag::HAS_GENERICS),
+                self.w.has(pb, flag::HAS_GENERICS),
+            );
+            if x != y {
+                return Ok(x.cmp(&y));
+            }
+        }
+        if pa == pb {
+            return Ok(Ordering::Equal);
+        }
+        // The member of a derived type or interface hides that of its base.
+        for (p, q, better) in [(pa, pb, Ordering::Less), (pb, pa, Ordering::Greater)] {
+            if !self.w.kind(p).is_type() {
+                continue;
+            }
+            let ty = self.w.this_type(p)?;
+            let cx = self.w.inner_generics(p)?;
+            if self.w.facets(cx, ty)?.iter().any(|f| f.scope == q) {
+                return Ok(better);
+            }
+        }
+        // A subscript that can do more wins.
+        if self.w.kind(a.sym) == Kind::Subscript {
+            let n = |s: &Self, c: &Cand| {
+                s.w.children_of(c.sym)
+                    .iter()
+                    .filter(|&&x| s.w.kind(x).is_accessor())
+                    .count()
+            };
+            return Ok(n(self, b).cmp(&n(self, a)));
+        }
+        Ok(Ordering::Equal)
+    }
+
+    /// Converts the arguments and builds the call.
+    fn finish(&mut self, a: &Attempt, args: &[NodeId], span: Span) -> Res<NodeId> {
+        let c = a.cand;
+        let sig = self.w.sig(c.sym)?;
+        let (this, result, throws) = {
+            let s = &self.w.sig_table[sig];
+            (s.this, s.result, s.throws)
+        };
+        let func = self.member_ref(c, a.args)?;
+        let result = self.w.fill(result, a.args)?;
+        if throws != TermId::VOID {
+            return Ok(self.unsupported(span, "calling a function that can throw"));
+        }
+        let mut all = List::new();
+        if this.is_some()
+            && let Some(n) = c.this
+        {
+            all.push(n);
+        }
+        for (i, &n) in args.iter().enumerate() {
+            let Some(p) = a.params.get(i) else {
+                all.push(n);
+                continue;
+            };
+            if p.pass.writes() {
+                all.push(self.place_as(n, p.ty));
+            } else {
+                all.push(self.convert(n, p.ty, Site::Argument)?);
+            }
+        }
+        for (i, p) in a.params.iter().enumerate().skip(args.len()) {
+            all.push(self.node(
+                NodeKind::DefaultArg {
+                    func,
+                    index: i as u32,
+                },
+                p.ty,
+                span,
+            ));
+        }
+        if all.iter().any(|&n| self.is_error(n)) {
+            return Ok(self.error_node(span));
+        }
+        let args = self.refs(&all);
+        if self.w.kind(c.sym) == Kind::Subscript {
+            let place = if self.w.accessor(c.sym, Kind::Set).is_some()
+                || self.w.accessor(c.sym, Kind::RefGet).is_some()
+            {
+                Place::Var
+            } else {
+                Place::Value
+            };
+            return Ok(self.placed(NodeKind::Access { member: func, args }, result, span, place));
+        }
+        Ok(self.node(NodeKind::Call { func, args }, result, span))
+    }
+    /// A place that a function writes to under the type of its parameter.
+    pub(crate) fn place_as(&mut self, n: NodeId, ty: TermId) -> NodeId {
+        let node = self.t.nodes[n];
+        if node.ty == ty {
+            return n;
+        }
+        self.placed(NodeKind::Retype(n), ty, node.span, node.place)
+    }
+
+    /// Chooses the function that has a certain type.
+    pub(crate) fn choose_function(
+        &mut self,
+        set: SetId,
+        to: TermId,
+        span: Span,
+    ) -> Res<Option<(NodeId, u32)>> {
+        let Term::Func { params, result, .. } = self.w.terms.get(to) else {
+            return Ok(None);
+        };
+        let wanted = List::from(self.w.terms.list(params));
+        for c in List::from(self.t.cands(set)) {
+            if self.has_own_params(c.sym)? || !matches!(self.w.kind(c.sym), Kind::Func) {
+                continue;
+            }
+            let sig = self.w.sig(c.sym)?;
+            let sig = self.w.fill_sig(sig, c.outer)?;
+            let same =
+                sig.params.len() == wanted.len()
+                    && sig.result == result
+                    && sig.params.iter().zip(wanted.iter()).all(|(p, &w)| {
+                        match self.w.terms.get(w) {
+                            Term::Mode { pass, ty } => p.pass == pass && p.ty == ty,
+                            _ => p.pass == Pass::In && p.ty == w,
+                        }
+                    });
+            if same {
+                let func = self.member_ref(c, c.outer)?;
+                return Ok(Some((self.node(NodeKind::Func(func), to, span), 0)));
+            }
+        }
+        Ok(None)
+    }
+
+    // Messages.
+
+    fn arg_types(&self, args: &[NodeId]) -> Text {
+        let mut t = Text::from("(");
+        for (i, &n) in args.iter().enumerate() {
+            if i > 0 {
+                t.push_str(", ");
+            }
+            let ty = match self.ty(n) {
+                TermId::INIT_LIST => Text::from("{...}"),
+                ty => self.show(ty),
+            };
+            t.push_str(&ty);
+        }
+        t.push(')');
+        t
+    }
+    pub(crate) fn signature(&mut self, s: Sym) -> Res<Text> {
+        let sig = self.w.sig(s)?;
+        let sig = self.w.sig_table[sig].clone();
+        let g = self.w.generics(s)?;
+        let names = &self.w.generics_table[g];
+        let mut t = Text::new();
+        match self.w.kind(s) {
+            Kind::Ctor => {
+                t.push_str(&self.w.show_in(sig.this_type, Some(names)));
+            }
+            Kind::Subscript => t.push_str("subscript"),
+            _ => {
+                t.push_str("func ");
+                t.push_str(self.w.sym_name(s));
+            }
+        }
+        let own: List<Text> = names.params[names.outer as usize..]
+            .iter()
+            .take(names.own as usize)
+            .map(|p| text!("{}", self.w.name(p.name)))
+            .collect();
+        if !own.is_empty() && self.w.has(s, flag::HAS_GENERICS) {
+            t.push('<');
+            for (i, n) in own.iter().enumerate() {
+                if i > 0 {
+                    t.push_str(", ");
+                }
+                t.push_str(n);
+            }
+            t.push('>');
+        }
+        t.push('(');
+        for (i, p) in sig.params.iter().enumerate() {
+            if i > 0 {
+                t.push_str(", ");
+            }
+            t.push_str(p.pass.text());
+            t.push_str(&self.w.show_in(p.ty, Some(names)));
+        }
+        t.push(')');
+        if self.w.kind(s) != Kind::Ctor {
+            t.push_str(" -> ");
+            t.push_str(&self.w.show_in(sig.result, Some(names)));
+        }
+        Ok(t)
+    }
+    /// Reports why the only candidate, or the only one that came far, cannot be called.
+    fn report_one(&mut self, a: &Attempt, args: &[NodeId], span: Span, name: Span) -> Res<()> {
+        let s = a.cand.sym;
+        let sig = self.signature(s)?;
+        let at = self.w.syms[s].span;
+        let fname = text!("{}", self.w.sym_name(s));
+        let d = match a.problem {
+            Problem::Argument { index, wanted } => {
+                let n = args[index];
+                // The conversion itself says best what is wrong, including the parts of a list.
+                self.convert(n, wanted, Site::Argument)?;
+                return Ok(());
+            }
+            Problem::Count { least, most } => {
+                let few = args.len() < least;
+                let wanted = if least == most {
+                    text!("{least}")
+                } else if few {
+                    text!("at least {least}")
+                } else {
+                    text!("at most {most}")
+                };
+                Diag::error(
+                    39999,
+                    name,
+                    text!(
+                        "too {} arguments: {} are given, and {wanted} are needed",
+                        if few { "few" } else { "many" },
+                        args.len()
+                    ),
+                )
+            }
+            Problem::Unsolved(e) => {
+                let g = self.w.generics(s)?;
+                let why = self.explain(g, e);
+                Diag::error(
+                    39999,
+                    name,
+                    text!("'{fname}' cannot be called with {}", self.arg_types(args)),
+                )
+                .here(why)
+            }
+            Problem::NotAPlace(i) => {
+                let n = args[i];
+                let mut d = Diag::error(
+                    30047,
+                    self.span(n),
+                    text!("'{fname}' writes to this argument, so it has to be a variable"),
+                );
+                if self.t.nodes[n].place == Place::Var {
+                    let (from, to) = (self.show(self.ty(n)), self.show(a.params[i].ty));
+                    d = Diag::error(
+                        30047,
+                        self.span(n),
+                        text!(
+                            "'{fname}' writes a value of type '{to}', but this variable has the type '{from}'"
+                        ),
+                    );
+                }
+                d
+            }
+            Problem::FixedThis => {
+                let at = a.cand.this.map_or(span, |n| self.span(n));
+                Diag::error(
+                    30050,
+                    at,
+                    text!(
+                        "'{fname}' changes the value it is called on, but this value cannot be changed"
+                    ),
+                )
+            }
+            Problem::NoThis => Diag::error(
+                30100,
+                name,
+                text!("'{fname}' belongs to a value, but there is no value here"),
+            ),
+            Problem::None => return Ok(()),
+        };
+        self.report(d.note_code(40011, at, text!("candidate: {sig}")));
+        Ok(())
+    }
+    fn report_none(&mut self, tried: &[Attempt], args: &[NodeId], name: Span) -> Res<()> {
+        let fname = match tried.first() {
+            Some(a) => text!("{}", self.w.sym_name(a.cand.sym)),
+            None => Text::new(),
+        };
+        let ctor = tried
+            .first()
+            .is_some_and(|a| self.w.kind(a.cand.sym) == Kind::Ctor);
+        let types = self.arg_types(args);
+        let message = if ctor {
+            text!("no constructor takes arguments of type {types}")
+        } else {
+            text!("no '{fname}' takes arguments of type {types}")
+        };
+        let mut d = Diag::error(39999, name, message);
+        // Those that came furthest are most likely what was meant.
+        let mut order: List<usize> = (0..tried.len()).collect();
+        order.sort_by(|&x, &y| tried[y].stage.cmp(&tried[x].stage).then(x.cmp(&y)));
+        for &i in order.iter().take(LISTED) {
+            let a = &tried[i];
+            let sig = self.signature(a.cand.sym)?;
+            let why = match a.problem {
+                Problem::Argument { index, wanted } => text!(
+                    ": argument {} is '{}' instead of '{}'",
+                    index + 1,
+                    self.show(self.ty(args[index])),
+                    self.show(wanted)
+                ),
+                Problem::Unsolved(e) => {
+                    let g = self.w.generics(a.cand.sym)?;
+                    text!(": {}", self.explain(g, e))
+                }
+                Problem::Count { .. } => Text::from(": the number of arguments differs"),
+                _ => Text::new(),
+            };
+            d = d.note_code(
+                40011,
+                self.w.syms[a.cand.sym].span,
+                text!("candidate: {sig}{why}"),
+            );
+        }
+        if tried.len() > LISTED {
+            d = d.help(text!(
+                "{} more candidates are not shown",
+                tried.len() - LISTED
+            ));
+        }
+        self.report(d);
+        Ok(())
+    }
+    fn report_ambiguous(&mut self, tried: &[Attempt], args: &[NodeId], name: Span) -> Res<()> {
+        let least = tried
+            .iter()
+            .filter(|a| a.stage == Stage::Fits)
+            .map(|a| a.cost)
+            .min()
+            .unwrap_or(0);
+        let types = self.arg_types(args);
+        let mut d = Diag::error(
+            39999,
+            name,
+            text!("more than one function fits arguments of type {types} equally well"),
+        );
+        for a in tried
+            .iter()
+            .filter(|a| a.stage == Stage::Fits && a.cost == least)
+            .take(LISTED)
+        {
+            let sig = self.signature(a.cand.sym)?;
+            d = d.note_code(
+                40011,
+                self.w.syms[a.cand.sym].span,
+                text!("candidate: {sig}"),
+            );
+        }
+        d = d.help("convert the arguments to the types of the function that is meant");
+        self.report(d);
+        Ok(())
+    }
+    /// Whether the conversion of an argument is possible without being written.
+    pub(crate) fn fits(&mut self, n: NodeId, ty: TermId) -> Res<bool> {
+        Ok(self
+            .cost_of(n, ty, Site::Argument)?
+            .is_some_and(|c| c < EXPLICIT))
+    }
+    /// Whether a type is a whole number of any size.
+    pub(crate) fn is_int(&self, t: TermId) -> bool {
+        t.as_scalar().is_some_and(Scalar::is_int)
+    }
+}

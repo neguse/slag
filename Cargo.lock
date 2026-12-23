@@ -52,6 +52,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "slag-sema"
+version = "0.1.0"
+dependencies = [
+ "slag-base",
+ "slag-ir",
+ "slag-syntax",
+]
+
+[[package]]
 name = "slag-syntax"
 version = "0.1.0"
 dependencies = [

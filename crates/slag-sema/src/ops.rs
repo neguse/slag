@@ -1,0 +1,695 @@
+//! Operators.
+//!
+//! Operators on numbers, vectors and matrices do not go through overload resolution. Upstream does the same, so an overload for such types that a program declares is not used.
+//! For everything else an operator is a function whose name is its characters.
+
+use crate::check::Fx;
+use crate::convert::{Shape, Site};
+use crate::tree::*;
+use crate::world::*;
+use slag_base::{Diag, List, Name, Span, text};
+use slag_ir::{Op, Scalar, Term, TermId};
+use slag_syntax::{BinaryOp, ExprId, UnaryOp};
+
+/// What kind of numbers an element type stands for.
+#[derive(Clone, Copy, Default, Debug)]
+struct Family {
+    int: bool,
+    float: bool,
+    bool: bool,
+}
+
+fn instruction(op: BinaryOp) -> Option<Op> {
+    Some(match op {
+        BinaryOp::Add => Op::Add,
+        BinaryOp::Sub => Op::Sub,
+        BinaryOp::Mul => Op::Mul,
+        BinaryOp::Div => Op::Div,
+        BinaryOp::Rem => Op::Rem,
+        BinaryOp::Shl => Op::Shl,
+        BinaryOp::Shr => Op::Shr,
+        BinaryOp::BitAnd => Op::BitAnd,
+        BinaryOp::BitOr => Op::BitOr,
+        BinaryOp::BitXor => Op::BitXor,
+        BinaryOp::Lt => Op::Lt,
+        BinaryOp::Le => Op::Le,
+        BinaryOp::Gt => Op::Gt,
+        BinaryOp::Ge => Op::Ge,
+        BinaryOp::Eq => Op::Eq,
+        BinaryOp::Ne => Op::Ne,
+        BinaryOp::And => Op::And,
+        BinaryOp::Or => Op::Or,
+        BinaryOp::Comma => return None,
+    })
+}
+
+fn is_bitwise(op: BinaryOp) -> bool {
+    matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor)
+}
+fn is_shift(op: BinaryOp) -> bool {
+    matches!(op, BinaryOp::Shl | BinaryOp::Shr)
+}
+fn is_comparison(op: BinaryOp) -> bool {
+    matches!(
+        op,
+        BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge | BinaryOp::Eq | BinaryOp::Ne
+    )
+}
+
+/// The number type in which two numbers are combined.
+fn common(a: Scalar, b: Scalar) -> Scalar {
+    match (a, b) {
+        _ if a == b => a,
+        (Scalar::Bool, _) => b,
+        (_, Scalar::Bool) => a,
+        _ if a.is_float() && b.is_float() => {
+            if a.bits() >= b.bits() {
+                a
+            } else {
+                b
+            }
+        }
+        _ if a.is_float() => a,
+        _ if b.is_float() => b,
+        // The wider one wins. Of two equally wide ones the unsigned one wins.
+        _ if a.bits() != b.bits() => {
+            if a.bits() > b.bits() {
+                a
+            } else {
+                b
+            }
+        }
+        _ if a.is_signed() => b,
+        _ => a,
+    }
+}
+
+impl Fx<'_> {
+    fn family(&mut self, t: TermId) -> Res<Family> {
+        if let Some(s) = t.as_scalar() {
+            return Ok(Family {
+                int: s.is_int(),
+                float: s.is_float(),
+                bool: s == Scalar::Bool,
+            });
+        }
+        if !matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. }) {
+            return Ok(Family::default());
+        }
+        let facets = self.w.facets(self.cx, t)?;
+        let has = |sym| facets.iter().any(|f| f.scope == sym && f.proof.is_some());
+        Ok(Family {
+            int: has(self.w.known.integer),
+            float: has(self.w.known.float),
+            bool: false,
+        })
+    }
+    /// The operator function with this name, for operands that are not plain numbers.
+    fn operator_call(
+        &mut self,
+        name: &str,
+        args: &[NodeId],
+        span: Span,
+        fixity: u32,
+    ) -> Res<NodeId> {
+        if args.iter().any(|&n| self.is_error(n)) {
+            return Ok(self.error_node(span));
+        }
+        let name = self.w.names.add(name);
+        let mut cands = self.visible_functions(name)?;
+        // `-a` and `a - b` share a name, as do `++a` and `a++`.
+        cands.retain(|c| match fixity {
+            flag::PREFIX => !self.w.has(c.sym, flag::POSTFIX),
+            flag::POSTFIX => self.w.has(c.sym, flag::POSTFIX),
+            _ => true,
+        });
+        if cands.is_empty() {
+            let op = text!("{}", self.w.name(name));
+            let types: List<_> = args.iter().map(|&n| self.show(self.ty(n))).collect();
+            let d = match &types[..] {
+                [a, b] => text!("'{op}' is not defined for '{a}' and '{b}'"),
+                [a] => text!("'{op}' is not defined for '{a}'"),
+                _ => text!("'{op}' is not defined for these operands"),
+            };
+            self.error(39999, span, d);
+            return Ok(self.error_node(span));
+        }
+        self.resolve(cands, args, span, span)
+    }
+    fn visible_functions(&mut self, name: Name) -> Res<List<Cand>> {
+        let mut out = List::new();
+        let mut s = self.scope;
+        while !s.is_none() {
+            let outer = {
+                let g = self.w.inner_generics(s)?;
+                let n = self.w.generics_table[g].params.len() as u32;
+                self.w.terms.identity(n)
+            };
+            self.named(s, name, outer, &mut out)?;
+            s = self.w.syms[s].parent;
+        }
+        self.named_in_library(name, &mut out);
+        Ok(out)
+    }
+    /// Converts the elements of a number, and leaves its shape.
+    fn elements_as(&mut self, n: NodeId, elem: TermId) -> NodeId {
+        let to = self.w.with_element(self.ty(n), elem);
+        self.cast_node(n, to)
+    }
+    /// Repeats a scalar so that it has the shape of the other operand.
+    fn shaped_like(&mut self, n: NodeId, ty: TermId) -> NodeId {
+        let from = self.ty(n);
+        if self.w.shape(from).is_some_and(|(s, _)| s == Shape::Scalar)
+            && self.w.shape(ty).is_some_and(|(s, _)| s != Shape::Scalar)
+        {
+            let to = self.w.with_element(ty, from);
+            return self.node(NodeKind::Splat(n), to, self.span(n));
+        }
+        n
+    }
+    /// The shape of the result of an operator, if the two operands go together.
+    fn common_shape(&self, a: TermId, b: TermId) -> Option<TermId> {
+        let shape = |t: TermId| {
+            self.w
+                .shape(t)
+                .map(|(s, _)| s)
+                .or_else(|| self.is_abstract(t).then_some(Shape::Scalar))
+        };
+        match (shape(a)?, shape(b)?) {
+            (Shape::Scalar, Shape::Scalar) => Some(a),
+            (Shape::Scalar, _) => Some(b),
+            (_, Shape::Scalar) => Some(a),
+            (x, y) => (x == y).then_some(a),
+        }
+    }
+    fn is_abstract(&self, t: TermId) -> bool {
+        matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. })
+    }
+
+    pub(crate) fn binary(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
+        if op == BinaryOp::Comma {
+            let ty = self.ty(r);
+            return Ok(self.node(NodeKind::Comma(l, r), ty, span));
+        }
+        if self.is_error(l) || self.is_error(r) {
+            return Ok(self.error_node(span));
+        }
+        let (l, r) = (self.content(l), self.content(r));
+        let (a, b) = (self.ty(l), self.ty(r));
+        if matches!(op, BinaryOp::And | BinaryOp::Or) {
+            return self.logical(op, l, r, span);
+        }
+        let Some(shape) = self.common_shape(a, b) else {
+            return self.operator_call(op.text(), &[l, r], span, 0);
+        };
+        let (x, y) = (self.w.element(a), self.w.element(b));
+        let (fx, fy) = (self.family(x)?, self.family(y)?);
+        if (is_bitwise(op) || is_shift(op)) && (fx.float || fy.float) {
+            let bad = if fx.float { l } else { r };
+            let t = self.show(self.ty(bad));
+            self.error(
+                39999,
+                self.span(bad),
+                text!("'{}' works on integers, but this is '{t}'", op.text()),
+            );
+            return Ok(self.error_node(span));
+        }
+        let mut elem = match (x.as_scalar(), y.as_scalar()) {
+            _ if x == y => x,
+            (Some(p), Some(q)) => TermId::scalar(common(p, q)),
+            _ => return self.operator_call(op.text(), &[l, r], span, 0),
+        };
+        let family = self.family(elem)?;
+        if is_shift(op) {
+            if !fx.int && !fx.bool || !fy.int && !fy.bool {
+                return self.operator_call(op.text(), &[l, r], span, 0);
+            }
+            // The amount does not change the type of the result.
+            elem = if fx.bool {
+                TermId::scalar(Scalar::I32)
+            } else {
+                x
+            };
+        }
+        let known = match op {
+            BinaryOp::Eq | BinaryOp::Ne => family.int || family.float || family.bool,
+            _ if is_bitwise(op) => family.int || family.bool,
+            _ if is_shift(op) => true,
+            _ => family.int || family.float || family.bool,
+        };
+        if !known {
+            return self.operator_call(op.text(), &[l, r], span, 0);
+        }
+        if family.bool && !matches!(op, BinaryOp::Eq | BinaryOp::Ne) && !is_bitwise(op) {
+            // `bool` has no arithmetic of its own.
+            elem = TermId::scalar(Scalar::I32);
+        }
+        if matches!(op, BinaryOp::Div | BinaryOp::Rem) && !family.float {
+            self.check_divisor(r)?;
+        }
+        let mut code = instruction(op).unwrap_or(Op::Add);
+        if family.bool && is_bitwise(op) {
+            code = match op {
+                BinaryOp::BitAnd => Op::And,
+                BinaryOp::BitOr => Op::Or,
+                _ => Op::Ne,
+            };
+        }
+        let operand = self.w.with_element(shape, elem);
+        let (l, r) = (self.elements_as(l, elem), self.elements_as(r, elem));
+        let (l, r) = (self.shaped_like(l, operand), self.shaped_like(r, operand));
+        let ty = if is_comparison(op) {
+            self.w.with_element(shape, TermId::BOOL)
+        } else {
+            operand
+        };
+        Ok(self.op(code, &[l, r], ty, span))
+    }
+    /// Looks through a buffer that holds a single value.
+    fn content(&mut self, n: NodeId) -> NodeId {
+        match self.w.buffer_content(self.ty(n)) {
+            Some(t) => {
+                let span = self.span(n);
+                self.placed(NodeKind::Deref(n), t, span, Place::Fixed)
+            }
+            None => n,
+        }
+    }
+    fn check_divisor(&mut self, r: NodeId) -> Res<()> {
+        if self.fold(r)?.and_then(|v| self.w.terms.as_int(v)) == Some(0) {
+            self.error(30002, self.span(r), "division by zero");
+        }
+        Ok(())
+    }
+    fn logical(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
+        let (a, b) = (self.ty(l), self.ty(r));
+        let scalar = |t: TermId| t.as_scalar().is_some();
+        if scalar(a) && scalar(b) {
+            let l = self.convert(l, TermId::BOOL, Site::Argument)?;
+            let r = self.convert(r, TermId::BOOL, Site::Argument)?;
+            let kind = if op == BinaryOp::And {
+                NodeKind::And(l, r)
+            } else {
+                NodeKind::Or(l, r)
+            };
+            return Ok(self.node(kind, TermId::BOOL, span));
+        }
+        // On vectors both sides are always computed.
+        let shapes = (self.w.shape(a).is_some(), self.w.shape(b).is_some());
+        if let (true, true) = shapes
+            && let Some(shape) = self.common_shape(a, b)
+        {
+            let ty = self.w.with_element(shape, TermId::BOOL);
+            let (l, r) = (
+                self.elements_as(l, TermId::BOOL),
+                self.elements_as(r, TermId::BOOL),
+            );
+            let (l, r) = (self.shaped_like(l, ty), self.shaped_like(r, ty));
+            let code = if op == BinaryOp::And { Op::And } else { Op::Or };
+            return Ok(self.op(code, &[l, r], ty, span));
+        }
+        // Something that converts to `bool` is used like one.
+        if self.fits(l, TermId::BOOL)? && self.fits(r, TermId::BOOL)? {
+            let l = self.convert(l, TermId::BOOL, Site::Argument)?;
+            let r = self.convert(r, TermId::BOOL, Site::Argument)?;
+            let kind = if op == BinaryOp::And {
+                NodeKind::And(l, r)
+            } else {
+                NodeKind::Or(l, r)
+            };
+            return Ok(self.node(kind, TermId::BOOL, span));
+        }
+        self.operator_call(op.text(), &[l, r], span, 0)
+    }
+
+    pub(crate) fn unary(&mut self, op: UnaryOp, arg: ExprId, span: Span) -> Res<NodeId> {
+        let n = self.expr(arg)?;
+        // `*` after a type is read as a pointer by the parser, so only values get here.
+        let n = self.need_value(n)?;
+        if self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        if op == UnaryOp::AddressOf {
+            return self.address_of(n, span);
+        }
+        if op == UnaryOp::Deref {
+            let Some(t) = self.w.pointee(self.ty(n)) else {
+                let t = self.show(self.ty(n));
+                self.error(30101, span, text!("'*' needs a pointer, but this is '{t}'"));
+                return Ok(self.error_node(span));
+            };
+            return Ok(self.placed(NodeKind::Deref(n), t, span, Place::Var));
+        }
+        if matches!(
+            op,
+            UnaryOp::PreInc | UnaryOp::PreDec | UnaryOp::PostInc | UnaryOp::PostDec
+        ) {
+            return self.increment(op, n, span);
+        }
+        let n = self.content(n);
+        let ty = self.ty(n);
+        let elem = self.w.element(ty);
+        let known = self.w.shape(ty).is_some() || self.is_abstract(ty);
+        let f = self.family(elem)?;
+        if known {
+            let int = TermId::scalar(Scalar::I32);
+            match op {
+                UnaryOp::Plus if f.int || f.float => {
+                    return Ok(self.node(NodeKind::Retype(n), ty, span));
+                }
+                UnaryOp::Neg | UnaryOp::Plus if f.bool => {
+                    let n = self.elements_as(n, int);
+                    let ty = self.ty(n);
+                    return Ok(match op {
+                        UnaryOp::Neg => self.op(Op::Neg, &[n], ty, span),
+                        _ => n,
+                    });
+                }
+                UnaryOp::Neg if f.int || f.float => return Ok(self.negate(n, span)),
+                UnaryOp::Not if elem.as_scalar().is_some() => {
+                    let n = self.elements_as(n, TermId::BOOL);
+                    let ty = self.ty(n);
+                    return Ok(self.op(Op::Not, &[n], ty, span));
+                }
+                UnaryOp::BitNot if f.int => return Ok(self.op(Op::BitNot, &[n], ty, span)),
+                UnaryOp::BitNot if f.bool => {
+                    let n = self.elements_as(n, int);
+                    let ty = self.ty(n);
+                    return Ok(self.op(Op::BitNot, &[n], ty, span));
+                }
+                UnaryOp::BitNot if f.float => {
+                    let t = self.show(ty);
+                    self.error(
+                        39999,
+                        self.span(n),
+                        text!("'~' works on integers, but this is '{t}'"),
+                    );
+                    return Ok(self.error_node(span));
+                }
+                _ => {}
+            }
+        }
+        if op == UnaryOp::Not && self.fits(n, TermId::BOOL)? {
+            let n = self.convert(n, TermId::BOOL, Site::Argument)?;
+            return Ok(self.op(Op::Not, &[n], TermId::BOOL, span));
+        }
+        self.operator_call(op.text(), &[n], span, flag::PREFIX)
+    }
+    fn negate(&mut self, n: NodeId, span: Span) -> NodeId {
+        let node = self.t.nodes[n];
+        // `-1` is a literal like `1`.
+        if node.literal
+            && let NodeKind::Const(v) = node.kind
+            && let Some(v) = self.w.terms.as_int(v)
+        {
+            // `-2147483648` fits `int` although `2147483648` does not.
+            let mut ty = node.ty;
+            if ty == TermId::scalar(Scalar::I64) && v == 1 << 31 {
+                ty = TermId::scalar(Scalar::I32);
+            }
+            let v = self.w.terms.value(ty, v.wrapping_neg() as u64);
+            let n = self.constant_node(v, ty, span);
+            self.t.nodes[n].literal = true;
+            return n;
+        }
+        self.op(Op::Neg, &[n], node.ty, span)
+    }
+    /// `++` and `--`
+    fn increment(&mut self, op: UnaryOp, n: NodeId, span: Span) -> Res<NodeId> {
+        let node = self.t.nodes[n];
+        let post = matches!(op, UnaryOp::PostInc | UnaryOp::PostDec);
+        let f = {
+            let e = self.w.element(node.ty);
+            self.family(e)?
+        };
+        if !f.int && !f.float && !f.bool && self.w.pointee(node.ty).is_none() {
+            let fixity = if post { flag::POSTFIX } else { flag::PREFIX };
+            return self.operator_call(op.text(), &[n], span, fixity);
+        }
+        if node.place != Place::Var {
+            self.not_a_place(n, span, 30047, op.text());
+            return Ok(self.error_node(span));
+        }
+        let up = matches!(op, UnaryOp::PreInc | UnaryOp::PostInc);
+        let current = self.node(NodeKind::Current, node.ty, span);
+        let value = if self.w.pointee(node.ty).is_some() {
+            let by = self.w.terms.int(if up { 1 } else { -1 });
+            let by = self.constant_node(by, TermId::scalar(Scalar::I32), span);
+            self.op(Op::PtrOffset, &[current, by], node.ty, span)
+        } else {
+            let one = self.w.terms.int(1);
+            let one = self.constant_node(one, TermId::scalar(Scalar::I32), span);
+            let elem = self.w.element(node.ty);
+            let one = if elem.as_scalar().is_some() {
+                self.cast_node(one, elem)
+            } else {
+                self.convert(one, elem, Site::Explicit)?
+            };
+            let one = self.shaped_like(one, node.ty);
+            let code = if up { Op::Add } else { Op::Sub };
+            self.op(code, &[current, one], node.ty, span)
+        };
+        let place = if post { Place::Value } else { Place::Var };
+        Ok(self.placed(
+            NodeKind::Update {
+                place: n,
+                value,
+                post,
+            },
+            node.ty,
+            span,
+            place,
+        ))
+    }
+    /// Says that something cannot be written to, and why if that is known.
+    pub(crate) fn not_a_place(&mut self, n: NodeId, span: Span, code: u32, what: &str) {
+        let node = self.t.nodes[n];
+        let mut d = Diag::error(
+            code,
+            span,
+            text!("the left side of '{what}' cannot be changed"),
+        );
+        if code == 30047 {
+            d = Diag::error(code, node.span, text!("'{what}' needs a variable"));
+        }
+        let root = self.root_of(n);
+        match self.t.nodes[root].kind {
+            NodeKind::This if node.place == Place::Fixed => {
+                d = d.help("mark the function with [mutating] if it should change its value");
+            }
+            NodeKind::Local(l) => {
+                let v = self.t.locals[l];
+                let name = text!("{}", self.w.name(v.name));
+                if v.place == Place::Fixed {
+                    d = d.note(
+                        v.span,
+                        text!("'{name}' is declared here and cannot be changed"),
+                    );
+                }
+            }
+            NodeKind::Global(t) => {
+                if let Some((s, _)) = self.w.head(t) {
+                    let (name, at) = (text!("{}", self.w.sym_name(s)), self.w.syms[s].span);
+                    let why = if self.w.has(s, flag::STATIC) {
+                        "is a constant"
+                    } else {
+                        "is set by the host, and a shader can only read it"
+                    };
+                    d = d.note(at, text!("'{name}' {why}"));
+                }
+            }
+            _ => {}
+        }
+        self.report(d);
+    }
+    /// The variable that an expression selects a part of.
+    pub(crate) fn root_of(&self, n: NodeId) -> NodeId {
+        let mut n = n;
+        loop {
+            n = match self.t.nodes[n].kind {
+                NodeKind::Field { base, .. }
+                | NodeKind::Index { base, .. }
+                | NodeKind::Swizzle { base, .. }
+                | NodeKind::Picks { base, .. }
+                | NodeKind::Super(base)
+                | NodeKind::Retype(base)
+                | NodeKind::Deref(base) => base,
+                _ => return n,
+            };
+        }
+    }
+
+    pub(crate) fn assign(
+        &mut self,
+        op: Option<BinaryOp>,
+        left: ExprId,
+        right: ExprId,
+        span: Span,
+    ) -> Res<NodeId> {
+        let l = self.value(left)?;
+        let r = self.value(right)?;
+        if self.is_error(l) || self.is_error(r) {
+            return Ok(self.error_node(span));
+        }
+        let node = self.t.nodes[l];
+        let Some(op) = op else {
+            let v = self.convert(r, node.ty, Site::Implicit)?;
+            if self.is_error(v) {
+                return Ok(self.error_node(span));
+            }
+            if node.place != Place::Var {
+                self.not_a_place(l, node.span, 30011, "=");
+                return Ok(self.error_node(span));
+            }
+            return Ok(self.placed(
+                NodeKind::Assign { place: l, value: v },
+                node.ty,
+                span,
+                Place::Var,
+            ));
+        };
+        let text = text!("{}=", op.text());
+        let elem = self.w.element(node.ty);
+        let f = self.family(elem)?;
+        let plain = (f.int || f.float || f.bool)
+            && (self.w.shape(self.ty(r)).is_some() || self.is_abstract(self.ty(r)));
+        if !plain && self.w.pointee(node.ty).is_none() {
+            // A type may define `+=` itself, or only `+`.
+            let name = self.w.names.add(&text);
+            if !self.visible_functions(name)?.is_empty() && node.place == Place::Var {
+                let quiet = core::mem::replace(&mut self.quiet, true);
+                let n = self.operator_call(&text, &[l, r], span, 0)?;
+                self.quiet = quiet;
+                if !self.is_error(n) {
+                    return Ok(n);
+                }
+            }
+        }
+        if node.place != Place::Var {
+            self.not_a_place(l, node.span, 30011, &text);
+            return Ok(self.error_node(span));
+        }
+        let current = self.node(NodeKind::Current, node.ty, node.span);
+        let value = if self.w.pointee(node.ty).is_some() {
+            let by = self.convert(r, TermId::scalar(Scalar::I64), Site::Argument)?;
+            let by = if op == BinaryOp::Sub {
+                self.op(Op::Neg, &[by], TermId::scalar(Scalar::I64), span)
+            } else {
+                by
+            };
+            self.op(Op::PtrOffset, &[current, by], node.ty, span)
+        } else {
+            // The right side takes the element type of the left side before the operation.
+            let right = if plain && !is_shift(op) {
+                let to = self.w.with_element(self.ty(r), elem);
+                self.convert(r, to, Site::Argument)?
+            } else {
+                r
+            };
+            let v = self.binary(op, current, right, span)?;
+            self.convert(v, node.ty, Site::Implicit)?
+        };
+        if self.is_error(value) {
+            return Ok(self.error_node(span));
+        }
+        Ok(self.placed(
+            NodeKind::Update {
+                place: l,
+                value,
+                post: false,
+            },
+            node.ty,
+            span,
+            Place::Var,
+        ))
+    }
+
+    pub(crate) fn select(
+        &mut self,
+        cond: ExprId,
+        yes: ExprId,
+        no: ExprId,
+        span: Span,
+    ) -> Res<NodeId> {
+        let c = self.value(cond)?;
+        let y = self.value(yes)?;
+        let n = self.value(no)?;
+        if self.is_error(c) || self.is_error(y) || self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        let (a, b) = (self.ty(y), self.ty(n));
+        let ct = self.ty(c);
+        let vector = self.w.as_vector(ct).is_some() || self.w.as_matrix(ct).is_some();
+        let mut ty = if self.w.same_type(a, b) {
+            Some(a)
+        } else {
+            self.w.join(a, b)
+        };
+        if ty.is_none() {
+            // One side may become the type of the other one.
+            if self.fits(n, a)? {
+                ty = Some(a);
+            } else if self.fits(y, b)? {
+                ty = Some(b);
+            }
+        }
+        let Some(mut ty) = ty else {
+            let (s, t) = (self.show(a), self.show(b));
+            self.error(
+                39999,
+                span,
+                text!("the two results have the types '{s}' and '{t}', which have no common type"),
+            );
+            return Ok(self.error_node(span));
+        };
+        if vector {
+            let bools = self.w.with_element(ct, TermId::BOOL);
+            let c = self.convert(c, bools, Site::Argument)?;
+            if self.w.shape(ty).is_some_and(|(s, _)| s == Shape::Scalar) {
+                ty = self.w.with_element(ct, ty);
+            }
+            let y = self.convert(y, ty, Site::Argument)?;
+            let n = self.convert(n, ty, Site::Argument)?;
+            self.report(
+                Diag::warning(
+                    30056,
+                    span,
+                    "'?:' with a vector as its condition computes both results",
+                )
+                .help("write 'select(...)' to say that this is intended"),
+            );
+            return Ok(self.op(Op::Select, &[c, y, n], ty, span));
+        }
+        let c = self.convert(c, TermId::BOOL, Site::Argument)?;
+        let y = self.convert(y, ty, Site::Argument)?;
+        let n = self.convert(n, ty, Site::Argument)?;
+        if self.is_error(c) || self.is_error(y) || self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        Ok(self.node(
+            NodeKind::Select {
+                cond: c,
+                yes: y,
+                no: n,
+            },
+            ty,
+            span,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_meet_in_a_common_type() {
+        use Scalar::*;
+        assert_eq!(common(I32, F16), F16);
+        assert_eq!(common(I64, F32), F32);
+        assert_eq!(common(I32, U32), U32);
+        assert_eq!(common(I64, U32), I64);
+        assert_eq!(common(Bool, U8), U8);
+        assert_eq!(common(F16, F64), F64);
+    }
+}

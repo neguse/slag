@@ -1,0 +1,851 @@
+//! Questions about one declaration: its generic parameters, its type, its signature.
+
+use crate::check::Fx;
+use crate::world::*;
+use slag_base::{List, Map, Name, Span, Stop, text};
+use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
+use slag_syntax::{BinaryOp, Decl, DeclKind, Expr, ExprId, ModKind, WhereKind, Word};
+
+/// How deep questions may be nested. Every level takes a few kilobytes of the stack, and the stacks of threads on phones are small.
+const MAX_DEPTH: u32 = 96;
+
+impl World {
+    /// Calculates a fact once. A question that leads back to itself gets the answer of `cycle`.
+    fn once<V: Copy>(
+        &mut self,
+        table: fn(&mut World) -> &mut Map<Sym, Fact<V>>,
+        ask: Ask,
+        cycle: impl FnOnce(&mut World) -> V,
+        make: impl FnOnce(&mut World) -> Res<V>,
+    ) -> Res<V> {
+        let (Ask::Type(key) | Ask::Value(key) | Ask::Sig(key)) = ask;
+        match table(self).get(&key) {
+            Some(&Fact::Done(v)) => return Ok(v),
+            Some(Fact::Busy) => return Ok(cycle(self)),
+            _ => {}
+        }
+        if self.depth > MAX_DEPTH {
+            self.waiting.get_or_insert(ask);
+            return Err(Stop::Deep);
+        }
+        self.meter.work(4);
+        table(self).insert(key, Fact::Busy);
+        self.depth += 1;
+        let r = make(self);
+        self.depth -= 1;
+        table(self).insert(key, r.map_or(Fact::Open, Fact::Done));
+        self.meter.cut()?;
+        r
+    }
+    /// Runs a calculation. What is nested too deeply in it is answered first, and then it starts again.
+    pub fn run<T>(&mut self, f: impl Fn(&mut World) -> Res<T>) -> Res<T> {
+        loop {
+            let r = f(self);
+            if !matches!(r, Err(Stop::Deep)) {
+                return r;
+            }
+            let mut stack = List::new();
+            stack.extend(self.waiting.take());
+            while let Some(&ask) = stack.last() {
+                let depth = core::mem::replace(&mut self.depth, 0);
+                let r = match ask {
+                    Ask::Type(s) => self.type_of(s).map(|_| ()),
+                    Ask::Value(s) => self.value_of(s).map(|_| ()),
+                    Ask::Sig(s) => self.sig(s).map(|_| ()),
+                };
+                self.depth = depth;
+                match r {
+                    Err(Stop::Deep) => stack.extend(self.waiting.take()),
+                    Err(e) => return Err(e),
+                    Ok(()) => _ = stack.pop(),
+                }
+            }
+        }
+    }
+    fn cycle_error(&mut self, s: Sym) {
+        let (name, span) = (self.syms[s].name, self.syms[s].span);
+        let name = text!("{}", self.name(name));
+        self.error(
+            39999,
+            span,
+            text!("the declaration of '{name}' refers to itself"),
+        );
+    }
+
+    pub fn decl(&self, s: Sym) -> Decl {
+        let d = &self.syms[s];
+        self.units[d.unit].ast.decls[d.decl]
+    }
+
+    // Generic parameters.
+
+    /// The parameters that a declaration sees, its own included.
+    pub fn generics(&mut self, s: Sym) -> Res<GenericsId> {
+        if let Some(&g) = self.generics.get(&s) {
+            return Ok(g);
+        }
+        let data = self.syms[s];
+        if s.is_none() || matches!(data.kind, Kind::Module | Kind::Namespace) {
+            return Ok(GenericsId(0));
+        }
+        let outer = self.inner_generics(data.parent)?;
+        let ast = self.ast_of(s);
+        let decl = ast.decls[data.decl];
+        let plain = data.kind == Kind::Base
+            || data.flags & flag::MADE != 0
+            || decl.generics.is_empty() && decl.wheres.is_empty();
+        if plain {
+            self.generics.insert(s, outer);
+            return Ok(outer);
+        }
+        let mut g = self.generics_table[outer].clone();
+        let start = g.params.len() as u32;
+        g.outer = start;
+        for &p in ast.members(decl.generics) {
+            let d = &ast.decls[p];
+            let kind = match d.kind {
+                DeclKind::TypeParam => ParamKind::Type,
+                DeclKind::ValueParam => ParamKind::Value,
+                DeclKind::TypePackParam => ParamKind::TypePack,
+                DeclKind::ValuePackParam => ParamKind::ValuePack,
+                _ => continue,
+            };
+            g.params.push(GenericParam {
+                kind,
+                name: d.name,
+                subject: TermId::ERROR,
+                ty: TermId::TYPE,
+                default: None,
+                span: d.name_span,
+            });
+        }
+        g.own = g.params.len() as u32 - start;
+        // The number of proofs has to be known before the first constraint is read, because a constraint may name the declaration itself.
+        // A value stands here for the expression that has to be read later.
+        let mut todo: List<(usize, ExprId, Option<ExprId>)> = List::new();
+        let proof = |g: &mut Generics, kind, subject, span| {
+            g.params.push(GenericParam {
+                kind,
+                name: Name::NONE,
+                subject,
+                ty: TermId::ERROR,
+                default: None,
+                span,
+            });
+            g.params.len() - 1
+        };
+        for (i, &p) in ast.members(decl.generics).iter().enumerate() {
+            let subject = self.terms.param(start + i as u32);
+            for &b in ast.args(ast.decls[p].bases) {
+                for b in conjuncts(&ast, b) {
+                    let kind = ParamKind::Conforms { optional: false };
+                    let at = proof(&mut g, kind, subject, ast.expr_spans[b]);
+                    todo.push((at, b, None));
+                }
+            }
+        }
+        for w in ast.wheres.slice(decl.wheres) {
+            let optional = w.optional;
+            let kind = match w.kind {
+                WhereKind::Conforms => ParamKind::Conforms { optional },
+                WhereKind::Equal => ParamKind::Equal { optional },
+                WhereKind::Convert => ParamKind::Convert { implicit: false },
+                WhereKind::ConvertImplicit => ParamKind::Convert { implicit: true },
+                WhereKind::NonEmpty | WhereKind::SameCount | WhereKind::HasDiffInfo => {
+                    self.diags.push(slag_base::Diag::unsupported(
+                        w.span,
+                        "this kind of generic constraint",
+                    ));
+                    continue;
+                }
+            };
+            for &r in ast.args(w.right) {
+                for r in conjuncts(&ast, r) {
+                    let at = proof(&mut g, kind, TermId::ERROR, w.span);
+                    todo.push((at, r, Some(w.left)));
+                }
+            }
+        }
+        let id = self.generics_table.push(g);
+        self.generics.insert(s, id);
+        self.filling.push(s);
+        let r = self.fill_generics(s, id, start, &todo);
+        self.filling.pop();
+        r.map(|()| id)
+    }
+    fn fill_generics(
+        &mut self,
+        s: Sym,
+        id: GenericsId,
+        start: u32,
+        proofs: &[(usize, ExprId, Option<ExprId>)],
+    ) -> Res<()> {
+        let ast = self.ast_of(s);
+        let decl = ast.decls[self.syms[s].decl];
+        for (i, &p) in ast.members(decl.generics).iter().enumerate() {
+            let d = ast.decls[p];
+            let at = start as usize + i;
+            if let Some(t) = d.ty {
+                let ty = Fx::for_decl(self, s)?.value_type(t)?;
+                self.generics_table[id].params[at].ty = ty;
+            } else if matches!(d.kind, DeclKind::ValueParam | DeclKind::ValuePackParam) {
+                self.error(30625, d.name_span, "a generic value parameter needs a type");
+                self.generics_table[id].params[at].ty = TermId::ERROR;
+            }
+        }
+        for &(at, right, left) in proofs {
+            let kind = self.generics_table[id].params[at].kind;
+            if let Some(left) = left {
+                let t = match kind {
+                    ParamKind::Equal { .. } => Fx::for_decl(self, s)?.term_expr(left)?,
+                    _ => Fx::for_decl(self, s)?.value_type(left)?,
+                };
+                self.generics_table[id].params[at].subject = t;
+            }
+            let ty = match kind {
+                ParamKind::Conforms { .. } => Fx::for_decl(self, s)?.type_expr(right)?,
+                ParamKind::Equal { .. } => Fx::for_decl(self, s)?.term_expr(right)?,
+                _ => Fx::for_decl(self, s)?.value_type(right)?,
+            };
+            self.generics_table[id].params[at].ty = ty;
+        }
+        for (i, &p) in ast.members(decl.generics).iter().enumerate() {
+            let d = ast.decls[p];
+            if let Some(e) = d.init {
+                let at = start as usize + i;
+                let ty = self.generics_table[id].params[at].ty;
+                let default = match d.kind {
+                    DeclKind::TypeParam => Fx::for_decl(self, s)?.value_type(e)?,
+                    _ => Fx::for_decl(self, s)?.constant(e, ty)?,
+                };
+                self.generics_table[id].params[at].default = Some(default);
+            }
+        }
+        Ok(())
+    }
+    /// The parameters that the members of a declaration see.
+    /// Inside an interface that includes the conforming type and the proof that it conforms.
+    pub fn inner_generics(&mut self, s: Sym) -> Res<GenericsId> {
+        let g = self.generics(s)?;
+        if self.kind(s) != Kind::Interface {
+            return Ok(g);
+        }
+        if let Some(&i) = self.inner.get(&s) {
+            return Ok(i);
+        }
+        let mut inner = self.generics_table[g].clone();
+        let n = inner.params.len() as u32;
+        inner.outer = n;
+        inner.own = 1;
+        let this = self.terms.param(n);
+        let args = self.terms.identity(n);
+        let interface = self.terms.add(Term::Ref { sym: s, args });
+        let span = self.syms[s].span;
+        inner.params.push(GenericParam {
+            kind: ParamKind::This,
+            name: self.attrs.this_type,
+            subject: this,
+            ty: TermId::TYPE,
+            default: None,
+            span,
+        });
+        inner.params.push(GenericParam {
+            kind: ParamKind::Conforms { optional: false },
+            name: Name::NONE,
+            subject: this,
+            ty: interface,
+            default: None,
+            span,
+        });
+        let id = self.generics_table.push(inner);
+        // While constraints are being read the list above is still incomplete.
+        if !self.filling.contains(&s) {
+            self.inner.insert(s, id);
+        }
+        Ok(id)
+    }
+    pub fn generics_len(&mut self, s: Sym) -> Res<u32> {
+        let g = self.generics(s)?;
+        Ok(self.generics_table[g].params.len() as u32)
+    }
+    /// The declaration with its own parameters as arguments, which is what its name means inside itself.
+    pub fn self_ref(&mut self, s: Sym) -> Res<TermId> {
+        if let Some(&t) = self.builtin.get(&s) {
+            return Ok(t);
+        }
+        let n = self.generics_len(s)?;
+        let args = self.terms.identity(n);
+        Ok(self.terms.add(Term::Ref { sym: s, args }))
+    }
+
+    // Types.
+
+    /// What `This` means inside a type, interface or extension.
+    pub fn this_type(&mut self, s: Sym) -> Res<TermId> {
+        match self.kind(s) {
+            Kind::Extension => self.type_of(s),
+            Kind::Interface => {
+                let n = self.generics_len(s)?;
+                Ok(self.terms.param(n))
+            }
+            _ => self.self_ref(s),
+        }
+    }
+    /// The type around a declaration, if there is one.
+    pub fn owner(&self, s: Sym) -> Option<Sym> {
+        let mut p = self.syms[s].parent;
+        if self.kind(s).is_accessor() {
+            p = self.syms[p].parent;
+        }
+        matches!(
+            self.kind(p),
+            Kind::Struct | Kind::Class | Kind::Interface | Kind::Enum | Kind::Extension
+        )
+        .then_some(p)
+    }
+    /// The type of a field, variable or enum case, what an alias stands for, what an extension extends, or what a base names.
+    pub fn type_of(&mut self, s: Sym) -> Res<TermId> {
+        self.once(
+            |w| &mut w.types,
+            Ask::Type(s),
+            |w| {
+                w.cycle_error(s);
+                TermId::ERROR
+            },
+            |w| w.make_type(s),
+        )
+    }
+    fn make_type(&mut self, s: Sym) -> Res<TermId> {
+        let data = self.syms[s];
+        let ast = self.ast_of(s);
+        let decl = ast.decls[data.decl];
+        match data.kind {
+            Kind::Case => self.self_ref(data.parent),
+            Kind::Base if data.flags & flag::MADE != 0 => {
+                let i = self.known.enum_type;
+                if i.is_none() {
+                    return Ok(TermId::ERROR);
+                }
+                Ok(self.terms.reference(i, &[]))
+            }
+            Kind::Base => match ast.args(decl.bases).get(data.index as usize) {
+                Some(&e) => Fx::for_decl(self, s)?.type_expr(e),
+                None => Ok(TermId::ERROR),
+            },
+            Kind::Alias | Kind::Extension => match decl.ty {
+                Some(e) => Fx::for_decl(self, s)?.type_expr(e),
+                None => Ok(TermId::ERROR),
+            },
+            Kind::Field | Kind::Global => {
+                let ty = match decl.ty {
+                    Some(e) if ast.exprs[e] != Expr::InferredType => {
+                        Fx::for_decl(self, s)?.value_type(e)?
+                    }
+                    _ => match decl.init {
+                        Some(e) => return Fx::for_decl(self, s)?.type_of_init(e),
+                        None => {
+                            let name = text!("{}", self.name(data.name));
+                            self.error(
+                                30619,
+                                data.span,
+                                text!("'{name}' needs a type or an initial value"),
+                            );
+                            return Ok(TermId::ERROR);
+                        }
+                    },
+                };
+                let ty = self.with_modifiers(ty, &ast, data.decl);
+                match decl.init {
+                    Some(e) if self.is_unsized_array(ty) => {
+                        Fx::for_decl(self, s)?.complete_array(ty, e)
+                    }
+                    _ => Ok(ty),
+                }
+            }
+            _ => self.self_ref(s),
+        }
+    }
+    /// Applies the modifiers of a declaration that belong to its type.
+    pub(crate) fn with_modifiers(
+        &mut self,
+        ty: TermId,
+        ast: &slag_syntax::Ast,
+        d: slag_syntax::DeclId,
+    ) -> TermId {
+        let mut ty = ty;
+        for m in ast.mods(d) {
+            if let ModKind::Word(w) = m.kind {
+                ty = self.with_word(ty, w);
+            }
+        }
+        ty
+    }
+    pub(crate) fn with_word(&mut self, ty: TermId, w: Word) -> TermId {
+        match w {
+            Word::RowMajor => self.with_layout(ty, 1),
+            Word::ColumnMajor => self.with_layout(ty, 2),
+            Word::Unorm | Word::Snorm => self.terms.add(Term::Norm {
+                signed: w == Word::Snorm,
+                ty,
+            }),
+            _ => ty,
+        }
+    }
+    /// Sets the order in memory of all matrices in an array type.
+    fn with_layout(&mut self, ty: TermId, mode: u64) -> TermId {
+        let Term::Ref { sym, args } = self.terms.get(ty) else {
+            return ty;
+        };
+        let mut a = List::from(self.terms.list(args));
+        if sym == self.known.matrix && a.len() == 4 {
+            let ty = self.terms.reference(self.known.matrix_layout, &[]);
+            a[3] = self.terms.value(ty, mode);
+        } else if sym == self.known.array && a.len() == 2 {
+            a[0] = self.with_layout(a[0], mode);
+        } else {
+            return ty;
+        }
+        self.terms.reference(sym, &a)
+    }
+
+    // Common types as terms.
+
+    pub fn vector(&mut self, elem: TermId, n: TermId) -> TermId {
+        let v = self.known.vector;
+        self.terms.reference(v, &[elem, n])
+    }
+    pub fn vector_of(&mut self, s: Scalar, n: u32) -> TermId {
+        let n = self.terms.int(n as i64);
+        self.vector(TermId::scalar(s), n)
+    }
+    pub fn array(&mut self, elem: TermId, n: TermId) -> TermId {
+        let a = self.known.array;
+        self.terms.reference(a, &[elem, n])
+    }
+    /// The element type and the length.
+    pub fn as_vector(&self, t: TermId) -> Option<(TermId, TermId)> {
+        match self.terms.get(t) {
+            Term::Ref { sym, args } if sym == self.known.vector && !sym.is_none() => {
+                let a = self.terms.list(args);
+                Some((*a.first()?, *a.get(1)?))
+            }
+            _ => None,
+        }
+    }
+    /// The element type, the number of rows and columns, and the order in memory.
+    pub fn as_matrix(&self, t: TermId) -> Option<[TermId; 4]> {
+        match self.terms.get(t) {
+            Term::Ref { sym, args } if sym == self.known.matrix && !sym.is_none() => {
+                self.terms.list(args).try_into().ok()
+            }
+            _ => None,
+        }
+    }
+    pub fn as_array(&self, t: TermId) -> Option<(TermId, TermId)> {
+        match self.terms.get(t) {
+            Term::Ref { sym, args } if sym == self.known.array && !sym.is_none() => {
+                let a = self.terms.list(args);
+                Some((*a.first()?, *a.get(1)?))
+            }
+            _ => None,
+        }
+    }
+    pub(crate) fn is_unsized_array(&self, t: TermId) -> bool {
+        matches!(self.as_array(t), Some((_, TermId::UNSIZED)))
+    }
+    /// The scalar in a number, vector or matrix, as a type that may still be a parameter.
+    pub fn element(&self, t: TermId) -> TermId {
+        self.as_vector(t)
+            .map(|(e, _)| e)
+            .or_else(|| self.as_matrix(t).map(|m| m[0]))
+            .unwrap_or(t)
+    }
+    /// The same shape with other scalars.
+    pub fn with_element(&mut self, t: TermId, elem: TermId) -> TermId {
+        if let Some((_, n)) = self.as_vector(t) {
+            self.vector(elem, n)
+        } else if let Some([_, r, c, l]) = self.as_matrix(t) {
+            let m = self.known.matrix;
+            self.terms.reference(m, &[elem, r, c, l])
+        } else {
+            elem
+        }
+    }
+    /// An interface as the type of a value stands for a value of any type that conforms.
+    pub fn as_value_type(&mut self, t: TermId) -> TermId {
+        match self.terms.get(t) {
+            Term::Ref { sym, .. } if self.kind(sym) == Kind::Interface => {
+                self.terms.add(Term::Dyn(t))
+            }
+            _ => t,
+        }
+    }
+    fn first_arg(&self, t: TermId, of: &[Sym]) -> Option<TermId> {
+        match self.terms.get(t) {
+            Term::Ref { sym, args } if !sym.is_none() && of.contains(&sym) => {
+                self.terms.list(args).first().copied()
+            }
+            _ => None,
+        }
+    }
+    /// What a `ConstantBuffer` or `ParameterBlock` holds.
+    pub fn buffer_content(&self, t: TermId) -> Option<TermId> {
+        let k = &self.known;
+        self.first_arg(t, &[k.constant_buffer, k.parameter_block])
+    }
+    pub fn pointee(&self, t: TermId) -> Option<TermId> {
+        self.first_arg(t, &[self.known.ptr])
+    }
+    pub fn optional_content(&self, t: TermId) -> Option<TermId> {
+        self.first_arg(t, &[self.known.optional])
+    }
+    /// A library type of which only the first argument is written.
+    fn with_defaults(&mut self, sym: Sym, first: TermId) -> Res<TermId> {
+        if sym.is_none() {
+            return Ok(TermId::ERROR);
+        }
+        let g = self.generics(sym)?;
+        let mut infer = crate::infer::Infer::new(self, g);
+        infer.give(0, first);
+        Ok(match infer.solve(self, GenericsId(0))? {
+            Ok(s) => self.terms.add(Term::Ref { sym, args: s.args }),
+            Err(_) => TermId::ERROR,
+        })
+    }
+    pub fn constant_buffer(&mut self, content: TermId) -> Res<TermId> {
+        self.with_defaults(self.known.constant_buffer, content)
+    }
+    pub fn pointer(&mut self, to: TermId) -> Res<TermId> {
+        self.with_defaults(self.known.ptr, to)
+    }
+    /// The declaration behind a type, with its arguments.
+    pub fn head(&self, t: TermId) -> Option<(Sym, ListId)> {
+        match self.terms.get(t) {
+            Term::Ref { sym, args } => Some((sym, args)),
+            Term::Scalar(s) => {
+                let sym = self.known.scalar[s as usize];
+                (!sym.is_none()).then_some((sym, ListId::EMPTY))
+            }
+            Term::String => {
+                (!self.known.string.is_none()).then_some((self.known.string, ListId::EMPTY))
+            }
+            _ => None,
+        }
+    }
+    pub fn is_enum(&self, t: TermId) -> Option<Sym> {
+        match self.terms.get(t) {
+            Term::Ref { sym, .. } if self.kind(sym) == Kind::Enum => Some(sym),
+            _ => None,
+        }
+    }
+    /// The integer type behind an enum.
+    pub fn tag_type(&mut self, e: Sym) -> Res<TermId> {
+        let first = self
+            .children_of(e)
+            .iter()
+            .copied()
+            .find(|&b| self.kind(b) == Kind::Base && self.syms[b].index == 0);
+        if let Some(b) = first {
+            let t = self.type_of(b)?;
+            if t.as_scalar().is_some() {
+                return Ok(t);
+            }
+        }
+        Ok(TermId::scalar(Scalar::I32))
+    }
+
+    // Modules and namespaces.
+
+    /// The modules whose declarations a module can use because of its `import` declarations.
+    pub fn imported(&self, m: ModuleId) -> List<ModuleId> {
+        let mut out: List<ModuleId> = self.modules[m].imports.clone();
+        let mut i = 0;
+        while i < out.len() {
+            for &e in self.modules[out[i]].exports.iter() {
+                if e != m && !out.contains(&e) {
+                    out.push(e);
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+    /// The modules of the core library that lie around a module.
+    pub fn libraries(&self, m: ModuleId) -> List<ModuleId> {
+        self.modules
+            .iter()
+            .filter(|(id, x)| x.library && *id != m)
+            .map(|(id, _)| id)
+            .collect()
+    }
+    /// The namespaces that `using` opens in a scope.
+    pub fn opened_by(&mut self, s: Sym) -> Res<List<Sym>> {
+        if let Some(l) = self.opened.get(&s) {
+            return Ok(l.clone());
+        }
+        let Some(usings) = self.usings.get(&s).cloned() else {
+            return Ok(List::new());
+        };
+        // A name in one `using` may come from the one before it.
+        self.opened.insert(s, List::new());
+        for (unit, d) in usings {
+            let mut fx = Fx::for_scope(self, unit, s);
+            fx.quiet = false;
+            let Some(e) = fx.ast.decls[d].ty else {
+                continue;
+            };
+            let n = match fx.expr(e) {
+                Ok(n) => n,
+                Err(stop) => {
+                    self.opened.insert(s, List::new());
+                    return Err(stop);
+                }
+            };
+            match fx.t.nodes[n].kind {
+                crate::tree::NodeKind::Scope(ns) => {
+                    self.opened.get_or_insert_with(s, List::new).push(ns);
+                }
+                crate::tree::NodeKind::Error => {}
+                _ => {
+                    let what = fx.describe(n);
+                    let span = fx.span(n);
+                    self.error(
+                        30061,
+                        span,
+                        text!("'using' needs a namespace, but this is {what}"),
+                    );
+                }
+            }
+        }
+        Ok(self.opened.get(&s).cloned().unwrap_or_default())
+    }
+
+    // Signatures.
+
+    pub fn sig(&mut self, s: Sym) -> Res<SigId> {
+        self.once(
+            |w| &mut w.sigs,
+            Ask::Sig(s),
+            |w| {
+                w.cycle_error(s);
+                w.sig_table.push(Sig::unknown())
+            },
+            |w| {
+                let sig = w.make_sig(s)?;
+                Ok(w.sig_table.push(sig))
+            },
+        )
+    }
+    /// How a function that belongs to a value receives this value.
+    fn this_pass(&self, s: Sym) -> Option<Pass> {
+        let d = &self.syms[s];
+        let member = if d.kind.is_accessor() {
+            &self.syms[d.parent]
+        } else {
+            d
+        };
+        self.owner(s)?;
+        if member.flags & flag::STATIC != 0 || d.kind == Kind::Ctor {
+            return None;
+        }
+        let flags = d.flags | member.flags;
+        Some(if d.kind == Kind::RefGet {
+            Pass::Ref
+        } else if d.flags & flag::NONMUTATING != 0 {
+            Pass::In
+        } else if flags & flag::MUTATING != 0 || d.kind == Kind::Set {
+            Pass::InOut
+        } else if flags & flag::CONST_REF != 0 {
+            Pass::ConstRef
+        } else {
+            Pass::In
+        })
+    }
+    fn make_sig(&mut self, s: Sym) -> Res<Sig> {
+        let data = self.syms[s];
+        if data.kind.is_accessor() {
+            // An accessor has the parameters of the property or subscript around it.
+            let outer = self.sig(data.parent)?;
+            let mut sig = self.sig_table[outer].clone();
+            sig.this = self.this_pass(s);
+            if data.kind == Kind::Set {
+                let decl = self.decl(s);
+                let ast = self.ast_of(s);
+                let name = match ast.members(decl.params) {
+                    [p, ..] => ast.decls[*p].name,
+                    [] => self.attrs.new_value,
+                };
+                sig.params.push(Param {
+                    name,
+                    ty: sig.result,
+                    pass: Pass::In,
+                    has_default: false,
+                    span: data.span,
+                    decl: None,
+                });
+                sig.result = TermId::VOID;
+            }
+            return Ok(sig);
+        }
+        let ast = self.ast_of(s);
+        let decl = ast.decls[data.decl];
+        let mut sig = Sig::unknown();
+        sig.variadic = decl.variadic;
+        for &p in ast.members(decl.params) {
+            let d = &ast.decls[p];
+            let mut pass = Pass::In;
+            for m in ast.mods(p) {
+                pass = match m.kind {
+                    ModKind::Word(Word::In) if pass == Pass::Out => Pass::InOut,
+                    ModKind::Word(Word::Out) => Pass::Out,
+                    ModKind::Word(Word::InOut) => Pass::InOut,
+                    ModKind::Word(Word::Ref | Word::RefWriteOnly) => Pass::Ref,
+                    ModKind::Word(Word::ConstRef | Word::Borrow | Word::RefReadOnly) => {
+                        Pass::ConstRef
+                    }
+                    _ => pass,
+                };
+            }
+            let ty = match d.ty {
+                Some(e) => {
+                    let t = Fx::for_decl(self, s)?.value_type(e)?;
+                    self.with_modifiers(t, &ast, p)
+                }
+                None => TermId::ERROR,
+            };
+            sig.params.push(Param {
+                name: d.name,
+                ty,
+                pass,
+                has_default: d.init.is_some(),
+                span: d.name_span,
+                decl: Some(p),
+            });
+        }
+        // `f(void)` has no parameters.
+        if let [p] = &sig.params[..]
+            && p.ty == TermId::VOID
+        {
+            sig.params.clear();
+        }
+        if let Some(owner) = self.owner(s) {
+            sig.this_type = self.this_type(owner)?;
+        }
+        sig.this = self.this_pass(s);
+        sig.result = match decl.ty {
+            _ if data.kind == Kind::Ctor => sig.this_type,
+            Some(e) => {
+                let t = Fx::for_decl(self, s)?.value_type(e)?;
+                self.with_modifiers(t, &ast, data.decl)
+            }
+            None => TermId::VOID,
+        };
+        if let Some(e) = decl.throws {
+            sig.throws = Fx::for_decl(self, s)?.value_type(e)?;
+        }
+        Ok(sig)
+    }
+
+    // Values.
+
+    /// The value of a constant or enum case, when it is known while compiling.
+    pub fn value_of(&mut self, s: Sym) -> Res<Option<TermId>> {
+        self.once(
+            |w| &mut w.values,
+            Ask::Value(s),
+            |w| {
+                w.cycle_error(s);
+                None
+            },
+            |w| w.make_value(s),
+        )
+    }
+    fn make_value(&mut self, s: Sym) -> Res<Option<TermId>> {
+        let data = self.syms[s];
+        let decl = self.decl(s);
+        match data.kind {
+            Kind::Case => {
+                let ty = self.self_ref(data.parent)?;
+                let tag = self.tag_type(data.parent)?;
+                let bits = if let Some(e) = decl.init {
+                    let v = Fx::for_decl(self, s)?.constant(e, tag)?;
+                    match self.terms.as_int(v) {
+                        Some(n) => n as u64,
+                        None => return Ok(None),
+                    }
+                } else {
+                    let before = self.children_of(data.parent).iter().copied().find(|&c| {
+                        self.kind(c) == Kind::Case && self.syms[c].index + 1 == data.index
+                    });
+                    match before {
+                        Some(c) => match self.value_of(c)?.and_then(|v| self.terms.as_int(v)) {
+                            Some(n) => n.wrapping_add(1) as u64,
+                            None => return Ok(None),
+                        },
+                        None => 0,
+                    }
+                };
+                let bits = tag.as_scalar().map_or(bits, |t| t.wrap(bits));
+                Ok(Some(self.terms.value(ty, bits)))
+            }
+            Kind::Global if self.is_constant(s) => {
+                let ty = self.type_of(s)?;
+                match decl.init {
+                    Some(e) => Fx::for_decl(self, s)?.try_constant(e, ty),
+                    None => Ok(None),
+                }
+            }
+            _ => Ok(None),
+        }
+    }
+    /// Whether a variable outside of functions always has its initial value.
+    pub fn is_constant(&self, s: Sym) -> bool {
+        self.has(s, flag::STATIC) && self.has(s, flag::CONST | flag::LET)
+    }
+
+    /// Reports a use of a declaration that generic arguments cannot be given to.
+    pub(crate) fn wrong_arg_count(&mut self, s: Sym, span: Span, got: usize) -> Res<()> {
+        let g = self.generics(s)?;
+        let own = self.generics_table[g].own;
+        let (name, at) = (text!("{}", self.sym_name(s)), self.syms[s].span);
+        self.diags.push(
+            slag_base::Diag::error(
+                30441,
+                span,
+                text!("'{name}' takes {own} generic arguments, but {got} are given"),
+            )
+            .note(at, text!("'{name}' is declared here")),
+        );
+        Ok(())
+    }
+}
+
+impl Sig {
+    fn unknown() -> Sig {
+        Sig {
+            params: List::new(),
+            result: TermId::ERROR,
+            throws: TermId::VOID,
+            this: None,
+            this_type: TermId::ERROR,
+            variadic: false,
+        }
+    }
+}
+
+/// The parts of `A & B & C`.
+pub(crate) fn conjuncts(ast: &slag_syntax::Ast, e: ExprId) -> List<ExprId> {
+    match ast.exprs[e] {
+        Expr::Binary {
+            op: BinaryOp::BitAnd,
+            left,
+            right,
+        } => {
+            let mut l = conjuncts(ast, left);
+            l.append(&mut conjuncts(ast, right));
+            l
+        }
+        Expr::Paren(e) => conjuncts(ast, e),
+        _ => List::from([e]),
+    }
+}

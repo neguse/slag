@@ -1,0 +1,734 @@
+//! Everything a session knows about declarations.
+//!
+//! A fact about a declaration is calculated when somebody asks for it, and then kept.
+//! There is no order in which declarations are checked, so a program may use a name before its declaration.
+//! A question that leads back to itself is an error of the program, and the fact that is being calculated says so.
+
+use slag_base::{Diags, List, Map, Meter, Name, Names, Shared, Sources, Span, Stop, Table, id};
+use slag_ir::{Op, Scalar, Sym, TermId, Terms};
+use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Options, Tokens, Word};
+
+id!(
+    /// A syntax tree and the tokens behind it.
+    UnitId,
+    ModuleId,
+    GenericsId,
+    SigId
+);
+
+/// What went wrong is in the diagnostics, or the calculation has to wait.
+pub type Res<T> = Result<T, Stop>;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Kind {
+    Module,
+    Namespace,
+    Struct,
+    Class,
+    Interface,
+    Enum,
+    /// A case of an enum.
+    Case,
+    Extension,
+    Alias,
+    /// An associated type: a type that an interface asks for.
+    Assoc,
+    Func,
+    Ctor,
+    Subscript,
+    Property,
+    Get,
+    Set,
+    /// An accessor that gives a reference to the place itself.
+    RefGet,
+    /// A variable outside of functions and types, or a `static` one.
+    Global,
+    Field,
+    /// One entry after the colon of a type, which claims that the type conforms or inherits. Also a constraint of an associated type.
+    Base,
+    /// `cbuffer` and `tbuffer`: a parameter whose members are visible without its name.
+    Block,
+    /// A declaration that only matters while names are being collected.
+    Other,
+}
+
+impl Kind {
+    pub fn is_type(self) -> bool {
+        matches!(
+            self,
+            Kind::Struct | Kind::Class | Kind::Interface | Kind::Enum | Kind::Alias | Kind::Assoc
+        )
+    }
+    pub fn is_callable(self) -> bool {
+        matches!(
+            self,
+            Kind::Func
+                | Kind::Ctor
+                | Kind::Subscript
+                | Kind::Property
+                | Kind::Get
+                | Kind::Set
+                | Kind::RefGet
+        )
+    }
+    pub fn is_accessor(self) -> bool {
+        matches!(self, Kind::Get | Kind::Set | Kind::RefGet)
+    }
+    /// Whether the declaration adds a level with `This` and the proof that it conforms.
+    pub fn is_interface(self) -> bool {
+        self == Kind::Interface
+    }
+}
+
+/// Properties that are asked for often, collected when the declaration is entered.
+pub mod flag {
+    pub const STATIC: u32 = 1;
+    pub const LIBRARY: u32 = 1 << 1;
+    pub const EXTERN: u32 = 1 << 2;
+    pub const EXPORT: u32 = 1 << 3;
+    pub const MUTATING: u32 = 1 << 4;
+    pub const NONMUTATING: u32 = 1 << 5;
+    pub const PRIVATE: u32 = 1 << 6;
+    pub const INTERNAL: u32 = 1 << 7;
+    pub const CONST: u32 = 1 << 8;
+    pub const PREFIX: u32 = 1 << 9;
+    pub const POSTFIX: u32 = 1 << 10;
+    pub const LET: u32 = 1 << 11;
+    pub const HAS_GENERICS: u32 = 1 << 12;
+    pub const OVERRIDE: u32 = 1 << 13;
+    pub const SHARED: u32 = 1 << 14;
+    pub const UNIFORM: u32 = 1 << 15;
+    /// The function was made by the checker and has no source of its own.
+    pub const MADE: u32 = 1 << 16;
+    pub const LOCAL: u32 = 1 << 17;
+    pub const CONST_REF: u32 = 1 << 18;
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SymData {
+    pub kind: Kind,
+    pub name: Name,
+    pub parent: Sym,
+    pub unit: UnitId,
+    pub decl: DeclId,
+    /// The position of a field among the fields, of a case among the cases, or of a base in its list.
+    pub index: u32,
+    pub span: Span,
+    pub flags: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Unit {
+    pub module: ModuleId,
+    pub ast: Shared<Ast>,
+    pub tokens: Shared<Tokens>,
+    pub options: Options,
+}
+
+#[derive(Clone, Debug)]
+pub struct Module {
+    pub name: Name,
+    pub root: Sym,
+    pub imports: List<ModuleId>,
+    /// Those of the imports that a module importing this one sees as well.
+    pub exports: List<ModuleId>,
+    pub library: bool,
+}
+
+/// A question that others can wait for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ask {
+    Type(Sym),
+    Value(Sym),
+    Sig(Sym),
+}
+
+/// Whether a fact is known.
+#[derive(Clone, Copy, Debug)]
+pub enum Fact<T> {
+    /// The calculation has not been started, or had to wait.
+    Open,
+    Busy,
+    Done(T),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ParamKind {
+    Type,
+    Value,
+    TypePack,
+    ValuePack,
+    /// The type that conforms to the interface around the declaration.
+    This,
+    /// A proof that `subject` conforms to `ty`.
+    Conforms {
+        optional: bool,
+    },
+    /// A proof that `subject` equals `ty`.
+    Equal {
+        optional: bool,
+    },
+    /// A proof that a `subject` can be made from a `ty`.
+    Convert {
+        implicit: bool,
+    },
+}
+
+impl ParamKind {
+    pub fn is_proof(self) -> bool {
+        matches!(
+            self,
+            ParamKind::Conforms { .. } | ParamKind::Equal { .. } | ParamKind::Convert { .. }
+        )
+    }
+    pub fn is_pack(self) -> bool {
+        matches!(self, ParamKind::TypePack | ParamKind::ValuePack)
+    }
+}
+
+/// One entry of the flat list of generic parameters that a declaration sees.
+#[derive(Clone, Copy, Debug)]
+pub struct GenericParam {
+    pub kind: ParamKind,
+    pub name: Name,
+    pub subject: TermId,
+    /// The type of a value, or the interface of a proof.
+    pub ty: TermId,
+    pub default: Option<TermId>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Generics {
+    pub params: List<GenericParam>,
+    /// How many entries belong to the declarations around this one.
+    pub outer: u32,
+    /// How many entries of its own a caller can write: types and values, but no proofs.
+    pub own: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Param {
+    pub name: Name,
+    pub ty: TermId,
+    pub pass: slag_ir::Pass,
+    pub has_default: bool,
+    pub span: Span,
+    /// The declaration in the syntax tree of the unit. Parameters that the checker adds have none.
+    pub decl: Option<DeclId>,
+}
+
+/// What a caller has to know about a function.
+#[derive(Clone, Debug)]
+pub struct Sig {
+    pub params: List<Param>,
+    pub result: TermId,
+    pub throws: TermId,
+    /// How `this` is passed, for functions that belong to a value.
+    pub this: Option<slag_ir::Pass>,
+    pub this_type: TermId,
+    pub variadic: bool,
+}
+
+/// One place where the members of a type are found.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Facet {
+    /// The type, base, interface or extension that contains the members.
+    pub scope: Sym,
+    /// The arguments for the parameters that the members see from `scope`.
+    pub args: slag_ir::ListId,
+    /// The type or interface as a term. For an extension the type that it extends.
+    pub term: TermId,
+    /// The proof that the type conforms, when `scope` is an interface.
+    pub proof: Option<TermId>,
+    /// How many times to go to the base struct to reach the members.
+    pub up: u32,
+}
+
+/// Why a function exists that nobody wrote.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Made {
+    /// Calls `target`, whose parameters need conversions to fit the requirement.
+    Forward(TermId),
+    /// Reads or writes this field for a property.
+    Field(Sym),
+}
+
+/// Declarations of the core library that the checker knows by name.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Known {
+    pub vector: Sym,
+    pub matrix: Sym,
+    pub array: Sym,
+    pub ptr: Sym,
+    pub optional: Sym,
+    pub tuple: Sym,
+    pub constant_buffer: Sym,
+    pub parameter_block: Sym,
+    pub int_ptr: Sym,
+    pub uint_ptr: Sym,
+    pub enum_type: Sym,
+    pub matrix_layout: Sym,
+    pub string: Sym,
+    /// The interfaces that only built-in number types fulfil, so that operators on them need no overload resolution.
+    pub integer: Sym,
+    pub float: Sym,
+    pub scalar: [Sym; Scalar::ALL.len()],
+}
+
+pub struct World {
+    pub names: Names,
+    pub sources: Sources,
+    pub terms: Terms,
+    pub diags: Diags,
+    pub meter: Meter,
+    pub units: Table<UnitId, Unit>,
+    pub modules: Table<ModuleId, Module>,
+    pub syms: Table<Sym, SymData>,
+    /// The declarations directly inside another one, in the order of the source.
+    pub children: Map<Sym, List<Sym>>,
+    /// The same by name.
+    pub named: Map<(Sym, Name), List<Sym>>,
+    pub known: Known,
+    /// The magic name of library types: what the rest of the compiler knows them by.
+    pub magic: Map<Sym, Name>,
+    /// Library functions that are a single instruction.
+    pub ops: Map<Sym, (Op, u32)>,
+    pub usings: Map<Sym, List<(UnitId, DeclId)>>,
+    /// The namespaces that `using` opens in a scope.
+    pub(crate) opened: Map<Sym, List<Sym>>,
+    /// How many expressions, statements and questions the calculation is inside of.
+    pub(crate) depth: u32,
+    /// The question that was too deep to be answered.
+    pub(crate) waiting: Option<Ask>,
+
+    /// Library types that are terms of their own.
+    pub(crate) builtin: Map<Sym, TermId>,
+    pub(crate) generics: Map<Sym, GenericsId>,
+    pub(crate) inner: Map<Sym, GenericsId>,
+    /// Declarations whose constraints are being read.
+    pub(crate) filling: List<Sym>,
+    pub generics_table: Table<GenericsId, Generics>,
+    pub(crate) sigs: Map<Sym, Fact<SigId>>,
+    pub sig_table: Table<SigId, Sig>,
+    /// The type of a field or variable, the target of an alias or extension, the term of a base.
+    pub(crate) types: Map<Sym, Fact<TermId>>,
+    pub(crate) values: Map<Sym, Fact<Option<TermId>>>,
+    pub(crate) facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
+    /// Lists of facets that are being put together, and how often one of them was read in that state.
+    pub(crate) open_facets: List<((GenericsId, TermId), List<Facet>)>,
+    pub(crate) partial_reads: u32,
+    pub(crate) norms: Map<TermId, Fact<TermId>>,
+    pub(crate) answers: Map<(TermId, Sym), Fact<TermId>>,
+    /// Functions that the checker makes to fulfil a requirement.
+    pub(crate) made: Map<Sym, Made>,
+    /// The extensions by the declaration that they extend. [`Sym::NONE`] has those that extend a parameter.
+    pub(crate) extensions: Map<Sym, List<Sym>>,
+    /// Extensions whose target has not been looked at.
+    pub(crate) new_extensions: List<Sym>,
+    pub(crate) attrs: AttrNames,
+}
+
+macro_rules! attr_names {
+    ($($id:ident $text:literal),* $(,)?) => {
+        /// Names that the checker compares with.
+        #[derive(Clone, Copy, Debug, Default)]
+        pub struct AttrNames { $(pub $id: Name),* }
+        impl AttrNames {
+            fn new(names: &mut Names) -> Self {
+                AttrNames { $($id: names.add($text)),* }
+            }
+        }
+    };
+}
+
+attr_names! {
+    ctor "$init",
+    subscript "$subscript",
+    call "()",
+    magic "__magic",
+    op "__op",
+    mutating "mutating",
+    nonmutating "nonmutating",
+    constref "constref",
+    rank "OverloadRank",
+    implicit "__implicit_conversion",
+    shader "shader",
+    numthreads "numthreads",
+    this "this",
+    this_type "This",
+    new_value "newValue",
+    super_ "$super",
+    lane "WaveSize",
+    flatten "flatten",
+    branch "branch",
+    unroll "unroll",
+    loop_ "loop",
+    force_unroll "ForceUnroll",
+    fastopt "fastopt",
+    max_iters "MaxIters",
+    force_inline "ForceInline",
+    noinline "noinline",
+    early_depth "earlydepthstencil",
+    differential "Differential",
+    enum_tag "__Tag",
+}
+
+impl Default for World {
+    fn default() -> Self {
+        World::new()
+    }
+}
+
+impl World {
+    pub fn new() -> World {
+        let mut names = Names::new();
+        let attrs = AttrNames::new(&mut names);
+        let mut syms = Table::new();
+        // Number 0 stands for "no declaration".
+        syms.push(SymData {
+            kind: Kind::Other,
+            name: Name::NONE,
+            parent: Sym::NONE,
+            unit: UnitId(0),
+            decl: DeclId(0),
+            index: 0,
+            span: Span::NONE,
+            flags: 0,
+        });
+        let mut generics_table = Table::new();
+        generics_table.push(Generics::default());
+        World {
+            names,
+            sources: Sources::new(),
+            terms: Terms::new(),
+            diags: Diags::new(),
+            meter: Meter::unlimited(),
+            units: Table::new(),
+            modules: Table::new(),
+            syms,
+            children: Map::new(),
+            named: Map::new(),
+            known: Known::default(),
+            magic: Map::new(),
+            ops: Map::new(),
+            usings: Map::new(),
+            opened: Map::new(),
+            depth: 0,
+            waiting: None,
+            builtin: Map::new(),
+            generics: Map::new(),
+            inner: Map::new(),
+            filling: List::new(),
+            generics_table,
+            sigs: Map::new(),
+            sig_table: Table::new(),
+            types: Map::new(),
+            values: Map::new(),
+            facets: Map::new(),
+            open_facets: List::new(),
+            partial_reads: 0,
+            norms: Map::new(),
+            answers: Map::new(),
+            made: Map::new(),
+            extensions: Map::new(),
+            new_extensions: List::new(),
+            attrs,
+        }
+    }
+    pub fn name(&self, n: Name) -> &str {
+        self.names.get(n)
+    }
+    pub fn sym_name(&self, s: Sym) -> &str {
+        self.names.get(self.syms[s].name)
+    }
+    pub fn kind(&self, s: Sym) -> Kind {
+        self.syms[s].kind
+    }
+    pub fn has(&self, s: Sym, f: u32) -> bool {
+        self.syms[s].flags & f != 0
+    }
+    pub fn ast_of(&self, s: Sym) -> Shared<Ast> {
+        self.units[self.syms[s].unit].ast.clone()
+    }
+    pub fn children_of(&self, s: Sym) -> &[Sym] {
+        self.children.get(&s).map_or(&[], |l| l)
+    }
+    pub fn named_in(&self, s: Sym, name: Name) -> &[Sym] {
+        self.named.get(&(s, name)).map_or(&[], |l| l)
+    }
+    /// The accessor of this kind.
+    pub fn accessor(&self, s: Sym, kind: Kind) -> Option<Sym> {
+        self.children_of(s)
+            .iter()
+            .copied()
+            .find(|&c| self.kind(c) == kind)
+    }
+    pub fn module_of(&self, s: Sym) -> ModuleId {
+        self.units[self.syms[s].unit].module
+    }
+    /// The innermost declaration around `s`, itself included, that fulfils the condition.
+    pub fn enclosing(&self, mut s: Sym, f: impl Fn(Kind) -> bool) -> Option<Sym> {
+        while !s.is_none() {
+            if f(self.kind(s)) {
+                return Some(s);
+            }
+            s = self.syms[s].parent;
+        }
+        None
+    }
+    pub fn error(&mut self, code: u32, span: Span, message: impl Into<slag_base::Text>) {
+        self.diags.push(slag_base::Diag::error(code, span, message));
+    }
+
+    /// Enters a declaration that the source does not contain.
+    pub fn add_sym(&mut self, data: SymData) -> Sym {
+        let s = self.syms.push(data);
+        self.children
+            .get_or_insert_with(data.parent, List::new)
+            .push(s);
+        self.named
+            .get_or_insert_with((data.parent, data.name), List::new)
+            .push(s);
+        s
+    }
+
+    /// Enters all declarations of a unit, so that they can be found by name.
+    pub fn declare_unit(&mut self, unit: UnitId, parent: Sym) {
+        let ast = self.units[unit].ast.clone();
+        if let Some(root) = ast.root {
+            for &d in ast.members(ast.decls[root].members) {
+                self.declare(unit, &ast, d, parent);
+            }
+        }
+    }
+    fn flags_of(&self, unit: UnitId, ast: &Ast, d: DeclId) -> u32 {
+        let mut f = 0;
+        if self.modules[self.units[unit].module].library {
+            f |= flag::LIBRARY;
+        }
+        for m in ast.mods(d) {
+            f |= match m.kind {
+                ModKind::Word(w) => match w {
+                    Word::Static => flag::STATIC,
+                    Word::Extern => flag::EXTERN,
+                    Word::Export => flag::EXPORT,
+                    Word::Private => flag::PRIVATE,
+                    Word::Internal => flag::INTERNAL,
+                    Word::Const => flag::CONST,
+                    Word::Prefix => flag::PREFIX,
+                    Word::Postfix => flag::POSTFIX,
+                    Word::Override => flag::OVERRIDE,
+                    Word::GroupShared => flag::SHARED,
+                    Word::Uniform => flag::UNIFORM,
+                    _ => 0,
+                },
+                ModKind::Attribute if m.name == self.attrs.mutating => flag::MUTATING,
+                ModKind::Attribute if m.name == self.attrs.nonmutating => flag::NONMUTATING,
+                ModKind::Attribute if m.name == self.attrs.constref => flag::CONST_REF,
+                _ => 0,
+            };
+        }
+        let decl = &ast.decls[d];
+        if !decl.generics.is_empty() {
+            f |= flag::HAS_GENERICS;
+        }
+        if decl.kind == DeclKind::Let {
+            f |= flag::LET;
+        }
+        f
+    }
+    /// Enters one declaration and everything in it.
+    pub fn declare(&mut self, unit: UnitId, ast: &Ast, d: DeclId, parent: Sym) -> Option<Sym> {
+        self.meter.work(1);
+        let decl = ast.decls[d];
+        let flags = self.flags_of(unit, ast, d);
+        let in_type = matches!(
+            self.kind(parent),
+            Kind::Struct | Kind::Class | Kind::Interface | Kind::Extension | Kind::Block
+        );
+        let mut name = decl.name;
+        let kind = match decl.kind {
+            DeclKind::Module | DeclKind::Scope => Kind::Module,
+            DeclKind::Namespace => {
+                // All parts of a namespace are one declaration.
+                let old = self
+                    .named_in(parent, name)
+                    .iter()
+                    .copied()
+                    .find(|&s| self.kind(s) == Kind::Namespace);
+                if let Some(s) = old {
+                    for &m in ast.members(decl.members) {
+                        self.declare(unit, ast, m, s);
+                    }
+                    return Some(s);
+                }
+                Kind::Namespace
+            }
+            DeclKind::Struct => Kind::Struct,
+            DeclKind::Class => Kind::Class,
+            DeclKind::Interface => Kind::Interface,
+            DeclKind::Enum => Kind::Enum,
+            DeclKind::EnumCase => Kind::Case,
+            DeclKind::Extension => Kind::Extension,
+            DeclKind::TypeAlias => Kind::Alias,
+            DeclKind::AssocType => Kind::Assoc,
+            DeclKind::Func => Kind::Func,
+            DeclKind::Ctor => {
+                name = self.attrs.ctor;
+                Kind::Ctor
+            }
+            DeclKind::Subscript => {
+                name = self.attrs.subscript;
+                Kind::Subscript
+            }
+            DeclKind::Property => Kind::Property,
+            DeclKind::Get => Kind::Get,
+            DeclKind::Set => Kind::Set,
+            DeclKind::Ref => Kind::RefGet,
+            DeclKind::Var | DeclKind::Let if in_type && flags & flag::STATIC == 0 => Kind::Field,
+            DeclKind::Var | DeclKind::Let => Kind::Global,
+            DeclKind::CBuffer | DeclKind::TBuffer => Kind::Block,
+            DeclKind::Using => {
+                self.usings
+                    .get_or_insert_with(parent, List::new)
+                    .push((unit, d));
+                return None;
+            }
+            DeclKind::Import
+            | DeclKind::Include
+            | DeclKind::ModuleName
+            | DeclKind::Implementing => {
+                return None;
+            }
+            _ => Kind::Other,
+        };
+        let kind = match kind {
+            // The members of a block are found like variables beside it.
+            Kind::Global if self.kind(parent) == Kind::Block => Kind::Field,
+            k => k,
+        };
+        let index = match kind {
+            Kind::Field | Kind::Case => self
+                .children_of(parent)
+                .iter()
+                .filter(|&&c| self.kind(c) == kind)
+                .count() as u32,
+            _ => 0,
+        };
+        let s = self.add_sym(SymData {
+            kind,
+            name,
+            parent,
+            unit,
+            decl: d,
+            index,
+            span: decl.name_span,
+            flags,
+        });
+        match kind {
+            Kind::Extension => self.new_extensions.push(s),
+            Kind::Field if self.kind(parent) == Kind::Block => {
+                let around = self.syms[parent].parent;
+                self.named
+                    .get_or_insert_with((around, name), List::new)
+                    .push(s);
+            }
+            Kind::Enum => {
+                // Every enum conforms to the library's interface for enums without saying so.
+                self.add_sym(SymData {
+                    kind: Kind::Base,
+                    name: Name::NONE,
+                    parent: s,
+                    unit,
+                    decl: d,
+                    index: u32::MAX,
+                    span: decl.name_span,
+                    flags: flags | flag::MADE,
+                });
+            }
+            _ => {}
+        }
+        if flags & flag::LIBRARY != 0 {
+            self.library_marks(ast, d, s);
+        }
+        for (i, &b) in ast.args(decl.bases).iter().enumerate() {
+            self.add_sym(SymData {
+                kind: Kind::Base,
+                name: Name::NONE,
+                parent: s,
+                unit,
+                decl: d,
+                index: i as u32,
+                span: ast.expr_spans[b],
+                flags: flags & flag::LIBRARY,
+            });
+        }
+        for &m in ast.members(decl.members) {
+            self.declare(unit, ast, m, s);
+        }
+        Some(s)
+    }
+    /// Reads the attributes by which the core library names what it is.
+    fn library_marks(&mut self, ast: &Ast, d: DeclId, s: Sym) {
+        for m in ast.mods(d) {
+            if m.kind != ModKind::Attribute {
+                continue;
+            }
+            let text = ast.args(m.args).first().and_then(|&e| match ast.exprs[e] {
+                slag_syntax::Expr::Str(n) => Some(n),
+                _ => None,
+            });
+            let Some(text) = text else { continue };
+            if m.name == self.attrs.magic {
+                self.magic.insert(s, text);
+                let term = match self.names.get(text) {
+                    "void" => Some(TermId::VOID),
+                    "string" => Some(TermId::STRING),
+                    n => Scalar::ALL
+                        .into_iter()
+                        .find(|s| s.name() == n)
+                        .map(TermId::scalar),
+                };
+                if let Some(term) = term {
+                    self.builtin.insert(s, term);
+                }
+                let k = &mut self.known;
+                let slot = match self.names.get(text) {
+                    "vector" => Some(&mut k.vector),
+                    "matrix" => Some(&mut k.matrix),
+                    "array" => Some(&mut k.array),
+                    "ptr" => Some(&mut k.ptr),
+                    "optional" => Some(&mut k.optional),
+                    "tuple" => Some(&mut k.tuple),
+                    "cbuffer" => Some(&mut k.constant_buffer),
+                    "block" => Some(&mut k.parameter_block),
+                    "intptr" => Some(&mut k.int_ptr),
+                    "uintptr" => Some(&mut k.uint_ptr),
+                    "enum" => Some(&mut k.enum_type),
+                    "matrix_layout" => Some(&mut k.matrix_layout),
+                    "string" => Some(&mut k.string),
+                    "integer" => Some(&mut k.integer),
+                    "floating" => Some(&mut k.float),
+                    n => Scalar::ALL
+                        .iter()
+                        .position(|s| s.name() == n)
+                        .map(|i| &mut k.scalar[i]),
+                };
+                if let Some(slot) = slot {
+                    *slot = s;
+                }
+            } else if m.name == self.attrs.op {
+                match slag_ir::parse::parse_op(self.names.get(text)) {
+                    Some(op) => _ = self.ops.insert(s, op),
+                    None => self.diags.push(slag_base::Diag::new(
+                        slag_base::Severity::Error,
+                        slag_base::Code::INTERNAL,
+                        m.span,
+                        "unknown instruction in the core library",
+                    )),
+                }
+            }
+        }
+    }
+}
