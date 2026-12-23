@@ -129,6 +129,14 @@ interface IRWArray<T> : IArray<T>
     __subscript(int index) -> T { get; set; }
 }
 
+/// What `A & B` is. Every type that fulfils both fulfils it, as the extension says.
+/// The checker applies the extension itself, because the type alone does not tell what `A` and `B` are.
+[__magic("both")]
+interface __Both<A, B> : A, B {}
+
+[__magic("both_proof")]
+extension<T, A, B> T : __Both<A, B> where T : A where T : B {}
+
 // Numbers.
 
 [__magic("void")]

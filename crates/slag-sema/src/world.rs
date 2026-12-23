@@ -300,6 +300,9 @@ pub struct Known {
     pub differentiable: Sym,
     pub matrix_layout: Sym,
     pub string: Sym,
+    /// The interface that `A & B` stands for, and the extension that says which types fulfil it.
+    pub both: Sym,
+    pub both_proof: Sym,
     /// The interfaces that only built-in number types fulfil, so that operators on them need no overload resolution.
     pub integer: Sym,
     pub float: Sym,
@@ -976,6 +979,8 @@ impl World {
                     "differentiable" => Some(&mut k.differentiable),
                     "matrix_layout" => Some(&mut k.matrix_layout),
                     "string" => Some(&mut k.string),
+                    "both" => Some(&mut k.both),
+                    "both_proof" => Some(&mut k.both_proof),
                     "integer" => Some(&mut k.integer),
                     "floating" => Some(&mut k.float),
                     "arithmetic" => Some(&mut k.arithmetic),

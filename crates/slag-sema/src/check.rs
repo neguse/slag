@@ -1242,8 +1242,11 @@ impl<'w> Fx<'w> {
                 right,
             } => {
                 let l = self.expr(left)?;
-                if matches!(self.t.nodes[l].kind, NodeKind::Type(_)) {
-                    return Ok(self.unsupported(span, "a combination of interfaces here"));
+                if let NodeKind::Type(l) = self.t.nodes[l].kind {
+                    let r = self.type_expr(right)?;
+                    let sides = [(l, left), (r, right)].map(|(t, e)| (t, self.ast.expr_spans[e]));
+                    let t = self.w.both(sides);
+                    return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
                 }
                 let l = self.need_value(l)?;
                 let r = self.value(right)?;

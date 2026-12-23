@@ -1,0 +1,71 @@
+error[E30401]: the type 'int' cannot be used as a constraint
+ --> constraint_types.slang:3:22
+  |
+3 | typealias Both = A & int;
+  |                      ^^^
+  |
+help: name an interface that the type has to conform to
+
+error[E30401]: the type 'int' cannot be used as a constraint
+ --> constraint_types.slang:4:11
+  |
+4 | int f<T : int>(T t) { return 1; }
+  |           ^^^
+  |
+help: name an interface that the type has to conform to
+
+error[E30401]: the type 'S' cannot be used as a constraint
+ --> constraint_types.slang:5:25
+  |
+5 | int g<T>(T t) where T : S { return 1; }
+  |                         ^
+  |
+help: name an interface that the type has to conform to
+
+error[E30401]: the type 'S' cannot be used as a constraint
+ --> constraint_types.slang:6:15
+  |
+6 | int h<T : A & S>(T t) { return t.a(); }
+  |               ^
+  |
+help: name an interface that the type has to conform to
+
+error[E38029]: 'S' does not conform to 'IDefaultInitializable', which the generic parameter asks for
+  --> constraint_types.slang:10:15
+   |
+10 | void main() { combined(S()); named(S()); named(2); }
+   |               ^^^^^^^^
+   |
+note: candidate: func combined<T>(T) -> int
+ --> constraint_types.slang:7:5
+  |
+7 | int combined<T : A & IDefaultInitializable>(T t) { return t.a(); }
+  |     --------
+  |
+
+error[E38029]: 'S' does not conform to 'A & IArray<int>', which the generic parameter asks for
+  --> constraint_types.slang:10:30
+   |
+10 | void main() { combined(S()); named(S()); named(2); }
+   |                              ^^^^^
+   |
+note: candidate: func named<T>(T) -> int
+ --> constraint_types.slang:9:5
+  |
+9 | int named<T : Named>(T t) { return t.a(); }
+  |     -----
+  |
+
+error[E38029]: 'int' does not conform to 'A & IArray<int>', which the generic parameter asks for
+  --> constraint_types.slang:10:42
+   |
+10 | void main() { combined(S()); named(S()); named(2); }
+   |                                          ^^^^^
+   |
+note: candidate: func named<T>(T) -> int
+ --> constraint_types.slang:9:5
+  |
+9 | int named<T : Named>(T t) { return t.a(); }
+  |     -----
+  |
+

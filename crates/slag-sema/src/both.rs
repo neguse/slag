@@ -1,0 +1,82 @@
+//! `A & B`, the interface that is fulfilled by whatever fulfils both.
+//!
+//! It is an interface of the library that inherits from both sides, so everything that holds for interfaces with bases holds for it.
+//! Only its proof is special: nobody declares it, it is made of the proofs for the sides.
+
+use crate::world::*;
+use slag_base::{Diag, List, Span, text};
+use slag_ir::{Sym, Term, TermId};
+
+impl World {
+    pub(crate) fn both(&mut self, sides: [(TermId, Span); 2]) -> TermId {
+        let [a, b] = sides.map(|(t, span)| self.as_constraint(Sym::NONE, t, span));
+        if a.is_error() || b.is_error() {
+            return TermId::ERROR;
+        }
+        let args = self.terms.add_list(&[a, b]);
+        let sym = self.known.both;
+        self.terms.add(Term::Ref { sym, args })
+    }
+    /// The two sides of `A & B`.
+    pub(crate) fn both_parts(&self, t: TermId) -> Option<(TermId, TermId)> {
+        match self.terms.get(t) {
+            Term::Ref { sym, args } if sym == self.known.both => {
+                let args = self.terms.list(args);
+                Some((*args.first()?, *args.get(1)?))
+            }
+            _ => None,
+        }
+    }
+    /// What a type has to fulfil, if it is something that a type can fulfil. The library also asks for what its parameters stand for.
+    pub(crate) fn as_constraint(&mut self, user: Sym, bound: TermId, at: Span) -> TermId {
+        let is_library = !user.is_none() && self.has(user, flag::LIBRARY);
+        if bound.is_error() || is_library || self.interface_of(bound).is_some() {
+            return bound;
+        }
+        let t = self.show(bound);
+        self.diags.push(
+            Diag::error(
+                30401,
+                at,
+                text!("the type '{t}' cannot be used as a constraint"),
+            )
+            .help("name an interface that the type has to conform to"),
+        );
+        TermId::ERROR
+    }
+    /// The proof that a type fulfils `A & B`, from the proofs for `A` and `B`.
+    pub(crate) fn prove_both(
+        &mut self,
+        cx: GenericsId,
+        ty: TermId,
+        interface: TermId,
+    ) -> Res<Option<TermId>> {
+        let Some((a, b)) = self.both_parts(interface) else {
+            return Ok(None);
+        };
+        let (Some(first), Some(second)) =
+            (self.find_proof(cx, ty, a)?, self.find_proof(cx, ty, b)?)
+        else {
+            return Ok(None);
+        };
+        let bases = self.children_of(self.known.both_proof);
+        let Some(sym) = bases.iter().copied().find(|&s| self.kind(s) == Kind::Base) else {
+            return Ok(None);
+        };
+        let args = self.terms.add_list(&[ty, a, b, first, second]);
+        Ok(Some(self.terms.add(Term::Ref { sym, args })))
+    }
+    /// The proof for one side, when a proof for both is known to be made of two.
+    pub(crate) fn half_of_both(&self, proof: TermId, base: Sym) -> Option<TermId> {
+        let Term::Ref { sym, args } = self.terms.get(proof) else {
+            return None;
+        };
+        if self.syms[sym].parent != self.known.both_proof {
+            return None;
+        }
+        let bases = self.children_of(self.known.both).iter().copied();
+        let bases: List<Sym> = bases.filter(|&s| self.kind(s) == Kind::Base).collect();
+        let side = bases.iter().position(|&s| s == base)?;
+        self.terms.list(args).get(3 + side).copied()
+    }
+}

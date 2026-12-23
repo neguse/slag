@@ -299,6 +299,9 @@ impl World {
             let items = self.terms.add_list(&out);
             return Ok(self.terms.add(Term::Pack(items)));
         }
+        if let Some(half) = self.half_of_both(witness, req) {
+            return Ok(half);
+        }
         let stuck = Term::Proj { witness, req, args };
         let Some((inside, owner, outer)) = self.rooted(witness)? else {
             return Ok(self.terms.add(stuck));
@@ -1110,6 +1113,9 @@ impl World {
     /// Sorts new extensions by the declaration that they extend.
     fn settle_extensions(&mut self) -> Res<()> {
         while let Some(e) = self.new_extensions.pop() {
+            if e == self.known.both_proof {
+                continue;
+            }
             self.unsorted += 1;
             let head = self.head_of_extension(e);
             self.unsorted -= 1;
@@ -1185,6 +1191,6 @@ impl World {
                 return Ok(Some(p));
             }
         }
-        Ok(None)
+        self.prove_both(cx, ty, interface)
     }
 }

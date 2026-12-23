@@ -233,6 +233,12 @@ impl Show<'_> {
             out.push_str(&lens);
             return;
         }
+        if let Some((a, b)) = w.both_parts(t) {
+            self.term(a, out);
+            out.push_str(" & ");
+            self.term(b, out);
+            return;
+        }
         match w.terms.get(t) {
             Term::Error => out.push_str("<unknown>"),
             Term::Void => out.push_str("void"),

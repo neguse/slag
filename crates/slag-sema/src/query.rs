@@ -317,7 +317,10 @@ impl World {
                 self.generics_table[id].params[at].subject = t;
             }
             let ty = match kind {
-                ParamKind::Conforms { .. } => Fx::for_decl(self, s)?.type_expr(right)?,
+                ParamKind::Conforms { .. } => {
+                    let bound = Fx::for_decl(self, s)?.type_expr(right)?;
+                    self.as_constraint(s, bound, ast.expr_spans[right])
+                }
                 ParamKind::Equal { .. } => Fx::for_decl(self, s)?.term_expr(right)?,
                 _ => Fx::for_decl(self, s)?.value_type(right)?,
             };
