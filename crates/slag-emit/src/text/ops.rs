@@ -404,6 +404,7 @@ impl Emitter<'_> {
                 let name = self.type_name(t);
                 self.held(Expr::new(text!("({name})0"), Prec::Prefix), t)
             }
+            Type::Array { .. } if self.lists_zeros(t) => self.written_zero(t),
             Type::Array { .. } | Type::Struct(_) => {
                 let name = self.type_name(t);
                 match self.lang {
@@ -419,7 +420,18 @@ impl Emitter<'_> {
             }
         }
     }
-    /// GLSL has no short form for zero, so every part is written.
+    /// Whether an array of zeros is a list in HLSL, which can stand only in a declaration.
+    ///
+    /// The cast that is shorter for a long array is not enough for an array of arrays, because
+    /// compilers do not agree on which size comes first in its type.
+    pub fn lists_zeros(&self, t: TypeId) -> bool {
+        let Type::Array { elem, len, .. } = self.m.ty(t) else {
+            return false;
+        };
+        let nested = matches!(self.m.ty(elem), Type::Array { .. });
+        self.lang == Lang::Hlsl && (len <= 16 || nested) && self.count(t) <= MAX_ELEMENTS
+    }
+    /// A zero without a short form, whose every part is written.
     fn written_zero(&mut self, t: TypeId) -> Expr {
         let m = self.m;
         if self.count(t) > MAX_ELEMENTS {
@@ -1101,6 +1113,34 @@ impl Emitter<'_> {
             }
             (Lang::Hlsl, Type::Scalar(Scalar::U64), Type::Vector(Scalar::U32, 2)) => {
                 text!("uint2(uint({p}), uint({p} >> 32U))")
+            }
+            (Lang::Hlsl, Type::Scalar(Scalar::F64), _) if b.is_int() => {
+                let f = self.helper("double_bits", |name| {
+                    text!(
+                        "uint2 {name}(double x)\n{{\n    uint low;\n    uint high;\n    asuint(x, low, high);\n    return uint2(low, high);\n}}\n"
+                    )
+                });
+                let bits = Expr::atom(text!("{f}({x})"));
+                return if let Type::Vector(Scalar::U32, 2) = to {
+                    bits
+                } else {
+                    let f = self.helper("wide_bits", |name| {
+                        text!(
+                            "uint64_t {name}(uint2 x)\n{{\n    return uint64_t(x.x) | (uint64_t(x.y) << 32U);\n}}\n"
+                        )
+                    });
+                    let e = Expr::call(&f, &[bits.text]);
+                    self.cast(&e, Type::Scalar(Scalar::U64), to)
+                };
+            }
+            (Lang::Hlsl, Type::Scalar(Scalar::U64 | Scalar::I64), Type::Scalar(Scalar::F64)) => {
+                text!("asdouble(uint({p}), uint({p} >> 32U))")
+            }
+            (Lang::Hlsl, Type::Scalar(Scalar::U32), Type::Vector(Scalar::F16, 2)) => {
+                text!("asfloat16(uint16_t2(uint16_t({p}), uint16_t({p} >> 16U)))")
+            }
+            (Lang::Hlsl, Type::Vector(Scalar::F16, 2), Type::Scalar(Scalar::U32)) => {
+                text!("(uint(asuint16({p}.x)) | (uint(asuint16({p}.y)) << 16U))")
             }
             _ => {
                 self.unsupported(format_args!(

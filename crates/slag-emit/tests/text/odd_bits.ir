@@ -1,0 +1,28 @@
+// hlsl glsl
+// Bits that HLSL gives only through functions with several results, zeros of nested arrays, and shifts by too much.
+param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0)
+static @grid: int[2][3][2] in private
+fn main() -> void {
+  %0 = load @out : structured<uint, rw, std430>
+  %1 = buf_ptr %0, int(0) : ptr<storage, uint>
+  %2/x = load %1 : uint
+  %3/d = cast %2 : double
+  %4 = bitcast %3 : uint2
+  %5 = bitcast %3 : uint64_t
+  %6 = shr %5, uint64_t(40) : uint64_t
+  %7 = cast %6 : uint
+  %8 = swizzle.y %4 : uint
+  %9 = add %7, %8 : uint
+  %10 = shl %2, uint(33) : uint
+  %11 = add %9, %10 : uint
+  store @grid, zero<int[2][3][2]>
+  %12 = elem_ptr @grid, int(1) : ptr<private, int[2][3]>
+  %13 = elem_ptr %12, int(2) : ptr<private, int[2]>
+  %14 = elem_ptr %13, int(1) : ptr<private, int>
+  %15 = load %14 : int
+  %16 = cast %15 : uint
+  %17 = add %11, %16 : uint
+  store %1, %17
+  return
+}
+entry compute "main_cs" main threads 1 1 1

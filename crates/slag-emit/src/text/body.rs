@@ -348,6 +348,7 @@ impl<'a> Emitter<'a> {
             Operand::Const(c) => {
                 let aggregate = match self.m.consts.get(c) {
                     Const::Composite(t, _) => self.m.ty(*t),
+                    Const::Zero(t) | Const::Undef(t) if self.lists_zeros(*t) => self.m.ty(*t),
                     _ => Type::Void,
                 };
                 // Lists of values are long, and HLSL has them only in declarations.
