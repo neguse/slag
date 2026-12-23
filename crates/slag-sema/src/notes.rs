@@ -217,6 +217,12 @@ impl Fx<'_> {
         let sig = self.w.sig(s)?;
         Ok(self.w.sig_table[sig].params.len())
     }
+    /// Notes the struct that an attribute makes a value of.
+    pub(crate) fn note_struct(&mut self, s: Sym, at: Span) -> Res<()> {
+        let u = Used::plain(self.w, s)?;
+        self.write(at, Meant::Decl(u, 0));
+        Ok(())
+    }
     /// The variable with this place among the names, which can belong to the code around a lambda.
     fn variable_at(&self, at: usize) -> Option<Variable> {
         let Entry::Local(l) = self.names.get(at)?.1 else {

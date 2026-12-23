@@ -148,6 +148,9 @@ impl Fx<'_> {
             self.report(d.help(help));
             return Ok(None);
         };
+        if self.notes() {
+            self.note_struct(s, place)?;
+        }
         let declared = self.w.syms[s].span;
         let theirs = self.w.ast_of(s);
         let fields = self.w.children_of(s).iter().copied();

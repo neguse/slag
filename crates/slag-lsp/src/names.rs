@@ -123,77 +123,73 @@ impl Server {
         let Some((of, all)) = self.uses(path, at, host) else {
             return Err("the program does not declare this".into());
         };
-        let mut files: Vec<(String, Document, Vec<Spot>)> = Vec::new();
+        let own = self.text_of(&of.path, host).unwrap_or_default();
+        let old = own.text.get(of.start as usize..of.end as usize);
+        let old = old.unwrap_or_default().to_string();
+        let mut files: Vec<Changed> = Vec::new();
         for s in all {
-            match files.iter_mut().find(|f| f.0 == s.path.as_str()) {
-                Some((_, _, spots)) => spots.push(s),
+            let known = files.iter().position(|f| f.path == s.path.as_str());
+            let at = match known {
+                Some(at) => at,
                 None => {
-                    let text = self.text_of(&s.path, host);
-                    let text = text.ok_or_else(|| format!("'{}' cannot be read", s.path))?;
-                    files.push((s.path.to_string(), text, vec![s]));
+                    let document = self.text_of(&s.path, host);
+                    files.push(Changed {
+                        path: s.path.to_string(),
+                        document: document.ok_or_else(|| format!("'{}' cannot be read", s.path))?,
+                        edits: Vec::new(),
+                    });
+                    files.len() - 1
                 }
-            }
+            };
+            let text = &files[at].document.text;
+            let written = text.get(s.start as usize..s.end as usize);
+            let new = replacement(written.unwrap_or_default(), &old, name)?;
+            files[at].edits.push((s, new));
         }
         self.try_out(&files, &of, name, host)?;
-        let mut changes = Vec::new();
-        for (path, document, spots) in &files {
-            let edits = spots
-                .iter()
-                .map(|s| answers::text_edit(document, s.start, s.end, name));
+        let changes = files.iter().map(|f| {
+            let edits = f.edits.iter();
+            let edits = edits.map(|(s, new)| answers::text_edit(&f.document, s.start, s.end, new));
             let edits: Vec<Json> = edits.collect();
-            changes.push((self.files.uri(path), Json::List(edits)));
-        }
-        Ok(object! { "changes": Json::Object(changes) })
+            (self.files.uri(&f.path), Json::List(edits))
+        });
+        Ok(object! { "changes": Json::Object(changes.collect()) })
     }
     /// Checks that the program means the same with another name.
     fn try_out(
         &mut self,
-        files: &[(String, Document, Vec<Spot>)],
+        files: &[Changed],
         of: &Spot,
         name: &str,
         host: &mut dyn Host,
     ) -> Result<(), String> {
-        let shift = name.len() as i64 - i64::from(of.end - of.start);
-        let moved = |spots: &[Spot], s: &Spot| {
-            let before = spots.iter().filter(|o| o.start < s.start).count() as i64;
-            let start = (i64::from(s.start) + before * shift) as u32;
-            Spot {
-                path: s.path.clone(),
-                start,
-                end: start + name.len() as u32,
-            }
-        };
-        let own = files.iter().find(|f| f.0 == of.path.as_str());
-        let new_of = own.map_or_else(|| of.clone(), |f| moved(&f.2, of));
+        let own = files.iter().find(|f| f.path == of.path.as_str());
+        let new_of = own.and_then(|f| {
+            f.after()
+                .into_iter()
+                .zip(&f.edits)
+                .find(|(_, e)| e.0 == *of)
+        });
+        let new_of = new_of.map_or_else(|| of.clone(), |(new, _)| new);
         let mut before = Vec::new();
-        for (path, _, _) in files {
-            before.push(self.errors(path, host).len());
+        for f in files {
+            before.push(self.errors(&f.path, host).len());
         }
-        let mut overlay = Overlay {
-            texts: Vec::new(),
-            host,
-        };
-        for (path, document, spots) in files {
-            let mut text = document.text.clone();
-            for s in spots.iter().rev() {
-                text.replace_range(s.start as usize..s.end as usize, name);
-            }
-            overlay.texts.push((path.clone(), text));
-        }
+        let texts = files.iter().map(|f| (f.path.clone(), f.text())).collect();
+        let mut overlay = Overlay { texts, host };
         // The open texts would win over those of the host.
         let open = std::mem::take(&mut self.files.open);
         self.session.forget();
         let mut problem = None;
-        for ((path, _, spots), before) in files.iter().zip(before) {
-            let errors = self.errors(path, &mut overlay);
+        for (f, before) in files.iter().zip(before) {
+            let errors = self.errors(&f.path, &mut overlay);
             if errors.len() > before {
                 problem = Some(errors.into_iter().next().unwrap_or_default());
                 break;
             }
-            let wanted: Vec<Spot> = spots.iter().map(|s| moved(spots, s)).collect();
-            let view = self.view(path, Part::All, &mut overlay);
+            let view = self.view(&f.path, Part::All, &mut overlay);
             let found = view.map(|mut v| v.uses(&new_of).to_vec());
-            if found.is_some_and(|f| f != wanted) {
+            if found.is_some_and(|found| found != f.after()) {
                 problem = Some(format!("'{name}' means something else there"));
                 break;
             }
@@ -212,6 +208,57 @@ impl Server {
         let is_error = |r: &&slag::editor::Report| r.severity == slag::base::Severity::Error;
         let errors = reports.list.iter().filter(is_error);
         errors.map(|r| r.text.to_string()).collect()
+    }
+}
+
+/// A file in which names get another text, each with its place in the old one.
+struct Changed {
+    path: String,
+    document: Document,
+    /// In the order of the file.
+    edits: Vec<(Spot, String)>,
+}
+
+impl Changed {
+    fn text(&self) -> String {
+        let mut out = self.document.text.clone();
+        for (s, new) in self.edits.iter().rev() {
+            out.replace_range(s.start as usize..s.end as usize, new);
+        }
+        out
+    }
+    /// Where the names stand after the change.
+    fn after(&self) -> Vec<Spot> {
+        let mut grown = 0;
+        let one = |(s, new): &(Spot, String)| {
+            let start = (i64::from(s.start) + grown) as u32;
+            grown += new.len() as i64 - i64::from(s.end - s.start);
+            Spot {
+                path: s.path.clone(),
+                start,
+                end: start + new.len() as u32,
+            }
+        };
+        self.edits.iter().map(one).collect()
+    }
+}
+
+/// What a place gets when `old` is called `new`. The struct of an attribute has a longer name than the attribute.
+fn replacement(written: &str, old: &str, new: &str) -> Result<String, String> {
+    const ENDING: &str = "Attribute";
+    if written == old {
+        return Ok(new.to_string());
+    }
+    if old.strip_suffix(ENDING) != Some(written) {
+        return Err(format!(
+            "'{written}' means the same as '{old}' and would stay as it is"
+        ));
+    }
+    match new.strip_suffix(ENDING).filter(|n| !n.is_empty()) {
+        Some(short) => Ok(short.to_string()),
+        None => Err(format!(
+            "the name of an attribute has to end with '{ENDING}'"
+        )),
     }
 }
 
