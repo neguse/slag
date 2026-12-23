@@ -4,12 +4,12 @@
 ; Bound: 42
 ; Schema: 0
                OpCapability Shader
-               OpCapability ComputeDerivativeGroupLinearKHR
+               OpCapability ComputeDerivativeGroupQuadsKHR
                OpExtension "SPV_KHR_compute_shader_derivatives"
                OpMemoryModel Logical GLSL450
                OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID %gl_WorkGroupID %gl_LocalInvocationID
                OpExecutionMode %main LocalSize 8 8 1
-               OpExecutionMode %main DerivativeGroupLinearKHR
+               OpExecutionMode %main DerivativeGroupQuadsKHR
                OpSource Slang 1
                OpName %main "main"
                OpName %t "t"

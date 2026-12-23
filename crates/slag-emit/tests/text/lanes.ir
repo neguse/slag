@@ -1,0 +1,6 @@
+// wgsl hlsl
+// Waves of a fixed size.
+fn main() -> void {
+  return
+}
+entry compute "run" main threads 32 1 1 setup(lanes 32)

@@ -419,8 +419,17 @@ impl<'a> Emitter<'a> {
         use execution_mode::*;
         if e.stage == Stage::Fragment {
             self.mode(func, OriginUpperLeft, &[]);
-            if e.early_depth {
+            // What the depth test leaves is known only when it comes first.
+            if e.early_depth || e.setup.post_depth {
                 self.mode(func, EarlyFragmentTests, &[]);
+            }
+            if e.setup.post_depth {
+                self.capability(capability::SampleMaskPostDepthCoverage);
+                self.mode(func, PostDepthCoverage, &[]);
+            }
+            if e.setup.full_quads {
+                self.capability(capability::QuadControlKHR);
+                self.mode(func, RequireFullQuadsKHR, &[]);
             }
             for s in self.outputs(reached) {
                 match s {
@@ -451,34 +460,43 @@ impl<'a> Emitter<'a> {
             self.capability(capability::Shader64BitIndexingEXT);
             self.mode(func, Shader64BitIndexingEXT, &[]);
         }
+        if e.setup.quad_slopes {
+            self.capability(capability::QuadControlKHR);
+            self.mode(func, QuadDerivativesKHR, &[]);
+        }
+        if e.setup.reconverges {
+            self.w.extension("SPV_KHR_maximal_reconvergence");
+            self.mode(func, MaximallyReconvergesKHR, &[]);
+        }
+        match e.setup.fours {
+            Some(Fours::Rows) => {
+                self.capability(capability::ComputeDerivativeGroupLinearKHR);
+                self.mode(func, DerivativeGroupLinearKHR, &[]);
+            }
+            Some(Fours::Quads) => {
+                self.capability(capability::ComputeDerivativeGroupQuadsKHR);
+                self.mode(func, DerivativeGroupQuadsKHR, &[]);
+            }
+            None => {}
+        }
         let crosses = reached.iter().find_map(|&f| self.funcs[f].crosses);
-        let Some(loc) = crosses.filter(|_| e.stage != Stage::Fragment) else {
+        let Some(loc) = crosses.filter(|_| e.stage != Stage::Fragment && e.setup.fours.is_none())
+        else {
             return;
         };
         self.loc = loc;
-        let threads = e.threads.map(|t| t.known().unwrap_or(0));
-        let threads = threads.iter().fold(1u32, |a, &n| a.wrapping_mul(n));
-        if e.stage != Stage::Compute || !threads.is_multiple_of(4) {
-            let d = Diag::error(
-                36107,
-                self.span(),
-                text!(
-                    "entrypoint '{}' uses features that are not available in '{}' stage for 'spirv' compilation target.",
-                    self.names.get(e.name),
-                    e.stage.name()
-                ),
-            )
-            .here("this needs the difference to neighbouring threads")
-            .help(if e.stage == Stage::Compute {
-                "make the number of threads in a group a multiple of 4"
-            } else {
-                "name the mip level, for example with SampleLevel"
-            });
-            self.report(d);
-            return;
-        }
-        self.capability(capability::ComputeDerivativeGroupLinearKHR);
-        self.mode(func, DerivativeGroupLinearKHR, &[]);
+        let d = Diag::error(
+            36107,
+            self.span(),
+            text!(
+                "entrypoint '{}' uses features that are not available in '{}' stage for 'spirv' compilation target.",
+                self.names.get(e.name),
+                e.stage.name()
+            ),
+        )
+        .here("this needs the difference to neighbouring threads")
+        .help("name the mip level, for example with SampleLevel");
+        self.report(d);
     }
     /// The modes of stages that make vertices.
     fn setup(&mut self, stage: Stage, s: &Setup, func: u32) {

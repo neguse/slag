@@ -46,6 +46,9 @@ impl Emitter<'_> {
         }
         if has_groups(e.stage) {
             let [x, y, z] = e.threads.map(|t| t.known().unwrap_or(1));
+            if e.stage == Stage::Compute && s.lanes != 0 {
+                lines.push(text!("WaveSize({})", s.lanes));
+            }
             lines.push(text!("numthreads({x}, {y}, {z})"));
         }
         if let Some(d) = s.domain {
@@ -76,6 +79,44 @@ impl Emitter<'_> {
         let mut t = Text::new();
         for l in lines {
             t.push_str(&text!("[{l}]\n"));
+        }
+        t
+    }
+    /// How the threads of an entry point of GLSL work with those around them.
+    pub fn modes_glsl(&mut self, s: &Setup) -> Text {
+        let mut t = Text::new();
+        let mut say = |line: &str, extensions: &[&'static str]| {
+            t.push_str(line);
+            t.push('\n');
+            for e in extensions {
+                self.extension(e);
+            }
+        };
+        const QUADS: &[&str] = &["GL_KHR_shader_subgroup_vote", "GL_EXT_shader_quad_control"];
+        const SLOPES: &[&str] = &["GL_NV_compute_shader_derivatives"];
+        if s.post_depth {
+            say(
+                "layout(post_depth_coverage) in;",
+                &["GL_ARB_post_depth_coverage"],
+            );
+        }
+        if s.quad_slopes {
+            say("layout(quad_derivatives) in;", QUADS);
+        }
+        if s.full_quads {
+            say("layout(full_quads) in;", QUADS);
+        }
+        match s.fours {
+            Some(Fours::Rows) => say("layout(derivative_group_linearNV) in;", SLOPES),
+            Some(Fours::Quads) => say("layout(derivative_group_quadsNV) in;", SLOPES),
+            None => {}
+        }
+        // An attribute belongs to the function behind it, so it comes last.
+        if s.reconverges {
+            say(
+                "[[maximally_reconverges]]",
+                &["GL_EXT_maximal_reconvergence"],
+            );
         }
         t
     }

@@ -269,6 +269,8 @@ impl<'a, P: Expanded> World<'a, P> {
             group: [0; 3],
             groups: [1; 3],
             threads: [1; 3],
+            fours: None,
+            lanes: 0,
             size: 0,
             used: 0,
             printed: 0,
@@ -277,7 +279,10 @@ impl<'a, P: Expanded> World<'a, P> {
     }
 
     pub fn wave(&self) -> u32 {
-        self.options.wave.clamp(1, MAX_WAVE)
+        match self.lanes {
+            0 => self.options.wave.clamp(1, MAX_WAVE),
+            n => n,
+        }
     }
 
     /// Component `k` of a system value of thread `index`, as a number of type `to`.
@@ -288,7 +293,20 @@ impl<'a, P: Expanded> World<'a, P> {
         }
         let index = index as u32;
         let [x, y, _] = self.threads;
-        let own = [index % x, index / x % y, index / x / y];
+        let own = match self.fours {
+            // The threads run in the order of the quads, so that those which are compared run together.
+            Some(Fours::Quads) => {
+                let quad = index / 4;
+                let (across, down) = (x / 2, y / 2);
+                let place = [quad % across, quad / across % down];
+                [
+                    place[0] * 2 + index % 2,
+                    place[1] * 2 + index / 2 % 2,
+                    quad / across / down,
+                ]
+            }
+            _ => [index % x, index / x % y, index / x / y],
+        };
         let has_groups = self.systems.is_empty();
         let v = match system {
             System::WaveLaneCount => self.wave(),
@@ -297,7 +315,7 @@ impl<'a, P: Expanded> World<'a, P> {
             _ if !has_groups => return None,
             System::WaveIndex => index / self.wave(),
             System::WaveCount => (x * y * self.threads[2]).div_ceil(self.wave()),
-            System::GroupIndex => index,
+            System::GroupIndex => (own[2] * y + own[1]) * x + own[0],
             System::GroupId => *self.group.get(k)?,
             System::GroupThreadId => *own.get(k)?,
             System::GroupSize => *self.threads.get(k)?,
@@ -380,6 +398,8 @@ pub fn dispatch<P: Expanded>(
     let interface = program.interface(entry)?;
     let mut w = World::new(program, host, options, meter);
     w.threads = threads;
+    w.fours = e.setup.fours;
+    w.lanes = e.setup.lanes;
     w.groups = groups;
     w.size = size as usize;
     for v in &interface.inputs {

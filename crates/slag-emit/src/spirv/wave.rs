@@ -226,14 +226,12 @@ impl Body<'_, '_> {
             }
             Wave::QuadAny | Wave::QuadAll => {
                 let op = if w == Wave::QuadAny {
-                    op::LogicalOr
+                    op::GroupNonUniformQuadAnyKHR
                 } else {
-                    op::LogicalAnd
+                    op::GroupNonUniformQuadAllKHR
                 };
-                let x = self.swap(0, bool_, v[0]);
-                let row = self.op(op, bool_, &[v[0], x]);
-                let y = self.swap(1, bool_, row);
-                self.op(op, bool_, &[row, y])
+                self.e.capability(QuadControlKHR);
+                self.op(op, bool_, &[v[0]])
             }
             _ => self
                 .e

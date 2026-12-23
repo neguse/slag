@@ -1,0 +1,14 @@
+// glsl
+// What a fragment shader asks for when its threads look at each other.
+input @x: float in input io(X 0 loc 0)
+output @color: float4 in output sys(SV_Target 0 loc 0)
+fn fs() -> void {
+  %0 = load @x : float
+  %1 = gt %0, float(0.5) : bool
+  %2 = wave.quad_any %1 : bool
+  %3 = select %2, %0, float(0.0) : float
+  %4 = splat %3 : float4
+  store @color, %4
+  return
+}
+entry fragment "fs" fs setup(post_depth, full_quads, quad_slopes, reconverges)

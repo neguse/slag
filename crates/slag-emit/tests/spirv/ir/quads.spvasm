@@ -1,0 +1,71 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 34
+; Schema: 0
+               OpCapability Shader
+               OpCapability SampleMaskPostDepthCoverage
+               OpCapability QuadControlKHR
+               OpCapability ComputeDerivativeGroupLinearKHR
+               OpExtension "SPV_KHR_compute_shader_derivatives"
+               OpExtension "SPV_KHR_maximal_reconvergence"
+               OpExtension "SPV_KHR_post_depth_coverage"
+               OpExtension "SPV_KHR_quad_control"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %paint "paint" %x %gl_SampleMask %color
+               OpEntryPoint GLCompute %row "row"
+               OpExecutionMode %paint OriginUpperLeft
+               OpExecutionMode %paint EarlyFragmentTests
+               OpExecutionMode %paint PostDepthCoverage
+               OpExecutionMode %paint RequireFullQuadsKHR
+               OpExecutionMode %paint QuadDerivativesKHR
+               OpExecutionMode %paint MaximallyReconvergesKHR
+               OpExecutionMode %row LocalSize 4 1 1
+               OpExecutionMode %row DerivativeGroupLinearKHR
+               OpSource Slang 1
+               OpName %paint "paint"
+               OpName %x "x"
+               OpName %color "color"
+               OpName %row "row"
+               OpDecorate %x Location 0
+               OpDecorate %gl_SampleMask BuiltIn SampleMask
+               OpDecorate %gl_SampleMask Flat
+               OpDecorate %color Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+%_ptr_Input_float = OpTypePointer Input %float
+          %x = OpVariable %_ptr_Input_float Input
+       %uint = OpTypeInt 32 0
+        %int = OpTypeInt 32 1
+      %int_1 = OpConstant %int 1
+%_arr_uint_int_1 = OpTypeArray %uint %int_1
+%_ptr_Input__arr_uint_int_1 = OpTypePointer Input %_arr_uint_int_1
+%gl_SampleMask = OpVariable %_ptr_Input__arr_uint_int_1 Input
+      %int_0 = OpConstant %int 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+  %float_0_5 = OpConstant %float 0.5
+       %bool = OpTypeBool
+     %uint_3 = OpConstant %uint 3
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+%_ptr_Output_float = OpTypePointer Output %float
+      %color = OpVariable %_ptr_Output_float Output
+      %paint = OpFunction %void None %4
+          %5 = OpLabel
+          %9 = OpLoad %float %x
+         %18 = OpAccessChain %_ptr_Input_uint %gl_SampleMask %int_0
+         %19 = OpLoad %uint %18
+         %22 = OpFOrdGreaterThan %bool %9 %float_0_5
+         %24 = OpGroupNonUniformQuadAnyKHR %bool %22
+         %25 = OpGroupNonUniformQuadAllKHR %bool %22
+         %27 = OpSelect %uint %24 %19 %uint_0
+         %29 = OpSelect %uint %25 %uint_1 %27
+         %30 = OpConvertUToF %float %29
+               OpStore %color %30
+               OpReturn
+               OpFunctionEnd
+        %row = OpFunction %void None %4
+         %33 = OpLabel
+               OpReturn
+               OpFunctionEnd

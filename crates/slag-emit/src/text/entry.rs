@@ -366,6 +366,11 @@ impl Emitter<'_> {
                             }
                         });
                         t.push_str(&text!("@compute\n@workgroup_size({x}, {y}, {z})\n"));
+                        if entry.setup.lanes != 0 {
+                            self.head("enable subgroups;");
+                            self.head("enable subgroup_size_control;");
+                            t.push_str(&text!("@subgroup_size({})\n", entry.setup.lanes));
+                        }
                     }
                 }
                 if entry.early_depth {
@@ -410,6 +415,7 @@ impl Emitter<'_> {
                 if self.has_interlock(f) {
                     t.push_str("layout(pixel_interlock_ordered) in;\n");
                 }
+                t.push_str(&self.modes_glsl(&entry.setup));
                 t.push_str("void main()");
             }
         }

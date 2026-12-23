@@ -19,6 +19,10 @@ fn word_of(w: &World, s: Sym, attr: Name) -> Option<(Text, Span)> {
 
 const DOMAIN: Code = Code::own(400);
 
+fn has(w: &World, s: Sym, attr: Name) -> bool {
+    w.ast_of(s).attr(w.syms[s].decl, attr).is_some()
+}
+
 /// The place of the name of an attribute.
 fn name_of(w: &World, s: Sym, attr: Name) -> Span {
     let ast = w.ast_of(s);
@@ -137,9 +141,87 @@ impl Expansion {
                     out.patch = self.patch_function(w, sym)?;
                 }
             }
+            Stage::Fragment => {
+                out.post_depth = has(w, sym, a.post_depth);
+                out.full_quads = has(w, sym, a.full_quads);
+                if out.post_depth && !self.is_for(&["spirv", "glsl"]) {
+                    let at = name_of(w, sym, a.post_depth);
+                    let d = Diag::warning(
+                        50062,
+                        at,
+                        "'[postdepthcoverage]' has no effect on this target",
+                    )
+                    .here("SV_Coverage tells all covered samples there, also those that the depth test removes")
+                    .help("use this attribute only for SPIR-V and GLSL");
+                    w.diags.push(d);
+                    out.post_depth = false;
+                }
+            }
+            Stage::Compute => {
+                out.lanes = self.lanes(w, (sym, args))?;
+                let ways = [(a.slope_quads, Fours::Quads), (a.slope_rows, Fours::Rows)];
+                let mut ways = ways.iter().filter(|x| has(w, sym, x.0));
+                out.fours = ways.next().map(|x| x.1);
+                if ways.next().is_some() {
+                    let at = w.syms[sym].span;
+                    let d = Diag::error(
+                        31212,
+                        at,
+                        "a thread group cannot be divided for derivatives in two ways",
+                    )
+                    .help("remove '[DerivativeGroupLinear]' or '[DerivativeGroupQuad]'");
+                    w.diags.push(d);
+                }
+            }
             _ => {}
         }
+        if self.is_for(&["spirv", "glsl"]) {
+            out.quad_slopes = has(w, sym, a.quad_slopes);
+            out.reconverges = has(w, sym, a.reconverges);
+        }
         Ok(out)
+    }
+    /// Whether the target is one of those with these names.
+    fn is_for(&mut self, names: &[&str]) -> bool {
+        self.uses_target = true;
+        let target = self.program.target.has.only_target();
+        names.iter().any(|n| target == Cap::find(n))
+    }
+    /// How many lanes each wave has to have. Zero lets the device decide.
+    fn lanes(&mut self, w: &mut World, f: (Sym, ListId)) -> Res<u32> {
+        let attr = w.attrs.lane;
+        if !has(w, f.0, attr) {
+            return Ok(0);
+        }
+        let lanes = self.number_of(w, f, attr)?.unwrap_or(0);
+        if !(4..=128).contains(&lanes) || !lanes.is_power_of_two() {
+            let d = Diag::error(31103, self.at, "a wave cannot have this number of lanes")
+                .help("write 4, 8, 16, 32, 64 or 128");
+            w.diags.push(d);
+            return Ok(0);
+        }
+        let at = name_of(w, f.0, attr);
+        if self.is_for(&["metal"]) {
+            let d = Diag::warning(56113, at, "'WaveSize' has no effect on the target 'metal'")
+                .here("the device chooses the number of lanes, and WaveGetLaneCount() tells it")
+                .help("write the shader so that it works with any number of lanes");
+            w.diags.push(d);
+            return Ok(0);
+        }
+        let [across, ..] = self.threads(w, f.0, f.1)?;
+        // WebGPU checks a number that the host sets when it makes the pipeline.
+        if self.is_for(&["wgsl"])
+            && let Some(across) = across.known()
+            && !across.is_multiple_of(lanes)
+        {
+            let what = text!(
+                "a group with {across} threads in the direction of x cannot have waves of {lanes} lanes in WGSL"
+            );
+            let d = Diag::error(56114, at, what)
+                .help("make the first number of 'numthreads' a multiple of 'WaveSize'");
+            w.diags.push(d);
+        }
+        Ok(lanes)
     }
     /// Copies the function that a hull shader names for what a patch has only once.
     fn patch_function(&mut self, w: &mut World, s: Sym) -> Res<Option<FuncId>> {

@@ -368,3 +368,34 @@ entry compute "main" main threads 3 1 1"#;
         "a0 even\na1 odd 1, 0, 0\na2 even\na3 odd 3, 0, 0\na4 even\na5 odd 5, 0, 0\n"
     );
 }
+
+#[test]
+fn threads_of_a_group_can_form_quads() {
+    let ir = |setup: &str| {
+        format!(
+            "param @out: structured<float, rw, c> in handle
+fn main(%0/i: uint sys(SV_GroupIndex 0), %1/at: uint3 sys(SV_GroupThreadID 0)) -> void {{
+  %2 = cast %1 : float3
+  %3 = swizzle.x %2 : float
+  %4 = swizzle.y %2 : float
+  %5 = mul %4, float(10.0) : float
+  %6 = add %3, %5 : float
+  %7 = ddx %6 : float
+  %8 = ddy %6 : float
+  %9 = mul %8, float(100.0) : float
+  %10 = add %7, %9 : float
+  %11 = load @out : structured<float, rw, c>
+  %12 = buf_ptr %11, %0 : ptr<storage, float>
+  store %12, %10
+  return
+}}
+entry compute \"main\" main threads 4 2 2 setup({setup})"
+        )
+    };
+    let found = |setup: &str| run(&ir(setup), [1; 3], &[("out", room(16))]).floats("out");
+    // The thread to the right is one further, and the one below ten.
+    assert_eq!(found("fours quads"), [1001.0; 16]);
+    // Threads that follow each other are all in one row of the group.
+    assert_eq!(found("fours rows"), [201.0; 16]);
+    assert_eq!(found("lanes 8, fours quads"), [1001.0; 16]);
+}

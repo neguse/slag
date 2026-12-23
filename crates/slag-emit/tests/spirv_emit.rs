@@ -20,7 +20,7 @@ const VERSIONS: [((u8, u8), &str); 4] = [
 ];
 
 /// The modules whose whole text is compared. Those that go through long lists of instructions are left to the validator.
-const TEXTS: [&str; 13] = [
+const TEXTS: [&str; 14] = [
     "bindless",
     "buffers",
     "compute_derivatives",
@@ -30,6 +30,7 @@ const TEXTS: [&str; 13] = [
     "null_pointers",
     "ordered",
     "pointers",
+    "quads",
     "specialization",
     "triangle",
     "two_entries",

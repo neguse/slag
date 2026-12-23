@@ -1157,6 +1157,11 @@ impl<P: Expanded> Parser<'_, P> {
                 "vertices" => s.vertices = self.num()?,
                 "primitives" => s.primitives = self.num()?,
                 "instances" => s.instances = self.num()?,
+                "lanes" => s.lanes = self.num()?,
+                "post_depth" => s.post_depth = true,
+                "full_quads" => s.full_quads = true,
+                "quad_slopes" => s.quad_slopes = true,
+                "reconverges" => s.reconverges = true,
                 "made" => s.made = Some(self.num()?),
                 "patch" => {
                     let f = self.word()?;
@@ -1183,6 +1188,10 @@ impl<P: Expanded> Parser<'_, P> {
                         "partitioning" => {
                             s.partitioning = Partitioning::from_name(&w);
                             s.partitioning.is_some()
+                        }
+                        "fours" => {
+                            s.fours = Fours::from_name(&w);
+                            s.fours.is_some()
                         }
                         "max_factor" => {
                             s.max_factor = w.parse().ok();

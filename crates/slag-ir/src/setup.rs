@@ -71,6 +71,29 @@ impl Outlet {
     }
 }
 
+/// How the threads of a group form the fours that derivatives compare.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Fours {
+    /// Four threads whose indices in the group follow each other.
+    Rows,
+    /// Two threads beside each other and the two below them.
+    Quads,
+}
+
+impl Fours {
+    pub fn name(self) -> &'static str {
+        match self {
+            Fours::Rows => "rows",
+            Fours::Quads => "quads",
+        }
+    }
+    pub fn from_name(s: &str) -> Option<Fours> {
+        [Fours::Rows, Fours::Quads]
+            .into_iter()
+            .find(|f| f.name() == s)
+    }
+}
+
 /// What an entry point says about itself in attributes. Zero and `None` stand for what is missing.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Setup {
@@ -92,4 +115,16 @@ pub struct Setup {
     pub patch: Option<FuncId>,
     /// Which parameter of `patch` receives the control points that the shader has made. The other arrays are those that it received itself.
     pub made: Option<u32>,
+    /// The lanes that each wave has to have.
+    pub lanes: u32,
+    /// `None` when the threads of a group do not compare values, or when the target decides.
+    pub fours: Option<Fours>,
+    /// The samples that a fragment shader sees as covered are those that passed the early tests.
+    pub post_depth: bool,
+    /// A quad always has four threads, also where the primitive covers less.
+    pub full_quads: bool,
+    /// Derivatives are defined where any thread of the quad arrives.
+    pub quad_slopes: bool,
+    /// Threads that part meet again as soon as the source says so.
+    pub reconverges: bool,
 }

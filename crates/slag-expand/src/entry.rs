@@ -505,7 +505,8 @@ impl Expansion {
             stage: e.stage,
             name: e.name,
             threads: open.threads,
-            early_depth: ast.attr(decl, w.attrs.early_depth).is_some(),
+            early_depth: e.stage == Stage::Fragment
+                && ast.attr(decl, w.attrs.early_depth).is_some(),
             wide_indices,
             setup: open.setup,
             params: open.params,
@@ -534,7 +535,7 @@ impl Expansion {
         f.result_io = io_of_decl(w, &ast, w.syms[s].decl);
         Ok(())
     }
-    fn threads(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<[Count; 3]> {
+    pub(crate) fn threads(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<[Count; 3]> {
         let ast = w.ast_of(s);
         let mut out = [Count::Known(1); 3];
         let Some(m) = ast.attr(w.syms[s].decl, w.attrs.numthreads) else {

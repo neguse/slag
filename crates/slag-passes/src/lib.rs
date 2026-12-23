@@ -17,6 +17,7 @@ pub mod interlock;
 mod legalize;
 pub mod literals;
 pub mod memory;
+pub mod neighbours;
 pub mod ops;
 pub mod pairs;
 pub mod pieces;

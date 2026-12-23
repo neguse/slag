@@ -456,6 +456,89 @@ SamplerState s; SamplerComparisonState c;";
     }
 }
 
+/// What a target cannot do with an attribute is said, and never left out in silence.
+#[test]
+fn attributes_say_how_threads_work_together() {
+    let said = |attribute: &str, stage: Stage, body: &str, lang: Lang| {
+        let main = match stage {
+            Stage::Fragment => "[shader(\"pixel\")] float main(float x : X) : SV_Target",
+            _ => "[shader(\"compute\")] [numthreads(16, 4, 1)] void main()",
+        };
+        let source = format!("RWBuffer<float> o;\n[{attribute}] {main} {{ {body} }}");
+        let request = request_for("m.slang", &[("main", stage)], &[lang]);
+        let a = session(&[("m.slang", source.as_str())]).compile(&request);
+        let codes: Vec<String> = a.messages.iter().map(|m| m.code.to_string()).collect();
+        let code = match a.status {
+            Status::Ok => code_of(&a, 0),
+            _ => String::new(),
+        };
+        (codes.join(" "), code)
+    };
+    let all = [Lang::Spirv, Lang::Glsl, Lang::Hlsl, Lang::Metal, Lang::Wgsl];
+    let lines = |attribute: &str, stage, body: &str, wanted: &[&str]| {
+        for (lang, wanted) in all.into_iter().zip(wanted) {
+            let (codes, code) = said(attribute, stage, body, lang);
+            let found = match wanted.strip_prefix('!') {
+                Some(codes_wanted) => codes == codes_wanted,
+                None => code.contains(wanted),
+            };
+            assert!(found, "{attribute} {lang:?}: {codes}\n{code}");
+        }
+    };
+    let (compute, fragment) = (Stage::Compute, Stage::Fragment);
+    let words = [
+        "",
+        "",
+        "[WaveSize(16)]",
+        "!E56113 E40100",
+        "@subgroup_size(16)",
+    ];
+    lines("WaveSize(16)", compute, "", &words);
+    lines("WaveSize(32)", compute, "", &["", "", "", "", "!E56114"]);
+    lines("WaveSize(5)", compute, "", &["!E31103"; 5]);
+    let words = ["PostDepthCoverage", "layout(post_depth_coverage) in;"];
+    let paint = "return x;";
+    lines("postdepthcoverage", fragment, paint, &words);
+    for lang in &all[2..] {
+        let (codes, _) = said("postdepthcoverage", fragment, paint, *lang);
+        assert!(codes.starts_with("E50062"), "{lang:?}: {codes}");
+    }
+    let words = ["RequireFullQuadsKHR", "layout(full_quads) in;"];
+    lines("RequireFullQuads", fragment, paint, &words);
+    let words = ["MaximallyReconvergesKHR", "[[maximally_reconverges]]"];
+    lines("MaximallyReconverges", compute, "", &words);
+    let words = [
+        "QuadDerivativesKHR",
+        "layout(quad_derivatives) in;",
+        "QuadAny(",
+    ];
+    lines(
+        "noinline",
+        fragment,
+        "return QuadAny(x > 1) ? ddx(x) : 0;",
+        &words,
+    );
+    let slope = "o[0] = ddx(o[1]);";
+    let words = [
+        "DerivativeGroupQuadsKHR",
+        "derivative_group_quadsNV",
+        " ddx(",
+    ];
+    lines("noinline", compute, slope, &words);
+    lines("DerivativeGroupQuad", compute, slope, &words);
+    let words = [
+        "DerivativeGroupLinearKHR",
+        "derivative_group_linearNV",
+        "!S0001",
+    ];
+    lines("DerivativeGroupLinear", compute, slope, &words);
+    let both = "DerivativeGroupLinear] [DerivativeGroupQuad";
+    lines(both, compute, slope, &["!E31212"; 3]);
+    // The depth is tested only for the pixels of a fragment shader.
+    let (_, code) = said("earlydepthstencil", compute, "", Lang::Hlsl);
+    assert!(!code.contains("earlydepthstencil"), "{code}");
+}
+
 /// Only the vertex shader has the number from the hardware.
 #[test]
 fn a_vertex_shader_can_pass_the_number_of_its_instance_on() {

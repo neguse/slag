@@ -32,6 +32,10 @@ pub struct World<'a, P: Expanded> {
     pub groups: [u32; 3],
     /// Threads in a group in each direction. Stages without groups have one row of threads.
     pub threads: [u32; 3],
+    /// How the threads of a group form quads.
+    pub fours: Option<Fours>,
+    /// The lanes that the shader asks for in a wave, or zero.
+    pub lanes: u32,
     /// How many threads the group has.
     pub size: usize,
     /// First contents of the memory that each thread has for itself, with the specialization constants of the host.

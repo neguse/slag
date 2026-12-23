@@ -332,6 +332,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             ("vertices", s.vertices),
             ("primitives", s.primitives),
             ("instances", s.instances),
+            ("lanes", s.lanes),
         ];
         for (what, n) in numbers.into_iter().filter(|(_, n)| *n != 0) {
             parts.push(text!("{what} {n}"));
@@ -342,6 +343,14 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 .map(|f| text!("patch {}", self.func_names[f.index()])),
         );
         parts.extend(s.made.map(|k| text!("made {k}")));
+        parts.extend(s.fours.map(|f| text!("fours {}", f.name())));
+        let words = [
+            ("post_depth", s.post_depth),
+            ("full_quads", s.full_quads),
+            ("quad_slopes", s.quad_slopes),
+            ("reconverges", s.reconverges),
+        ];
+        parts.extend(words.iter().filter(|w| w.1).map(|w| w.0.into()));
         self.put(" setup(");
         for (i, p) in parts.iter().enumerate() {
             self.put(if i == 0 { "" } else { ", " });

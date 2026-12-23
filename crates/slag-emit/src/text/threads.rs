@@ -641,24 +641,19 @@ impl Emitter<'_> {
                 self.unsupported("reading from a lane of a quad that is not a constant in wgsl");
                 return args[0].clone();
             }
-            (Lang::Glsl | Lang::Wgsl, Wave::QuadAny | Wave::QuadAll) => {
+            (Lang::Glsl, Wave::QuadAny | Wave::QuadAll) => {
+                self.extension("GL_KHR_shader_subgroup_vote");
+                self.extension("GL_EXT_shader_quad_control");
+                let f = if w == Wave::QuadAny { "Any" } else { "All" };
+                return Expr::call(&text!("subgroupQuad{f}"), &texts);
+            }
+            (Lang::Wgsl, Wave::QuadAny | Wave::QuadAll) => {
                 let x = &texts[0];
-                let part = |way: &str| match self.lang {
-                    Lang::Glsl => text!("subgroupQuadSwap{way}({x})"),
-                    _ => text!("(quadSwap{way}(u32({x})) != u32(0))"),
-                };
                 // The own lane, then the others. An operator that stops early would leave some lanes without an answer.
-                let lanes = if self.lang == Lang::Glsl {
-                    let ways = ["Horizontal", "Vertical", "Diagonal"].map(part);
-                    self.extension("GL_KHR_shader_subgroup_quad");
-                    ways
-                } else {
-                    ["X", "Y", "Diagonal"].map(part)
-                };
-                let [a, b, c] = lanes;
-                let four = super::types::vector_name(self.lang, Scalar::Bool, 4);
+                let [a, b, c] =
+                    ["X", "Y", "Diagonal"].map(|way| text!("(quadSwap{way}(u32({x})) != u32(0))"));
                 let f = if w == Wave::QuadAny { "any" } else { "all" };
-                return Expr::atom(text!("{f}({four}({x}, {a}, {b}, {c}))"));
+                return Expr::atom(text!("{f}(vec4<bool>({x}, {a}, {b}, {c}))"));
             }
             (Lang::Metal, Wave::AllEqual) => {
                 // All values are the same when the smallest one is the largest.
@@ -710,7 +705,7 @@ impl Emitter<'_> {
             Op::Atomic => apart && k > 0 && Atomic::from_bits(inst.data) == Atomic::CompareExchange,
             Op::Wave => match Wave::from_bits(inst.data) {
                 Wave::AllEqual => apart,
-                Wave::QuadAny | Wave::QuadAll => matches!(self.lang, Lang::Wgsl | Lang::Glsl),
+                Wave::QuadAny | Wave::QuadAll => self.lang == Lang::Wgsl,
                 _ => false,
             },
             _ => false,
