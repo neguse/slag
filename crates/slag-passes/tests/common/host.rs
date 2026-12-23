@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 const ELEMENTS: usize = 40;
 /// Bytes of a raw buffer.
 const RAW: usize = 512;
+/// Values of each type that a device pointer can lead to.
+const HEAP: usize = 4;
 
 /// A number in the memory of a buffer or parameter.
 struct Leaf {
@@ -24,6 +26,8 @@ struct Leaf {
     /// The number that the source sees, and the one that is stored.
     scalar: Scalar,
     stored: Scalar,
+    /// For a device pointer: what it points to, in the source and in this program.
+    to: Option<(TypeId, TypeId)>,
 }
 
 impl Leaf {
@@ -55,6 +59,8 @@ pub struct Bound {
     pub host: Host,
     /// Buffers to look at afterwards, with what is in them. Raw buffers have only a name.
     buffers: Vec<(Handle, Option<Vec<Leaf>>, String)>,
+    /// What device pointers lead to: one buffer for each type of the source, and the distance between its values.
+    heaps: BTreeMap<TypeId, (Handle, usize)>,
 }
 
 impl Bound {
@@ -69,7 +75,8 @@ impl Bound {
                 }
                 continue;
             };
-            for l in leaves {
+            // The addresses differ between the two programs. What is behind them has names of its own.
+            for l in leaves.iter().filter(|l| l.to.is_none()) {
                 let mut word = [0; 8];
                 word[..l.width()].copy_from_slice(&bytes[l.offset..l.offset + l.width()]);
                 let mut bits = l.stored.wrap(u64::from_le_bytes(word));
@@ -83,9 +90,22 @@ impl Bound {
     }
 }
 
-fn fill(bytes: &mut [u8], leaves: &[Leaf]) {
+/// Writes numbers. `heap` gives the place of the values that a device pointer can lead to.
+fn fill(
+    b: &mut Bound,
+    bytes: &mut [u8],
+    leaves: &[Leaf],
+    heap: &dyn Fn(&mut Bound, (TypeId, TypeId)) -> (Handle, usize),
+) {
     for l in leaves {
-        let word = l.value().to_le_bytes();
+        let word = match l.to {
+            None => l.value().to_le_bytes(),
+            Some(to) => {
+                let (h, step) = heap(b, to);
+                let k = hash(&l.name, l.index) as usize % HEAP;
+                (b.host.address(h) + (k * step) as u64).to_le_bytes()
+            }
+        };
         bytes[l.offset..l.offset + l.width()].copy_from_slice(&word[..l.width()]);
     }
 }
@@ -114,6 +134,7 @@ impl<'a> Source<'a> {
         let mut b = Bound {
             host: Host::new(),
             buffers: Vec::new(),
+            heaps: BTreeMap::new(),
         };
         for (id, g) in self.m.globals.iter() {
             if g.kind != GlobalKind::Param {
@@ -145,8 +166,38 @@ impl<'a> Source<'a> {
     ) {
         let mut leaves = Vec::new();
         self.leaves(ty, layout, name, index, at, &mut leaves);
-        fill(bytes, &leaves);
+        fill(b, bytes, &leaves, &|b, to| self.heap(b, to.0));
         self.resources(b, bytes, ty, layout, name, index, at);
+    }
+    /// The values that pointers to a type lead to.
+    fn heap(&self, b: &mut Bound, to: TypeId) -> (Handle, usize) {
+        if let Some(&found) = b.heaps.get(&to) {
+            return found;
+        }
+        let layout = self.layouts.pointee(to, Origin::Same).unwrap();
+        let step = self.size(layout);
+        let mut leaves = Vec::new();
+        for k in 0..HEAP {
+            self.leaves(to, layout, &heap_name(to), k as u64, k * step, &mut leaves);
+        }
+        self.new_heap(b, to, step, leaves, &|b, to| self.heap(b, to.0))
+    }
+    fn new_heap(
+        &self,
+        b: &mut Bound,
+        to: TypeId,
+        step: usize,
+        leaves: Vec<Leaf>,
+        heap: &dyn Fn(&mut Bound, (TypeId, TypeId)) -> (Handle, usize),
+    ) -> (Handle, usize) {
+        let mut bytes = vec![0; (step * HEAP).max(16)];
+        let h = b.host.add_buffer(&bytes);
+        // A value can lead to others of its own type, so the buffer is known before it is filled.
+        b.heaps.insert(to, (h, step));
+        fill(b, &mut bytes, &leaves, heap);
+        b.host.buffer_mut(h).unwrap().bytes[..].copy_from_slice(&bytes);
+        b.buffers.push((h, Some(leaves), heap_name(to)));
+        (h, step)
     }
     #[allow(clippy::too_many_arguments)]
     fn resources(
@@ -191,7 +242,7 @@ impl<'a> Source<'a> {
                 for k in 0..ELEMENTS {
                     self.leaves(elem, *l, name, k as u64, k * stride, &mut leaves);
                 }
-                fill(&mut inner, &leaves);
+                fill(b, &mut inner, &leaves, &|b, to| self.heap(b, to.0));
                 let h = b.host.add_buffer(&inner);
                 bytes[at..at + 8].copy_from_slice(&h.0.to_le_bytes());
                 if access.writes() {
@@ -227,9 +278,14 @@ impl<'a> Source<'a> {
                 offset,
                 scalar: s,
                 stored: s,
+                to: None,
             })
         };
         match self.m.ty(ty) {
+            Type::Ptr { to, .. } => {
+                put(Scalar::U64, index, at);
+                out.last_mut().unwrap().to = Some((to, to));
+            }
             Type::Scalar(s) => put(s, index, at),
             Type::Vector(s, n) => {
                 for k in 0..n as usize {
@@ -284,6 +340,7 @@ impl<'a> Source<'a> {
         let mut b = Bound {
             host: Host::new(),
             buffers: Vec::new(),
+            heaps: BTreeMap::new(),
         };
         for (id, g) in new.globals.iter() {
             if g.kind != GlobalKind::Param {
@@ -334,7 +391,7 @@ impl<'a> Source<'a> {
                     self.stored(new, elem, self.type_at(name), name, index, 0, &mut leaves);
                 }
                 let mut bytes = vec![0; size_of(new, elem).max(16)];
-                fill(&mut bytes, &leaves);
+                fill(b, &mut bytes, &leaves, &|b, to| self.new_target(b, new, to));
                 (b.host.add_buffer(&bytes), None)
             }
             Type::StructuredBuffer {
@@ -349,7 +406,7 @@ impl<'a> Source<'a> {
                     self.stored(new, elem, old, name, k as u64, k * stride, &mut leaves);
                 }
                 let mut bytes = vec![0; stride * ELEMENTS];
-                fill(&mut bytes, &leaves);
+                fill(b, &mut bytes, &leaves, &|b, to| self.new_target(b, new, to));
                 let h = b.host.add_buffer(&bytes);
                 (h, access.writes().then_some(Some(leaves)))
             }
@@ -358,6 +415,33 @@ impl<'a> Source<'a> {
                 (h, access.writes().then_some(None))
             }
             t => panic!("{t:?}"),
+        }
+    }
+    fn new_target(
+        &self,
+        b: &mut Bound,
+        new: &Module<Target>,
+        (old, to): (TypeId, TypeId),
+    ) -> (Handle, usize) {
+        if let Some(&found) = b.heaps.get(&old) {
+            return found;
+        }
+        let step = size_of(new, to);
+        let mut leaves = Vec::new();
+        // A type without data is not in the new program at all.
+        if self.has_data(old) {
+            for k in 0..HEAP {
+                let name = heap_name(old);
+                self.stored(new, to, old, &name, k as u64, k * step, &mut leaves);
+            }
+        }
+        self.new_heap(b, old, step, leaves, &|b, to| self.new_target(b, new, to))
+    }
+    fn has_data(&self, t: TypeId) -> bool {
+        match self.m.ty(t) {
+            Type::Struct(s) => self.m.structs[s].fields.iter().any(|f| self.has_data(f.ty)),
+            Type::Array { elem, len, .. } => len > 0 && self.has_data(elem),
+            _ => true,
         }
     }
     /// The type in the source of a parameter.
@@ -420,9 +504,14 @@ impl<'a> Source<'a> {
                 offset,
                 scalar,
                 stored,
+                to: None,
             })
         };
         match (self.m.ty(old), new.ty(ty)) {
+            (Type::Ptr { to: from, .. }, Type::Ptr { to, .. }) => {
+                put(Scalar::U64, Scalar::U64, index, at);
+                out.last_mut().unwrap().to = Some((from, to));
+            }
             (Type::Scalar(s), Type::Scalar(t)) if fits(s, t) => put(s, t, index, at),
             (Type::Vector(s, n), Type::Vector(t, m)) if fits(s, t) && n == m => {
                 for k in 0..n as usize {
@@ -478,6 +567,10 @@ impl<'a> Source<'a> {
     }
 }
 
+fn heap_name(to: TypeId) -> String {
+    format!("heap{}", to.0)
+}
+
 /// The bytes from one element of a structured buffer to the next.
 fn stride_of(m: &Module<Target>, t: TypeId, rules: Rules) -> usize {
     let size = size_of(m, t);
@@ -494,7 +587,11 @@ fn stride_of(m: &Module<Target>, t: TypeId, rules: Rules) -> usize {
 
 fn size_of(m: &Module<Target>, t: TypeId) -> usize {
     match m.ty(t) {
-        Type::Struct(s) => m.structs[s].memory.unwrap().size as usize,
+        Type::Struct(s) => {
+            let m = m.structs[s].memory.unwrap();
+            m.size.next_multiple_of(m.align) as usize
+        }
+        Type::Ptr { .. } => 8,
         Type::Array { len, stride, .. } => len as usize * stride as usize,
         t => {
             let s = t.scalar().unwrap();

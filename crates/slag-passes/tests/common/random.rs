@@ -39,6 +39,8 @@ pub struct Options {
     pub resources: bool,
     /// Buffers, types that are stored in another form than they have as values, and a compute shader around the last function.
     pub shader: bool,
+    /// Pointers to memory of the device, in the parameters of a shader and as values.
+    pub pointers: bool,
 }
 
 impl Default for Options {
@@ -51,6 +53,7 @@ impl Default for Options {
             undefined: true,
             resources: false,
             shader: false,
+            pointers: false,
         }
     }
 }
@@ -255,6 +258,48 @@ impl Gen<'_> {
         self.pool.extend([
             by_columns, square, numbers, flags, line, bool3, bools, empty, hollow, rich, long,
         ]);
+        if self.o.pointers {
+            // A field without data has an address, and one that is an array ends where the next field begins.
+            let node = define(m, "Node", &[]);
+            let next = m.types.ptr(node, Space::Device);
+            let nothing = m.types.ptr(empty, Space::Device);
+            let root = define(m, "Root", &[("k", uint), ("first", next), ("n", nothing)]);
+            let int = m.types.scalar(Scalar::I32);
+            let none = m.types.array(int, 0);
+            let float = m.types.scalar(Scalar::F32);
+            let Type::Struct(s) = m.ty(node) else {
+                unreachable!()
+            };
+            let fields = [
+                ("value", uint),
+                ("on", bool_),
+                ("tail", none),
+                ("last", float),
+                ("next", next),
+                ("e", empty),
+                ("v", float3),
+                ("others", m.types.array(next, 2)),
+                ("c", by_columns),
+                ("i", inner),
+            ];
+            let fields = fields.iter().map(|(n, t)| Field::new(names.add(n), *t));
+            m.structs[s].fields = fields.collect();
+            let mut add = |m: &mut Module<Mono>, name: &str, ty: TypeId, space| {
+                let g = global(names.add(name), ty, GlobalKind::Param, space);
+                m.globals.push(g);
+            };
+            add(m, "node", next, Space::Uniform);
+            let rules = Rules::Target;
+            let buffer = m.types.add(Type::ConstantBuffer { elem: root, rules });
+            add(m, "cbRoot", buffer, Space::Handle);
+            let buffer = m.types.add(Type::StructuredBuffer {
+                elem: node,
+                access: Access::ReadWrite,
+                rules,
+            });
+            add(m, "nodes", buffer, Space::Handle);
+            self.pool.extend([node, next, next, nothing, root]);
+        }
         let mut add = |m: &mut Module<Mono>, name: &str, ty: Type| {
             let ty = m.types.add(ty);
             let g = global(self.names.add(name), ty, GlobalKind::Param, Space::Handle);
@@ -310,6 +355,9 @@ impl Gen<'_> {
         let mut all = vec![
             "items", "longs", "threes", "flagged", "grids", "fixed", "cbRich", "cbLong", "cbGrid",
         ];
+        if self.o.pointers {
+            all.extend(["cbRoot", "nodes"]);
+        }
         if self.o.resources {
             all.extend(["cbLarge", "blockLarge", "blockOuter", "blockDeep"]);
         }
@@ -343,6 +391,50 @@ impl Gen<'_> {
             let g = find(self, "shared");
             let at = self.m.global_addr(g);
             self.vars.push((at, self.m.globals[g].ty));
+        }
+    }
+
+    /// Reads or writes a part of a node through its address.
+    fn device(&mut self) {
+        let mut all = self.m.types.iter();
+        let node = all.find(|(_, t)| match t {
+            Type::Struct(s) => self.names.get(self.m.structs[*s].name) == "Node",
+            _ => false,
+        });
+        let node = node.unwrap().0;
+        drop(all);
+        let Type::Struct(s) = self.m.ty(node) else {
+            unreachable!()
+        };
+        let ty = self.m.types.ptr(node, Space::Device);
+        let p = self.value(ty, 1);
+        let (p, t) = match self.r.below(3) {
+            0 => {
+                // What has no data begins where the float after it does.
+                let empty = |f: &Field| matches!(self.names.get(f.name), "tail" | "e");
+                let all = self.m.structs[s].fields.iter().enumerate();
+                let all: Vec<(usize, TypeId)> =
+                    all.filter(|f| empty(f.1)).map(|(k, f)| (k, f.ty)).collect();
+                let (k, t) = all[self.r.below(all.len())];
+                let ty = self.m.types.ptr(t, Space::Device);
+                let mut p = self.b.val(Op::FieldPtr, k as u32, &[p], ty);
+                if let Type::Array { elem, .. } = self.m.ty(t) {
+                    let ty = self.m.types.ptr(elem, Space::Device);
+                    let zero = self.m.uint(0);
+                    p = self.b.val(Op::ElemPtr, 0, &[p, zero], ty);
+                }
+                let float = self.m.types.scalar(Scalar::F32);
+                let ty = self.m.types.ptr(float, Space::Device);
+                (self.b.val(Op::PtrCast, 0, &[p], ty), float)
+            }
+            _ => self.part_of((p, node), 25).expect("a node has parts"),
+        };
+        if self.r.chance(50) {
+            let v = self.b.val(Op::Load, 0, &[p], t);
+            self.vals.push((v, t));
+        } else {
+            let x = self.value(t, 2);
+            self.b.emit(Op::Store, 0, &[p, x], &[]);
         }
     }
 
@@ -765,7 +857,19 @@ impl Gen<'_> {
             Type::Struct(s) => !self.m.structs[s].fields.is_empty(),
             _ => true,
         };
-        has_data && !self.m.has_resource(t)
+        has_data && !self.m.has_resource(t) && !self.has_pointer(t)
+    }
+    /// Addresses differ between the forms of a program.
+    fn has_pointer(&self, t: TypeId) -> bool {
+        match self.m.ty(t) {
+            Type::Ptr { .. } => true,
+            Type::Struct(s) => {
+                let fields = &self.m.structs[s].fields;
+                fields.iter().any(|f| self.has_pointer(f.ty))
+            }
+            Type::Array { elem, .. } => self.has_pointer(elem),
+            _ => false,
+        }
     }
 
     /// Statements up to the end of a region, without its last jump.
@@ -802,6 +906,7 @@ impl Gen<'_> {
                 let write = self.r.chance(50);
                 self.raw(write);
             }
+            2..=4 if self.o.pointers && self.r.chance(70) => self.device(),
             2..=4 => self.store(),
             5 => {
                 // Something that can be seen from outside.
@@ -1094,7 +1199,18 @@ impl Gen<'_> {
                 p = self.b.val(Op::ConstPtr, 0, &[h], to);
                 continue;
             }
+            if let Type::Ptr { to, .. } = self.m.ty(t) {
+                p = self.b.val(Op::Load, 0, &[p], t);
+                (space, t) = (Space::Device, to);
+                continue;
+            }
             let (op, data, index, to) = match self.m.ty(t) {
+                Type::Array { len: 0, elem, .. } => {
+                    if space != Space::Device {
+                        break;
+                    }
+                    (Op::ElemPtr, 0, Some(self.m.uint(0)), elem)
+                }
                 Type::Struct(s) => {
                     let n = self.m.structs[s].fields.len();
                     if n == 0 {
@@ -1264,7 +1380,7 @@ impl Gen<'_> {
                     found.extend(fit.map(|(k, _)| (v, Op::Field, k as u32)));
                 }
                 // Which resource an unknown element is may be impossible to say.
-                Type::Array { elem, len, .. } if elem == t && !holds => {
+                Type::Array { elem, len, .. } if elem == t && len > 0 && !holds => {
                     found.push((v, Op::Elem, len));
                 }
                 _ => {}
@@ -1471,6 +1587,34 @@ impl Gen<'_> {
                 }
                 self.arithmetic(s, t, depth)
             }
+            Type::Ptr { to, .. } => {
+                let is_node = matches!(self.m.ty(to), Type::Struct(s) if !self.m.structs[s].fields.is_empty());
+                if !is_node {
+                    let node = self
+                        .pool
+                        .iter()
+                        .copied()
+                        .find(|&p| p != t && matches!(self.m.ty(p), Type::Ptr { .. }))
+                        .expect("nodes have pointers");
+                    let p = self.value(node, 0);
+                    return self.b.val(Op::PtrCast, 0, &[p], t);
+                }
+                let mut all = self.m.globals.iter();
+                let g = all
+                    .find(|(_, g)| self.names.get(g.name) == "node")
+                    .unwrap()
+                    .0;
+                drop(all);
+                let at = self.m.global_addr(g);
+                let p = self.b.val(Op::Load, 0, &[at], t);
+                match self.r.chance(20) {
+                    true => {
+                        let k = self.m.uint(1);
+                        self.b.val(Op::PtrOffset, 0, &[p, k], t)
+                    }
+                    false => p,
+                }
+            }
             t => unreachable!("{t:?}"),
         }
     }
@@ -1541,11 +1685,9 @@ impl Gen<'_> {
     fn taken(&mut self, t: TypeId, s: Scalar, depth: usize) -> Val {
         if self.o.shader && self.r.chance(40) {
             // An element of a value, which targets can only do in memory when the index is not constant.
-            let from = self
-                .vals
-                .iter()
-                .copied()
-                .filter(|v| matches!(self.m.ty(v.1), Type::Array { elem, .. } if elem == t));
+            let from = self.vals.iter().copied().filter(
+                |v| matches!(self.m.ty(v.1), Type::Array { elem, len, .. } if elem == t && len > 0),
+            );
             let from: Vec<_> = from.collect();
             if !from.is_empty() {
                 let (v, ty) = from[self.r.below(from.len())];

@@ -93,12 +93,14 @@ fn random_shaders_compute_the_same_on_every_target() {
     let first = std::env::var("SLAG_FIRST_PROGRAM").map_or(1, |s| s.parse().unwrap());
     let (mut compared, mut open, mut refused) = (0, 0, 0);
     for seed in first..first + programs() {
+        let lang = LANGS[seed as usize / 6 % LANGS.len()];
         let options = random::Options {
             size: [6, 15, 30][seed as usize % 3],
             functions: 1 + seed as usize % 3,
             resources: seed % 2 == 0,
             shader: true,
             undefined: false,
+            pointers: matches!(lang, Lang::Spirv | Lang::Glsl | Lang::Metal) && seed % 4 < 3,
             ..Default::default()
         };
         let mut names = Names::new();
@@ -118,7 +120,6 @@ fn random_shaders_compute_the_same_on_every_target() {
             continue;
         }
         let wanted = bound.written();
-        let lang = LANGS[seed as usize / 6 % LANGS.len()];
         let mut platform = Platform::new(lang);
         // Only these let the host choose where things are.
         // Other storage rules than scalar ones would also move the parts of what is loaded from raw buffers,
