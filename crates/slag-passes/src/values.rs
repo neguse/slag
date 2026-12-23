@@ -622,12 +622,14 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
             }
         }
     }
-    let mut globals = Map::new();
+    let mut globals: Map<ConstId, GlobalId> = Map::new();
+    for (id, g) in m.globals.iter() {
+        if let (GlobalKind::Const, Some(k)) = (g.kind, g.init) {
+            globals.get_or_insert_with(k, || id);
+        }
+    }
     for &k in found.iter() {
-        let is_same =
-            |(_, g): &(GlobalId, &Global)| g.kind == GlobalKind::Const && g.init == Some(k);
-        if let Some((g, _)) = m.globals.iter().find(is_same) {
-            globals.insert(k, g);
+        if globals.contains_key(&k) {
             continue;
         }
         let (mut t, _) = split(m);
