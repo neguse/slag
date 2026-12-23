@@ -1,0 +1,165 @@
+error[S0001]: slag does not support 'each' in a lambda that is part of what 'expand' repeats yet
+  --> lambdas.slang:16:33
+   |
+16 |     expand s += ((int k) => k * each t)(1);
+   |                                 ^^^^^^
+   |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> lambdas.slang:25:31
+   |
+25 |     let change = (int x) => { c = x; };
+   |                               ^
+   |
+help: a lambda works with copies of the variables around it, so let it return the new value
+
+error[E30112]: a lambda takes a copy with it, and a value of type 'Lock' cannot be copied
+  --> lambdas.slang:26:26
+   |
+26 |     let atomic = () => { lock.count.add(1); };
+   |                          ^^^^
+   |
+help: give it to the lambda as a parameter
+
+error[E30050]: 'add' changes the value it is called on, but this value cannot be changed
+  --> lambdas.slang:26:26
+   |
+26 |     let atomic = () => { lock.count.add(1); };
+   |                          ^^^^^^^^^^
+   |
+note: candidate: func add(int) -> int
+
+error[E30111]: this gives a 'float', but an earlier 'return' of the lambda gives a 'int'
+  --> lambdas.slang:29:51
+   |
+29 |     let mixed = (int x) => { if (x > 0) return 1; return 2.5; };
+   |                                                   ^^^^^^
+   |
+help: write 'int(...)' if that is what you want
+
+error[E30111]: this gives a 'int', but an earlier 'return' of the lambda gives a 'void'
+  --> lambdas.slang:30:49
+   |
+30 |     let empty = (int x) => { if (x > 0) return; return x; };
+   |                                                 ^^^^^^
+   |
+
+error[E30019]: a value of type '(int) -> int' is needed here, but this is 'lambda (int) -> int'
+  --> lambdas.slang:33:11
+   |
+33 |     apply((int x) => x + c);
+   |           ^^^^^^^^^^^^^^^^
+   |
+help: a function cannot take 'c' with it, but a parameter of the type 'IFunc<...>' takes such a lambda
+
+error[E30019]: a value of type '(int) -> int' is needed here, but this is 'lambda (float) -> int'
+  --> lambdas.slang:34:11
+   |
+34 |     apply((float x) => 1);
+   |           ^^^^^^^^^^^^^^
+   |
+
+error[E30019]: a value of type '(int) -> int' is needed here, but this is 'lambda () -> int'
+  --> lambdas.slang:35:11
+   |
+35 |     apply(() => 1);
+   |           ^^^^^^^
+   |
+
+error[E38029]: 'lambda (int) -> float2' does not conform to 'IFunc<int, int>', which the generic parameter asks for
+  --> lambdas.slang:36:5
+   |
+36 |     applyAny((int x) => float2(1, 2));
+   |     ^^^^^^^^
+   |
+note: candidate: func applyAny<F>(F) -> int
+ --> lambdas.slang:7:5
+  |
+7 | int applyAny<F : IFunc<int, int>>(F f) { return f(1); }
+  |     --------
+  |
+
+error[E30439]: 'make' cannot be called with (lambda () -> Point)
+  --> lambdas.slang:37:5
+   |
+37 |     make(() => Point());
+   |     ^^^^ nothing says what 'N' is
+   |
+note: candidate: func make<N>(() -> vector<float, N>) -> vector<float, N>
+ --> lambdas.slang:8:18
+  |
+8 | vector<float, N> make<let N : int>(functype() -> vector<float, N> f) { return f(); }
+  |                  ----
+  |
+
+error[E30019]: a value of type '(float) -> float' is needed here, but this is 'lambda (int) -> int'
+  --> lambdas.slang:38:12
+   |
+38 |     choose((int x) => x, 1.5);
+   |            ^^^^^^^^^^^^
+   |
+
+error[E30627]: a lambda cannot take 'd' with it, because its type depends on which type a value of 'IShape' has inside
+  --> lambdas.slang:43:29
+   |
+43 |     let size = () => s.size(d);
+   |                             ^
+   |
+help: take the value of the interface with it instead, or what you need from this one
+
+error[E30628]: the result of this lambda depends on which type a value of 'IShape' has inside, which nobody who calls it knows
+  --> lambdas.slang:44:16
+   |
+44 |     let data = () => shape().data();
+   |                ^^^^^^^^^^^^^^^^^^^^
+   |
+help: convert it to an interface first, as in 'return (IFoo)value;'
+
+error[E39999]: no '()' takes arguments of type (int, int)
+  --> lambdas.slang:47:5
+   |
+47 |     f(1, 2);
+   |     ^
+   |
+note: candidate: func ()(int) -> int: the number of arguments differs
+  --> lambdas.slang:46:21
+   |
+46 |     let f = (int x) => x;
+   |                     --
+   |
+
+error[E39999]: no '()' takes arguments of type (String)
+  --> lambdas.slang:48:5
+   |
+48 |     f("text");
+   |     ^
+   |
+note: candidate: func ()(int) -> int: argument 1 is 'String' instead of 'int'
+  --> lambdas.slang:46:21
+   |
+46 |     let f = (int x) => x;
+   |                     --
+   |
+
+error[E30015]: the name 'again' is not declared
+  --> lambdas.slang:49:28
+   |
+49 |     let again = (int n) => again(n - 1);
+   |                            ^^^^^
+   |
+help: did you mean 'asin'?
+
+error[E30003]: 'break' is only allowed inside a loop or 'switch'
+  --> lambdas.slang:50:5
+   |
+50 |     break;
+   |     ^^^^^^
+   |
+
+error[E30003]: 'break' is only allowed inside a loop or 'switch'
+  --> lambdas.slang:51:35
+   |
+51 |     for (;;) { let stop = () => { break; }; }
+   |                                   ^^^^^^
+   |
+

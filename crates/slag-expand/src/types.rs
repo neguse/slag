@@ -40,6 +40,9 @@ impl Expansion {
                 .help(text!("types may lie in each other {most} levels deep")),
             );
         }
+        if w.terms.take_too_long() {
+            w.diags.push(slag_sema::too_long(self.at));
+        }
     }
     pub(crate) fn void(&mut self) -> TypeId {
         self.module.types.add(Type::Void)
@@ -107,7 +110,8 @@ impl Expansion {
             Term::AddressNumber { is_signed: true } => Type::Scalar(Scalar::I64),
             Term::AddressNumber { is_signed: false } => Type::Scalar(Scalar::U64),
             Term::String => Type::String,
-            Term::NoneType | Term::NullType => Type::Struct(self.absent(w)),
+            // Which function a value stands for is known without the value.
+            Term::NoneType | Term::NullType | Term::Func { .. } => Type::Struct(self.absent(w)),
             Term::Norm { ty, .. } => {
                 let id = self.ty(w, ty)?;
                 self.module.types.get(id)
@@ -117,6 +121,12 @@ impl Expansion {
                 space: Space::Local,
             },
             Term::Ref { sym, args } => self.declared(w, n, sym, args)?,
+            Term::Pack(_) => {
+                let tuple = w.library_type("tuple", |k| k.tuple);
+                let t = w.terms.reference(tuple, &[n]);
+                let id = self.ty(w, t)?;
+                self.module.types.get(id)
+            }
             Term::Error => Type::Void,
             _ => {
                 let name = w.show(n);
@@ -314,6 +324,12 @@ impl Expansion {
         self.absent = Some(id);
         id
     }
+    /// The value of a type that says nothing.
+    pub(crate) fn nothing(&mut self, w: &mut World) -> ConstId {
+        let s = self.absent(w);
+        let ty = self.module.types.add(Type::Struct(s));
+        self.zero(ty)
+    }
     pub(crate) fn is_absent(&self, t: TypeId) -> bool {
         matches!(self.module.types.get(t), Type::Struct(s) if Some(s) == self.absent)
     }
@@ -337,11 +353,18 @@ impl Expansion {
             Term::Ref { sym, .. } => (Text::from(w.sym_name(sym)), w.syms[sym].span),
             _ => (Text::new(), slag_base::Span::NONE),
         };
+        // The host sees a tuple without the types of its elements.
+        let note = w.is_tuple(t).then(|| {
+            self.note(Note {
+                name: Some(w.names.add(&plain)),
+                ..Note::default()
+            })
+        });
         let id = self.module.structs.push(StructDef {
             name,
             fields: List::new(),
             memory: None,
-            note: None,
+            note,
             span,
         });
         self.structs.insert(key, id);
@@ -377,7 +400,11 @@ impl Expansion {
             let around = core::mem::replace(&mut self.struct_depth, s.depth);
             let fields = self.fields_of(w, s.term);
             self.struct_depth = around;
-            // Whatever the fields have added stands behind this one. After a stop it has to be looked up again.
+            // A length among the fields can finish structs that stand before this one, so it has to be found again.
+            let Some(i) = self.open_structs.iter().rposition(|o| o.id == s.id) else {
+                continue;
+            };
+            // After a stop its fields have to be looked up again.
             self.open_structs[i].is_busy = false;
             self.module.structs[s.id].fields = fields?;
             self.open_structs.remove(i);
@@ -430,9 +457,23 @@ impl Expansion {
                     Some(Term::Pack(items)) => List::from(w.terms.list(items)),
                     _ => List::new(),
                 };
+                let unnamed = self.note(Note {
+                    name: Some(w.names.add("")),
+                    ..Note::default()
+                });
                 for (i, t) in items.into_iter().enumerate() {
-                    let ty = self.ty(w, t)?;
-                    out.push(Field::new(w.names.add(&text!("value{i}")), ty));
+                    let ty = match t {
+                        // Nothing has no size, but its place among the others counts.
+                        TermId::VOID => {
+                            let s = self.absent(w);
+                            self.module.types.add(Type::Struct(s))
+                        }
+                        _ => self.ty(w, t)?,
+                    };
+                    out.push(Field {
+                        note: Some(unnamed),
+                        ..Field::new(w.names.add(&text!("value{i}")), ty)
+                    });
                 }
                 return Ok(out);
             }
@@ -488,6 +529,23 @@ impl Expansion {
                 None => return Ok(None),
             },
             Term::Text(name) => self.module.consts.add(Const::String(name)),
+            Term::Pack(items) => {
+                let mut types = List::new();
+                let mut parts = List::new();
+                for t in List::from(w.terms.list(items)) {
+                    let Some(ty) = w.terms.type_of_value(t) else {
+                        return Ok(None);
+                    };
+                    let Some(c) = self.constant(w, t)? else {
+                        return Ok(None);
+                    };
+                    types.push(ty);
+                    parts.push(c);
+                }
+                let ty = w.terms.pack_type(&types);
+                let ty = self.ty(w, ty)?;
+                self.composite(ty, parts)
+            }
             Term::Void => {
                 let v = self.void();
                 self.module.consts.add(Const::Undef(v))

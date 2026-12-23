@@ -1,0 +1,202 @@
+error[E30412]: '__first' needs an element, but this pack can be empty
+ --> pack_ends.slang:7:38
+  |
+7 | void open<each T>(expand each T a) { __first(a); __trimLast(1); }
+  |                                      ^^^^^^^^^^
+  |
+help: add 'where nonempty(...)' with the pack to the declaration
+
+error[E30410]: '__trimLast' needs a pack or a tuple, but this is 'int'
+ --> pack_ends.slang:7:50
+  |
+7 | void open<each T>(expand each T a) { __first(a); __trimLast(1); }
+  |                                                  ^^^^^^^^^^^^^
+  |
+
+error[E30412]: a constraint asks for a pack that is not empty, but this one can be
+  --> pack_ends.slang:10:38
+   |
+10 | void pass<each T>(expand each T a) { filled<T>(expand each a); sized<2, T>(expand each a); }
+   |                                      ^^^^^^^^^
+   |
+note: candidate: func filled<T>(expand each T) -> void
+ --> pack_ends.slang:8:6
+  |
+8 | void filled<each T>(expand each T a) where nonempty(T) { let x = __first(a); }
+  |      ------
+  |
+
+error[E30435]: a constraint asks for a pack of a certain size, and nothing says that this one has it
+  --> pack_ends.slang:10:64
+   |
+10 | void pass<each T>(expand each T a) { filled<T>(expand each a); sized<2, T>(expand each a); }
+   |                                                                ^^^^^^^^^^^
+   |
+note: candidate: func sized<N, T>(expand each T) -> void
+ --> pack_ends.slang:9:6
+  |
+9 | void sized<let N : int, each T>(expand each T a) where countof(T) == N {}
+  |      -----
+  |
+
+error[E30413]: 'nonempty' in a constraint needs a generic parameter that is a pack, but this is 'T'
+  --> pack_ends.slang:12:45
+   |
+12 | struct Wrong<T, let N : int> where nonempty(T) {}
+   |                                             ^
+   |
+
+error[E30402]: nothing can be asked of '__trimFirst(T)' here, because it is not a generic parameter or a part of one
+  --> pack_ends.slang:13:30
+   |
+13 | struct Trimmed<each T> where expand each __trimFirst(T) : IMark {}
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E30402]: nothing can be asked of 'int' here, because it is not a generic parameter or a part of one
+  --> pack_ends.slang:14:23
+   |
+14 | struct Fixed<T> where int : IMark {}
+   |                       ^^^
+   |
+
+error[E30419]: '__shapeReduce' uses the axis 2, but the shape has 2 dimensions, counted from 0
+  --> pack_ends.slang:17:17
+   |
+17 | void axis(Shape<__shapeReduce((2, 3), 2)> s) {}
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E30423]: the order for '__shapePermute' has the axis 0 twice, at the places 0 and 1
+  --> pack_ends.slang:18:18
+   |
+18 | void order(Shape<__shapePermute((2, 3), (0, 0))> s) {}
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E30420]: '__shapeConcat' joins two shapes along the axis 0, but they differ in the dimension 1 too
+  --> pack_ends.slang:19:17
+   |
+19 | void join(Shape<__shapeConcat((2, 3), (2, 4), 0)> s) {}
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E30411]: '__last' needs an element, but this pack is empty
+  --> pack_ends.slang:24:5
+   |
+24 |     __last(none);
+   |     ^^^^^^^^^^^^
+   |
+
+error[E30440]: a constraint asks for a pack that is not empty
+  --> pack_ends.slang:25:5
+   |
+25 |     filled();
+   |     ^^^^^^^^
+   |
+note: the constraint is here
+ --> pack_ends.slang:8:44
+  |
+8 | void filled<each T>(expand each T a) where nonempty(T) { let x = __first(a); }
+  |                                            --------
+  |
+note: candidate: func filled<T>(expand each T) -> void
+ --> pack_ends.slang:8:6
+  |
+8 | void filled<each T>(expand each T a) where nonempty(T) { let x = __first(a); }
+  |      ------
+  |
+
+error[E30440]: a constraint asks for a pack that is not empty
+  --> pack_ends.slang:26:5
+   |
+26 |     filled<>();
+   |     ^^^^^^^^^^
+   |
+note: the constraint is here
+ --> pack_ends.slang:8:44
+  |
+8 | void filled<each T>(expand each T a) where nonempty(T) { let x = __first(a); }
+  |                                            --------
+  |
+note: candidate: func filled<T>(expand each T) -> void
+ --> pack_ends.slang:8:6
+  |
+8 | void filled<each T>(expand each T a) where nonempty(T) { let x = __first(a); }
+  |      ------
+  |
+
+error[E30433]: a constraint asks for a pack with 2 elements, but this one has 1
+  --> pack_ends.slang:27:5
+   |
+27 |     sized<2>(1);
+   |     ^^^^^^^^^^^
+   |
+note: candidate: func sized<N, T>(expand each T) -> void
+ --> pack_ends.slang:9:6
+  |
+9 | void sized<let N : int, each T>(expand each T a) where countof(T) == N {}
+  |      -----
+  |
+
+error[E30410]: '__packBranch' needs a pack or a tuple first
+  --> pack_ends.slang:28:13
+   |
+28 |     let t = __packBranch(int, 1, 2);
+   |             ^^^^^^^^^^^^^^^^^
+   |
+
+error[E20001]: expected a type, found `1`
+  --> pack_ends.slang:28:31
+   |
+28 |     let t = __packBranch(int, 1, 2);
+   |                               ^
+   |
+
+error[E39999]: 'sized' cannot be called with (int)
+  --> pack_ends.slang:31:5
+   |
+31 |     sized(1);
+   |     ^^^^^ nothing says what 'N' is
+   |
+note: candidate: func sized<N, T>(expand each T) -> void
+ --> pack_ends.slang:9:6
+  |
+9 | void sized<let N : int, each T>(expand each T a) where countof(T) == N {}
+  |      -----
+  |
+
+error[E30439]: 'free' cannot be called with ()
+  --> pack_ends.slang:32:5
+   |
+32 |     free();
+   |     ^^^^ nothing says what 'T' is
+   |
+note: candidate: func free<T>() -> void
+  --> pack_ends.slang:37:6
+   |
+37 | void free<T>() {}
+   |      ----
+   |
+
+error[E30083]: 'countof' needs a pack, a tuple or an array with a length, but this is 'int'
+  --> pack_ends.slang:34:13
+   |
+34 |     countof(1);
+   |             ^
+   |
+
+error[E30015]: the name 'nothing' is not declared
+  --> pack_ends.slang:35:13
+   |
+35 |     countof(nothing);
+   |             ^^^^^^^
+   |
+
+error[E30083]: 'countof' needs a pack, a tuple or an array with a length
+  --> pack_ends.slang:35:13
+   |
+35 |     countof(nothing);
+   |             ^^^^^^^
+   |
+

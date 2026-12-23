@@ -104,6 +104,17 @@ impl Parser<'_, '_> {
             Key::Unsigned | Key::Signed if self.options.hlsl => return self.signed_type(),
             Key::Unsigned | Key::Signed if self.is_type_of_c() => return self.type_of_c(),
             Key::Struct | Key::Class | Key::Enum => return self.declared_type(may_declare),
+            // What is repeated is a type here, so `<` starts arguments in it too.
+            Key::Expand if self.next_kind(1) == Kind::Ident => {
+                self.advance();
+                let pattern = self.simple_type(false);
+                return self.add_from(start, Expr::Expand(pattern));
+            }
+            Key::Each if self.next_kind(1) == Kind::Ident => {
+                self.advance();
+                let pack = self.simple_type(false);
+                return self.add_from(start, Expr::Each(pack));
+            }
             Key::Expand
             | Key::Each
             | Key::Term(Term::Special(

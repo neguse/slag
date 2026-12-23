@@ -53,9 +53,12 @@ impl Fx<'_> {
     /// How to make room for an error that nothing takes.
     fn how_to_take(&self, error: TermId) -> Text {
         let t = self.show(error);
-        text!(
-            "put it into 'do {{ ... }} catch (e : {t}) {{ ... }}', or declare the function with 'throws {t}'"
-        )
+        let mut how = text!("put it into 'do {{ ... }} catch (e : {t}) {{ ... }}'");
+        // A lambda has no place for such a word.
+        if self.lambdas.is_empty() {
+            how.push_str(&text!(", or declare the function with 'throws {t}'"));
+        }
+        how
     }
     /// Checks something of which only the result is looked at. The same code is checked again when it is used.
     pub(crate) fn aside<T>(&mut self, check: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {

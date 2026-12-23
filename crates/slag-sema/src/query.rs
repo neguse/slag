@@ -2,6 +2,7 @@
 
 use crate::check::Fx;
 use crate::shared::{is_shared, shared_pass};
+use crate::tree::Cand;
 use crate::world::*;
 use slag_base::{Diag, List, Map, Name, Span, Stop, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId, Terms};
@@ -33,6 +34,12 @@ pub(crate) fn pass_of(mods: &[Modifier]) -> Pass {
     } else {
         Pass::In
     }
+}
+
+/// Says that a pack at this place has more elements than [`Terms::MAX_PACK`].
+pub fn too_long(at: Span) -> Diag {
+    let most = Terms::MAX_PACK;
+    Diag::unsupported(at, text!("a pack with more than {most} elements"))
 }
 
 impl World {
@@ -98,6 +105,9 @@ impl World {
             let d = Diag::error(39997, at, "the type here is nested too deeply")
                 .help(text!("types may lie in each other {most} levels deep"));
             self.diags.push(d);
+        }
+        if self.terms.take_too_long() {
+            self.diags.push(too_long(at));
         }
     }
     /// All messages of finished calculations since the last call.
@@ -165,7 +175,8 @@ impl World {
             || data.flags & flag::MADE != 0
             || decl.generics.is_empty()
                 && decl.wheres.is_empty()
-                && self.open_arrays(s, &ast)?.is_empty();
+                && self.open_arrays(s, &ast)?.is_empty()
+                && self.function_params(s, &ast)?.is_empty();
         if plain {
             self.generics.insert(s, Some(outer));
             return Ok(outer);
@@ -189,13 +200,11 @@ impl World {
         for &p in ast.members(decl.params) {
             let is_open = match ast.decls[p].ty.map(|e| ast.exprs[e]) {
                 Some(Expr::Index { args, .. }) => args.is_empty(),
-                // Another name for such a type. Those of the library say it directly.
-                Some(Expr::Name(n)) if data.flags & flag::LIBRARY == 0 => {
-                    let own = ast.members(decl.generics);
-                    !own.iter().any(|&g| ast.decls[g].name == n)
-                        && self.names_open_array(data.parent, n)?
-                }
-                _ => false,
+                Some(_) => match self.alias_type(s, ast, ast.decls[p].ty)? {
+                    Some(t) => self.is_unsized_array(t),
+                    None => false,
+                },
+                None => false,
             };
             if is_open {
                 out.push(p);
@@ -203,17 +212,74 @@ impl World {
         }
         Ok(out)
     }
-    fn names_open_array(&mut self, mut scope: Sym, name: Name) -> Res<bool> {
-        while !scope.is_none() {
-            if let &[s] = self.declared(scope, name) {
-                return Ok(self.kind(s) == Kind::Alias && {
-                    let t = self.type_of(s)?;
-                    self.is_unsized_array(t)
-                });
+    /// The type behind another name for a type, as in `Name`, `Name<int>` or `Space.Name`, before it gets its arguments.
+    ///
+    /// The parameters of the function `s` are still being read, so this can only follow names.
+    pub(crate) fn alias_type(
+        &mut self,
+        s: Sym,
+        ast: &Ast,
+        ty: Option<ExprId>,
+    ) -> Res<Option<TermId>> {
+        let data = self.syms[s];
+        // The library writes such types themselves.
+        if data.flags & flag::LIBRARY != 0 {
+            return Ok(None);
+        }
+        let mut at = ty;
+        let mut path: List<Name> = List::new();
+        while let Some(e) = at {
+            at = match ast.exprs[e] {
+                Expr::Generic { base, .. } if path.is_empty() => Some(base),
+                Expr::Member { base, name, .. } => {
+                    path.push(name);
+                    Some(base)
+                }
+                Expr::Name(n) => {
+                    path.push(n);
+                    None
+                }
+                _ => return Ok(None),
+            };
+        }
+        let Some(first) = path.pop() else {
+            return Ok(None);
+        };
+        let own = ast.members(ast.decls[data.decl].generics);
+        if own.iter().any(|&g| ast.decls[g].name == first) {
+            return Ok(None);
+        }
+        let mut found: List<Cand> = List::new();
+        let mut scope = data.parent;
+        while found.is_empty() && !scope.is_none() {
+            Fx::for_scope(self, data.unit, scope).named(scope, first, ListId::EMPTY, &mut found)?;
+            if self.kind(scope) == Kind::Extension {
+                let extended = self.type_of(scope)?;
+                if let Some((of, _)) = self.head_read(extended) {
+                    Fx::for_scope(self, data.unit, of).named(
+                        of,
+                        first,
+                        ListId::EMPTY,
+                        &mut found,
+                    )?;
+                }
             }
             scope = self.syms[scope].parent;
         }
-        Ok(false)
+        while let Some(name) = path.pop() {
+            for c in core::mem::take(&mut found) {
+                Fx::for_scope(self, data.unit, c.sym).named(
+                    c.sym,
+                    name,
+                    ListId::EMPTY,
+                    &mut found,
+                )?;
+            }
+        }
+        match found.first() {
+            Some(c) if self.kind(c.sym) == Kind::Alias => self.type_of(c.sym).map(Some),
+            _ => Ok(None),
+        }
     }
     fn read_generics(&mut self, s: Sym, outer: GenericsId, ast: &Ast) -> Res<GenericsId> {
         let decl = ast.decls[self.syms[s].decl];
@@ -229,6 +295,18 @@ impl World {
                 DeclKind::ValuePackParam => ParamKind::ValuePack,
                 _ => continue,
             };
+            let after_pack = g.params[start as usize..].iter().any(|p| p.kind.is_pack());
+            if after_pack && !kind.is_pack() {
+                let name = text!("{}", self.name(d.name));
+                self.diags.push(
+                    slag_base::Diag::error(
+                        30522,
+                        d.name_span,
+                        text!("the generic parameter '{name}' stands behind a pack, which takes all arguments that are left"),
+                    )
+                    .help("write it before the pack"),
+                );
+            }
             g.params.push(GenericParam {
                 kind,
                 name: d.name,
@@ -250,9 +328,21 @@ impl World {
                 span: ast.decls[p].name_span,
             });
         }
+        for p in self.function_params(s, ast)? {
+            g.params.push(GenericParam {
+                kind: ParamKind::Func,
+                name: Name::NONE,
+                subject: TermId::ERROR,
+                ty: TermId::VOID,
+                // The call puts the function in this place when it is known.
+                default: Some(TermId::VOID),
+                span: ast.decls[p].name_span,
+            });
+        }
         // The number of proofs has to be known before the first constraint is read, because a constraint may name the declaration itself.
         // A value stands here for the expression that has to be read later.
         let mut todo: List<(usize, ExprId, Option<ExprId>)> = List::new();
+        let mut sizes = List::new();
         let proof = |g: &mut Generics, kind, subject, span| {
             g.params.push(GenericParam {
                 kind,
@@ -281,7 +371,20 @@ impl World {
                 WhereKind::Equal => ParamKind::Equal { optional },
                 WhereKind::Convert => ParamKind::Convert { implicit: false },
                 WhereKind::ConvertImplicit => ParamKind::Convert { implicit: true },
-                WhereKind::NonEmpty | WhereKind::SameCount | WhereKind::HasDiffInfo => {
+                WhereKind::NonEmpty | WhereKind::SameCount => {
+                    let kind = match w.kind {
+                        WhereKind::NonEmpty => ParamKind::NonEmpty,
+                        _ => ParamKind::Count,
+                    };
+                    let right = ast.args(w.right).first().copied();
+                    // Without a number it has been reported.
+                    if kind == ParamKind::NonEmpty || right.is_some() {
+                        let at = proof(&mut g, kind, TermId::ERROR, w.span);
+                        sizes.push((at, *w, right.unwrap_or(w.left)));
+                    }
+                    continue;
+                }
+                WhereKind::HasDiffInfo => {
                     self.diags.push(slag_base::Diag::unsupported(
                         w.span,
                         "this kind of generic constraint",
@@ -311,7 +414,12 @@ impl World {
         let id = self.generics_table.push(g);
         self.generics.insert(s, Some(id));
         self.filling.push(s);
-        let r = self.fill_generics(s, id, start, &todo);
+        let mut r = self.fill_generics(s, id, start, &todo);
+        for (at, w, right) in sizes {
+            if r.is_ok() {
+                r = self.read_size_constraint(s, id, at, w, right);
+            }
+        }
         self.filling.pop();
         r.map(|()| id)
     }
@@ -328,7 +436,16 @@ impl World {
             let d = ast.decls[p];
             let at = start as usize + i;
             if let Some(t) = d.ty {
-                let ty = Fx::for_decl(self, s)?.value_type(t)?;
+                let mut ty = Fx::for_decl(self, s)?.value_type(t)?;
+                let is_value = matches!(d.kind, DeclKind::ValueParam | DeclKind::ValuePackParam);
+                if is_value && !ty.is_error() && !self.is_countable(ty) {
+                    let shown = self.show_in(ty, Some(&self.generics_table[id]));
+                    let what = text!(
+                        "a generic value parameter cannot have the type '{shown}', only that of an integer, 'bool' or an enum"
+                    );
+                    self.error(30624, d.name_span, what);
+                    ty = TermId::ERROR;
+                }
                 self.generics_table[id].params[at].ty = ty;
             } else if matches!(d.kind, DeclKind::ValueParam | DeclKind::ValuePackParam) {
                 self.error(30625, d.name_span, "a generic value parameter needs a type");
@@ -342,6 +459,27 @@ impl World {
                     ParamKind::Equal { .. } => Fx::for_decl(self, s)?.term_expr(left)?,
                     _ => Fx::for_decl(self, s)?.value_type(left)?,
                 };
+                let t = match kind {
+                    ParamKind::Conforms { .. } if self.terms.is_pack_type(t) => {
+                        self.terms.pack(&[t])
+                    }
+                    ParamKind::Conforms { .. } => t,
+                    _ => self.each_of(id, t),
+                };
+                let t = match kind {
+                    ParamKind::Conforms { .. } if !self.can_be_promised(t) => {
+                        let shown = self.show_in(t, Some(&self.generics_table[id]));
+                        let what = text!(
+                            "nothing can be asked of '{shown}' here, because it is not a generic parameter or a part of one"
+                        );
+                        let span = ast.expr_spans[left];
+                        let token = self.sources.first_word(span);
+                        self.diags
+                            .push(slag_base::Diag::error(30402, span, what).token(token));
+                        TermId::ERROR
+                    }
+                    _ => t,
+                };
                 self.generics_table[id].params[at].subject = t;
             }
             let ty = match kind {
@@ -349,8 +487,14 @@ impl World {
                     let bound = Fx::for_decl(self, s)?.type_expr(right)?;
                     self.as_constraint(s, bound, ast.expr_spans[right])
                 }
-                ParamKind::Equal { .. } => Fx::for_decl(self, s)?.term_expr(right)?,
-                _ => Fx::for_decl(self, s)?.value_type(right)?,
+                ParamKind::Equal { .. } => {
+                    let t = Fx::for_decl(self, s)?.term_expr(right)?;
+                    self.each_of(id, t)
+                }
+                _ => {
+                    let t = Fx::for_decl(self, s)?.value_type(right)?;
+                    self.each_of(id, t)
+                }
             };
             self.generics_table[id].params[at].ty = ty;
         }
@@ -418,9 +562,16 @@ impl World {
         if let Some(&t) = self.builtin.get(&s) {
             return Ok(t);
         }
-        let n = self.generics_len(s)?;
-        let args = self.terms.identity(n);
-        Ok(self.terms.add(Term::Ref { sym: s, args }))
+        let g = self.generics(s)?;
+        let args: List<TermId> = (0..)
+            .zip(self.generics_table[g].params.iter())
+            .map(|(i, p)| match p.kind.is_plain_proof() {
+                // Whoever writes the type with its parameters finds the proof itself, and gets this one.
+                true => TermId::REFL,
+                false => self.terms.param(i),
+            })
+            .collect();
+        Ok(self.terms.reference(s, &args))
     }
 
     /// A function as an entry point. Nobody calls it, so its arrays without a length stay without one.
@@ -430,6 +581,7 @@ impl World {
             .zip(self.generics_table[g].params.iter())
             .map(|(i, p)| match p.kind {
                 ParamKind::Length => TermId::UNSIZED,
+                ParamKind::Func => TermId::VOID,
                 _ => self.terms.param(i),
             })
             .collect();
@@ -518,6 +670,13 @@ impl World {
                 };
                 let ty = self.with_modifiers(ty, &ast, data.decl);
                 let ty = self.outside(ty, data.span)?;
+                let ty = match decl.ty {
+                    Some(e) => {
+                        let cx = self.generics(s)?;
+                        self.no_pack(cx, ty, ast.expr_spans[e])
+                    }
+                    None => ty,
+                };
                 match decl.init {
                     Some(e) if self.is_unsized_array(ty) => {
                         Fx::for_decl(self, s)?.complete_array(ty, e)
@@ -923,7 +1082,7 @@ impl World {
         sig.variadic = decl.variadic;
         for &p in ast.members(decl.params) {
             let d = &ast.decls[p];
-            let pass = pass_of(ast.mods(p));
+            let mut pass = pass_of(ast.mods(p));
             let ty = match d.ty {
                 Some(e) => {
                     let t = Fx::for_decl(self, s)?.value_type(e)?;
@@ -934,6 +1093,10 @@ impl World {
                 }
                 None => TermId::ERROR,
             };
+            if self.terms.is_pack_type(ty) {
+                self.check_pack_pass(pass, ast.mods(p), d.name_span);
+                pass = Pass::In;
+            }
             sig.params.push(Param {
                 name: d.name,
                 ty,
@@ -959,7 +1122,8 @@ impl World {
             Some(e) => {
                 let t = Fx::for_decl(self, s)?.value_type(e)?;
                 let t = self.with_modifiers(t, &ast, data.decl);
-                self.outside(t, data.span)?
+                let t = self.outside(t, data.span)?;
+                self.spread(s, t)?
             }
             None => TermId::VOID,
         };
@@ -988,7 +1152,7 @@ impl World {
         })
     }
     /// A parameter whose type is a pack takes one argument for each type in it, as if `expand each` stood there.
-    fn spread(&mut self, s: Sym, ty: TermId) -> Res<TermId> {
+    pub(crate) fn spread(&mut self, s: Sym, ty: TermId) -> Res<TermId> {
         let Term::Param(i) = self.terms.get(ty) else {
             return Ok(ty);
         };
@@ -996,8 +1160,7 @@ impl World {
         if !self.generics_table[g].params[i as usize].kind.is_pack() {
             return Ok(ty);
         }
-        let each = self.terms.add(Term::Each(ty));
-        Ok(self.terms.add(Term::Expand(each)))
+        Ok(self.terms.entries(ty)[0])
     }
 
     // Values.

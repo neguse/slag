@@ -56,7 +56,6 @@ const IGNORED: &[(&str, usize)] = &[
     ("-validate-ir", 0),
     ("-validate-ir-detailed", 0),
     ("-emit-spirv-directly", 0),
-    ("-experimental-feature", 0),
     ("-enable-experimental-passes", 0),
     ("-disable-non-essential-validations", 0),
     ("-no-mangle", 0),
@@ -164,6 +163,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-ignore-capabilities" => out.request.ignore_capabilities = true,
             "-disable-short-circuit" => out.request.evaluate_both = true,
             "-restrictive-capability-check" => out.request.restrict_capabilities = true,
+            "-experimental-feature" => out.request.experimental = true,
             "-no-codegen" => only_layout = true,
             "-entry" => entries.push(EntryRequest {
                 module: 0,

@@ -99,7 +99,7 @@ impl Fx<'_> {
                 builtin: true,
             });
         }
-        if !matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. }) {
+        if !self.is_abstract(t) {
             return Ok(Family::default());
         }
         let facets = self.w.facets(self.cx, t)?;
@@ -193,7 +193,14 @@ impl Fx<'_> {
         }
     }
     pub(crate) fn is_abstract(&self, t: TermId) -> bool {
-        matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. })
+        matches!(
+            self.w.terms.get(t),
+            Term::Param(_)
+                | Term::Proj { .. }
+                | Term::Each { .. }
+                | Term::End { .. }
+                | Term::Branch { .. }
+        )
     }
     /// Whether a type is only a name for another one, which nothing here can look into.
     pub(crate) fn is_hidden(&self, t: TermId) -> bool {
@@ -560,6 +567,9 @@ impl Fx<'_> {
             NodeKind::This if root == n && self.w.is_class(node.ty) => {
                 d = self.fixed_reference(d, n, "this");
             }
+            NodeKind::This if !self.lambdas.is_empty() => {
+                d = d.help("a lambda works with copies of the variables around it, so let it return the new value");
+            }
             NodeKind::This if node.place == Place::Fixed => {
                 let at = self.w.sources.word_at(node.at);
                 d = d.note_code(
@@ -623,6 +633,9 @@ impl Fx<'_> {
         right: ExprId,
         span: Span,
     ) -> Res<NodeId> {
+        if op.is_none() && self.assigns_function(left, span) {
+            return Ok(self.error_node(span));
+        }
         let l = self.value(left)?;
         let r = self.value(right)?;
         if self.is_error(l) || self.is_error(r) {
@@ -711,6 +724,7 @@ impl Fx<'_> {
         let c = self.value(cond)?;
         let y = self.value(yes)?;
         let n = self.value(no)?;
+        let (y, n) = (self.with_function_type(y)?, self.with_function_type(n)?);
         if self.is_error(c) || self.is_error(y) || self.is_error(n) {
             return Ok(self.error_node(span));
         }

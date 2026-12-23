@@ -165,6 +165,10 @@ impl World {
     }
     /// Checks the body of a function. `None` when it has none.
     pub fn check_body(&mut self, s: Sym) -> Res<Option<Checked>> {
+        if let Some(checked) = self.lambda_bodies.get(&s).cloned() {
+            self.record_uses(s, &checked);
+            return Ok(Some(checked));
+        }
         if let Some(&made) = self.made.get(&s) {
             let checked = self.check_made(s, made)?;
             self.record_uses(s, &checked);
@@ -325,6 +329,7 @@ impl World {
                 }
             }
             Made::Forward(ty, name) => fx.forwarded(s, ty, name, &args, span)?,
+            Made::Call(ty) => fx.call_struct(ty, &args, span)?,
             Made::Default(..) | Made::Init(_) | Made::Start(_) => fx.error_node(span),
         };
         let root = if sig.result == TermId::VOID {
@@ -364,19 +369,20 @@ impl World {
             _ => value,
         };
         if let NodeKind::Call { func, .. } = fx.t.nodes[called].kind
-            && let slag_ir::Term::Ref { sym, .. } = fx.w.terms.get(func)
+            && let slag_ir::Term::Ref { sym, args } = fx.w.terms.get(func)
         {
             let has = fx.w.sig(sym)?;
-            let has = &fx.w.sig_table[has].params;
+            let has = fx.w.fill_sig(has, args)?;
+            let (has, wanted) = (
+                fx.w.spread_params(&has.params),
+                fx.w.spread_params(&sig.params),
+            );
             // A call hides that the member leaves a result unset, or changes something that the caller never sees.
-            let differs = has
-                .iter()
-                .zip(sig.params.iter())
-                .any(|(p, q)| match q.pass {
-                    Pass::Out => p.pass != Pass::Out,
-                    Pass::In | Pass::ConstRef => p.pass.writes(),
-                    Pass::InOut | Pass::Ref => false,
-                });
+            let differs = has.iter().zip(wanted.iter()).any(|(p, q)| match q.pass {
+                Pass::Out => p.pass != Pass::Out,
+                Pass::In | Pass::ConstRef => p.pass.writes(),
+                Pass::InOut | Pass::Ref => false,
+            });
             if differs {
                 return Ok(false);
             }
@@ -411,6 +417,9 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<NodeId> {
+        // One of the two may take a pack where the other one names each parameter.
+        let (args, _) = self.spread_values(args);
+        let args = &args[..];
         if name == self.w.attrs.ctor {
             return self.construct(ty, args, span);
         }
@@ -462,14 +471,9 @@ impl Fx<'_> {
         let sig = self.w.sig_table[sig].clone();
         let start = self.t.locals.len() as u32;
         let ast = self.w.ast_of(s);
+        let g = self.w.generics(s)?;
         for p in sig.params.iter() {
-            let fixed = p.pass == Pass::ConstRef
-                || p.pass == Pass::In && self.w.is_class(p.ty)
-                || p.decl.is_some_and(|d| ast.has(d, Word::Const));
-            let place = if fixed { Place::Fixed } else { Place::Var };
-            let l = self.declare_local(p.name, p.ty, p.span, place, None);
-            self.t.locals[l].pass = Some(p.pass);
-            self.t.locals[l].is_shared = p.is_shared;
+            self.declare_param(g, p, &ast);
         }
         let ctor = self.w.kind(s) == Kind::Ctor;
         if let Some(owner) = self.w.owner(s)
@@ -482,6 +486,17 @@ impl Fx<'_> {
         self.result = if ctor { TermId::VOID } else { sig.result };
         self.throws = sig.throws;
         Ok(slag_base::Range::new(start, self.t.locals.len() as u32))
+    }
+    pub(crate) fn declare_param(&mut self, g: GenericsId, p: &Param, ast: &Ast) {
+        let fixed = p.pass == Pass::ConstRef
+            || p.pass == Pass::In && self.w.is_class(p.ty)
+            || p.decl.is_some_and(|d| ast.has(d, Word::Const));
+        let place = if fixed { Place::Fixed } else { Place::Var };
+        let function = self.w.function_of_param(g, p);
+        let function = function.map(|i| self.w.terms.param(i));
+        let l = self.declare_local(p.name, p.ty, p.span, place, function);
+        self.t.locals[l].pass = Some(p.pass);
+        self.t.locals[l].is_shared = p.is_shared;
     }
     pub(crate) fn step(&mut self, s: Step) -> StepId {
         self.w.meter.work(1);
@@ -502,7 +517,7 @@ impl Fx<'_> {
         self.step(Step::Block(slag_base::Range::EMPTY))
     }
 
-    fn stmt(&mut self, s: StmtId) -> Res<StepId> {
+    pub(crate) fn stmt(&mut self, s: StmtId) -> Res<StepId> {
         let start = self.ast.stmt_spans[s].start;
         let around = core::mem::replace(&mut self.statement, start);
         self.w.depth += 1;
@@ -522,6 +537,9 @@ impl Fx<'_> {
         let mut out = List::new();
         for i in items {
             self.block_start = names;
+            if self.changes_function(i, names)? {
+                continue;
+            }
             out.push(self.stmt(i)?);
         }
         self.names.truncate(names);
@@ -877,6 +895,9 @@ impl Fx<'_> {
             self.error(30110, span, "'return' cannot leave a 'defer'");
             return Ok(self.nothing());
         }
+        if !self.lambdas.is_empty() {
+            return self.return_from_lambda(e, span);
+        }
         let result = self.result;
         let value = match e {
             Some(e) => {
@@ -1147,20 +1168,7 @@ impl Fx<'_> {
     ///
     /// A check that starts again has to find the same symbols, because it waits for an answer about one of them.
     fn sym_inside(&mut self, d: DeclId) -> Option<Sym> {
-        let key = (self.scope, self.w.reading);
-        let unit = match self.w.inside.get(&key) {
-            Some(inside) => inside.unit,
-            None => {
-                let first = self.w.syms.len();
-                let outer = self.w.units[self.unit].clone();
-                let unit = self.w.units.push(Unit {
-                    ast: self.ast.clone(),
-                    ..outer
-                });
-                self.w.inside.insert(key, Inside { unit, first });
-                unit
-            }
-        };
+        let unit = self.unit_inside();
         if let Some(&s) = self.w.syms_inside.get(&(unit, d)) {
             return Some(s);
         }
@@ -1169,6 +1177,21 @@ impl Fx<'_> {
         self.w.syms[s].flags |= flag::LOCAL;
         self.w.syms_inside.insert((unit, d), s);
         Some(s)
+    }
+    /// The unit for the declarations in the body that is being checked.
+    pub(crate) fn unit_inside(&mut self) -> UnitId {
+        let key = (self.scope, self.w.reading);
+        if let Some(inside) = self.w.inside.get(&key) {
+            return inside.unit;
+        }
+        let first = self.w.syms.len();
+        let outer = self.w.units[self.unit].clone();
+        let unit = self.w.units.push(Unit {
+            ast: self.ast.clone(),
+            ..outer
+        });
+        self.w.inside.insert(key, Inside { unit, first });
+        unit
     }
     /// Reports a second declaration of a name in the same block.
     fn conflict(&mut self, d: DeclId) {
@@ -1202,7 +1225,8 @@ impl Fx<'_> {
         let mut ty = match written {
             Some(e) => {
                 let t = self.value_type(e)?;
-                self.w.with_modifiers(t, &ast, d)
+                let t = self.w.with_modifiers(t, &ast, d);
+                self.w.no_pack(self.cx, t, ast.expr_spans[e])
             }
             None => TermId::ERROR,
         };
@@ -1246,6 +1270,7 @@ impl Fx<'_> {
             ty.as_scalar().is_some_and(|s| !s.is_float()) || self.w.is_enum(ty).is_some();
         let value = match init {
             Some(n) if constant && countable && !self.is_error(n) => self.fold(n)?,
+            Some(n) if self.w.is_function(ty) => Some(self.given_function(n)),
             _ => None,
         };
         let local = self.declare_local(decl.name, ty, decl.name_span, place, value);

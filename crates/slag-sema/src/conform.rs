@@ -21,7 +21,7 @@ impl World {
         self.norm(t)
     }
     pub fn fill_list(&mut self, l: ListId, args: ListId) -> Res<ListId> {
-        let l = self.terms.subst_list(l, args);
+        let l = self.terms.subst_args(l, args);
         self.norm_list(l)
     }
 
@@ -81,89 +81,22 @@ impl World {
         t: TermId,
         mut f: impl FnMut(&mut World, TermId) -> Res<TermId>,
     ) -> Res<TermId> {
-        fn all(
-            w: &mut World,
-            l: ListId,
-            f: &mut impl FnMut(&mut World, TermId) -> Res<TermId>,
-        ) -> Res<ListId> {
-            let mut out = List::new();
-            for x in List::from(w.terms.list(l)) {
-                out.push(f(w, x)?);
-            }
-            Ok(w.terms.add_list(&out))
+        let term = self.terms.get(t);
+        if let Term::Proj { .. } = term {
+            return Ok(t);
         }
-        Ok(match self.terms.get(t) {
-            Term::Ref { sym, args } => {
-                let args = all(self, args, &mut f)?;
-                self.terms.add(Term::Ref { sym, args })
-            }
-            Term::Func {
-                params,
-                result,
-                throws,
-            } => {
-                let params = all(self, params, &mut f)?;
-                let result = f(self, result)?;
-                let throws = f(self, throws)?;
-                self.terms.add(Term::Func {
-                    params,
-                    result,
-                    throws,
-                })
-            }
-            Term::Mode { pass, ty } => {
-                let ty = f(self, ty)?;
-                self.terms.add(Term::Mode { pass, ty })
-            }
-            Term::Norm { signed, ty } => {
-                let ty = f(self, ty)?;
-                self.terms.add(Term::Norm { signed, ty })
-            }
-            Term::Dyn(x) => {
-                let x = f(self, x)?;
-                self.terms.add(Term::Dyn(x))
-            }
-            Term::Value { ty, bits } => {
-                let ty = f(self, ty)?;
-                self.terms.value(ty, bits)
-            }
-            Term::Composite { ty, items } => {
-                let ty = f(self, ty)?;
-                let items = all(self, items, &mut f)?;
-                self.terms.add(Term::Composite { ty, items })
-            }
-            Term::Calc { op, ty, args } => {
-                let ty = f(self, ty)?;
-                let args = all(self, args, &mut f)?;
-                let args = List::from(self.terms.list(args));
-                self.terms.calc(op, ty, &args)
-            }
-            Term::Pack(items) => {
-                let items = all(self, items, &mut f)?;
-                self.terms.add(Term::Pack(items))
-            }
-            Term::Each(x) => {
-                let x = f(self, x)?;
-                self.terms.add(Term::Each(x))
-            }
-            Term::Expand(x) => {
-                let x = f(self, x)?;
-                self.terms.expand(x)
-            }
-            Term::Opened {
-                id,
-                interface,
-                proof,
-            } => {
-                let interface = f(self, interface)?;
-                self.terms.add(Term::Opened {
-                    id,
-                    interface,
-                    proof,
-                })
-            }
-            _ => t,
-        })
+        let parts: List<TermId> = self.terms.parts(term).collect();
+        let mut new = List::new();
+        for &x in &parts {
+            new.push(f(self, x)?);
+        }
+        if new == parts {
+            return Ok(t);
+        }
+        let mut new = new.into_iter();
+        Ok(self
+            .terms
+            .rebuild(t, &mut |_, x, _| new.next().unwrap_or(x)))
     }
 
     /// Puts something else in the place of every [`Term::Opened`]. `f` gets its number, its interface, and whether it is the proof.
@@ -262,11 +195,30 @@ impl World {
                 });
                 Some((ty, interface))
             }
-            Term::Each(p) => {
-                let Some((ty, interface)) = self.proven(cx, p)? else {
+            Term::Each { pack, out } => {
+                let Some((ty, interface)) = self.proven(cx, pack)? else {
                     return Ok(None);
                 };
-                Some((self.terms.add(Term::Each(ty)), interface))
+                Some((self.terms.each(ty, out), interface))
+            }
+            Term::End { pack, last } => {
+                let known = self.proven(cx, pack)?;
+                known.map(|(ty, interface)| (self.terms.end(ty, last), interface))
+            }
+            Term::Trim { pack, last } => {
+                let known = self.proven(cx, pack)?;
+                known.map(|(ty, interface)| (self.terms.trim(ty, last), interface))
+            }
+            Term::Branch {
+                pack,
+                empty,
+                filled,
+            } => {
+                let (a, b) = (self.proven(cx, empty)?, self.proven(cx, filled)?);
+                let (Some((empty, interface)), Some((filled, _))) = (a, b) else {
+                    return Ok(None);
+                };
+                Some((self.terms.branch(pack, empty, filled), interface))
             }
             _ => None,
         })
@@ -305,14 +257,23 @@ impl World {
         if self.terms.has_error(witness) {
             return Ok(TermId::ERROR);
         }
-        // Both forms of a pack distribute over the question.
-        if let Term::Pack(items) = self.terms.get(witness) {
+        // A pack of proofs has a pack of answers.
+        if self.terms.is_pack_type(witness) {
             let mut out = List::new();
-            for w in List::from(self.terms.list(items)) {
-                out.push(self.answer(w, req, args)?);
+            for w in self.terms.entries(witness) {
+                if let Term::Expand { pattern, over } = self.terms.get(w) {
+                    let answer = self.answer(pattern, req, args)?;
+                    let all = self.terms.expand(answer, over);
+                    out.extend(self.terms.entries(all));
+                } else {
+                    out.push(self.answer(w, req, args)?);
+                }
             }
-            let items = self.terms.add_list(&out);
-            return Ok(self.terms.add(Term::Pack(items)));
+            return Ok(self.terms.pack(&out));
+        }
+        // Looking into both sides would not end for a type that uses itself with a smaller pack.
+        if let Term::Branch { .. } = self.terms.get(witness) {
+            return Ok(self.terms.add(Term::Proj { witness, req, args }));
         }
         if let Some(half) = self.half_of_both(witness, req) {
             return Ok(half);
@@ -666,11 +627,48 @@ impl World {
                 },
             ) => s == t && x == y && self.is_proof(v) && self.is_proof(w) && self.same_root(v, w),
             (Term::Dyn(x), Term::Dyn(y)) => self.same_type(x, y),
+            (Term::Pack(x), Term::Pack(y)) => {
+                let (x, y) = (self.terms.list(x), self.terms.list(y));
+                x.len() == y.len() && x.iter().zip(y).all(|(&a, &b)| self.same_type(a, b))
+            }
+            (
+                Term::Expand {
+                    pattern: a,
+                    over: x,
+                },
+                Term::Expand {
+                    pattern: b,
+                    over: y,
+                },
+            ) => self.same_type(a, b) && self.same_type(x, y),
+            (
+                Term::End { pack: x, last: a } | Term::Trim { pack: x, last: a },
+                Term::End { pack: y, last: b } | Term::Trim { pack: y, last: b },
+            ) => {
+                let is_end = |t| matches!(self.terms.get(t), Term::End { .. });
+                a == b && is_end(x) == is_end(y) && self.same_type(x, y)
+            }
+            (
+                Term::Branch {
+                    pack: p,
+                    empty: a,
+                    filled: x,
+                },
+                Term::Branch {
+                    pack: q,
+                    empty: b,
+                    filled: y,
+                },
+            ) => self.same_type(p, q) && self.same_type(a, b) && self.same_type(x, y),
             _ => false,
         }
     }
     /// The type with the same proof in all places where a proof stands, so that equal types become the same term.
     pub fn without_proofs(&mut self, t: TermId) -> TermId {
+        // A type can be in itself on 2^n ways, such as `P<P<int, int>, P<int, int>>`.
+        if let Some(&known) = self.bare.get(&t) {
+            return known;
+        }
         if self.is_proof(t) {
             return TermId::REFL;
         }
@@ -681,7 +679,7 @@ impl World {
                 .collect();
             w.terms.add_list(&out)
         };
-        match self.terms.get(t) {
+        let bare = match self.terms.get(t) {
             Term::Ref { sym, args } if args != ListId::EMPTY => {
                 let args = strip(self, args);
                 self.terms.add(Term::Ref { sym, args })
@@ -694,8 +692,10 @@ impl World {
                 let x = self.without_proofs(x);
                 self.terms.add(Term::Dyn(x))
             }
-            _ => t,
-        }
+            _ => return t,
+        };
+        self.bare.insert(t, bare);
+        bare
     }
     pub(crate) fn is_proof(&self, t: TermId) -> bool {
         match self.terms.get(t) {
@@ -703,6 +703,15 @@ impl World {
             Term::Proj { req, .. } => matches!(self.kind(req), Kind::Base | Kind::Constraint),
             Term::Opened { proof, .. } => proof,
             Term::Refl => true,
+            Term::Pack(items) => {
+                let items = self.terms.list(items);
+                !items.is_empty() && items.iter().all(|&t| self.is_proof(t))
+            }
+            Term::Each { pack: t, .. }
+            | Term::Expand { pattern: t, .. }
+            | Term::End { pack: t, .. }
+            | Term::Trim { pack: t, .. }
+            | Term::Branch { empty: t, .. } => self.is_proof(t),
             _ => false,
         }
     }
@@ -961,16 +970,32 @@ impl World {
         }
         match self.terms.get(ty) {
             // An element of a pack conforms when the pack does.
-            Term::Each(pack) => {
-                for j in 0..self.generics_table[cx].params.len() as u32 {
-                    let p = self.generics_table[cx].params[j as usize];
-                    if matches!(p.kind, ParamKind::Conforms { optional: false })
-                        && p.subject == pack
-                    {
-                        let proof = self.terms.param(j);
-                        let proof = self.terms.add(Term::Each(proof));
-                        self.add_interface(at, p.ty, ty, proof, 0)?;
-                    }
+            Term::Each { pack, out } => {
+                for (interface, proofs) in self.promises_about(cx, pack) {
+                    let proof = self.terms.each(proofs, out);
+                    self.add_interface(at, interface, ty, proof, 0)?;
+                }
+            }
+            Term::End { pack, last } => {
+                for (interface, proofs) in self.promises_about(cx, pack) {
+                    let proof = self.terms.end(proofs, last);
+                    self.add_interface(at, interface, ty, proof, 0)?;
+                }
+            }
+            // What both types can do does not depend on which one it is.
+            Term::Branch {
+                pack,
+                empty,
+                filled,
+            } => {
+                let of_empty = self.facets(cx, empty)?;
+                for f in of_empty.iter() {
+                    let Some(a) = f.proof else { continue };
+                    let Some(b) = self.find_proof(cx, filled, f.term)? else {
+                        continue;
+                    };
+                    let proof = self.terms.branch(pack, a, b);
+                    self.add_interface(at, f.term, ty, proof, 0)?;
                 }
             }
             Term::Opened {
@@ -1209,17 +1234,31 @@ impl World {
                 let mut out = List::new();
                 for t in List::from(self.terms.list(items)) {
                     match self.find_proof(cx, t, interface)? {
-                        Some(p) => out.push(p),
+                        Some(p) => out.extend(match self.terms.get(t) {
+                            Term::Expand { .. } => self.terms.entries(p),
+                            _ => List::from([p]),
+                        }),
                         None => return Ok(None),
                     }
                 }
-                let items = self.terms.add_list(&out);
-                return Ok(Some(self.terms.add(Term::Pack(items))));
+                return Ok(Some(self.terms.pack(&out)));
             }
-            Term::Expand(p) => {
-                return Ok(self
-                    .find_proof(cx, p, interface)?
-                    .map(|p| self.terms.add(Term::Expand(p))));
+            Term::Expand { pattern, over } => {
+                let proof = self.find_proof(cx, pattern, interface)?;
+                return Ok(proof.map(|p| {
+                    let all = self.terms.expand(p, over);
+                    self.terms.pack(&[all])
+                }));
+            }
+            // An element of a known pack conforms when all of them do.
+            Term::Each { pack, out } if self.terms.is_pack_type(pack) => {
+                let proof = self.find_proof(cx, pack, interface)?;
+                return Ok(proof.map(|p| self.terms.each(p, out)));
+            }
+            // So do the elements that are left when one is taken away.
+            Term::Trim { pack, last } => {
+                let proof = self.find_proof(cx, pack, interface)?;
+                return Ok(proof.map(|p| self.terms.trim(p, last)));
             }
             _ => {}
         }

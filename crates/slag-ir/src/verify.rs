@@ -414,6 +414,9 @@ impl<P: Expanded> Verifier<'_, P> {
             // Expansion leaves none of these.
             Op::MakeDyn
             | Op::OpenDyn
+            | Op::Expand
+            | Op::Each
+            | Op::Take
             | Op::IsDyn
             | Op::AsType
             | Op::CreateDyn

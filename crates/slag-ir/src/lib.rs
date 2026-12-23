@@ -28,7 +28,7 @@ pub use op::{
 pub use parse::{parse, parse_ok};
 pub use print::print;
 pub use target::{Lang, Platform};
-pub use term::{Calc, ListId, Pass, Sym, Term, TermId, Terms};
+pub use term::{BadShape, Calc, ListId, Pass, Shape, Sym, Term, TermId, Terms};
 pub use types::*;
 pub use verify::{assert_valid, verify};
 pub use verify_target::{unstructured_jump, verify_target};

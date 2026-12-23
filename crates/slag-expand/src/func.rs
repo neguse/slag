@@ -2,6 +2,7 @@
 
 use crate::bits::Order;
 use crate::known::Known;
+use crate::packs::Element;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
@@ -31,6 +32,10 @@ pub(crate) struct Replace<'a> {
     pub unset: Map<u32, ()>,
     /// What the constants of the instruction are that depend on the type of an opened value.
     pub chosen: Map<TermId, Val>,
+    /// The elements for which the `expand` around are copied, the innermost last.
+    pub elements: List<Element>,
+    /// How many copies the `expand` of this function have made.
+    pub copies: u32,
 }
 
 impl<'a> Replace<'a> {
@@ -46,6 +51,8 @@ impl<'a> Replace<'a> {
             opened: Map::new(),
             unset: Map::new(),
             chosen: Map::new(),
+            elements: List::new(),
+            copies: 0,
         }
     }
 }
@@ -64,7 +71,18 @@ impl Replace<'_> {
         let r = self.w.fill(t, self.args);
         let t = self.caught(r).unwrap_or(TermId::ERROR);
         let r = self.known.replace(self.w, t);
-        self.caught(r).unwrap_or(TermId::ERROR)
+        let t = self.caught(r).unwrap_or(TermId::ERROR);
+        let t = self.at_element(t);
+        match self.w.check_shapes(t, self.x.at) {
+            Some(d) => {
+                // Everything that is made from it has the same mistake.
+                if !core::mem::replace(&mut self.x.has_bad_shape, true) {
+                    self.w.diags.push(d);
+                }
+                TermId::ERROR
+            }
+            None => t,
+        }
     }
     pub(crate) fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TypeId {
         match v.as_value() {
@@ -127,7 +145,8 @@ impl Replace<'_> {
         let inst = c.src.insts[id];
         let func = self.fill(TermId(inst.data));
         let Term::Ref { sym, .. } = self.w.terms.get(func) else {
-            if !func.is_error() {
+            // Nobody knows which function this is, and that has been reported.
+            if !func.is_error() && func != TermId::VOID {
                 let name = self.w.show(func);
                 self.x
                     .unsupported(self.w, text!("a call of '{name}', which is not known here"));
@@ -357,13 +376,14 @@ impl Edit<Generic, Mono> for Replace<'_> {
         let i = c.src.insts[id];
         self.w.meter.work(1);
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
+        self.check_choice(c, id);
         if !i.op.has_regions() {
-            return self.dynamic(c, id) || self.special(c, id);
+            return self.packs(c, id) || self.dynamic(c, id) || self.special(c, id);
         }
         self.choose_constants(c, id);
         // What a region opens cannot be used behind it, where the same number may have been opened before.
         let before = self.opened.clone();
-        if !self.special(c, id) {
+        if !self.packs(c, id) && !self.special(c, id) {
             c.copy(id, self);
         }
         self.opened = before;
@@ -575,7 +595,12 @@ impl Replace<'_> {
 
 impl Expansion {
     /// A constant from constant parts, if the result is one.
-    fn make_constant(&mut self, op: Op, ty: TypeId, parts: List<ConstId>) -> Option<ConstId> {
+    pub(crate) fn make_constant(
+        &mut self,
+        op: Op,
+        ty: TypeId,
+        parts: List<ConstId>,
+    ) -> Option<ConstId> {
         let wanted = match self.module.types.get(ty) {
             Type::Vector(_, n) => n as usize,
             Type::Matrix { rows, .. } => rows as usize,
@@ -724,6 +749,7 @@ impl Expansion {
             return Ok(None);
         };
         self.check_references(w, sym, args)?;
+        self.check_functions(w, sym, args)?;
         let mut r = Replace::new(self, w, args);
         r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();

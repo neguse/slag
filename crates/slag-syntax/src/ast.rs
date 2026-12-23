@@ -283,8 +283,9 @@ pub enum Expr {
     },
     /// `(int a, int b) => body`. A body that is an expression is stored as a `return` of it.
     Lambda {
-        params: Range<MemberId>,
         body: StmtId,
+        /// The struct that stands for it, whose only member is an `operator()` with the parameters.
+        owner: DeclId,
     },
     Special {
         what: Special,

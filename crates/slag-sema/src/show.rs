@@ -136,7 +136,11 @@ impl Show<'_> {
                 let items = self.w.terms.list(items);
                 !items.is_empty() && items.iter().all(|&t| self.is_proof(t))
             }
-            Term::Each(t) | Term::Expand(t) => self.is_proof(t),
+            Term::Each { pack: t, .. }
+            | Term::Expand { pattern: t, .. }
+            | Term::End { pack: t, .. }
+            | Term::Trim { pack: t, .. }
+            | Term::Branch { empty: t, .. } => self.is_proof(t),
             _ => false,
         }
     }
@@ -325,13 +329,48 @@ impl Show<'_> {
             }
             Term::Calc { op, args, .. } => self.calc(op, args, out),
             Term::Pack(items) => self.list(items, out),
-            Term::Expand(t) => {
+            Term::Expand { pattern: t, .. } => {
                 out.push_str("expand ");
                 self.term(t, out);
             }
-            Term::Each(t) => {
+            Term::Each { pack: t, .. } => {
                 out.push_str("each ");
                 self.term(t, out);
+            }
+            Term::End { pack, last } => {
+                out.push_str(if last { "__last(" } else { "__first(" });
+                self.term(pack, out);
+                out.push(')');
+            }
+            Term::Trim { pack, last } => {
+                out.push_str(if last { "__trimLast(" } else { "__trimFirst(" });
+                self.term(pack, out);
+                out.push(')');
+            }
+            Term::Branch {
+                pack,
+                empty,
+                filled,
+            } => {
+                out.push_str("__packBranch(");
+                for (i, t) in [pack, empty, filled].into_iter().enumerate() {
+                    out.push_str(if i > 0 { ", " } else { "" });
+                    self.term(t, out);
+                }
+                out.push(')');
+            }
+            Term::Shape { op, args } => {
+                out.push_str(match op {
+                    slag_ir::Shape::Concat => "__shapeConcat(",
+                    slag_ir::Shape::Permute => "__shapePermute(",
+                    slag_ir::Shape::Swap => "__shapeSwap(",
+                    slag_ir::Shape::Reduce => "__shapeReduce(",
+                });
+                for (i, &t) in self.w.terms.list(args).iter().enumerate() {
+                    out.push_str(if i > 0 { ", " } else { "" });
+                    self.term(t, out);
+                }
+                out.push(')');
             }
             Term::Norm { signed, ty } => {
                 out.push_str(if signed { "snorm " } else { "unorm " });

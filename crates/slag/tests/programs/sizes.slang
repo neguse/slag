@@ -4,7 +4,11 @@ struct Mixed { bool a; float2 b; bool c; double d; float2x2 m; int8_t e; }
 struct Held { int* p; bool b; }
 struct Node { int8_t v; Node* next; bool last; }
 struct Padded<T> { T t; uint8_t rest[sizeof(T)]; int* p; }
-static const int Words = sizeof(int*) / 4 + 1;
+static const int PointerWords = sizeof(int*) / 4 + 1;
+struct Counted { Atomic<uint> n; float4 b; }
+struct Words<T> { int words[sizeof(T) / 4]; }
+// The length in the second field is only known when the types before it are finished.
+struct Late { Held first; Words<Counted> second; }
 
 int size<T>() { return sizeof(T); }
 int align<T>() { return alignof(T); }
@@ -23,7 +27,7 @@ void main()
     printf("%d %d %d %d\n", size<int*>(), size<bool>(), size<Held>(), size<float3>());
     printf("%d %d %d %d\n", align<Mixed>(), align<bool>(), align<Held>(), align<float3>());
     printf("%d %d %d\n", inside<Held>(), half<Held>(), half<int>());
-    printf("%d %d %d\n", sizeof(Padded<Held>), sizeof(Padded<int>), Words);
+    printf("%d %d %d\n", sizeof(Padded<Held>), sizeof(Padded<int>), PointerWords);
 
     printf("%d %d %d\n", sizeof(Mixed, ScalarDataLayout), alignof(Mixed, ScalarDataLayout), sizeof(Mixed, DefaultDataLayout));
     printf("%d %d %d\n", sizeof(Mixed, Std430DataLayout), alignof(Mixed, Std430DataLayout), sizeof(Mixed[2], Std430DataLayout));
@@ -33,6 +37,10 @@ void main()
     printf("%d %d %d\n", __naturalStrideOf<Held>(), __naturalStrideOf<float3>(), __naturalStrideOf<bool>());
     printf("%d %d %d %d\n", __naturalAlignmentOf<float3>(), __naturalAlignmentOf<float4>(), __elemToByteOffset<Held>(3), __byteToElemOffset<float2>(24));
     printf("%d %d %d %d\n", __sizeOf<Mixed>(), __alignOf(mixed), __sizeOf(p), __alignOf<int8_t>());
+
+    Late late;
+    late.second.words[4] = 7;
+    printf("%d %d\n", countof(late.second.words), late.second.words[4]);
 
     Mixed* at = &mixed;
     printf("%d %d %d\n", __offsetOf(mixed, mixed.c), __offsetOf(mixed, mixed.m), __offsetOf(mixed, mixed.e));

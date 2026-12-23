@@ -193,6 +193,13 @@ impl World {
     }
     /// Most programs have no such constraints, and then nothing has to be compared.
     fn may_be_equal(&self, cx: GenericsId, t: TermId) -> bool {
+        // Constraints compare the elements of a pack, and never the pack.
+        if let Term::Param(i) = self.terms.get(t)
+            && let Some(p) = self.generics_table[cx].params.get(i as usize)
+            && p.kind.is_pack()
+        {
+            return false;
+        }
         self.is_open(t)
             && (self.equal_constraints > 0 && self.terms.has_proj(t)
                 || self.generics_table[cx]
@@ -201,6 +208,9 @@ impl World {
                     .any(|p| matches!(p.kind, ParamKind::Equal { .. })))
     }
     fn find_canon(&mut self, cx: GenericsId, t: TermId) -> Res<TermId> {
+        if let Some(known) = self.canon_of_end(cx, t)? {
+            return Ok(known);
+        }
         let class = self.class_of(cx, t)?;
         let mut best = class[0];
         for &m in &class[1..] {

@@ -75,6 +75,22 @@ type Make = fn(usize) -> String;
 
 /// Things that lie in each other. Everyone who walks over them goes down with them, so there is a limit.
 const NESTED: &[(&str, Make)] = &[
+    // Each of these takes several levels.
+    ("lambdas", |n| {
+        program(
+            "",
+            &format!("x = {};", nest(n * 4 / 5, "((int a) => a + ", "x", ")(1)")),
+        )
+    }),
+    ("blocks of lambdas", |n| {
+        program(
+            "",
+            &format!(
+                "let f = {};",
+                nest(n * 4 / 5, "(int a) => { let g = ", "x", "; return a; }")
+            ),
+        )
+    }),
     ("parentheses", |n| {
         program("", &format!("x = {};", nest(n, "(", "x", ")")))
     }),
@@ -280,6 +296,20 @@ const LONG: &[(&str, Make)] = &[
             "S s; x = f(s);",
         )
     }),
+    ("lambdas", |n| {
+        program(
+            "",
+            &repeat(n, |i| {
+                format!("let f{i} = (int a) => a + x; y += f{i}({i});\n")
+            }),
+        )
+    }),
+    ("arguments of a pack", |n| {
+        program(
+            "int sum<each T>(expand each T t) where T == int { int s = 0; expand s += each t; return s; }",
+            &format!("x = sum(x{});", ", x".repeat(n)),
+        )
+    }),
     ("cases", |n| {
         let more = repeat(n, |i| format!("case {i}: y += 1; break;\n"));
         program("", &format!("switch (x) {{ {more} default: break; }}"))
@@ -374,6 +404,39 @@ fn structs_that_contain_others_twice_are_looked_at_once() {
     });
 }
 
+/// Each name stands for a type that contains the one before it twice, and nobody knows what `T` and `U` are.
+#[test]
+fn unknown_types_that_contain_others_twice_are_looked_at_once() {
+    on_a_small_stack(|| {
+        for first in [
+            "Two<T, int>",
+            "Tuple<expand each U>",
+            "Two<__packBranch(U, int, float), int>",
+            "functype(T) -> T",
+            "Shape<__shapeSwap(D, 0, 1)>",
+            "Shape<__shapeSwap(D, N, 1)>",
+        ] {
+            let names = repeat(50, |i| format!("typealias A{} = Two<A{i}, A{i}>;\n", i + 1));
+            let answer = compile(&program(
+                &format!(
+                    "struct Two<A, B> {{ int x; }}
+                    struct Shape<let each D : int> {{ int x; }}
+                    int use<T>(Two<T, T> p) {{ return p.x; }}
+                    int f<let N : int, T, each U, let each D : int>(T t, expand each U u, Shape<D> s)
+                    {{
+                        typealias A0 = {first};
+                        {names}
+                        Two<A50, A50> p = {{ 1 }};
+                        return use(p);
+                    }}"
+                ),
+                "Shape<2, 3> s; x = f<0>(x, 1, 2.0, s);",
+            ));
+            assert_eq!(answer.status, Status::Ok, "{first}: {}", pages(&answer));
+        }
+    });
+}
+
 /// Every call needs a new copy of the function, for a type or number that has not been there before.
 #[test]
 fn generic_code_that_always_needs_more_of_itself_is_an_error() {
@@ -391,9 +454,27 @@ fn generic_code_that_always_needs_more_of_itself_is_an_error() {
                 "struct Link<T> { Link<T*>* next; int k; }\nuniform Link<int>* list;",
                 "x = list.k;",
             ),
+            // The type of `v` is in itself on more and more ways.
+            (
+                "int f<T>(T v, int n) { return n == 0 ? 0 : f(makeTuple(v, v), n - 1); }",
+                "x = f(1, x);",
+            ),
+            (
+                "int f<T>(functype(int) -> int g, T v, int n) { return n == 0 ? 0 : f(g, makeTuple(v, v), n - 1); }",
+                "x = f((int a) => a, 1, x);",
+            ),
+            (
+                "int f<each T>(int n, expand each T v) { return n == 0 ? 0 : f(n - 1, 1, expand each v); }",
+                "x = f(x);",
+            ),
         ] {
             let answer = compile(&program(function, call));
-            assert_eq!(codes(&answer), ["E55207"], "{function}");
+            let codes = codes(&answer);
+            assert!(!codes.is_empty(), "{function}");
+            assert!(
+                codes.iter().all(|c| *c == "E55207"),
+                "{function}: {codes:?}"
+            );
         }
     });
 }

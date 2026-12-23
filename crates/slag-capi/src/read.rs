@@ -159,6 +159,10 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             SLAG_PACKING_MSVC_FROM_TOP => Packing::MsvcFromTop,
             n => return unknown("request->bit_packing", n.0),
         },
+        experimental: flag(
+            r.allows_experimental_modules,
+            "request->allows_experimental_modules",
+        )?,
         ..Request::default()
     };
     if r.language_version != 0 {

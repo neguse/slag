@@ -145,7 +145,10 @@ impl Replace<'_> {
                         let ty = self.term_of(c, args[0]);
                         let proof = self.fill(TermId(i.data));
                         let terms = &self.w.terms;
-                        let open = terms.has_opened(ty) || terms.has_opened(proof);
+                        // In an `expand` it is another type for each element.
+                        let open = [ty, proof]
+                            .iter()
+                            .any(|&t| terms.has_opened(t) || terms.has_each(t));
                         let is_box = matches!(terms.get(ty), Term::Dyn(_));
                         let fact = match open || is_box {
                             true => Fact::Many,

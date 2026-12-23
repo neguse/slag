@@ -543,6 +543,13 @@ impl Replace<'_> {
         Ok(match self.w.terms.get(t) {
             Term::Value { ty, .. } | Term::Composite { ty, .. } | Term::Calc { ty, .. } => ty,
             Term::Text(_) => TermId::STRING,
+            Term::Pack(items) => {
+                let mut types = List::new();
+                for t in List::from(self.w.terms.list(items)) {
+                    types.push(self.w.terms.type_of_value(t).unwrap_or(TermId::ERROR));
+                }
+                self.w.terms.pack_type(&types)
+            }
             Term::Ref { sym, args } if self.w.kind(sym) == Kind::Global => {
                 let ty = self.w.type_of(sym)?;
                 self.w.fill(ty, args)?

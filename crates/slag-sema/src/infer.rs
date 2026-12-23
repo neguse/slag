@@ -34,8 +34,8 @@ pub struct Solved {
 /// Why the arguments could not be found.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Unsolved {
-    /// Nothing says what this parameter is.
-    Missing(u32),
+    /// Nothing says what this parameter is. `asked` is set when a constraint speaks of one that is not known, which has another number.
+    Missing { param: u32, asked: bool },
     /// Two uses of this parameter need different things.
     Conflict(u32, TermId, TermId),
     /// The type does not conform to the interface.
@@ -44,6 +44,14 @@ pub enum Unsolved {
     NotEqual(TermId, TermId),
     /// `where` asks for a conversion from the second type to the first.
     NoConversion(TermId, TermId),
+    /// `where` asks for a pack with elements, and this one has none.
+    Empty,
+    /// Nothing says whether it has some.
+    MaybeEmpty,
+    /// `where` asks for a pack of another size.
+    OtherCount { wanted: i64, is: i64 },
+    /// Nothing says whether it has that size.
+    AnyCount,
 }
 
 pub struct Infer {
@@ -185,6 +193,11 @@ impl Infer {
                 let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
                 Ok(self.unify_lists(w, cx, &x, &y)? && self.unify(w, cx, r, s)?)
             }
+            // Such as a lambda, which can stand for a function.
+            (Term::Func { .. }, Term::Ref { .. }) => match w.type_of_call(a)? {
+                Some(a) => self.unify(w, cx, p, a),
+                None => Ok(false),
+            },
             (Term::Mode { pass: x, ty: p }, Term::Mode { pass: y, ty: a }) => {
                 Ok(x == y && self.unify(w, cx, p, a)?)
             }
@@ -192,12 +205,14 @@ impl Infer {
                 Ok(x == y && self.unify(w, cx, p, a)?)
             }
             (_, Term::Norm { ty, .. }) => self.unify(w, cx, p, ty),
-            (Term::Expand(x), Term::Expand(y)) => self.unify(w, cx, x, y),
-            (Term::Expand(_), Term::Pack(items)) => {
+            (Term::Expand { .. }, Term::Expand { .. }) => self.unify_lists(w, cx, &[p], &[a]),
+            (Term::Expand { .. }, Term::Pack(items)) => {
                 let y = List::from(w.terms.list(items));
                 self.unify_lists(w, cx, &[p], &y)
             }
-            (Term::Each(x), Term::Each(y)) => self.unify(w, cx, x, y),
+            (Term::Each { pack: x, out: o }, Term::Each { pack: y, out }) if o == out => {
+                self.unify(w, cx, x, y)
+            }
             (Term::Pack(x), Term::Pack(y)) => {
                 let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
                 self.unify_lists(w, cx, &x, &y)
@@ -221,8 +236,24 @@ impl Infer {
                 let a = w.terms.calc(Calc::Cast, ty, &[a]);
                 self.bind(w, i as usize, a)
             }
+            (
+                Term::Trim { pack: x, last },
+                Term::Trim {
+                    pack: y,
+                    last: other,
+                },
+            ) if last == other => self.unify(w, cx, x, y),
             // Nothing can be learned from a computed value or an associated type. The result is compared at the end.
-            (Term::Calc { .. } | Term::Proj { .. } | Term::Value { .. }, _) => Ok(true),
+            (
+                Term::Calc { .. }
+                | Term::Proj { .. }
+                | Term::Value { .. }
+                | Term::End { .. }
+                | Term::Trim { .. }
+                | Term::Branch { .. }
+                | Term::Shape { .. },
+                _,
+            ) => Ok(true),
             _ => Ok(false),
         }
     }
@@ -233,46 +264,68 @@ impl Infer {
         x: &[TermId],
         y: &[TermId],
     ) -> Res<bool> {
-        let Some(at) = x
+        let packs = x
             .iter()
-            .position(|&p| matches!(w.terms.get(p), Term::Expand(_)))
-        else {
-            if x.len() != y.len() {
+            .filter(|&&p| matches!(w.terms.get(p), Term::Expand { .. }))
+            .count();
+        // The packs take everything that the other entries leave, each of them the same number.
+        let Some(left) = y.len().checked_sub(x.len() - packs) else {
+            return Ok(false);
+        };
+        let each = left.checked_div(packs).unwrap_or(0);
+        if each * packs != left {
+            return Ok(false);
+        }
+        let mut y = y;
+        for &p in x {
+            let (now, rest) = match w.terms.get(p) {
+                Term::Expand { .. } => y.split_at(each),
+                _ => y.split_at(1),
+            };
+            y = rest;
+            let is_equal = match w.terms.get(p) {
+                Term::Expand { pattern, .. } => self.unify_elements(w, cx, pattern, now)?,
+                _ => self.unify(w, cx, p, now[0])?,
+            };
+            if !is_equal {
                 return Ok(false);
             }
-            for (&p, &a) in x.iter().zip(y) {
-                if !self.unify(w, cx, p, a)? {
-                    return Ok(false);
+        }
+        Ok(true)
+    }
+    /// Makes the pattern of an expansion equal to each of these entries.
+    fn unify_elements(
+        &mut self,
+        w: &mut World,
+        cx: GenericsId,
+        pattern: TermId,
+        entries: &[TermId],
+    ) -> Res<bool> {
+        let mut packs: Map<u32, List<TermId>> = Map::new();
+        for &a in entries {
+            let (element, over) = match w.terms.get(a) {
+                Term::Expand { pattern, over } => (pattern, Some(over)),
+                _ => (a, None),
+            };
+            let mut found = Map::new();
+            if !self.unify_element(w, cx, pattern, element, &mut found)? {
+                return Ok(false);
+            }
+            for (&i, items) in found.iter() {
+                let all = packs.get_or_insert_with(i, List::new);
+                // What a pattern says about one element holds for as many as it stands for.
+                match over {
+                    Some(over) => {
+                        for &t in items {
+                            let t = w.terms.expand(t, over);
+                            all.extend(w.terms.entries(t));
+                        }
+                    }
+                    None => all.extend_from_slice(items),
                 }
             }
-            return Ok(true);
-        };
-        // One expansion takes everything that the entries around it leave.
-        let after = x.len() - at - 1;
-        if y.len() < at + after {
-            return Ok(false);
         }
-        let (middle, end) = (&y[at..y.len() - after], &y[y.len() - after..]);
-        for (&p, &a) in x[..at].iter().zip(y).chain(x[at + 1..].iter().zip(end)) {
-            if !self.unify(w, cx, p, a)? {
-                return Ok(false);
-            }
-        }
-        let Term::Expand(pattern) = w.terms.get(x[at]) else {
-            return Ok(false);
-        };
-        if let [one] = middle
-            && let Term::Expand(q) = w.terms.get(*one)
-        {
-            return self.unify(w, cx, pattern, q);
-        }
-        let mut packs: Map<u32, List<TermId>> = Map::new();
-        for &a in middle {
-            if !self.unify_element(w, cx, pattern, a, &mut packs)? {
-                return Ok(false);
-            }
-        }
-        if middle.is_empty() {
+        if entries.is_empty() {
             w.terms.any_param(pattern, &mut |n| {
                 packs.insert(n, List::new());
                 false
@@ -283,8 +336,7 @@ impl Infer {
             if !self.is_pack(w, i) {
                 continue;
             }
-            let items = w.terms.add_list(&items);
-            let pack = w.terms.add(Term::Pack(items));
+            let pack = w.terms.pack(&items);
             if !self.bind(w, i as usize, pack)? {
                 return Ok(false);
             }
@@ -307,7 +359,7 @@ impl Infer {
         packs: &mut Map<u32, List<TermId>>,
     ) -> Res<bool> {
         match (w.terms.get(p), w.terms.get(a)) {
-            (Term::Each(q), _) => match w.terms.get(q) {
+            (Term::Each { pack: q, .. }, _) => match w.terms.get(q) {
                 Term::Param(i) => {
                     packs.get_or_insert_with(i, List::new).push(a);
                     Ok(true)
@@ -323,6 +375,8 @@ impl Infer {
                 }
                 Ok(true)
             }
+            // An element means nothing outside of its expansion.
+            _ if w.terms.has_each(a) => Ok(!w.terms.has_params(p) && p == a),
             _ => self.unify(w, cx, p, a),
         }
     }
@@ -352,13 +406,7 @@ impl Infer {
         let Some(p) = w.generics_table[self.generics].params.get(i).copied() else {
             return Ok(false);
         };
-        if p.kind.is_pack()
-            != matches!(
-                w.terms.get(a),
-                Term::Pack(_) | Term::Param(_) | Term::Expand(_)
-            )
-            && p.kind.is_pack()
-        {
+        if p.kind.is_pack() && !w.may_be_pack(a) || !p.kind.is_pack() && w.terms.is_pack_type(a) {
             return Ok(false);
         }
         let new = Found {
@@ -429,17 +477,19 @@ impl Infer {
                 if p.kind.is_proof() {
                     match self.prove(w, cx, i, last)? {
                         Ok(()) => progress |= self.found[i].is_some(),
-                        Err(e @ Unsolved::Missing(_)) => _ = missing.get_or_insert(e),
+                        Err(Unsolved::Missing { param, .. }) => {
+                            let (param, _) = missing.unwrap_or((param, true));
+                            missing = Some((param, true));
+                        }
                         Err(e) => return Ok(Err(e)),
                     }
                 } else if last {
                     let term = if self.in_call && p.kind.is_pack() {
-                        let nothing = w.terms.add_list(&[]);
-                        w.terms.add(Term::Pack(nothing))
+                        w.terms.pack(&[])
                     } else if let Some(d) = p.default.filter(|&d| self.ready(w, d)) {
                         self.filled(w, d)?
                     } else {
-                        missing.get_or_insert(Unsolved::Missing(i as u32));
+                        missing.get_or_insert((i as u32, false));
                         continue;
                     };
                     self.found[i] = Some(Found {
@@ -454,7 +504,7 @@ impl Infer {
             match missing {
                 _ if progress => {}
                 None if last => break,
-                Some(e) if last => return Ok(Err(e)),
+                Some((param, asked)) if last => return Ok(Err(Unsolved::Missing { param, asked })),
                 _ => last = true,
             }
         }
@@ -516,7 +566,7 @@ impl Infer {
         if !self.ready(w, p.subject) && !matches!(p.kind, ParamKind::Equal { .. }) {
             return Ok(match last {
                 false => Ok(()),
-                true => Err(Unsolved::Missing(self.first_missing(w, p.subject))),
+                true => Err(self.first_missing(w, p.subject)),
             });
         }
         match p.kind {
@@ -527,7 +577,7 @@ impl Infer {
                     if !self.ready(w, p.ty) {
                         return Ok(match last {
                             false => Ok(()),
-                            true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                            true => Err(self.first_missing(w, p.ty)),
                         });
                     }
                 }
@@ -594,13 +644,16 @@ impl Infer {
                 if !self.ready(w, p.subject) || !self.ready(w, p.ty) {
                     return Ok(match last {
                         false => Ok(()),
-                        true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                        true => Err(self.first_missing(w, p.ty)),
                     });
                 }
                 let (a, b) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
-                let is_equal = w.equal(cx, a, b)?;
-                if !is_equal && !optional {
-                    return Ok(Err(Unsolved::NotEqual(a, b)));
+                let mut is_equal = true;
+                for (a, b) in w.pairs(a, b) {
+                    is_equal &= w.equal(cx, a, b)?;
+                    if !is_equal && !optional {
+                        return Ok(Err(Unsolved::NotEqual(a, b)));
+                    }
                 }
                 if !is_equal {
                     self.cost += UNFULFILLED;
@@ -612,19 +665,37 @@ impl Infer {
                 });
                 Ok(Ok(()))
             }
+            ParamKind::NonEmpty | ParamKind::Count => {
+                if !self.ready(w, p.ty) {
+                    return Ok(match last {
+                        false => Ok(()),
+                        true => Err(self.first_missing(w, p.ty)),
+                    });
+                }
+                let (pack, size) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
+                let r = w.check_size(cx, p.kind, pack, size)?;
+                if r.is_ok() {
+                    self.found[i] = Some(Found {
+                        term: TermId::REFL,
+                        fixed: true,
+                        weak: false,
+                    });
+                }
+                Ok(r)
+            }
             ParamKind::Convert { implicit } => {
                 if !self.ready(w, p.ty) {
                     return Ok(match last {
                         false => Ok(()),
-                        true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                        true => Err(self.first_missing(w, p.ty)),
                     });
                 }
                 let (to, from) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
-                if Fx::for_types(w, cx)
-                    .conversion_cost(from, to, implicit)?
-                    .is_none()
-                {
-                    return Ok(Err(Unsolved::NoConversion(to, from)));
+                for (to, from) in w.pairs(to, from) {
+                    let mut fx = Fx::for_types(w, cx);
+                    if fx.conversion_cost(from, to, implicit)?.is_none() {
+                        return Ok(Err(Unsolved::NoConversion(to, from)));
+                    }
                 }
                 self.found[i] = Some(Found {
                     term: TermId::REFL,
@@ -636,13 +707,16 @@ impl Infer {
             _ => Ok(Ok(())),
         }
     }
-    fn first_missing(&self, w: &World, t: TermId) -> u32 {
+    fn first_missing(&self, w: &World, t: TermId) -> Unsolved {
         let mut first = 0;
         w.terms.any_param(t, &mut |n| {
             first = n;
             self.found.get(n as usize).is_none_or(|f| f.is_none())
         });
-        first
+        Unsolved::Missing {
+            param: first,
+            asked: true,
+        }
     }
 }
 

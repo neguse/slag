@@ -136,6 +136,39 @@ impl Fx<'_> {
             return Ok(Some(t));
         }
         let ty = node.ty;
+        match node.kind {
+            NodeKind::Expand(a) => {
+                let over = self.w.terms.pack(&[ty]);
+                let v = self.fold(a)?;
+                return Ok(v.map(|v| self.w.terms.expand(v, over)));
+            }
+            NodeKind::Each(a) if self.w.terms.is_pack_type(self.ty(a)) => {
+                let v = self.fold(a)?;
+                return Ok(v.map(|v| self.w.terms.each(v, 0)));
+            }
+            NodeKind::Take(take, a) => {
+                let v = self.fold(a)?;
+                return Ok(v.map(|v| match take {
+                    Take::First => self.w.terms.end(v, false),
+                    Take::Last => self.w.terms.end(v, true),
+                    Take::WithoutFirst => self.w.terms.trim(v, false),
+                    Take::WithoutLast => self.w.terms.trim(v, true),
+                }));
+            }
+            NodeKind::Make(parts) if self.pack_in(ty).is_some() => {
+                let mut items = List::new();
+                for n in List::from(self.t.args(parts)) {
+                    let is_pack = self.w.terms.is_pack_type(self.ty(n));
+                    match self.fold(n)? {
+                        Some(v) if is_pack => items.extend(self.w.terms.entries(v)),
+                        Some(v) => items.push(v),
+                        None => return Ok(None),
+                    }
+                }
+                return Ok(Some(self.w.terms.pack(&items)));
+            }
+            _ => {}
+        }
         if !self.w.is_countable(self.w.innermost(ty)) {
             return Ok(None);
         }

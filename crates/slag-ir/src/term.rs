@@ -11,6 +11,11 @@
 //! An interface adds one more level with two entries: the type that conforms, and the proof that it does.
 //! [`Term::Param`] is a position in this list, and the arguments of a [`Term::Ref`] fill exactly this list.
 
+mod ends;
+mod packs;
+
+pub use ends::{BadShape, Shape};
+
 use crate::types::Scalar;
 use slag_base::map::hash_of;
 use slag_base::{Id, List, Map, Name, Set, id};
@@ -217,12 +222,41 @@ pub enum Term {
         ty: TermId,
         args: ListId,
     },
-    /// Several terms that stand for one pack parameter.
+    /// Several terms that stand for one pack parameter. An entry that is a [`Term::Expand`] stands for several more.
     Pack(ListId),
-    /// The pattern, once for each element of the packs in it.
-    Expand(TermId),
-    /// One element of a pack inside [`Term::Expand`].
-    Each(TermId),
+    /// The pattern, once for each element of the pack `over`.
+    ///
+    /// The pattern does not have to contain a pack: `expand f(each x)` has the type that `f` returns, whatever `x` is.
+    Expand {
+        pattern: TermId,
+        over: TermId,
+    },
+    /// One element of a pack inside [`Term::Expand`]. `out` tells how many more expansions lie between the two.
+    Each {
+        pack: TermId,
+        out: u8,
+    },
+    /// The first or the last element of a pack.
+    End {
+        pack: TermId,
+        last: bool,
+    },
+    /// A pack without that element.
+    Trim {
+        pack: TermId,
+        last: bool,
+    },
+    /// The type `empty` when the pack has no elements, and otherwise `filled`. Proofs can be chosen in the same way.
+    Branch {
+        pack: TermId,
+        empty: TermId,
+        filled: TermId,
+    },
+    /// The dimensions of a tensor that an operation makes of others.
+    Shape {
+        op: Shape,
+        args: ListId,
+    },
     /// `unorm` or `snorm` on the element of a texture.
     Norm {
         signed: bool,
@@ -301,6 +335,10 @@ struct Info {
     opened: bool,
     /// There is a declaration that means something else in the finished program.
     late: bool,
+    /// There is a [`Term::Shape`].
+    shape: bool,
+    /// How many expansions have to lie around the term, so that each [`Term::Each`] in it has its own.
+    each: u8,
     /// How many terms lie in each other, the term itself included.
     height: u8,
 }
@@ -315,6 +353,7 @@ pub struct Terms {
     was_too_high: bool,
     /// Declarations that only the finished program gives a meaning, such as `extern` constants.
     late: Set<Sym>,
+    was_too_long: bool,
 }
 
 impl Default for Terms {
@@ -329,6 +368,10 @@ impl Terms {
     /// Whoever looks into a term calls itself for the terms inside, and the stacks of threads on phones are small.
     /// Generic code can make a larger type out of each type, so without a limit this would not end either.
     pub const MAX_HEIGHT: u8 = 128;
+    /// How many elements a pack may have.
+    ///
+    /// Generic code can make a pack that is twice as long out of each pack, so a short program could fill the memory.
+    pub const MAX_PACK: usize = 1 << 16;
 
     pub fn new() -> Terms {
         let mut t = Terms {
@@ -337,6 +380,7 @@ impl Terms {
             cache: Map::new(),
             was_too_high: false,
             late: Set::new(),
+            was_too_long: false,
         };
         t.lists.add(&[]);
         // The constants in `TermId` name these by position.
@@ -402,6 +446,11 @@ impl Terms {
                         ..
                     }
             ),
+            each: match t {
+                Term::Each { out, .. } => out.saturating_add(1),
+                _ => 0,
+            },
+            shape: matches!(t, Term::Shape { .. }),
             height: 1,
         };
         for x in self.parts(t) {
@@ -411,17 +460,29 @@ impl Terms {
             i.proj |= x.proj;
             i.opened |= x.opened;
             i.late |= x.late;
+            i.shape |= x.shape;
+            i.each = i.each.max(x.each);
             i.height = i.height.max(x.height + 1);
         }
-        if let Term::Param(n) = t {
-            i.params = n + 1;
+        match t {
+            Term::Param(n) => i.params = n + 1,
+            Term::Expand { pattern, over } => {
+                let inside = self.info(pattern).each.saturating_sub(1);
+                i.each = inside.max(self.info(over).each);
+            }
+            _ => {}
         }
         i
     }
     /// The terms directly inside a term.
     pub fn parts(&self, t: Term) -> impl Iterator<Item = TermId> {
+        // The type for an empty pack comes first.
+        let first = match t {
+            Term::Branch { empty, .. } => Some(empty),
+            _ => None,
+        };
         let (list, a, b) = match t {
-            Term::Ref { args, .. } => (args, None, None),
+            Term::Ref { args, .. } | Term::Shape { args, .. } => (args, None, None),
             Term::Proj { witness, args, .. } => (args, Some(witness), None),
             Term::Func {
                 params,
@@ -434,11 +495,21 @@ impl Terms {
             Term::Composite { ty, items } => (items, Some(ty), None),
             Term::Calc { ty, args, .. } => (args, Some(ty), None),
             Term::Pack(items) => (items, None, None),
-            Term::Dyn(t) | Term::Expand(t) | Term::Each(t) => (ListId::EMPTY, Some(t), None),
+            Term::Expand { pattern, over } => (ListId::EMPTY, Some(pattern), Some(over)),
+            Term::Dyn(t)
+            | Term::Each { pack: t, .. }
+            | Term::End { pack: t, .. }
+            | Term::Trim { pack: t, .. } => (ListId::EMPTY, Some(t), None),
+            Term::Branch { pack, filled, .. } => (ListId::EMPTY, Some(filled), Some(pack)),
             Term::Opened { interface, .. } => (ListId::EMPTY, Some(interface), None),
             _ => (ListId::EMPTY, None, None),
         };
-        self.list(list).iter().copied().chain(a).chain(b)
+        self.list(list)
+            .iter()
+            .copied()
+            .chain(first)
+            .chain(a)
+            .chain(b)
     }
     /// Whether some parameter in the term fulfils the condition.
     pub fn any_param(&self, t: TermId, f: &mut impl FnMut(u32) -> bool) -> bool {
@@ -467,6 +538,10 @@ impl Terms {
     /// Whether a term has had too many levels since the last call.
     pub fn take_too_high(&mut self) -> bool {
         core::mem::take(&mut self.was_too_high)
+    }
+    /// Whether a pack has had too many elements since the last call. It has become [`Term::Error`].
+    pub fn take_too_long(&mut self) -> bool {
+        core::mem::take(&mut self.was_too_long)
     }
     pub fn reference(&mut self, sym: Sym, args: &[TermId]) -> TermId {
         let args = self.add_list(args);
@@ -552,196 +627,19 @@ impl Terms {
         }
         let r = match self.get(t) {
             Term::Param(n) => self.list(args).get(n as usize).copied().unwrap_or(t),
-            Term::Ref { sym, args: a } => {
-                let args = self.subst_list(a, args);
-                self.add(Term::Ref { sym, args })
-            }
-            Term::Proj {
-                witness,
-                req,
-                args: a,
-            } => {
-                let witness = self.subst(witness, args);
-                let args = self.subst_list(a, args);
-                self.add(Term::Proj { witness, req, args })
-            }
-            Term::Func {
-                params,
-                result,
-                throws,
-            } => {
-                let params = self.subst_list(params, args);
-                let result = self.subst(result, args);
-                let throws = self.subst(throws, args);
-                self.add(Term::Func {
-                    params,
-                    result,
-                    throws,
-                })
-            }
-            Term::Mode { pass, ty } => {
-                let ty = self.subst(ty, args);
-                self.add(Term::Mode { pass, ty })
-            }
-            Term::Norm { signed, ty } => {
-                let ty = self.subst(ty, args);
-                self.add(Term::Norm { signed, ty })
-            }
-            Term::Dyn(x) => {
-                let x = self.subst(x, args);
-                self.add(Term::Dyn(x))
-            }
-            Term::Value { ty, bits } => {
-                let ty = self.subst(ty, args);
-                self.value(ty, bits)
-            }
-            Term::Composite { ty, items } => {
-                let ty = self.subst(ty, args);
-                let items = self.subst_list(items, args);
-                self.add(Term::Composite { ty, items })
-            }
-            Term::Calc { op, ty, args: a } => {
-                let ty = self.subst(ty, args);
-                let a = self.subst_list(a, args);
-                let a = List::from(self.list(a));
-                self.calc(op, ty, &a)
-            }
-            Term::Pack(items) => {
-                let items = self.subst_list(items, args);
-                self.add(Term::Pack(items))
-            }
-            Term::Each(x) => {
-                let x = self.subst(x, args);
-                self.add(Term::Each(x))
-            }
-            Term::Expand(x) => {
-                let x = self.subst(x, args);
-                self.expand(x)
-            }
-            Term::Opened {
-                id,
-                interface,
-                proof,
-            } => {
-                let interface = self.subst(interface, args);
-                self.add(Term::Opened {
-                    id,
-                    interface,
-                    proof,
-                })
-            }
-            _ => t,
+            _ => self.rebuild(t, &mut |s, x, in_pattern| match in_pattern {
+                true => {
+                    let args = s.deeper(args);
+                    s.subst(x, args)
+                }
+                false => s.subst(x, args),
+            }),
         };
         // Whoever asks again has to learn again that the term is too high.
         if !self.was_too_high {
             self.cache.insert((t, args), r);
         }
         r
-    }
-    pub fn subst_list(&mut self, l: ListId, args: ListId) -> ListId {
-        if !self.list_has_params(l) {
-            return l;
-        }
-        let mut out = List::new();
-        for t in List::from(self.list(l)) {
-            let expanded = matches!(self.get(t), Term::Expand(_));
-            let r = self.subst(t, args);
-            // An expansion inside a list becomes several entries of that list.
-            match self.get(r) {
-                Term::Pack(items) if expanded => out.extend_from_slice(self.list(items)),
-                _ => out.push(r),
-            }
-        }
-        self.add_list(&out)
-    }
-    /// Repeats a pattern for the elements of its packs, as far as they are known.
-    pub fn expand(&mut self, pattern: TermId) -> TermId {
-        match self.pack_len(pattern) {
-            Some(n) => {
-                let items: List<TermId> = (0..n).map(|i| self.pick(pattern, i)).collect();
-                let items = self.add_list(&items);
-                self.add(Term::Pack(items))
-            }
-            None => self.add(Term::Expand(pattern)),
-        }
-    }
-    /// The common length of the packs in a pattern.
-    fn pack_len(&self, t: TermId) -> Option<usize> {
-        let in_list = |l: ListId| self.list(l).iter().find_map(|&x| self.pack_len(x));
-        match self.get(t) {
-            Term::Each(p) => match self.get(p) {
-                Term::Pack(items) => Some(self.list(items).len()),
-                _ => None,
-            },
-            Term::Ref { args, .. } => in_list(args),
-            Term::Proj { witness, args, .. } => self.pack_len(witness).or_else(|| in_list(args)),
-            Term::Func { params, result, .. } => in_list(params).or_else(|| self.pack_len(result)),
-            Term::Mode { ty, .. } | Term::Norm { ty, .. } => self.pack_len(ty),
-            Term::Dyn(x) => self.pack_len(x),
-            Term::Calc { args, .. } | Term::Composite { items: args, .. } => in_list(args),
-            _ => None,
-        }
-    }
-    /// The pattern with every `each pack` replaced by element `i` of the pack.
-    fn pick(&mut self, t: TermId, i: usize) -> TermId {
-        match self.get(t) {
-            Term::Each(p) => match self.get(p) {
-                Term::Pack(items) => self.list(items).get(i).copied().unwrap_or(TermId::ERROR),
-                _ => t,
-            },
-            Term::Ref { sym, args } => {
-                let args = self.pick_list(args, i);
-                self.add(Term::Ref { sym, args })
-            }
-            Term::Proj { witness, req, args } => {
-                let witness = self.pick(witness, i);
-                let args = self.pick_list(args, i);
-                self.add(Term::Proj { witness, req, args })
-            }
-            Term::Func {
-                params,
-                result,
-                throws,
-            } => {
-                let params = self.pick_list(params, i);
-                let result = self.pick(result, i);
-                self.add(Term::Func {
-                    params,
-                    result,
-                    throws,
-                })
-            }
-            Term::Mode { pass, ty } => {
-                let ty = self.pick(ty, i);
-                self.add(Term::Mode { pass, ty })
-            }
-            Term::Norm { signed, ty } => {
-                let ty = self.pick(ty, i);
-                self.add(Term::Norm { signed, ty })
-            }
-            Term::Dyn(x) => {
-                let x = self.pick(x, i);
-                self.add(Term::Dyn(x))
-            }
-            Term::Composite { ty, items } => {
-                let ty = self.pick(ty, i);
-                let items = self.pick_list(items, i);
-                self.add(Term::Composite { ty, items })
-            }
-            Term::Calc { op, ty, args } => {
-                let args = self.pick_list(args, i);
-                let args = List::from(self.list(args));
-                self.calc(op, ty, &args)
-            }
-            _ => t,
-        }
-    }
-    fn pick_list(&mut self, l: ListId, i: usize) -> ListId {
-        let items: List<TermId> = List::from(self.list(l))
-            .iter()
-            .map(|&t| self.pick(t, i))
-            .collect();
-        self.add_list(&items)
     }
 
     /// Calculates with constants, and brings the rest into one form so that `N + 1` equals `1 + N`.
@@ -759,9 +657,8 @@ impl Terms {
         }
         match (op, args) {
             (Calc::Count, &[p]) => {
-                if let Term::Pack(items) = self.get(p) {
-                    let n = self.list(items).len();
-                    return self.value(ty, n as u64);
+                if let Some(n) = self.count(p, ty) {
+                    return n;
                 }
             }
             (Calc::Select, &[c, a, b]) => {
@@ -782,9 +679,10 @@ impl Terms {
         let args = self.add_list(args);
         self.add(Term::Calc { op, ty, args })
     }
-    fn type_of_value(&self, t: TermId) -> Option<TermId> {
+    /// The type of a constant that names it.
+    pub fn type_of_value(&self, t: TermId) -> Option<TermId> {
         match self.get(t) {
-            Term::Value { ty, .. } | Term::Calc { ty, .. } => Some(ty),
+            Term::Value { ty, .. } | Term::Calc { ty, .. } | Term::Composite { ty, .. } => Some(ty),
             _ => None,
         }
     }
@@ -965,25 +863,6 @@ mod tests {
         // An inner parameter that is not filled stays.
         let short = t.add_list(&[TermId::VOID]);
         assert_eq!(t.subst(f, short), f);
-    }
-
-    #[test]
-    fn expansions_become_entries_of_the_list_around_them() {
-        let mut t = Terms::new();
-        let p = t.param(0);
-        let each = t.add(Term::Each(p));
-        let boxed = t.reference(Sym(3), &[each]);
-        let all = t.add(Term::Expand(boxed));
-        let f = t.reference(Sym(4), &[TermId::VOID, all]);
-        let items = t.add_list(&[INT, TermId::BOOL]);
-        let pack = t.add(Term::Pack(items));
-        let args = t.add_list(&[pack]);
-        let r = t.subst(f, args);
-        let (a, b) = (
-            t.reference(Sym(3), &[INT]),
-            t.reference(Sym(3), &[TermId::BOOL]),
-        );
-        assert_eq!(r, t.reference(Sym(4), &[TermId::VOID, a, b]));
     }
 
     #[test]

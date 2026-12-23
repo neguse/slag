@@ -96,6 +96,9 @@ impl Fx<'_> {
 
     /// `__return_val`, the place of the result. Only a value that cannot be copied has one, because it is made where the caller wants it.
     pub(crate) fn result_place(&mut self, span: Span) -> Res<NodeId> {
+        if !self.lambdas.is_empty() {
+            return Ok(self.unsupported(span, "'__return_val' inside of a lambda"));
+        }
         let is_ctor = self.w.kind(self.scope) == Kind::Ctor;
         let ty = match self.w.owner(self.scope) {
             Some(owner) if is_ctor => self.w.this_type(owner)?,

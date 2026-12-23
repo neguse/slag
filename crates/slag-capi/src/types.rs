@@ -393,6 +393,8 @@ records! {
         /// `&&` and `||` compute the second operand also when the first one decides the result.
         evaluates_both_operands: slag_bool,
         bit_packing: slag_bit_packing,
+        /// The program can import modules of the library that may still change.
+        allows_experimental_modules: slag_bool,
     }
     /// A source that the host has to look for.
     /// Provide the first candidate that exists, and say of those before it that they are absent.

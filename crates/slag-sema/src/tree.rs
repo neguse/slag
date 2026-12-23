@@ -60,6 +60,16 @@ impl Picks {
     }
 }
 
+/// Which part of a pack is taken.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Take {
+    First,
+    Last,
+    WithoutFirst,
+    WithoutLast,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum NodeKind {
     /// Something that was wrong and has been reported.
@@ -88,7 +98,7 @@ pub enum NodeKind {
     },
     /// The part of a struct that belongs to the struct it inherits from.
     Super(NodeId),
-    /// An element of a tuple.
+    /// An element of a tuple, or an entry of a pack.
     Part {
         base: NodeId,
         index: u32,
@@ -111,7 +121,16 @@ pub enum NodeKind {
         base: NodeId,
         picks: Picks,
     },
-    /// `this` comes first for functions that have it. The parameters of the function say how each argument is passed.
+    /// A pack that has the value of the expression for each element of the packs that the expression uses.
+    Expand(NodeId),
+    /// The element of a pack or tuple for which the innermost [`NodeKind::Expand`] around is computed.
+    Each(NodeId),
+    /// A part of a pack or tuple.
+    Take(Take, NodeId),
+    /// The only element of a pack. That it has exactly one can turn out later.
+    Only(NodeId),
+    /// `this` comes first for functions that have it. There is one argument for each parameter, also for a pack.
+    /// The parameters of the function say how each argument is passed.
     Call {
         func: TermId,
         args: Range<RefId>,
@@ -137,7 +156,7 @@ pub enum NodeKind {
     Retype(NodeId),
     /// One scalar for every element of a vector or matrix.
     Splat(NodeId),
-    /// The fields, elements, rows or components in order.
+    /// The fields, elements, rows or components in order. A pack stands for all of its elements.
     Make(Range<RefId>),
     /// Zero in every part.
     Zero,

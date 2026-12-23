@@ -90,11 +90,12 @@ ops! {
     // Building and taking apart.
 
     /// Struct: the fields. Array: the elements. Matrix: the rows.
+    /// Tuple or pack: the elements, where a pack among the operands stands for all of its elements.
     /// Vector: scalars and vectors whose components, in order, fill the result.
     Make "make" Pure;
     /// `[scalar] -> vector or matrix`, or `[element] -> array`. Every element of the result is the operand.
     Splat "splat" Pure;
-    /// `[struct] -> field`. `data` is the field.
+    /// `[struct] -> field`. `data` is the field. For a pack it is the entry of the type, which can be a pack itself.
     Field "field" Pure;
     /// `[array, vector or matrix, index] -> element, component or row`. The index may be any integer value.
     /// An index out of range gives an undefined value.
@@ -141,6 +142,15 @@ ops! {
     CreateDyn "create_dyn" Pure;
     /// `[value] -> T`. The bits of the value as another type, laid out like in a value of an interface. Bits that are missing are 0.
     Reinterpret "reinterpret" Pure;
+
+    // Packs. Expansion replaces these as well. A pack is a struct with one field for each element, like a tuple.
+
+    /// The type of the result is a pack. Runs its region for each element, in order, and `break` gives the element.
+    Expand "expand" Control;
+    /// `[pack or tuple] -> element`, the one for which the innermost `expand` around runs. With bit 0 of `data` it is the only element, and the pack must not have others. The next 15 bits say how many elements at the start do not count, and the upper half how many at the end.
+    Each "each" Pure;
+    /// `[pack or tuple] -> part`, the first or the last element for `data` 0 and 1, and a pack or tuple without it for 2 and 3.
+    Take "take" Pure;
 
     // Arithmetic, elementwise. Integers wrap around.
 
@@ -666,7 +676,10 @@ impl Op {
         )
     }
     pub fn has_regions(self) -> bool {
-        matches!(self, Op::Block | Op::Loop | Op::If | Op::Switch)
+        matches!(
+            self,
+            Op::Block | Op::Loop | Op::If | Op::Switch | Op::Expand
+        )
     }
     /// Whether the result is the address of something that the operands name.
     pub fn gives_address(self) -> bool {

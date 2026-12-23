@@ -248,6 +248,7 @@ impl Expansion {
         } else {
             let ty = w.type_of(sym)?;
             let ty = w.fill(ty, args)?;
+            self.check_global(w, ty, data.span);
             (ty, ty)
         };
         let id = self.ty(w, ty)?;

@@ -500,6 +500,8 @@ struct slag_request {
 	/* '&&' and '||' compute the second operand also when the first one decides the result. */
 	slag_bool evaluates_both_operands;
 	slag_bit_packing bit_packing;
+	/* The program can import modules of the library that may still change. */
+	slag_bool allows_experimental_modules;
 };
 
 /* A source that the host has to look for.

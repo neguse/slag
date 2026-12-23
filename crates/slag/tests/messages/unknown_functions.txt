@@ -1,0 +1,16 @@
+error[E55216]: which function this is would only be known at run time
+ --> unknown_functions.slang:6:32
+  |
+6 | int apply(functype(int) -> int f, int x) { return f(x); }
+  |                                ^
+  |
+help: name the function where it is given to the one that calls it
+
+error[E55216]: which function this is would only be known at run time
+  --> unknown_functions.slang:16:32
+   |
+16 |     result[0] = apply(id.x > 1 ? next : square, 2);
+   |                                ^
+   |
+help: name the function where it is given to the one that calls it
+

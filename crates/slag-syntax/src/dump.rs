@@ -215,7 +215,9 @@ impl Writer<'_> {
             Expr::Paren(e) => self.node("paren", [e]),
             Expr::Tuple { args } => self.node_with("tuple", [], args),
             Expr::List { args } => self.node_with("list", [], args),
-            Expr::Lambda { params, body } => {
+            Expr::Lambda { body, owner } => {
+                let call = self.ast.members(self.ast.decls[owner].members)[0];
+                let params = self.ast.decls[call].params;
                 self.open("lambda");
                 self.parts.push(Part::Open("("));
                 self.decls(params);
