@@ -191,3 +191,33 @@ entry fragment "main" main
     let good = text.replace("depth: float", "depth: float sys(SV_Depth 0)");
     assert_eq!(problems(Lang::Metal, &good), Vec::<String>::new());
 }
+
+#[test]
+fn metal_finds_resources_by_the_way_into_their_block() {
+    let good = r#"
+struct Lights [metal size 208 align 16] { count: uint @0 }
+param @lights: block<$Lights, metal> in handle bind(buffer 0 2)
+param @lights.maps: tex<2d, float4>[2 by 8][3 by 64] in handle bind(buffer 0 2) bind(buffer 1 16)
+fn main(%0/i: uint io(I 0 loc 0 flat)) -> float4 sys(SV_Target 0 loc 0) {
+  %1 = elem_ptr @lights.maps, %0 : ptr<handle, tex<2d, float4>[2 by 8]>
+  %2 = elem_ptr %1, uint(1) : ptr<handle, tex<2d, float4>>
+  %3 = load %2 : tex<2d, float4>
+  %4 = tex_load %3, zero<int2>, int(0) : float4
+  return %4
+}
+entry fragment "main" main
+"#;
+    assert_eq!(problems(Lang::Metal, good), Vec::<String>::new());
+    for (old, new, what) in [
+        ("bind(buffer 1 16)", "bind(buffer 2 16)", "has a gap"),
+        ("[2 by 8]", "[2]", "has no stride"),
+        (
+            "bind(buffer 0 2) bind(buffer 1 16)",
+            "bind(buffer 0 2)",
+            "neither a resource nor an array of resources",
+        ),
+    ] {
+        let found = problems(Lang::Metal, &good.replace(old, new));
+        assert!(found.iter().any(|f| f.contains(what)), "{found:?}");
+    }
+}

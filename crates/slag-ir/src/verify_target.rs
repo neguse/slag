@@ -186,7 +186,29 @@ impl Checker<'_> {
             match g.kind {
                 GlobalKind::Param => {
                     self.check(!g.bindings.is_empty(), || text!("it has no binding"));
-                    let ty = self.array_element(g.ty);
+                    let way: List<Binding> = g
+                        .bindings
+                        .iter()
+                        .copied()
+                        .filter(|b| b.class == BindClass::MetalBuffer)
+                        .collect();
+                    let in_block = way.len() > 1;
+                    let mut ty = self.array_element(g.ty);
+                    if in_block {
+                        // Emitters look for the steps by their sets.
+                        let ok = way.iter().enumerate().all(|(k, b)| b.set == k as u32);
+                        self.check(ok, || text!("the way into its argument buffer has a gap"));
+                        let mut all = self.m.ty(g.ty);
+                        while let Type::Array { elem, stride, .. }
+                        | Type::RuntimeArray { elem, stride } = all
+                        {
+                            self.check(stride > 0, || {
+                                text!("an array in an argument buffer has no stride")
+                            });
+                            all = self.m.ty(elem);
+                        }
+                        ty = all;
+                    }
                     let ok = ty.is_resource() && g.space == Space::Handle;
                     self.check(ok, || {
                         text!("it is neither a resource nor an array of resources")
@@ -332,14 +354,16 @@ impl Checker<'_> {
             let args: List<TypeId> = b.args(id).iter().map(|&v| self.m.val_type(b, v)).collect();
             let results: List<TypeId> = i.results.iter().map(|v| b.values[v]).collect();
             // Where the address of a resource may come from: a global, or an element of one.
-            let bound = |c: &Self, v: Val| {
-                let direct = |v: Val| {
-                    let c = v.as_const::<ConstId>().map(|k| c.m.consts.get(k));
-                    matches!(c, Some(Const::Global(_)))
+            let bound = |c: &Self, mut v: Val| {
+                let element = |v: Val| {
+                    let d = v.as_value().and_then(|v| defs[v])?;
+                    (b.insts[d].op == Op::ElemPtr).then(|| b.args(d)[0])
                 };
-                let def = v.as_value().and_then(|v| defs[v]);
-                direct(v)
-                    || def.is_some_and(|d| b.insts[d].op == Op::ElemPtr && direct(b.args(d)[0]))
+                while let Some(array) = element(v) {
+                    v = array;
+                }
+                let c = v.as_const::<ConstId>().map(|k| c.m.consts.get(k));
+                matches!(c, Some(Const::Global(_)))
             };
             for v in i.results.iter() {
                 let t = b.values[v];
