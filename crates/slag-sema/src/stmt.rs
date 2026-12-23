@@ -496,6 +496,7 @@ impl Fx<'_> {
         }
         self.result = if ctor { TermId::VOID } else { sig.result };
         self.throws = sig.throws;
+        self.differentiable = self.w.is_marked(s);
         Ok(slag_base::Range::new(start, self.t.locals.len() as u32))
     }
     pub(crate) fn declare_param(&mut self, g: GenericsId, p: &Param, ast: &Ast) {
@@ -642,6 +643,7 @@ impl Fx<'_> {
                 if !self.is_hlsl() {
                     self.names.truncate(names);
                 }
+                let times = self.most_repetitions(mods)?;
                 let l = self.step(Step::Loop {
                     id,
                     cond,
@@ -649,6 +651,7 @@ impl Fx<'_> {
                     body,
                     after: false,
                     unroll: self.asks_to_unroll(mods),
+                    times,
                 });
                 Ok(match init {
                     Some(i) => self.sequence(&[i, l]),
@@ -663,6 +666,7 @@ impl Fx<'_> {
                 self.jumps.pop();
                 self.names.truncate(names);
                 let unroll = self.asks_to_unroll(mods);
+                let times = self.most_repetitions(mods)?;
                 Ok(self.step(Step::Loop {
                     id,
                     cond: Some(cond),
@@ -670,6 +674,7 @@ impl Fx<'_> {
                     body,
                     after: false,
                     unroll,
+                    times,
                 }))
             }
             Stmt::DoWhile { body, cond } => {
@@ -678,6 +683,7 @@ impl Fx<'_> {
                 self.jumps.pop();
                 let cond = self.condition(cond)?;
                 let unroll = self.asks_to_unroll(mods);
+                let times = self.most_repetitions(mods)?;
                 Ok(self.step(Step::Loop {
                     id,
                     cond: Some(cond),
@@ -685,6 +691,7 @@ impl Fx<'_> {
                     body,
                     after: true,
                     unroll,
+                    times,
                 }))
             }
             Stmt::Switch { value, cases } => self.switch(value, cases, label),
@@ -843,6 +850,23 @@ impl Fx<'_> {
             m.kind == ModKind::Attribute
                 && (m.name == self.w.attrs.unroll || m.name == self.w.attrs.force_unroll)
         })
+    }
+    /// How often a loop runs at most, as its attributes say.
+    fn most_repetitions(&mut self, mods: &[Modifier]) -> Res<Option<TermId>> {
+        let names = [
+            self.w.attrs.max_iters,
+            self.w.attrs.force_unroll,
+            self.w.attrs.unroll,
+        ];
+        let is_bound = |m: &&Modifier| m.kind == ModKind::Attribute && names.contains(&m.name);
+        let Some(&e) = mods
+            .iter()
+            .find(is_bound)
+            .and_then(|m| self.ast.args(m.args).first())
+        else {
+            return Ok(None);
+        };
+        self.try_constant(e, TermId::scalar(slag_ir::Scalar::I32))
     }
     pub(crate) fn push_jump(&mut self, label: Name, is_loop: bool, is_switch: bool) -> JumpId {
         let id = JumpId(self.t.jumps);

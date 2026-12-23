@@ -83,6 +83,39 @@ impl World {
         })
     }
 
+    /// Whether a function says that it has a derivative.
+    pub(crate) fn is_marked(&self, f: Sym) -> bool {
+        let names = &self.attrs;
+        let marks = [
+            names.differentiable,
+            names.forward_differentiable,
+            names.backward_differentiable,
+            names.maybe_differentiable,
+        ];
+        let ast = self.ast_of(f);
+        let says = |s: Sym| {
+            let d = self.syms[s].decl;
+            marks.iter().any(|&m| ast.attr(d, m).is_some())
+        };
+        says(f) || self.kind(f).is_accessor() && says(self.syms[f].parent)
+    }
+    /// Whether a derivative goes through calls of a function.
+    pub fn is_differentiable(&self, f: Sym) -> bool {
+        match self.made.get(&f) {
+            Some(Made::Default(..) | Made::Init(_) | Made::Start(_)) => return false,
+            Some(_) => return true,
+            None => {}
+        }
+        if self
+            .magic
+            .get(&f)
+            .is_some_and(|&m| self.name(m) == "detach")
+        {
+            return false;
+        }
+        self.is_marked(f)
+    }
+
     // Types.
 
     fn interface(&mut self, s: Sym) -> TermId {
@@ -318,6 +351,10 @@ impl World {
         }
         Ok(out)
     }
+    /// Whether a field takes part in the derivative of its struct.
+    pub fn has_derivative(&self, field: Sym) -> bool {
+        !self.says(field, Word::NoDiff)
+    }
     fn says(&self, s: Sym, word: Word) -> bool {
         let d = &self.syms[s];
         self.units[d.unit].ast.has(d.decl, word)
@@ -455,6 +492,44 @@ impl Fx<'_> {
         let range = self.t.cands.extend(out);
         let set = self.t.sets.push(range);
         Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span))
+    }
+
+    /// `no_diff value`
+    pub(crate) fn no_diff(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
+        let n = self.expr(e)?;
+        if self.is_error(n) {
+            return Ok(n);
+        }
+        let mut inner = e;
+        while let Expr::Paren(e) = self.ast.exprs[inner] {
+            inner = e;
+        }
+        let computes = matches!(
+            self.ast.exprs[inner],
+            Expr::Call { .. }
+                | Expr::Index { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Select { .. }
+                | Expr::Cast { .. }
+        );
+        if !computes {
+            let d = Diag::error(
+                38031,
+                span,
+                "'no_diff' belongs in front of a call or subscript",
+            );
+            self.report(d.help("use 'detach(...)' to take any other value as constant"));
+        } else if !self.differentiable {
+            let d = Diag::error(
+                38033,
+                span,
+                "'no_diff' has no meaning here, because this function has no derivative",
+            );
+            self.report(d.help("remove 'no_diff', or mark the function with '[Differentiable]'"));
+        }
+        let ty = self.ty(n);
+        Ok(self.node(NodeKind::NoDiff(n), ty, span))
     }
 
     /// The zero of a differential type, made from those of its fields.

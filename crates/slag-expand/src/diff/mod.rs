@@ -1,0 +1,193 @@
+//! Automatic differentiation.
+//!
+//! The functions that `fwd_diff` and `bwd_diff` name have no body in the source.
+//! They get one here, for one set of generic arguments at a time, because only then it is known which values have a derivative.
+//! The bodies made here have the same form as those from lowering, so they are copied like any other function and can be differentiated again.
+//!
+//! What a value has to do with derivatives is kept in tables beside the instructions, never in the instructions themselves.
+
+mod close;
+mod forward;
+mod make;
+mod rules;
+mod walk;
+
+use slag_base::{Diag, List, Map, Shared, Span, text};
+use slag_ir::*;
+use slag_lower::{Bodies, GenericFunc};
+use slag_sema::{Derived, GenericsId, Res, Role, World};
+
+/// How many functions may call each other between a derivative and the function that is being looked at.
+/// Each of them takes room on the stack of the compiler.
+const DEEPEST: usize = 64;
+
+/// What has been made for derivatives.
+#[derive(Default)]
+pub(crate) struct Diff {
+    /// The bodies of functions with all arguments filled in.
+    closed: Map<TermId, Option<Shared<GenericFunc>>>,
+    /// The functions whose bodies are being made.
+    open: List<TermId>,
+}
+
+/// Everything that is needed to look at functions.
+pub(crate) struct Env<'a> {
+    pub w: &'a mut World,
+    pub bodies: &'a mut Bodies,
+    pub d: &'a mut Diff,
+    /// The place in the source that asked for a derivative.
+    pub at: Span,
+}
+
+/// The type of a derivative, and that of a value together with it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Dual {
+    pub ty: TermId,
+    pub pair: TermId,
+    /// It is an address, which the caller gives in both directions.
+    pub is_pointer: bool,
+}
+
+/// A parameter or result, and what derivatives make of it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Part {
+    pub pass: Pass,
+    pub ty: TermId,
+    pub dual: Option<Dual>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Shape {
+    pub params: List<Part>,
+    pub result: Part,
+    pub has_this: bool,
+}
+
+/// What a call does to derivatives.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Treatment {
+    /// No derivative goes through it.
+    Constant,
+    /// It is differentiated.
+    Differentiable,
+}
+
+impl<'a> Env<'a> {
+    pub fn again(&mut self) -> Env<'_> {
+        Env {
+            w: self.w,
+            bodies: self.bodies,
+            d: self.d,
+            at: self.at,
+        }
+    }
+    pub fn unsupported(&mut self, what: impl core::fmt::Display) {
+        self.w.diags.push(Diag::unsupported(self.at, what));
+    }
+    /// The body of a function for its arguments. `None` when it has none, or when that has been reported as a mistake.
+    pub fn closed(&mut self, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
+        let key = self.w.without_proofs(func);
+        if let Some(f) = self.d.closed.get(&key) {
+            return Ok(f.clone());
+        }
+        let Term::Ref { sym, args } = self.w.terms.get(func) else {
+            return Ok(None);
+        };
+        if self.d.open.len() >= DEEPEST {
+            let name = self.w.show(func);
+            self.unsupported(text!(
+                "a derivative through more than {DEEPEST} calls, the last of '{name}'"
+            ));
+            return Ok(None);
+        }
+        self.d.open.push(key);
+        let f = match self.w.origin(sym) {
+            None => close::closed(self.again(), sym, args),
+            Some((how, f)) => {
+                let f = self.w.terms.add(Term::Ref { sym: f, args });
+                self.made(how, f)
+            }
+        };
+        self.d.open.pop();
+        let f = f?;
+        self.d.closed.insert(key, f.clone());
+        Ok(f)
+    }
+    fn made(&mut self, how: Derived, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
+        let f = match how {
+            Derived::Forward => forward::transform(self, func)?,
+            Derived::Backward => {
+                self.unsupported("'bwd_diff'");
+                None
+            }
+        };
+        Ok(f.map(Shared::new))
+    }
+    /// How the parameters and the result of a function take part in its derivatives.
+    ///
+    /// This follows from the generic declaration: a parameter of a type `T` that need not be differentiable has no derivative, whatever `T` is.
+    pub fn shape(&mut self, func: TermId) -> Res<Shape> {
+        let Term::Ref { sym, args } = self.w.terms.get(func) else {
+            return Ok(Shape {
+                params: List::new(),
+                result: Part {
+                    pass: Pass::In,
+                    ty: TermId::ERROR,
+                    dual: None,
+                },
+                has_this: false,
+            });
+        };
+        let cx = self.w.generics(sym)?;
+        let sig = self.w.sig(sym)?;
+        let sig = self.w.sig_table[sig].clone();
+        let mut params = List::new();
+        for p in self.w.params_with_this(sym)? {
+            params.push(self.part(cx, args, p.ty, p.pass, p.no_diff)?);
+        }
+        Ok(Shape {
+            params,
+            result: self.part(cx, args, sig.result, Pass::In, sig.no_diff_result)?,
+            has_this: sig.this.is_some(),
+        })
+    }
+    fn part(
+        &mut self,
+        cx: GenericsId,
+        args: ListId,
+        ty: TermId,
+        pass: Pass,
+        no_diff: bool,
+    ) -> Res<Part> {
+        let role = self.w.role(cx, ty, no_diff)?;
+        let pair = self.w.pair_type(ty, role);
+        let dual = match (role, pair) {
+            // Nobody can say where the derivative of a plain address would be.
+            _ if pass == Pass::Ref => None,
+            (Role::Value { differential, .. } | Role::Pointer { differential, .. }, Some(pair)) => {
+                Some(Dual {
+                    ty: self.w.fill(differential, args)?,
+                    pair: self.w.fill(pair, args)?,
+                    is_pointer: matches!(role, Role::Pointer { .. }),
+                })
+            }
+            _ => None,
+        };
+        Ok(Part {
+            pass,
+            ty: self.w.fill(ty, args)?,
+            dual,
+        })
+    }
+    /// What a call of a function does to derivatives.
+    pub fn treatment(&mut self, func: TermId) -> Res<Treatment> {
+        let Term::Ref { sym, .. } = self.w.terms.get(func) else {
+            return Ok(Treatment::Constant);
+        };
+        if self.w.is_differentiable(sym) {
+            Ok(Treatment::Differentiable)
+        } else {
+            Ok(Treatment::Constant)
+        }
+    }
+}

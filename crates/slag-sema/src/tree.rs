@@ -154,6 +154,8 @@ pub enum NodeKind {
     Cast(NodeId),
     /// The same value under another type.
     Retype(NodeId),
+    /// The value of a call or subscript, which derivatives take as constant.
+    NoDiff(NodeId),
     /// One scalar for every element of a vector or matrix.
     Splat(NodeId),
     /// The fields, elements, rows or components in order. A pack stands for all of its elements.
@@ -222,6 +224,8 @@ pub enum Step {
         /// The condition is tested after the body.
         after: bool,
         unroll: bool,
+        /// How often the loop runs at most, when its attributes say so.
+        times: Option<TermId>,
     },
     Switch {
         id: JumpId,
@@ -386,6 +390,7 @@ impl Tree {
             | NodeKind::Each(a)
             | NodeKind::Only(a)
             | NodeKind::Take(_, a)
+            | NodeKind::NoDiff(a)
             | NodeKind::Splat(a)
             | NodeKind::Deref(a)
             | NodeKind::Let(_, a)

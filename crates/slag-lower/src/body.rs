@@ -141,6 +141,7 @@ struct Lower<'a> {
     written: Table<LocalId, bool>,
     this: Option<Slot>,
     current: Option<Val>,
+    last_call: Option<InstId>,
     jumps: Map<JumpId, Target>,
     defers: List<StepId>,
     /// The type that a constructor makes.
@@ -288,6 +289,7 @@ fn lower_checked(
         written,
         this: None,
         current: None,
+        last_call: None,
         jumps: Map::new(),
         defers: List::new(),
         makes: ctor.then_some(sig.this_type),
@@ -616,6 +618,18 @@ impl Lower<'_> {
                     _ => self.b.val(Op::Cast, 0, &[v], ty),
                 }
             }
+            NodeKind::NoDiff(a) => {
+                let v = self.value(a)?;
+                // Nothing but the instruction that gives the value is meant. What the arguments do counts as usual.
+                let by = match ty {
+                    TermId::VOID => self.last_call,
+                    _ => self.b.def(v),
+                };
+                if let Some(i) = by {
+                    self.b.add_flags(i, flags::NO_DIFF);
+                }
+                v
+            }
             NodeKind::Splat(a) => {
                 let v = self.value(a)?;
                 self.b.val(Op::Splat, 0, &[v], ty)
@@ -939,6 +953,7 @@ impl Lower<'_> {
             Some((op, data)) => self.b.emit(op, data, &vals, &results),
             None => self.b.emit(Op::Call, func.0, &vals, &results),
         };
+        self.last_call = Some(i);
         for (k, (p, _)) in outs.iter().enumerate() {
             let v = self.b.result(i, first + k);
             self.store(p, v)?;
@@ -1716,8 +1731,11 @@ impl Lower<'_> {
                 body,
                 after,
                 unroll,
+                times,
             } => {
-                let l = self.b.begin(Op::Loop, 0, &[], 2, &[]);
+                let l = self
+                    .b
+                    .begin(Op::Loop, times.map_or(0, |t| t.0), &[], 2, &[]);
                 if unroll {
                     self.b.set_flags(l, flags::UNROLL);
                 }

@@ -87,6 +87,8 @@ pub struct Fx<'w> {
     pub(crate) lambdas: List<crate::lambda::Around>,
     /// How often each lambda has been checked.
     pub(crate) lambda_counts: Map<slag_syntax::DeclId, u32>,
+    /// The code belongs to a function that is marked as differentiable.
+    pub(crate) differentiable: bool,
 }
 
 impl<'w> Fx<'w> {
@@ -123,6 +125,7 @@ impl<'w> Fx<'w> {
             folds: Table::new(),
             lambdas: List::new(),
             lambda_counts: Map::new(),
+            differentiable: false,
         })
     }
     /// For names in a scope that is not a declaration with types, such as a module.
@@ -163,6 +166,7 @@ impl<'w> Fx<'w> {
             folds: Table::new(),
             lambdas: List::new(),
             lambda_counts: Map::new(),
+            differentiable: false,
         }
     }
 
@@ -1420,7 +1424,7 @@ impl<'w> Fx<'w> {
                 self.value_as(v, t, span)
             }
             Expr::Try(e) => self.try_call(e, span),
-            Expr::NoDiff(e) => self.expr(e),
+            Expr::NoDiff(e) => self.no_diff(e, span),
             Expr::Expand(e) => self.expand(e, span),
             Expr::Each(e) => self.each(e, span),
             Expr::New { ty, args } => self.new_object(ty, args, span),
@@ -2096,7 +2100,7 @@ fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> TermId {
 }
 
 /// The bits of a number in a type.
-pub(crate) fn float_bits(s: Scalar, v: f64) -> u64 {
+pub fn float_bits(s: Scalar, v: f64) -> u64 {
     match s {
         Scalar::F16 => slag_base::float::to_f16_bits(v) as u64,
         Scalar::F32 => (v as f32).to_bits() as u64,

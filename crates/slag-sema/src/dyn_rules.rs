@@ -89,7 +89,7 @@ impl World {
             if !is_dyn {
                 continue;
             }
-            let differentiable = self.attrs.differentiable;
+            let differentiable = self.attrs.backward_differentiable;
             let (code, what) = match kind {
                 Kind::Assoc => (33073, "an associated type"),
                 Kind::Func if self.has(m, flag::HAS_GENERICS) => (33074, "a generic method"),

@@ -52,7 +52,7 @@ mod uses;
 mod walk;
 pub mod world;
 
-pub use check::Fx;
+pub use check::{Fx, float_bits};
 pub use diff::{Derived, Role};
 pub use entry::{EntryPoint, Inside};
 pub use link::Links;

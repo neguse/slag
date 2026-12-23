@@ -86,7 +86,13 @@ struct Collector<'a> {
 }
 
 impl Collector<'_> {
-    fn add(&mut self, what: What, span: Span) {
+    fn add(&mut self, mut what: What, span: Span) {
+        // A derivative does what its function does.
+        while let What::Decl(s) = what
+            && let Some((_, f)) = self.w.origin(s)
+        {
+            what = What::Decl(f);
+        }
         self.out.push(Use { what, span });
     }
     fn word(&mut self, word: &'static str, cap: &str, span: Span) {

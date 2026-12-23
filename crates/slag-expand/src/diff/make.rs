@@ -1,0 +1,296 @@
+//! Helpers to write instructions whose types are terms.
+
+use super::{Diff, Env};
+use slag_base::{List, Map, Span, text};
+use slag_ir::*;
+use slag_lower::Bodies;
+use slag_sema::{GenericsId, Res, Role, World};
+
+/// A body under construction.
+pub(crate) struct Make<'a> {
+    pub w: &'a mut World,
+    bodies: &'a mut Bodies,
+    d: &'a mut Diff,
+    at: Span,
+    pub b: Builder<Generic>,
+    /// The differential types that have been looked up.
+    known: Map<TermId, Option<TermId>>,
+}
+
+impl<'a> Make<'a> {
+    pub fn new(env: Env<'a>, params: &[TermId]) -> Make<'a> {
+        Make {
+            w: env.w,
+            bodies: env.bodies,
+            d: env.d,
+            at: env.at,
+            b: Builder::new(params),
+            known: Map::new(),
+        }
+    }
+    pub fn env(&mut self) -> Env<'_> {
+        Env {
+            w: self.w,
+            bodies: self.bodies,
+            d: self.d,
+            at: self.at,
+        }
+    }
+    /// Names the derivative of a variable after the variable.
+    pub fn name_dual(&mut self, v: Val, d: Val) {
+        let name = v.as_value().and_then(|v| self.b.body().names.get(&v));
+        if let Some(&n) = name {
+            let name = text!("d_{}", self.w.name(n));
+            let name = self.w.names.add(&name);
+            self.b.name(d, name);
+        }
+    }
+
+    // Types.
+
+    /// The type of a constant or value.
+    pub fn ty(&mut self, v: Val) -> Res<TermId> {
+        match v.as_value() {
+            Some(v) => Ok(self.b.ty(v)),
+            None => const_type(self.w, v.as_const().unwrap_or(TermId::ERROR)),
+        }
+    }
+    pub fn address_type(&mut self, ty: TermId) -> TermId {
+        self.w.terms.add(Term::Mode {
+            pass: Pass::Ref,
+            ty,
+        })
+    }
+    /// The type of the derivative of a value of this type. `None` when it has none.
+    pub fn differential(&mut self, ty: TermId) -> Res<Option<TermId>> {
+        if let Some(&d) = self.known.get(&ty) {
+            return Ok(d);
+        }
+        let d = match self.w.terms.get(ty) {
+            Term::Mode { ty: inner, .. } => self.differential(inner)?.map(|d| self.address_type(d)),
+            _ => match self.w.role(GenericsId(0), ty, false)? {
+                Role::Plain => None,
+                Role::Value { differential, .. } | Role::Pointer { differential, .. } => {
+                    Some(differential)
+                }
+            },
+        };
+        self.known.insert(ty, d);
+        Ok(d)
+    }
+    /// The type that an address points to, or the type itself.
+    pub fn pointee(&self, ty: TermId) -> TermId {
+        match self.w.terms.get(ty) {
+            Term::Mode { ty, .. } => ty,
+            _ => ty,
+        }
+    }
+    pub fn is_address(&self, ty: TermId) -> bool {
+        matches!(self.w.terms.get(ty), Term::Mode { .. })
+    }
+    pub fn is_scalar(&self, ty: TermId) -> bool {
+        ty.as_scalar().is_some()
+    }
+    /// The type of the rows of a matrix.
+    pub fn row_type(&mut self, ty: TermId) -> TermId {
+        match self.w.as_matrix(ty) {
+            Some([elem, _, cols, _]) => self.w.vector(elem, cols),
+            None => TermId::ERROR,
+        }
+    }
+
+    // Values.
+
+    pub fn op(&mut self, op: Op, args: &[Val], ty: TermId) -> Val {
+        self.b.val(op, 0, args, ty)
+    }
+    /// The value with zeros in all parts.
+    pub fn zero(&mut self, ty: TermId) -> Val {
+        Val::constant(self.w.terms.add(Term::Composite {
+            ty,
+            items: ListId::EMPTY,
+        }))
+    }
+    pub fn int(&mut self, n: i64) -> Val {
+        Val::constant(self.w.terms.int(n))
+    }
+    pub fn bool(&mut self, b: bool) -> Val {
+        Val::constant(self.w.terms.bool(b))
+    }
+    /// A number in every component of a scalar, vector or matrix of floats.
+    pub fn number(&mut self, ty: TermId, x: f64) -> Val {
+        let elem = self.w.element(ty);
+        let bits = match elem.as_scalar() {
+            Some(s) => slag_sema::float_bits(s, x),
+            None => 0,
+        };
+        let v = Val::constant(self.w.terms.value(elem, bits));
+        self.splat(v, ty)
+    }
+    /// A scalar in every component of a type.
+    pub fn splat(&mut self, v: Val, ty: TermId) -> Val {
+        if self.is_scalar(ty) {
+            v
+        } else {
+            self.op(Op::Splat, &[v], ty)
+        }
+    }
+    pub fn neg(&mut self, a: Val, ty: TermId) -> Val {
+        self.op(Op::Neg, &[a], ty)
+    }
+    pub fn add(&mut self, a: Val, b: Val, ty: TermId) -> Val {
+        self.op(Op::Add, &[a, b], ty)
+    }
+    pub fn sub(&mut self, a: Val, b: Val, ty: TermId) -> Val {
+        self.op(Op::Sub, &[a, b], ty)
+    }
+    pub fn mul(&mut self, a: Val, b: Val, ty: TermId) -> Val {
+        self.op(Op::Mul, &[a, b], ty)
+    }
+    pub fn div(&mut self, a: Val, b: Val, ty: TermId) -> Val {
+        self.op(Op::Div, &[a, b], ty)
+    }
+    /// Compares two values of a type, component by component.
+    pub fn compare(&mut self, op: Op, a: Val, b: Val, ty: TermId) -> Val {
+        let to = self.w.with_element(ty, TermId::BOOL);
+        self.op(op, &[a, b], to)
+    }
+    pub fn select(&mut self, cond: Val, yes: Val, no: Val, ty: TermId) -> Val {
+        self.op(Op::Select, &[cond, yes, no], ty)
+    }
+    pub fn elem(&mut self, v: Val, i: i64, ty: TermId) -> Val {
+        let i = self.int(i);
+        self.op(Op::Elem, &[v, i], ty)
+    }
+    pub fn load(&mut self, a: Val) -> Res<Val> {
+        let ty = self.ty(a)?;
+        let ty = self.pointee(ty);
+        Ok(self.op(Op::Load, &[a], ty))
+    }
+    pub fn store(&mut self, a: Val, v: Val) {
+        self.b.emit(Op::Store, 0, &[a, v], &[]);
+    }
+    pub fn var(&mut self, ty: TermId) -> Val {
+        let at = self.address_type(ty);
+        self.op(Op::Var, &[], at)
+    }
+    pub fn field_ptr(&mut self, a: Val, i: u32, ty: TermId) -> Val {
+        let at = self.address_type(ty);
+        self.b.val(Op::FieldPtr, i, &[a], at)
+    }
+    /// The sum of two derivatives of one type.
+    pub fn sum(&mut self, a: Val, b: Val, ty: TermId) -> Res<Val> {
+        let number = self.w.element(ty).as_scalar().is_some_and(Scalar::is_float);
+        if number && self.w.as_array(ty).is_none() {
+            return Ok(self.add(a, b, ty));
+        }
+        let dadd = self.w.attrs.dadd;
+        match self.requirement(ty, dadd)? {
+            Some(f) => Ok(self.b.val(Op::Call, f.0, &[a, b], ty)),
+            None => Ok(a),
+        }
+    }
+    /// The function that a type has for `dzero` or `dadd`.
+    fn requirement(&mut self, ty: TermId, name: slag_base::Name) -> Res<Option<TermId>> {
+        let interface = self.w.known.differentiable;
+        let Role::Value { proof, .. } = self.w.role(GenericsId(0), ty, false)? else {
+            return Ok(None);
+        };
+        let Some(&req) = self.w.named_in(interface, name).first() else {
+            return Ok(None);
+        };
+        let t = self.w.terms.add(Term::Proj {
+            witness: proof,
+            req,
+            args: ListId::EMPTY,
+        });
+        self.w.norm(t).map(Some)
+    }
+
+    // Parts of structs.
+
+    /// The types of the fields of a struct, in the order that instructions number them.
+    pub fn fields(&mut self, ty: TermId) -> Res<List<TermId>> {
+        let Some((sym, args)) = self.w.head(ty) else {
+            return Ok(List::new());
+        };
+        if sym == self.w.known.optional {
+            return Ok(List::from([self.w.terms.list(args)[0], TermId::BOOL]));
+        }
+        if sym == self.w.known.tuple {
+            return Ok(match self.w.terms.get(self.w.terms.list(args)[0]) {
+                Term::Pack(items) => List::from(self.w.terms.list(items)),
+                _ => List::new(),
+            });
+        }
+        let mut out = List::new();
+        for f in self
+            .w
+            .struct_base(sym)?
+            .into_iter()
+            .chain(self.w.fields_of(sym)?)
+        {
+            let t = self.w.type_of(f)?;
+            out.push(self.w.fill(t, args)?);
+        }
+        Ok(out)
+    }
+    /// Where the derivative of a field of a struct is.
+    pub fn field_dual(&mut self, ty: TermId, field: u32) -> Res<FieldDual> {
+        let Some((sym, _)) = self.w.head(ty) else {
+            return Ok(FieldDual::None);
+        };
+        if sym == self.w.known.optional {
+            return Ok(match field {
+                0 => FieldDual::Field(0),
+                _ => FieldDual::Same(field),
+            });
+        }
+        if sym == self.w.known.tuple {
+            return Ok(FieldDual::Field(field));
+        }
+        let Some(d) = self.differential(ty)? else {
+            return Ok(FieldDual::None);
+        };
+        let bases = self.w.struct_base(sym)?.is_some() as u32;
+        let own = self.w.fields_of(sym)?;
+        let Some(&f) = field.checked_sub(bases).and_then(|i| own.get(i as usize)) else {
+            return Ok(FieldDual::None);
+        };
+        if !self.w.has_derivative(f) {
+            return Ok(FieldDual::None);
+        }
+        Ok(match self.w.derivative_field(f, d)? {
+            Some(g) => FieldDual::Field(self.w.field_position(g)?),
+            None => FieldDual::None,
+        })
+    }
+}
+
+/// What the differential type of a struct has for one of its fields.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum FieldDual {
+    None,
+    /// The derivative of the field.
+    Field(u32),
+    /// The same value as the field itself.
+    Same(u32),
+}
+
+/// The type of a constant.
+pub(crate) fn const_type(w: &mut World, t: TermId) -> Res<TermId> {
+    Ok(match w.terms.get(t) {
+        Term::Value { ty, .. } | Term::Composite { ty, .. } | Term::Calc { ty, .. } => ty,
+        Term::Text(_) => TermId::STRING,
+        Term::Void => TermId::VOID,
+        Term::Ref { sym, args } => {
+            let ty = w.type_of(sym)?;
+            let ty = w.fill(ty, args)?;
+            w.terms.add(Term::Mode {
+                pass: Pass::Ref,
+                ty,
+            })
+        }
+        _ => TermId::ERROR,
+    })
+}

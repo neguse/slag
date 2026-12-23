@@ -9,6 +9,7 @@ mod again;
 mod bits;
 mod choice;
 mod defaults;
+mod diff;
 mod dynamic;
 mod entry;
 mod func;
@@ -112,6 +113,7 @@ pub struct Expansion {
     absent: Option<StructId>,
     globals: Map<TermId, GlobalId>,
     bodies: Bodies,
+    diff: diff::Diff,
     instances: Map<Instance, FuncId>,
     /// Functions that have a number and no body yet, with the first place that needs them.
     waiting: List<(FuncId, Instance, Span)>,
@@ -160,6 +162,7 @@ impl Expansion {
             absent: None,
             globals: Map::new(),
             bodies,
+            diff: diff::Diff::default(),
             instances: Map::new(),
             waiting: List::new(),
             depths: Map::new(),

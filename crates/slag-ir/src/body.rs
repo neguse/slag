@@ -77,6 +77,7 @@ pub mod flags {
     /// `if` and `switch`: compute both sides.
     pub const FLATTEN: u16 = 2;
     /// `loop`: repeat the body in the output instead of looping. `data` is the number of times, or 0.
+    /// In generic code it is the term for how often the loop runs at most, or 0, whatever the flags are.
     pub const UNROLL: u16 = 1;
     /// `loop`: do not unroll.
     pub const KEEP_LOOP: u16 = 2;
@@ -84,6 +85,8 @@ pub mod flags {
     pub const FORCE_UNROLL: u16 = 4;
     /// Arithmetic: do not fuse or reorder.
     pub const PRECISE: u16 = 1;
+    /// Calls and reads: the result counts as constant when a derivative is taken.
+    pub const NO_DIFF: u16 = 1 << 15;
     /// Memory: other threads can see the access.
     pub const COHERENT: u16 = 1;
 }
@@ -419,6 +422,9 @@ impl<P: Phase> Builder<P> {
     }
     pub fn set_flags(&mut self, inst: InstId, flags: u16) {
         self.body.insts[inst].flags = flags;
+    }
+    pub fn add_flags(&mut self, inst: InstId, flags: u16) {
+        self.body.insts[inst].flags |= flags;
     }
     pub fn jump(&mut self, op: Op, target: InstId, args: &[Val]) {
         self.emit(op, target.0, args, &[]);

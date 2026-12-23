@@ -733,7 +733,11 @@ impl Expansion {
             Term::Ref { sym, args } => (sym, args),
             _ => return Ok(None),
         };
-        let Some(generic) = self.bodies.get(w, sym)? else {
+        let generic = match w.origin(sym) {
+            Some(_) => self.derivatives(w).closed(i.func)?,
+            None => self.bodies.get(w, sym)?,
+        };
+        let Some(generic) = generic else {
             // A function without a body has no meaning here. Errors in a body have been reported.
             let has_none = w.decl(sym).body.is_none() || w.is_unwritten(sym);
             if w.kind(sym) != Kind::Global && has_none && !w.is_made(sym) {
@@ -803,7 +807,14 @@ impl Expansion {
         if let Some(stop) = r.stop {
             return Err(stop);
         }
-        let body = c.out.finish();
+        let mut body = c.out.finish();
+        for (_, i) in body.insts.iter_mut() {
+            i.flags &= !flags::NO_DIFF;
+            if i.op == Op::Loop {
+                // How often a loop runs at most only matters for derivatives.
+                i.data = 0;
+            }
+        }
         let result = match w.terms.get(generic.result) {
             Term::Mode { .. } => self.address_returned(&body).unwrap_or(result),
             _ => result,
@@ -837,6 +848,14 @@ impl Expansion {
             _ => (is_number, first),
         };
         fits && gives == result && operands.iter().all(|&t| t == first)
+    }
+    fn derivatives<'a>(&'a mut self, w: &'a mut World) -> crate::diff::Env<'a> {
+        crate::diff::Env {
+            w,
+            bodies: &mut self.bodies,
+            d: &mut self.diff,
+            at: self.at,
+        }
     }
     fn address_returned(&mut self, body: &Body<Mono>) -> Option<TypeId> {
         let v = body.insts.iter().find_map(|(id, i)| match i.op {
