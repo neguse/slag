@@ -155,7 +155,7 @@ fn random_shaders_compute_the_same_in_dxil() {
         let before = m.clone();
         let mut diags = Diags::new();
         let mut legal = before.clone();
-        let layouts = slag_layout::assign(&mut legal, &platform, &mut names, &mut diags);
+        let layouts = slag_layout::assign(&mut legal, &platform, &names, &mut diags);
         let new = legalize(
             legal,
             &layouts,

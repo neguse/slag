@@ -209,13 +209,15 @@ pub(crate) fn write(
             }
             Lang::Dxil => {
                 let mut platform = *platform;
-                if target.profile.is_none() || platform.version < (6, 0) {
-                    // Nobody set a limit.
+                let mut oldest = platform.version.1;
+                if !target.is_limited(false) || platform.version < (6, 0) {
+                    // Nobody chose a shader model, so it is the oldest one that has everything.
                     platform.version = (6, dxil::NEWEST);
+                    oldest = 0;
                 }
                 let options = dxil::Options {
                     debug: target.lines != Lines::None,
-                    oldest: 0,
+                    oldest,
                 };
                 let p = dxil::emit(&module, &platform, entries, &options, names, diags)?;
                 Code::Dxil(p.container)

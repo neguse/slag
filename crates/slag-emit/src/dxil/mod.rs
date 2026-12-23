@@ -6,6 +6,7 @@ mod arith;
 mod bits;
 mod buffer;
 mod build;
+mod check;
 mod compose;
 pub mod container;
 mod debug;

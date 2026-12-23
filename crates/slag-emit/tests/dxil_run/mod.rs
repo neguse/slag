@@ -678,7 +678,9 @@ impl<'a> Machine<'a> {
         let (width, offset) = ((n[0] & 31) as u32, (n.get(1).unwrap_or(&0) & 31) as u32);
         Ok(Some(match op {
             6 => real(x(0).abs()),
-            7 => real(x(0).max(0.0).min(1.0)),
+            // What is no number becomes zero.
+            7 if x(0) > 0.0 => real(x(0).min(1.0)),
+            7 => 0,
             8 => x(0).is_nan() as u64,
             9 => x(0).is_infinite() as u64,
             10 => x(0).is_finite() as u64,

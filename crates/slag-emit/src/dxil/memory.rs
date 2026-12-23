@@ -7,13 +7,28 @@ use super::build::{natural_alignment, stored};
 use super::emit::{Emitter, Known};
 use super::ir::{self as ll, Binary, Cast, Const as LlConst, Pred, Ty, TyId, Value};
 use super::resource::Handle;
-use slag_base::{List, Name, Text, text};
+use slag_base::{List, Map, Name, Text, text};
 use slag_ir::*;
 
 /// The most scalars in one variable.
 const MAX_NUMBERS: u64 = 1 << 20;
 /// Up to so many elements, a choice costs less than memory.
 const MAX_CHOICE: usize = 4;
+
+/// The long arrays among the values of which some code reads an element that is known only when it runs, with their lengths.
+pub fn indexed(m: &Module<Target>, b: &Body<Target>) -> Map<ValueId, usize> {
+    let mut out = Map::new();
+    for (_, i) in b.insts.iter().filter(|(_, i)| i.op == Op::Elem) {
+        if let [whole, index] = *b.args.slice(i.args)
+            && let (Some(v), Some(_)) = (whole.as_value(), index.as_value())
+            && let Type::Array { len, .. } = m.ty(b.values[v])
+            && len as usize > MAX_CHOICE
+        {
+            out.insert(v, len as usize);
+        }
+    }
+    out
+}
 
 /// One array of a variable.
 #[derive(Clone, Copy, Debug)]
@@ -677,7 +692,13 @@ impl Emitter<'_> {
         out
     }
     /// Memory with one array for each scalar of an element.
-    fn spill(&mut self, source: Option<ValueId>, values: &[Value], len: usize, size: usize) -> u32 {
+    pub fn spill(
+        &mut self,
+        source: Option<ValueId>,
+        values: &[Value],
+        len: usize,
+        size: usize,
+    ) -> u32 {
         let all_constant = values.iter().all(|v| matches!(v, Value::Const(_)));
         if all_constant {
             if let Some(&o) = self.tables.get(&List::from(values)) {

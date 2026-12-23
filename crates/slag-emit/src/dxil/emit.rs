@@ -9,7 +9,7 @@ use super::memory::{Object, Place};
 use super::resource::{Bound, Handle};
 use super::signature::Signature;
 use super::table::stage;
-use super::{module, tidy};
+use super::{check, module, tidy};
 use slag_base::*;
 use slag_ir::*;
 
@@ -77,6 +77,8 @@ pub struct Emitter<'a> {
     pub tables: Map<List<Value>, u32>,
     /// Values that were copied to memory because a value indexes them. Only the code after the copy may use it.
     pub spills: List<(ValueId, u32)>,
+    /// The arrays of which code reads an element that is known only when it runs, with their lengths.
+    pub indexed: Map<ValueId, usize>,
     pub bound: Bound,
     pub inputs: Signature,
     pub outputs: Signature,
@@ -107,6 +109,16 @@ pub fn emit(
         ));
         return None;
     };
+    // Constants say only which scalar they are, and what follows looks their types up.
+    let missing = missing_types(m);
+    let mut whole = None;
+    if !missing.is_empty() {
+        let whole = whole.insert(m.clone());
+        for s in missing {
+            whole.types.scalar(s);
+        }
+    }
+    let m = whole.as_ref().unwrap_or(m);
     let limit = platform.version.1.min(NEWEST);
     let mut minor = options.oldest.min(limit);
     // Some things are written in another way in later shader models, so a program that needs one is written again.
@@ -122,6 +134,20 @@ pub fn emit(
         }
         minor = e.wants;
     }
+}
+
+/// The scalars of constants that nothing else in the module has as its type.
+fn missing_types(m: &Module<Target>) -> List<Scalar> {
+    let mut out = List::new();
+    for (_, c) in m.consts.iter() {
+        if let Const::Scalar(s, _) = c
+            && m.types.find(&Type::Scalar(*s)).is_none()
+            && !out.contains(s)
+        {
+            out.push(*s);
+        }
+    }
+    out
 }
 
 impl<'a> Emitter<'a> {
@@ -175,6 +201,7 @@ impl<'a> Emitter<'a> {
             globals: Map::new(),
             tables: Map::new(),
             spills: List::new(),
+            indexed: super::memory::indexed(m, &func.body),
             bound: Bound::default(),
             inputs: Signature::default(),
             outputs: Signature::default(),
@@ -207,6 +234,9 @@ impl<'a> Emitter<'a> {
             let mut f = f.finish();
             self.finish_properties(&mut f);
             tidy::tidy(&mut f, &mut self.out);
+            if let Some(op) = check::check(&self.out, &f) {
+                self.internal(text!("`{op}` in DXIL has operands of other types"));
+            }
             self.build.f = f;
         }
     }
@@ -351,7 +381,7 @@ impl<'a> Emitter<'a> {
             }
             Const::String(_) => self.m.types.find(&Type::String),
         };
-        // Every constant that code uses has a type in the module.
+        // [`emit`] has added the scalars that were missing, and only code with a string has that type.
         t.unwrap_or(TypeId(0))
     }
 
@@ -361,6 +391,12 @@ impl<'a> Emitter<'a> {
         let at = self.leaves.len() as u32;
         self.leaves.extend_from_slice(leaves);
         self.known.insert(v, Known::Leaves(at));
+        if let Some(&len) = self.indexed.get(&v)
+            && self.build.block.is_some()
+        {
+            // Memory that is filled only where the value is read would be filled again in each round of a loop.
+            self.spill(Some(v), leaves, len, leaves.len() / len);
+        }
     }
     pub fn set(&mut self, v: ValueId, k: Known) {
         self.known.insert(v, k);
