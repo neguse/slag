@@ -410,6 +410,10 @@ fn a_vertex_shader_without_a_position_is_reported_where_nothing_else_could_give_
         report(Lang::Wgsl, empty),
         "S0500: a vertex shader for wgsl has to give a position\n"
     );
+    // Four numbers without a name can only be the position.
+    let bare = flat.replace(" io(COLOR 0)", "");
+    assert_eq!(report(Lang::Metal, &bare), "");
+    assert_eq!(report(Lang::Wgsl, &bare), "");
     // Metal can run a vertex shader without drawing anything, and elsewhere a geometry shader can follow.
     assert_eq!(report(Lang::Metal, empty), "");
     assert_eq!(report(Lang::Spirv, flat), "");

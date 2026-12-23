@@ -302,7 +302,8 @@ impl Context<'_> {
         }
         if !matches!(self.m.types.get(result), Type::Void) {
             let name = text!("entryPointParam_{}", s.name);
-            let tree = self.tree(&mut s, true, None, name, result, result_io);
+            let io = self.meaning_of_result(s.stage, result, result_io);
+            let tree = self.tree(&mut s, true, None, name, result, io);
             outputs.push((None, tree));
         }
         for (_, tree) in &outputs {
@@ -672,6 +673,20 @@ impl Context<'_> {
             group: None,
             at: At::Open,
         });
+    }
+    /// What the result of an entry point is, also when the program does not say it.
+    ///
+    /// Four numbers from a vertex shader can only be a position where no later stage could give one. Upstream sees it like this, too.
+    fn meaning_of_result(&mut self, stage: Stage, ty: TypeId, io: Option<Io>) -> Option<Io> {
+        let is_said = io.is_some_and(|io| {
+            io.system.is_some() || io.location.is_some() || !self.names.get(io.semantic).is_empty()
+        });
+        let is_last = matches!(self.platform.lang, Lang::Metal | Lang::Wgsl);
+        let is_position = self.m.types.get(ty) == Type::Vector(Scalar::F32, 4);
+        if stage != Stage::Vertex || is_said || !is_last || !is_position {
+            return io;
+        }
+        Some(system_io(self.names, System::Position))
     }
     /// Reports a vertex shader that gives no position to a target that cannot do without.
     ///
