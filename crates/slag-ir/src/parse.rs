@@ -303,6 +303,7 @@ impl<P: Expanded> Parser<'_, P> {
             f.io = self.io()?;
             f.format = self.format()?;
             f.coherent = self.eat_word("coherent");
+            f.memory_words = self.memory_words();
             let [read, write] = [self.stages_of("read")?, self.stages_of("write")?];
             if read.is_some() || write.is_some() {
                 f.access = Some(crate::PayloadAccess { read, write });
@@ -513,6 +514,9 @@ impl<P: Expanded> Parser<'_, P> {
         self.expect(')')?;
         Ok(Format::from_name(&f).ok_or("unknown image format")?)
     }
+    fn memory_words(&mut self) -> MemoryWords {
+        MemoryWords::from_flags(MemoryWords::NAMES.map(|w| self.eat_word(w)))
+    }
     fn global(&mut self, kind: GlobalKind, space: Space) -> R<()> {
         self.expect('@')?;
         let w = self.word()?;
@@ -521,6 +525,7 @@ impl<P: Expanded> Parser<'_, P> {
         let mut g = Global {
             format: Format::UNKNOWN,
             coherent: false,
+            memory_words: MemoryWords::default(),
             name: self.plain(&w),
             ty,
             kind,
@@ -554,6 +559,7 @@ impl<P: Expanded> Parser<'_, P> {
         g.io = self.io()?;
         g.format = self.format()?;
         g.coherent = self.eat_word("coherent");
+        g.memory_words = self.memory_words();
         if self.eat_word("entry") {
             g.entry = Some(EntryId(self.num()?));
         }

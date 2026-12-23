@@ -205,6 +205,7 @@ pub struct Global {
     pub format: Format,
     /// Other threads see what the shader writes there while it still runs, even those of other groups.
     pub coherent: bool,
+    pub memory_words: MemoryWords,
     /// Set when only one entry point has this parameter.
     pub entry: Option<EntryId>,
     pub note: Option<NoteId>,

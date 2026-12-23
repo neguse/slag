@@ -231,6 +231,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 self.io(f.io);
                 self.format(f.format);
                 self.put(if f.coherent { " coherent" } else { "" });
+                self.memory_words(f.memory_words);
                 if let Some(a) = f.access {
                     for (word, set) in [("read", a.read), ("write", a.write)] {
                         let Some(set) = set else { continue };
@@ -276,6 +277,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             self.io(g.io);
             self.format(g.format);
             self.put(if g.coherent { " coherent" } else { "" });
+            self.memory_words(g.memory_words);
             if let Some(e) = g.entry {
                 self.put(format_args!(" entry {}", e.0));
             }
@@ -377,6 +379,11 @@ impl<'a, P: Expanded> Printer<'a, P> {
     fn format(&mut self, f: crate::Format) {
         if f != crate::Format::UNKNOWN {
             self.put(format_args!(" format({})", f.name()));
+        }
+    }
+    fn memory_words(&mut self, words: MemoryWords) {
+        for w in words.names() {
+            self.put(format_args!(" {w}"));
         }
     }
     fn note(&mut self, id: Option<NoteId>) {

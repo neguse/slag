@@ -780,9 +780,61 @@ pub struct Field {
     pub format: Format,
     /// Other threads see what the shader writes there, or to the resource, while it still runs.
     pub coherent: bool,
+    pub memory_words: MemoryWords,
     /// Set when the struct is a payload whose declaration says who uses the field.
     pub access: Option<crate::PayloadAccess>,
     pub note: Option<NoteId>,
+}
+
+/// What a declaration tells a compiler that orders the accesses to memory.
+///
+/// Nothing in slag depends on it, because all accesses stay as they are written.
+/// A driver that is not told may keep a value that has changed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct MemoryWords {
+    /// The content can change at any time, and every access has to happen.
+    pub is_volatile: bool,
+    /// Nothing else leads to the same memory.
+    pub is_restrict: bool,
+    /// The shader does not write there.
+    pub is_read_only: bool,
+    /// The shader does not read there.
+    pub is_write_only: bool,
+}
+
+impl MemoryWords {
+    pub const NAMES: [&'static str; 4] = ["volatile", "restrict", "readonly", "writeonly"];
+
+    pub fn from_flags([is_volatile, is_restrict, is_read_only, is_write_only]: [bool; 4]) -> Self {
+        MemoryWords {
+            is_volatile,
+            is_restrict,
+            is_read_only,
+            is_write_only,
+        }
+    }
+    /// What is said of a part, together with what is said of the whole.
+    pub fn and(self, other: Self) -> Self {
+        MemoryWords {
+            is_volatile: self.is_volatile || other.is_volatile,
+            is_restrict: self.is_restrict || other.is_restrict,
+            is_read_only: self.is_read_only || other.is_read_only,
+            is_write_only: self.is_write_only || other.is_write_only,
+        }
+    }
+    /// The words that stand in the declaration, as GLSL calls them.
+    pub fn names(self) -> impl Iterator<Item = &'static str> {
+        let all = [
+            self.is_volatile,
+            self.is_restrict,
+            self.is_read_only,
+            self.is_write_only,
+        ];
+        Self::NAMES
+            .into_iter()
+            .zip(all)
+            .filter_map(|(name, is_said)| is_said.then_some(name))
+    }
 }
 
 impl Field {
@@ -794,6 +846,7 @@ impl Field {
             offset: None,
             format: Format::UNKNOWN,
             coherent: false,
+            memory_words: MemoryWords::default(),
             access: None,
             note: None,
         }

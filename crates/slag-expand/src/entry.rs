@@ -25,9 +25,9 @@ pub(crate) struct Open {
 pub(crate) fn format_of_member(w: &World, s: Sym) -> Format {
     format_of(w, &w.ast_of(s), w.syms[s].decl)
 }
-/// Whether the words before a member say that all threads see what is written there.
-pub(crate) fn is_coherent_member(w: &World, s: Sym) -> bool {
-    is_coherent(&w.ast_of(s), w.syms[s].decl)
+/// What the words before a member say about its memory, and whether all threads see what is written there.
+pub(crate) fn memory_of_member(w: &World, s: Sym) -> (bool, MemoryWords) {
+    memory_of(&w.ast_of(s), w.syms[s].decl)
 }
 /// What a `buffer` block of GLSL allows, where each block is a type of its own.
 pub(crate) fn access_of_block(w: &World, content: TermId) -> Access {
@@ -41,13 +41,17 @@ pub(crate) fn access_of_block(w: &World, content: TermId) -> Access {
         _ => Access::ReadWrite,
     }
 }
-fn is_coherent(ast: &Ast, d: DeclId) -> bool {
-    ast.mods(d).iter().any(|m| {
-        matches!(
-            m.kind,
-            ModKind::Word(Word::Coherent | Word::GloballyCoherent)
-        )
-    })
+fn memory_of(ast: &Ast, d: DeclId) -> (bool, MemoryWords) {
+    let has = |w| ast.has(d, w);
+    let words = MemoryWords::from_flags([
+        has(Word::Volatile),
+        has(Word::Restrict),
+        has(Word::ReadOnly),
+        has(Word::WriteOnly),
+    ]);
+    // What may change at any time is changed by other threads.
+    let coherent = has(Word::Coherent) || has(Word::GloballyCoherent) || words.is_volatile;
+    (coherent, words)
 }
 
 /// The format that a declaration of an image names. The checker has reported a name that is no format.
@@ -321,7 +325,7 @@ impl Expansion {
             (w.pushed_buffer(sym)?.unwrap_or(ty), ty)
         };
         let ast = w.ast_of(sym);
-        let coherent = is_coherent(&ast, data.decl);
+        let (coherent, memory_words) = memory_of(&ast, data.decl);
         self.check_coherent(w, coherent, ty)?;
         let id = self.ty(w, ty)?;
         let note = self.note_of(w, sym, inner)?;
@@ -346,6 +350,7 @@ impl Expansion {
         let global = Global {
             format: format_of(w, &ast, data.decl),
             coherent,
+            memory_words,
             name: data.name,
             ty: id,
             kind,
@@ -450,7 +455,7 @@ impl Expansion {
         let mut types = List::new();
         for p in &sig.params {
             self.at = p.span;
-            let coherent = p.decl.is_some_and(|d| is_coherent(&ast, d));
+            let coherent = p.decl.is_some_and(|d| memory_of(&ast, d).0);
             self.check_coherent(w, coherent, p.ty)?;
             types.push(self.ty(w, p.ty)?);
         }
@@ -507,9 +512,12 @@ impl Expansion {
                 uniforms.push(None);
                 continue;
             }
+            let memory = p.decl.map(|d| memory_of(&ast, d));
+            let (coherent, memory_words) = memory.unwrap_or_default();
             let g = self.module.globals.push(Global {
                 format: p.decl.map_or(Format::UNKNOWN, |d| format_of(w, &ast, d)),
-                coherent: p.decl.is_some_and(|d| is_coherent(&ast, d)),
+                coherent,
+                memory_words,
                 name: p.name,
                 ty,
                 kind: GlobalKind::Param,
@@ -664,6 +672,7 @@ impl Expansion {
         self.module.globals.push(Global {
             format: Format::UNKNOWN,
             coherent: false,
+            memory_words: MemoryWords::default(),
             name: w.names.add("local_size"),
             ty,
             kind,

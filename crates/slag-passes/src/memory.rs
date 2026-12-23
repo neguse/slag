@@ -438,8 +438,8 @@ impl Context<'_> {
             if let Some(ty) = self.stored(m, f.ty, inner, def.span) {
                 fields.push(Field {
                     offset: Some(offset),
-                    io: None,
-                    note: None,
+                    coherent: f.coherent,
+                    memory_words: f.memory_words,
                     ..Field::new(f.name, ty)
                 });
             }

@@ -22,14 +22,6 @@ error[E31201]: 'globallycoherent' is about memory that other threads see at the 
   |
 help: remove the modifier
 
-error[S0001]: slag does not support 'volatile' at what the host provides yet
-  --> qualifiers.slang:12:1
-   |
-12 | volatile RWStructuredBuffer<uint> changing;
-   | ^^^^^^^^
-   |
-help: write 'globallycoherent', or use atomic instructions
-
 error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, which this declaration has none of
   --> qualifiers.slang:14:1
    |

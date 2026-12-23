@@ -1,0 +1,22 @@
+// targets: spirv glsl
+#version 450
+// What the declarations say about memory reaches the output, for blocks, members and images.
+layout(local_size_x = 1) in;
+layout(binding = 0, r32ui) volatile uniform uimage2D shown;
+layout(binding = 1, r32ui) restrict readonly uniform uimage2D source;
+layout(binding = 2) volatile buffer Flags { uint ready; } flags;
+layout(binding = 3) buffer Shared
+{
+    coherent uint count;
+    restrict uint total;
+    volatile writeonly uint last;
+    readonly uint items[];
+} parts;
+void main()
+{
+    uint read = imageLoad(source, ivec2(0)).x + flags.ready;
+    imageStore(shown, ivec2(0), uvec4(read));
+    parts.count += read;
+    parts.total += parts.items[1];
+    parts.last = read;
+}

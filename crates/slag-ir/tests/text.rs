@@ -11,7 +11,7 @@ param @scene: accel in handle
 static @sent: $Said in ray_payload
 param @lights: structured<$Light, ro, target> in handle bind(descriptor 0 1)
 param @tint: float4 in uniform bind(buffer 0 2) entry 0
-param @img: tex<2d, float4, array, rw, format rgba8> in handle
+param @img: tex<2d, float4, array, rw, format rgba8> in handle coherent volatile restrict readonly
 static @a.b: uint in private
 shared @sum: uint[4] in shared
 static @seed: uint in private = uint(7)

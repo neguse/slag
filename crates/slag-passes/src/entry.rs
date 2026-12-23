@@ -311,6 +311,7 @@ impl Context<'_> {
         self.m.globals.push(Global {
             format: Format::UNKNOWN,
             coherent: false,
+            memory_words: MemoryWords::default(),
             name,
             ty,
             kind,
@@ -635,6 +636,7 @@ impl Context<'_> {
         self.m.globals.push(Global {
             format: Format::UNKNOWN,
             coherent: false,
+            memory_words: MemoryWords::default(),
             name,
             ty,
             kind: GlobalKind::Shared,

@@ -735,9 +735,9 @@ impl Emitter<'_> {
     ) {
         let (place, dims) = self.place_glsl(g, len, 0);
         let block = self.namer.fresh("ByteAddressBuffer");
-        let (seen, q) = (self.coherent_glsl(g), self.access_glsl(access));
+        let q = self.memory_glsl(g, access);
         self.decls.push_str(&text!(
-            "layout(std430, {place}) {seen}{q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
+            "layout(std430, {place}) {q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
         ));
     }
     /// The counter of an append or consume buffer is a buffer at the binding after it.
@@ -822,10 +822,8 @@ impl Emitter<'_> {
             } => {
                 let block = self.block_name("block", elem);
                 let body = self.block_body(elem, how);
-                let (seen, q) = (self.coherent_glsl(g), self.access_glsl(access));
-                text!(
-                    "layout({rules}, {place}) {seen}{q}buffer {block}\n{{\n{body}}} {name}{dims};"
-                )
+                let q = self.memory_glsl(g, access);
+                text!("layout({rules}, {place}) {q}buffer {block}\n{{\n{body}}} {name}{dims};")
             }
             Type::StructuredBuffer { elem, access, .. } => {
                 let block = self.block_name("StructuredBuffer", elem);
@@ -835,26 +833,24 @@ impl Emitter<'_> {
                     Some(at) => text!("{}[]{}", &d[..at], &d[at..]),
                     None => text!("{d}[]"),
                 };
-                let (seen, q) = (self.coherent_glsl(g), self.access_glsl(access));
-                text!(
-                    "layout({rules}, {place}) {seen}{q}buffer {block}\n{{\n    {d};\n}} {name}{dims};"
-                )
+                let q = self.memory_glsl(g, access);
+                text!("layout({rules}, {place}) {q}buffer {block}\n{{\n    {d};\n}} {name}{dims};")
             }
             Type::Texture(tex) if tex.is_storage() => {
                 let ty = self.resource_type(t, Some(g));
                 let format = self.format_glsl(&named_format(self.m, g, tex));
                 let traits = self.traits.get(&g).copied().unwrap_or_default();
-                let q = match (traits.reads, traits.writes) {
-                    (false, true) => "writeonly ",
-                    (true, false) => "readonly ",
-                    _ => "",
+                let access = match (traits.reads, traits.writes) {
+                    (false, true) => Access::Write,
+                    (true, false) => Access::Read,
+                    _ => Access::ReadWrite,
                 };
+                let q = self.memory_glsl(g, access);
                 let format = match format {
                     Some(f) => text!("{f}, "),
                     None => Text::new(),
                 };
-                let seen = self.coherent_glsl(g);
-                text!("layout({format}{place}) uniform {seen}{q}{ty} {name}{dims};")
+                text!("layout({format}{place}) uniform {q}{ty} {name}{dims};")
             }
             t => {
                 let ty = self.resource_type(t, Some(g));
@@ -867,19 +863,14 @@ impl Emitter<'_> {
         };
         self.decls.push_str(&text!("{line}\n\n"));
     }
-    fn coherent_glsl(&self, g: GlobalId) -> &'static str {
-        match self.m.globals[g].coherent {
-            true => "coherent ",
-            false => "",
-        }
-    }
-    fn access_glsl(&self, access: Access) -> &'static str {
-        match access {
-            Access::Read => "readonly ",
-            Access::Write => "writeonly ",
-            // The two functions around the accesses keep the order of an ordered buffer.
-            _ => "",
-        }
+    /// The words about the memory of a resource whose accesses are known, with a space behind each.
+    fn memory_glsl(&self, g: GlobalId, access: Access) -> Text {
+        let g = &self.m.globals[g];
+        let mut words = g.memory_words;
+        // The two functions around the accesses keep the order of an ordered buffer.
+        words.is_read_only |= access == Access::Read;
+        words.is_write_only |= access == Access::Write;
+        memory_words_glsl(g.coherent, words)
     }
     pub fn block_name(&mut self, kind: &str, elem: TypeId) -> Text {
         let hint = match self.m.ty(elem) {
@@ -897,13 +888,19 @@ impl Emitter<'_> {
             if let Some(at) = self.decls.find(&*head) {
                 let rest = &self.decls[at + head.len()..];
                 let end = rest.find("};").unwrap_or(rest.len());
-                let body: Text = rest[..end].into();
-                let last = self.m.structs[s].fields.last();
+                let mut body: Text = rest[..end].into();
+                let fields = &self.m.structs[s].fields;
+                let last = fields.last();
                 if last.is_some_and(|f| matches!(self.m.ty(f.ty), Type::RuntimeArray { .. })) {
                     // GLSL allows such an array only in a block, and nothing can use the struct as a value.
                     let after = Text::from(rest[end..].trim_start_matches("};").trim_start());
                     self.decls.truncate(at);
                     self.decls.push_str(&after);
+                }
+                // Only the block can say something about the memory of its members, and the struct cannot.
+                let says = |f: &Field| f.coherent || f.memory_words != MemoryWords::default();
+                if fields.iter().any(says) {
+                    body = self.telling_fields(s, how.abi);
                 }
                 return body;
             }
@@ -1180,4 +1177,17 @@ impl Emitter<'_> {
             }
         }
     }
+}
+
+/// The words in front of a declaration in GLSL, with a space behind each.
+pub(super) fn memory_words_glsl(coherent: bool, words: MemoryWords) -> Text {
+    let mut out = Text::new();
+    if coherent && !words.is_volatile {
+        out.push_str("coherent ");
+    }
+    for w in words.names() {
+        out.push_str(w);
+        out.push(' ');
+    }
+    out
 }

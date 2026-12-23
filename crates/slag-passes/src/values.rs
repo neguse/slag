@@ -657,6 +657,7 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
         let g = m.globals.push(Global {
             format: Format::UNKNOWN,
             coherent: false,
+            memory_words: MemoryWords::default(),
             name: names.add("table"),
             ty,
             kind: GlobalKind::Const,

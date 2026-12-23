@@ -165,7 +165,7 @@ impl World {
     pub(crate) fn check_memory_of_global(&mut self, s: Sym) {
         let around = self.kind(self.syms[s].parent);
         match around {
-            Kind::Module | Kind::Namespace => self.check_volatile(s),
+            Kind::Module | Kind::Namespace => {}
             Kind::Struct | Kind::Class | Kind::Enum | Kind::Extension | Kind::Interface => {
                 self.check_memory_of_field(s);
             }
@@ -173,23 +173,6 @@ impl World {
                 let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
                 let ast = self.ast_of(s);
                 self.check_memory_words(unit, &ast, d, true);
-            }
-        }
-    }
-    /// Reports a resource that others may change at any time, which no target can be told yet.
-    fn check_volatile(&mut self, s: Sym) {
-        let ast = self.ast_of(s);
-        let mods = ast.mods(self.syms[s].decl);
-        let has = |w: Word| mods.iter().any(|m| m.kind == ModKind::Word(w));
-        if has(Word::Static) || has(Word::GroupShared) {
-            return;
-        }
-        for m in mods {
-            if m.kind == ModKind::Word(Word::Volatile) {
-                self.diags.push(
-                    Diag::unsupported(m.span, "'volatile' at what the host provides")
-                        .help("write 'globallycoherent', or use atomic instructions"),
-                );
             }
         }
     }

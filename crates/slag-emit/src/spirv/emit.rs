@@ -827,8 +827,13 @@ impl<'a> Emitter<'a> {
             Type::Texture(t) if t.is_storage() => Some(t.access),
             _ => None,
         };
-        if let Some(access) = access {
-            self.limit_access(id, access);
+        // What the declaration says is not said again because of the type.
+        let words = g.memory_words;
+        match access {
+            Some(Access::Read) if words.is_read_only => {}
+            Some(Access::Write) if words.is_write_only => {}
+            Some(access) => self.limit_access(id, access),
+            None => {}
         }
         self.share(g, id);
         Slot::Variable { id, class }
@@ -845,10 +850,33 @@ impl<'a> Emitter<'a> {
     }
     /// Says that all threads see what is written to the variable of a coherent resource.
     fn share(&mut self, g: &Global, id: u32) {
-        // In the model of Vulkan every access says this by itself.
-        if g.coherent && !self.has_vulkan_memory {
-            self.w.decorate(id, decoration::Coherent, &[]);
+        let mut words = g.memory_words;
+        // Several variables lead to the memory of such a buffer when it is read as elements of several types.
+        let (t, _) = self.resource(g.ty);
+        words.is_restrict &= !matches!(t, Type::ByteBuffer { .. });
+        if words.is_volatile && self.has_vulkan_memory {
+            self.report(
+                Diag::unsupported(g.span, "'volatile' in the memory model of Vulkan")
+                    .help("write 'coherent' or 'globallycoherent' instead"),
+            );
         }
+        for d in self.memory_words(g.coherent, words) {
+            self.w.decorate(id, d, &[]);
+        }
+    }
+    /// What the output says of a variable or member because of its declaration.
+    pub fn memory_words(&self, coherent: bool, words: MemoryWords) -> List<u32> {
+        // In the model of Vulkan every access says these by itself.
+        let by_access = self.has_vulkan_memory;
+        let all = [
+            (coherent && !by_access, decoration::Coherent),
+            (words.is_volatile && !by_access, decoration::Volatile),
+            (words.is_restrict, decoration::Restrict),
+            (words.is_read_only, decoration::NonWritable),
+            (words.is_write_only, decoration::NonReadable),
+        ];
+        let said = all.into_iter().filter(|(is_said, _)| *is_said);
+        said.map(|(_, d)| d).collect()
     }
     /// Says that the shader only reads or only writes.
     pub fn limit_access(&mut self, id: u32, access: Access) {

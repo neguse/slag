@@ -208,6 +208,12 @@ impl Emitter<'_> {
                 if let Some(o) = f.offset {
                     e.w.decorate_member(id, i as u32, decoration::Offset, &[o]);
                 }
+                // Only a block can say something about the memory of its members.
+                if block != Content::Part {
+                    for d in e.memory_words(f.coherent, f.memory_words) {
+                        e.w.decorate_member(id, i as u32, d, &[]);
+                    }
+                }
             }
             e.mark_block(id, block);
             id

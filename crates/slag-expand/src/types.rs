@@ -610,13 +610,14 @@ impl Expansion {
             let name = w.syms[f].name;
             self.at = w.syms[f].span;
             let note = self.note_of(w, f, ty)?;
-            let coherent = crate::entry::is_coherent_member(w, f);
+            let (coherent, memory_words) = crate::entry::memory_of_member(w, f);
             self.check_coherent(w, coherent, ty)?;
             let ty = self.ty(w, ty)?;
             out.push(Field {
                 io: crate::entry::io_of(w, f),
                 format: crate::entry::format_of_member(w, f),
                 coherent,
+                memory_words,
                 access: w.payload_access(f),
                 note,
                 ..Field::new(name, ty)

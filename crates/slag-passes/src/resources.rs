@@ -237,6 +237,7 @@ impl Splitter<'_> {
                 named: 0,
                 format: global.format,
                 coherent: global.coherent,
+                memory_words: global.memory_words,
             };
             let name: Text = names.get(global.name).into();
             self.leaves(m, names, &mut walk, name, global.ty, &mut found, g);
@@ -280,6 +281,7 @@ impl Splitter<'_> {
                 let new = m.globals.push(Global {
                     format: leaf.format,
                     coherent: leaf.coherent,
+                    memory_words: leaf.memory_words,
                     name: names.add(&name),
                     ty,
                     space: Space::Handle,
@@ -326,6 +328,7 @@ impl Splitter<'_> {
             let new = m.globals.push(Global {
                 format: Format::UNKNOWN,
                 coherent: false,
+                memory_words: MemoryWords::default(),
                 name: names.add(var),
                 ty,
                 kind: GlobalKind::Param,
@@ -387,14 +390,15 @@ impl Splitter<'_> {
                     let f = &m.structs[s].fields[k];
                     let (own, ty) = (names.get(f.name), f.ty);
                     let around = core::mem::replace(&mut w.format, f.format);
-                    let is_around = w.coherent;
+                    let around_it = (w.coherent, w.memory_words);
                     w.coherent |= f.coherent;
+                    w.memory_words = w.memory_words.and(f.memory_words);
                     w.path.push(k as u32);
                     let name = text!("{name}{:.<points$}{own}", "");
                     self.leaves(m, names, w, name, ty, out, g);
                     w.path.pop();
                     w.format = around;
-                    w.coherent = is_around;
+                    (w.coherent, w.memory_words) = around_it;
                 }
                 w.named = named;
             }
@@ -407,6 +411,7 @@ impl Splitter<'_> {
                     ty,
                     format: w.format,
                     coherent,
+                    memory_words: w.memory_words,
                 };
                 let (elem, rules) = match t {
                     Type::ConstantBuffer { elem, rules } => (elem, rules),
@@ -557,6 +562,7 @@ struct Walk {
     format: Format,
     /// Whether this or something around it is coherent.
     coherent: bool,
+    memory_words: MemoryWords,
 }
 
 /// A resource inside a parameter of the module.
@@ -568,6 +574,7 @@ struct Leaf {
     ty: TypeId,
     format: Format,
     coherent: bool,
+    memory_words: MemoryWords,
 }
 
 /// Whether a shader can write through the resource. Nobody has to see anything of the others.

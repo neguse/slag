@@ -361,7 +361,7 @@ impl Emitter<'_> {
         }
         let body = match (abi, def.memory) {
             (Abi::Value | Abi::Shared, _) | (_, None) => self.value_fields(s, abi),
-            (_, Some(memory)) => self.memory_fields(s, abi, memory),
+            (_, Some(memory)) => self.memory_fields(s, abi, memory, false),
         };
         self.leave();
         if let Some(form) = self.forms.get_mut(&(s, abi)) {
@@ -442,7 +442,14 @@ impl Emitter<'_> {
             _ => false,
         }
     }
-    fn memory_fields(&mut self, s: StructId, abi: Abi, memory: Memory) -> Text {
+    /// The members of a block, with what they say about their memory.
+    pub fn telling_fields(&mut self, s: StructId, abi: Abi) -> Text {
+        match self.m.structs[s].memory {
+            Some(memory) => self.memory_fields(s, abi, memory, true),
+            None => self.value_fields(s, abi),
+        }
+    }
+    fn memory_fields(&mut self, s: StructId, abi: Abi, memory: Memory, is_block: bool) -> Text {
         let m = self.m;
         let fields = &m.structs[s].fields;
         let mut body = Text::new();
@@ -517,7 +524,11 @@ impl Emitter<'_> {
             if natural != at {
                 self.bad_offset(at);
             }
-            body.push_str(&text!("    {d};\n"));
+            let words = match is_block {
+                true => super::globals::memory_words_glsl(f.coherent, f.memory_words),
+                false => Text::new(),
+            };
+            body.push_str(&text!("    {words}{d};\n"));
             end = at.saturating_add(size);
             align = align.max(own);
         }
