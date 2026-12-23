@@ -490,18 +490,23 @@ impl World {
         let own = self.generics_table[g].params.len() as u32 - base;
         let count =
             self.generics_table[h].params.len() as u32 - self.terms.list(inside).len() as u32;
-        if own != count {
-            return Ok(other(text!(
-                "'{name}' has other generic parameters than are asked for"
-            )));
-        }
         let mut wanted_args = List::from(self.terms.list(inside));
         wanted_args.extend((0..count).map(|i| self.terms.param(base + i)));
         let wanted_args = self.terms.add_list(&wanted_args);
         let has_id = self.sig(m)?;
-        let has = self.sig_table[has_id].clone();
+        let mut has = self.sig_table[has_id].clone();
+        let mut cx = cx;
+        if own + count > 0 {
+            cx = self.around_requirement(cx, r, wanted_args, count as usize)?;
+            let outer = self.terms.identity(base);
+            has = match self.args_from(cx, m, outer)? {
+                Ok(args) => self.fill_sig(has_id, args)?,
+                Err(why) => return Ok(other(text!("'{name}' {why}"))),
+            };
+        }
         let wanted_id = self.sig(r)?;
         let wanted = self.fill_sig(wanted_id, wanted_args)?;
+        let show = |w: &World, t: TermId| w.show_in(t, Some(&w.generics_table[cx]));
         let (has_params, wanted_params) = (
             self.spread_params(&has.params),
             self.spread_params(&wanted.params),
@@ -523,7 +528,7 @@ impl World {
         for (p, q) in has_params.iter().zip(wanted_params.iter()) {
             let param = text!("{}", self.name(p.name));
             if !self.equal(cx, p.ty, q.ty)? {
-                let (a, b) = (self.show(p.ty), self.show(q.ty));
+                let (a, b) = (show(self, p.ty), show(self, q.ty));
                 return Ok(other(text!(
                     "the parameter '{param}' of '{name}' has the type '{a}' instead of '{b}'"
                 )));
@@ -549,7 +554,7 @@ impl World {
             )));
         }
         if has.throws != TermId::VOID && !self.equal(cx, has.throws, wanted.throws)? {
-            let (a, b) = (self.show(has.throws), self.show(wanted.throws));
+            let (a, b) = (show(self, has.throws), show(self, wanted.throws));
             return Ok(other(match wanted.throws {
                 TermId::VOID => {
                     text!("'{name}' throws '{a}', but the interface promises that it does not")
@@ -557,7 +562,7 @@ impl World {
                 _ => text!("'{name}' throws '{a}' instead of '{b}'"),
             }));
         }
-        let (a, b) = (self.show(has.result), self.show(wanted.result));
+        let (a, b) = (show(self, has.result), show(self, wanted.result));
         Ok(Diag::error(
             38106,
             span,

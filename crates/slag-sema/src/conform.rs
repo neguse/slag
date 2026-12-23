@@ -512,6 +512,7 @@ impl World {
         let own_type = self.head(ty).map(|(s, _)| s);
         // A method of the base takes the base, so it needs a function that picks out the base first.
         let mut inherited = false;
+        let mut behind: Option<GenericsId> = None;
         for f in &places {
             for s in List::from(self.named_in(f.scope, data.name)) {
                 let kind = self.kind(s);
@@ -532,15 +533,25 @@ impl World {
                 let g = self.generics(s)?;
                 let g = &self.generics_table[g];
                 let extra = g.params.len() as u32 - self.terms.list(f.args).len() as u32;
-                if extra != own.len() as u32 {
+                if (extra == 0) != own.is_empty() {
                     continue;
                 }
-                let mut args = List::from(self.terms.list(f.args));
-                args.extend_from_slice(&own);
-                let args = self.terms.add_list(&args);
+                let (mut around, mut args) = (cx, f.args);
+                if extra > 0 {
+                    around = match behind {
+                        Some(g) => g,
+                        None => self.around_requirement(cx, req, wanted_args, own.len())?,
+                    };
+                    behind = Some(around);
+                    // The two may ask for the same in another order, and a function that asks for less still does what is wanted.
+                    match self.args_from(around, s, f.args)? {
+                        Ok(found) => args = found,
+                        Err(_) => continue,
+                    }
+                }
                 let sig = self.sig(s)?;
                 let sig = self.fill_sig(sig, args)?;
-                if inherited || !self.same_shape(cx, &sig, &wanted)? {
+                if inherited || !self.same_shape(around, &sig, &wanted)? {
                     continue;
                 }
                 if kind == Kind::Func
@@ -558,7 +569,8 @@ impl World {
         if self.has_default(req) && !inherited {
             // A method that a call fits wins over the default even when its signature differs, as if it were written for the interface.
             if let Some(near) = near.filter(|_| data.kind == Kind::Func) {
-                let made = self.forwarder(near, ty, req, wanted, cx, &own);
+                let cx = self.around_requirement(cx, req, wanted_args, own.len())?;
+                let made = self.forwarder(near, ty, req, wanted, cx);
                 if let Term::Ref { sym, .. } = self.terms.get(made)
                     && self.forwards(sym)?
                 {
@@ -586,7 +598,8 @@ impl World {
             }
             _ => return Ok(TermId::ERROR),
         };
-        Ok(self.forwarder(near, ty, sym, sig, cx, &own))
+        let cx = self.around_requirement(cx, sym, wanted_args, own.len())?;
+        Ok(self.forwarder(near, ty, sym, sig, cx))
     }
     /// Whether an interface itself says what a requirement does for a type that has nothing of its own.
     pub(crate) fn has_default(&self, req: Sym) -> bool {
@@ -772,15 +785,9 @@ impl World {
         s
     }
     /// A function that does what a requirement says by calling the members of the type with its name. `near` is one of those members.
-    fn forwarder(
-        &mut self,
-        near: Sym,
-        ty: TermId,
-        req: Sym,
-        sig: Sig,
-        cx: GenericsId,
-        own: &[TermId],
-    ) -> TermId {
+    ///
+    /// `cx` has the parameters that the function sees.
+    fn forwarder(&mut self, near: Sym, ty: TermId, req: Sym, sig: Sig, cx: GenericsId) -> TermId {
         let mut sig = sig;
         for p in sig.params.iter_mut() {
             // It belongs to the file of the interface.
@@ -809,25 +816,76 @@ impl World {
             ..d
         });
         self.made.insert(s, Made::Forward(ty, name));
-        let n = self.generics_table[cx].params.len() as u32 + own.len() as u32;
-        // The function sees the parameters of the type and those of the requirement.
-        let mut g = self.generics_table[cx].clone();
-        (g.outer, g.own) = (g.params.len() as u32, 0);
-        if let Some(&Some(r)) = self.generics.get(&req) {
-            let r = &self.generics_table[r];
-            // A requirement without parameters shares the entry of its interface.
-            g.own = if own.is_empty() { 0 } else { r.own };
-            let start = r.params.len() - own.len();
-            for p in &r.params[start..] {
-                g.params.push(*p);
-            }
-        }
-        let g = self.generics_table.push(g);
-        self.generics.insert(s, Some(g));
+        self.generics.insert(s, Some(cx));
+        let n = self.generics_table[cx].params.len() as u32;
         let id = self.sig_table.push(sig);
         self.sigs.insert(s, Fact::Done(id));
         let args = self.terms.identity(n);
         self.terms.add(Term::Ref { sym: s, args })
+    }
+    /// The parameters of a type with the last `own` parameters of a requirement behind them.
+    ///
+    /// `args` are what the requirement gets: what its interface knows about the type, and the parameters behind those of the type.
+    pub(crate) fn around_requirement(
+        &mut self,
+        cx: GenericsId,
+        req: Sym,
+        args: ListId,
+        own: usize,
+    ) -> Res<GenericsId> {
+        let mut g = self.generics_table[cx].clone();
+        (g.outer, g.own) = (g.params.len() as u32, 0);
+        // A requirement without parameters shares the entry of its interface.
+        if own > 0
+            && let Some(&Some(r)) = self.generics.get(&req)
+        {
+            let r = &self.generics_table[r];
+            g.own = r.own;
+            for mut p in List::from(&r.params[r.params.len() - own..]) {
+                // What is known about a parameter names it by its number, which is another one here.
+                p.subject = self.fill(p.subject, args)?;
+                p.ty = self.fill(p.ty, args)?;
+                g.params.push(p);
+            }
+        }
+        Ok(self.generics_table.push(g))
+    }
+    /// The arguments with which a function takes the parameters of a requirement, or what keeps it from that.
+    ///
+    /// `cx` has the parameters of the requirement behind those of the type, and `outer` are the arguments for what stands around the function.
+    pub(crate) fn args_from(
+        &mut self,
+        cx: GenericsId,
+        s: Sym,
+        outer: ListId,
+    ) -> Res<Result<ListId, &'static str>> {
+        const OTHER: &str = "has other generic parameters than are asked for";
+        const MORE: &str = "asks for more of a generic parameter than the interface promises";
+        let g = self.generics(s)?;
+        let first = self.terms.list(outer).len();
+        if self.generics_table[g].outer as usize != first {
+            return Ok(Err(OTHER));
+        }
+        // What is no proof stands in the same order in both.
+        let given = |w: &World, g: GenericsId| -> List<(usize, ParamKind)> {
+            let g = &w.generics_table[g];
+            let params = g.params.iter().enumerate().skip(g.outer as usize);
+            let params = params.map(|(i, p)| (i, p.kind));
+            params.filter(|(_, k)| !k.is_proof()).collect()
+        };
+        let (has, wanted) = (given(self, g), given(self, cx));
+        if !has.iter().map(|p| p.1).eq(wanted.iter().map(|p| p.1)) {
+            return Ok(Err(OTHER));
+        }
+        let mut infer = Infer::new(self, g);
+        for (i, t) in List::from(self.terms.list(outer)).into_iter().enumerate() {
+            infer.give(i, t);
+        }
+        for (&(i, _), &(j, _)) in has.iter().zip(&wanted) {
+            infer.give(i, self.terms.param(j as u32));
+        }
+        let solved = infer.solve(self, cx)?;
+        Ok(solved.map(|s| s.args).map_err(|_| MORE))
     }
 
     /// The function for the value that a parameter or a field gets when nobody names one.

@@ -24,6 +24,8 @@ struct Callee {
     /// It gives an address together with the address of derivatives, which has no way back.
     gives_pointer: bool,
     is_library: bool,
+    /// It belongs to a module that comes with the compiler, which can be another one than that of the library.
+    is_given: bool,
     /// It is `detach`: the derivative ends there, although one is expected from the argument.
     detaches: bool,
 }
@@ -45,6 +47,8 @@ struct Flow<'a> {
     /// The variables of parameters without a derivative that the function writes to.
     muted: Set<ValueId>,
     calls: Map<InstId, Callee>,
+    /// Calls that put something without a derivative into a variable from which one is expected.
+    cuts: Set<InstId>,
     /// From which values a derivative is expected, or which values carry one.
     on: Table<ValueId, bool>,
     /// The states where regions start, and where constructs end.
@@ -92,6 +96,7 @@ pub fn check_derivatives(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<()
         rooms: Table::new(),
         muted: Set::new(),
         calls: Map::new(),
+        cuts: Set::new(),
         on: Table::new(),
         starts: Map::new(),
         ends: Map::new(),
@@ -281,6 +286,7 @@ impl Flow<'_> {
                         is_exempt,
                         gives_pointer: false,
                         is_library: false,
+                        is_given: false,
                         detaches: false,
                     },
                 );
@@ -317,6 +323,7 @@ impl Flow<'_> {
                     is_exempt: is_exempt || i.flags & flags::NO_DIFF != 0,
                     gives_pointer,
                     is_library,
+                    is_given: self.w.comes_with_compiler(sym),
                     detaches: self.w.is_detach(sym),
                 },
             );
@@ -326,9 +333,18 @@ impl Flow<'_> {
     /// Whether an instruction stands for a function without a derivative whose arguments could have one.
     fn is_flat(&mut self, id: InstId) -> Res<bool> {
         let i = self.body.insts[id];
-        if is_plain(i.op) && i.op != Op::Div
-            || i.flags & (flags::FLAT | flags::NO_DIFF) != flags::FLAT
-        {
+        if i.flags & (flags::FLAT | flags::NO_DIFF) != flags::FLAT {
+            return Ok(false);
+        }
+        // The constructors of a cooperative vector from one number or from numbers of another type have no derivative.
+        let changes = match (i.op, self.body.args(id)) {
+            (Op::Splat | Op::Cast, &[a]) => {
+                let (from, to) = (self.ty(a)?, self.body.values[i.results.at(0)]);
+                self.w.as_coop_vec(to).is_some() && !self.w.same_type(from, to)
+            }
+            _ => false,
+        };
+        if is_plain(i.op) && i.op != Op::Div && !changes {
             return Ok(false);
         }
         for &a in self.body.args(id) {
@@ -389,6 +405,10 @@ impl Flow<'_> {
                         n == 0 && is_var
                     }
                     Op::FieldPtr | Op::ElemPtr => n == 0 && !parts[i.results.at(0)],
+                    Op::Call => {
+                        let is_var = self.defs[a].is_some_and(|d| self.body.insts[d].op == Op::Var);
+                        is_var && self.replaces(id, n)
+                    }
                     _ => false,
                 };
                 parts[a] |= !keeps;
@@ -401,6 +421,14 @@ impl Flow<'_> {
                 self.wholes.insert(i.results.at(0), n);
             }
         }
+    }
+    /// Whether a call is a function that comes with the compiler, changes an argument, and has no derivative, such as an operator that assigns.
+    ///
+    /// What a function of the user does to the derivative of such an argument is up to the user.
+    fn replaces(&self, id: InstId, n: usize) -> bool {
+        self.calls.get(&id).is_some_and(|c| {
+            c.is_given && c.level == Level::None && c.params.get(n) == Some(&(Pass::InOut, true))
+        })
     }
     /// The variable that an address points into, if that is only written as a whole.
     fn whole(&self, address: Val) -> Option<usize> {
@@ -611,7 +639,7 @@ impl Flow<'_> {
             } else {
                 self.level
             };
-            if !is_wanted || c.is_exempt || c.level >= needed {
+            if !is_wanted && !self.cuts.contains(&id) || c.is_exempt || c.level >= needed {
                 continue;
             }
             let sym = slag_lower::callee_of(self.w, TermId(i.data));
@@ -627,18 +655,28 @@ impl Flow<'_> {
                 )
             } else {
                 let name = text!("'{}'", self.w.title(sym));
-                let or = text!("mark {name} with '[Differentiable]'");
+                // Nobody can change a function that comes with the compiler.
+                let or = match c.is_given {
+                    true => text!("call it in a function that names a '[BackwardDerivative]'"),
+                    false => text!("mark {name} with '[Differentiable]'"),
+                };
                 (name, or)
             };
             let which = match needed {
                 Level::Both => "reverse",
                 _ => "forward",
             };
+            let help = match self.cuts.contains(&id) {
+                true => text!("write the assignment out, as in 'x = x + y'"),
+                false => text!(
+                    "write 'no_diff' in front of the call if no derivative is wanted, or {or}"
+                ),
+            };
             self.report(
                 41022,
                 i.loc,
                 text!("the derivative gets lost here, because {name} has no {which} derivative"),
-                text!("write 'no_diff' in front of the call if no derivative is wanted, or {or}"),
+                help,
             );
         }
         Ok(())
@@ -714,6 +752,16 @@ impl Flow<'_> {
                         continue;
                     };
                     let is_wanted = i.results.first().is_some_and(|r| self.on[r]);
+                    for (k, &a) in args.iter().enumerate() {
+                        if self.replaces(id, k)
+                            && let Some(n) = self.whole(a)
+                        {
+                            if s[n] && i.flags & flags::NO_DIFF == 0 {
+                                self.cuts.insert(id);
+                            }
+                            s[n] = false;
+                        }
+                    }
                     if i.flags & flags::NO_DIFF != 0 || c.level < self.level && !is_wanted {
                         continue;
                     }

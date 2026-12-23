@@ -828,6 +828,10 @@ impl World {
     pub fn is_library(&self, s: Sym) -> bool {
         self.has(s, flag::LIBRARY)
     }
+    /// Whether a declaration belongs to the library or to another module that comes with it.
+    pub fn comes_with_compiler(&self, s: Sym) -> bool {
+        self.modules[self.module_of(s)].image.is_some()
+    }
     /// Whether the checker made the function, so that it has no body in the source.
     pub fn is_made(&self, s: Sym) -> bool {
         self.made.contains_key(&s)

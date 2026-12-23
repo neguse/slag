@@ -23,7 +23,7 @@
 [__op("make")] internal CoopVec<T, N> __makeCoopVec<T : NUMBER, let N : int, each U>(expand each U args);
 
 [__magic("coopvec")]
-struct CoopVec<T : NUMBER, let N : int> : IArray<T>, IArithmetic
+NEEDS struct CoopVec<T : NUMBER, let N : int> : IArray<T>, IArithmetic
 {
     NEEDS __init() { this = __default<VECTOR>(); }
     [__op("splat")] NEEDS __init(T t);
@@ -31,15 +31,15 @@ struct CoopVec<T : NUMBER, let N : int> : IArray<T>, IArithmetic
     [OverloadRank(-10)] NEEDS __init(int i) { this = VECTOR(__cast<T>(i)); }
     [__op("cast")] __init(This x);
 
-    [mutating] WITH_OPTIX void copyFrom<U : NUMBER>(CoopVec<U, N> other) { this = VECTOR(other); }
-    [mutating] NEEDS void fill(T t) { this = VECTOR(t); }
+    [Differentiable] [mutating] WITH_OPTIX void copyFrom<U : NUMBER>(CoopVec<U, N> other) { this = VECTOR(other); }
+    [Differentiable] [mutating] NEEDS void fill(T t) { this = VECTOR(t); }
     NEEDS static VECTOR replicate(T t) { return VECTOR(t); }
 
     [ForceInline] [__NoSideEffect] int getCount() { return N; }
     __subscript(int index) -> T
     {
-        [Differentiable] NEEDS get { return this[index]; }
-        [Differentiable] NEEDS set { this[index] = newValue; }
+        [Differentiable] [nonmutating] NEEDS get { return this[index]; }
+        [Differentiable] [mutating] NEEDS set { this[index] = newValue; }
     }
 
     bool equals(This other)

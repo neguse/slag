@@ -9,6 +9,7 @@
 #define INT __BuiltinIntegerType
 
 #define VECTOR(BOUND) public extension<T : BOUND, let N : int> vector<T, N>
+#define COOP_VEC(BOUND) [require(cooperative_vector)] public extension<T : BOUND, let N : int> CoopVec<T, N>
 #define MATRIX(BOUND) public extension<T : BOUND, let R : int, let C : int, let L : MatrixLayoutMode> matrix<T, R, C, L>
 
 // A matrix is handled row by row, since most functions of the core library give a matrix of the default layout.
@@ -23,6 +24,21 @@
         TYPE result; \
         [ForceUnroll] \
         for (int i = 0; i < R; ++i) \
+            result[i] = __VA_ARGS__; \
+        return result; \
+    }
+// Not every target has an instruction for all elements of a cooperative vector, so they are handled one by one.
+#define ELEMENTS(...) \
+    { \
+        [ForceUnroll] \
+        for (int i = 0; i < N; ++i) \
+            __VA_ARGS__; \
+    }
+#define BY_ELEMENTS(TYPE, ...) \
+    { \
+        TYPE result; \
+        [ForceUnroll] \
+        for (int i = 0; i < N; ++i) \
             result[i] = __VA_ARGS__; \
         return result; \
     }
@@ -230,6 +246,58 @@ MATRIX(FLOAT & IScalarFractional) : IFractional
     This reciprocal() BY_ROWS(This, ::rcp(this[i]))
 }
 
+// Cooperative vectors.
+
+#define SHAPE \
+    typealias Scalar = T; \
+    typealias Mask = vector<bool, N>; \
+    static This fromScalar(Scalar value) { return This(value); } \
+    static This selectComponents(Mask condition, This ifTrue, This ifFalse) BY_ELEMENTS(This, ::select(condition[i], ifTrue[i], ifFalse[i])) \
+    Mask isEqualTo(This other) BY_ELEMENTS(Mask, this[i] == other[i]) \
+    Mask isLessThan(This other) BY_ELEMENTS(Mask, this[i] < other[i]) \
+    Mask isLessThanOrEqualTo(This other) BY_ELEMENTS(Mask, this[i] <= other[i])
+
+COOP_VEC(INT & IScalarIntegerType) : IIntegerType
+{
+    typealias ShiftAmount = CoopVec<int, N>;
+    SHAPE
+    FROM_INTEGER
+    ZERO_AND_ONE
+    ARITHMETIC
+    This quotientWhenDividedBy(This divisor) { return this / divisor; }
+    This remainderWhenDividedBy(This divisor) { return this % divisor; }
+    This bitwiseAnd(This other) BY_ELEMENTS(This, this[i] & other[i])
+    This bitwiseOr(This other) BY_ELEMENTS(This, this[i] | other[i])
+    This bitwiseXor(This other) BY_ELEMENTS(This, this[i] ^ other[i])
+    This bitwiseNot() BY_ELEMENTS(This, ~this[i])
+    This shiftedLeftBy(ShiftAmount amount) BY_ELEMENTS(This, this[i].shl(amount[i]))
+    This shiftedRightBy(ShiftAmount amount) BY_ELEMENTS(This, this[i].shr(amount[i]))
+}
+COOP_VEC(INT & __BuiltinSignedArithmeticType & IScalarSignedIntegerType) : ISignedIntegerType
+{
+    This negated() { return -this; }
+    This absoluteValue() BY_ELEMENTS(This, ::abs(this[i]))
+}
+COOP_VEC(INT & IScalarUnsignedIntegerType) : IUnsignedIntegerType {}
+COOP_VEC(__BuiltinArithmeticType & INumericExtrema) : INumericExtrema
+{
+    This minimum(This other) BY_ELEMENTS(This, this[i].minimum(other[i]))
+    This maximum(This other) BY_ELEMENTS(This, this[i].maximum(other[i]))
+}
+
+COOP_VEC(FLOAT & IScalarFractional) : IComponentwiseOrdered { SHAPE }
+COOP_VEC(FLOAT & IScalarFractional) : IFractional
+{
+    FROM_INTEGER
+    FROM_FLOATING_POINT
+    ZERO_AND_ONE
+    ARITHMETIC
+    This dividedBy(This other) { return this / other; }
+    This negated() { return -this; }
+    This absoluteValue() BY_ELEMENTS(This, ::abs(this[i]))
+    This reciprocal() BY_ELEMENTS(This, ::rcp(this[i]))
+}
+
 // Functions of floating-point numbers.
 //
 // The same list serves for scalars, vectors and matrices.
@@ -244,8 +312,8 @@ MATRIX(FLOAT & IScalarFractional) : IFractional
     Mask NAME() EACH(Mask, ::FUNCTION(this AT))
 
 // `ON` makes the head of an extension for a type whose elements conform to an interface.
-#define FUNCTIONS(ON, TYPE, FLOATING_POINT, WITH_INTEGER_PART) \
-    [require(ALL, sm_4_0_version)] \
+#define PARTS(ON, TYPE, FLOATING_POINT, WITH_INTEGER_PART) \
+    NEEDS \
     ON(TYPE, IScalarFloatingPoint) : FLOATING_POINT \
     { \
         UNARY(floor, floor) \
@@ -261,13 +329,14 @@ MATRIX(FLOAT & IScalarFractional) : IFractional
         TEST(isFinite, isfinite) \
         TEST(isInfinite, isinf) \
     } \
-    [require(ALL, sm_4_0_version)] \
+    NEEDS \
     ON(TYPE, IScalarFloatingPoint) : WITH_INTEGER_PART \
     { \
         typealias IntegerPart = WHOLE; \
         This fractionalPart(out IntegerPart integralPart) EACH(This, ::modf(this AT, integralPart AT)) \
-    } \
-    [require(ALL, sm_4_0_version)] \
+    }
+#define FUNCTIONS(ON, TYPE) \
+    NEEDS \
     ON(TYPE, ITrigonometricFunctions) : ITrigonometricFunctions \
     { \
         UNARY(sin, sin) \
@@ -275,7 +344,7 @@ MATRIX(FLOAT & IScalarFractional) : IFractional
         UNARY(tan, tan) \
         void sincos(out This sineResult, out This cosineResult) DO(::sincos(this AT, sineResult AT, cosineResult AT)) \
     } \
-    [require(ALL, sm_4_0_version)] \
+    NEEDS \
     ON(TYPE, IExponentialFunctions) : IExponentialFunctions \
     { \
         UNARY(exponential, exp) \
@@ -286,7 +355,7 @@ MATRIX(FLOAT & IScalarFractional) : IFractional
         UNARY(logarithmWithBase10, log10) \
         BINARY(raisedToThePowerOf, pow, exponent) \
     } \
-    [require(ALL, sm_4_0_version)] \
+    NEEDS \
     ON(TYPE, IInverseTrigonometricFunctions) : IInverseTrigonometricFunctions \
     { \
         UNARY(asin, asin) \
@@ -294,7 +363,7 @@ MATRIX(FLOAT & IScalarFractional) : IFractional
         UNARY(atan, atan) \
         BINARY(atan2, atan2, denominator) \
     } \
-    [require(ALL, sm_4_0_version)] \
+    NEEDS \
     ON(TYPE, IHyperbolicFunctions) : IHyperbolicFunctions \
     { \
         UNARY(sinh, sinh) \
@@ -304,20 +373,23 @@ MATRIX(FLOAT & IScalarFractional) : IFractional
         UNARY(acosh, acosh) \
         UNARY(atanh, atanh) \
     } \
-    [require(ALL, sm_4_0_version)] \
+    NEEDS \
     ON(TYPE, IRootFunctions) : IRootFunctions \
     { \
         UNARY(squareRoot, sqrt) \
         UNARY(reciprocalSquareRoot, rsqrt) \
     } \
-    [require(ALL, sm_4_0_version)] \
+    NEEDS \
     ON(TYPE, IScalarReal) : IRealOrderingFunctions \
     { \
-        BINARY(minimum, min, other) \
-        BINARY(maximum, max, other) \
+        SMALLEST_AND_GREATEST \
         This step(This edge) EACH(This, ::select(less(this AT, edge AT), ROW(Scalar.zero()), ROW(Scalar.one()))) \
     }
 
+#define NEEDS [require(ALL, sm_4_0_version)]
+#define SMALLEST_AND_GREATEST \
+    BINARY(minimum, min, other) \
+    BINARY(maximum, max, other)
 #define EACH(TYPE, ...) { return __VA_ARGS__; }
 #define DO(...) { __VA_ARGS__; }
 #define AT
@@ -333,7 +405,8 @@ MATRIX(FLOAT & IScalarFractional) : IFractional
         ARITHMETIC \
         FRACTIONAL \
     } \
-    FUNCTIONS(ON_SCALAR, TYPE, IScalarFloatingPoint, IScalarFloatingPointWithIntegerPart)
+    PARTS(ON_SCALAR, TYPE, IScalarFloatingPoint, IScalarFloatingPointWithIntegerPart) \
+    FUNCTIONS(ON_SCALAR, TYPE)
 FLOATING(half)
 FLOATING(float)
 FLOATING(double)
@@ -341,7 +414,8 @@ FLOATING(double)
 #undef WHOLE
 #define WHOLE vector<int, N>
 #define ON_VECTOR(TYPE, BOUND) VECTOR(FLOAT & BOUND)
-FUNCTIONS(ON_VECTOR, , IFloatingPoint, IFloatingPointWithIntegerPart)
+PARTS(ON_VECTOR, , IFloatingPoint, IFloatingPointWithIntegerPart)
+FUNCTIONS(ON_VECTOR, )
 
 #undef EACH
 #undef DO
@@ -354,4 +428,19 @@ FUNCTIONS(ON_VECTOR, , IFloatingPoint, IFloatingPointWithIntegerPart)
 #define ROW vector<T, C>
 #define WHOLE matrix<int, R, C, L>
 #define ON_MATRIX(TYPE, BOUND) MATRIX(FLOAT & BOUND)
-FUNCTIONS(ON_MATRIX, , IFloatingPoint, IFloatingPointWithIntegerPart)
+PARTS(ON_MATRIX, , IFloatingPoint, IFloatingPointWithIntegerPart)
+FUNCTIONS(ON_MATRIX, )
+
+// Cooperative vectors have them without the parts of numbers. The smallest and greatest are above, as integers have them, too.
+#undef NEEDS
+#undef EACH
+#undef DO
+#undef ROW
+#undef SMALLEST_AND_GREATEST
+#define NEEDS
+#define EACH BY_ELEMENTS
+#define DO ELEMENTS
+#define ROW T
+#define SMALLEST_AND_GREATEST
+#define ON_COOP_VEC(TYPE, BOUND) COOP_VEC(FLOAT & BOUND)
+FUNCTIONS(ON_COOP_VEC, )

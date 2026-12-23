@@ -29,9 +29,13 @@ fn check(name: &str) {
         request.targets = targets.collect();
     }
     request.complete = true;
-    request.experimental = ["__func_extension", "import slang.raytracing."]
-        .iter()
-        .any(|w| sources[0].1.contains(w));
+    request.experimental = [
+        "__func_extension",
+        "import slang.raytracing.",
+        "import slang.numerics",
+    ]
+    .iter()
+    .any(|w| sources[0].1.contains(w));
     let answer = common::session(&sources).compile(&request);
     let pages = common::pages(&answer);
     let expected = folder.join(format!("{name}.txt"));
@@ -58,7 +62,7 @@ macro_rules! messages {
     };
 }
 
-messages! { accesses atomics attributes bitfields buffers calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constant_parameters constraint_types constraints coop_products coop_vectors core_words cycles derivative_bodies derivative_links derivative_losses derivative_repetitions derivative_types derivatives dyn_rules endless errors from_zero functions_as_values glsl_counters glsl_ignored glsl_images glsl_layouts glsl_memory glsl_outputs glsl_values hidden_fields hit_objects hit_vendors host_circles host_constants host_defaults indices instructions interface_contents interface_values interfaces lambdas language_lines late_constants late_lengths library_modules link_time linking lists literals meanings members_of_members missing_returns missing_returns_strict modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs pointers push_constants qualifiers ray_attributes ray_parameters ray_payloads ray_programs ray_queries ray_variables ray_variables_of_stages receivers repeats results semantics shared_parameters shared_semantics sizes statements uniform_results unknown_functions unreachable_code unset_beside_errors unset_globals unset_outputs unset_variables values warnings }
+messages! { accesses atomics attributes bitfields buffers calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constant_parameters constraint_types constraints coop_gradients coop_products coop_vectors core_words cycles derivative_bodies derivative_links derivative_losses derivative_repetitions derivative_types derivatives dyn_rules endless errors from_zero functions_as_values glsl_counters glsl_ignored glsl_images glsl_layouts glsl_memory glsl_outputs glsl_values hidden_fields hit_objects hit_vendors host_circles host_constants host_defaults indices instructions interface_contents interface_values interfaces lambdas language_lines late_constants late_lengths library_modules link_time linking lists literals meanings members_of_members missing_returns missing_returns_strict modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs pointers push_constants qualifiers ray_attributes ray_parameters ray_payloads ray_programs ray_queries ray_variables ray_variables_of_stages receivers repeats requirements_generic results semantics shared_parameters shared_semantics sizes statements uniform_results unknown_functions unreachable_code unset_beside_errors unset_globals unset_outputs unset_variables values warnings }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

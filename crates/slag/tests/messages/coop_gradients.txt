@@ -1,0 +1,56 @@
+error[E41022]: the derivative gets lost here, because this function has none
+  --> coop_gradients.slang:11:34
+   |
+11 | V one_number(float x) { return V(x); }
+   |                                  ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted
+
+error[E41022]: the derivative gets lost here, because this function has none
+  --> coop_gradients.slang:14:67
+   |
+14 | CoopVec<double, 2> other_numbers(V x) { return CoopVec<double, 2>(x); }
+   |                                                                   ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted
+
+error[E41022]: the derivative gets lost here, because '*' has no reverse derivative
+  --> coop_gradients.slang:17:43
+   |
+17 | V times_a_number(V x, float y) { return x * y; }
+   |                                           ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted, or call it in a function that names a '[BackwardDerivative]'
+
+error[E41022]: the derivative gets lost here, because 'coopVecMatMul' has no reverse derivative
+  --> coop_gradients.slang:22:38
+   |
+22 |     return coopVecMatMul<float, 2, 2>(x, Kind::Float32, matrix, 0, Kind::Float32, CoopVecMatrixLayout::RowMajor, false, 8);
+   |                                      ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted, or call it in a function that names a '[BackwardDerivative]'
+
+error[E41022]: the derivative gets lost here, because '+=' has no reverse derivative
+  --> coop_gradients.slang:29:7
+   |
+29 |     z += y;
+   |       ^^
+   |
+help: write the assignment out, as in 'x = x + y'
+
+error[E41022]: the derivative gets lost here, because '++' has no reverse derivative
+  --> coop_gradients.slang:37:12
+   |
+37 |     return ++z;
+   |            ^^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted, or call it in a function that names a '[BackwardDerivative]'
+
+error[E41022]: the derivative gets lost here, because '+=' has no reverse derivative
+  --> coop_gradients.slang:46:7
+   |
+46 |     z += no_diff(x * 2.0);
+   |       ^^
+   |
+help: write the assignment out, as in 'x = x + y'
+

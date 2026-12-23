@@ -34,8 +34,6 @@ missing: BwdCallableFuncType*
 missing: RematFuncType*
 missing: ApplyForBwdFuncType*
 missing: BwdDiffFuncType*
-missing: *.dzero()*
-missing: *.dadd(*
 missing: *.Differential*
 missing: __d_*
 missing: __mul_p_d*
@@ -54,31 +52,18 @@ missing: Ptr<*.operator[].ref<*
 missing: Ptr<void*.$init<T, access, addrSpace, L>(Ptr<*
 missing: prefix *<T, access, addrSpace, L>(Ptr<*
 
-# A later stage: cooperative vectors and matrices, and tensors.
+# A later stage: cooperative matrices and tensors.
 missing: linalg::*
 missing: CoopMat*
-missing: CoopVec*
-missing: coopVec*
-missing: *CoopVec<*
 missing: * : ICoop*
-missing: __makeCoopVec*
-missing: __coopVec*
 missing: __componentPackingFactor*
 missing: __isPackedInputInterpretation*
 missing: __getCoopVecComponentScalarType*
-missing: IPhysicalBuffer*
-missing: IRWPhysicalBuffer*
-missing: *ByteAddressBuffer : I*PhysicalBuffer
-missing: *ByteAddressBuffer.GetBufferPointer()
-missing: *ByteAddressBuffer.*ByteOffset<*
 missing: TensorLayout*
 missing: TensorView*
 missing: TorchTensor*
 missing: syncTorchCudaStream*
 missing: saturated_cooperation*
-rank: *(CoopVec<*
-needs: *(CoopVec<*
-derivative: *(CoopVec<*
 missing: __WaveMatchBuitin*
 missing: __WaveReadLaneAtBuiltin*
 
@@ -88,6 +73,10 @@ missing: cudaBlockIdx()
 missing: cudaBlockDim()
 missing: __cuda*
 needs: __atomic_reduce_add(*BFloat16*
+
+# A buffer has no address that a program can keep. Upstream's own functions ask for one, to give it to the next instruction.
+missing: *PhysicalBuffer.GetBufferPointer()
+missing: *ByteAddressBuffer.GetBufferPointer()
 
 # Upstream's own steps on the way to a function that is one instruction here, or that has another body here. No program uses them.
 missing: __isIdenticalByConformance*
@@ -134,6 +123,9 @@ missing: __metal_*
 missing: __wgsl_*
 missing: __spirv*
 missing: __llvm*
+missing: CoopVec<T, N>.__*
+missing: __coopVec*
+missing: __makeCoopVec*
 missing: __hlsl_select*
 missing: __extract*
 missing: __makeArray*
@@ -239,6 +231,10 @@ derivative: diffPair<T>(T) *
 derivative: sincos<*
 derivative: dst<*
 derivative: lit(*
+
+# Upstream gives cooperative vectors these derivatives in another place. Here they follow from the instructions.
+derivative: CoopVec<*
+derivative: *(CoopVec<*
 
 # Whole numbers have no derivatives, so it makes no difference that these functions could have some.
 derivative: * where T : __BuiltinIntegerType
