@@ -3,6 +3,7 @@
 //! Every expression has a type here, every name is resolved, and every conversion is a node of its own.
 //! The declaration may still be generic: the terms can contain its parameters.
 
+use crate::unreached::Unreached;
 use slag_base::{List, Loc, Name, Range, Span, Table, id};
 use slag_ir::{Cap, ListId, Op, Pass, Swizzle, Sym, TermId};
 
@@ -456,6 +457,8 @@ pub struct Checked {
     pub root: Option<StepId>,
     /// The expression, for an initial value.
     pub value: Option<NodeId>,
+    /// The statements that never run. Whoever lowers the body reports them, because it is checked more often than that.
+    pub unreached: List<Unreached>,
 }
 
 #[cfg(test)]

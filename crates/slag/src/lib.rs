@@ -316,6 +316,8 @@ struct Expanded {
 struct Job {
     request: Request,
     entries: Option<List<EntryPoint>>,
+    /// Some mistake in an entry point ends the work before any target.
+    has_wrong_entry: bool,
     conformances: List<Conformance>,
     /// The results so far, in the order of the targets.
     outputs: List<Output>,
@@ -457,6 +459,7 @@ impl Session {
                 Job {
                     request: request.clone(),
                     entries: None,
+                    has_wrong_entry: false,
                     conformances: List::new(),
                     outputs: List::new(),
                     open: None,
@@ -503,6 +506,13 @@ fn unnumbered(i: Inside) -> Conformance {
     }
 }
 
+/// Takes out the warnings that say nothing as long as a function has holes.
+fn forget_ways(messages: &mut Diags) {
+    for code in slag_lower::WARNINGS_ABOUT_WAYS {
+        messages.remove(code);
+    }
+}
+
 impl Front {
     /// The messages that have come up since the last time.
     fn new_messages(&mut self) -> Diags {
@@ -525,6 +535,7 @@ impl Front {
                 self.entries(&job.request, &mut job.conformances)
             });
             job.messages.append(&mut self.new_messages());
+            job.has_wrong_entry = job.messages.has_errors();
             job.entries = Some(entries?);
         }
         if self.shown(job).has_errors() {
@@ -547,6 +558,9 @@ impl Front {
     /// The messages as the host gets them.
     fn shown(&self, job: &Job) -> Diags {
         let mut all = self.messages.clone();
+        if job.has_wrong_entry {
+            forget_ways(&mut all);
+        }
         all.append(&mut job.messages.clone());
         let all = self.loaded.shown(all, &self.world.sources);
         job.request.warnings.apply(all)
@@ -589,10 +603,13 @@ impl Front {
                 w.run(|w| self.bodies.get(w, s).map(|_| ()))?;
             }
             self.world.run(|w| w.check_needs(m))?;
+            if !self.world.diags.iter().any(slag_lower::leaves_hole) {
+                self.world.run(|w| w.check_hidden_fields(m))?;
+                self.world.run(|w| self.bodies.check_globals(w, m))?;
+            }
             let mut found = self.new_messages();
-            if found.has_errors() {
-                // What is wrong elsewhere can be the reason why a path has no 'return'.
-                found.remove(41010);
+            if found.iter().any(slag_lower::leaves_hole) {
+                forget_ways(&mut found);
             }
             self.messages.append(&mut found);
             // Bodies with other mistakes have holes, and what gets lost there says nothing.

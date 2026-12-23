@@ -4,6 +4,7 @@ use crate::check::{Catches, Entry, Fx, Jump};
 use crate::convert::Site;
 use crate::repeat::{Repeat, conflict, infers_type};
 use crate::tree::*;
+use crate::unreached::unreached;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, text};
 use slag_ir::{Calc, Pass, Scalar, Sym, Term, TermId, flags};
@@ -211,6 +212,10 @@ impl World {
     fn check_statements(&mut self, s: Sym, ast: Ast, root: StmtId) -> Res<Checked> {
         let mut fx = Fx::for_decl(self, s)?;
         let params = fx.enter_function(s)?;
+        let unreached = match fx.w.has(s, flag::LIBRARY) {
+            true => List::new(),
+            false => unreached(&ast, root),
+        };
         fx.ast = Shared::new(ast);
         let root = fx.stmt(root)?;
         let root = fx.with_result(root, fx.w.syms[s].span);
@@ -224,6 +229,7 @@ impl World {
             params,
             root: Some(root),
             value: None,
+            unreached,
         })
     }
     /// Checks the initial value of a variable or field.
@@ -357,7 +363,7 @@ impl World {
             tree: core::mem::take(&mut fx.t),
             params,
             root: Some(root),
-            value: None,
+            ..Checked::default()
         })
     }
 }
@@ -1074,6 +1080,12 @@ impl Fx<'_> {
         let mut default: Option<Span> = None;
         let mut out: List<Case> = List::new();
         let names = self.names.len();
+        // The cases share one scope.
+        for c in cases.iter() {
+            for i in List::from(self.ast.items(self.ast.cases[c].body)) {
+                self.declare_ahead(i)?;
+            }
+        }
         for c in cases.iter() {
             let c = self.ast.cases[c];
             let mut values = List::new();

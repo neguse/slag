@@ -1,0 +1,49 @@
+warning[E41000]: this never runs
+ --> unreachable_code.slang:5:5
+  |
+4 |     return x;
+  |     --------- nothing after this is reached
+5 |     x++;
+  |     ^
+  |
+help: remove what follows the jump, or move it in front of it
+
+warning[E41000]: this never runs
+  --> unreachable_code.slang:15:13
+   |
+14 |             break;
+   |             ------ nothing after this is reached
+15 |             x = 2;
+   |             ^
+   |
+help: remove what follows the jump, or move it in front of it
+
+warning[E41000]: this never runs
+  --> unreachable_code.slang:18:9
+   |
+17 |         continue;
+   |         --------- nothing after this is reached
+18 |         x = 3;
+   |         ^
+   |
+help: remove what follows the jump, or move it in front of it
+
+warning[E41000]: this never runs
+  --> unreachable_code.slang:26:33
+   |
+26 |         struct Local { int a; } l;
+   |                                 ^ no 'case' stands before it
+   |
+help: move it into a 'case', or in front of the 'switch'
+
+warning[E41000]: this never runs
+  --> unreachable_code.slang:39:11
+   |
+37 |         return x;
+   |         --------- nothing after this is reached
+   ...
+39 |     const int y = 1;
+   |           ^^^
+   |
+help: remove what follows the jump, or move it in front of it
+

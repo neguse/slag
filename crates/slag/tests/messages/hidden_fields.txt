@@ -1,0 +1,11 @@
+warning[E41021]: 'count' gets no value where 'Counter' is made from its fields, because it is not as visible as 'Counter'
+  --> hidden_fields.slang:2:38
+   |
+ 2 | public struct Counter { internal int count; public int step = 1; }
+   |                                      ^^^^^
+   ...
+14 |     Counter c = {};
+   |                 -- made here
+   |
+help: give 'count' an initial value, or give 'Counter' a constructor that sets it
+

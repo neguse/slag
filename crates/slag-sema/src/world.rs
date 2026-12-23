@@ -404,6 +404,8 @@ pub struct Known {
     pub func: Sym,
     pub differentiable: Sym,
     pub differentiable_ptr: Sym,
+    /// The interface of types whose variables always start with a value.
+    pub default_initializable: Sym,
     pub pair: Sym,
     pub ptr_pair: Sym,
     pub context: Sym,
@@ -527,6 +529,8 @@ pub struct World {
     pub(crate) lambda_numbers: Map<Sym, usize>,
     /// The bodies of the `operator()` of lambdas. They can only be checked together with the code around them.
     pub(crate) lambda_bodies: Map<Sym, crate::tree::Checked>,
+    /// The structs that are made from the values of their fields, each with the first place that does so.
+    pub(crate) filled: Map<Sym, Span>,
     /// The functions of [`World::caller`], by the parameters that they see, the struct and the type of the function.
     pub(crate) callers: Map<(GenericsId, TermId, TermId), Sym>,
     pub(crate) canons: Map<(GenericsId, TermId), Fact<TermId>>,
@@ -770,6 +774,7 @@ impl World {
             lambdas: Map::new(),
             lambda_numbers: Map::new(),
             lambda_bodies: Map::new(),
+            filled: Map::new(),
             callers: Map::new(),
             canons: Map::new(),
             filled_packs: List::new(),
@@ -980,7 +985,8 @@ impl World {
             let word = match m.kind {
                 ModKind::Word(w) => match w {
                     // The stages of ray tracing exchange such a variable, so no host provides it.
-                    Word::Static | Word::HitAttribute => flag::STATIC,
+                    // `__global` says the same outside of types, also where `static` would mean that no other file sees it.
+                    Word::Static | Word::HitAttribute | Word::Global => flag::STATIC,
                     Word::Extern => flag::EXTERN,
                     Word::Export => flag::EXPORT,
                     Word::Private => flag::PRIVATE,
@@ -1226,7 +1232,7 @@ impl World {
         Some(s)
     }
     /// The language version of the file that contains a declaration.
-    pub(crate) fn version_of(&self, s: Sym) -> u32 {
+    pub fn version_of(&self, s: Sym) -> u32 {
         self.units[self.syms[s].unit].options.version
     }
     pub(crate) fn is_unscoped(&self, s: Sym) -> bool {
@@ -1315,6 +1321,7 @@ impl World {
                     "func" => Some(&mut k.func),
                     "differentiable" => Some(&mut k.differentiable),
                     "differentiable_ptr" => Some(&mut k.differentiable_ptr),
+                    "default_initializable" => Some(&mut k.default_initializable),
                     "pair" => Some(&mut k.pair),
                     "ptr_pair" => Some(&mut k.ptr_pair),
                     "context" => Some(&mut k.context),

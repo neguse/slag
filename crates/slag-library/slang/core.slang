@@ -6,6 +6,7 @@
 
 // Interfaces.
 
+[__magic("default_initializable")]
 interface IDefaultInitializable
 {
     __init();

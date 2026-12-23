@@ -1,0 +1,24 @@
+warning[E41010]: 'in_one_branch' can end without returning a value
+ --> missing_returns.slang:3:5
+  |
+3 | int in_one_branch(int x)
+  |     ^^^^^^^^^^^^^
+  |
+help: add a 'return' at the end
+
+error[E41009]: 'in_one_branch' can end without returning a value, which the target 'spirv' does not allow
+ --> missing_returns.slang:3:5
+  |
+3 | int in_one_branch(int x)
+  |     ^^^^^^^^^^^^^
+  |
+help: add a 'return' at the end
+
+warning[E41010]: 'not_called' can end without returning a value
+  --> missing_returns.slang:15:5
+   |
+15 | int not_called(int x) { }
+   |     ^^^^^^^^^^
+   |
+help: add a 'return' at the end
+

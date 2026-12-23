@@ -1,0 +1,52 @@
+error[E45001]: no module of the program supplies 'elsewhere'
+ --> unset_globals.slang:9:25
+  |
+9 | extern static const int elsewhere;
+  |                         ^^^^^^^^^
+  |
+help: add a module with 'export static const' and the value, or give the value to use without one here
+
+warning[E41017]: 'total' is used here, but nothing in this module ever sets it
+  --> unset_globals.slang:12:27
+   |
+ 3 | static int total;
+   |            ----- it is declared without a value
+   ...
+12 | int read_total() { return total + total; }
+   |                           ^^^^^
+   |
+help: set 'total' before it is used, or give it a value where it is declared
+
+warning[E41017]: 'hits' is used here, but nothing in this module ever sets it
+  --> unset_globals.slang:15:22
+   |
+ 8 | groupshared Atomic<int> hits;
+   |                         ---- it is declared without a value
+   ...
+15 | void hit() { hits.add(1); }
+   |                      ^
+   |
+help: set 'hits' before it is used, or give it a value where it is declared
+
+warning[E41017]: 'scale' is used here, but nothing in this module ever sets it
+  --> unset_globals.slang:16:46
+   |
+10 | struct Settings { static float scale; }
+   |                                ----- it is declared without a value
+   ...
+16 | float scaled(float x) { return x * Settings::scale; }
+   |                                              ^^^^^
+   |
+help: set 'scale' before it is used, or give it a value where it is declared
+
+warning[E41017]: 'picture' is used here, but nothing in this module ever sets it
+  --> unset_globals.slang:17:24
+   |
+ 6 | static Texture2D picture;
+   |                  ------- it is declared without a value
+   ...
+17 | float4 load() { return picture.Load(int3(0, 0, 0)); }
+   |                        ^^^^^^^
+   |
+help: set 'picture' before it is used, or give it a value where it is declared
+

@@ -1,3 +1,13 @@
+warning[E41016]: 'cells' is used here, but nothing has set it before
+  --> linking.slang:20:24
+   |
+19 |     int cells[twice];
+   |         ----- it is declared without a value
+20 |     printf("%d %d", x, cells[2]);
+   |                        ^^^^^
+   |
+help: set 'cells' first, or give it a value where it is declared
+
 error[E30029]: index 2 is outside of 'int[2]', which has 2 elements here
   --> linking.slang:20:29
    |

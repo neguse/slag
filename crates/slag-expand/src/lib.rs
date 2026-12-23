@@ -140,6 +140,8 @@ pub struct Expansion {
     current: Option<FuncId>,
     /// Functions with a `__stage_switch`.
     stage_dependent: Set<FuncId>,
+    /// Functions that can end without a value where the target refuses that. Each is reported once, whatever its arguments are.
+    without_return: Set<Sym>,
     /// Whether some function has a `__stage_switch`.
     uses_stage: bool,
     uses_target: bool,
@@ -187,6 +189,7 @@ impl Expansion {
             stage: None,
             current: None,
             stage_dependent: Set::new(),
+            without_return: Set::new(),
             uses_stage: false,
             uses_target: false,
             demands: List::new(),

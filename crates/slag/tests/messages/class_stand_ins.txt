@@ -6,3 +6,13 @@ error[S0001]: slag does not support a struct that stands for a class yet
    |
 help: use 'Counter' itself, or give it another name with 'typealias'
 
+warning[E41016]: 'shelf' is used here, but nothing has set it before
+  --> class_stand_ins.slang:21:34
+   |
+20 |     Shelf shelf;
+   |           ----- it is declared without a value
+21 |     printf("%d %d\n", one.get(), shelf.counters[1].get());
+   |                                  ^^^^^
+   |
+help: set 'shelf' first, or give it a value where it is declared
+

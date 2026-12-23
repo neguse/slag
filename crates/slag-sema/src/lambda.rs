@@ -140,7 +140,7 @@ impl Fx<'_> {
             tree,
             params: locals,
             root: Some(root),
-            value: None,
+            ..Checked::default()
         };
         self.w.lambda_bodies.insert(call, checked);
 

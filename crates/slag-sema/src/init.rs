@@ -283,6 +283,7 @@ impl Fx<'_> {
             self.report_field_count(ty, given, args.len(), span)?;
             return Ok(self.error_node(span));
         }
+        self.note_filled(ty, span);
         if args.is_empty() {
             return self.default_value(ty, span);
         }
@@ -769,7 +770,33 @@ impl Fx<'_> {
         if self.w.terms.has_error(ty) || self.w.head(ty).is_none() && !self.is_abstract(ty) {
             return Ok(None);
         }
-        self.call_empty_ctor(ty, span)
+        if let Some(n) = self.call_empty_ctor(ty, span)? {
+            return Ok(Some(n));
+        }
+        match self.starts_empty(ty)? {
+            true => self.empty_value(ty, span),
+            false => Ok(None),
+        }
+    }
+    /// Whether a struct promises that its variables start with a value. What its base struct promises is only true for the base.
+    fn starts_empty(&mut self, ty: TermId) -> Res<bool> {
+        let interface = self.w.known.default_initializable;
+        let mut starts = false;
+        // Most programs do not use the interface, and then there is nothing to look for.
+        if !interface.is_none()
+            && let Some((sym, args)) = self.w.head(ty)
+            && self.w.kind(sym) == Kind::Struct
+            && !self.w.has(sym, flag::LIBRARY)
+        {
+            let wanted = self.w.interface(interface);
+            starts = self.w.find_proof(self.cx, ty, wanted)?.is_some();
+            if starts && let Some(base) = self.w.struct_base(sym)? {
+                let base = self.w.type_of(base)?;
+                let base = self.w.fill(base, args)?;
+                starts = self.w.find_proof(self.cx, base, wanted)?.is_none();
+            }
+        }
+        Ok(starts)
     }
 
     /// Takes the length of `T a[] = { ... }` from the list.

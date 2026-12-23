@@ -626,7 +626,9 @@ impl Fx<'_> {
             return self.constant_node(v, to, node.span);
         }
         // The place stays known, because some conversions are possible for places that are written.
-        self.placed(NodeKind::Cast(n), to, node.span, Place::Value)
+        let cast = self.placed(NodeKind::Cast(n), to, node.span, Place::Value);
+        self.t.nodes[cast].at = node.at;
+        cast
     }
 
     /// Whether two types are the same matrix, or arrays of it with the same length, stored in another order.
@@ -804,6 +806,7 @@ impl Fx<'_> {
             _ if node.place != Place::Value => self.node(NodeKind::Retype(n), to, span),
             _ => {
                 self.t.nodes[n].span = span;
+                self.t.nodes[n].at = self.start_in(span);
                 n
             }
         })

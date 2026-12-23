@@ -1,0 +1,62 @@
+warning[E41016]: 'sum' is used here, but nothing has set it before
+ --> unset_variables.slang:8:12
+  |
+7 |     float sum;
+  |           --- it is declared without a value
+8 |     return sum * 2;
+  |            ^^^
+  |
+help: set 'sum' first, or give it a value where it is declared
+
+warning[E41035]: 'sum' may have no value here, because not every way that leads here sets it
+  --> unset_variables.slang:15:12
+   |
+12 |     float sum;
+   |           --- it is declared without a value
+   ...
+15 |     return sum;
+   |            ^^^
+   |
+help: set 'sum' first, or give it a value where it is declared
+
+warning[E41016]: 'sum' is used here, but nothing has set it before
+  --> unset_variables.slang:20:18
+   |
+19 |     float sum;
+   |           --- it is declared without a value
+20 |     float copy = sum;
+   |                  ^^^
+   |
+help: set 'sum' first, or give it a value where it is declared
+
+warning[E41016]: 'l' is used here, but nothing has set it before
+  --> unset_variables.slang:33:12
+   |
+32 |     Light l;
+   |           - it is declared without a value
+33 |     return l.power;
+   |            ^
+   |
+help: set 'l' first, or give it a value where it is declared
+
+warning[E41016]: 'parts' is used here, but nothing has set it before
+  --> unset_variables.slang:45:12
+   |
+44 |     float parts[4];
+   |           ----- it is declared without a value
+45 |     return parts[i];
+   |            ^^^^^
+   |
+help: set 'parts' first, or give it a value where it is declared
+
+warning[E41016]: 'x' is used here, but nothing has set it before
+  --> unset_variables.slang:55:16
+   |
+52 |         float x = 1;
+   |               - only this declaration gives it a value
+   ...
+55 |         return x;
+   |                ^
+   |
+help: declare 'x' before the statement, and set it on every way that leads here
+

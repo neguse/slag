@@ -6,6 +6,7 @@ mod bits;
 mod errors;
 
 use crate::references::{Exit, Outline, Told, check_references};
+use crate::unset::{Globals, check_unset};
 use errors::Tried;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Set, Span, Table, text};
 use slag_ir::{
@@ -99,6 +100,8 @@ struct Place {
     /// The steps from the root, each with the type that it leads to.
     parts: List<(Part, TermId)>,
     loc: Loc,
+    /// Where the source names the root.
+    named: Loc,
     /// What is written here has to be computed as the source says.
     precise: bool,
 }
@@ -176,15 +179,15 @@ pub(crate) struct Lower<'a> {
 }
 
 /// Turns the body of a function into generic IR. `None` when it has none.
-pub fn lower_function(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
+pub fn lower_function(w: &mut World, s: Sym, globals: &mut Globals) -> Res<Option<GenericFunc>> {
     // Calls name the first declaration, and the body may be at another one.
     let s = w.definition_of(s)?;
-    let errors = w.diags.errors();
+    let before = w.diags.len();
     let Some(checked) = w.check_body(s)? else {
         return instruction(w, s);
     };
     // The tree of a wrong body has holes.
-    if w.diags.errors() > errors {
+    if w.diags.iter().skip(before).any(crate::leaves_hole) {
         return Ok(None);
     }
     // A variable that turns out to be used outside of its region is declared at the start of the function the next time.
@@ -193,11 +196,16 @@ pub fn lower_function(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
         let known = escaping.len();
         let f = lower_checked(w, s, &checked, &mut escaping)?;
         if escaping.len() == known {
+            for u in &checked.unreached {
+                let d = u.message(w);
+                w.diags.push(d);
+            }
             let Some((f, outline)) = f else {
                 return Ok(None);
             };
             if !w.has(s, slag_sema::flag::LIBRARY) {
                 check_references(w, &f, &outline)?;
+                check_unset(w, s, &f, &outline, globals)?;
             }
             return Ok(Some(f));
         }
@@ -358,9 +366,11 @@ fn lower_checked(
         l.locals[local] = Some(slot);
         l.open_box(local);
     }
+    l.told.has_outs = list.iter().any(|p| p.pass == Pass::Out);
     for local in early {
         let v = l.t.locals[local];
         let a = l.variable(v.name, v.ty);
+        l.told.begin(a, v.span, true);
         l.locals[local] = Some(Slot::Var(a));
     }
     l.step(root)?;
@@ -372,14 +382,16 @@ fn lower_checked(
             }
         } else if !sig.result.is_error() {
             let name = text!("{}", l.w.sym_name(s));
-            l.w.diags.push(
-                Diag::warning(
-                    41010,
-                    span,
-                    text!("'{name}' can end without returning a value"),
-                )
-                .help("add a 'return' at the end"),
-            );
+            let what = text!("'{name}' can end without returning a value");
+            // Language version 202c makes a mistake of it.
+            let d = match l.w.version_of(s) >= 2027 {
+                true => Diag::error(40025, span, what),
+                false => Diag::warning(41010, span, what),
+            };
+            l.w.diags.push(d.help("add a 'return' at the end"));
+            // Some targets refuse this, but only of functions that the program reaches.
+            let end = l.b.emit(Op::Unreachable, 0, &[], &[]);
+            l.b.set_flags(end, flags::NO_RETURN);
         }
     }
     let result = match ctor {
@@ -395,6 +407,7 @@ fn lower_checked(
             true => span.start,
             false => end_of(l.w, s).unwrap_or(span.start),
         },
+        makes_struct: ctor && !l.w.is_class(sig.this_type),
     };
     let f = GenericFunc {
         params: list,
@@ -691,18 +704,15 @@ impl Lower<'_> {
                 self.b.val(Op::Select, 0, &[c, any, any], ty)
             }
             NodeKind::Select { cond, yes, no } => {
-                let c = self.value(cond)?;
-                self.choose(c, ty, |s| s.value(yes), |s| s.value(no))?
+                self.choose(cond, ty, |s| s.value(yes), |s| s.value(no))?
             }
             NodeKind::And(a, b) => {
-                let c = self.value(a)?;
                 let no = Val::constant(self.w.terms.bool(false));
-                self.choose(c, ty, |s| s.value(b), |_| Ok(no))?
+                self.choose(a, ty, |s| s.value(b), |_| Ok(no))?
             }
             NodeKind::Or(a, b) => {
-                let c = self.value(a)?;
                 let yes = Val::constant(self.w.terms.bool(true));
-                self.choose(c, ty, |_| Ok(yes), |s| s.value(b))?
+                self.choose(a, ty, |_| Ok(yes), |s| s.value(b))?
             }
             NodeKind::Assign { place, value } => {
                 let p = self.assign(place, value)?;
@@ -807,12 +817,12 @@ impl Lower<'_> {
     /// Computes only one of two values.
     fn choose(
         &mut self,
-        cond: Val,
+        cond: NodeId,
         ty: TermId,
         yes: impl FnOnce(&mut Self) -> Res<Val>,
         no: impl FnOnce(&mut Self) -> Res<Val>,
     ) -> Res<Val> {
-        let i = self.b.begin(Op::If, 0, &[cond], 2, &[ty]);
+        let i = self.branch(cond, &[ty])?;
         self.open(i, 0);
         let a = yes(self)?;
         self.b.jump(Op::Break, i, &[a]);
@@ -914,7 +924,9 @@ impl Lower<'_> {
                         None => self.variable(Name::NONE, ty),
                     };
                     if pass == Pass::InOut {
+                        let first = self.b.body().insts.len();
                         let v = self.load(&p)?;
+                        self.told.keep(self.b.body(), first);
                         self.b.emit(Op::Store, 0, &[temp, v], &[]);
                     }
                     vals.push(temp);
@@ -1128,6 +1140,7 @@ impl Lower<'_> {
             ty,
             parts: List::new(),
             loc: self.t.nodes[n].at,
+            named: self.t.nodes[n].at,
             precise,
         };
         let slot = |s: Option<Slot>| match s {
@@ -1143,7 +1156,13 @@ impl Lower<'_> {
                 at(slot(self.locals[l]))
             }
             NodeKind::This => at(slot(self.this)),
-            NodeKind::Global(t) => at(Root::Address(Val::constant(t))),
+            NodeKind::Global(t) => {
+                let s = callee_of(self.w, t);
+                if self.w.starts_unset(s) {
+                    self.told.globals.insert(s);
+                }
+                at(Root::Address(Val::constant(t)))
+            }
             NodeKind::Field { base, field } => {
                 let mut p = match self.w.is_class(self.ty(base)) {
                     true => {
@@ -1458,7 +1477,11 @@ impl Lower<'_> {
         let (mut v, mut ty, done) = match &p.root {
             Root::Address(a) => {
                 let (a, ty, n) = self.walk(*a, p);
-                (self.b.val(Op::Load, 0, &[a], ty), ty, n)
+                let v = self.b.val(Op::Load, 0, &[a], ty);
+                if let Some(v) = v.as_value().filter(|_| self.told.has_unset()) {
+                    self.told.names.insert(v, p.named);
+                }
+                (v, ty, n)
             }
             Root::Value(v) => (*v, p.ty, 0),
             Root::Access { member, args, .. } => {
@@ -1470,8 +1493,13 @@ impl Lower<'_> {
                 )
             }
         };
-        let around = core::mem::replace(&mut self.b.loc, p.loc);
+        let around = self.b.loc;
         for &(part, t) in &p.parts[done..] {
+            // Upstream takes components out where the value is needed.
+            self.b.loc = match part {
+                Part::Swizzle(_) | Part::Picks(_) => around,
+                _ => p.loc,
+            };
             v = self.take(v, ty, part, t);
             ty = t;
         }
@@ -1556,7 +1584,9 @@ impl Lower<'_> {
                         _ = self.b.emit(Op::StoreSwizzle, m.0, &[a, v], &[]);
                     }
                     ref rest => {
+                        let first = self.b.body().insts.len();
                         let old = self.b.val(Op::Load, 0, &[a], ty);
+                        self.told.keep(self.b.body(), first);
                         let new = self.replace(old, ty, rest, v);
                         self.b.emit(Op::Store, 0, &[a, new], &[]);
                     }
@@ -1671,10 +1701,14 @@ impl Lower<'_> {
         }
         self.declared_in[l] = *self.regions.last().unwrap_or(&0);
         let init = init.map(|v| self.kept(l, v));
+        let is_empty = init.is_some_and(|v| self.is_empty_handle(v, local.ty));
         let slot = match init {
             // An array is read with indices that are only known at run time, which needs memory anyway.
             Some(v) if !self.written[l] && self.w.as_array(local.ty).is_none() => {
                 self.b.name(v, local.name);
+                if is_empty {
+                    self.told.begin(v, local.span, false);
+                }
                 Slot::Value(v)
             }
             _ => {
@@ -1682,11 +1716,45 @@ impl Lower<'_> {
                 if let Some(v) = init {
                     self.b.emit(Op::Store, 0, &[a, v], &[]);
                 }
+                if init.is_none() || is_empty {
+                    self.told.begin(a, local.span, false);
+                }
                 Slot::Var(a)
             }
         };
         self.locals[l] = Some(slot);
         self.open_box(l);
+    }
+    /// Whether a value is what the declaration of a ray query or hit object gives, which leads to nothing until something fills it.
+    fn is_empty_handle(&mut self, v: Val, ty: TermId) -> bool {
+        let is_handle = match self.w.terms.get(ty) {
+            Term::Ref { sym, .. } => {
+                let magic = self.w.magic.get(&sym).map(|&m| self.w.name(m));
+                matches!(magic, Some("ray_query" | "hit_object"))
+            }
+            _ => false,
+        };
+        let made = v.as_value().filter(|_| is_handle);
+        let Some(i) = self
+            .b
+            .body()
+            .insts
+            .as_slice()
+            .last()
+            .filter(|_| made.is_some())
+        else {
+            return false;
+        };
+        let callee = callee_of(self.w, TermId(i.data));
+        let is_new = i.op == Op::Call
+            && i.results.first() == made
+            && i.args.is_empty()
+            && !callee.is_none()
+            && self.w.kind(callee) == Kind::Ctor;
+        if let (true, Some(v)) = (is_new, made) {
+            self.told.empty.insert(v);
+        }
+        is_new
     }
     /// Opens a box as soon as the variable has it.
     /// A later expression can name only the type of what is inside, without opening the box itself.
@@ -1822,13 +1890,26 @@ impl Lower<'_> {
         self.close();
         Ok(self.b.val(Op::Load, 0, &[all], ty))
     }
+    /// Begins an `if` with the value of a condition.
+    fn branch(&mut self, cond: NodeId, results: &[TermId]) -> Res<InstId> {
+        let c = self.value(cond)?;
+        let i = self.b.begin(Op::If, 0, &[c], 2, results);
+        if c.is_const() {
+            let text = self.w.sources.text(self.t.nodes[cond].span);
+            let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+            let is_name = |w: &str| w.starts_with(|c: char| c.is_alphabetic() || c == '_');
+            if words.any(|w| is_name(w) && w != "true" && w != "false") {
+                self.told.named.insert(i);
+            }
+        }
+        Ok(i)
+    }
     /// Leaves a loop when the condition is false.
     fn test(&mut self, l: InstId, cond: NodeId) -> Res<()> {
         if self.known(cond) == Some(true) {
             return Ok(());
         }
-        let c = self.value(cond)?;
-        let i = self.b.begin(Op::If, 0, &[c], 2, &[]);
+        let i = self.branch(cond, &[])?;
         self.open(i, 0);
         self.break_out(i);
         self.close();
@@ -1856,7 +1937,8 @@ impl Lower<'_> {
                     None => None,
                 };
                 let start = self.t.locals[local].span.start;
-                if let Some(v) = v.filter(|_| self.w.has_classes) {
+                let is_watched = self.w.has_classes || self.told.has_unset();
+                if let Some(v) = v.filter(|_| is_watched) {
                     self.told.use_at(v, start);
                 }
                 let loc = core::mem::replace(&mut self.b.loc, start);
@@ -1879,8 +1961,7 @@ impl Lower<'_> {
                 no,
                 hint,
             } => {
-                let c = self.value(cond)?;
-                let i = self.b.begin(Op::If, 0, &[c], 2, &[]);
+                let i = self.branch(cond, &[])?;
                 self.b.set_flags(i, hint);
                 for (r, side) in [(0, Some(yes)), (1, no)] {
                     self.open(i, r);

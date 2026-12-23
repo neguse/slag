@@ -1,0 +1,79 @@
+//! Finds what begins without a value although the source does not show that where it is used.
+//!
+//! These are variables outside of functions, and fields of a struct that is made from a list or a call without having a constructor.
+//! Such a struct only takes values for the fields that whoever sees it can see too.
+
+use crate::access::Access;
+use crate::check::Fx;
+use crate::world::*;
+use slag_base::{Diag, List, Set, Span, text};
+use slag_ir::{ListId, Sym, TermId};
+use slag_syntax::Word;
+
+impl Fx<'_> {
+    /// Remembers where a struct is made from the values of its fields.
+    pub(crate) fn note_filled(&mut self, ty: TermId, span: Span) {
+        // Upstream checks no struct with arguments.
+        if let Some((s, ListId::EMPTY)) = self.w.head(ty)
+            && !self.quiet
+            && !self.w.is_library(s)
+            && !self.w.filled.contains_key(&s)
+        {
+            self.w.filled.insert(s, span);
+        }
+    }
+}
+
+impl World {
+    /// Whether a variable outside of functions has no value until a function sets it.
+    pub fn starts_unset(&self, s: Sym) -> bool {
+        let is_variable = match self.kind(s) {
+            // What a GLSL shader gives to the next stage is a variable as well.
+            Kind::Global => self.has(s, flag::STATIC | flag::SHARED) || self.is_given(s),
+            Kind::Field => self.has(s, flag::STATIC),
+            _ => false,
+        };
+        if !is_variable || self.is_library(s) || self.decl(s).init.is_some() {
+            return false;
+        }
+        // Another module gives these their value, or the C++ code around the program does.
+        let is_seen = self.has(s, flag::EXPORT) || self.access_of(s) == Access::Public;
+        let is_cpp = self.ast_of(s).has(self.syms[s].decl, Word::ExternCpp);
+        !self.has(s, flag::EXTERN) && !(is_seen && is_cpp)
+    }
+    /// Reports the fields of the structs of a module that never get a value where the struct is made.
+    ///
+    /// One struct can be made in many places, so this waits until all of them are known.
+    pub fn check_hidden_fields(&mut self, m: ModuleId) -> Res<()> {
+        let mut told = Set::new();
+        let filled: List<(Sym, Span)> = self.filled.iter().map(|(&s, &at)| (s, at)).collect();
+        for (s, at) in filled {
+            if self.module_of(s) != m {
+                continue;
+            }
+            let access = self.access_of(s);
+            let mut open = Some(s);
+            while let Some(t) = open.take() {
+                for f in self.fields_of(t)? {
+                    let is_hidden = self.access_of(f) < access && !self.is_shared_by_bits(f);
+                    if !is_hidden || self.decl(f).init.is_some() || !told.insert(f) {
+                        continue;
+                    }
+                    let (name, field) = (self.sym_name(s), self.sym_name(f));
+                    let what = text!(
+                        "'{field}' gets no value where '{name}' is made from its fields, because it is not as visible as '{name}'"
+                    );
+                    let help = text!(
+                        "give '{field}' an initial value, or give '{name}' a constructor that sets it"
+                    );
+                    let d = Diag::warning(41021, self.syms[f].span, what);
+                    self.diags.push(d.label(at, "made here").help(help));
+                }
+                let base = self.struct_base(t)?;
+                let base = base.map(|b| self.type_of(b)).transpose()?;
+                open = base.and_then(|t| self.head(t)).map(|(b, _)| b);
+            }
+        }
+        Ok(())
+    }
+}

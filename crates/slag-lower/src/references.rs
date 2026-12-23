@@ -5,7 +5,7 @@
 //! The question is which ways there are, not which values: a condition counts only when it is a constant.
 
 use crate::body::{BORROWED, GenericFunc, callee_of, passes};
-use slag_base::{Diag, List, Loc, Map, Set, Table, Text, id, list, text};
+use slag_base::{Diag, Id, List, Loc, Map, Set, Span, Table, Text, id, list, text};
 use slag_ir::*;
 use slag_sema::{Kind, Res, World};
 
@@ -21,6 +21,8 @@ pub struct Outline {
     pub exits: List<Exit>,
     /// Where the function ends without a `return`.
     pub end: Loc,
+    /// The function is a constructor of a struct, and it is known which struct that is.
+    pub makes_struct: bool,
     pub told: Told,
 }
 
@@ -29,12 +31,59 @@ pub struct Outline {
 pub struct Told {
     /// Where the code uses a value that it has read.
     pub uses: Map<ValueId, Loc>,
+    /// Where the code names the variable of which it has read a part.
+    pub names: Map<ValueId, Loc>,
+    /// The variables that can be reached before they have a value.
+    pub unset: List<Unset>,
+    /// Some parameters have no value at the start.
+    pub has_outs: bool,
+    /// The variables outside of the function that have no value until some function sets them.
+    pub globals: Set<Sym>,
+    /// Values that are only read because a part of them is about to be written.
+    pub kept: Set<ValueId>,
+    /// Handles that lead to nothing yet, as a `HitObject` that has only been declared.
+    pub empty: Set<ValueId>,
+    /// The branches whose condition is a constant with a name.
+    /// Such a constant is there to be changed, so both sides count.
+    pub named: Set<InstId>,
+}
+
+/// A variable without a value.
+#[derive(Clone, Copy, Debug)]
+pub struct Unset {
+    /// The address of the variable, or the empty handle that it stands for.
+    pub variable: ValueId,
+    pub declared: Span,
+    /// The code can use the variable without running its declaration, as in another `case`.
+    pub is_passed: bool,
 }
 
 impl Told {
     pub fn use_at(&mut self, v: Val, at: Loc) {
         if let Some(v) = v.as_value() {
             self.uses.get_or_insert_with(v, || at);
+        }
+    }
+    pub fn has_unset(&self) -> bool {
+        self.has_outs || !self.unset.is_empty() || !self.globals.is_empty()
+    }
+    /// A variable has no value yet.
+    pub fn begin(&mut self, variable: Val, declared: Span, is_passed: bool) {
+        if let Some(variable) = variable.as_value() {
+            self.unset.push(Unset {
+                variable,
+                declared,
+                is_passed,
+            });
+        }
+    }
+    /// The instructions from `first` on read a place only to lend it or to write a part of it.
+    pub fn keep(&mut self, body: &Body<Generic>, first: usize) {
+        for k in first..body.insts.len() {
+            let id = InstId::new(k);
+            if let (Op::Load, Some(v)) = (body.insts[id].op, body.result(id)) {
+                self.kept.insert(v);
+            }
         }
     }
 }

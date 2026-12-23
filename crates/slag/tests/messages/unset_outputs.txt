@@ -1,0 +1,57 @@
+warning[E41018]: the function ends here, but nothing has set the 'out' parameter 'x'
+ --> unset_outputs.slang:2:29
+  |
+2 | void forgets(out float x) { }
+  |                             ^
+  |
+help: set 'x' before, because the caller gets what it has at the end
+
+warning[E41015]: the 'out' parameter 'x' is used here, but nothing has set it before
+ --> unset_outputs.slang:5:20
+  |
+5 |     float before = x;
+  |                    ^
+  |
+help: set 'x' first, or declare it as 'inout' when the caller gives it a value
+
+warning[E41018]: the function ends here, but nothing has set the 'out' parameter 'x'
+  --> unset_outputs.slang:11:9
+   |
+11 |         return;
+   |         ^^^^^^
+   |
+help: set 'x' before, because the caller gets what it has at the end
+
+warning[E41018]: the function ends here, but nothing has set the 'out' parameters 'a' and 'c'
+  --> unset_outputs.slang:24:62
+   |
+24 | void several(out float a, out float b, out float c) { b = 1; }
+   |                                                              ^
+   |
+help: set them before, because the caller gets what they have at the end
+
+warning[E41020]: the constructor ends here, but nothing has set the field 'center'
+  --> unset_outputs.slang:31:5
+   |
+28 |     float3 center;
+   |            ------ it is declared without a value
+   ...
+31 |     __init(float r) { radius = r; }
+   |     ^^^^^^
+   |
+help: set 'center' in the constructor, or give it a value where it is declared
+
+warning[E41020]: the constructor ends here, but nothing has set the fields 'a', 'b', 'c', 'd', 'e' and 2 more
+  --> unset_outputs.slang:37:5
+   |
+36 |     int a, b, c, d, e, f, g;
+   |         - it is declared without a value
+   |            - it is declared without a value
+   |               - it is declared without a value
+   |                  - it is declared without a value
+   |                     - it is declared without a value
+37 |     __init() { }
+   |     ^^^^^^
+   |
+help: set them in the constructor, or give them a value where they are declared
+

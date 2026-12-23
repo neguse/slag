@@ -93,6 +93,8 @@ pub mod flags {
     pub const COHERENT: u16 = 1;
     /// `store`, in a program before its passes: all arithmetic that leads to the value has to be [`PRECISE`].
     pub const EXACT: u16 = 2;
+    /// `unreachable`, in generic code: the source ends the function here without the value that it has to return.
+    pub const NO_RETURN: u16 = 1;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

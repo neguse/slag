@@ -766,6 +766,22 @@ impl Expansion {
         self.complete(w, f)?;
         Ok(true)
     }
+    /// Reports a function that can end without a value, where the target has no way to write that.
+    fn report_no_return(&mut self, w: &mut World, s: Sym) {
+        let Some(target) = self.program.target.has.only_target().map(Cap::public_name) else {
+            return;
+        };
+        let is_refused = matches!(target, "spirv" | "glsl" | "wgsl");
+        if !is_refused || w.has(s, flag::LIBRARY) || !self.without_return.insert(s) {
+            return;
+        }
+        let name = text!("{}", w.sym_name(s));
+        let what = text!(
+            "'{name}' can end without returning a value, which the target '{target}' does not allow"
+        );
+        w.diags
+            .push(Diag::error(41009, w.syms[s].span, what).help("add a 'return' at the end"));
+    }
     /// Copies a function. The parameters for which `uniforms` names a variable are no parameters of the copy.
     pub(crate) fn copy(
         &mut self,
@@ -859,6 +875,10 @@ impl Expansion {
         let mut body = c.out.finish();
         for (_, i) in body.insts.iter_mut() {
             i.flags &= !(flags::NO_DIFF | flags::FLAT);
+            if i.op == Op::Unreachable && i.flags & flags::NO_RETURN != 0 {
+                i.flags &= !flags::NO_RETURN;
+                self.report_no_return(w, sym);
+            }
             if let Some(at) = caller {
                 i.loc = at.start;
             }

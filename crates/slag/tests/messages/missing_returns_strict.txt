@@ -1,0 +1,8 @@
+error[E40025]: 'in_one_branch' can end without returning a value
+ --> missing_returns_strict.slang:3:5
+  |
+3 | int in_one_branch(int x)
+  |     ^^^^^^^^^^^^^
+  |
+help: add a 'return' at the end
+

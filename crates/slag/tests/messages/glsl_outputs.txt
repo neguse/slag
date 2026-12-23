@@ -1,0 +1,22 @@
+warning[E41017]: 'never_set' is used here, but nothing in this module ever sets it
+  --> glsl_outputs.glsl:14:26
+   |
+ 6 | layout(location = 2) out vec4 never_set;
+   |                               --------- it is declared without a value
+   ...
+14 |     set += set_in_part + never_set;
+   |                          ^^^^^^^^^
+   |
+help: set 'never_set' before it is used, or give it a value where it is declared
+
+warning[E41017]: 'variable' is used here, but nothing in this module ever sets it
+  --> glsl_outputs.glsl:15:12
+   |
+ 7 | vec4 variable;
+   |      -------- it is declared without a value
+   ...
+15 |     set += variable;
+   |            ^^^^^^^^
+   |
+help: set 'variable' before it is used, or give it a value where it is declared
+

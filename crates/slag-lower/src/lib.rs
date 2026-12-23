@@ -5,14 +5,29 @@
 #![forbid(unsafe_code)]
 
 mod body;
+mod flow;
 mod precise;
 mod references;
+mod unset;
 
 pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, lower_function, passes};
 
 use slag_base::{Map, Name, Range, Shared};
 use slag_ir::{Op, Sym};
-use slag_sema::{Res, World};
+use slag_sema::{ModuleId, Res, World};
+use unset::Globals;
+
+/// Whether a message is about a mistake that leaves a hole in a function. An index outside of its array leaves everything in place.
+pub fn leaves_hole(d: &slag_base::Diag) -> bool {
+    d.severity == slag_base::Severity::Error && d.code != slag_base::Code::upstream(30029)
+}
+
+/// The warnings about the ways through a function.
+///
+/// They are worth nothing while the program has errors, because a wrong statement is missing on its way.
+pub const WARNINGS_ABOUT_WAYS: [u32; 9] = [
+    41000, 41010, 41015, 41016, 41017, 41018, 41020, 41021, 41035,
+];
 
 /// The generic forms of functions.
 ///
@@ -20,6 +35,7 @@ use slag_sema::{Res, World};
 #[derive(Clone, Default, Debug)]
 pub struct Bodies {
     known: Map<Sym, Option<Shared<GenericFunc>>>,
+    globals: Globals,
 }
 
 impl Bodies {
@@ -28,12 +44,14 @@ impl Bodies {
         if let Some(f) = self.known.get(&s) {
             return Ok(f.clone());
         }
-        let f = w.fact(|w| lower_function(w, s))?.map(Shared::new);
+        let f = w
+            .fact(|w| lower_function(w, s, &mut self.globals))?
+            .map(Shared::new);
         self.known.insert(s, f.clone());
         w.meter.cut()?;
         Ok(f)
     }
-    /// The same, but every place that a call borrows is copied into a variable.
+    /// The same as [`Bodies::get`], but every place that a call borrows is copied into a variable.
     ///
     /// Whoever only asks what a function calculates has fewer forms to know then.
     pub fn copying(&mut self, w: &mut World, s: Sym) -> Res<Option<Shared<GenericFunc>>> {
@@ -51,5 +69,11 @@ impl Bodies {
             }
         }
         Ok(Some(Shared::new(f)))
+    }
+    /// Reports the variables of a module that its functions read and never set.
+    ///
+    /// All of these functions have to be lowered before.
+    pub fn check_globals(&self, w: &mut World, m: ModuleId) -> Res<()> {
+        self.globals.check(w, m)
     }
 }

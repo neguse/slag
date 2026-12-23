@@ -418,8 +418,8 @@ fn structs_that_contain_others_twice_are_looked_at_once() {
                 let answer = compile(&format!(
                     "{SHAPES}\nstruct S0 {{ {inside} }}\n{types}{source}"
                 ));
-                // Nothing is an empty value of a texture.
-                let known = ["S0001", "E30521", "E39999", "E41003"];
+                // Nothing is an empty value of a texture, and some programs read the struct before it is set.
+                let known = ["S0001", "E30521", "E39999", "E41003", "E41016"];
                 let codes = codes(&answer);
                 assert!(
                     codes.iter().all(|c| known.contains(c)),
