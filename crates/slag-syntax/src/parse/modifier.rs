@@ -1,0 +1,452 @@
+//! Modifiers, attributes, `layout(...)`, and what follows the `:` after a declarator.
+
+use super::words::{Key, Term};
+use super::{Parser, Until};
+use crate::ast::*;
+use crate::literal;
+use crate::token::Kind;
+use slag_base::{Diag, Name, Range, Span, Text, text};
+
+/// Whose modifiers are read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Owner {
+    /// The words of the parameters of a function keep their meaning, even when the user has declared them.
+    Param,
+    Other,
+}
+
+impl Parser<'_, '_> {
+    /// Reads all modifiers and attributes at the cursor to the end of `mods`.
+    pub(super) fn modifiers(&mut self, owner: Owner) {
+        loop {
+            if self.kind == Kind::LBracket {
+                self.attributes();
+                continue;
+            }
+            let key = match owner {
+                Owner::Param => self.word(),
+                Owner::Other => self.keyword(),
+            };
+            match key {
+                Key::Modifier(word) => self.word_modifier(word),
+                Key::Layout => self.layout(),
+                Key::Library => self.library_modifier(),
+                Key::Flat if self.options.glsl => self.word_modifier(Word::Flat),
+                // As an expression this is a word that the user can hide, and as a modifier it is not.
+                _ if self.word() == Key::Term(Term::NoDiff) => self.word_modifier(Word::NoDiff),
+                _ => return,
+            }
+        }
+    }
+
+    fn add_modifier(&mut self, kind: ModKind, name: Name, data: u32, args: usize, start: usize) {
+        let args = self.take_args(args);
+        let span = self.span_from(start);
+        self.mods.push(Modifier {
+            kind,
+            name,
+            data,
+            args,
+            span,
+        });
+    }
+
+    fn word_modifier(&mut self, word: Word) {
+        let (start, name, args) = (self.place.at, self.name(), self.args.len());
+        match word {
+            Word::Public | Word::Private | Word::Internal => self.becomes_module_of_2025(),
+            Word::Volatile if !self.options.glsl && self.options.version >= 2025 => {
+                self.old_volatile();
+            }
+            _ => {}
+        }
+        self.advance();
+        if word == Word::ImplicitConversion && self.kind == Kind::LParen {
+            self.modifier_args();
+        }
+        self.add_modifier(ModKind::Word(word), name, 0, args, start);
+    }
+
+    /// A module that says who may use its declarations is written for a version that knows about that.
+    pub(super) fn becomes_module_of_2025(&mut self) {
+        if self.options.version < 2025 {
+            self.options.version = 2025;
+        }
+    }
+
+    fn old_volatile(&mut self) {
+        let help = "use `Atomic<T>` for memory that several threads change";
+        if self.options.version >= 2026 {
+            self.complain(|p| {
+                Diag::error(
+                    31230,
+                    p.span(),
+                    "`volatile` is no longer part of the language",
+                )
+                .help(help)
+            });
+        } else {
+            let d = Diag::warning(
+                31231,
+                self.span(),
+                "`volatile` is deprecated and does not exist from version 2026 on",
+            );
+            self.push(d.help(help));
+        }
+    }
+
+    fn library_modifier(&mut self) {
+        let (start, name, args) = (self.place.at, self.name(), self.args.len());
+        self.advance();
+        if self.kind == Kind::LParen {
+            self.modifier_args();
+        }
+        self.add_modifier(ModKind::Library, name, 0, args, start);
+    }
+
+    /// The arguments of modifiers that only the core library has. They follow no common grammar.
+    fn modifier_args(&mut self) {
+        let open = self.place.at;
+        self.advance();
+        while !matches!(self.kind, Kind::RParen | Kind::End) {
+            let start = self.place.at;
+            let arg = match self.kind {
+                // The digits matter in a version such as `1.10`.
+                Kind::Float => {
+                    let text = self.name();
+                    self.advance();
+                    self.add_from(start, Expr::Str(text))
+                }
+                // `constraint+` is one word that happens to end with a sign.
+                Kind::Ident if self.next_kind(1) == Kind::Plus => {
+                    let text = text!("{}+", self.cx.names.get(self.name()));
+                    let name = self.cx.names.add(&text);
+                    self.advance();
+                    self.advance();
+                    self.add_from(start, Expr::Name(name))
+                }
+                _ => self.argument(),
+            };
+            self.args.push(arg);
+            if !self.eat(Kind::Comma) {
+                break;
+            }
+        }
+        self.close(open);
+    }
+
+    /// `[a, b::c(1)]` or `[[a]]`.
+    fn attributes(&mut self) {
+        let open = self.place.at;
+        self.advance();
+        let double = self.eat(Kind::LBracket);
+        loop {
+            let (start, args) = (self.place.at, self.args.len());
+            let Some(name) = self.path_name("::", "the name of an attribute") else {
+                break;
+            };
+            if self.kind == Kind::LParen {
+                self.arguments();
+            }
+            self.add_modifier(ModKind::Attribute, name, 0, args, start);
+            self.eat(Kind::Comma);
+            if matches!(self.kind, Kind::RBracket | Kind::End) {
+                break;
+            }
+        }
+        if self.stopped.is_some() {
+            self.resume(open + 1, Until::Item);
+            if self.kind != Kind::RBracket {
+                return;
+            }
+        }
+        self.close(open);
+        if double {
+            self.close(open + 1);
+        }
+    }
+
+    /// `a::b::c` as one name, whose parts are joined by `between`.
+    pub(super) fn path_name(&mut self, between: &str, what: &str) -> Option<Name> {
+        let mut path = Text::new();
+        if self.kind == Kind::Scope {
+            path.push_str(between);
+            self.advance();
+        }
+        let first = self.name();
+        if !self.expect_name(what) {
+            return None;
+        }
+        if self.kind != Kind::Scope && path.is_empty() {
+            return Some(first);
+        }
+        path.push_str(self.cx.names.get(first));
+        while self.eat(Kind::Scope) {
+            let part = self.name();
+            if !self.expect_name(what) {
+                return None;
+            }
+            path.push_str(between);
+            path.push_str(self.cx.names.get(part));
+        }
+        Some(self.cx.names.add(&path))
+    }
+
+    /// Reads an identifier, whatever it means elsewhere.
+    pub(super) fn expect_name(&mut self, what: &str) -> bool {
+        if !self.eat(Kind::Ident) {
+            self.unexpected(20001, what);
+            return false;
+        }
+        true
+    }
+
+    /// `layout(binding = 2, std430)` of GLSL. Every entry becomes a modifier.
+    fn layout(&mut self) {
+        self.advance();
+        let open = self.place.at;
+        if self.kind != Kind::LParen {
+            return self.unexpected(20001, "`(` after `layout`");
+        }
+        self.advance();
+        while !matches!(self.kind, Kind::RParen | Kind::End) {
+            let (start, name, args) = (self.place.at, self.name(), self.args.len());
+            if !self.expect_name("the name of a layout qualifier") {
+                break;
+            }
+            if self.eat(Kind::Assign) {
+                let value = self.argument();
+                self.args.push(value);
+            }
+            self.add_modifier(ModKind::Layout, name, 0, args, start);
+            if !self.eat(Kind::Comma) {
+                break;
+            }
+        }
+        if self.stopped.is_some() {
+            self.resume(open + 1, Until::Item);
+        }
+        self.close(open);
+        // These words are modifiers only here, because the location in the parentheses belongs to them.
+        let (start, name) = (self.place.at, self.name());
+        if self.kind == Kind::Ident
+            && matches!(
+                self.cx.names.get(name),
+                "rayPayloadEXT"
+                    | "rayPayloadNV"
+                    | "rayPayloadInEXT"
+                    | "rayPayloadInNV"
+                    | "hitObjectAttributeNV"
+                    | "callableDataEXT"
+                    | "callableDataInEXT"
+            )
+        {
+            self.advance();
+            self.add_modifier(ModKind::Layout, name, 0, self.args.len(), start);
+        }
+    }
+
+    /// `: SV_Target0 : register(t0)`, or nothing.
+    pub(super) fn semantics(&mut self) {
+        while self.eat(Kind::Colon) {
+            self.semantic();
+            if self.kind == Kind::Less {
+                // Annotations of old effect files, which mean nothing to a compiler.
+                while !matches!(self.kind, Kind::Greater | Kind::End) {
+                    self.advance();
+                }
+                if !self.eat(Kind::Greater) {
+                    self.unexpected(20001, "`>` after the annotations");
+                }
+            }
+        }
+    }
+
+    fn semantic(&mut self) {
+        let (start, name, args) = (self.place.at, self.name(), self.args.len());
+        let call = self.next_kind(1) == Kind::LParen;
+        match self.word() {
+            Key::Register => {
+                self.advance();
+                self.register(start);
+            }
+            Key::PackOffset => {
+                self.advance();
+                self.pack_offset(start);
+            }
+            key @ (Key::Read | Key::Write) if call => {
+                self.advance();
+                let open = self.place.at;
+                self.advance();
+                while !matches!(self.kind, Kind::RParen | Kind::End) {
+                    let (at, stage) = (self.place.at, self.name());
+                    if !self.expect_name("the name of a ray tracing stage") {
+                        break;
+                    }
+                    let stage = self.add_from(at, Expr::Name(stage));
+                    self.args.push(stage);
+                    if !self.eat(Kind::Comma) {
+                        break;
+                    }
+                }
+                self.close(open);
+                let kind = match key {
+                    Key::Read => ModKind::PayloadRead,
+                    _ => ModKind::PayloadWrite,
+                };
+                self.add_modifier(kind, name, 0, args, start);
+            }
+            _ if self.kind == Kind::Ident => {
+                self.advance();
+                let (name, number) = self.split_number(name);
+                self.add_modifier(ModKind::Semantic, name, number.unwrap_or(0), args, start);
+            }
+            _ if self.kind == Kind::Int => {
+                let width = literal::int(self.cx.names.get(name)).value;
+                self.advance();
+                let width = u32::try_from(width).unwrap_or(u32::MAX);
+                self.add_modifier(ModKind::BitField, Name::NONE, width, args, start);
+            }
+            _ => self.unexpected(20001, "a semantic, such as `TEXCOORD0` or `register(t0)`"),
+        }
+    }
+
+    /// Takes the number off the end of `TEXCOORD3`.
+    fn split_number(&mut self, name: Name) -> (Name, Option<u32>) {
+        let text = self.cx.names.get(name);
+        let letters = text.trim_end_matches(|c: char| c.is_ascii_digit());
+        if letters.is_empty() || letters.len() == text.len() {
+            return (name, None);
+        }
+        let Ok(number) = text[letters.len()..].parse() else {
+            return (name, None);
+        };
+        let letters = Text::from(letters);
+        (self.cx.names.add(&letters), Some(number))
+    }
+
+    /// The inside of `register(...)` and `packoffset(...)`: a name and a component mask.
+    fn register_name(&mut self, what: &str) -> Option<(Name, Option<(Name, Span)>)> {
+        if self.kind != Kind::LParen {
+            self.unexpected(20001, "`(`");
+            return None;
+        }
+        self.advance();
+        let name = self.name();
+        if !self.expect_name(what) {
+            return None;
+        }
+        let mut mask = None;
+        if self.eat(Kind::Dot) {
+            mask = Some((self.name(), self.span()));
+            if !self.expect_name("components, such as `x`") {
+                return None;
+            }
+        }
+        Some((name, mask))
+    }
+
+    fn register(&mut self, start: usize) {
+        let (open, args) = (self.place.at, self.args.len());
+        let at = open + 1;
+        let Some((name, mask)) = self.register_name("a register, such as `t0`") else {
+            return;
+        };
+        let register = self.span_from(at);
+        if self.eat(Kind::Comma) {
+            let (at, space) = (self.place.at, self.name());
+            if !self.expect_name("a register space, such as `space1`") {
+                return;
+            }
+            let space = self.add_from(at, Expr::Name(space));
+            self.args.push(space);
+        }
+        if let Some((mask, _)) = mask {
+            let base = self.add(Expr::Name(name), register);
+            let via = Via::Dot;
+            let member = self.add(
+                Expr::Member {
+                    base,
+                    name: mask,
+                    via,
+                },
+                register,
+            );
+            self.args.push(member);
+        }
+        self.close(open);
+        let (letter, number) = self.split_number(name);
+        let number = number.unwrap_or(Modifier::NO_NUMBER);
+        self.add_modifier(ModKind::Register, letter, number, args, start);
+    }
+
+    fn pack_offset(&mut self, start: usize) {
+        let open = self.place.at;
+        let Some((name, mask)) = self.register_name("a constant register, such as `c0`") else {
+            return;
+        };
+        let register = self.span_from(open + 1);
+        self.close(open);
+        let (letter, number) = self.split_number(name);
+        let component = match mask {
+            None => Some(0),
+            Some((mask, _)) => match self.cx.names.get(mask).as_bytes() {
+                [b'x' | b'r', ..] => Some(0),
+                [b'y' | b'g', ..] => Some(1),
+                [b'z' | b'b', ..] => Some(2),
+                [b'w' | b'a', ..] => Some(3),
+                _ => None,
+            },
+        };
+        let number = number
+            .filter(|_| self.cx.names.get(letter) == "c")
+            .and_then(|n| n.checked_mul(4));
+        let (Some(number), Some(component)) = (number, component) else {
+            let d = Diag::error(39007, register, "this is not a constant register")
+                .help("write `c` and a number, and optionally a component: `packoffset(c1.y)`");
+            return self.push(d);
+        };
+        let name = self.cx.names.add("packoffset");
+        self.add_modifier(
+            ModKind::PackOffset,
+            name,
+            number + component,
+            self.args.len(),
+            start,
+        );
+    }
+
+    /// Moves the modifiers that belong to a type from `mods[from..]` onto it: `row_major float4x4 m`.
+    pub(super) fn move_to_type(&mut self, from: usize, ty: ExprId) -> ExprId {
+        let of_type = |m: &Modifier| {
+            matches!(
+                m.kind,
+                ModKind::Word(
+                    Word::Unorm | Word::Snorm | Word::RowMajor | Word::ColumnMajor | Word::NoDiff
+                )
+            )
+        };
+        if !self.mods[from..].iter().any(of_type) {
+            return ty;
+        }
+        let mods = &self.mods[from..];
+        let moved = self.ast.mods.extend(mods.iter().copied().filter(of_type));
+        let mut at = 0;
+        self.mods.retain(|m| {
+            at += 1;
+            at <= from || !of_type(m)
+        });
+        self.modified_type(moved, ty)
+    }
+
+    pub(super) fn modified_type(&mut self, mods: Range<ModId>, base: ExprId) -> ExprId {
+        let span = self
+            .ast
+            .mods
+            .slice(mods)
+            .first()
+            .map_or(Span::NONE, |m| m.span);
+        let span = span.to(self.span_of(base));
+        self.add(Expr::ModType { mods, base }, span)
+    }
+}

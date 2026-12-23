@@ -9,6 +9,7 @@
 
 pub mod ast;
 mod condition;
+mod dump;
 mod expand;
 pub mod lex;
 pub mod literal;
@@ -18,7 +19,8 @@ pub mod token;
 pub mod warnings;
 
 pub use ast::*;
-pub use parse::{NameClass, Options, Oracle, parse_body, parse_module};
+pub use dump::{dump, dump_expr, dump_stmt};
+pub use parse::{NameClass, Operand, Options, Oracle, parse_body, parse_module, parse_operand};
 pub use preprocess::{Files, Language, Unit, preprocess};
 pub use token::{Kind, Token, TokenId, TokenRange, Tokens};
 pub use warnings::Warnings;

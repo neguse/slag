@@ -475,6 +475,14 @@ impl Fx<'_> {
                 self.unsupported(span, "'__stage_switch'");
                 Ok(self.nothing())
             }
+            Stmt::ForIn { .. } => {
+                self.unsupported(span, "a loop over a sequence");
+                Ok(self.nothing())
+            }
+            Stmt::GpuForeach { .. } => {
+                self.unsupported(span, "'__GPU_FOREACH'");
+                Ok(self.nothing())
+            }
             Stmt::IntrinsicAsm(_) => {
                 self.unsupported(span, "'__intrinsic_asm'");
                 Ok(self.nothing())

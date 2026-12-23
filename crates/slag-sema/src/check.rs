@@ -1008,7 +1008,7 @@ impl<'w> Fx<'w> {
                 }
                 self.entity(out, span)
             }
-            Expr::Int(n, suffix) => {
+            Expr::Int(n, suffix, ..) => {
                 let s = self.int_type(n, suffix, span);
                 let ty = TermId::scalar(s);
                 let v = self.w.terms.value(ty, n);
@@ -1137,7 +1137,7 @@ impl<'w> Fx<'w> {
                 }
             }
             Expr::New { .. } => Ok(self.unsupported(span, "'new'")),
-            Expr::SpirvAsm(_) => Ok(self.unsupported(span, "'spirv_asm'")),
+            Expr::SpirvAsm { .. } => Ok(self.unsupported(span, "'spirv_asm'")),
             Expr::Let(d) => self.let_condition(d, span),
             Expr::PtrType(e) => {
                 let t = self.value_type(e)?;

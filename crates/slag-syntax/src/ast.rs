@@ -6,6 +6,10 @@
 //! The body of a function is not part of the tree of its module. It stays a run of tokens until the function is checked.
 //! By then all names of the module are known, which settles whether `a < b` compares or starts a list of generic arguments.
 //! Every body gets a tree of its own, which can be thrown away as soon as the body has been turned into IR.
+//!
+//! How deeply the source nests is limited, but three kinds of chains can be as long as the source and need a loop instead of recursion:
+//! the `left` of binary operators, the base of members, calls and indexes, and the `no` of `else if`.
+//! The variables of one declaration share the node of their type, so a node can have more than one parent.
 
 use crate::token::TokenRange;
 use slag_base::{Name, Range, Span, Table, id};
@@ -32,6 +36,9 @@ pub struct Ast {
     pub wheres: Table<WhereId, Where>,
     /// The declaration that contains all others. It is a [`DeclKind::Module`], or in the tree of a body a [`DeclKind::Scope`].
     pub root: Option<DeclId>,
+    /// The language version of the module. A module of version 2018 that uses `public`, `module` or `__include` becomes one of 2025.
+    /// Bodies have to be read with this version.
+    pub version: u32,
 }
 
 impl Ast {
@@ -94,6 +101,15 @@ pub enum IntSuffix {
     /// `z`, the size of a pointer.
     Z,
     UZ,
+}
+
+/// How an integer literal was written, which decides the types that it can have.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Radix {
+    /// The type is signed unless the suffix says otherwise.
+    Decimal,
+    /// Hexadecimal, octal or binary. A value that does not fit a signed type gets the unsigned type of the same size.
+    Other,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -181,9 +197,9 @@ pub enum Expr {
     Name(Name),
     /// `::name`, looked up in the outermost scope.
     GlobalName(Name),
-    /// The value as written. Whether it fits its type is for the checker to say.
-    Int(u64, IntSuffix),
-    /// The bits of the nearest `double`.
+    /// The value as written. Whether it fits its type is for the checker to say. A character literal is a decimal number with `u`.
+    Int(u64, IntSuffix, Radix),
+    /// The bits of a `double`, which has already been rounded to the type of the literal.
     Float(u64, FloatSuffix),
     /// The text without quotes and with escapes resolved.
     Str(Name),
@@ -220,6 +236,7 @@ pub enum Expr {
         op: UnaryOp,
         arg: ExprId,
     },
+    /// Between types, `&` stands for a type that conforms to both.
     Binary {
         op: BinaryOp,
         left: ExprId,
@@ -236,7 +253,7 @@ pub enum Expr {
         yes: ExprId,
         no: ExprId,
     },
-    /// `(ty)value`
+    /// `(ty)value`. Upstream decides from the names and the next token, so `ty` may turn out to be no type.
     Cast {
         ty: ExprId,
         value: ExprId,
@@ -282,8 +299,14 @@ pub enum Expr {
         args: Range<ArgId>,
     },
     /// `spirv_asm { ... }`, with the tokens between the braces.
-    SpirvAsm(TokenRange),
-    /// A declaration used as a condition: `if (let x = value)`.
+    /// [`parse_operand`](crate::parse_operand) reads the expressions and types among them.
+    SpirvAsm {
+        tokens: TokenRange,
+        /// `[__assumeValidResourceOperands]` stands before the braces.
+        assume_valid: bool,
+    },
+    /// A declaration used as a condition: `if (let x = value)`, and in HLSL `if (int x = value)`.
+    /// The first form holds when the optional value has a value. The variable is visible in the statement that follows, and in HLSL also in the `else`.
     Let(DeclId),
 
     // Forms that only types have.
@@ -325,11 +348,18 @@ pub enum Stmt {
         value: ExprId,
         cases: Range<CaseId>,
     },
-    /// The variables of `init` are visible in the whole statement.
+    /// The variables of `init` are visible in the whole statement, and in HLSL also after it.
     For {
         init: Option<StmtId>,
         cond: Option<ExprId>,
         step: Option<ExprId>,
+        body: StmtId,
+    },
+    /// `for (var in sequence) body`
+    ForIn {
+        /// A [`DeclKind::Let`] without a type or a value.
+        var: DeclId,
+        sequence: ExprId,
         body: StmtId,
     },
     While {
@@ -367,6 +397,13 @@ pub enum Stmt {
     /// `__target_switch { case name: ... }`. The values of the cases are names; none stands for `default`.
     TargetSwitch(Range<CaseId>),
     StageSwitch(Range<CaseId>),
+    /// `__GPU_FOREACH(device, dims, LAMBDA(uint3 param) { call; });`
+    GpuForeach {
+        device: ExprId,
+        dims: ExprId,
+        param: DeclId,
+        call: ExprId,
+    },
     /// `__intrinsic_asm "text", args`
     IntrinsicAsm(Range<ArgId>),
     /// `__requireCapability(...)`
@@ -379,6 +416,8 @@ pub enum Stmt {
 }
 
 /// The statements after one or more `case` labels, up to the next label.
+///
+/// The first one has no label when statements stand before the first label. They are never reached.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct SwitchCase {
     pub values: Range<ArgId>,
@@ -395,9 +434,11 @@ pub enum DeclKind {
     /// The outermost scope of a function body.
     Scope,
     Namespace,
+    /// `body` is empty for a declaration that ends without braces. `ty` is the type in `struct A = B;`.
     Struct,
     Class,
     Interface,
+    /// Without a name, the cases belong to the scope around it.
     Enum,
     /// `init` is the value.
     EnumCase,
@@ -409,10 +450,11 @@ pub enum DeclKind {
     AssocType,
     /// `ty` is the result type. An operator has its characters as its name.
     Func,
-    /// `__init`
+    /// `__init`. The name is `$init`, which nobody can write.
     Ctor,
+    /// `__deinit`, with the name `$deinit`.
     Deinit,
-    /// `ty` is the element type; the members are accessors.
+    /// `ty` is the element type; the members are accessors. The name is `operator[]`, as in `S::__subscript::get`.
     Subscript,
     /// `ty` is the type; the members are accessors.
     Property,
@@ -425,9 +467,12 @@ pub enum DeclKind {
     Let,
     /// A parameter of a function.
     Param,
-    /// `cbuffer name { ... }`. The members are visible outside.
+    /// `cbuffer name { ... }`. The members are visible outside, unless an instance has a name.
+    /// That name is `init`, which is an [`Expr::Name`], or in GLSL an [`Expr::Index`] of it.
     CBuffer,
     TBuffer,
+    /// `uniform name { ... } instance;` in GLSL, with `in`, `out`, `uniform` or `buffer` among its modifiers. `init` is as for `CBuffer`.
+    Block,
     // Generic parameters.
     TypeParam,
     /// `ty` is the type of the value, `init` the default.
@@ -448,12 +493,19 @@ pub enum DeclKind {
     Implementing,
     /// `using ns`. `ty` is what is used.
     Using,
+    /// `__require_capability a + b, c;`. `bases` are the names.
     RequireCapability,
-    /// `syntax name : Class = keyword`, for the core library.
+    /// `syntax name : Class = keyword`, for the core library. `ty` names the class and `init` the keyword.
     Syntax,
-    /// `attribute_syntax [name(params)] : Class`, for the core library.
+    /// `attribute_syntax [name(params)] : Class`, for the core library. `ty` names the class.
     Attribute,
-    /// `func_alias`, `__associatedfunc`, semantic declarations and others that no program outside the core library uses.
+    /// `__func_extension target(params) -> ty`, for the core library. `init` is the target, such as `__fwd_diff(f)`.
+    FuncExtension,
+    /// `semantic name { get : A; set : B; }`, for the core library. The members have the types.
+    Semantic,
+    /// Modifiers for the whole module: `layout(local_size_x = 8) in;` in GLSL.
+    Modifiers,
+    /// `__constraint` with one entry in `wheres`, and `__associatedfunc` with the type of the function in `ty`.
     Other,
     Error,
 }
@@ -482,7 +534,7 @@ pub struct Decl {
     /// The types after the colon of a type declaration.
     pub bases: Range<ArgId>,
     pub members: Range<MemberId>,
-    /// The tokens of the body, with its braces.
+    /// The tokens of the body, with its braces. Members of a type are read, and the body of a function is not.
     pub body: Option<TokenRange>,
 }
 
@@ -521,7 +573,7 @@ pub enum WhereKind {
     ConvertImplicit,
     /// `nonempty(T)`
     NonEmpty,
-    /// `countof(T) == countof(U)`
+    /// `countof(T) == countof(U)`. `left` is the pack `T`, and `right` is the number, which can be any expression.
     SameCount,
     /// `__hasDiffTypeInfo(T)`
     HasDiffInfo,
@@ -544,11 +596,17 @@ pub enum ModKind {
     Attribute,
     /// `: NAME`. `data` is the number at the end of the name, which `name` does not contain.
     Semantic,
-    /// `: register(t3, space1)`. `name` is the letter, `data` the number, and the arguments are the spaces.
+    /// `: register(t3, space1)`. `name` is the letter, `data` the number or [`Modifier::NO_NUMBER`], and the arguments are the spaces.
+    /// A component mask, as in `register(c3.x)`, follows as an [`Expr::Member`].
     Register,
     /// `: packoffset(c1.y)`. `data` is the offset in units of four bytes.
     PackOffset,
-    /// One entry of GLSL's `layout(name = value)`.
+    /// `: 3`, the number of bits of a field, which is `data`.
+    BitField,
+    /// `: read(caller, anyhit)` and `: write(...)`. The arguments are the names of the stages.
+    PayloadRead,
+    PayloadWrite,
+    /// One entry of GLSL's `layout(name = value)`. A word such as `rayPayloadEXT` after it is an entry of its own.
     Layout,
     /// `__intrinsic_op(name)` and other core library modifiers with arguments, named by their keyword.
     Library,
@@ -563,6 +621,11 @@ pub struct Modifier {
     pub span: Span,
 }
 
+impl Modifier {
+    /// The `data` of a register without a number.
+    pub const NO_NUMBER: u32 = u32::MAX;
+}
+
 macro_rules! words {
     ($($id:ident $name:literal),* $(,)?) => {
         /// Modifiers that are a single word.
@@ -571,7 +634,7 @@ macro_rules! words {
         pub enum Word { $($id),* }
         impl Word {
             pub const ALL: &'static [Word] = &[$(Word::$id),*];
-            pub fn text(self) -> &'static str {
+            pub const fn text(self) -> &'static str {
                 match self { $(Word::$id => $name),* }
             }
             pub fn from_text(s: &str) -> Option<Word> {
@@ -588,15 +651,16 @@ words! {
     Const "const", Static "static", Uniform "uniform", GroupShared "groupshared",
     DynamicUniform "dynamic_uniform", Global "__global",
     Extern "extern", Export "export", Exported "__exported",
+    ExternCpp "__extern_cpp",
     Public "public", Private "private", Internal "internal",
     Inline "inline", Override "override", Require "require", Param "param", Dyn "dyn",
     Builtin "__builtin", Prefix "__prefix", Postfix "__postfix",
     RowMajor "row_major", ColumnMajor "column_major",
     NoInterpolation "nointerpolation", NoPerspective "noperspective", Linear "linear",
-    Sample "sample", Centroid "centroid", Flat "flat", Smooth "smooth",
-    Precise "precise",
+    Sample "sample", Centroid "centroid", Flat "flat", Smooth "smooth", PerVertex "pervertex",
+    Precise "precise", ConstExpr "constexpr",
     HighP "highp", LowP "lowp", MediumP "mediump",
-    Shared "shared", Volatile "volatile", Coherent "coherent", Restrict "restrict",
+    Shared "shared", Volatile "volatile", Coherent "coherent", GloballyCoherent "globallycoherent", Restrict "restrict",
     ReadOnly "readonly", WriteOnly "writeonly",
     Unorm "unorm", Snorm "snorm", Unsigned "unsigned", Signed "signed",
     Point "point", Line "line", Triangle "triangle",
@@ -604,6 +668,9 @@ words! {
     Vertices "vertices", Indices "indices", Primitives "primitives", Payload "payload",
     NoDiff "no_diff",
     ImplicitConversion "__implicit_conversion",
+    HitAttribute "hitAttributeEXT", Buffer "buffer",
+    // `enum class`. No single word has this text.
+    EnumClass "enum class",
 }
 
 #[cfg(test)]

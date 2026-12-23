@@ -69,9 +69,9 @@ impl World {
             .find(|m| m.kind == ModKind::Attribute && m.name == self.attrs.rank);
         let Some(m) = find else { return 0 };
         match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
-            Some(Expr::Int(n, _)) => n as i64,
+            Some(Expr::Int(n, ..)) => n as i64,
             Some(Expr::Unary { arg, .. }) => match ast.exprs[arg] {
-                Expr::Int(n, _) => -(n as i64),
+                Expr::Int(n, ..) => -(n as i64),
                 _ => 0,
             },
             _ => 0,

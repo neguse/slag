@@ -50,7 +50,7 @@ impl World {
         ast.mods(d.decl).iter().find_map(|m| match m.kind {
             ModKind::Library if m.name == self.attrs.implicit => {
                 match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
-                    Some(Expr::Int(n, _)) => Some(n as u32),
+                    Some(Expr::Int(n, ..)) => Some(n as u32),
                     _ => Some(DOUBTFUL),
                 }
             }
