@@ -1,0 +1,160 @@
+//! What `slagc` does with a command line: what it prints, what it writes, and how it ends.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+struct Done {
+    code: i32,
+    out: String,
+    err: String,
+}
+
+/// A folder of its own for each test, because tests run at the same time.
+fn folder(test: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, content) in files {
+        std::fs::write(dir.join(name), content).unwrap();
+    }
+    dir
+}
+
+fn slagc(dir: &PathBuf, args: &[&str]) -> Done {
+    let done = Command::new(env!("CARGO_BIN_EXE_slagc"))
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    Done {
+        code: done.status.code().unwrap(),
+        out: String::from_utf8_lossy(&done.stdout).into(),
+        err: String::from_utf8_lossy(&done.stderr).into(),
+    }
+}
+
+const TWO_STAGES: &str = r#"
+struct V { float4 at : SV_Position; float2 uv : UV; }
+[shader("vertex")] V vs(float2 p : P) { V v; v.at = float4(p, 0, 1); v.uv = p; return v; }
+[shader("fragment")] float4 fs(V v) : SV_Target { return v.uv.xyxy; }
+"#;
+
+#[test]
+fn the_ending_of_a_file_chooses_the_target() {
+    let dir = folder("ending", &[("a.slang", TWO_STAGES)]);
+    let done = slagc(
+        &dir,
+        &[
+            "a.slang", "-entry", "fs", "-stage", "fragment", "-o", "a.spv", "-o", "a.wgsl",
+        ],
+    );
+    assert_eq!((done.code, done.out.as_str()), (0, ""), "{}", done.err);
+    let words = std::fs::read(dir.join("a.spv")).unwrap();
+    assert_eq!(words[..4], 0x0723_0203u32.to_le_bytes());
+    let text = std::fs::read_to_string(dir.join("a.wgsl")).unwrap();
+    assert!(text.contains("@fragment") && !text.contains("@vertex"));
+}
+
+#[test]
+fn all_entry_points_share_a_file_unless_they_are_named() {
+    let dir = folder("entries", &[("a.slang", TWO_STAGES)]);
+    let all = slagc(&dir, &["a.slang", "-target", "spirv-asm"]);
+    let names = |t: &str| -> Vec<String> {
+        let points = t.lines().filter(|l| l.contains("OpEntryPoint"));
+        points
+            .map(|l| l.split('"').nth(1).unwrap().into())
+            .collect()
+    };
+    assert_eq!(names(&all.out), ["vs", "fs"]);
+    let one = ["a.slang", "-target", "spirv-asm", "-entry", "fs"];
+    assert_eq!(names(&slagc(&dir, &one).out), ["main"]);
+    let kept = [&one[..], &["-fvk-use-entrypoint-name"]].concat();
+    assert_eq!(names(&slagc(&dir, &kept).out), ["fs"]);
+}
+
+#[test]
+fn a_program_with_mistakes_ends_with_2_and_a_wrong_command_line_with_1() {
+    let dir = folder("codes", &[("a.slang", "int f() { return x; }")]);
+    let done = slagc(&dir, &["a.slang", "-target", "metal"]);
+    assert_eq!((done.code, done.out.as_str()), (2, ""));
+    assert!(done.err.contains("error[E30015]"));
+    assert_eq!(slagc(&dir, &["a.slang", "-target"]).code, 1);
+    assert_eq!(slagc(&dir, &["a.slang", "-target", "ptx"]).code, 77);
+}
+
+#[test]
+fn a_target_that_works_is_written_even_when_another_fails() {
+    let source = "RWStructuredBuffer<double> b;\n[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() { b[0] += 1; }";
+    let dir = folder("partly", &[("a.slang", source)]);
+    let args = [
+        "a.slang", "-target", "wgsl", "-o", "a.wgsl", "-target", "hlsl", "-o", "a.hlsl",
+    ];
+    let done = slagc(&dir, &args);
+    assert_eq!(done.code, 2);
+    assert!(done.err.contains("only for wgsl"), "{}", done.err);
+    assert!(dir.join("a.hlsl").exists() && !dir.join("a.wgsl").exists());
+}
+
+#[test]
+fn main_runs_in_the_interpreter() {
+    let source = "int main() { printf(\"%d\\n\", 6 * 7); return 3; }";
+    let dir = folder("main", &[("a.slang", source)]);
+    let done = slagc(&dir, &["a.slang", "-run-main"]);
+    assert_eq!((done.code, done.out.as_str()), (0, "42\n"), "{}", done.err);
+}
+
+const JOB_SOURCE: &str = r#"
+struct Item { float2 at; int n; }
+struct Inner { int by; Texture2D<float> image; }
+ParameterBlock<Inner> block;
+StructuredBuffer<Item> items;
+RWStructuredBuffer<float> result;
+RWBuffer<int> typed;
+SamplerState s;
+[shader("compute")] [numthreads(2, 1, 1)]
+void cs<T : __BuiltinArithmeticType>(uint3 id : SV_DispatchThreadID, uniform int more[2])
+{
+    result[id.x] = items[id.x].at.y * items[id.x].n * block.by + more[1];
+    typed[id.x] = int(block.image.SampleLevel(s, float2(0.25 + 0.5 * id.x, 0.25), 0)) + sizeof(T);
+    printf("%d", id.x);
+}
+"#;
+
+const JOB: &str = "\
+slag-job 1
+entry cs
+dispatch 1 1 1
+entry-type int16_t
+data block.by a
+texture block.image 2d read - 2 1 1 R32Float plain
+texels block.image 0 0 3f800000 40000000 0 0
+buffer #1 c 2 - - in 3f800000 40000000 2 0 3f000000 3
+buffer result 4 2 - - out 0 0
+buffer typed 4 2 - R32Sint out 0 0
+sampler s point plain
+data #5 1 2
+";
+
+#[test]
+fn a_job_runs_with_its_inputs_and_prints_the_outputs() {
+    let dir = folder("job", &[("a.slang", JOB_SOURCE), ("job.txt", JOB)]);
+    let args = [
+        "a.slang", "-entry", "cs", "-stage", "compute", "-run", "job.txt",
+    ];
+    let done = slagc(&dir, &args);
+    assert_eq!(done.code, 0, "{}", done.err);
+    // 2.0 * 2 * 10 + 2, and 0.5 * 3 * 10 + 2.
+    let expected = "01\noutput result float 42280000 41880000\noutput typed int32_t 3 4\n";
+    assert_eq!(done.out, expected);
+}
+
+#[test]
+fn a_job_that_does_not_fit_the_shader_fails() {
+    let wrong = JOB.replace("data block.by", "data block.of");
+    let dir = folder("wrong-job", &[("a.slang", JOB_SOURCE), ("job.txt", &wrong)]);
+    let args = [
+        "a.slang", "-entry", "cs", "-stage", "compute", "-run", "job.txt",
+    ];
+    let done = slagc(&dir, &args);
+    assert_eq!(done.code, 1);
+    assert!(done.err.contains("block.of"), "{}", done.err);
+}

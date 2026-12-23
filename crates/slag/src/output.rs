@@ -117,6 +117,13 @@ impl Output {
     }
 }
 
+/// Says where the interpreter finds the parameters.
+pub(crate) fn describe(module: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Reflection {
+    let platform = Platform::new(Lang::Interp);
+    let layouts = slag_layout::assign(module, &platform, names, diags);
+    Reflection::new(module, layouts, names)
+}
+
 /// Writes the program for one target. The size of what was done is that of the module, which the caller counts.
 ///
 /// Gives `None` when the diagnostics say why there is no code.

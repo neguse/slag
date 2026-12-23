@@ -3,6 +3,7 @@
 //! It takes the options of `slangc`. It reads the files that the session asks for, which the library never does itself.
 
 mod args;
+mod job;
 mod target;
 
 use args::{Action, Args, Bad};
@@ -34,14 +35,25 @@ fn main() -> ExitCode {
     // The compiler needs more stack than the main thread of some systems has.
     let work = std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || run(&args));
+        .spawn(move || run(args));
     match work.map(|t| t.join()) {
         Ok(Ok(code)) => code,
         _ => ExitCode::from(101),
     }
 }
 
-fn run(args: &Args) -> ExitCode {
+fn run(mut args: Args) -> ExitCode {
+    let job = match &args.action {
+        Action::RunJob(path) => match read_job(path) {
+            Ok(j) => Some(j),
+            Err(f) => return job_failed(&f),
+        },
+        _ => None,
+    };
+    if let (Some(j), Some(e)) = (&job, args.request.entries.iter_mut().next()) {
+        e.name = j.entry().as_str().into();
+    }
+    let args = &args;
     let mut session = Session::new();
     let broken = session.library_messages();
     for m in broken.iter() {
@@ -83,9 +95,38 @@ fn run(args: &Args) -> ExitCode {
         Action::Write => ExitCode::SUCCESS,
         Action::RunMain => run_main(args, &answer),
         Action::RunJob(_) => {
-            eprintln!("error[{}]: jobs are not supported yet", Code::UNSUPPORTED);
+            let (Some(job), Some(output)) = (&job, answer.outputs.first()) else {
+                return ExitCode::FAILURE;
+            };
+            match (job.run(output), &output.program) {
+                (Ok(text), _) => {
+                    let _ = std::io::stdout().write_all(text.as_bytes());
+                    ExitCode::SUCCESS
+                }
+                (Err(job::Failure::Fault(f)), Some(p)) => stopped(p, &f),
+                (Err(f), _) => job_failed(&f),
+            }
+        }
+    }
+}
+
+fn read_job(path: &str) -> Result<job::Job, job::Failure> {
+    let text = std::fs::read_to_string(path);
+    let text = text.map_err(|_| job::Failure::Wrong(format!("cannot read '{path}'")))?;
+    job::Job::read(&text)
+}
+
+fn job_failed(f: &job::Failure) -> ExitCode {
+    match f {
+        job::Failure::Unsupported(what) => {
+            eprintln!("error[{}]: {what} is not supported yet", Code::UNSUPPORTED);
             ExitCode::from(UNSUPPORTED)
         }
+        job::Failure::Wrong(what) => {
+            eprintln!("error: {what}");
+            ExitCode::FAILURE
+        }
+        job::Failure::Fault(_) => ExitCode::FAILURE,
     }
 }
 
@@ -215,8 +256,13 @@ fn give_arguments(args: &Args, name: &str, p: &mut Runnable, host: &mut interp::
 
 /// Reports why a run ended early.
 fn stopped(p: &Runnable, f: &interp::Fault) -> ExitCode {
-    for m in p.explain(f).iter() {
+    let messages = p.explain(f);
+    for m in messages.iter() {
         eprint!("{}", m.page);
     }
-    ExitCode::FAILURE
+    let unsupported = Code::UNSUPPORTED.to_string();
+    match messages.iter().any(|m| m.code.as_str() == unsupported) {
+        true => ExitCode::from(UNSUPPORTED),
+        false => ExitCode::FAILURE,
+    }
 }

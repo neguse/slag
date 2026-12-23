@@ -554,9 +554,20 @@ impl Front {
         let target = match target {
             Target::Code(t) => t,
             _ => {
-                let mut out = Output::empty(Status::Ok);
+                let mut module = module.clone();
+                let mut found = Diags::new();
+                let reflection = output::describe(&mut module, &job.names, &mut found);
+                let mut out = Output::empty(match found.has_errors() {
+                    true => Status::Failed,
+                    false => Status::Ok,
+                });
+                job.messages.append(&mut found);
+                out.reflection = Some(Reflected {
+                    reflection,
+                    names: job.names.clone(),
+                });
                 out.program = Some(Runnable {
-                    module: module.clone(),
+                    module,
                     names: job.names.clone(),
                     sources: job.sources.clone(),
                 });

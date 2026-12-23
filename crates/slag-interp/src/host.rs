@@ -94,7 +94,7 @@ impl Host {
             _ => None,
         }
     }
-    pub(crate) fn image_mut(&mut self, h: Handle) -> Option<&mut Image> {
+    pub fn image_mut(&mut self, h: Handle) -> Option<&mut Image> {
         match self.resource_mut(h)? {
             Resource::Image(i) => Some(i),
             _ => None,
