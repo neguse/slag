@@ -502,6 +502,38 @@ void main([Source(\"list\")] uniform float scale) { result[0] = material.height 
     );
 }
 
+/// A host compiles the entry points of a program one by one, and needs one list that serves all of them.
+#[test]
+fn the_json_lists_the_texts_of_the_whole_program() {
+    let shared = "module shared;
+public int other() { return getStringHash(\"another module\"); }";
+    let source = "import shared;
+RWStructuredBuffer<int> result;
+int unused() { return getStringHash(\"nobody calls it\"); }
+struct Holder { int get() { return getStringHash(\"a method\"); } }
+[numthreads(1, 1, 1)] void main() { result[0] = getStringHash(\"used\") + getStringHash(\"used\"); }
+[numthreads(1, 1, 1)] void second() { result[0] = getStringHash(\"the other entry point\") + other(); }";
+    let entries = [("main", Stage::Compute)];
+    let files = [("m.slang", source), ("shared.slang", shared)];
+    let a = session(&files).compile(&request_for("m.slang", &entries, &[Lang::Spirv]));
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let json = a.outputs[0].reflection.as_ref().unwrap().json().unwrap();
+    let list = json.split("\"hashedStrings\": {").nth(1).unwrap();
+    let list = &list[..list.find('}').unwrap()];
+    let mut found: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "a method",
+            "another module",
+            "nobody calls it",
+            "the other entry point",
+            "used"
+        ]
+    );
+}
+
 /// The host passes such a variable apart from the others, whether its type says that it is a buffer or not.
 #[test]
 fn push_constants_are_apart_from_other_variables() {

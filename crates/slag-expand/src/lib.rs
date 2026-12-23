@@ -42,6 +42,10 @@ pub struct Program {
     pub target: Offer,
     /// Say for each call whether it has to choose between several types.
     pub report_sites: bool,
+    /// The texts in the code of the program, also those that no entry point reaches.
+    ///
+    /// A host keeps one table for all entry points, in which it finds the text of a hash.
+    pub texts: List<Name>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -147,6 +151,7 @@ impl Expansion {
     /// `bodies` keeps the generic functions, so that another expansion can use them again.
     pub fn new(program: Program, bodies: Bodies) -> Expansion {
         let mut module = Module::new();
+        module.hashed = program.texts.clone();
         // Number 0 is `void`, which stands in for types that could not be found.
         module.types.add(Type::Void);
         Expansion {

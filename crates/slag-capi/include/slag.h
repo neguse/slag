@@ -704,7 +704,7 @@ struct slag_entry {
 	size_t attribute_count;
 };
 
-/* A text of which the program knows only a number. */
+/* A text of which the program may know only a number. */
 struct slag_hashed {
 	slag_str text;
 	uint32_t hash;
@@ -717,7 +717,7 @@ struct slag_reflection {
 	slag_scope scope;
 	const slag_entry* const* entries;
 	size_t entry_count;
-	/* For 'getStringHash'. */
+	/* All texts in the code of the program, with what 'getStringHash' gives for them. */
 	const slag_hashed* texts;
 	size_t text_count;
 	/* The descriptor set for bindless resources, or 'SLAG_ALL_SETS' if there is none. */

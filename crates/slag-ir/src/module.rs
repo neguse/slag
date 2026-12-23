@@ -306,7 +306,7 @@ pub struct Module<P: Expanded> {
     pub funcs: Table<FuncId, Func<P>>,
     pub entries: Table<EntryId, EntryPoint>,
     pub notes: Table<NoteId, Note>,
-    /// Texts that the program knows only by their hash. The host needs them to turn a hash back into text.
+    /// Texts that the program may know only by their hash. The host needs them to turn a hash back into text.
     pub hashed: List<Name>,
 }
 

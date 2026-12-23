@@ -18,7 +18,7 @@ pub struct Reflection {
     pub types: Types,
     pub structs: Table<StructId, Struct>,
     pub globals: Table<GlobalId, Declaration>,
-    /// Texts of which the program knows only the hash.
+    /// Texts of which the program may know only the hash.
     pub hashed: List<Hashed>,
 }
 

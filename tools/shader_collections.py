@@ -110,6 +110,16 @@ def difference(a, b, path=""):
     return None if a == b and type(a) is type(b) else f"{path} is {a} instead of {b}"
 
 
+def without_places(layout):
+    """A description that does not say where the data of a buffer is."""
+    if isinstance(layout, list):
+        return [without_places(x) for x in layout]
+    if not isinstance(layout, dict):
+        return layout
+    is_data = layout.get("binding", {}).get("kind") == "uniform"
+    return {k: without_places(v) for k, v in layout.items() if not (is_data and k == "binding")}
+
+
 def compare(job):
     args, version, program, target = job
     path, entry, stage, options = program
@@ -123,6 +133,9 @@ def compare(job):
     slag, message = compile_one(args.slagc, program, target, ours)
     if slag == upstream == "fine":
         read = [json.loads(p.with_suffix(".json").read_text()) for p in (ours, theirs)]
+        # Upstream's code follows this attribute, but its description leaves it out.
+        if "vk::offset" in path.read_text(errors="replace"):
+            read = [without_places(r) for r in read]
         if found := difference(*read):
             slag, message = "another layout", found
     return target, path.name, entry, stage, slag, message, upstream, why

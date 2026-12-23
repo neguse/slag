@@ -575,7 +575,7 @@ export interface Entry {
 	attributes: Attribute[];
 }
 
-/** A text of which the program knows only a number. */
+/** A text of which the program may know only a number. */
 export interface Hashed {
 	text: string;
 	hash: number;
@@ -586,7 +586,7 @@ export interface Reflection {
 	/** The parameters that all entry points share. */
 	scope: Scope;
 	entries: Entry[];
-	/** For `getStringHash`. */
+	/** All texts in the code of the program, with what `getStringHash` gives for them. */
 	texts: Hashed[];
 	/** The descriptor set for bindless resources, or `ALL_SETS` if there is none. */
 	bindlessSet: number;

@@ -14,7 +14,7 @@ mod path;
 
 use load::{Modules, Reading, Store};
 use message::messages;
-use slag_base::{Diag, Diags, List, Loc, Names, Severity, Shared, Sources, Span, Stop, Text};
+use slag_base::{Diag, Diags, List, Loc, Name, Names, Severity, Shared, Sources, Span, Stop, Text};
 use slag_expand::{Conformance, Entry, Expansion, Program};
 use slag_ir::{Lang, Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
@@ -294,6 +294,8 @@ struct Front {
     bodies: Bodies,
     /// How many of the loaded modules have been checked.
     checked: usize,
+    /// The texts in the code of these modules.
+    texts: List<Name>,
     messages: Diags,
 }
 
@@ -403,6 +405,7 @@ impl Session {
                 main: List::new(),
                 bodies: Bodies::default(),
                 checked: 0,
+                texts: List::new(),
                 messages: Diags::new(),
             });
         }
@@ -586,6 +589,11 @@ impl Front {
                 self.report_importers(m);
                 break;
             }
+            for &s in &functions {
+                if let Some(f) = self.world.run(|w| self.bodies.get(w, s))? {
+                    self.texts.extend(load::texts_in(&self.world, &f.body));
+                }
+            }
             self.checked += 1;
         }
         self.world.checking = None;
@@ -704,6 +712,7 @@ impl Front {
             major: job.request.major,
             target: target.clone(),
             report_sites: job.request.report_sites,
+            texts: self.texts.clone(),
         };
         let x = job
             .open

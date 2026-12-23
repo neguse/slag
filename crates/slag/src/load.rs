@@ -3,7 +3,7 @@
 use crate::path;
 use crate::{Language, Missing, Need};
 use slag_base::{Diag, Diags, List, Map, Name, Set, SourceId, Span, Stop, Text, text};
-use slag_ir::Sym;
+use slag_ir::{Body, Generic, Sym, Term};
 use slag_sema::{File, Kind, Made, ModuleId, World};
 use slag_syntax::{DeclKind, Options, Word};
 
@@ -632,6 +632,21 @@ pub(crate) fn not_checked(module: &str, import: Span) -> Diag {
 pub(crate) fn library() -> World {
     let image = slag_image::Image::open(slag_library::IMAGE);
     image.map_or_else(World::new, World::with_library)
+}
+
+/// The texts in the code of a function.
+pub(crate) fn texts_in(w: &World, body: &Body<Generic>) -> List<Name> {
+    let mut out = List::new();
+    for i in body.walk() {
+        for a in body.args(i) {
+            if let Some(t) = a.as_const()
+                && let Term::Text(text) = w.terms.get(t)
+            {
+                out.push(text);
+            }
+        }
+    }
+    out
 }
 
 /// All code of a module in the order of the source: functions, and the initial values of variables, fields and parameters.

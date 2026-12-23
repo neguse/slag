@@ -581,7 +581,7 @@ records! {
         attributes: *const slag_attribute,
         attribute_count: usize,
     }
-    /// A text of which the program knows only a number.
+    /// A text of which the program may know only a number.
     slag_hashed {
         text: slag_str,
         hash: u32,
@@ -593,7 +593,7 @@ records! {
         scope: slag_scope,
         entries: *const *const slag_entry,
         entry_count: usize,
-        /// For `getStringHash`.
+        /// All texts in the code of the program, with what `getStringHash` gives for them.
         texts: *const slag_hashed,
         text_count: usize,
         /// The descriptor set for bindless resources, or `SLAG_ALL_SETS` if there is none.
