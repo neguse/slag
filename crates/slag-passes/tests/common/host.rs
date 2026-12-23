@@ -90,13 +90,11 @@ impl Bound {
     }
 }
 
+/// Gives the values that pointers lead to, for a type in the source and in this program: their buffer and the distance between them.
+type Heap<'a> = dyn Fn(&mut Bound, (TypeId, TypeId)) -> (Handle, usize) + 'a;
+
 /// Writes numbers. `heap` gives the place of the values that a device pointer can lead to.
-fn fill(
-    b: &mut Bound,
-    bytes: &mut [u8],
-    leaves: &[Leaf],
-    heap: &dyn Fn(&mut Bound, (TypeId, TypeId)) -> (Handle, usize),
-) {
+fn fill(b: &mut Bound, bytes: &mut [u8], leaves: &[Leaf], heap: &Heap) {
     for l in leaves {
         let word = match l.to {
             None => l.value().to_le_bytes(),
@@ -188,7 +186,7 @@ impl<'a> Source<'a> {
         to: TypeId,
         step: usize,
         leaves: Vec<Leaf>,
-        heap: &dyn Fn(&mut Bound, (TypeId, TypeId)) -> (Handle, usize),
+        heap: &Heap,
     ) -> (Handle, usize) {
         let mut bytes = vec![0; (step * HEAP).max(16)];
         let h = b.host.add_buffer(&bytes);
