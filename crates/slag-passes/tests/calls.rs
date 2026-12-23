@@ -31,14 +31,14 @@ fn random_programs_compute_the_same_when_all_calls_are_expanded() {
     check_sizes(random::Options::default(), |m, names| {
         let m = inlined(m, names, |_, _| true);
         assert!(!print(&m, names).contains("call "));
-        m
+        Some(m)
     });
 }
 
 #[test]
 fn random_programs_compute_the_same_when_some_calls_are_expanded() {
     check_sizes(random::Options::default(), |m, names| {
-        inlined(m, names, |_, f| f.0 == 0)
+        Some(inlined(m, names, |_, f| f.0 == 0))
     });
 }
 

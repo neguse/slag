@@ -61,7 +61,7 @@ fn trimmed(text: &str) -> String {
 /// Changes programs of several sizes, small ones first so that a failure is easy to read.
 pub fn check_sizes<Q: Expanded>(
     options: random::Options,
-    mut change: impl FnMut(&Module<Mono>, &mut Names) -> Module<Q>,
+    mut change: impl FnMut(&Module<Mono>, &mut Names) -> Option<Module<Q>>,
 ) {
     let n = programs();
     for (size, functions, share) in [(5, 1, 2), (12, 2, 4), (30, 3, 4)] {
@@ -76,13 +76,15 @@ pub fn check_sizes<Q: Expanded>(
 }
 
 /// Changes random programs and checks that they still compute the same.
+///
+/// A program that the change refuses, because the target cannot express it, is not compared.
 pub fn check_random<Q: Expanded>(
     options: random::Options,
     first: u64,
     count: u64,
-    mut change: impl FnMut(&Module<Mono>, &mut Names) -> Module<Q>,
+    mut change: impl FnMut(&Module<Mono>, &mut Names) -> Option<Module<Q>>,
 ) {
-    let (mut compared, mut skipped) = (0, 0);
+    let (mut compared, mut skipped, mut refused) = (0, 0, 0);
     for seed in first..first + count {
         let mut names = Names::new();
         let m = random::module(seed, options, &mut names);
@@ -94,6 +96,10 @@ pub fn check_random<Q: Expanded>(
         let changed = catch_unwind(AssertUnwindSafe(|| change(&m, &mut names)));
         let Ok(new) = changed else {
             panic!("seed {seed}: the pass panics\n{}", print(&m, &names));
+        };
+        let Some(new) = new else {
+            refused += 1;
+            continue;
         };
         let problems = verify(&new, &names);
         assert!(
@@ -126,6 +132,9 @@ pub fn check_random<Q: Expanded>(
             compared += 1;
         }
     }
-    println!("{compared} runs compared, {skipped} without a defined result");
+    println!(
+        "{compared} runs compared, {skipped} without a defined result, {refused} programs refused"
+    );
     assert!(compared > skipped / 4, "too few programs have a result");
+    assert!(refused < count, "every program was refused");
 }

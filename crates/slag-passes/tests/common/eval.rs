@@ -14,8 +14,17 @@ pub enum V {
     Agg(Vec<V>),
     Ptr(usize, Vec<Step>),
     /// Something that the host binds, by the name of the parameter and the way to it.
-    Res(String),
+    /// Indices are put together to one number, so that a program with separate globals names the same things.
+    Res(Place),
     Text(String),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Place {
+    pub name: String,
+    pub index: u64,
+    /// The type of what is there.
+    ty: TypeId,
 }
 
 /// A step inside a memory cell.
@@ -52,6 +61,8 @@ pub struct Eval<'a, P: Expanded> {
     /// What the outside sees, in order.
     pub trace: Vec<String>,
     fuel: usize,
+    /// The cells of the constant buffers that were used.
+    buffers: BTreeMap<(String, u64), usize>,
 }
 
 struct Frame<'a, P: Phase> {
@@ -115,11 +126,12 @@ pub fn run<P: Expanded>(
         cells: Vec::new(),
         trace: Vec::new(),
         fuel,
+        buffers: BTreeMap::new(),
     };
     for (_, g) in m.globals.iter() {
         let v = match g.init {
             Some(c) => e.constant(c),
-            None if m.has_resource(g.ty) => e.bound(names.get(g.name), g.ty),
+            None if g.kind == GlobalKind::Param => e.bound(names.get(g.name), 0, g.ty),
             None => zero(m, g.ty),
         };
         e.cells.push(v);
@@ -170,24 +182,39 @@ pub fn same_run(old: &Seen, new: &Seen) -> bool {
 }
 
 impl<P: Expanded> Eval<'_, P> {
-    fn bound(&self, name: &str, t: TypeId) -> V {
+    /// What the host gives to a parameter: every place in it has a value of its own.
+    fn bound(&self, name: &str, index: u64, t: TypeId) -> V {
         match self.m.ty(t) {
             Type::Array { elem, len, .. } => V::Agg(
-                (0..len)
-                    .map(|i| self.bound(&format!("{name}[{i}]"), elem))
+                (0..len as u64)
+                    .map(|i| self.bound(name, index * len as u64 + i, elem))
                     .collect(),
             ),
             Type::Struct(s) => V::Agg(
                 self.m.structs[s]
                     .fields
                     .iter()
-                    .map(|f| self.bound(&format!("{name}_{}", self.names.get(f.name)), f.ty))
+                    .map(|f| {
+                        let field = self.names.get(f.name);
+                        let name = match name {
+                            // The passes put loose data into these.
+                            "globalParams" | "entryPointParams" => field.to_string(),
+                            name => format!("{name}.{field}"),
+                        };
+                        self.bound(&name, index, f.ty)
+                    })
                     .collect(),
             ),
-            t if t.is_resource() => V::Res(name.to_string()),
-            // Data in the same parameter gets values that depend on where it is.
+            t if t.is_resource() => V::Res(Place {
+                name: name.to_string(),
+                index,
+                ty: match t {
+                    Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => elem,
+                    _ => TypeId(0),
+                },
+            }),
             _ => {
-                let mut h = 7u64;
+                let mut h = 7 + index;
                 for b in name.bytes() {
                     h = h.wrapping_mul(31).wrapping_add(b as u64);
                 }
@@ -413,6 +440,22 @@ impl<P: Expanded> Eval<'_, P> {
                 }));
                 one(V::Ptr(c, p))
             }
+            Op::ConstPtr => {
+                let V::Res(p) = &a[0] else {
+                    return Err(Stop::Undefined);
+                };
+                let key = (p.name.clone(), p.index);
+                let cell = match self.buffers.get(&key) {
+                    Some(c) => *c,
+                    None => {
+                        self.cells.push(self.bound(&p.name, p.index, p.ty));
+                        self.buffers.insert(key, self.cells.len() - 1);
+                        self.cells.len() - 1
+                    }
+                };
+                one(V::Ptr(cell, Vec::new()))
+            }
+            Op::NonUniform => one(a[0].clone()),
             Op::Make => {
                 if let Type::Vector(..) = self.m.ty(tys[0]) {
                     let mut all = Vec::new();
@@ -493,7 +536,8 @@ impl<P: Expanded> Eval<'_, P> {
                 Ok(r.into_iter().collect())
             }
             Op::Printf | Op::Discard | Op::Barrier | Op::TexStore | Op::ByteStore => {
-                self.trace.push(format!("{} {} {a:?}", i.op.name(), i.data));
+                self.trace
+                    .push(format!("{} {} {}", i.op.name(), i.data, seen(a)));
                 Ok(Vec::new())
             }
             // What comes out of a resource depends on which one it is and on the operands.
@@ -503,7 +547,7 @@ impl<P: Expanded> Eval<'_, P> {
             | Op::TexSize
             | Op::BufLen
             | Op::ByteLoad => {
-                let text = format!("{} {} {a:?}", i.op.name(), i.data);
+                let text = format!("{} {} {}", i.op.name(), i.data, seen(a));
                 if text.contains("Undef") {
                     return Err(Stop::Undefined);
                 }
@@ -715,6 +759,15 @@ impl V {
             v => v,
         }
     }
+}
+
+/// Operands as text, without the types that the evaluator remembers for itself.
+fn seen(a: &[V]) -> String {
+    let one = |v: &V| match v {
+        V::Res(p) => format!("{}[{}]", p.name, p.index),
+        v => format!("{v:?}"),
+    };
+    a.iter().map(one).collect::<Vec<_>>().join(" ")
 }
 
 pub fn leaves(v: &V) -> Vec<V> {

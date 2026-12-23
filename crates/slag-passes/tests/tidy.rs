@@ -18,7 +18,7 @@ fn cleaned(m: &Module<Mono>, _: &mut Names) -> Module<Mono> {
 
 #[test]
 fn random_programs_compute_the_same() {
-    check_sizes(random::Options::default(), cleaned);
+    check_sizes(random::Options::default(), |m, n| Some(cleaned(m, n)));
 }
 
 /// The text of the module after cleaning.

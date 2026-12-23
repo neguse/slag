@@ -31,12 +31,16 @@ fn structured(m: &Module<Mono>, names: &Names, first: bool) -> Module<Mono> {
 
 #[test]
 fn random_programs_compute_the_same() {
-    check_sizes(random::Options::default(), |m, n| structured(m, n, true));
+    check_sizes(random::Options::default(), |m, n| {
+        Some(structured(m, n, true))
+    });
 }
 
 #[test]
 fn random_programs_with_variables_compute_the_same() {
-    check_sizes(random::Options::default(), |m, n| structured(m, n, false));
+    check_sizes(random::Options::default(), |m, n| {
+        Some(structured(m, n, false))
+    });
 }
 
 fn check(text: &str, expected: &str) {
