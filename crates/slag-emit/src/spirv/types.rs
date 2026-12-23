@@ -54,6 +54,8 @@ pub enum Marked {
     Array(u32, u32, u32),
     /// A pointer to elements that follow each other in memory.
     Pointer(u32, u32),
+    /// All descriptors of a type in a heap.
+    Descriptors(u32),
     /// The text and the values that a program leaves when it ends itself.
     Message(List<u32>),
 }

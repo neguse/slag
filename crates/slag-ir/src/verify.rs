@@ -1068,8 +1068,10 @@ impl<P: Expanded> Verifier<'_, P> {
         let s = Sample::from_bits(i.data);
         let mut at = 1;
         if !t.combined {
-            if !matches!(self.m.ty(*args.get(at)?), Type::Sampler { compare } if compare == s.compare)
-            {
+            // One that compares can also be asked for the values, but only some targets can say this.
+            let fits =
+                |kind: Type| matches!(kind, Type::Sampler { compare } if compare || !s.compare);
+            if !fits(self.m.ty(*args.get(at)?)) {
                 return Some(false);
             }
             at += 1;

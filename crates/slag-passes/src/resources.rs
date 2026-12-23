@@ -1651,6 +1651,21 @@ impl Rewrite<'_, '_, '_> {
                         Op::TexSample | Op::TexGather | Op::TexLod | Op::TexFootprint
                     );
                     let n = if takes_sampler { 2 } else { 1 };
+                    let is_other = matches!(i.op, Op::TexSample | Op::TexGather)
+                        && !Sample::from_bits(i.data).compare
+                        && matches!(self.t.types.get(ty), Type::Texture(t) if t.depth);
+                    // Only SPIR-V has one type for all samplers.
+                    let lang = self.s.platform.lang;
+                    if is_other && lang != Lang::Spirv && !self.failed {
+                        self.failed = true;
+                        let what = text!(
+                            "reading a depth texture with its own sampler without a comparison in {}",
+                            lang.name()
+                        );
+                        self.s
+                            .diags
+                            .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                    }
                     parts.extend(both.into_iter().take(n).map(|p| (a, p)));
                 }
                 p => parts.push((a, p)),

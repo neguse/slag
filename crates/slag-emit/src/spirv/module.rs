@@ -164,6 +164,11 @@ impl Writer {
         all.extend_from_slice(words);
         self.put(|s| &mut s.annotations, op::Decorate, &all);
     }
+    /// The same with a value that is an id.
+    pub fn decorate_id(&mut self, id: u32, decoration: u32, value: u32) {
+        let words = [id, decoration, value];
+        self.put(|s| &mut s.annotations, op::DecorateId, &words);
+    }
     pub fn decorate_member(&mut self, id: u32, member: u32, decoration: u32, words: &[u32]) {
         let mut all = List::from([id, member, decoration]);
         all.extend_from_slice(words);

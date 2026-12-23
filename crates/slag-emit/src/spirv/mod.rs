@@ -8,6 +8,7 @@ mod dis;
 mod emit;
 mod func;
 mod grammar;
+mod heap;
 mod memory;
 mod module;
 mod names;
@@ -23,6 +24,7 @@ pub use asm::assemble;
 pub use debug::Debug;
 pub use dis::{TextOptions, disassemble};
 pub use emit::{Options, emit};
+pub use heap::{HeapStride, HeapStrides};
 
 /// The first word of a module.
 const MAGIC: u32 = 0x0723_0203;

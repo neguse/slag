@@ -118,6 +118,10 @@ impl Lang {
     pub fn is_d3d(self) -> bool {
         matches!(self, Lang::Hlsl | Lang::Dxil)
     }
+    /// Whether the language has names for the heaps of descriptors that the host binds as a whole.
+    pub fn has_heaps(self) -> bool {
+        self.is_d3d() || self == Lang::Spirv
+    }
 }
 
 /// One target of a request.

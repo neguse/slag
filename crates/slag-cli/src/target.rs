@@ -2,6 +2,7 @@
 
 use crate::args::Bad;
 use slag::base::Text;
+use slag::emit::spirv::HeapStride;
 use slag::ir::{BindClass, Cap, Lang, Platform, Rules, Stage};
 use slag::layout::Shift;
 use slag::{CodeTarget, Lines, Profile};
@@ -163,6 +164,31 @@ impl TargetArgs {
             "-bindless-space-index" => {
                 self.options.layout.bindless_set = Some(number(option, &value()?)?);
             }
+            "-spirv-resource-heap-stride"
+            | "-spirv-sampler-heap-stride"
+            | "-spirv-unified-descriptor-heap-stride" => {
+                let strides = &mut self.options.heap_strides;
+                match option {
+                    "-spirv-resource-heap-stride" => {
+                        let stride = stride(option, &value()?)?;
+                        // No bytes at all leave the choice to the others.
+                        let is_unified = strides.resource == HeapStride::Largest;
+                        if is_unified && stride != HeapStride::Size {
+                            return Err(two_strides());
+                        }
+                        if !is_unified {
+                            strides.resource = stride;
+                        }
+                    }
+                    "-spirv-sampler-heap-stride" => {
+                        strides.sampler = stride(option, &value()?)?;
+                    }
+                    _ if matches!(strides.resource, HeapStride::Bytes(_)) => {
+                        return Err(two_strides());
+                    }
+                    _ => strides.resource = HeapStride::Largest,
+                }
+            }
             "-line-directive-mode" => {
                 let mode = value()?;
                 self.lines = Some(match mode.as_str() {
@@ -231,6 +257,25 @@ impl TargetArgs {
     }
 }
 
+/// The bytes from one descriptor to the next one. None of them mean that the size of the descriptors decides.
+fn stride(option: &str, text: &str) -> Result<HeapStride, Bad> {
+    match text.parse() {
+        Ok(0) => Ok(HeapStride::Size),
+        Ok(n) => Ok(HeapStride::Bytes(n)),
+        Err(_) => Err(Bad::Wrong(
+            37,
+            format!("'{option}' needs a number that is not negative, instead of '{text}'"),
+        )),
+    }
+}
+
+fn two_strides() -> Bad {
+    Bad::Wrong(
+        57006,
+        "'-spirv-resource-heap-stride' and '-spirv-unified-descriptor-heap-stride' both say how far apart resources are; give only one of them".into(),
+    )
+}
+
 fn number(option: &str, text: &str) -> Result<u32, Bad> {
     let bad = || Bad::Wrong(3, format!("'{option}' needs a number instead of '{text}'"));
     text.parse().map_err(|_| bad())
@@ -261,5 +306,31 @@ mod tests {
         t.follow("-fvk-use-entrypoint-name", || unreachable!())
             .unwrap();
         assert_eq!(t.target(true).entry_name, None);
+    }
+
+    #[test]
+    fn resources_in_the_heap_have_one_stride() {
+        let follow = |options: &[(&str, &str)]| {
+            let mut t = TargetArgs::default().with_name("spirv").unwrap();
+            for (option, value) in options {
+                t.follow(option, || Ok(value.to_string()))?;
+            }
+            Ok(t.target(false).heap_strides)
+        };
+        let (bytes, unified) = (
+            "-spirv-resource-heap-stride",
+            "-spirv-unified-descriptor-heap-stride",
+        );
+        let strides = follow(&[(bytes, "32"), ("-spirv-sampler-heap-stride", "64")]).unwrap();
+        assert_eq!(strides.resource, HeapStride::Bytes(32));
+        assert_eq!(strides.sampler, HeapStride::Bytes(64));
+        // No bytes leave the choice to the other option.
+        for options in [[(bytes, "0"), (unified, "")], [(unified, ""), (bytes, "0")]] {
+            assert_eq!(follow(&options).unwrap().resource, HeapStride::Largest);
+        }
+        for options in [[(bytes, "8"), (unified, "")], [(unified, ""), (bytes, "8")]] {
+            assert!(matches!(follow(&options), Err(Bad::Wrong(57006, _))));
+        }
+        assert!(matches!(follow(&[(bytes, "-8")]), Err(Bad::Wrong(37, _))));
     }
 }

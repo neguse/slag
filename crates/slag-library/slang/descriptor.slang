@@ -157,7 +157,6 @@ public enum BindlessDescriptorOptions
 
 // Descriptors that a shader makes from a number without any array, or finds in memory by itself.
 T __descriptorOfNumber<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
-T __descriptorInHeap<T>(uint2 handle);
 
 #define BINDING(TABLE) \
     T.kind == DescriptorKind.Sampler ? TABLE.Sampler \
@@ -177,7 +176,7 @@ T getDescriptorFromDynamicResourceHeap<T : IOpaqueDescriptor>(DescriptorHandle<T
 }
 
 [require(spvDescriptorHeapEXT)]
-T getDescriptorFromDescriptorHeapEXT<T : IOpaqueDescriptor>(uint2 handle) { return __descriptorInHeap<T>(handle); }
+T getDescriptorFromDescriptorHeapEXT<T : IOpaqueDescriptor>(uint2 handle) { return __descriptor<T>(DescriptorHandle<T>(handle)); }
 
 [ForceInline]
 bool __isBindlessTextureNVEncodable<T>() { return __isTextureOrSampler<T>(); }

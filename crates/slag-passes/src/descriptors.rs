@@ -6,6 +6,7 @@
 
 use crate::facts::{Facts, Tables, split};
 use crate::reduce;
+use crate::resources::separated;
 use slag_base::{Diag, Diags, List, Loc, Map, Names, Span, text};
 use slag_ir::*;
 
@@ -62,8 +63,8 @@ struct Declare<'a, 'b> {
     set: Option<u32>,
     names: &'a mut Names,
     diags: &'a mut Diags,
-    /// The arrays by the type of their elements and by their binding.
-    heaps: Map<(TypeId, u32), GlobalId>,
+    /// The arrays by the type of their elements and by their binding. The heaps that the device itself has are without one.
+    heaps: Map<(TypeId, Option<u32>), GlobalId>,
     /// The number that the first new global will have. They join the others when nothing looks at those any more.
     first: u32,
     new: List<Global>,
@@ -88,24 +89,34 @@ impl Declare<'_, '_> {
     }
     /// The element of an array of descriptors.
     fn element(&mut self, c: C, ty: TypeId, index: Val) -> Val {
-        let heap = self.heap(ty, 0);
+        // Every thread may take another element, and SPIR-V wants to know it only of arrays with a binding.
+        let index = match c.out.def(index) {
+            Some(i)
+                if self.platform.lang == Lang::Spirv
+                    && c.out.body().insts[i].op == Op::NonUniform =>
+            {
+                c.out.body().args(i)[0]
+            }
+            _ => index,
+        };
+        let heap = self.heap(ty, None);
         let heap = Val::constant(self.t.consts.add(Const::Global(heap)));
         let ptr = self.t.types.ptr(ty, Space::Handle);
         let at = c.out.val(Op::ElemPtr, 0, &[heap, index], ptr);
         c.out.val(Op::Load, 0, &[at], ty)
     }
-    fn heap(&mut self, elem: TypeId, binding: u32) -> GlobalId {
-        // D3D has one array for samplers and one for everything else.
-        let is_d3d = self.platform.lang.is_d3d();
-        let binding = if is_d3d { 0 } else { binding };
+    fn heap(&mut self, elem: TypeId, binding: Option<u32>) -> GlobalId {
+        // D3D has one array for samplers and one for everything else, so the binding says nothing.
+        let binding = binding.filter(|_| !self.platform.lang.is_d3d());
         if let Some(&g) = self.heaps.get(&(elem, binding)) {
             return g;
         }
-        let binding_there = Binding {
+        let set = self.set.unwrap_or(0);
+        let place = binding.map(|index| Binding {
             class: BindClass::Descriptor,
-            set: self.set.unwrap_or(0),
-            index: binding,
-        };
+            set,
+            index,
+        });
         let ty = self.t.types.add(Type::RuntimeArray { elem, stride: 0 });
         let g = GlobalId(self.first + self.new.len() as u32);
         self.new.push(Global {
@@ -115,10 +126,7 @@ impl Declare<'_, '_> {
             kind: GlobalKind::Heap,
             space: Space::Handle,
             init: None,
-            bindings: match is_d3d {
-                true => List::new(),
-                false => List::from([binding_there]),
-            },
+            bindings: place.into_iter().collect(),
             io: None,
             entry: None,
             note: None,
@@ -160,24 +168,30 @@ impl Declare<'_, '_> {
             );
             return Facts::<Mono>::undef(self.t, ty);
         };
-        let heap = self.heap(elem, binding as u32);
+        let heap = self.heap(elem, Some(binding as u32));
         let heap = Val::constant(self.t.consts.add(Const::Global(heap)));
         c.out.val(Op::Load, 0, &[heap], ty)
     }
     fn descriptor(&mut self, c: C, id: InstId) -> Val {
         let i = c.src.insts[id];
         let ty = c.src.values[i.results.at(0)];
-        if !self.platform.lang.is_d3d() {
+        if !self.platform.lang.has_heaps() {
             return self.unsupported(i.loc, "resources that a pair of numbers names", ty);
         }
         let name = c.val(c.src.args(id)[0], self);
         let first = self.component(c, name, 0);
-        let Type::Struct(whole) = self.t.types.get(ty) else {
-            return self.element(c, ty, first);
-        };
         // A texture with its own sampler. The two are in different arrays, and each has a number of its own.
+        let (join, fields) = match self.t.types.get(ty) {
+            Type::Struct(s) => {
+                let fields = self.t.structs[s].fields.iter().map(|f| f.ty).collect();
+                (Op::Make, fields)
+            }
+            Type::Texture(t) if t.combined => {
+                (Op::TexCombine, List::from(separated(self.t.types, t)))
+            }
+            _ => return self.element(c, ty, first),
+        };
         let second = self.component(c, name, 1);
-        let fields: List<TypeId> = self.t.structs[whole].fields.iter().map(|f| f.ty).collect();
         let parts: List<Val> = fields
             .into_iter()
             .map(|ty| match self.t.types.get(ty) {
@@ -185,7 +199,7 @@ impl Declare<'_, '_> {
                 _ => self.element(c, ty, first),
             })
             .collect();
-        c.out.val(Op::Make, 0, &parts, ty)
+        c.out.val(join, 0, &parts, ty)
     }
     /// The promise that a name is not uniform, given for each of its numbers, because only a number can be an index.
     fn each_nonuniform(&mut self, c: C, id: InstId, n: u8) -> Val {

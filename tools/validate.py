@@ -5,6 +5,7 @@
 Without files it takes the shaders of `crates/slag/tests/targets`.
 The entry points are those with `[shader("...")]`.
 A first line `// targets: spirv glsl` names the targets that have what a shader uses.
+A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
 A validator that this machine does not have is left out, which the summary says.
 Without the Metal toolchain, build `tools/metal-check.m` and put it on the path.
 The exit code is 1 when a shader does not compile or a validator rejects its code.
@@ -96,11 +97,16 @@ def main():
         named = pathlib.Path(file).read_text().split("\n")[0].partition("// targets: ")[2].split()
         return [t for t in TARGETS if not named or t in named]
 
+    def capabilities(file):
+        line = (pathlib.Path(file).read_text().split("\n") + [""])[1]
+        named = line.partition("// capabilities: ")[2].split()
+        return [word for name in named for word in ("-capability", name)]
+
     def check(job):
         number, file, target = job
         ending, _ = TARGETS[target]
         out = folder / f"{number}-{pathlib.Path(file).stem}.{ending}"
-        code, text = run([args.slagc, file, "-target", target, "-o", str(out)])
+        code, text = run([args.slagc, file, "-target", target, *capabilities(file), "-o", str(out)])
         if code != 0:
             return target, "not compiled", file, text
         if judges[target] is None:

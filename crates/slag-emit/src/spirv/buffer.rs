@@ -21,6 +21,16 @@ impl Body<'_, '_> {
     }
     /// The memory of a buffer, or a part of it at the given indices.
     fn inside(&mut self, h: &Handle, view: Option<View>, to: TypeId, path: &[u32]) -> Place {
+        if let Some((base, class)) = self.buffer_in_heap(h, view) {
+            return Place {
+                base,
+                class,
+                to,
+                path: List::from(path),
+                nonuniform: false,
+                spread: None,
+            };
+        }
         let (base, class) = match view {
             None => self.variable_of(h.global).unwrap_or((0, 0)),
             Some(v) => {
@@ -78,7 +88,7 @@ impl Body<'_, '_> {
             (Op::BufLen, _) => {
                 let content = self.inside(&h, None, TypeId(0), &[]);
                 let ty = self.e.bound_type(h.global);
-                let p = self.chain(content.base, content.class, ty, &h.path, h.nonuniform);
+                let p = self.chain(content.base, content.class, ty, &content.path, h.nonuniform);
                 let n = self.op(op::ArrayLength, t, &[p, 0]);
                 let n = match kind {
                     Type::ByteBuffer { .. } => {

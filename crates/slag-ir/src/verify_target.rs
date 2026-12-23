@@ -2,7 +2,7 @@
 
 use crate::body::*;
 use crate::module::*;
-use crate::op::Op;
+use crate::op::{Op, Sample};
 use crate::target::{Lang, Platform};
 use crate::types::*;
 use slag_base::{List, Name, Names, Table, Text, text};
@@ -223,8 +223,14 @@ impl Checker<'_> {
                     };
                     let ok = elem.is_resource() && g.space == Space::Handle;
                     self.check(ok, || text!("it is not an array of descriptors"));
-                    let placed = g.bindings.is_empty() == self.platform.lang.is_d3d();
-                    self.check(placed, || text!("only D3D has such an array by itself"));
+                    let lang = self.platform.lang;
+                    let ok = match g.bindings.is_empty() {
+                        true => lang.has_heaps(),
+                        false => !lang.is_d3d(),
+                    };
+                    self.check(ok, || {
+                        text!("the language has no such array of descriptors")
+                    });
                 }
                 GlobalKind::Input | GlobalKind::Output => {
                     self.check(varyings, || {
@@ -387,6 +393,14 @@ impl Checker<'_> {
                 let c = v.as_const::<ConstId>().map(|k| c.m.consts.get(k));
                 matches!(c, Some(Const::Global(_)))
             };
+            if matches!(i.op, Op::TexSample | Op::TexGather)
+                && let Some(Type::Sampler { compare }) = args.get(1).map(|&t| self.m.ty(t))
+            {
+                // Only SPIR-V has one type for all samplers.
+                let ok = compare == Sample::from_bits(i.data).compare
+                    || self.platform.lang == Lang::Spirv;
+                self.check(ok, || text!("^{} has a sampler of the other kind", id.0));
+            }
             for v in i.results.iter() {
                 let t = b.values[v];
                 let ok = match self.m.ty(t) {

@@ -4,6 +4,7 @@ mod common;
 
 use common::*;
 use slag::base::List;
+use slag::emit::spirv::{HeapStride, HeapStrides};
 use slag::ir::{Cap, GlobalId, Lang, Platform, Stage};
 use slag::{
     Answer, Code, CodeTarget, EntryRequest, Limits, Lines, Profile, Request, Status, Target,
@@ -59,6 +60,7 @@ fn code_of(a: &Answer, target: usize) -> String {
 /// `tools/validate.py` lets the validators of the platforms judge the code for the same shaders, so run it after that.
 ///
 /// A first line `// targets: spirv glsl` names the languages that have what the shader uses. Without it all have.
+/// A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
 fn check(name: &str, entries: &[(&str, Stage)]) {
     check_for(&LANGS, &format!("targets/{name}"), entries);
 }
@@ -72,7 +74,17 @@ fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
     let is_named = |l: &&(Lang, &str)| named.is_none_or(|n| n.split(' ').any(|n| n == l.0.name()));
     let langs: Vec<(Lang, &str)> = langs.iter().filter(is_named).copied().collect();
     let targets: Vec<Lang> = langs.iter().map(|l| l.0).collect();
-    let request = request_for("main.slang", entries, &targets);
+    let mut request = request_for("main.slang", entries, &targets);
+    let has = source
+        .lines()
+        .nth(1)
+        .and_then(|l| l.strip_prefix("// capabilities: "));
+    for name in has.into_iter().flat_map(|names| names.split(' ')) {
+        for t in &mut request.targets {
+            let Target::Code(t) = t else { unreachable!() };
+            t.capabilities.push(Cap::find(name).unwrap());
+        }
+    }
     let answer = session(&[("main.slang", &source)]).compile(&request);
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
     let mut wrong = Vec::new();
@@ -129,6 +141,7 @@ fn texels_that_a_sample_reads() {
 fn descriptors() {
     check("handles", &[("shade", Stage::Compute)]);
     check("heaps", &[("gather", Stage::Compute)]);
+    check("native_heaps", &[("gather", Stage::Compute)]);
 }
 
 #[test]
@@ -843,6 +856,49 @@ fn handles_name_subpass_inputs() {
     assert_eq!(hlsl.matches(from_heap).count(), 2, "{hlsl}");
     let refused = a.messages.iter().find(|m| m.code.as_str() == "S0001");
     assert_eq!(refused.unwrap().targets[..], [1]);
+}
+
+/// The host decides how far apart the descriptors in a heap are, or lets the device tell their sizes.
+#[test]
+fn descriptors_in_heaps_have_the_strides_that_the_host_asks_for() {
+    let source = "RWStructuredBuffer<float4> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID)
+{
+    Texture2D<float4> t = ResourceDescriptorHeap[i.x];
+    StructuredBuffer<float4> b = ResourceDescriptorHeap[i.y];
+    o[0] = b[0] + t.SampleLevel(SamplerDescriptorHeap[i.z], float2(0), 0);
+}";
+    let main = [("main", Stage::Compute)];
+    let code = |resource, sampler| {
+        let mut r = request_for("m.slang", &main, &[Lang::Spirv]);
+        let Target::Code(t) = &mut r.targets[0] else {
+            unreachable!()
+        };
+        t.capabilities
+            .push(Cap::find("spvDescriptorHeapEXT").unwrap());
+        t.heap_strides = HeapStrides { resource, sampler };
+        let a = session(&[("m.slang", source)]).compile(&r);
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        code_of(&a, 0)
+    };
+    let sizes = code(HeapStride::Size, HeapStride::Size);
+    assert_eq!(sizes.matches("ArrayStrideIdEXT").count(), 3, "{sizes}");
+    assert_eq!(sizes.matches("OpConstantSizeOfEXT").count(), 3, "{sizes}");
+
+    let given = code(HeapStride::Bytes(32), HeapStride::Bytes(64));
+    assert_eq!(given.matches("ArrayStride 32").count(), 2, "{given}");
+    assert_eq!(given.matches("ArrayStride 64").count(), 1, "{given}");
+    assert!(!given.contains("SizeOfEXT"), "{given}");
+
+    // Images and buffers have the same stride, and samplers have their own.
+    let largest = code(HeapStride::Largest, HeapStride::Largest);
+    let line = largest
+        .lines()
+        .find(|l| l.contains("SpecConstantOp %uint Select"));
+    let id = line.unwrap().trim().split(' ').next().unwrap();
+    let uses = largest.matches(&format!("ArrayStrideIdEXT {id}\n")).count();
+    assert_eq!(uses, 2, "{largest}");
+    assert_eq!(largest.matches("ArrayStrideIdEXT").count(), 3, "{largest}");
 }
 
 #[test]

@@ -74,6 +74,9 @@ impl Body<'_, '_> {
     }
     /// The pointer to the place where a texture or a sampler is bound, and the type of what is there.
     fn binding(&mut self, h: &Handle) -> Option<(u32, u32)> {
+        if let Some(p) = self.descriptor(h) {
+            return Some((p, self.e.bound_type(h.global)));
+        }
         let (id, class) = self.variable_of(h.global)?;
         let ty = self.e.bound_type(h.global);
         Some((self.chain(id, class, ty, &h.path, h.nonuniform), ty))
@@ -487,7 +490,7 @@ impl Body<'_, '_> {
     }
     fn texel_atomic(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
         let h = self.handle(args[0]);
-        let Some((p, _)) = h.and_then(|h| self.binding(&h)) else {
+        let Some((p, image)) = h.as_ref().and_then(|h| self.binding(h)) else {
             return 0;
         };
         if t.scalar() == Some(Scalar::F16) {
@@ -497,10 +500,17 @@ impl Body<'_, '_> {
         }
         let differs = self.differs(args[0]);
         let at = self.id(args[1]);
-        let elem = self.e.ty(t);
-        let ptr = self.e.pointer(storage_class::Image, elem);
         let sample = self.e.uint(0);
-        let texel = self.op_as(op::ImageTexelPointer, ptr, &[p, at, sample]);
+        let texel = if h.is_some_and(|h| self.e.is_native_heap(h.global)) {
+            // The address in the heap has no type, so the instruction says which image is there.
+            let ptr = self.e.untyped_pointer(storage_class::Image);
+            let words = [image, p, at, sample];
+            self.op_as(op::UntypedImageTexelPointerEXT, ptr, &words)
+        } else {
+            let elem = self.e.ty(t);
+            let ptr = self.e.pointer(storage_class::Image, elem);
+            self.op_as(op::ImageTexelPointer, ptr, &[p, at, sample])
+        };
         if differs {
             self.mark_nonuniform(texel);
         }

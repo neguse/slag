@@ -41,6 +41,8 @@ pub struct CodeTarget {
     /// The compiler after this one may not fuse or reorder any arithmetic, as if all variables were `precise`.
     pub is_exact: bool,
     pub lines: Lines,
+    /// How far apart the descriptors in the heaps of SPIR-V are.
+    pub heap_strides: spirv::HeapStrides,
     /// How the entry points are called in the code. Without it they keep their names, if the language allows them.
     pub entry_name: Option<Text>,
     /// What the target has besides its language, as one name for a version and as single features.
@@ -58,6 +60,7 @@ impl CodeTarget {
             only_layout: false,
             is_exact: false,
             lines: Lines::None,
+            heap_strides: spirv::HeapStrides::default(),
             entry_name: None,
             profile: None,
             capabilities: List::new(),
@@ -192,6 +195,7 @@ pub(crate) fn write(
                 let options = spirv::Options {
                     debug,
                     can_demote: demote.is_some_and(|c| target.offers().mentions(c)),
+                    heap_strides: target.heap_strides,
                 };
                 let words = spirv::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Spirv(words)

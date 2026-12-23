@@ -3,6 +3,7 @@
 use super::debug::{Debug, Descriptions};
 use super::func;
 use super::grammar::kind;
+use super::heap::{HeapStrides, Heaps};
 use super::module::{Lacking, Writer};
 use super::names::{
     built_in, capability, decoration, execution_mode, execution_model, op, scope, storage_class,
@@ -22,6 +23,7 @@ pub struct Options<'a> {
     pub debug: Debug<'a>,
     /// The host has promised `SPV_EXT_demote_to_helper_invocation`, so `discard` lets the pixel go on as a helper even before version 1.6.
     pub can_demote: bool,
+    pub heap_strides: HeapStrides,
 }
 
 /// How a global appears in the module.
@@ -39,6 +41,9 @@ pub enum Slot {
     Difference { id: u32, start: u32, ty: Type },
     /// The low two bits of a variable.
     LowBits { id: u32, ty: Type },
+    /// The descriptors of one type in a heap: its variable, and the array as which the type sees it.
+    /// The class is the one of the memory of buffers, and `UniformConstant` for everything else.
+    Heap { id: u32, array: u32, class: u32 },
 }
 
 /// A second variable for the memory or the counter of a buffer.
@@ -84,6 +89,7 @@ pub struct Emitter<'a> {
     pub built_ins: Map<(u32, u32, u32), u32>,
     views: Map<(GlobalId, View), u32>,
     bound_types: Map<GlobalId, u32>,
+    pub heaps: Heaps,
     /// Variables for constants that are indexed by a value.
     tables: Map<u32, u32>,
     /// Storage images without a format that atomic instructions use.
@@ -128,6 +134,7 @@ pub fn emit(
         built_ins: Map::new(),
         views: Map::new(),
         bound_types: Map::new(),
+        heaps: Heaps::default(),
         tables: Map::new(),
         atomic_images: Set::new(),
         coherent: Set::new(),
@@ -749,18 +756,27 @@ impl<'a> Emitter<'a> {
             }
         };
         self.bound_types.insert(id, ty);
+        if self.is_native_heap(id) {
+            return self.heap(t, class, ty);
+        }
         let id = self.bound_variable(g, class, ty, &lengths, 0, self.names.get(g.name));
         let access = match t {
             Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => Some(access),
             Type::Texture(t) if t.is_storage() => Some(t.access),
             _ => None,
         };
-        match access {
-            Some(Access::Read) => self.w.decorate(id, decoration::NonWritable, &[]),
-            Some(Access::Write) => self.w.decorate(id, decoration::NonReadable, &[]),
-            _ => {}
+        if let Some(access) = access {
+            self.limit_access(id, access);
         }
         Slot::Variable { id, class }
+    }
+    /// Says that the shader only reads or only writes.
+    pub fn limit_access(&mut self, id: u32, access: Access) {
+        match access {
+            Access::Read => self.w.decorate(id, decoration::NonWritable, &[]),
+            Access::Write => self.w.decorate(id, decoration::NonReadable, &[]),
+            _ => {}
+        }
     }
     /// The type of one element of what a global binds. The global has a slot already.
     pub fn bound_type(&self, id: GlobalId) -> u32 {
@@ -829,19 +845,10 @@ impl<'a> Emitter<'a> {
         }
         id
     }
-    /// The variable of another view of a buffer, with its storage class.
-    pub fn view(&mut self, id: GlobalId, view: View) -> (u32, u32) {
-        let (class, block) = self.storage();
-        if let Some(&id) = self.views.get(&(id, view)) {
-            return (id, class);
-        }
-        let g = &self.m.globals[id];
-        let (t, lengths) = self.resource(g.ty);
-        let name = self.names.get(g.name);
-        let (elem, number, name) = match view {
-            View::Counter => (Type::Scalar(Scalar::U32), 1, text!("{name}_counter")),
-            View::Elements(t) => (t, 0, Text::from(name)),
-        };
+    /// The memory of a buffer as an array of elements of the given type.
+    pub fn elements_type(&mut self, id: GlobalId, elem: Type) -> u32 {
+        let (_, block) = self.storage();
+        let (t, _) = self.resource(self.m.globals[id].ty);
         let size = elem.scalar().map_or(4, |s| s.bits() / 8) * elem.width().unwrap_or(1);
         if elem.scalar().is_some_and(|s| s.bits() == 16) {
             self.capability(capability::StorageBuffer16BitAccess);
@@ -852,7 +859,22 @@ impl<'a> Emitter<'a> {
             Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => access,
             _ => Access::ReadWrite,
         };
-        let ty = self.wrapper(content, block, buffer_name(access));
+        self.wrapper(content, block, buffer_name(access))
+    }
+    /// The variable of another view of a buffer, with its storage class.
+    pub fn view(&mut self, id: GlobalId, view: View) -> (u32, u32) {
+        let (class, _) = self.storage();
+        if let Some(&id) = self.views.get(&(id, view)) {
+            return (id, class);
+        }
+        let g = &self.m.globals[id];
+        let (_, lengths) = self.resource(g.ty);
+        let name = self.names.get(g.name);
+        let (elem, number, name) = match view {
+            View::Counter => (Type::Scalar(Scalar::U32), 1, text!("{name}_counter")),
+            View::Elements(t) => (t, 0, Text::from(name)),
+        };
+        let ty = self.elements_type(id, elem);
         let var = self.bound_variable(g, class, ty, &lengths, number, &name);
         if let View::Elements(_) = view {
             // Both variables change the same memory, which compilers may otherwise assume not to happen.

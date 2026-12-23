@@ -355,6 +355,7 @@ impl<'a> Body<'_, 'a> {
                 self.touch(id, storage_class::Input);
                 self.touch(start, storage_class::Input);
             }
+            Slot::Heap { id, .. } => self.touch(id, storage_class::UniformConstant),
             Slot::Constant(_) => {}
         }
     }
@@ -1063,6 +1064,7 @@ impl<'a> Body<'_, 'a> {
     fn load_slot(&mut self, slot: Slot, t: Type) -> u32 {
         match slot {
             Slot::Constant(id) => id,
+            Slot::Heap { .. } => self.e.internal(text!("a whole heap was loaded")),
             Slot::Variable { id, .. } => self.op(op::Load, t, &[id]),
             Slot::Spread { id, class, first } => {
                 let n = match t {
@@ -1181,9 +1183,12 @@ impl<'a> Body<'_, 'a> {
                 None => self.handle(args[0]),
             };
             if let (Some(mut h), Some(r)) = (h, i.results.first()) {
-                self.index_capability(resource, self.const_int(args[1]).is_some(), nonuniform);
                 h.path.push(index);
-                h.nonuniform |= nonuniform;
+                // Every thread may take another descriptor from a heap.
+                if !self.e.is_native_heap(h.global) {
+                    self.index_capability(resource, self.const_int(args[1]).is_some(), nonuniform);
+                    h.nonuniform |= nonuniform;
+                }
                 self.values[r] = Value::Handle(h);
             }
             return;
