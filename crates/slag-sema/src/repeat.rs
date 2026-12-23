@@ -151,9 +151,11 @@ impl World {
             false => Repeat::Error,
         }
     }
-    /// Whether a declaration has been refused because an earlier one has its name.
+    /// Whether a declaration has been refused because an earlier one has its name. Functions may share one.
     pub(crate) fn is_refused(&self, new: Sym, old: Sym) -> bool {
-        self.syms[new].parent == self.syms[old].parent
+        let are_functions = [new, old].iter().all(|&s| self.kind(s) == Kind::Func);
+        !are_functions
+            && self.syms[new].parent == self.syms[old].parent
             && self.needs_own_name(new)
             && self.repeats_as(new) == Repeat::Error
     }

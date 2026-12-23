@@ -45,6 +45,17 @@ macro_rules! programs {
 
 programs! { address_numbers arrays atomics bitfields bits calls choices classes classes_generic classes_made constraints control dialect dynamic_objects enums errors errors_dynamic extensions from_zero functions functions_as_values generics glsl_language glsl_operators gradients_custom gradients_dynamic gradients_forward gradients_generic gradients_host gradients_library gradients_linking gradients_only_back gradients_packs gradients_pointers gradients_reverse gradients_shapes gradients_twice gradients_types interface_arguments interface_combinations interface_values interfaces lambdas library_functional library_glsl library_numerics linking lists members_of_members named_instructions names numbers operators optional_constraints optional_from_list optionals pack_ends packs places pointers recursion replaced_defaults results sizes small_floats structs thrown_address tuple_values tuples types unsigned_words vectors vectors_generic }
 
+/// The specification lets programs use every word of the language for something else. Upstream converts to the type here.
+#[test]
+fn functions_can_have_the_name_of_a_type() {
+    let printed = common::run_source(
+        "float half(float x) { return x / 2; }
+        float half(int x) { return x / 4.0; }
+        void main() { half h = 3; printf(\"%f %f %f\\n\", half(3.0), half(3), float(h)); }",
+    );
+    assert_eq!(printed, "1.500000 0.750000 3.000000\n");
+}
+
 #[test]
 fn every_program_in_the_folder_has_a_test() {
     let mut found: Vec<String> = std::fs::read_dir(folder())
