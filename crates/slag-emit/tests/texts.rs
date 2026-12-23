@@ -203,6 +203,34 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "wgsl",
         "S0001",
     ),
+    (
+        "functions of double",
+        "static @wide: double in private",
+        "%0 = load @wide : double
+         %1 = sin %0 : double
+         %2 = cast %1 : uint
+         store @sink, %2",
+        "metal wgsl hlsl glsl",
+        "S0001 E55200",
+    ),
+    (
+        "leaving a fragment in a compute shader",
+        "",
+        "discard",
+        "metal wgsl hlsl glsl",
+        "E55204",
+    ),
+    (
+        "a choice by a wide number",
+        "static @wide: int64_t in private",
+        "%0 = load @wide : int64_t
+         switch^1 %0 {
+           case int64_t(5000000000) { break^1 }
+           case default { break^1 }
+         }",
+        "wgsl glsl",
+        "S0001 E55200",
+    ),
     // The passes replace these two. Nothing may be left out without a word if one of them comes through.
     (
         "going on into the next region of a switch",

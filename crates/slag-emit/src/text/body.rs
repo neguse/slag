@@ -104,10 +104,15 @@ impl<'a> Emitter<'a> {
                 }
             }
             Op::Unreachable => self.unreachable(i),
-            Op::Discard => self.put(match self.lang {
-                Lang::Metal => "discard_fragment();",
-                _ => "discard;",
-            }),
+            Op::Discard => {
+                if !self.only_fragments() {
+                    self.lacks_operation("discard");
+                }
+                self.put(match self.lang {
+                    Lang::Metal => "discard_fragment();",
+                    _ => "discard;",
+                });
+            }
             Op::Var => self.var(i),
             Op::Store => {
                 let [place, value] = [body.args(i)[0], body.args(i)[1]];
@@ -803,6 +808,13 @@ impl<'a> Emitter<'a> {
         let body = self.body();
         let inst = &body.insts[i];
         let x = self.val(body.args(i)[0]);
+        let bits = self
+            .val_type(body, body.args(i)[0])
+            .scalar()
+            .map(Scalar::bits);
+        if self.lang == Lang::Glsl && bits == Some(64) {
+            self.unsupported("a switch on an integer of 64 bits in glsl");
+        }
         self.declare_results(i);
         self.hint(inst.flags, "[branch]", "[flatten]");
         self.put(text!("switch({})", x.text));

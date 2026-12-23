@@ -60,23 +60,50 @@ fn glsl_comparison(op: Op) -> Option<&'static str> {
     })
 }
 
-/// Whether a function of HLSL has a version for `double`.
-fn takes_double(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Abs
-            | Op::Sign
-            | Op::Rcp
-            | Op::Saturate
-            | Op::Min
-            | Op::Max
-            | Op::Clamp
-            | Op::Mad
-            | Op::Fma
-            | Op::Dot
-            | Op::MatMul
-            | Op::Transpose
-    )
+/// Whether the language has a version of a function for `double`.
+fn takes_double(lang: Lang, op: Op) -> bool {
+    if lang == Lang::Glsl {
+        return !matches!(
+            op,
+            Op::Exp
+                | Op::Exp2
+                | Op::Log
+                | Op::Log2
+                | Op::Log10
+                | Op::Sin
+                | Op::Cos
+                | Op::Tan
+                | Op::Asin
+                | Op::Acos
+                | Op::Atan
+                | Op::Sinh
+                | Op::Cosh
+                | Op::Tanh
+                | Op::Asinh
+                | Op::Acosh
+                | Op::Atanh
+                | Op::Degrees
+                | Op::Radians
+                | Op::Pow
+                | Op::Atan2
+        );
+    }
+    lang != Lang::Hlsl
+        || matches!(
+            op,
+            Op::Abs
+                | Op::Sign
+                | Op::Rcp
+                | Op::Saturate
+                | Op::Min
+                | Op::Max
+                | Op::Clamp
+                | Op::Mad
+                | Op::Fma
+                | Op::Dot
+                | Op::MatMul
+                | Op::Transpose
+        )
 }
 
 /// Whether the instruction treats every element alike, so that a matrix can be handled row by row.
@@ -947,9 +974,9 @@ impl Emitter<'_> {
                     let e = Expr::infix(lang, sign, prec, &a, &b);
                     return self.narrow(e, op, types[0]);
                 }
-                if lang == Lang::Hlsl && scalar == Scalar::F64 && !takes_double(op) {
-                    // The compiler would round the operand to a float and say nothing.
-                    self.unsupported(format_args!("{} on double in hlsl", op.name()));
+                if scalar == Scalar::F64 && !takes_double(lang, op) {
+                    // The compiler of HLSL would round the operand to a float and say nothing.
+                    self.unsupported(format_args!("{} on double in {}", op.name(), lang.name()));
                 }
                 if lang == Lang::Glsl
                     && scalar.bits() != 32
