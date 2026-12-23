@@ -43,6 +43,34 @@ missing: *_impl<*
 missing: IDiffTensorWrapper*
 missing: AtomicAdd*
 missing: DiffTensorView*
+missing: mul<*(DifferentialPair<*
+missing: mul<*(inout DifferentialPair<*
+steps: * : IDifferentiable
+rank: *<T>(T, T) where T : IDifferentiableArithmetic
+rank: prefix *<T>(T) where T : IDifferentiableArithmetic
+
+# A later stage: values of interface types that a program makes itself.
+missing: __Dynamic
+
+# A later stage: what is done with addresses, and the sizes of types.
+missing: LayoutPtr<*
+missing: Ptr<*.operator[].ref<*
+missing: Ptr<void*(NativeRef<T>)
+missing: NativeRef<*
+missing: *.$init<T, access, addrSpace, L>(Ptr<T, access, addrSpace, L>)*
+missing: loadAligned<*
+missing: storeAligned<*
+missing: loadCoherent<*
+missing: storeCoherent<*
+missing: prefix *<T, access, addrSpace, L>(Ptr<*
+missing: __sizeOf<*
+missing: __alignOf<*
+missing: __offsetOf<*
+cost: Ptr<void*
+extra: Ptr<*.$init<*
+
+# A later stage: the names of GLSL.
+missing: GLSLShaderStorageBuffer<*
 
 # A later stage: ray tracing.
 missing: RAY_FLAG*
@@ -112,6 +140,8 @@ missing: TensorView*
 missing: TorchTensor*
 missing: syncTorchCudaStream*
 missing: saturated_cooperation*
+rank: *(CoopVec<*
+needs: *(CoopVec<*
 missing: __WaveMatchBuitin*
 missing: __WaveReadLaneAtBuiltin*
 
@@ -126,6 +156,7 @@ missing: cudaThreadIdx()
 missing: cudaBlockIdx()
 missing: cudaBlockDim()
 missing: __cuda*
+needs: __atomic_reduce_add(*BFloat16*
 
 # Upstream's own steps on the way to a function that is one instruction here, or that has another body here. No program uses them.
 missing: __isIdenticalByConformance*
@@ -200,11 +231,9 @@ missing: __checkMetalShaderSubgroupType*
 missing: __shaderSubgroupPartitionedPreamble*
 missing: __WaveGetActiveMask*
 missing: __textureFootprintGet*
-missing: __TextureFootprintData*
 missing: __load*DescriptorFromHeap*
 missing: __makeCombinedTextureSamplerFromHandle*
 missing: __castDescriptorHandleToResource*
-missing: __getUntyped*HandleIndex*
 missing: copysign_*
 missing: _WaveCountBits*
 missing: shader_subgroup_preamble*
@@ -212,3 +241,92 @@ missing: *._NvInterlockedAddFp16x2*
 
 # Upstream's checker makes these up for every enum. Here they are ordinary functions.
 extra: E.*
+missing: __requireComputeDerivative()
+missing: __requireMaximallyReconverges()
+missing: __requireQuadDerivatives()
+missing: __requirePrelude(*
+missing: __requireTargetExtension(*
+missing: __sincos_metal<*
+missing: __lit_impl(*
+missing: __packInt2x16(*
+missing: __unpackInt2x16ToInt32(*
+missing: __getRegisterSpace*
+missing: __getRegisterIndex*
+missing: __get*BufferPtr*
+missing: __getStructuredBufferElementPtr*
+missing: __getEquivalentStructuredBuffer*
+missing: *.__glslImageStore(*
+missing: *.__metalImageStore*
+missing: *.__queryFootprint*
+missing: OutputVertices<*._*
+missing: OutputIndices<*.__*
+missing: OutputPrimitives<*.__*
+
+# The checker knows what these say about a declaration, so nothing has to declare them.
+missing: __SyntaxError()
+missing: __ClassType
+missing: RootSignatureAttribute*
+ValueTypeOnly: __IHashable
+
+# Upstream takes these needs from the body of the function. Bodies of the library are not read for that here, so the function says them.
+needs of the body: *
+
+# All texts have one type here, because only programs on the host free the memory of a text.
+missing: NativeString*
+missing: String.$init(NativeString)
+missing: Ptr<void*(NativeString)
+missing: printf<T>(NativeString*
+missing: abort<T>(NativeString*
+missing: static_assert(*NativeString)
+extra: NativeString
+extra: printf<T>(String*
+extra: abort<T>(String*
+extra: static_assert(*String)
+extra: String.getBuffer()
+needs: String.getLength()
+
+# Upstream repeats what an interface or a type says already.
+missing: IFloat.*
+missing: vector<T, N>.$init(vector<T, N>)
+missing: matrix<T, R, C, L>.$init(matrix<T, R, C, L>)
+missing: matrix<int16_t, R, C, L>.T
+missing: vector<T, N>.$init<U>(vector<U, N>)*
+missing: _Texture<*>.access *
+missing: _Texture<*>.isMS *
+missing: _Texture<*>.isCombined *
+missing: _Texture<*>.TextureCoord *
+
+# The checker makes these values and conversions itself.
+missing: void.$init<T>(T)
+missing: Optional<T>.$init(T)
+
+# Upstream's checker has these on its own types. Here they are ordinary functions.
+extra: T[N].operator[]*
+extra: vector<T, N>.operator[]*
+extra: matrix<T, R, C, L>.operator[]*
+
+# No target can load texels from textures of these shapes.
+missing: _Texture<T, __Shape3D, 1, 0*
+missing: _Texture<T, __ShapeCube, isArray, 0*
+missing: _Texture<T, __ShapeBuffer, isArray, 0*
+missing: _Texture<T, __Shape1D, isArray, 1*
+missing: _Texture<T, __Shape3D, isArray, 1*
+missing: _Texture<T, __ShapeCube, isArray, 1*
+missing: _Texture<T, __ShapeBuffer, isArray, 1*
+
+# A texel has no address. Atomic operations take the texture and the place instead.
+missing: _Texture<*>.operator[].ref(*
+
+# The same number, written in another way, or with all of its 64 bits, where upstream keeps the last 32.
+value: int64_t.m*Value
+value: uint64_t.maxValue
+value: double.m*Value
+value: _Texture<*.kind *
+parameters: __DynamicResource<kind>
+parameters: __IDynamicResourceCastable<kind>
+
+# A sampler can only be read, and this says so.
+value: Sampler*.descriptorAccess
+
+# Every vector has the same conversion from a scalar already, and this one must lose against it.
+rank: vector<*.$init(*)

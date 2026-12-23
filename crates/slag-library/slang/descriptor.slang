@@ -149,7 +149,7 @@ public enum BindlessDescriptorOptions
     VkMutable = 1,
 }
 
-[require(glsl_hlsl_spirv_wgsl, descriptor_handle)] [__op("descriptor_heap")] T[] __getDynamicResourceHeap<T : IOpaqueDescriptor>(constexpr uint bindingIndex = 0);
+[require(descriptor_handle)] [__op("descriptor_heap")] T[] __getDynamicResourceHeap<T : IOpaqueDescriptor>(constexpr uint bindingIndex = 0);
 [__op("descriptor")] T __descriptor<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
 
 // In Metal a handle is the resource.

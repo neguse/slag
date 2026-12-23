@@ -249,7 +249,6 @@ STORAGE_TEXTURE(0, 1)
 STORAGE_TEXTURE(0, 2)
 {
     STORE(IMAGE)
-    __subscript(UNSIGNED_TEXEL location) -> T { [__op("tex_store")] [nonmutating] set; }
 }
 STORAGE_TEXTURE(0, 3)
 {

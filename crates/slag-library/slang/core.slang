@@ -488,7 +488,6 @@ matrix<T, R, C, L> __cut<T, let R : int, let C : int, let L : MatrixLayoutMode, 
 #define FROM_ALL3(C) [Differentiable] __init(ROW##C(0), ROW##C(1), ROW##C(2)) { this = { V##C(0), V##C(1), V##C(2) }; }
 #define FROM_ALL4(C) [Differentiable] __init(ROW##C(0), ROW##C(1), ROW##C(2), ROW##C(3)) { this = { V##C(0), V##C(1), V##C(2), V##C(3) }; }
 
-#define ADD_ROW2(C) [Differentiable] __init(matrix<T, 1, C> value, vector<T, C> row1) { this = { value[0], row1 }; }
 #define ADD_ROW3(C) [Differentiable] __init(matrix<T, 2, C> value, vector<T, C> row2) { this = { value[0], value[1], row2 }; }
 #define ADD_ROW4(C) [Differentiable] __init(matrix<T, 3, C> value, vector<T, C> row3) { this = { value[0], value[1], value[2], row3 }; }
 
@@ -497,9 +496,9 @@ THIN_MATRIX(1, 2, FROM_ALL1(2) FROM_ROWS1(2) CUT(1,2,1,3) CUT(1,2,1,4) CUT(1,2,2
 THIN_MATRIX(1, 3, FROM_ALL1(3) FROM_ROWS1(3) CUT(1,3,1,4) CUT(1,3,2,3) CUT(1,3,2,4) CUT(1,3,3,3) CUT(1,3,3,4) CUT(1,3,4,3) CUT(1,3,4,4))
 THIN_MATRIX(1, 4, FROM_ALL1(4) FROM_ROWS1(4) CUT(1,4,2,4) CUT(1,4,3,4) CUT(1,4,4,4))
 THIN_MATRIX(2, 1, FROM_ALL2(1) FROM_ROWS2(1) CUT(2,1,2,2) CUT(2,1,2,3) CUT(2,1,2,4) CUT(2,1,3,1) CUT(2,1,3,2) CUT(2,1,3,3) CUT(2,1,3,4) CUT(2,1,4,1) CUT(2,1,4,2) CUT(2,1,4,3) CUT(2,1,4,4))
-MATRIX(2, 2, FROM_ALL2(2) FROM_ROWS2(2) ADD_ROW2(2) CUT(2,2,2,3) CUT(2,2,2,4) CUT(2,2,3,2) CUT(2,2,3,3) CUT(2,2,3,4) CUT(2,2,4,2) CUT(2,2,4,3) CUT(2,2,4,4) [Differentiable] __init(vector<T, 4> value) { this = { value.xy, value.zw }; })
-MATRIX(2, 3, FROM_ALL2(3) FROM_ROWS2(3) ADD_ROW2(3) CUT(2,3,2,4) CUT(2,3,3,3) CUT(2,3,3,4) CUT(2,3,4,3) CUT(2,3,4,4))
-MATRIX(2, 4, FROM_ALL2(4) FROM_ROWS2(4) ADD_ROW2(4) CUT(2,4,3,4) CUT(2,4,4,4))
+MATRIX(2, 2, FROM_ALL2(2) FROM_ROWS2(2) CUT(2,2,2,3) CUT(2,2,2,4) CUT(2,2,3,2) CUT(2,2,3,3) CUT(2,2,3,4) CUT(2,2,4,2) CUT(2,2,4,3) CUT(2,2,4,4) [Differentiable] __init(vector<T, 4> value) { this = { value.xy, value.zw }; })
+MATRIX(2, 3, FROM_ALL2(3) FROM_ROWS2(3) CUT(2,3,2,4) CUT(2,3,3,3) CUT(2,3,3,4) CUT(2,3,4,3) CUT(2,3,4,4))
+MATRIX(2, 4, FROM_ALL2(4) FROM_ROWS2(4) CUT(2,4,3,4) CUT(2,4,4,4))
 THIN_MATRIX(3, 1, FROM_ALL3(1) FROM_ROWS3(1) ADD_ROW3(1) CUT(3,1,3,2) CUT(3,1,3,3) CUT(3,1,3,4) CUT(3,1,4,1) CUT(3,1,4,2) CUT(3,1,4,3) CUT(3,1,4,4))
 MATRIX(3, 2, FROM_ALL3(2) FROM_ROWS3(2) ADD_ROW3(2) CUT(3,2,3,3) CUT(3,2,3,4) CUT(3,2,4,2) CUT(3,2,4,3) CUT(3,2,4,4))
 MATRIX(3, 3, FROM_ALL3(3) FROM_ROWS3(3) ADD_ROW3(3) CUT(3,3,3,4) CUT(3,3,4,3) CUT(3,3,4,4))
@@ -731,9 +730,9 @@ struct __Result<T, E> {}
 [OverloadRank(-10)] T operator^ <T : ILogical>(T v0, T v1) { return v0.bitXor(v1); }
 [OverloadRank(-10)] T operator&& <T : ILogical>(T v0, T v1) { return v0.and(v1); }
 [OverloadRank(-10)] T operator|| <T : ILogical>(T v0, T v1) { return v0.or(v1); }
-T operator&= <T : ILogical>(inout T v0, T v1) { v0 = v0 & v1; return v0; }
-T operator|= <T : ILogical>(inout T v0, T v1) { v0 = v0 | v1; return v0; }
-T operator^= <T : ILogical>(inout T v0, T v1) { v0 = v0 ^ v1; return v0; }
+[OverloadRank(-10)] T operator&= <T : ILogical>(inout T v0, T v1) { v0 = v0 & v1; return v0; }
+[OverloadRank(-10)] T operator|= <T : ILogical>(inout T v0, T v1) { v0 = v0 | v1; return v0; }
+[OverloadRank(-10)] T operator^= <T : ILogical>(inout T v0, T v1) { v0 = v0 ^ v1; return v0; }
 [OverloadRank(-10)] __prefix T operator~ <T : ILogical>(T v0) { return v0.bitNot(); }
 [OverloadRank(-10)] __prefix T operator! <T : ILogical>(T v0) { return v0.not(); }
 

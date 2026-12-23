@@ -239,7 +239,7 @@ struct RWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IRWArr
     [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
 }
 
-[__magic("structured rw")]
+[__magic("structured rw")] [require(ALL, structuredbuffer_rw)]
 struct __UnsizedRWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 {
     __implicit_conversion(1) [__magic("same_value")] __init(RWStructuredBuffer<T, L> buffer);
@@ -304,10 +304,12 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     [require(ALL)] void NAME(uint address, TYPE value, uint alignment) { NAME(address, value); } \
     [require(ALL)] [__op("byte_store")] void NAME##Aligned(uint address, TYPE value);
 
-// An atomic operation on a word, or on two words together where the name ends in 64.
+// An atomic operation on a word.
 #define RAW_ATOMIC(NAME, OP) \
     [require(WORDS)] void NAME(uint dest, uint value, out uint original_value) { original_value = OP(__at<uint>(dest), value); } \
-    [require(WORDS)] void NAME(uint dest, uint value) { OP(__at<uint>(dest), value); } \
+    [require(WORDS)] void NAME(uint dest, uint value) { OP(__at<uint>(dest), value); }
+// The same on two words together.
+#define WIDE_ATOMIC(NAME, OP) \
     [require(TWO_WORDS)] void NAME##64(uint byteAddress, int64_t value) { OP(__at<int64_t>(byteAddress), value); } \
     [require(TWO_WORDS)] void NAME##64<T : __BuiltinInt64Type>(uint byteAddress, T value, out T outOriginalValue) { outOriginalValue = OP(__at<T>(byteAddress), value); } \
     [require(TWO_WORDS)] uint64_t NAME##U64(uint byteAddress, uint64_t value) { return OP(__at<uint64_t>(byteAddress), value); }
@@ -328,15 +330,23 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     RAW_ATOMIC(InterlockedMin, __atomic_min) \
     RAW_ATOMIC(InterlockedMax, __atomic_max) \
     RAW_ATOMIC(InterlockedExchange, __atomic_exchange) \
+    [require(WORDS)] void InterlockedCompareExchange(uint dest, uint compare_value, uint value, out uint original_value) { original_value = __atomic_compare_exchange(__at<uint>(dest), compare_value, value); } \
+    [require(WORDS)] void InterlockedCompareStore(uint dest, uint compare_value, uint value) { __atomic_compare_exchange(__at<uint>(dest), compare_value, value); }
+// Ordered buffers have none of these.
+#define WIDE_ATOMICS \
+    WIDE_ATOMIC(InterlockedAdd, __atomic_add) \
+    WIDE_ATOMIC(InterlockedAnd, __atomic_and) \
+    WIDE_ATOMIC(InterlockedOr, __atomic_or) \
+    WIDE_ATOMIC(InterlockedXor, __atomic_xor) \
+    WIDE_ATOMIC(InterlockedMin, __atomic_min) \
+    WIDE_ATOMIC(InterlockedMax, __atomic_max) \
+    WIDE_ATOMIC(InterlockedExchange, __atomic_exchange) \
     [require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)] void InterlockedAddF32(uint byteAddress, float valueToAdd, out float originalValue) { originalValue = __atomic_add(__at<float>(byteAddress), valueToAdd); } \
     [require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)] void InterlockedAddF32(uint byteAddress, float valueToAdd) { __atomic_add(__at<float>(byteAddress), valueToAdd); } \
     [require(cuda, cuda_sm_6_0)] [require(spirv, spvAtomicFloat64AddEXT)] void InterlockedAddF64(uint byteAddress, double valueToAdd, out double originalValue) { originalValue = __atomic_add(__at<double>(byteAddress), valueToAdd); } \
     [require(TWO_WORDS)] void InterlockedAddI64(uint byteAddress, int64_t valueToAdd, out int64_t originalValue) { originalValue = __atomic_add(__at<int64_t>(byteAddress), valueToAdd); } \
     [require(TWO_WORDS)] void InterlockedAddI64(uint byteAddress, int64_t valueToAdd) { __atomic_add(__at<int64_t>(byteAddress), valueToAdd); } \
-    [require(WORDS)] void InterlockedCompareExchange(uint dest, uint compare_value, uint value, out uint original_value) { original_value = __atomic_compare_exchange(__at<uint>(dest), compare_value, value); } \
-    [require(WORDS)] void InterlockedCompareStore(uint dest, uint compare_value, uint value) { __atomic_compare_exchange(__at<uint>(dest), compare_value, value); } \
     [require(TWO_WORDS)] void InterlockedCompareExchange64<T : __BuiltinInt64Type>(uint byteAddress, T compareValue, T value, out T outOriginalValue) { outOriginalValue = __atomic_compare_exchange(__at<T>(byteAddress), compareValue, value); } \
-    [require(TWO_WORDS)] uint64_t InterlockedCompareExchangeU64(uint byteAddress, uint64_t compareValue, uint64_t value) { return __atomic_compare_exchange(__at<uint64_t>(byteAddress), compareValue, value); } \
     [require(TWO_WORDS)] void InterlockedCompareExchangeU64(uint byteAddress, uint64_t compareValue, uint64_t value, out uint64_t outOriginalValue) { outOriginalValue = __atomic_compare_exchange(__at<uint64_t>(byteAddress), compareValue, value); } \
     [require(TWO_WORDS)] void InterlockedCompareStore64<T : __BuiltinInt64Type>(uint byteAddress, T compareValue, T value) { __atomic_compare_exchange(__at<T>(byteAddress), compareValue, value); } \
     [require(TWO_WORDS)] void InterlockedExchangeFloat(uint byteAddress, float value, out float outOriginalValue) { outOriginalValue = __atomic_exchange(__at<float>(byteAddress), value); } \
@@ -372,6 +382,7 @@ struct RWByteAddressBuffer
     [require(NOT_METAL)] void GetDimensions(out uint dim) { dim = __bufferLength(this); }
     RAW_LOADS(byteaddressbuffer_rw)
     RAW_STORES
+    WIDE_ATOMICS
 }
 
 [__magic("bytes rw")] [require(byteaddressbuffer_rw)]
@@ -380,6 +391,7 @@ struct __UnsizedRWByteAddressBuffer
     __implicit_conversion(1) [__magic("same_value")] __init(RWByteAddressBuffer buffer);
     RAW_LOADS(byteaddressbuffer_rw)
     RAW_STORES
+    WIDE_ATOMICS
 }
 typealias __SizedRWByteAddressBuffer = RWByteAddressBuffer;
 
