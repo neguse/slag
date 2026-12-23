@@ -1,0 +1,289 @@
+//! The options of the command line, which have the names that `slangc` gives them.
+
+use slag::base::{List, Text};
+use slag::ir::{Major, Stage};
+use slag::{EntryRequest, Language, ModuleRequest, Request, Target};
+
+/// What to do after the program has been compiled.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// Write the code for all targets.
+    Write,
+    /// Run `main`, or the entry point after `-entry`, once.
+    RunMain,
+    /// Run what this file describes.
+    RunJob(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct Args {
+    pub request: Request,
+    pub action: Action,
+    /// Print messages for programs instead of for people.
+    pub rows: bool,
+    pub outputs: Vec<String>,
+}
+
+/// Why the command line cannot be followed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Bad {
+    /// It makes no sense, with the number that `slangc` gives this mistake.
+    Wrong(u32, String),
+    /// `slangc` knows the option, and `slagc` does not follow it yet.
+    Unsupported(String),
+}
+
+/// Options that change nothing about what is correct, each with the number of its values.
+const IGNORED: &[(&str, usize)] = &[
+    ("-O", 0),
+    ("-O0", 0),
+    ("-O1", 0),
+    ("-O2", 0),
+    ("-O3", 0),
+    ("-g", 0),
+    ("-g0", 0),
+    ("-g1", 0),
+    ("-g2", 0),
+    ("-g3", 0),
+    ("-validate-ir", 0),
+    ("-validate-ir-detailed", 0),
+    ("-line-directive-mode", 1),
+    ("-emit-spirv-directly", 0),
+    ("-experimental-feature", 0),
+    ("-enable-experimental-passes", 0),
+    ("-disable-non-essential-validations", 0),
+    ("-no-mangle", 0),
+    ("-diagnostic-color", 1),
+    ("-report-downstream-time", 0),
+    ("-minimum-slang-optimization", 0),
+    ("-loop-inversion", 0),
+    ("-floating-point-mode", 1),
+    ("-fp-mode", 1),
+    ("-skip-spirv-validation", 0),
+    ("-whole-program", 0),
+];
+
+fn language(name: &str) -> Option<Language> {
+    Some(match name {
+        "slang" => Language::Slang,
+        "hlsl" => Language::Hlsl,
+        "glsl" => Language::Glsl,
+        _ => return None,
+    })
+}
+
+/// The version that `-std` names, by number or by the letters that `slangc` also takes.
+fn version(name: &str) -> Option<u32> {
+    Some(match name {
+        "default" | "legacy" | "2018" => 2018,
+        "2025" => 2025,
+        "2026" | "202b" => 2026,
+        "2027" | "202c" => 2027,
+        "latest" => 2026,
+        _ => return None,
+    })
+}
+
+/// The stage in the name of a profile, such as `ps_5_0`.
+fn stage_of_profile(name: &str) -> Option<Stage> {
+    Some(match name.split('_').next()? {
+        "vs" => Stage::Vertex,
+        "ps" => Stage::Fragment,
+        "gs" => Stage::Geometry,
+        "hs" => Stage::Hull,
+        "ds" => Stage::Domain,
+        "cs" => Stage::Compute,
+        "ms" => Stage::Mesh,
+        "as" => Stage::Amplification,
+        _ => return None,
+    })
+}
+
+fn word(items: &str) -> Text {
+    Text::from(items)
+}
+
+pub fn parse(args: &[String]) -> Result<Args, Bad> {
+    let mut out = Args {
+        request: Request::default(),
+        action: Action::Write,
+        rows: false,
+        outputs: Vec::new(),
+    };
+    // Every file that is not Slang is a module of its own. All Slang files together are one.
+    let mut slang: Option<usize> = None;
+    let mut current: Option<Language> = None;
+    // The stage before the first `-entry` holds for all of them.
+    let mut stage = None;
+    let mut entries: List<EntryRequest> = List::new();
+    let mut it = args.iter().peekable();
+    while let Some(a) = it.next() {
+        let mut value = || {
+            it.next()
+                .cloned()
+                .ok_or(Bad::Wrong(3, format!("'{a}' needs a value")))
+        };
+        if let Some(&(_, n)) = IGNORED.iter().find(|(name, _)| name == a) {
+            for _ in 0..n {
+                value()?;
+            }
+            continue;
+        }
+        match a.as_str() {
+            "-target" => {
+                let name = value()?;
+                return Err(Bad::Unsupported(format!("the target '{name}'")));
+            }
+            "-no-codegen" => {}
+            "-entry" => entries.push(EntryRequest {
+                module: 0,
+                name: word(&value()?),
+                stage,
+            }),
+            "-stage" => {
+                let name = value()?;
+                let s = Stage::from_name(&name)
+                    .ok_or(Bad::Wrong(15, format!("there is no stage '{name}'")))?;
+                match entries.last_mut() {
+                    Some(e) => e.stage = Some(s),
+                    None => stage = Some(s),
+                }
+            }
+            "-profile" => {
+                let name = value()?;
+                if let Some(s) = stage_of_profile(&name) {
+                    match entries.last_mut() {
+                        Some(e) => e.stage = e.stage.or(Some(s)),
+                        None => stage = stage.or(Some(s)),
+                    }
+                }
+            }
+            "-o" => out.outputs.push(value()?),
+            "-lang" => {
+                let name = value()?;
+                current = Some(
+                    language(&name).ok_or(Bad::Unsupported(format!("the language '{name}'")))?,
+                );
+            }
+            "-std" => {
+                let name = value()?;
+                out.request.version = version(&name).ok_or(Bad::Wrong(
+                    17,
+                    format!("there is no language version '{name}'"),
+                ))?;
+            }
+            "-I" => out.request.search.push(word(&value()?)),
+            "-D" => define(&mut out.request, &value()?),
+            "-matrix-layout-row-major" => out.request.major = Major::Row,
+            "-matrix-layout-column-major" => out.request.major = Major::Column,
+            "-enable-machine-readable-diagnostics" => out.rows = true,
+            "-warnings-as-errors" => {
+                let which = value()?;
+                match which.as_str() {
+                    "all" => out.request.warnings.all_are_errors = true,
+                    list => out.request.warnings.errors.extend(numbers(list)),
+                }
+            }
+            "-warnings-disable" => out.request.warnings.hidden.extend(numbers(&value()?)),
+            "-run-main" => {
+                out.action = Action::RunMain;
+                out.request.targets = List::from([Target::Interpreter]);
+            }
+            "-run" => {
+                out.action = Action::RunJob(value()?);
+                out.request.targets = List::from([Target::Interpreter]);
+            }
+            _ if a.starts_with("-D") => define(&mut out.request, &a[2..]),
+            _ if a.starts_with("-I") => out.request.search.push(word(&a[2..])),
+            _ if a.starts_with("-Wno-") => out.request.warnings.hidden.extend(numbers(&a[5..])),
+            _ if a.starts_with('-') && a.len() > 1 => {
+                return Err(Bad::Unsupported(format!("the option '{a}'")));
+            }
+            file => {
+                let is_slang = match current {
+                    Some(l) => l == Language::Slang,
+                    None => {
+                        file.ends_with(".slang") || file.ends_with(".md") || !file.contains('.')
+                    }
+                };
+                match slang.filter(|_| is_slang) {
+                    Some(m) => out.request.modules[m].files.push(word(file)),
+                    None => {
+                        if is_slang {
+                            slang = Some(out.request.modules.len());
+                        }
+                        out.request.modules.push(ModuleRequest {
+                            name: Text::new(),
+                            files: List::from([word(file)]),
+                            language: current,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    if out.request.modules.is_empty() {
+        return Err(Bad::Wrong(5, "there is no input file".into()));
+    }
+    if out.action == Action::RunMain {
+        // Whatever the function is marked as, it runs once and without neighbours.
+        stage = Some(Stage::Compute);
+        // Its parameters come from the command line.
+        out.request.warnings.hidden.push(38040);
+        if entries.is_empty() {
+            entries.push(EntryRequest {
+                module: 0,
+                name: word("main"),
+                stage,
+            });
+        }
+    }
+    for e in entries.iter_mut() {
+        e.stage = e.stage.or(stage);
+    }
+    out.request.entries = entries;
+    Ok(out)
+}
+
+/// The numbers in a list with commas. Names of warnings are not known, and naming one that does not exist is no mistake.
+fn numbers(list: &str) -> impl Iterator<Item = u32> {
+    list.split(',').filter_map(|n| n.trim().parse().ok())
+}
+
+fn define(r: &mut Request, text: &str) {
+    let (name, value) = text.split_once('=').unwrap_or((text, ""));
+    r.defines.push((word(name), word(value)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(line: &str) -> Result<Args, Bad> {
+        let args: Vec<String> = line.split_whitespace().map(String::from).collect();
+        super::parse(&args)
+    }
+
+    #[test]
+    fn slang_files_are_one_module_and_others_are_alone() {
+        let a = parse("a.slang b.hlsl c.slang").unwrap();
+        let files: Vec<usize> = a.request.modules.iter().map(|m| m.files.len()).collect();
+        assert_eq!(files, [2, 1]);
+    }
+
+    #[test]
+    fn a_stage_belongs_to_the_entry_before_it() {
+        let a = parse("a.slang -stage vertex -entry v -entry f -stage fragment").unwrap();
+        let stages: Vec<_> = a.request.entries.iter().map(|e| e.stage).collect();
+        assert_eq!(stages, [Some(Stage::Vertex), Some(Stage::Fragment)]);
+    }
+
+    #[test]
+    fn options_that_are_not_followed_are_refused() {
+        assert!(matches!(
+            parse("a.slang -obfuscate"),
+            Err(Bad::Unsupported(_))
+        ));
+        assert!(matches!(parse("a.slang -stage"), Err(Bad::Wrong(3, _))));
+    }
+}

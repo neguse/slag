@@ -1,0 +1,18 @@
+[package]
+name = "slag-cli"
+description = "The command line compiler slagc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "slagc"
+path = "src/main.rs"
+
+[dependencies]
+slag = { path = "../slag" }
+
+[lints]
+workspace = true
