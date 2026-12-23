@@ -107,7 +107,7 @@ impl<P: Expanded> World<'_, P> {
 
 impl Strand {
     /// Reads the components of a value and says what is wrong with them. Those that lie outside are zero.
-    fn load<P: Expanded>(
+    pub fn load<P: Expanded>(
         &self,
         w: &World<P>,
         p: Pointer,
@@ -116,7 +116,7 @@ impl Strand {
         mut put: impl FnMut(usize, u64),
     ) -> Option<Event> {
         let mut inside = true;
-        let mut defined = leaves.is_empty();
+        let mut defined = leaves.iter().all(|l| l.kind == Kind::Query);
         match p.tag {
             Tag::Null => {
                 inside = false;
@@ -137,7 +137,7 @@ impl Strand {
                 }
             }
             Tag::Buffer | Tag::Param | Tag::Device => {
-                defined = w.regions.is_defined(p, leaves);
+                defined |= w.regions.is_defined(p, leaves);
                 let found = w.regions.bytes_at(w.host, p);
                 for (k, leaf) in leaves.iter().enumerate() {
                     let value = found.and_then(|(bytes, at)| {
@@ -155,7 +155,7 @@ impl Strand {
     }
 
     /// Writes the components of a value that lie inside. `value` gives a component, or nothing for those that stay as they are.
-    fn store<P: Expanded>(
+    pub fn store<P: Expanded>(
         &mut self,
         w: &mut World<P>,
         p: Pointer,

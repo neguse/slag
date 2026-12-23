@@ -160,6 +160,11 @@ unsafe fn bind(
             inputs.object(path, ty).map_err(misfit)?;
             None
         }
+        SLAG_INPUT_SCENE => {
+            let scene = unsafe { read::scene(input.scene, &format!("{name}.scene")) }?;
+            inputs.scene(path, scene).map_err(misfit)?;
+            None
+        }
         n => wrong(format!("{name}.kind is {}, which has no meaning", n.0))?,
     };
     if handle.is_none() && input.output_size > 0 {

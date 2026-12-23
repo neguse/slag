@@ -230,6 +230,21 @@ constants! {
         SLAG_INPUT_SAMPLER = 3,
         /// The type of a value of an interface. Later paths then lead to what is in a value of that type.
         SLAG_INPUT_TYPE = 4,
+        /// What rays can hit, for an acceleration structure.
+        SLAG_INPUT_SCENE = 5,
+    }
+    slag_geometry_kind: u32 {
+        /// Three corners for each.
+        SLAG_GEOMETRY_TRIANGLES = 0,
+        /// The smallest and the largest corner of each. The shader finds out what is inside.
+        SLAG_GEOMETRY_BOXES = 1,
+    }
+    /// What an instance says about hits that count without asking the shader.
+    slag_opacity: u32 {
+        /// The geometries of the model decide.
+        SLAG_OPACITY_OF_MODEL = 0,
+        SLAG_OPACITY_OPAQUE = 1,
+        SLAG_OPACITY_NOT_OPAQUE = 2,
     }
     slag_filter: u32 {
         SLAG_FILTER_NEAREST = 0,
@@ -618,6 +633,47 @@ records! {
         max_lod: f32,
         max_anisotropy: u32,
     }
+    /// Triangles or boxes with the same properties.
+    slag_geometry_desc {
+        size: usize,
+        kind: slag_geometry_kind,
+        /// The corners one after the other, each with three floats.
+        corners: slag_bytes,
+        /// A hit of a triangle counts without asking the shader.
+        is_opaque: slag_bool,
+    }
+    /// What instances can show, any number of times.
+    slag_model_desc {
+        size: usize,
+        geometries: *const slag_geometry_desc,
+        geometry_count: usize,
+    }
+    slag_instance_desc {
+        size: usize,
+        /// Its position in the models of the scene.
+        model: u32,
+        /// What `InstanceID` gives. `InstanceIndex` gives the position of the instance.
+        id: u32,
+        /// From the space of the model to the world: three rows, whose fourth number is added. All zeros mean that nothing moves.
+        transform: [f32; 12],
+        /// A ray only meets instances that have one of the bits of its own mask. 0 counts as 0xff.
+        mask: u32,
+        /// What it adds to the number of the record with the shaders of a hit.
+        record_offset: u32,
+        opacity: slag_opacity,
+        /// Rays that leave out one side of the triangles do not do so here.
+        is_two_sided: slag_bool,
+        /// The front of a triangle is where its corners go against the clock, and not with it.
+        is_flipped: slag_bool,
+    }
+    /// The content of an acceleration structure.
+    slag_scene_desc {
+        size: usize,
+        models: *const slag_model_desc,
+        model_count: usize,
+        instances: *const slag_instance_desc,
+        instance_count: usize,
+    }
     /// Something for a parameter, or for a part of one.
     slag_input {
         size: usize,
@@ -648,6 +704,8 @@ records! {
         sampler: *const slag_sampler_desc,
         /// For `SLAG_INPUT_TYPE`, a name as in `slag_choice`.
         type_name: slag_str,
+        /// For `SLAG_INPUT_SCENE`.
+        scene: *const slag_scene_desc,
     }
     slag_run_desc {
         size: usize,
@@ -695,5 +753,5 @@ macro_rules! from_host {
     ($($name:ident)*) => { $(unsafe impl FromHost for $name {})* };
 }
 from_host! {
-    slag_session_desc slag_module_desc slag_entry_desc slag_conformance_desc slag_target_desc slag_request slag_sampler_desc slag_input slag_run_desc
+    slag_session_desc slag_module_desc slag_entry_desc slag_conformance_desc slag_target_desc slag_request slag_sampler_desc slag_geometry_desc slag_model_desc slag_instance_desc slag_scene_desc slag_input slag_run_desc
 }

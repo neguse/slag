@@ -4,7 +4,7 @@
 //! That is why the elementary functions are written here, in [`math`], and why nothing depends on addresses or on the width of `usize`.
 //!
 //! A [`Program`] is a prepared module. [`dispatch`] runs compute shaders and [`draw`] runs vertex and fragment shaders for given inputs.
-//! The host gives buffers, textures and samplers in a [`Host`], and finds there what the shader wrote.
+//! The host gives buffers, textures, samplers and scenes for rays in a [`Host`], and finds there what the shader wrote.
 //!
 //! The objects of classes lie one after the other in memory that only grows and that is given back when the run ends.
 //! Upstream counts the references to an object and frees it with the last one. Here nothing counts them.
@@ -23,10 +23,12 @@ pub mod math;
 mod memory;
 mod printf;
 mod program;
+mod rays;
 mod regions;
 mod run;
 mod sampling;
 pub mod scalar;
+mod scene;
 mod special;
 mod texture;
 mod wave;
@@ -34,6 +36,7 @@ mod wave;
 pub use host::{Buffer, Handle, Host};
 pub use program::Program;
 pub use run::{Batch, Shaded, Varying, dispatch, draw};
+pub use scene::{Geometry, Instance, Primitives, Scene, Transform};
 pub use special::specialize;
 pub use texture::{Address, Class, Compare, Filter, Image, Reduction, Sampler, Texel};
 pub use wave::MAX_WAVE;

@@ -82,7 +82,12 @@ impl Exposed {
             for (k, &a) in args.iter().enumerate() {
                 let root = root_of(a);
                 let stays = match inst.op {
-                    Op::Load | Op::Store | Op::StoreSwizzle | Op::Atomic => k == 0,
+                    Op::Load
+                    | Op::Store
+                    | Op::StoreSwizzle
+                    | Op::Atomic
+                    | Op::RayQuery
+                    | Op::RayQueryGet => k == 0,
                     Op::FieldPtr | Op::ElemPtr => {
                         if k == 0 {
                             from = root;

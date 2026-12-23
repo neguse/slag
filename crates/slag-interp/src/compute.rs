@@ -442,6 +442,12 @@ impl Strand {
                 }
             }
             Op::Wave => self.wave(w, c, id)?,
+            Op::RayQuery | Op::RayQueryGet => self.query(w, c, id)?,
+            // Only the address that the host gives to a scene leads to one.
+            Op::AccelAt => each!(self, t, {
+                let (low, high) = (self.get(a, t), self.get(a + 1, t));
+                self.set(out, t, if low == 0 { high } else { 0 });
+            }),
             Op::SystemValue => {
                 let system = System::ALL[(i.data as usize).min(System::ALL.len() - 1)];
                 for k in 0..slots {

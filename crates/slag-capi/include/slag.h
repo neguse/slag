@@ -283,6 +283,25 @@ enum {
 	SLAG_INPUT_SAMPLER = 3,
 	/* The type of a value of an interface. Later paths then lead to what is in a value of that type. */
 	SLAG_INPUT_TYPE = 4,
+	/* What rays can hit, for an acceleration structure. */
+	SLAG_INPUT_SCENE = 5,
+};
+
+typedef uint32_t slag_geometry_kind;
+enum {
+	/* Three corners for each. */
+	SLAG_GEOMETRY_TRIANGLES = 0,
+	/* The smallest and the largest corner of each. The shader finds out what is inside. */
+	SLAG_GEOMETRY_BOXES = 1,
+};
+
+/* What an instance says about hits that count without asking the shader. */
+typedef uint32_t slag_opacity;
+enum {
+	/* The geometries of the model decide. */
+	SLAG_OPACITY_OF_MODEL = 0,
+	SLAG_OPACITY_OPAQUE = 1,
+	SLAG_OPACITY_NOT_OPAQUE = 2,
 };
 
 typedef uint32_t slag_filter;
@@ -363,6 +382,10 @@ typedef struct slag_entry slag_entry;
 typedef struct slag_hashed slag_hashed;
 typedef struct slag_reflection slag_reflection;
 typedef struct slag_sampler_desc slag_sampler_desc;
+typedef struct slag_geometry_desc slag_geometry_desc;
+typedef struct slag_model_desc slag_model_desc;
+typedef struct slag_instance_desc slag_instance_desc;
+typedef struct slag_scene_desc slag_scene_desc;
 typedef struct slag_input slag_input;
 typedef struct slag_run_desc slag_run_desc;
 typedef struct slag_event slag_event;
@@ -744,6 +767,51 @@ struct slag_sampler_desc {
 	uint32_t max_anisotropy;
 };
 
+/* Triangles or boxes with the same properties. */
+struct slag_geometry_desc {
+	size_t size;
+	slag_geometry_kind kind;
+	/* The corners one after the other, each with three floats. */
+	slag_bytes corners;
+	/* A hit of a triangle counts without asking the shader. */
+	slag_bool is_opaque;
+};
+
+/* What instances can show, any number of times. */
+struct slag_model_desc {
+	size_t size;
+	const slag_geometry_desc* geometries;
+	size_t geometry_count;
+};
+
+struct slag_instance_desc {
+	size_t size;
+	/* Its position in the models of the scene. */
+	uint32_t model;
+	/* What 'InstanceID' gives. 'InstanceIndex' gives the position of the instance. */
+	uint32_t id;
+	/* From the space of the model to the world: three rows, whose fourth number is added. All zeros mean that nothing moves. */
+	float transform[12];
+	/* A ray only meets instances that have one of the bits of its own mask. 0 counts as 0xff. */
+	uint32_t mask;
+	/* What it adds to the number of the record with the shaders of a hit. */
+	uint32_t record_offset;
+	slag_opacity opacity;
+	/* Rays that leave out one side of the triangles do not do so here. */
+	slag_bool is_two_sided;
+	/* The front of a triangle is where its corners go against the clock, and not with it. */
+	slag_bool is_flipped;
+};
+
+/* The content of an acceleration structure. */
+struct slag_scene_desc {
+	size_t size;
+	const slag_model_desc* models;
+	size_t model_count;
+	const slag_instance_desc* instances;
+	size_t instance_count;
+};
+
 /* Something for a parameter, or for a part of one. */
 struct slag_input {
 	size_t size;
@@ -774,6 +842,8 @@ struct slag_input {
 	const slag_sampler_desc* sampler;
 	/* For 'SLAG_INPUT_TYPE', a name as in 'slag_choice'. */
 	slag_str type_name;
+	/* For 'SLAG_INPUT_SCENE'. */
+	const slag_scene_desc* scene;
 };
 
 struct slag_run_desc {

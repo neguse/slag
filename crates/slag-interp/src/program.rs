@@ -2,6 +2,7 @@
 
 use crate::exposed::Exposed;
 use crate::memory::{Pointer, Tag};
+use crate::rays;
 use crate::regions::{self, Bytes};
 use crate::{Fault, MAX_SLOTS, internal};
 use slag_base::{Diag, Id, List, Map, Names, Span, Table, text};
@@ -114,6 +115,8 @@ pub enum Kind {
     /// The first half of a pointer. Memory holds only the second half, an address.
     PointerBase,
     PointerOffset,
+    /// A number of a query. A query without a ray is a value too, so nothing has to be written before it is read.
+    Query,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -279,6 +282,7 @@ fn type_info(
             Some(at)
         }
         Type::Ptr { .. } => info(2, 8, 8),
+        Type::RayQuery { .. } => info(rays::SLOTS as u64, rays::SLOTS as u64 * 8, 8),
         // The sizes are those of the C++ types with which upstream passes these resources.
         Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => handle(16),
         _ => handle(8),
@@ -453,6 +457,14 @@ impl<'a, P: Expanded> Program<'a, P> {
                     });
                 }
                 Type::Void | Type::RuntimeArray { .. } => {}
+                Type::RayQuery { .. } => {
+                    for i in 0..info.slots {
+                        out.push(Leaf {
+                            kind: Kind::Query,
+                            offset: at + i * 8,
+                        });
+                    }
+                }
                 t => {
                     let kind = t.scalar().map_or(Kind::Handle, kind_of);
                     for i in 0..info.slots {
@@ -692,7 +704,7 @@ impl<'a, P: Expanded> Program<'a, P> {
             let memory = match i.op {
                 Op::Var => self.pointee(body.values[body.insts[id].results.at(0)]),
                 Op::Load | Op::ByteLoad | Op::BufConsume => Some(body.values[i.results.at(0)]),
-                Op::Store | Op::StoreSwizzle | Op::Atomic => {
+                Op::Store | Op::StoreSwizzle | Op::Atomic | Op::RayQuery | Op::RayQueryGet => {
                     self.pointee_of(body, body.args(id)[0])
                 }
                 Op::ByteStore => self.type_id_of(body, body.args(id)[2]),

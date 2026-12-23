@@ -134,7 +134,7 @@ pub fn width(kind: Kind) -> usize {
         Kind::Scalar(s) => s.bits().div_ceil(8) as usize,
         Kind::WideBool => 4,
         Kind::PointerBase => 0,
-        Kind::Handle | Kind::PointerOffset => 8,
+        Kind::Handle | Kind::PointerOffset | Kind::Query => 8,
     }
 }
 

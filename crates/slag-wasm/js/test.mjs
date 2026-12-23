@@ -102,6 +102,35 @@ test("a compute shader runs without a GPU", async () => {
 	assert.equal(program.run({ maxWork: 10, groups: [100, 1, 1] }).status, "failed");
 });
 
+test("a page gives what rays can hit", async () => {
+	const session = await slag.createSession();
+	session.provide("rays.slang", `
+RaytracingAccelerationStructure scene;
+RWStructuredBuffer<float> output;
+[shader("compute")] [numthreads(1, 1, 1)]
+void main()
+{
+    RayQuery<> q;
+    q.TraceRayInline(scene, 0, 1, { float3(2.25, 0.25, 0), 0, float3(0, 0, 1), 100 });
+    q.Proceed();
+    output[0] = q.CommittedRayT();
+    output[1] = q.CommittedInstanceID();
+}
+`);
+	const program = session.compile({ modules: [{ files: ["rays.slang"] }], targets: [{ format: "interpreter" }] });
+	assert.equal(program.status, "ok", program.messages[0]?.page);
+	const output = new Float32Array(2);
+	const corners = new Float32Array([0, 0, 3, 0, 1, 3, 1, 0, 3]);
+	const scene = {
+		models: [{ geometries: [{ kind: "triangles", corners, isOpaque: true }] }],
+		instances: [{ id: 6 }, { id: 7, transform: [1, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1, 1] }],
+	};
+	const inputs = [{ kind: "scene", path: "scene", scene }, { kind: "buffer", path: "output", data: output, output }];
+	const ran = program.run({ inputs });
+	assert.equal(ran.status, "ok", ran.messages[0]?.page);
+	assert.deepEqual([...output], [4, 7]);
+});
+
 test("an editor in a page gets answers, and learns which files are missing", async () => {
 	const server = await slag.createLanguageServer();
 	const ask = (method, params, id = 1) => server.send({ jsonrpc: "2.0", id, method, params }).messages.find((m) => m.id === id).result;

@@ -21,7 +21,7 @@
 //! texture <path> <1d, 2d, 3d, or cube> <read or write> <layers or -> <size> <mips> <samples> <format> <plain or depth>
 //! texels <path> <layer> <mip> <words...>
 //! sampler <path> <linear or point> <plain or compare>
-//! acceleration-structure <path>
+//! acceleration-structure <path> <words...>
 //! ```
 //!
 //! - Types have no spaces inside, as in `Material<1,2>`.
@@ -35,6 +35,7 @@
 //! - `specialize` gives the type arguments for the value at the path, which its other items describe.
 //! - `address` puts the 64-bit address of an earlier buffer into two words of the buffer at the path, starting at `<word>`.
 //! - The layers of a cube texture count its faces, and `-` means that the texture is not an array. `texels` gives every channel of every texel of one mip level, in the order channel, x, y, z. A channel is the bits of a 32-bit float for the `Unorm` and `Float` formats, an integer for the `Sint` and `Uint` formats, and two words with the low one first for formats with 64 bits.
+//! - `acceleration-structure` gives the corners of triangles, which are opaque and have two sides. One instance shows them where they are.
 //!
 //! The standard output holds the text that the shader prints, which ends with a line break when it is not empty, and then one line for each `out` buffer, in the order of the job file:
 //!
@@ -176,6 +177,9 @@ pub fn print(options: &Options, inputs: &Inputs) -> Result<String, String> {
     Ok(text)
 }
 
+/// The triangle that `render-test` puts into every acceleration structure.
+const SCENE: [[f32; 3]; 3] = [[0.0, 0.0, 0.5], [0.0, 1.0, 0.5], [1.0, 0.0, 0.5]];
+
 fn print_input(text: &mut String, path: &str, input: &Input) -> Result<(), String> {
     let direction = if input.is_output { "out" } else { "in" };
     match &input.value {
@@ -206,7 +210,9 @@ fn print_input(text: &mut String, path: &str, input: &Input) -> Result<(), Strin
         }
         Value::Sampler(sampler) => print_sampler(text, path, sampler.is_point, sampler.compares),
         Value::AccelerationStructure => {
-            let _ = writeln!(text, "acceleration-structure {path}");
+            let words = SCENE.as_flattened().iter().map(|x| x.to_bits());
+            let words = print_words(&words.collect::<Vec<_>>());
+            let _ = writeln!(text, "acceleration-structure {path}{words}");
         }
         Value::Aggregate(fields) => {
             for (index, field) in fields.iter().enumerate() {
@@ -357,6 +363,7 @@ mod tests {
 //TEST_INPUT: ubuffer(data=[1 q], stride=4):out,name=b
 //TEST_INPUT: set c = new C<1, 2>{ x: 2, [1.0] }
 //TEST_INPUT: Sampler:name=s
+//TEST_INPUT: set scene = AccelerationStructure
 //TEST_INPUT: type_conformance A:I = 3";
         let options = read("//TEST:COMPARE_COMPUTE:");
         let text = print(&options, &test_input::parse(lines).unwrap()).unwrap();
@@ -373,6 +380,7 @@ object c C<1,2>
 data c.x 2
 data c.#1[0] 3f800000
 sampler s linear plain
+acceleration-structure scene 0 0 3f000000 0 3f800000 3f000000 3f800000 0 3f000000
 "
         );
     }

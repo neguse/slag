@@ -1,5 +1,6 @@
 //! What the host gives to a shader and gets back.
 
+use crate::scene::{Placed, Scene};
 use crate::texture::{Image, Sampler};
 use slag_base::{List, Map};
 use slag_ir::GlobalId;
@@ -28,6 +29,7 @@ pub(crate) enum Resource {
     Buffer(Buffer),
     Image(Image),
     Sampler(Sampler),
+    Scene(Placed),
 }
 
 /// Everything that is bound while a shader runs. Buffers and images keep what the shader wrote.
@@ -58,6 +60,10 @@ impl Host {
     }
     pub fn add_sampler(&mut self, sampler: Sampler) -> Handle {
         self.add(Resource::Sampler(sampler))
+    }
+    /// For an acceleration structure. An instance of a model that the scene does not have shows nothing.
+    pub fn add_scene(&mut self, scene: Scene) -> Handle {
+        self.add(Resource::Scene(Placed::new(scene)))
     }
     /// The memory of a parameter, for a host that fills it in. It is as long as what has been written so far.
     pub fn param_memory(&mut self, param: GlobalId) -> &mut List<u8> {
@@ -114,7 +120,13 @@ impl Host {
             _ => None,
         }
     }
-    /// The address of the first byte of a buffer, for shaders that use pointers.
+    pub(crate) fn scene(&self, h: Handle) -> Option<&Placed> {
+        match self.resource(h)? {
+            Resource::Scene(s) => Some(s),
+            _ => None,
+        }
+    }
+    /// The address of the first byte of a buffer, for shaders that use pointers, or of an acceleration structure.
     pub fn address(&self, h: Handle) -> u64 {
         (h.0 & u32::MAX as u64) << 32
     }

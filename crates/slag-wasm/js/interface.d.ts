@@ -234,13 +234,32 @@ export type ArgumentKind =
  * - `data`: Bytes that go to a place, such as a field of a constant buffer, or the value of a specialization constant.
  * - `buffer`: A buffer. If the parameter is a pointer, it points to the buffer.
  * - `type`: The type of a value of an interface. Later paths then lead to what is in a value of that type.
+ * - `scene`: What rays can hit, for an acceleration structure.
  */
 export type InputKind =
 	| "data"
 	| "buffer"
 	| "texture"
 	| "sampler"
-	| "type";
+	| "type"
+	| "scene";
+
+/**
+ * - `triangles`: Three corners for each.
+ * - `boxes`: The smallest and the largest corner of each. The shader finds out what is inside.
+ */
+export type GeometryKind =
+	| "triangles"
+	| "boxes";
+
+/**
+ * What an instance says about hits that count without asking the shader.
+ * - `of_model`: The geometries of the model decide.
+ */
+export type Opacity =
+	| "of_model"
+	| "opaque"
+	| "not_opaque";
 
 export type Filter =
 	| "nearest"
@@ -611,6 +630,44 @@ export interface SamplerDesc {
 	maxAnisotropy?: number;
 }
 
+/** Triangles or boxes with the same properties. */
+export interface GeometryDesc {
+	kind?: GeometryKind;
+	/** The corners one after the other, each with three floats. */
+	corners?: string | ArrayBuffer | ArrayBufferView;
+	/** A hit of a triangle counts without asking the shader. */
+	isOpaque?: boolean;
+}
+
+/** What instances can show, any number of times. */
+export interface ModelDesc {
+	geometries?: GeometryDesc[];
+}
+
+export interface InstanceDesc {
+	/** Its position in the models of the scene. */
+	model?: number;
+	/** What `InstanceID` gives. `InstanceIndex` gives the position of the instance. */
+	id?: number;
+	/** From the space of the model to the world: three rows, whose fourth number is added. All zeros mean that nothing moves. */
+	transform?: [number, number, number, number, number, number, number, number, number, number, number, number];
+	/** A ray only meets instances that have one of the bits of its own mask. 0 counts as 0xff. */
+	mask?: number;
+	/** What it adds to the number of the record with the shaders of a hit. */
+	recordOffset?: number;
+	opacity?: Opacity;
+	/** Rays that leave out one side of the triangles do not do so here. */
+	isTwoSided?: boolean;
+	/** The front of a triangle is where its corners go against the clock, and not with it. */
+	isFlipped?: boolean;
+}
+
+/** The content of an acceleration structure. */
+export interface SceneDesc {
+	models?: ModelDesc[];
+	instances?: InstanceDesc[];
+}
+
 /** Something for a parameter, or for a part of one. */
 export interface Input {
 	kind?: InputKind;
@@ -639,6 +696,8 @@ export interface Input {
 	sampler?: SamplerDesc | null;
 	/** For `type`, a name as in `choice`. */
 	typeName?: string;
+	/** For `scene`. */
+	scene?: SceneDesc | null;
 }
 
 export interface RunDesc {

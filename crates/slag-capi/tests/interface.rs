@@ -427,6 +427,122 @@ fn a_host_puts_values_into_interfaces() {
     assert_eq!(run(&inputs).status(), SLAG_INVALID_ARGUMENT);
 }
 
+const RAYS: &str = r#"
+RaytracingAccelerationStructure scene;
+RWStructuredBuffer<float4> output;
+
+[shader("compute")]
+[numthreads(2, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    RayQuery<> q;
+    q.TraceRayInline(scene, 0, 1, { float3(id.x * 4 + 0.25, 0.25, 0), 0, float3(0, 0, 1), 100 });
+    while (q.Proceed())
+        if (q.CandidateType() == CANDIDATE_PROCEDURAL_PRIMITIVE)
+            q.CommitProceduralPrimitiveHit(5);
+    output[id.x] = float4(q.CommittedStatus(), q.CommittedRayT(), q.CommittedInstanceID(), q.CommittedInstanceIndex());
+}
+"#;
+
+#[test]
+fn a_host_gives_what_rays_can_hit() {
+    let asked = Asked::new("rays.slang", &[SLAG_INTERPRETER]);
+    let session = Session::new();
+    session.provide("rays.slang", RAYS);
+    let program = session.compile(&asked.request());
+    assert_eq!(program.status(), SLAG_OK, "{}", program.first_text());
+
+    let triangle = [[0f32, 0.0, 3.0], [0.0, 1.0, 3.0], [1.0, 0.0, 3.0]];
+    let hidden = [[0f32, 0.0, 1.0], [1.0, 1.0, 2.0]];
+    let geometries = [
+        slag_geometry_desc {
+            corners: bytes(&triangle),
+            is_opaque: SLAG_TRUE,
+            ..new()
+        },
+        slag_geometry_desc {
+            kind: SLAG_GEOMETRY_BOXES,
+            corners: bytes(&hidden),
+            ..new()
+        },
+    ];
+    let models = [0, 1].map(|k| slag_model_desc {
+        geometries: &geometries[k],
+        geometry_count: 1,
+        ..new()
+    });
+    let mut instances = [
+        // Nothing says where it is and which rays see it, so it is where its model is, and all of them do.
+        slag_instance_desc { id: 7, ..new() },
+        slag_instance_desc {
+            model: 1,
+            id: 8,
+            mask: 2,
+            ..new()
+        },
+        slag_instance_desc {
+            model: 1,
+            id: 9,
+            mask: 3,
+            transform: [1.0, 0.0, 0.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 2.0],
+            ..new()
+        },
+    ];
+    let mut output = [[0f32; 4]; 2];
+    let mut run = |instances: &[slag_instance_desc]| {
+        let scene = slag_scene_desc {
+            models: models.as_ptr(),
+            model_count: models.len(),
+            instances: instances.as_ptr(),
+            instance_count: instances.len(),
+            ..new()
+        };
+        let inputs = [
+            slag_input {
+                kind: SLAG_INPUT_SCENE,
+                path: text("scene"),
+                scene: &scene,
+                ..new()
+            },
+            slag_input {
+                kind: SLAG_INPUT_BUFFER,
+                path: text("output"),
+                data: bytes(&output.clone()),
+                output: output.as_mut_ptr().cast::<c_void>(),
+                output_size: size_of_val(&output),
+                ..new()
+            },
+        ];
+        let desc = slag_run_desc {
+            inputs: inputs.as_ptr(),
+            input_count: inputs.len(),
+            ..new()
+        };
+        let mut out = null_mut();
+        unsafe { slag_run(program.0, &desc, &mut out) };
+        Result(out)
+    };
+    let ran = run(&instances);
+    assert_eq!(ran.status(), SLAG_OK, "{}", ran.first_text());
+    assert!(unsafe { slag_result_event(ran.0, 0) }.is_null());
+
+    let told = |r: Result| {
+        assert_eq!(r.status(), SLAG_INVALID_ARGUMENT);
+        r.first_text().to_string()
+    };
+    instances[2].model = 2;
+    assert_eq!(
+        told(run(&instances)),
+        "desc->inputs[0]: instance 2 of 'scene' shows model 2, but the scene has 2 models"
+    );
+    instances[2].mask = 256;
+    assert_eq!(
+        told(run(&instances)),
+        "desc->inputs[0].scene->instances[2].mask is 256, but it has only 8 bits"
+    );
+    assert_eq!(output, [[1.0, 3.0, 7.0, 0.0], [2.0, 5.0, 9.0, 2.0]]);
+}
+
 #[test]
 fn a_message_has_places_and_ways_to_fix_it() {
     let asked = Asked::new("main.slang", &[]);

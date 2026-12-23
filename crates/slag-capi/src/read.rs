@@ -3,7 +3,7 @@
 use crate::types::*;
 use core::mem::{MaybeUninit, size_of};
 use slag::base::{List, Text};
-use slag::interp::{self, Address, Compare, Filter};
+use slag::interp::{self, Address, Compare, Filter, Geometry, Instance, Primitives, Scene};
 use slag::ir::{BindClass, Cap, Lang, Major, Platform, Rules, Stage, TexShape};
 use slag::{
     CodeTarget, ConformanceRequest, EntryRequest, Language, Limits, Lines, ModuleRequest, Packing,
@@ -407,5 +407,82 @@ pub unsafe fn sampler(p: *const slag_sampler_desc, name: &str) -> Result<interp:
         out.max_lod = s.max_lod;
     }
     out.max_anisotropy = s.max_anisotropy.max(1);
+    Ok(out)
+}
+
+/// Corners with three numbers each, in groups of `N`.
+fn corners<const N: usize>(bytes: &[u8], name: &str) -> Result<List<[[f32; 3]; N]>> {
+    let (floats, rest) = bytes.as_chunks::<4>();
+    let floats: Vec<f32> = floats.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let (points, more) = floats.as_chunks::<3>();
+    let (groups, others) = points.as_chunks::<N>();
+    if !rest.is_empty() || !more.is_empty() || !others.is_empty() {
+        return wrong(format!(
+            "{name} has {} bytes, but the corners of one need {}",
+            bytes.len(),
+            N * 12
+        ));
+    }
+    Ok(List::from(groups))
+}
+
+/// # Safety
+/// `p` is NULL or points to a scene as the header describes it.
+pub unsafe fn scene(p: *const slag_scene_desc, name: &str) -> Result<Scene> {
+    let s = unsafe { record(p, name) }?;
+    let mut out = Scene::default();
+    let models = unsafe { records(s.models, s.model_count, &format!("{name}->models")) }?;
+    for (i, m) in models.iter().enumerate() {
+        let name = format!("{name}->models[{i}].geometries");
+        let mut model = List::new();
+        for (k, g) in unsafe { records(m.geometries, m.geometry_count, &name) }?
+            .iter()
+            .enumerate()
+        {
+            let name = format!("{name}[{k}]");
+            let of = format!("{name}.corners");
+            let data = unsafe { bytes(g.corners, &of) }?;
+            model.push(Geometry {
+                primitives: match g.kind {
+                    SLAG_GEOMETRY_TRIANGLES => Primitives::Triangles(corners(data, &of)?),
+                    SLAG_GEOMETRY_BOXES => Primitives::Boxes(corners(data, &of)?),
+                    n => return unknown(&format!("{name}.kind"), n.0),
+                },
+                is_opaque: flag(g.is_opaque, &format!("{name}.is_opaque"))?,
+            });
+        }
+        out.models.push(model);
+    }
+    let of = format!("{name}->instances");
+    let instances = unsafe { records(s.instances, s.instance_count, &of) }?;
+    for (i, given) in instances.iter().enumerate() {
+        let name = format!("{of}[{i}]");
+        let own = Instance::default();
+        let (rows, _) = given.transform.as_chunks::<4>();
+        out.instances.push(Instance {
+            model: given.model,
+            transform: match given.transform.iter().all(|x| *x == 0.0) {
+                true => own.transform,
+                false => [0, 1, 2].map(|r| rows[r]),
+            },
+            id: given.id,
+            mask: match given.mask {
+                0 => own.mask,
+                m => match u8::try_from(m) {
+                    Ok(m) => m,
+                    Err(_) => return wrong(format!("{name}.mask is {m}, but it has only 8 bits")),
+                },
+            },
+            record_offset: given.record_offset,
+            is_opaque: match given.opacity {
+                SLAG_OPACITY_OF_MODEL => None,
+                SLAG_OPACITY_OPAQUE => Some(true),
+                SLAG_OPACITY_NOT_OPAQUE => Some(false),
+                n => return unknown(&format!("{name}.opacity"), n.0),
+            },
+            is_two_sided: flag(given.is_two_sided, &format!("{name}.is_two_sided"))?,
+            is_flipped: flag(given.is_flipped, &format!("{name}.is_flipped"))?,
+        });
+    }
     Ok(out)
 }

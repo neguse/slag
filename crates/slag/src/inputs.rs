@@ -5,7 +5,7 @@
 
 use crate::{Output, Reflected, Runnable};
 use slag_base::{List, Map, Meter, Text, text};
-use slag_interp::{self as interp, Buffer, Handle, Host, Image, Sampler};
+use slag_interp::{self as interp, Buffer, Handle, Host, Image, Sampler, Scene};
 use slag_ir::{EntryId, EntryParam, Format, GlobalId, GlobalKind, Scalar, TexShape, Type, TypeId};
 use slag_layout::reflect::Reflection;
 use slag_layout::{LayoutId, Shape, Var, VarLayout};
@@ -265,6 +265,22 @@ impl<'a> Inputs<'a> {
         let texture = self.bound.get(&p.key()).copied();
         self.bind(p, texture.map_or(sampler, |t| t.with_sampler(sampler)))?;
         Ok(sampler)
+    }
+
+    /// Binds an acceleration structure.
+    pub fn scene(&mut self, path: &str, scene: Scene) -> Result<Handle> {
+        let p = self.find(path)?;
+        let models = scene.models.len();
+        let mut all = scene.instances.iter().enumerate();
+        if let Some((k, i)) = all.find(|(_, i)| i.model as usize >= models) {
+            let model = i.model;
+            return wrong(text!(
+                "instance {k} of '{path}' shows model {model}, but the scene has {models} models"
+            ));
+        }
+        let scene = self.host.add_scene(scene);
+        self.bind(p, scene)?;
+        Ok(scene)
     }
 
     /// The resource that has been bound to a place.

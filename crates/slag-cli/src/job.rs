@@ -2,8 +2,8 @@
 //!
 //! `slag-conformance` writes the files and describes their format.
 
-use slag::base::Meter;
-use slag::interp::{self, Image, Sampler, Texel};
+use slag::base::{List, Meter};
+use slag::interp::{self, Geometry, Image, Instance, Primitives, Sampler, Scene, Texel};
 use slag::ir::{Format, Scalar, TexShape};
 use slag::{Bound, ConformanceRequest, Inputs, Misfit, Output, Request};
 use std::fmt::Write;
@@ -66,6 +66,8 @@ enum Input {
         is_point: bool,
         compares: bool,
     },
+    /// The corners of triangles.
+    Scene(Vec<u32>),
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -171,6 +173,7 @@ impl Job {
                     is_point: words.next()? == "point",
                     compares: words.next()? == "compare",
                 },
+                "acceleration-structure" => Input::Scene(words.all()?),
                 _ => return Err(Failure::Unsupported(format!("'{kind}' in a job"))),
             };
             job.inputs.push((first, input));
@@ -337,6 +340,24 @@ fn put(inputs: &mut Inputs, path: &str, input: &Input, outputs: &mut Vec<Printed
                 ..Sampler::default()
             };
             inputs.sampler(path, sampler)?;
+        }
+        Input::Scene(words) => {
+            let numbers: Vec<f32> = words.iter().map(|w| f32::from_bits(*w)).collect();
+            let (points, _) = numbers.as_chunks::<3>();
+            let (triangles, _) = points.as_chunks::<3>();
+            let geometry = Geometry {
+                primitives: Primitives::Triangles(List::from(triangles)),
+                is_opaque: true,
+            };
+            let instance = Instance {
+                is_two_sided: true,
+                ..Instance::default()
+            };
+            let scene = Scene {
+                models: List::from([List::from([geometry])]),
+                instances: List::from([instance]),
+            };
+            inputs.scene(path, scene)?;
         }
     }
     Ok(())
