@@ -45,6 +45,16 @@ impl Profile {
         };
         Some(Profile { cap, stage })
     }
+    /// The profile that stands for a version of a language, if there is a name for it.
+    pub fn of_version(lang: Lang, (major, minor): (u8, u8)) -> Option<Profile> {
+        Profile::named(&match lang {
+            Lang::Spirv => text!("spirv_{major}_{minor}"),
+            Lang::Glsl => text!("glsl_{major}{minor:02}"),
+            Lang::Hlsl | Lang::Dxil => text!("sm_{major}_{minor}"),
+            Lang::Metal => text!("metallib_{major}_{minor}"),
+            Lang::Wgsl | Lang::Interp => return None,
+        })
+    }
 }
 
 fn glsl_stage(name: &str) -> Option<Stage> {

@@ -420,7 +420,8 @@ struct slag_target_desc {
 	size_t size;
 	slag_format format;
 	/* The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3.
-	   For HLSL it is the shader model. */
+	   For HLSL it is the shader model.
+	   What this version does not have is a mistake to use, unless 'capabilities' names it. */
 	uint32_t version_major;
 	uint32_t version_minor;
 	/* How constant buffers lie in memory, unless their type says it. */
@@ -443,6 +444,9 @@ struct slag_target_desc {
 	/* To look for a free descriptor set for bindless resources from 'bindless_set' on. */
 	slag_bool has_bindless_set;
 	uint32_t bindless_set;
+	/* Features of the device, such as 'SPV_KHR_ray_query'. With any of them, what they lack is a mistake to use. */
+	const slag_str* capabilities;
+	size_t capability_count;
 };
 
 /* One program, and what the host wants to have of it. */
@@ -480,6 +484,8 @@ struct slag_request {
 	size_t conformance_count;
 	/* To get a note for each call that has to choose between several types when the program runs. */
 	slag_bool reports_choices;
+	/* Whatever the code can express may be used, and what the source says about capabilities does not count. */
+	slag_bool ignores_capabilities;
 };
 
 /* A source that the host has to look for.

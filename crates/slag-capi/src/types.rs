@@ -317,6 +317,7 @@ records! {
         format: slag_format,
         /// The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3.
         /// For HLSL it is the shader model.
+        /// What this version does not have is a mistake to use, unless `capabilities` names it.
         version_major: u32,
         version_minor: u32,
         /// How constant buffers lie in memory, unless their type says it.
@@ -339,6 +340,9 @@ records! {
         /// To look for a free descriptor set for bindless resources from `bindless_set` on.
         has_bindless_set: slag_bool,
         bindless_set: u32,
+        /// Features of the device, such as `SPV_KHR_ray_query`. With any of them, what they lack is a mistake to use.
+        capabilities: *const slag_str,
+        capability_count: usize,
     }
     /// One program, and what the host wants to have of it.
     slag_request {
@@ -375,6 +379,8 @@ records! {
         conformance_count: usize,
         /// To get a note for each call that has to choose between several types when the program runs.
         reports_choices: slag_bool,
+        /// Whatever the code can express may be used, and what the source says about capabilities does not count.
+        ignores_capabilities: slag_bool,
     }
     /// A source that the host has to look for.
     /// Provide the first candidate that exists, and say of those before it that they are absent.

@@ -588,7 +588,7 @@ fn some_system_values_need_more_than_the_stage() {
     assert_eq!(codes, "E41013", "{page}");
     assert!(page.contains("'SV_Barycentrics' is used here"), "{page}");
     assert!(
-        page.contains("'-capability spvFragmentBarycentricKHR'"),
+        page.contains("the capability 'spvFragmentBarycentricKHR'"),
         "{page}"
     );
     assert_eq!(with(Lang::Wgsl, "").0, "E36107");

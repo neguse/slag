@@ -4,10 +4,10 @@ use crate::types::*;
 use core::mem::{MaybeUninit, size_of};
 use slag::base::{List, Text};
 use slag::interp::{self, Address, Compare, Filter};
-use slag::ir::{BindClass, Lang, Major, Platform, Rules, Stage, TexShape};
+use slag::ir::{BindClass, Cap, Lang, Major, Platform, Rules, Stage, TexShape};
 use slag::{
-    CodeTarget, ConformanceRequest, EntryRequest, Language, Limits, Lines, ModuleRequest, Request,
-    Target, WarningRules,
+    CodeTarget, ConformanceRequest, EntryRequest, Language, Limits, Lines, ModuleRequest, Profile,
+    Request, Target, WarningRules,
 };
 
 /// What the host did wrong.
@@ -148,6 +148,7 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             work_per_request: (r.work_per_request > 0).then_some(r.work_per_request),
         },
         report_sites: flag(r.reports_choices, "request->reports_choices")?,
+        ignore_capabilities: flag(r.ignores_capabilities, "request->ignores_capabilities")?,
         ..Request::default()
     };
     if r.language_version != 0 {
@@ -279,14 +280,29 @@ unsafe fn target(t: &slag_target_desc, name: &str) -> Result<Target> {
     let mut platform = Platform::new(lang);
     platform.constant_rules = rules(t.constant_rules, &format!("{name}.constant_rules"))?;
     platform.storage_rules = storage;
+    let mut profile = None;
     if (t.version_major, t.version_minor) != (0, 0) {
         let (Ok(major), Ok(minor)) = (u8::try_from(t.version_major), u8::try_from(t.version_minor))
         else {
             return wrong(format!("{name} asks for a version that does not exist"));
         };
         platform.version = (major, minor);
+        profile = Profile::of_version(lang, platform.version);
     }
     let mut out = CodeTarget::new(platform);
+    out.profile = profile;
+    let has = (t.capabilities, t.capability_count);
+    let has = unsafe { texts(has.0, has.1, &format!("{name}.capabilities")) }?;
+    for (i, c) in has.iter().enumerate() {
+        match Cap::find(c) {
+            Some(c) => out.capabilities.push(c),
+            None => {
+                return wrong(format!(
+                    "{name}.capabilities[{i}] is '{c}', which slag does not know"
+                ));
+            }
+        }
+    }
     out.separate = flag(t.separate, &format!("{name}.separate"))?;
     out.only_layout = flag(t.only_reflection, &format!("{name}.only_reflection"))?;
     out.lines = match t.lines {

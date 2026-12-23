@@ -719,7 +719,12 @@ pub fn options_for(missing: &[Cap]) -> Text {
     let names: List<&str> = others.map(|c| c.public_name()).collect();
     if !names.is_empty() {
         out.push_str(if version.is_some() { ", and " } else { "" });
-        out.push_str(&text!("'-capability {}'", names.join("+")));
+        let word = if names.len() == 1 {
+            "capability"
+        } else {
+            "capabilities"
+        };
+        out.push_str(&text!("the {word} '{}'", names.join("+")));
     }
     out
 }

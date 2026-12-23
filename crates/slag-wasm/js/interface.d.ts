@@ -312,6 +312,7 @@ export interface TargetDesc {
 	/**
 	 * The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3.
 	 * For HLSL it is the shader model.
+	 * What this version does not have is a mistake to use, unless `capabilities` names it.
 	 */
 	versionMajor?: number;
 	versionMinor?: number;
@@ -334,6 +335,8 @@ export interface TargetDesc {
 	/** To look for a free descriptor set for bindless resources from `bindlessSet` on. */
 	hasBindlessSet?: boolean;
 	bindlessSet?: number;
+	/** Features of the device, such as `SPV_KHR_ray_query`. With any of them, what they lack is a mistake to use. */
+	capabilities?: string[];
 }
 
 /** One program, and what the host wants to have of it. */
@@ -362,6 +365,8 @@ export interface Request {
 	conformances?: ConformanceDesc[];
 	/** To get a note for each call that has to choose between several types when the program runs. */
 	reportsChoices?: boolean;
+	/** Whatever the code can express may be used, and what the source says about capabilities does not count. */
+	ignoresCapabilities?: boolean;
 }
 
 /**

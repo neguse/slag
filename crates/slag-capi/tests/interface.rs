@@ -487,6 +487,51 @@ fn work_can_be_done_in_small_steps() {
     assert_eq!(session.compile(&request).status(), SLAG_LIMIT);
 }
 
+/// The version and the capabilities of a target say what a program may use there.
+#[test]
+fn a_target_has_what_the_host_says() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "RWStructuredBuffer<float> b;
+        [shader(\"compute\")] [numthreads(4, 1, 1)]
+        void main(uint3 id : SV_DispatchThreadID) { b[id.x] = WaveActiveSum(b[id.x]); }",
+    );
+    let mut asked = Asked::new("main.slang", &[SLAG_SPIRV, SLAG_HLSL]);
+    let codes = |r: &Result| {
+        let all = r.messages();
+        let all = all.iter().map(|m| {
+            assert_eq!(m.target_count, 1);
+            (read(m.code).to_string(), unsafe { *m.targets })
+        });
+        all.collect::<Vec<_>>()
+    };
+    // Without a version the code asks for what it needs.
+    assert_eq!(session.compile(&asked.request()).status(), SLAG_OK);
+    for t in &mut asked.targets {
+        (t.version_major, t.version_minor) = (1, 3);
+    }
+    asked.targets[1].version_major = 6;
+    asked.targets[1].version_minor = 0;
+    let r = session.compile(&asked.request());
+    assert_eq!(codes(&r), [("E41013".to_string(), 0)]);
+    let help = list(r.messages()[0].help, r.messages()[0].help_count);
+    let name = "spvGroupNonUniformArithmetic";
+    assert_eq!(
+        read(help[0]),
+        format!("compile with the capability '{name}'")
+    );
+    let has = [text(name)];
+    asked.targets[0].capabilities = has.as_ptr();
+    asked.targets[0].capability_count = 1;
+    asked.targets[1].version_major = 5;
+    let r = session.compile(&asked.request());
+    assert_eq!(codes(&r), [("E41013".to_string(), 1)]);
+    let mut request = asked.request();
+    request.ignores_capabilities = SLAG_TRUE;
+    assert_eq!(session.compile(&request).status(), SLAG_OK);
+}
+
 /// Every wrong value is reported by the name that it has in the header.
 #[test]
 fn mistakes_of_the_host_are_named() {
@@ -513,6 +558,12 @@ fn mistakes_of_the_host_are_named() {
     let no_flag = "request->targets[0].separate is 2, but it has to be 0 or 1";
     assert_eq!(told(&asked.request()), no_flag);
     asked.targets[0].separate = SLAG_FALSE;
+    let has = [text("SPV_KHR_ray_query"), text("fast")];
+    asked.targets[1].capabilities = has.as_ptr();
+    asked.targets[1].capability_count = 2;
+    let no_capability = "request->targets[1].capabilities[1] is 'fast', which slag does not know";
+    assert_eq!(told(&asked.request()), no_capability);
+    asked.targets[1].capability_count = 0;
     let entries = [slag_entry_desc {
         module: 1,
         name: text("main"),
