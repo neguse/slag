@@ -570,6 +570,15 @@ impl View {
             let about = self.about(&note);
             return about.map(|a| (start, end, a));
         }
+        let first = self
+            .world
+            .sources
+            .start_of(self.file)
+            .offset(start as usize);
+        // The words of a comment mean nothing.
+        if !self.tokens.as_slice().iter().any(|t| t.loc == first) {
+            return None;
+        }
         let about = match self.macro_at(start, end) {
             Some((code, declared)) => About {
                 code,

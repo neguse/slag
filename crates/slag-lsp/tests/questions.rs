@@ -136,6 +136,7 @@ fn words_that_only_the_language_knows_are_explained() {
     let text = e.hover("float4 main() : ¦SV_Target1 { return 0; }");
     assert!(text.contains("semantic SV_Target1"), "{text}");
     assert!(text.contains("render target"), "{text}");
+    assert_eq!(e.hover("// The [¦unroll] of a comment."), "nothing");
     // An index is no attribute, even when it has the name of one.
     let text = e.hover("int a[2];\nint f(int loop) { return a[¦loop]; }");
     assert!(text.contains("(parameter) int loop"), "{text}");
