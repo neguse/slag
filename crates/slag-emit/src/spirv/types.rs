@@ -495,17 +495,30 @@ impl Emitter<'_> {
         self.constants.insert(c, id);
         id
     }
+    pub fn zero(&mut self, t: Type) -> u32 {
+        if let Type::Scalar(s) = t {
+            return self.number(s, 0);
+        }
+        let ty = Some(self.ty(t));
+        self.w.declare(op::ConstantNull, ty, &[])
+    }
+    /// Whether a value of a type has an address in the memory of the device in it.
+    pub fn has_address(&self, t: TypeId) -> bool {
+        match self.m.ty(t) {
+            Type::Ptr { space, .. } => space == Space::Device,
+            Type::Array { elem, .. } => self.has_address(elem),
+            Type::Struct(s) => {
+                let fields = &self.m.structs[s].fields;
+                fields.iter().any(|f| self.has_address(f.ty))
+            }
+            _ => false,
+        }
+    }
     fn new_constant(&mut self, c: ConstId) -> u32 {
         let m = self.m;
         match m.consts.get(c) {
             Const::Scalar(s, bits) => self.number(*s, *bits),
-            Const::Zero(t) => match m.ty(*t) {
-                Type::Scalar(s) => self.number(s, 0),
-                t => {
-                    let ty = Some(self.ty(t));
-                    self.w.declare(op::ConstantNull, ty, &[])
-                }
-            },
+            Const::Zero(t) => self.zero(m.ty(*t)),
             Const::Undef(t) => self.undefined(m.ty(*t)),
             Const::Composite(t, items) => {
                 let ty = Some(self.type_id(*t));

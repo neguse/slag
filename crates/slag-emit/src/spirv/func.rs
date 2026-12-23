@@ -274,10 +274,46 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         }
     }
+    /// The id of a constant. SPIR-V has none for the address 0 in the memory of the device, which is made here from a number.
+    fn constant(&mut self, c: ConstId) -> u32 {
+        let m = self.e.m;
+        match m.consts.get(c) {
+            Const::Zero(t) if self.e.has_address(*t) => self.no_address(*t),
+            Const::Composite(t, parts) if self.e.has_address(*t) => {
+                let parts: List<u32> = parts.iter().map(|&p| self.constant(p)).collect();
+                self.op(op::CompositeConstruct, m.ty(*t), &parts)
+            }
+            _ => self.e.constant(c),
+        }
+    }
+    fn no_address(&mut self, t: TypeId) -> u32 {
+        let m = self.e.m;
+        let ty = m.ty(t);
+        let parts: List<u32> = match ty {
+            Type::Ptr { .. } => {
+                let zero = self.e.number(Scalar::U64, 0);
+                return self.op(op::ConvertUToPtr, ty, &[zero]);
+            }
+            Type::Array { elem, len, .. } => {
+                let one = self.no_address(elem);
+                (0..len).map(|_| one).collect()
+            }
+            Type::Struct(s) => m.structs[s]
+                .fields
+                .iter()
+                .map(|f| match self.e.has_address(f.ty) {
+                    true => self.no_address(f.ty),
+                    false => self.e.zero(m.ty(f.ty)),
+                })
+                .collect(),
+            _ => return self.e.zero(ty),
+        };
+        self.op(op::CompositeConstruct, ty, &parts)
+    }
     /// The id of an operand that is a value.
     pub fn id(&mut self, v: Val) -> u32 {
         let Some(v) = v.as_value() else {
-            return v.as_const().map_or(0, |c| self.e.constant(c));
+            return v.as_const().map_or(0, |c| self.constant(c));
         };
         match &self.values[v] {
             Value::Id(id) => *id,

@@ -1480,9 +1480,15 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         self.c.values.get(&ty).copied().unwrap_or(ty)
     }
     fn constant(&mut self, k: ConstId) -> Val {
-        let new = match *self.t.consts.get(k) {
+        let new = match self.t.consts.get(k).clone() {
             Const::Undef(t) => Const::Undef(self.ty(t)),
             Const::Zero(t) => Const::Zero(self.ty(t)),
+            // A pointer can be inside of a struct, whose type changes with it.
+            Const::Composite(t, parts) if self.ty(t) != t => {
+                let new = parts.iter().filter_map(|&p| self.constant(p).as_const());
+                let new = new.collect();
+                Const::Composite(self.ty(t), new)
+            }
             _ => return Val::constant(k),
         };
         Val::constant(self.t.consts.add(new))

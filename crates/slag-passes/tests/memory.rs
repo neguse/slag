@@ -479,6 +479,45 @@ fn main() -> void {
     );
 }
 
+/// A constant struct with a pointer in it changes its type together with the variables of that type.
+#[test]
+fn constants_with_device_pointers_get_the_new_types() {
+    check(
+        Lang::Metal,
+        r#"
+struct Node { value: uint, next: ptr<device, $Node> }
+param @out: structured<uint, rw> in handle
+fn value(%0: $Node) -> uint noinline {
+  %1 = field.0 %0 : uint
+  return %1
+}
+fn main() -> void {
+  %0 = call value(const<$Node>{uint(3), zero<ptr<device, $Node>>}) : uint
+  %1 = load @out : structured<uint, rw>
+  %2 = buf_ptr %1, uint(0) : ptr<storage, uint>
+  store %2, %0
+  return
+}
+"#,
+        r#"
+        struct Node#0 { value: uint, next: ptr<device, $Node#1> }
+        struct Node#1 [c size 16 align 8] { value: uint @0, next: ptr<device, $Node#1> @8 }
+        param @out: structured<uint, rw, c> in handle bind(buffer 0 0)
+        fn value(%0: $Node#0) -> uint noinline {
+          %1 = field.0 %0 : uint
+          return %1
+        }
+        fn main() -> void {
+          %0 = call value(const<$Node#0>{uint(3), zero<ptr<device, $Node#1>>}) : uint
+          %1 = load @out : structured<uint, rw, c>
+          %2 = buf_ptr %1, uint(0) : ptr<storage, uint>
+          store %2, %0
+          return
+        }
+        "#,
+    );
+}
+
 /// What a pointer leads to has a type with offsets too, wherever the pointer is.
 #[test]
 fn device_pointers_lead_to_types_with_offsets() {

@@ -1,0 +1,28 @@
+// Constants with the address 0, alone and inside of a struct and an array.
+struct Node [std430 size 16 align 16] { value: uint @0, next: ptr<device, $Node> @8 }
+struct Pair { left: ptr<device, $Node>, weight: float, more: ptr<device, $Node>[2] }
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+input @id: uint in input sys(SV_GroupIndex 0)
+fn choose(%0/p: $Pair, %1/i: uint) -> uint noinline {
+  %2 = field.2 %0 : ptr<device, $Node>[2]
+  %3 = elem %2, %1 : ptr<device, $Node>
+  %4 = ptr_to_int %3 : uint64_t
+  %5 = cast %4 : uint
+  return %5
+}
+fn main() -> void {
+  %0 = load @id : uint
+  %1 = int_to_ptr uint64_t(64) : ptr<device, $Node>
+  %2 = eq %0, uint(0) : bool
+  %3 = select %2, %1, zero<ptr<device, $Node>> : ptr<device, $Node>
+  %4 = make %3, float(1), zero<ptr<device, $Node>[2]> : $Pair
+  %5 = call choose(%4, %0) : uint
+  %6 = call choose(zero<$Pair>, %0) : uint
+  %7 = call choose(const<$Pair>{zero<ptr<device, $Node>>, float(2), zero<ptr<device, $Node>[2]>}, %0) : uint
+  %8 = add %5, %6 : uint
+  %9 = add %8, %7 : uint
+  %10 = load @dst : bytes<rw>
+  byte_store.0 %10, uint(0), %9
+  return
+}
+entry compute "main" main threads 1 1 1
