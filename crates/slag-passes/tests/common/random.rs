@@ -1241,6 +1241,29 @@ impl Gen<'_> {
             let b = self.value(t, depth - 1);
             return self.b.val(Op::Select, 0, &[c, a, b], t);
         }
+        if depth > 0 && self.r.chance(12) {
+            // Another value with one part changed.
+            match self.m.ty(t) {
+                Type::Struct(s) if !self.m.structs[s].fields.is_empty() => {
+                    let k = self.r.below(self.m.structs[s].fields.len());
+                    let part = self.m.structs[s].fields[k].ty;
+                    let (v, x) = (self.value(t, depth - 1), self.value(part, depth - 1));
+                    return self.b.val(Op::WithField, k as u32, &[v, x], t);
+                }
+                Type::Array { elem, len, .. } if len > 0 => {
+                    let (v, x) = (self.value(t, depth - 1), self.value(elem, depth - 1));
+                    let k = match holds && self.r.chance(80) {
+                        true => {
+                            let k = self.r.below(len as usize) as u32;
+                            self.m.uint(k)
+                        }
+                        false => self.index(len),
+                    };
+                    return self.b.val(Op::WithElem, 0, &[v, k, x], t);
+                }
+                _ => {}
+            }
+        }
         match self.m.ty(t) {
             Type::Struct(s) => {
                 let tys: Vec<TypeId> = self.m.structs[s].fields.iter().map(|f| f.ty).collect();
@@ -1417,7 +1440,13 @@ impl Gen<'_> {
             let other = [Scalar::I32, Scalar::U32, Scalar::F32, Scalar::Bool][self.r.below(4)];
             let other = self.m.types.scalar(other);
             let x = self.value(other, depth - 1);
-            return self.b.val(Op::Cast, 0, &[x], t);
+            let from = self.m.ty(other).scalar().expect("a number");
+            let same = s.bits() == from.bits() && s != Scalar::Bool && from != Scalar::Bool;
+            let op = match same && self.r.chance(30) {
+                true => Op::BitCast,
+                false => Op::Cast,
+            };
+            return self.b.val(op, 0, &[x], t);
         }
         let (v, vt) = from[self.r.below(from.len())];
         let width = self.m.ty(vt).width().unwrap();
@@ -1513,6 +1542,12 @@ impl Gen<'_> {
                 Op::Abs,
                 Op::Frac,
                 Op::Clamp,
+                Op::Round,
+                Op::Ceil,
+                Op::Trunc,
+                Op::Sign,
+                Op::Saturate,
+                Op::Mad,
             ]
         } else {
             &[
@@ -1531,13 +1566,23 @@ impl Gen<'_> {
                 Op::BitNot,
                 Op::Neg,
                 Op::Clamp,
+                Op::Abs,
+                Op::Mad,
+                Op::CountBits,
+                Op::ReverseBits,
+                Op::FirstBitLow,
+                Op::FirstBitHigh,
             ]
         };
-        let op = ops[self.r.below(ops.len())];
+        let op = match ops[self.r.below(ops.len())] {
+            Op::Abs if !s.is_signed() && !s.is_float() => Op::BitNot,
+            op => op,
+        };
         let n = match op {
-            Op::Neg | Op::BitNot | Op::Floor | Op::Abs | Op::Frac => 1,
-            Op::Clamp => 3,
-            _ => 2,
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem | Op::Min | Op::Max => 2,
+            Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr => 2,
+            Op::Clamp | Op::Mad => 3,
+            _ => 1,
         };
         let args: Vec<Val> = (0..n).map(|_| self.value(t, depth - 1)).collect();
         self.b.val(op, 0, &args, t)
