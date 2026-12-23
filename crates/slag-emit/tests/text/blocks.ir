@@ -14,7 +14,7 @@ param @mat.many: tex<2d, float4>[3 by 8] in handle bind(buffer 0 1) bind(buffer 
 param @mat.lights.shadow: tex<2d, float4>[3 by 32] in handle bind(buffer 0 1) bind(buffer 1 144)
 param @mat.nested: cbuffer<$Nested, metal> in handle bind(buffer 0 1) bind(buffer 1 112)
 param @mat.nested.map: tex<2d, float4> in handle bind(buffer 0 1) bind(buffer 1 112) bind(buffer 2 16)
-param @mat.store: tex<2d, float4, rgba16f, write> in handle bind(buffer 0 1) bind(buffer 1 120)
+param @mat.store: tex<2d, float4, wo, format rgba16f> in handle bind(buffer 0 1) bind(buffer 1 120)
 param @maps.first: tex<2d, float4> in handle bind(buffer 0 0) bind(buffer 1 0)
 param @maps.smp: sampler in handle bind(buffer 0 0) bind(buffer 1 16)
 param @plain: cbuffer<$Plain, metal> in handle bind(buffer 0 2)
@@ -33,10 +33,10 @@ fn lit(%0/uv: float2, %1/i: uint) -> float4 {
   %13 = mul %5, %12 : float4
   return %13
 }
-fn main(%0/uv: float2 io(TEXCOORD 0), %1/i: uint io(IDX 0 nointerpolation)) -> float4 io(SV_Target 0) {
+fn main(%0/uv: float2 io(TEXCOORD 0 loc 0), %1/i: uint io(IDX 0 loc 1 flat)) -> float4 sys(SV_Target 0) {
   %2 = load @mat.albedo : tex<2d, float4>
   %3 = load @mat.smp : sampler
-  %4 = tex_sample.implicit %2, %3, %0 : float4
+  %4 = tex_sample %2, %3, %0 : float4
   %5 = load @mat : cbuffer<$Material, metal>
   %6 = const_ptr %5 : ptr<uniform, $Material>
   %7 = field_ptr.0 %6 : ptr<uniform, float3>
@@ -46,7 +46,7 @@ fn main(%0/uv: float2 io(TEXCOORD 0), %1/i: uint io(IDX 0 nointerpolation)) -> f
   %11 = make %8, %10 : float4
   %12 = mul %4, %11 : float4
   %13 = load @mat.inner.map : tex<2d, float4>
-  %14 = tex_sample.implicit %13, %3, %0 : float4
+  %14 = tex_sample %13, %3, %0 : float4
   %15 = field_ptr.2 %6 : ptr<uniform, $Inner>
   %16 = field_ptr.0 %15 : ptr<uniform, float4>
   %17 = load %16 : float4
@@ -58,7 +58,7 @@ fn main(%0/uv: float2 io(TEXCOORD 0), %1/i: uint io(IDX 0 nointerpolation)) -> f
   %23 = add %19, %22 : float4
   %24 = elem_ptr @mat.many, %1 : ptr<handle, tex<2d, float4>>
   %25 = load %24 : tex<2d, float4>
-  %26 = tex_sample.implicit %25, %3, %0 : float4
+  %26 = tex_sample %25, %3, %0 : float4
   %27 = add %23, %26 : float4
   %28 = load @mat.nested : cbuffer<$Nested, metal>
   %29 = const_ptr %28 : ptr<uniform, $Nested>
@@ -66,14 +66,14 @@ fn main(%0/uv: float2 io(TEXCOORD 0), %1/i: uint io(IDX 0 nointerpolation)) -> f
   %31 = load %30 : float2
   %32 = add %0, %31 : float2
   %33 = load @mat.nested.map : tex<2d, float4>
-  %34 = tex_sample.implicit %33, %3, %32 : float4
+  %34 = tex_sample %33, %3, %32 : float4
   %35 = add %27, %34 : float4
-  %36 = load @mat.store : tex<2d, float4, rgba16f, write>
+  %36 = load @mat.store : tex<2d, float4, wo, format rgba16f>
   %37 = splat %1 : uint2
   tex_store %36, %37, %35
   %38 = load @maps.first : tex<2d, float4>
   %39 = load @maps.smp : sampler
-  %40 = tex_sample.implicit %38, %39, %0 : float4
+  %40 = tex_sample %38, %39, %0 : float4
   %41 = call lit(%0, %1) : float4
   %42 = add %40, %41 : float4
   %43 = add %35, %42 : float4

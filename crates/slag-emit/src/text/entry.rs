@@ -564,6 +564,11 @@ impl Emitter<'_> {
                     }
                     self.frame.hidden.insert(h, Expr::atom(name));
                 }
+                Hidden::Block(k) => {
+                    let (param, e) = self.block_param(k);
+                    params.push(text!("{param} [[buffer({})]]", self.block_buffer(k)));
+                    self.frame.hidden.insert(h, e);
+                }
                 Hidden::Global(g) => {
                     let e = self.global_name(g);
                     let global = &m.globals[g];

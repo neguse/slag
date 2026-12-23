@@ -273,6 +273,9 @@ impl Emitter<'_> {
             return e.stored(base.stored);
         }
         let i = self.index_text(index, v);
+        if let Some(e) = Self::fill_hole(base, &i) {
+            return e;
+        }
         let mut e = base.index(&i);
         if let Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } = ty
             && !self.m.ty(elem).is_resource()

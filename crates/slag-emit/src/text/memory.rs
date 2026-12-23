@@ -5,6 +5,7 @@
 //! A layout that a language cannot express is reported, because the shader would read the wrong bytes.
 
 use super::Emitter;
+use super::blocks::{Member, Shape};
 use slag_base::{List, Text, text};
 use slag_ir::*;
 
@@ -251,7 +252,7 @@ impl Emitter<'_> {
         e
     }
     /// Adds fields that fill the bytes from `from` to `to`, and returns their number.
-    fn pad(&mut self, body: &mut Text, from: u32, to: u32) -> u32 {
+    pub fn pad(&mut self, body: &mut Text, from: u32, to: u32) -> u32 {
         let bytes = to - from;
         if self.lang == Lang::Metal {
             let words = from.is_multiple_of(4) && bytes.is_multiple_of(4);
@@ -387,13 +388,26 @@ impl Emitter<'_> {
         let mut line = Text::new();
         let mut start = 0;
         let mut raised = false;
+        let members = self
+            .members
+            .get(&Shape::Numbers(s))
+            .cloned()
+            .unwrap_or_default();
+        let mut rest: &[Member] = &members;
+        if !members.is_empty() {
+            align = 8;
+        }
         for (i, f) in fields.iter().enumerate() {
             self.span = m.structs[s].span;
             let at = f.offset.unwrap_or(end);
+            let (before, after) = rest.split_at(rest.partition_point(|x| x.at < at));
+            self.write_members(before, &mut end, &mut body);
+            rest = after;
             let next = fields
                 .get(i + 1)
                 .and_then(|f| f.offset)
-                .unwrap_or(memory.size);
+                .unwrap_or(memory.size)
+                .min(rest.first().map_or(u32::MAX, |x| x.at));
             let how = Stored {
                 packed: abi == Abi::Metal
                     && self.wants_packing(f.ty, at, memory.align, next.saturating_sub(at)),
@@ -442,6 +456,7 @@ impl Emitter<'_> {
             end = at + size;
             align = align.max(own);
         }
+        self.write_members(rest, &mut end, &mut body);
         let whole = round_up(end, if abi == Abi::Std140 { 16 } else { align });
         // The space at the end matters only if something follows.
         let repeated = self.repeated.contains(&s);
@@ -471,7 +486,7 @@ impl Emitter<'_> {
         }
         body
     }
-    fn bad_offset(&mut self, at: u32) {
+    pub fn bad_offset(&mut self, at: u32) {
         self.unsupported(format_args!(
             "a field at offset {at}, which {} cannot express,",
             self.lang.name()

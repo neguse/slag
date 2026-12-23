@@ -77,14 +77,22 @@ impl Emitter<'_> {
             let (&at, outer) = steps.split_last().expect("a way inside a block has a step");
             let outer = self.block(buffer, outer, g);
             let kind = Kind::Resource(m.globals[g].ty, List::from([g]));
-            let (place, _) = self.member(outer, at, &last_word(self.names.get(m.globals[g].name)), kind);
+            let (place, _) = self.member(
+                outer,
+                at,
+                &last_word(self.names.get(m.globals[g].name)),
+                kind,
+            );
             self.globals.insert(g, place);
-            self.roots.insert(g, self.root(buffer));
+            self.note_root(g, buffer);
         }
     }
-    fn root(&self, buffer: u32) -> u32 {
+    /// Notes that whoever uses this global needs the outermost block of the buffer, which has to be known already.
+    fn note_root(&mut self, g: GlobalId, buffer: u32) {
         let is_root = |b: &Block| b.buffer == buffer && b.steps.is_empty();
-        self.blocks.iter().position(is_root).unwrap_or(0) as u32
+        let root = self.blocks.iter().position(is_root);
+        let root = root.expect("a block is made after the ones around it");
+        self.roots.insert(g, root as u32);
     }
 
     /// The block at the end of a way, which is made when something is first found in it.
@@ -132,17 +140,17 @@ impl Emitter<'_> {
                 place
             }
         };
-        if let Some((g, _)) = numbers {
-            self.globals.insert(g, pointer.clone());
-            self.roots.insert(g, self.root(buffer));
-        }
         self.blocks.push(Block {
             buffer,
             steps: List::from_iter(way.iter().copied()),
             shape,
-            pointer,
+            pointer: pointer.clone(),
             first: numbers.map_or(inside, |(g, _)| g.min(inside)),
         });
+        if let Some((g, _)) = numbers {
+            self.globals.insert(g, pointer);
+            self.note_root(g, buffer);
+        }
         self.blocks.len() - 1
     }
 
@@ -208,14 +216,24 @@ impl Emitter<'_> {
                     {
                         same = Some(*a);
                     }
-                    _ => self.unsupported("two different things at one place of an argument buffer"),
+                    _ => {
+                        self.unsupported("two different things at one place of an argument buffer")
+                    }
                 }
                 k
             }
             None => {
                 let k = list.partition_point(|x| x.at < at);
                 let name = self.namer.fresh(hint);
-                list.insert(k, Member { at, size, name, kind });
+                list.insert(
+                    k,
+                    Member {
+                        at,
+                        size,
+                        name,
+                        kind,
+                    },
+                );
                 k
             }
         };
@@ -228,7 +246,9 @@ impl Emitter<'_> {
             Type::Array { elem, len, stride } => {
                 let one = self.handles(elem);
                 if stride != 0 && stride != one {
-                    self.unsupported("resources in an array of structs without numbers in an argument buffer");
+                    self.unsupported(
+                        "resources in an array of structs without numbers in an argument buffer",
+                    );
                 }
                 one.saturating_mul(len)
             }

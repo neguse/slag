@@ -14,6 +14,8 @@ use slag_ir::*;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hidden {
     Global(GlobalId),
+    /// An argument buffer of Metal, which has several globals.
+    Block(u32),
     System(System),
 }
 
@@ -26,6 +28,17 @@ pub struct Traits {
     pub writes: bool,
     /// The elements are used by atomic instructions.
     pub atomic: bool,
+}
+
+impl Traits {
+    pub fn or(self, o: Traits) -> Traits {
+        Traits {
+            compare: self.compare || o.compare,
+            reads: self.reads || o.reads,
+            writes: self.writes || o.writes,
+            atomic: self.atomic || o.atomic,
+        }
+    }
 }
 
 impl Emitter<'_> {
@@ -114,7 +127,8 @@ impl Emitter<'_> {
                     {
                         used.insert(g);
                         if self.is_hidden(g) {
-                            hidden.insert(Hidden::Global(g));
+                            let root = self.roots.get(&g);
+                            hidden.insert(root.map_or(Hidden::Global(g), |&k| Hidden::Block(k)));
                         }
                     }
                 }
@@ -168,10 +182,12 @@ impl Emitter<'_> {
             hidden.sort_by_key(|h| match h {
                 Hidden::System(s) => (0, *s as u32),
                 Hidden::Global(g) => (1, g.0),
+                Hidden::Block(k) => (1, self.blocks[*k as usize].first.0),
             });
             self.hidden.insert(f, hidden);
             self.effects.insert(f, effect);
         }
+        self.share_traits();
         // Declarations keep the order of the source, whatever order the functions use them in.
         for (g, _) in m.globals.iter() {
             if used.contains(&g) && !self.is_hidden(g) {
@@ -767,6 +783,7 @@ impl Emitter<'_> {
                 let ty = self.shape_name(t);
                 (self.declare_text(&ty, &name), Expr::atom(name))
             }
+            Hidden::Block(k) => self.block_param(k),
             Hidden::Global(g) => {
                 let name = self.global_name(g).text;
                 let global = &self.m.globals[g];

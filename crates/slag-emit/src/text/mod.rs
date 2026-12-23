@@ -14,6 +14,7 @@
 //! | `texture`, `threads`, `buffers` | Instructions on resources and between threads |
 //! | `globals`, `entry` | Declarations of resources, entry points and their inputs and outputs |
 
+mod blocks;
 mod body;
 mod buffers;
 mod entry;
@@ -29,6 +30,7 @@ mod texture;
 mod threads;
 mod types;
 
+use blocks::{Block, Member, Shape};
 use body::Frame;
 use core::fmt;
 use expr::Expr;
@@ -107,6 +109,13 @@ struct Emitter<'a> {
     atomic_fields: Set<(StructId, u32)>,
     /// The structs whose size decides where something else is, because they are elements of arrays or parts of structs.
     repeated: Set<StructId>,
+    blocks: List<Block>,
+    /// The outermost block of each global that is in one.
+    roots: Map<GlobalId, u32>,
+    /// What the structs of blocks have besides numbers, by offset.
+    members: Map<Shape, List<Member>>,
+    /// The structs of blocks without numbers: what they are named after, and the name once they are declared.
+    own_structs: List<(Text, Option<Text>)>,
     /// Types that the language lacks and that have been reported.
     missing: Set<Scalar>,
     /// The struct that an entry point returns, with the stage whose attributes it carries.
@@ -156,6 +165,10 @@ impl<'a> Emitter<'a> {
             traits: Map::new(),
             atomic_fields: Set::new(),
             repeated: Set::new(),
+            blocks: List::new(),
+            roots: Map::new(),
+            members: Map::new(),
+            own_structs: List::new(),
             missing: Set::new(),
             returned: Map::new(),
             systems: Map::new(),
@@ -191,6 +204,7 @@ impl<'a> Emitter<'a> {
         self.stage = stages.next().filter(|&s| stages.all(|t| s == t));
         self.find_returned(entries);
         self.find_repeated();
+        self.find_blocks();
         self.survey(&order);
         // Entry points come last, because every function has to stand before its callers.
         for &f in &order {
