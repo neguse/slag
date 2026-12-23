@@ -1,0 +1,248 @@
+//! Cleaning up bodies.
+
+mod common;
+
+use common::*;
+use slag_base::Names;
+use slag_ir::*;
+use slag_passes::*;
+
+fn cleaned(m: &Module<Mono>, _: &mut Names) -> Module<Mono> {
+    let mut m = m.clone();
+    let (mut t, funcs) = split(&mut m);
+    for (_, f) in funcs.iter_mut() {
+        clean(&mut f.body, &mut t);
+    }
+    m
+}
+
+#[test]
+fn random_programs_compute_the_same() {
+    check_sizes(random::Options::default(), cleaned);
+}
+
+/// The text of the module after cleaning.
+fn clean_text(source: &str) -> String {
+    let (m, mut names) = read(source);
+    let new = cleaned(&m, &mut names);
+    assert_valid(&new, &names, "cleaning");
+    print(&new, &names).to_string()
+}
+
+#[test]
+fn a_variable_becomes_loop_parameters_and_results() {
+    let text = clean_text(
+        r#"
+fn sum(%0/n: int) -> int {
+  %1 = var "s" : ptr<local, int>
+  %2 = var "i" : ptr<local, int>
+  store %1, int(0)
+  store %2, int(0)
+  loop^1 () {
+    %3 = load %2 : int
+    %4 = lt %3, %0 : bool
+    if^2 %4 {
+      break^2
+    } else {
+      break^1
+    }
+    %5 = load %1 : int
+    %6 = bitand %3, int(1) : int
+    %7 = eq %6, int(0) : bool
+    if^3 %7 {
+      continue^1
+    } else {
+      break^3
+    }
+    %8 = add %5, %3 : int
+    store %1, %8
+    continue^1
+  } step () {
+    %9 = load %2 : int
+    %10 = add %9, int(1) : int
+    store %2, %10
+    next^1
+  }
+  %11 = load %1 : int
+  return %11
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+            fn sum(%0/n: int) -> int {
+              %1/s = loop^0 (%2/s: int = int(0), %3/i: int = int(0)) : int {
+                %4 = lt %3, %0 : bool
+                if^2 %4 {
+                  break^2
+                } else {
+                  break^0 %2
+                }
+                %5 = bitand %3, int(1) : int
+                %6 = eq %5, int(0) : bool
+                if^7 %6 {
+                  continue^0 %2
+                } else {
+                  break^7
+                }
+                %7/s = add %2, %3 : int
+                continue^0 %7
+              } step (%8/s: int) {
+                %9/i = add %3, int(1) : int
+                next^0 %8, %9
+              }
+              return %1
+            }
+            "#,
+    );
+}
+
+#[test]
+fn an_array_with_an_unknown_index_stays_in_memory_and_its_neighbour_does_not() {
+    let text = clean_text(
+        r#"
+struct S { a: int[4], n: int }
+fn f(%0/i: int) -> int {
+  %1 = var "s" : ptr<local, $S>
+  %2 = field_ptr.0 %1 : ptr<local, int[4]>
+  store %2, zero<int[4]>
+  %3 = field_ptr.1 %1 : ptr<local, int>
+  store %3, %0
+  %4 = elem_ptr %2, %0 : ptr<local, int>
+  store %4, int(7)
+  %5 = load %3 : int
+  %6 = elem_ptr %2, %5 : ptr<local, int>
+  %7 = load %6 : int
+  return %7
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+            struct S { a: int[4], n: int }
+            fn f(%0/i: int) -> int {
+              %1 = var "s" : ptr<local, int[4]>
+              store %1, zero<int[4]>
+              %2 = elem_ptr %1, %0 : ptr<local, int>
+              store %2, int(7)
+              %3 = elem_ptr %1, %0 : ptr<local, int>
+              %4 = load %3 : int
+              return %4
+            }
+            "#,
+    );
+}
+
+#[test]
+fn cases_that_fall_through_share_one_region() {
+    let text = clean_text(
+        r#"
+fn f(%0/x: int) -> int {
+  %1 = var "r" : ptr<local, int>
+  store %1, int(1)
+  switch^1 %0 {
+    case int(0) {
+      fallthrough
+    }
+    case int(1) {
+      store %1, int(5)
+      fallthrough
+    }
+    case int(2) {
+      %2 = load %1 : int
+      %3 = mul %2, %0 : int
+      store %1, %3
+      break^1
+    }
+    case default {
+      break^1
+    }
+  }
+  %4 = load %1 : int
+  return %4
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+            fn f(%0/x: int) -> int {
+              %1/r = switch^0 %0 : int {
+                case int(0), int(1), int(2) {
+                  %2 = switch^1 %0 : uint {
+                    case int(0), int(1), default {
+                      break^1 uint(0)
+                    }
+                    case int(2) {
+                      break^1 uint(1)
+                    }
+                  }
+                  %3 = le %2, uint(0) : bool
+                  %4/r = select %3, int(5), int(1) : int
+                  %5/r = mul %4, %0 : int
+                  break^0 %5
+                }
+                case default {
+                  break^0 int(1)
+                }
+              }
+              return %1
+            }
+            "#,
+    );
+}
+
+#[test]
+fn known_conditions_and_unused_code_disappear() {
+    let text = clean_text(
+        r#"
+struct P { x: float, y: float }
+const @table: float2[2] in private = const<float2[2]>{const<float2>{float(1.0), float(2.0)}, const<float2>{float(3.0), float(4.0)}}
+fn f(%0/v: float3) -> float2 {
+  %1 = lt int(3), int(2) : bool
+  %2 = if^1 %1 : float {
+    %3 = sin float(1.0) : float
+    break^1 %3
+  } else {
+    %4 = make float(8.0), float(0.5) : $P
+    %5 = field.1 %4 : float
+    break^1 %5
+  }
+  %6 = loop^2 (%7: float = %2, %8: int = int(0)) : float {
+    %9 = eq %8, int(4) : bool
+    if^3 %9 {
+      break^2 %7
+    } else {
+      break^3
+    }
+    continue^2 %7
+  } step (%10: float) {
+    %11 = add %8, int(1) : int
+    next^2 %10, %11
+  }
+  %12 = elem_ptr @table, int(1) : ptr<private, float2>
+  %13 = load %12 : float2
+  %14 = swizzle.zy %0 : float2
+  %15 = swizzle.y %14 : float
+  %16 = make %6, %15 : float2
+  %17 = mul %16, %13 : float2
+  return %17
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+            struct P { x: float, y: float }
+            const @table: float2[2] in private = const<float2[2]>{const<float2>{float(1.0), float(2.0)}, const<float2>{float(3.0), float(4.0)}}
+            fn f(%0/v: float3) -> float2 {
+              %1 = swizzle.y %0 : float
+              %2 = make float(0.5), %1 : float2
+              %3 = mul %2, const<float2>{float(3.0), float(4.0)} : float2
+              return %3
+            }
+            "#,
+    );
+}

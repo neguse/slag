@@ -1,0 +1,123 @@
+//! What the tests of this crate share.
+#![allow(dead_code)]
+
+pub mod eval;
+pub mod random;
+
+use slag_base::Names;
+use slag_ir::*;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+/// How many random programs a test tries. `SLAG_RANDOM_PROGRAMS` asks for more.
+pub fn programs() -> u64 {
+    std::env::var("SLAG_RANDOM_PROGRAMS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(400)
+}
+
+pub fn read(text: &str) -> (Module<Mono>, Names) {
+    let mut names = Names::new();
+    let m = parse(text, &mut names).unwrap();
+    let problems = verify(&m, &names);
+    assert!(problems.is_empty(), "{problems:#?}");
+    (m, names)
+}
+
+/// Compares the text of a module with what a test expects.
+pub fn expect(text: &str, expected: &str) {
+    let expected = trimmed(expected);
+    let same = text
+        .lines()
+        .zip(expected.lines())
+        .take_while(|(a, b)| a == b)
+        .count();
+    assert!(
+        text == expected,
+        "line {} differs from what is expected:\n{text}",
+        same + 1
+    );
+}
+
+/// The text of a module without the indentation that the source of a test has.
+fn trimmed(text: &str) -> String {
+    let lines = text.lines().filter(|l| !l.trim().is_empty());
+    let indent = lines
+        .clone()
+        .map(|l| l.len() - l.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    lines.map(|l| format!("{}\n", &l[indent..])).collect()
+}
+
+/// Changes programs of several sizes, small ones first so that a failure is easy to read.
+pub fn check_sizes<Q: Expanded>(
+    options: random::Options,
+    mut change: impl FnMut(&Module<Mono>, &mut Names) -> Module<Q>,
+) {
+    let n = programs();
+    for (size, functions, share) in [(5, 1, 2), (12, 2, 4), (30, 3, 4)] {
+        let o = random::Options {
+            size,
+            functions,
+            ..options
+        };
+        let first = std::env::var("SLAG_FIRST_PROGRAM").map_or(1, |s| s.parse().unwrap());
+        check_random(o, first, n / share, &mut change);
+    }
+}
+
+/// Changes random programs and checks that they still compute the same.
+pub fn check_random<Q: Expanded>(
+    options: random::Options,
+    first: u64,
+    count: u64,
+    mut change: impl FnMut(&Module<Mono>, &mut Names) -> Module<Q>,
+) {
+    let (mut compared, mut skipped) = (0, 0);
+    for seed in first..first + count {
+        let mut names = Names::new();
+        let m = random::module(seed, options, &mut names);
+        let problems = verify(&m, &names);
+        assert!(
+            problems.is_empty(),
+            "seed {seed}: the generator is wrong: {problems:#?}"
+        );
+        let changed = catch_unwind(AssertUnwindSafe(|| change(&m, &mut names)));
+        let Ok(new) = changed else {
+            panic!("seed {seed}: the pass panics\n{}", print(&m, &names));
+        };
+        let problems = verify(&new, &names);
+        assert!(
+            problems.is_empty(),
+            "seed {seed}: {problems:#?}\nbefore\n{}\nafter\n{}",
+            print(&m, &names),
+            print(&new, &names)
+        );
+        let last = FuncId(m.funcs.len() as u32 - 1);
+        let new_last = new
+            .funcs
+            .ids()
+            .find(|f| new.funcs[*f].name == m.funcs[last].name)
+            .expect("the entry function is still there");
+        let mut r = random::Rng::new(seed ^ 0x5555);
+        for _ in 0..4 {
+            let args = random::arguments(&m, last, &mut r);
+            let Ok(old) = eval::run(&m, &names, last, &args, 200_000) else {
+                skipped += 1;
+                continue;
+            };
+            let got = eval::run(&new, &names, new_last, &args, 2_000_000);
+            let same = got.as_ref().is_ok_and(|n| eval::same_run(&old, n));
+            assert!(
+                same,
+                "seed {seed}, arguments {args:?}\nexpected {old:?}\ngot {got:?}\nbefore\n{}\nafter\n{}",
+                print(&m, &names),
+                print(&new, &names)
+            );
+            compared += 1;
+        }
+    }
+    println!("{compared} runs compared, {skipped} without a defined result");
+    assert!(compared > skipped / 4, "too few programs have a result");
+}
