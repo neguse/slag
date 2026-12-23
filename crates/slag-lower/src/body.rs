@@ -199,7 +199,9 @@ fn lower_checked(
             ty: sig.this_type,
         });
     }
-    for p in sig.params.iter() {
+    // A function is no value here, because the generic arguments say which one it is.
+    let takes_value = |w: &World, p: &slag_sema::Param| !w.is_function(p.ty);
+    for p in sig.params.iter().filter(|p| takes_value(w, p)) {
         list.push(GenericParam {
             name: p.name,
             pass: p.pass,
@@ -261,7 +263,11 @@ fn lower_checked(
     } else if ctor {
         l.start_constructor(sig.this_type)?;
     }
-    for (i, local) in params.iter().enumerate() {
+    let values: List<LocalId> = params
+        .iter()
+        .filter(|&p| !l.w.is_function(l.t.locals[p].ty))
+        .collect();
+    for (i, local) in values.into_iter().enumerate() {
         let v = l.b.param(first + i);
         let p = list[first + i];
         l.b.name(v, p.name);
@@ -313,6 +319,10 @@ fn lower_checked(
 
 /// How each argument of a call is passed, `this` included.
 pub fn passes(w: &mut World, callee: Sym, args: usize) -> Res<List<Pass>> {
+    // A function that a parameter stands for takes everything by value.
+    if callee.is_none() {
+        return Ok(core::iter::repeat_n(Pass::In, args).collect());
+    }
     let sig = w.sig(callee)?;
     let sig = &w.sig_table[sig];
     let mut out: List<Pass> = List::new();
@@ -444,11 +454,10 @@ impl Lower<'_> {
             NodeKind::Each(a) => Some(self.untrimmed(a).0),
             NodeKind::Op { args, .. } => self.t.args(args).first().copied(),
             NodeKind::Call { func, args } => {
+                let first = self.t.args(args).first().copied();
                 let callee = callee_of(self.w, func);
-                let sig = self.w.sig(callee)?;
-                let sig = &self.w.sig_table[sig];
-                match sig.this.or(sig.params.first().map(|p| p.pass)) {
-                    Some(Pass::In) => self.t.args(args).first().copied(),
+                match passes(self.w, callee, 1)?.first() {
+                    Some(Pass::In) => first.filter(|&n| !self.w.is_function(self.ty(n))),
                     _ => None,
                 }
             }
@@ -518,6 +527,12 @@ impl Lower<'_> {
                     Some(a) => self.b.val(Op::PtrCast, 0, &[a], ty),
                     None => self.unsupported(node.span, "the address of this value"),
                 }
+            }
+            // Expansion reports this, because the values do not say which functions they are.
+            NodeKind::Select { cond, .. } if self.w.is_function(ty) => {
+                let c = self.value(cond)?;
+                let any = self.zero(ty);
+                self.b.val(Op::Select, 0, &[c, any, any], ty)
             }
             NodeKind::Select { cond, yes, no } => {
                 let c = self.value(cond)?;
@@ -590,7 +605,8 @@ impl Lower<'_> {
                 let v = self.value(a)?;
                 self.b.val(Op::Each, 1, &[v], ty)
             }
-            NodeKind::Func(_) => self.unsupported(node.span, "a function as a value"),
+            // Nobody can ask such a value which function it is.
+            NodeKind::Func(_) => self.zero(ty),
             NodeKind::Error
             | NodeKind::Type(_)
             | NodeKind::Scope(_)
@@ -681,6 +697,16 @@ impl Lower<'_> {
         let mut outs: List<(Place, TermId)> = List::new();
         let mut used: List<Val> = List::new();
         for (&n, &pass) in nodes.iter().zip(&passes) {
+            // The callee itself says which function it gets.
+            if self.w.is_function(self.ty(n)) {
+                if !matches!(
+                    self.t.nodes[n].kind,
+                    NodeKind::Func(_) | NodeKind::DefaultArg { .. }
+                ) {
+                    self.value(n)?;
+                }
+                continue;
+            }
             match pass {
                 Pass::In => vals.push(self.value(n)?),
                 // An instruction gives such a value as a further result.

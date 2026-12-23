@@ -610,6 +610,9 @@ impl Fx<'_> {
         right: ExprId,
         span: Span,
     ) -> Res<NodeId> {
+        if op.is_none() && self.assigns_function(left, span) {
+            return Ok(self.error_node(span));
+        }
         let l = self.value(left)?;
         let r = self.value(right)?;
         if self.is_error(l) || self.is_error(r) {
@@ -698,6 +701,7 @@ impl Fx<'_> {
         let c = self.value(cond)?;
         let y = self.value(yes)?;
         let n = self.value(no)?;
+        let (y, n) = (self.with_function_type(y)?, self.with_function_type(n)?);
         if self.is_error(c) || self.is_error(y) || self.is_error(n) {
             return Ok(self.error_node(span));
         }

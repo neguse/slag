@@ -624,6 +624,29 @@ extension<each T : IComparable> Tuple<expand each T> : IComparable
     }
 }
 
+// Values that can be called like functions.
+
+interface IMutatingFunc<TR, each TP>
+{
+    [mutating] TR operator()(expand each TP p);
+}
+
+interface IFunc<TR, each TP> : IMutatingFunc<TR, expand each TP>
+{
+    TR operator()(expand each TP p);
+}
+
+interface IDifferentiableMutatingFunc<TR : IDifferentiable, each TP : IDifferentiable> : IMutatingFunc<TR, expand each TP>
+{
+    [Differentiable] [mutating] TR operator()(expand each TP p);
+}
+
+interface IDifferentiableFunc<TR : IDifferentiable, each TP : IDifferentiable>
+    : IFunc<TR, expand each TP>, IDifferentiableMutatingFunc<TR, expand each TP>
+{
+    [Differentiable] TR operator()(expand each TP p);
+}
+
 // Operators for types that are no numbers. Those for numbers are part of the checker.
 
 [OverloadRank(-10)] bool operator< <T : IComparable>(T v0, T v1) { return v0.lessThan(v1); }

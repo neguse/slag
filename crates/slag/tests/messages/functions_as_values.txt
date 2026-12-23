@@ -1,0 +1,87 @@
+error[E31201]: the modifier 'inout' is not allowed in a function type
+  --> functions_as_values.slang:14:23
+   |
+14 | void changes(functype(inout int) -> void f) {}
+   |                       ^^^^^
+   |
+help: let the function return the new value
+
+error[E39999]: this function takes 1 argument, but 2 are given
+  --> functions_as_values.slang:16:49
+   |
+16 | int wrongCalls(functype(int) -> int f) { return f(1, 2) + f() + f("a"); }
+   |                                                 ^
+   |
+
+error[E39999]: this function takes 1 argument, but 0 are given
+  --> functions_as_values.slang:16:59
+   |
+16 | int wrongCalls(functype(int) -> int f) { return f(1, 2) + f() + f("a"); }
+   |                                                           ^
+   |
+
+error[E30019]: a value of type 'int' is needed here, but this is 'String'
+  --> functions_as_values.slang:16:67
+   |
+16 | int wrongCalls(functype(int) -> int f) { return f(1, 2) + f() + f("a"); }
+   |                                                                   ^^^
+   |
+
+error[E30019]: a value of type '(int) -> int' is needed here, but this is the function 'none'
+  --> functions_as_values.slang:20:11
+   |
+20 |     apply(none, 1);
+   |           ^^^^
+   |
+
+error[E30019]: a value of type '(int) -> int' is needed here, but this is the function 'next2'
+  --> functions_as_values.slang:21:11
+   |
+21 |     apply(next2, 1);
+   |           ^^^^^
+   |
+
+error[E30019]: a value of type '(int) -> int' is needed here, but this is 'int'
+  --> functions_as_values.slang:22:11
+   |
+22 |     apply(3, 1);
+   |           ^
+   |
+
+error[E30019]: a value of type '(int) -> int' is needed here, but this is the function 'same'
+  --> functions_as_values.slang:23:11
+   |
+23 |     apply(same, 1);
+   |           ^^^^
+   |
+
+error[E30019]: a value of type '(int) -> int' is needed here, but this is the function 'method'
+  --> functions_as_values.slang:24:11
+   |
+24 |     apply(s.method, 1);
+   |           ^^^^^^^^
+   |
+
+error[E39999]: the type of the variable cannot be taken from the function 'over'
+  --> functions_as_values.slang:25:19
+   |
+25 |     let unclear = over;
+   |                   ^^^^
+   |
+
+error[E33070]: a value of type '(int) -> int' cannot be called
+  --> functions_as_values.slang:29:5
+   |
+29 |     f(1);
+   |     ^
+   |
+help: give it to a function with a parameter of this type, which can call it
+
+error[E55216]: which function 'g' stands for would only be known at run time after this
+  --> functions_as_values.slang:33:48
+   |
+33 |     for (int i = 0; i < 3; i++) { apply(g, i); g = same<int>; }
+   |                                                ^^^^^^^^^^^^^
+   |
+help: give each function to the call that uses it
+

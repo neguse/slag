@@ -191,6 +191,8 @@ pub enum ParamKind {
     ValuePack,
     /// The length of an array that a function takes without saying how long it is. Every call finds it, and no program can write it.
     Length,
+    /// The function that a parameter takes as its argument. No caller can write it.
+    Func,
     /// The type that conforms to the interface around the declaration.
     This,
     /// A proof that `subject` conforms to `ty`.

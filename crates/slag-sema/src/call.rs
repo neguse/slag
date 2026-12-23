@@ -9,7 +9,7 @@ use crate::tree::*;
 use crate::world::*;
 use core::cmp::Ordering;
 use slag_base::{Diag, List, Range, Span, Text, text};
-use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
+use slag_ir::{ListId, Scalar, Sym, Term, TermId};
 use slag_syntax::{ArgId, Expr, ExprId, ModKind};
 
 /// How many candidates a message lists.
@@ -127,6 +127,7 @@ impl Fx<'_> {
                 self.error(33070, node.span, text!("{what} cannot be called"));
                 Ok(self.error_node(span))
             }
+            _ if self.w.is_function(node.ty) => self.invoke(f, given, span),
             _ => {
                 let base = self.auto_deref(f);
                 let base = self.open(base);
@@ -616,7 +617,10 @@ impl Fx<'_> {
             if is_pack(self.w, p) {
                 let (own, after) = rest.split_at(share.min(rest.len()));
                 rest = after;
-                let types: List<TermId> = own.iter().map(|&n| self.arg_type(n)).collect();
+                let mut types: List<TermId> = List::new();
+                for &n in own {
+                    types.push(self.arg_type(n)?);
+                }
                 let t = self.w.terms.pack_type(&types);
                 infer.unify(self.w, self.cx, p.ty, t)?;
                 continue;
@@ -625,7 +629,7 @@ impl Fx<'_> {
                 continue;
             };
             rest = after;
-            let t = self.arg_type(n);
+            let t = self.arg_type(n)?;
             if let Some(i) = infer.length_of(self.w, p.ty) {
                 // The length counts even when the elements have to be converted.
                 let n = match (self.w.as_array(t), self.t.nodes[n].kind) {
@@ -655,11 +659,14 @@ impl Fx<'_> {
         }
         Ok(())
     }
-    fn arg_type(&self, n: NodeId) -> TermId {
-        match self.w.terms.get(self.ty(n)) {
+    fn arg_type(&mut self, n: NodeId) -> Res<TermId> {
+        if let Some((_, ty)) = self.function_value(n)? {
+            return Ok(ty);
+        }
+        Ok(match self.w.terms.get(self.ty(n)) {
             Term::Norm { ty, .. } => ty,
             _ => self.ty(n),
-        }
+        })
     }
     /// The index of the best candidate. `None` when two are equally good.
     fn best(&mut self, tried: &mut List<Attempt>) -> Res<Option<usize>> {
@@ -822,13 +829,17 @@ impl Fx<'_> {
     /// Converts the arguments and builds the call.
     fn finish(&mut self, a: &Attempt, args: &[NodeId], span: Span) -> Res<NodeId> {
         let c = a.cand;
+        let g = self.w.generics(c.sym)?;
         let sig = self.w.sig(c.sym)?;
         let (this, result, throws, declared) = {
             let s = &self.w.sig_table[sig];
             (s.this, s.result, s.throws, s.params.clone())
         };
-        let func = self.member_ref(c, a.args)?;
+        let mut func = self.member_ref(c, a.args)?;
         let result = self.w.fill(result, a.args)?;
+        // The functions among the arguments, by the generic parameters that stand for them.
+        let mut functions: List<(u32, TermId)> = List::new();
+        let mut defaults: List<NodeId> = List::new();
         if self.is_bad_shape(result, span) {
             return Ok(self.error_node(span));
         }
@@ -859,7 +870,9 @@ impl Fx<'_> {
                     Some(n) => self.convert(n, p.ty, Site::Argument)?,
                     None => {
                         let index = i as u32;
-                        self.node(NodeKind::DefaultArg { func, index }, p.ty, span)
+                        let n = self.node(NodeKind::DefaultArg { func, index }, p.ty, span);
+                        defaults.push(n);
+                        n
                     }
                 });
             }
@@ -867,7 +880,31 @@ impl Fx<'_> {
                 let ty = self.w.fill(p.ty, a.args)?;
                 all.push(self.make_pack(&entries, ty, span));
             } else {
+                if let (Some(k), &[n]) = (self.w.function_of_param(g, p), &entries[..]) {
+                    let f = match self.t.nodes[n].kind {
+                        NodeKind::DefaultArg { .. } => {
+                            let f = self.w.default_callee(c.sym, p)?;
+                            self.w.fill(f, a.args)?
+                        }
+                        _ => self.given_function(n),
+                    };
+                    functions.push((k, f));
+                }
                 all.extend(entries);
+            }
+        }
+        if !functions.is_empty() {
+            let mut args = List::from(self.w.terms.list(a.args));
+            for (k, f) in functions {
+                args[k as usize] = f;
+            }
+            let args = self.w.terms.add_list(&args);
+            func = self.member_ref(c, args)?;
+            // The default of one parameter may call the function that another one takes.
+            for n in defaults {
+                if let NodeKind::DefaultArg { func: f, .. } = &mut self.t.nodes[n].kind {
+                    *f = func;
+                }
             }
         }
         // What `...` takes.
@@ -926,40 +963,6 @@ impl Fx<'_> {
             return n;
         }
         self.placed(NodeKind::Retype(n), ty, node.span, node.place)
-    }
-
-    /// Chooses the function that has a certain type.
-    pub(crate) fn choose_function(
-        &mut self,
-        set: SetId,
-        to: TermId,
-        span: Span,
-    ) -> Res<Option<(NodeId, u32)>> {
-        let Term::Func { params, result, .. } = self.w.terms.get(to) else {
-            return Ok(None);
-        };
-        let wanted = List::from(self.w.terms.list(params));
-        for c in List::from(self.t.cands(set)) {
-            if self.has_own_params(c.sym)? || !matches!(self.w.kind(c.sym), Kind::Func) {
-                continue;
-            }
-            let sig = self.w.sig(c.sym)?;
-            let sig = self.w.fill_sig(sig, c.outer)?;
-            let same =
-                sig.params.len() == wanted.len()
-                    && sig.result == result
-                    && sig.params.iter().zip(wanted.iter()).all(|(p, &w)| {
-                        match self.w.terms.get(w) {
-                            Term::Mode { pass, ty } => p.pass == pass && p.ty == ty,
-                            _ => p.pass == Pass::In && p.ty == w,
-                        }
-                    });
-            if same {
-                let func = self.member_ref(c, c.outer)?;
-                return Ok(Some((self.node(NodeKind::Func(func), to, span), 0)));
-            }
-        }
-        Ok(None)
     }
 
     // Messages.

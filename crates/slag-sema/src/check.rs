@@ -4,11 +4,10 @@
 
 use crate::access::Access;
 use crate::fold::Folded;
-use crate::query::pass_of;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Table, Text, text};
-use slag_ir::{Calc, ListId, Op, Pass, Scalar, Swizzle, Sym, Term, TermId};
+use slag_ir::{Calc, ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{
     Ast, BinaryOp, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Radix, Special, Via,
 };
@@ -497,6 +496,14 @@ impl<'w> Fx<'w> {
     pub(crate) fn local_node(&mut self, l: LocalId, span: Span) -> NodeId {
         let v = self.t.locals[l];
         if let Some(value) = v.value {
+            // Nothing is known about a function that is chosen at run time.
+            if self.w.is_function(v.ty) {
+                let kind = match value {
+                    TermId::VOID => NodeKind::Local(l),
+                    f => NodeKind::Func(f),
+                };
+                return self.placed(kind, v.ty, span, v.place);
+            }
             return self.constant_node(value, v.ty, span);
         }
         self.placed(NodeKind::Local(l), v.ty, span, v.place)
@@ -927,11 +934,18 @@ impl<'w> Fx<'w> {
     }
     /// The type that a variable gets from its initial value.
     pub(crate) fn natural_type(&mut self, n: NodeId) -> TermId {
+        if let Ok(Some((_, ty))) = self.function_value(n) {
+            return ty;
+        }
         match self.ty(n) {
             TermId::INIT_LIST | TermId::NONE | TermId::NULL | TermId::OVERLOAD => {
                 let what = self.describe(n);
+                let code = match self.t.nodes[n].kind {
+                    NodeKind::Overload(set) if self.t.cands(set).len() > 1 => 39999,
+                    _ => 30019,
+                };
                 self.error(
-                    30019,
+                    code,
                     self.span(n),
                     text!("the type of the variable cannot be taken from {what}"),
                 );
@@ -1349,16 +1363,10 @@ impl<'w> Fx<'w> {
             Expr::FuncType { params, result } => {
                 let mut ps = List::new();
                 for p in List::from(self.ast.args(params)) {
-                    let pass = match self.ast.exprs[p] {
-                        Expr::ModType { mods, .. } => pass_of(self.ast.mods.slice(mods)),
-                        _ => Pass::In,
-                    };
-                    let ty = self.value_type(p)?;
-                    ps.push(if pass == Pass::In {
-                        ty
-                    } else {
-                        self.w.terms.add(Term::Mode { pass, ty })
-                    });
+                    if let Expr::ModType { mods, .. } = self.ast.exprs[p] {
+                        self.check_passing(mods);
+                    }
+                    ps.push(self.value_type(p)?);
                 }
                 let result = self.value_type(result)?;
                 let params = self.w.terms.add_list(&ps);

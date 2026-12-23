@@ -20,6 +20,7 @@ mod ends;
 mod entry;
 mod equal;
 mod fold;
+mod functions;
 mod infer;
 mod init;
 mod library;

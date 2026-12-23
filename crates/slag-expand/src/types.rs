@@ -98,7 +98,8 @@ impl Expansion {
             Term::Void => Type::Void,
             Term::Scalar(s) => Type::Scalar(s),
             Term::String => Type::String,
-            Term::NoneType | Term::NullType => Type::Struct(self.absent(w)),
+            // Which function a value stands for is known without the value.
+            Term::NoneType | Term::NullType | Term::Func { .. } => Type::Struct(self.absent(w)),
             Term::Norm { ty, .. } => {
                 let id = self.ty(w, ty)?;
                 self.module.types.get(id)

@@ -449,10 +449,13 @@ impl Fx<'_> {
         let sig = self.w.sig_table[sig].clone();
         let start = self.t.locals.len() as u32;
         let ast = self.w.ast_of(s);
+        let g = self.w.generics(s)?;
         for p in sig.params.iter() {
             let fixed = p.pass == Pass::ConstRef || p.decl.is_some_and(|d| ast.has(d, Word::Const));
             let place = if fixed { Place::Fixed } else { Place::Var };
-            let l = self.declare_local(p.name, p.ty, p.span, place, None);
+            let function = self.w.function_of_param(g, p);
+            let function = function.map(|i| self.w.terms.param(i));
+            let l = self.declare_local(p.name, p.ty, p.span, place, function);
             self.t.locals[l].pass = Some(p.pass);
         }
         let ctor = self.w.kind(s) == Kind::Ctor;
@@ -505,6 +508,9 @@ impl Fx<'_> {
         let mut out = List::new();
         for i in items {
             self.block_start = names;
+            if self.changes_function(i, names)? {
+                continue;
+            }
             out.push(self.stmt(i)?);
         }
         self.names.truncate(names);
@@ -1219,6 +1225,7 @@ impl Fx<'_> {
             ty.as_scalar().is_some_and(|s| !s.is_float()) || self.w.is_enum(ty).is_some();
         let value = match init {
             Some(n) if constant && countable && !self.is_error(n) => self.fold(n)?,
+            Some(n) if self.w.is_function(ty) => Some(self.given_function(n)),
             _ => None,
         };
         let local = self.declare_local(decl.name, ty, decl.name_span, place, value);

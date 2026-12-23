@@ -36,7 +36,7 @@ macro_rules! programs {
     };
 }
 
-programs! { arrays bits calls choices constraints control dialect dynamic_objects enums extensions functions generics interface_arguments interface_combinations interface_values interfaces linking named_instructions numbers operators optional_constraints optional_from_list optionals pack_ends packs recursion replaced_defaults structs tuple_values tuples vectors }
+programs! { arrays bits calls choices constraints control dialect dynamic_objects enums extensions functions functions_as_values generics interface_arguments interface_combinations interface_values interfaces linking named_instructions numbers operators optional_constraints optional_from_list optionals pack_ends packs recursion replaced_defaults structs tuple_values tuples vectors }
 
 #[test]
 fn every_program_in_the_folder_has_a_test() {

@@ -11,6 +11,7 @@ mod choice;
 mod dynamic;
 mod entry;
 mod func;
+mod functions;
 mod known;
 mod packs;
 mod sites;
@@ -92,6 +93,8 @@ pub struct Expansion {
     major: Major,
     /// The place in the source that is being looked at.
     at: Span,
+    /// A variable outside of all functions holds functions, which has been reported.
+    has_unknown_function: bool,
     /// A type with dimensions that cannot be calculated has been reported.
     has_bad_shape: bool,
     types: Map<TermId, TypeId>,
@@ -139,6 +142,7 @@ impl Expansion {
             links: None,
             module,
             at: Span::NONE,
+            has_unknown_function: false,
             has_bad_shape: false,
             types: Map::new(),
             structs: Map::new(),

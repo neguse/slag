@@ -171,7 +171,8 @@ impl World {
             || data.flags & flag::MADE != 0
             || decl.generics.is_empty()
                 && decl.wheres.is_empty()
-                && self.open_arrays(s, &ast)?.is_empty();
+                && self.open_arrays(s, &ast)?.is_empty()
+                && self.function_params(s, &ast)?.is_empty();
         if plain {
             self.generics.insert(s, Some(outer));
             return Ok(outer);
@@ -199,7 +200,10 @@ impl World {
                 Some(Expr::Name(n)) if data.flags & flag::LIBRARY == 0 => {
                     let own = ast.members(decl.generics);
                     !own.iter().any(|&g| ast.decls[g].name == n)
-                        && self.names_open_array(data.parent, n)?
+                        && match self.alias_type(data.parent, n)? {
+                            Some(t) => self.is_unsized_array(t),
+                            None => false,
+                        }
                 }
                 _ => false,
             };
@@ -209,17 +213,18 @@ impl World {
         }
         Ok(out)
     }
-    fn names_open_array(&mut self, mut scope: Sym, name: Name) -> Res<bool> {
+    /// The type for which a name stands in a scope, if it is another name for a type.
+    pub(crate) fn alias_type(&mut self, mut scope: Sym, name: Name) -> Res<Option<TermId>> {
         while !scope.is_none() {
             if let &[s] = self.declared(scope, name) {
-                return Ok(self.kind(s) == Kind::Alias && {
-                    let t = self.type_of(s)?;
-                    self.is_unsized_array(t)
-                });
+                return match self.kind(s) {
+                    Kind::Alias => self.type_of(s).map(Some),
+                    _ => Ok(None),
+                };
             }
             scope = self.syms[scope].parent;
         }
-        Ok(false)
+        Ok(None)
     }
     fn read_generics(&mut self, s: Sym, outer: GenericsId, ast: &Ast) -> Res<GenericsId> {
         let decl = ast.decls[self.syms[s].decl];
@@ -265,6 +270,17 @@ impl World {
                 ty: TermId::scalar(Scalar::I32),
                 // An array of resources may have no end.
                 default: Some(TermId::UNSIZED),
+                span: ast.decls[p].name_span,
+            });
+        }
+        for p in self.function_params(s, ast)? {
+            g.params.push(GenericParam {
+                kind: ParamKind::Func,
+                name: Name::NONE,
+                subject: TermId::ERROR,
+                ty: TermId::VOID,
+                // The call puts the function in this place when it is known.
+                default: Some(TermId::VOID),
                 span: ast.decls[p].name_span,
             });
         }
@@ -501,6 +517,7 @@ impl World {
             .zip(self.generics_table[g].params.iter())
             .map(|(i, p)| match p.kind {
                 ParamKind::Length => TermId::UNSIZED,
+                ParamKind::Func => TermId::VOID,
                 _ => self.terms.param(i),
             })
             .collect();

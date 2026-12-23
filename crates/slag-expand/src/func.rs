@@ -145,7 +145,8 @@ impl Replace<'_> {
         let inst = c.src.insts[id];
         let func = self.fill(TermId(inst.data));
         let Term::Ref { sym, .. } = self.w.terms.get(func) else {
-            if !func.is_error() {
+            // Nobody knows which function this is, and that has been reported.
+            if !func.is_error() && func != TermId::VOID {
                 let name = self.w.show(func);
                 self.x
                     .unsupported(self.w, text!("a call of '{name}', which is not known here"));
@@ -347,6 +348,7 @@ impl Edit<Generic, Mono> for Replace<'_> {
         let i = c.src.insts[id];
         self.w.meter.work(1);
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
+        self.check_choice(c, id);
         if !i.op.has_regions() {
             return self.packs(c, id) || self.dynamic(c, id) || self.special(c, id);
         }
@@ -721,6 +723,7 @@ impl Expansion {
             return Ok(None);
         };
         self.check_references(w, sym, args)?;
+        self.check_functions(w, sym, args)?;
         let mut r = Replace::new(self, w, args);
         r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();
