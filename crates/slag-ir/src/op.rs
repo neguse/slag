@@ -317,6 +317,8 @@ ops! {
     TexSize "tex_size" Pure;
     TexLevels "tex_levels" Pure;
     TexSamples "tex_samples" Pure;
+    /// `[subpass input, sample]`, where the sample is there only when each pixel has several.
+    SubpassLoad "subpass_load" Pure;
     /// `[texture, sampler, coordinate] -> float`. `data` 0 clamps the level to those that exist, 1 does not.
     TexLod "tex_lod" Cross;
     /// `[storage texture, integer coordinate, value, compare] -> old value`. `data` is an [`Atomic`].

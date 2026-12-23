@@ -719,6 +719,11 @@ impl<'a> Emitter<'a> {
         self.w.decorate(id, decoration::Binding, &[binding.index]);
         self.w
             .decorate(id, decoration::DescriptorSet, &[binding.set]);
+        let mut all = g.bindings.iter();
+        if let Some(b) = all.find(|b| b.class == BindClass::InputAttachment) {
+            self.w
+                .decorate(id, decoration::InputAttachmentIndex, &[b.index]);
+        }
         id
     }
     /// The variable of another view of a buffer, with its storage class.

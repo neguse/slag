@@ -349,6 +349,7 @@ impl World {
             let word = w.name(magic).split(' ').next().unwrap_or("");
             let is_opaque = [
                 "texture",
+                "subpass",
                 "sampler",
                 "structured",
                 "bytes",

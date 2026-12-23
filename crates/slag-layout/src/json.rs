@@ -905,12 +905,12 @@ impl Writer<'_> {
             }
             Type::Texture(t) => {
                 let shape = match t.shape {
-                    _ if origin == Origin::Subpass => "subpassInput",
                     TexShape::D1 => "texture1D",
                     TexShape::D2 => "texture2D",
                     TexShape::D3 => "texture3D",
                     TexShape::Cube => "textureCube",
                     TexShape::Buffer => "textureBuffer",
+                    TexShape::Subpass => "subpassInput",
                 };
                 self.resource(shape, Access::Read)?;
                 for (is, word) in [

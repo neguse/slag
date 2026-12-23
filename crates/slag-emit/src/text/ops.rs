@@ -721,6 +721,7 @@ impl Emitter<'_> {
             | Op::TexSize
             | Op::TexLevels
             | Op::TexSamples
+            | Op::SubpassLoad
             | Op::TexLod
             | Op::TexAtomic => self.texture(i, args, &types, t),
             Op::Atomic | Op::Barrier | Op::Wave => self.thread_op(i, args, &types, t),

@@ -225,6 +225,16 @@ impl Expansion {
                 flags: self.number(w, a.first().copied())? as u32,
             },
             "texture" => Type::Texture(self.texture(w, &a)?),
+            "subpass" => Type::Texture(Texture {
+                shape: TexShape::Subpass,
+                array: false,
+                multisample: self.number(w, a.get(1).copied())? != 0,
+                depth: false,
+                combined: false,
+                access: Access::Read,
+                elem: self.ty(w, a.first().copied().unwrap_or(TermId::ERROR))?,
+                format: Format::UNKNOWN,
+            }),
             "stored" => {
                 let named = |s: &Scalar| s.name() == detail;
                 let found = Scalar::STORED.into_iter().find(named);

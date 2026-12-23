@@ -535,7 +535,8 @@ impl Emitter<'_> {
         // Vertex buffers know nothing of system values, whatever the source calls the attributes.
         let system = io
             .system
-            .filter(|&s| stage != Stage::Vertex || !matches!(s, System::Position | System::Target));
+            .filter(|&s| stage != Stage::Vertex || s != System::Position)
+            .filter(|&s| s != System::Target);
         if let Some(s) = system {
             let name = self.namer.fresh(hint);
             let natural = self.system_type(s);
@@ -552,6 +553,12 @@ impl Emitter<'_> {
             return self.adapt(e, natural, t);
         }
         let name = self.namer.fresh(hint);
+        if stage == Stage::Fragment && io.system == Some(System::Target) {
+            // What the render target holds before this shader writes to it.
+            let d = self.declare(ty, &name, Stored::default());
+            params.push(text!("{d} [[color({})]]", io.index));
+            return Expr::atom(name);
+        }
         let attribute = self.varying_attribute(stage, true, io, t);
         let d = self.declare(ty, &name, Stored::default());
         body.push_str(&match self.lang {

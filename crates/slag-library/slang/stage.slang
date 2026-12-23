@@ -65,3 +65,18 @@ T workgroupUniformLoad<T : IAtomicable>(__ref Atomic<T> v)
 
 // Tells the check for uniform values that a value is the same for all threads that work together.
 [__magic("same_value")] T asDynamicUniform<T>(T v);
+
+// What an earlier subpass has written for the same pixel.
+
+[__magic("subpass")] [require(glsl_hlsl_metal_spirv, subpass)]
+struct __SubpassImpl<T, let isMS : int> {}
+typealias SubpassInput<T = float4, let isMS : int = 0> = __SubpassImpl<T, isMS>;
+typealias SubpassInputMS<T = float4, let isMS : int = 1> = __SubpassImpl<T, isMS>;
+extension<T> __SubpassImpl<T, 0>
+{
+    [require(glsl_hlsl_metal_spirv, subpass)] [__op("subpass_load")] T SubpassLoad();
+}
+extension<T> __SubpassImpl<T, 1>
+{
+    [require(glsl_hlsl_metal_spirv, subpass)] [__op("subpass_load")] T SubpassLoad(int sample);
+}

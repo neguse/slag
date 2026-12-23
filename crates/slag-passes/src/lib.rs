@@ -27,6 +27,7 @@ pub mod resources;
 pub mod statics;
 pub mod strings;
 pub mod structure;
+pub mod subpass;
 pub mod systems;
 pub mod tidy;
 pub mod values;

@@ -642,7 +642,11 @@ impl Emitter<'_> {
             }
             t => {
                 let ty = self.resource_type(t, Some(g));
-                text!("{ty} {name}{dims}{register};")
+                let attachment = match self.attachment(g) {
+                    Some(n) => text!("[[vk::input_attachment_index({n})]]\n"),
+                    None => Text::new(),
+                };
+                text!("{attachment}{ty} {name}{dims}{register};")
             }
         };
         self.decls.push_str(&text!("{line}\n\n"));
@@ -680,6 +684,12 @@ impl Emitter<'_> {
         self.decls.push_str(&text!(
             "layout(std430, {place}) {q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
         ));
+    }
+    /// The number of a subpass input among the attachments that the pass reads.
+    fn attachment(&self, g: GlobalId) -> Option<u32> {
+        let mut all = self.m.globals[g].bindings.iter();
+        all.find(|b| b.class == BindClass::InputAttachment)
+            .map(|b| b.index)
     }
     /// Where a resource is bound, and how many of them there are.
     fn place_glsl(&mut self, g: GlobalId, len: Option<Option<u32>>) -> (Text, Text) {
@@ -762,7 +772,11 @@ impl Emitter<'_> {
             }
             t => {
                 let ty = self.resource_type(t, Some(g));
-                text!("layout({place}) uniform {ty} {name}{dims};")
+                let attachment = match self.attachment(g) {
+                    Some(n) => text!("input_attachment_index = {n}, "),
+                    None => Text::new(),
+                };
+                text!("layout({attachment}{place}) uniform {ty} {name}{dims};")
             }
         };
         self.decls.push_str(&text!("{line}\n\n"));

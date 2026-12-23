@@ -2,7 +2,7 @@
 
 use crate::{
     attributes, calls, clean, compact, constants, descriptors, entry, interlock, literals, memory,
-    ops, pairs, pointers, resources, split, statics, strings, structure, tidy, values,
+    ops, pairs, pointers, resources, split, statics, strings, structure, subpass, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -89,7 +89,8 @@ pub fn legalize(
     clean_all(&mut m, &order);
 
     let shrunk = resources::split_resources(&mut m, platform, names, diags, layouts)?;
-    // The pass has left out what nobody calls.
+    subpass::make_inputs(&mut m, platform, names, diags);
+    // Splitting has left out what nobody calls.
     let order: List<FuncId> = m.funcs.ids().collect();
     clean_all(&mut m, &order);
     pairs::check(&m, &shrunk, diags);

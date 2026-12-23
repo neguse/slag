@@ -170,6 +170,7 @@ impl Body<'_, '_> {
                 self.op(op, t, &[image])
             }
             Op::TexLod => self.level(i, args, t),
+            Op::SubpassLoad => self.attachment(args, t),
             _ => self.texel_atomic(i, args, t),
         };
         self.set(i, 0, id);
@@ -355,6 +356,22 @@ impl Body<'_, '_> {
             (op::ImageFetch, op::ImageSparseFetch)
         };
         let r = self.read(i, plain, sparse, vector(scalar, 4), &words, false);
+        self.texel_as(r, scalar, 4, t)
+    }
+    /// Reads what an earlier subpass has written for this pixel. The coordinate counts from the pixel.
+    fn attachment(&mut self, args: &[Val], t: Type) -> u32 {
+        let Some((image, tex)) = self.image(args[0]) else {
+            return 0;
+        };
+        let here = self.e.zero(Type::Vector(Scalar::I32, 2));
+        let mut words = List::from([image, here]);
+        let mut x = Extras::default();
+        if let Some(&s) = args.get(1) {
+            x.add(image_operands::Sample, &[self.id(s)]);
+        }
+        x.append_to(&mut words);
+        let scalar = self.e.texel_scalar(tex.elem);
+        let r = self.op(op::ImageRead, vector(scalar, 4), &words);
         self.texel_as(r, scalar, 4, t)
     }
     /// Whether the module names a format for the image although the source does not.

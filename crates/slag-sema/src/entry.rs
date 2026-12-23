@@ -530,6 +530,7 @@ impl World {
                     | "bytes"
                     | "sampler"
                     | "texture"
+                    | "subpass"
                     | "accel"
                     | "ray_query"
             ));

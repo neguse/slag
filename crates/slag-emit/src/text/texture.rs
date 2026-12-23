@@ -61,6 +61,7 @@ impl Emitter<'_> {
                     TexShape::D3 => "3d",
                     TexShape::Cube => "cube",
                     TexShape::Buffer => "_buffer",
+                    TexShape::Subpass => unreachable!("a pass has made it an input"),
                 };
                 let ms = if t.multisample { "_ms" } else { "" };
                 let access = match (t.is_storage(), traits.reads, traits.writes) {
@@ -93,6 +94,10 @@ impl Emitter<'_> {
                         self.unsupported("typed buffers in wgsl");
                         "1d"
                     }
+                    TexShape::Subpass => {
+                        self.unsupported("subpass inputs in wgsl");
+                        "2d"
+                    }
                 };
                 if t.is_storage() {
                     let format = self.format_wgsl(t, elem);
@@ -119,6 +124,7 @@ impl Emitter<'_> {
                     TexShape::D3 => "Texture3D",
                     TexShape::Cube => "TextureCube",
                     TexShape::Buffer => "Buffer",
+                    TexShape::Subpass => "SubpassInput",
                 };
                 let access = match t.access {
                     Access::Read => "",
@@ -129,6 +135,9 @@ impl Emitter<'_> {
                 let array = if t.array { "Array" } else { "" };
                 let elem = self.type_name(t.elem);
                 text!("{access}{shape}{ms}{array}<{elem}>")
+            }
+            _ if t.shape == TexShape::Subpass => {
+                text!("{}{}", self.prefix_glsl(s), shape_glsl(t))
             }
             _ => {
                 let kind = if t.is_storage() {
@@ -334,6 +343,16 @@ impl Emitter<'_> {
                 self.texel(e, &t, single, result)
             }
             Op::TexStore => self.texture_store(&t, args, types, traits),
+            Op::SubpassLoad => {
+                let sample: List<Text> = args[1..].iter().map(|a| a.arg(self.lang)).collect();
+                if self.lang == Lang::Hlsl {
+                    return method(&args[0], "SubpassLoad", &sample);
+                }
+                let mut all = List::from([args[0].text.clone()]);
+                all.extend(sample.into_iter().map(|s| text!("int({s})")));
+                let texel = Expr::call("subpassLoad", &all);
+                self.texel(texel, &t, false, result)
+            }
             Op::TexSize => self.texture_size(&t, args, result),
             Op::TexLevels => match self.lang {
                 Lang::Metal if t.shape == TexShape::D1 => {
@@ -1222,6 +1241,7 @@ fn shape_glsl(t: &Texture) -> Text {
         TexShape::D3 => "3D",
         TexShape::Cube => "Cube",
         TexShape::Buffer => "Buffer",
+        TexShape::Subpass => "subpassInput",
     };
     let ms = if t.multisample { "MS" } else { "" };
     let array = if t.array { "Array" } else { "" };

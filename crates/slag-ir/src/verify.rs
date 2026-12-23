@@ -719,6 +719,14 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::TexLevels | Op::TexSamples => {
                 one(1) && matches!(ty(self, 0)?, Type::Texture(_)) && results[0] == uint
             }
+            Op::SubpassLoad => {
+                let Type::Texture(t) = ty(self, 0)? else {
+                    return Some(false);
+                };
+                one(1 + t.multisample as usize)
+                    && t.shape == TexShape::Subpass
+                    && results[0] == t.elem
+            }
             Op::TexLod => {
                 let Type::Texture(t) = ty(self, 0)? else {
                     return Some(false);

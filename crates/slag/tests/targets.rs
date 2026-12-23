@@ -112,6 +112,12 @@ fn atomics() {
 }
 
 #[test]
+fn subpasses() {
+    check("attachments", &[("resolve", Stage::Fragment)]);
+    check("samples", &[("resolve", Stage::Fragment)]);
+}
+
+#[test]
 fn descriptors() {
     check("handles", &[("shade", Stage::Compute)]);
     check("heaps", &[("gather", Stage::Compute)]);

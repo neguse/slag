@@ -350,6 +350,7 @@ impl Emitter<'_> {
             (TexShape::Cube, true) => (dim::Cube, t.array.then_some(capability::ImageCubeArray)),
             (TexShape::Buffer, false) => (dim::Buffer, Some(capability::SampledBuffer)),
             (TexShape::Buffer, true) => (dim::Buffer, Some(capability::ImageBuffer)),
+            (TexShape::Subpass, _) => (dim::SubpassData, Some(capability::InputAttachment)),
         };
         if let Some(c) = needs {
             self.capability(c);
@@ -367,7 +368,8 @@ impl Emitter<'_> {
         };
         // 2 says that nothing is known about comparisons, because a plain texture may be compared as well.
         let depth = if t.depth { 1 } else { 2 };
-        let sampled = if storage { 2 } else { 1 };
+        let subpass = t.shape == TexShape::Subpass;
+        let sampled = if storage || subpass { 2 } else { 1 };
         let words = [
             elem,
             dimension,

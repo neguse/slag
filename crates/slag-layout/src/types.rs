@@ -439,7 +439,7 @@ impl<P: Expanded> Builder<'_, P> {
             }
             Type::Texture(t) => {
                 let read = t.access == Access::Read;
-                if origin == Origin::Subpass {
+                if t.shape == TexShape::Subpass {
                     let (first, _) = set.resources.uses(Resource::Texture, self.options);
                     let (second, _) = set.resources.uses(Resource::Subpass, self.options);
                     return self.leaf(ty, origin, set, first, Some(second));

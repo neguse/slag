@@ -491,6 +491,7 @@ fn texture_name(t: &Texture) -> Text {
         TexShape::D3 => "Texture3D",
         TexShape::Cube => "TextureCube",
         TexShape::Buffer => "Buffer",
+        TexShape::Subpass => "SubpassInput",
     };
     let samples = if t.multisample { "MS" } else { "" };
     let array = if t.array { "Array" } else { "" };

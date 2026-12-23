@@ -52,8 +52,6 @@ pub enum Origin {
     Vertices,
     /// `OutputIndices<T, N>`, which is an array here.
     Indices,
-    /// `SubpassInput<T>`, which is a texture here.
-    Subpass,
 }
 
 /// A type that can be inside of a value of an interface.
@@ -110,7 +108,7 @@ pub enum AttrArg {
 
 impl Origin {
     /// The origins without a name of their own, as the text form writes them.
-    pub const WORDS: [(&'static str, Origin); 8] = [
+    pub const WORDS: [(&'static str, Origin); 7] = [
         ("vector1", Origin::Vector1),
         ("texture_buffer", Origin::TextureBuffer),
         ("input_patch", Origin::InputPatch),
@@ -118,7 +116,6 @@ impl Origin {
         ("stream", Origin::Stream),
         ("vertices", Origin::Vertices),
         ("indices", Origin::Indices),
-        ("subpass", Origin::Subpass),
     ];
     pub fn word(self) -> &'static str {
         Origin::WORDS

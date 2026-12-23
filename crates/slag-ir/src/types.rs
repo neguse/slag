@@ -309,15 +309,18 @@ pub enum TexShape {
     Cube,
     /// A typed buffer, which has no filtering and no mip levels.
     Buffer,
+    /// What an earlier subpass has written for this pixel. Only `subpass_load` reads it, and it has no coordinate.
+    Subpass,
 }
 
 impl TexShape {
-    pub const ALL: [TexShape; 5] = [
+    pub const ALL: [TexShape; 6] = [
         TexShape::D1,
         TexShape::D2,
         TexShape::D3,
         TexShape::Cube,
         TexShape::Buffer,
+        TexShape::Subpass,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -326,13 +329,14 @@ impl TexShape {
             TexShape::D3 => "3d",
             TexShape::Cube => "cube",
             TexShape::Buffer => "buffer",
+            TexShape::Subpass => "subpass",
         }
     }
     /// Components of a sampling coordinate, without the array index.
     pub fn coords(self) -> u32 {
         match self {
             TexShape::D1 | TexShape::Buffer => 1,
-            TexShape::D2 => 2,
+            TexShape::D2 | TexShape::Subpass => 2,
             TexShape::D3 | TexShape::Cube => 3,
         }
     }
