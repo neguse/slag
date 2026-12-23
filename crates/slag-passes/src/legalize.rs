@@ -1,0 +1,130 @@
+//! The passes in their order.
+
+use crate::{
+    calls, clean, compact, constants, entry, memory, ops, resources, split, structure, tidy, values,
+};
+use slag_base::{Diag, Diags, List, Names, Span, Table, text};
+use slag_ir::*;
+use slag_layout::Layouts;
+
+/// How deep types may contain each other. Passes and emitters follow them by recursion.
+const NESTED: u32 = 100;
+/// How deep statements may contain each other at the end. Emitters follow them by recursion and use more stack for each than passes do.
+const DEPTH: usize = 180;
+
+/// Turns a checked and expanded program into what the target can express, as [`slag_ir::target`] promises it to emitters.
+///
+/// The layouts are those of this module, from [`slag_layout::assign`].
+/// Gives `None` when the target cannot express the program. The diagnostics then say what and where.
+pub fn legalize(
+    mut m: Module<Mono>,
+    layouts: &Layouts,
+    platform: &Platform,
+    names: &mut Names,
+    diags: &mut Diags,
+) -> Option<Module<Target>> {
+    let before = diags.errors();
+    check_types(&m, diags)?;
+    if platform.lang != Lang::Interp {
+        entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
+    }
+    let order = calls::callees_first(&m, names, diags)?;
+    if platform.lang == Lang::Interp {
+        clean_all(&mut m, &order);
+        return Some(compact::compact(&m, &order));
+    }
+    for &f in &order {
+        calls::copy_arguments(&mut m, f);
+    }
+    // Small bodies first, because they are copied for each call.
+    clean_all(&mut m, &order);
+    calls::inline(&mut m, &order, diags, |m, f| {
+        m.funcs[f].inline == Inline::Always || resources::needs_inlining(m, f)
+    })?;
+    let order = calls::callees_first(&m, names, diags)?;
+    clean_all(&mut m, &order);
+
+    let shrunk = resources::split_resources(&mut m, platform, names, diags, layouts)?;
+    // The pass has left out what nobody calls.
+    let order: List<FuncId> = m.funcs.ids().collect();
+    clean_all(&mut m, &order);
+    memory::legalize_memory(&mut m, layouts, &shrunk, diags)?;
+    values::legalize_types(&mut m, platform);
+    // Some instructions are a problem only with certain constants, so these have to be known.
+    clean_all(&mut m, &order);
+    ops::legalize_ops(&mut m, platform);
+    clean_all(&mut m, &order);
+    values::index_memory(&mut m, platform, names);
+
+    let (mut t, funcs) = split(&mut m);
+    for (_, f) in funcs.iter_mut() {
+        structure::structure(&mut f.body, &mut t);
+        tidy::tidy(&mut f.body, &mut t, true);
+    }
+    constants::hide_constants(&mut m, platform);
+    for (_, f) in m.funcs.iter() {
+        if f.body.depth() > DEPTH {
+            diags.push(calls::too_deep(f.span));
+        }
+    }
+    let order = calls::callees_first(&m, names, diags)?;
+    let m: Module<Target> = compact::compact(&m, &order);
+    values::missing_types(&m, platform, diags);
+    for (_, g) in m.globals.iter() {
+        // Layout has said why when it gives no number, but its caller may have gone on.
+        if g.kind == GlobalKind::Param && g.bindings.is_empty() {
+            let what = text!("the parameter '{}' without a binding", names.get(g.name));
+            diags.push(Diag::unsupported(g.span, what));
+        }
+    }
+    (diags.errors() == before).then_some(m)
+}
+
+fn clean_all(m: &mut Module<Mono>, order: &[FuncId]) {
+    let (mut t, funcs) = split(m);
+    for &f in order {
+        clean(&mut funcs[f].body, &mut t);
+    }
+}
+
+/// Reports types that contain others too often.
+fn check_types(m: &Module<Mono>, diags: &mut Diags) -> Option<()> {
+    // The depth of each struct, from the structs in its fields. A pointer ends the way, so there are no circles.
+    let mut depth: Table<TypeId, u32> = Table::new();
+    depth.resize(m.types.len(), 0);
+    for _ in 0..=NESTED {
+        let mut changed = false;
+        for (id, t) in m.types.iter() {
+            let inner = match t {
+                Type::Array { elem, .. }
+                | Type::RuntimeArray { elem, .. }
+                | Type::ConstantBuffer { elem, .. }
+                | Type::ParameterBlock { elem, .. }
+                | Type::StructuredBuffer { elem, .. } => depth[elem],
+                Type::Struct(s) => {
+                    let fields = m.structs[s].fields.iter();
+                    fields.map(|f| depth[f.ty]).max().unwrap_or(0)
+                }
+                _ => continue,
+            };
+            if depth[id] <= inner {
+                depth[id] = inner + 1;
+                changed = true;
+            }
+        }
+        // Types are nearly always added after those that they contain, so this ends after a few rounds.
+        if !changed {
+            return Some(());
+        }
+        if let Some((id, _)) = depth.iter().find(|(_, d)| **d > NESTED) {
+            let span = match m.types.get(id) {
+                Type::Struct(s) => m.structs[s].span,
+                _ => Span::NONE,
+            };
+            let what = text!("types that contain each other more than {NESTED} levels deep");
+            diags.push(Diag::unsupported(span, what));
+            return None;
+        }
+    }
+    Some(())
+}

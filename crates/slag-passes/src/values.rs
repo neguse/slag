@@ -1,0 +1,850 @@
+//! Replaces the types of values that a target lacks.
+//!
+//! - A struct without data vanishes, with every variable, parameter and result that had its type.
+//! - A matrix that the target does not have becomes an array of its rows.
+//! - Instructions that work element by element get vectors: apart from D3D no target defines all of them for matrices.
+//! - A choice between structs, arrays or matrices becomes an `if`.
+//! - [`index_memory`]: an index into an array of constants reads a table, so that the constants are not written again for each use.
+//!
+//! Types that cannot be made from others are reported.
+
+use crate::facts::{Facts, Shape, Tables, split};
+use crate::reduce;
+use slag_base::{Diag, Diags, List, Map, Names, Set, Span, Table, text};
+use slag_ir::*;
+
+/// Replaces types in all functions. Buffers already have the types that describe their memory, and those stay.
+pub fn legalize_types(m: &mut Module<Mono>, platform: &Platform) {
+    let mut c = Context {
+        platform,
+        types: Map::new(),
+    };
+    let old: List<TypeId> = m.types.iter().map(|(id, _)| id).collect();
+    for &t in &old {
+        c.convert(m, t);
+    }
+    for (_, g) in m.globals.iter_mut() {
+        if let Some(&Some(t)) = c.types.get(&g.ty) {
+            g.ty = t;
+        }
+    }
+    let void = m.types.add(Type::Void);
+    let result = |c: &Context, t: TypeId| c.types.get(&t).copied().unwrap_or(Some(t));
+    let kept: Table<FuncId, List<bool>> = m
+        .funcs
+        .iter()
+        .map(|(_, f)| {
+            let params = f.body.params().iter();
+            params
+                .map(|v| result(&c, f.body.values[v]).is_some())
+                .collect()
+        })
+        .collect();
+    let (mut t, funcs) = split(m);
+    let mut constants = Map::new();
+    for g in t.globals.ids() {
+        // Tables of constants keep their values in the new types.
+        if let Some(init) = t.globals[g].init {
+            c.constant(&mut t, &mut constants, init);
+        }
+    }
+    for (id, f) in funcs.iter_mut() {
+        let mut k = 0;
+        f.params.retain(|_| {
+            k += 1;
+            kept[id][k - 1]
+        });
+        f.result = result(&c, f.result).unwrap_or(void);
+        let params: List<TypeId> = f
+            .body
+            .params()
+            .iter()
+            .filter_map(|v| result(&c, f.body.values[v]))
+            .collect();
+        let mut copier = Copier::new(&f.body, Builder::new(&params));
+        let mut next = 0;
+        for (v, &kept) in f.body.params().iter().zip(&kept[id]) {
+            if kept {
+                let new = copier.out.param(next);
+                copier.map(v, new);
+                next += 1;
+            }
+        }
+        let mut e = Rewrite {
+            c: &mut c,
+            t: &mut t,
+            constants: &mut constants,
+        };
+        copier.region_insts(f.body.root, &mut e);
+        f.body = copier.out.finish();
+    }
+    for (_, g) in m.globals.iter_mut() {
+        if let Some(init) = g.init
+            && let Some(&new) = constants.get(&init)
+        {
+            g.init = Some(new);
+        }
+    }
+}
+
+struct Context<'a> {
+    platform: &'a Platform,
+    /// What each type becomes. `None` when nothing of it is left.
+    types: Map<TypeId, Option<TypeId>>,
+}
+
+impl Context<'_> {
+    fn convert(&mut self, m: &mut Module<Mono>, ty: TypeId) -> Option<TypeId> {
+        if let Some(&t) = self.types.get(&ty) {
+            return t;
+        }
+        let new = match m.types.get(ty) {
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } if !self.platform.has_matrix(scalar, rows, cols) => {
+                let row = m.types.vector(scalar, cols as u32);
+                Some(m.types.array(row, rows as u32))
+            }
+            // The order of a matrix says something only about memory, except for the registers that D3D gives to varyings.
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } if !self.platform.lang.is_d3d() => Some(m.types.add(Type::Matrix {
+                scalar,
+                rows,
+                cols,
+                major: Major::Row,
+            })),
+            Type::Array { elem, len, stride } if stride == 0 => self
+                .convert(m, elem)
+                .filter(|_| len > 0)
+                .map(|elem| m.types.add(Type::Array { elem, len, stride })),
+            Type::Ptr { to, space } if !is_memory(space) => {
+                self.convert(m, to).map(|to| m.types.ptr(to, space))
+            }
+            Type::Struct(s) if m.structs[s].memory.is_none() => self.convert_struct(m, ty, s),
+            _ => Some(ty),
+        };
+        self.types.insert(ty, new);
+        new
+    }
+    fn convert_struct(&mut self, m: &mut Module<Mono>, ty: TypeId, s: StructId) -> Option<TypeId> {
+        let mut def = m.structs[s].clone();
+        let mut changed = false;
+        let mut fields = List::new();
+        for f in &def.fields {
+            let new = self.convert(m, f.ty);
+            changed |= new != Some(f.ty);
+            if let Some(ty) = new {
+                fields.push(Field { ty, ..f.clone() });
+            }
+        }
+        if fields.is_empty() {
+            return None;
+        }
+        if !changed {
+            return Some(ty);
+        }
+        def.fields = fields;
+        let s = m.structs.push(def);
+        Some(m.types.add(Type::Struct(s)))
+    }
+    fn of(&self, ty: TypeId) -> Option<TypeId> {
+        self.types.get(&ty).copied().unwrap_or(Some(ty))
+    }
+    /// A constant in the new types. It has to have data.
+    fn constant(
+        &mut self,
+        t: &mut Tables,
+        done: &mut Map<ConstId, ConstId>,
+        c: ConstId,
+    ) -> ConstId {
+        if let Some(&c) = done.get(&c) {
+            return c;
+        }
+        let old = t.consts.get(c).clone();
+        let new = match &old {
+            Const::Undef(ty) => Const::Undef(self.of(*ty).unwrap_or(*ty)),
+            Const::Zero(ty) => Const::Zero(self.of(*ty).unwrap_or(*ty)),
+            Const::Composite(ty, parts) => {
+                let mut new = List::new();
+                for &p in parts {
+                    let of = Facts::<Mono>::const_ty(t, Val::constant(p));
+                    if self.of(of).is_some() {
+                        new.push(self.constant(t, done, p));
+                    }
+                }
+                Const::Composite(self.of(*ty).unwrap_or(*ty), new)
+            }
+            c => c.clone(),
+        };
+        let new = t.consts.add(new);
+        done.insert(c, new);
+        new
+    }
+}
+
+/// Whether what such a pointer points to already has the form that memory has.
+fn is_memory(space: Space) -> bool {
+    matches!(
+        space,
+        Space::Uniform | Space::Storage | Space::Push | Space::Device | Space::Handle
+    )
+}
+
+struct Rewrite<'a, 'b, 'c> {
+    c: &'a mut Context<'b>,
+    t: &'a mut Tables<'c>,
+    constants: &'a mut Map<ConstId, ConstId>,
+}
+
+type C<'a, 'b> = &'a mut Copier<'b, Mono, Mono>;
+
+impl Rewrite<'_, '_, '_> {
+    fn emit(&mut self, c: C, op: Op, data: u32, args: &[Val], ty: TypeId) -> Val {
+        reduce::val(self.t, &mut c.out, op, data, args, ty)
+    }
+    fn uint(&mut self, n: u32) -> Val {
+        Facts::<Mono>::uint(self.t, n)
+    }
+    fn elem(&mut self, c: C, v: Val, k: u32, ty: TypeId) -> Val {
+        let k = self.uint(k);
+        self.emit(c, Op::Elem, 0, &[v, k], ty)
+    }
+    fn type_of(&mut self, b: &Body<Mono>, v: Val) -> TypeId {
+        match v.as_value() {
+            Some(v) => b.values[v],
+            None => Facts::<Mono>::const_ty(self.t, v),
+        }
+    }
+    fn vanishes(&mut self, b: &Body<Mono>, v: Val) -> bool {
+        let ty = self.type_of(b, v);
+        self.c.of(ty).is_none()
+    }
+    /// The type of a row and the number of rows, if the type of the source is a matrix.
+    fn matrix(&mut self, ty: TypeId) -> Option<(TypeId, u32)> {
+        match Facts::<Mono>::shape(self.t, ty) {
+            Shape::Matrix(row, n) => Some((row, n)),
+            _ => None,
+        }
+    }
+    fn is_native(&self, ty: TypeId) -> bool {
+        match self.t.types.get(ty) {
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } => self.c.platform.has_matrix(scalar, rows, cols),
+            _ => true,
+        }
+    }
+
+    /// Runs an instruction once for each row.
+    fn by_rows(&mut self, c: C, i: &Inst, args: &[Val], rows: u32) {
+        let src = c.src;
+        let mut results: List<List<Val>> = i.results.iter().map(|_| List::new()).collect();
+        let types: List<TypeId> = i.results.iter().map(|v| src.values[v]).collect();
+        let new = c.vals(args, self);
+        for k in 0..rows {
+            let mut parts = List::new();
+            for (&old, &new) in args.iter().zip(&new) {
+                let ty = self.type_of(src, old);
+                parts.push(match self.matrix(ty) {
+                    Some((row, _)) => self.elem(c, new, k, row),
+                    None => new,
+                });
+            }
+            let mut tys = List::new();
+            for &t in &types {
+                tys.push(self.matrix(t).map_or(t, |m| m.0));
+            }
+            if let [ty] = tys[..] {
+                let v = match i.op.effect() {
+                    Effect::Pure => self.emit(c, i.op, i.data, &parts, ty),
+                    _ => c.out.val(i.op, i.data, &parts, ty),
+                };
+                results[0].push(v);
+                continue;
+            }
+            let made = c.out.emit(i.op, i.data, &parts, &tys);
+            for (n, list) in results.iter_mut().enumerate() {
+                list.push(c.out.result(made, n));
+            }
+        }
+        for ((v, &ty), rows) in i.results.iter().zip(&types).zip(&results) {
+            let new = match self.matrix(ty) {
+                Some(_) => {
+                    let ty = self.c.of(ty).expect("a matrix has data");
+                    self.emit(c, Op::Make, 0, rows, ty)
+                }
+                // One answer for the whole matrix: all rows have to agree, or one is enough.
+                None => {
+                    let op = if i.op == Op::Any { Op::Or } else { Op::And };
+                    let mut all = rows[0];
+                    for &r in &rows[1..] {
+                        all = self.emit(c, op, 0, &[all, r], ty);
+                    }
+                    all
+                }
+            };
+            c.map(v, new);
+        }
+    }
+    /// `sum of weight[k] * line[k]`, with a number for each line.
+    fn combine(&mut self, c: C, weights: Val, lines: &[Val], n: u32, ty: TypeId) -> Val {
+        let mut sum = None;
+        for (k, &line) in lines.iter().enumerate() {
+            let scalar = self.scalar_of(ty);
+            let w = match n {
+                1 => weights,
+                _ => self.elem(c, weights, k as u32, scalar),
+            };
+            let w = match ty == scalar {
+                true => w,
+                false => self.emit(c, Op::Splat, 0, &[w], ty),
+            };
+            let p = self.emit(c, Op::Mul, 0, &[w, line], ty);
+            sum = Some(match sum {
+                None => p,
+                Some(s) => self.emit(c, Op::Add, 0, &[s, p], ty),
+            });
+        }
+        sum.expect("a matrix has rows")
+    }
+    fn scalar_of(&mut self, ty: TypeId) -> TypeId {
+        let s = self.t.types.get(ty).scalar().expect("a row has numbers");
+        self.t.types.scalar(s)
+    }
+    fn rows(&mut self, c: C, v: Val, row: TypeId, n: u32) -> List<Val> {
+        let mut out = List::new();
+        for k in 0..n {
+            out.push(self.elem(c, v, k, row));
+        }
+        out
+    }
+    fn product(&mut self, c: C, i: &Inst, args: &[Val]) {
+        let src = c.src;
+        let v = i.results.first().expect("a product is a result");
+        let ty = src.values[v];
+        let new = c.vals(args, self);
+        let (at, bt) = (self.type_of(src, args[0]), self.type_of(src, args[1]));
+        let result = match (self.matrix(at), self.matrix(bt)) {
+            (Some((ar, an)), Some((br, bn))) => {
+                let b = self.rows(c, new[1], br, bn);
+                let mut rows = List::new();
+                for k in 0..an {
+                    let a = self.elem(c, new[0], k, ar);
+                    rows.push(self.combine(c, a, &b, bn, br));
+                }
+                let ty = self.c.of(ty).expect("a matrix has data");
+                self.emit(c, Op::Make, 0, &rows, ty)
+            }
+            (Some((row, n)), None) => {
+                let scalar = self.scalar_of(row);
+                let mut parts = List::new();
+                for k in 0..n {
+                    let a = self.elem(c, new[0], k, row);
+                    let op = if row == scalar { Op::Mul } else { Op::Dot };
+                    parts.push(self.emit(c, op, 0, &[a, new[1]], scalar));
+                }
+                match n {
+                    1 => parts[0],
+                    _ => self.emit(c, Op::Make, 0, &parts, ty),
+                }
+            }
+            (None, Some((row, n))) => {
+                let b = self.rows(c, new[1], row, n);
+                self.combine(c, new[0], &b, n, row)
+            }
+            (None, None) => unreachable!("one factor is a matrix"),
+        };
+        c.map(v, result);
+    }
+    fn transposed(&mut self, c: C, i: &Inst, args: &[Val]) {
+        let src = c.src;
+        let v = i.results.first().expect("a matrix is a result");
+        let new = c.val(args[0], self);
+        let from = self.type_of(src, args[0]);
+        let (row, n) = self.matrix(from).expect("the operand is a matrix");
+        let (line, m) = self.matrix(src.values[v]).expect("the result is a matrix");
+        let scalar = self.scalar_of(row);
+        let rows = self.rows(c, new, row, n);
+        let mut lines = List::new();
+        for k in 0..m {
+            let mut parts = List::new();
+            for &r in &rows {
+                parts.push(match m {
+                    1 => r,
+                    _ => self.elem(c, r, k, scalar),
+                });
+            }
+            lines.push(match n {
+                1 => parts[0],
+                _ => self.emit(c, Op::Make, 0, &parts, line),
+            });
+        }
+        let ty = self.c.of(src.values[v]).expect("a matrix has data");
+        let new = self.emit(c, Op::Make, 0, &lines, ty);
+        c.map(v, new);
+    }
+    /// Copies a construct without the results and parameters that have no data.
+    fn construct(&mut self, c: C, id: InstId) {
+        let src = c.src;
+        let i = src.insts[id];
+        let kept = |s: &Self, vs: slag_base::Range<ValueId>| -> List<TypeId> {
+            vs.iter().filter_map(|v| s.c.of(src.values[v])).collect()
+        };
+        let results = kept(self, i.results);
+        let new = if i.op == Op::Switch {
+            let cases: List<(&[Val], bool)> = src
+                .cases_of(id)
+                .iter()
+                .map(|c| (src.args.slice(c.values), c.default))
+                .collect();
+            let on = c.val(src.args(id)[0], self);
+            c.out.begin_switch(on, &cases, &results)
+        } else {
+            let args = self.kept_args(c, src.args(id));
+            c.out.begin(i.op, i.data, &args, i.regions.len(), &results)
+        };
+        c.out.set_flags(new, i.flags);
+        c.map_target(id, new);
+        for (k, r) in i.regions.iter().enumerate() {
+            let params = src.regions[r].params;
+            let tys = kept(self, params);
+            let opened = c.out.open(new, k, &tys);
+            self.assign(c, params, opened);
+            c.region_insts(r, self);
+            c.out.close();
+        }
+        let made = c.out.results(new);
+        self.assign(c, i.results, made);
+    }
+    fn assign(&mut self, c: C, old: slag_base::Range<ValueId>, new: slag_base::Range<ValueId>) {
+        let src = c.src;
+        let old = old.iter().filter(|v| self.c.of(src.values[*v]).is_some());
+        for (old, new) in old.zip(new.iter()) {
+            c.map(old, Val::value(new));
+        }
+    }
+    fn kept_args(&mut self, c: C, args: &[Val]) -> List<Val> {
+        let src = c.src;
+        let mut out = List::new();
+        for &a in args {
+            if !self.vanishes(src, a) {
+                out.push(c.val(a, self));
+            }
+        }
+        out
+    }
+    /// The number that a field has when those without data are gone.
+    fn field_index(&self, ty: TypeId, k: u32) -> u32 {
+        let Type::Struct(s) = self.t.types.get(ty) else {
+            return k;
+        };
+        let before = &self.t.structs[s].fields[..k as usize];
+        before.iter().filter(|f| self.c.of(f.ty).is_some()).count() as u32
+    }
+}
+
+impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        self.c.of(ty).unwrap_or(ty)
+    }
+    fn constant(&mut self, k: ConstId) -> Val {
+        Val::constant(self.c.constant(self.t, self.constants, k))
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let src = c.src;
+        let i = src.insts[id];
+        let args = src.args(id);
+        if i.op.has_regions() {
+            self.construct(c, id);
+            return true;
+        }
+        let result = i.results.first();
+        let ty = result.map(|v| src.values[v]);
+        let gone = ty.is_some_and(|t| self.c.of(t).is_none());
+        let some_gone = args.iter().any(|a| self.vanishes(src, *a));
+        if gone && i.op != Op::Call {
+            return true;
+        }
+        if gone || some_gone {
+            match i.op {
+                Op::Store => return true,
+                Op::WithField | Op::WithElem => {
+                    let v = c.val(args[0], self);
+                    c.map(result.expect("a new value is a result"), v);
+                    return true;
+                }
+                Op::Break | Op::Continue | Op::Next => {
+                    let args = self.kept_args(c, args);
+                    let to = c.target(InstId(i.data));
+                    c.out.jump(i.op, to, &args);
+                }
+                _ => {
+                    let args = self.kept_args(c, args);
+                    let mut tys = List::new();
+                    tys.extend(ty.and_then(|t| self.c.of(t)));
+                    let new = c.out.emit(i.op, i.data, &args, &tys);
+                    c.out.set_flags(new, i.flags);
+                    if let (Some(v), false) = (result, gone) {
+                        let new = c.out.result(new, 0);
+                        c.map(v, new);
+                    }
+                }
+            }
+            return true;
+        }
+        if matches!(i.op, Op::Field | Op::WithField | Op::FieldPtr) {
+            let from = self.type_of(src, args[0]);
+            let of = match self.t.types.get(from) {
+                Type::Ptr { to, .. } => to,
+                _ => from,
+            };
+            let k = self.field_index(of, i.data);
+            let args = c.vals(args, self);
+            let v = result.expect("a part is a result");
+            let to = self.ty(src.values[v]);
+            let new = c.out.val(i.op, k, &args, to);
+            c.map(v, new);
+            return true;
+        }
+        if i.op == Op::Select
+            && let (Some(v), Some(ty)) = (result, ty)
+            && self.t.types.get(ty).width().is_none()
+        {
+            let condition = self.type_of(src, args[0]);
+            if self.matrix(condition).is_none() && !matches!(self.t.types.get(ty), Type::Ptr { .. })
+            {
+                let new = c.vals(args, self);
+                let to = self.ty(ty);
+                let choice = c.out.begin(Op::If, 0, &[new[0]], 2, &[to]);
+                for k in 0..2 {
+                    c.out.open(choice, k, &[]);
+                    c.out.jump(Op::Break, choice, &[new[k + 1]]);
+                    c.out.close();
+                }
+                let new = c.out.result(choice, 0);
+                c.map(v, new);
+                return true;
+            }
+        }
+        // What follows is about matrices.
+        let mut rows = None;
+        let mut native = true;
+        for &a in args {
+            let t = self.type_of(src, a);
+            native &= self.is_native(t);
+            rows = rows.or(self.matrix(t));
+        }
+        if let Some(t) = ty {
+            native &= self.is_native(t);
+            rows = rows.or(self.matrix(t));
+        }
+        let Some((_, rows)) = rows else {
+            return false;
+        };
+        match i.op {
+            Op::MatMul if !native => self.product(c, &i, args),
+            Op::Transpose if !native => self.transposed(c, &i, args),
+            Op::Determinant | Op::Inverse if !native && rows == 1 => {
+                let v = result.expect("it has a result");
+                let m = c.val(args[0], self);
+                let from = self.type_of(src, args[0]);
+                let (scalar, _) = self.matrix(from).expect("the operand is a matrix");
+                let x = self.elem(c, m, 0, scalar);
+                let new = match i.op {
+                    Op::Determinant => x,
+                    _ => {
+                        let r = self.emit(c, Op::Rcp, 0, &[x], scalar);
+                        let to = self.ty(src.values[v]);
+                        self.emit(c, Op::Make, 0, &[r], to)
+                    }
+                };
+                c.map(v, new);
+            }
+            Op::Splat if !native => {
+                let v = result.expect("it has a result");
+                let (row, n) = self.matrix(src.values[v]).expect("the result is a matrix");
+                let x = c.val(args[0], self);
+                let line = match self.t.types.get(row) {
+                    Type::Scalar(_) => x,
+                    _ => self.emit(c, Op::Splat, 0, &[x], row),
+                };
+                let lines: List<Val> = (0..n).map(|_| line).collect();
+                let to = self.ty(src.values[v]);
+                let new = self.emit(c, Op::Make, 0, &lines, to);
+                c.map(v, new);
+            }
+            Op::Cast
+                if ty.map(|t| self.c.of(t)) == {
+                    let from = self.type_of(src, args[0]);
+                    Some(self.c.of(from))
+                } =>
+            {
+                let new = c.val(args[0], self);
+                c.map(result.expect("it has a result"), new);
+            }
+            op if op.takes_whole_matrix() => return false,
+            _ if native && self.c.platform.lang.is_d3d() => return false,
+            _ => self.by_rows(c, &i, args, rows),
+        }
+        true
+    }
+}
+
+// Tables and indices.
+
+/// Puts what is indexed by a variable into memory: constants into a global on every target, other values where the target can index only memory.
+///
+/// Passes that simplify code may put constants back, so this runs after them.
+pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
+    let strict = matches!(platform.lang, Lang::Spirv | Lang::Wgsl);
+    // Constants are tables for all functions. They are found first, because functions cannot add globals.
+    let mut found: Set<ConstId> = Set::new();
+    let (mut t, funcs) = split(m);
+    for (_, f) in funcs.iter() {
+        for (id, i) in f.body.insts.iter() {
+            if i.op == Op::Elem
+                && let Some(k) = f.body.args(id)[0].as_const()
+                && Facts::<Mono>::number(&t, f.body.args(id)[1]).is_none()
+            {
+                let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
+                let wanted = match t.types.get(ty) {
+                    Type::Array { .. } => true,
+                    Type::Matrix { .. } => strict,
+                    _ => false,
+                };
+                if wanted && !Facts::<Mono>::is_undef(&t, Val::constant(k)) {
+                    found.insert(k);
+                }
+            }
+        }
+    }
+    let mut globals = Map::new();
+    for &k in found.iter() {
+        let is_same =
+            |(_, g): &(GlobalId, &Global)| g.kind == GlobalKind::Const && g.init == Some(k);
+        if let Some((g, _)) = m.globals.iter().find(is_same) {
+            globals.insert(k, g);
+            continue;
+        }
+        let (mut t, _) = split(m);
+        let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
+        let g = m.globals.push(Global {
+            name: names.add("table"),
+            ty,
+            kind: GlobalKind::Const,
+            space: Space::Private,
+            init: Some(k),
+            bindings: List::new(),
+            io: None,
+            entry: None,
+            span: Span::NONE,
+            note: None,
+        });
+        globals.insert(k, g);
+    }
+    let (mut t, funcs) = split(m);
+    for (_, f) in funcs.iter_mut() {
+        let b = &f.body;
+        let mut indexed: Table<ValueId, bool> = Table::new();
+        indexed.resize(b.values.len(), false);
+        let mut any = false;
+        for (id, i) in b.insts.iter() {
+            if matches!(i.op, Op::Elem | Op::WithElem)
+                && Facts::<Mono>::number(&t, b.args(id)[1]).is_none()
+            {
+                any = true;
+                if let (Op::Elem, Some(v)) = (i.op, b.args(id)[0].as_value()) {
+                    let ty = t.types.get(b.values[v]);
+                    indexed[v] = strict && matches!(ty, Type::Array { .. } | Type::Matrix { .. });
+                }
+            }
+        }
+        if !any {
+            continue;
+        }
+        let new = Copier::run(
+            b,
+            &mut Indexer {
+                t: &mut t,
+                strict,
+                globals: &globals,
+                indexed,
+                vars: Map::new(),
+                ready: false,
+            },
+        );
+        f.body = new;
+    }
+}
+
+struct Indexer<'a, 'b> {
+    t: &'a mut Tables<'b>,
+    strict: bool,
+    globals: &'a Map<ConstId, GlobalId>,
+    /// Values that some index is applied to which is not a constant.
+    indexed: Table<ValueId, bool>,
+    /// The variables that hold them.
+    vars: Map<ValueId, Val>,
+    /// Whether these have been made.
+    ready: bool,
+}
+
+impl Indexer<'_, '_> {
+    fn variable(&mut self, c: C, ty: TypeId) -> Val {
+        let ptr = Facts::<Mono>::local(self.t, ty);
+        c.out.val(Op::Var, 0, &[], ptr)
+    }
+    fn read(&mut self, c: C, from: Val, index: Val, space: Space, ty: TypeId) -> Val {
+        let to = self.t.types.ptr(ty, space);
+        let at = c.out.val(Op::ElemPtr, 0, &[from, index], to);
+        c.out.val(Op::Load, 0, &[at], ty)
+    }
+}
+
+impl Edit<Mono, Mono> for Indexer<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, k: ConstId) -> Val {
+        Val::constant(k)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let src = c.src;
+        let i = src.insts[id];
+        if !matches!(i.op, Op::Elem | Op::WithElem) {
+            return false;
+        }
+        let args = src.args(id);
+        if Facts::<Mono>::number(self.t, args[1]).is_some() {
+            return false;
+        }
+        let v = i.results.first().expect("an element is a result");
+        let new = c.vals(args, self);
+        let x = if i.op == Op::WithElem {
+            let ty = src.values[v];
+            if !self.strict || self.t.types.get(ty).width().is_some() {
+                return false;
+            }
+            // Each change starts from the old value, so it needs a variable of its own.
+            let elem = Facts::<Mono>::ty_of(self.t, &c.out, new[2]);
+            let var = self.variable(c, ty);
+            c.out.emit(Op::Store, 0, &[var, new[0]], &[]);
+            let to = self.t.types.ptr(elem, Space::Local);
+            let at = c.out.val(Op::ElemPtr, 0, &[var, new[1]], to);
+            c.out.emit(Op::Store, 0, &[at, new[2]], &[]);
+            c.out.val(Op::Load, 0, &[var], ty)
+        } else if let Some(g) = args[0].as_const().and_then(|k| self.globals.get(&k)) {
+            let from = Val::constant(self.t.consts.add(Const::Global(*g)));
+            self.read(c, from, new[1], Space::Private, src.values[v])
+        } else if let Some(&var) = args[0].as_value().and_then(|v| self.vars.get(&v)) {
+            self.read(c, var, new[1], Space::Local, src.values[v])
+        } else {
+            return false;
+        };
+        c.map(v, x);
+        self.made(c, i.results);
+        true
+    }
+    fn made(&mut self, c: &mut Copier<'_, Mono, Mono>, old: slag_base::Range<ValueId>) {
+        if !self.ready {
+            self.ready = true;
+            // The second region of a loop sees the parameters of the first, but not a variable that is made there.
+            // So all variables are made at the start of the function, when this runs for its parameters.
+            for (v, _) in self.indexed.iter().filter(|v| *v.1) {
+                let ptr = Facts::<Mono>::local(self.t, c.src.values[v]);
+                let var = c.out.val(Op::Var, 0, &[], ptr);
+                self.vars.insert(v, var);
+            }
+        }
+        for v in old.iter().filter(|v| self.indexed[*v]) {
+            let new = c.val(Val::value(v), &mut Same);
+            c.out.emit(Op::Store, 0, &[self.vars[&v], new], &[]);
+        }
+    }
+}
+
+/// Changes nothing.
+struct Same;
+
+impl Edit<Mono, Mono> for Same {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, k: ConstId) -> Val {
+        Val::constant(k)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
+        false
+    }
+}
+
+// Scalars.
+
+/// Reports the types that a target does not have. The module contains only what is used.
+pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut Diags) {
+    let device = |t: TypeId| {
+        let space = Space::Device;
+        matches!(m.types.get(t), Type::Ptr { space: s, .. } if s == space)
+    };
+    if matches!(platform.lang, Lang::Hlsl | Lang::Dxil | Lang::Wgsl)
+        && m.types.iter().any(|(id, _)| device(id))
+    {
+        let place = place_of(m, &device).unwrap_or(Span::NONE);
+        let what = text!("pointers to buffers on {}", platform.lang.name());
+        diags.push(Diag::unsupported(place, what));
+    }
+    let mut seen: Set<Scalar> = Set::new();
+    for (id, t) in m.types.iter() {
+        let Some(s) = t.scalar() else {
+            continue;
+        };
+        if platform.has_scalar(s) || !seen.insert(s) {
+            continue;
+        }
+        let is = |t: TypeId| m.types.get(t).scalar() == Some(s);
+        let place = place_of(m, &is).unwrap_or_else(|| {
+            let holds = |(_, d): (StructId, &StructDef)| {
+                let has = d.fields.iter().any(|f| f.ty == id || is(f.ty));
+                has.then_some(d.span)
+            };
+            m.structs.iter().find_map(holds).unwrap_or(Span::NONE)
+        });
+        let narrow = platform.lang == Lang::Wgsl && matches!(s, Scalar::I16 | Scalar::U16);
+        let code = if narrow { 56103 } else { 55200 };
+        diags.push(
+            Diag::error(
+                code,
+                place,
+                text!(
+                    "the type `{}` does not exist on {}",
+                    s.name(),
+                    platform.lang.name()
+                ),
+            )
+            .help("use a type of 32 bits, or leave this entry point out for this target"),
+        );
+    }
+}
+
+/// The first instruction that makes a value of such a type.
+fn place_of<P: Expanded>(m: &Module<P>, is: &dyn Fn(TypeId) -> bool) -> Option<Span> {
+    for (_, f) in m.funcs.iter() {
+        for &i in f.body.order.as_slice() {
+            let i = &f.body.insts[i];
+            if i.results.iter().any(|v| is(f.body.values[v])) {
+                return Some(Span::at(i.loc, 1));
+            }
+        }
+    }
+    None
+}

@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod eval;
+pub mod host;
 pub mod random;
 
 use slag_base::Names;

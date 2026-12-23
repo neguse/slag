@@ -1,0 +1,368 @@
+//! Values have only the types that the target has.
+
+mod common;
+
+use common::*;
+use slag_base::Diags;
+use slag_ir::*;
+use slag_passes::*;
+
+fn check(lang: Lang, text: &str, expected: &str) {
+    let (mut m, mut names) = read(text);
+    let platform = Platform::new(lang);
+    let tidy = |m: &mut Module<Mono>| {
+        let (mut t, funcs) = split(m);
+        for (_, f) in funcs.iter_mut() {
+            clean(&mut f.body, &mut t);
+        }
+    };
+    values::legalize_types(&mut m, &platform);
+    tidy(&mut m);
+    values::index_memory(&mut m, &platform, &mut names);
+    let order = calls::callees_first(&m, &names, &mut Diags::new()).unwrap();
+    let m: Module<Mono> = compact::compact(&m, &order);
+    let problems = verify(&m, &names);
+    let text = print(&m, &names).to_string();
+    assert!(problems.is_empty(), "{problems:#?}\n{text}");
+    expect(&text, expected);
+}
+
+/// The errors of all passes: number, line and message.
+fn errors(lang: Lang, text: &str) -> Vec<(String, String)> {
+    let (mut m, mut names) = read(text);
+    let platform = Platform::new(lang);
+    let mut diags = Diags::new();
+    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
+    let done = legalize(m, &layouts, &platform, &mut names, &mut diags);
+    assert_eq!(done.is_none(), diags.errors() > 0);
+    diags
+        .iter()
+        .map(|d| (d.code.to_string(), d.message.to_string()))
+        .collect()
+}
+
+#[test]
+fn a_struct_without_data_vanishes() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Empty { }
+struct Inner { e: $Empty }
+struct Mixed { a: $Inner, x: float, b: $Empty }
+fn part(%0/i: $Inner, %1/m: $Mixed, %2/n: float) -> $Inner {
+  %3 = field.0 %1 : $Inner
+  return %3
+}
+fn main(%0/m: $Mixed, %1/on: bool) -> $Mixed {
+  %2 = field.0 %0 : $Inner
+  %3 = field.1 %0 : float
+  %4 = call part(%2, %0, %3) : $Inner
+  %5 = add %3, float(1.0) : float
+  %6 = make zero<$Empty> : $Inner
+  %7 = select %1, %4, %6 : $Inner
+  %8 = make %7, %5, zero<$Empty> : $Mixed
+  return %8
+}
+"#,
+        r#"
+        struct Mixed { x: float }
+        fn part(%0/m: $Mixed, %1/n: float) -> void {
+          return
+        }
+        fn main(%0/m: $Mixed, %1/on: bool) -> $Mixed {
+          %2 = field.0 %0 : float
+          call part(%0, %2)
+          %3 = add %2, float(1.0) : float
+          %4 = make %3 : $Mixed
+          return %4
+        }
+        "#,
+    );
+}
+
+#[test]
+fn a_matrix_that_the_target_lacks_is_an_array_of_rows() {
+    let text = r#"
+fn main(%0/a: int2x3, %1/v: int3, %2/w: int2, %3/i: uint, %4/f: float2x2) -> int2 {
+  %5 = add %0, %0 : int2x3
+  %6 = lt %5, %0 : bool2x3
+  %7 = all %6 : bool
+  %8 = matmul %5, %1 : int2
+  %9 = matmul %2, %5 : int3
+  %10 = elem %5, %3 : int3
+  %11 = add %9, %10 : int3
+  %12 = swizzle.xy %11 : int2
+  %13 = select %7, %8, %12 : int2
+  %14 = mul %4, %4 : float2x2
+  %15 = matmul %14, %4 : float2x2
+  %16 = elem %15, uint(1) : float2
+  %17 = cast %16 : int2
+  %18 = add %13, %17 : int2
+  return %18
+}
+"#;
+    check(
+        Lang::Wgsl,
+        text,
+        r#"
+        fn main(%0/a: int3[2], %1/v: int3, %2/w: int2, %3/i: uint, %4/f: float2x2) -> int2 {
+          %5 = var : ptr<local, int3[2]>
+          %6 = elem %0, uint(0) : int3
+          %7 = elem %0, uint(0) : int3
+          %8 = add %6, %7 : int3
+          %9 = elem %0, uint(1) : int3
+          %10 = elem %0, uint(1) : int3
+          %11 = add %9, %10 : int3
+          %12 = make %8, %11 : int3[2]
+          store %5, %12
+          %13 = elem %0, uint(0) : int3
+          %14 = lt %8, %13 : bool3
+          %15 = elem %0, uint(1) : int3
+          %16 = lt %11, %15 : bool3
+          %17 = all %14 : bool
+          %18 = all %16 : bool
+          %19 = and %17, %18 : bool
+          %20 = dot %8, %1 : int
+          %21 = dot %11, %1 : int
+          %22 = make %20, %21 : int2
+          %23 = swizzle.x %2 : int
+          %24 = splat %23 : int3
+          %25 = mul %24, %8 : int3
+          %26 = swizzle.y %2 : int
+          %27 = splat %26 : int3
+          %28 = mul %27, %11 : int3
+          %29 = add %25, %28 : int3
+          %30 = elem_ptr %5, %3 : ptr<local, int3>
+          %31 = load %30 : int3
+          %32 = add %29, %31 : int3
+          %33 = swizzle.xy %32 : int2
+          %34 = select %19, %22, %33 : int2
+          %35 = elem %4, uint(0) : float2
+          %36 = elem %4, uint(0) : float2
+          %37 = mul %35, %36 : float2
+          %38 = elem %4, uint(1) : float2
+          %39 = elem %4, uint(1) : float2
+          %40 = mul %38, %39 : float2
+          %41 = make %37, %40 : float2x2
+          %42 = matmul %41, %4 : float2x2
+          %43 = elem %42, uint(1) : float2
+          %44 = cast %43 : int2
+          %45 = add %34, %44 : int2
+          return %45
+        }
+        "#,
+    );
+}
+
+#[test]
+fn d3d_keeps_its_matrices() {
+    check(
+        Lang::Hlsl,
+        r#"
+fn main(%0/a: int2x3, %1/i: uint) -> int3 {
+  %2 = add %0, %0 : int2x3
+  %3 = elem %2, %1 : int3
+  return %3
+}
+"#,
+        r#"
+        fn main(%0/a: int2x3, %1/i: uint) -> int3 {
+          %2 = add %0, %0 : int2x3
+          %3 = elem %2, %1 : int3
+          return %3
+        }
+        "#,
+    );
+}
+
+#[test]
+fn a_choice_between_structs_is_an_if() {
+    check(
+        Lang::Metal,
+        r#"
+struct Pair { a: float, b: float2 }
+fn main(%0/on: bool, %1/p: $Pair, %2/q: $Pair) -> $Pair {
+  %3 = select %0, %1, %2 : $Pair
+  return %3
+}
+"#,
+        r#"
+        struct Pair { a: float, b: float2 }
+        fn main(%0/on: bool, %1/p: $Pair, %2/q: $Pair) -> $Pair {
+          %3 = if^0 %0 : $Pair {
+            break^0 %1
+          } else {
+            break^0 %2
+          }
+          return %3
+        }
+        "#,
+    );
+}
+
+const INDICES: &str = r#"
+const @known: int[3] in private = const<int[3]>{int(4), int(5), int(6)}
+fn main(%0/a: float[3], %1/i: uint) -> float {
+  %2 = elem const<float[2]>{float(1.0), float(2.0)}, %1 : float
+  %3 = elem const<int[3]>{int(4), int(5), int(6)}, %1 : int
+  %4 = cast %3 : float
+  %5 = loop^0 (%6: float[3] = %0) : float {
+    %7 = elem %6, %1 : float
+    %8 = lt %7, float(9.0) : bool
+    if^1 %8 { break^1 } else { break^0 %7 }
+    continue^0
+  } step () {
+    %9 = elem %6, %1 : float
+    %10 = add %9, float(1.0) : float
+    %11 = with_elem %6, %1, %10 : float[3]
+    next^0 %11
+  }
+  %12 = add %2, %4 : float
+  %13 = add %12, %5 : float
+  return %13
+}
+"#;
+
+#[test]
+fn an_unknown_index_needs_memory() {
+    check(
+        Lang::Spirv,
+        INDICES,
+        r#"
+        const @known: int[3] in private = const<int[3]>{int(4), int(5), int(6)}
+        const @table: float[2] in private = const<float[2]>{float(1.0), float(2.0)}
+        fn main(%0/a: float[3], %1/i: uint) -> float {
+          %2 = var : ptr<local, float[3]>
+          %3 = elem_ptr @table, %1 : ptr<private, float>
+          %4 = load %3 : float
+          %5 = elem_ptr @known, %1 : ptr<private, int>
+          %6 = load %5 : int
+          %7 = cast %6 : float
+          %8 = loop^6 (%9: float[3] = %0) : float {
+            store %2, %9
+            %10 = elem_ptr %2, %1 : ptr<local, float>
+            %11 = load %10 : float
+            %12 = lt %11, float(9.0) : bool
+            if^11 %12 {
+              break^11
+            } else {
+              break^6 %11
+            }
+            continue^6
+          } step () {
+            %13 = elem_ptr %2, %1 : ptr<local, float>
+            %14 = load %13 : float
+            %15 = add %14, float(1.0) : float
+            %16 = var : ptr<local, float[3]>
+            store %16, %9
+            %17 = elem_ptr %16, %1 : ptr<local, float>
+            store %17, %15
+            %18 = load %16 : float[3]
+            next^6 %18
+          }
+          %19 = add %4, %7 : float
+          %20 = add %19, %8 : float
+          return %20
+        }
+        "#,
+    );
+}
+
+#[test]
+fn an_array_of_constants_is_a_table_on_every_target() {
+    check(
+        Lang::Hlsl,
+        INDICES,
+        r#"
+        const @known: int[3] in private = const<int[3]>{int(4), int(5), int(6)}
+        const @table: float[2] in private = const<float[2]>{float(1.0), float(2.0)}
+        fn main(%0/a: float[3], %1/i: uint) -> float {
+          %2 = elem_ptr @table, %1 : ptr<private, float>
+          %3 = load %2 : float
+          %4 = elem_ptr @known, %1 : ptr<private, int>
+          %5 = load %4 : int
+          %6 = cast %5 : float
+          %7 = loop^5 (%8: float[3] = %0) : float {
+            %9 = elem %8, %1 : float
+            %10 = lt %9, float(9.0) : bool
+            if^8 %10 {
+              break^8
+            } else {
+              break^5 %9
+            }
+            continue^5
+          } step () {
+            %11 = elem %8, %1 : float
+            %12 = add %11, float(1.0) : float
+            %13 = with_elem %8, %1, %12 : float[3]
+            next^5 %13
+          }
+          %14 = add %3, %6 : float
+          %15 = add %14, %7 : float
+          return %15
+        }
+        "#,
+    );
+}
+
+fn compute(code: &str) -> String {
+    format!(
+        "param @out: bytes<rw> in handle\nfn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {{\n  %1 = load @out : bytes<rw>\n  %2 = swizzle.x %0 : uint\n{code}  return\n}}\nentry compute \"main\" main threads 1 1 1\n"
+    )
+}
+
+#[test]
+fn a_scalar_that_cannot_be_replaced_is_reported() {
+    let short = compute(
+        "  %3 = cast %2 : uint16_t\n  %4 = mul %3, %3 : uint16_t\n  %5 = cast %4 : uint\n  byte_store %1, uint(0), %5\n",
+    );
+    let says = |name: &str, lang: &str| format!("the type `{name}` does not exist on {lang}");
+    assert_eq!(
+        errors(Lang::Wgsl, &short),
+        [("E56103".to_string(), says("uint16_t", "wgsl"))]
+    );
+    assert_eq!(errors(Lang::Metal, &short), []);
+    let double = short.replace("uint16_t", "double");
+    assert_eq!(
+        errors(Lang::Metal, &double),
+        [("E55200".to_string(), says("double", "metal"))]
+    );
+    assert_eq!(errors(Lang::Hlsl, &double), []);
+    // What is not used does no harm.
+    let unused = compute("  %3 = cast %2 : double\n  byte_store %1, uint(0), %2\n");
+    assert_eq!(errors(Lang::Metal, &unused), []);
+}
+
+#[test]
+fn deep_programs_are_reported_before_they_need_too_much_stack() {
+    let mut code = String::new();
+    let depth = 400;
+    for k in 0..depth {
+        code += &format!(
+            "  %{} = lt %2, uint({}) : bool\n  if^{} %{} {{\n",
+            k + 3,
+            k + 7,
+            k,
+            k + 3
+        );
+    }
+    code += "  byte_store %1, uint(0), %2\n";
+    for k in (0..depth).rev() {
+        code += &format!("  break^{k} }} else {{ byte_store %1, uint(4), uint({k}) break^{k} }}\n");
+    }
+    let found = errors(Lang::Hlsl, &compute(&code));
+    assert_eq!(found.len(), 1, "{found:?}");
+
+    let mut types = String::from("struct S0 { x: uint }\n");
+    for k in 1..150 {
+        types += &format!("struct S{k} {{ x: $S{} }}\n", k - 1);
+    }
+    types += "param @deep: structured<$S149, rw> in handle\n";
+    let text = types
+        + &compute(
+            "  %3 = load @deep : structured<$S149, rw>\n  %4 = buf_ptr %3, %2 : ptr<storage, $S149>\n  %5 = load %4 : $S149\n  store %4, %5\n",
+        );
+    let found = errors(Lang::Hlsl, &text);
+    let why = &found.last().expect("it is refused").1;
+    assert!(why.contains("levels deep"), "{found:?}");
+}

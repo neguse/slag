@@ -37,6 +37,8 @@ pub struct Options {
     pub undefined: bool,
     /// Parameters of the module with resources, and values of such types.
     pub resources: bool,
+    /// Buffers, types that are stored in another form than they have as values, and a compute shader around the last function.
+    pub shader: bool,
 }
 
 impl Default for Options {
@@ -48,6 +50,7 @@ impl Default for Options {
             part_arguments: true,
             undefined: true,
             resources: false,
+            shader: false,
         }
     }
 }
@@ -80,6 +83,8 @@ struct Gen<'a> {
     busy: bool,
     /// Parameters of the module, by the type that a value from them has.
     bound: Vec<(GlobalId, TypeId)>,
+    /// Addresses of things that can only be read.
+    reads: Vec<(Val, TypeId)>,
     /// Values with resources come out of the same parameters in the whole program.
     /// Where different ones meet, a target cannot express it, and programs that are refused test nothing.
     fixed: bool,
@@ -151,18 +156,313 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
         out,
         busy: false,
         bound: Vec::new(),
+        reads: Vec::new(),
         fixed: false,
     };
+    if o.shader {
+        g.buffers([uint, float3, bool_, inner_ty]);
+    }
     if o.resources {
         g.parameters([uint, float3, inner_ty, outer_ty]);
     }
     for k in 0..o.functions {
         g.function(k, k + 1 == o.functions);
     }
+    if o.shader {
+        g.entry();
+    }
     g.m
 }
 
+fn global(name: slag_base::Name, ty: TypeId, kind: GlobalKind, space: Space) -> Global {
+    Global {
+        name,
+        ty,
+        kind,
+        space,
+        init: None,
+        bindings: Default::default(),
+        io: None,
+        entry: None,
+        span: slag_base::Span::NONE,
+        note: None,
+    }
+}
+
 impl Gen<'_> {
+    fn buffers(&mut self, [uint, float3, bool_, inner]: [TypeId; 4]) {
+        let m = &mut self.m;
+        let names = &mut *self.names;
+        let mut define = |m: &mut Module<Mono>, n: &str, fields: &[(&str, TypeId)]| {
+            let s = m.structs.push(StructDef {
+                name: names.add(n),
+                fields: fields
+                    .iter()
+                    .map(|(n, t)| Field::new(names.add(n), *t))
+                    .collect(),
+                memory: None,
+                span: slag_base::Span::NONE,
+                note: None,
+            });
+            m.types.add(Type::Struct(s))
+        };
+        let mut matrix = |scalar, rows, cols, major| {
+            m.types.add(Type::Matrix {
+                scalar,
+                rows,
+                cols,
+                major,
+            })
+        };
+        let by_columns = matrix(Scalar::F32, 3, 2, Major::Column);
+        let square = matrix(Scalar::F32, 2, 2, Major::Row);
+        let numbers = matrix(Scalar::I32, 2, 3, Major::Column);
+        let flags = matrix(Scalar::Bool, 2, 2, Major::Row);
+        let line = matrix(Scalar::F32, 1, 3, Major::Column);
+        let bool3 = m.types.vector(Scalar::Bool, 3);
+        let bools = m.types.array(bool_, 3);
+        let floats = m.types.array(float3, 20);
+        let empty = define(m, "Empty", &[]);
+        let hollow = define(m, "Hollow", &[("e", empty), ("on", bool_), ("f", empty)]);
+        let rich = define(
+            m,
+            "Rich",
+            &[
+                ("on", bool_),
+                ("c", by_columns),
+                ("e", empty),
+                ("n", numbers),
+                ("bs", bools),
+                ("h", hollow),
+                ("b3", bool3),
+                ("l", line),
+                ("i", inner),
+            ],
+        );
+        let riches = m.types.array(rich, 2);
+        let long = define(m, "Long", &[("k", uint), ("fs", floats), ("fl", flags)]);
+        self.pool.extend([
+            by_columns, square, numbers, flags, line, bool3, bools, empty, hollow, rich, long,
+        ]);
+        let mut add = |m: &mut Module<Mono>, name: &str, ty: Type| {
+            let ty = m.types.add(ty);
+            let g = global(self.names.add(name), ty, GlobalKind::Param, Space::Handle);
+            m.globals.push(g);
+        };
+        for (name, elem) in [("items", riches), ("longs", long)] {
+            let buffer = Type::StructuredBuffer {
+                elem,
+                access: Access::ReadWrite,
+                rules: Rules::Target,
+            };
+            add(m, name, buffer);
+        }
+        let fixed = Type::StructuredBuffer {
+            elem: rich,
+            access: Access::Read,
+            rules: Rules::Target,
+        };
+        add(m, "fixed", fixed);
+        for (name, elem) in [("cbRich", rich), ("cbLong", long)] {
+            let buffer = Type::ConstantBuffer {
+                elem,
+                rules: Rules::Target,
+            };
+            add(m, name, buffer);
+        }
+        let raw = Type::ByteBuffer {
+            access: Access::ReadWrite,
+        };
+        add(m, "raw", raw);
+        let g = global(
+            self.names.add("shared"),
+            riches,
+            GlobalKind::Shared,
+            Space::Shared,
+        );
+        m.globals.push(g);
+    }
+
+    /// Makes the addresses that a function starts with.
+    fn open_buffers(&mut self) {
+        let find = |g: &Self, n: &str| {
+            let mut all = g.m.globals.iter();
+            all.find(|(_, x)| g.names.get(x.name) == n).unwrap().0
+        };
+        for n in ["items", "longs", "fixed", "cbRich", "cbLong"] {
+            if self.r.chance(50) {
+                continue;
+            }
+            let g = find(self, n);
+            let ty = self.m.globals[g].ty;
+            let at = self.m.global_addr(g);
+            let h = self.b.val(Op::Load, 0, &[at], ty);
+            match self.m.ty(ty) {
+                Type::StructuredBuffer { elem, access, .. } => {
+                    let i = self.index(4);
+                    let to = self.m.types.ptr(elem, Space::Storage);
+                    let p = self.b.val(Op::BufPtr, 0, &[h, i], to);
+                    match access {
+                        Access::Read => self.reads.push((p, elem)),
+                        _ => self.vars.push((p, elem)),
+                    }
+                }
+                Type::ConstantBuffer { elem, .. } => {
+                    let to = self.m.types.ptr(elem, Space::Uniform);
+                    let p = self.b.val(Op::ConstPtr, 0, &[h], to);
+                    self.reads.push((p, elem));
+                }
+                t => unreachable!("{t:?}"),
+            }
+        }
+        if self.r.chance(50) {
+            let g = find(self, "shared");
+            let at = self.m.global_addr(g);
+            self.vars.push((at, self.m.globals[g].ty));
+        }
+    }
+
+    /// Moves something from or to a raw buffer.
+    fn raw(&mut self, write: bool) {
+        let is_raw = |g: &GlobalId| self.names.get(self.m.globals[*g].name) == "raw";
+        let g = self.m.globals.ids().find(is_raw).unwrap();
+        let ty = self.m.globals[g].ty;
+        // These have the same bytes in every layout.
+        let all: Vec<TypeId> = self
+            .pool
+            .iter()
+            .copied()
+            .filter(|t| self.is_plain(*t))
+            .collect();
+        let t = all[self.r.below(all.len())];
+        let i = self.index(16);
+        let four = self.m.uint(4);
+        let uint = self.m.types.scalar(Scalar::U32);
+        let i = self.b.val(Op::Mul, 0, &[i, four], uint);
+        let at = self.m.global_addr(g);
+        let h = self.b.val(Op::Load, 0, &[at], ty);
+        if write {
+            let v = self.value(t, 2);
+            self.b.emit(Op::ByteStore, 4, &[h, i, v], &[]);
+        } else {
+            let v = self.b.val(Op::ByteLoad, 4, &[h, i], t);
+            self.vals.push((v, t));
+        }
+    }
+    fn is_plain(&self, t: TypeId) -> bool {
+        match self.m.ty(t) {
+            Type::Array { elem, .. } => self.is_plain(elem),
+            Type::Struct(s) => {
+                let fields = &self.m.structs[s].fields;
+                !fields.is_empty() && fields.iter().all(|f| self.is_plain(f.ty))
+            }
+            t => t.scalar().is_some_and(|s| s != Scalar::Bool),
+        }
+    }
+
+    /// A compute shader that calls the last function and writes down what it gives.
+    fn entry(&mut self) {
+        let uint = self.m.types.scalar(Scalar::U32);
+        let uint3 = self.m.types.vector(Scalar::U32, 3);
+        let void = self.m.types.add(Type::Void);
+        let last = FuncId(self.m.funcs.len() as u32 - 1);
+        let result = self.m.funcs[last].result;
+        let buffer = |elem| Type::StructuredBuffer {
+            elem,
+            access: Access::ReadWrite,
+            rules: Rules::Target,
+        };
+        let add = |g: &mut Self, name: &str, ty: Type| {
+            let ty = g.m.types.add(ty);
+            let new = global(g.names.add(name), ty, GlobalKind::Param, Space::Handle);
+            g.m.globals.push(new)
+        };
+        // An array has the same stride in every layout only inside a struct.
+        let s = self.m.structs.push(StructDef {
+            name: self.names.add("Result"),
+            fields: [
+                Field::new(self.names.add("tag"), uint),
+                Field::new(self.names.add("value"), result),
+            ]
+            .into(),
+            memory: None,
+            span: slag_base::Span::NONE,
+            note: None,
+        });
+        let whole = self.m.types.add(Type::Struct(s));
+        let results = add(self, "results", buffer(whole));
+        let trace = add(self, "trace", buffer(uint));
+        let mut b: Builder<Mono> = Builder::new(&[uint3]);
+        let id = b.param(0);
+        let x = b.val(Op::Swizzle, Swizzle::new(&[0]).0, &[id], uint);
+        let f = &self.m.funcs[last].body;
+        let tys: Vec<TypeId> = f.params().iter().map(|v| f.values[v]).collect();
+        let mut args = Vec::new();
+        for (k, t) in tys.into_iter().enumerate() {
+            let k = self.m.uint(k as u32 * 3);
+            let n = b.val(Op::Add, 0, &[x, k], uint);
+            args.push(if t == uint {
+                n
+            } else {
+                b.val(Op::Cast, 0, &[n], t)
+            });
+        }
+        let r = b.val(Op::Call, last.0, &args, result);
+        let load = |g: &mut Self, b: &mut Builder<Mono>, p: GlobalId| {
+            let at = g.m.global_addr(p);
+            b.val(Op::Load, 0, &[at], g.m.globals[p].ty)
+        };
+        let h = load(self, &mut b, results);
+        let to = self.m.types.ptr(whole, Space::Storage);
+        let p = b.val(Op::BufPtr, 0, &[h, x], to);
+        let v = b.val(Op::Make, 0, &[x, r], whole);
+        b.emit(Op::Store, 0, &[p, v], &[]);
+        let h = load(self, &mut b, trace);
+        let out = self.m.global_addr(self.out);
+        for k in 0..8 {
+            let (k, eight) = (self.m.uint(k), self.m.uint(8));
+            let ty = self.m.types.ptr(uint, Space::Private);
+            let from = b.val(Op::ElemPtr, 0, &[out, k], ty);
+            let v = b.val(Op::Load, 0, &[from], uint);
+            let n = b.val(Op::Mul, 0, &[x, eight], uint);
+            let n = b.val(Op::Add, 0, &[n, k], uint);
+            let ty = self.m.types.ptr(uint, Space::Storage);
+            let to = b.val(Op::BufPtr, 0, &[h, n], ty);
+            b.emit(Op::Store, 0, &[to, v], &[]);
+        }
+        b.emit(Op::Return, 0, &[], &[]);
+        let f = self.m.funcs.push(Func {
+            name: self.names.add("main"),
+            params: [Param {
+                name: self.names.add("id"),
+                mode: Mode::In,
+                io: Some(Io {
+                    semantic: self.names.add("SV_DispatchThreadID"),
+                    system: Some(System::DispatchThreadId),
+                    ..Default::default()
+                }),
+                note: None,
+            }]
+            .into(),
+            result: void,
+            result_io: None,
+            body: b.finish(),
+            inline: Inline::Free,
+            span: slag_base::Span::NONE,
+        });
+        let zero = Const::Zero(self.m.globals[self.out].ty);
+        self.m.globals[self.out].init = Some(self.m.consts.add(zero));
+        self.m.entries.push(EntryPoint {
+            name: self.names.add("main"),
+            func: f,
+            stage: Stage::Compute,
+            threads: [1, 1, 1],
+            early_depth: false,
+            params: Default::default(),
+            note: None,
+        });
+    }
+
     fn parameters(&mut self, [uint, float3, inner, outer]: [TypeId; 4]) {
         let m = &mut self.m;
         let names = &mut *self.names;
@@ -322,12 +622,15 @@ impl Gen<'_> {
             });
         }
         // The host cannot take a resource from the last function.
-        let results = self.pool.len() - if last && self.o.resources { 3 } else { 0 };
-        self.result = self.pool[self.r.below(results)];
+        self.result = self.pool[self.r.below(self.pool.len())];
+        while last && !self.is_result(self.result) {
+            self.result = self.pool[self.r.below(self.pool.len())];
+        }
         self.b = Builder::new(&tys);
         self.b.loc = Loc::NONE;
         self.vals.clear();
         self.vars.clear();
+        self.reads.clear();
         self.around.clear();
         self.left = self.o.size;
         for (i, p) in params.iter().enumerate() {
@@ -341,6 +644,9 @@ impl Gen<'_> {
                 };
                 self.vars.push((v, to));
             }
+        }
+        if self.o.shader {
+            self.open_buffers();
         }
         for (i, p) in params.iter().enumerate() {
             if p.mode == Mode::Out && !self.r.chance(10) {
@@ -367,6 +673,14 @@ impl Gen<'_> {
             inline: Inline::Free,
             span: slag_base::Span::NONE,
         });
+    }
+
+    fn is_result(&self, t: TypeId) -> bool {
+        let has_data = match self.m.ty(t) {
+            Type::Struct(s) => !self.m.structs[s].fields.is_empty(),
+            _ => true,
+        };
+        has_data && !self.m.has_resource(t)
     }
 
     /// Statements up to the end of a region, without its last jump.
@@ -398,6 +712,10 @@ impl Gen<'_> {
                     self.b.emit(Op::Store, 0, &[v, x], &[]);
                 }
                 self.vars.push((v, t));
+            }
+            2 if self.o.shader && self.r.chance(40) => {
+                let write = self.r.chance(50);
+                self.raw(write);
             }
             2..=4 => self.store(),
             5 => {
@@ -604,6 +922,9 @@ impl Gen<'_> {
         if self.r.chance(40) {
             self.store();
         }
+        if depth + 1 < DEPTH && self.r.chance(15) {
+            self.repeat(depth + 1);
+        }
         let one = self.m.int(1);
         let mut next = vec![self.b.val(Op::Add, 0, &[ps[0], one], int)];
         next.extend(self.values(&params[1..]));
@@ -661,11 +982,29 @@ impl Gen<'_> {
         if self.vars.is_empty() {
             return None;
         }
-        let (mut p, mut t) = self.vars[self.r.below(self.vars.len())];
+        let from = self.vars[self.r.below(self.vars.len())];
+        self.part_of(from, stop)
+    }
+    fn space(&self, p: Val) -> Space {
+        let ty = match p.as_value() {
+            Some(v) => self.b.ty(v),
+            None => return Space::Shared,
+        };
+        match self.m.ty(ty) {
+            Type::Ptr { space, .. } => space,
+            t => unreachable!("{t:?}"),
+        }
+    }
+    fn part_of(&mut self, from: (Val, TypeId), stop: usize) -> Option<(Val, TypeId)> {
+        let (mut p, mut t) = from;
+        let space = self.space(p);
         while !self.r.chance(stop) {
             let (op, data, index, to) = match self.m.ty(t) {
                 Type::Struct(s) => {
                     let n = self.m.structs[s].fields.len();
+                    if n == 0 {
+                        break;
+                    }
                     let k = self.r.below(n);
                     (Op::FieldPtr, k as u32, None, self.m.structs[s].fields[k].ty)
                 }
@@ -688,7 +1027,7 @@ impl Gen<'_> {
                 }
                 _ => break,
             };
-            let ty = self.m.types.ptr(to, Space::Local);
+            let ty = self.m.types.ptr(to, space);
             let mut args = vec![p];
             args.extend(index);
             p = self.b.val(op, data, &args, ty);
@@ -753,6 +1092,7 @@ impl Gen<'_> {
                 let stop = if self.o.part_arguments { 40 } else { 100 };
                 if let Some((p, pt)) = self.part(stop)
                     && pt == to
+                    && self.space(p) == Space::Local
                 {
                     let root = self.root(p);
                     if !used.contains(&root) {
@@ -817,7 +1157,14 @@ impl Gen<'_> {
         }
         if self.r.chance(35) {
             for _ in 0..3 {
-                if let Some((p, pt)) = self.part(25)
+                let part = match self.reads.len() {
+                    n if n > 0 && self.r.chance(40) => {
+                        let from = self.reads[self.r.below(n)];
+                        self.part_of(from, 25)
+                    }
+                    _ => self.part(25),
+                };
+                if let Some((p, pt)) = part
                     && pt == t
                 {
                     let v = self.b.val(Op::Load, 0, &[p], t);
@@ -841,7 +1188,7 @@ impl Gen<'_> {
                     .map(|&t| self.value(t, depth.saturating_sub(1)))
                     .collect();
                 let v = self.b.val(Op::Make, 0, &parts, t);
-                if self.r.chance(30) {
+                if !tys.is_empty() && self.r.chance(30) {
                     let k = self.r.below(tys.len());
                     let x = self.value(tys[k], 0);
                     return self.b.val(Op::WithField, k as u32, &[v, x], t);
@@ -854,6 +1201,7 @@ impl Gen<'_> {
                     .collect();
                 self.b.val(Op::Make, 0, &parts, t)
             }
+            Type::Matrix { .. } if depth > 0 && self.r.chance(50) => self.matrix(t, depth),
             Type::Matrix { rows, .. } => {
                 let row = self.m.elem_type(t).expect("a row");
                 let parts: Vec<Val> = (0..rows)
@@ -917,8 +1265,87 @@ impl Gen<'_> {
         }
     }
 
+    /// A matrix from an instruction on matrices.
+    fn matrix(&mut self, t: TypeId, depth: usize) -> Val {
+        let Type::Matrix {
+            scalar,
+            rows,
+            cols,
+            major,
+        } = self.m.ty(t)
+        else {
+            unreachable!()
+        };
+        let like = |g: &mut Self, scalar, rows, cols, major| {
+            g.m.types.add(Type::Matrix {
+                scalar,
+                rows,
+                cols,
+                major,
+            })
+        };
+        if scalar == Scalar::Bool {
+            let numbers = like(self, Scalar::I32, rows, cols, major);
+            let x = self.value(numbers, depth - 1);
+            let y = self.value(numbers, depth - 1);
+            return self.b.val(Op::Lt, 0, &[x, y], t);
+        }
+        match self.r.below(6) {
+            0 => {
+                let turned = like(self, scalar, cols, rows, Major::Row);
+                let x = self.value(turned, 0);
+                self.b.val(Op::Transpose, 0, &[x], t)
+            }
+            1 => {
+                let other = match major {
+                    Major::Row => Major::Column,
+                    Major::Column => Major::Row,
+                };
+                let other = like(self, scalar, rows, cols, other);
+                let x = self.value(other, 0);
+                self.b.val(Op::Cast, 0, &[x], t)
+            }
+            2 => {
+                let k = 1 + self.r.below(3) as u8;
+                let left = like(self, scalar, rows, k, Major::Row);
+                let right = like(self, scalar, k, cols, Major::Row);
+                let x = self.value(left, 0);
+                let y = self.value(right, 0);
+                self.b.val(Op::MatMul, 0, &[x, y], t)
+            }
+            3 => {
+                let one = self.m.types.scalar(scalar);
+                let x = self.value(one, depth - 1);
+                self.b.val(Op::Splat, 0, &[x], t)
+            }
+            n => {
+                let op = [Op::Add, Op::Mul][n - 4];
+                let x = self.value(t, depth - 1);
+                let y = self.value(t, depth - 1);
+                self.b.val(op, 0, &[x, y], t)
+            }
+        }
+    }
+
     /// A scalar taken out of something larger, or converted.
     fn taken(&mut self, t: TypeId, s: Scalar, depth: usize) -> Val {
+        if self.o.shader && self.r.chance(20) {
+            // An element of a value, which targets can only do in memory when the index is not constant.
+            let from = self
+                .vals
+                .iter()
+                .copied()
+                .filter(|v| matches!(self.m.ty(v.1), Type::Array { elem, .. } if elem == t));
+            let from: Vec<_> = from.collect();
+            if !from.is_empty() {
+                let (v, ty) = from[self.r.below(from.len())];
+                let Type::Array { len, .. } = self.m.ty(ty) else {
+                    unreachable!()
+                };
+                let i = self.index(len);
+                return self.b.val(Op::Elem, 0, &[v, i], t);
+            }
+        }
         let from: Vec<(Val, TypeId)> = self
             .vals
             .iter()
@@ -954,7 +1381,8 @@ impl Gen<'_> {
                 return self.b.val(op, 0, &[x, y], t);
             }
             let other = [Scalar::I32, Scalar::U32, Scalar::F32][self.r.below(3)];
-            let other = self.m.types.scalar(other);
+            let width = self.m.ty(t).width().expect("a number or a vector");
+            let other = self.m.types.vector(other, width);
             let op = [Op::Lt, Op::Le, Op::Gt, Op::Ge, Op::Eq, Op::Ne][self.r.below(6)];
             let x = self.value(other, depth - 1);
             let y = self.value(other, depth - 1);

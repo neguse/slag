@@ -1,0 +1,481 @@
+//! What a host puts into the parameters of a program, before and after the passes.
+//!
+//! The passes change where things are, but not what a place means to the source.
+//! So every number has a name: the way from the parameter through the fields, and one index for all arrays on the way.
+//! The name decides the value, and the two forms of a program get the same values at the names they share.
+
+use super::eval::float_bits;
+use slag_base::{Diags, Names};
+use slag_interp::{Handle, Host};
+use slag_ir::*;
+use slag_layout::{LayoutId, Layouts, Shape};
+use std::collections::BTreeMap;
+
+/// Elements of a structured buffer.
+const ELEMENTS: usize = 40;
+/// Bytes of a raw buffer.
+const RAW: usize = 512;
+
+/// A number in the memory of a buffer or parameter.
+struct Leaf {
+    name: String,
+    index: u64,
+    offset: usize,
+    /// The number that the source sees, and the one that is stored.
+    scalar: Scalar,
+    stored: Scalar,
+}
+
+impl Leaf {
+    fn width(&self) -> usize {
+        self.stored.bits().div_ceil(8) as usize
+    }
+    fn value(&self) -> u64 {
+        let h = hash(&self.name, self.index);
+        match self.scalar {
+            Scalar::Bool => h % 2,
+            s if s.is_float() => float_bits(s, (h % 64) as f64 * 0.25 - 4.0),
+            s => s.wrap(h % 16),
+        }
+    }
+}
+
+fn hash(name: &str, index: u64) -> u64 {
+    let mut h = 14695981039346656037u64 ^ index.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    for b in name.bytes() {
+        h = (h ^ b as u64).wrapping_mul(1099511628211);
+    }
+    h ^ h >> 29
+}
+
+/// Everything that the shader could write, by name.
+pub type Written = BTreeMap<(String, u64), u64>;
+
+pub struct Bound {
+    pub host: Host,
+    /// Buffers to look at afterwards, with what is in them. Raw buffers have only a name.
+    buffers: Vec<(Handle, Option<Vec<Leaf>>, String)>,
+}
+
+impl Bound {
+    pub fn written(&self) -> Written {
+        let mut out = Written::new();
+        for (h, leaves, name) in &self.buffers {
+            let bytes = &self.host.buffer(*h).unwrap().bytes;
+            let Some(leaves) = leaves else {
+                for (k, w) in bytes.chunks(4).enumerate() {
+                    let w = u32::from_le_bytes(w.try_into().unwrap());
+                    out.insert((name.clone(), k as u64), w as u64);
+                }
+                continue;
+            };
+            for l in leaves {
+                let mut word = [0; 8];
+                word[..l.width()].copy_from_slice(&bytes[l.offset..l.offset + l.width()]);
+                let mut bits = l.stored.wrap(u64::from_le_bytes(word));
+                if l.scalar == Scalar::Bool {
+                    bits = (bits != 0) as u64;
+                }
+                out.insert((l.name.clone(), l.index), bits);
+            }
+        }
+        out
+    }
+}
+
+fn fill(bytes: &mut [u8], leaves: &[Leaf]) {
+    for l in leaves {
+        let word = l.value().to_le_bytes();
+        bytes[l.offset..l.offset + l.width()].copy_from_slice(&word[..l.width()]);
+    }
+}
+
+fn raw_bytes(name: &str, index: u64) -> Vec<u8> {
+    (0..RAW as u64 / 4)
+        .flat_map(|k| ((hash(name, index * 1000 + k) % 24) as u32).to_le_bytes())
+        .collect()
+}
+
+/// The program before the passes, which has the layout of a C compiler.
+pub struct Source<'a> {
+    pub m: &'a Module<Mono>,
+    pub names: &'a Names,
+    pub layouts: Layouts,
+}
+
+impl<'a> Source<'a> {
+    pub fn new(m: &'a mut Module<Mono>, names: &'a mut Names) -> Self {
+        let mut diags = Diags::new();
+        let platform = Platform::new(Lang::Interp);
+        let layouts = slag_layout::assign(m, &platform, names, &mut diags);
+        Source { m, names, layouts }
+    }
+    pub fn bind(&self) -> Bound {
+        let mut b = Bound {
+            host: Host::new(),
+            buffers: Vec::new(),
+        };
+        for (id, g) in self.m.globals.iter() {
+            if g.kind != GlobalKind::Param {
+                continue;
+            }
+            let layout = self.layouts.globals[id].layout;
+            let size = self.size(layout);
+            let mut bytes = vec![0; size.max(16)];
+            let name = self.names.get(g.name).to_string();
+            self.place(&mut b, &mut bytes, g.ty, layout, &name, 0, 0);
+            b.host.set(id, 0, &bytes);
+        }
+        b
+    }
+    fn size(&self, l: LayoutId) -> usize {
+        self.layouts.types[l].size().finite().unwrap() as usize
+    }
+    /// Writes a value into memory, and makes the buffers that it refers to.
+    #[allow(clippy::too_many_arguments)]
+    fn place(
+        &self,
+        b: &mut Bound,
+        bytes: &mut [u8],
+        ty: TypeId,
+        layout: LayoutId,
+        name: &str,
+        index: u64,
+        at: usize,
+    ) {
+        let mut leaves = Vec::new();
+        self.leaves(ty, layout, name, index, at, &mut leaves);
+        fill(bytes, &leaves);
+        self.resources(b, bytes, ty, layout, name, index, at);
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn resources(
+        &self,
+        b: &mut Bound,
+        bytes: &mut [u8],
+        ty: TypeId,
+        layout: LayoutId,
+        name: &str,
+        index: u64,
+        at: usize,
+    ) {
+        let shape = &self.layouts.types[layout].shape;
+        match (self.m.ty(ty), shape) {
+            (Type::Struct(s), _) => {
+                for (k, f) in self.m.structs[s].fields.iter().enumerate() {
+                    let v = self.layouts.field(layout, k as u32).unwrap();
+                    let at = at + v.bytes().finite().unwrap() as usize;
+                    let name = format!("{name}.{}", self.names.get(f.name));
+                    self.resources(b, bytes, f.ty, v.layout, &name, index, at);
+                }
+            }
+            (Type::Array { elem, len, .. }, Shape::Array { elem: l, stride }) => {
+                for k in 0..len as u64 {
+                    let at = at + (k * stride) as usize;
+                    self.resources(b, bytes, elem, *l, name, index * len as u64 + k, at);
+                }
+            }
+            (Type::ConstantBuffer { elem, .. }, Shape::Container { contents, .. }) => {
+                let mut inner = vec![0; self.size(contents.layout).max(16)];
+                self.place(b, &mut inner, elem, contents.layout, name, index, 0);
+                let h = b.host.add_buffer(&inner);
+                bytes[at..at + 8].copy_from_slice(&h.0.to_le_bytes());
+            }
+            (Type::StructuredBuffer { elem, access, .. }, Shape::Buffer { elem: l }) => {
+                let stride = self.size(*l);
+                let mut inner = vec![0; stride * ELEMENTS];
+                let mut leaves = Vec::new();
+                for k in 0..ELEMENTS {
+                    self.leaves(elem, *l, name, k as u64, k * stride, &mut leaves);
+                }
+                fill(&mut inner, &leaves);
+                let h = b.host.add_buffer(&inner);
+                bytes[at..at + 8].copy_from_slice(&h.0.to_le_bytes());
+                if access.writes() {
+                    b.buffers.push((h, Some(leaves), name.to_string()));
+                }
+            }
+            (Type::ByteBuffer { access }, _) => {
+                let h = b.host.add_buffer(&raw_bytes(name, index));
+                bytes[at..at + 8].copy_from_slice(&h.0.to_le_bytes());
+                if access.writes() {
+                    b.buffers.push((h, None, name.to_string()));
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Lists the numbers of a value.
+    fn leaves(
+        &self,
+        ty: TypeId,
+        layout: LayoutId,
+        name: &str,
+        index: u64,
+        at: usize,
+        out: &mut Vec<Leaf>,
+    ) {
+        let shape = &self.layouts.types[layout].shape;
+        let width = |s: Scalar| s.bits().div_ceil(8) as usize;
+        let mut put = |s: Scalar, index, offset| {
+            out.push(Leaf {
+                name: name.to_string(),
+                index,
+                offset,
+                scalar: s,
+                stored: s,
+            })
+        };
+        match self.m.ty(ty) {
+            Type::Scalar(s) => put(s, index, at),
+            Type::Vector(s, n) => {
+                for k in 0..n as usize {
+                    put(s, index * n as u64 + k as u64, at + k * width(s));
+                }
+            }
+            Type::Matrix {
+                scalar,
+                rows,
+                cols,
+                major,
+            } => {
+                let Shape::Matrix { stride } = shape else {
+                    panic!("{shape:?}")
+                };
+                for r in 0..rows as usize {
+                    for c in 0..cols as usize {
+                        let (line, k) = match major {
+                            Major::Row => (r, c),
+                            Major::Column => (c, r),
+                        };
+                        let n = (index * rows as u64 + r as u64) * cols as u64 + c as u64;
+                        put(scalar, n, at + line * *stride as usize + k * width(scalar));
+                    }
+                }
+            }
+            Type::Array { elem, len, .. } => {
+                let Shape::Array { elem: l, stride } = shape else {
+                    panic!("{shape:?}")
+                };
+                for k in 0..len as u64 {
+                    let at = at + (k * stride) as usize;
+                    self.leaves(elem, *l, name, index * len as u64 + k, at, out);
+                }
+            }
+            Type::Struct(s) => {
+                for (k, f) in self.m.structs[s].fields.iter().enumerate() {
+                    let v = self.layouts.field(layout, k as u32).unwrap();
+                    let at = at + v.bytes().finite().unwrap() as usize;
+                    let name = format!("{name}.{}", self.names.get(f.name));
+                    self.leaves(f.ty, v.layout, &name, index, at, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // The program after the passes.
+
+    /// Gives a program that came out of the passes the same values. Its types say where they are.
+    pub fn bind_target(&self, new: &Module<Target>) -> Bound {
+        let mut b = Bound {
+            host: Host::new(),
+            buffers: Vec::new(),
+        };
+        for (id, g) in new.globals.iter() {
+            if g.kind != GlobalKind::Param {
+                continue;
+            }
+            let name = self.names.get(g.name).to_string();
+            let (elem, n) = match new.ty(g.ty) {
+                Type::Array { elem, len, .. } => (elem, len),
+                _ => (g.ty, 1),
+            };
+            // Buffers with a length take 16 bytes in the memory of the interpreter, and those without one 8.
+            let size = match new.ty(elem) {
+                Type::ConstantBuffer { .. } => 8,
+                _ => 16,
+            };
+            for k in 0..n as u64 {
+                let (h, leaves) = self.target_buffer(&mut b, new, elem, &name, k);
+                b.host.bind(id, k as usize * size, h);
+                if let Some(leaves) = leaves {
+                    b.buffers.push((h, leaves, name.clone()));
+                }
+            }
+        }
+        b
+    }
+    #[allow(clippy::type_complexity)]
+    fn target_buffer(
+        &self,
+        b: &mut Bound,
+        new: &Module<Target>,
+        ty: TypeId,
+        name: &str,
+        index: u64,
+    ) -> (Handle, Option<Option<Vec<Leaf>>>) {
+        match new.ty(ty) {
+            Type::ConstantBuffer { elem, .. } => {
+                let mut leaves = Vec::new();
+                if name == "globalParams" {
+                    let Type::Struct(s) = new.ty(elem) else {
+                        panic!()
+                    };
+                    for f in &new.structs[s].fields {
+                        let name = self.names.get(f.name);
+                        let at = f.offset.unwrap() as usize;
+                        self.stored(new, f.ty, self.global(name), name, 0, at, &mut leaves);
+                    }
+                } else {
+                    self.stored(new, elem, self.type_at(name), name, index, 0, &mut leaves);
+                }
+                let mut bytes = vec![0; size_of(new, elem).max(16)];
+                fill(&mut bytes, &leaves);
+                (b.host.add_buffer(&bytes), None)
+            }
+            Type::StructuredBuffer { elem, access, .. } => {
+                let stride = size_of(new, elem);
+                let old = self.type_at(name);
+                let mut leaves = Vec::new();
+                for k in 0..ELEMENTS {
+                    self.stored(new, elem, old, name, k as u64, k * stride, &mut leaves);
+                }
+                let mut bytes = vec![0; stride * ELEMENTS];
+                fill(&mut bytes, &leaves);
+                let h = b.host.add_buffer(&bytes);
+                (h, access.writes().then_some(Some(leaves)))
+            }
+            Type::ByteBuffer { access } => {
+                let h = b.host.add_buffer(&raw_bytes(name, index));
+                (h, access.writes().then_some(None))
+            }
+            t => panic!("{t:?}"),
+        }
+    }
+    /// The type in the source of a parameter.
+    fn global(&self, name: &str) -> TypeId {
+        let mut all = self.m.globals.iter();
+        all.find(|(_, g)| self.names.get(g.name) == name)
+            .unwrap_or_else(|| panic!("no parameter {name}"))
+            .1
+            .ty
+    }
+    /// The type in the source of what a name leads to. Arrays and buffers on the way are looked through.
+    fn type_at(&self, name: &str) -> TypeId {
+        let mut parts = name.split('.');
+        let mut ty = self.global(parts.next().unwrap());
+        let inside = |mut ty: TypeId, resource: bool| {
+            loop {
+                ty = match self.m.ty(ty) {
+                    Type::Array { elem, .. } if resource => elem,
+                    Type::ConstantBuffer { elem, .. } | Type::StructuredBuffer { elem, .. } => {
+                        return elem;
+                    }
+                    _ => return ty,
+                }
+            }
+        };
+        for p in parts {
+            ty = inside(ty, true);
+            let Type::Struct(s) = self.m.ty(ty) else {
+                panic!("{name}")
+            };
+            let mut fields = self.m.structs[s].fields.iter();
+            ty = fields.find(|f| self.names.get(f.name) == p).unwrap().ty;
+        }
+        let holds = self.m.has_resource(ty);
+        inside(ty, holds)
+    }
+    /// Lists the numbers of a value whose type says where they are. `old` is its type in the source.
+    #[allow(clippy::too_many_arguments)]
+    fn stored(
+        &self,
+        new: &Module<Target>,
+        ty: TypeId,
+        old: TypeId,
+        name: &str,
+        index: u64,
+        at: usize,
+        out: &mut Vec<Leaf>,
+    ) {
+        let width = |s: Scalar| s.bits().div_ceil(8) as usize;
+        let fits = |s: Scalar, t: Scalar| match s {
+            Scalar::Bool => matches!(t, Scalar::U8 | Scalar::U32),
+            s => s == t,
+        };
+        let mut put = |scalar: Scalar, stored: Scalar, index, offset| {
+            out.push(Leaf {
+                name: name.to_string(),
+                index,
+                offset,
+                scalar,
+                stored,
+            })
+        };
+        match (self.m.ty(old), new.ty(ty)) {
+            (Type::Scalar(s), Type::Scalar(t)) if fits(s, t) => put(s, t, index, at),
+            (Type::Vector(s, n), Type::Vector(t, m)) if fits(s, t) && n == m => {
+                for k in 0..n as usize {
+                    put(s, t, index * n as u64 + k as u64, at + k * width(t));
+                }
+            }
+            (
+                Type::Matrix {
+                    scalar,
+                    rows,
+                    cols,
+                    major,
+                },
+                Type::Array { len, stride, elem },
+            ) => {
+                let t = new.ty(elem).scalar().unwrap();
+                assert!(fits(scalar, t));
+                let lines = if major == Major::Row { rows } else { cols };
+                assert_eq!(len, lines as u32);
+                for r in 0..rows as usize {
+                    for c in 0..cols as usize {
+                        let (line, k) = match major {
+                            Major::Row => (r, c),
+                            Major::Column => (c, r),
+                        };
+                        let n = (index * rows as u64 + r as u64) * cols as u64 + c as u64;
+                        put(scalar, t, n, at + line * stride as usize + k * width(t));
+                    }
+                }
+            }
+            (
+                Type::Array { elem: old, .. },
+                Type::Array {
+                    elem, len, stride, ..
+                },
+            ) => {
+                for k in 0..len as u64 {
+                    let at = at + k as usize * stride as usize;
+                    self.stored(new, elem, old, name, index * len as u64 + k, at, out);
+                }
+            }
+            (Type::Struct(o), Type::Struct(s)) => {
+                for f in &new.structs[s].fields {
+                    let old = self.m.structs[o].fields.iter();
+                    let old = old.into_iter().find(|x| x.name == f.name).unwrap();
+                    let at = at + f.offset.unwrap() as usize;
+                    let name = format!("{name}.{}", self.names.get(f.name));
+                    self.stored(new, f.ty, old.ty, &name, index, at, out);
+                }
+            }
+            (a, b) => panic!("{name}: {a:?} is stored as {b:?}"),
+        }
+    }
+}
+
+fn size_of(m: &Module<Target>, t: TypeId) -> usize {
+    match m.ty(t) {
+        Type::Struct(s) => m.structs[s].memory.unwrap().size as usize,
+        Type::Array { len, stride, .. } => len as usize * stride as usize,
+        t => {
+            let s = t.scalar().unwrap();
+            s.bits().div_ceil(8) as usize * t.width().unwrap() as usize
+        }
+    }
+}

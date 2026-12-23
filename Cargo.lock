@@ -92,6 +92,7 @@ name = "slag-passes"
 version = "0.1.0"
 dependencies = [
  "slag-base",
+ "slag-interp",
  "slag-ir",
  "slag-layout",
 ]

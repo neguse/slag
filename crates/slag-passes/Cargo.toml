@@ -14,3 +14,6 @@ slag-layout = { path = "../slag-layout" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+slag-interp = { path = "../slag-interp" }

@@ -7,11 +7,14 @@
 pub mod calls;
 pub mod cases;
 pub mod compact;
+pub mod constants;
 pub mod draft;
 pub mod entry;
 pub mod facts;
 pub mod fold;
+mod legalize;
 pub mod memory;
+pub mod ops;
 pub mod placement;
 pub mod promote;
 pub mod reduce;
@@ -19,8 +22,10 @@ pub mod resources;
 pub mod structure;
 pub mod systems;
 pub mod tidy;
+pub mod values;
 
 pub use facts::{Facts, Shape, Tables, split};
+pub use legalize::legalize;
 
 use slag_ir::*;
 
