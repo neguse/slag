@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0 WITH LLVM-exception"
+publish = false
+
+[workspace.lints.rust]
+unused_must_use = "deny"
+
+# The checker and the interpreter are too slow to test without optimization.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+debug = "line-tables-only"
+
+# The build that hosts embed. Size matters more than speed here.
+[profile.embed]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
+strip = "symbols"
