@@ -469,7 +469,10 @@ impl World {
                         Fx::for_decl(self, s)?.value_type(e)?
                     }
                     _ => match decl.init {
-                        Some(e) => return Fx::for_decl(self, s)?.type_of_init(e),
+                        Some(e) => {
+                            let ty = Fx::for_decl(self, s)?.type_of_init(e)?;
+                            return self.outside(ty, data.span);
+                        }
                         None => {
                             let name = text!("{}", self.name(data.name));
                             self.error(
@@ -482,6 +485,7 @@ impl World {
                     },
                 };
                 let ty = self.with_modifiers(ty, &ast, data.decl);
+                let ty = self.outside(ty, data.span)?;
                 match decl.init {
                     Some(e) if self.is_unsized_array(ty) => {
                         Fx::for_decl(self, s)?.complete_array(ty, e)
@@ -890,6 +894,7 @@ impl World {
                     let t = Fx::for_decl(self, s)?.value_type(e)?;
                     let t = self.with_modifiers(t, &ast, p);
                     let t = self.name_length(s, t, d.name_span)?;
+                    let t = self.outside(t, d.name_span)?;
                     self.spread(s, t)?
                 }
                 None => TermId::ERROR,
@@ -917,7 +922,8 @@ impl World {
             _ if data.kind == Kind::Ctor => sig.this_type,
             Some(e) => {
                 let t = Fx::for_decl(self, s)?.value_type(e)?;
-                self.with_modifiers(t, &ast, data.decl)
+                let t = self.with_modifiers(t, &ast, data.decl);
+                self.outside(t, data.span)?
             }
             None => TermId::VOID,
         };

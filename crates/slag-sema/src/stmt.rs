@@ -199,11 +199,16 @@ impl World {
         }
     }
     fn check_statements(&mut self, s: Sym, ast: Ast, root: StmtId) -> Res<Checked> {
+        let before = self.syms.len();
         let mut fx = Fx::for_decl(self, s)?;
         let params = fx.enter_function(s)?;
         fx.ast = Shared::new(ast);
         let root = fx.stmt(root)?;
         let tree = core::mem::take(&mut fx.t);
+        let own = fx.body_unit;
+        if own.is_some() {
+            self.check_since(before, own)?;
+        }
         Ok(Checked {
             tree,
             params,

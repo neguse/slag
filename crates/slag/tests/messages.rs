@@ -42,7 +42,7 @@ macro_rules! messages {
     };
 }
 
-messages! { calls capabilities capabilities_of_values constraints dyn_rules interface_values interfaces modules names numbers objects repeats statements values }
+messages! { calls capabilities capabilities_of_values com constraints dyn_rules interface_values interfaces modules names numbers objects repeats statements values }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

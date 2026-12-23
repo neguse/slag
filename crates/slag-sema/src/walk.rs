@@ -31,6 +31,15 @@ impl World {
         }
         Ok(())
     }
+    /// Does the same for the types inside of a function, which are declared while its body is read.
+    pub(crate) fn check_since(&mut self, before: usize, unit: Option<UnitId>) -> Res<()> {
+        let new = self.syms.iter().skip(before);
+        let new = new.filter(|(_, d)| Some(d.unit) == unit).map(|(s, _)| s);
+        for s in new.collect::<slag_base::List<Sym>>() {
+            self.check_declaration(s)?;
+        }
+        Ok(())
+    }
     fn check_declaration(&mut self, s: Sym) -> Res<()> {
         let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
         let ast = self.units[unit].ast.clone();
@@ -57,9 +66,7 @@ impl World {
             Kind::Extension | Kind::Alias | Kind::Base | Kind::Global => {
                 self.type_of(s)?;
             }
-            Kind::Constraint => {
-                self.claim(s)?;
-            }
+            Kind::Constraint => self.check_constraint(s)?,
             Kind::Case => {
                 self.value_of(s)?;
             }

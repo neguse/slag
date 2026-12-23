@@ -39,3 +39,16 @@ void tests<T, U>(T t, Plain p, IShape s) where optional T : IShape where optiona
     let c = s as IEmpty;
     let d = p as Disc;
 }
+
+interface IItem { int id(); }
+interface IMaker { associatedtype Item : IItem; Item make(); }
+IMaker maker();
+static let made = maker().make();
+static let source = maker();
+source.Item take(source.Item i) { return i; }
+interface ISelf { __constraint This : IItem; }
+void local_types()
+{
+    struct Item : IItem { int n; }
+    struct Unknown { Missing m; }
+}

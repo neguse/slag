@@ -1,0 +1,8 @@
+error[E41014]: a value of type 'Counted' cannot be put into a value of an interface, because it contains something that has no bits
+ --> com.slang:4:8
+  |
+4 | struct Counted : IValue { ICounter c; int get() { return c.next(); } }
+  |        ^^^^^^^
+  |
+help: a resource or sampler can only be inside of it when this is the only type that values of the interface have
+

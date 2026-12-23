@@ -1004,17 +1004,19 @@ impl Expansion {
         .help("a resource or sampler can only be inside of it when this is the only type that values of the interface have");
         if let Some((size, _)) = self.extent_inside(ty)
             && !w.is_unique(t)?
+            && !w.holds_com(t)?
         {
             self.dynamic.refused.insert(t, d);
             return Ok(size);
         }
         self.dynamic.whole.insert(ty, ());
+        self.dynamic.is_lost = true;
         self.report_once(w, t, |_, _| d);
         Ok(0)
     }
     /// Whether a value is nothing more than its bits, so that a copy of them is a copy of the value.
     fn has_bits(&self, w: &mut World, t: TermId, ty: TypeId) -> Res<bool> {
-        Ok(self.extent(ty).is_some() && !w.is_unique(t)?)
+        Ok(self.extent(ty).is_some() && !w.is_unique(t)? && !w.holds_com(t)?)
     }
     fn report_size(&mut self, w: &mut World, t: TermId, own: u64, given: u64) {
         let at = w.head(t).map(|(s, _)| w.syms[s].span);

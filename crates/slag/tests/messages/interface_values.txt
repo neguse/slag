@@ -186,3 +186,55 @@ error[E30304]: a value of type 'Plain' is never a 'Disc'
    |
 help: test a value whose type is an interface
 
+error[E30626]: this type depends on which type a value of 'IMaker' has inside, which only variables of a function can
+  --> interface_values.slang:46:12
+   |
+46 | static let made = maker().make();
+   |            ^^^^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[E30626]: this type depends on which type a value of 'IMaker' has inside, which only variables of a function can
+  --> interface_values.slang:48:13
+   |
+48 | source.Item take(source.Item i) { return i; }
+   |             ^^^^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[E30626]: this type depends on which type a value of 'IMaker' has inside, which only variables of a function can
+  --> interface_values.slang:48:30
+   |
+48 | source.Item take(source.Item i) { return i; }
+   |                              ^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[E30427]: a constraint cannot be about 'This' itself
+  --> interface_values.slang:49:32
+   |
+49 | interface ISelf { __constraint This : IItem; }
+   |                                ^^^^
+   |
+help: write what every conforming type has to conform to as a base: 'interface IName : IBase'
+
+error[E38100]: 'IItem' asks for 'id', which 'Item' does not have
+  --> interface_values.slang:52:19
+   |
+52 |     struct Item : IItem { int n; }
+   |                   ^^^^^
+   |
+note: add 'func id() -> int'
+  --> interface_values.slang:43:23
+   |
+43 | interface IItem { int id(); }
+   |                       --
+   |
+
+error[E30015]: the name 'Missing' is not declared
+  --> interface_values.slang:53:22
+   |
+53 |     struct Unknown { Missing m; }
+   |                      ^^^^^^^
+   |
+

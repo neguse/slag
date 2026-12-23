@@ -2,6 +2,7 @@
 //!
 //! The values of a `dyn interface` have to fit into a box of a fixed size, and a COM interface is a table of functions whose form other programs know.
 
+use crate::equal::constraint_at;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::{Sym, Term, TermId};
@@ -19,6 +20,28 @@ enum Obstacle {
 }
 
 impl World {
+    /// The type of something that is not a variable inside of a function.
+    /// It cannot depend on what a value of an interface has inside, because each use may see another value.
+    pub(crate) fn outside(&mut self, ty: TermId, at: Span) -> Res<TermId> {
+        let mut found = None;
+        self.replace_opened(ty, &mut |_, _, interface, _| {
+            found.get_or_insert(interface);
+            TermId::ERROR
+        })?;
+        let Some(interface) = found else {
+            return Ok(ty);
+        };
+        let interface = self.show(interface);
+        self.diags.push(
+            Diag::error(
+                30626,
+                at,
+                text!("this type depends on which type a value of '{interface}' has inside, which only variables of a function can"),
+            )
+            .help("write a type that is always the same, such as the interface that the type conforms to"),
+        );
+        Ok(TermId::ERROR)
+    }
     /// Checks an interface itself, and what it inherits from.
     pub(crate) fn check_interface(&mut self, s: Sym) -> Res<()> {
         self.check_value_size(s)?;
@@ -160,26 +183,49 @@ impl World {
     pub fn is_only_for_known_types(&self, interface: Sym) -> bool {
         self.has_attr(interface, self.attrs.specialize)
     }
+    /// Checks something that an interface promises about a type.
+    /// What it promises about the conforming type itself is a base, which decides what that type has.
+    pub(crate) fn check_constraint(&mut self, s: Sym) -> Res<()> {
+        let Some(claim) = self.claim(s)? else {
+            return Ok(());
+        };
+        let d = self.syms[s];
+        if self.kind(d.parent) != Kind::Interface || claim.subject != self.this_type(d.parent)? {
+            return Ok(());
+        }
+        let ast = self.ast_of(s);
+        let at = constraint_at(&ast, d.decl, d.index);
+        let at = at.map_or(d.span, |(w, _)| ast.expr_spans[w.left]);
+        self.diags.push(
+            Diag::error(30427, at, "a constraint cannot be about 'This' itself")
+                .help("write what every conforming type has to conform to as a base: 'interface IName : IBase'"),
+        );
+        Ok(())
+    }
     /// Whether a value of an interface is somewhere in a type.
     pub fn holds_interface(&mut self, t: TermId) -> Res<bool> {
-        self.interface_inside(t, 0)
+        self.interface_inside(t, false, 0)
     }
-    fn interface_inside(&mut self, t: TermId, depth: u32) -> Res<bool> {
+    /// Whether a value of a [COM] interface is somewhere in a type. It is a pointer, whose uses are counted.
+    pub fn holds_com(&mut self, t: TermId) -> Res<bool> {
+        self.interface_inside(t, true, 0)
+    }
+    fn interface_inside(&mut self, t: TermId, wants_com: bool, depth: u32) -> Res<bool> {
         self.meter.work(1);
         if depth > MAX_NESTED {
             return Ok(false);
         }
         if let Some((elem, _)) = self.as_array(t) {
-            return self.interface_inside(elem, depth + 1);
+            return self.interface_inside(elem, wants_com, depth + 1);
         }
         if let Some(inner) = self.optional_content(t) {
-            return self.interface_inside(inner, depth + 1);
+            return self.interface_inside(inner, wants_com, depth + 1);
         }
         let (sym, args) = match self.terms.get(t) {
             Term::Dyn(i) => {
-                // The value of a COM interface is a pointer.
                 let com = self.attrs.com;
-                return Ok(!self.interface_of(i).is_some_and(|s| self.has_attr(s, com)));
+                let is_com = self.interface_of(i).is_some_and(|s| self.has_attr(s, com));
+                return Ok(is_com == wants_com);
             }
             Term::Ref { sym, args } => (sym, args),
             _ => return Ok(false),
@@ -202,7 +248,7 @@ impl World {
             }
         }
         for p in parts {
-            if self.interface_inside(p, depth + 1)? {
+            if self.interface_inside(p, wants_com, depth + 1)? {
                 return Ok(true);
             }
         }
