@@ -31,4 +31,5 @@ void main()
     count<int, float>(1, 2, 3);
     count<int, float, float>(1, 2);
     counts<int, int, float>(1, 2, 3);
+    -a;
 }

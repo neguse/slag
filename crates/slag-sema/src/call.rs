@@ -69,7 +69,7 @@ impl World {
     /// An operator of the library stands for one function per type, so naming the one that is written there would mislead.
     fn is_operator(&self, s: Sym) -> bool {
         let name = self.name(self.syms[s].name);
-        !name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        self.kind(s) == Kind::Func && !name.starts_with(|c: char| c.is_alphabetic() || c == '_')
     }
     /// A number with which the library orders functions that fit equally well.
     fn overload_rank(&self, s: Sym) -> i64 {
@@ -371,7 +371,11 @@ impl Fx<'_> {
                 let a = tried[i].clone();
                 self.finish(&a, args, span)
             }
-            Some(i) if tried.iter().filter(|a| a.stage == tried[i].stage).count() == 1 => {
+            Some(i)
+                if tried.iter().filter(|a| a.stage == tried[i].stage).count() == 1
+                    && !(self.w.is_operator(tried[i].cand.sym)
+                        && self.w.has(tried[i].cand.sym, flag::LIBRARY)) =>
+            {
                 let a = tried[i].clone();
                 self.report_one(&a, args, span, name)?;
                 Ok(self.error_node(span))
