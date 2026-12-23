@@ -5,7 +5,7 @@ use crate::tree::NodeKind;
 use crate::world::*;
 use slag_base::{Diag, Span, text};
 use slag_ir::{Scalar, Sym, Term, TermId};
-use slag_syntax::{Ast, DeclId, ExprId};
+use slag_syntax::{Ast, DeclId, ExprId, ModKind};
 
 /// The number of threads in one direction of a group.
 #[derive(Clone, Copy, Debug)]
@@ -13,13 +13,19 @@ pub enum ThreadCount {
     Value(TermId),
     /// The host decides with this specialization constant.
     Constant(TermId),
+    /// The same for a constant that only the host knows, by its number.
+    Number(u32),
 }
 
 /// Reports a number of threads that is not positive. The attribute is the place, and the number is shown.
 pub fn wrong_thread_count(attribute: Span, number: Span, n: i64) -> Diag {
+    too_few(attribute, number, n).help(
+        "write how many threads run together in each direction, such as [numthreads(8, 8, 1)]",
+    )
+}
+fn too_few(at: Span, number: Span, n: i64) -> Diag {
     let what = text!("a thread group cannot have {n} threads in one direction");
-    let d = Diag::error(31102, attribute, what).label(number, "this has to be 1 or more");
-    d.help("write how many threads run together in each direction, such as [numthreads(8, 8, 1)]")
+    Diag::error(31102, at, what).label(number, "this has to be 1 or more")
 }
 
 impl World {
@@ -56,6 +62,25 @@ impl World {
                 self.diags
                     .push(wrong_thread_count(at, ast.expr_spans[e], n));
                 break;
+            }
+        }
+        Ok(())
+    }
+    /// The same for `layout(local_size_x = 8) in;`.
+    pub(crate) fn check_layout_threads(&mut self, s: Sym, ast: &Ast, d: DeclId) -> Res<()> {
+        for m in ast.mods(d).iter().filter(|m| m.kind == ModKind::Layout) {
+            let word = self.name(m.name);
+            if !word.starts_with("local_size_") || word.ends_with("_id") {
+                continue;
+            }
+            let at = Span::at(m.span.start, word.len());
+            if let Some(&e) = ast.args(m.args).first()
+                && let ThreadCount::Value(v) = self.thread_count(s, e)?
+                && let Some(n) = self.terms.as_int(v).filter(|&n| n < 1)
+            {
+                let d = too_few(at, ast.expr_spans[e], n);
+                self.diags
+                    .push(d.help("write a number from 1 on, such as 'local_size_x = 8'"));
             }
         }
         Ok(())

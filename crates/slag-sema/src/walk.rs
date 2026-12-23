@@ -133,6 +133,8 @@ impl World {
                 self.check_coherent(s, t);
             }
             Kind::Constraint => self.check_constraint(s)?,
+            // `layout(local_size_x = 8) in;`
+            Kind::Other => self.check_layout_threads(s, &ast, d)?,
             Kind::Case => {
                 self.value_of(s)?;
             }

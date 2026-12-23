@@ -135,6 +135,7 @@ impl Output {
 /// Says where the interpreter finds the parameters.
 pub(crate) fn describe(module: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Reflection {
     let platform = Platform::new(Lang::Interp);
+    slag_passes::blocks::replace(module, platform.lang, diags);
     let layouts = slag_layout::assign(module, &platform, names, diags);
     Reflection::new(module, layouts, names)
 }
@@ -151,6 +152,7 @@ pub(crate) fn write(
 ) -> Option<(List<Code>, Reflection)> {
     let before = diags.errors();
     let platform = &target.layout.platform;
+    slag_passes::blocks::replace(&mut module, platform.lang, diags);
     let layouts = slag_layout::assign_with(&mut module, &target.layout, names, diags);
     let mut reflection = Reflection::new(&module, layouts.clone(), names);
     if diags.errors() > before {

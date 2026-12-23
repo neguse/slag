@@ -890,7 +890,8 @@ impl<'w> Fx<'w> {
                 let writes = self.w.accessor(c.sym, Kind::Set).is_some()
                     || self.w.accessor(c.sym, Kind::RefGet).is_some();
                 let mut args = List::new();
-                if !self.w.has(c.sym, flag::STATIC) {
+                // Outside of types a property belongs to nothing.
+                if !self.w.has(c.sym, flag::STATIC) && self.w.owner(c.sym).is_some() {
                     match c.this {
                         Some(n) => args.push(n),
                         None => return self.this_node(span),
@@ -907,7 +908,7 @@ impl<'w> Fx<'w> {
             _ => Ok(self.error_node(span)),
         }
     }
-    /// The value that something in a `cbuffer` without a variable belongs to when only its name is written.
+    /// The value that something in a block without a variable belongs to when only its name is written.
     fn value_around(&mut self, s: Sym, span: Span) -> Res<Option<NodeId>> {
         let block = self.w.syms[s].parent;
         let belongs = matches!(
@@ -917,20 +918,8 @@ impl<'w> Fx<'w> {
         if !belongs || self.w.has(s, flag::STATIC) || !self.w.is_open_block(block) {
             return Ok(None);
         }
-        let content = self.w.self_ref(block)?;
         let g = self.block(block, span)?;
-        Ok(Some(self.placed(
-            NodeKind::Deref(g),
-            content,
-            span,
-            Place::Fixed,
-        )))
-    }
-    /// The variable of a `cbuffer` or `tbuffer`.
-    fn block(&mut self, s: Sym, span: Span) -> Res<NodeId> {
-        let ty = self.w.block_type(s)?;
-        let content = self.w.self_ref(s)?;
-        Ok(self.placed(NodeKind::Global(content), ty, span, Place::Fixed))
+        Ok(Some(self.opened(g, span).unwrap_or(g)))
     }
     pub(crate) fn field(
         &mut self,
@@ -1636,7 +1625,7 @@ impl<'w> Fx<'w> {
         }
     }
     /// Checks an expression of which only the value stays, as a part of a type. The code does not need what it names.
-    fn for_type(&mut self, check: impl FnOnce(&mut Self) -> Res<NodeId>) -> Res<NodeId> {
+    pub(crate) fn for_type(&mut self, check: impl FnOnce(&mut Self) -> Res<NodeId>) -> Res<NodeId> {
         let before = self.t.unused.len();
         let n = check(self)?;
         self.t.unused.truncate(before);
@@ -1713,8 +1702,8 @@ impl<'w> Fx<'w> {
         loop {
             let ty = self.ty(n);
             let span = self.span(n);
-            if let Some(inner) = self.w.buffer_content(ty) {
-                n = self.placed(NodeKind::Deref(n), inner, span, Place::Fixed);
+            if let Some(inner) = self.opened(n, span) {
+                n = inner;
             } else if let Some(inner) = self.w.pointee(ty) {
                 // Upstream does not ask here whether the pointer is only for reading.
                 n = self.placed(NodeKind::Deref(n), inner, span, Place::Var);
@@ -2020,10 +2009,7 @@ impl<'w> Fx<'w> {
             let elem = self.w.as_value_type(elem);
             let len = match &args[..] {
                 [] => TermId::UNSIZED,
-                [e] => {
-                    let n = self.for_type(|f| f.value(*e))?;
-                    self.array_length(n)?
-                }
+                [e] => self.length(*e)?,
                 _ => {
                     self.error(30013, span, "an array has one length");
                     TermId::ERROR
@@ -2103,7 +2089,7 @@ impl<'w> Fx<'w> {
         }
         self.resolve(cands, &given, span, node.span)
     }
-    fn array_length(&mut self, n: NodeId) -> Res<TermId> {
+    pub(crate) fn array_length(&mut self, n: NodeId) -> Res<TermId> {
         let ty = self.ty(n);
         if ty.is_error() {
             return Ok(TermId::ERROR);

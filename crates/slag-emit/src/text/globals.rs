@@ -814,6 +814,19 @@ impl Emitter<'_> {
                 let body = self.block_body(elem, how);
                 text!("layout({rules}, {place}) {kind} {block}\n{{\n{body}}} {name}{dims};")
             }
+            Type::StructuredBuffer {
+                elem,
+                access,
+                single: true,
+                ..
+            } => {
+                let block = self.block_name("block", elem);
+                let body = self.block_body(elem, how);
+                let (seen, q) = (self.coherent_glsl(g), self.access_glsl(access));
+                text!(
+                    "layout({rules}, {place}) {seen}{q}buffer {block}\n{{\n{body}}} {name}{dims};"
+                )
+            }
             Type::StructuredBuffer { elem, access, .. } => {
                 let block = self.block_name("StructuredBuffer", elem);
                 let d = self.declare(elem, "_data", how);
@@ -884,7 +897,15 @@ impl Emitter<'_> {
             if let Some(at) = self.decls.find(&*head) {
                 let rest = &self.decls[at + head.len()..];
                 let end = rest.find("};").unwrap_or(rest.len());
-                return rest[..end].into();
+                let body: Text = rest[..end].into();
+                let last = self.m.structs[s].fields.last();
+                if last.is_some_and(|f| matches!(self.m.ty(f.ty), Type::RuntimeArray { .. })) {
+                    // GLSL allows such an array only in a block, and nothing can use the struct as a value.
+                    let after = Text::from(rest[end..].trim_start_matches("};").trim_start());
+                    self.decls.truncate(at);
+                    self.decls.push_str(&after);
+                }
+                return body;
             }
         }
         let d = self.declare(elem, "_data", how);
@@ -948,6 +969,7 @@ impl Emitter<'_> {
                     elem,
                     access,
                     rules,
+                    ..
                 },
             ) => {
                 let how = self.buffer_element(elem, rules, false);

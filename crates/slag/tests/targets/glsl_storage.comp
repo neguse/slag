@@ -1,0 +1,18 @@
+#version 450
+// Blocks that a shader changes, on targets that have only lists.
+layout(local_size_x = 8) in;
+
+struct Item { vec4 color; int next; };
+
+layout(binding = 0) buffer Numbers { float numbers[]; };
+layout(binding = 1) readonly buffer Items { Item list[]; } items;
+layout(binding = 2) buffer Totals { vec4 sum; int counts[4]; } totals;
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    numbers[i] = items.list[i].color.x * float(items.list[i + 1u].next);
+    totals.sum = items.list[i].color;
+    totals.counts[i % 4u] += 1;
+    totals.sum.w = numbers[i + 1u];
+}

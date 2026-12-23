@@ -300,6 +300,7 @@ impl Gen<'_> {
                 elem: node,
                 access: Access::ReadWrite,
                 rules,
+                single: false,
             });
             add(m, "nodes", buffer, Space::Handle);
             self.pool.extend([node, next, next, nothing, root]);
@@ -322,6 +323,7 @@ impl Gen<'_> {
                 elem,
                 access: Access::ReadWrite,
                 rules: Rules::Target,
+                single: false,
             };
             add(m, name, buffer);
         }
@@ -329,6 +331,7 @@ impl Gen<'_> {
             elem: rich,
             access: Access::Read,
             rules: Rules::Target,
+            single: false,
         };
         add(m, "fixed", fixed);
         for (name, elem) in [
@@ -507,6 +510,7 @@ impl Gen<'_> {
             elem,
             access: Access::ReadWrite,
             rules: Rules::Target,
+            single: false,
         };
         let add = |g: &mut Self, name: &str, ty: Type| {
             let ty = g.m.types.add(ty);

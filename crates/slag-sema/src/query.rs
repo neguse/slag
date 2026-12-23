@@ -851,7 +851,7 @@ impl World {
             _ => t,
         }
     }
-    fn first_arg(&self, t: TermId, of: &[Sym]) -> Option<TermId> {
+    pub(crate) fn first_arg(&self, t: TermId, of: &[Sym]) -> Option<TermId> {
         match self.terms.get(t) {
             Term::Ref { sym, args } if !sym.is_none() && of.contains(&sym) => {
                 self.terms.list(args).first().copied()
@@ -859,10 +859,16 @@ impl World {
             _ => None,
         }
     }
-    /// What a `ConstantBuffer`, `TextureBuffer` or `ParameterBlock` holds.
+    /// What a `ConstantBuffer`, `TextureBuffer`, `ParameterBlock` or a `buffer` block of GLSL holds.
     pub fn buffer_content(&self, t: TermId) -> Option<TermId> {
         let k = &self.known;
-        self.first_arg(t, &[k.constant_buffer, k.texture_buffer, k.parameter_block])
+        let all = [
+            k.constant_buffer,
+            k.texture_buffer,
+            k.parameter_block,
+            k.storage_block,
+        ];
+        self.first_arg(t, &all)
     }
     pub fn pointee(&self, t: TermId) -> Option<TermId> {
         self.first_arg(t, &[self.known.ptr])
@@ -886,7 +892,7 @@ impl World {
         self.first_arg(t, &[self.known.optional])
     }
     /// A library type of which only the first argument is written.
-    fn with_defaults(&mut self, sym: Sym, first: TermId) -> Res<TermId> {
+    pub(crate) fn with_defaults(&mut self, sym: Sym, first: TermId) -> Res<TermId> {
         if sym.is_none() {
             return Ok(TermId::ERROR);
         }
@@ -900,16 +906,6 @@ impl World {
     }
     pub fn constant_buffer(&mut self, content: TermId) -> Res<TermId> {
         let buffer = self.library_type("cbuffer", |k| k.constant_buffer);
-        self.with_defaults(buffer, content)
-    }
-    /// The type of the variable that a `cbuffer` or `tbuffer` declares. The block itself is the type of what it holds.
-    pub fn block_type(&mut self, s: Sym) -> Res<TermId> {
-        let content = self.self_ref(s)?;
-        let d = &self.syms[s];
-        if self.units[d.unit].ast.decls[d.decl].kind == DeclKind::CBuffer {
-            return self.constant_buffer(content);
-        }
-        let buffer = self.library_type("tbuffer", |k| k.texture_buffer);
         self.with_defaults(buffer, content)
     }
     /// The name of a block, which its variable does not have.

@@ -29,6 +29,18 @@ pub(crate) fn format_of_member(w: &World, s: Sym) -> Format {
 pub(crate) fn is_coherent_member(w: &World, s: Sym) -> bool {
     is_coherent(&w.ast_of(s), w.syms[s].decl)
 }
+/// What a `buffer` block of GLSL allows, where each block is a type of its own.
+pub(crate) fn access_of_block(w: &World, content: TermId) -> Access {
+    let Term::Ref { sym, .. } = w.terms.get(content) else {
+        return Access::ReadWrite;
+    };
+    let (ast, d) = (w.ast_of(sym), w.syms[sym].decl);
+    match (ast.has(d, Word::ReadOnly), ast.has(d, Word::WriteOnly)) {
+        (true, false) => Access::Read,
+        (false, true) => Access::Write,
+        _ => Access::ReadWrite,
+    }
+}
 fn is_coherent(ast: &Ast, d: DeclId) -> bool {
     ast.mods(d).iter().any(|m| {
         matches!(
@@ -194,6 +206,7 @@ impl Expansion {
             let magic = w.magic.get(&sym).map_or("", |&m| w.name(m));
             match magic.split(' ').next().unwrap_or("") {
                 "tbuffer" => return Origin::TextureBuffer,
+                "storage" => return Origin::StorageBlock,
                 "patch" if magic == "patch input" => return Origin::InputPatch,
                 "patch" => return Origin::OutputPatch,
                 "outlet" => {
@@ -550,7 +563,8 @@ impl Expansion {
             name: e.name,
             threads: open.threads,
             early_depth: e.stage == Stage::Fragment
-                && ast.attr(decl, w.attrs.early_depth).is_some(),
+                && (ast.attr(decl, w.attrs.early_depth).is_some()
+                    || w.stage_word(sym, "early_fragment_tests")),
             wide_indices,
             setup: open.setup,
             params: open.params,
@@ -583,38 +597,82 @@ impl Expansion {
         let ast = w.ast_of(s);
         let mut out = [Count::Known(1); 3];
         let Some(m) = ast.attr(w.syms[s].decl, w.attrs.numthreads) else {
+            for (axis, o) in out.iter_mut().enumerate() {
+                if let Some((n, e, around)) = w.local_size(s, axis)? {
+                    self.at = w.ast_of(around).expr_spans[e];
+                    *o = self.thread_count(w, n, args, self.at)?.unwrap_or(*o);
+                }
+            }
             return Ok(out);
         };
         for (o, &a) in out.iter_mut().zip(ast.args(m.args)) {
             self.at = ast.expr_spans[a];
-            let v = match w.thread_count(s, a)? {
-                ThreadCount::Value(v) => w.fill(v, args)?,
-                ThreadCount::Constant(t) => {
-                    let g = self.global(w, t)?;
-                    match self.module.types.get(self.module.globals[g].ty) {
-                        Type::Scalar(Scalar::I32 | Scalar::U32) => {
-                            *o = Count::Constant(g, w.sources.first_word(m.span));
-                        }
-                        _ => w.diags.push(Diag::unsupported(
-                            self.at,
-                            "a number of threads from a specialization constant that does not have 32 bits",
-                        )),
-                    }
-                    continue;
-                }
-            };
-            if v.is_error() {
-                continue;
-            }
-            match self.number(w, Some(v))? {
-                n if n > 0 => *o = Count::Known(n as u32),
-                n => {
-                    let at = w.sources.first_word(m.span);
-                    w.diags.push(wrong_thread_count(at, self.at, n));
-                }
-            }
+            let n = w.thread_count(s, a)?;
+            let at = w.sources.first_word(m.span);
+            *o = self.thread_count(w, n, args, at)?.unwrap_or(*o);
         }
         Ok(out)
+    }
+    /// `at` is what says how many threads there are. `None` if that has been reported as wrong.
+    fn thread_count(
+        &mut self,
+        w: &mut World,
+        n: ThreadCount,
+        args: ListId,
+        at: Span,
+    ) -> Res<Option<Count>> {
+        let v = match n {
+            ThreadCount::Value(v) => w.fill(v, args)?,
+            ThreadCount::Constant(t) => {
+                let g = self.global(w, t)?;
+                return Ok(match self.module.types.get(self.module.globals[g].ty) {
+                    Type::Scalar(Scalar::I32 | Scalar::U32) => Some(Count::Constant(g, at)),
+                    _ => {
+                        w.diags.push(Diag::unsupported(
+                            self.at,
+                            "a number of threads from a specialization constant that does not have 32 bits",
+                        ));
+                        None
+                    }
+                });
+            }
+            ThreadCount::Number(n) => {
+                return Ok(Some(Count::Constant(self.numbered(w, n, at), at)));
+            }
+        };
+        if v.is_error() {
+            return Ok(None);
+        }
+        Ok(match self.number(w, Some(v))? {
+            n if n > 0 => Some(Count::Known(n as u32)),
+            n => {
+                w.diags.push(wrong_thread_count(at, self.at, n));
+                None
+            }
+        })
+    }
+    /// A specialization constant that the source knows only by its number.
+    fn numbered(&mut self, w: &mut World, n: u32, at: Span) -> GlobalId {
+        let kind = GlobalKind::Specialization(n);
+        if let Some((g, _)) = self.module.globals.iter().find(|(_, g)| g.kind == kind) {
+            return g;
+        }
+        let ty = self.module.types.scalar(Scalar::I32);
+        let one = Const::Scalar(Scalar::I32, 1);
+        self.module.globals.push(Global {
+            format: Format::UNKNOWN,
+            coherent: false,
+            name: w.names.add("local_size"),
+            ty,
+            kind,
+            space: Space::Private,
+            init: Some(self.module.consts.add(one)),
+            bindings: List::new(),
+            io: None,
+            entry: None,
+            note: None,
+            span: at,
+        })
     }
 
     /// Lets each entry point compute the initial values that are not constant, before anything else runs.
@@ -839,7 +897,7 @@ impl Edit<Mono, Mono> for Same {
 
 /// How another stage or the hardware exchanges a variable outside of functions, as `in` and `out` say.
 fn exchange_of(w: &World, s: Sym, ast: &Ast, d: DeclId) -> Option<Mode> {
-    let is_exchanged = w.kind(s) == Kind::Global && is_parameter(w, s);
+    let is_exchanged = matches!(w.kind(s), Kind::Global | Kind::Block) && is_parameter(w, s);
     match (ast.has(d, Word::In), ast.has(d, Word::Out)) {
         (true, false) if is_exchanged => Some(Mode::In),
         (false, true) if is_exchanged => Some(Mode::Out),

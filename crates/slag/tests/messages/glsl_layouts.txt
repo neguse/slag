@@ -1,0 +1,57 @@
+error[E31102]: a thread group cannot have 0 threads in one direction
+ --> glsl_layouts.slang:2:8
+  |
+2 | layout(local_size_x = 0, local_size_y = 4) in;
+  |        ^^^^^^^^^^^^
+  |                       - this has to be 1 or more
+  |
+help: write a number from 1 on, such as 'local_size_x = 8'
+
+error[E31217]: 'local_size_z' needs a number
+ --> glsl_layouts.slang:3:8
+  |
+3 | layout(local_size_z) in;
+  |        ^^^^^^^^^^^^
+  |
+help: write 'layout(local_size_z = 0)' with the number that you want
+
+error[E31217]: 'layout(...)' knows no 'triangles'
+ --> glsl_layouts.slang:4:8
+  |
+4 | layout(triangles) in;
+  |        ^^^^^^^^^
+  |
+help: remove it, or use the attribute that Slang has for it
+
+error[E31217]: 'layout(...)' knows no 'row_major'
+ --> glsl_layouts.slang:5:21
+  |
+5 | layout(binding = 0, row_major) uniform Settings { mat4 view; } settings;
+  |                     ^^^^^^^^^
+  |
+help: write 'column_major' before the type of the matrix, because Slang counts the rows of a matrix where GLSL counts its columns
+
+error[E31216]: 'layout(...)' knows no 'bank'
+ --> glsl_layouts.slang:6:21
+  |
+6 | layout(binding = 1, bank = 3) buffer Numbers { layout(offset = 16) int number; } numbers;
+  |                     ^^^^
+  |
+help: remove it, or use the attribute that Slang has for it
+
+error[E31201]: 'offset' of 'layout(...)' is not allowed at a member
+ --> glsl_layouts.slang:6:55
+  |
+6 | layout(binding = 1, bank = 3) buffer Numbers { layout(offset = 16) int number; } numbers;
+  |                                                       ^^^^^^
+  |
+help: write '[[vk::offset(16)]]' before the member
+
+error[E31201]: 'offset' of 'layout(...)' is not allowed at a member
+ --> glsl_layouts.slang:7:47
+  |
+7 | layout(push_constant) uniform Pushed { layout(offset = 64) vec4 shift; } pushed;
+  |                                               ^^^^^^
+  |
+help: write '[[vk::offset(16)]]' before the member
+

@@ -714,6 +714,27 @@ impl Writer<'_> {
                     })
                 })
             }
+            // Upstream has no layout for the content where the target has such blocks.
+            Shape::Buffer { .. }
+                if origin == Origin::StorageBlock
+                    && matches!(r.types.get(ty), Type::StructuredBuffer { single: true, .. }) =>
+            {
+                self.kind("shaderStorageBuffer")?;
+                self.comma()?;
+                self.write_str("\"elementType\": ")?;
+                self.object(|w| {
+                    w.kind("None")?;
+                    w.comma()?;
+                    w.write_str("\"sizes\": ")?;
+                    w.list([(); 0], |_, _| Ok(()))
+                })
+            }
+            Shape::Buffer { elem } if origin == Origin::StorageBlock => {
+                self.kind("shaderStorageBuffer")?;
+                self.comma()?;
+                self.write_str("\"elementType\": ")?;
+                self.layout(*elem, stage)
+            }
             Shape::Buffer { elem } => {
                 if let Type::StructuredBuffer { access, .. } = r.types.get(ty) {
                     self.resource("structuredBuffer", access)?;
@@ -757,6 +778,9 @@ impl Writer<'_> {
             Type::Texture(_) => "_Texture",
             Type::Sampler { compare: false } => "SamplerState",
             Type::Sampler { compare: true } => "SamplerComparisonState",
+            Type::StructuredBuffer { .. } if origin == Origin::StorageBlock => {
+                "GLSLShaderStorageBuffer"
+            }
             Type::StructuredBuffer { access, .. } => match access {
                 Access::Read => "StructuredBuffer",
                 Access::Append => "AppendStructuredBuffer",

@@ -130,3 +130,21 @@ void main() { imageStore(target, ivec2(0, 0), vec4(1.0)); }
         assert!(code.contains("imageStore(target_0"), "{code}");
     }
 }
+
+/// Only GLSL and SPIR-V have memory in which an array without a length follows other members.
+#[test]
+fn members_before_an_open_array_need_a_block() {
+    let source = "#version 450
+layout(binding = 0) buffer Numbers { int count; int list[]; } numbers;
+void main() { numbers.list[1] = numbers.count; }
+";
+    for lang in [Lang::Glsl, Lang::Spirv] {
+        let answer = compile("a.comp", source, Stage::Compute, &[lang]);
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    }
+    for lang in [Lang::Hlsl, Lang::Metal, Lang::Wgsl] {
+        let answer = compile("a.comp", source, Stage::Compute, &[lang]);
+        assert_eq!(answer.status, Status::Failed);
+        assert_eq!(codes(&answer), ["E58002"], "{}", pages(&answer));
+    }
+}

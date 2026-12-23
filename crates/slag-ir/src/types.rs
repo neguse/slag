@@ -566,6 +566,9 @@ pub enum Type {
         elem: TypeId,
         access: Access,
         rules: Rules,
+        /// The buffer is one element and not a list of them, as a `buffer` block of GLSL is.
+        /// The element may then end with an array whose length only the host knows.
+        single: bool,
     },
     ByteBuffer {
         access: Access,

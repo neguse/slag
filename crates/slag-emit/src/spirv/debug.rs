@@ -282,6 +282,9 @@ impl<'a> Emitter<'a> {
                 ..
             } => (self.basic_type("Ptr", 64, ADDRESS), 8, 8),
             Type::Ptr { to, .. } => (self.described(to).0, 0, 1),
+            Type::StructuredBuffer {
+                elem, single: true, ..
+            } => self.described(elem),
             Type::StructuredBuffer { elem, access, .. } => {
                 let elem = self.described(elem).0;
                 (self.buffer_type(buffer_name(access), elem), 0, 1)

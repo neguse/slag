@@ -385,13 +385,7 @@ impl Fx<'_> {
     }
     /// Looks through a buffer that holds a single value.
     fn content(&mut self, n: NodeId) -> NodeId {
-        match self.w.buffer_content(self.ty(n)) {
-            Some(t) => {
-                let span = self.span(n);
-                self.placed(NodeKind::Deref(n), t, span, Place::Fixed)
-            }
-            None => n,
-        }
+        self.opened(n, self.span(n)).unwrap_or(n)
     }
     fn check_divisor(&mut self, r: NodeId, span: Span) -> Res<()> {
         if self.fold(r)?.and_then(|v| self.w.terms.as_int(v)) == Some(0) {
@@ -605,6 +599,10 @@ impl Fx<'_> {
         if code == 30047 {
             d = Diag::error(code, node.span, text!("'{what}' needs a variable"));
         }
+        if let Some((name, at)) = self.read_only_part(n) {
+            let d = d.note(at, text!("'{name}' is declared as 'readonly' here"));
+            return self.report(d.help("remove 'readonly'"));
+        }
         let root = self.root_of(n);
         match self.t.nodes[root].kind {
             NodeKind::This if root == n && self.w.is_class(node.ty) => {
@@ -649,7 +647,7 @@ impl Fx<'_> {
             }
             _ => {}
         }
-        self.report(d);
+        self.report(d)
     }
     /// The variable that an expression selects a part of.
     pub(crate) fn root_of(&self, n: NodeId) -> NodeId {
@@ -690,6 +688,7 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let node = self.t.nodes[l];
+        self.check_readable(r);
         let Some(op) = op else {
             if let Some(held) = self.w.held_by_atomic(node.ty) {
                 let v = self.convert(r, held, Site::Implicit)?;

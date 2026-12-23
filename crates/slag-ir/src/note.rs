@@ -43,6 +43,8 @@ pub enum Origin {
     Enum(Name),
     /// `TextureBuffer<T>`, which is a constant buffer here but uses the numbers of textures.
     TextureBuffer,
+    /// A `buffer` block of GLSL, which is a structured buffer here.
+    StorageBlock,
     /// `InputPatch<T, N>` and `OutputPatch<T, N>`, which are arrays here.
     InputPatch,
     OutputPatch,

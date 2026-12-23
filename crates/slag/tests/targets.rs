@@ -68,13 +68,18 @@ fn check(name: &str, entries: &[(&str, Stage)]) {
 /// The same for some of the targets, with a file in any folder.
 fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let source = std::fs::read_to_string(folder.join(name).with_extension("slang")).unwrap();
+    // The ending of a GLSL file says its stage.
+    let endings = ["vert", "frag", "comp", "slang"];
+    let mut sources = endings.iter().map(|e| folder.join(name).with_extension(e));
+    let source = sources.find(|p| p.exists()).unwrap();
+    let file = format!("main.{}", source.extension().unwrap().to_str().unwrap());
+    let source = std::fs::read_to_string(source).unwrap();
     let named = source.lines().next().unwrap_or_default();
     let named = named.strip_prefix("// targets: ");
     let is_named = |l: &&(Lang, &str)| named.is_none_or(|n| n.split(' ').any(|n| n == l.0.name()));
     let langs: Vec<(Lang, &str)> = langs.iter().filter(is_named).copied().collect();
     let targets: Vec<Lang> = langs.iter().map(|l| l.0).collect();
-    let mut request = request_for("main.slang", entries, &targets);
+    let mut request = request_for(&file, entries, &targets);
     let has = source
         .lines()
         .nth(1)
@@ -85,7 +90,7 @@ fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
             t.capabilities.push(Cap::find(name).unwrap());
         }
     }
-    let answer = session(&[("main.slang", &source)]).compile(&request);
+    let answer = session(&[(&*file, &*source)]).compile(&request);
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
     let mut wrong = Vec::new();
     for (i, (_, ending)) in langs.iter().enumerate() {
@@ -110,6 +115,12 @@ fn surface() {
             ("fragment_main", Stage::Fragment),
         ],
     );
+}
+
+#[test]
+fn blocks_of_glsl() {
+    check("glsl_blocks", &[("main", Stage::Compute)]);
+    check("glsl_storage", &[("main", Stage::Compute)]);
 }
 
 #[test]

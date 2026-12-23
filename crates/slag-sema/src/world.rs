@@ -55,7 +55,7 @@ pub enum Kind {
     Base,
     /// A constraint that an interface has besides those: `__constraint A : B;`, or `where` after an associated type.
     Constraint,
-    /// `cbuffer` and `tbuffer`: a parameter whose members are visible without its name.
+    /// `cbuffer`, `tbuffer` and the blocks of GLSL: a variable whose members are visible without its name.
     Block,
     /// A declaration that only matters while names are being collected.
     Other,
@@ -390,6 +390,8 @@ pub struct Known {
     /// What a function returns that can throw.
     pub result: Sym,
     pub constant_buffer: Sym,
+    /// `GLSLShaderStorageBuffer`, which is the type of a `buffer` block.
+    pub storage_block: Sym,
     pub texture_buffer: Sym,
     pub parameter_block: Sym,
     pub descriptor_handle: Sym,
@@ -417,6 +419,8 @@ pub struct Known {
     /// The interface of [`slag_ir::Rules`] and the ones without padding.
     pub layout: Sym,
     pub scalar_layout: Sym,
+    pub std140_layout: Sym,
+    pub std430_layout: Sym,
     pub string: Sym,
     /// What `out vertices`, `out indices` and `out primitives` stand for.
     pub vertices: Sym,
@@ -939,7 +943,7 @@ impl World {
         }
         s
     }
-    /// Whether this is a `cbuffer` or `tbuffer` without a variable.
+    /// Whether this is a block without a name for its variable.
     ///
     /// Its members are found like declarations beside it. Its name is only for the host, so programs cannot use it, and only other buffers may not have it too.
     pub fn is_open_block(&self, s: Sym) -> bool {
@@ -1020,11 +1024,15 @@ impl World {
     ) -> Option<Sym> {
         self.meter.work(1);
         let decl = ast.decls[d];
-        let flags = self.flags_of(unit, ast, d);
+        let mut flags = self.flags_of(unit, ast, d);
         let in_type = matches!(
             self.kind(parent),
             Kind::Struct | Kind::Class | Kind::Interface | Kind::Extension | Kind::Block
         );
+        if in_type && ast.has(d, Word::ReadOnly) {
+            // A member of a block of GLSL that a shader only reads.
+            flags |= flag::CONST;
+        }
         let (mut name, mut span) = (decl.name, decl.name_span);
         let kind = match decl.kind {
             DeclKind::Module | DeclKind::Scope => Kind::Module,
@@ -1079,13 +1087,9 @@ impl World {
             }
             DeclKind::Var | DeclKind::Let if in_type && flags & flag::STATIC == 0 => Kind::Field,
             DeclKind::Var | DeclKind::Let => Kind::Global,
-            DeclKind::CBuffer | DeclKind::TBuffer => {
+            DeclKind::CBuffer | DeclKind::TBuffer | DeclKind::Block => {
                 // `cbuffer Name { ... } variable;`
-                if let Some(e) = decl.init
-                    && let slag_syntax::Expr::Name(n) = ast.exprs[e]
-                {
-                    (name, span) = (n, ast.expr_spans[e]);
-                }
+                (name, span) = crate::blocks::variable_name(ast, d).unwrap_or((name, span));
                 Kind::Block
             }
             DeclKind::Using => {
@@ -1279,6 +1283,7 @@ impl World {
                     "tuple" => Some(&mut k.tuple),
                     "result" => Some(&mut k.result),
                     "cbuffer" => Some(&mut k.constant_buffer),
+                    "storage" => Some(&mut k.storage_block),
                     "tbuffer" => Some(&mut k.texture_buffer),
                     "block" => Some(&mut k.parameter_block),
                     "descriptor" => Some(&mut k.descriptor_handle),
@@ -1300,6 +1305,8 @@ impl World {
                     "matrix_layout" => Some(&mut k.matrix_layout),
                     "layout" => Some(&mut k.layout),
                     "rules scalar" => Some(&mut k.scalar_layout),
+                    "rules std140" => Some(&mut k.std140_layout),
+                    "rules std430" => Some(&mut k.std430_layout),
                     "string" => Some(&mut k.string),
                     "outlet vertices" => Some(&mut k.vertices),
                     "outlet indices" => Some(&mut k.indices),

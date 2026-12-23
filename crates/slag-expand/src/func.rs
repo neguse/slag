@@ -441,7 +441,11 @@ impl Replace<'_> {
             }
             Op::ConstPtr | Op::BufPtr | Op::BytePtr | Op::OutletPtr => {
                 let args = c.vals(src.args(id), self);
+                let ty = self.val_type(c, args[0]);
+                let is_storage =
+                    matches!(self.x.module.types.get(ty), Type::StructuredBuffer { .. });
                 let space = match i.op {
+                    Op::ConstPtr if is_storage => Space::Storage,
                     Op::ConstPtr => Space::Uniform,
                     Op::OutletPtr => Space::Output,
                     _ => Space::Storage,

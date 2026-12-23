@@ -472,8 +472,11 @@ impl<P: Expanded> Builder<'_, P> {
                 elem,
                 access,
                 rules,
+                ..
             } => {
                 let kind = match access {
+                    // Whatever a block of GLSL allows, it is bound as memory that a shader can change.
+                    _ if origin == Origin::StorageBlock => Resource::RwStructuredBuffer,
                     Access::Read => Resource::StructuredBuffer,
                     Access::Append | Access::Consume => Resource::CountedBuffer,
                     _ => Resource::RwStructuredBuffer,

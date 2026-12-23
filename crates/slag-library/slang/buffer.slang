@@ -148,6 +148,10 @@ struct TextureBuffer<T> {}
 [__magic("block")]
 struct ParameterBlock<T> {}
 
+// Memory that a `buffer` block of GLSL declares. The program changes it like a variable.
+[__magic("storage")]
+struct GLSLShaderStorageBuffer<T, L : IBufferDataLayout = DefaultDataLayout> {}
+
 // Structured buffers.
 //
 // The instruction of an accessor may give the address of an element instead of its value.

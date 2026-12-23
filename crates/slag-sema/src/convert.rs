@@ -505,8 +505,7 @@ impl Fx<'_> {
             }
             return Ok(Some((r, 50)));
         }
-        if let Some(inner) = self.w.buffer_content(from) {
-            let inner = self.placed(NodeKind::Deref(n), inner, span, Place::Fixed);
+        if let Some(inner) = self.opened(n, span) {
             return Ok(self
                 .try_convert(inner, to, site)?
                 .map(|(n, cost)| (n, cost + 10)));

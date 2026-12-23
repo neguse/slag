@@ -835,12 +835,23 @@ impl<P: Expanded> Verifier<'_, P> {
                     Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. },
                     Type::Ptr { to, space },
                 ) => one(1) && elem == to && space == Space::Uniform,
+                (
+                    Type::StructuredBuffer {
+                        elem, single: true, ..
+                    },
+                    Type::Ptr { to, space },
+                ) => one(1) && elem == to && space == Space::Storage,
                 _ => false,
             },
             Op::BufPtr => match (ty(self, 0)?, self.m.ty(*results.first()?)) {
-                (Type::StructuredBuffer { elem, .. }, Type::Ptr { to, space }) => {
-                    one(2) && elem == to && space == Space::Storage && self.is_index(args[1])
-                }
+                (
+                    Type::StructuredBuffer {
+                        elem,
+                        single: false,
+                        ..
+                    },
+                    Type::Ptr { to, space },
+                ) => one(2) && elem == to && space == Space::Storage && self.is_index(args[1]),
                 _ => false,
             },
             Op::BufStride => {

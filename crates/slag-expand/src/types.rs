@@ -227,6 +227,13 @@ impl Expansion {
                 elem: self.ty(w, arg(0))?,
                 access,
                 rules: self.rules(w, arg(1)),
+                single: false,
+            },
+            "storage" => Type::StructuredBuffer {
+                elem: self.ty(w, arg(0))?,
+                access: crate::entry::access_of_block(w, arg(0)),
+                rules: self.rules(w, arg(1)),
+                single: true,
             },
             "bytes" => Type::ByteBuffer { access },
             "patch" => {

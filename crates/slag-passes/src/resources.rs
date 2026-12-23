@@ -1552,7 +1552,8 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let ty = ty.expect("an element has a type");
                 self.elem(c, &whole, k, ty)
             }
-            Op::ConstPtr => match whole {
+            // The address in a storage block is data like that of an element of a list.
+            Op::ConstPtr if result.is_some() => match whole {
                 Part::Place(g, s) => Part::Place(g, extended(&s, Step::Contents)),
                 p => p,
             },

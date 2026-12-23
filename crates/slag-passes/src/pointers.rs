@@ -487,6 +487,9 @@ impl Follow<'_, '_> {
                     Step::Contents,
                     Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. },
                 ) => (Op::ConstPtr, 0, types.ptr(elem, Space::Uniform)),
+                (Step::Contents, Type::StructuredBuffer { elem, .. }) => {
+                    (Op::ConstPtr, 0, types.ptr(elem, Space::Storage))
+                }
                 (Step::Element, Type::StructuredBuffer { elem, .. }) => {
                     (Op::BufPtr, 0, types.ptr(elem, Space::Storage))
                 }

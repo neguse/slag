@@ -196,6 +196,10 @@ impl World {
                     }
                     continue;
                 }
+                (ModKind::Layout, _) => {
+                    self.check_layout(ast, d, m);
+                    continue;
+                }
                 (ModKind::Word(Word::ConstExpr), DeclKind::Param) => continue,
                 (ModKind::Word(Word::ConstExpr), DeclKind::Var | DeclKind::Let) => {
                     Diag::warning(31227, m.span, "'constexpr' only means 'const' here")

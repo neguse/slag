@@ -602,7 +602,7 @@ impl<P: Expanded> Parser<'_, P> {
                 self.expect('>')?;
                 self.m.types.ptr(to, space)
             }
-            "structured" => {
+            "structured" | "storage" => {
                 self.expect('<')?;
                 let elem = self.ty()?;
                 let mut access = Access::Read;
@@ -618,6 +618,7 @@ impl<P: Expanded> Parser<'_, P> {
                     elem,
                     access,
                     rules,
+                    single: &*w == "storage",
                 })
             }
             "bytes" => {

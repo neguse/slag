@@ -396,6 +396,7 @@ impl<'a> Source<'a> {
                 elem,
                 access,
                 rules,
+                ..
             } => {
                 let stride = stride_of(new, elem, rules);
                 let old = self.type_at(name);

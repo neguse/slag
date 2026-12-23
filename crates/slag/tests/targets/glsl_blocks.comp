@@ -1,0 +1,29 @@
+// targets: spirv glsl
+#version 450
+// Blocks with every kind of layout, and with and without a name for their variables.
+layout(local_size_x_id = 3, local_size_y = 4) in;
+layout(local_size_z = 2) in;
+layout(constant_id = 3) const uint WIDTH = 8;
+
+struct Particle { vec3 place; float mass; };
+
+layout(binding = 0) uniform Settings { mat4 view; vec3 axis; float weights[3]; };
+layout(set = 1, binding = 0, std430) uniform Packed { float weights[3]; } dense;
+layout(set = 1, binding = 1, scalar) uniform Tight { vec3 a; vec3 b; } tight;
+layout(push_constant) uniform Pushed { vec2 shift; int first; } pushed;
+layout(binding = 1) buffer Particles { uint count; Particle all[]; } particles;
+layout(binding = 2, std140) readonly buffer Factors { float factors[]; };
+layout(binding = 3) coherent buffer Slots { ivec3 a; int b; float c[2]; } slots[2];
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x + WIDTH * gl_GlobalInvocationID.y;
+    Particle p = particles.all[i];
+    p.place = (view * vec4(p.place, 1.0)).xyz + axis * factors[i];
+    p.mass *= weights[1] + dense.weights[2] + tight.a.x * tight.b.y;
+    particles.all[i] = p;
+    particles.all[i + 1u].place.xy += pushed.shift;
+    slots[1].a.y = pushed.first;
+    slots[0].c[i % 2u] = slots[1].c[1];
+    atomicAdd(particles.count, 1u);
+}

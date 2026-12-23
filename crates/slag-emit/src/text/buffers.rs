@@ -39,7 +39,9 @@ impl Emitter<'_> {
             Op::ConstPtr => {
                 let how = self.target_stored(types[0], traits);
                 let is_struct = matches!(types[0],
-                    Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. }
+                    Type::ConstantBuffer { elem, .. }
+                        | Type::ParameterBlock { elem, .. }
+                        | Type::StructuredBuffer { elem, .. }
                         if matches!(self.m.ty(elem), Type::Struct(_)));
                 match lang {
                     Lang::Metal => Expr::deref(buffer),

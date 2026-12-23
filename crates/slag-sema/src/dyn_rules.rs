@@ -361,6 +361,7 @@ impl World {
                 "subpass",
                 "sampler",
                 "structured",
+                "storage",
                 "bytes",
                 "cbuffer",
                 "tbuffer",

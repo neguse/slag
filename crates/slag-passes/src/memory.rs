@@ -57,6 +57,17 @@ pub fn legalize_memory(
     (diags.errors() == before).then_some(())
 }
 
+/// Whether the last field of a struct can be an array whose length only the host knows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// Something follows the struct, or it is an element of a list.
+    Closed,
+    /// A device pointer leads to it.
+    Pointed,
+    /// It is a block of GLSL, which has the buffer for itself.
+    Block,
+}
+
 struct Context<'a> {
     lang: Lang,
     layouts: Layouts,
@@ -157,12 +168,21 @@ impl Context<'_> {
             let Some(at) = at else {
                 continue;
             };
-            if self.is_open(at) {
-                self.open(span);
-                continue;
-            }
+            let single = matches!(
+                m.types.get(inner),
+                Type::StructuredBuffer { single: true, .. }
+            );
             let before = self.diags.errors();
-            let Some(new) = self.stored(m, elem, at, span) else {
+            let new = match m.types.get(elem) {
+                // Such a block is the only content of its buffer, so its last member may go on to the end of it.
+                Type::Struct(s) if single => match self.stored.get(&(elem, at)) {
+                    Some(&t) => t,
+                    None => self.stored_struct(m, elem, s, at, End::Block),
+                },
+                _ if self.is_open(at) => self.open(span),
+                _ => self.stored(m, elem, at, span),
+            };
+            let Some(new) = new else {
                 if self.diags.errors() == before {
                     self.empty.insert(g);
                     // Without its place, nobody takes it for the numbers of a struct that has only resources.
@@ -176,10 +196,11 @@ impl Context<'_> {
             let buffer = match m.types.get(inner) {
                 Type::ConstantBuffer { .. } => Type::ConstantBuffer { elem: new, rules },
                 Type::ParameterBlock { .. } => Type::ParameterBlock { elem: new, rules },
-                Type::StructuredBuffer { access, .. } => Type::StructuredBuffer {
+                Type::StructuredBuffer { access, single, .. } => Type::StructuredBuffer {
                     elem: new,
                     access,
                     rules,
+                    single,
                 },
                 t => t,
             };
@@ -334,7 +355,7 @@ impl Context<'_> {
                 let elem = self.stored(m, elem, inner, span);
                 elem.map(|elem| m.types.add(Type::RuntimeArray { elem, stride }))
             }
-            Type::Struct(s) => return self.stored_struct(m, ty, s, at, false),
+            Type::Struct(s) => return self.stored_struct(m, ty, s, at, End::Closed),
             Type::Ptr {
                 to,
                 space: Space::Device,
@@ -350,14 +371,14 @@ impl Context<'_> {
         ty: TypeId,
         s: StructId,
         at: LayoutId,
-        behind_pointer: bool,
+        end: End,
     ) -> Option<TypeId> {
         let def = m.structs[s].clone();
         let t = &self.layouts.types[at];
         let (rules, align) = (t.rules, t.align);
         let size = match t.size() {
             // The size that C gives a struct with such an array at its end. No target can say this of what is in a buffer.
-            Size::UNBOUNDED if behind_pointer => {
+            Size::UNBOUNDED if end != End::Closed => {
                 let last = def.fields.len().checked_sub(1);
                 last.and_then(|k| self.start(s, k as u32 + 1, k as u32, at))
                     .and_then(|n| u32::try_from(n).ok())
@@ -407,7 +428,7 @@ impl Context<'_> {
                 self.diags.push(Diag::unsupported(span, what));
                 continue;
             }
-            if behind_pointer && self.hides_open() && self.is_open(inner) {
+            if end == End::Pointed && self.hides_open() && self.is_open(inner) {
                 continue;
             }
             if self.is_open(inner) && matches!(m.types.get(f.ty), Type::Struct(_)) {
@@ -482,7 +503,7 @@ impl Context<'_> {
             (to, at) = (elem, inner);
         }
         let to = match (m.types.get(to), self.stored.get(&(to, at))) {
-            (Type::Struct(s), None) => self.stored_struct(m, to, s, at, true),
+            (Type::Struct(s), None) => self.stored_struct(m, to, s, at, End::Pointed),
             _ => self.stored(m, to, at, span),
         };
         let to = to.unwrap_or_else(|| m.types.scalar(Scalar::U32));
@@ -666,15 +687,16 @@ impl Needs {
                     .is_some_and(|a| fixed[a])
             };
             fixed[v] = match i.op {
-                Op::ConstPtr => true,
-                Op::BufPtr => {
+                Op::ConstPtr | Op::BufPtr => {
                     let ty = type_of(t, b, args[0]);
                     matches!(
                         t.types.get(ty),
-                        Type::StructuredBuffer {
-                            access: Access::Read,
-                            ..
-                        }
+                        Type::ConstantBuffer { .. }
+                            | Type::ParameterBlock { .. }
+                            | Type::StructuredBuffer {
+                                access: Access::Read,
+                                ..
+                            }
                     )
                 }
                 Op::Load | Op::Field | Op::Elem | Op::FieldPtr | Op::ElemPtr => inherited(&fixed),
@@ -1687,8 +1709,9 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     c.map(v, none);
                     return true;
                 };
-                let space = match i.op {
-                    Op::ConstPtr => Space::Uniform,
+                // A block of GLSL is addressed like constants and changed like a list.
+                let space = match self.t.types.get(src.values[v]) {
+                    Type::Ptr { space, .. } => space,
                     _ => Space::Storage,
                 };
                 let args = c.vals(args, self);

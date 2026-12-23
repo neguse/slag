@@ -756,9 +756,17 @@ impl<'a> Emitter<'a> {
             }
             Type::Sampler { .. } => (storage_class::UniformConstant, self.ty(t)),
             Type::StructuredBuffer {
+                elem, single: true, ..
+            } => {
+                let (class, block) = self.storage();
+                self.small_storage(elem, class, block);
+                (class, self.whole(elem, block, "Buffer"))
+            }
+            Type::StructuredBuffer {
                 elem,
                 rules,
                 access,
+                ..
             } => {
                 let (class, block) = self.storage();
                 let stride = self.stride(elem, rules);
@@ -783,14 +791,7 @@ impl<'a> Emitter<'a> {
                     storage_class::Uniform
                 };
                 self.small_storage(elem, class, Content::Whole);
-                let ty = match self.m.ty(elem) {
-                    Type::Struct(s) => self.struct_type(s, Content::Whole),
-                    t => {
-                        let content = self.ty(t);
-                        self.wrapper(content, Content::Whole, "ConstantBuffer")
-                    }
-                };
-                (class, ty)
+                (class, self.whole(elem, Content::Whole, "ConstantBuffer"))
             }
             Type::AccelerationStructure => (storage_class::UniformConstant, self.ty(t)),
             _ => {
@@ -814,6 +815,16 @@ impl<'a> Emitter<'a> {
         }
         self.share(g, id);
         Slot::Variable { id, class }
+    }
+    /// The type of a buffer that is one element. Content that is not a struct has one around it, with this name.
+    fn whole(&mut self, elem: TypeId, mark: Content, name: &'static str) -> u32 {
+        match self.m.ty(elem) {
+            Type::Struct(s) => self.struct_type(s, mark),
+            t => {
+                let content = self.ty(t);
+                self.wrapper(content, mark, name)
+            }
+        }
     }
     /// Says that all threads see what is written to the variable of a coherent resource.
     fn share(&mut self, g: &Global, id: u32) {

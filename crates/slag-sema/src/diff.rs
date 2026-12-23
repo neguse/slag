@@ -413,6 +413,7 @@ impl World {
                 | "tbuffer"
                 | "block"
                 | "structured"
+                | "storage"
                 | "bytes"
                 | "sampler"
                 | "accel"

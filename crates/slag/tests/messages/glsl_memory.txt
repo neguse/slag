@@ -1,0 +1,111 @@
+error[E30011]: the left side of '=' cannot be changed
+ --> glsl_memory.slang:9:5
+  |
+9 |     source.count = 1;
+  |     ^^^^^^^^^^^^
+  |
+note: 'source' is declared as 'readonly' here
+ --> glsl_memory.slang:2:71
+  |
+2 | layout(binding = 0) readonly buffer Source { int count; int list[]; } source;
+  |                                                                       ------
+  |
+help: remove 'readonly'
+
+error[E30011]: the left side of '=' cannot be changed
+  --> glsl_memory.slang:10:5
+   |
+10 |     source.list[1] = 2;
+   |     ^^^^^^^^^^^^^^
+   |
+note: 'source' is declared as 'readonly' here
+ --> glsl_memory.slang:2:71
+  |
+2 | layout(binding = 0) readonly buffer Source { int count; int list[]; } source;
+  |                                                                       ------
+  |
+help: remove 'readonly'
+
+error[E30119]: 'target' is 'writeonly', so it cannot be read
+  --> glsl_memory.slang:12:20
+   |
+12 |     target.count = target.list[2];
+   |                    ^^^^^^^^^^^^^^
+   |
+note: it is declared here
+ --> glsl_memory.slang:3:72
+  |
+3 | layout(binding = 1) writeonly buffer Target { int count; int list[]; } target;
+  |                                                                        ------
+  |
+help: remove 'writeonly'
+
+error[E30011]: the left side of '=' cannot be changed
+  --> glsl_memory.slang:13:5
+   |
+13 |     mixed.seen = 3;
+   |     ^^^^^^^^^^
+   |
+note: 'seen' is declared as 'readonly' here
+ --> glsl_memory.slang:4:49
+  |
+4 | layout(binding = 2) buffer Mixed { readonly int seen; writeonly int told; int both; } mixed;
+  |                                                 ----
+  |
+help: remove 'readonly'
+
+error[E30119]: 'told' is 'writeonly', so it cannot be read
+  --> glsl_memory.slang:15:18
+   |
+15 |     mixed.both = mixed.told;
+   |                  ^^^^^^^^^^
+   |
+note: it is declared here
+ --> glsl_memory.slang:4:69
+  |
+4 | layout(binding = 2) buffer Mixed { readonly int seen; writeonly int told; int both; } mixed;
+  |                                                                     ----
+  |
+help: remove 'writeonly'
+
+error[E30011]: the left side of '=' cannot be changed
+  --> glsl_memory.slang:16:5
+   |
+16 |     open[1] = 4;
+   |     ^^^^^^^
+   |
+note: 'Open' is declared as 'readonly' here
+ --> glsl_memory.slang:5:37
+  |
+5 | layout(binding = 3) readonly buffer Open { int open[]; };
+  |                                     ----
+  |
+help: remove 'readonly'
+
+error[E30011]: the left side of '=' cannot be changed
+  --> glsl_memory.slang:17:5
+   |
+17 |     settings.setting = 5;
+   |     ^^^^^^^^^^^^^^^^
+   |
+note: 'settings' is set by the host, and a shader can only read it
+ --> glsl_memory.slang:6:55
+  |
+6 | layout(binding = 4) uniform Settings { int setting; } settings;
+  |                                                       --------
+  |
+
+error[E30119]: 'target' is 'writeonly', so it cannot be read
+  --> glsl_memory.slang:18:16
+   |
+18 |     int copy = target.count;
+   |                ^^^^^^^^^^^^
+   |
+note: it is declared here
+ --> glsl_memory.slang:3:72
+  |
+3 | layout(binding = 1) writeonly buffer Target { int count; int list[]; } target;
+  |                                                                        ------
+  |
+help: remove 'writeonly'
+

@@ -1355,6 +1355,7 @@ impl Fx<'_> {
                 Some(_) => self.value_for(e, ty)?,
                 None => self.value(e)?,
             };
+            self.check_readable(n);
             if written.is_none() {
                 ty = self.natural_type(n)?;
             } else if self.w.is_unsized_array(ty) {

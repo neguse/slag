@@ -147,7 +147,7 @@ impl World {
                     return Ok(None);
                 };
                 let word = w.name(magic).split(' ').next().unwrap_or("");
-                if matches!(word, "cbuffer" | "tbuffer" | "block") {
+                if matches!(word, "cbuffer" | "tbuffer" | "block" | "storage") {
                     blocks.extend(w.terms.list(args).first().copied());
                 }
                 Ok((word == "descriptor").then_some(()))

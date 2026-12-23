@@ -140,8 +140,10 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 elem,
                 access,
                 rules,
+                single,
             } => text!(
-                "structured<{}, {}, {}>",
+                "{}<{}, {}, {}>",
+                if single { "storage" } else { "structured" },
                 list(elem),
                 access.name(),
                 rules.name()

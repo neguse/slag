@@ -36,6 +36,10 @@ TARGETS = {
 PROFILES = {"vertex": "vs", "hull": "hs", "domain": "ds", "geometry": "gs", "fragment": "ps", "compute": "cs", "mesh": "ms", "amplification": "as"}
 
 
+# What the files with shaders end in. The code for the targets lies beside them.
+SOURCES = (".slang", ".vert", ".frag", ".comp")
+
+
 def run(command):
     done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=120)
     return done.returncode, done.stdout + done.stderr
@@ -88,7 +92,7 @@ def main():
     parser.add_argument("--keep", help="a folder for the generated files")
     parser.add_argument("files", nargs="*")
     args = parser.parse_args()
-    files = args.files or sorted(map(str, ROOT.glob("crates/slag/tests/targets/*.slang")))
+    files = args.files or sorted(str(f) for f in ROOT.glob("crates/slag/tests/targets/*") if f.suffix in SOURCES)
     judges = {t: judge_of(t) for t in TARGETS}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-validate-"))
     folder.mkdir(parents=True, exist_ok=True)

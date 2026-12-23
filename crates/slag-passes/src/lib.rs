@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod attributes;
+pub mod blocks;
 pub mod calls;
 pub mod cases;
 pub mod coherence;

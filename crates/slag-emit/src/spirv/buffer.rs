@@ -72,7 +72,9 @@ impl Body<'_, '_> {
         match (i.op, kind) {
             (
                 Op::ConstPtr,
-                Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. },
+                Type::ConstantBuffer { elem, .. }
+                | Type::ParameterBlock { elem, .. }
+                | Type::StructuredBuffer { elem, .. },
             ) => {
                 // Content that is not a struct has one around it.
                 let wrapped = !matches!(self.e.m.ty(elem), Type::Struct(_));

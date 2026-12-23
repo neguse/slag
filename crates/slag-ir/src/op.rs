@@ -348,7 +348,7 @@ ops! {
 
     // Buffers.
 
-    /// `[constant buffer or parameter block] -> ptr<uniform, T>`
+    /// `[constant buffer or parameter block] -> ptr<uniform, T>`, `[structured buffer with a single element] -> ptr<storage, T>`
     ConstPtr "const_ptr" Pure;
     /// `[structured buffer, index] -> ptr<storage, T>`
     BufPtr "buf_ptr" Pure;
