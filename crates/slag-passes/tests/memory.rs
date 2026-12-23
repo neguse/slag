@@ -399,3 +399,152 @@ fn main(%0/i: uint) -> uint {
         "#,
     );
 }
+
+#[test]
+fn whole_elements_are_appended_and_consumed_in_the_form_of_the_buffer() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Item { on: bool, m: float2x3, tail: bool2[2], n: float3 }
+param @from: structured<$Item, consume> in handle
+param @to: structured<$Item, append> in handle
+fn main() -> void {
+  %1 = load @from : structured<$Item, consume>
+  %2 = buf_consume %1 : $Item
+  %3 = field.0 %2 : bool
+  %4 = not %3 : bool
+  %5 = with_field.0 %2, %4 : $Item
+  %6 = load @to : structured<$Item, append>
+  buf_append %6, %5
+  return
+}
+"#,
+        r#"
+        struct Item [std430 size 80 align 16] { on: uint @0, m: float3[2 by 16] @16, tail: uint2[2 by 8] @48, n: float3 @64 }
+        param @from: structured<$Item, consume, std430> in handle bind(descriptor 0 0)
+        param @to: structured<$Item, append, std430> in handle bind(descriptor 0 2)
+        fn main() -> void {
+          %0 = load @from : structured<$Item, consume, std430>
+          %1 = buf_consume %0 : $Item
+          %2 = field.0 %1 : uint
+          %3 = cast %2 : bool
+          %4 = field.1 %1 : float3[2 by 16]
+          %5 = field.2 %1 : uint2[2 by 8]
+          %6 = elem %5, uint(0) : uint2
+          %7 = cast %6 : bool2
+          %8 = elem %5, uint(1) : uint2
+          %9 = cast %8 : bool2
+          %10 = field.3 %1 : float3
+          %11 = not %3 : bool
+          %12 = load @to : structured<$Item, append, std430>
+          %13 = cast %11 : uint
+          %14 = cast %7 : uint2
+          %15 = cast %9 : uint2
+          %16 = make %14, %15 : uint2[2 by 8]
+          %17 = make %13, %4, %16, %10 : $Item
+          buf_append %12, %17
+          return
+        }
+        "#,
+    );
+}
+
+/// What a pointer leads to has a type with offsets too, wherever the pointer is.
+#[test]
+fn device_pointers_lead_to_types_with_offsets() {
+    check(
+        Lang::Metal,
+        r#"
+struct Node { on: bool, next: ptr<device, $Node>, m: float3x3, v: float3 }
+struct Pair { a: ptr<device, $Node>, k: uint }
+param @roots: structured<$Pair, ro> in handle
+fn choose(%0/all: $Pair[2], %1/k: uint) -> $Pair {
+  %2 = elem %0, %1 : $Pair
+  return %2
+}
+fn main(%0/i: uint) -> float3 {
+  %1 = load @roots : structured<$Pair, ro>
+  %2 = buf_ptr %1, %0 : ptr<storage, $Pair>
+  %3 = load %2 : $Pair
+  %4 = make %3, %3 : $Pair[2]
+  %5 = call choose(%4, %0) : $Pair
+  %6 = field.0 %5 : ptr<device, $Node>
+  %7 = field_ptr.1 %6 : ptr<device, ptr<device, $Node>>
+  %8 = load %7 : ptr<device, $Node>
+  %9 = field_ptr.0 %8 : ptr<device, bool>
+  store %9, true
+  %10 = field_ptr.3 %8 : ptr<device, float3>
+  %11 = load %10 : float3
+  return %11
+}
+"#,
+        r#"
+        struct Pair#0 [c size 16 align 8] { a: ptr<device, $Node> @0, k: uint @8 }
+        struct Node [c size 64 align 8] { on: uint8_t @0, next: ptr<device, $Node> @8, m: float3[3 by 12] @16, v: float3 @52 }
+        struct Pair#2 { a: ptr<device, $Node>, k: uint }
+        param @roots: structured<$Pair#0, ro, c> in handle bind(buffer 0 0)
+        fn choose(%0/all: $Pair#2[2], %1/k: uint) -> $Pair#2 {
+          %2 = elem %0, %1 : $Pair#2
+          return %2
+        }
+        fn main(%0/i: uint) -> float3 {
+          %1 = load @roots : structured<$Pair#0, ro, c>
+          %2 = buf_ptr %1, %0 : ptr<storage, $Pair#0>
+          %3 = field_ptr.0 %2 : ptr<storage, ptr<device, $Node>>
+          %4 = load %3 : ptr<device, $Node>
+          %5 = field_ptr.1 %2 : ptr<storage, uint>
+          %6 = load %5 : uint
+          %7 = make %4, %6 : $Pair#2
+          %8 = make %7, %7 : $Pair#2[2]
+          %9 = call choose(%8, %0) : $Pair#2
+          %10 = field.0 %9 : ptr<device, $Node>
+          %11 = field_ptr.1 %10 : ptr<device, ptr<device, $Node>>
+          %12 = load %11 : ptr<device, $Node>
+          %13 = field_ptr.0 %12 : ptr<device, uint8_t>
+          store %13, uint8_t(1)
+          %14 = field_ptr.3 %12 : ptr<device, float3>
+          %15 = load %14 : float3
+          return %15
+        }
+        "#,
+    );
+}
+
+#[test]
+fn buffers_in_an_array_without_a_length_have_their_types_too() {
+    check(
+        Lang::Spirv,
+        r#"
+param @data: bytes<ro>[] in handle
+param @blocks: cbuffer<float4>[] in handle
+fn main(%0/i: uint) -> float3 {
+  %6 = elem_ptr @data, %0 : ptr<handle, bytes<ro>>
+  %7 = load %6 : bytes<ro>
+  %8 = byte_load.4 %7, uint(4) : float3
+  %10 = elem_ptr @blocks, %0 : ptr<handle, cbuffer<float4>>
+  %11 = load %10 : cbuffer<float4>
+  %12 = const_ptr %11 : ptr<uniform, float4>
+  %13 = load %12 : float4
+  %14 = swizzle.xyz %13 : float3
+  %15 = add %8, %14 : float3
+  return %15
+}
+"#,
+        r#"
+        param @data: bytes<ro>[] in handle bind(descriptor 0 0)
+        param @blocks: cbuffer<float4, std140>[] in handle bind(descriptor 0 1)
+        fn main(%0/i: uint) -> float3 {
+          %1 = elem_ptr @data, %0 : ptr<handle, bytes<ro>>
+          %2 = load %1 : bytes<ro>
+          %3 = byte_load.4 %2, uint(4) : float3
+          %4 = elem_ptr @blocks, %0 : ptr<handle, cbuffer<float4, std140>>
+          %5 = load %4 : cbuffer<float4, std140>
+          %6 = const_ptr %5 : ptr<uniform, float4>
+          %7 = load %6 : float4
+          %8 = swizzle.xyz %7 : float3
+          %9 = add %3, %8 : float3
+          return %9
+        }
+        "#,
+    );
+}

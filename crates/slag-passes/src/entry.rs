@@ -759,9 +759,11 @@ impl Context<'_> {
             for c in short.chars() {
                 plain.push(if c.is_ascii_alphanumeric() { c } else { '_' });
             }
-            let mut short = plain;
-            if taken.contains(&short) {
-                short = text!("{short}_{}", taken.len());
+            let mut short = plain.clone();
+            let mut n = 1;
+            while taken.contains(&short) {
+                short = text!("{plain}_{n}");
+                n += 1;
             }
             let mut f = Field::new(self.names.add(&short), ty);
             f.io = Some(io);

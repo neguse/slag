@@ -137,9 +137,12 @@ impl Context<'_> {
             let Some(at) = self.content(m, g, elem) else {
                 continue;
             };
+            let before = self.diags.errors();
             let Some(new) = self.stored(m, elem, at, span) else {
-                let what = "a buffer without any data";
-                self.diags.push(Diag::unsupported(span, what));
+                if self.diags.errors() == before {
+                    let what = "a buffer without any data";
+                    self.diags.push(Diag::unsupported(span, what));
+                }
                 continue;
             };
             self.elements.insert(g, (elem, at));

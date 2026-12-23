@@ -366,3 +366,51 @@ fn deep_programs_are_reported_before_they_need_too_much_stack() {
     let why = &found.last().expect("it is refused").1;
     assert!(why.contains("levels deep"), "{found:?}");
 }
+
+#[test]
+fn what_has_no_place_in_memory_is_reported_once() {
+    let text = r#"
+struct All { n: uint, items: float3[] }
+param @all: structured<$All, ro> in handle
+param @out: structured<uint, rw> in handle
+fn main() -> void {
+  %1 = load @all : structured<$All, ro>
+  %2 = buf_ptr %1, uint(0) : ptr<storage, $All>
+  %3 = field_ptr.0 %2 : ptr<storage, uint>
+  %4 = load %3 : uint
+  %5 = load @out : structured<uint, rw>
+  %6 = buf_ptr %5, uint(0) : ptr<storage, uint>
+  store %6, %4
+  return
+}
+entry compute "main" main threads 1 1 1
+"#;
+    let why = "slag does not support a struct of more than 4 gigabytes, or of a size that only the host knows yet";
+    assert_eq!(
+        errors(Lang::Spirv, text),
+        [("S0001".to_string(), why.to_string())]
+    );
+}
+
+#[test]
+fn device_pointers_are_reported_where_there_are_none() {
+    let text = r#"
+param @roots: structured<ptr<device, uint>, rw> in handle
+fn main() -> void {
+  %1 = load @roots : structured<ptr<device, uint>, rw>
+  %2 = buf_ptr %1, uint(0) : ptr<storage, ptr<device, uint>>
+  %3 = load %2 : ptr<device, uint>
+  store %3, uint(1)
+  return
+}
+entry compute "main" main threads 1 1 1
+"#;
+    for (lang, name) in [
+        (Lang::Wgsl, "wgsl"),
+        (Lang::Hlsl, "hlsl"),
+        (Lang::Dxil, "dxil"),
+    ] {
+        let why = format!("slag does not support pointers to buffers on {name} yet");
+        assert_eq!(errors(lang, text), [("S0001".to_string(), why)]);
+    }
+}

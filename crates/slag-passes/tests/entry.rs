@@ -8,18 +8,17 @@ use slag_ir::*;
 use slag_passes::*;
 
 fn legal(lang: Lang, text: &str) -> Result<(Module<Mono>, Names), String> {
-    legal_at(lang, text, |_, _, _| Box::new(entry::Given))
+    legal_at(Platform::new(lang), text, |_, _, _| Box::new(entry::Given))
 }
 
 /// `places` says where the varyings are.
 fn legal_at(
-    lang: Lang,
+    platform: Platform,
     text: &str,
     places: fn(&mut Module<Mono>, &Platform, &mut Names) -> Box<dyn entry::Locations>,
 ) -> Result<(Module<Mono>, Names), String> {
     let (mut m, mut names) = read(text);
     let mut diags = Diags::new();
-    let platform = Platform::new(lang);
     let places = places(&mut m, &platform, &mut names);
     let done = entry::legalize_entries(&mut m, &platform, &mut names, &mut diags, &*places);
     if done.is_none() {
@@ -372,7 +371,7 @@ fn values_that_a_target_does_not_have_are_reported() {
 #[test]
 fn parts_of_varyings_have_the_locations_of_the_layout() {
     let (m, names) = legal_at(
-        Lang::Spirv,
+        Platform::new(Lang::Spirv),
         r#"
 struct Light { colors: float3[2] io(COLOR 0), size: float io(SIZE 0) }
 struct In { uv: float2 io(TEXCOORD 0), turn: float3x3 io(TURN 0), light: $Light, last: int io(LAST 0) }
@@ -425,5 +424,119 @@ entry fragment "main" main
         }
         entry fragment "main" main
         "#,
+    );
+}
+
+#[test]
+fn the_fields_of_a_struct_that_metal_needs_have_different_names() {
+    check(
+        Lang::Metal,
+        r#"
+struct Inner { x: float2 io(C 0) }
+fn main(%0/x_1: float2 io(A 0), %1/x: float2 io(B 0), %2/i: $Inner) -> float4 sys(SV_Target 0) {
+  %3 = field.0 %2 : float2
+  %4 = make %0, %1 : float4
+  %5 = make %3, %1 : float4
+  %6 = add %4, %5 : float4
+  return %6
+}
+entry fragment "main" main
+"#,
+        r#"
+        struct main_Input { x_1: float2 io(A 0 loc 0), x: float2 io(B 0 loc 1), x_2: float2 io(C 0 loc 2) }
+        fn main(%0/input: $main_Input) -> float4 sys(SV_Target 0 loc 0) {
+          %1/x_1 = field.0 %0 : float2
+          %2/x = field.1 %0 : float2
+          %3 = field.2 %0 : float2
+          %4 = make %1, %2 : float4
+          %5 = make %3, %2 : float4
+          %6 = add %4, %5 : float4
+          return %6
+        }
+        entry fragment "main" main
+        "#,
+    );
+}
+
+/// Each row and element is a varying of its own, except where the target passes whole arrays.
+#[test]
+fn arrays_of_matrices_and_structs_are_taken_apart() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Light { color: float3, on: bool }
+fn main(%0/m: float2x2[2] io(M 0), %1/l: $Light[2] io(L 0)) -> float4 sys(SV_Target 0) {
+  %2 = elem %0, uint(1) : float2x2
+  %3 = elem %2, uint(0) : float2
+  %4 = elem %1, uint(1) : $Light
+  %5 = field.0 %4 : float3
+  %6 = field.1 %4 : bool
+  %7 = swizzle.xy %5 : float2
+  %8 = make %3, %7 : float4
+  %9 = select %6, %8, zero<float4> : float4
+  return %9
+}
+entry fragment "main" main
+"#,
+        r#"
+        input @m.1.0: float2 in input io(M 2 loc 2) entry 0
+        input @l.1.color: float3 in input io(L 2 loc 6) entry 0
+        input @l.1.on: uint in input io(L 3 loc 7 flat) entry 0
+        output @entryPointParam_main: float4 in output sys(SV_Target 0 loc 0) entry 0
+        fn main() -> void {
+          %0 = load @m.1.0 : float2
+          %1 = load @l.1.color : float3
+          %2 = load @l.1.on : uint
+          %3 = cast %2 : bool
+          %4 = swizzle.xy %1 : float2
+          %5 = make %0, %4 : float4
+          %6 = select %3, %5, zero<float4> : float4
+          store @entryPointParam_main, %6
+          return
+        }
+        entry fragment "main" main
+        "#,
+    );
+}
+
+#[test]
+fn vulkan_numbers_of_vertices_are_sums_on_d3d() {
+    let text = r#"
+fn main(%0/id: uint sys(SV_VulkanVertexID 0)) -> float4 sys(SV_Position 0) {
+  %1 = cast %0 : float
+  %2 = splat %1 : float4
+  return %2
+}
+entry vertex "main" main
+"#;
+    let mut platform = Platform::new(Lang::Hlsl);
+    platform.version = (6, 8);
+    let (m, names) = legal_at(platform, text, |_, _, _| Box::new(entry::Given)).unwrap();
+    expect(
+        &print(&m, &names),
+        r#"
+        fn main(%0/SV_VertexID: uint sys(SV_VertexID 0), %1/SV_StartVertexLocation: uint sys(SV_StartVertexLocation 0)) -> float4 sys(SV_Position 0) {
+          %2/id = add %0, %1 : uint
+          %3 = cast %2 : float
+          %4 = splat %3 : float4
+          return %4
+        }
+        entry vertex "main" main
+        "#,
+    );
+}
+
+#[test]
+fn entry_points_that_cannot_be_made_are_reported() {
+    let refused = |text: &str| legal(Lang::Spirv, text).err().unwrap_or_default();
+    assert_eq!(
+        refused("fn main() -> void {\n  return\n}\nentry closesthit \"main\" main\n"),
+        "S0001: slag does not support a closesthit shader for spirv yet\n"
+    );
+    assert_eq!(
+        refused(
+            "fn main(%0/all: float4[100000][100000] io(A 0)) -> void {\n  return\n}\nentry fragment \"main\" main\n"
+        ),
+        "S0001: slag does not support more than 4096 values between stages yet\n"
     );
 }
