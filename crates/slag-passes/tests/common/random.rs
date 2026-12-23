@@ -669,8 +669,17 @@ impl Gen<'_> {
         let mut tys = Vec::new();
         let mut params = slag_base::List::new();
         let n = 1 + self.r.below(4);
+        // The references that a function before this takes, so that this one can pass its own on.
+        let mut before = Vec::new();
+        for (_, f) in self.m.funcs.iter() {
+            for (v, p) in f.body.params().iter().zip(f.params.iter()) {
+                if let (Mode::Ref, Type::Ptr { to, .. }) = (p.mode, self.m.ty(f.body.values[v])) {
+                    before.push(to);
+                }
+            }
+        }
         for i in 0..n {
-            let t = self.pool[if last {
+            let mut t = self.pool[if last {
                 self.r.below(3)
             } else {
                 self.r.below(self.pool.len())
@@ -682,6 +691,9 @@ impl Gen<'_> {
                 let all = [Mode::In, Mode::In, Mode::InOut, Mode::Out, Mode::Ref];
                 all[self.r.below(4 + self.o.part_arguments as usize)]
             };
+            if mode == Mode::Ref && !before.is_empty() && self.r.chance(60) {
+                t = before[self.r.below(before.len())];
+            }
             tys.push(if mode == Mode::In {
                 t
             } else {
@@ -722,7 +734,7 @@ impl Gen<'_> {
             self.open_buffers();
         }
         for (i, p) in params.iter().enumerate() {
-            if p.mode == Mode::Out && !self.r.chance(10) {
+            if p.mode == Mode::Out && !(self.o.undefined && self.r.chance(10)) {
                 let v = self.b.param(i);
                 let Type::Ptr { to, .. } = self.m.ty(tys[i]) else {
                     unreachable!()
@@ -1171,6 +1183,24 @@ impl Gen<'_> {
             };
             // Two arguments must not name the same variable, because the order of copying back is not defined.
             let mut found = None;
+            if self.r.chance(40) {
+                // An address that this function has got itself.
+                let own = self.b.body().params();
+                let own: Vec<Val> = own.iter().map(Val::value).collect();
+                let fits = |v: &Val| own.contains(v) && !used.contains(v);
+                let all: Vec<Val> = self
+                    .vars
+                    .iter()
+                    .filter(|(v, ty)| *ty == to && fits(v))
+                    .map(|(v, _)| *v)
+                    .collect();
+                if !all.is_empty() {
+                    let p = all[self.r.below(all.len())];
+                    used.push(p);
+                    args.push(p);
+                    continue;
+                }
+            }
             for _ in 0..4 {
                 let stop = if self.o.part_arguments { 40 } else { 100 };
                 if let Some((p, pt)) = self.part(stop)
