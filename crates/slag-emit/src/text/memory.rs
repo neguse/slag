@@ -32,6 +32,8 @@ pub struct Stored {
     pub abi: Abi,
     /// A Metal vector without padding, or an array of them.
     pub packed: bool,
+    /// A Metal pointer that is stored as the number of its address, or an array of them.
+    pub address: bool,
     /// A WGSL scalar that is reached only through atomic functions, or an array of them.
     pub atomic: bool,
     /// A variable that the language defines, with a scalar type of its own.
@@ -494,10 +496,24 @@ impl Emitter<'_> {
             self.lang.name()
         ));
     }
+    /// Whether the memory behind a buffer or a pointer holds pointers.
+    ///
+    /// Metal refuses a pointer straight to a pointer there. It accepts one to a struct with pointers.
+    pub fn leads_to_pointers(&self, t: TypeId) -> bool {
+        let mut t = t;
+        while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.m.ty(t) {
+            t = elem;
+        }
+        self.lang == Lang::Metal && matches!(self.m.ty(t), Type::Ptr { .. })
+    }
     /// How the elements of a structured buffer are stored.
     pub fn buffer_element(&mut self, elem: TypeId, rules: Rules, constant: bool) -> Stored {
         let mut how = Stored::new(self.abi(rules, constant));
+        how.address = self.leads_to_pointers(elem);
         match self.m.ty(elem) {
+            Type::Array { .. } if self.lang == Lang::Metal => {
+                how.packed = self.wants_packing(elem, 0, 16, u32::MAX);
+            }
             Type::Vector(s, n) => {
                 let tight =
                     matches!(rules, Rules::Scalar | Rules::D3dStructured | Rules::C) && !constant;

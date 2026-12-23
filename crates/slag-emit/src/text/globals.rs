@@ -106,10 +106,14 @@ impl Emitter<'_> {
         for &f in order.iter().rev() {
             let mask = self.stages.get(&f).copied().unwrap_or(0);
             let body = &m.funcs[f].body;
+            let defs = body.definitions();
             for i in all_insts(body) {
                 if body.insts[i].op == Op::Call {
                     let callee = FuncId(body.insts[i].data);
                     *self.stages.get_or_insert_with(callee, || 0) |= mask;
+                    for (k, &a) in body.args(i).iter().enumerate() {
+                        self.note_lent(f, body, &defs, a, (callee, k as u32));
+                    }
                 }
             }
         }
@@ -194,6 +198,45 @@ impl Emitter<'_> {
             }
         }
     }
+    /// Notes what kind of buffer a call gives a function to read or write.
+    fn note_lent(
+        &mut self,
+        f: FuncId,
+        body: &Body<Target>,
+        defs: &Table<ValueId, Option<InstId>>,
+        arg: Val,
+        to: (FuncId, u32),
+    ) {
+        if !matches!(
+            self.val_type(body, arg),
+            Type::Ptr {
+                space: Space::Storage,
+                ..
+            }
+        ) {
+            return;
+        }
+        let mut v = arg;
+        let writes = loop {
+            let Some(id) = v.as_value() else { return };
+            let Some(d) = defs[id] else {
+                let k = body.params().iter().position(|p| p == id).unwrap_or(0);
+                break self.lent.get(&(f, k as u32)).copied().unwrap_or(true);
+            };
+            let Some(&a) = body.args(d).first() else {
+                return;
+            };
+            match self.val_type(body, a) {
+                Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => {
+                    break access.writes();
+                }
+                _ => v = a,
+            }
+        };
+        if self.lent.insert(to, writes).is_some_and(|w| w != writes) {
+            self.unsupported("a function that gets places in buffers of both kinds, those that can be written and those that cannot,");
+        }
+    }
     fn note_system(&self, s: System, hidden: &mut Set<Hidden>) {
         let known = match self.lang {
             Lang::Glsl => true,
@@ -245,6 +288,8 @@ impl Emitter<'_> {
                 return;
             }
             let Some(d) = v.as_value().and_then(|v| defs[v]) else {
+                // The place belongs to the caller, whose declaration would have to be atomic as well.
+                self.unsupported("atomic instructions on a parameter in wgsl");
                 return;
             };
             let arg = body.args(d).first().copied();

@@ -289,10 +289,14 @@ impl<'a> Emitter<'a> {
         let body = self.body();
         let name = self.new_name(v);
         let ty = body.values[v];
-        let how = Stored {
-            native: None,
-            atomic: false,
-            ..e.stored
+        let how = match self.m.ty(ty) {
+            // What stands for a pointer is its target, and so what is noted there is about the target.
+            Type::Ptr { .. } => Stored::default(),
+            _ => Stored {
+                native: None,
+                atomic: false,
+                ..e.stored
+            },
         };
         let init = self.as_value(&e, ty);
         let d = self.declare(ty, &name, how);
@@ -435,6 +439,11 @@ impl<'a> Emitter<'a> {
                 .collect();
             return Expr::call(&name, &parts);
         }
+        if how.address && matches!(t, Type::Ptr { .. }) {
+            let name = self.type_name(ty);
+            let e = Expr::new(text!("({name}){}", place.at(Prec::Prefix)), Prec::Prefix);
+            return self.held(e, ty);
+        }
         if how.atomic && matches!(t, Type::Array { .. }) {
             let copy = self.namer.temp();
             let d = self.declare(ty, &copy, Stored::default());
@@ -507,6 +516,7 @@ impl<'a> Emitter<'a> {
             return;
         }
         let value = match ty {
+            Type::Ptr { .. } if how.address => text!("ulong({})", self.address(value)),
             Type::Ptr { .. } => self.address(value),
             _ => value.text.clone(),
         };

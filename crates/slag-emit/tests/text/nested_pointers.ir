@@ -1,0 +1,41 @@
+// metal
+// Metal refuses memory whose pointers lead straight to pointers, so there they are kept as numbers.
+struct Node [c size 16 align 8] { next: ptr<device, $Node> @0, value: float @8 }
+struct Root [metal size 32 align 8] { list: ptr<device, ptr<device, float>> @0, node: ptr<device, $Node> @8, pair: ptr<device, float>[2 by 8] @16 }
+struct Local { p: ptr<device, float>, n: int }
+param @root: cbuffer<$Root, metal> in handle bind(buffer 0 0)
+param @slots: structured<ptr<device, float>, rw, c> in handle bind(buffer 0 1)
+fn pick(%0/a: ptr<device, float>, %1/b: ptr<device, float>, %2/first: bool) -> $Local noinline {
+  %3 = select %2, %0, %1 : ptr<device, float>
+  %4 = cast %2 : int
+  %5 = make %3, %4 : $Local
+  return %5
+}
+fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {
+  %1 = swizzle.x %0 : uint
+  %2 = load @root : cbuffer<$Root, metal>
+  %3 = const_ptr %2 : ptr<uniform, $Root>
+  %4 = field_ptr.0 %3 : ptr<uniform, ptr<device, ptr<device, float>>>
+  %5/list = load %4 : ptr<device, ptr<device, float>>
+  %6 = ptr_offset %5, int(1) : ptr<device, ptr<device, float>>
+  %7/second = load %6 : ptr<device, float>
+  %8 = field_ptr.2 %3 : ptr<uniform, ptr<device, float>[2 by 8]>
+  %9 = elem_ptr %8, %1 : ptr<uniform, ptr<device, float>>
+  %10 = load %9 : ptr<device, float>
+  %11 = lt %1, uint(1) : bool
+  %12/local = call pick(%7, %10, %11) : $Local
+  %13 = field.0 %12 : ptr<device, float>
+  %14 = load @slots : structured<ptr<device, float>, rw, c>
+  %15 = buf_ptr %14, %1 : ptr<storage, ptr<device, float>>
+  store %15, %13
+  %16 = load %15 : ptr<device, float>
+  %17 = field_ptr.1 %3 : ptr<uniform, ptr<device, $Node>>
+  %18/node = load %17 : ptr<device, $Node>
+  %19 = field_ptr.0 %18 : ptr<device, ptr<device, $Node>>
+  %20 = load %19 : ptr<device, $Node>
+  %21 = field_ptr.1 %20 : ptr<device, float>
+  %22 = load %21 : float
+  store %16, %22
+  return
+}
+entry compute "main_cs" main threads 1 1 1

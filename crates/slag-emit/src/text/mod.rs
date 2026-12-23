@@ -110,6 +110,8 @@ struct Emitter<'a> {
     traits: Map<GlobalId, Traits>,
     /// The names under which GLSL has a raw buffer once more, with elements of another type.
     views: Map<(GlobalId, Scalar), Text>,
+    /// For the parameters that point into buffers, whether the buffers can be written.
+    lent: Map<(FuncId, u32), bool>,
     /// The globals that the entry points reach.
     used: Set<GlobalId>,
     atomic_fields: Set<(StructId, u32)>,
@@ -171,6 +173,7 @@ impl<'a> Emitter<'a> {
             effects: Map::new(),
             traits: Map::new(),
             views: Map::new(),
+            lent: Map::new(),
             used: Set::new(),
             atomic_fields: Set::new(),
             repeated: Set::new(),

@@ -171,6 +171,7 @@ impl Emitter<'_> {
                 }
             }
             Type::Struct(s) => self.struct_name(s, how.abi),
+            Type::Ptr { .. } if how.address => "ulong".into(),
             Type::Ptr {
                 to,
                 space: Space::Device,
@@ -216,6 +217,7 @@ impl Emitter<'_> {
         Stored {
             abi: Abi::Metal,
             packed: matches!(self.m.ty(to), Type::Vector(_, 3)),
+            address: self.leads_to_pointers(to),
             ..Stored::default()
         }
     }

@@ -400,6 +400,10 @@ impl Emitter<'_> {
                     _ => Expr::call(&name, &[zero.text]),
                 }
             }
+            Type::Ptr { .. } if self.lang == Lang::Metal => {
+                let name = self.type_name(t);
+                self.held(Expr::new(text!("({name})0"), Prec::Prefix), t)
+            }
             Type::Array { .. } | Type::Struct(_) => {
                 let name = self.type_name(t);
                 match self.lang {
@@ -470,13 +474,19 @@ impl Emitter<'_> {
         let ty = self.m.ty(t);
         let name = self.type_name(t);
         // A list inside a list has no parentheses, although it has none of the ranks of an operator.
-        let mut args: List<Text> = parts
-            .iter()
-            .map(|p| match p.prec {
-                Prec::Braces => p.text.clone(),
+        let mut args: List<Text> = List::new();
+        for (k, p) in parts.iter().enumerate() {
+            let part = match ty {
+                Type::Struct(s) => self.m.structs[s].fields.get(k).map(|f| f.ty),
+                Type::Array { elem, .. } => Some(elem),
+                _ => None,
+            };
+            args.push(match part {
+                Some(t) if matches!(self.m.ty(t), Type::Ptr { .. }) => self.address(p),
+                _ if p.prec == Prec::Braces => p.text.clone(),
                 _ => p.arg(self.lang),
-            })
-            .collect();
+            });
+        }
         if let Type::Struct(s) = ty {
             self.fill_gaps(s, &mut args);
         }
@@ -540,6 +550,13 @@ impl Emitter<'_> {
                 }
                 let e = self.element_of(&base, types[0], &args[1], body.args(i)[1]);
                 self.load(&e, result.expect("an element has a type"))
+            }
+            Op::Select if matches!(t, Type::Ptr { .. }) => {
+                // The choice is between the pointers, not between their targets.
+                let [a, b] =
+                    [&args[1], &args[2]].map(|e| Expr::new(self.address(e), Prec::Additive));
+                let e = self.compute(inst.op, 0, &[args[0].clone(), a, b], &types, t);
+                self.held(e, result.expect("a choice has a type"))
             }
             Op::Make => self.make(result.expect("a made value has a type"), args),
             Op::Splat => match t {

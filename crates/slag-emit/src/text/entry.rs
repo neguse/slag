@@ -12,7 +12,7 @@ use super::Emitter;
 use super::body::Frame;
 use super::expr::{Expr, Prec};
 use super::globals::Hidden;
-use super::memory::Stored;
+use super::memory::{Abi, Stored};
 use super::names;
 use slag_base::{Diag, List, Text, text};
 use slag_ir::*;
@@ -142,10 +142,16 @@ impl Emitter<'_> {
         let name = self.namer.fresh(self.names.get(func.name));
         self.functions.insert(f, name.clone());
         let mut params: List<Text> = List::new();
-        for (p, v) in func.params.iter().zip(func.body.params().iter()) {
+        for (k, (p, v)) in func
+            .params
+            .iter()
+            .zip(func.body.params().iter())
+            .enumerate()
+        {
             let name = self.namer.fresh(self.names.get(p.name));
             let ty = func.body.values[v];
-            let (text, e) = self.parameter(p.mode, ty, &name);
+            let writes = self.lent.get(&(f, k as u32)).copied().unwrap_or(true);
+            let (text, e) = self.parameter(p.mode, ty, &name, writes);
             params.push(text);
             self.frame.values.insert(v, e);
         }
@@ -182,7 +188,8 @@ impl Emitter<'_> {
         self.end(header);
     }
     /// The declaration of a parameter, and what stands for it in the function.
-    fn parameter(&mut self, mode: Mode, ty: TypeId, name: &str) -> (Text, Expr) {
+    /// `writes` tells whether the buffer that it points into can be written.
+    fn parameter(&mut self, mode: Mode, ty: TypeId, name: &str, writes: bool) -> (Text, Expr) {
         let (to, space) = match self.m.ty(ty) {
             Type::Ptr { to, space } if space != Space::Device => (to, space),
             _ => {
@@ -192,27 +199,46 @@ impl Emitter<'_> {
             }
         };
         let place = Expr::atom(name);
+        let how = match (self.lang, space) {
+            (Lang::Metal, Space::Storage | Space::Uniform) => self.device_target(to),
+            (Lang::Wgsl, Space::Storage | Space::Uniform) => Stored::new(Abi::Wgsl),
+            _ => Stored::default(),
+        };
         match self.lang {
             Lang::Metal => {
-                let space = if space == Space::Shared {
-                    "threadgroup"
-                } else {
-                    "thread"
+                let space = match space {
+                    Space::Shared => "threadgroup",
+                    Space::Storage => "device",
+                    Space::Uniform => "constant",
+                    _ => "thread",
                 };
-                let t = self.type_name(to);
-                (text!("{t} {space}* {name}"), Expr::deref(&place))
+                let t = self.type_as(to, how);
+                let e = Expr::deref(&place).stored(how);
+                let c = if writes { "" } else { "const " };
+                (text!("{c}{t} {space}* {name}"), e)
             }
             Lang::Wgsl => {
-                let t = self.type_name(to);
+                let t = self.type_as(to, how);
                 let space = match space {
                     Space::Private => "private",
                     Space::Shared => "workgroup",
+                    Space::Storage => "storage",
+                    Space::Uniform => "uniform",
                     _ => "function",
                 };
-                (text!("{name} : ptr<{space}, {t}>"), Expr::deref(&place))
+                if matches!(space, "storage" | "uniform") {
+                    self.head("requires unrestricted_pointer_parameters;");
+                }
+                let access = match space {
+                    "storage" if writes => ", read_write",
+                    "storage" => ", read",
+                    _ => "",
+                };
+                let e = Expr::deref(&place).stored(how);
+                (text!("{name} : ptr<{space}, {t}{access}>"), e)
             }
             _ => {
-                if matches!(space, Space::Shared | Space::Storage) {
+                if matches!(space, Space::Shared | Space::Storage | Space::Uniform) {
                     self.unsupported(format_args!(
                         "a pointer to memory of other threads as a parameter in {}",
                         self.lang.name()
@@ -359,7 +385,7 @@ impl Emitter<'_> {
         if self.lang == Lang::Hlsl {
             for (p, v) in func.params.iter().zip(func.body.params().iter()) {
                 let name = self.namer.fresh(self.names.get(p.name));
-                let (d, e) = self.parameter(p.mode, func.body.values[v], &name);
+                let (d, e) = self.parameter(p.mode, func.body.values[v], &name, true);
                 let (before, after) = match &p.io {
                     Some(io) => (interpolation_hlsl(&io.interp), self.semantic(io)),
                     None => Default::default(),
@@ -742,7 +768,7 @@ impl Emitter<'_> {
             if !e.is_word() && types.len() > 1 {
                 // The text would stand once for each field.
                 let copy = self.namer.temp();
-                let ty = self.type_name_of(from, s);
+                let ty = self.struct_name(s, Abi::Value);
                 let d = self.declare_text(&ty, &copy);
                 let var = if self.lang == Lang::Wgsl { "var " } else { "" };
                 self.put(text!("{var}{d} = {};", e.text));
@@ -777,10 +803,6 @@ impl Emitter<'_> {
         } else {
             self.adapt(e.clone(), from, to).arg(self.lang)
         }
-    }
-    fn type_name_of(&mut self, t: Type, s: StructId) -> Text {
-        let _ = t;
-        self.struct_name(s, super::memory::Abi::Value)
     }
     /// The text of a result that nobody reads, where the result is a struct of its own.
     pub fn empty_output(&self) -> Option<Text> {
