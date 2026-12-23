@@ -8,16 +8,20 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+mod condition;
+mod expand;
 pub mod lex;
 pub mod literal;
 pub mod parse;
 pub mod preprocess;
 pub mod token;
+pub mod warnings;
 
 pub use ast::*;
 pub use parse::{NameClass, Options, Oracle, parse_body, parse_module};
-pub use preprocess::{Files, preprocess};
+pub use preprocess::{Files, Language, Unit, preprocess};
 pub use token::{Kind, Token, TokenId, TokenRange, Tokens};
+pub use warnings::Warnings;
 
 use slag_base::{Diags, Meter, Names, Sources};
 

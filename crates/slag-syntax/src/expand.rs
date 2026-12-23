@@ -1,0 +1,679 @@
+//! Macros and their expansion.
+
+use crate::preprocess::{MAX_DEPTH, Preprocessor};
+use crate::token::{Kind, Token, flags};
+use crate::{Context, codes, lex};
+use slag_base::{Diag, List, Loc, Name, Severity, Span, Stop, Text, id, text};
+
+id!(MacroId);
+
+pub(crate) struct Macro {
+    pub name: Span,
+    pub kind: MacroKind,
+    pub body: List<Token>,
+    pub parts: List<Part>,
+}
+
+pub(crate) enum MacroKind {
+    Object,
+    Function(List<Param>),
+    /// `__LINE__`
+    Line,
+    /// `__FILE__`
+    File,
+}
+
+pub(crate) struct Param {
+    pub name: Name,
+    pub span: Span,
+    pub variadic: bool,
+    /// The body uses the argument with its macros expanded.
+    pub expanded: bool,
+}
+
+/// A piece of the body of a macro. The numbers are indices of tokens of the body and of parameters.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    Tokens(u32, u32),
+    Argument {
+        param: u32,
+        expand: bool,
+    },
+    /// `#param`
+    Text {
+        at: u32,
+        param: u32,
+    },
+    /// `##`
+    Paste(u32),
+}
+
+impl Macro {
+    /// Takes a body apart and reports wrong uses of `#` and `##`.
+    pub(crate) fn new(name: Span, kind: MacroKind, body: List<Token>, cx: &mut Context) -> Macro {
+        let mut m = Macro {
+            name,
+            kind,
+            body,
+            parts: List::new(),
+        };
+        let mut start = 0;
+        let mut i = 0;
+        while let Some(t) = m.body.get(i).copied() {
+            let at = i;
+            i += 1;
+            let part = match t.kind {
+                Kind::Ident => match m.param(t.text) {
+                    Some(param) => Part::Argument {
+                        param,
+                        expand: true,
+                    },
+                    None => continue,
+                },
+                Kind::Hash => {
+                    let next = m.body.get(i).filter(|n| n.kind == Kind::Ident);
+                    let Some(param) = next.and_then(|n| m.param(n.text)) else {
+                        let d = Diag::error(
+                            15407,
+                            t.span(),
+                            "`#` must stand before a parameter of the macro",
+                        )
+                        .help("write `##` to join two tokens");
+                        cx.diags.push(d);
+                        continue;
+                    };
+                    i += 1;
+                    Part::Text {
+                        at: at as u32,
+                        param,
+                    }
+                }
+                Kind::HashHash if at == 0 || i == m.body.len() => {
+                    let (code, place) = match at {
+                        0 => (15405, "before"),
+                        _ => (15406, "after"),
+                    };
+                    let d = Diag::error(
+                        code,
+                        t.span(),
+                        text!("`##` joins two tokens, but there is none {place} it"),
+                    )
+                    .fix(t.span(), "");
+                    cx.diags.push(d);
+                    continue;
+                }
+                Kind::HashHash => Part::Paste(at as u32),
+                _ => continue,
+            };
+            if at > start {
+                m.parts.push(Part::Tokens(start as u32, at as u32));
+            }
+            // Joining is the same however often it is asked for.
+            if !(matches!(part, Part::Paste(_)) && matches!(m.parts.last(), Some(Part::Paste(_)))) {
+                m.parts.push(part);
+            }
+            start = i;
+        }
+        if m.body.len() > start {
+            m.parts
+                .push(Part::Tokens(start as u32, m.body.len() as u32));
+        }
+        // An argument next to `##` is used as it was written.
+        for i in 0..m.parts.len() {
+            let joins = |p: Option<&Part>| matches!(p, Some(Part::Paste(_)));
+            let joined = joins(m.parts.get(i + 1)) || i > 0 && joins(m.parts.get(i - 1));
+            if let Part::Argument { param, expand } = &mut m.parts[i] {
+                *expand = !joined;
+                if let (MacroKind::Function(params), false) = (&mut m.kind, joined) {
+                    params[*param as usize].expanded = true;
+                }
+            }
+        }
+        m
+    }
+    fn param(&self, name: Name) -> Option<u32> {
+        match &self.kind {
+            MacroKind::Function(params) => {
+                params.iter().position(|p| p.name == name).map(|i| i as u32)
+            }
+            _ => None,
+        }
+    }
+    /// The text from the first token of the body to the last.
+    fn body_span(&self) -> Span {
+        match (self.body.first(), self.body.last()) {
+            (Some(a), Some(b)) => a.span().to(b.span()),
+            _ => Span::NONE,
+        }
+    }
+}
+
+/// The macros that are being expanded, as linked lists that share their ends. Zero is the empty list.
+#[derive(Default)]
+pub(crate) struct Busy(List<(MacroId, u32)>);
+
+impl Busy {
+    fn add(&mut self, id: MacroId, rest: u32) -> u32 {
+        self.0.push((id, rest));
+        self.0.len() as u32
+    }
+    fn contains(&self, mut list: u32, id: MacroId) -> bool {
+        while let Some(&(m, rest)) = list.checked_sub(1).and_then(|i| self.0.get(i as usize)) {
+            if m == id {
+                return true;
+            }
+            list = rest;
+        }
+        false
+    }
+    /// Forgets all lists. Nothing may be in the middle of an expansion.
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// Tokens on their way through the expansion.
+///
+/// The result of an expansion is read again, together with what follows it, so it is put in front of the rest.
+pub(crate) struct Stream {
+    /// After the last frame, reading goes on in the current file.
+    file: bool,
+    frames: List<Frame>,
+    /// A token that has been read and that no macro will replace.
+    head: Option<Token>,
+    /// The macros that were being expanded where the last token came from.
+    busy: u32,
+    /// The last token was not the result of an expansion in this stream.
+    plain: bool,
+    /// The outermost call, which `__LINE__` is about. An argument belongs to the call that it is a part of.
+    call: Option<Span>,
+    nested: bool,
+}
+
+struct Frame {
+    tokens: List<Token>,
+    at: usize,
+    busy: u32,
+}
+
+impl Stream {
+    pub(crate) fn of_file() -> Stream {
+        Stream {
+            file: true,
+            frames: List::new(),
+            head: None,
+            busy: 0,
+            plain: true,
+            call: None,
+            nested: false,
+        }
+    }
+    pub(crate) fn of_list(tokens: List<Token>) -> Stream {
+        let mut s = Stream::of_file();
+        s.file = false;
+        s.push(tokens, 0);
+        s
+    }
+    fn push(&mut self, tokens: List<Token>, busy: u32) {
+        self.frames.push(Frame {
+            tokens,
+            at: 0,
+            busy,
+        });
+    }
+    fn drop_empty(&mut self) {
+        while self.frames.last().is_some_and(|f| f.at == f.tokens.len()) {
+            self.frames.pop();
+        }
+    }
+    /// Says whether nothing is left in front of the file.
+    pub(crate) fn is_clear(&mut self) -> bool {
+        self.drop_empty();
+        self.frames.is_empty() && self.head.is_none()
+    }
+}
+
+/// The arguments of one call.
+struct Arguments {
+    tokens: List<Token>,
+    /// Where each argument starts and ends in `tokens`. The commas between them are in `tokens` too.
+    ranges: List<(usize, usize)>,
+    open: Span,
+    close: Option<Token>,
+}
+
+impl Arguments {
+    fn get(&self, i: usize, variadic: bool) -> &[Token] {
+        let Some(&(start, end)) = self.ranges.get(i) else {
+            return &[];
+        };
+        let end = match self.ranges.last() {
+            Some(&(_, last)) if variadic => last,
+            _ => end,
+        };
+        &self.tokens[start..end]
+    }
+}
+
+impl Preprocessor<'_, '_> {
+    fn read(&mut self, s: &mut Stream) -> Option<Token> {
+        s.drop_empty();
+        let count = s.frames.len();
+        if let Some(f) = s.frames.last_mut() {
+            let t = f.tokens[f.at];
+            f.at += 1;
+            s.busy = f.busy;
+            s.plain = !s.file && count == 1;
+            return Some(t);
+        }
+        if !s.file {
+            return None;
+        }
+        let file = self.stack.last_mut()?;
+        let t = file.tokens.as_slice()[file.at];
+        if t.kind == Kind::End {
+            return None;
+        }
+        file.at += 1;
+        s.busy = 0;
+        s.plain = true;
+        Some(t)
+    }
+    /// The next token as it was written.
+    pub(crate) fn next_raw(&mut self, s: &mut Stream) -> Option<Token> {
+        match s.head.take() {
+            Some(t) => Some(t),
+            None => self.read(s),
+        }
+    }
+    pub(crate) fn peek_raw(&mut self, s: &mut Stream) -> Option<Token> {
+        if s.head.is_some() || !s.is_clear() {
+            return s.head.or_else(|| s.frames.last().map(|f| f.tokens[f.at]));
+        }
+        let file = self.stack.last().filter(|_| s.file)?;
+        let t = file.tokens.as_slice()[file.at];
+        (t.kind != Kind::End).then_some(t)
+    }
+    /// The next token after all expansions.
+    pub(crate) fn next(&mut self, s: &mut Stream) -> Result<Option<Token>, Stop> {
+        self.peek(s)?;
+        Ok(s.head.take())
+    }
+    pub(crate) fn peek(&mut self, s: &mut Stream) -> Result<Option<Token>, Stop> {
+        while s.head.is_none() {
+            let Some(t) = self.read(s) else {
+                return Ok(None);
+            };
+            match self.find(&t) {
+                Some(id) => self.call(s, t, id)?,
+                None => s.head = Some(t),
+            }
+        }
+        Ok(s.head)
+    }
+    /// The macro that a token calls.
+    pub(crate) fn find(&self, t: &Token) -> Option<MacroId> {
+        if t.kind != Kind::Ident || t.flags & flags::NO_EXPAND != 0 || self.gave_up {
+            return None;
+        }
+        *self.by_name.get(&t.text)?
+    }
+
+    fn call(&mut self, s: &mut Stream, mut t: Token, id: MacroId) -> Result<(), Stop> {
+        if self.busy.contains(s.busy, id) {
+            t.flags |= flags::NO_EXPAND;
+            s.head = Some(t);
+            return Ok(());
+        }
+        if s.plain && !s.nested {
+            s.call = Some(t.span());
+        }
+        let outermost = s.call.unwrap_or(t.span());
+        let mut around = s.busy;
+        let mut span = t.span();
+        let mut arguments = None;
+        if let MacroKind::Function(_) = self.macros[id].kind {
+            if self.peek_raw(s).is_none_or(|n| n.kind != Kind::LParen) {
+                s.head = Some(t);
+                return Ok(());
+            }
+            let args = self.arguments(s, &t, id);
+            if !self.counts_agree(&args, &t, id) {
+                // The parser knows that such a token has been reported, so nothing follows from this one mistake.
+                t.kind = Kind::Invalid;
+                s.head = Some(t);
+                return Ok(());
+            }
+            // The rest of the call may stand outside of the expansion that the name came from, and then that expansion is over.
+            around = s.busy;
+            if let Some(close) = args.close {
+                let sources = &self.cx.sources;
+                if close.loc > t.loc && sources.find(close.loc) == sources.find(t.loc) {
+                    span = span.to(close.span());
+                }
+            }
+            arguments = Some(args);
+        }
+        let mut expanded: List<List<Token>> = List::new();
+        if let Some(args) = &arguments {
+            for i in 0.. {
+                let MacroKind::Function(params) = &self.macros[id].kind else {
+                    break;
+                };
+                let Some(p) = params.get(i) else { break };
+                let tokens = match p.expanded {
+                    true => args.get(i, p.variadic),
+                    false => &[],
+                };
+                expanded.push(self.argument(tokens, outermost)?);
+            }
+        }
+        if self.cx.sources.is_full() {
+            return Err(Stop::Limit);
+        }
+        let m = &self.macros[id];
+        let mut tokens = match m.kind {
+            MacroKind::Line | MacroKind::File => {
+                let place = self.cx.sources.place(outermost.start);
+                let (path, line) = place.map_or(("", 0), |p| self.cx.sources.shown(&p));
+                let (kind, spelling) = match m.kind {
+                    MacroKind::Line => (Kind::Int, text!("{line}")),
+                    _ => (Kind::Str, quote(path)),
+                };
+                slag_base::list![made(kind, spelling, span, span, self.cx)]
+            }
+            _ => substitute(m, arguments.as_ref(), &expanded, span, self.cx),
+        };
+        if let Some(first) = tokens.first_mut() {
+            first.flags |= t.flags & (flags::LINE_START | flags::SPACE);
+        }
+        self.cx.meter.work(tokens.len() + 1);
+        self.cx.meter.check()?;
+        let busy = self.busy.add(id, around);
+        s.push(tokens, busy);
+        Ok(())
+    }
+
+    /// Reads the arguments of a call. The next token is the opening parenthesis.
+    fn arguments(&mut self, s: &mut Stream, name: &Token, id: MacroId) -> Arguments {
+        let open = self.read(s).map_or(name.span(), |t| t.span());
+        let mut a = Arguments {
+            tokens: List::new(),
+            ranges: List::new(),
+            open,
+            close: None,
+        };
+        let (mut start, mut depth) = (0, 0usize);
+        while let Some(mut t) = self.read(s) {
+            match t.kind {
+                Kind::LParen => depth += 1,
+                Kind::RParen if depth == 0 => {
+                    a.close = Some(t);
+                    break;
+                }
+                Kind::RParen => depth -= 1,
+                Kind::Comma if depth == 0 => {
+                    a.ranges.push((start, a.tokens.len()));
+                    start = a.tokens.len() + 1;
+                }
+                Kind::Ident => {
+                    // The argument is expanded later, when it is no longer known where it came from.
+                    if let Some(id) = self.find(&t)
+                        && self.busy.contains(s.busy, id)
+                    {
+                        t.flags |= flags::NO_EXPAND;
+                    }
+                }
+                _ => {}
+            }
+            a.tokens.push(t);
+        }
+        if a.close.is_none() {
+            let d = Diag::warning(
+                15500,
+                open,
+                text!(
+                    "the call of the macro `{}` is never closed",
+                    self.cx.names.get(name.text)
+                ),
+            )
+            .here("this parenthesis has no partner")
+            .help("add `)` at the end of the arguments");
+            self.cx.diags.push(d);
+        }
+        // `F()` passes one empty argument to a macro with one parameter, and none to others.
+        let one = match &self.macros[id].kind {
+            MacroKind::Function(p) => p.len() == 1 && !p[0].variadic,
+            _ => false,
+        };
+        if one || !a.tokens.is_empty() {
+            a.ranges.push((start, a.tokens.len()));
+        }
+        a
+    }
+
+    fn counts_agree(&mut self, args: &Arguments, name: &Token, id: MacroId) -> bool {
+        let m = &self.macros[id];
+        let MacroKind::Function(params) = &m.kind else {
+            return true;
+        };
+        let variadic = params.last().is_some_and(|p| p.variadic);
+        let (want, got) = (params.len() - variadic as usize, args.ranges.len());
+        if got == want || variadic && got > want {
+            return true;
+        }
+        let end = args.close.map_or(args.open, |c| c.span());
+        let same = self.cx.sources.find(args.open.start) == self.cx.sources.find(end.start);
+        let least = if variadic { "at least " } else { "" };
+        let plural = if want == 1 { "" } else { "s" };
+        let d = Diag::error(
+            15501,
+            if same { args.open.to(end) } else { args.open },
+            text!(
+                "the macro `{}` takes {least}{want} argument{plural}, but this call has {got}",
+                self.cx.names.get(name.text)
+            ),
+        )
+        .note(m.name, "the macro is defined here");
+        self.cx.diags.push(d);
+        false
+    }
+
+    /// Expands an argument by itself, as if nothing stood around it.
+    fn argument(&mut self, tokens: &[Token], call: Span) -> Result<List<Token>, Stop> {
+        let list = List::from(tokens);
+        if !tokens.iter().any(|t| self.find(t).is_some()) {
+            return Ok(list);
+        }
+        if self.depth == MAX_DEPTH {
+            // Going on would repeat the same nesting at every level, so no macro is expanded from here on.
+            self.gave_up = true;
+            let d = Diag::new(
+                Severity::Error,
+                codes::TOO_DEEP,
+                call,
+                "the calls of macros in this call are nested too deeply",
+            )
+            .help(text!("use at most {MAX_DEPTH} calls inside each other"));
+            self.cx.diags.push(d);
+            return Ok(list);
+        }
+        self.depth += 1;
+        let mut s = Stream::of_list(list);
+        s.call = Some(call);
+        s.nested = true;
+        let mut out = List::new();
+        while let Some(t) = self.next(&mut s)? {
+            out.push(t);
+        }
+        self.depth -= 1;
+        Ok(out)
+    }
+}
+
+/// Copies the body of a macro and puts the arguments in.
+fn substitute(
+    m: &Macro,
+    args: Option<&Arguments>,
+    expanded: &[List<Token>],
+    call: Span,
+    cx: &mut Context,
+) -> List<Token> {
+    let mut out: List<Token> = List::with_capacity(m.body.len());
+    let body = m.body_span();
+    let mut base = Loc::NONE;
+    // How many of the last tokens belong to the part before, which is the left operand of a `##`.
+    let mut last = 0;
+    let mut paste = None;
+    for part in &m.parts {
+        let before = out.len();
+        let argument = |param: u32| {
+            let variadic = matches!(&m.kind, MacroKind::Function(p) if p[param as usize].variadic);
+            args.map_or(&[][..], |a| a.get(param as usize, variadic))
+        };
+        match *part {
+            Part::Tokens(start, end) => {
+                if base.is_none() {
+                    let len = (body.end.0 - body.start.0) as usize;
+                    base = cx.sources.add_macro(call, body.start, len);
+                }
+                for t in &m.body[start as usize..end as usize] {
+                    let mut t = *t;
+                    t.loc = base.offset((t.loc.0 - body.start.0) as usize);
+                    out.push(t);
+                }
+            }
+            Part::Argument {
+                param,
+                expand: true,
+            } => out.extend_from_slice(&expanded[param as usize]),
+            Part::Argument { param, .. } => out.extend_from_slice(argument(param)),
+            Part::Text { at, param } => {
+                let text = stringize(argument(param), cx);
+                let mut t = made(Kind::Str, text, call, m.body[at as usize].span(), cx);
+                t.flags = m.body[at as usize].flags;
+                out.push(t);
+            }
+            Part::Paste(at) => {
+                paste = Some(m.body[at as usize].span());
+                continue;
+            }
+        }
+        let mut start = before;
+        if let Some(sign) = paste.take() {
+            start -= last.min(1);
+            join(&mut out, start, before, sign, call, cx);
+        }
+        last = out.len() - start;
+    }
+    out
+}
+
+/// Joins the tokens before and after `middle`. When one of them is missing, the other stays as it is.
+///
+/// The left one is at `start`, or missing if that is `middle`.
+fn join(
+    out: &mut List<Token>,
+    start: usize,
+    middle: usize,
+    sign: Span,
+    call: Span,
+    cx: &mut Context,
+) {
+    if start == middle || middle == out.len() {
+        return;
+    }
+    let left = out[start];
+    let joined = text!("{}{}", spelling(&left, cx), spelling(&out[middle], cx));
+    let len = joined.len();
+    let whole = Span::at(cx.sources.add_made(call, sign, joined), len);
+    let Some(source) = cx.sources.find(whole.start) else {
+        return;
+    };
+    let lexed = lex::read(source, cx);
+    for (_, d) in lexed.problems {
+        cx.diags.push(d);
+    }
+    let tokens = lexed.tokens.as_slice();
+    let tokens = &tokens[..tokens.len() - 1];
+    if tokens.len() != 1 {
+        let d = Diag::warning(
+            15503,
+            whole,
+            text!(
+                "`##` has joined `{}`, which is not one token",
+                cx.sources.text(whole)
+            ),
+        )
+        .help("remove the `##`, because the tokens stay separate anyway");
+        cx.diags.push(d);
+    }
+    let rest = out.split_off(middle + 1);
+    out.truncate(start);
+    out.extend_from_slice(tokens);
+    if let Some(t) = out.get_mut(start) {
+        t.flags = left.flags & !flags::NO_EXPAND;
+    }
+    out.extend_from_slice(&rest);
+}
+
+pub(crate) fn spelling<'a>(t: &Token, cx: &'a Context) -> &'a str {
+    match t.text.is_none() {
+        true => t.kind.text(),
+        false => cx.names.get(t.text),
+    }
+}
+
+/// A token whose text appears nowhere in the source.
+fn made(kind: Kind, text: Text, call: Span, from: Span, cx: &mut Context) -> Token {
+    let name = cx.names.add(&text);
+    let len = text.len().min(u16::MAX as usize) as u16;
+    Token {
+        kind,
+        flags: 0,
+        len,
+        text: name,
+        loc: cx.sources.add_made(call, from, text),
+    }
+}
+
+/// Tokens as text, with one space where there was any.
+pub(crate) fn plain_text(tokens: &[Token], cx: &Context) -> Text {
+    let mut out = Text::new();
+    for (i, t) in tokens.iter().enumerate() {
+        if i > 0 && t.flags & flags::SPACE != 0 {
+            out.push(' ');
+        }
+        out.push_str(spelling(t, cx));
+    }
+    out
+}
+
+fn stringize(tokens: &[Token], cx: &Context) -> Text {
+    quote(&plain_text(tokens, cx))
+}
+
+/// Writes text as a string literal.
+fn quote(s: &str) -> Text {
+    let mut out = Text::from("\"");
+    for c in s.chars() {
+        let escaped = match c {
+            '\x07' => 'a',
+            '\x08' => 'b',
+            '\x0c' => 'f',
+            '\n' => 'n',
+            '\r' => 'r',
+            '\t' => 't',
+            '\x0b' => 'v',
+            '\'' | '"' | '\\' => c,
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.push('\\');
+        out.push(escaped);
+    }
+    out.push('"');
+    out
+}
