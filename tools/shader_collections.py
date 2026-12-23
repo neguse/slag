@@ -121,11 +121,18 @@ def without_places(layout):
 
 
 def without_more_texts(ours, theirs):
-    """The first description without the texts that only it lists, which are those of code that nobody reaches."""
-    known = theirs.get("hashedStrings", {})
-    texts = {k: v for k, v in ours.get("hashedStrings", {}).items() if k in known}
-    rest = {k: v for k, v in ours.items() if k != "hashedStrings"}
-    return {**rest, "hashedStrings": texts} if texts else rest
+    """Both descriptions without the texts that say nothing about the program.
+
+    Those that only slag lists are in code that nobody reaches.
+    Those that only upstream lists for every file of GLSL are names of extensions and messages in its library.
+    """
+    known, own = theirs.get("hashedStrings", {}), ours.get("hashedStrings", {})
+    kept = {k: v for k, v in known.items() if k in own or not k.startswith(("GL_", "GLSL: "))}
+    result = []
+    for whole, texts in (ours, {k: v for k, v in own.items() if k in known}), (theirs, kept):
+        rest = {k: v for k, v in whole.items() if k != "hashedStrings"}
+        result.append({**rest, "hashedStrings": texts} if texts else rest)
+    return result
 
 
 def compare(job):
@@ -144,7 +151,7 @@ def compare(job):
         # Upstream's code follows this attribute, but its description leaves it out.
         if "vk::offset" in path.read_text(errors="replace"):
             read = [without_places(r) for r in read]
-        read[0] = without_more_texts(*read)
+        read = without_more_texts(*read)
         if found := difference(*read):
             slag, message = "another layout", found
     return target, path.name, entry, stage, slag, message, upstream, why
