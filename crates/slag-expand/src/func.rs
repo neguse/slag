@@ -6,7 +6,7 @@ use crate::packs::Element;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
-use slag_sema::{Kind, Made, Res, World};
+use slag_sema::{Kind, Made, Res, World, flag};
 
 pub(crate) type Copying<'a> = Copier<'a, Generic, Mono>;
 
@@ -793,7 +793,10 @@ impl Expansion {
             self.unsupported(w, text!("the instruction of '{name}' for these types"));
             return Ok(None);
         }
+        // A message about the library has to say where the program uses it.
+        let caller = w.has(sym, flag::LIBRARY).then_some(self.at);
         let mut r = Replace::new(self, w, args);
+        r.outside = caller;
         r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();
         let mut types = List::new();
@@ -841,6 +844,9 @@ impl Expansion {
         let mut body = c.out.finish();
         for (_, i) in body.insts.iter_mut() {
             i.flags &= !(flags::NO_DIFF | flags::FLAT);
+            if let Some(at) = caller {
+                i.loc = at.start;
+            }
             if i.op == Op::Loop {
                 // How often a loop runs at most only matters for derivatives.
                 i.data = 0;

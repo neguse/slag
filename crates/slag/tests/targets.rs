@@ -599,6 +599,21 @@ fn hints_at_jumps_reach_the_target() {
     }
 }
 
+/// A program cannot change the library, so its first use of a function is the place to look at.
+#[test]
+fn a_target_refuses_code_of_the_library_where_the_program_calls_it() {
+    let source = "[format(\"r32f\")] RWTexture2D<float> t;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    float before;
+    t.InterlockedAddF32(uint2(0), 1, before);
+}";
+    let request = request_for("m.slang", &[("main", Stage::Compute)], &[Lang::Metal]);
+    let a = session(&[("m.slang", source)]).compile(&request);
+    let refused = a.messages.iter().find(|m| m.code.as_str() == "S0001");
+    assert_eq!(refused.map(|m| m.place.line), Some(5), "{}", pages(&a));
+}
+
 /// The arithmetic can lie before the place that has the word, and what has no part in its value stays free.
 #[test]
 fn precise_values_are_computed_as_written() {

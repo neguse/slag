@@ -787,9 +787,13 @@ impl<P: Expanded> Verifier<'_, P> {
                 let Type::Texture(t) = ty(self, 0)? else {
                     return Some(false);
                 };
-                let compare = Atomic::from_bits(i.data) == Atomic::CompareExchange;
-                args.len() == 3 + compare as usize
-                    && args[2..].iter().all(|&a| a == t.elem)
+                let what = Atomic::from_bits(i.data);
+                // The texture and the place in it stand for the one address of other atomic instructions.
+                let n = what.operands() + 1;
+                let orders = args.get(n..)?;
+                (orders.is_empty() || orders.len() == what.orders())
+                    && orders.iter().all(|&t| self.is_index(t))
+                    && args[2..n].iter().all(|&a| a == t.elem)
                     && results == [t.elem]
             }
             Op::TexCombine => match (ty(self, 0)?, ty(self, 1)?, self.m.ty(*results.first()?)) {

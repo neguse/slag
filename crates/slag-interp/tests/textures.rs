@@ -735,13 +735,15 @@ fn main(%0/i: uint sys(SV_GroupIndex 0)) -> void {
   %2 = tex_atomic.add.device %1, uint(1), uint(5) : uint
   %3 = tex_atomic.compare_exchange.device %1, uint(0), uint(9), uint(0) : uint
   %4 = tex_atomic.add.device %1, uint(2), uint(5) : uint
+  %5 = tex_atomic.max.device %1, uint(0), uint(4), int(0) : uint
+  %6 = tex_atomic.compare_exchange.device %1, uint(0), uint(8), uint(9), int(0), int(0) : uint
   return
 }
 entry compute \"main\" main threads 3 1 1";
     let t = Image::new(TexShape::D1, format("r32ui"), [2, 1, 1], 1, 1, 1).unwrap();
     let out = run(ir, [1; 3], &[("out", room(1)), ("t", Bind::Image(t))]);
     let texels = &out.host.image(out.handle("t")).unwrap().texels;
-    assert_eq!(texels[..], bytes(&[9, 15]));
+    assert_eq!(texels[..], bytes(&[8, 15]));
     assert_eq!(out.report.times(Event::WriteOutside), 3);
 }
 
