@@ -613,7 +613,6 @@ impl Op {
             Op::FieldPtr | Op::ElemPtr | Op::ConstPtr | Op::BufPtr | Op::BytePtr
         )
     }
-    /// Whether an unused instruction can be dropped.
     /// Whether a matrix among the operands or results is handled as a whole.
     /// All other instructions treat it element by element, like a vector.
     pub fn takes_whole_matrix(self) -> bool {
@@ -639,6 +638,7 @@ impl Op {
                 | Inverse
         ) || self.has_regions()
     }
+    /// Whether an unused instruction can be dropped.
     pub fn is_removable(self) -> bool {
         matches!(self.effect(), Effect::Pure | Effect::Reads | Effect::Cross) || self == Op::Var
     }
