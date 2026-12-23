@@ -658,7 +658,7 @@ impl World {
                     req: t,
                     args: y,
                 },
-            ) => s == t && x == y && self.is_proof(v) && self.is_proof(w) && self.same_root(v, w),
+            ) => s == t && x == y && self.is_proof(v) && self.is_proof(w) && self.same_owner(v, w),
             (Term::Dyn(x), Term::Dyn(y)) => self.same_type(x, y),
             (Term::Pack(x), Term::Pack(y)) => {
                 let (x, y) = (self.terms.list(x), self.terms.list(y));
@@ -748,17 +748,6 @@ impl World {
             _ => false,
         }
     }
-    /// Whether two derived proofs start from the same promise.
-    fn same_root(&self, a: TermId, b: TermId) -> bool {
-        let root = |mut t: TermId| {
-            while let Term::Proj { witness, .. } = self.terms.get(t) {
-                t = witness;
-            }
-            t
-        };
-        root(a) == root(b)
-    }
-
     // Functions that fulfil a requirement without being written.
 
     fn field_accessor(&mut self, field: Sym, kind: Kind, owner: Sym) -> Sym {

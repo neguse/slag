@@ -1,0 +1,7 @@
+error[E30019]: a value of type 'T.Part.Scalar' is needed here, but this is 'T.Scalar'
+ --> members_of_members.slang:3:53
+  |
+3 | T.Part.Scalar take<T : IWhole>(T.Scalar s) { return s; }
+  |                                                     ^
+  |
+

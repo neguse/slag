@@ -201,11 +201,22 @@ impl World {
             return false;
         }
         self.is_open(t)
-            && (self.equal_constraints > 0 && self.terms.has_proj(t)
+            && (self.terms.has_proj(t) && (self.equal_constraints > 0 || self.promises_twice(cx))
                 || self.generics_table[cx]
                     .params
                     .iter()
                     .any(|p| matches!(p.kind, ParamKind::Equal { .. })))
+    }
+    /// Whether two constraints are about the same type, as in `T : IA & IB`.
+    ///
+    /// Both can lead to an interface that `IA` and `IB` inherit from, and then an associated type has two terms.
+    fn promises_twice(&self, cx: GenericsId) -> bool {
+        let params = &self.generics_table[cx].params;
+        let promises = |p: &GenericParam| matches!(p.kind, ParamKind::Conforms { .. });
+        params.iter().enumerate().any(|(i, p)| {
+            let mut before = params[..i].iter();
+            promises(p) && before.any(|q| promises(q) && q.subject == p.subject)
+        })
     }
     fn find_canon(&mut self, cx: GenericsId, t: TermId) -> Res<TermId> {
         if let Some(known) = self.canon_of_end(cx, t)? {
@@ -275,10 +286,11 @@ impl World {
             return Ok(t);
         };
         let better = self.canon(cx, owner)?;
-        if better == owner {
+        if better == owner && !self.promises_twice(cx) {
             return Ok(t);
         }
         let interface = self.canon(cx, interface)?;
+        // Of several proofs the first one stands for all.
         let Some(witness) = self.find_proof(cx, better, interface)? else {
             return Ok(t);
         };
@@ -313,6 +325,52 @@ impl World {
         }
         let (a, b) = (self.canon(cx, a)?, self.canon(cx, b)?);
         Ok(self.same_type(a, b))
+    }
+}
+
+/// One step from a type to one that is named through it.
+#[derive(PartialEq)]
+enum Step {
+    /// An associated type with its arguments.
+    Member(Sym, ListId),
+    Type(TermId),
+    /// A constraint that nobody has read yet, about some type.
+    Claim(Sym),
+}
+
+/// How many constraints may build on each other before their types count as different.
+const MAX_STEPS: usize = 64;
+
+impl World {
+    /// Whether two derived proofs start from the same promise and are about the same type.
+    ///
+    /// `T.A` and `T.B.A` have the same member and the same promise about `T`, and only the way between them tells them apart.
+    pub(crate) fn same_owner(&self, a: TermId, b: TermId) -> bool {
+        let (mut x, mut y) = (List::new(), List::new());
+        self.owner_of(a, 0, &mut x) == self.owner_of(b, 0, &mut y) && x == y
+    }
+    /// Collects the way to the type that a proof is about, and gives the promise from which it starts.
+    fn owner_of(&self, mut proof: TermId, depth: usize, way: &mut List<Step>) -> TermId {
+        let mut claims = List::new();
+        while let Term::Proj { witness, req, .. } = self.terms.get(proof) {
+            claims.push(req);
+            proof = witness;
+        }
+        for &c in claims.iter().rev() {
+            match self.claims.get(&c) {
+                Some(Fact::Done(claim)) => match self.terms.get(claim.subject) {
+                    // What an interface says about all types that conform to it.
+                    Term::Param(_) => {}
+                    Term::Proj { witness, req, args } if depth < MAX_STEPS => {
+                        self.owner_of(witness, depth + 1, way);
+                        way.push(Step::Member(req, args));
+                    }
+                    _ => way.push(Step::Type(claim.subject)),
+                },
+                _ => way.push(Step::Claim(c)),
+            }
+        }
+        proof
     }
 }
 
