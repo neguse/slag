@@ -4,6 +4,8 @@
 //! "Elementwise" means that scalars, vectors and matrices of one shape are allowed, and that all operands have the shape of the result.
 //! Lowering repeats a scalar with `splat` where the source mixes a scalar with a vector.
 
+use crate::types::{TexShape, Texture};
+
 /// What an instruction does besides computing its results.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Effect {
@@ -432,6 +434,16 @@ impl Sample {
         component: 0,
         offsets: false,
     };
+    /// Whether GLSL has this comparison only with `GL_EXT_texture_shadow_lod`.
+    pub fn needs_shadow_lod(self, t: &Texture) -> bool {
+        let many = t.array && t.shape != TexShape::D1;
+        self.compare
+            && match self.level {
+                Level::Bias => many,
+                Level::Explicit | Level::Zero => many || t.shape == TexShape::Cube,
+                Level::Implicit | Level::Gradient => false,
+            }
+    }
     pub fn to_bits(self) -> u32 {
         self.level as u32
             | (self.compare as u32) << 3

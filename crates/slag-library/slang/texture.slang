@@ -91,12 +91,12 @@ struct _Texture<T : ITexelElement, Shape : __ITextureShape, let isArray : int, l
 #define NOT_CUDA cpp_glsl_hlsl_metal_spirv_wgsl
 #define NOT_CPU glsl_hlsl_metal_spirv_wgsl
 
-// The versions with a limit of the level, `NEEDS_CLAMP` and `NEEDS_GRAD`, need something else for a combined texture.
-#define SAMPLE_METHODS(STATE, COMPARISON, NEEDS_CLAMP, NEEDS_GRAD, NEEDS_GRAD_CLAMP) \
+// The versions with a limit of the level need something else for a combined texture: `CLAMP`, `NEEDS_GRAD` and `NEEDS_GRAD_CLAMP`.
+#define SAMPLE_METHODS(STATE, COMPARISON, CLAMP, NEEDS_GRAD, NEEDS_GRAD_CLAMP) \
     [require(ALL, texture_sm_4_0_fragment)] [__op("tex_sample")] T Sample(STATE() LOCATION location); \
     [require(NOT_CUDA, texture_sm_4_0_fragment)] [__op("tex_sample.offset")] T Sample(STATE() LOCATION location, OFFSET offset); \
-    NEEDS_CLAMP [__op("tex_sample.offset.min")] T Sample(STATE() LOCATION location, OFFSET offset, float clamp); \
-    [__op("tex_sample.offset.min.status")] T Sample(STATE() LOCATION location, OFFSET offset, float clamp, out uint status); \
+    [require(cpp_glsl_hlsl_metal_spirv, CLAMP)] [__op("tex_sample.offset.min")] T Sample(STATE() LOCATION location, OFFSET offset, float clamp); \
+    [require(hlsl_spirv)] [require(cpp_glsl, CLAMP)] [require(metal, CLAMP)] [__op("tex_sample.offset.min.status")] T Sample(STATE() LOCATION location, OFFSET offset, float clamp, out uint status); \
     [require(NOT_CUDA, texture_sm_4_0_fragment)] [__op("tex_sample.bias")] T SampleBias(STATE() LOCATION location, float bias); \
     [require(NOT_CUDA, texture_sm_4_0_fragment)] [__op("tex_sample.bias.offset")] T SampleBias(STATE() LOCATION location, float bias, OFFSET offset); \
     [require(hlsl_spirv, sm_5_0)] [__op("tex_sample.bias.offset.min.status")] T SampleBias(STATE() LOCATION location, float bias, OFFSET offset, float clamp, out uint status); \
@@ -125,12 +125,12 @@ struct _Texture<T : ITexelElement, Shape : __ITextureShape, let isArray : int, l
 
 extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isMS : int, let sampleCount : int, let isShadow : int, let format : int> _Texture<T, Shape, isArray, isMS, sampleCount, 0, isShadow, 0, format>
 {
-    SAMPLE_METHODS(WITH_SAMPLER, WITH_COMPARISON, [require(cpp_glsl_hlsl_metal_spirv, texture_sm_4_0_fragment)], [require(NOT_CUDA, texture_sm_4_0)], [require(cpp_glsl_hlsl_metal_spirv, texture_sm_4_0)])
+    SAMPLE_METHODS(WITH_SAMPLER, WITH_COMPARISON, texture_sm_4_0_fragment, [require(NOT_CUDA, texture_sm_4_0)], [require(cpp_glsl_hlsl_metal_spirv, texture_sm_4_0)])
 }
 
 extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isMS : int, let sampleCount : int, let isShadow : int, let format : int> _Texture<T, Shape, isArray, isMS, sampleCount, 0, isShadow, 1, format>
 {
-    SAMPLE_METHODS(NOTHING, NOTHING, [require(cpp_glsl_hlsl_metal_spirv, texture_sm_4_1_clamp_fragment)], [require(ALL, texture_sm_4_0)], [require(cpp_glsl_hlsl_metal_spirv, texture_sm_4_1_clamp_fragment)])
+    SAMPLE_METHODS(NOTHING, NOTHING, texture_sm_4_1_clamp_fragment, [require(ALL, texture_sm_4_0)], [require(cpp_glsl_hlsl_metal_spirv, texture_sm_4_1_clamp_fragment)])
     [require(ALL, texture_sm_4_0)] [__op("tex_sample.zero")] T SampleLevelZero(LOCATION location);
     [require(NOT_CUDA, texture_sm_4_0)] [__op("tex_sample.zero.offset")] T SampleLevelZero(LOCATION location, OFFSET offset);
     [require(hlsl_spirv, sm_5_0)] [__op("tex_sample.zero.offset.status")] T SampleLevelZero(LOCATION location, OFFSET offset, out uint status);
@@ -220,24 +220,26 @@ MULTISAMPLE_LOADS(1, 3, 4, xyz, w)
 #define STORAGE_LOADS(GLSL) \
     [require(cpp_cuda_hlsl_metal_spirv_wgsl, texture_sm_4_1)] [require(glsl, GLSL)] [__op("tex_load")] T Load(TEXEL location); \
     [require(cpp_hlsl_spirv, texture_sm_4_1)] [require(glsl, GLSL)] T Load(TEXEL location, TEXEL offset) { return this.Load(location + offset); } \
-    T Load(TEXEL location, TEXEL offset, out uint status);
+    [require(cpp_hlsl)] [require(spirv, texture_sm_4_1)] [require(glsl, GLSL)] T Load(TEXEL location, TEXEL offset, out uint status);
+#define STORE(GLSL) \
+    [require(cpp_cuda_hlsl_metal_spirv_wgsl)] [require(glsl, GLSL)] [__op("tex_store")] void Store(UNSIGNED_TEXEL location, T newValue);
 
 STORAGE_TEXTURE(0, 1)
 {
     STORAGE_LOADS(IMAGE)
-    [__op("tex_store")] void Store(UNSIGNED_TEXEL location, T newValue);
+    STORE(IMAGE)
     [require(cpp_cuda_hlsl_metal_spirv_wgsl, texture_sm_4_1)] [require(glsl, IMAGE)]
     __subscript(UNSIGNED_TEXEL location) -> T { [require(ALL, texture_sm_4_1)] [__op("tex_load")] get; [require(ALL, texture_sm_4_1)] [__op("tex_store")] set; }
 }
 STORAGE_TEXTURE(0, 2)
 {
-    [__op("tex_store")] void Store(UNSIGNED_TEXEL location, T newValue);
+    STORE(IMAGE)
     __subscript(UNSIGNED_TEXEL location) -> T { [__op("tex_store")] set; }
 }
 STORAGE_TEXTURE(0, 3)
 {
     STORAGE_LOADS(ORDERED_IMAGE)
-    [__op("tex_store")] void Store(UNSIGNED_TEXEL location, T newValue);
+    STORE(ORDERED_IMAGE)
     [require(cpp_cuda_hlsl_metal_spirv_wgsl, texture_sm_4_1)] [require(glsl, ORDERED_IMAGE)]
     __subscript(UNSIGNED_TEXEL location) -> T { [require(ALL, texture_sm_4_1)] [__op("tex_load")] get; [require(ALL, texture_sm_4_1)] [__op("tex_store")] set; }
 }
@@ -245,7 +247,7 @@ STORAGE_TEXTURE(1, 1)
 {
     [require(cpp_hlsl_spirv_wgsl, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] T Load(TEXEL location, int sampleIndex);
     [require(cpp_hlsl_spirv, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] T Load(TEXEL location, int sampleIndex, TEXEL offset);
-    T Load(TEXEL location, int sampleIndex, TEXEL offset, out uint status);
+    [require(cpp_hlsl)] [require(spirv, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)] T Load(TEXEL location, int sampleIndex, TEXEL offset, out uint status);
     [require(cpp_hlsl_metal_spirv_wgsl, texture_sm_4_1_compute_fragment)] [require(glsl, IMAGE)]
     __subscript(UNSIGNED_TEXEL location, int sampleIndex) -> T { [require(cpp_glsl_hlsl_spirv_wgsl, texture_sm_4_1_compute_fragment)] get; [require(cpp_glsl_hlsl_spirv, texture_sm_4_1_compute_fragment)] set; }
 }

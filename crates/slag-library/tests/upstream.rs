@@ -23,8 +23,9 @@ struct Item {
     /// The signature without the types.
     name: String,
     need: Need,
-    /// The `[require(...)]`s of the declaration itself, for the report.
+    /// The `[require(...)]`s of the declaration itself.
     says: String,
+    has_body: bool,
     line: String,
 }
 
@@ -183,6 +184,7 @@ impl Printer<'_> {
                 name: name.clone(),
                 need: need.clone(),
                 says,
+                has_body: is_function && decl.body.is_some(),
             });
         }
         self.members(d, &below, &params, &need, out);
@@ -384,7 +386,12 @@ fn needs_are_those_of_upstream() {
         }
     }
     let known: BTreeSet<&str> = theirs.iter().map(|i| i.name.as_str()).collect();
-    let (mut same, mut wrong, mut alone) = (0, 0, 0);
+    let mut own_by_signature: BTreeMap<&str, Vec<&Item>> = BTreeMap::new();
+    for i in &ours {
+        own_by_signature.entry(&i.signature).or_default().push(i);
+    }
+    let alike = |all: &[&Item], need: &Need| all.iter().filter(|p| p.need == *need).count();
+    let (mut same, mut inferred, mut wrong, mut alone) = (0, 0, 0, 0);
     for i in &ours {
         let Some(partners) = by_signature.get(&i.signature) else {
             // Names with two underscores are the library's own business.
@@ -397,8 +404,17 @@ fn needs_are_those_of_upstream() {
             }
             continue;
         };
-        if partners.iter().any(|p| p.need == i.need) {
+        // Overloads that differ only in their constraints have the same signature, so each needs a partner of its own.
+        let group = &own_by_signature[i.signature.as_str()];
+        let found = alike(partners, &i.need);
+        if found > 0 && (found >= alike(group, &i.need) || partners.len() < group.len()) {
             same += 1;
+            continue;
+        }
+        if partners.iter().any(|p| p.has_body && p.says.is_empty()) {
+            // Upstream's checker takes what these need from their bodies, which are not read here.
+            inferred += 1;
+            println!("from the body  {} {} {}", i.line, i.signature, i.says);
             continue;
         }
         if EXPLAINED.iter().any(|(s, _)| *s == i.signature) {
@@ -410,7 +426,9 @@ fn needs_are_those_of_upstream() {
             println!("         {} {} {:?}", p.line, p.says, p.need);
         }
     }
-    println!("{same} need the same, {wrong} something else, and {alone} have no partner");
+    println!(
+        "{same} need the same, {inferred} need what upstream finds in a body, {wrong} need something else, and {alone} have no partner"
+    );
     assert_eq!(wrong, 0);
 }
 

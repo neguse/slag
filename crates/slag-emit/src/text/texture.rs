@@ -665,10 +665,7 @@ impl Emitter<'_> {
                 args.extend(p.gradient.into_iter().flatten().map(|g| g.text.clone()));
             }
         }
-        if s.compare
-            && (t.array || t.shape == TexShape::Cube)
-            && matches!(s.level, Level::Explicit | Level::Zero | Level::Bias)
-        {
+        if s.needs_shadow_lod(t) {
             self.extension("GL_EXT_texture_shadow_lod");
         }
         if let [offset] = p.offsets {

@@ -82,6 +82,13 @@ impl Expansion {
     }
     /// Compares what the entry points demand on their way with what the target has.
     pub(crate) fn check_demands(&mut self, w: &mut World) {
+        let of_shapes = self.demands_of_shapes();
+        if !of_shapes.is_empty() {
+            self.uses_target = true;
+            if self.program.target.has.only_target() == Cap::find("glsl") {
+                self.demands.extend(of_shapes);
+            }
+        }
         for (i, e) in self.module.entries.iter() {
             if self.demands.is_empty() {
                 break;
@@ -109,11 +116,43 @@ impl Expansion {
                     let name = w.name(e.name);
                     let found =
                         slag_sema::shortage(name, e.stage, place, &self.program.target, &missing);
-                    let found = found.note(w.sources.first_word(d.at), "it is demanded here");
+                    let found = found.note(w.sources.word_at(d.at.start), "it is demanded here");
                     w.diags.push(found);
                 }
             }
         }
+    }
+    /// What GLSL needs for some shapes of textures. The functions of the library do not say it, because they do not know the shape.
+    fn demands_of_shapes(&self) -> List<Demand> {
+        let mut out: List<Demand> = List::new();
+        for (f, func) in self.module.funcs.iter() {
+            let body = &func.body;
+            for (id, i) in body.insts.iter() {
+                let texture = body.args(id).first().and_then(|a| a.as_value());
+                let Some(Type::Texture(t)) = texture.map(|v| self.module.types.get(body.values[v]))
+                else {
+                    continue;
+                };
+                let is_sample = i.op == Op::TexSample;
+                let mut caps = List::new();
+                if t.shape == TexShape::Cube && t.array {
+                    caps.push("GL_ARB_texture_cube_map_array");
+                }
+                if is_sample && Sample::from_bits(i.data).needs_shadow_lod(&t) {
+                    caps.push("GL_EXT_texture_shadow_lod");
+                }
+                for need in caps.into_iter().map(Need::named) {
+                    if !out.iter().rev().any(|d| d.by == Ok(f) && d.need == need) {
+                        out.push(Demand {
+                            by: Ok(f),
+                            need,
+                            at: Span::at(i.loc, 1),
+                        });
+                    }
+                }
+            }
+        }
+        out
     }
     /// Gets ready for an entry point of another stage. What depends on the stage has to be copied again for it.
     pub(crate) fn leave_stage(&mut self, w: &mut World) {

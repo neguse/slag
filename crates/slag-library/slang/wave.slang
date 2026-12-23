@@ -142,7 +142,7 @@ uint4 WaveMatch<T : ANY, let N : int, let M : int>(matrix<T, N, M> value)
 [require(MOST, subgroup_workgroup_index)] uint WaveGetWaveIndex();
 [require(glsl_hlsl_metal_spirv, helper_lane)] bool IsHelperLane();
 
-uint4 WaveGetActiveMulti() { return WaveActiveBallot(true); }
+[require(MOST, subgroup_ballot)] uint4 WaveGetActiveMulti() { return WaveActiveBallot(true); }
 [require(MOST, subgroup_ballot)] uint4 WaveGetConvergedMulti() { return WaveActiveBallot(true); }
 
 // The threads whose number compares with that of this one, as a set of bits.

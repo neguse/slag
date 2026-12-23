@@ -405,6 +405,35 @@ fn a_function_of_the_library_runs_only_where_it_is_declared_to() {
 }
 
 #[test]
+fn some_shapes_of_textures_need_more_in_glsl() {
+    let source = "TextureCubeArray<float4> cubes; Texture1DArray<float4> lines; Texture2DArray<float4> planes;
+        SamplerState s; SamplerComparisonState c; WTexture2D<float4> written;
+        [shader(\"fragment\")] float4 cube() : SV_Target { return cubes.SampleLevel(s, float4(1), 0); }
+        [shader(\"fragment\")] float4 line() : SV_Target { return lines.SampleCmpLevelZero(c, float2(1), 0); }
+        [shader(\"fragment\")] float4 plane() : SV_Target { return planes.SampleCmpLevelZero(c, float3(1), 0); }
+        [shader(\"fragment\")] float4 write() : SV_Target { written.Store(uint2(1), float4(1)); return 0; }";
+    let with = |entry, lang, profile: &str| {
+        let a = needs(source, (entry, Stage::Fragment), lang, |t| {
+            t.profile = Profile::named(profile);
+        });
+        let all = a.messages.iter().map(|m| m.code.to_string());
+        (all.collect::<Vec<_>>().join(" "), pages(&a))
+    };
+    for (entry, missing, enough) in [
+        ("cube", "GL_ARB_texture_cube_map_array", "glsl_400"),
+        ("plane", "GL_EXT_texture_shadow_lod", ""),
+        ("write", "GL_ARB_shader_image_load_store", "glsl_420"),
+    ] {
+        let (codes, page) = with(entry, Lang::Glsl, "glsl_330");
+        assert_eq!(codes, "E41013", "{page}");
+        assert!(page.contains(missing), "{page}");
+        assert_eq!(with(entry, Lang::Glsl, enough).0, "");
+        assert_eq!(with(entry, Lang::Spirv, "spirv_1_0").0, "");
+    }
+    assert_eq!(with("line", Lang::Glsl, "glsl_330").0, "");
+}
+
+#[test]
 fn some_system_values_need_more_than_the_stage() {
     let source = "struct Inner { float3 b : SV_Barycentrics; }; struct In { Inner i; };
         [shader(\"fragment\")] float4 main(In i) : SV_Target { return i.i.b.xyzz; }";

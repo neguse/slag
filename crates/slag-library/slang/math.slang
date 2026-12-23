@@ -82,6 +82,7 @@ UNARY(exp2, "exp2", FLOAT)
 UNARY(exp10, "exp10", FLOAT)
 UNARY(floor, "floor", FLOAT)
 UNARY2(frac, "frac", FLOAT)
+UNARY_MATRIX(frac, "frac", FLOAT)
 UNARY(log, "log", FLOAT)
 UNARY2(log10, "log10", FLOAT)
 UNARY(log2, "log2", FLOAT)
@@ -139,12 +140,16 @@ TERNARY2_AS(fmedian3, FLOAT, max(min(x, y), min(max(x, y), z)))
 
 TERNARY(fma, "fma", FLOAT, a, b, c)
 TERNARY2(mad, "mad", FLOAT, mvalue, avalue, bvalue)
-TERNARY2(mad, "mad", INT, mvalue, avalue, bvalue)
 
 #undef NEEDS
 #define NEEDS [require(NOT_WGSL, shader5_sm_5_0)]
 
 TERNARY_MATRIX(mad, "mad", FLOAT, mvalue, avalue, bvalue)
+
+#undef NEEDS
+#define NEEDS [require(cpp_cuda_glsl_hlsl_spirv_llvm, shader5_sm_5_0)]
+
+TERNARY2(mad, "mad", INT, mvalue, avalue, bvalue)
 TERNARY_MATRIX(mad, "mad", INT, mvalue, avalue, bvalue)
 
 #undef NEEDS
@@ -156,7 +161,6 @@ BINARY2(divide, "div", FLOAT, x, y)
 #undef NEEDS
 #define NEEDS
 
-UNARY_MATRIX(frac, "frac", FLOAT)
 TERNARY(lerp, "lerp", FLOAT, x, y, s)
 
 #undef NEEDS
@@ -432,9 +436,13 @@ matrix<T, R, C> mul<T : LOGICAL, let R : int, let N : int, let C : int>(matrix<T
 
 // The same bits as another type.
 
-#define SAME_BITS2(NAME, TO, FROM) \
-    NEEDS [__op("bitcast")] TO NAME(FROM x); \
+#define SAME_BITS1(NAME, TO, FROM) \
+    NEEDS [__op("bitcast")] TO NAME(FROM x);
+#define SAME_BITS_VECTOR(NAME, TO, FROM) \
     NEEDS [__op("bitcast")] vector<TO, N> NAME<let N : int>(vector<FROM, N> x);
+#define SAME_BITS2(NAME, TO, FROM) \
+    SAME_BITS1(NAME, TO, FROM) \
+    SAME_BITS_VECTOR(NAME, TO, FROM)
 #define SAME_BITS_MATRIX(NAME, TO, FROM) \
     NEEDS matrix<TO, N, M> NAME<let N : int, let M : int>(matrix<FROM, N, M> x) \
     { \
@@ -485,17 +493,41 @@ SAME_BITS_MATRIX(asfloat, float, uint)
 #undef NEEDS
 #define NEEDS
 
-SAME_BITS_MATRIX(asfloat16, half, uint16_t)
-SAME_BITS(asfloat16, half, int16_t)
 SAME_BITS(asint16, int16_t, uint16_t)
-SAME_BITS(asint16, int16_t, half)
 SAME_BITS(asuint16, uint16_t, int16_t)
+
+#undef NEEDS
+#define NEEDS [require(cuda_hlsl_metal_spirv)] [require(cpp_glsl, shader5_sm_5_0)]
+
+SAME_BITS1(asfloat16, half, int16_t)
+SAME_BITS1(asint16, int16_t, half)
+
+#undef NEEDS
+#define NEEDS [require(hlsl_spirv)] [require(metal)] [require(cpp_glsl, shader5_sm_5_0)] [require(cuda, shader5_sm_5_0)]
+
+SAME_BITS_VECTOR(asfloat16, half, int16_t)
+
+#undef NEEDS
+#define NEEDS [require(hlsl_spirv)] [require(cpp_glsl, shader5_sm_5_0)] [require(cuda, shader5_sm_5_0)]
+
+SAME_BITS_VECTOR(asfloat16, half, uint16_t)
+SAME_BITS_MATRIX(asfloat16, half, uint16_t)
+SAME_BITS_MATRIX(asfloat16, half, int16_t)
+
+#undef NEEDS
+#define NEEDS [require(hlsl)] [require(metal)] [require(cpp_cuda_glsl_spirv, shader5_sm_5_0)]
+
+SAME_BITS_VECTOR(asint16, int16_t, half)
+
+#undef NEEDS
+#define NEEDS [require(hlsl)] [require(cpp_cuda_glsl_spirv, shader5_sm_5_0)]
+
+SAME_BITS_MATRIX(asint16, int16_t, half)
 
 #undef NEEDS
 #define NEEDS [require(cpp_cuda_glsl_hlsl_spirv_llvm, shader5_sm_5_0)]
 
-[__op("bitcast")] vector<half, N> asfloat16<let N : int>(vector<uint16_t, N> x);
-NEEDS [__op("bitcast")] half asfloat16(uint16_t x);
+SAME_BITS1(asfloat16, half, uint16_t)
 SAME_BITS2(asuint16, uint16_t, half)
 
 NEEDS double asdouble(uint lowbits, uint highbits) { return __bitCast<double>(uint2(lowbits, highbits)); }
@@ -661,5 +693,6 @@ NEEDS [__op("barrier.sync.buffers.images.device")] void DeviceMemoryBarrierWithG
 NEEDS [__op("barrier.shared")] void GroupMemoryBarrier();
 NEEDS [__op("barrier.sync.shared")] void GroupMemoryBarrierWithGroupSync();
 
+[require(glsl_hlsl_spirv, nonuniformqualifier)] [require(cpp_cuda_metal_wgsl)]
 [__op("nonuniform")] T NonUniformResourceIndex SCALARS(NUMBER)(T index);
 T NonUniformResourceIndex<T>(T value) { return value; }
