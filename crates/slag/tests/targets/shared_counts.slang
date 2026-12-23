@@ -1,4 +1,4 @@
-// targets: spirv metal glsl hlsl
+// targets: spirv metal glsl hlsl dxil
 // Threads count in the same memory through parameters, so no function may count in a copy.
 
 struct Histogram
