@@ -733,7 +733,7 @@ impl Expansion {
             Term::Ref { sym, args } => (sym, args),
             _ => return Ok(None),
         };
-        let generic = match w.origin(sym) {
+        let generic = match w.original(sym, args)? {
             Some(_) => self.derivatives(w).closed(i.func)?,
             None => self.bodies.get(w, sym)?,
         };
@@ -749,6 +749,9 @@ impl Expansion {
                     let name = w.show(i.func);
                     self.unsupported(w, text!("the function '{name}', which has no body"));
                 }
+            } else if w.original(sym, args)?.is_some() && !w.diags.has_errors() {
+                let name = w.show(i.func);
+                self.unsupported(w, text!("this derivative of '{name}'"));
             }
             return Ok(None);
         };

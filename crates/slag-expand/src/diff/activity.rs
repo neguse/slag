@@ -168,10 +168,11 @@ impl Activity {
                             set(&mut on, r);
                         }
                     }
-                    op if rules::has_rule(op) && i.flags & flags::NO_DIFF == 0 => {
-                        if args.iter().any(|&a| is_on(&on, a)) {
-                            set(&mut on, i.results.at(0));
-                        }
+                    op if rules::has_rule(op)
+                        && i.flags & flags::NO_DIFF == 0
+                        && args.iter().any(|&a| is_on(&on, a)) =>
+                    {
+                        set(&mut on, i.results.at(0));
                     }
                     _ => {}
                 }
@@ -254,11 +255,9 @@ impl Activity {
                             }
                         }
                     }
-                    op if rules::has_rule(op) => {
-                        if result && i.flags & flags::NO_DIFF == 0 {
-                            for &a in args {
-                                set(&mut on, a);
-                            }
+                    op if rules::has_rule(op) && result && i.flags & flags::NO_DIFF == 0 => {
+                        for &a in args {
+                            set(&mut on, a);
                         }
                     }
                     _ => {}

@@ -26,7 +26,7 @@ pub enum Custom {
 }
 
 impl Custom {
-    const ALL: [Custom; 4] = [
+    pub(crate) const ALL: [Custom; 4] = [
         Custom::Forward,
         Custom::Backward,
         Custom::Apply,
@@ -233,6 +233,38 @@ impl World {
         }
         Ok(None)
     }
+    /// The function that a `__func_extension` belongs to, with the parameters of the extension.
+    pub(crate) fn extension_of(&mut self, by: Sym) -> Res<TermId> {
+        let ast = self.ast_of(by);
+        match extension_target(&ast, self.syms[by].decl) {
+            Some((kind, target)) => self.offer_target(Offer { kind, by, target }),
+            None => Ok(TermId::ERROR),
+        }
+    }
+    fn is_extension(&self, by: Sym) -> bool {
+        !self.is_made(by)
+            && self.ast_of(by).decls[self.syms[by].decl].kind == DeclKind::FuncExtension
+    }
+    /// Whether a `__func_extension` says something about a function with these arguments.
+    pub(crate) fn is_extended(&mut self, func: TermId) -> Res<bool> {
+        let Term::Ref { sym, args } = self.terms.get(func) else {
+            return Ok(false);
+        };
+        for o in self.offers_for(sym) {
+            if self.is_extension(o.by) && self.extension_args(o, sym, args)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// The arguments for the extension `o.by` with which it belongs to `f` with `args`.
+    fn extension_args(&mut self, o: Offer, f: Sym, args: ListId) -> Res<Option<ListId>> {
+        let target = self.offer_target(o)?;
+        match self.terms.get(target) {
+            Term::Ref { sym, args: known } if sym == f => self.match_args(o.by, f, known, args),
+            _ => Ok(None),
+        }
+    }
     /// The arguments for `by` with which its idea of the arguments of `f` becomes the real ones.
     fn match_args(&mut self, by: Sym, f: Sym, known: ListId, args: ListId) -> Res<Option<ListId>> {
         let g = self.generics(by)?;
@@ -279,7 +311,7 @@ impl World {
     }
 }
 
-trait Head {
+pub(crate) trait Head {
     fn head(self, w: &World) -> Option<Sym>;
 }
 impl Head for TermId {
@@ -294,6 +326,67 @@ impl Head for TermId {
 }
 
 impl Fx<'_> {
+    /// Adds the derivatives that a `__func_extension` gives for a function. False when there are none.
+    pub(crate) fn given_candidates(
+        &mut self,
+        how: Derived,
+        c: Cand,
+        out: &mut List<Cand>,
+    ) -> Res<bool> {
+        let kinds: &[Custom] = match how {
+            Derived::Forward => &[Custom::Forward],
+            Derived::Backward => &[Custom::Backward, Custom::Apply],
+            _ => &[],
+        };
+        let mut offers = List::new();
+        for &kind in kinds {
+            for o in self.w.offers_for(c.sym) {
+                if o.kind == kind && self.w.is_extension(o.by) {
+                    offers.push(o);
+                }
+            }
+        }
+        if offers.is_empty() {
+            return Ok(false);
+        }
+        let written = self.written_args(c)?;
+        for o in offers {
+            let mut outer = ListId::EMPTY;
+            match written {
+                Some(args) => match self.w.extension_args(o, c.sym, args)? {
+                    Some(args) => outer = args,
+                    None => continue,
+                },
+                // The arguments of the call say what the extension is used for.
+                None => {
+                    if self.w.offer_target(o)?.head(self.w) != Some(c.sym) {
+                        continue;
+                    }
+                }
+            }
+            out.push(Cand {
+                sym: self.w.given(how, o.by)?,
+                outer,
+                proof: None,
+                this: None,
+                given: slag_base::Range::EMPTY,
+                ..c
+            });
+            if written.is_some() {
+                return Ok(true);
+            }
+        }
+        // Without arguments the function may also be meant for others than those of the extensions.
+        Ok(false)
+    }
+    /// The arguments of a function that is named without a call, if the program wrote all of them.
+    fn written_args(&mut self, c: Cand) -> Res<Option<ListId>> {
+        let given = List::from(self.t.args(c.given));
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let r = self.args_from(c, Some(&given));
+        self.quiet = quiet;
+        Ok(r?.and_then(|r| r.ok()))
+    }
     /// The functions that an expression names. Also `Type::property::get` and `Type::__subscript::set`, which name no value.
     pub(crate) fn function_name(&mut self, e: ExprId) -> Res<NodeId> {
         let mut at = e;
@@ -394,7 +487,10 @@ impl Fx<'_> {
             return Ok(TermId::ERROR);
         };
         let mut params = match kind.derived() {
-            Some(how) => self.w.derived_sig(how, f)?.params,
+            Some(how) => {
+                let cx = self.w.generics(f)?;
+                self.w.derived_sig(how, f, cx, None)?.params
+            }
             None => self.w.params_with_this(f)?,
         };
         let is_plain = matches!(self.ast.exprs[e], Expr::Name(_) | Expr::Member { .. });
@@ -471,6 +567,20 @@ impl Fx<'_> {
             let kind = self.w.kind(c.sym);
             if !matches!(kind, Kind::Func | Kind::Ctor) && !kind.is_accessor() {
                 continue;
+            }
+            if self.w.is_extension(o.by)
+                && let Some(how) = o.kind.derived()
+                && let Some(args) = self.written_args(c)?
+            {
+                let have = self.w.derived_sig(how, c.sym, self.cx, Some(args))?;
+                let mut same = have.params.len() == params.len();
+                for (a, b) in have.params.iter().zip(&params) {
+                    same = same && self.w.equal(self.cx, a.ty, b.ty)?;
+                }
+                if same {
+                    self.check_passes(&have.params, &params, span);
+                    return Ok(self.w.terms.add(Term::Ref { sym: c.sym, args }));
+                }
             }
             let sym = match o.kind.derived() {
                 Some(how) => self.w.derived(how, c.sym)?,

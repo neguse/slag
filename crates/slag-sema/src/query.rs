@@ -1050,8 +1050,19 @@ impl World {
         })
     }
     fn make_sig(&mut self, s: Sym) -> Res<Sig> {
-        if let Some((how, f)) = self.origin(s) {
-            return self.derived_sig(how, f);
+        match self.made.get(&s) {
+            Some(&Made::Derived(how, f)) => {
+                let cx = self.generics(f)?;
+                return self.derived_sig(how, f, cx, None);
+            }
+            Some(&Made::Given(how, by)) => {
+                let cx = self.generics(by)?;
+                let target = self.extension_of(by)?;
+                if let Term::Ref { sym, args } = self.terms.get(target) {
+                    return self.derived_sig(how, sym, cx, Some(args));
+                }
+            }
+            _ => {}
         }
         let data = self.syms[s];
         if data.kind.is_accessor() {

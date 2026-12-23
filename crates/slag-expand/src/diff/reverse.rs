@@ -736,16 +736,8 @@ impl Reverse<'_, '_> {
     fn call_given(&mut self, id: InstId, info: &CallInfo, by: TermId) -> Res<()> {
         let args = List::from(self.body.args(id));
         let loops = self.places.loops[self.places.insts[id]].clone();
-        let Term::Ref { sym, .. } = self.m.w.terms.get(info.func) else {
-            return Ok(());
-        };
-        let derived = self.m.w.derived(Derived::Backward, sym)?;
-        let sig = self.m.w.sig(derived)?;
-        let passes: List<Pass> = self.m.w.sig_table[sig]
-            .params
-            .iter()
-            .map(|p| p.pass)
-            .collect();
+        let sig = self.m.w.derived_at(Derived::Backward, info.func)?;
+        let passes: List<Pass> = sig.params.iter().map(|p| p.pass).collect();
         let mut passes = passes.iter().copied();
         let mut given = List::new();
         let mut back = List::new();

@@ -5,7 +5,7 @@
 //! Its body is made when the program is expanded, because only then all types are known.
 
 use crate::check::Fx;
-use crate::custom::Custom;
+use crate::custom::{Custom, Head};
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Range, Span, text};
@@ -53,11 +53,44 @@ impl World {
             _ => None,
         }
     }
+    /// The derivative and the function with its arguments for which a derived declaration stands.
+    pub fn original(&mut self, s: Sym, args: ListId) -> Res<Option<(Derived, TermId)>> {
+        Ok(match self.made.get(&s) {
+            Some(&Made::Derived(how, sym)) => Some((how, self.terms.add(Term::Ref { sym, args }))),
+            Some(&Made::Given(how, by)) => {
+                let target = self.extension_of(by)?;
+                Some((how, self.fill(target, args)?))
+            }
+            _ => None,
+        })
+    }
     /// The declaration that stands for a derivative of `f`.
     pub fn derived(&mut self, how: Derived, f: Sym) -> Res<Sym> {
         if let Some(&s) = self.derived.get(&(how, f)) {
             return Ok(s);
         }
+        let s = self.made_derivative(f, Made::Derived(how, f))?;
+        self.derived.insert((how, f), s);
+        Ok(s)
+    }
+    /// The declaration that stands for a derivative of the function that a `__func_extension` belongs to.
+    ///
+    /// It has the parameters of the extension, which can know more about a type than the function does.
+    pub(crate) fn given(&mut self, how: Derived, by: Sym) -> Res<Sym> {
+        if let Some(&s) = self.given.get(&(how, by)) {
+            return Ok(s);
+        }
+        let s = self.made_derivative(by, Made::Given(how, by))?;
+        let name = match self.extension_of(by)?.head(self) {
+            Some(f) => self.syms[f].name,
+            None => self.syms[by].name,
+        };
+        self.syms[s].name = name;
+        self.given.insert((how, by), s);
+        Ok(s)
+    }
+    /// A declaration with the generic parameters of `f`.
+    fn made_derivative(&mut self, f: Sym, made: Made) -> Res<Sym> {
         let g = self.generics(f)?;
         let d = self.syms[f];
         // It is no child of its parent, so that no name can mean it.
@@ -68,9 +101,8 @@ impl World {
                 | flag::STATIC,
             ..d
         });
-        self.made.insert(s, Made::Derived(how, f));
+        self.made.insert(s, made);
         self.generics.insert(s, Some(g));
-        self.derived.insert((how, f), s);
         Ok(s)
     }
     /// The term for the derivative of the function that a term means.
@@ -122,13 +154,26 @@ impl World {
         if self.is_marked(f) {
             return Ok(true);
         }
-        for kind in [
-            Custom::Forward,
-            Custom::Backward,
-            Custom::Apply,
-            Custom::Primal,
-        ] {
+        for kind in Custom::ALL {
             if self.has_custom(kind, f)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Whether a derivative goes through calls of a function with these arguments.
+    pub fn takes_part(&mut self, func: TermId) -> Res<bool> {
+        let Term::Ref { sym, .. } = self.terms.get(func) else {
+            return Ok(false);
+        };
+        if !self.is_differentiable(sym)? {
+            return Ok(false);
+        }
+        if self.is_made(sym) || self.is_marked(sym) {
+            return Ok(true);
+        }
+        for kind in Custom::ALL {
+            if self.custom(kind, func)?.is_some() {
                 return Ok(true);
             }
         }
@@ -275,11 +320,54 @@ impl World {
         out.extend(sig.params);
         Ok(out)
     }
-    pub(crate) fn derived_sig(&mut self, how: Derived, f: Sym) -> Res<Sig> {
-        let cx = self.generics(f)?;
-        let params = self.params_with_this(f)?;
+    /// Whether derivatives of a function go by the types that it has for its arguments.
+    ///
+    /// Otherwise its declaration decides: a parameter of a type `T` that need not be differentiable has no derivative, whatever `T` is.
+    /// Functions of the library stand for instructions, and a `__func_extension` is written for certain types.
+    fn goes_by_arguments(&mut self, func: TermId) -> Res<bool> {
+        let Term::Ref { sym, .. } = self.terms.get(func) else {
+            return Ok(false);
+        };
+        Ok(self.is_library(sym) || self.is_extended(func)?)
+    }
+    /// The context in which the types of a function say whether they are differentiable, and what is filled in before that.
+    pub fn view(&mut self, func: TermId) -> Res<(GenericsId, Option<ListId>)> {
+        let Term::Ref { sym, args } = self.terms.get(func) else {
+            return Ok((GenericsId(0), None));
+        };
+        Ok(if self.goes_by_arguments(func)? {
+            (GenericsId(0), Some(args))
+        } else {
+            (self.generics(sym)?, None)
+        })
+    }
+    /// The signature of the derivative of a function with its arguments filled in.
+    pub fn derived_at(&mut self, how: Derived, func: TermId) -> Res<Sig> {
+        let Term::Ref { sym, args } = self.terms.get(func) else {
+            return self.derived_sig(how, Sym(0), GenericsId(0), None);
+        };
+        let (cx, first) = self.view(func)?;
+        let sig = self.derived_sig(how, sym, cx, first)?;
+        let id = self.sig_table.push(sig);
+        self.fill_sig(id, args)
+    }
+    /// The signature of a derivative of `f`, whose types belong to `cx` when `args` are filled in.
+    pub(crate) fn derived_sig(
+        &mut self,
+        how: Derived,
+        f: Sym,
+        cx: GenericsId,
+        args: Option<ListId>,
+    ) -> Res<Sig> {
+        let mut params = self.params_with_this(f)?;
         let sig = self.sig(f)?;
-        let sig = self.sig_table[sig].clone();
+        let mut sig = self.sig_table[sig].clone();
+        if let Some(args) = args {
+            for p in params.iter_mut() {
+                p.ty = self.fill(p.ty, args)?;
+            }
+            sig.result = self.fill(sig.result, args)?;
+        }
         let mut out = Sig {
             params: List::new(),
             result: TermId::VOID,
@@ -538,6 +626,9 @@ impl Fx<'_> {
             let sig = self.w.sig(c.sym)?;
             if self.w.sig_table[sig].this.is_some() && c.this.is_some() {
                 bound = Some(c.sym);
+                continue;
+            }
+            if self.given_candidates(how, c, &mut out)? {
                 continue;
             }
             let sym = self.w.derived(how, c.sym)?;

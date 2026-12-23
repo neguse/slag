@@ -466,8 +466,8 @@ pub(crate) fn forward<'a>(
         }
         Op::Dot | Op::Cross | Op::MatMul => {
             let mut sum: Option<Val> = None;
-            for i in 0..2 {
-                let Some(d) = duals[i] else {
+            for (i, d) in duals.iter().enumerate() {
+                let &Some(d) = d else {
                     continue;
                 };
                 let other = v.arg(1 - i)?;

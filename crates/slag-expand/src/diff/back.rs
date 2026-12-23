@@ -15,16 +15,14 @@ pub(crate) fn whole(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFunc>>
     let Some(split) = env.split(func)? else {
         return Ok(None);
     };
-    let Term::Ref { sym, args } = env.w.terms.get(func) else {
+    let Term::Ref { sym, .. } = env.w.terms.get(func) else {
         return Ok(None);
     };
-    let derived = env.w.derived(Derived::Backward, sym)?;
-    let sig = env.w.sig(derived)?;
-    let sig = env.w.sig_table[sig].clone();
+    let sig = env.w.derived_at(Derived::Backward, func)?;
     let mut params: List<GenericParam> = List::new();
     let mut types = List::new();
     for p in sig.params.iter() {
-        let ty = env.w.fill(p.ty, args)?;
+        let ty = p.ty;
         params.push(GenericParam {
             name: p.name,
             pass: p.pass,

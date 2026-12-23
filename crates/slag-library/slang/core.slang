@@ -124,6 +124,7 @@ interface __BuiltinRealType : __BuiltinSignedArithmeticType {}
 [__magic("floating")]
 interface __BuiltinFloatingPointType : __BuiltinRealType, IFloat
 {
+    [Differentiable] static This getPi();
     // The unsigned integer of the same size.
     associatedtype __Bits : __BuiltinIntegerType;
 }
@@ -244,6 +245,7 @@ INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz, __BuiltinInt32Type, __BuiltinInt64Type)
         [__op("cast")] __init(float value); \
         [__op("cast")] float toFloat(); \
         [Differentiable] This scale<T : __BuiltinFloatingPointType>(T scale) { return this * __cast<NAME>(scale); } \
+        [Differentiable] static NAME getPi() { return NAME(3.14159265358979323846264338328); } \
         typealias __Bits = BITS; \
         typealias Differential = NAME; \
         static NAME dzero() { return 0; } \

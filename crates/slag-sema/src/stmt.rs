@@ -339,9 +339,11 @@ impl World {
             Made::Call(ty) => fx.call_struct(ty, &args, span)?,
             Made::Zero(ty) => fx.made_zero(ty, sig.result, span)?,
             Made::Sum(ty) => fx.made_sum(ty, sig.result, &args, span)?,
-            Made::Default(..) | Made::Init(_) | Made::Start(_) | Made::Derived(..) => {
-                fx.error_node(span)
-            }
+            Made::Default(..)
+            | Made::Init(_)
+            | Made::Start(_)
+            | Made::Derived(..)
+            | Made::Given(..) => fx.error_node(span),
         };
         let root = if sig.result == TermId::VOID {
             fx.step(Step::Expr(value))

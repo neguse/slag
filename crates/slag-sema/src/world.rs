@@ -334,6 +334,8 @@ pub enum Made {
     Call(TermId),
     /// Computes a derivative of this function. Its body is made when the program is expanded.
     Derived(crate::diff::Derived, Sym),
+    /// Computes a derivative of the function that this `__func_extension` belongs to, for the arguments that it names.
+    Given(crate::diff::Derived, Sym),
     /// Gives the zero of the differential type of this type.
     Zero(TermId),
     /// Adds two values of the differential type of this type.
@@ -476,6 +478,7 @@ pub struct World {
     pub(crate) value_functions: Map<(Sym, u32), Sym>,
     /// The declarations that stand for derivatives.
     pub(crate) derived: Map<(crate::diff::Derived, Sym), Sym>,
+    pub(crate) given: Map<(crate::diff::Derived, Sym), Sym>,
     /// Functions that say what other function they belong to, by the name of that other one.
     pub(crate) offers: Map<Name, List<crate::custom::Offer>>,
     /// What was found out about these and about functions that name others.
@@ -692,6 +695,7 @@ impl World {
             packed: Map::new(),
             bits: Map::new(),
             derived: Map::new(),
+            given: Map::new(),
             offers: Map::new(),
             customs: Map::new(),
             extensions: Map::new(),

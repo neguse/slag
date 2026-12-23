@@ -121,12 +121,9 @@ impl<'a> Env<'a> {
             return Ok(None);
         }
         self.d.open.push(key);
-        let f = match self.w.origin(sym) {
+        let f = match self.w.original(sym, args)? {
             None => close::closed(self.again(), sym, args),
-            Some((how, f)) => {
-                let f = self.w.terms.add(Term::Ref { sym: f, args });
-                self.made(how, f)
-            }
+            Some((how, f)) => self.made(how, f),
         };
         self.d.open.pop();
         let f = f?;
@@ -208,9 +205,6 @@ impl<'a> Env<'a> {
         Ok(s)
     }
     /// How the parameters and the result of a function take part in its derivatives.
-    ///
-    /// This follows from the generic declaration: a parameter of a type `T` that need not be differentiable has no derivative, whatever `T` is.
-    /// Functions of the library stand for instructions, for which the real type counts.
     pub fn shape(&mut self, func: TermId) -> Res<Shape> {
         let Term::Ref { sym, args } = self.w.terms.get(func) else {
             return Ok(Shape {
@@ -223,35 +217,30 @@ impl<'a> Env<'a> {
                 has_this: false,
             });
         };
-        let cx = if self.w.is_library(sym) {
-            None
-        } else {
-            Some(self.w.generics(sym)?)
-        };
+        let (cx, first) = self.w.view(func)?;
         let sig = self.w.sig(sym)?;
         let sig = self.w.sig_table[sig].clone();
         let mut params = List::new();
         for p in self.w.params_with_this(sym)? {
-            params.push(self.part(cx, args, p.ty, p.pass, p.no_diff)?);
+            params.push(self.part((cx, first), args, p.ty, p.pass, p.no_diff)?);
         }
         Ok(Shape {
             params,
-            result: self.part(cx, args, sig.result, Pass::In, sig.no_diff_result)?,
+            result: self.part((cx, first), args, sig.result, Pass::In, sig.no_diff_result)?,
             has_this: sig.this.is_some(),
         })
     }
     fn part(
         &mut self,
-        cx: Option<GenericsId>,
+        (cx, first): (GenericsId, Option<ListId>),
         args: ListId,
         mut ty: TermId,
         pass: Pass,
         no_diff: bool,
     ) -> Res<Part> {
-        if cx.is_none() {
+        if let Some(args) = first {
             ty = self.w.fill(ty, args)?;
         }
-        let cx = cx.unwrap_or(GenericsId(0));
         let role = self.w.role(cx, ty, no_diff)?;
         let pair = self.w.pair_type(ty, role);
         let dual = match (role, pair) {
@@ -308,10 +297,7 @@ impl<'a> Env<'a> {
     }
     /// What a call of a function does to derivatives.
     pub fn treatment(&mut self, func: TermId) -> Res<Treatment> {
-        let Term::Ref { sym, .. } = self.w.terms.get(func) else {
-            return Ok(Treatment::Constant);
-        };
-        if self.w.is_differentiable(sym)? {
+        if self.w.takes_part(func)? {
             Ok(Treatment::Differentiable)
         } else {
             Ok(Treatment::Constant)

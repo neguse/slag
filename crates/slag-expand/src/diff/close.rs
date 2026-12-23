@@ -24,8 +24,10 @@ struct Close<'a> {
 /// Fills in the arguments of a function. `None` for one without a body.
 pub(crate) fn closed(env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<GenericFunc>>> {
     let Env { w, bodies, d, at } = env;
-    let Some(f) = bodies.get(w, sym)? else {
-        return Ok(None);
+    let f = match bodies.get(w, sym)? {
+        Some(f) => f,
+        None if w.ops.contains_key(&sym) => Shared::new(calling(w, sym)?),
+        None => return Ok(None),
     };
     let mut params = List::new();
     for p in f.params.iter() {
@@ -58,6 +60,47 @@ pub(crate) fn closed(env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<
         body,
         span: f.span,
     })))
+}
+
+/// A body for a function that is an instruction. All it does is call the function.
+fn calling(w: &mut World, sym: Sym) -> Res<GenericFunc> {
+    let sig = w.sig(sym)?;
+    let result = w.sig_table[sig].result;
+    let mut params = List::new();
+    let mut types = List::new();
+    for p in w.params_with_this(sym)? {
+        let (pass, ty) = (p.pass, p.ty);
+        types.push(match pass {
+            Pass::In => ty,
+            _ => w.terms.add(Term::Mode { pass, ty }),
+        });
+        params.push(GenericParam {
+            name: p.name,
+            pass,
+            ty,
+        });
+    }
+    let g = w.generics(sym)?;
+    let n = w.generics_table[g].params.len() as u32;
+    let args = w.terms.identity(n);
+    let func = w.terms.add(Term::Ref { sym, args });
+    let span = w.syms[sym].span;
+    let mut b: Builder<Generic> = Builder::new(&types);
+    b.loc = span.start;
+    let given: List<Val> = (0..params.len()).map(|i| b.param(i)).collect();
+    if result == TermId::VOID {
+        b.emit(Op::Call, func.0, &given, &[]);
+        b.emit(Op::Return, 0, &[], &[]);
+    } else {
+        let v = b.val(Op::Call, func.0, &given, result);
+        b.emit(Op::Return, 0, &[v], &[]);
+    }
+    Ok(GenericFunc {
+        params,
+        result,
+        body: b.finish(),
+        span,
+    })
 }
 
 /// What a call through an interface hides.
