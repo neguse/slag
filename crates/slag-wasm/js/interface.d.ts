@@ -369,6 +369,8 @@ export interface Request {
 	ignoresCapabilities?: boolean;
 	/** `&&` and `||` compute the second operand also when the first one decides the result. */
 	evaluatesBothOperands?: boolean;
+	/** The program can import modules of the library that may still change. */
+	allowsExperimentalModules?: boolean;
 }
 
 /**

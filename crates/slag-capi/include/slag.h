@@ -488,6 +488,8 @@ struct slag_request {
 	slag_bool ignores_capabilities;
 	/* '&&' and '||' compute the second operand also when the first one decides the result. */
 	slag_bool evaluates_both_operands;
+	/* The program can import modules of the library that may still change. */
+	slag_bool allows_experimental_modules;
 };
 
 /* A source that the host has to look for.

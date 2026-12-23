@@ -532,6 +532,27 @@ fn a_target_has_what_the_host_says() {
     assert_eq!(session.compile(&request).status(), SLAG_OK);
 }
 
+/// Modules of the library that may still change need the consent of the host.
+#[test]
+fn a_host_allows_experimental_modules() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "import slang.functional;
+        RWStructuredBuffer<int> b;
+        [shader(\"compute\")] [numthreads(1, 1, 1)]
+        void main() { int a[2] = { 1, 2 }; b[0] = a.map((int x) => x + b[1])[1]; }",
+    );
+    let asked = Asked::new("main.slang", &[SLAG_SPIRV]);
+    let mut request = asked.request();
+    request.is_complete = SLAG_TRUE;
+    let refused = session.compile(&request);
+    assert_eq!(read(refused.messages()[0].code), "E00104");
+    request.allows_experimental_modules = SLAG_TRUE;
+    let allowed = session.compile(&request);
+    assert_eq!(allowed.status(), SLAG_OK, "{}", allowed.first_text());
+}
+
 /// Every wrong value is reported by the name that it has in the header.
 #[test]
 fn mistakes_of_the_host_are_named() {

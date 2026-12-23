@@ -153,6 +153,10 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             r.evaluates_both_operands,
             "request->evaluates_both_operands",
         )?,
+        experimental: flag(
+            r.allows_experimental_modules,
+            "request->allows_experimental_modules",
+        )?,
         ..Request::default()
     };
     if r.language_version != 0 {
