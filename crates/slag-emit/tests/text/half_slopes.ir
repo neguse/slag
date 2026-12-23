@@ -1,0 +1,13 @@
+// metal wgsl hlsl
+// Derivatives of numbers of 16 bits, which WGSL has only for `f32`.
+struct Out { color: half4 sys(SV_Target 0) }
+fn fs(%0/a: half2 io(TEXCOORD 0 loc 0), %1/b: half io(TEXCOORD 1 loc 1)) -> $Out {
+  %2 = ddx %0 : half2
+  %3 = ddy.fine %0 : half2
+  %4 = add %2, %3 : half2
+  %5 = fwidth.coarse %1 : half
+  %6 = make %4, %5, %1 : half4
+  %7 = make %6 : $Out
+  return %7
+}
+entry fragment "fs" fs

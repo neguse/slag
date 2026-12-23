@@ -1001,6 +1001,13 @@ impl Emitter<'_> {
                     return args[0].clone();
                 };
                 let t = rows[data as usize % 3][self.slot()];
+                if lang == Lang::Wgsl && types[0].scalar() == Some(Scalar::F16) {
+                    // WGSL has them only for `f32`, which holds every `f16`.
+                    let wide = with_scalar(types[0], Scalar::F32);
+                    let x = self.cast(&args[0], types[0], wide);
+                    let e = self.fill_template(t, &[x], &[wide], wide);
+                    return self.cast(&e, wide, result);
+                }
                 self.fill_template(t, args, types, result)
             }
             op => {
