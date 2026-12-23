@@ -2,9 +2,10 @@
 
 use crate::path;
 use crate::{Language, Missing, Need};
-use slag_base::{Diag, Diags, List, Map, Name, Set, SourceId, Span, Stop, Text, text};
+use slag_base::{Diag, Diags, List, Map, Name, Set, Shared, SourceId, Span, Stop, Text, text};
 use slag_ir::{Body, Generic, Sym, Term};
 use slag_sema::{File, Kind, Made, ModuleId, World};
+use slag_syntax::macros::Macros;
 use slag_syntax::{DeclKind, Options, Word};
 
 /// How many modules may import each other in a row. Every level takes stack.
@@ -77,6 +78,20 @@ pub(crate) struct Reading {
     pub evaluate_both: bool,
     pub packing: slag_sema::Packing,
     pub experimental: bool,
+    /// Goes on with what is there when a file is missing or has mistakes. Only an editor wants that.
+    pub tolerant: bool,
+    /// Replaces the word that the cursor of an editor touches in a file.
+    pub typed: Option<Typed>,
+}
+
+/// A word that stands in a file while it is read, but not in what the host has given.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct Typed {
+    pub path: Text,
+    /// What it replaces, in bytes.
+    pub start: usize,
+    pub end: usize,
+    pub word: Text,
 }
 
 /// Looks for files among those that the host has given.
@@ -151,6 +166,10 @@ impl Finder<'_> {
                             true => slag_syntax::markdown::code_of(content),
                             false => content.clone(),
                         };
+                        let content = match &self.reading.typed {
+                            Some(t) if t.path == p => typed(&content, t),
+                            _ => content,
+                        };
                         let id = sources.add_file(&p, content);
                         let identity = match identity.as_str() {
                             "" => p.clone(),
@@ -194,6 +213,14 @@ impl Finder<'_> {
         }
         Err(Stop::NeedSource)
     }
+}
+
+fn typed(content: &str, t: &Typed) -> Text {
+    let (before, after) = (content.get(..t.start), content.get(t.end..));
+    let mut out = Text::from(before.unwrap_or(content));
+    out.push_str(&t.word);
+    out.push_str(after.unwrap_or_default());
+    out
 }
 
 impl slag_syntax::Files for Finder<'_> {
@@ -242,7 +269,9 @@ pub(crate) struct Modules {
     /// What `#pragma warning` says in each file that was read on its own.
     warnings: List<slag_syntax::warnings::Warnings>,
     /// The files that the request names.
-    main: List<SourceId>,
+    pub main: List<SourceId>,
+    /// What each file defines, when somebody asks about the sources themselves.
+    pub macros: Map<SourceId, Shared<Macros>>,
 }
 
 impl Modules {
@@ -356,6 +385,49 @@ impl Modules {
     }
 }
 
+impl Modules {
+    /// The first file of the module that a file says it belongs to, with `implementing`.
+    pub(crate) fn owner(
+        &mut self,
+        w: &mut World,
+        store: &Store,
+        reading: &Reading,
+        file: SourceId,
+    ) -> Result<Option<SourceId>, Stop> {
+        let ast = self.read.get(&file).and_then(|f| f.as_ref());
+        let mut all = ast.into_iter().flat_map(|f| f.ast.decls.iter());
+        let Some((_, d)) = all.find(|(_, d)| d.kind == DeclKind::Implementing) else {
+            return Ok(None);
+        };
+        let name = text!("{}", w.name(d.name));
+        drop(all);
+        let mut l = Loader {
+            w,
+            store,
+            reading,
+            m: self,
+            open: List::new(),
+        };
+        l.file_of(&name, file, Need::Part)
+    }
+    /// Whether a file has become a part of a module.
+    pub(crate) fn has_taken(&self, file: SourceId) -> bool {
+        matches!(self.read.get(&file), Some(None))
+    }
+    /// The files that a file includes.
+    pub(crate) fn included(&self, file: SourceId) -> &[SourceId] {
+        self.found.includes.get(&file).map_or(&[], |l| l)
+    }
+    /// The files of the modules that a file imports, and those that it adds to its own.
+    pub(crate) fn imported(&self, file: SourceId) -> &[SourceId] {
+        self.found.imports.get(&file).map_or(&[], |l| l)
+    }
+    /// The source with this path, if it was read.
+    pub(crate) fn source(&self, path: &str) -> Option<SourceId> {
+        self.found.ids.get(path::normal(path).as_str()).copied()
+    }
+}
+
 struct Loader<'a> {
     w: &'a mut World,
     store: &'a Store,
@@ -382,7 +454,7 @@ impl Loader<'_> {
             reading,
             found,
         };
-        let (file, warnings, is_broken) = self.w.settle(|w| {
+        let (file, warnings, macros, is_broken) = self.w.settle(|w| {
             let mut cx = slag_syntax::Context {
                 names: &mut w.names,
                 sources: &mut w.sources,
@@ -419,10 +491,12 @@ impl Loader<'_> {
                 tokens: unit.tokens,
                 options,
             };
-            Ok((file, unit.warnings, w.diags.has_errors()))
+            Ok((file, unit.warnings, unit.macros, w.diags.has_errors()))
         })?;
         self.m.warnings.push(warnings);
-        if is_broken {
+        if reading.tolerant {
+            self.m.macros.insert(id, Shared::new(macros));
+        } else if is_broken {
             self.m.broken.insert(id);
         }
         self.m.read.insert(id, Some(file));
@@ -505,7 +579,7 @@ impl Loader<'_> {
                     }
                     Ok(None) => {
                         self.no_file(&text, span);
-                        is_broken = true;
+                        is_broken |= !self.reading.tolerant;
                     }
                     Err(s) => stop = Some(s),
                 }
@@ -524,7 +598,7 @@ impl Loader<'_> {
             }
             match self.import(&text, from, span) {
                 Ok(Some(m)) => inside.push((m, span, exported)),
-                Ok(None) => is_broken = true,
+                Ok(None) => is_broken |= !self.reading.tolerant,
                 Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
                 Err(s) => {
                     stop = Some(s);
@@ -664,33 +738,43 @@ pub(crate) fn texts_in(w: &World, body: &Body<Generic>) -> List<Name> {
 
 /// All code of a module in the order of the source: functions, and the initial values of variables, fields and parameters.
 pub(crate) fn functions(w: &mut World, m: ModuleId) -> Result<List<Sym>, Stop> {
-    // Nobody wrote the functions that were made, so their mistakes are reported where they are needed.
-    let written: List<Sym> = w
-        .syms
+    let mut out = List::new();
+    for s in written(w, m) {
+        code_of(w, s, &mut out)?;
+    }
+    Ok(out)
+}
+
+/// The declarations of a module in the order of the source.
+///
+/// Nobody wrote the functions that were made, so their mistakes are reported where they are needed.
+pub(crate) fn written(w: &World, m: ModuleId) -> List<Sym> {
+    w.syms
         .iter()
         .filter(|(s, d)| !s.is_none() && w.units[d.unit].module == m && !w.is_made(*s))
         .map(|(s, _)| s)
-        .collect();
-    let mut out = List::new();
-    for s in written {
-        let (kind, decl) = (w.kind(s), w.decl(s));
-        let (has_init, has_body) = (decl.init.is_some(), decl.body.is_some());
-        if has_init && matches!(kind, Kind::Global | Kind::Field) {
-            out.push(w.value_function(Made::Init(s))?);
-        }
-        // The braces of a subscript and of a property enclose accessors, which are functions of their own.
-        if !kind.is_callable() || matches!(kind, Kind::Subscript | Kind::Property) {
-            continue;
-        }
-        let sig = w.sig(s)?;
-        for i in 0..w.sig_table[sig].params.len() {
-            if w.sig_table[sig].params[i].has_default {
-                out.push(w.value_function(Made::Default(s, i as u32))?);
-            }
-        }
-        if has_body {
-            out.push(s);
+        .collect()
+}
+
+/// Adds the code of one declaration, without that of the declarations in it.
+pub(crate) fn code_of(w: &mut World, s: Sym, out: &mut List<Sym>) -> Result<(), Stop> {
+    let (kind, decl) = (w.kind(s), w.decl(s));
+    let (has_init, has_body) = (decl.init.is_some(), decl.body.is_some());
+    if has_init && matches!(kind, Kind::Global | Kind::Field) {
+        out.push(w.value_function(Made::Init(s))?);
+    }
+    // The braces of a subscript and of a property enclose accessors, which are functions of their own.
+    if !kind.is_callable() || matches!(kind, Kind::Subscript | Kind::Property) {
+        return Ok(());
+    }
+    let sig = w.sig(s)?;
+    for i in 0..w.sig_table[sig].params.len() {
+        if w.sig_table[sig].params[i].has_default {
+            out.push(w.value_function(Made::Default(s, i as u32))?);
         }
     }
-    Ok(out)
+    if has_body {
+        out.push(s);
+    }
+    Ok(())
 }

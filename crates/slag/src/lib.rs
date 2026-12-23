@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod editor;
 mod inputs;
 mod load;
 mod message;
@@ -375,6 +376,24 @@ impl Session {
     }
 
     pub fn compile(&mut self, request: &Request) -> Answer {
+        let (status, shown, outputs) = self.attempt(request);
+        let Some(front) = &mut self.front else {
+            unreachable!("the attempt has made it");
+        };
+        let is_unfinished = matches!(status, Status::NeedSource | Status::Paused);
+        Answer {
+            status,
+            missing: front.loaded.take_missing(),
+            files: front.loaded.files(&front.world.sources),
+            messages: match is_unfinished {
+                true => List::new(),
+                false => messages(&shown, &front.world.sources, &request.targets),
+            },
+            outputs,
+        }
+    }
+    /// Goes on with a request as far as possible. Gives the messages so far, and the outputs once it is finished.
+    fn attempt(&mut self, request: &Request) -> (Status, Diags, List<Output>) {
         let reading = Reading {
             search: request.search.clone(),
             defines: request.defines.clone(),
@@ -384,6 +403,8 @@ impl Session {
             evaluate_both: request.evaluate_both,
             packing: request.packing,
             experimental: request.experimental,
+            tolerant: false,
+            typed: None,
         };
         let usable = self.front.as_ref().is_some_and(|f| {
             f.reading == reading
@@ -456,16 +477,7 @@ impl Session {
             outputs = job.outputs;
             outputs.resize(request.targets.len(), Output::empty(status));
         }
-        Answer {
-            status,
-            missing: front.loaded.take_missing(),
-            files: front.loaded.files(&front.world.sources),
-            messages: match is_unfinished {
-                true => List::new(),
-                false => messages(&shown, &front.world.sources, &request.targets),
-            },
-            outputs,
-        }
+        (status, shown, outputs)
     }
 }
 

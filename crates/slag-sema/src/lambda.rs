@@ -43,6 +43,9 @@ impl Around {
     pub(crate) fn starts_after(&self, at: usize) -> bool {
         self.names > at
     }
+    pub(crate) fn tree(&self) -> &Tree {
+        &self.tree
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]

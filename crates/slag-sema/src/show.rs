@@ -97,8 +97,12 @@ impl World {
     }
     /// Writes a type the way a program would write it. Parameters get their names from `names`.
     pub fn show_in(&self, t: TermId, names: Option<&Generics>) -> Text {
+        self.show_as::<false>(t, names)
+    }
+    /// The same, with the names of what is around each declaration when `FULL` is set.
+    pub(crate) fn show_as<const FULL: bool>(&self, t: TermId, names: Option<&Generics>) -> Text {
         let mut out = Text::new();
-        Show {
+        Show::<FULL> {
             w: self,
             names,
             depth: 0,
@@ -111,13 +115,13 @@ impl World {
 /// Deeper parts are written as `...`, because a message has to stay readable.
 const MAX_DEPTH: u32 = 6;
 
-struct Show<'a> {
+struct Show<'a, const FULL: bool> {
     w: &'a World,
     names: Option<&'a Generics>,
     depth: u32,
 }
 
-impl Show<'_> {
+impl<const FULL: bool> Show<'_, FULL> {
     fn list(&mut self, l: ListId, out: &mut Text) {
         let mut first = true;
         for &t in self.w.terms.list(l) {
@@ -207,6 +211,16 @@ impl Show<'_> {
     fn declared(&mut self, sym: Sym, args: ListId, out: &mut Text) {
         let w = self.w;
         let start = out.len();
+        let around = w.syms[sym].parent;
+        if FULL && w.kind(around) == Kind::Namespace {
+            out.push_str(&w.path_of(around).replace("::", "."));
+            out.push('.');
+        } else if FULL && w.kind(around).is_type() && self.depth <= MAX_DEPTH {
+            self.depth += 1;
+            self.declared(around, args, out);
+            self.depth -= 1;
+            out.push('.');
+        }
         out.push_str(match w.kind(sym) {
             Kind::Block => w.block_name(sym),
             _ => w.sym_name(sym),
@@ -417,12 +431,14 @@ impl Show<'_> {
                     && matches!(w.values.get(&c), Some(Fact::Done(Some(v)))
                         if w.terms.as_int(*v) == Some(bits as i64))
             });
-            match case {
-                Some(c) => {
-                    let _ = write!(out, "{}.{}", w.sym_name(e), w.sym_name(c));
-                }
-                None => _ = write!(out, "{}({})", w.sym_name(e), bits as i64),
+            match FULL {
+                true => self.declared(e, ListId::EMPTY, out),
+                false => out.push_str(w.sym_name(e)),
             }
+            let _ = match case {
+                Some(c) => write!(out, ".{}", w.sym_name(c)),
+                None => write!(out, "({})", bits as i64),
+            };
             return;
         }
         let _ = match ty.as_scalar() {

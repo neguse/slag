@@ -112,8 +112,13 @@ impl Fx<'_> {
     pub(crate) fn call(&mut self, func: ExprId, args: Range<ArgId>, span: Span) -> Res<NodeId> {
         let f = self.expr_as(func, Wanted::Called)?;
         let mut given = List::new();
+        let outer = self.expect(None);
         for a in List::from(self.ast.args(args)) {
             given.push(self.value(a)?);
+        }
+        self.expect(outer);
+        if self.notes() {
+            self.note_call(func, f, &given, span)?;
         }
         if self.is_error(f) || given.iter().any(|&n| self.is_error(n)) {
             return Ok(self.error_node(span));
@@ -435,7 +440,13 @@ impl Fx<'_> {
         let args: List<NodeId> = args.iter().map(|&n| self.open(n)).collect();
         let args = &args[..];
         let mut tried = self.attempt_all(&cands, args)?;
-        match self.best(&mut tried)? {
+        let best = self.best(&mut tried)?;
+        if let Some(a) = best.map(|i| &tried[i])
+            && self.notes()
+        {
+            self.note_choice(&a.cand, a.args, &a.declared, args, span);
+        }
+        match best {
             Some(i) if tried[i].stage == Stage::Fits => {
                 let a = tried[i].clone();
                 if is_derived && !self.check_derived(a.cand.sym, name)? {

@@ -1387,6 +1387,10 @@ impl Fx<'_> {
             Some(n) if self.w.is_function(ty) => Some(self.given_function(n)),
             _ => None,
         };
+        if self.notes() {
+            let is_let = decl.kind == DeclKind::Let;
+            self.note_form(decl.name_span, is_let, written.is_none());
+        }
         let local = self.declare_local(decl.name, ty, decl.name_span, place, value);
         self.t.locals[local].init = init.filter(|_| constant);
         self.names.extend(twice);

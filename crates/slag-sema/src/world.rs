@@ -578,6 +578,8 @@ pub struct World {
     pub evaluates_both: bool,
     /// How fields of some bits share memory.
     pub packing: Packing,
+    /// Filled while somebody wants to know what the names in the sources mean.
+    pub notes: Option<crate::notes::Notes>,
     /// The fields in memory of the structs that have fields of some bits.
     pub(crate) packed: Map<Sym, List<Sym>>,
     pub(crate) bits: Map<Sym, Bits>,
@@ -778,6 +780,7 @@ impl World {
             ignores_needs: false,
             evaluates_both: false,
             packing: Packing::default(),
+            notes: None,
             packed: Map::new(),
             bits: Map::new(),
             derived: Map::new(),

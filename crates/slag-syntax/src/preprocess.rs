@@ -2,6 +2,7 @@
 
 use crate::condition::Condition;
 use crate::expand::{Busy, Macro, MacroId, MacroKind, Param, Stream, plain_text, spelling};
+use crate::macros::{GIVEN, Macros};
 use crate::token::{Kind, Token, Tokens, flags};
 use crate::warnings::{Effect, Warnings};
 use crate::{Context, lex, literal};
@@ -28,6 +29,7 @@ pub struct Unit {
     /// What the source itself says about its language.
     pub language: Option<Language>,
     pub warnings: Warnings,
+    pub macros: Macros,
 }
 
 /// The language that `#version` or `#lang` names. It wins over what the host has asked for.
@@ -101,6 +103,7 @@ pub fn preprocess(
         tokens,
         language: p.language,
         warnings: p.warnings,
+        macros: Macros(p.macros),
     })
 }
 
@@ -188,7 +191,7 @@ impl Preprocessor<'_, '_> {
         let source = self
             .cx
             .sources
-            .add_file(&text!("-D{name}"), Text::from(value));
+            .add_file(&text!("{GIVEN}{name}"), Text::from(value));
         let span = Span::at(self.cx.sources.start_of(source), value.len());
         let body = lex::lex(source, self.cx);
         let body = List::from(&body.as_slice()[..body.len() - 1]);

@@ -13,6 +13,7 @@ mod dump;
 mod expand;
 pub mod lex;
 pub mod literal;
+pub mod macros;
 pub mod markdown;
 pub mod parse;
 pub mod preprocess;

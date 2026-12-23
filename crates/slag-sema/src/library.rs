@@ -105,6 +105,10 @@ impl World {
         let (image, number) = self.modules[self.module_of(scope)].image?;
         image.find(number, Table::Declared, name).map(|e| e.class)
     }
+    /// The first declaration with a name in a module of the library.
+    pub fn first_declared(&mut self, m: ModuleId, name: Name) -> Option<Sym> {
+        self.declared(self.modules[m].root, name).first().copied()
+    }
     /// The names that a scope declares.
     pub(crate) fn names_in(&self, scope: Sym) -> List<Name> {
         let image = match self.kind(scope) {

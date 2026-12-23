@@ -21,6 +21,10 @@ impl Cap {
         let i = NAMES.binary_search_by(|(n, ..)| (*n).cmp(name)).ok()?;
         Some(Cap(i as u16))
     }
+    /// All of them, in the order of their names.
+    pub fn all() -> impl Iterator<Item = Cap> {
+        (0..NAMES.len()).map(|i| Cap(i as u16))
+    }
     pub fn name(self) -> &'static str {
         NAMES[self.0 as usize].0
     }

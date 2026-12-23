@@ -258,6 +258,13 @@ impl<'w> Fx<'w> {
         }
         self.w.diags.push(d);
     }
+    /// Where the token starts that stands for an expression. This is quick for the one that is being checked.
+    pub(crate) fn start_in(&self, span: Span) -> Loc {
+        match self.current {
+            (whole, token) if whole == span => token,
+            _ => self.token_of(span).start,
+        }
+    }
     /// The token that stands for an expression, a statement or something else at a place.
     pub(crate) fn token_of(&self, span: Span) -> Span {
         let spans = &self.ast.expr_spans;
@@ -561,6 +568,12 @@ impl<'w> Fx<'w> {
     }
     fn name_as(&mut self, name: Name, span: Span, wanted: Wanted) -> Res<NodeId> {
         let local = self.names.iter().rposition(|&(n, _)| n == name);
+        if self.notes() {
+            self.offer_names(span)?;
+            if let Some(at) = local {
+                self.note_variable(at, span);
+            }
+        }
         match local.map(|at| self.names[at].1) {
             Some(Entry::Local(_)) => return self.variable(local.unwrap_or(0), span),
             Some(Entry::Twice(places)) => {
@@ -589,7 +602,12 @@ impl<'w> Fx<'w> {
             None => {}
         }
         match self.lookup(name, span)? {
-            Ok(n) => Ok(n),
+            Ok(n) => {
+                if self.notes() {
+                    self.note_param(n, span);
+                }
+                Ok(n)
+            }
             // That there is no value to which a member could belong is not what is wrong with a type.
             Err(cands)
                 if matches!(wanted, Wanted::Type | Wanted::Generic)
@@ -791,6 +809,9 @@ impl<'w> Fx<'w> {
         let Some(&c) = cands.first() else {
             return Ok(self.error_node(span));
         };
+        if self.notes() {
+            self.note_decl(&cands, span);
+        }
         let kind = self.w.kind(c.sym);
         let generic = matches!(
             kind,
@@ -1336,7 +1357,9 @@ impl<'w> Fx<'w> {
     }
     /// An expression whose value will be converted to a type.
     pub(crate) fn value_for(&mut self, e: ExprId, ty: TermId) -> Res<NodeId> {
+        let outer = self.expect(Some(ty));
         let n = self.expr_as(e, Wanted::Like(ty))?;
+        self.expect(outer);
         self.need_value(n)
     }
     pub(crate) fn need_value(&mut self, n: NodeId) -> Res<NodeId> {
@@ -1476,7 +1499,13 @@ impl<'w> Fx<'w> {
             }
             Expr::Null => Ok(self.constant_node(TermId::NULL, TermId::NULL, span)),
             Expr::None => Ok(self.constant_node(TermId::NONE, TermId::NONE, span)),
-            Expr::This => self.this_node(span),
+            Expr::This => {
+                let n = self.this_node(span)?;
+                if self.notes() {
+                    self.note_this(n, span);
+                }
+                Ok(n)
+            }
             Expr::ThisType => {
                 let mut s = self.scope;
                 while !s.is_none() && !self.w.kind(s).has_members() {
@@ -1487,6 +1516,9 @@ impl<'w> Fx<'w> {
                     return Ok(self.error_node(span));
                 }
                 let t = self.w.this_type(s)?;
+                if self.notes() {
+                    self.note_type(t, span);
+                }
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
             Expr::ReturnVal => self.result_place(span),
@@ -1638,6 +1670,9 @@ impl<'w> Fx<'w> {
         span: Span,
     ) -> Res<NodeId> {
         let b = self.expr_as(base, Wanted::Generic)?;
+        if self.notes() {
+            self.note_generic(base, b, args, span);
+        }
         let node = self.t.nodes[b];
         if let Expr::Member { .. } = self.ast.exprs[base]
             && !matches!(
@@ -1716,6 +1751,9 @@ impl<'w> Fx<'w> {
         }
     }
     pub(crate) fn member(&mut self, base: NodeId, name: Name, via: Via, span: Span) -> Res<NodeId> {
+        if self.notes() {
+            self.offer_members(base, span)?;
+        }
         let node = self.t.nodes[base];
         match node.kind {
             NodeKind::Error => return Ok(self.error_node(span)),
@@ -1793,10 +1831,14 @@ impl<'w> Fx<'w> {
         }
         let base = self.open(base);
         let ty = self.ty(base);
-        if let Some(n) = self.swizzle(base, name, span)? {
-            return Ok(n);
-        }
-        if let Some(n) = self.tuple_parts(base, name, span)? {
+        let part = match self.swizzle(base, name, span)? {
+            None => self.tuple_parts(base, name, span)?,
+            part => part,
+        };
+        if let Some(n) = part {
+            if self.notes() {
+                self.note_part(base, n, span);
+            }
             return Ok(n);
         }
         let found = self.members(ty, Some(base), name)?;
@@ -1807,7 +1849,7 @@ impl<'w> Fx<'w> {
         self.entity(found, span)
     }
     /// The namespaces or the module that an expression names.
-    fn scopes_of(&self, n: NodeId) -> Option<List<Sym>> {
+    pub(crate) fn scopes_of(&self, n: NodeId) -> Option<List<Sym>> {
         match self.t.nodes[n].kind {
             NodeKind::Scope(s) => Some(List::from([s])),
             NodeKind::Overload(set) => {
@@ -2231,6 +2273,9 @@ impl<'w> Fx<'w> {
             init: None,
         });
         self.names.push((name, Entry::Local(l)));
+        if self.notes() {
+            self.note_declared(l);
+        }
         l
     }
 }
