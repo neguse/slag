@@ -45,6 +45,9 @@ flags! {
     SHADING_RATE = 24 0x8_0000,
     TYPED_ATOMICS_64 = 27 0x40_0000,
     SHARED_ATOMICS_64 = 28 0x80_0000,
+    RESOURCE_HEAP = 30 0x200_0000,
+    SAMPLER_HEAP = 31 0x400_0000,
+    HEAP_ATOMICS_64 = 32 0x1000_0000,
     NOT_ALIASED = 33 0,
     ADVANCED_TEXTURES = 34 0x2000_0000,
     WRITABLE_MULTISAMPLED = 35 0x4000_0000,
@@ -113,7 +116,16 @@ impl Emitter<'_> {
             flags |= flag::NATIVE_16;
         }
         let mut unordered = 0u32;
-        for r in &self.bound.records {
+        for r in self.bound.records.iter().filter(|r| r.in_heap) {
+            if r.class == Class::Unordered && self.stage() == Stage::Vertex {
+                flags |= flag::UNORDERED_AT_EVERY_STAGE;
+            }
+            flags |= match r.class {
+                Class::Sampler => flag::SAMPLER_HEAP,
+                _ => flag::RESOURCE_HEAP,
+            };
+        }
+        for r in self.bound.declared() {
             if matches!(r.detail, Detail::Raw | Detail::Structured { .. }) {
                 flags |= flag::RAW_BUFFERS;
             }
@@ -228,11 +240,14 @@ impl Emitter<'_> {
             }
             op::ATOMIC_BIN_OP | op::ATOMIC_COMPARE_EXCHANGE => {
                 if *self.out.ty(f.insts[i].ty) == Ty::Int(64)
-                    && self
-                        .target(args)
-                        .is_some_and(|r| matches!(r.detail, Detail::Typed { .. }))
+                    && let Some(r) = self.target(args)
                 {
-                    *flags |= flag::TYPED_ATOMICS_64;
+                    if matches!(r.detail, Detail::Typed { .. }) {
+                        *flags |= flag::TYPED_ATOMICS_64;
+                    }
+                    if r.in_heap {
+                        *flags |= flag::HEAP_ATOMICS_64;
+                    }
                 }
             }
             op::CREATE_HANDLE | op::ANNOTATE_HANDLE => {

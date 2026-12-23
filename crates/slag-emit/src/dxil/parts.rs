@@ -204,8 +204,9 @@ impl Emitter<'_> {
         }
         word(&mut out, entry_name);
 
-        word(&mut out, self.bound.records.len() as u32);
-        if !self.bound.records.is_empty() {
+        let bound = self.bound.declared().count() as u32;
+        word(&mut out, bound);
+        if bound > 0 {
             word(&mut out, RESOURCE);
             for class in [
                 Class::Constant,
@@ -213,7 +214,7 @@ impl Emitter<'_> {
                 Class::Read,
                 Class::Unordered,
             ] {
-                for r in self.bound.records.iter().filter(|r| r.class == class) {
+                for r in self.bound.declared().filter(|r| r.class == class) {
                     resource(&mut out, r);
                 }
             }

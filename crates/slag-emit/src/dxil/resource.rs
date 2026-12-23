@@ -89,6 +89,9 @@ pub enum Detail {
 #[derive(Clone, Debug)]
 pub struct Record {
     pub global: GlobalId,
+    /// The host does not bind it, and code takes it from the heap of all descriptors by a number.
+    /// The container says nothing about such resources.
+    pub in_heap: bool,
     pub class: Class,
     /// Its number among the resources of its class.
     pub id: u32,
@@ -125,6 +128,13 @@ pub struct Bound {
     pub made: Map<LlInst, u32>,
     /// The names of the types that the metadata uses, which have to be different.
     types: Map<Text, TyId>,
+}
+
+impl Bound {
+    /// The resources that the host binds, which the container describes.
+    pub fn declared(&self) -> impl Iterator<Item = &Record> {
+        self.records.iter().filter(|r| !r.in_heap)
+    }
 }
 
 impl Record {
@@ -239,6 +249,7 @@ impl Emitter<'_> {
         let (t, count) = one_of(self.m, g.ty);
         let mut r = Record {
             global: id,
+            in_heap: g.kind == GlobalKind::Heap,
             class: Class::Read,
             id: 0,
             kind: 0,
@@ -323,13 +334,14 @@ impl Emitter<'_> {
             Class::Sampler => BindClass::SamplerRegister,
         };
         match g.bindings.iter().find(|b| b.class == class) {
+            _ if r.in_heap => self.need(6, "resources that a number names"),
             Some(b) => (r.space, r.first) = (b.set, b.index),
             None => self.internal(text!(
                 "the resource `{}` has no register",
                 self.name_of(g.name)
             )),
         }
-        let same = self.bound.records.iter().filter(|o| o.class == r.class);
+        let same = self.bound.declared().filter(|o| o.class == r.class);
         r.id = same.count() as u32;
         self.bound.found.insert(id, self.bound.records.len() as u32);
         self.bound.records.push(r);
@@ -451,6 +463,13 @@ impl Emitter<'_> {
     }
     fn make_handle(&mut self, record: u32, index: Value, nonuniform: bool) -> Value {
         let r = &self.bound.records[record as usize];
+        if r.in_heap {
+            let is_sampler = self.bit(r.class == Class::Sampler);
+            let nonuniform = self.bit(nonuniform);
+            let args = [index, is_sampler, nonuniform];
+            let handle = self.dx_call(op::CREATE_HANDLE_FROM_HEAP, self.t.void, &args);
+            return self.annotate(record, handle);
+        }
         let (class, id, first, last, space) = (r.class, r.id, r.first, r.last(), r.space);
         let first_value = self.int(first);
         let index = self.bin(super::ir::Binary::Add, index, first_value);
@@ -470,8 +489,13 @@ impl Emitter<'_> {
         let binding = self.out.add_const(LlConst::Aggregate(ty, parts));
         let args = [binding, index, nonuniform];
         let handle = self.dx_call(op::CREATE_HANDLE_FROM_BINDING, void, &args);
+        self.annotate(record, handle)
+    }
+    /// Tells what the resource behind a handle is.
+    fn annotate(&mut self, record: u32, handle: Value) -> Value {
         let properties = self.properties(record);
-        let v = self.dx_call(op::ANNOTATE_HANDLE, void, &[handle, properties]);
+        let args = [handle, properties];
+        let v = self.dx_call(op::ANNOTATE_HANDLE, self.t.void, &args);
         if let Value::Inst(i) = v {
             self.bound.made.insert(i, record);
         }
@@ -506,15 +530,12 @@ impl Emitter<'_> {
 
     /// The node with all resources, or none if there are none.
     pub fn resource_metadata(&mut self) -> Option<MdId> {
-        if self.bound.records.is_empty() {
-            return None;
-        }
+        self.bound.declared().next()?;
         let mut lists = List::new();
         for class in Class::ALL {
             let of_class: List<Record> = self
                 .bound
-                .records
-                .iter()
+                .declared()
                 .filter(|r| r.class == class)
                 .cloned()
                 .collect();
