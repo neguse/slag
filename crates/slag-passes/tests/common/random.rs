@@ -678,7 +678,9 @@ impl Gen<'_> {
             let mode = if last {
                 Mode::In
             } else {
-                [Mode::In, Mode::In, Mode::InOut, Mode::Out][self.r.below(4)]
+                // A reference takes the address of a part as it is, and nothing copies it before.
+                let all = [Mode::In, Mode::In, Mode::InOut, Mode::Out, Mode::Ref];
+                all[self.r.below(4 + self.o.part_arguments as usize)]
             };
             tys.push(if mode == Mode::In {
                 t
@@ -1318,6 +1320,21 @@ impl Gen<'_> {
             let c = self.value(bool_, depth - 1);
             let a = self.value(t, depth - 1);
             let b = self.value(t, depth - 1);
+            let c = match self.m.ty(t) {
+                // One condition for each element.
+                Type::Matrix {
+                    rows, cols, major, ..
+                } if self.r.chance(50) => {
+                    let ty = self.m.types.add(Type::Matrix {
+                        scalar: Scalar::Bool,
+                        rows,
+                        cols,
+                        major,
+                    });
+                    self.value(ty, depth - 1)
+                }
+                _ => c,
+            };
             return self.b.val(Op::Select, 0, &[c, a, b], t);
         }
         if depth > 0 && self.r.chance(12) {
