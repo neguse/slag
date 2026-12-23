@@ -47,6 +47,28 @@ pub struct Buffer {
     pub data: Data,
 }
 
+impl Buffer {
+    /// Returns the initial memory, in whole words.
+    ///
+    /// The lines give one value for each element of 1 or 2 bytes, and one word for everything else.
+    pub fn words(&self) -> Vec<u32> {
+        let mut words = match self.stride {
+            1 | 2 => {
+                let mask = u32::MAX >> (32 - self.stride * 8);
+                let pack = |values: &[u32]| {
+                    let places = values.iter().zip((0..).step_by(self.stride * 8));
+                    places.fold(0, |word, (value, shift)| word | (value & mask) << shift)
+                };
+                self.data.words.chunks(4 / self.stride).map(pack).collect()
+            }
+            _ => self.data.words.clone(),
+        };
+        let wanted = (self.count * self.stride).div_ceil(4);
+        words.resize(words.len().max(wanted), 0);
+        words
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Content {
     Zero,
@@ -787,6 +809,23 @@ mod tests {
         ];
         assert_eq!(buffer.data.words, expected);
         assert_eq!(buffer.data.addresses, [(6, "ptr".to_string())]);
+    }
+
+    #[test]
+    fn packs_small_elements_and_fills_the_rest() {
+        let words = |text: &str| match only(text).input.value {
+            Value::Buffer(buffer) => buffer.words(),
+            _ => panic!("not a buffer"),
+        };
+        assert_eq!(
+            words("ubuffer(data=[1 2 -1], stride=2)"),
+            [0x2_0001, 0xffff]
+        );
+        assert_eq!(
+            words("ubuffer(data=[1 2 3 4 5], stride=1)"),
+            [0x0403_0201, 5]
+        );
+        assert_eq!(words("ubuffer(data=[9], stride=4, count=3)"), [9, 0, 0]);
     }
 
     #[test]

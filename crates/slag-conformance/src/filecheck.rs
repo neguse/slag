@@ -572,6 +572,10 @@ fn parse_parts(text: &str, line: usize) -> Result<Vec<Part>, String> {
             let end = tail.find("}}").ok_or("`{{` has no `}}`")?;
             parts.push(Part::Text(regex::parse(&tail[..end])?));
             rest = &tail[end + 2..];
+        } else if rest.starts_with("[[[") {
+            // The block starts at the last two brackets, as in `buffer[[[INDEX:.*]]]`.
+            parts.push(Part::Text(regex::literal("[")));
+            rest = &rest[1..];
         } else if let Some(tail) = rest.strip_prefix("[[") {
             let end = block_end(tail).ok_or("`[[` has no `]]`")?;
             let block = &tail[..end];
@@ -781,6 +785,25 @@ mod tests {
         assert!(!passes(rules, "%12 = add\nuse %1\nuse %123"));
         assert!(passes("CHECK: [[A:[a-z]]][[A]]", "ab cc"));
         assert!(!passes("CHECK: [[UNKNOWN]]", "a"));
+    }
+
+    #[test]
+    fn reads_a_block_inside_brackets() {
+        assert!(passes(
+            "// CHECK: a[[[X:[a-z]+]]] = [[X]];",
+            "a[tid] = tid;"
+        ));
+        assert!(!passes("// CHECK: a[[[X:[a-z]+]]] = [[X]];", "a[tid] = a;"));
+    }
+
+    #[test]
+    fn matches_line_breaks_as_space() {
+        let rule = "// CHECK: struct S{{[[:space:]]*[{][[:space:]]*}}int x;";
+        assert!(passes(rule, "// no\nstruct S\n{\n  int x;\n};"));
+        assert!(!passes(
+            "// CHECK: struct S{{.*}}int x;",
+            "struct S\n{ int x;"
+        ));
     }
 
     #[test]

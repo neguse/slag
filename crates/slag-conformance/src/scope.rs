@@ -101,6 +101,10 @@ pub fn not_run(test: &Test) -> Option<(State, &'static str)> {
     if test.directive.is_ignored {
         return Some((State::OutOfScope, "upstream-ignored"));
     }
+    // This file checks how `render-test` itself reports a bad `TEST_INPUT` line.
+    if test.path == "tests/render/update-failure-propagates.slang" {
+        return Some((State::OutOfScope, "out-host"));
+    }
     let command = test.directive.command.as_str();
     match test.kind {
         Kind::LangServer => Some((State::Undecided, "lang-server")),

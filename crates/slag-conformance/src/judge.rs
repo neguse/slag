@@ -3,6 +3,7 @@
 use crate::diagnostics::{self, Expectation};
 use crate::directive::Directive;
 use crate::filecheck;
+use crate::json::{self, Json};
 use crate::process::{Exit, Output};
 use crate::test_input::half_value;
 
@@ -62,7 +63,12 @@ fn ends_string(line: &str) -> bool {
 }
 
 /// Returns the downstream compiler that upstream could not load on this machine.
-pub fn missing_tool(output: &Output) -> Option<String> {
+pub fn missing_tool(command: &str, output: &Output) -> Option<String> {
+    // With `-embed-downstream-ir`, upstream ends without an error message when it has no DXC.
+    let has_error = output.stderr_text().contains("error");
+    if !has_error && output.exit == Exit::Code(2) && command.contains(" -target dxil") {
+        return Some("dxc".into());
+    }
     let marker = "failed to load downstream compiler '";
     [output.stderr_text(), output.stdout_text()]
         .iter()
@@ -160,6 +166,33 @@ pub fn typed_dump(expected: &str, actual: &str) -> Judgement {
     Ok(())
 }
 
+/// Compares the JSON inside two harness texts by structure, and the text around it exactly.
+pub fn reflection(expected: &str, actual: &str) -> Judgement {
+    /// Keys that `slangc` adds to what the reflection test of upstream prints.
+    const EXTRA: [&str; 3] = ["version", "globalScope", "bindlessSpaceIndex"];
+    const START: &str = "standard output = {\n";
+    let split = |text: &str| {
+        let (head, rest) = text
+            .split_once(START)
+            .ok_or("the text has no standard output")?;
+        let body = rest
+            .trim_end()
+            .strip_suffix('}')
+            .ok_or("the standard output has no end")?;
+        Ok::<_, String>((head.trim_end().to_string(), Json::parse(body)))
+    };
+    let (wanted_head, wanted) = split(expected)?;
+    let (head, found) = split(actual)?;
+    let wanted = wanted.map_err(|error| format!("the golden file is not JSON: {error}\n"))?;
+    golden(&wanted_head, &head)?;
+    let found = found.map_err(|error| format!("the reflection is not JSON: {error}\n"))?;
+    let differences = json::differences(&wanted, &found, &EXTRA);
+    match differences.is_empty() {
+        true => Ok(()),
+        false => Err(differences.join("\n") + "\n"),
+    }
+}
+
 /// Judges the diagnostics by the wording of the annotations, and returns what they ask for.
 pub fn wording(
     source: &str,
@@ -197,10 +230,8 @@ pub fn numbers(
 pub fn dump_words(scalar: Option<&str>, words: &[u32]) -> String {
     let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
     fn lines<const N: usize>(bytes: &[u8], print: impl Fn([u8; N]) -> String) -> String {
-        let chunks = bytes.chunks_exact(N);
-        chunks
-            .map(|chunk| print(chunk.try_into().unwrap_or([0; N])) + "\n")
-            .collect()
+        let (chunks, _) = bytes.as_chunks::<N>();
+        chunks.iter().map(|chunk| print(*chunk) + "\n").collect()
     }
     let float = |value: f64| match value {
         _ if value.is_nan() => "nan".to_string(),
@@ -252,8 +283,13 @@ mod tests {
     #[test]
     fn finds_missing_tools_and_crashes() {
         let text = "error[E00100]: failed to load downstream compiler 'dxc'\n";
-        assert_eq!(missing_tool(&output(1, "", text)).as_deref(), Some("dxc"));
-        assert_eq!(missing_tool(&output(0, "dxc", "")), None);
+        let tool = |command: &str, output: Output| missing_tool(command, &output);
+        assert_eq!(tool("", output(1, "", text)).as_deref(), Some("dxc"));
+        assert_eq!(
+            tool("a -target dxil", output(2, "", "")).as_deref(),
+            Some("dxc")
+        );
+        assert_eq!(tool("", output(0, "dxc", "")), None);
         assert!(is_internal_error(&output(
             1,
             "",
@@ -290,6 +326,24 @@ mod tests {
         assert!(typed_dump(expected, "type: float\n1.0\n").is_err());
         assert!(typed_dump("1\n", "2\n").is_err());
         assert!(typed_dump("1\n", "type: int32_t\n1\n").is_err());
+    }
+
+    #[test]
+    fn compares_reflection_by_structure() {
+        let text = |json: &str| harness_text(&output(0, json, ""));
+        let expected = text("{\"a\": 1, \"b\": [2]}");
+        assert_eq!(
+            reflection(&expected, &text("{\"version\": 9, \"b\": [2], \"a\": 1}")),
+            Ok(())
+        );
+        assert!(reflection(&expected, &text("{\"a\": 1, \"b\": [3]}")).is_err());
+        assert!(
+            reflection(&expected, &text(""))
+                .unwrap_err()
+                .contains("not JSON")
+        );
+        let warned = harness_text(&output(0, "{\"a\": 1, \"b\": [2]}", "warning\n"));
+        assert!(reflection(&expected, &warned).is_err());
     }
 
     #[test]

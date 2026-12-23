@@ -120,7 +120,7 @@ fn quote(arg: &str) -> String {
 }
 
 /// Returns true for the options that choose an optimization level.
-fn is_optimization(arg: &str) -> bool {
+pub fn is_optimization(arg: &str) -> bool {
     let level = arg.strip_prefix("-O");
     level.is_some_and(|level| {
         matches!(

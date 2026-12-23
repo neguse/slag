@@ -73,9 +73,15 @@ pub fn first_line(text: &str) -> Option<u32> {
         return Some(row.start.0);
     }
     // The form for people has the place on the second line, as in ` --> a.slang:12:3`.
-    let (_, place) = text.split_once("--> ")?;
-    let mut numbers = place.lines().next()?.rsplit(':').skip(1);
-    numbers.next()?.trim().parse().ok()
+    if let Some((_, place)) = text.split_once("--> ") {
+        let mut numbers = place.lines().next()?.rsplit(':').skip(1);
+        return numbers.next()?.trim().parse().ok();
+    }
+    // A compiler behind upstream has its own form, as in `glslang: a.slang(40): error : ...`.
+    text.lines().find_map(|line| {
+        let (place, _) = line.split_once("): ")?;
+        place.rsplit_once('(')?.1.parse().ok()
+    })
 }
 
 /// Drops the rows that the upstream harness does not see: rows without text, and labels that repeat their diagnostic.
@@ -505,6 +511,17 @@ y;
 
     fn row(code: &str, severity: &str, line: u32, start: u32, end: u32, message: &str) -> String {
         format!("{code}\t{severity}\tt.slang\t{line}\t{start}\t{line}\t{end}\t{message}\n")
+    }
+
+    #[test]
+    fn finds_the_line_of_the_first_diagnostic() {
+        let row = "E30015\terror\ta.slang\t7\t1\t7\t2\tundefined\n";
+        assert_eq!(first_line(row), Some(7));
+        let text = "error[E30015]: undefined\n  --> a.slang:12:3\n   |\n";
+        assert_eq!(first_line(text), Some(12));
+        let text = "glslang:  a.slang(40): error :  '@' : unexpected token\n";
+        assert_eq!(first_line(text), Some(40));
+        assert_eq!(first_line("done\n"), None);
     }
 
     #[test]

@@ -235,6 +235,8 @@ pub struct Program {
     /// Text that every match contains, used to skip lines quickly.
     required: Vec<u8>,
     has_backref: bool,
+    /// A class such as `[[:space:]]` can match a line break.
+    spans_lines: bool,
 }
 
 /// The byte range of a match, and the byte range of each capture.
@@ -256,8 +258,11 @@ impl Program {
             captures,
             required: longest_literal(node),
             has_backref: false,
+            spans_lines: false,
         };
         program.emit(node);
+        let is_break = |inst: &Inst| matches!(inst, Inst::Set(set) if contains(set, b'\n'));
+        program.spans_lines = program.code.iter().any(is_break);
         program.code.push(Inst::Match);
         program
     }
@@ -330,9 +335,13 @@ impl Program {
 
     /// Finds the leftmost match in `text`.
     ///
-    /// The search goes line by line, because no pattern can match a line break.
+    /// The search goes line by line, because few patterns can match a line break.
     /// Both ends of `text` count as line ends, as in FileCheck.
     pub fn find(&self, text: &[u8]) -> Option<Match> {
+        if self.spans_lines {
+            find_bytes(text, &self.required)?;
+            return self.find_within(text);
+        }
         let mut line_start = 0;
         loop {
             if !self.required.is_empty() {
@@ -341,7 +350,7 @@ impl Program {
             }
             let line_end = find_byte(&text[line_start..], b'\n').map(|at| line_start + at);
             let line = &text[line_start..line_end.unwrap_or(text.len())];
-            if let Some(mut found) = self.find_in_line(line) {
+            if let Some(mut found) = self.find_within(line) {
                 found.start += line_start;
                 found.end += line_start;
                 for (start, end) in found.captures.iter_mut().flatten() {
@@ -354,11 +363,11 @@ impl Program {
         }
     }
 
-    fn find_in_line(&self, line: &[u8]) -> Option<Match> {
-        let width = line.len() + 1;
+    fn find_within(&self, text: &[u8]) -> Option<Match> {
+        let width = text.len() + 1;
         let mut visited = vec![0u64; (self.code.len() * width).div_ceil(64)];
         let mut steps = 0;
-        for start in 0..=line.len() {
+        for start in 0..=text.len() {
             // A state that failed from an earlier start fails again, so `visited` stays across starts.
             let mut best: Option<Match> = None;
             let mut slots = vec![usize::MAX; self.captures * 2];
@@ -384,21 +393,21 @@ impl Program {
                         }
                         visited[bit / 64] |= 1 << (bit % 64);
                     }
-                    let next = line.get(at).copied();
+                    let next = text.get(at).copied();
                     let advance = match &self.code[pc] {
                         Inst::Byte(byte) => (next == Some(*byte)).then_some(1),
                         Inst::Set(set) => next.is_some_and(|b| contains(set, b)).then_some(1),
-                        Inst::LineStart => (at == 0).then_some(0),
-                        Inst::LineEnd => (at == line.len()).then_some(0),
+                        Inst::LineStart => (at == 0 || text[at - 1] == b'\n').then_some(0),
+                        Inst::LineEnd => next.is_none_or(|b| b == b'\n').then_some(0),
                         Inst::WordBoundary => {
                             let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-                            let before = at > 0 && is_word(line[at - 1]);
+                            let before = at > 0 && is_word(text[at - 1]);
                             (before != next.is_some_and(is_word)).then_some(0)
                         }
                         Inst::Backref(index) => {
                             let (from, to) = (slots[index * 2], slots[index * 2 + 1]);
                             let known = from != usize::MAX && to != usize::MAX;
-                            (known && line[at..].starts_with(&line[from..to])).then(|| to - from)
+                            (known && text[at..].starts_with(&text[from..to])).then(|| to - from)
                         }
                         Inst::Save(slot) => {
                             stack.push(Step::Restore(*slot, slots[*slot]));

@@ -2,9 +2,13 @@
 //!
 //! `docs/conformance.md` says what counts as compatible, and the usage text below lists the commands.
 
+mod bind;
+mod compute;
 mod diagnostics;
 mod directive;
 mod filecheck;
+mod host;
+mod job;
 mod json;
 mod judge;
 mod ledger;
@@ -15,6 +19,7 @@ mod runner;
 mod scope;
 mod subject;
 mod test_input;
+mod texture;
 mod work;
 
 use std::collections::BTreeMap;
@@ -177,6 +182,13 @@ impl Options {
                     println!("{}", report::describe(test));
                 }
                 Ok(true)
+            }
+            // The runner starts this one itself, and the module `host` describes the file.
+            "host" => {
+                let file = self.text.as_ref().ok_or(USAGE)?;
+                let text = fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
+                let kernel = host::Kernel::parse(&text).ok_or(format!("{file}: cannot read it"))?;
+                host::run(&kernel).map(|()| true)
             }
             _ => Err(USAGE.into()),
         }

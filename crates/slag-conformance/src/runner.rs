@@ -9,6 +9,7 @@ use std::thread;
 
 use crate::diagnostics::{self, Expectation};
 use crate::directive::Kind;
+use crate::json::Json;
 use crate::judge::{self, Judgement};
 use crate::ledger::{Key, Ledger, State, Verdict};
 use crate::process::{self, Exit, Output};
@@ -67,8 +68,8 @@ impl Lab {
         let mut outcomes = self.judge(test);
         if !self.is_verbose {
             for outcome in &mut outcomes {
-                outcome.actual.clear();
-                outcome.expected.clear();
+                outcome.actual = String::new();
+                outcome.expected = String::new();
             }
         }
         outcomes
@@ -104,7 +105,10 @@ impl Lab {
             Kind::Accept | Kind::Compile => self.accept(test).map(|outcome| vec![outcome]),
             Kind::Spec => self.example(test).map(|outcome| vec![outcome]),
             Kind::Other => self.other(test).map(|outcome| vec![outcome]),
-            _ => Ok(vec![Outcome::new("text", State::Undecided, Some("todo"))]),
+            Kind::ComputeCpu | Kind::ComputeGpu => self.compute(test, &source),
+            Kind::Reflection => self.reflection(test, &source).map(|outcome| vec![outcome]),
+            // Every line of this kind is left out above.
+            Kind::LangServer => Ok(Vec::new()),
         };
         result.unwrap_or_else(|error| vec![self.broken("text", error)])
     }
@@ -119,9 +123,10 @@ impl Lab {
     }
 
     /// Turns a judgement into a state.
-    fn decide(&self, method: &'static str, run: &Run, judgement: Judgement) -> Outcome {
+    pub fn decide(&self, method: &'static str, run: &Run, judgement: Judgement) -> Outcome {
         let output = &run.output;
-        let missing = judge::missing_tool(output).filter(|_| self.subject.side == Side::Upstream);
+        let missing = judge::missing_tool(&run.command, output)
+            .filter(|_| self.subject.side == Side::Upstream);
         let verdict = match (&judgement, missing) {
             (_, Some(tool)) => Verdict::Skipped(format!("tool-{tool}")),
             (Ok(()), None) => Verdict::Decided(State::Pass, None),
@@ -284,7 +289,8 @@ impl Lab {
             .subject
             .slangc(subject::compile_args(test))
             .map_err(|error| error.to_string())?;
-        let judgement = judge::exit_code(&test.directive, &run.output, 0);
+        let judgement = judge::exit_code(&test.directive, &run.output, 0)
+            .map_err(|error| error + &judge::harness_text(&run.output));
         Ok(self.decide("exit", &run, judgement))
     }
 
@@ -339,6 +345,58 @@ impl Lab {
         Ok(self.decide(method, &run, judgement))
     }
 
+    /// Judges the reflection JSON by structure, or by rules when the test has them.
+    fn reflection(&self, test: &Test, source: &str) -> Result<Outcome, String> {
+        let directive = &test.directive;
+        let name = format!(
+            "{}-{}.reflection",
+            test.path.replace('/', "-"),
+            directive.index
+        );
+        let file = self.scratch.join(name).to_string_lossy().into_owned();
+        let mut args = subject::compile_args(test);
+        args.extend(["-reflection-json".to_string(), file.clone()]);
+        let run = self
+            .subject
+            .slangc(args)
+            .map_err(|error| error.to_string())?;
+        let mut shown = run.output.clone();
+        let written = if shown.exit == Exit::Code(0) {
+            fs::read(&file).ok()
+        } else {
+            None
+        };
+        shown.stdout = written.unwrap_or_default();
+        // The reflection tool of upstream prints diagnostics only when the compilation fails.
+        if shown.exit == Exit::Code(0) {
+            shown.stderr.clear();
+        }
+        let actual = judge::harness_text(&shown);
+        let (expected, judgement) = if directive.option("diag").is_some() {
+            // That tool prints no rows for the annotations to match, so only the failure counts.
+            (String::new(), judge::exit_code(directive, &run.output, 2))
+        } else if let Some(prefix) = directive.option("filecheck") {
+            (
+                rules(source, prefix),
+                judge::file_check(source, prefix, &actual),
+            )
+        } else {
+            let is_cpu = directive.command == "CPU_REFLECTION";
+            let read = |ending| golden(&self.subject.root, &test.path, directive.index, ending);
+            let expected = read(".64.expected")
+                .filter(|_| is_cpu)
+                .or_else(|| read(".expected"));
+            let expected = expected.ok_or("the golden file is missing")?;
+            let judgement = judge::reflection(&expected, &actual);
+            (expected, judgement)
+        };
+        Ok(Outcome {
+            expected,
+            actual,
+            ..self.decide("json", &run, judgement)
+        })
+    }
+
     /// Judges the lines whose golden file holds what upstream prints.
     fn other(&self, test: &Test) -> Result<Outcome, String> {
         if self.subject.side == Side::Slag {
@@ -370,6 +428,11 @@ impl Lab {
             ..self.decide("text", &run, judgement)
         })
     }
+}
+
+pub fn read_json(file: &str) -> Result<Json, String> {
+    let bytes = fs::read(file).map_err(|error| format!("{file}: {error}"))?;
+    Json::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| format!("{file}: {error}"))
 }
 
 /// Names the ways to judge a kind, which are the methods of its ledger cells.
@@ -410,7 +473,7 @@ fn first_line(output: &Output) -> String {
 }
 
 /// Lists the lines of a test file that hold the rules with `prefix`.
-fn rules(source: &str, prefix: &str) -> String {
+pub fn rules(source: &str, prefix: &str) -> String {
     let lines = (1..).zip(source.lines()).filter(|(_, line)| {
         line.split(prefix)
             .skip(1)
@@ -451,8 +514,7 @@ pub fn run_all(
             scope.spawn(|| {
                 while let Some(group) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let index = group.as_ptr() as usize;
-                    let outcomes: Vec<_> =
-                        group.iter().map(|test| lab.judge_briefly(test)).collect();
+                    let outcomes = judge_group(lab, group);
                     finished
                         .lock()
                         .unwrap_or_else(|error| error.into_inner())
@@ -472,6 +534,32 @@ pub fn run_all(
             report(test, outcomes);
         }
     }
+}
+
+/// Judges the lines of one file in order.
+fn judge_group(lab: &Lab, group: &[&Test]) -> Vec<Vec<Outcome>> {
+    // A line that waits for a skipped line lacks its input, so it says nothing about the subject.
+    let mut lost: Vec<(&str, Verdict)> = Vec::new();
+    let mut results = Vec::new();
+    for test in group {
+        let directive = &test.directive;
+        let mut outcomes = lab.judge_briefly(test);
+        if let Some(wait) = directive.option("wait")
+            && let Some((_, reason)) = lost.iter().find(|(id, _)| *id == wait)
+        {
+            for outcome in &mut outcomes {
+                outcome.verdict = reason.clone();
+            }
+        }
+        let skipped = outcomes
+            .iter()
+            .find(|one| matches!(one.verdict, Verdict::Skipped(_)));
+        if let (Some(id), Some(outcome)) = (directive.option("id"), skipped) {
+            lost.push((id, outcome.verdict.clone()));
+        }
+        results.push(outcomes);
+    }
+    results
 }
 
 /// Runs the lines that write modules, so that other lines find them.
