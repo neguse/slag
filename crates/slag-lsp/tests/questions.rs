@@ -143,6 +143,26 @@ fn words_that_only_the_language_knows_are_explained() {
 }
 
 #[test]
+fn a_file_of_glsl_has_the_names_of_glsl() {
+    let block = "layout(binding = 0) uniform Camera { mat4 view; } cam;\n\
+        layout(binding = 1) buffer Items { vec4 items[]; };\n";
+    let mut e = Editor::new(&[]);
+    e.main = "/work/main.vert";
+    let mut ask = |code: &str| heading(&mut e, &format!("{block}void main() {{ {code} }}"));
+    assert_eq!(ask("mat4 m = ¦cam.view;"), "uniform Camera cam");
+    assert_eq!(ask("mat4 m = cam.¦view;"), "(field) float4x4 Camera.view");
+    // The checker puts another function here, whose name nobody has written.
+    let length = "func float4[].length() -> int";
+    assert_eq!(ask("int n = items.¦length();"), length);
+    let names = ["vec4", "gl_Position", "gl_VertexIndex"];
+    let found = e.names("void main() { ¦ }");
+    assert!(names.iter().all(|n| found.iter().any(|f| f == n)));
+    e.main = "/work/main.slang";
+    let found = e.names("void f() { ¦ }");
+    assert!(!names.iter().any(|n| found.iter().any(|f| f == n)));
+}
+
+#[test]
 fn a_mistake_beside_a_name_does_not_hide_what_it_means() {
     let mut e = Editor::new(&[]);
     let source = "void f(uint t) { nothing[¦t] = 1; }";

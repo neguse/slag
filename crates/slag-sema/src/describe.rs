@@ -8,7 +8,7 @@ use crate::world::*;
 use core::fmt::Write;
 use slag_base::{List, Text, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
-use slag_syntax::{Ast, DeclId, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Word};
+use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Word};
 
 /// Deeper parts of a default value are written as `...`.
 const MAX_DEPTH: u32 = 8;
@@ -99,7 +99,12 @@ impl World {
             Kind::Property => out.text.push_str("property "),
             Kind::Extension => out.text.push_str("extension "),
             Kind::Alias => out.text.push_str("typealias "),
-            Kind::Block => out.text.push_str("cbuffer "),
+            Kind::Block => out.text.push_str(match ast.decls[d].kind {
+                // The word in front of a block of GLSL, such as `uniform`, is written already.
+                DeclKind::Block => "",
+                DeclKind::TBuffer => "tbuffer ",
+                _ => "cbuffer ",
+            }),
             Kind::Case | Kind::Field | Kind::Bits | Kind::Global => {
                 let t = self.type_of(s)?;
                 let t = self.fill(t, seen.args)?;
@@ -151,6 +156,10 @@ impl World {
                     let v = self.fill(v, seen.args)?;
                     self.shown_value(v, &seen.names, &mut out.text);
                 }
+            }
+            // The variable of a block of GLSL has a name of its own.
+            Kind::Block if self.sym_name(s) != self.block_name(s) => {
+                let _ = write!(out.text, " {}", self.sym_name(s));
             }
             _ => {}
         }

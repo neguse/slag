@@ -569,7 +569,7 @@ impl Fx<'_> {
             s = self.w.syms[s].parent;
         }
         for m in self.w.libraries(self.w.units[self.unit].module) {
-            self.w.add_unread(m, &mut out);
+            self.w.add_unread(m, &mut out)?;
         }
         Ok(out)
     }
@@ -583,7 +583,7 @@ impl Fx<'_> {
         for s in scopes {
             let module = self.w.module_of(s);
             if self.w.kind(s) == Kind::Module && self.w.modules[module].image.is_some() {
-                self.w.add_unread(module, out);
+                self.w.add_unread(module, out)?;
                 continue;
             }
             for sym in List::from(self.w.children_of(s)) {
@@ -735,7 +735,7 @@ impl World {
             && is_word(self.sym_name(s))
     }
     /// Adds the names of a module of the library, of which most have not been read.
-    fn add_unread(&mut self, m: ModuleId, out: &mut List<Item>) {
+    fn add_unread(&mut self, m: ModuleId, out: &mut List<Item>) -> Res<()> {
         let root = self.modules[m].root;
         for name in self.names_in(root) {
             if is_word(self.name(name))
@@ -745,6 +745,15 @@ impl World {
                 out.push(Item { name, what });
             }
         }
+        // The image has no entry for a property, because it is read together with the module.
+        for sym in List::from(self.children_of(root)) {
+            if self.kind(sym) == Kind::Property && self.is_offered(sym) {
+                let name = self.syms[sym].name;
+                let what = Offered::Decl(Used::plain(self, sym)?);
+                out.push(Item { name, what });
+            }
+        }
+        Ok(())
     }
     /// The functions that the interfaces of a type ask for.
     pub fn requirements(&mut self, cx: GenericsId, ty: TermId) -> Res<List<Used>> {

@@ -51,6 +51,8 @@ impl Host for Machine {
 }
 
 pub struct Editor {
+    /// The file that sources with a cursor become.
+    pub main: &'static str,
     pub server: Server,
     pub machine: Machine,
     /// Messages of the server that no question has asked for.
@@ -92,6 +94,7 @@ impl Editor {
     pub fn unstarted(files: &[(&str, &str)]) -> Editor {
         let files = files.iter().map(|(p, t)| (p.to_string(), t.to_string()));
         Editor {
+            main: "/work/main.slang",
             server: Server::new(),
             machine: Machine {
                 files: files.collect(),
@@ -170,8 +173,8 @@ impl Editor {
     /// Opens a source, and asks something about its cursor.
     pub fn at_cursor(&mut self, method: &str, source: &str) -> Json {
         let (text, place) = cursor(source);
-        self.open("/work/main.slang", &text);
-        self.at(method, "/work/main.slang", &place)
+        self.open(self.main, &text);
+        self.at(method, self.main, &place)
     }
     pub fn hover(&mut self, source: &str) -> String {
         let answer = self.at_cursor("hover", source);

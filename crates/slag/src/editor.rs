@@ -432,7 +432,10 @@ impl View {
                 continue;
             };
             let choice = self.notes.choices.iter();
-            let choice = choice.rev().find(|c| c.at == call.whole);
+            // The checker can put a function of its own in place of the one that is written.
+            let is_written = |s: Sym| all.iter().any(|u| u.sym == s);
+            let mut choice = choice.rev().filter(|c| c.at == call.whole);
+            let choice = choice.find(|c| is_written(c.used.sym));
             let used = choice.map_or(all[*best], |c| c.used);
             let is_function = match self.world.kind(used.sym) {
                 Kind::Func => true,
