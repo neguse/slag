@@ -3,12 +3,13 @@
 //! Either the function names them, as in `[ForwardDerivative(g)]`, or they name the function, as in `[ForwardDerivativeOf(f)]` and `__func_extension fwd_diff(f)(...)`.
 //! In both cases overload resolution finds the other side: the call that is tried has the parameters that the derivative must have.
 
+use crate::call::Misfit;
 use crate::check::Fx;
-use crate::diff::Derived;
+use crate::diff::{Derived, Role};
 use crate::infer::Infer;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Span, text};
+use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, Special};
 
@@ -169,12 +170,28 @@ impl World {
         let Some(&e) = ast.args(m.args).first() else {
             return Ok(None);
         };
-        let t = self.custom_fact((kind, f, e), |fx| fx.find_derivative(kind, f, e))?;
+        let at = m.span;
+        let t = self.custom_fact((kind, f, e), |fx| fx.find_derivative(kind, f, e, at))?;
         Ok(Some(t))
     }
     /// The function that another one belongs to, with the parameters of that other one.
     fn offer_target(&mut self, o: Offer) -> Res<TermId> {
-        self.custom_fact((o.kind, o.by, o.target), |fx| fx.find_original(o))
+        let ast = self.ast_of(o.by);
+        let name = o.kind.attribute_of(&self.attrs);
+        let attr = ast.attr(self.syms[o.by].decl, name);
+        let at = attr.map_or(ast.expr_spans[o.target], |m| m.span);
+        self.custom_fact((o.kind, o.by, o.target), |fx| fx.find_original(o, at))
+    }
+    /// Whether a derivative of this kind belongs to the same value as the function.
+    fn keeps_this(&mut self, kind: Custom, f: Sym) -> Res<bool> {
+        let sig = self.sig(f)?;
+        let sig = &self.sig_table[sig];
+        if sig.this.is_none() {
+            return Ok(false);
+        }
+        let (ty, no_diff) = (sig.this_type, sig.no_diff_this);
+        let cx = self.generics(f)?;
+        Ok(kind_keeps_this(kind) || self.role(cx, ty, no_diff)? == Role::Plain)
     }
     fn custom_fact(
         &mut self,
@@ -459,40 +476,29 @@ impl Fx<'_> {
             })
             .collect()
     }
-    /// The candidate that takes these arguments. An error node when there is none, which has been reported.
-    fn chosen(&mut self, cands: List<Cand>, args: &[NodeId], span: Span) -> Res<TermId> {
-        if cands.is_empty() {
+    /// Finds `g` in `[ForwardDerivative(g)]`.
+    fn find_derivative(&mut self, kind: Custom, f: Sym, e: ExprId, at: Span) -> Res<TermId> {
+        if self.is_requirement(f) {
+            self.report_requirement(31152, at);
             return Ok(TermId::ERROR);
         }
-        let n = self.resolve(cands, args, span, span)?;
-        Ok(match self.t.nodes[n].kind {
-            NodeKind::Call { func, .. } | NodeKind::Access { member: func, .. } => func,
-            _ => TermId::ERROR,
-        })
-    }
-    /// Finds `g` in `[ForwardDerivative(g)]`.
-    fn find_derivative(&mut self, kind: Custom, f: Sym, e: ExprId) -> Res<TermId> {
         let span = self.ast.expr_spans[e];
         let n = self.function_name(e)?;
-        if self.is_error(n) {
-            return Ok(TermId::ERROR);
-        }
         let NodeKind::Overload(set) = self.t.nodes[n].kind else {
-            let d = Diag::error(
-                31148,
-                span,
-                "this is no function that can be the derivative",
+            self.report(
+                Diag::error(31148, at, "the function for this derivative was not found")
+                    .help("name a function in this attribute"),
             );
-            self.report(d.help("name a function in this attribute"));
             return Ok(TermId::ERROR);
         };
-        let mut params = match kind.derived() {
+        let wanted = match kind.derived() {
             Some(how) => {
                 let cx = self.w.generics(f)?;
-                self.w.derived_sig(how, f, cx, None)?.params
+                self.w.derived_sig(how, f, cx, None)?
             }
-            None => self.w.params_with_this(f)?,
+            None => self.w.plain_sig(f)?,
         };
+        let mut params = wanted.params.clone();
         // The parameters of the types around the function belong to the type, not to the name.
         let is_plain = matches!(self.ast.exprs[e], Expr::Name(_) | Expr::Member { .. })
             && self.has_own_params(f)?;
@@ -507,54 +513,89 @@ impl Fx<'_> {
             }
         }
         let given = self.refs(&given);
+        // `this` has to be the same value for both, so it is no argument.
+        let this = match self.w.keeps_this(kind, f)? && !params.is_empty() {
+            true => self.samples(&[params.remove(0)], span).first().copied(),
+            false => None,
+        };
         let mut cands = List::new();
-        let mut this = None;
         for c in List::from(self.t.cands(set)) {
-            if !matches!(self.w.kind(c.sym), Kind::Func) {
-                continue;
+            if matches!(self.w.kind(c.sym), Kind::Func) {
+                cands.push(Cand {
+                    this,
+                    given: if c.given.is_empty() { given } else { c.given },
+                    ..c
+                });
             }
-            let sig = self.w.sig(c.sym)?;
-            if self.w.sig_table[sig].this.is_some() && this.is_none() && !params.is_empty() {
-                let first = params[0];
-                this = self.samples(&[first], span).first().copied();
-            }
-            cands.push(Cand {
-                this,
-                given: if c.given.is_empty() { given } else { c.given },
-                ..c
-            });
         }
-        if this.is_some() {
-            // `this` has to be the same value for both, so it is no argument.
-            params.remove(0);
+        if let [c] = cands[..]
+            && !self.check_this(kind, f, c.sym, at)?
+        {
+            return Ok(TermId::ERROR);
         }
         let args = self.samples(&params, span);
-        let t = self.chosen(cands, &args, span)?;
-        if let Some(by) = t.head(self.w) {
-            let mut have = self.w.params_with_this(by)?;
-            if this.is_some() && !have.is_empty() {
-                have.remove(0);
+        let t = match self.find_callee(&cands, &args, span)? {
+            Ok(t) => t,
+            Err(m) => {
+                let by = cands.first().map(|c| c.sym);
+                self.report_misfit(m, &args, by, at)?;
+                return Ok(TermId::ERROR);
             }
-            self.check_passes(&params, &have, span);
+        };
+        let (by, by_args) = match self.w.terms.get(t) {
+            Term::Ref { sym, args } => (sym, args),
+            _ => {
+                self.report_requirement(31153, at);
+                return Ok(TermId::ERROR);
+            }
+        };
+        if self.is_requirement(by) {
+            self.report_requirement(31153, at);
+            return Ok(TermId::ERROR);
         }
+        let have = self.w.plain_sig_at(by, by_args)?;
+        let skip = this.is_some() as usize;
+        self.check_params(&params, &have.params[skip.min(have.params.len())..], at)?;
+        self.check_result(kind, by, wanted.result, have.result)?;
+        self.check_level(kind, f, by, at);
         Ok(t)
     }
     /// Finds `f` in `[ForwardDerivativeOf(f)]` and `__func_extension fwd_diff(f)(...)`.
-    fn find_original(&mut self, o: Offer) -> Res<TermId> {
+    fn find_original(&mut self, o: Offer, at: Span) -> Res<TermId> {
         let span = self.ast.expr_spans[o.target];
         let n = self.function_name(o.target)?;
-        if self.is_error(n) {
-            return Ok(TermId::ERROR);
-        }
         let NodeKind::Overload(set) = self.t.nodes[n].kind else {
-            let d = Diag::error(
-                31147,
-                span,
-                "this is no function that can have a derivative",
+            self.report(
+                Diag::error(
+                    31147,
+                    at,
+                    "the function that this derivative belongs to was not found",
+                )
+                .help("name a function in this attribute"),
             );
-            self.report(d.help("name a function in this attribute"));
             return Ok(TermId::ERROR);
         };
+        let mut found = List::new();
+        for c in List::from(self.t.cands(set)) {
+            let kind = self.w.kind(c.sym);
+            if matches!(kind, Kind::Func | Kind::Ctor) || kind.is_accessor() {
+                found.push(c);
+            }
+        }
+        if let [c] = found[..] {
+            let number = match self.is_requirement(c.sym) {
+                true => Some(31152),
+                false if self.is_requirement(o.by) => Some(31153),
+                false => None,
+            };
+            if let Some(number) = number {
+                self.report_requirement(number, at);
+                return Ok(TermId::ERROR);
+            }
+            if !self.w.is_extension(o.by) && !self.check_this(o.kind, c.sym, o.by, at)? {
+                return Ok(TermId::ERROR);
+            }
+        }
         let mut params = self.w.params_with_this(o.by)?;
         let sig = self.w.sig(o.by)?;
         let has_this = self.w.sig_table[sig].this.is_some();
@@ -565,11 +606,7 @@ impl Fx<'_> {
         }
         let args = self.samples(&params, span);
         let mut cands = List::new();
-        for c in List::from(self.t.cands(set)) {
-            let kind = self.w.kind(c.sym);
-            if !matches!(kind, Kind::Func | Kind::Ctor) && !kind.is_accessor() {
-                continue;
-            }
+        for &c in &found {
             if self.w.is_extension(o.by)
                 && let Some(how) = o.kind.derived()
                 && let Some(args) = self.written_args(c)?
@@ -580,7 +617,7 @@ impl Fx<'_> {
                     same = same && self.w.equal(self.cx, a.ty, b.ty)?;
                 }
                 if same {
-                    self.check_passes(&have.params, &params, span);
+                    self.check_params(&have.params, &params, at)?;
                     return Ok(self.w.terms.add(Term::Ref { sym: c.sym, args }));
                 }
             }
@@ -590,35 +627,163 @@ impl Fx<'_> {
             };
             cands.push(Cand { sym, this, ..c });
         }
-        let t = self.chosen(cands, &args, span)?;
-        let Some(sym) = t.head(self.w) else {
+        let t = match self.find_callee(&cands, &args, span)? {
+            Ok(t) => t,
+            Err(m) => {
+                self.report_misfit(m, &args, None, at)?;
+                return Ok(TermId::ERROR);
+            }
+        };
+        let Term::Ref { sym, args } = self.w.terms.get(t) else {
+            self.report_requirement(31152, at);
             return Ok(TermId::ERROR);
         };
-        let mut wanted = self.w.params_with_this(sym)?;
-        if this.is_some() && !wanted.is_empty() {
-            wanted.remove(0);
-        }
-        self.check_passes(&wanted, &params, span);
+        let wanted = self.w.plain_sig_at(sym, args)?;
+        let skip = this.is_some() as usize;
+        self.check_params(&wanted.params[skip.min(wanted.params.len())..], &params, at)?;
         let original = self.w.origin(sym).map_or(sym, |(_, f)| f);
-        Ok(match self.w.terms.get(t) {
-            Term::Ref { args, .. } => self.w.terms.add(Term::Ref {
-                sym: original,
-                args,
-            }),
-            _ => {
-                let d = Diag::error(
-                    31152,
-                    span,
-                    "a function that an interface requires cannot have a derivative of its own",
-                );
-                self.report(d.help("give the derivative for the function of a type"));
-                TermId::ERROR
-            }
-        })
+        if !self.w.is_extension(o.by) {
+            let own = self.w.plain_sig(o.by)?;
+            self.check_result(o.kind, o.by, wanted.result, own.result)?;
+            self.check_level(o.kind, original, o.by, at);
+            self.check_double(o.kind, original, at);
+        }
+        Ok(self.w.terms.add(Term::Ref {
+            sym: original,
+            args,
+        }))
     }
-    /// A derivative has to pass every parameter as a derivative does that is made from the function.
-    fn check_passes(&mut self, wanted: &[Param], have: &[Param], span: Span) {
+
+    // What can be wrong with a derivative that the program gives.
+
+    fn is_requirement(&self, f: Sym) -> bool {
+        self.w.kind(self.w.syms[f].parent) == Kind::Interface
+    }
+    fn report_requirement(&mut self, number: u32, at: Span) {
+        let d = match number {
+            31152 => Diag::error(
+                number,
+                at,
+                "a function that an interface requires cannot have a derivative of its own",
+            )
+            .help("give the derivative for the function of a type"),
+            _ => Diag::error(
+                number,
+                at,
+                "a function that an interface requires cannot be the derivative of another one",
+            )
+            .help("name a function that has a body"),
+        };
+        self.report(d);
+    }
+    /// Whether the derivative belongs to a value exactly if the function does.
+    ///
+    /// A `this` with a derivative is the first argument, so nothing belongs to it.
+    fn check_this(&mut self, kind: Custom, f: Sym, by: Sym, at: Span) -> Res<bool> {
+        let keeps = self.w.keeps_this(kind, f)?;
+        let (sig, own) = (self.w.sig(f)?, self.w.sig(by)?);
+        let (wanted, have) = (self.w.sig_table[sig].this, self.w.sig_table[own].this);
+        let name = text!("{}", self.w.sym_name(f));
+        let d = match (keeps, have) {
+            (false, None) => return Ok(true),
+            (true, _) if wanted == have => return Ok(true),
+            (false, Some(_)) => Diag::error(
+                31156,
+                at,
+                text!("the derivative of '{name}' cannot belong to a value"),
+            )
+            .help("declare the derivative as 'static'"),
+            (true, _) => Diag::error(
+                31154,
+                at,
+                text!("the derivative of '{name}' has to belong to a value of the same type, and to receive it in the same way"),
+            )
+            .help("declare both without 'static', and with the same '[mutating]', '[constref]' or '[__ref]'"),
+        };
+        self.report(d);
+        Ok(false)
+    }
+    /// Says why a function does not have the parameters of a derivative.
+    fn report_misfit(&mut self, m: Misfit, args: &[NodeId], by: Option<Sym>, at: Span) -> Res<()> {
+        let types: List<TermId> = args.iter().map(|&a| self.ty(a)).collect();
+        let mut wanted = Text::new();
+        for (i, &t) in types.iter().enumerate() {
+            wanted.push_str(if i > 0 { ", " } else { "" });
+            wanted.push_str(&self.show(t));
+        }
+        let d = match m {
+            Misfit::Argument(i, have) => {
+                let (mut want, mut have) = (self.show(types[i]), self.show(have));
+                if by.is_none() {
+                    core::mem::swap(&mut want, &mut have);
+                }
+                self.report(Diag::error(
+                    30019,
+                    at,
+                    text!("a value of type '{have}' is needed here, but this is '{want}'"),
+                ));
+                Diag::error(
+                    31149,
+                    at,
+                    text!(
+                        "parameter {i} of the derivative does not fit: '{want}' and '{have}' are different types"
+                    ),
+                )
+            }
+            Misfit::Generics => Diag::error(
+                31151,
+                at,
+                "the generic parameters do not follow from the types of the parameters",
+            ),
+            Misfit::Count if by.is_none() => Diag::error(
+                31150,
+                at,
+                text!("a derivative of this function has other parameters than ({wanted})"),
+            ),
+            Misfit::Count => Diag::error(
+                31150,
+                at,
+                text!("the derivative has other parameters than ({wanted})"),
+            ),
+            Misfit::Many if by.is_some() => Diag::error(
+                31150,
+                at,
+                text!("no function with this name has the parameters ({wanted})"),
+            ),
+            Misfit::Many => Diag::error(
+                31147,
+                at,
+                text!("no function with this name has a derivative with the parameters ({wanted})"),
+            ),
+        };
+        let d = match by {
+            Some(by) => {
+                let place = self.w.syms[by].span;
+                d.note(place, "this is the derivative that is named")
+            }
+            None => d,
+        };
+        self.report(
+            d.help("both functions need parameters and generic parameters that belong together"),
+        );
+        Ok(())
+    }
+    /// A derivative has to receive every parameter as a derivative does that is made from the function.
+    fn check_params(&mut self, wanted: &[Param], have: &[Param], at: Span) -> Res<()> {
         for (i, (w, h)) in wanted.iter().zip(have).enumerate() {
+            // A call may convert its arguments, but nobody would do that here.
+            if !self.w.equal(self.cx, w.ty, h.ty)? {
+                let (want, got) = (self.show(w.ty), self.show(h.ty));
+                let d = Diag::error(
+                    31149,
+                    at,
+                    text!(
+                        "parameter {i} of the derivative has the type '{got}', but needs the type '{want}'"
+                    ),
+                );
+                self.report(d.help(text!("declare it as '{want}'")));
+                continue;
+            }
             if w.pass == h.pass {
                 continue;
             }
@@ -626,13 +791,64 @@ impl Fx<'_> {
             let (want, got) = (pass_name(w.pass), pass_name(h.pass));
             let d = Diag::error(
                 31149,
-                span,
+                at,
                 text!(
                     "parameter {i} of the derivative is passed as '{got}', but has to be passed as '{want}'"
                 ),
             );
             self.report(d.help(text!("declare it as '{want} {ty}'")));
         }
+        Ok(())
+    }
+    fn check_result(&mut self, kind: Custom, by: Sym, wanted: TermId, have: TermId) -> Res<()> {
+        if kind == Custom::Apply || self.w.equal(self.cx, wanted, have)? {
+            return Ok(());
+        }
+        let number = if wanted == TermId::VOID { 38105 } else { 38106 };
+        let (want, have) = (self.show(wanted), self.show(have));
+        let at = self.w.syms[by].span;
+        self.report(
+            Diag::error(
+                number,
+                at,
+                text!("this derivative returns '{have}', but has to return '{want}'"),
+            )
+            .help(text!("declare the result as '{want}'")),
+        );
+        Ok(())
+    }
+    /// What takes the place of a function in derivatives needs those derivatives.
+    fn check_level(&mut self, kind: Custom, f: Sym, by: Sym, at: Span) {
+        if kind != Custom::Primal || self.w.marked_level(by) >= self.w.marked_level(f) {
+            return;
+        }
+        let name = text!("{}", self.w.sym_name(by));
+        self.report(
+            Diag::error(
+                31158,
+                at,
+                text!("'{name}' has fewer derivatives than the function that it stands for"),
+            )
+            .help(text!("write '[Differentiable]' in front of '{name}', or '[TreatAsDifferentiable]' if the derivative is zero")),
+        );
+    }
+    /// A function can only have one derivative of a kind that is written at the function itself.
+    fn check_double(&mut self, kind: Custom, f: Sym, at: Span) {
+        let name = kind.attribute(&self.w.attrs);
+        let d = &self.w.syms[f];
+        let (place, ast) = (d.span, &self.w.units[d.unit].ast);
+        if name.is_none() || ast.attr(d.decl, name).is_none() {
+            return;
+        }
+        let (f, name) = (
+            text!("{}", self.w.sym_name(f)),
+            text!("{}", self.w.name(name)),
+        );
+        self.report(
+            Diag::error(31146, at, text!("'{f}' has '[{name}]' already"))
+                .note(place, text!("'{f}' is declared here"))
+                .help("leave out one of the two attributes"),
+        );
     }
 }
 

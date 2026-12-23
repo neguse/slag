@@ -443,6 +443,24 @@ impl World {
         Ok(v)
     }
     /// A function as its derivatives see it, with its own parameters.
+    /// The signature of a function with `this` as its first parameter.
+    pub(crate) fn plain_sig(&mut self, f: Sym) -> Res<Sig> {
+        let sig = self.sig(f)?;
+        let sig = self.sig_table[sig].clone();
+        Ok(Sig {
+            params: self.params_with_this(f)?,
+            ..sig
+        })
+    }
+    /// The same with arguments for the generic parameters. These may be parameters of someone else.
+    pub(crate) fn plain_sig_at(&mut self, f: Sym, args: ListId) -> Res<Sig> {
+        let mut sig = self.plain_sig(f)?;
+        for p in sig.params.iter_mut() {
+            p.ty = self.fill(p.ty, args)?;
+        }
+        sig.result = self.fill(sig.result, args)?;
+        Ok(sig)
+    }
     fn own_view(&mut self, f: Sym, cx: GenericsId) -> Res<View> {
         let params = self.params_with_this(f)?;
         let sig = self.sig(f)?;

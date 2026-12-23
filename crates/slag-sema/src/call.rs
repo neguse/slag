@@ -53,6 +53,19 @@ enum Problem {
     NoThis,
 }
 
+/// What keeps a function from being called, for those who say it in their own words.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Misfit {
+    /// It has more or fewer parameters.
+    Count,
+    /// The argument with this index does not fit the type.
+    Argument(usize, TermId),
+    /// Its generic parameters cannot be found.
+    Generics,
+    /// None of several functions fits, or more than one.
+    Many,
+}
+
 /// A candidate with everything that was found out about it.
 #[derive(Clone, Debug)]
 struct Attempt {
@@ -442,6 +455,44 @@ impl Fx<'_> {
                 Ok(self.error_node(span))
             }
         }
+    }
+    /// The function that takes these arguments, or what keeps the only candidate from it. Nothing is reported.
+    pub(crate) fn find_callee(
+        &mut self,
+        cands: &[Cand],
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<Result<TermId, Misfit>> {
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let r = self.choose_quietly(cands, args, span);
+        self.quiet = quiet;
+        r
+    }
+    fn choose_quietly(
+        &mut self,
+        cands: &[Cand],
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<Result<TermId, Misfit>> {
+        let mut tried = self.attempt_all(cands, args)?;
+        if let Some(i) = self.best(&mut tried)?
+            && tried[i].stage == Stage::Fits
+        {
+            let n = self.finish(&tried[i].clone(), args, span)?;
+            return Ok(Ok(match self.t.nodes[n].kind {
+                NodeKind::Call { func, .. } | NodeKind::Access { member: func, .. } => func,
+                _ => TermId::ERROR,
+            }));
+        }
+        let [only] = &tried[..] else {
+            return Ok(Err(Misfit::Many));
+        };
+        Ok(Err(match only.problem {
+            Problem::Argument { index, wanted } => Misfit::Argument(index, wanted),
+            Problem::NotAPlace(index) => Misfit::Argument(index, only.params[index].ty),
+            Problem::Unsolved(_) => Misfit::Generics,
+            _ => Misfit::Count,
+        }))
     }
     fn attempt_all(&mut self, cands: &[Cand], args: &[NodeId]) -> Res<List<Attempt>> {
         let mut out = List::new();
