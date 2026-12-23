@@ -655,7 +655,11 @@ impl Emitter<'_> {
                         "textures that are accessed in the order of primitives in glsl",
                     );
                 }
-                text!("layout({format}, {place}) uniform {q}{ty} {name}{dims};")
+                let format = match format {
+                    Some(f) => text!("{f}, "),
+                    None => Text::new(),
+                };
+                text!("layout({format}{place}) uniform {q}{ty} {name}{dims};")
             }
             t => {
                 let ty = self.resource_type(t, Some(g));

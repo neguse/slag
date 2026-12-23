@@ -1,0 +1,128 @@
+// metal wgsl hlsl glsl
+// Images of all storage formats but those of 64 bits, which not every language has.
+param @rgba32f: tex<2d, float4, wo, format rgba32f> in handle bind(descriptor 0 0) bind(u 0 0) bind(texture 0 0)
+param @rgba16f: tex<2d, float4, wo, format rgba16f> in handle bind(descriptor 0 1) bind(u 0 1) bind(texture 0 1)
+param @rg32f: tex<2d, float2, wo, format rg32f> in handle bind(descriptor 0 2) bind(u 0 2) bind(texture 0 2)
+param @rg16f: tex<2d, float2, wo, format rg16f> in handle bind(descriptor 0 3) bind(u 0 3) bind(texture 0 3)
+param @r11f_g11f_b10f: tex<2d, float3, wo, format r11f_g11f_b10f> in handle bind(descriptor 0 4) bind(u 0 4) bind(texture 0 4)
+param @r32f: tex<2d, float, wo, format r32f> in handle bind(descriptor 0 5) bind(u 0 5) bind(texture 0 5)
+param @r16f: tex<2d, float, wo, format r16f> in handle bind(descriptor 0 6) bind(u 0 6) bind(texture 0 6)
+param @rgba16: tex<2d, float4, wo, format rgba16> in handle bind(descriptor 0 7) bind(u 0 7) bind(texture 0 7)
+param @rgb10_a2: tex<2d, float4, wo, format rgb10_a2> in handle bind(descriptor 0 8) bind(u 0 8) bind(texture 0 8)
+param @rgba8: tex<2d, float4, wo, format rgba8> in handle bind(descriptor 0 9) bind(u 0 9) bind(texture 0 9)
+param @rg16: tex<2d, float2, wo, format rg16> in handle bind(descriptor 0 10) bind(u 0 10) bind(texture 0 10)
+param @rg8: tex<2d, float2, wo, format rg8> in handle bind(descriptor 0 11) bind(u 0 11) bind(texture 0 11)
+param @r16: tex<2d, float, wo, format r16> in handle bind(descriptor 0 12) bind(u 0 12) bind(texture 0 12)
+param @r8: tex<2d, float, wo, format r8> in handle bind(descriptor 0 13) bind(u 0 13) bind(texture 0 13)
+param @rgba16_snorm: tex<2d, float4, wo, format rgba16_snorm> in handle bind(descriptor 0 14) bind(u 0 14) bind(texture 0 14)
+param @rgba8_snorm: tex<2d, float4, wo, format rgba8_snorm> in handle bind(descriptor 0 15) bind(u 0 15) bind(texture 0 15)
+param @rg16_snorm: tex<2d, float2, wo, format rg16_snorm> in handle bind(descriptor 0 16) bind(u 0 16) bind(texture 0 16)
+param @rg8_snorm: tex<2d, float2, wo, format rg8_snorm> in handle bind(descriptor 0 17) bind(u 0 17) bind(texture 0 17)
+param @r16_snorm: tex<2d, float, wo, format r16_snorm> in handle bind(descriptor 0 18) bind(u 0 18) bind(texture 0 18)
+param @r8_snorm: tex<2d, float, wo, format r8_snorm> in handle bind(descriptor 0 19) bind(u 0 19) bind(texture 0 19)
+param @rgba32i: tex<2d, int4, wo, format rgba32i> in handle bind(descriptor 0 20) bind(u 0 20) bind(texture 0 20)
+param @rgba16i: tex<2d, int4, wo, format rgba16i> in handle bind(descriptor 0 21) bind(u 0 21) bind(texture 0 21)
+param @rgba8i: tex<2d, int4, wo, format rgba8i> in handle bind(descriptor 0 22) bind(u 0 22) bind(texture 0 22)
+param @rg32i: tex<2d, int2, wo, format rg32i> in handle bind(descriptor 0 23) bind(u 0 23) bind(texture 0 23)
+param @rg16i: tex<2d, int2, wo, format rg16i> in handle bind(descriptor 0 24) bind(u 0 24) bind(texture 0 24)
+param @rg8i: tex<2d, int2, wo, format rg8i> in handle bind(descriptor 0 25) bind(u 0 25) bind(texture 0 25)
+param @r32i: tex<2d, int, wo, format r32i> in handle bind(descriptor 0 26) bind(u 0 26) bind(texture 0 26)
+param @r16i: tex<2d, int, wo, format r16i> in handle bind(descriptor 0 27) bind(u 0 27) bind(texture 0 27)
+param @r8i: tex<2d, int, wo, format r8i> in handle bind(descriptor 0 28) bind(u 0 28) bind(texture 0 28)
+param @rgba32ui: tex<2d, uint4, wo, format rgba32ui> in handle bind(descriptor 0 29) bind(u 0 29) bind(texture 0 29)
+param @rgba16ui: tex<2d, uint4, wo, format rgba16ui> in handle bind(descriptor 0 30) bind(u 0 30) bind(texture 0 30)
+param @rgb10_a2ui: tex<2d, uint4, wo, format rgb10_a2ui> in handle bind(descriptor 0 31) bind(u 0 31) bind(texture 0 31)
+param @rgba8ui: tex<2d, uint4, wo, format rgba8ui> in handle bind(descriptor 0 32) bind(u 0 32) bind(texture 0 32)
+param @rg32ui: tex<2d, uint2, wo, format rg32ui> in handle bind(descriptor 0 33) bind(u 0 33) bind(texture 0 33)
+param @rg16ui: tex<2d, uint2, wo, format rg16ui> in handle bind(descriptor 0 34) bind(u 0 34) bind(texture 0 34)
+param @rg8ui: tex<2d, uint2, wo, format rg8ui> in handle bind(descriptor 0 35) bind(u 0 35) bind(texture 0 35)
+param @r32ui: tex<2d, uint, wo, format r32ui> in handle bind(descriptor 0 36) bind(u 0 36) bind(texture 0 36)
+param @r16ui: tex<2d, uint, wo, format r16ui> in handle bind(descriptor 0 37) bind(u 0 37) bind(texture 0 37)
+param @r8ui: tex<2d, uint, wo, format r8ui> in handle bind(descriptor 0 38) bind(u 0 38) bind(texture 0 38)
+param @bgra8: tex<2d, float4, wo, format bgra8> in handle bind(descriptor 0 39) bind(u 0 39) bind(texture 0 39)
+fn main() -> void {
+  %0 = system_value.SV_DispatchThreadID  : uint3
+  %1 = swizzle.xy %0 : uint2
+  %2 = load @rgba32f : tex<2d, float4, wo, format rgba32f>
+  tex_store %2, %1, zero<float4>
+  %3 = load @rgba16f : tex<2d, float4, wo, format rgba16f>
+  tex_store %3, %1, zero<float4>
+  %4 = load @rg32f : tex<2d, float2, wo, format rg32f>
+  tex_store %4, %1, zero<float2>
+  %5 = load @rg16f : tex<2d, float2, wo, format rg16f>
+  tex_store %5, %1, zero<float2>
+  %6 = load @r11f_g11f_b10f : tex<2d, float3, wo, format r11f_g11f_b10f>
+  tex_store %6, %1, zero<float3>
+  %7 = load @r32f : tex<2d, float, wo, format r32f>
+  tex_store %7, %1, float(1)
+  %8 = load @r16f : tex<2d, float, wo, format r16f>
+  tex_store %8, %1, float(1)
+  %9 = load @rgba16 : tex<2d, float4, wo, format rgba16>
+  tex_store %9, %1, zero<float4>
+  %10 = load @rgb10_a2 : tex<2d, float4, wo, format rgb10_a2>
+  tex_store %10, %1, zero<float4>
+  %11 = load @rgba8 : tex<2d, float4, wo, format rgba8>
+  tex_store %11, %1, zero<float4>
+  %12 = load @rg16 : tex<2d, float2, wo, format rg16>
+  tex_store %12, %1, zero<float2>
+  %13 = load @rg8 : tex<2d, float2, wo, format rg8>
+  tex_store %13, %1, zero<float2>
+  %14 = load @r16 : tex<2d, float, wo, format r16>
+  tex_store %14, %1, float(1)
+  %15 = load @r8 : tex<2d, float, wo, format r8>
+  tex_store %15, %1, float(1)
+  %16 = load @rgba16_snorm : tex<2d, float4, wo, format rgba16_snorm>
+  tex_store %16, %1, zero<float4>
+  %17 = load @rgba8_snorm : tex<2d, float4, wo, format rgba8_snorm>
+  tex_store %17, %1, zero<float4>
+  %18 = load @rg16_snorm : tex<2d, float2, wo, format rg16_snorm>
+  tex_store %18, %1, zero<float2>
+  %19 = load @rg8_snorm : tex<2d, float2, wo, format rg8_snorm>
+  tex_store %19, %1, zero<float2>
+  %20 = load @r16_snorm : tex<2d, float, wo, format r16_snorm>
+  tex_store %20, %1, float(1)
+  %21 = load @r8_snorm : tex<2d, float, wo, format r8_snorm>
+  tex_store %21, %1, float(1)
+  %22 = load @rgba32i : tex<2d, int4, wo, format rgba32i>
+  tex_store %22, %1, zero<int4>
+  %23 = load @rgba16i : tex<2d, int4, wo, format rgba16i>
+  tex_store %23, %1, zero<int4>
+  %24 = load @rgba8i : tex<2d, int4, wo, format rgba8i>
+  tex_store %24, %1, zero<int4>
+  %25 = load @rg32i : tex<2d, int2, wo, format rg32i>
+  tex_store %25, %1, zero<int2>
+  %26 = load @rg16i : tex<2d, int2, wo, format rg16i>
+  tex_store %26, %1, zero<int2>
+  %27 = load @rg8i : tex<2d, int2, wo, format rg8i>
+  tex_store %27, %1, zero<int2>
+  %28 = load @r32i : tex<2d, int, wo, format r32i>
+  tex_store %28, %1, int(1)
+  %29 = load @r16i : tex<2d, int, wo, format r16i>
+  tex_store %29, %1, int(1)
+  %30 = load @r8i : tex<2d, int, wo, format r8i>
+  tex_store %30, %1, int(1)
+  %31 = load @rgba32ui : tex<2d, uint4, wo, format rgba32ui>
+  tex_store %31, %1, zero<uint4>
+  %32 = load @rgba16ui : tex<2d, uint4, wo, format rgba16ui>
+  tex_store %32, %1, zero<uint4>
+  %33 = load @rgb10_a2ui : tex<2d, uint4, wo, format rgb10_a2ui>
+  tex_store %33, %1, zero<uint4>
+  %34 = load @rgba8ui : tex<2d, uint4, wo, format rgba8ui>
+  tex_store %34, %1, zero<uint4>
+  %35 = load @rg32ui : tex<2d, uint2, wo, format rg32ui>
+  tex_store %35, %1, zero<uint2>
+  %36 = load @rg16ui : tex<2d, uint2, wo, format rg16ui>
+  tex_store %36, %1, zero<uint2>
+  %37 = load @rg8ui : tex<2d, uint2, wo, format rg8ui>
+  tex_store %37, %1, zero<uint2>
+  %38 = load @r32ui : tex<2d, uint, wo, format r32ui>
+  tex_store %38, %1, uint(1)
+  %39 = load @r16ui : tex<2d, uint, wo, format r16ui>
+  tex_store %39, %1, uint(1)
+  %40 = load @r8ui : tex<2d, uint, wo, format r8ui>
+  tex_store %40, %1, uint(1)
+  %41 = load @bgra8 : tex<2d, float4, wo, format bgra8>
+  tex_store %41, %1, zero<float4>
+  return
+}
+entry compute "main_cs" main threads 1 1 1

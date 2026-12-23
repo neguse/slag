@@ -9,7 +9,7 @@ use super::globals::Traits;
 use super::literal;
 use super::ops::swizzle_text;
 use super::types::{scalar_name, vector_name};
-use slag_base::{List, Text, text};
+use slag_base::{Diag, List, Text, text};
 use slag_ir::*;
 
 /// The operands of a texture instruction by their meaning.
@@ -150,21 +150,35 @@ impl Emitter<'_> {
             _ => "i",
         }
     }
-    /// The format of a storage image. Without one in the source, it has the components that the shader sees.
-    pub fn format_glsl(&mut self, t: &Texture) -> &'static str {
+    /// The word for the format of a storage image. Without one in the source, it has the components that the shader sees.
+    pub fn format_glsl(&mut self, t: &Texture) -> Option<&'static str> {
+        let name = t.format.name();
+        if name == "bgra8" {
+            self.extension("GL_EXT_shader_image_load_formatted");
+            self.diags.push(
+                Diag::warning(
+                    31105,
+                    self.span,
+                    "GLSL has no word for the image format 'bgra8'",
+                )
+                .here("this image is declared without a format")
+                .help("make sure that the device can use images without a format"),
+            );
+            return None;
+        }
         if t.format != Format::UNKNOWN {
-            return t.format.name();
+            return Some(name);
         }
         let elem = self.m.ty(t.elem);
         let n = elem.width().unwrap_or(1);
-        match elem.scalar() {
+        Some(match elem.scalar() {
             Some(Scalar::F16) => ["r16f", "rg16f", "rgba16f"][(n as usize - 1).min(2)],
             Some(Scalar::U64) => "r64ui",
             Some(Scalar::I64) => "r64i",
             Some(s) if s.is_float() => ["r32f", "rg32f", "rgba32f"][(n as usize - 1).min(2)],
             Some(s) if s.is_unsigned() => ["r32ui", "rg32ui", "rgba32ui"][(n as usize - 1).min(2)],
             _ => ["r32i", "rg32i", "rgba32i"][(n as usize - 1).min(2)],
-        }
+        })
     }
     fn format_wgsl(&mut self, t: &Texture, elem: Type) -> Text {
         if t.format == Format::UNKNOWN {
