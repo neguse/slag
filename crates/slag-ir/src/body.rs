@@ -434,6 +434,10 @@ pub trait Edit<P: Phase, Q: Phase> {
     ///
     /// A pass that handles an instruction with results has to say what replaces each of them, with [`Copier::map`].
     fn inst(&mut self, copy: &mut Copier<'_, P, Q>, id: InstId) -> bool;
+    /// Runs after the copier has made parameters or results, at the first place where all of them can be used.
+    ///
+    /// Values that [`Edit::inst`] handled itself are not among them.
+    fn made(&mut self, _copy: &mut Copier<'_, P, Q>, _old: Range<ValueId>) {}
 }
 
 /// Copies a body into another one, letting an [`Edit`] replace parts.
@@ -457,6 +461,7 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
             let new = c.out.param(i);
             c.map(v, new);
         }
+        edit.made(&mut c, src.params());
         c.region_insts(src.root, edit);
         c.out.finish()
     }
@@ -535,6 +540,7 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
         for (o, n) in params.iter().zip(new_params.iter()) {
             self.map(o, Val::value(n));
         }
+        edit.made(self, params);
         self.region_insts(region, edit);
         self.out.close();
     }
@@ -572,6 +578,9 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
         }
         for (o, n) in i.results.iter().zip(self.out.results(new).iter()) {
             self.map(o, Val::value(n));
+        }
+        if !i.results.is_empty() {
+            edit.made(self, i.results);
         }
     }
 }
