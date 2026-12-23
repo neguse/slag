@@ -302,8 +302,6 @@ impl RuleSet {
         };
         RuleSet::new(rules, Resources::Khronos, family)
     }
-    /// What a pointer points to. Its rules do not depend on where the pointer is stored.
-    pub const POINTEE: RuleSet = RuleSet::khronos(Rules::Scalar);
     /// Members of a Metal argument buffer, in bytes.
     pub const ARGUMENT_BYTES: RuleSet =
         RuleSet::new(Rules::Metal, Resources::MetalBytes, Family::Metal);
@@ -327,6 +325,11 @@ impl Family {
             Lang::Interp => Family::Cpu,
         }
     }
+    /// The rules that the type of a buffer names itself. Only Vulkan can follow them, and there nothing overrides them.
+    fn written(self, rules: Rules) -> Option<RuleSet> {
+        let can_choose = matches!(self, Family::Khronos | Family::KhronosC);
+        (can_choose && rules != Rules::Target).then(|| RuleSet::khronos(rules))
+    }
     /// The rules of families in which every buffer is alike.
     fn plain(self) -> Option<RuleSet> {
         Some(match self {
@@ -339,17 +342,13 @@ impl Family {
     }
     /// Inside a constant buffer. `written` are the rules that its type names.
     pub fn constant(self, written: Rules, options: &Options) -> RuleSet {
-        if let Some(r) = self.plain() {
+        if let Some(r) = self.written(written).or(self.plain()) {
             return r;
         }
         if self == Family::Wgsl {
             return RuleSet::new(Rules::Std140, Resources::Wgsl, Family::Wgsl);
         }
-        match (written, options.platform.constant_rules) {
-            (Rules::Target, Some(r)) => RuleSet::khronos(r),
-            (Rules::Target, None) => RuleSet::khronos(Rules::Std140),
-            (r, _) => RuleSet::khronos(r),
-        }
+        RuleSet::khronos(options.platform.constant_rules.unwrap_or(Rules::Std140))
     }
     pub fn block(self, options: &Options) -> RuleSet {
         match self {
@@ -370,7 +369,13 @@ impl Family {
             None => RuleSet::khronos(options.platform.constant_rules.unwrap_or(Rules::Std430)),
         }
     }
-    pub fn structured(self, options: &Options) -> RuleSet {
+    /// Inside a structured buffer.
+    ///
+    /// The reflection of upstream ignores `written`, but its code follows it, and hosts have to write what the code reads.
+    pub fn structured(self, written: Rules, options: &Options) -> RuleSet {
+        if let Some(r) = self.written(written) {
+            return r;
+        }
         match self {
             Family::Khronos => {
                 RuleSet::khronos(options.platform.storage_rules.unwrap_or(Rules::Std430))
@@ -380,6 +385,16 @@ impl Family {
             // Packed vectors with one-byte `bool` are what a C compiler makes of the same struct.
             Family::Metal => RuleSet::new(Rules::C, Resources::Metal, Family::Metal),
             Family::KhronosC | Family::Cpu => self.constant(Rules::Target, options),
+        }
+    }
+    /// What a pointer points to. Its rules do not depend on where the pointer is stored.
+    ///
+    /// The reflection of upstream always counts with scalar rules. Its Metal and C++ have plain structs there, with one-byte `bool`.
+    pub fn pointee(self) -> RuleSet {
+        match self {
+            Family::Metal => RuleSet::new(Rules::C, Resources::Metal, Family::Metal),
+            Family::Cpu => RuleSet::new(Rules::C, Resources::Cpu, Family::Cpu),
+            _ => RuleSet::khronos(Rules::Scalar),
         }
     }
     /// Around the parameters of a global marked as push constants.

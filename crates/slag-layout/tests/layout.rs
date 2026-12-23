@@ -132,6 +132,63 @@ struct Inner { a: float2, b: half }";
 }
 
 #[test]
+fn buffers_follow_the_rules_in_their_types() {
+    let source = format!(
+        "
+struct S {{ a: float, b: float3, c: float[2] }}
+param @a: structured<$S, ro, std140> in handle
+param @b: structured<$S, ro, scalar> in handle
+param @c: structured<$S, ro, target> in handle
+param @d: cbuffer<$S, std430> in handle
+param @e: cbuffer<$S, target> in handle{MAIN}"
+    );
+    let mut c_rules = target(Lang::Spirv);
+    c_rules.platform.constant_rules = Some(Rules::C);
+    c_rules.platform.storage_rules = Some(Rules::C);
+    for (options, want) in [
+        (target(Lang::Spirv), "64 24 48 48 64"),
+        (c_rules, "64 24 24 48 24"),
+        // The others have one layout for each kind of buffer.
+        (target(Lang::Hlsl), "24 24 24 36 36"),
+    ] {
+        let m = make(options, &source);
+        let sizes = m.layouts.globals.iter().map(|(_, g)| {
+            let contents = match &m.layouts.types[g.layout].shape {
+                Shape::Buffer { elem } => *elem,
+                Shape::Container { contents, .. } => contents.layout,
+                shape => panic!("{shape:?}"),
+            };
+            m.layouts.types[contents].size().to_string()
+        });
+        assert_eq!(sizes.collect::<Vec<_>>().join(" "), want);
+    }
+}
+
+#[test]
+fn pointers_lead_to_what_the_code_of_the_target_reads() {
+    let source = format!(
+        "
+struct S {{ a: bool, b: float3, c: bool, d: half }}
+param @p: ptr<device, $S> in uniform{MAIN}"
+    );
+    for (lang, want) in [
+        (Lang::Spirv, "0 4 16 20 size 22"),
+        (Lang::Metal, "0 4 16 18 size 20"),
+        (Lang::Interp, "0 4 16 18 size 20"),
+    ] {
+        let mut m = make(target(lang), &source);
+        let ty = m.module.types.add(Type::Struct(StructId(0)));
+        let id = m.layouts.pointee(ty, Origin::Same).unwrap();
+        let t = &m.layouts.types[id];
+        let Shape::Struct(fields) = &t.shape else {
+            panic!("not a struct")
+        };
+        let places: Vec<String> = fields.iter().map(|f| f.bytes().to_string()).collect();
+        assert_eq!(format!("{} size {}", places.join(" "), t.size()), want);
+    }
+}
+
+#[test]
 fn empty_structs_and_arrays_take_no_bytes() {
     let source = "
 struct S { a: $Empty, b: float, c: $Empty[4], d: float[0], e: float }

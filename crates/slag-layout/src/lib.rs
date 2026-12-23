@@ -364,9 +364,8 @@ impl Layouts {
     }
     /// The layout of what a pointer points to, which is the same wherever the pointer is.
     pub fn pointee(&self, to: TypeId, origin: Origin) -> Option<LayoutId> {
-        self.cache
-            .get(&(to, origin, RuleSet::POINTEE))
-            .map(|m| m.id)
+        let set = Family::of(self.options.platform.lang).pointee();
+        self.cache.get(&(to, origin, set)).map(|m| m.id)
     }
     /// The bytes of something inside a Metal argument buffer, for hosts that write such buffers without an encoder.
     pub fn argument_bytes(&self, ty: TypeId, origin: Origin) -> Option<LayoutId> {

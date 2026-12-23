@@ -432,7 +432,7 @@ impl<P: Expanded> Builder<'_, P> {
                 let info = self.pointer(set);
                 let made = self.leaf(ty, origin, set, info, None);
                 self.out.types[made.id].shape = Shape::Pointer(to);
-                self.later((to, origin, RuleSet::POINTEE));
+                self.later((to, origin, self.family().pointee()));
                 made
             }
             Type::Texture(t) => {
@@ -461,13 +461,17 @@ impl<P: Expanded> Builder<'_, P> {
                 },
             ),
             Type::AccelerationStructure => resource(self, Resource::AccelerationStructure),
-            Type::StructuredBuffer { elem, access, .. } => {
+            Type::StructuredBuffer {
+                elem,
+                access,
+                rules,
+            } => {
                 let kind = match access {
                     Access::Read => Resource::StructuredBuffer,
                     Access::Append | Access::Consume => Resource::CountedBuffer,
                     _ => Resource::RwStructuredBuffer,
                 };
-                let inner = set.family.structured(self.options);
+                let inner = set.family.structured(rules, self.options);
                 let elem = self.make(elem, origin, inner);
                 let made = resource(self, kind);
                 self.out.types[made.id].shape = Shape::Buffer { elem: elem.id };

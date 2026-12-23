@@ -455,7 +455,9 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             }
             Type::Ptr { to, .. } => {
                 let layout = self.simple(ty, origin, state, 1, Shape::Pointer(to));
-                self.b.types.layout(to, origin, RuleSet::POINTEE);
+                let set = self.b.types.family().pointee();
+                self.b.types.span = state.span;
+                self.b.types.layout(to, origin, set);
                 Some(layout)
             }
             Type::Array { elem, len, .. } => self.array(ty, elem, len, origin, state, out),
