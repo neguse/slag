@@ -1,0 +1,89 @@
+// Derivatives that a program gives itself.
+[ForwardDerivative(cube_forward)]
+[BackwardDerivative(cube_backward)]
+float cube(float x) { return x * x * x; }
+DifferentialPair<float> cube_forward(DifferentialPair<float> x) { return diffPair(cube(x.p), 100 * x.d); }
+void cube_backward(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, 1000 * d); }
+
+float square(float x) { return x * x; }
+[ForwardDerivativeOf(square)]
+DifferentialPair<float> square_forward(DifferentialPair<float> x) { return diffPair(square(x.p), 7 * x.d); }
+[BackwardDerivativeOf(square)]
+void square_backward(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, 70 * d); }
+
+struct Scale : IDifferentiable
+{
+    float by;
+    [BackwardDerivative(apply_backward)]
+    float apply(float x) { return by * x; }
+    static void apply_backward(inout DifferentialPair<Scale> self, inout DifferentialPair<float> x, float d)
+    {
+        self = diffPair(self.p, { d * x.p * 2 });
+        x = diffPair(x.p, d * self.p.by * 3);
+    }
+}
+
+[BackwardDerivative(outs_backward)]
+void outs(float x, out float y, inout float z) { y = x * z; z = x; }
+void outs_backward(inout DifferentialPair<float> x, float dy, inout DifferentialPair<float> z)
+{
+    x = diffPair(x.p, dy * z.p + z.d);
+    z = diffPair(z.p, dy * x.p);
+}
+
+struct Real : IDifferentiable
+{
+    typealias Differential = Slope;
+    [DerivativeMember(Slope.dv)] float v;
+    [Differentiable] static Slope dzero() { return { 0 }; }
+    [Differentiable] static Slope dadd(Slope a, Slope b) { return { a.dv + b.dv }; }
+}
+struct Slope : IDifferentiable
+{
+    typealias Differential = Slope;
+    [DerivativeMember(Slope.dv)] float dv;
+    [Differentiable] static Slope dzero() { return { 0 }; }
+    [Differentiable] static Slope dadd(Slope a, Slope b) { return { a.dv + b.dv }; }
+}
+[Differentiable] float of_real(Real r) { return r.v * r.v; }
+
+[PrimalSubstitute(rough_substitute)]
+float rough(float x) { return x * x; }
+[Differentiable] float rough_substitute(float x) { return x * x * x; }
+
+[TreatAsDifferentiable] float flat(float x) { return x * 5; }
+
+[Differentiable] float all(float x)
+{
+    Scale s = { x };
+    float y, z = x;
+    outs(x, y, z);
+    return cube(x) + square(x) * s.apply(x) + y * z + flat(x);
+}
+
+void main()
+{
+    printf("%f %f\n", fwd_diff(cube)(diffPair(2.0, 1.0)).d, fwd_diff(square)(diffPair(2.0, 1.0)).d);
+    var x = diffPair(2.0);
+    bwd_diff(cube)(x, 1.0);
+    printf("%f\n", x.d);
+    x = diffPair(2.0);
+    bwd_diff(square)(x, 1.0);
+    printf("%f\n", x.d);
+    Scale by = { 3 };
+    var s = diffPair(by);
+    x = diffPair(2.0);
+    bwd_diff(Scale::apply)(s, x, 1.0);
+    printf("%f %f\n", s.d.by, x.d);
+    x = diffPair(2.0);
+    bwd_diff(all)(x, 1.0);
+    printf("%f\n", x.d);
+    Real r = { 3 };
+    var pr = diffPair(r);
+    bwd_diff(of_real)(pr, 1.0);
+    printf("%f %f\n", pr.d.dv, fwd_diff(of_real)(diffPair(r, { 2 })).d);
+    printf("%f %f\n", rough(3), fwd_diff(rough)(diffPair(3.0, 1.0)).d);
+    x = diffPair(3.0);
+    bwd_diff(rough)(x, 1.0);
+    printf("%f\n", x.d);
+}

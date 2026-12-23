@@ -58,10 +58,13 @@ impl Activity {
                 Op::Call => {
                     let func = TermId(i.data);
                     let shape = m.env().shape(func)?;
+                    let gives_pointer = shape.gives_pointer();
+                    let shape = shape.of_values();
                     let is_constant = i.flags & flags::NO_DIFF != 0
                         || m.env().treatment(func)? == Treatment::Constant
                         || shape.params.len() != i.args.len();
-                    let acts = !is_constant && m.env().acts_back(func)?;
+                    // Only the first half of such a call says where the derivative of the pointer is.
+                    let acts = !is_constant && (gives_pointer || m.env().acts_back(func)?);
                     a.calls.insert(
                         id,
                         CallInfo {

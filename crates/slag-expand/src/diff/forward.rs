@@ -2,14 +2,14 @@
 //!
 //! A variable gets a second one for its derivative, and an address leads to the same place in both.
 
-use super::make::{FieldDual, Make};
+use super::make::{FieldDual, Kinds, Make};
 use super::rules::{self, Values};
 use super::walk::Old;
 use super::{Env, Part, Shape, Treatment};
 use slag_base::{List, Map, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
-use slag_sema::{Derived, Res};
+use slag_sema::{Derived, GenericsId, Res, Role};
 
 struct Forward<'a, 'b> {
     m: Make<'a>,
@@ -39,11 +39,33 @@ pub(crate) fn transform(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFu
     };
     let is_trivial = env.is_trivial(func);
     let shape = env.shape(func)?;
+    follow(env, &src, shape, Kinds::All, is_trivial).map(Some)
+}
+/// The function with the derivative of each pointer next to the pointer.
+///
+/// The way back asks for these derivatives, and so they have to be known before it is made.
+pub(crate) fn with_pointers(
+    env: &mut Env<'_>,
+    src: &GenericFunc,
+    shape: Shape,
+) -> Res<GenericFunc> {
+    follow(env, src, shape.of_pointers(), Kinds::Pointers, false)
+}
+fn follow(
+    env: &mut Env<'_>,
+    src: &GenericFunc,
+    shape: Shape,
+    kinds: Kinds,
+    is_trivial: bool,
+) -> Res<GenericFunc> {
     let mut params: List<GenericParam> = List::new();
     let mut types = List::new();
     for (i, p) in src.params.iter().enumerate() {
         let ty = shape.params[i].dual.map_or(p.ty, |d| d.pair);
-        let pass = pass_of(&shape, i);
+        let pass = match kinds {
+            Kinds::All => pass_of(&shape, i),
+            _ => p.pass,
+        };
         params.push(GenericParam {
             name: p.name,
             pass,
@@ -60,7 +82,7 @@ pub(crate) fn transform(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFu
     let mut duals = Table::new();
     duals.resize(src.body.values.len(), None);
     let mut f = Forward {
-        m: Make::new(env.again(), &types),
+        m: Make::new(env.again(), &types).only(kinds),
         old: Old::new(&src.body),
         duals,
         more: Map::new(),
@@ -83,12 +105,12 @@ pub(crate) fn transform(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFu
     }
     f.region(src.body.root)?;
     let result = shape.result.dual.map_or(src.result, |d| d.pair);
-    Ok(Some(GenericFunc {
+    Ok(GenericFunc {
         params,
         result,
         body: f.m.b.finish(),
         span: src.span,
-    }))
+    })
 }
 
 /// An instruction whose operands have just been computed.
@@ -151,10 +173,15 @@ impl Forward<'_, '_> {
     }
     /// The derivative of an operand, as a value even when it is zero.
     fn full(&mut self, v: Val, ty: TermId) -> Res<Val> {
-        match self.dual(v) {
-            Some(d) => Ok(d),
-            None => self.m.zero_value(ty),
+        if let Some(d) = self.dual(v) {
+            return Ok(d);
         }
+        let of = self.type_of(v)?;
+        if let Role::Pointer { .. } = self.m.w.role(GenericsId(0), of, false)? {
+            let mut env = self.m.env();
+            env.unsupported("a pointer to derivatives that comes from a pointer without them");
+        }
+        self.m.zero_value(ty)
     }
     fn type_of(&mut self, v: Val) -> Res<TermId> {
         match v.as_value() {
@@ -326,7 +353,11 @@ impl Forward<'_, '_> {
             self.old.copy(&mut self.m, id);
             return Ok(());
         };
-        let shape = self.m.env().shape(func)?;
+        let all = self.m.follows() == Kinds::All;
+        let mut shape = self.m.env().shape(func)?;
+        if !all {
+            shape = shape.of_pointers();
+        }
         let is_constant = i.flags & flags::NO_DIFF != 0
             || self.is_trivial
             || self.m.env().treatment(func)? == Treatment::Constant
@@ -350,7 +381,10 @@ impl Forward<'_, '_> {
         let mut back: List<(Val, usize)> = List::new();
         for (n, (p, &old)) in shape.params.iter().zip(&olds).enumerate() {
             let a = self.old.val(old);
-            let by_value = pass_of(&shape, n) == Pass::In;
+            let by_value = match all {
+                true => pass_of(&shape, n) == Pass::In,
+                false => p.pass == Pass::In,
+            };
             let Some(dual) = p.dual else {
                 args.push(if by_value && p.pass != Pass::In {
                     self.m.load(a)?
@@ -386,13 +420,19 @@ impl Forward<'_, '_> {
             }
             args.push(place);
         }
-        let derived = self.m.w.derive(Derived::Forward, func)?;
+        let derived = match all {
+            true => self.m.w.derive(Derived::Forward, func)?,
+            false => func,
+        };
         let old_result = i.results.first();
         let types: List<TermId> = match (old_result, shape.result.dual) {
             (Some(_), Some(d)) => List::from([d.pair]),
             _ => self.old.result_types(id),
         };
         let new = self.m.b.emit(Op::Call, derived.0, &args, &types);
+        if !all {
+            self.m.b.set_flags(new, i.flags);
+        }
         if let Some(r) = old_result {
             let v = self.m.b.result(new, 0);
             match shape.result.dual {

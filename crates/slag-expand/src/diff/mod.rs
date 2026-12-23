@@ -23,7 +23,7 @@ pub use loss::check_derivatives;
 use slag_base::{Diag, List, Map, Shared, Span, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};
-use slag_sema::{Custom, Derived, Res, Role, View, World};
+use slag_sema::{Custom, Derived, GenericsId, Res, Role, View, World};
 
 /// How many functions may call each other between a derivative and the function that is being looked at.
 /// Each of them takes room on the stack of the compiler.
@@ -83,6 +83,41 @@ pub(crate) struct Shape {
     pub params: List<Part>,
     pub result: Part,
     pub has_this: bool,
+}
+
+impl Part {
+    fn is_pointer(&self) -> bool {
+        self.dual.is_some_and(|d| d.is_pointer)
+    }
+}
+impl Shape {
+    /// The shape for a pass that only follows the derivatives of pointers.
+    fn of_pointers(mut self) -> Shape {
+        for p in self.params.iter_mut().chain([&mut self.result]) {
+            p.dual = p.dual.filter(|d| d.is_pointer);
+        }
+        self
+    }
+    /// The shape for the two halves of a reverse derivative.
+    /// A pointer comes together with its derivative, and both are nothing but values there.
+    fn of_values(mut self) -> Shape {
+        for p in self.params.iter_mut().chain([&mut self.result]) {
+            if let Some(d) = p.dual.take_if(|d| d.is_pointer) {
+                p.ty = d.pair;
+            }
+        }
+        self
+    }
+    fn gives_pointer(&self) -> bool {
+        let writes = |p: &Part| p.is_pointer() && p.pass.writes();
+        self.result.is_pointer() || self.params.iter().any(writes)
+    }
+    fn has_pointers(&self) -> bool {
+        self.params
+            .iter()
+            .chain([&self.result])
+            .any(Part::is_pointer)
+    }
 }
 
 /// What a call does to derivatives.
@@ -205,6 +240,15 @@ impl<'a> Env<'a> {
         let s = s?;
         self.d.splits.insert(key, s.clone());
         Ok(s)
+    }
+    /// Whether a type, or what an address of it leads to, is a pointer with derivatives behind it.
+    fn is_pointer(&mut self, ty: TermId) -> Res<bool> {
+        let ty = match self.w.terms.get(ty) {
+            Term::Mode { ty, .. } => ty,
+            _ => ty,
+        };
+        let role = self.w.role(GenericsId(0), ty, false)?;
+        Ok(matches!(role, Role::Pointer { .. }))
     }
     /// How the parameters and the result of a function take part in its derivatives.
     pub fn shape(&mut self, func: TermId) -> Res<Shape> {

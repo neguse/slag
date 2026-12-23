@@ -315,6 +315,14 @@ impl Close<'_> {
                 outs.push(a);
             }
         }
+        if let (Op::BitCast, &[a], &[to]) = (op, &plain[..], &results[..]) {
+            // A value can only be cast to its own type without losing its derivative, and there it stays what it is.
+            let from = self.val_type(c, a);
+            if self.w.same_type(from, to) {
+                c.map(old.at(0), a);
+                return;
+            }
+        }
         if own == 1 && outs.is_empty() && super::rules::has_definition(op) {
             let ty = results[0];
             let v = self.with_make(c, |m| super::rules::define(m, op, &plain, ty));

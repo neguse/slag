@@ -233,6 +233,19 @@ impl Infer {
                 if w.terms.has_params(ty) || self.found[i as usize].is_some_and(|f| !f.weak) {
                     return Ok(true);
                 }
+                // The other length may be the same conversion of a parameter that has this type already.
+                if let Term::Calc {
+                    op: Calc::Cast,
+                    args,
+                    ..
+                } = w.terms.get(a)
+                    && let inner = w.terms.list(args)[0]
+                    && let Term::Param(j) = w.terms.get(inner)
+                    && let Some(own) = w.generics_table[cx].params.get(j as usize)
+                    && own.ty == ty
+                {
+                    return self.bind(w, i as usize, inner);
+                }
                 let a = w.terms.calc(Calc::Cast, ty, &[a]);
                 self.bind(w, i as usize, a)
             }

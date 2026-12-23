@@ -6,6 +6,16 @@ use slag_ir::*;
 use slag_lower::Bodies;
 use slag_sema::{GenericsId, Res, Role, World};
 
+/// Which derivatives a pass follows.
+///
+/// Those of pointers go the same way as the computation, also when the others are computed backwards.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Kinds {
+    All,
+    Pointers,
+    Values,
+}
+
 /// A body under construction.
 pub(crate) struct Make<'a> {
     pub w: &'a mut World,
@@ -13,6 +23,7 @@ pub(crate) struct Make<'a> {
     d: &'a mut Diff,
     at: Span,
     pub b: Builder<Generic>,
+    kinds: Kinds,
     /// The differential types that have been looked up.
     known: Map<TermId, Option<TermId>>,
 }
@@ -25,8 +36,17 @@ impl<'a> Make<'a> {
             d: env.d,
             at: env.at,
             b: Builder::new(params),
+            kinds: Kinds::All,
             known: Map::new(),
         }
+    }
+    /// The same for a pass that leaves out some derivatives.
+    pub fn only(mut self, kinds: Kinds) -> Make<'a> {
+        self.kinds = kinds;
+        self
+    }
+    pub fn follows(&self) -> Kinds {
+        self.kinds
     }
     pub fn env(&mut self) -> Env<'_> {
         Env {
@@ -69,10 +89,13 @@ impl<'a> Make<'a> {
         let d = match self.w.terms.get(ty) {
             Term::Mode { ty: inner, .. } => self.differential(inner)?.map(|d| self.address_type(d)),
             _ => match self.w.role(GenericsId(0), ty, false)? {
-                Role::Plain => None,
-                Role::Value { differential, .. } | Role::Pointer { differential, .. } => {
+                Role::Value { differential, .. } if self.kinds != Kinds::Pointers => {
                     Some(differential)
                 }
+                Role::Pointer { differential, .. } if self.kinds != Kinds::Values => {
+                    Some(differential)
+                }
+                _ => None,
             },
         };
         self.known.insert(ty, d);

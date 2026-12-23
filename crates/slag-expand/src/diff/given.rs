@@ -15,8 +15,17 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     let Some(by) = env.w.custom(Custom::Apply, func)? else {
         return Ok(None);
     };
-    let shape = env.shape(func)?;
+    let shape = env.shape(func)?.of_values();
     let user = env.shape(by)?;
+    if shape
+        .params
+        .iter()
+        .zip(&user.params)
+        .any(|(p, q)| p.ty != q.ty)
+    {
+        env.unsupported("a function for '__apply' that takes a pointer without its derivative");
+        return Ok(None);
+    }
     let parts = env.w.tuple_items(user.result.ty);
     let [result, context] = parts[..] else {
         env.unsupported("a function for '__apply' that does not return a tuple of two values");

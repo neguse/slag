@@ -9,7 +9,8 @@
 //! A value inside of loops is kept once for each repetition, in an array for each loop.
 
 use super::activity::{Activity, CallInfo};
-use super::make::{FieldDual, Make};
+use super::forward::with_pointers;
+use super::make::{FieldDual, Kinds, Make};
 use super::rules::{self, Values};
 use super::straight::{Places, straighten};
 use super::walk::Old;
@@ -79,7 +80,16 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         return Ok(None);
     };
     let is_trivial = env.is_trivial(func);
-    let shape = env.shape(func)?;
+    let mut shape = env.shape(func)?;
+    let mut src = src;
+    let mut has_pointers = false;
+    for (_, &ty) in src.body.values.iter() {
+        has_pointers = has_pointers || env.is_pointer(ty)?;
+    }
+    if has_pointers {
+        src = Shared::new(with_pointers(env, &src, shape.clone())?);
+    }
+    shape = shape.of_values();
     let Some(f) = straighten(env, &src)? else {
         return Ok(None);
     };
@@ -102,10 +112,6 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
             pass: Pass::Ref,
             ty: d.ty,
         }));
-        if d.is_pointer {
-            env.unsupported("the reverse derivative of a function with a pointer to derivatives");
-            return Ok(None);
-        }
     }
     if let Some(d) = shape.result.dual {
         params.push(GenericParam {
@@ -115,7 +121,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         });
         types.push(d.ty);
     }
-    let mut m = Make::new(env.again(), &types);
+    let mut m = Make::new(env.again(), &types).only(Kinds::Values);
     m.b.loc = f.span.start;
     let activity = Activity::new(&mut m, &f.body, &shape, is_trivial)?;
     let places = Places::new(&f.body);
@@ -968,7 +974,7 @@ impl Applying<'_, '_, '_> {
                     }
                 }
                 let Some(context) = self.slot(What::Call(id))? else {
-                    self.old.copy(&mut self.m, id);
+                    self.call_itself(id)?;
                     return self.keep_results(id);
                 };
                 let CallInfo { func, .. } = self.plan.activity.calls[&id];
@@ -982,6 +988,33 @@ impl Applying<'_, '_, '_> {
             _ => _ = self.old.copy(&mut self.m, id),
         }
         self.keep_results(id)
+    }
+    /// Calls the function that the program names, which takes pointers without their derivatives.
+    fn call_itself(&mut self, id: InstId) -> Res<()> {
+        let info = &self.plan.activity.calls[&id];
+        let shape = self.m.env().shape(info.func)?;
+        if info.is_constant || !shape.has_pointers() {
+            self.old.copy(&mut self.m, id);
+            return Ok(());
+        }
+        let mut args = self.old.args(id);
+        for (a, p) in args.iter_mut().zip(&shape.params) {
+            if !p.is_pointer() {
+                continue;
+            }
+            *a = match p.pass {
+                Pass::In => self.m.b.val(Op::Field, 0, &[*a], p.ty),
+                _ => self.m.field_ptr(*a, 0, p.ty),
+            };
+        }
+        if shape.gives_pointer() {
+            let mut env = self.m.env();
+            env.unsupported("a pointer to derivatives that comes from a function whose derivative is given by the program");
+        }
+        let types = self.old.result_types(id);
+        let new = self.m.b.emit(Op::Call, info.func.0, &args, &types);
+        self.old.map_results(&mut self.m, id, new);
+        Ok(())
     }
     fn keep_results(&mut self, id: InstId) -> Res<()> {
         // What the start of a loop computes before the test is not made in every repetition, so it is kept behind the test.

@@ -493,7 +493,9 @@ impl Fx<'_> {
             }
             None => self.w.params_with_this(f)?,
         };
-        let is_plain = matches!(self.ast.exprs[e], Expr::Name(_) | Expr::Member { .. });
+        // The parameters of the types around the function belong to the type, not to the name.
+        let is_plain = matches!(self.ast.exprs[e], Expr::Name(_) | Expr::Member { .. })
+            && self.has_own_params(f)?;
         let own = {
             let g = &self.w.generics_table[self.cx];
             g.outer..g.outer + g.own

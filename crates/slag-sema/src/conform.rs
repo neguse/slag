@@ -632,7 +632,8 @@ impl World {
                 let (x, y) = (self.terms.list(x), self.terms.list(y));
                 x.len() == y.len()
                     && x.iter().zip(y).all(|(&a, &b)| {
-                        self.same_type(a, b) || self.is_proof(a) && self.is_proof(b)
+                        // The same position holds a proof in both, but a parameter does not show that it is one.
+                        self.same_type(a, b) || self.is_proof(a) || self.is_proof(b)
                     })
             }
             (

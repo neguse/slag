@@ -1,7 +1,7 @@
 //! The function that `bwd_diff(f)` names.
 
 use super::Env;
-use super::make::Make;
+use super::make::{Kinds, Make};
 use slag_base::List;
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
@@ -11,7 +11,7 @@ use slag_sema::{Derived, Res};
 ///
 /// The values in the pairs of the caller stay as they are, also those that the function would change.
 pub(crate) fn whole(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFunc>> {
-    let shape = env.shape(func)?;
+    let shape = env.shape(func)?.of_values();
     let Some(split) = env.split(func)? else {
         return Ok(None);
     };
@@ -37,7 +37,7 @@ pub(crate) fn whole(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFunc>>
         });
     }
     let span = env.w.syms[sym].span;
-    let mut m = Make::new(env.again(), &types);
+    let mut m = Make::new(env.again(), &types).only(Kinds::Values);
     m.b.loc = span.start;
     let context = m.var(split.context);
     let mut there = List::new();

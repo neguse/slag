@@ -625,7 +625,8 @@ impl Fx<'_> {
     }
     /// What a variable without an initial value starts with. `None` leaves it undefined.
     pub(crate) fn implicit_value(&mut self, ty: TermId, span: Span) -> Res<Option<NodeId>> {
-        if self.w.terms.has_error(ty) || self.w.head(ty).is_none() {
+        // An interface can ask for a constructor too, which then belongs to a type that is not known yet.
+        if self.w.terms.has_error(ty) || self.w.head(ty).is_none() && !self.is_abstract(ty) {
             return Ok(None);
         }
         self.call_empty_ctor(ty, span)
