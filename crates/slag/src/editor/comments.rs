@@ -1,4 +1,6 @@
 //! The comments of a source that belong to a declaration, as Markdown.
+//!
+//! One empty line can be between them. A single line at the top of a file is about the file.
 
 use slag_base::{List, Text};
 
@@ -22,13 +24,20 @@ fn before(source: &str, start: usize) -> Text {
         Some(at) => &head[..at],
         None => return Text::new(),
     };
+    if let Some((before, line)) = rest.rsplit_once('\n')
+        && is_blank(line)
+    {
+        rest = before;
+    }
     let mut lines: List<&str> = List::new();
+    let mut is_top = false;
     loop {
         let (before, line) = rest.rsplit_once('\n').unwrap_or(("", rest));
         let line = line.trim_end();
         if line.trim_start().starts_with("//") {
             lines.push(line.trim_start());
-            if rest.len() == line.len() || before.is_empty() && !rest.contains('\n') {
+            if !rest.contains('\n') {
+                is_top = true;
                 break;
             }
             rest = before;
@@ -42,6 +51,9 @@ fn before(source: &str, start: usize) -> Text {
             }
         }
         break;
+    }
+    if is_top && lines.len() == 1 {
+        return Text::new();
     }
     let lines: List<&str> = lines.into_iter().rev().collect();
     line_comments(&lines)
@@ -84,12 +96,17 @@ fn block(comment: &str) -> Text {
             .lines()
             .skip(1)
             .all(|l| is_blank(l) || l.trim_start().starts_with('*'));
+    // Markdown takes a text that starts far from the left for code.
+    let starts_below = text.lines().next().is_some_and(is_blank);
+    let indents = text.lines().filter(|l| !is_blank(l));
+    let indents = indents.map(|l| l.len() - l.trim_start().len());
+    let indent = indents.min().filter(|_| starts_below).unwrap_or(0);
     format(text.lines().map(|l| match has_stars {
         true => {
             let l = l.trim_start().trim_start_matches('*');
             l.strip_prefix(' ').unwrap_or(l)
         }
-        false => l,
+        false => l.get(indent..).unwrap_or_default(),
     }))
 }
 
@@ -185,7 +202,9 @@ mod tests {
         assert_eq!(&*of("// far\n\n// near\n//\nint x;"), "near  \n");
         assert_eq!(&*of("/// a\n///  b\nint x; // c"), "a  \n b  \n");
         assert_eq!(&*of("// only"), "");
-        assert_eq!(&*of("// first\nint x;"), "first  \n");
+        assert_eq!(&*of("/// one\n\nint x;"), "", "a line about the file");
+        assert_eq!(&*of("\n// first\n\nint x;"), "first  \n");
+        assert_eq!(&*of("// far\n\n\nint x;"), "");
     }
 
     #[test]
@@ -198,6 +217,7 @@ mod tests {
     fn stars_in_front_of_lines_are_no_text() {
         assert_eq!(&*of("/** a\n * b\n */\nint x;"), "a  \nb  \n");
         assert_eq!(&*of("/* a\n   b\n*/\nint x;"), " a  \n   b  \n");
+        assert_eq!(&*of("/**\n    a\n      b\n*/\nint x;"), "a  \n  b  \n");
     }
 
     #[test]

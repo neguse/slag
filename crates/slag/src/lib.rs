@@ -375,6 +375,11 @@ impl Session {
         self.store.provide_absent(path);
     }
 
+    /// Forgets every file, so that the next request asks for them again.
+    pub fn forget(&mut self) {
+        self.store.forget();
+    }
+
     pub fn compile(&mut self, request: &Request) -> Answer {
         let (status, shown, outputs) = self.attempt(request);
         let Some(front) = &mut self.front else {

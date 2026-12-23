@@ -617,6 +617,36 @@ fn read_message(input: &mut impl BufRead) -> Option<Json> {
     Json::parse(&String::from_utf8_lossy(&body)).ok()
 }
 
+/// Writes every type in one way, because `vector<float,3>` and `float3` are names of the same one.
+///
+/// What stands behind a comma can differ by a blank for the same reason.
+pub fn one_spelling(text: &str) -> String {
+    let text = text.replace(", ", ",");
+    let mut out = String::new();
+    let mut rest = text.as_str();
+    while let Some((before, after)) = rest.split_once("vector<") {
+        out += before;
+        let short = after.split_once('>').and_then(|(inside, behind)| {
+            let (of, size) = inside.split_once(',')?;
+            let is_plain = of.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && matches!(size, "1" | "2" | "3" | "4")
+                && of.starts_with(|c: char| c.is_ascii_lowercase());
+            is_plain.then(|| (format!("{of}{size}"), behind))
+        });
+        rest = match short {
+            Some((name, behind)) => {
+                out += &name;
+                behind
+            }
+            None => {
+                out += "vector<";
+                after
+            }
+        };
+    }
+    out + rest
+}
+
 /// Compares the text with a golden file, whose first line may ask for one word only.
 pub fn golden(expected: &str, actual: &str) -> Result<(), String> {
     let (expected, actual) = (expected.trim(), actual.trim());
@@ -681,6 +711,14 @@ mod tests {
             "line 2: expected `b`, found `c`\n"
         );
         assert!(golden("a\nb", "a").is_err());
+    }
+
+    #[test]
+    fn a_type_can_be_written_in_two_ways() {
+        let one = "f(vector<float,3>[3] a,vector<T, size> b,vector<float,N> c,vector<int,2> d)";
+        let other = "f(float3[3] a, vector<T,size> b, vector<float, N> c, int2 d)";
+        assert_eq!(one_spelling(one), one_spelling(other));
+        assert_ne!(one_spelling("float3"), one_spelling("vector<float,4>"));
     }
 
     #[test]

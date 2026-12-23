@@ -17,7 +17,7 @@ pub(super) enum Owner {
 
 /// Attributes with more than one name, and the name that the rest of the compiler knows.
 /// `vk_` at the start means the same as `vk::`.
-const SPELLINGS: &[(&str, &str)] = &[
+pub const SPELLINGS: &[(&str, &str)] = &[
     ("NumThreads", "numthreads"),
     ("Shader", "shader"),
     ("OutputTopology", "outputtopology"),

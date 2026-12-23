@@ -4,16 +4,16 @@
 //! The checker notes what it could find at the place of that word.
 
 use super::outline::Shape;
-use super::vocabulary::{ATTRIBUTES, DECLARATIONS, SEMANTICS, STATEMENTS};
+use super::vocabulary::{DECLARATIONS, SEMANTICS, STATEMENTS};
 use super::{About, Part, View};
 use crate::load::{self, Typed};
 use crate::{Missing, Request, Session, path};
 use slag_base::{List, Name, Set, Text, text};
-use slag_ir::{Cap, Sym, Term, TermId};
+use slag_ir::{Cap, Sym, System, Term, TermId};
 use slag_sema::describe::Brackets;
 use slag_sema::notes::{Callee, Offer, Offered, Used};
 use slag_sema::{GenericsId, Kind, flag};
-use slag_syntax::{Kind as Token, Token as Piece, Tokens, lex};
+use slag_syntax::{Kind as Token, SPELLINGS, Token as Piece, Tokens, lex};
 
 /// Names, and the look at the file that explains them.
 pub struct Suggestions {
@@ -210,6 +210,20 @@ impl Cursor<'_> {
         }
         words > 1
     }
+    /// Whether the cursor stands behind a `<` that nothing has closed, which can be a comparison too.
+    fn is_after_less(&self) -> bool {
+        let mut depth = 0;
+        for back in 0..self.before.len() {
+            match self.kind(back) {
+                Token::Greater | Token::RParen | Token::RBracket => depth += 1,
+                Token::Less | Token::LParen | Token::LBracket if depth > 0 => depth -= 1,
+                Token::Less => return !self.word(back + 1).is_empty(),
+                Token::Semi | Token::LBrace | Token::RBrace | Token::LParen => return false,
+                _ => {}
+            }
+        }
+        false
+    }
     fn is_target_switch(&self) -> bool {
         let mut depth = 0;
         for back in 0..self.before.len() {
@@ -311,7 +325,7 @@ impl Session {
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let start = source[..at].trim_end_matches(is_word).len();
         let end = source.len() - source[at..].trim_start_matches(is_word).len();
-        let context = context_at(source, start, end);
+        let (context, is_after_less) = context_at(source, start, end);
         if context == Context::Nothing {
             return Ok(None);
         }
@@ -323,7 +337,10 @@ impl Session {
         let place = start as u32;
         let mut found = None;
         // A statement that is not finished can take the next one with it.
-        for ending in ["", ";"] {
+        for ending in [">", "", ";"] {
+            if ending == ">" && !is_after_less {
+                continue;
+            }
             let typed = Typed {
                 path: path::normal(file),
                 start,
@@ -334,6 +351,13 @@ impl Session {
             let Some(mut view) = self.look(request, part, Some(typed))? else {
                 return Ok(None);
             };
+            let is_generic = |v: &View| {
+                let mut calls = v.notes.calls.iter();
+                calls.any(|c| v.is_angle(c) && v.argument_at(c, place).is_some())
+            };
+            if ending == ">" && !is_generic(&view) {
+                continue;
+            }
             let offer = view.notes.offer.take();
             let is_found = offer.is_some();
             found = Some((view, offer));
@@ -349,7 +373,8 @@ impl Session {
     }
 }
 
-fn context_at(source: &str, start: usize, end: usize) -> Context {
+/// The context, and whether a list of generic arguments can be open there.
+fn context_at(source: &str, start: usize, end: usize) -> (Context, bool) {
     let mut names = slag_base::Names::new();
     let mut sources = slag_base::Sources::new();
     let id = sources.add_file("", Text::from(source));
@@ -364,17 +389,21 @@ fn context_at(source: &str, start: usize, end: usize) -> Context {
     let tokens = tokens.as_slice();
     let count = tokens.partition_point(|t| t.loc.0 - base < start as u32);
     let count = count.min(tokens.len().saturating_sub(1));
-    Cursor {
+    let cursor = Cursor {
         text: source,
         start,
         end,
         before: &tokens[..count],
         base,
-    }
-    .context()
+    };
+    (cursor.context(), cursor.is_after_less())
 }
 
 impl Suggestions {
+    /// The text of any file that was read.
+    pub fn text_of(&self, path: &str) -> Option<&str> {
+        self.view.text_of(path)
+    }
     /// Everything that is known about one of them.
     pub fn explain(&mut self, index: usize) -> Option<About> {
         let s = self.list.get(index)?;
@@ -428,7 +457,13 @@ impl View {
         };
         match context {
             Context::Nothing => return None,
-            Context::Semantic => out.list = words(SEMANTICS, Shape::Keyword),
+            Context::Semantic => {
+                out.list = words(SEMANTICS, Shape::Keyword);
+                let all = System::ALL.iter().map(|s| s.name());
+                let all = all.filter(|s| System::from_semantic(s).is_some());
+                out.list
+                    .extend(all.map(|s| Suggestion::word(s, Shape::Keyword)));
+            }
             Context::Capability => {
                 let all = Cap::all().filter(|c| !c.is_internal());
                 out.list = all
@@ -436,7 +471,12 @@ impl View {
                     .collect();
             }
             Context::Attribute => {
-                out.list = words(ATTRIBUTES, Shape::Keyword);
+                let known = slag_sema::attributes::attributes().map(|a| a.0);
+                // Those that start like this are for the library, but for the one that declares others.
+                let known = known.filter(|n| !n.starts_with("__") || *n == "__AttributeUsage");
+                let others = SPELLINGS.iter().map(|s| s.0);
+                let all = known.chain(others);
+                out.list = all.map(|n| Suggestion::word(n, Shape::Keyword)).collect();
                 let own = out.view.own_attributes();
                 out.list.extend(own);
             }
@@ -532,8 +572,7 @@ impl View {
         let Callee::Any(all, _) = &call.what else {
             return out;
         };
-        let open = self.offset(call.open).unwrap_or(0) as usize;
-        let is_angle = self.text()[open..].starts_with('<');
+        let is_angle = self.is_angle(&call);
         for u in all {
             let w = &mut self.world;
             let ty = w.run(|w| {

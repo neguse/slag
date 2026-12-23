@@ -51,11 +51,20 @@ pub struct Report {
     pub fixes: List<(Spot, Text)>,
 }
 
+/// The messages of a request with the files that they depend on.
+#[derive(Clone, Default, Debug)]
+pub struct Reports {
+    pub list: List<Report>,
+    pub files: List<Text>,
+}
+
 /// Everything that is worth showing about a name.
 #[derive(Clone, Default, Debug)]
 pub struct About {
     /// What it is, as a program would write it.
     pub code: Text,
+    /// It could have comments of its own, unlike a name inside of a function.
+    pub is_declaration: bool,
     /// The comments of its declaration, as Markdown.
     pub docs: Text,
     /// What the checker knows besides.
@@ -89,17 +98,67 @@ pub struct View {
 }
 
 impl Session {
-    /// The messages for a request, or the files that are missing.
-    pub fn reports(&mut self, request: &Request) -> Result<List<Report>, List<Missing>> {
+    /// The messages for the module that the first file of a request belongs to.
+    pub fn reports(&mut self, request: &Request) -> Result<Reports, List<Missing>> {
+        let Some(first) = request.modules.first().and_then(|m| m.files.first()) else {
+            return Ok(Reports::default());
+        };
+        let first = path::normal(first);
+        if let Some(owner) = self.owner_of(request)? {
+            // Alone it would lack what the other files of its module declare.
+            let mut request = request.clone();
+            request.modules[0].files[0] = owner;
+            let found = self.reports_of(&request)?;
+            // The module may not know of the file yet.
+            if found.files.contains(&first) {
+                return Ok(found);
+            }
+        }
+        self.reports_of(request)
+    }
+    fn reports_of(&mut self, request: &Request) -> Result<Reports, List<Missing>> {
         let (status, shown, _) = self.attempt(request);
         let Some(front) = &mut self.front else {
-            return Ok(List::new());
+            return Ok(Reports::default());
         };
         if status == Status::NeedSource {
             return Err(front.loaded.take_missing());
         }
         let sources = &front.world.sources;
-        Ok(shown.iter().map(|d| report(sources, d)).collect())
+        Ok(Reports {
+            list: shown.iter().map(|d| report(sources, d)).collect(),
+            files: front.loaded.files(sources),
+        })
+    }
+    /// The first file of the module that the first file of a request belongs to, if that is another one.
+    fn owner_of(&mut self, request: &Request) -> Result<Option<Text>, List<Missing>> {
+        let first = request.modules.first();
+        let Some((m, path)) = first.and_then(|m| Some((m, m.files.first()?))) else {
+            return Ok(None);
+        };
+        // Few files have the word, and only they are worth reading twice.
+        let content = self.store.content(path);
+        if !content.is_some_and(|c| c.contains("implementing")) {
+            return Ok(None);
+        }
+        let mut world = self.library.clone();
+        let mut loaded = Modules::default();
+        let reading = reading_of(request, None);
+        let (w, store) = (&mut world, &self.store);
+        let owner = loaded
+            .read(w, store, &reading, &m.files, m.language)
+            .and_then(|files| match files.first() {
+                Some(&file) => {
+                    let owner = loaded.owner(w, store, &reading, file)?;
+                    Ok(owner.filter(|&o| o != file))
+                }
+                None => Ok(None),
+            });
+        match owner {
+            Err(Stop::NeedSource) => Err(loaded.take_missing()),
+            Ok(Some(owner)) => Ok(Some(world.sources.get(owner).path.clone())),
+            _ => Ok(None),
+        }
     }
     /// Looks at the first file of a request. `None` when it does not exist.
     pub fn view(&mut self, request: &Request, part: Part) -> Result<Option<View>, List<Missing>> {
@@ -116,19 +175,7 @@ impl Session {
             return Ok(None);
         };
         let cursor = typed.as_ref().map(|t| t.start);
-        let reading = Reading {
-            search: request.search.clone(),
-            defines: request.defines.clone(),
-            version: request.version,
-            complete: request.complete,
-            ignore_capabilities: request.ignore_capabilities,
-            evaluate_both: request.evaluate_both,
-            packing: request.packing,
-            // The compiler says what may change. Here it only has to be found.
-            experimental: true,
-            tolerant: true,
-            typed,
-        };
+        let reading = reading_of(request, typed);
         let mut world = self.library.clone();
         world.notes = Some(Notes::default());
         world.meter.begin_request(Some(MAX_WORK));
@@ -185,6 +232,23 @@ impl Session {
         };
         view.check(part);
         Ok(Some(view))
+    }
+}
+
+/// How the files of a request are read when nobody wants to hear about mistakes.
+fn reading_of(request: &Request, typed: Option<Typed>) -> Reading {
+    Reading {
+        search: request.search.clone(),
+        defines: request.defines.clone(),
+        version: request.version,
+        complete: request.complete,
+        ignore_capabilities: request.ignore_capabilities,
+        evaluate_both: request.evaluate_both,
+        packing: request.packing,
+        // The compiler says what may change. Here it only has to be found.
+        experimental: true,
+        tolerant: true,
+        typed,
     }
 }
 
@@ -318,15 +382,20 @@ impl View {
             self.add(note, true);
         }
         for i in 0..self.notes.calls.len() {
-            let call = &self.notes.calls[i];
+            let call = self.notes.calls[i].clone();
             let Callee::Any(all, best) = &call.what else {
                 continue;
             };
             let choice = self.notes.choices.iter();
             let choice = choice.rev().find(|c| c.at == call.whole);
             let used = choice.map_or(all[*best], |c| c.used);
-            let is_function = matches!(self.world.kind(used.sym), Kind::Func | Kind::Ctor);
-            if is_function && (choice.is_some() || self.world.kind(used.sym) == Kind::Func) {
+            let is_function = match self.world.kind(used.sym) {
+                Kind::Func => true,
+                // A conversion can look like the call of a constructor.
+                Kind::Ctor => choice.is_some() || self.takes(used.sym, call.given.len()),
+                _ => false,
+            };
+            if is_function {
                 let what = Meant::Decl(used, all.len() - 1);
                 let (at, cx) = (call.callee, call.cx);
                 // An object that is called has a name of its own.
@@ -342,6 +411,11 @@ impl View {
         for s in load::written(&self.world, m) {
             self.add_own(s);
         }
+    }
+    fn takes(&mut self, s: Sym, count: usize) -> bool {
+        let w = &mut self.world;
+        let sig = w.run(|w| w.sig(s));
+        sig.is_ok_and(|s| w.sig_table[s].params.len() == count)
     }
     fn add(&mut self, note: Note, replaces: bool) {
         // What a macro makes has no place of its own in the file.
@@ -454,6 +528,15 @@ impl View {
             None => self.macro_at(start, end)?.1,
         }
     }
+    /// The declaration of the name at a place, and whether other files can use the name too.
+    ///
+    /// `None` for what the program does not declare.
+    pub fn declaration(&self, at: u32) -> Option<(Spot, bool)> {
+        let (start, _) = self.word_at(at)?;
+        let note = self.names.get(&start)?;
+        let is_shared = matches!(note.what, Meant::Decl(..) | Meant::Alias(..));
+        Some((self.declared(note)?, is_shared))
+    }
     /// All places in the file that mean what is declared at a spot, the declaration included.
     pub fn uses(&mut self, of: &Spot) -> List<Spot> {
         let mut out = List::new();
@@ -489,6 +572,12 @@ impl View {
             ..About::default()
         };
         let cx = note.cx;
+        // The parameters of a function have no owner, and neither have those of a generic.
+        out.is_declaration = match note.what {
+            Meant::Variable(v) => v.pass.is_some(),
+            Meant::Param(_) | Meant::Alias(..) => true,
+            _ => false,
+        };
         let w = &mut self.world;
         let word = text!("{}", w.sources.text(note.at));
         out.code = match note.what {
@@ -527,6 +616,7 @@ impl View {
             out.library = Some(w.library_path(s));
             return Some((heading.params, out));
         }
+        out.is_declaration = true;
         out.declared = spot(&w.sources, w.syms[s].span);
         let span = w.sources.visible(w.decl(s).span);
         if let (Some(a), Some(b)) = (w.sources.place(span.start), w.sources.place(span.end))
@@ -559,7 +649,7 @@ impl View {
             }
         }
         let d = found?;
-        let code = text!("#define {word}{}", d.text(&self.world.names));
+        let code = text!("#define {word}{}\n", d.text(&self.world.names));
         Some((code, d.at.and_then(|at| spot(sources, at))))
     }
     /// The name of a module in an `import` or `__include` at a place, and the start of its first file.

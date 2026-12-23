@@ -177,7 +177,7 @@ const LATER: &[(&str, &str)] = &[
     ("__vulkanRayPayload", "ray tracing"),
 ];
 
-/// Each attribute with the fewest and the most arguments and with the names of its places, for a test that compares them with upstream's.
+/// Each attribute with the fewest and the most arguments and with the names of its places.
 pub fn attributes() -> impl Iterator<Item = (&'static str, u8, u8, List<&'static str>)> {
     RULES.iter().map(|&(name, least, most, at)| {
         let places = PLACES.iter().filter(move |p| p.0 & at != 0);

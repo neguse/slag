@@ -60,6 +60,16 @@ impl Store {
             self.give(path, Given::Absent);
         }
     }
+    /// Forgets the files, but not how many changes there were. What was read before is then outdated.
+    pub(crate) fn forget(&mut self) {
+        self.files = Map::new();
+    }
+    pub(crate) fn content(&self, path: &str) -> Option<&str> {
+        match self.files.get(path::normal(path).as_str()) {
+            Some((_, Given::Source { content, .. })) => Some(content),
+            _ => None,
+        }
+    }
     fn change_of(&self, path: &str) -> u32 {
         self.files.get(path).map_or(0, |f| f.0)
     }

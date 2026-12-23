@@ -187,7 +187,13 @@ impl World {
                     _ => this,
                 };
                 let this = this.map(|t| self.show_as::<true>(t, Some(names)));
-                let _ = write!(out, "{}.", this.as_deref().unwrap_or("This"));
+                match this.as_deref() {
+                    // Only a type is another one for each type that has the interface.
+                    None | Some("This") if self.kind(s) != Kind::Assoc => {
+                        let _ = write!(out, "{}.", self.path_of(around));
+                    }
+                    this => _ = write!(out, "{}.", this.unwrap_or("This")),
+                }
             }
             k if k.has_members() && !self.is_open_block(around) => {
                 let t = match k {
@@ -383,9 +389,9 @@ impl World {
             }
             Expr::Float(bits, suffix) => {
                 let suffix = match suffix {
-                    FloatSuffix::None => "",
+                    // Without its point, a number would look like an integer.
+                    FloatSuffix::None | FloatSuffix::Float => "f",
                     FloatSuffix::Half => "h",
-                    FloatSuffix::Float => "f",
                     FloatSuffix::Double => "l",
                 };
                 let _ = write!(out, "{}{suffix}", f64::from_bits(bits));
@@ -454,12 +460,28 @@ impl World {
         let s = u.sym;
         let ast = self.ast_of(s);
         let d = self.syms[s].decl;
-        let sig = self.sig(s)?;
-        let sig = self.fill_sig(sig, seen.args)?;
+        let id = self.sig(s)?;
+        let sig = self.fill_sig(id, seen.args)?;
         let show = |w: &World, t: TermId| w.show_as::<true>(t, Some(&seen.names));
-        let result = show(self, sig.result);
         let mut out = Heading::default();
         out.text.push_str(self.sym_name(s));
+        let word = if ast.has(d, Word::Static) {
+            "static "
+        } else {
+            ""
+        };
+        let mut types = sig.params.iter().map(|p| p.ty).chain([sig.result]);
+        if types.any(|t| show(self, t).contains("<unknown>")) {
+            // The type does not say yet what the interface leaves open, so only the words of the interface are known.
+            let own = self.generics(s)?;
+            let names = self.generics_table[own].clone();
+            let sig = self.sig_table[id].clone();
+            let result = self.show_as::<true>(sig.result, Some(&names));
+            self.params(&ast, &sig, &names, &mut out);
+            let short = |t: &str| Text::from(t.replace("This.", "").as_str());
+            return Ok((text!("{word}{}", short(&result)), short(&out.text)));
+        }
+        let result = show(self, sig.result);
         self.own_generics(s, &seen, Brackets::Angle, &mut out)?;
         out.params.clear();
         self.params(&ast, &sig, &seen.names, &mut out);
@@ -477,9 +499,7 @@ impl World {
                 let _ = write!(out.text, "\n    where {word}{subject} : {ty}");
             }
         }
-        let is_static = ast.has(d, Word::Static);
-        let before = text!("{}{result}", if is_static { "static " } else { "" });
-        Ok((before, out.text))
+        Ok((text!("{word}{result}"), out.text))
     }
     /// The name by which the texts about the library know a declaration: `sin`, or `Texture2D.Sample`.
     pub fn library_path(&mut self, s: Sym) -> Text {

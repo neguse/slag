@@ -291,9 +291,15 @@ impl Fx<'_> {
         }
         self.w.sources.word_at(self.ast.expr_tokens[e].start)
     }
-    fn write_call(&mut self, name: ExprId, whole: Span, what: Callee, given: List<Span>) {
+    fn write_call(
+        &mut self,
+        name: ExprId,
+        open: Loc,
+        whole: Span,
+        what: Callee,
+        given: List<Span>,
+    ) {
         let (callee, cx) = (self.callee_name(name), self.cx);
-        let open = self.start_in(whole);
         if let Some(notes) = self.w.notes.as_mut() {
             notes.calls.push(Call {
                 whole,
@@ -350,7 +356,7 @@ impl Fx<'_> {
             NodeKind::Scope(_) => return Ok(()),
             _ if self.w.is_function(node.ty) => Callee::Value(node.ty),
             _ => {
-                let base = self.auto_deref(f);
+                let base = self.auto_deref(f)?;
                 let base = self.open(base);
                 let ty = self.ty(base);
                 let cands = self.members(ty, Some(base), self.w.attrs.call)?;
@@ -361,7 +367,8 @@ impl Fx<'_> {
             }
         };
         let given = given.iter().map(|&n| self.span(n)).collect();
-        self.write_call(func, whole, what, given);
+        let open = self.start_in(whole);
+        self.write_call(func, open, whole, what, given);
         Ok(())
     }
     /// The candidates, and which of them the arguments so far fit best.
@@ -385,7 +392,11 @@ impl Fx<'_> {
                 }
             }
             let excess = given.len().saturating_sub(most);
-            let left = params.len().saturating_sub(given.len());
+            // An argument that is not written yet can be followed by others.
+            let left = match given.iter().any(|&n| self.is_error(n)) {
+                true => 0,
+                false => params.len().saturating_sub(given.len()),
+            };
             // Fewer is better in all of these.
             let rank = (excess, given.len() - fitting, left, cost);
             if rank < best.1 {
@@ -409,7 +420,9 @@ impl Fx<'_> {
         let cands = self.t.cands(set).iter().map(Used::of).collect();
         let given = self.ast.args(args).iter();
         let given = given.map(|&a| self.ast.expr_spans[a]).collect();
-        self.write_call(base, whole, Callee::Any(cands, 0), given);
+        // Messages point to the name, so nothing says where the bracket behind it is.
+        let open = self.ast.expr_spans[base].end;
+        self.write_call(base, open, whole, Callee::Any(cands, 0), given);
     }
 
     // What could stand at the cursor.
@@ -563,7 +576,7 @@ impl Fx<'_> {
                 self.add_members(ty, false, &mut out)?;
             }
         } else if !self.is_error(base) {
-            let base = self.auto_deref(base);
+            let base = self.auto_deref(base)?;
             let base = self.open(base);
             let ty = match self.w.terms.get(self.ty(base)) {
                 Term::Norm { ty, .. } => ty,

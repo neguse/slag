@@ -23,7 +23,8 @@ pub mod warnings;
 pub use ast::*;
 pub use dump::{dump, dump_expr, dump_stmt};
 pub use parse::{
-    NameClass, Operand, Options, Oracle, attribute_name, parse_body, parse_module, parse_operand,
+    NameClass, Operand, Options, Oracle, SPELLINGS, attribute_name, parse_body, parse_module,
+    parse_operand,
 };
 pub use preprocess::{Files, Language, Unit, preprocess};
 pub use token::{Kind, Token, TokenId, TokenRange, Tokens};

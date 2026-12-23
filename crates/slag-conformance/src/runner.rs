@@ -390,14 +390,23 @@ impl Lab {
         let answer = lang_server::play(&server, &file, source, test, self.subject.limit);
         let (expected, judgement) = match (test.directive.option("filecheck"), &answer) {
             (_, Err(error)) => (String::new(), Err(format!("{error}\n"))),
-            (Some(prefix), Ok(text)) => (
-                rules(source, prefix),
-                judge::file_check(source, prefix, text),
-            ),
+            (Some(prefix), Ok(text)) => {
+                let (source, text) = (
+                    lang_server::one_spelling(source),
+                    lang_server::one_spelling(text),
+                );
+                (
+                    rules(&source, prefix),
+                    judge::file_check(&source, prefix, &text),
+                )
+            }
             (None, Ok(text)) => {
                 let expected = lang_server::expected_text(&self.subject.root, &test.path);
                 let expected = expected.ok_or("the golden file is missing")?;
-                let judgement = lang_server::golden(&expected, text);
+                let judgement = lang_server::golden(
+                    &lang_server::one_spelling(&expected),
+                    &lang_server::one_spelling(text),
+                );
                 (expected, judgement)
             }
         };

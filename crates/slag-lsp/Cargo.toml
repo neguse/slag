@@ -1,0 +1,21 @@
+[package]
+name = "slag-lsp"
+description = "The language server slagd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "slagd"
+path = "src/main.rs"
+
+[dependencies]
+slag = { path = "../slag" }
+
+[lints]
+workspace = true

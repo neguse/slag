@@ -42,22 +42,23 @@ impl Session {
         request: &Request,
         at: u32,
     ) -> Result<Option<Signatures>, List<Missing>> {
-        let Some(mut view) = self.view(request, Part::Touching(at, at))? else {
+        let Some(file) = request.modules.first().and_then(|m| m.files.first()) else {
             return Ok(None);
         };
-        if let Some(found) = view.signatures(at) {
-            return Ok(Some(found));
-        }
-        // An argument that is not there yet can hide the call from the parser.
-        for word in ["_", "_)", "_);", "_>"] {
-            let Some(file) = request.modules.first().and_then(|m| m.files.first()) else {
-                break;
-            };
+        let content = self.store.content(file).unwrap_or_default();
+        let before = content.get(..at as usize).unwrap_or_default();
+        // An argument that is not there yet can hide the call from the parser, and it says how many there will be.
+        let is_open = before.trim_end().ends_with([',', '(', '<']);
+        let words: &[&str] = match is_open {
+            true => &["_", "_)", "_);", "_>", "_>(", ""],
+            false => &["", ")", ");", ">", ">("],
+        };
+        for word in words {
             let typed = Typed {
                 path: path::normal(file),
                 start: at as usize,
                 end: at as usize,
-                word: Text::from(word),
+                word: Text::from(*word),
             };
             if let Some(mut view) = self.look(request, Part::Touching(at, at), Some(typed))?
                 && let Some(found) = view.signatures(at)
@@ -70,12 +71,21 @@ impl Session {
 }
 
 impl View {
-    /// The number of the argument at a place, if the place is between the brackets of a call.
-    pub(super) fn argument_at(&self, call: &Call, at: u32) -> Option<usize> {
+    /// The number of the bracket that starts the arguments of a call, and whether it is a `<`.
+    fn bracket_of(&self, call: &Call) -> Option<(usize, bool)> {
         let open = self.offset(call.open)?;
         let tokens = self.tokens.as_slice();
         let first = tokens.partition_point(|t| self.offset(t.loc).is_none_or(|o| o < open));
-        let is_angle = tokens.get(first)?.kind == Token::Less;
+        Some((first, tokens.get(first)?.kind == Token::Less))
+    }
+    pub(super) fn is_angle(&self, call: &Call) -> bool {
+        self.bracket_of(call).is_some_and(|b| b.1)
+    }
+    /// The number of the argument at a place, if the place is between the brackets of a call.
+    pub(super) fn argument_at(&self, call: &Call, at: u32) -> Option<usize> {
+        let (first, is_angle) = self.bracket_of(call)?;
+        let tokens = self.tokens.as_slice();
+        let open = self.offset(tokens[first].loc)?;
         let (mut depth, mut argument) = (0, 0);
         for t in tokens[first + 1..].iter() {
             if self.offset(t.loc).is_none_or(|o| o >= at) {
@@ -102,8 +112,7 @@ impl View {
         // The last one that starts is the innermost.
         let (call, argument) = around.max_by_key(|(c, _)| c.open)?;
         let (call, cx) = (call.clone(), call.cx);
-        let open = self.offset(call.open)? as usize;
-        let brackets = match self.text()[open..].starts_with('<') {
+        let brackets = match self.is_angle(&call) {
             true => Brackets::Angle,
             false => Brackets::Round,
         };
@@ -190,7 +199,7 @@ impl View {
             if let Some((_, at)) = self.offset(v.at.start).and_then(|at| self.word_at(at)) {
                 out.push(Hint {
                     at,
-                    text: self.world.show_full(n.cx, v.ty),
+                    text: text!(": {}", self.world.show_full(n.cx, v.ty)),
                     is_type: true,
                 });
             }
@@ -209,7 +218,7 @@ impl View {
                 if let (Ok(Some(text)), Some(at), true) = (label, self.offset(at.start), is_plain) {
                     out.push(Hint {
                         at,
-                        text,
+                        text: text!("{text}:"),
                         is_type: false,
                     });
                 }
