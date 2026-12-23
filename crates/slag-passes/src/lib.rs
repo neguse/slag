@@ -19,6 +19,7 @@ pub mod placement;
 pub mod promote;
 pub mod reduce;
 pub mod resources;
+pub mod statics;
 pub mod structure;
 pub mod systems;
 pub mod tidy;

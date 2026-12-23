@@ -388,6 +388,27 @@ pub fn expand<P: Expanded>(
     }
 }
 
+/// Copies a step from an address to a part of it when the new address may point into other memory than the old one.
+pub fn step_in_other_memory<P: Expanded>(
+    t: &mut Tables<'_>,
+    c: &mut Copier<'_, P, P>,
+    id: InstId,
+    args: &[Val],
+) -> bool {
+    let i = c.src.insts[id];
+    let old = i.results.at(0);
+    let base = Facts::<P>::ty_of(t, &c.out, args[0]);
+    let (Type::Ptr { space, .. }, Type::Ptr { to, .. }) =
+        (t.types.get(base), t.types.get(c.src.values[old]))
+    else {
+        return false;
+    };
+    let ty = t.types.ptr(to, space);
+    let new = c.out.val(i.op, i.data, args, ty);
+    c.map(old, new);
+    true
+}
+
 /// Copies the body of a function into its caller.
 struct Expansion<'a, 'b> {
     t: &'a mut Tables<'b>,
@@ -420,17 +441,7 @@ impl<P: Expanded> Edit<P, P> for Expansion<'_, '_> {
             Op::FieldPtr | Op::ElemPtr => {
                 // The argument may point into other memory than the type of the parameter says.
                 let args = c.vals(c.src.args(id), self);
-                let old = i.results.at(0);
-                let base = Facts::<P>::ty_of(self.t, &c.out, args[0]);
-                let (Type::Ptr { space, .. }, Type::Ptr { to, .. }) =
-                    (self.t.types.get(base), self.t.types.get(c.src.values[old]))
-                else {
-                    return false;
-                };
-                let ty = self.t.types.ptr(to, space);
-                let new = c.out.val(i.op, i.data, &args, ty);
-                c.map(old, new);
-                true
+                step_in_other_memory(self.t, c, id, &args)
             }
             _ => false,
         }

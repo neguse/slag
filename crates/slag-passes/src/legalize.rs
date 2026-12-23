@@ -1,7 +1,8 @@
 //! The passes in their order.
 
 use crate::{
-    calls, clean, compact, constants, entry, memory, ops, resources, split, structure, tidy, values,
+    calls, clean, compact, constants, entry, memory, ops, resources, split, statics, structure,
+    tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -39,9 +40,11 @@ pub fn legalize(
     calls::copy_arguments(&mut m);
     // Small bodies first, because they are copied for each call.
     clean_all(&mut m, &order);
+    let users = statics::users(&mut m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
-        m.funcs[f].inline == Inline::Always || resources::needs_inlining(m, f)
+        m.funcs[f].inline == Inline::Always || resources::needs_inlining(m, f) || users[f]
     })?;
+    statics::make_local(&mut m);
     let order = calls::callees_first(&m, names, diags)?;
     clean_all(&mut m, &order);
 
