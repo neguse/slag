@@ -1,0 +1,50 @@
+// metal wgsl hlsl glsl
+// Numbers that need care, tables, and variables of the module.
+param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+struct Pair { x: float, y: int2 }
+static @seed: uint in private = uint(7)
+static @pair: $Pair in private = zero<$Pair>
+const @table: float[4] in private = const<float[4]>{ float(0.1), float(1e30), float(1e-7), float(123456.789) }
+fn next() -> uint {
+  %0 = load @seed : uint
+  %1 = mul %0, uint(1664525) : uint
+  %2 = add %1, uint(1013904223) : uint
+  store @seed, %2
+  return %2
+}
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = call next() : uint
+  %2 = call next() : uint
+  %3 = bitand %2, uint(3) : uint
+  %4 = elem_ptr @table, %3 : ptr<private, float>
+  %5 = load %4 : float
+  %6 = make %5, float(0x7f800000), float(0xff800000), float(0x7fc00000) : float4
+  %7 = load @out : structured<float4, rw, std430>
+  %8 = buf_ptr %7, uint(0) : ptr<storage, float4>
+  store %8, %6
+  %9 = cast %1 : int
+  %10 = max %9, int(-2147483648) : int
+  %11 = cast %10 : float
+  %12 = make %11, float(-0.0), float(16777216), float(3.4028235e38) : float4
+  %13 = buf_ptr %7, uint(1) : ptr<storage, float4>
+  store %13, %12
+  %14 = field_ptr.0 @pair : ptr<private, float>
+  store %14, float(0.333333343)
+  %15 = load @pair : $Pair
+  %16 = with_field.1 %15, const<int2>{ int(-1), int(2) } : $Pair
+  %17 = field.1 %16 : int2
+  %18 = cast %17 : float2
+  %19 = field.0 %16 : float
+  %20 = make %18, %19, float(1.17549435e-38) : float4
+  %21 = with_elem %20, %3, float(4) : float4
+  %22 = with_swizzle.xy %21, %18 : float4
+  %23 = buf_ptr %7, uint(2) : ptr<storage, float4>
+  store %23, %22
+  %24 = elem const<float[3]>{ float(1), float(2), float(3) }, %0 : float
+  %25 = splat %24 : float4
+  %26 = buf_ptr %7, uint(3) : ptr<storage, float4>
+  store %26, %25
+  return
+}
+entry compute "main_cs" main threads 4 1 1

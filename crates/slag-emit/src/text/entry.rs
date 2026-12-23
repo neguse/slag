@@ -1,0 +1,1144 @@
+//! Functions, entry points, and what goes in and out of them.
+//!
+//! The languages place inputs and outputs differently:
+//!
+//! | | Inputs and outputs |
+//! |---|---|
+//! | HLSL | Parameters and the result, with semantics on them or on the fields of their structs |
+//! | MSL, WGSL | One struct with everything that comes from the previous stage, parameters for what the hardware gives, and one struct as the result |
+//! | GLSL | Global variables, those of the hardware with fixed names |
+
+use super::Emitter;
+use super::body::Frame;
+use super::expr::{Expr, Prec};
+use super::globals::Hidden;
+use super::memory::Stored;
+use super::names;
+use slag_base::{Diag, List, Text, text};
+use slag_ir::*;
+
+/// How `return` writes the result of the function.
+#[derive(Clone, Default)]
+pub enum Output {
+    /// The value as it is.
+    #[default]
+    Plain,
+    /// A struct that is made of the value, or of its fields.
+    Struct {
+        name: Text,
+        /// The type that each field has there.
+        types: List<Type>,
+    },
+}
+
+/// The names of the values that the hardware defines, for inputs, and the types that the languages give them.
+struct Builtin {
+    metal: &'static str,
+    wgsl: &'static str,
+    ty: Type,
+}
+
+const fn uint(n: u8) -> Type {
+    if n == 1 {
+        Type::Scalar(Scalar::U32)
+    } else {
+        Type::Vector(Scalar::U32, n)
+    }
+}
+const FLOAT: Type = Type::Scalar(Scalar::F32);
+const FLOAT4: Type = Type::Vector(Scalar::F32, 4);
+
+/// Input of a stage. An empty name means that the language does not have it.
+fn input(s: System) -> Option<Builtin> {
+    let (metal, wgsl, ty) = match s {
+        System::Position => ("position", "position", FLOAT4),
+        System::IsFrontFace => ("front_facing", "front_facing", Type::Scalar(Scalar::Bool)),
+        System::SampleIndex => ("sample_id", "sample_index", uint(1)),
+        System::Coverage => ("sample_mask", "sample_mask", uint(1)),
+        System::PrimitiveId => ("primitive_id", "", uint(1)),
+        System::RenderTargetArrayIndex => ("render_target_array_index", "", uint(1)),
+        System::ViewportArrayIndex => ("viewport_array_index", "", uint(1)),
+        System::Barycentrics => ("barycentric_coord", "", Type::Vector(Scalar::F32, 3)),
+        System::PointCoord => ("point_coord", "", Type::Vector(Scalar::F32, 2)),
+        System::ViewId => ("amplification_id", "", uint(1)),
+        System::VertexId | System::VulkanVertexId => ("vertex_id", "vertex_index", uint(1)),
+        System::InstanceId | System::VulkanInstanceId => ("instance_id", "instance_index", uint(1)),
+        System::StartVertex => ("base_vertex", "", uint(1)),
+        System::StartInstance => ("base_instance", "", uint(1)),
+        System::DispatchThreadId => ("thread_position_in_grid", "global_invocation_id", uint(3)),
+        System::GroupId => ("threadgroup_position_in_grid", "workgroup_id", uint(3)),
+        System::GroupThreadId => (
+            "thread_position_in_threadgroup",
+            "local_invocation_id",
+            uint(3),
+        ),
+        System::GroupIndex => (
+            "thread_index_in_threadgroup",
+            "local_invocation_index",
+            uint(1),
+        ),
+        System::WaveLaneCount => ("threads_per_simdgroup", "subgroup_size", uint(1)),
+        System::WaveLaneIndex => (
+            "thread_index_in_simdgroup",
+            "subgroup_invocation_id",
+            uint(1),
+        ),
+        System::QuadLaneIndex => ("thread_index_in_quadgroup", "", uint(1)),
+        _ => return None,
+    };
+    Some(Builtin { metal, wgsl, ty })
+}
+
+/// Output of a stage, in the same form.
+fn output(s: System) -> Option<Builtin> {
+    let (metal, wgsl, ty) = match s {
+        System::Position => ("position", "position", FLOAT4),
+        System::PointSize => ("point_size", "", FLOAT),
+        System::ClipDistance => ("clip_distance", "clip_distances", FLOAT),
+        System::RenderTargetArrayIndex => ("render_target_array_index", "", uint(1)),
+        System::ViewportArrayIndex => ("viewport_array_index", "", uint(1)),
+        System::Depth => ("depth(any)", "frag_depth", FLOAT),
+        System::DepthGreaterEqual => ("depth(greater)", "frag_depth", FLOAT),
+        System::DepthLessEqual => ("depth(less)", "frag_depth", FLOAT),
+        System::Coverage => ("sample_mask", "sample_mask", uint(1)),
+        System::StencilRef => ("stencil", "", uint(1)),
+        _ => return None,
+    };
+    Some(Builtin { metal, wgsl, ty })
+}
+
+impl Emitter<'_> {
+    // Functions.
+
+    fn begin(&mut self, f: FuncId) {
+        let plan = self.plan(f);
+        self.frame = Frame {
+            func: Some(f),
+            plan,
+            ..Frame::default()
+        };
+        self.out.clear();
+        self.indent = 0;
+        self.line = None;
+        self.span = self.m.funcs[f].span;
+    }
+    fn end(&mut self, header: Text) {
+        self.funcs.push_str(&header);
+        self.funcs.push('\n');
+        self.funcs.push_str(&self.out);
+        self.funcs.push('\n');
+    }
+    fn statements(&mut self, f: FuncId) {
+        self.region(self.m.funcs[f].body.root);
+        self.close();
+    }
+
+    /// Writes a function that is not an entry point.
+    pub fn function(&mut self, f: FuncId) {
+        let m = self.m;
+        let func = &m.funcs[f];
+        self.begin(f);
+        let name = self.namer.fresh(self.names.get(func.name));
+        self.functions.insert(f, name.clone());
+        let mut params: List<Text> = List::new();
+        for (p, v) in func.params.iter().zip(func.body.params().iter()) {
+            let name = self.namer.fresh(self.names.get(p.name));
+            let ty = func.body.values[v];
+            let (text, e) = self.parameter(p.mode, ty, &name);
+            params.push(text);
+            self.frame.values.insert(v, e);
+        }
+        for h in self.hidden.get(&f).cloned().unwrap_or_default() {
+            let (text, e) = self.hidden_param(h);
+            params.push(text);
+            self.frame.hidden.insert(h, e);
+        }
+        let mut result = match m.ty(func.result) {
+            Type::Void => Text::new(),
+            _ => self.type_name(func.result),
+        };
+        if self.lang == Lang::Hlsl && result.contains('[') {
+            // A function cannot return an array, but it can return a named type that is one.
+            let alias = self.namer.fresh("Array");
+            let d = self.declare_text(&result, &alias);
+            self.decls.push_str(&text!("typedef {d};\n\n"));
+            result = alias;
+        }
+        let once = match (self.lang, func.inline) {
+            (Lang::Metal, Inline::Never) => "__attribute__((noinline))\n",
+            (Lang::Hlsl, Inline::Never) => "[noinline]\n",
+            _ => "",
+        };
+        let list = Expr::call(&name, &params).text;
+        let header = match (self.lang, result.is_empty()) {
+            (Lang::Wgsl, true) => text!("fn {list}"),
+            (Lang::Wgsl, false) => text!("fn {list} -> {result}"),
+            (_, true) => text!("{once}void {list}"),
+            (_, false) => text!("{once}{result} {list}"),
+        };
+        self.open();
+        self.statements(f);
+        self.end(header);
+    }
+    /// The declaration of a parameter, and what stands for it in the function.
+    fn parameter(&mut self, mode: Mode, ty: TypeId, name: &str) -> (Text, Expr) {
+        let (to, space) = match self.m.ty(ty) {
+            Type::Ptr { to, space } if space != Space::Device => (to, space),
+            _ => {
+                let d = self.declare(ty, name, Stored::default());
+                let e = self.held(Expr::atom(name), ty);
+                return (d, e);
+            }
+        };
+        let place = Expr::atom(name);
+        match self.lang {
+            Lang::Metal => {
+                let space = if space == Space::Shared {
+                    "threadgroup"
+                } else {
+                    "thread"
+                };
+                let t = self.type_name(to);
+                (text!("{t} {space}* {name}"), Expr::deref(&place))
+            }
+            Lang::Wgsl => {
+                let t = self.type_name(to);
+                let space = match space {
+                    Space::Private => "private",
+                    Space::Shared => "workgroup",
+                    _ => "function",
+                };
+                (text!("{name} : ptr<{space}, {t}>"), Expr::deref(&place))
+            }
+            _ => {
+                if matches!(space, Space::Shared | Space::Storage) {
+                    self.unsupported(format_args!(
+                        "a pointer to memory of other threads as a parameter in {}",
+                        self.lang.name()
+                    ));
+                }
+                let word = if mode == Mode::Out { "out" } else { "inout" };
+                let d = self.declare(to, name, Stored::default());
+                (text!("{word} {d}"), place)
+            }
+        }
+    }
+
+    // Entry points.
+
+    pub fn entry_point(&mut self, e: EntryId) {
+        let m = self.m;
+        let entry = &m.entries[e];
+        let f = entry.func;
+        self.begin(f);
+        let stage = entry.stage;
+        if !matches!(stage, Stage::Vertex | Stage::Fragment | Stage::Compute) {
+            self.unsupported(format_args!("{} shaders", stage.name()));
+            return;
+        }
+        let own = self.names.get(entry.name);
+        let name = if self.lang == Lang::Glsl {
+            "main".into()
+        } else if names::is_reserved(self.lang, own) {
+            let new = self.namer.fresh(own);
+            self.diags.push(Diag::warning(
+                40100,
+                self.span,
+                text!(
+                    "entry point '{own}' is not a valid name in {}, and has been renamed to '{new}'",
+                    self.lang.name()
+                ),
+            ));
+            new
+        } else {
+            own.into()
+        };
+        self.functions.insert(f, name.clone());
+
+        self.indent = 1;
+        let mut params: List<Text> = List::new();
+        self.inputs(f, stage, &mut params);
+        self.hidden_inputs(f, stage, &mut params);
+        let result = self.result(f, stage);
+        let mut t = Text::new();
+        match self.lang {
+            Lang::Metal => {
+                let word = match stage {
+                    Stage::Vertex => "vertex",
+                    Stage::Fragment => "fragment",
+                    _ => "kernel",
+                };
+                if entry.early_depth {
+                    t.push_str("[[early_fragment_tests]]\n");
+                }
+                let result = if result.is_empty() {
+                    "void".into()
+                } else {
+                    result
+                };
+                t.push_str(&text!(
+                    "[[{word}]] {result} {}",
+                    Expr::call(&name, &params).text
+                ));
+            }
+            Lang::Wgsl => {
+                match stage {
+                    Stage::Vertex => t.push_str("@vertex\n"),
+                    Stage::Fragment => t.push_str("@fragment\n"),
+                    _ => {
+                        let [x, y, z] = entry.threads;
+                        t.push_str(&text!("@compute\n@workgroup_size({x}, {y}, {z})\n"));
+                    }
+                }
+                if entry.early_depth {
+                    self.unsupported("tests of the depth before the shader in wgsl");
+                }
+                t.push_str(&text!("fn {}", Expr::call(&name, &params).text));
+                if !result.is_empty() {
+                    t.push_str(&text!(" -> {result}"));
+                }
+            }
+            Lang::Hlsl => {
+                let func = &m.funcs[f];
+                if stage == Stage::Compute {
+                    let [x, y, z] = entry.threads;
+                    t.push_str(&text!(
+                        "[shader(\"compute\")]\n[numthreads({x}, {y}, {z})]\n"
+                    ));
+                }
+                if entry.early_depth {
+                    t.push_str("[earlydepthstencil]\n");
+                }
+                let semantic = match &func.result_io {
+                    Some(io) => self.semantic(io),
+                    None => Text::new(),
+                };
+                let result = if result.is_empty() {
+                    "void".into()
+                } else {
+                    result
+                };
+                t.push_str(&text!(
+                    "{result} {}{semantic}",
+                    Expr::call(&name, &params).text
+                ));
+            }
+            _ => {
+                if stage == Stage::Compute {
+                    let [x, y, z] = entry.threads;
+                    t.push_str(&text!(
+                        "layout(local_size_x = {x}, local_size_y = {y}, local_size_z = {z}) in;\n"
+                    ));
+                }
+                if entry.early_depth {
+                    t.push_str("layout(early_fragment_tests) in;\n");
+                }
+                t.push_str("void main()");
+            }
+        }
+        t.push_str("\n{");
+        self.statements(f);
+        self.end(t);
+    }
+
+    /// The parameters of the entry point in the IR.
+    fn inputs(&mut self, f: FuncId, stage: Stage, params: &mut List<Text>) {
+        let m = self.m;
+        let func = &m.funcs[f];
+        if self.lang == Lang::Glsl {
+            if !func.params.is_empty() {
+                self.unsupported("parameters of an entry point in glsl");
+            }
+            return;
+        }
+        if self.lang == Lang::Hlsl {
+            for (p, v) in func.params.iter().zip(func.body.params().iter()) {
+                let name = self.namer.fresh(self.names.get(p.name));
+                let (d, e) = self.parameter(p.mode, func.body.values[v], &name);
+                let (before, after) = match &p.io {
+                    Some(io) => (interpolation_hlsl(&io.interp), self.semantic(io)),
+                    None => Default::default(),
+                };
+                params.push(text!("{before}{d}{after}"));
+                self.frame.values.insert(v, e);
+            }
+            return;
+        }
+        // What comes from the previous stage or from vertex buffers goes into one struct.
+        let mut body = Text::new();
+        let stage_in = self.namer.temp();
+        let mut rebuilt: List<(ValueId, Text, List<Expr>)> = List::new();
+        for (p, v) in func.params.iter().zip(func.body.params().iter()) {
+            let ty = func.body.values[v];
+            if p.mode != Mode::In {
+                self.unsupported(format_args!(
+                    "output through a parameter of an entry point in {}",
+                    self.lang.name()
+                ));
+                continue;
+            }
+            let hint = self.names.get(p.name);
+            if let (Type::Struct(s), None) = (m.ty(ty), &p.io) {
+                let mut parts: List<Expr> = List::new();
+                for field in m.structs[s].fields.iter() {
+                    let hint = self.names.get(field.name);
+                    let e = match &field.io {
+                        Some(io) => {
+                            self.input(stage, io, field.ty, hint, &stage_in, &mut body, params)
+                        }
+                        None => {
+                            self.unsupported("a field of an input without a semantic");
+                            Expr::atom("0")
+                        }
+                    };
+                    parts.push(e);
+                }
+                let whole = all_uses_are_fields(&func.body, v);
+                for (k, e) in parts.iter().enumerate() {
+                    self.frame.pieces.insert((v, k as u32), e.clone());
+                }
+                if !whole {
+                    rebuilt.push((v, hint.into(), parts));
+                }
+            } else {
+                match &p.io {
+                    Some(io) => {
+                        let e = self.input(stage, io, ty, hint, &stage_in, &mut body, params);
+                        self.frame.values.insert(v, e);
+                    }
+                    None => self.unsupported("a parameter of an entry point without a semantic"),
+                }
+            }
+        }
+        if !body.is_empty() {
+            let word = if stage == Stage::Vertex {
+                "vertexInput"
+            } else {
+                "pixelInput"
+            };
+            let name = self.namer.fresh(word);
+            self.decls
+                .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
+            params.insert(
+                0,
+                match self.lang {
+                    Lang::Metal => text!("{name} {stage_in} [[stage_in]]"),
+                    _ => text!("{stage_in} : {name}"),
+                },
+            );
+        }
+        for (v, hint, parts) in rebuilt {
+            let ty = func.body.values[v];
+            let e = self.make(ty, &parts);
+            let name = self.namer.fresh(&hint);
+            let d = self.declare(ty, &name, Stored::default());
+            let var = if self.lang == Lang::Wgsl { "var " } else { "" };
+            self.put(text!("{var}{d} = {};", e.text));
+            self.frame.values.insert(v, Expr::atom(name));
+        }
+    }
+    /// One input: a field of the struct from the previous stage, or a parameter for something from the hardware.
+    #[allow(clippy::too_many_arguments)]
+    fn input(
+        &mut self,
+        stage: Stage,
+        io: &Io,
+        ty: TypeId,
+        hint: &str,
+        stage_in: &str,
+        body: &mut Text,
+        params: &mut List<Text>,
+    ) -> Expr {
+        let t = self.m.ty(ty);
+        // Vertex buffers know nothing of system values, whatever the source calls the attributes.
+        let system = io
+            .system
+            .filter(|&s| stage != Stage::Vertex || !matches!(s, System::Position | System::Target));
+        if let Some(s) = system {
+            let name = self.namer.fresh(hint);
+            let natural = self.system_type(s);
+            let e = match self.frame.hidden.get(&Hidden::System(s)) {
+                // The languages want each of them only once.
+                Some(e) => e.clone(),
+                None => {
+                    params.push(self.system_param(s, &name));
+                    let e = Expr::atom(name);
+                    self.frame.hidden.insert(Hidden::System(s), e.clone());
+                    e
+                }
+            };
+            return self.adapt(e, natural, t);
+        }
+        let name = self.namer.fresh(hint);
+        let attribute = self.varying_attribute(stage, true, io, t);
+        let d = self.declare(ty, &name, Stored::default());
+        body.push_str(&match self.lang {
+            Lang::Metal => text!("    {d}{attribute};\n"),
+            _ => text!("    {attribute} {d},\n"),
+        });
+        Expr::new(text!("{stage_in}.{name}"), Prec::Postfix)
+    }
+    /// A value of the type that the source gave to something that the hardware defines.
+    pub fn adapt(&mut self, e: Expr, from: Type, to: Type) -> Expr {
+        let mut e = e;
+        let mut from = from;
+        if let (Type::Vector(s, n), Some(k)) = (from, to.width())
+            && k < n as u32
+        {
+            e = Expr::new(
+                text!("{}.{}", e.primary(), &"xyzw"[..k as usize]),
+                Prec::Postfix,
+            );
+            from = if k == 1 {
+                Type::Scalar(s)
+            } else {
+                Type::Vector(s, k as u8)
+            };
+        }
+        if from == to {
+            e
+        } else if from.width() == to.width() {
+            self.cast(&e, from, to)
+        } else {
+            self.unsupported("a system value in a type with more components than it has");
+            e
+        }
+    }
+    /// The parameter of an entry point for something that the hardware defines.
+    fn system_param(&mut self, s: System, name: &str) -> Text {
+        let t = self.system_type(s);
+        let ty = self.shape_name(t);
+        let builtin = input(s);
+        let known = match (&builtin, self.lang) {
+            (Some(b), Lang::Metal) => b.metal,
+            (Some(b), _) => b.wgsl,
+            _ => "",
+        };
+        if known.is_empty() {
+            self.unsupported(format_args!(
+                "{} as an input in {}",
+                s.name(),
+                self.lang.name()
+            ));
+        }
+        if self.lang == Lang::Wgsl && matches!(s, System::WaveLaneCount | System::WaveLaneIndex) {
+            self.head("enable subgroups;");
+        }
+        let d = self.declare_text(&ty, name);
+        match self.lang {
+            Lang::Metal => text!("{d} [[{known}]]"),
+            _ => text!("@builtin({known}) {d}"),
+        }
+    }
+    /// The type in which a language gives a system value.
+    pub fn system_type(&self, s: System) -> Type {
+        input(s).or_else(|| output(s)).map_or(uint(1), |b| b.ty)
+    }
+    /// The name of the parameter for a system value, the same in all functions.
+    pub fn system_name(&mut self, s: System) -> Text {
+        if let Some(n) = self.systems.get(&s) {
+            return n.clone();
+        }
+        let mut hint = Text::new();
+        for (i, c) in s.name().trim_start_matches("SV_").chars().enumerate() {
+            hint.push(if i == 0 { c.to_ascii_lowercase() } else { c });
+        }
+        let name = self.namer.fresh(&hint);
+        self.systems.insert(s, name.clone());
+        name
+    }
+
+    /// What the functions below need. The entry point gets it from the host or declares it.
+    fn hidden_inputs(&mut self, f: FuncId, stage: Stage, params: &mut List<Text>) {
+        let m = self.m;
+        let _ = stage;
+        for h in self.hidden.get(&f).cloned().unwrap_or_default() {
+            match h {
+                Hidden::System(s) => {
+                    if self.frame.hidden.contains_key(&h) {
+                        continue;
+                    }
+                    let name = self.system_name(s);
+                    if self.lang == Lang::Hlsl {
+                        let t = self.system_type(s);
+                        let ty = self.shape_name(t);
+                        params.push(text!("{ty} {name} : {}", s.name()));
+                    } else {
+                        params.push(self.system_param(s, &name));
+                    }
+                    self.frame.hidden.insert(h, Expr::atom(name));
+                }
+                Hidden::Global(g) => {
+                    let e = self.global_name(g);
+                    let global = &m.globals[g];
+                    match global.kind {
+                        GlobalKind::Static | GlobalKind::Shared => {
+                            let d = self.declare(global.ty, &e.text, Stored::default());
+                            let line = match global.init {
+                                _ if global.kind == GlobalKind::Shared => {
+                                    text!("threadgroup {d};")
+                                }
+                                Some(c) => text!("{d} = {};", self.constant(c).text),
+                                None => text!("{d};"),
+                            };
+                            self.put(line);
+                        }
+                        _ => {
+                            let t = self.param_type_metal(g);
+                            let binding = self.binding_metal(g);
+                            params.push(text!("{t} {}{binding}", e.text));
+                        }
+                    }
+                    self.frame.hidden.insert(h, e);
+                }
+            }
+        }
+    }
+
+    // Results.
+
+    /// The type of the result of an entry point. Notes how `return` has to build it.
+    fn result(&mut self, f: FuncId, stage: Stage) -> Text {
+        let m = self.m;
+        let func = &m.funcs[f];
+        let ty = m.ty(func.result);
+        if matches!(ty, Type::Void) {
+            return Text::new();
+        }
+        if self.lang == Lang::Glsl {
+            self.unsupported("a result of an entry point in glsl");
+            return Text::new();
+        }
+        if self.lang == Lang::Hlsl {
+            return self.type_name(func.result);
+        }
+        let word = if stage == Stage::Vertex {
+            "vertexOutput"
+        } else {
+            "pixelOutput"
+        };
+        let fields: List<(Text, Io, TypeId)> = match (ty, &func.result_io) {
+            (Type::Struct(s), None) => {
+                if self.returned.get(&s) == Some(&stage) {
+                    return self.type_name(func.result);
+                }
+                let mut fields = List::new();
+                for field in m.structs[s].fields.iter() {
+                    match field.io {
+                        Some(io) => fields.push((self.names.get(field.name).into(), io, field.ty)),
+                        None => self.unsupported("a field of an output without a semantic"),
+                    }
+                }
+                fields
+            }
+            (_, Some(io)) => List::from([("output".into(), *io, func.result)]),
+            _ => {
+                self.unsupported("a result of an entry point without a semantic");
+                return self.type_name(func.result);
+            }
+        };
+        let mut body = Text::new();
+        let mut types = List::new();
+        for (hint, io, ty) in &fields {
+            let t = m.ty(*ty);
+            let natural = self.output_type(io, t);
+            types.push(natural);
+            let name = self.namer.fresh(hint);
+            let ty = if natural == t {
+                self.type_name(*ty)
+            } else {
+                self.shape_name(natural)
+            };
+            let d = self.declare_text(&ty, &name);
+            let attribute = self.varying_attribute(stage, false, io, t);
+            body.push_str(&match (self.lang, t) {
+                (Lang::Metal, Type::Array { elem, len, .. }) => {
+                    let elem = self.type_name(elem);
+                    text!("    {elem} {name}{attribute}[{len}];\n")
+                }
+                (Lang::Metal, _) => text!("    {d}{attribute};\n"),
+                _ => text!("    {attribute} {d},\n"),
+            });
+        }
+        let name = self.namer.fresh(word);
+        self.decls
+            .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
+        self.frame.output = Output::Struct {
+            name: name.clone(),
+            types,
+        };
+        name
+    }
+    /// The type that the language wants for an output that the source gives in the type `t`.
+    fn output_type(&self, io: &Io, t: Type) -> Type {
+        match io.system.and_then(output) {
+            Some(b) if !matches!(t, Type::Array { .. }) => b.ty,
+            _ => t,
+        }
+    }
+    /// Finds the structs that can carry the attributes of an entry point themselves.
+    pub fn find_returned(&mut self, entries: &[EntryId]) {
+        if !matches!(self.lang, Lang::Metal | Lang::Wgsl) {
+            return;
+        }
+        let m = self.m;
+        for &e in entries {
+            let func = &m.funcs[m.entries[e].func];
+            let Type::Struct(s) = m.ty(func.result) else {
+                continue;
+            };
+            let fits = m.structs[s].fields.iter().all(|f| {
+                let t = m.ty(f.ty);
+                // An array has to be written in the form of C there, which cannot be copied.
+                let is_c_array = self.lang == Lang::Metal && matches!(t, Type::Array { .. });
+                f.io.is_some_and(|io| self.output_type(&io, t) == t) && !is_c_array
+            });
+            if fits && !self.returned.contains_key(&s) {
+                self.returned.insert(s, m.entries[e].stage);
+            }
+        }
+    }
+
+    /// Writes `return`.
+    pub fn return_(&mut self, v: Option<Val>) {
+        let Some(v) = v else {
+            self.put("return;");
+            return;
+        };
+        let e = self.val(v);
+        let body = self.body();
+        let from = self.val_type(body, v);
+        let Output::Struct { name, types } = self.frame.output.clone() else {
+            let t = match from {
+                Type::Ptr { .. } => self.address(&e),
+                _ => e.text,
+            };
+            self.put(text!("return {t};"));
+            return;
+        };
+        let mut parts: List<Text> = List::new();
+        if let Type::Struct(s) = from {
+            let mut e = e;
+            if !e.is_word() && types.len() > 1 {
+                // The text would stand once for each field.
+                let copy = self.namer.temp();
+                let ty = self.type_name_of(from, s);
+                let d = self.declare_text(&ty, &copy);
+                let var = if self.lang == Lang::Wgsl { "var " } else { "" };
+                self.put(text!("{var}{d} = {};", e.text));
+                e = Expr::atom(copy);
+            }
+            let m = self.m;
+            for (k, &to) in types.iter().enumerate() {
+                let part = self.field(&e, from, k as u32);
+                let part = self.output_part(&part, m.ty(m.structs[s].fields[k].ty), to);
+                parts.push(part);
+            }
+        } else {
+            parts.push(self.output_part(&e, from, types[0]));
+        }
+        let t = match self.lang {
+            Lang::Metal => {
+                let list = Expr::call("", &parts).text;
+                text!("{name}{{ {} }}", &list[1..list.len() - 1])
+            }
+            _ => Expr::call(&name, &parts).text,
+        };
+        self.put(text!("return {t};"));
+    }
+    fn output_part(&mut self, e: &Expr, from: Type, to: Type) -> Text {
+        if let (Lang::Metal, Type::Array { len, .. }) = (self.lang, from) {
+            let e = e.at(Prec::Postfix);
+            let elements: List<Text> = (0..len).map(|i| text!("{e}[{i}]")).collect();
+            let list = Expr::call("", &elements).text;
+            text!("{{ {} }}", &list[1..list.len() - 1])
+        } else if from == to {
+            e.arg(self.lang)
+        } else {
+            self.adapt(e.clone(), from, to).arg(self.lang)
+        }
+    }
+    fn type_name_of(&mut self, t: Type, s: StructId) -> Text {
+        let _ = t;
+        self.struct_name(s, super::memory::Abi::Value)
+    }
+    /// The text of a result that nobody reads, where the result is a struct of its own.
+    pub fn empty_output(&self) -> Option<Text> {
+        match &self.frame.output {
+            Output::Plain => None,
+            Output::Struct { name, .. } => Some(if self.lang == Lang::Metal {
+                text!("{name}{{}}")
+            } else {
+                text!("{name}()")
+            }),
+        }
+    }
+
+    // Attributes.
+
+    /// What stands before and after the field of a struct because of its semantic.
+    pub fn field_io(&mut self, s: StructId, field: u32, io: &Io) -> (Text, Text) {
+        match self.lang {
+            Lang::Hlsl => (interpolation_hlsl(&io.interp), self.semantic(io)),
+            Lang::Metal | Lang::Wgsl => {
+                let Some(&stage) = self.returned.get(&s) else {
+                    return Default::default();
+                };
+                let t = self.m.ty(self.m.structs[s].fields[field as usize].ty);
+                let a = self.varying_attribute(stage, false, io, t);
+                if self.lang == Lang::Metal {
+                    (Text::new(), a)
+                } else {
+                    (text!("{a} "), Text::new())
+                }
+            }
+            _ => Default::default(),
+        }
+    }
+    /// The attribute of something that passes between stages.
+    fn varying_attribute(&mut self, stage: Stage, is_input: bool, io: &Io, t: Type) -> Text {
+        if io.interp.per_vertex {
+            self.unsupported(format_args!(
+                "a value for each vertex as an input in {}",
+                self.lang.name()
+            ));
+        }
+        if let Some(s) = io.system
+            && !is_input
+        {
+            if s == System::Target {
+                return match self.lang {
+                    Lang::Metal => text!(" [[color({})]]", io.index),
+                    _ => text!("@location({})", io.index),
+                };
+            }
+            let known = match (output(s), self.lang) {
+                (Some(b), Lang::Metal) => b.metal,
+                (Some(b), _) => b.wgsl,
+                _ => "",
+            };
+            if known.is_empty() {
+                self.unsupported(format_args!(
+                    "{} as an output in {}",
+                    s.name(),
+                    self.lang.name()
+                ));
+            }
+            if known == "clip_distances" {
+                self.head("enable clip_distances;");
+            }
+            return match self.lang {
+                Lang::Metal => text!(" [[{known}]]"),
+                _ => text!("@builtin({known})"),
+            };
+        }
+        if matches!(t, Type::Array { .. }) {
+            self.unsupported(format_args!(
+                "an array between stages in {}",
+                self.lang.name()
+            ));
+        }
+        let integer = t.scalar().is_some_and(Scalar::is_int);
+        if self.lang == Lang::Metal {
+            if stage == Stage::Vertex && is_input {
+                let n = self.location(io);
+                return text!(" [[attribute({n})]]");
+            }
+            let name = self.names.get(io.semantic);
+            let index = if io.index > 0 {
+                text!("_{}", io.index)
+            } else {
+                Text::new()
+            };
+            let mut a = text!(" [[user({name}{index})]]");
+            let i = &io.interp;
+            // Only the stage that receives the value says how it is interpolated.
+            if is_input {
+                let place = if i.centroid {
+                    "centroid"
+                } else if i.sample {
+                    "sample"
+                } else {
+                    "center"
+                };
+                let way = if i.no_perspective {
+                    "no_perspective"
+                } else {
+                    "perspective"
+                };
+                if i.flat {
+                    a.push_str(" [[flat]]");
+                } else if (place, way) != ("center", "perspective") {
+                    a.push_str(&text!(" [[{place}_{way}]]"));
+                }
+            }
+            return a;
+        }
+        let n = self.location(io);
+        let mut a = text!("@location({n})");
+        let i = &io.interp;
+        let between =
+            !(stage == Stage::Vertex && is_input || stage == Stage::Fragment && !is_input);
+        if between {
+            let place = if i.centroid {
+                ", centroid"
+            } else if i.sample {
+                ", sample"
+            } else {
+                ""
+            };
+            let way = if i.no_perspective {
+                "linear"
+            } else {
+                "perspective"
+            };
+            if i.flat || integer {
+                a.push_str(" @interpolate(flat)");
+            } else if !place.is_empty() || i.no_perspective {
+                a.push_str(&text!(" @interpolate({way}{place})"));
+            }
+        }
+        a
+    }
+    fn location(&mut self, io: &Io) -> u32 {
+        if io.location.is_none() {
+            self.unsupported("an input or output without a location");
+        }
+        io.location.unwrap_or(0)
+    }
+    fn semantic(&mut self, io: &Io) -> Text {
+        if matches!(
+            io.system,
+            Some(System::VulkanVertexId | System::VulkanInstanceId)
+        ) {
+            self.unsupported("the numbering of vertices and instances of vulkan in hlsl");
+        }
+        let name = match io.system {
+            Some(s) => s.name(),
+            None => self.names.get(io.semantic),
+        };
+        if io.index > 0 {
+            text!(" : {name}{}", io.index)
+        } else {
+            text!(" : {name}")
+        }
+    }
+
+    // GLSL.
+
+    /// An input or output of the shader, which GLSL declares as a variable.
+    pub fn varying(&mut self, global: &Global) -> Expr {
+        let is_input = global.kind == GlobalKind::Input;
+        let t = self.m.ty(global.ty);
+        let fragment = self.stage == Some(Stage::Fragment);
+        let Some(io) = &global.io else {
+            self.unsupported("a global input or output without a semantic");
+            return Expr::atom("0");
+        };
+        let system = io.system.filter(|&s| {
+            s != System::Target
+                && !(is_input && self.stage == Some(Stage::Vertex) && s == System::Position)
+        });
+        if let Some(s) = system {
+            if is_input {
+                return self.system_glsl(s);
+            }
+            let (name, native) = match s {
+                System::Position => ("gl_Position", Scalar::F32),
+                System::PointSize => ("gl_PointSize", Scalar::F32),
+                System::ClipDistance | System::CullDistance => {
+                    let name = if s == System::ClipDistance {
+                        "gl_ClipDistance"
+                    } else {
+                        "gl_CullDistance"
+                    };
+                    let d = match t {
+                        Type::Array { len, .. } => text!("{name}[{len}]"),
+                        _ => text!("{name}[1]"),
+                    };
+                    self.decls.push_str(&text!("out float {d};\n\n"));
+                    let e = Expr::atom(name);
+                    return match t {
+                        Type::Array { .. } => e,
+                        Type::Scalar(_) => e.index("0"),
+                        _ => {
+                            self.unsupported("several clip distances in one vector in glsl");
+                            e
+                        }
+                    };
+                }
+                System::RenderTargetArrayIndex | System::ViewportArrayIndex => {
+                    self.extension("GL_ARB_shader_viewport_layer_array");
+                    let name = if s == System::RenderTargetArrayIndex {
+                        "gl_Layer"
+                    } else {
+                        "gl_ViewportIndex"
+                    };
+                    (name, Scalar::I32)
+                }
+                System::Depth => ("gl_FragDepth", Scalar::F32),
+                System::DepthGreaterEqual | System::DepthLessEqual => {
+                    let way = if s == System::DepthGreaterEqual {
+                        "greater"
+                    } else {
+                        "less"
+                    };
+                    self.decls
+                        .push_str(&text!("layout(depth_{way}) out float gl_FragDepth;\n\n"));
+                    ("gl_FragDepth", Scalar::F32)
+                }
+                System::Coverage => ("gl_SampleMask[0]", Scalar::I32),
+                System::StencilRef => {
+                    self.extension("GL_ARB_shader_stencil_export");
+                    ("gl_FragStencilRefARB", Scalar::I32)
+                }
+                _ => {
+                    self.unsupported(format_args!("{} as an output in glsl", s.name()));
+                    ("gl_Position", Scalar::F32)
+                }
+            };
+            return Expr::atom(name).stored(Stored {
+                native: Some(native),
+                ..Stored::default()
+            });
+        }
+        let name = self.namer.fresh(self.names.get(global.name));
+        let i = &io.interp;
+        let mut words = Text::new();
+        let between = fragment == is_input;
+        if between {
+            if i.per_vertex {
+                self.extension("GL_EXT_fragment_shader_barycentric");
+                words.push_str("pervertexEXT ");
+            } else if i.flat || t.scalar().is_some_and(Scalar::is_int) {
+                words.push_str("flat ");
+            } else {
+                for (wanted, word) in [
+                    (i.no_perspective, "noperspective "),
+                    (i.centroid, "centroid "),
+                    (i.sample, "sample "),
+                ] {
+                    if wanted {
+                        words.push_str(word);
+                    }
+                }
+            }
+        }
+        let n = if io.system == Some(System::Target) {
+            io.index
+        } else {
+            self.location(io)
+        };
+        let way = if is_input { "in" } else { "out" };
+        let d = self.declare(global.ty, &name, Stored::default());
+        self.decls
+            .push_str(&text!("layout(location = {n}) {words}{way} {d};\n\n"));
+        Expr::atom(name)
+    }
+    /// The variable of GLSL with a system value.
+    pub fn system_glsl(&mut self, s: System) -> Expr {
+        let (text, native, extension) = match s {
+            System::Position => ("gl_FragCoord", Scalar::F32, ""),
+            System::IsFrontFace => ("gl_FrontFacing", Scalar::Bool, ""),
+            System::SampleIndex => ("gl_SampleID", Scalar::I32, ""),
+            System::Coverage => ("gl_SampleMaskIn[0]", Scalar::I32, ""),
+            System::PrimitiveId => ("gl_PrimitiveID", Scalar::I32, ""),
+            System::RenderTargetArrayIndex => ("gl_Layer", Scalar::I32, ""),
+            System::ViewportArrayIndex => ("gl_ViewportIndex", Scalar::I32, ""),
+            System::ViewId => ("gl_ViewIndex", Scalar::I32, "GL_EXT_multiview"),
+            System::Barycentrics => (
+                "gl_BaryCoordEXT",
+                Scalar::F32,
+                "GL_EXT_fragment_shader_barycentric",
+            ),
+            System::PointCoord => ("gl_PointCoord", Scalar::F32, ""),
+            System::ShadingRate => (
+                "gl_ShadingRateEXT",
+                Scalar::I32,
+                "GL_EXT_fragment_shading_rate",
+            ),
+            // HLSL counts from the first vertex of the draw, Vulkan from the first vertex of the buffer.
+            System::VertexId => (
+                "gl_VertexIndex - gl_BaseVertexARB",
+                Scalar::I32,
+                "GL_ARB_shader_draw_parameters",
+            ),
+            System::InstanceId => (
+                "gl_InstanceIndex - gl_BaseInstanceARB",
+                Scalar::I32,
+                "GL_ARB_shader_draw_parameters",
+            ),
+            System::VulkanVertexId => ("gl_VertexIndex", Scalar::I32, ""),
+            System::VulkanInstanceId => ("gl_InstanceIndex", Scalar::I32, ""),
+            System::StartVertex => (
+                "gl_BaseVertexARB",
+                Scalar::I32,
+                "GL_ARB_shader_draw_parameters",
+            ),
+            System::StartInstance => (
+                "gl_BaseInstanceARB",
+                Scalar::I32,
+                "GL_ARB_shader_draw_parameters",
+            ),
+            System::DrawIndex => ("gl_DrawIDARB", Scalar::I32, "GL_ARB_shader_draw_parameters"),
+            System::DispatchThreadId => ("gl_GlobalInvocationID", Scalar::U32, ""),
+            System::GroupId => ("gl_WorkGroupID", Scalar::U32, ""),
+            System::GroupThreadId => ("gl_LocalInvocationID", Scalar::U32, ""),
+            System::GroupIndex => ("gl_LocalInvocationIndex", Scalar::U32, ""),
+            System::WaveLaneCount => (
+                "gl_SubgroupSize",
+                Scalar::U32,
+                "GL_KHR_shader_subgroup_basic",
+            ),
+            System::WaveLaneIndex => (
+                "gl_SubgroupInvocationID",
+                Scalar::U32,
+                "GL_KHR_shader_subgroup_basic",
+            ),
+            System::QuadLaneIndex => (
+                "gl_SubgroupInvocationID & 3U",
+                Scalar::U32,
+                "GL_KHR_shader_subgroup_basic",
+            ),
+            _ => {
+                self.unsupported(format_args!("{} as an input in glsl", s.name()));
+                ("0", Scalar::I32, "")
+            }
+        };
+        if !extension.is_empty() {
+            self.extension(extension);
+        }
+        let prec = match text.find([' ', '[']) {
+            None => Prec::Atom,
+            Some(at) if text[at..].starts_with('[') => Prec::Postfix,
+            Some(at) if text[at..].starts_with(" -") => Prec::Additive,
+            _ => Prec::BitAnd,
+        };
+        Expr::new(text, prec).stored(Stored {
+            native: Some(native),
+            ..Stored::default()
+        })
+    }
+}
+
+fn interpolation_hlsl(i: &Interp) -> Text {
+    let mut t = Text::new();
+    for (wanted, word) in [
+        (i.flat || i.per_vertex, "nointerpolation "),
+        (i.centroid, "centroid "),
+        (i.no_perspective, "noperspective "),
+        (i.sample, "sample "),
+    ] {
+        if wanted {
+            t.push_str(word);
+        }
+    }
+    t
+}
+
+/// Whether the function only reads fields of a struct that it got as a parameter.
+fn all_uses_are_fields(body: &Body<Target>, v: ValueId) -> bool {
+    super::plan::all_insts(body).iter().all(|&i| {
+        body.insts[i].op == Op::Field || body.args(i).iter().all(|a| a.as_value() != Some(v))
+    })
+}

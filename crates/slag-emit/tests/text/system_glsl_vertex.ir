@@ -1,0 +1,30 @@
+// glsl
+// The variables of a vertex shader.
+input @position: float3 in input io(POSITION 0 loc 0)
+output @clip: float4 in output sys(SV_Position 0)
+output @distances: float[2] in output sys(SV_ClipDistance 0)
+output @size: float in output sys(SV_PointSize 0)
+output @color: float4 in output io(COLOR 0 loc 0)
+fn vs() -> void {
+  %0 = load @position : float3
+  %1 = make %0, float(1) : float4
+  store @clip, %1
+  %2 = elem_ptr @distances, int(1) : ptr<output, float>
+  %3 = swizzle.x %0 : float
+  store %2, %3
+  store @size, float(2)
+  %4 = system_value.SV_VertexID  : uint
+  %5 = system_value.SV_InstanceID  : uint
+  %6 = system_value.SV_VulkanVertexID  : uint
+  %7 = system_value.SV_StartVertexLocation  : uint
+  %8 = system_value.SV_DrawIndex  : uint
+  %9 = add %4, %5 : uint
+  %10 = add %6, %7 : uint
+  %11 = add %9, %10 : uint
+  %12 = add %11, %8 : uint
+  %13 = cast %12 : float
+  %14 = splat %13 : float4
+  store @color, %14
+  return
+}
+entry vertex "vs_main" vs

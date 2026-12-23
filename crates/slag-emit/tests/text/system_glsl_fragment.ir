@@ -1,0 +1,29 @@
+// glsl
+// The variables of a fragment shader.
+input @uv: float2 in input io(TEXCOORD 0 loc 0 sample)
+output @color: float4 in output sys(SV_Target 0)
+output @depth: float in output sys(SV_DepthGreaterEqual 0)
+output @mask: uint in output sys(SV_Coverage 0)
+fn fs() -> void {
+  %0 = system_value.SV_Position  : float4
+  %1 = system_value.SV_SampleIndex  : uint
+  %2 = system_value.SV_Coverage  : uint
+  %3 = system_value.SV_PrimitiveID  : uint
+  %4 = system_value.SV_PointCoord  : float2
+  %5 = load @uv : float2
+  %6 = ddx %5 : float2
+  %7 = ddy.fine %5 : float2
+  %8 = fwidth.coarse %5 : float2
+  %9 = add %6, %7 : float2
+  %10 = add %8, %4 : float2
+  %11 = make %9, %10 : float4
+  %12 = add %11, %0 : float4
+  store @color, %12
+  store @depth, float(0.5)
+  %13 = shl uint(1), %1 : uint
+  %14 = bitand %13, %2 : uint
+  %15 = bitor %14, %3 : uint
+  store @mask, %15
+  return
+}
+entry fragment "fs_main" fs early_depth

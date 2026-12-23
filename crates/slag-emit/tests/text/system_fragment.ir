@@ -1,0 +1,21 @@
+// metal wgsl hlsl
+// Every system value of a fragment shader that these languages share.
+struct Out { color: float4 sys(SV_Target 0), depth: float sys(SV_DepthLessEqual 0), mask: uint sys(SV_Coverage 0) }
+fn fs(%0/pos: float4 sys(SV_Position 0), %1/front: bool sys(SV_IsFrontFace 0), %2/index: uint sys(SV_SampleIndex 0), %3/covered: uint sys(SV_Coverage 0), %4/a: float2 io(TEXCOORD 0 loc 0 sample), %5/b: float io(TEXCOORD 1 loc 1 noperspective), %6/c: int io(TEXCOORD 2 loc 2 flat)) -> $Out {
+  %7 = select %1, %0, zero<float4> : float4
+  %8 = ddx %4 : float2
+  %9 = ddy.coarse %4 : float2
+  %10 = fwidth.fine %5 : float
+  %11 = cast %6 : float
+  %12 = add %8, %9 : float2
+  %13 = add %10, %11 : float
+  %14 = splat %13 : float2
+  %15 = make %12, %14 : float4
+  %16 = add %15, %7 : float4
+  %17 = shl uint(1), %2 : uint
+  %18 = bitand %17, %3 : uint
+  %19 = swizzle.z %0 : float
+  %20 = make %16, %19, %18 : $Out
+  return %20
+}
+entry fragment "fs_main" fs

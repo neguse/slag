@@ -1,0 +1,61 @@
+// metal wgsl hlsl glsl
+// How parameters are passed, and names that the languages have taken.
+struct Ray { origin: float3, direction: float3 }
+param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+param @src: structured<float4, ro, std430> in handle bind(descriptor 0 1) bind(t 0 0) bind(buffer 0 1)
+fn half(%0/float: float) -> float noinline {
+  %1 = mul %0, float(0.5) : float
+  return %1
+}
+fn advance(%0/ray: inout ptr<local, $Ray>, %1/t: float, %2/hit: out ptr<local, bool>) -> float {
+  %3 = field_ptr.0 %0 : ptr<local, float3>
+  %4 = field_ptr.1 %0 : ptr<local, float3>
+  %5 = load %3 : float3
+  %6 = load %4 : float3
+  %12 = splat %1 : float3
+  %7 = mul %6, %12 : float3
+  %8 = add %5, %7 : float3
+  store %3, %8
+  %9 = length %8 : float
+  %10 = gt %9, float(1) : bool
+  store %2, %10
+  %11 = call half(%9) : float
+  return %11
+}
+fn sum(%0/values: float[3]) -> float {
+  %1 = elem %0, int(0) : float
+  %2 = elem %0, int(1) : float
+  %3 = elem %0, int(2) : float
+  %4 = add %1, %2 : float
+  %5 = add %4, %3 : float
+  return %5
+}
+fn read(%0/at: uint) -> float4 {
+  %1 = load @src : structured<float4, ro, std430>
+  %2 = buf_ptr %1, %0 : ptr<storage, float4>
+  %3 = load %2 : float4
+  return %3
+}
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = call read(%0) : float4
+  %2 = swizzle.xyz %1 : float3
+  %3 = make %2, const<float3>{ float(0), float(0), float(1) } : $Ray
+  %4 = var "ray" : ptr<local, $Ray>
+  store %4, %3
+  %5 = var "vec" : ptr<local, bool>
+  %6 = swizzle.w %1 : float
+  %7 = call advance(%4, %6, %5) : float
+  %8 = load %5 : bool
+  %9 = select %8, %7, float(-1) : float
+  %10 = make %9, %6, %7 : float[3]
+  %11 = call sum(%10) : float
+  %12 = load %4 : $Ray
+  %13 = field.0 %12 : float3
+  %14 = make %13, %11 : float4
+  %15 = load @out : structured<float4, rw, std430>
+  %16 = buf_ptr %15, %0 : ptr<storage, float4>
+  store %16, %14
+  return
+}
+entry compute "main" main threads 1 1 1

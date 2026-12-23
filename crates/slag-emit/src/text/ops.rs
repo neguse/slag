@@ -1,0 +1,1485 @@
+//! Instructions that compute a value from values.
+
+use super::Emitter;
+use super::expr::{Expr, Prec};
+use super::literal;
+use super::memory::{Abi, Stored};
+use super::spelling::{DERIVATIVES, FUNCTIONS, For};
+use super::types::vector_name;
+use slag_base::{List, Text, text};
+use slag_ir::*;
+
+pub const LETTERS: [&str; 4] = ["x", "y", "z", "w"];
+
+pub fn swizzle_text(s: Swizzle) -> Text {
+    let mut t = Text::new();
+    for c in s.iter() {
+        t.push_str(LETTERS[c as usize]);
+    }
+    t
+}
+
+/// Aggregates with more elements than this are not written out.
+const MAX_ELEMENTS: u32 = 4096;
+
+/// The operators, with the languages in which they work on whole matrices.
+fn operator(op: Op) -> Option<(&'static str, Prec)> {
+    Some(match op {
+        Op::Add => ("+", Prec::Additive),
+        Op::Sub => ("-", Prec::Additive),
+        Op::Mul => ("*", Prec::Multiplicative),
+        Op::Div => ("/", Prec::Multiplicative),
+        Op::Rem => ("%", Prec::Multiplicative),
+        Op::BitAnd => ("&", Prec::BitAnd),
+        Op::BitOr => ("|", Prec::BitOr),
+        Op::BitXor => ("^", Prec::BitXor),
+        Op::Shl => ("<<", Prec::Shift),
+        Op::Shr => (">>", Prec::Shift),
+        Op::And => ("&&", Prec::And),
+        Op::Or => ("||", Prec::Or),
+        Op::Eq => ("==", Prec::Equality),
+        Op::Ne => ("!=", Prec::Equality),
+        Op::Lt => ("<", Prec::Relational),
+        Op::Le => ("<=", Prec::Relational),
+        Op::Gt => (">", Prec::Relational),
+        Op::Ge => (">=", Prec::Relational),
+        _ => return None,
+    })
+}
+
+/// GLSL compares vectors with functions.
+fn glsl_comparison(op: Op) -> Option<&'static str> {
+    Some(match op {
+        Op::Eq => "equal",
+        Op::Ne => "notEqual",
+        Op::Lt => "lessThan",
+        Op::Le => "lessThanEqual",
+        Op::Gt => "greaterThan",
+        Op::Ge => "greaterThanEqual",
+        _ => return None,
+    })
+}
+
+/// Whether a function of HLSL has a version for `double`.
+fn takes_double(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Abs
+            | Op::Sign
+            | Op::Rcp
+            | Op::Saturate
+            | Op::Min
+            | Op::Max
+            | Op::Clamp
+            | Op::Mad
+            | Op::Fma
+            | Op::Dot
+            | Op::MatMul
+            | Op::Transpose
+    )
+}
+
+/// Whether the instruction treats every element alike, so that a matrix can be handled row by row.
+fn is_elementwise(op: Op) -> bool {
+    operator(op).is_some()
+        || matches!(op, Op::Neg | Op::Not | Op::BitNot | Op::Cast | Op::Select)
+        || matches!(op, Op::Ddx | Op::Ddy | Op::Fwidth)
+        || op as u16 >= Op::Abs as u16 && op as u16 <= Op::SmoothStep as u16
+}
+
+fn is_matrix(t: Type) -> bool {
+    matches!(t, Type::Matrix { .. })
+}
+
+/// The type of a row of a matrix, or the type itself.
+fn row(t: Type) -> Type {
+    match t {
+        Type::Matrix { scalar, cols, .. } => Type::Vector(scalar, cols),
+        t => t,
+    }
+}
+
+/// A type with elements of another kind.
+pub fn with_scalar(t: Type, to: Scalar) -> Type {
+    match t {
+        Type::Scalar(_) => Type::Scalar(to),
+        Type::Vector(_, n) => Type::Vector(to, n),
+        t => t,
+    }
+}
+
+impl Emitter<'_> {
+    fn slot(&self) -> usize {
+        match self.lang {
+            Lang::Metal => 0,
+            Lang::Wgsl => 1,
+            Lang::Hlsl => 2,
+            _ => 3,
+        }
+    }
+
+    /// Whether the language has the operator for whole matrices.
+    fn has_matrix_operator(&self, op: Op) -> bool {
+        match self.lang {
+            Lang::Hlsl => true,
+            Lang::Glsl => matches!(
+                op,
+                Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Neg | Op::Cast
+            ),
+            _ => matches!(op, Op::Add | Op::Sub | Op::Neg | Op::Cast),
+        }
+    }
+
+    /// The text for an operation from the table.
+    fn spelling(&self, op: Op, args: &[Type]) -> Option<&'static str> {
+        let first = *args.first()?;
+        let s = first.scalar()?;
+        let row = FUNCTIONS.iter().find(|(o, f, _)| {
+            *o == op
+                && match f {
+                    For::All => true,
+                    For::Int => s.is_int(),
+                    For::Signed => s.is_signed(),
+                    For::One => matches!(first, Type::Scalar(_)),
+                    For::IntExponent => args
+                        .get(1)
+                        .and_then(|t| t.scalar())
+                        .is_some_and(Scalar::is_int),
+                }
+        })?;
+        Some(row.2[self.slot()])
+    }
+
+    /// Whether the text of the instruction contains an operand more than once.
+    pub fn repeats(&self, body: &Body<Target>, i: InstId, k: usize) -> bool {
+        let inst = &body.insts[i];
+        let ty = |k: usize| self.val_type(body, body.args(i)[k]);
+        let types: List<Type> = body
+            .args(i)
+            .iter()
+            .map(|&a| self.val_type(body, a))
+            .collect();
+        if types.first().is_some_and(|&t| is_matrix(t))
+            && is_elementwise(inst.op)
+            && !self.has_matrix_operator(inst.op)
+        {
+            return true;
+        }
+        match inst.op {
+            // A place can be indexed as it is. The text of another value would be computed for one element.
+            Op::Elem => {
+                k == 0
+                    && !body.args(i)[0].as_value().is_some_and(|v| {
+                        matches!(self.frame.plan.defs.get(v), Some(Some(d)) if body.insts[*d].op == Op::Load)
+                            || matches!(ty(0), Type::Vector(..))
+                    })
+            }
+            Op::Splat => match body.result(i).map(|v| self.m.ty(body.values[v])) {
+                Some(Type::Matrix { .. }) => self.lang != Lang::Hlsl,
+                Some(Type::Array { .. }) => true,
+                _ => false,
+            },
+            Op::Rem => self.lang == Lang::Glsl && ty(0).is_float(),
+            Op::Dot => {
+                !ty(0).is_float()
+                    && matches!(ty(0), Type::Vector(..))
+                    && matches!(self.lang, Lang::Metal | Lang::Glsl)
+            }
+            Op::IsFinite => self.lang == Lang::Glsl,
+            Op::F32ToF16 | Op::F16ToF32 => {
+                matches!(self.lang, Lang::Wgsl | Lang::Glsl) && matches!(ty(0), Type::Vector(..))
+            }
+            Op::BitCast => {
+                // Two halves of a wide number are taken from one vector.
+                self.lang == Lang::Hlsl
+                    && ty(0).width()
+                        != body
+                            .result(i)
+                            .and_then(|v| self.m.ty(body.values[v]).width())
+            }
+            Op::MulWide | Op::Modf | Op::Frexp => true,
+            Op::StoreSwizzle | Op::WithSwizzle => {
+                self.lang == Lang::Wgsl && k == 1 && Swizzle(inst.data).len() > 1
+            }
+            Op::TexSample | Op::TexGather | Op::TexLoad | Op::TexStore | Op::TexAtomic => {
+                self.texture_repeats(body, i, k)
+            }
+            Op::ByteLoad | Op::ByteStore | Op::BytePtr => self.bytes_repeat(body, i, k),
+            Op::Atomic | Op::Wave => self.threads_repeat(body, i, k),
+            op => {
+                let Some(t) = self.spelling(op, &types) else {
+                    return false;
+                };
+                let name = ["$0", "$1", "$2", "$3"].get(k).copied().unwrap_or("$9");
+                t.matches(name).count() > 1
+            }
+        }
+    }
+
+    /// Whether the result can only be made by a statement.
+    pub fn needs_statement(&self, body: &Body<Target>, i: InstId) -> bool {
+        let result = body.result(i).map(|v| self.m.ty(body.values[v]));
+        match body.insts[i].op {
+            Op::WithField | Op::WithElem | Op::WithSwizzle => true,
+            Op::Select => {
+                let aggregate = matches!(result, Some(Type::Array { .. } | Type::Struct(_)));
+                self.lang == Lang::Wgsl && (aggregate || result.is_some_and(is_matrix))
+                    || self.lang == Lang::Hlsl && aggregate
+            }
+            Op::TexSize | Op::TexLevels | Op::TexSamples | Op::BufLen => self.lang == Lang::Hlsl,
+            _ => false,
+        }
+    }
+
+    // Parts of values and places.
+
+    pub fn field(&mut self, base: &Expr, ty: Type, field: u32) -> Expr {
+        let Type::Struct(s) = ty else {
+            return base.clone();
+        };
+        let name = self.field_name(s, field);
+        let how = self.field_stored(s, field, base.stored);
+        base.member(self.lang, &name).stored(how)
+    }
+
+    /// The text of an index, which is always between brackets.
+    pub fn index_text(&mut self, e: &Expr, v: Val) -> Text {
+        let ty = self.val_type(self.body(), v);
+        if self.lang == Lang::Glsl && ty.scalar().is_some_and(|s| s.bits() != 32) {
+            // GLSL has only 32-bit indices.
+            return text!("uint({})", e.text);
+        }
+        e.text.clone()
+    }
+
+    pub fn element_of(&mut self, base: &Expr, ty: Type, index: &Expr, v: Val) -> Expr {
+        let known = v
+            .as_const::<ConstId>()
+            .and_then(|c| match self.m.consts.get(c) {
+                Const::Scalar(_, n) => Some(*n),
+                _ => None,
+            });
+        if matches!(ty, Type::Vector(..))
+            && let Some(letter) = known.and_then(|n| LETTERS.get(n as usize))
+        {
+            let mut e = base.member(self.lang, letter);
+            // `p->x` would be right as well, but a vector behind a pointer is read more easily with a star.
+            if let Some(p) = base.pointer() {
+                e.text = text!("(*{p}).{letter}");
+            }
+            return e.stored(base.stored);
+        }
+        let i = self.index_text(index, v);
+        let mut e = base.index(&i);
+        if let Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } = ty {
+            let member = self.element(elem, stride, base.stored).member;
+            e.text.push_str(&member);
+        }
+        e.stored(base.stored)
+    }
+
+    // Constants.
+
+    pub fn constant(&mut self, c: ConstId) -> Expr {
+        let m = self.m;
+        match m.consts.get(c) {
+            Const::Scalar(s, bits) => self.number(*s, *bits),
+            Const::Zero(t) | Const::Undef(t) => self.zero(*t),
+            Const::Global(g) => self.global(*g),
+            Const::String(n) => {
+                let mut t = Text::from("\"");
+                for c in self.names.get(*n).chars() {
+                    match c {
+                        '\n' => t.push_str("\\n"),
+                        '\t' => t.push_str("\\t"),
+                        '"' | '\\' => {
+                            t.push('\\');
+                            t.push(c);
+                        }
+                        c if (c as u32) < 32 => t.push_str(&text!("\\{:03o}", c as u32)),
+                        c => t.push(c),
+                    }
+                }
+                t.push('"');
+                Expr::atom(t)
+            }
+            Const::Composite(t, parts) => {
+                let ty = m.ty(*t);
+                if matches!(ty, Type::Vector(..)) && parts.iter().all(|p| *p == parts[0]) {
+                    let e = self.constant(parts[0]);
+                    return self.fill(ty, &e);
+                }
+                let parts: List<Expr> = parts.iter().map(|&p| self.constant(p)).collect();
+                self.make(*t, &parts)
+            }
+        }
+    }
+
+    fn number(&mut self, s: Scalar, bits: u64) -> Expr {
+        self.shape_name(Type::Scalar(s));
+        if !s.is_float() || literal::value(s, bits).is_finite() {
+            return literal::scalar(self.lang, s, bits);
+        }
+        let x = literal::value(s, bits);
+        if self.lang == Lang::Wgsl {
+            // A constant expression must be finite, so the bits go through a function.
+            let f = self.helper("float_from_bits", |name| {
+                text!("fn {name}(bits : u32) -> f32\n{{\n    return bitcast<f32>(bits);\n}}\n")
+            });
+            let bits = (x as f32).to_bits();
+            let e = Expr::atom(text!("{f}(u32({bits}))"));
+            return if s == Scalar::F16 {
+                Expr::call("f16", &[e.text])
+            } else {
+                e
+            };
+        }
+        if x.is_infinite() {
+            let one = literal::float(self.lang, s, if x > 0.0 { 1.0 } else { -1.0 });
+            let zero = literal::float(self.lang, s, 0.0);
+            return Expr::new(text!("{} / {}", one.text, zero.text), Prec::Multiplicative);
+        }
+        // The bits are kept, because `0.0 / 0.0` gives a NaN with another sign on some machines.
+        let t = match (self.lang, s) {
+            (Lang::Metal, Scalar::F16) => text!("as_type<half>(ushort({bits}))"),
+            (Lang::Metal, _) => text!("as_type<float>({bits}U)"),
+            (Lang::Hlsl, Scalar::F16) => text!("asfloat16(uint16_t({bits}))"),
+            (Lang::Hlsl, Scalar::F64) => {
+                text!("asdouble({}U, {}U)", bits as u32, bits >> 32)
+            }
+            (Lang::Hlsl, _) => text!("asfloat({bits}U)"),
+            (_, Scalar::F16) => text!("uint16BitsToFloat16(uint16_t({bits}))"),
+            (_, Scalar::F64) => {
+                text!("packDouble2x32(uvec2({}U, {}U))", bits as u32, bits >> 32)
+            }
+            _ => text!("uintBitsToFloat({bits}U)"),
+        };
+        if self.lang == Lang::Glsl && s == Scalar::F16 {
+            self.extension("GL_EXT_shader_explicit_arithmetic_types_int16");
+        }
+        Expr::atom(t)
+    }
+
+    /// The value whose bits are all zero.
+    pub fn zero(&mut self, t: TypeId) -> Expr {
+        let ty = self.m.ty(t);
+        match ty {
+            Type::Scalar(s) => self.number(s, 0),
+            Type::Vector(s, _) => {
+                let zero = self.number(s, 0);
+                self.fill(ty, &zero)
+            }
+            Type::Matrix { scalar, .. } => {
+                // Zero on the diagonal and zero elsewhere.
+                let zero = self.number(scalar, 0);
+                let name = self.type_name(t);
+                match self.lang {
+                    Lang::Wgsl => Expr::atom(text!("{name}()")),
+                    Lang::Hlsl => Expr::new(text!("({name}){}", zero.text), Prec::Prefix),
+                    _ => Expr::call(&name, &[zero.text]),
+                }
+            }
+            Type::Array { .. } | Type::Struct(_) => {
+                let name = self.type_name(t);
+                match self.lang {
+                    Lang::Metal => Expr::atom(text!("{name}{{}}")),
+                    Lang::Wgsl => Expr::atom(text!("{name}()")),
+                    Lang::Hlsl => Expr::new(text!("({name})0"), Prec::Prefix),
+                    _ => self.written_zero(t),
+                }
+            }
+            t => {
+                self.unsupported(format_args!("a value of all zeros for the type {t:?}"));
+                Expr::atom("0")
+            }
+        }
+    }
+    /// GLSL has no short form for zero, so every part is written.
+    fn written_zero(&mut self, t: TypeId) -> Expr {
+        let m = self.m;
+        if self.count(t) > MAX_ELEMENTS {
+            self.unsupported("a large value of all zeros in glsl");
+            return Expr::atom("0");
+        }
+        let parts: List<Expr> = match m.ty(t) {
+            Type::Array { elem, len, .. } => (0..len).map(|_| self.zero(elem)).collect(),
+            Type::Struct(s) => m.structs[s]
+                .fields
+                .iter()
+                .map(|f| self.zero(f.ty))
+                .collect(),
+            _ => List::new(),
+        };
+        self.make(t, &parts)
+    }
+    fn count(&self, t: TypeId) -> u32 {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => self.count(elem).saturating_mul(len),
+            Type::Struct(s) => self.m.structs[s]
+                .fields
+                .iter()
+                .fold(1, |n, f| self.count(f.ty).saturating_add(n)),
+            _ => 1,
+        }
+    }
+
+    // Construction.
+
+    /// A vector or matrix whose elements are all `x`.
+    fn fill(&mut self, ty: Type, x: &Expr) -> Expr {
+        let name = self.shape_name(ty);
+        let mut e = match (self.lang, ty) {
+            (Lang::Hlsl, _) => Expr::new(text!("({name}){}", x.at(Prec::Prefix)), Prec::Prefix),
+            (_, Type::Matrix { rows, .. }) => {
+                // One argument would fill only the diagonal.
+                let r = self.fill(row(ty), x);
+                let rows: List<Text> = (0..rows).map(|_| r.text.clone()).collect();
+                Expr::call(&name, &rows)
+            }
+            _ => Expr::call(&name, &[x.arg(self.lang)]),
+        };
+        if matches!(self.lang, Lang::Hlsl | Lang::Glsl) {
+            e.filled_with = Some((x.text.clone(), x.prec));
+        }
+        e
+    }
+
+    /// A value from its parts.
+    pub fn make(&mut self, t: TypeId, parts: &[Expr]) -> Expr {
+        let ty = self.m.ty(t);
+        let name = self.type_name(t);
+        // A list inside a list has no parentheses, although it has none of the ranks of an operator.
+        let mut args: List<Text> = parts
+            .iter()
+            .map(|p| match p.prec {
+                Prec::Braces => p.text.clone(),
+                _ => p.arg(self.lang),
+            })
+            .collect();
+        if let Type::Struct(s) = ty {
+            self.fill_gaps(s, &mut args);
+        }
+        let list = |args: &[Text], open: &str, close: &str| {
+            let mut e = Expr::call(open, args);
+            // `call` puts parentheses, and a list has braces.
+            let inner = e.text.len() - open.len() - 1;
+            let t = Text::from(&e.text[open.len() + 1..open.len() + inner]);
+            e.text = text!("{open}{{ {t} }}{close}");
+            e
+        };
+        match (self.lang, ty) {
+            (_, Type::Vector(..) | Type::Matrix { .. }) => Expr::call(&name, &args),
+            (Lang::Metal, _) => list(&args, &name, ""),
+            (Lang::Hlsl, _) => {
+                let mut e = list(&args, "", "");
+                e.prec = Prec::Braces;
+                e
+            }
+            _ => Expr::call(&name, &args),
+        }
+    }
+
+    // Instructions.
+
+    /// The text of an instruction with one result, or of a statement without one.
+    pub fn instruction(&mut self, i: InstId, args: &[Expr]) -> Expr {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let result = body.result(i).map(|v| body.values[v]);
+        let types: List<Type> = body
+            .args(i)
+            .iter()
+            .map(|&a| self.val_type(body, a))
+            .collect();
+        let t = result.map_or(Type::Void, |t| self.m.ty(t));
+        match inst.op {
+            Op::Load => self.load(&args[0], result.expect("a load has a result")),
+            Op::FieldPtr => {
+                let Type::Ptr { to, .. } = types[0] else {
+                    return args[0].clone();
+                };
+                self.field(&args[0], self.m.ty(to), inst.data)
+            }
+            Op::Field => {
+                let e = self.field(&args[0], types[0], inst.data);
+                self.load(&e, result.expect("a field has a type"))
+            }
+            Op::ElemPtr => {
+                let Type::Ptr { to, .. } = types[0] else {
+                    return args[0].clone();
+                };
+                self.element_of(&args[0], self.m.ty(to), &args[1], body.args(i)[1])
+            }
+            Op::Elem => {
+                let mut base = args[0].clone();
+                if let Some(c) = body.args(i)[0].as_const::<ConstId>()
+                    && matches!(types[0], Type::Array { .. })
+                {
+                    base = Expr::atom(self.named_constant(c));
+                }
+                let e = self.element_of(&base, types[0], &args[1], body.args(i)[1]);
+                self.load(&e, result.expect("an element has a type"))
+            }
+            Op::Make => self.make(result.expect("a made value has a type"), args),
+            Op::Splat => match t {
+                Type::Array { len, .. } => {
+                    if len > MAX_ELEMENTS {
+                        self.unsupported("a large array of equal elements");
+                        return Expr::atom("0");
+                    }
+                    let parts: List<Expr> = (0..len).map(|_| args[0].clone()).collect();
+                    self.make(result.expect("a filled value has a type"), &parts)
+                }
+                t => self.fill(t, &args[0]),
+            },
+            Op::Swizzle => {
+                let s = Swizzle(inst.data);
+                if let Type::Scalar(_) = types[0] {
+                    return if s.len() == 1 {
+                        args[0].clone()
+                    } else {
+                        self.fill(t, &args[0])
+                    };
+                }
+                let base = args[0].primary();
+                Expr::new(text!("{base}.{}", swizzle_text(s)), Prec::Postfix)
+            }
+            Op::PtrToInt => {
+                let a = self.address(&args[0]);
+                Expr::call("ulong", &[a])
+            }
+            Op::IntToPtr | Op::PtrCast => {
+                let ty = result.expect("a pointer has a type");
+                let name = self.type_name(ty);
+                let x = if inst.op == Op::PtrCast {
+                    self.address(&args[0])
+                } else {
+                    args[0].at(Prec::Prefix)
+                };
+                self.held(Expr::new(text!("({name})({x})"), Prec::Prefix), ty)
+            }
+            Op::PtrOffset => {
+                let a = self.address(&args[0]);
+                let e = Expr::new(
+                    text!("{a} + {}", args[1].at(Prec::Multiplicative)),
+                    Prec::Additive,
+                );
+                self.held(e, result.expect("a pointer has a type"))
+            }
+            Op::NonUniform => match self.lang {
+                Lang::Hlsl => {
+                    let name = "NonUniformResourceIndex";
+                    Expr::call(name, &[args[0].text.clone()])
+                }
+                Lang::Glsl => {
+                    self.extension("GL_EXT_nonuniform_qualifier");
+                    Expr::call("nonuniformEXT", &[args[0].text.clone()])
+                }
+                _ => args[0].clone(),
+            },
+            Op::Printf => {
+                let texts: List<Text> = args.iter().map(|a| a.arg(self.lang)).collect();
+                match self.lang {
+                    Lang::Glsl => {
+                        self.extension("GL_EXT_debug_printf");
+                        Expr::call("debugPrintfEXT", &texts)
+                    }
+                    Lang::Hlsl => Expr::call("printf", &texts),
+                    _ => {
+                        self.unsupported(format_args!("printf in {}", self.lang.name()));
+                        Expr::atom("0")
+                    }
+                }
+            }
+            Op::SystemValue => {
+                self.system_value(System::ALL[inst.data as usize % System::ALL.len()], t)
+            }
+            Op::ConstPtr
+            | Op::BufPtr
+            | Op::BufLen
+            | Op::BufCount
+            | Op::BufAppend
+            | Op::BufConsume
+            | Op::ByteLoad
+            | Op::ByteStore
+            | Op::BytePtr => self.buffer(i, args, &types, t),
+            Op::TexSample
+            | Op::TexGather
+            | Op::TexLoad
+            | Op::TexStore
+            | Op::TexSize
+            | Op::TexLevels
+            | Op::TexSamples
+            | Op::TexLod
+            | Op::TexAtomic => self.texture(i, args, &types, t),
+            Op::Atomic | Op::Barrier | Op::Wave => self.thread_op(i, args, &types, t),
+            op => self.compute(op, inst.data, args, &types, t),
+        }
+    }
+
+    /// An instruction that is a function of its operands. Matrices are taken apart where the language lacks the operation.
+    pub fn compute(
+        &mut self,
+        op: Op,
+        data: u32,
+        args: &[Expr],
+        types: &[Type],
+        result: Type,
+    ) -> Expr {
+        if let Type::Matrix { rows, .. } = types[0]
+            && is_elementwise(op)
+            && !self.has_matrix_operator(op)
+        {
+            let row_types: List<Type> = types.iter().map(|&t| row(t)).collect();
+            let mut parts: List<Text> = List::new();
+            for k in 0..rows {
+                let index = self.number(Scalar::I32, k as u64);
+                let row_args: List<Expr> = args
+                    .iter()
+                    .zip(types)
+                    .map(|(a, &t)| {
+                        if is_matrix(t) {
+                            a.index(&index.text)
+                        } else {
+                            a.clone()
+                        }
+                    })
+                    .collect();
+                let r = self.compute(op, data, &row_args, &row_types, row(result));
+                parts.push(r.arg(self.lang));
+            }
+            let name = self.shape_name(result);
+            return Expr::call(&name, &parts);
+        }
+        let vector = matches!(types[0], Type::Vector(..));
+        let scalar = types[0].scalar().unwrap_or(Scalar::I32);
+        let lang = self.lang;
+        match op {
+            Op::Cast => self.cast(&args[0], types[0], result),
+            Op::BitCast => self.bitcast(&args[0], types[0], result),
+            Op::Select => {
+                let [c, a, b] = [&args[0], &args[1], &args[2]];
+                match (lang, types[0]) {
+                    // `?:` takes only scalars in newer versions of HLSL.
+                    (Lang::Hlsl, _) if !matches!(result, Type::Scalar(_)) => {
+                        Expr::call("select", &[c.text.clone(), a.text.clone(), b.text.clone()])
+                    }
+                    (Lang::Wgsl, _) | (Lang::Metal, Type::Vector(..)) => {
+                        Expr::call("select", &[b.arg(lang), a.arg(lang), c.arg(lang)])
+                    }
+                    (Lang::Glsl, Type::Vector(..)) => {
+                        Expr::call("mix", &[b.text.clone(), a.text.clone(), c.text.clone()])
+                    }
+                    _ => Expr::new(
+                        text!(
+                            "{} ? {} : {}",
+                            c.at(Prec::Or),
+                            a.at(Prec::Or),
+                            b.at(Prec::Or)
+                        ),
+                        Prec::Conditional,
+                    ),
+                }
+            }
+            Op::Any | Op::All if !vector => args[0].clone(),
+            Op::Any => Expr::call("any", &[args[0].arg(lang)]),
+            Op::All => Expr::call("all", &[args[0].arg(lang)]),
+            Op::Not if lang == Lang::Glsl && vector => Expr::call("not", &[args[0].text.clone()]),
+            Op::Neg if lang == Lang::Wgsl && scalar.is_unsigned() => {
+                let zero = self.number(scalar, 0);
+                let zero = if vector {
+                    self.fill(types[0], &zero)
+                } else {
+                    zero
+                };
+                Expr::infix(lang, "-", Prec::Additive, &zero, &args[0])
+            }
+            Op::Neg if is_matrix(types[0]) && matches!(lang, Lang::Metal | Lang::Wgsl) => {
+                let minus = literal::float(lang, scalar, -1.0);
+                Expr::infix(lang, "*", Prec::Multiplicative, &args[0], &minus)
+            }
+            Op::Neg | Op::Not | Op::BitNot => {
+                let sign = match op {
+                    Op::Neg => "-",
+                    Op::Not => "!",
+                    _ => "~",
+                };
+                let e = Expr::new(text!("{sign}{}", args[0].primary()), Prec::Prefix);
+                self.narrow(e, op, types[0])
+            }
+            Op::And | Op::Or if vector && lang == Lang::Hlsl => {
+                let f = if op == Op::And { "and" } else { "or" };
+                Expr::call(f, &[args[0].text.clone(), args[1].text.clone()])
+            }
+            Op::And | Op::Or if vector && matches!(lang, Lang::Wgsl | Lang::Glsl) => {
+                let (sign, prec) = if op == Op::And {
+                    ("&", Prec::BitAnd)
+                } else {
+                    ("|", Prec::BitOr)
+                };
+                if lang == Lang::Wgsl {
+                    return Expr::infix(lang, sign, prec, &args[0], &args[1]);
+                }
+                // GLSL has no logical operators on vectors.
+                let n = types[0].width().unwrap_or(1);
+                Expr::atom(text!(
+                    "bvec{n}(uvec{n}({}) {sign} uvec{n}({}))",
+                    args[0].text,
+                    args[1].text
+                ))
+            }
+            Op::Rem if scalar.is_float() && lang == Lang::Metal => {
+                Expr::call("fmod", &[args[0].arg(lang), args[1].arg(lang)])
+            }
+            Op::Rem if scalar.is_float() && lang == Lang::Glsl => {
+                // `mod` takes the sign of the second operand.
+                let [a, b] = [args[0].primary(), args[1].primary()];
+                Expr::new(text!("{a} - {b} * trunc({a} / {b})"), Prec::Additive)
+            }
+            Op::Mul if is_matrix(types[0]) && lang == Lang::Glsl => Expr::call(
+                "matrixCompMult",
+                &[args[0].text.clone(), args[1].text.clone()],
+            ),
+            Op::Shl | Op::Shr => {
+                let mut count = args[1].clone();
+                if lang == Lang::Wgsl && scalar.is_signed() {
+                    // The number of bits to shift is unsigned in WGSL.
+                    let to = match types[1] {
+                        Type::Vector(_, n) => Type::Vector(Scalar::U32, n),
+                        _ => Type::Scalar(Scalar::U32),
+                    };
+                    count = self.cast(&count, types[1], to);
+                }
+                if lang == Lang::Glsl
+                    && !count
+                        .text
+                        .as_bytes()
+                        .iter()
+                        .all(|&b| b.is_ascii_digit() || b == b'U')
+                {
+                    // A shift by the width or more has no defined result in GLSL.
+                    let mask = self.number(scalar, scalar.bits() as u64 - 1);
+                    count = Expr::infix(lang, "&", Prec::BitAnd, &count, &mask);
+                }
+                let sign = if op == Op::Shl { "<<" } else { ">>" };
+                let e = Expr::infix(lang, sign, Prec::Shift, &args[0], &count);
+                self.narrow(e, op, types[0])
+            }
+            Op::Dot if vector && scalar.is_int() && matches!(lang, Lang::Metal | Lang::Glsl) => {
+                let n = types[0].width().unwrap_or(1) as usize;
+                let mut t = Text::new();
+                for (k, l) in LETTERS[..n].iter().enumerate() {
+                    let plus = if k > 0 { " + " } else { "" };
+                    t.push_str(&text!(
+                        "{plus}{}.{l} * {}.{l}",
+                        args[0].primary(),
+                        args[1].primary()
+                    ));
+                }
+                Expr::new(t, Prec::Additive)
+            }
+            Op::IsNan | Op::IsInf | Op::IsFinite if lang == Lang::Wgsl => {
+                self.float_class(op, &args[0], types[0])
+            }
+            Op::IsFinite if lang == Lang::Glsl => {
+                let x = &args[0].text;
+                if vector {
+                    let n = types[0].width().unwrap_or(1);
+                    Expr::atom(text!(
+                        "not(bvec{n}(uvec{n}(isnan({x})) | uvec{n}(isinf({x}))))"
+                    ))
+                } else {
+                    Expr::new(text!("!(isnan({x}) || isinf({x}))"), Prec::Prefix)
+                }
+            }
+            Op::F32ToF16 | Op::F16ToF32 => self.half_bits(op, &args[0], types[0]),
+            Op::Pack | Op::Unpack => {
+                self.pack(op, Packing::from_bits(data), &args[0], types[0], result)
+            }
+            Op::BitFieldInsert if lang == Lang::Hlsl => {
+                let texts: List<Text> = args.iter().map(|a| a.arg(lang)).collect();
+                let f = self.helper("bitfield_insert", |name| {
+                    text!(
+                        "uint4 {name}(uint4 base, uint4 insert, uint offset, uint count)\n{{\n    \
+                         uint mask = (count >= 32U ? 4294967295U : (1U << count) - 1U) << offset;\n    \
+                         return (base & ~mask) | ((insert << offset) & mask);\n}}\n"
+                    )
+                });
+                if scalar.bits() != 32 {
+                    self.unsupported("bitfieldInsert on integers that do not have 32 bits in hlsl");
+                }
+                let name = self.shape_name(result);
+                let part = match types[0] {
+                    Type::Vector(_, n) => &"xyzw"[..n as usize],
+                    _ => "x",
+                };
+                // One function serves all sizes: smaller operands are widened and the rest is dropped.
+                let wide = |t: &Text| match types[0].width().unwrap_or(1) {
+                    4 => text!("uint4({t})"),
+                    1 => text!("(uint4){t}"),
+                    n => text!("uint4({t}, (uint{})0U)", 4 - n),
+                };
+                let call = Expr::call(
+                    &f,
+                    &[
+                        wide(&texts[0]),
+                        wide(&texts[1]),
+                        texts[2].clone(),
+                        texts[3].clone(),
+                    ],
+                );
+                Expr::call(&name, &[text!("{}.{part}", call.text)])
+            }
+            Op::Ddx | Op::Ddy | Op::Fwidth => {
+                let Some((_, rows)) = DERIVATIVES.iter().find(|(o, _)| *o == op) else {
+                    return args[0].clone();
+                };
+                let t = rows[data as usize % 3][self.slot()];
+                self.fill_template(t, args, types, result)
+            }
+            op => {
+                if op == Op::Rem && lang == Lang::Hlsl && scalar == Scalar::F64 {
+                    self.unsupported("the remainder of double in hlsl");
+                }
+                if let Some((sign, prec)) = operator(op) {
+                    if lang == Lang::Glsl
+                        && vector
+                        && let Some(f) = glsl_comparison(op)
+                    {
+                        return Expr::call(f, &[args[0].text.clone(), args[1].text.clone()]);
+                    }
+                    // A vector and a scalar can be mixed, so a repeated scalar is written once.
+                    let short = |e: &Expr| match &e.filled_with {
+                        Some((t, p)) => Expr::new(t.clone(), *p),
+                        None => e.clone(),
+                    };
+                    let both = args[0].filled_with.is_some() && args[1].filled_with.is_some();
+                    let mixes = !both && !matches!(op, Op::And | Op::Or);
+                    let [a, b] = if mixes {
+                        [short(&args[0]), short(&args[1])]
+                    } else {
+                        [args[0].clone(), args[1].clone()]
+                    };
+                    let e = Expr::infix(lang, sign, prec, &a, &b);
+                    return self.narrow(e, op, types[0]);
+                }
+                if lang == Lang::Hlsl && scalar == Scalar::F64 && !takes_double(op) {
+                    // The compiler would round the operand to a float and say nothing.
+                    self.unsupported(format_args!("{} on double in hlsl", op.name()));
+                }
+                if lang == Lang::Glsl
+                    && scalar.bits() != 32
+                    && matches!(
+                        op,
+                        Op::CountBits
+                            | Op::ReverseBits
+                            | Op::FirstBitHigh
+                            | Op::FirstBitLow
+                            | Op::BitFieldExtract
+                            | Op::BitFieldInsert
+                    )
+                {
+                    self.unsupported(format_args!(
+                        "{} on integers that do not have 32 bits in glsl",
+                        op.name()
+                    ));
+                }
+                match self.spelling(op, types) {
+                    Some(t) if !t.is_empty() => self.fill_template(t, args, types, result),
+                    _ => {
+                        self.unsupported(format_args!("{} in {}", op.name(), lang.name()));
+                        args[0].clone()
+                    }
+                }
+            }
+        }
+    }
+
+    /// MSL computes with small integers as `int`, so the result has to be cut back.
+    fn narrow(&mut self, e: Expr, op: Op, ty: Type) -> Expr {
+        let small = matches!(ty, Type::Scalar(s) if s.is_int() && s.bits() < 32);
+        let grows = matches!(
+            op,
+            Op::Neg | Op::BitNot | Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem | Op::Shl
+        );
+        if self.lang == Lang::Metal && small && grows {
+            let name = self.shape_name(ty);
+            Expr::call(&name, &[e.text])
+        } else {
+            e
+        }
+    }
+
+    pub fn cast(&mut self, e: &Expr, from: Type, to: Type) -> Expr {
+        let same = from.scalar() == to.scalar()
+            && (from.width() == to.width() && from.width().is_some() || is_matrix(from));
+        if same {
+            return e.clone();
+        }
+        let name = self.shape_name(to);
+        if self.lang == Lang::Metal && is_matrix(from) {
+            // MSL converts matrices only from the same number of bits, so the rows are converted.
+            let Type::Matrix { rows, .. } = from else {
+                return e.clone();
+            };
+            let part = self.shape_name(row(to));
+            let parts: List<Text> = (0..rows)
+                .map(|k| text!("{part}({}[{k}])", e.primary()))
+                .collect();
+            return Expr::call(&name, &parts);
+        }
+        Expr::call(&name, &[e.arg(self.lang)])
+    }
+
+    fn bitcast(&mut self, e: &Expr, from: Type, to: Type) -> Expr {
+        if from == to {
+            return e.clone();
+        }
+        let name = self.shape_name(to);
+        let (Some(a), Some(b)) = (from.scalar(), to.scalar()) else {
+            return e.clone();
+        };
+        let lang = self.lang;
+        let x = e.arg(lang);
+        if matches!(lang, Lang::Metal | Lang::Wgsl) {
+            let f = if lang == Lang::Metal {
+                "as_type"
+            } else {
+                "bitcast"
+            };
+            return Expr::atom(text!("{f}<{name}>({x})"));
+        }
+        if a.bits() == b.bits() && a.is_int() && b.is_int() {
+            return Expr::call(&name, &[x]);
+        }
+        let f = match (lang, a, b) {
+            (Lang::Hlsl, _, _) if a.bits() == b.bits() => match b {
+                Scalar::F32 => "asfloat",
+                Scalar::I32 => "asint",
+                Scalar::U32 => "asuint",
+                Scalar::F16 => "asfloat16",
+                Scalar::I16 => "asint16",
+                Scalar::U16 => "asuint16",
+                _ => "",
+            },
+            (Lang::Glsl, Scalar::F32, Scalar::I32) => "floatBitsToInt",
+            (Lang::Glsl, Scalar::F32, Scalar::U32) => "floatBitsToUint",
+            (Lang::Glsl, Scalar::I32, Scalar::F32) => "intBitsToFloat",
+            (Lang::Glsl, Scalar::U32, Scalar::F32) => "uintBitsToFloat",
+            (Lang::Glsl, Scalar::F16, Scalar::I16) => "float16BitsToInt16",
+            (Lang::Glsl, Scalar::F16, Scalar::U16) => "float16BitsToUint16",
+            (Lang::Glsl, Scalar::I16, Scalar::F16) => "int16BitsToFloat16",
+            (Lang::Glsl, Scalar::U16, Scalar::F16) => "uint16BitsToFloat16",
+            (Lang::Glsl, Scalar::F64, Scalar::I64) => "doubleBitsToInt64",
+            (Lang::Glsl, Scalar::F64, Scalar::U64) => "doubleBitsToUint64",
+            (Lang::Glsl, Scalar::I64, Scalar::F64) => "int64BitsToDouble",
+            (Lang::Glsl, Scalar::U64, Scalar::F64) => "uint64BitsToDouble",
+            _ => "",
+        };
+        if !f.is_empty() {
+            return Expr::call(f, &[x]);
+        }
+        let p = e.primary();
+        let t = match (lang, from, to) {
+            (Lang::Glsl, Type::Vector(Scalar::U32, 2), Type::Scalar(Scalar::F64)) => {
+                text!("packDouble2x32({x})")
+            }
+            (Lang::Glsl, Type::Scalar(Scalar::F64), Type::Vector(Scalar::U32, 2)) => {
+                text!("unpackDouble2x32({x})")
+            }
+            (Lang::Glsl, Type::Vector(Scalar::U32, 2), Type::Scalar(Scalar::U64)) => {
+                text!("packUint2x32({x})")
+            }
+            (Lang::Glsl, Type::Scalar(Scalar::U64), Type::Vector(Scalar::U32, 2)) => {
+                text!("unpackUint2x32({x})")
+            }
+            (Lang::Hlsl, Type::Vector(Scalar::U32, 2), Type::Scalar(Scalar::F64)) => {
+                text!("asdouble({p}.x, {p}.y)")
+            }
+            (Lang::Hlsl, Type::Vector(Scalar::U32, 2), Type::Scalar(Scalar::U64)) => {
+                text!("(uint64_t({p}.x) | (uint64_t({p}.y) << 32U))")
+            }
+            (Lang::Hlsl, Type::Scalar(Scalar::U64), Type::Vector(Scalar::U32, 2)) => {
+                text!("uint2(uint({p}), uint({p} >> 32U))")
+            }
+            _ => {
+                self.unsupported(format_args!(
+                    "reading the bits of {} as {} in {}",
+                    a.name(),
+                    b.name(),
+                    lang.name()
+                ));
+                "0".into()
+            }
+        };
+        Expr::atom(t)
+    }
+
+    /// Tests the bits of a float.
+    fn float_class(&mut self, op: Op, x: &Expr, ty: Type) -> Expr {
+        let lang = self.lang;
+        let n = ty.width().unwrap_or(1);
+        let wide = if ty.scalar() == Some(Scalar::F16) {
+            // Widening keeps infinities and NaN what they are.
+            let f = vector_name(lang, Scalar::F32, n);
+            Expr::call(&f, &[x.arg(lang)])
+        } else {
+            x.clone()
+        };
+        let u = vector_name(lang, Scalar::U32, n);
+        let number = |bits: u32| match n {
+            1 => text!("u32({bits})"),
+            _ => text!("{u}(u32({bits}))"),
+        };
+        let sign = match op {
+            Op::IsNan => ">",
+            Op::IsInf => "==",
+            _ => "<",
+        };
+        let t = text!(
+            "(bitcast<{u}>({}) & {}) {sign} {}",
+            wide.arg(lang),
+            number(0x7fff_ffff),
+            number(0x7f80_0000)
+        );
+        Expr::new(t, Prec::Relational)
+    }
+
+    /// Conversions between a float and the bits of a 16-bit float in an integer.
+    fn half_bits(&mut self, op: Op, x: &Expr, ty: Type) -> Expr {
+        let n = ty.width().unwrap_or(1);
+        let lang = self.lang;
+        let pack = op == Op::F32ToF16;
+        let a = x.arg(lang);
+        match lang {
+            Lang::Metal => {
+                let v = |s| vector_name(lang, s, n);
+                let (h, us) = (v(Scalar::F16), v(Scalar::U16));
+                Expr::atom(if pack {
+                    text!("{}(as_type<{us}>({h}({a})))", v(Scalar::U32))
+                } else {
+                    text!("{}(as_type<{h}>({us}({a})))", v(Scalar::F32))
+                })
+            }
+            Lang::Hlsl => Expr::call(if pack { "f32tof16" } else { "f16tof32" }, &[a]),
+            _ => {
+                let one = |c: &str| match (lang, pack) {
+                    (Lang::Wgsl, true) => text!("pack2x16float(vec2<f32>({c}, 0.0f))"),
+                    (Lang::Wgsl, false) => text!("unpack2x16float({c}).x"),
+                    (_, true) => text!("packHalf2x16(vec2({c}, 0.0))"),
+                    (_, false) => text!("unpackHalf2x16({c}).x"),
+                };
+                if n == 1 {
+                    return Expr::atom(one(&a));
+                }
+                let parts: List<Text> = LETTERS[..n as usize]
+                    .iter()
+                    .map(|l| one(&text!("{}.{l}", x.primary())))
+                    .collect();
+                let to = if pack { Scalar::U32 } else { Scalar::F32 };
+                Expr::call(&vector_name(lang, to, n), &parts)
+            }
+        }
+    }
+
+    /// Several small numbers in one integer.
+    fn pack(&mut self, op: Op, p: Packing, x: &Expr, from: Type, result: Type) -> Expr {
+        let lang = self.lang;
+        let packs = op == Op::Pack;
+        let mut a = x.arg(lang);
+        let is = |s: Scalar| from.scalar() == Some(s);
+        if lang == Lang::Wgsl && packs {
+            // The functions take only their own kind of integer.
+            a = match p {
+                Packing::ClampU8 if is(Scalar::I32) => {
+                    text!("vec4<u32>(max({a}, vec4<i32>(i32(0))))")
+                }
+                Packing::Uint4x8 if !is(Scalar::U32) => text!("vec4<u32>({a})"),
+                Packing::Int4x8 | Packing::ClampS8 if !is(Scalar::I32) => text!("vec4<i32>({a})"),
+                _ => a,
+            };
+        }
+        if lang == Lang::Hlsl {
+            return self.pack_hlsl(packs, p, x, result);
+        }
+        if lang == Lang::Glsl
+            && !matches!(
+                p,
+                Packing::Unorm4x8
+                    | Packing::Snorm4x8
+                    | Packing::Unorm2x16
+                    | Packing::Snorm2x16
+                    | Packing::Half2x16
+            )
+        {
+            self.extension("GL_EXT_shader_explicit_arithmetic_types_int8");
+        }
+        let to = self.shape_name(result);
+        let t = match (lang, packs, p) {
+            (Lang::Metal, true, Packing::Unorm4x8) => text!("pack_float_to_unorm4x8({a})"),
+            (Lang::Metal, true, Packing::Snorm4x8) => text!("pack_float_to_snorm4x8({a})"),
+            (Lang::Metal, true, Packing::Unorm2x16) => text!("pack_float_to_unorm2x16({a})"),
+            (Lang::Metal, true, Packing::Snorm2x16) => text!("pack_float_to_snorm2x16({a})"),
+            (Lang::Metal, true, Packing::Half2x16) => text!("as_type<uint>(half2({a}))"),
+            (Lang::Metal, true, Packing::Uint4x8) => text!("as_type<uint>(uchar4({a}))"),
+            (Lang::Metal, true, Packing::Int4x8) => text!("as_type<uint>(char4({a}))"),
+            (Lang::Metal, true, Packing::ClampU8) => {
+                text!("as_type<uint>(uchar4(clamp({a}, 0, 255)))")
+            }
+            (Lang::Metal, true, Packing::ClampS8) => {
+                text!("as_type<uint>(char4(clamp({a}, -128, 127)))")
+            }
+            (Lang::Metal, false, Packing::Unorm4x8) => text!("unpack_unorm4x8_to_float({a})"),
+            (Lang::Metal, false, Packing::Snorm4x8) => text!("unpack_snorm4x8_to_float({a})"),
+            (Lang::Metal, false, Packing::Unorm2x16) => text!("unpack_unorm2x16_to_float({a})"),
+            (Lang::Metal, false, Packing::Snorm2x16) => text!("unpack_snorm2x16_to_float({a})"),
+            (Lang::Metal, false, Packing::Half2x16) => text!("float2(as_type<half2>({a}))"),
+            (Lang::Metal, false, Packing::Uint4x8 | Packing::ClampU8) => {
+                text!("{to}(as_type<uchar4>({a}))")
+            }
+            (Lang::Metal, false, _) => text!("{to}(as_type<char4>({a}))"),
+            (Lang::Wgsl, true, Packing::Unorm4x8) => text!("pack4x8unorm({a})"),
+            (Lang::Wgsl, true, Packing::Snorm4x8) => text!("pack4x8snorm({a})"),
+            (Lang::Wgsl, true, Packing::Unorm2x16) => text!("pack2x16unorm({a})"),
+            (Lang::Wgsl, true, Packing::Snorm2x16) => text!("pack2x16snorm({a})"),
+            (Lang::Wgsl, true, Packing::Half2x16) => text!("pack2x16float({a})"),
+            (Lang::Wgsl, true, Packing::Uint4x8) => text!("pack4xU8({a})"),
+            (Lang::Wgsl, true, Packing::Int4x8) => text!("pack4xI8({a})"),
+            (Lang::Wgsl, true, Packing::ClampU8) => text!("pack4xU8Clamp({a})"),
+            (Lang::Wgsl, true, Packing::ClampS8) => text!("pack4xI8Clamp({a})"),
+            (Lang::Wgsl, false, Packing::Unorm4x8) => text!("unpack4x8unorm({a})"),
+            (Lang::Wgsl, false, Packing::Snorm4x8) => text!("unpack4x8snorm({a})"),
+            (Lang::Wgsl, false, Packing::Unorm2x16) => text!("unpack2x16unorm({a})"),
+            (Lang::Wgsl, false, Packing::Snorm2x16) => text!("unpack2x16snorm({a})"),
+            (Lang::Wgsl, false, Packing::Half2x16) => text!("unpack2x16float({a})"),
+            (Lang::Wgsl, false, Packing::Uint4x8 | Packing::ClampU8) => text!("unpack4xU8({a})"),
+            (Lang::Wgsl, false, _) => text!("unpack4xI8({a})"),
+            (_, true, Packing::Unorm4x8) => text!("packUnorm4x8({a})"),
+            (_, true, Packing::Snorm4x8) => text!("packSnorm4x8({a})"),
+            (_, true, Packing::Unorm2x16) => text!("packUnorm2x16({a})"),
+            (_, true, Packing::Snorm2x16) => text!("packSnorm2x16({a})"),
+            (_, true, Packing::Half2x16) => text!("packHalf2x16({a})"),
+            (_, true, Packing::Uint4x8) => text!("pack32(u8vec4({a}))"),
+            (_, true, Packing::Int4x8) => text!("uint(pack32(i8vec4({a})))"),
+            (_, true, Packing::ClampU8) => text!("pack32(u8vec4(clamp({a}, 0, 255)))"),
+            (_, true, Packing::ClampS8) => text!("uint(pack32(i8vec4(clamp({a}, -128, 127))))"),
+            (_, false, Packing::Unorm4x8) => text!("unpackUnorm4x8({a})"),
+            (_, false, Packing::Snorm4x8) => text!("unpackSnorm4x8({a})"),
+            (_, false, Packing::Unorm2x16) => text!("unpackUnorm2x16({a})"),
+            (_, false, Packing::Snorm2x16) => text!("unpackSnorm2x16({a})"),
+            (_, false, Packing::Half2x16) => text!("unpackHalf2x16({a})"),
+            (_, false, Packing::Uint4x8 | Packing::ClampU8) => text!("{to}(unpack8({a}))"),
+            (_, false, _) => text!("{to}(unpack8(int({a})))"),
+        };
+        // The signed and unsigned forms give either kind of integer, whatever the source asked for.
+        if packs || lang != Lang::Wgsl || result.is_float() {
+            return Expr::atom(t);
+        }
+        Expr::call(&to, &[t])
+    }
+
+    /// HLSL has these functions only in new versions, so they are computed.
+    fn pack_hlsl(&mut self, packs: bool, p: Packing, x: &Expr, result: Type) -> Expr {
+        let (n, bits) = match p {
+            Packing::Unorm2x16 | Packing::Snorm2x16 | Packing::Half2x16 => (2u32, 16u32),
+            _ => (4, 8),
+        };
+        let mask = (1u32 << bits) - 1;
+        let top = if matches!(p, Packing::Snorm4x8 | Packing::Snorm2x16) {
+            mask >> 1
+        } else {
+            mask
+        };
+        let a = x.arg(self.lang);
+        let signed = matches!(p, Packing::Int4x8 | Packing::ClampS8);
+        if packs {
+            let combine = self.helper(if n == 2 { "pack2" } else { "pack4" }, |name| {
+                let mut t = text!("uint {name}(uint{n} x)\n{{\n    x &= {mask}U;\n    return x.x");
+                for k in 1..n {
+                    t.push_str(&text!(" | (x.{} << {}U)", LETTERS[k as usize], k * bits));
+                }
+                t.push_str(";\n}\n");
+                t
+            });
+            let parts = match p {
+                Packing::Unorm4x8 | Packing::Unorm2x16 => {
+                    text!("uint{n}(round(saturate({a}) * {top}.0f))")
+                }
+                Packing::Snorm4x8 | Packing::Snorm2x16 => {
+                    text!("uint{n}(int{n}(round(clamp({a}, -1.0f, 1.0f) * {top}.0f)))")
+                }
+                Packing::Half2x16 => text!("f32tof16({a})"),
+                Packing::ClampU8 => text!("uint4(clamp({a}, 0, 255))"),
+                Packing::ClampS8 => text!("uint4(clamp({a}, -128, 127))"),
+                _ => text!("uint4({a})"),
+            };
+            return Expr::call(&combine, &[parts]);
+        }
+        // Shifting to the top and back copies the sign.
+        let is_signed = signed || matches!(p, Packing::Snorm4x8 | Packing::Snorm2x16);
+        let split = self.helper(
+            match (n, is_signed) {
+                (2, false) => "unpack2",
+                (2, true) => "unpack2_signed",
+                (_, false) => "unpack4",
+                (_, true) => "unpack4_signed",
+            },
+            |name| {
+                let ty = if is_signed { "int" } else { "uint" };
+                let mut shifts = Text::new();
+                for k in 0..n {
+                    let comma = if k > 0 { ", " } else { "" };
+                    shifts.push_str(&text!("{comma}{}U", 32 - bits * (k + 1)));
+                }
+                text!(
+                    "{ty}{n} {name}(uint x)\n{{\n    return {ty}{n}(((uint{n})x) << uint{n}({shifts})) >> {}U;\n}}\n",
+                    32 - bits
+                )
+            },
+        );
+        let parts = Expr::call(&split, &[a]).text;
+        let to = self.shape_name(result);
+        match p {
+            Packing::Unorm4x8 | Packing::Unorm2x16 => {
+                Expr::new(text!("float{n}({parts}) / {top}.0f"), Prec::Multiplicative)
+            }
+            Packing::Snorm4x8 | Packing::Snorm2x16 => {
+                Expr::atom(text!("max(float{n}({parts}) / {top}.0f, -1.0f)"))
+            }
+            Packing::Half2x16 => Expr::atom(text!("f16tof32({parts})")),
+            _ => Expr::atom(text!("{to}({parts})")),
+        }
+    }
+
+    /// Instructions with two results.
+    pub fn pair(&mut self, i: InstId, args: &[Expr]) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let [first, second] = [inst.results.at(0), inst.results.at(1)];
+        let lang = self.lang;
+        let x = args[0].arg(lang);
+        let ty = self.val_type(body, body.args(i)[0]);
+        let used = |e: &Self, v| e.frame.plan.uses[v] > 0;
+        if lang == Lang::Hlsl && ty.scalar() == Some(Scalar::F64) {
+            self.unsupported(format_args!("{} on double in hlsl", inst.op.name()));
+        }
+        if inst.op == Op::MulWide {
+            let y = args[1].arg(lang);
+            let low = Expr::infix(lang, "*", Prec::Multiplicative, &args[0], &args[1]);
+            let signed = ty.scalar().is_some_and(Scalar::is_signed);
+            if ty.scalar().is_some_and(|s| s.bits() != 32) {
+                self.unsupported("the wide product of integers that do not have 32 bits");
+            }
+            if used(self, first) {
+                self.name_value(first, low, false);
+            }
+            if !used(self, second) {
+                return;
+            }
+            let name = self.shape_name(ty);
+            let n = ty.width().unwrap_or(1);
+            let high = match lang {
+                Lang::Metal => Expr::call("mulhi", &[x, y]),
+                Lang::Hlsl => {
+                    let wide = if signed { Scalar::I64 } else { Scalar::U64 };
+                    let wide = vector_name(lang, wide, n);
+                    Expr::atom(text!("{name}(({wide}({x}) * {wide}({y})) >> 32)"))
+                }
+                Lang::Glsl => {
+                    let h = self.declare_result_of(second);
+                    let unused = self.namer.temp();
+                    let d = self.declare(body.values[second], &unused, Stored::default());
+                    self.put(text!("{d};"));
+                    let f = if signed {
+                        "imulExtended"
+                    } else {
+                        "umulExtended"
+                    };
+                    self.put(text!("{f}({x}, {y}, {h}, {unused});"));
+                    return;
+                }
+                _ => {
+                    // The high half from products of 16-bit halves. A negative factor counts 2^32 too much.
+                    let v = vector_name(lang, Scalar::U32, 4);
+                    let f = self.helper("mul_high", |name| {
+                        text!(
+                            "fn {name}(a : {v}, b : {v}) -> {v}\n{{\n    \
+                             let low = {v}(u32(65535));\n    let half = {v}(u32(16));\n    \
+                             let cross = (a >> half) * (b & low);\n    \
+                             let middle = (a & low) * (b >> half) + (cross & low) + (((a & low) * (b & low)) >> half);\n    \
+                             return (a >> half) * (b >> half) + (cross >> half) + (middle >> half);\n}}\n"
+                        )
+                    });
+                    let part = &"xyzw"[..n as usize];
+                    let wide = |t: &Text| {
+                        match n {
+                            1 => text!("{v}(u32({t}))"),
+                            4 => text!("{v}({t})"),
+                            n => text!("{v}(vec{n}<u32>({t}), vec{}<u32>())", 4 - n),
+                        }
+                        .replace("vec1<u32>()", "u32(0)")
+                    };
+                    let high = text!("{name}({f}({}, {}).{part})", wide(&x), wide(&y));
+                    if signed {
+                        let shift = match n {
+                            1 => text!("u32(31)"),
+                            n => text!("vec{n}<u32>(u32(31))"),
+                        };
+                        Expr::new(
+                            text!("{high} - (({x} >> {shift}) & {y}) - (({y} >> {shift}) & {x})"),
+                            Prec::Additive,
+                        )
+                    } else {
+                        Expr::atom(high)
+                    }
+                }
+            };
+            self.name_value(second, high, false);
+            return;
+        }
+        let f = inst.op.name();
+        if lang == Lang::Wgsl {
+            let both = self.namer.temp();
+            let whole = if inst.op == Op::Modf { "whole" } else { "exp" };
+            self.put(text!("let {both} = {f}({x});"));
+            let e = Expr::new(text!("{both}.fract"), Prec::Postfix);
+            self.frame.values.insert(first, e);
+            let e = Expr::new(text!("{both}.{whole}"), Prec::Postfix);
+            self.frame.values.insert(second, e);
+            return;
+        }
+        // The function gives one result and writes the other into a variable.
+        if lang == Lang::Hlsl && inst.op == Op::Frexp {
+            let e = self.namer.temp();
+            let d = self.declare(body.values[first], &e, Stored::default());
+            self.put(text!("{d};"));
+            self.frame.plan.uses[first] += 1;
+            self.name_value(first, Expr::atom(text!("{f}({x}, {e})")), false);
+            let to = self.shape_name(self.m.ty(body.values[second]));
+            self.frame
+                .values
+                .insert(second, Expr::atom(text!("{to}({e})")));
+            return;
+        }
+        let whole = self.declare_result_of(second);
+        self.name_value(first, Expr::atom(text!("{f}({x}, {whole})")), false);
+    }
+
+    /// Writes an operation from its template.
+    fn fill_template(&mut self, t: &str, args: &[Expr], types: &[Type], result: Type) -> Expr {
+        let lang = self.lang;
+        if !t.contains('$') {
+            let texts: List<Text> = args.iter().map(|a| a.arg(lang)).collect();
+            return Expr::call(t, &texts);
+        }
+        let scalar = types[0].scalar().unwrap_or(Scalar::F32);
+        let mut out = Text::new();
+        let mut rest = t;
+        while let Some(at) = rest.find(['$', '#']) {
+            out.push_str(&rest[..at]);
+            if rest[at..].starts_with('#') {
+                let body = &rest[at + 1..];
+                let end = body.find('#').unwrap_or(0);
+                let n = match &body[..end] {
+                    "w" => literal::scalar(lang, scalar, scalar.bits() as u64 - 1),
+                    n if scalar.is_float() => {
+                        // Rounded to the type first, as the compiler would do with the number in the source.
+                        let bits = literal::bits_of(scalar, n.parse().unwrap_or(0.0));
+                        literal::scalar(lang, scalar, bits)
+                    }
+                    n => literal::scalar(lang, scalar, n.parse().unwrap_or(0)),
+                };
+                out.push_str(&n.text);
+                rest = &body[end + 1..];
+                continue;
+            }
+            let name = &rest[at + 1..at + 2];
+            rest = &rest[at + 2..];
+            match name {
+                "T" => out.push_str(&self.shape_name(result)),
+                "A" => out.push_str(&self.shape_name(types[0])),
+                k => {
+                    let e = &args[k.parse::<usize>().unwrap_or(0).min(args.len() - 1)];
+                    let alone =
+                        (out.ends_with('(') || out.ends_with(", ")) && rest.starts_with([')', ',']);
+                    out.push_str(&if alone {
+                        e.arg(lang)
+                    } else if out.ends_with('-') {
+                        // Two signs in a row would be another operator.
+                        e.primary()
+                    } else {
+                        e.at(Prec::Prefix)
+                    });
+                }
+            }
+        }
+        out.push_str(rest);
+        Expr::new(out, loosest(t))
+    }
+
+    /// A constant with a declaration, for uses that need a variable. The name is the same for all uses.
+    pub fn named_constant(&mut self, c: ConstId) -> Text {
+        if let Some(name) = self.constants.get(&c) {
+            return name.clone();
+        }
+        let m = self.m;
+        let (Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t)) = m.consts.get(c) else {
+            return self.constant(c).text;
+        };
+        let init = self.constant(c);
+        let name = self.namer.temp();
+        self.declare_constant(*t, &name, &init);
+        self.constants.insert(c, name.clone());
+        name
+    }
+    pub fn declare_constant(&mut self, t: TypeId, name: &str, init: &Expr) {
+        let d = self.declare(t, name, Stored::new(Abi::Value));
+        let word = match self.lang {
+            Lang::Metal => "constant",
+            Lang::Hlsl => "static const",
+            _ => "const",
+        };
+        self.decls
+            .push_str(&text!("{word} {d} = {};\n\n", init.text));
+    }
+
+    /// A function that the output needs once. `write` gets the name and gives the declaration.
+    pub fn helper(&mut self, key: &'static str, write: impl FnOnce(&str) -> Text) -> Text {
+        if let Some(name) = self.helpers.get(key) {
+            return name.clone();
+        }
+        let name = self.namer.fresh(key);
+        let text = write(&name);
+        self.decls.push_str(&text);
+        self.decls.push('\n');
+        self.helpers.insert(key, name.clone());
+        name
+    }
+}
+
+/// How tightly the outermost operator of a template binds.
+fn loosest(t: &str) -> Prec {
+    let mut depth = 0;
+    let mut prec = Prec::Atom;
+    for word in t.split_inclusive(' ') {
+        let word_depth = depth;
+        for c in word.chars() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+        }
+        if word_depth != 0 {
+            continue;
+        }
+        let p = match word.trim_end() {
+            "?" => Prec::Conditional,
+            "+" | "-" => Prec::Additive,
+            "*" | "/" => Prec::Multiplicative,
+            _ => continue,
+        };
+        prec = prec.min(p);
+    }
+    prec
+}

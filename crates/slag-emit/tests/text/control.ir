@@ -1,0 +1,75 @@
+// metal wgsl hlsl glsl
+// Regions as statements: results of blocks, loops with a step, jumps out of the middle, parallel moves.
+struct U [std140 size 32 align 16] { limit: uint @0, scale: float @4, mode: int @8, bias: float2 @16 }
+param @u: cbuffer<$U, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 0)
+param @out: structured<float4, rw, std430> in handle bind(descriptor 0 1) bind(u 0 0) bind(buffer 0 1)
+fn early(%0/x: float) -> float {
+  %1 = lt %0, float(0) : bool
+  if^2 %1 {
+    %3 = neg %0 : float
+    return %3
+  } else {
+    break^2
+  }
+  %4 = sqrt %0 : float
+  return %4
+}
+fn never(%0/x: int) -> int {
+  switch^1 %0 {
+    case int(0) { return int(1) }
+    case default { return int(2) }
+  }
+  unreachable
+}
+fn swap(%0/n: uint) -> uint {
+  %1, %2 = loop^3 (%4/a: uint = uint(0), %5/b: uint = uint(1), %6/i: uint = uint(0)) : uint, uint {
+    %7 = ge %6, %0 : bool
+    if^8 %7 { break^3 %4, %5 } else { break^8 }
+    %9 = bitand %6, uint(1) : uint
+    %10 = eq %9, uint(0) : bool
+    if^11 %10 { continue^3 } else { break^11 }
+    %12 = add %5, uint(2) : uint
+    %13 = mul %12, %12 : uint
+    block^14 {
+      %15 = gt %13, uint(100) : bool
+      if^16 %15 { break^14 } else { break^16 }
+      break^14
+    }
+    continue^3
+  } step () {
+    %17 = add %6, uint(1) : uint
+    next^3 %5, %4, %17
+  }
+  %18 = shl %1, %2 : uint
+  return %18
+}
+fn main() -> void {
+  %0 = system_value.SV_DispatchThreadID  : uint3
+  %1 = swizzle.x %0 : uint
+  %2 = load @u : cbuffer<$U, std140>
+  %3 = const_ptr %2 : ptr<uniform, $U>
+  %4 = field_ptr.0 %3 : ptr<uniform, uint>
+  %5 = load %4 : uint
+  %6 = field_ptr.2 %3 : ptr<uniform, int>
+  %7 = load %6 : int
+  %8 = call never(%7) : int
+  %9 = call swap(%5) : uint
+  %10 = cast %9 : float
+  %11 = call early(%10) : float
+  %12 = switch^13 %8 : float {
+    case int(1), int(3) { break^13 %11 }
+    case int(2) { break^13 float(2) }
+    case default { break^13 float(-1) }
+  }
+  %14 = var "v" : ptr<local, float4>
+  store %14, zero<float4>
+  %15 = elem_ptr %14, %1 : ptr<local, float>
+  store %15, %12
+  store_swizzle.zy %14, const<float2>{ float(0.5), float(0.25) }
+  %16 = load %14 : float4
+  %17 = load @out : structured<float4, rw, std430>
+  %18 = buf_ptr %17, %1 : ptr<storage, float4>
+  store %18, %16
+  return
+}
+entry compute "main_cs" main threads 4 4 1

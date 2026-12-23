@@ -1,0 +1,72 @@
+// metal wgsl hlsl
+// A vertex and a fragment shader that share a struct.
+struct Camera [std140 size 80 align 16] { matrix: float4[4 by 16] @0, eye: float3 @64, time: float @76 }
+struct VertexIn { position: float3 io(POSITION 0 loc 0), normal: float3 io(NORMAL 0 loc 1), uv: float2 io(TEXCOORD 0 loc 2) }
+struct Varyings { clip: float4 sys(SV_Position 0), uv: float2 io(TEXCOORD 0 loc 0), light: float io(TEXCOORD 1 loc 1 noperspective centroid), id: uint io(ID 0 loc 2 flat) }
+struct Targets { color: float4 sys(SV_Target 0), glow: float2 sys(SV_Target 1), depth: float sys(SV_Depth 0) }
+param @camera: cbuffer<$Camera, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 1)
+param @albedo: tex<2d, float4> in handle bind(descriptor 1 0) bind(t 0 0) bind(texture 0 0)
+param @linear: sampler in handle bind(descriptor 2 0) bind(s 0 0) bind(sampler 0 0)
+fn vs(%0/input: $VertexIn, %1/vid: uint sys(SV_VertexID 0), %2/iid: int sys(SV_InstanceID 0)) -> $Varyings {
+  %3 = load @camera : cbuffer<$Camera, std140>
+  %4 = const_ptr %3 : ptr<uniform, $Camera>
+  %5 = field_ptr.0 %4 : ptr<uniform, float4[4 by 16]>
+  %6 = elem_ptr %5, int(0) : ptr<uniform, float4>
+  %7 = load %6 : float4
+  %8 = elem_ptr %5, int(1) : ptr<uniform, float4>
+  %9 = load %8 : float4
+  %10 = elem_ptr %5, int(2) : ptr<uniform, float4>
+  %11 = load %10 : float4
+  %12 = elem_ptr %5, int(3) : ptr<uniform, float4>
+  %13 = load %12 : float4
+  %14 = make %7, %9, %11, %13 : float4x4
+  %15 = field.0 %0 : float3
+  %16 = make %15, float(1) : float4
+  %17 = matmul %14, %16 : float4
+  %18 = field.1 %0 : float3
+  %19 = field_ptr.1 %4 : ptr<uniform, float3>
+  %20 = load %19 : float3
+  %21 = sub %20, %15 : float3
+  %22 = normalize %21 : float3
+  %23 = dot %18, %22 : float
+  %24 = saturate %23 : float
+  %25 = field.2 %0 : float2
+  %26 = cast %2 : uint
+  %27 = add %1, %26 : uint
+  %28 = make %17, %25, %24, %27 : $Varyings
+  return %28
+}
+fn fs(%0/input: $Varyings, %1/front: bool sys(SV_IsFrontFace 0)) -> $Targets {
+  %2 = load @albedo : tex<2d, float4>
+  %3 = load @linear : sampler
+  %4 = field.1 %0 : float2
+  %5 = tex_sample %2, %3, %4 : float4
+  %6 = field.2 %0 : float
+  %7 = splat %6 : float4
+  %8 = mul %5, %7 : float4
+  %9 = select %1, %8, %5 : float4
+  %10 = var "result" : ptr<local, $Targets>
+  %11 = field_ptr.0 %10 : ptr<local, float4>
+  store %11, %9
+  %12 = field_ptr.1 %10 : ptr<local, float2>
+  %13 = field.3 %0 : uint
+  %14 = cast %13 : float
+  %15 = splat %14 : float2
+  store %12, %15
+  %16 = field_ptr.2 %10 : ptr<local, float>
+  %17 = field.0 %0 : float4
+  %18 = swizzle.z %17 : float
+  store %16, %18
+  %19 = swizzle.w %5 : float
+  %20 = lt %19, float(0.5) : bool
+  if^21 %20 {
+    discard
+    break^21
+  } else {
+    break^21
+  }
+  %22 = load %10 : $Targets
+  return %22
+}
+entry vertex "vs_main" vs
+entry fragment "fs_main" fs

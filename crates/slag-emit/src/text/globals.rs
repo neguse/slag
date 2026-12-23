@@ -1,0 +1,849 @@
+//! Resources and other things outside of functions.
+//!
+//! MSL has no global variables. There a function gets everything it uses from its caller, and an entry point from the host.
+//! The parameters for this are not in the IR. They are found here, and every function calls them by the same names.
+
+use super::Emitter;
+use super::expr::Expr;
+use super::memory::{Abi, Stored};
+use super::plan::all_insts;
+use slag_base::{List, Set, Table, Text, text};
+use slag_ir::*;
+
+/// Something that a function needs from the entry point, besides its parameters.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Hidden {
+    Global(GlobalId),
+    System(System),
+}
+
+/// How the functions of the output use a resource, as far as its declaration depends on it.
+#[derive(Clone, Copy, Default)]
+pub struct Traits {
+    /// Compared with a reference value.
+    pub compare: bool,
+    pub reads: bool,
+    pub writes: bool,
+    /// The elements are used by atomic instructions.
+    pub atomic: bool,
+}
+
+impl Emitter<'_> {
+    /// The functions that the entry points need, each after those it calls.
+    pub fn call_order(&mut self, entries: &[EntryId]) -> Option<List<FuncId>> {
+        #[derive(Clone, Copy, PartialEq)]
+        enum State {
+            New,
+            Open,
+            Done,
+        }
+        let m = self.m;
+        let mut state: Table<FuncId, State> = Table::new();
+        state.resize(m.funcs.len(), State::New);
+        let mut order = List::new();
+        for &e in entries {
+            let mut open: List<(FuncId, List<FuncId>)> = List::new();
+            let calls = |f: FuncId| -> List<FuncId> {
+                let body = &m.funcs[f].body;
+                let mut c: List<FuncId> = all_insts(body)
+                    .iter()
+                    .filter(|&&i| body.insts[i].op == Op::Call)
+                    .map(|&i| FuncId(body.insts[i].data))
+                    .collect();
+                // The last one is taken first.
+                c.reverse();
+                c
+            };
+            let first = m.entries[e].func;
+            if state[first] == State::New {
+                state[first] = State::Open;
+                open.push((first, calls(first)));
+            }
+            while let Some((f, rest)) = open.last_mut() {
+                match rest.pop() {
+                    Some(next) => match state[next] {
+                        State::Done => {}
+                        State::New => {
+                            state[next] = State::Open;
+                            open.push((next, calls(next)));
+                        }
+                        State::Open => {
+                            self.span = m.funcs[next].span;
+                            self.unsupported("functions that call themselves");
+                            return None;
+                        }
+                    },
+                    None => {
+                        state[*f] = State::Done;
+                        order.push(*f);
+                        open.pop();
+                    }
+                }
+            }
+        }
+        Some(order)
+    }
+
+    /// Reads all functions once and notes what declarations depend on.
+    pub fn survey(&mut self, order: &[FuncId]) {
+        let m = self.m;
+        // Callers come after what they call, so going backwards the stages of a function are complete.
+        for &f in order.iter().rev() {
+            let mask = self.stages.get(&f).copied().unwrap_or(0);
+            let body = &m.funcs[f].body;
+            for i in all_insts(body) {
+                if body.insts[i].op == Op::Call {
+                    let callee = FuncId(body.insts[i].data);
+                    *self.stages.get_or_insert_with(callee, || 0) |= mask;
+                }
+            }
+        }
+        let mut used: Set<GlobalId> = Set::new();
+        for &f in order {
+            let body = &m.funcs[f].body;
+            let defs = body.definitions();
+            let mut hidden: Set<Hidden> = Set::new();
+            let mut effect = Effect::Pure;
+            for i in all_insts(body) {
+                let inst = &body.insts[i];
+                for a in body.args(i) {
+                    if let Some(c) = a.as_const::<ConstId>()
+                        && let Const::Global(g) = *m.consts.get(c)
+                    {
+                        used.insert(g);
+                        if self.is_hidden(g) {
+                            hidden.insert(Hidden::Global(g));
+                        }
+                    }
+                }
+                match inst.op {
+                    Op::SystemValue => {
+                        let s = System::ALL[inst.data as usize % System::ALL.len()];
+                        self.note_system(s, &mut hidden);
+                    }
+                    Op::Wave => {
+                        match Wave::from_bits(inst.data) {
+                            Wave::LaneCount => self.note_system(System::WaveLaneCount, &mut hidden),
+                            Wave::LaneIndex => self.note_system(System::WaveLaneIndex, &mut hidden),
+                            Wave::QuadReadX | Wave::QuadReadY | Wave::QuadReadDiagonal
+                                if self.lang == Lang::Metal =>
+                            {
+                                self.note_system(System::QuadLaneIndex, &mut hidden);
+                            }
+                            _ => {}
+                        };
+                    }
+                    Op::Call => {
+                        let callee = FuncId(inst.data);
+                        for &h in self.hidden.get(&callee).into_iter().flatten() {
+                            hidden.insert(h);
+                        }
+                    }
+                    Op::Atomic if self.lang == Lang::Wgsl => {
+                        self.note_atomic(body, &defs, body.args(i)[0]);
+                    }
+                    Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexSample | Op::TexLod
+                        if self.lang == Lang::Wgsl =>
+                    {
+                        let s = Sample::from_bits(inst.data);
+                        if inst.op != Op::TexSample
+                            || matches!(s.level, Level::Implicit | Level::Bias)
+                        {
+                            // HLSL allows these where only some pixels of a quad arrive. WGSL does so on request.
+                            self.head("diagnostic(off, derivative_uniformity);");
+                        }
+                    }
+                    _ => {}
+                }
+                if self.lang == Lang::Metal && inst.flags & body::flags::PRECISE != 0 {
+                    self.head("#pragma METAL fp contract(off)");
+                }
+                self.note_texture(body, &defs, i);
+                effect = strongest(effect, self.outer_effect(body, &defs, i));
+            }
+            let mut hidden: List<Hidden> = hidden.iter().copied().collect();
+            // What the hardware provides, then resources in the order of the source.
+            hidden.sort_by_key(|h| match h {
+                Hidden::System(s) => (0, *s as u32),
+                Hidden::Global(g) => (1, g.0),
+            });
+            self.hidden.insert(f, hidden);
+            self.effects.insert(f, effect);
+        }
+        // Declarations keep the order of the source, whatever order the functions use them in.
+        for (g, _) in m.globals.iter() {
+            if used.contains(&g) && !self.is_hidden(g) {
+                self.global_name(g);
+            }
+        }
+    }
+    fn note_system(&self, s: System, hidden: &mut Set<Hidden>) {
+        let known = match self.lang {
+            Lang::Glsl => true,
+            Lang::Hlsl => matches!(s, System::WaveLaneCount | System::WaveLaneIndex),
+            _ => false,
+        };
+        if !known {
+            hidden.insert(Hidden::System(s));
+        }
+    }
+    /// What an instruction does that the caller of the function can notice.
+    fn outer_effect(
+        &self,
+        body: &Body<Target>,
+        defs: &Table<ValueId, Option<InstId>>,
+        i: InstId,
+    ) -> Effect {
+        let local = |v: Val| {
+            let mut v = v;
+            while let Some(d) = v.as_value().and_then(|v| defs[v]) {
+                match body.insts[d].op {
+                    Op::Var => return true,
+                    Op::FieldPtr | Op::ElemPtr => v = body.args(d)[0],
+                    _ => return false,
+                }
+            }
+            false
+        };
+        match body.insts[i].op {
+            Op::Var => Effect::Pure,
+            Op::Load | Op::Store | Op::StoreSwizzle if local(body.args(i)[0]) => Effect::Pure,
+            op if op.effect() == Effect::Control => Effect::Pure,
+            _ => self.effect(body, i),
+        }
+    }
+    /// Marks what an atomic instruction changes. WGSL has a type of its own for that.
+    fn note_atomic(
+        &mut self,
+        body: &Body<Target>,
+        defs: &Table<ValueId, Option<InstId>>,
+        place: Val,
+    ) {
+        let mut v = place;
+        loop {
+            if let Some(c) = v.as_const::<ConstId>() {
+                if let Const::Global(g) = *self.m.consts.get(c) {
+                    self.traits.get_or_insert_with(g, Traits::default).atomic = true;
+                }
+                return;
+            }
+            let Some(d) = v.as_value().and_then(|v| defs[v]) else {
+                return;
+            };
+            let arg = body.args(d).first().copied();
+            match (body.insts[d].op, arg) {
+                (Op::ElemPtr, Some(a)) => {
+                    if let Type::Ptr { to, .. } = self.val_type(body, a)
+                        && matches!(self.m.ty(to), Type::Vector(..))
+                    {
+                        self.unsupported("atomic instructions on a component of a vector in wgsl");
+                        return;
+                    }
+                    v = a;
+                }
+                (Op::FieldPtr, Some(a)) => {
+                    if let Type::Ptr { to, .. } = self.val_type(body, a)
+                        && let Type::Struct(s) = self.m.ty(to)
+                    {
+                        self.atomic_fields.insert((s, body.insts[d].data));
+                    }
+                    return;
+                }
+                (Op::BufPtr | Op::BytePtr, Some(a)) => {
+                    if let Some(g) = self.resource_of(body, defs, a) {
+                        self.traits.get_or_insert_with(g, Traits::default).atomic = true;
+                    }
+                    return;
+                }
+                _ => return,
+            }
+        }
+    }
+    fn note_texture(
+        &mut self,
+        body: &Body<Target>,
+        defs: &Table<ValueId, Option<InstId>>,
+        i: InstId,
+    ) {
+        let op = body.insts[i].op;
+        if !matches!(
+            op,
+            Op::TexSample | Op::TexGather | Op::TexLoad | Op::TexStore | Op::TexAtomic
+        ) {
+            return;
+        }
+        let Some(g) = self.resource_of(body, defs, body.args(i)[0]) else {
+            return;
+        };
+        let t = self.traits.get_or_insert_with(g, Traits::default);
+        t.compare |= matches!(op, Op::TexSample | Op::TexGather)
+            && Sample::from_bits(body.insts[i].data).compare;
+        t.reads |= matches!(op, Op::TexLoad | Op::TexAtomic);
+        t.writes |= matches!(op, Op::TexStore | Op::TexAtomic);
+        t.atomic |= op == Op::TexAtomic;
+    }
+    /// The global that a resource was loaded from.
+    pub fn resource_of(
+        &self,
+        body: &Body<Target>,
+        defs: &Table<ValueId, Option<InstId>>,
+        v: Val,
+    ) -> Option<GlobalId> {
+        let mut v = v;
+        loop {
+            if let Some(c) = v.as_const::<ConstId>() {
+                return match *self.m.consts.get(c) {
+                    Const::Global(g) => Some(g),
+                    _ => None,
+                };
+            }
+            let d = defs[v.as_value()?]?;
+            if !matches!(body.insts[d].op, Op::Load | Op::ElemPtr) {
+                return None;
+            }
+            v = body.args(d)[0];
+        }
+    }
+    pub fn traits_of(&self, body: &Body<Target>, v: Val) -> Traits {
+        self.resource_of(body, &self.frame.plan.defs, v)
+            .and_then(|g| self.traits.get(&g).copied())
+            .unwrap_or_default()
+    }
+
+    /// Whether functions get the global as a parameter.
+    pub fn is_hidden(&self, g: GlobalId) -> bool {
+        self.lang == Lang::Metal
+            && !matches!(
+                self.m.globals[g].kind,
+                GlobalKind::Const | GlobalKind::Specialization(_)
+            )
+    }
+
+    /// The place of a global, which is declared when it is first asked for.
+    pub fn global(&mut self, g: GlobalId) -> Expr {
+        if let Some(e) = self.frame.hidden.get(&Hidden::Global(g)) {
+            return e.clone();
+        }
+        self.global_name(g)
+    }
+    pub fn global_name(&mut self, g: GlobalId) -> Expr {
+        if let Some(e) = self.globals.get(&g) {
+            return e.clone();
+        }
+        let m = self.m;
+        let global = &m.globals[g];
+        let span = core::mem::replace(&mut self.span, global.span);
+        let e = match global.kind {
+            GlobalKind::Input | GlobalKind::Output => self.varying(global),
+            GlobalKind::Param => self.param(g),
+            _ => self.variable(g),
+        };
+        self.span = span;
+        self.globals.insert(g, e.clone());
+        e
+    }
+    fn name_of(&mut self, g: GlobalId) -> Text {
+        let hint = self.names.get(self.m.globals[g].name);
+        self.namer.fresh(hint)
+    }
+
+    /// Variables and constants that the host does not provide.
+    fn variable(&mut self, g: GlobalId) -> Expr {
+        let m = self.m;
+        let global = &m.globals[g];
+        let name = self.name_of(g);
+        let e = Expr::atom(name.clone());
+        if self.is_hidden(g) {
+            return e;
+        }
+        let init = global.init.map(|c| self.constant(c));
+        let traits = self.traits.get(&g).copied().unwrap_or_default();
+        let how = Stored {
+            abi: if global.kind == GlobalKind::Shared && self.lang == Lang::Wgsl {
+                Abi::Shared
+            } else {
+                Abi::Value
+            },
+            atomic: traits.atomic,
+            ..Stored::default()
+        };
+        if let (GlobalKind::Const, Some(init)) = (global.kind, &init) {
+            self.declare_constant(global.ty, &name, init);
+            return e;
+        }
+        let d = self.declare(global.ty, &name, how);
+        let init = init.map(|i| text!(" = {}", i.text)).unwrap_or_default();
+        let line = match (global.kind, self.lang) {
+            (GlobalKind::Shared, Lang::Wgsl) => text!("var<workgroup> {d};"),
+            (GlobalKind::Shared, Lang::Hlsl) => text!("groupshared {d};"),
+            (GlobalKind::Shared, _) => text!("shared {d};"),
+            (GlobalKind::Specialization(n), Lang::Metal) => {
+                // MSL gives such a constant no value of its own. A second one chooses between the two.
+                let asked = self
+                    .namer
+                    .fresh(&text!("fc_{}", self.names.get(global.name)));
+                let ty = self.type_name(global.ty);
+                text!(
+                    "constant {ty} {asked} [[function_constant({n})]];\nconstant {ty} {name} = is_function_constant_defined({asked}) ? {asked} : {};",
+                    init.strip_prefix(" = ").unwrap_or("0")
+                )
+            }
+            (GlobalKind::Specialization(n), Lang::Wgsl) => text!("@id({n}) override {d}{init};"),
+            (GlobalKind::Specialization(n), Lang::Hlsl) => {
+                text!("[[vk::constant_id({n})]] const {d}{init};")
+            }
+            (GlobalKind::Specialization(n), _) => {
+                text!("layout(constant_id = {n}) const {d}{init};")
+            }
+            (_, Lang::Wgsl) => text!("var<private> {d}{init};"),
+            (_, Lang::Hlsl) => text!("static {d}{init};"),
+            _ => text!("{d}{init};"),
+        };
+        self.decls.push_str(&text!("{line}\n\n"));
+        e.stored(how)
+    }
+
+    fn binding(&mut self, g: GlobalId, class: BindClass) -> Option<Binding> {
+        let global = &self.m.globals[g];
+        let found = global.bindings.iter().find(|b| b.class == class).copied();
+        if found.is_none() {
+            self.unsupported(format_args!(
+                "a parameter without a {} binding in {}",
+                class.name(),
+                self.lang.name()
+            ));
+        }
+        found
+    }
+    fn is_push(&self, g: GlobalId) -> bool {
+        self.m.globals[g]
+            .bindings
+            .iter()
+            .any(|b| b.class == BindClass::PushConstant)
+    }
+
+    /// A parameter that the host provides. In MSL this only finds its name.
+    fn param(&mut self, g: GlobalId) -> Expr {
+        let m = self.m;
+        let ty = m.globals[g].ty;
+        let name = self.name_of(g);
+        // An array of resources is declared like one resource, with a length.
+        let (one, len) = match m.ty(ty) {
+            Type::Array { elem, len, .. } => (m.ty(elem), Some(Some(len))),
+            Type::RuntimeArray { elem, .. } => (m.ty(elem), Some(None)),
+            t => (t, None),
+        };
+        if !one.is_resource() {
+            self.unsupported("a parameter that is neither a resource nor in a buffer");
+            return Expr::atom(name);
+        }
+        let e = Expr::atom(name.clone());
+        match self.lang {
+            Lang::Metal => {}
+            Lang::Wgsl => self.param_wgsl(g, one, len, &name),
+            Lang::Hlsl => self.param_hlsl(g, one, len, &name),
+            _ => self.param_glsl(g, one, len, &name),
+        }
+        e
+    }
+
+    /// How the target of a buffer is stored.
+    pub fn target_stored(&mut self, t: Type, traits: Traits) -> Stored {
+        let mut how = match t {
+            Type::ConstantBuffer { elem, rules } | Type::ParameterBlock { elem, rules } => {
+                self.buffer_element(elem, rules, true)
+            }
+            Type::StructuredBuffer { elem, rules, .. } => self.buffer_element(elem, rules, false),
+            _ => Stored::default(),
+        };
+        how.atomic = traits.atomic && self.lang == Lang::Wgsl;
+        how
+    }
+
+    fn param_wgsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
+        let traits = self.traits.get(&g).copied().unwrap_or_default();
+        let how = self.target_stored(t, traits);
+        let (space, ty) = match t {
+            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                let ty = self.type_as(elem, how);
+                if self.is_push(g) {
+                    self.head("requires immediate_address_space;");
+                    self.decls
+                        .push_str(&text!("var<immediate> {name} : {ty};\n\n"));
+                    return;
+                }
+                ("<uniform>", ty)
+            }
+            Type::StructuredBuffer { elem, access, .. } => {
+                if matches!(access, Access::Append | Access::Consume | Access::Ordered) {
+                    self.unsupported(format_args!("{} buffers in wgsl", access.name()));
+                }
+                let ty = self.type_as(elem, how);
+                (storage_space(access), text!("array<{ty}>"))
+            }
+            Type::ByteBuffer { access } => {
+                let elem = if traits.atomic { "atomic<u32>" } else { "u32" };
+                (storage_space(access), text!("array<{elem}>"))
+            }
+            t => ("", self.resource_type(t, Some(g))),
+        };
+        let ty = match len {
+            None => ty,
+            Some(Some(n)) => text!("binding_array<{ty}, i32({n})>"),
+            Some(None) => text!("binding_array<{ty}>"),
+        };
+        if let Some(b) = self.binding(g, BindClass::Descriptor) {
+            self.decls.push_str(&text!(
+                "@binding({}) @group({}) var{space} {name} : {ty};\n\n",
+                b.index,
+                b.set
+            ));
+        }
+    }
+
+    fn param_hlsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
+        let dims = match len {
+            None => Text::new(),
+            Some(Some(n)) => text!("[{}]", self.array_len(n)),
+            Some(None) => "[]".into(),
+        };
+        let class = match t {
+            Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => {
+                BindClass::ConstantRegister
+            }
+            Type::Sampler { .. } => BindClass::SamplerRegister,
+            Type::Texture(t) if t.is_storage() => BindClass::UnorderedRegister,
+            Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access }
+                if access.writes() =>
+            {
+                BindClass::UnorderedRegister
+            }
+            _ => BindClass::ResourceRegister,
+        };
+        let has_register = m_has(self.m, g, class);
+        let register = if self.is_push(g) && !has_register {
+            Text::new()
+        } else {
+            match self.binding(g, class) {
+                Some(b) if b.set != 0 => {
+                    text!(" : register({}{}, space{})", class.name(), b.index, b.set)
+                }
+                Some(b) => text!(" : register({}{})", class.name(), b.index),
+                None => Text::new(),
+            }
+        };
+        let push = if self.is_push(g) {
+            "[[vk::push_constant]]\n"
+        } else {
+            ""
+        };
+        let how = self.target_stored(t, Traits::default());
+        let line = match t {
+            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                if len.is_some() || !push.is_empty() {
+                    let ty = self.type_as(elem, how);
+                    text!("{push}ConstantBuffer<{ty}> {name}{dims}{register};")
+                } else {
+                    let d = self.declare(elem, name, how);
+                    text!("cbuffer {name}{register}\n{{\n    {d};\n}}")
+                }
+            }
+            t => {
+                let ty = self.resource_type(t, Some(g));
+                text!("{ty} {name}{dims}{register};")
+            }
+        };
+        self.decls.push_str(&text!("{line}\n\n"));
+    }
+
+    fn param_glsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
+        let dims = match len {
+            None => Text::new(),
+            Some(Some(n)) => text!("[{n}]"),
+            Some(None) => {
+                self.extension("GL_EXT_nonuniform_qualifier");
+                "[]".into()
+            }
+        };
+        let place = if self.is_push(g) {
+            "push_constant".into()
+        } else {
+            match self.binding(g, BindClass::Descriptor) {
+                Some(b) if b.set != 0 => text!("binding = {}, set = {}", b.index, b.set),
+                Some(b) => text!("binding = {}", b.index),
+                None => Text::new(),
+            }
+        };
+        let how = self.target_stored(t, Traits::default());
+        let rules = match how.abi {
+            Abi::Std140 => "std140",
+            Abi::Std430 => "std430",
+            _ => {
+                if matches!(
+                    t,
+                    Type::ConstantBuffer { .. }
+                        | Type::ParameterBlock { .. }
+                        | Type::StructuredBuffer { .. }
+                ) {
+                    self.extension("GL_EXT_scalar_block_layout");
+                }
+                "scalar"
+            }
+        };
+        let line = match t {
+            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                let block = self.block_name("block", elem);
+                let body = self.block_body(elem, how);
+                text!("layout({rules}, {place}) uniform {block}\n{{\n{body}}} {name}{dims};")
+            }
+            Type::StructuredBuffer { elem, access, .. } => {
+                let block = self.block_name("StructuredBuffer", elem);
+                let d = self.declare(elem, "_data", how);
+                // The length is that of the outermost array: `T _data[][2]`.
+                let d = match d.find('[') {
+                    Some(at) => text!("{}[]{}", &d[..at], &d[at..]),
+                    None => text!("{d}[]"),
+                };
+                let q = self.access_glsl(access);
+                text!("layout({rules}, {place}) {q}buffer {block}\n{{\n    {d};\n}} {name}{dims};")
+            }
+            Type::ByteBuffer { access } => {
+                let block = self.namer.fresh("ByteAddressBuffer");
+                let q = self.access_glsl(access);
+                text!(
+                    "layout(std430, {place}) {q}buffer {block}\n{{\n    uint _data[];\n}} {name}{dims};"
+                )
+            }
+            Type::Texture(tex) if tex.is_storage() => {
+                let ty = self.resource_type(t, Some(g));
+                let format = self.format_glsl(&tex);
+                let traits = self.traits.get(&g).copied().unwrap_or_default();
+                let q = match (traits.reads, traits.writes) {
+                    (false, true) => "writeonly ",
+                    (true, false) => "readonly ",
+                    _ => "",
+                };
+                if tex.access == Access::Ordered {
+                    self.unsupported(
+                        "textures that are accessed in the order of primitives in glsl",
+                    );
+                }
+                text!("layout({format}, {place}) uniform {q}{ty} {name}{dims};")
+            }
+            t => {
+                let ty = self.resource_type(t, Some(g));
+                text!("layout({place}) uniform {ty} {name}{dims};")
+            }
+        };
+        self.decls.push_str(&text!("{line}\n\n"));
+    }
+    fn access_glsl(&mut self, access: Access) -> &'static str {
+        match access {
+            Access::Read => "readonly ",
+            Access::Write => "writeonly ",
+            Access::ReadWrite => "",
+            _ => {
+                self.unsupported(format_args!("{} buffers in glsl", access.name()));
+                ""
+            }
+        }
+    }
+    fn block_name(&mut self, kind: &str, elem: TypeId) -> Text {
+        let hint = match self.m.ty(elem) {
+            Type::Struct(s) => self.names.get(self.m.structs[s].name).into(),
+            _ => self.type_name(elem),
+        };
+        self.namer.fresh(&text!("{kind}_{hint}"))
+    }
+    /// The members of a uniform block. A struct gives its fields, so that they are reached without a detour.
+    fn block_body(&mut self, elem: TypeId, how: Stored) -> Text {
+        if let Type::Struct(s) = self.m.ty(elem) {
+            // The block has the text that the struct has. Declaring the struct gives it, and other uses may need it.
+            let name = self.struct_name(s, how.abi);
+            let head = text!("struct {name}\n{{\n");
+            if let Some(at) = self.decls.find(&*head) {
+                let rest = &self.decls[at + head.len()..];
+                let end = rest.find("};").unwrap_or(rest.len());
+                return rest[..end].into();
+            }
+        }
+        let d = self.declare(elem, "_data", how);
+        text!("    {d};\n")
+    }
+
+    /// The type of a resource itself. What the global is used for decides between some types.
+    pub fn resource_type(&mut self, t: Type, g: Option<GlobalId>) -> Text {
+        let traits = g
+            .and_then(|g| self.traits.get(&g).copied())
+            .unwrap_or_default();
+        match (self.lang, t) {
+            (Lang::Metal, Type::Sampler { .. }) => "sampler".into(),
+            (Lang::Wgsl, Type::Sampler { compare: false }) => "sampler".into(),
+            (Lang::Wgsl, Type::Sampler { compare: true }) => "sampler_comparison".into(),
+            (Lang::Hlsl, Type::Sampler { compare: false }) => "SamplerState".into(),
+            (Lang::Hlsl, Type::Sampler { compare: true }) => "SamplerComparisonState".into(),
+            (_, Type::Sampler { compare: false }) => "sampler".into(),
+            (_, Type::Sampler { compare: true }) => "samplerShadow".into(),
+            (_, Type::Texture(tex)) => self.texture_type(&tex, traits),
+            (
+                Lang::Metal,
+                Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. },
+            ) => {
+                let how = self.target_stored(t, traits);
+                let ty = self.type_as(elem, how);
+                text!("{ty} constant*")
+            }
+            (Lang::Metal, Type::StructuredBuffer { elem, access, .. }) => {
+                if matches!(access, Access::Append | Access::Consume) {
+                    self.unsupported(format_args!("{} buffers in metal", access.name()));
+                }
+                let how = self.target_stored(t, traits);
+                let ty = self.type_as(elem, how);
+                let read = if access == Access::Read { "const " } else { "" };
+                text!("{read}{ty} device*")
+            }
+            (Lang::Metal, Type::ByteBuffer { access }) => {
+                let read = if access == Access::Read { "const " } else { "" };
+                text!("{read}uint device*")
+            }
+            (Lang::Metal, Type::AccelerationStructure) => {
+                "raytracing::instance_acceleration_structure".into()
+            }
+            (
+                Lang::Hlsl,
+                Type::StructuredBuffer {
+                    elem,
+                    access,
+                    rules,
+                },
+            ) => {
+                let how = self.buffer_element(elem, rules, false);
+                let ty = self.type_as(elem, how);
+                let kind = match access {
+                    Access::Read => "StructuredBuffer",
+                    Access::Ordered => "RasterizerOrderedStructuredBuffer",
+                    Access::Append => "AppendStructuredBuffer",
+                    Access::Consume => "ConsumeStructuredBuffer",
+                    _ => "RWStructuredBuffer",
+                };
+                text!("{kind}<{ty}>")
+            }
+            (Lang::Hlsl, Type::ByteBuffer { access }) => match access {
+                Access::Read => "ByteAddressBuffer".into(),
+                Access::Ordered => "RasterizerOrderedByteAddressBuffer".into(),
+                _ => "RWByteAddressBuffer".into(),
+            },
+            (Lang::Hlsl, Type::AccelerationStructure) => "RaytracingAccelerationStructure".into(),
+            (Lang::Glsl, Type::AccelerationStructure) => {
+                self.extension("GL_EXT_ray_query");
+                "accelerationStructureEXT".into()
+            }
+            (lang, t) => {
+                self.unsupported(format_args!("the resource type {t:?} in {}", lang.name()));
+                "int".into()
+            }
+        }
+    }
+
+    // What functions in MSL and WGSL get from their caller.
+
+    /// `type name` for a hidden parameter, and the place that it gives to the function.
+    pub fn hidden_param(&mut self, h: Hidden) -> (Text, Expr) {
+        match h {
+            Hidden::System(s) => {
+                let name = self.system_name(s);
+                let t = self.system_type(s);
+                let ty = self.shape_name(t);
+                (self.declare_text(&ty, &name), Expr::atom(name))
+            }
+            Hidden::Global(g) => {
+                let name = self.global_name(g).text;
+                let global = &self.m.globals[g];
+                let ty = global.ty;
+                let space = match global.kind {
+                    GlobalKind::Static => "thread",
+                    GlobalKind::Shared => "threadgroup",
+                    _ => {
+                        let t = self.param_type_metal(g);
+                        return (text!("{t} {name}"), Expr::atom(name));
+                    }
+                };
+                let t = self.type_name(ty);
+                let e = Expr::deref(&Expr::atom(name.clone()));
+                (text!("{t} {space}* {name}"), e)
+            }
+        }
+    }
+    /// The type of a parameter of an entry point in MSL.
+    pub fn param_type_metal(&mut self, g: GlobalId) -> Text {
+        let m = self.m;
+        match m.ty(m.globals[g].ty) {
+            Type::Array { elem, len, .. } => {
+                let one = m.ty(elem);
+                if !matches!(one, Type::Texture(_) | Type::Sampler { .. }) {
+                    self.unsupported("arrays of buffers in metal");
+                }
+                let t = self.resource_type(one, Some(g));
+                text!("array<{t}, int({len})>")
+            }
+            t => self.resource_type(t, Some(g)),
+        }
+    }
+    /// What a call passes for a hidden parameter.
+    pub fn hidden_argument(&mut self, h: Hidden) -> Text {
+        let place = match self.frame.hidden.get(&h) {
+            Some(e) => e.clone(),
+            None => self.hidden_param(h).1,
+        };
+        match h {
+            Hidden::Global(g)
+                if matches!(
+                    self.m.globals[g].kind,
+                    GlobalKind::Static | GlobalKind::Shared
+                ) =>
+            {
+                self.address(&place)
+            }
+            _ => place.text,
+        }
+    }
+    /// The attribute that connects a parameter of an entry point in MSL with the host.
+    pub fn binding_metal(&mut self, g: GlobalId) -> Text {
+        let m = self.m;
+        let one = match m.ty(m.globals[g].ty) {
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => m.ty(elem),
+            t => t,
+        };
+        let class = match one {
+            Type::Texture(_) => BindClass::MetalTexture,
+            Type::Sampler { .. } => BindClass::MetalSampler,
+            _ => BindClass::MetalBuffer,
+        };
+        match self.binding(g, class) {
+            Some(b) => text!(" [[{}({})]]", class.name(), b.index),
+            None => Text::new(),
+        }
+    }
+}
+
+fn m_has(m: &Module<Target>, g: GlobalId, class: BindClass) -> bool {
+    m.globals[g].bindings.iter().any(|b| b.class == class)
+}
+
+fn storage_space(access: Access) -> &'static str {
+    if access == Access::Read {
+        "<storage, read>"
+    } else {
+        "<storage, read_write>"
+    }
+}
+
+fn strongest(a: Effect, b: Effect) -> Effect {
+    let rank = |e| match e {
+        Effect::Pure => 0,
+        Effect::Reads => 1,
+        Effect::Cross => 2,
+        Effect::Writes | Effect::Control => 3,
+    };
+    if rank(a) >= rank(b) { a } else { b }
+}

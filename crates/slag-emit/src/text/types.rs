@@ -1,0 +1,217 @@
+//! The names of types.
+
+use super::Emitter;
+use super::memory::{Abi, Stored};
+use slag_base::{Text, text};
+use slag_ir::*;
+
+pub fn scalar_name(lang: Lang, s: Scalar) -> &'static str {
+    match (lang, s) {
+        (_, Scalar::Bool) => "bool",
+        (Lang::Wgsl, Scalar::I32) => "i32",
+        (Lang::Wgsl, Scalar::U32) => "u32",
+        (Lang::Wgsl, Scalar::F32) => "f32",
+        (Lang::Wgsl, Scalar::F16) => "f16",
+        (Lang::Metal, Scalar::I8) => "char",
+        (Lang::Metal, Scalar::I16) => "short",
+        (Lang::Metal, Scalar::I64) => "long",
+        (Lang::Metal, Scalar::U8) => "uchar",
+        (Lang::Metal, Scalar::U16) => "ushort",
+        (Lang::Metal, Scalar::U64) => "ulong",
+        (Lang::Glsl, Scalar::F16) => "float16_t",
+        (_, s) => s.name(),
+    }
+}
+
+/// The type of vectors in GLSL without the number of components.
+fn glsl_vector(s: Scalar) -> &'static str {
+    match s {
+        Scalar::Bool => "bvec",
+        Scalar::I8 => "i8vec",
+        Scalar::I16 => "i16vec",
+        Scalar::I32 => "ivec",
+        Scalar::I64 => "i64vec",
+        Scalar::U8 => "u8vec",
+        Scalar::U16 => "u16vec",
+        Scalar::U32 => "uvec",
+        Scalar::U64 => "u64vec",
+        Scalar::F16 => "f16vec",
+        Scalar::F32 => "vec",
+        Scalar::F64 => "dvec",
+    }
+}
+
+pub fn vector_name(lang: Lang, s: Scalar, n: u32) -> Text {
+    let name = scalar_name(lang, s);
+    match lang {
+        _ if n == 1 => name.into(),
+        Lang::Wgsl => text!("vec{n}<{name}>"),
+        Lang::Glsl => text!("{}{n}", glsl_vector(s)),
+        _ => text!("{name}{n}"),
+    }
+}
+
+/// The type of a matrix.
+///
+/// MSL, WGSL and GLSL multiply from the other side, so the rows of the source are their columns.
+/// A type with `rows` columns then keeps indexing and construction as they are.
+fn matrix_name(lang: Lang, s: Scalar, rows: u8, cols: u8) -> Text {
+    let name = scalar_name(lang, s);
+    match lang {
+        Lang::Metal => text!("matrix<{name},int({rows}),int({cols})>"),
+        Lang::Wgsl => text!("mat{rows}x{cols}<{name}>"),
+        Lang::Glsl => {
+            let prefix = match s {
+                Scalar::F16 => "f16",
+                Scalar::F64 => "d",
+                _ => "",
+            };
+            text!("{prefix}mat{rows}x{cols}")
+        }
+        _ => text!("{name}{rows}x{cols}"),
+    }
+}
+
+impl Emitter<'_> {
+    /// Asks for what the output has to say at its top before it can use a scalar type.
+    fn need_scalar(&mut self, s: Scalar) {
+        match (self.lang, s) {
+            (Lang::Wgsl, Scalar::F16) => self.head("enable f16;"),
+            (Lang::Glsl, Scalar::I8 | Scalar::U8) => {
+                self.extension("GL_EXT_shader_explicit_arithmetic_types_int8");
+                self.extension("GL_EXT_shader_8bit_storage");
+            }
+            (Lang::Glsl, Scalar::I16 | Scalar::U16) => {
+                self.extension("GL_EXT_shader_explicit_arithmetic_types_int16");
+                self.extension("GL_EXT_shader_16bit_storage");
+            }
+            (Lang::Glsl, Scalar::F16) => {
+                self.extension("GL_EXT_shader_explicit_arithmetic_types_float16");
+                self.extension("GL_EXT_shader_16bit_storage");
+            }
+            (Lang::Glsl, Scalar::I64 | Scalar::U64) => {
+                self.extension("GL_EXT_shader_explicit_arithmetic_types_int64");
+            }
+            _ => {}
+        }
+    }
+    /// The name of a type as values have it.
+    pub fn type_name(&mut self, t: TypeId) -> Text {
+        self.type_as(t, Stored::default())
+    }
+    /// The name of a scalar, vector or matrix type.
+    pub fn shape_name(&mut self, t: Type) -> Text {
+        if let Some(s) = t.scalar() {
+            self.need_scalar(s);
+            if !self.platform.has_scalar(s) {
+                self.unsupported(format_args!(
+                    "the type {} in {}",
+                    s.name(),
+                    self.lang.name()
+                ));
+            }
+        }
+        match t {
+            Type::Vector(s, n) => vector_name(self.lang, s, n as u32),
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } => {
+                if !self.platform.has_matrix(scalar, rows, cols) {
+                    self.unsupported(format_args!(
+                        "matrices of {} rows and {} columns of {} in {}",
+                        rows,
+                        cols,
+                        scalar.name(),
+                        self.lang.name()
+                    ));
+                }
+                matrix_name(self.lang, scalar, rows, cols)
+            }
+            t => scalar_name(self.lang, t.scalar().unwrap_or(Scalar::I32)).into(),
+        }
+    }
+    /// The name of a type as it is stored in some place.
+    pub fn type_as(&mut self, t: TypeId, how: Stored) -> Text {
+        match self.m.ty(t) {
+            Type::Void => "void".into(),
+            Type::Scalar(_) if how.atomic => {
+                let name = self.type_name(t);
+                text!("atomic<{name}>")
+            }
+            Type::Vector(..) if how.packed => {
+                let name = self.type_name(t);
+                text!("packed_{name}")
+            }
+            shape @ (Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. }) => {
+                self.shape_name(shape)
+            }
+            Type::Array { elem, len, stride } => {
+                let e = self.element(elem, stride, how);
+                match self.lang {
+                    Lang::Metal => text!("array<{}, int({len})>", e.name),
+                    Lang::Wgsl => text!("array<{}, i32({len})>", e.name),
+                    _ => {
+                        // The size of the outer array comes first: `T[2][3]` has two elements.
+                        let at = e.name.find('[').unwrap_or(e.name.len());
+                        let (base, dims) = e.name.split_at(at);
+                        text!("{base}[{}]{dims}", self.array_len(len))
+                    }
+                }
+            }
+            Type::RuntimeArray { elem, stride } => {
+                let e = self.element(elem, stride, how);
+                match self.lang {
+                    Lang::Wgsl => text!("array<{}>", e.name),
+                    _ => text!("{}[]", e.name),
+                }
+            }
+            Type::Struct(s) => self.struct_name(s, how.abi),
+            Type::Ptr {
+                to,
+                space: Space::Device,
+            } if self.lang == Lang::Metal => {
+                let how = self.device_target(to);
+                text!("{} device*", self.type_as(to, how))
+            }
+            t if t.is_resource() => self.resource_type(t, None),
+            t => {
+                self.unsupported(format_args!(
+                    "the type {t:?} in {} as a value",
+                    self.lang.name()
+                ));
+                "int".into()
+            }
+        }
+    }
+    /// The length of an array as the languages with `[n]` write it.
+    pub fn array_len(&self, len: u32) -> Text {
+        if self.lang == Lang::Hlsl {
+            text!("{len}L")
+        } else {
+            text!("{len}")
+        }
+    }
+    /// `type name`, or `name : type` in WGSL, or `type name[n]` where arrays are written so.
+    pub fn declare(&mut self, t: TypeId, name: &str, how: Stored) -> Text {
+        let ty = self.type_as(t, how);
+        self.declare_text(&ty, name)
+    }
+    pub fn declare_text(&self, ty: &str, name: &str) -> Text {
+        match self.lang {
+            Lang::Wgsl => text!("{name} : {ty}"),
+            Lang::Metal => text!("{ty} {name}"),
+            _ => match ty.find('[') {
+                Some(at) => text!("{} {name}{}", &ty[..at], &ty[at..]),
+                None => text!("{ty} {name}"),
+            },
+        }
+    }
+    /// How the target of a 64-bit pointer is laid out.
+    pub fn device_target(&self, to: TypeId) -> Stored {
+        Stored {
+            abi: Abi::Metal,
+            packed: matches!(self.m.ty(to), Type::Vector(_, 3)),
+            ..Stored::default()
+        }
+    }
+}

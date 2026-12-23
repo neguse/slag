@@ -1,0 +1,41 @@
+// glsl
+// The same work as the fragment shader of `graphics`, with global inputs and outputs.
+param @albedo: tex<2d, float4> in handle bind(descriptor 1 0)
+param @linear: sampler in handle bind(descriptor 2 1)
+input @uv: float2 in input io(TEXCOORD 0 loc 0)
+input @light: float in input io(TEXCOORD 1 loc 1 noperspective centroid)
+input @id: uint in input io(ID 0 loc 2 flat)
+input @clip: float4 in input sys(SV_Position 0)
+input @front: bool in input sys(SV_IsFrontFace 0)
+output @color: float4 in output sys(SV_Target 0)
+output @glow: float2 in output sys(SV_Target 1)
+output @depth: float in output sys(SV_Depth 0)
+fn fs() -> void {
+  %2 = load @albedo : tex<2d, float4>
+  %3 = load @linear : sampler
+  %4 = load @uv : float2
+  %5 = tex_sample %2, %3, %4 : float4
+  %6 = load @light : float
+  %7 = splat %6 : float4
+  %8 = mul %5, %7 : float4
+  %1 = load @front : bool
+  %9 = select %1, %8, %5 : float4
+  store @color, %9
+  %13 = load @id : uint
+  %14 = cast %13 : float
+  %15 = splat %14 : float2
+  store @glow, %15
+  %17 = load @clip : float4
+  %18 = swizzle.z %17 : float
+  store @depth, %18
+  %19 = swizzle.w %5 : float
+  %20 = lt %19, float(0.5) : bool
+  if^21 %20 {
+    discard
+    break^21
+  } else {
+    break^21
+  }
+  return
+}
+entry fragment "fs_main" fs

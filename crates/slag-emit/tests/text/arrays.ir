@@ -1,0 +1,20 @@
+// metal wgsl hlsl glsl
+// Arrays of textures and samplers, and an index that differs between threads.
+param @maps: tex<2d, float4>[4] in handle bind(descriptor 0 0) bind(t 0 0) bind(texture 0 0)
+param @smps: sampler[2] in handle bind(descriptor 0 1) bind(s 0 0) bind(sampler 0 0)
+param @out: structured<float4, rw, std430> in handle bind(descriptor 0 2) bind(u 0 0) bind(buffer 0 0)
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = bitand %0, uint(3) : uint
+  %2 = nonuniform %1 : uint
+  %3 = elem_ptr @maps, %2 : ptr<handle, tex<2d, float4>>
+  %4 = load %3 : tex<2d, float4>
+  %5 = elem_ptr @smps, int(1) : ptr<handle, sampler>
+  %6 = load %5 : sampler
+  %7 = tex_sample.level %4, %6, const<float2>{ float(0.5), float(0.5) }, float(1) : float4
+  %8 = load @out : structured<float4, rw, std430>
+  %9 = buf_ptr %8, %0 : ptr<storage, float4>
+  store %9, %7
+  return
+}
+entry compute "main_cs" main threads 4 1 1

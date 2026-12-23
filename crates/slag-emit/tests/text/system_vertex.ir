@@ -1,0 +1,18 @@
+// metal wgsl hlsl
+// Every system value of a vertex shader that these languages share.
+struct Out { pos: float4 sys(SV_Position 0), clip: float[2] sys(SV_ClipDistance 0), loop: float3 io(COLOR 0 loc 0), pad: float2 io(COLOR 1 loc 1) }
+fn vs(%0/vid: uint sys(SV_VertexID 0), %1/iid: uint sys(SV_InstanceID 0), %2/weights: float4 io(WEIGHTS 0 loc 0), %3/ids: uint2 io(IDS 0 loc 1)) -> $Out {
+  %4 = add %0, %1 : uint
+  %5 = cast %4 : float
+  %6 = splat %5 : float4
+  %7 = add %6, %2 : float4
+  %8 = swizzle.xx %7 : float2
+  %9 = elem %7, int(0) : float
+  %10 = elem %7, uint(1) : float
+  %11 = make %9, %10 : float[2]
+  %12 = cast %3 : float2
+  %13 = swizzle.xyz %7 : float3
+  %14 = make %7, %11, %13, %12 : $Out
+  return %14
+}
+entry vertex "vs_main" vs

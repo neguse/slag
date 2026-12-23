@@ -1,0 +1,1170 @@
+//! Instructions on textures.
+//!
+//! The languages agree on what a texture is and on little else: the array index is part of the coordinate or not,
+//! the level is a function name or an argument, and a comparison is a type of texture, of sampler or of function.
+
+use super::Emitter;
+use super::expr::{Expr, Prec};
+use super::globals::Traits;
+use super::literal;
+use super::ops::swizzle_text;
+use super::types::{scalar_name, vector_name};
+use slag_base::{List, Text, text};
+use slag_ir::*;
+
+/// The operands of a texture instruction by their meaning.
+struct Parts<'a> {
+    texture: &'a Expr,
+    sampler: Option<&'a Expr>,
+    coord: &'a Expr,
+    reference: Option<&'a Expr>,
+    /// The bias or the level.
+    level: Option<&'a Expr>,
+    gradient: Option<[&'a Expr; 2]>,
+    offsets: &'a [Expr],
+    /// Whether the compiler can compute the offsets.
+    fixed_offsets: bool,
+    min_level: Option<&'a Expr>,
+}
+
+const COMPONENTS: [&str; 4] = ["x", "y", "z", "w"];
+
+impl Emitter<'_> {
+    /// The type of a texture. Whether it is compared, read or written decides between some types.
+    pub fn texture_type(&mut self, t: &Texture, traits: Traits) -> Text {
+        let elem = self.m.ty(t.elem);
+        let s = elem.scalar().unwrap_or(Scalar::F32);
+        let depth = t.depth || traits.compare;
+        let array = if t.array { "_array" } else { "" };
+        if t.shape == TexShape::D3 && t.array {
+            self.unsupported("arrays of three-dimensional textures");
+        }
+        if t.combined && self.lang != Lang::Glsl {
+            self.unsupported(format_args!(
+                "a texture with its own sampler in {}",
+                self.lang.name()
+            ));
+        }
+        match self.lang {
+            Lang::Metal => {
+                let shape = match t.shape {
+                    TexShape::D1 => "1d",
+                    TexShape::D2 => "2d",
+                    TexShape::D3 => "3d",
+                    TexShape::Cube => "cube",
+                    TexShape::Buffer => "_buffer",
+                };
+                let ms = if t.multisample { "_ms" } else { "" };
+                let access = match (t.is_storage(), traits.reads, traits.writes) {
+                    (true, true, true) => "read_write",
+                    (true, false, true) => "write",
+                    (true, ..) => "read",
+                    _ if t.multisample || t.shape == TexShape::Buffer => "read",
+                    _ => "sample",
+                };
+                let kind = if depth { "depth" } else { "texture" };
+                if matches!(s.bits(), 1 | 8 | 64) {
+                    self.unsupported(format_args!("textures of {} in metal", s.name()));
+                }
+                text!(
+                    "{kind}{shape}{ms}{array}<{}, access::{access}>",
+                    scalar_name(self.lang, s)
+                )
+            }
+            Lang::Wgsl => {
+                let wide = if s == Scalar::F16 { Scalar::F32 } else { s };
+                if s.bits() != 32 && s != Scalar::F16 {
+                    self.unsupported(format_args!("textures of {} in wgsl", s.name()));
+                }
+                let shape = match t.shape {
+                    TexShape::D1 => "1d",
+                    TexShape::D2 => "2d",
+                    TexShape::D3 => "3d",
+                    TexShape::Cube => "cube",
+                    TexShape::Buffer => {
+                        self.unsupported("typed buffers in wgsl");
+                        "1d"
+                    }
+                };
+                if t.is_storage() {
+                    let format = self.format_wgsl(t, elem);
+                    let access = match (traits.reads, traits.writes) {
+                        (true, true) => "read_write",
+                        (true, false) => "read",
+                        _ => "write",
+                    };
+                    return text!("texture_storage_{shape}{array}<{format}, {access}>");
+                }
+                let ms = if t.multisample { "multisampled_" } else { "" };
+                if t.multisample && t.array {
+                    self.unsupported("arrays of multisampled textures in wgsl");
+                }
+                if depth {
+                    return text!("texture_depth_{ms}{shape}{array}");
+                }
+                text!(
+                    "texture_{ms}{shape}{array}<{}>",
+                    scalar_name(self.lang, wide)
+                )
+            }
+            Lang::Hlsl => {
+                let shape = match t.shape {
+                    TexShape::D1 => "Texture1D",
+                    TexShape::D2 => "Texture2D",
+                    TexShape::D3 => "Texture3D",
+                    TexShape::Cube => "TextureCube",
+                    TexShape::Buffer => "Buffer",
+                };
+                let access = match t.access {
+                    Access::Read => "",
+                    Access::Ordered => "RasterizerOrdered",
+                    _ => "RW",
+                };
+                let ms = if t.multisample { "MS" } else { "" };
+                let array = if t.array { "Array" } else { "" };
+                let elem = self.type_name(t.elem);
+                text!("{access}{shape}{ms}{array}<{elem}>")
+            }
+            _ => {
+                let kind = if t.is_storage() {
+                    "image"
+                } else if t.combined {
+                    "sampler"
+                } else {
+                    "texture"
+                };
+                let shadow = if t.combined && depth { "Shadow" } else { "" };
+                text!("{}{kind}{}{shadow}", self.prefix_glsl(s), shape_glsl(t))
+            }
+        }
+    }
+    fn prefix_glsl(&mut self, s: Scalar) -> &'static str {
+        match s {
+            Scalar::U64 | Scalar::I64 => {
+                self.extension("GL_EXT_shader_image_int64");
+                self.extension("GL_EXT_shader_explicit_arithmetic_types_int64");
+                if s == Scalar::U64 { "u64" } else { "i64" }
+            }
+            s if s.is_float() => "",
+            s if s.is_unsigned() => "u",
+            _ => "i",
+        }
+    }
+    /// The format of a storage image. Without one in the source, it has the components that the shader sees.
+    pub fn format_glsl(&mut self, t: &Texture) -> &'static str {
+        if t.format != Format::UNKNOWN {
+            return t.format.name();
+        }
+        let elem = self.m.ty(t.elem);
+        let n = elem.width().unwrap_or(1);
+        match elem.scalar() {
+            Some(Scalar::F16) => ["r16f", "rg16f", "rgba16f"][(n as usize - 1).min(2)],
+            Some(Scalar::U64) => "r64ui",
+            Some(Scalar::I64) => "r64i",
+            Some(s) if s.is_float() => ["r32f", "rg32f", "rgba32f"][(n as usize - 1).min(2)],
+            Some(s) if s.is_unsigned() => ["r32ui", "rg32ui", "rgba32ui"][(n as usize - 1).min(2)],
+            _ => ["r32i", "rg32i", "rgba32i"][(n as usize - 1).min(2)],
+        }
+    }
+    fn format_wgsl(&mut self, t: &Texture, elem: Type) -> Text {
+        if t.format == Format::UNKNOWN {
+            let n = [1, 2, 4][(elem.width().unwrap_or(1) as usize - 1).min(2)];
+            let channels = &"rgba"[..n];
+            let ty = match elem.scalar() {
+                Some(Scalar::F16) => "16float",
+                Some(s) if s.is_float() => "32float",
+                Some(s) if s.is_unsigned() => "32uint",
+                _ => "32sint",
+            };
+            return text!("{channels}{ty}");
+        }
+        let name = t.format.name();
+        match name {
+            "r11f_g11f_b10f" => return "rg11b10ufloat".into(),
+            "rgb10_a2" => return "rgb10a2unorm".into(),
+            "rgb10_a2ui" => return "rgb10a2uint".into(),
+            _ => {}
+        }
+        if name.contains("64") {
+            self.unsupported("textures of 64-bit integers in wgsl");
+        }
+        if let Some(base) = name.strip_suffix("_snorm") {
+            return text!("{base}snorm");
+        }
+        let digits = name.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let kind = match &name[digits.len()..] {
+            "f" => "float",
+            "i" => "sint",
+            "ui" => "uint",
+            _ => "unorm",
+        };
+        text!("{digits}{kind}")
+    }
+
+    /// Whether the text of a texture instruction contains an operand more than once.
+    pub fn texture_repeats(&self, body: &Body<Target>, i: InstId, k: usize) -> bool {
+        let Type::Texture(t) = self.val_type(body, body.args(i)[0]) else {
+            return false;
+        };
+        let inst = &body.insts[i];
+        let sampled = matches!(inst.op, Op::TexSample | Op::TexGather);
+        let coord = if sampled && !t.combined { 2 } else { 1 };
+        let apart = matches!(self.lang, Lang::Metal | Lang::Wgsl);
+        let gathers = Sample::from_bits(inst.data).offsets && apart;
+        let retries = inst.op == Op::TexAtomic && k == 3 && self.lang == Lang::Metal;
+        k == coord && t.array && apart || gathers && k >= coord || retries
+    }
+
+    /// Finds out which operand is what.
+    fn parts<'e>(&mut self, i: InstId, args: &'e [Expr]) -> Parts<'e> {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let s = Sample::from_bits(inst.data);
+        let combined =
+            matches!(self.val_type(body, body.args(i)[0]), Type::Texture(t) if t.combined);
+        let mut at = 1;
+        let mut next = |present: bool| {
+            let e = if present { args.get(at) } else { None };
+            at += present as usize;
+            e
+        };
+        let sampler = next(!combined);
+        let coord = next(true).unwrap_or(&args[0]);
+        let reference = next(s.compare);
+        let level = next(matches!(s.level, Level::Bias | Level::Explicit));
+        let dx = next(s.level == Level::Gradient);
+        let dy = next(s.level == Level::Gradient);
+        let n = if s.offsets { 4 } else { s.offset as usize };
+        let offsets = args.get(at..at + n).unwrap_or(&[]);
+        let fixed_offsets = body.args(i)[at..]
+            .iter()
+            .take(n)
+            .all(|a| a.as_const::<ConstId>().is_some());
+        let min_level = args.get(at + n).filter(|_| s.min_level);
+        if s.status {
+            self.unsupported("telling whether a texture is resident");
+        }
+        Parts {
+            texture: &args[0],
+            sampler,
+            coord,
+            reference,
+            level,
+            gradient: dx.zip(dy).map(|(x, y)| [x, y]),
+            offsets,
+            fixed_offsets,
+            min_level,
+        }
+    }
+
+    pub fn texture(&mut self, i: InstId, args: &[Expr], types: &[Type], result: Type) -> Expr {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let Type::Texture(t) = types[0] else {
+            return args[0].clone();
+        };
+        let mut traits = self.traits_of(body, body.args(i)[0]);
+        traits.compare |= t.depth;
+        match inst.op {
+            Op::TexSample => {
+                let s = Sample::from_bits(inst.data);
+                let p = self.parts(i, args);
+                let e = match self.lang {
+                    Lang::Metal => self.sample_metal(&t, s, &p),
+                    Lang::Wgsl => self.sample_wgsl(&t, s, &p, traits),
+                    Lang::Hlsl => self.sample_hlsl(&t, s, &p),
+                    _ => self.sample_glsl(&t, s, &p),
+                };
+                let single =
+                    s.compare || traits.compare && matches!(self.lang, Lang::Metal | Lang::Wgsl);
+                self.texel(e, &t, single, result)
+            }
+            Op::TexGather => {
+                let s = Sample::from_bits(inst.data);
+                let p = self.parts(i, args);
+                let e = self.gather(&t, s, &p, traits);
+                let elem = self.m.ty(t.elem).scalar();
+                if self.lang == Lang::Wgsl && elem == Some(Scalar::F16) {
+                    let name = self.shape_name(result);
+                    return Expr::call(&name, &[e.text]);
+                }
+                e
+            }
+            Op::TexLoad => {
+                let s = Sample::from_bits(inst.data);
+                let e = self.fetch(i, &t, s, args, types[1]);
+                let single = traits.compare
+                    && !t.is_storage()
+                    && matches!(self.lang, Lang::Metal | Lang::Wgsl);
+                self.texel(e, &t, single, result)
+            }
+            Op::TexStore => self.texture_store(&t, args, types, traits),
+            Op::TexSize => self.texture_size(&t, args, result),
+            Op::TexLevels => match self.lang {
+                Lang::Metal if t.shape == TexShape::D1 => {
+                    literal::scalar(self.lang, Scalar::U32, 1)
+                }
+                Lang::Metal => method(&args[0], "get_num_mip_levels", &[]),
+                Lang::Wgsl => Expr::call("textureNumLevels", &[args[0].text.clone()]),
+                _ => {
+                    let x = self.sizeable_glsl(&t, &args[0]);
+                    self.head("#extension GL_EXT_samplerless_texture_functions : require");
+                    Expr::atom(text!("uint(textureQueryLevels({x}))"))
+                }
+            },
+            Op::TexSamples => match self.lang {
+                Lang::Metal => method(&args[0], "get_num_samples", &[]),
+                Lang::Wgsl => Expr::call("textureNumSamples", &[args[0].text.clone()]),
+                _ if t.is_storage() => Expr::atom(text!("uint(imageSamples({}))", args[0].text)),
+                _ => {
+                    let x = self.sizeable_glsl(&t, &args[0]);
+                    Expr::atom(text!("uint(textureSamples({x}))"))
+                }
+            },
+            Op::TexLod => {
+                let clamped = inst.data == 0;
+                let sampler = (!t.combined).then(|| &args[1]);
+                let c = &args[args.len() - 1];
+                match self.lang {
+                    Lang::Metal => {
+                        let f = if clamped {
+                            "calculate_clamped_lod"
+                        } else {
+                            "calculate_unclamped_lod"
+                        };
+                        method(&args[0], f, &[args[1].text.clone(), c.text.clone()])
+                    }
+                    Lang::Hlsl => {
+                        let f = if clamped {
+                            "CalculateLevelOfDetail"
+                        } else {
+                            "CalculateLevelOfDetailUnclamped"
+                        };
+                        method(&args[0], f, &[args[1].text.clone(), c.text.clone()])
+                    }
+                    Lang::Glsl => {
+                        let x = self.combined_glsl(&t, &args[0], sampler, false);
+                        let part = if clamped { "x" } else { "y" };
+                        Expr::new(
+                            text!("textureQueryLod({x}, {}).{part}", c.text),
+                            Prec::Postfix,
+                        )
+                    }
+                    _ => {
+                        self.unsupported("the level that a texture would be sampled from in wgsl");
+                        literal::float(self.lang, Scalar::F32, 0.0)
+                    }
+                }
+            }
+            _ => self.texture_atomic(&t, Atomic::from_bits(inst.data), args, types[1]),
+        }
+    }
+
+    /// The components that the source asked for, of the four that every texture gives.
+    fn texel(&mut self, e: Expr, t: &Texture, single: bool, result: Type) -> Expr {
+        let n = result.width().unwrap_or(1);
+        let elem = self.m.ty(t.elem);
+        let e = if self.lang == Lang::Hlsl || n == 4 && !single {
+            e
+        } else if single {
+            if n != 1 {
+                self.unsupported(format_args!(
+                    "a texture with {n} components that is also compared with a reference value in {}",
+                    self.lang.name()
+                ));
+            }
+            e
+        } else {
+            let mut all = [0, 1, 2, 3];
+            all[n as usize - 1..].fill(n - 1);
+            let part = swizzle_text(Swizzle::new(&all[..n as usize]));
+            Expr::new(text!("{}.{part}", e.text), Prec::Postfix)
+        };
+        // These languages have no textures of small floats.
+        if matches!(self.lang, Lang::Wgsl | Lang::Glsl) && elem.scalar() == Some(Scalar::F16) {
+            let name = self.shape_name(result);
+            return Expr::call(&name, &[e.text]);
+        }
+        e
+    }
+
+    /// Takes the array index off a coordinate. MSL and WGSL want it as an argument of its own.
+    fn split(&mut self, t: &Texture, c: &Expr) -> (Text, Option<Text>) {
+        if !t.array {
+            return (c.arg(self.lang), None);
+        }
+        let n = t.shape.coords();
+        let p = c.primary();
+        let place = text!("{p}.{}", &"xyz"[..n as usize]);
+        let index = text!("{p}.{}", COMPONENTS[n as usize]);
+        // The nearest layer is meant, and a conversion to an integer would cut the fraction off.
+        let index = match self.lang {
+            Lang::Metal => text!("uint(rint({index}))"),
+            _ => text!("i32(round({index}))"),
+        };
+        (place, Some(index))
+    }
+
+    fn sample_metal(&mut self, t: &Texture, s: Sample, p: &Parts) -> Expr {
+        let mut args: List<Text> = List::new();
+        args.extend(p.sampler.map(|s| s.text.clone()));
+        let (place, index) = self.split(t, p.coord);
+        args.push(place);
+        args.extend(index);
+        args.extend(p.reference.map(|r| r.text.clone()));
+        // One-dimensional textures have a single level, so there is nothing to choose.
+        if t.shape != TexShape::D1 {
+            match (s.level, p.level, p.gradient) {
+                (Level::Bias, Some(b), _) => args.push(text!("bias({})", b.text)),
+                (Level::Explicit, Some(l), _) => args.push(text!("level({})", l.text)),
+                (Level::Zero, ..) => args.push("level(0.0f)".into()),
+                (_, _, Some([dx, dy])) => {
+                    let kind = match t.shape {
+                        TexShape::Cube => "cube",
+                        TexShape::D3 => "3d",
+                        _ => "2d",
+                    };
+                    args.push(text!("gradient{kind}({}, {})", dx.text, dy.text));
+                }
+                _ => {}
+            }
+        }
+        args.extend(p.min_level.map(|m| text!("min_lod_clamp({})", m.text)));
+        self.offsets_metal(t, p, &mut args);
+        let f = if s.compare {
+            "sample_compare"
+        } else {
+            "sample"
+        };
+        method(p.texture, f, &args)
+    }
+    fn offsets_metal(&mut self, t: &Texture, p: &Parts, args: &mut List<Text>) {
+        if let [offset] = p.offsets {
+            if !p.fixed_offsets || t.shape == TexShape::Cube || t.shape == TexShape::D1 {
+                self.unsupported("this offset of a texture coordinate in metal");
+            }
+            args.push(offset.text.clone());
+        }
+    }
+
+    fn sample_wgsl(&mut self, t: &Texture, s: Sample, p: &Parts, traits: Traits) -> Expr {
+        let mut args: List<Text> = List::new();
+        args.push(p.texture.text.clone());
+        args.extend(p.sampler.map(|s| s.text.clone()));
+        let (place, index) = self.split(t, p.coord);
+        args.push(place);
+        args.extend(index);
+        args.extend(p.reference.map(|r| r.arg(Lang::Wgsl)));
+        // Outside of fragment shaders there are no neighbours, and the largest level is used.
+        let mut level = s.level;
+        if matches!(level, Level::Implicit | Level::Bias) && !self.only_fragments() {
+            if self.some_fragments() {
+                self.unsupported(
+                    "a function that samples a texture for a fragment shader and for another stage in wgsl",
+                );
+            }
+            level = Level::Zero;
+        }
+        let zero = if traits.compare { "i32(0)" } else { "0.0f" };
+        let f = match (s.compare, level) {
+            (true, Level::Implicit) => "textureSampleCompare",
+            (true, Level::Zero) => "textureSampleCompareLevel",
+            (true, _) => {
+                self.unsupported("comparing with a level other than zero in wgsl");
+                "textureSampleCompareLevel"
+            }
+            (false, Level::Implicit) => "textureSample",
+            (false, Level::Bias) => {
+                args.extend(p.level.map(|l| l.arg(Lang::Wgsl)));
+                "textureSampleBias"
+            }
+            (false, Level::Zero) => {
+                args.push(zero.into());
+                "textureSampleLevel"
+            }
+            (false, Level::Explicit) => {
+                args.extend(p.level.map(|l| {
+                    if traits.compare {
+                        // Depth textures are read from a whole level.
+                        text!("i32({})", l.text)
+                    } else {
+                        l.arg(Lang::Wgsl)
+                    }
+                }));
+                "textureSampleLevel"
+            }
+            (false, Level::Gradient) => {
+                args.extend(p.gradient.into_iter().flatten().map(|g| g.arg(Lang::Wgsl)));
+                "textureSampleGrad"
+            }
+        };
+        if traits.compare && matches!(level, Level::Bias | Level::Gradient) {
+            self.unsupported("a bias or a gradient for a depth texture in wgsl");
+        }
+        if p.min_level.is_some() {
+            self.unsupported("a smallest level for a sample in wgsl");
+        }
+        self.offsets_wgsl(t, p, &mut args);
+        Expr::call(f, &args)
+    }
+    fn offsets_wgsl(&mut self, t: &Texture, p: &Parts, args: &mut List<Text>) {
+        if let [offset] = p.offsets {
+            if !p.fixed_offsets || matches!(t.shape, TexShape::Cube | TexShape::D1) {
+                self.unsupported("this offset of a texture coordinate in wgsl");
+            }
+            args.push(offset.text.clone());
+        }
+    }
+
+    fn sample_hlsl(&mut self, t: &Texture, s: Sample, p: &Parts) -> Expr {
+        let mut args: List<Text> = List::new();
+        args.extend(p.sampler.map(|s| s.text.clone()));
+        args.push(p.coord.text.clone());
+        args.extend(p.reference.map(|r| r.text.clone()));
+        let f = match (s.compare, s.level) {
+            (false, Level::Implicit) => "Sample",
+            (false, Level::Bias) => "SampleBias",
+            (false, Level::Explicit) => "SampleLevel",
+            (false, Level::Gradient) => "SampleGrad",
+            (false, Level::Zero) => {
+                args.push("0.0f".into());
+                "SampleLevel"
+            }
+            (true, Level::Implicit) => "SampleCmp",
+            (true, Level::Explicit) => {
+                self.need_version((6, 7), "comparing with a level other than zero");
+                "SampleCmpLevel"
+            }
+            (true, Level::Bias | Level::Gradient) => {
+                self.need_version((6, 8), "comparing with a bias or a gradient");
+                if s.level == Level::Bias {
+                    "SampleCmpBias"
+                } else {
+                    "SampleCmpGrad"
+                }
+            }
+            (true, Level::Zero) => "SampleCmpLevelZero",
+        };
+        args.extend(p.level.map(|l| l.text.clone()));
+        args.extend(p.gradient.into_iter().flatten().map(|g| g.text.clone()));
+        if let [offset] = p.offsets {
+            args.push(offset.text.clone());
+        } else if p.min_level.is_some() {
+            // The offset comes first, so it has to be there.
+            let ty = Type::Vector(Scalar::I32, t.shape.coords() as u8);
+            args.push(match t.shape.coords() {
+                1 => "int(0)".into(),
+                _ => text!(
+                    "({})int(0)",
+                    vector_name(Lang::Hlsl, Scalar::I32, ty.width().unwrap_or(2))
+                ),
+            });
+        }
+        args.extend(p.min_level.map(|m| m.text.clone()));
+        method(p.texture, f, &args)
+    }
+
+    /// A texture and a sampler as one value.
+    fn combined_glsl(
+        &mut self,
+        t: &Texture,
+        texture: &Expr,
+        sampler: Option<&Expr>,
+        compare: bool,
+    ) -> Text {
+        let Some(sampler) = sampler else {
+            return texture.text.clone();
+        };
+        let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::F32);
+        let shadow = if compare { "Shadow" } else { "" };
+        let prefix = self.prefix_glsl(s);
+        text!(
+            "{prefix}sampler{}{shadow}({}, {})",
+            shape_glsl(t),
+            texture.text,
+            sampler.text
+        )
+    }
+    fn sample_glsl(&mut self, t: &Texture, s: Sample, p: &Parts) -> Expr {
+        let x = self.combined_glsl(t, p.texture, p.sampler, s.compare);
+        let mut args = List::from([x]);
+        let mut last = None;
+        match p.reference {
+            None => args.push(p.coord.text.clone()),
+            Some(r) if t.coords() == 4 => {
+                args.push(p.coord.text.clone());
+                args.push(r.text.clone());
+            }
+            // The coordinate of a one-dimensional texture has an unused component before the reference.
+            Some(r) if t.coords() == 1 => {
+                args.push(text!("vec3({}, 0.0, {})", p.coord.text, r.text));
+            }
+            Some(r) => args.push(joined(p.coord, r, |c, r| {
+                text!("vec{}({c}, {r})", t.coords() + 1)
+            })),
+        }
+        let mut name = Text::from("texture");
+        match s.level {
+            Level::Implicit => {}
+            Level::Bias => last = p.level.map(|l| l.text.clone()),
+            Level::Explicit | Level::Zero => {
+                name.push_str("Lod");
+                args.push(p.level.map_or("0.0".into(), |l| l.text.clone()));
+            }
+            Level::Gradient => {
+                name.push_str("Grad");
+                args.extend(p.gradient.into_iter().flatten().map(|g| g.text.clone()));
+            }
+        }
+        if s.compare
+            && (t.array || t.shape == TexShape::Cube)
+            && matches!(s.level, Level::Explicit | Level::Zero | Level::Bias)
+        {
+            self.extension("GL_EXT_texture_shadow_lod");
+        }
+        if let [offset] = p.offsets {
+            if !p.fixed_offsets || t.shape == TexShape::Cube {
+                self.unsupported("this offset of a texture coordinate in glsl");
+            }
+            name.push_str("Offset");
+            args.push(offset.text.clone());
+        }
+        if let Some(m) = p.min_level {
+            self.extension("GL_ARB_sparse_texture_clamp");
+            name.push_str("ClampARB");
+            args.push(m.text.clone());
+        }
+        args.extend(last);
+        Expr::call(&name, &args)
+    }
+
+    fn gather(&mut self, t: &Texture, s: Sample, p: &Parts, traits: Traits) -> Expr {
+        let c = s.component as usize & 3;
+        let one = |e: &mut Self, offset: Option<&Expr>| -> Expr {
+            let p = Parts {
+                offsets: offset.map_or(&[][..], core::slice::from_ref),
+                ..*p
+            };
+            let (place, index) = e.split(t, p.coord);
+            let mut args: List<Text> = List::new();
+            if e.lang == Lang::Metal {
+                args.extend(p.sampler.map(|s| s.text.clone()));
+                args.push(place);
+                args.extend(index);
+                args.extend(p.reference.map(|r| r.text.clone()));
+                e.offsets_metal(t, &p, &mut args);
+                if c > 0 && !traits.compare {
+                    if p.offsets.is_empty() && t.shape != TexShape::Cube {
+                        args.push("int2(0)".into());
+                    }
+                    args.push(text!("component::{}", COMPONENTS[c]));
+                }
+                let f = if s.compare {
+                    "gather_compare"
+                } else {
+                    "gather"
+                };
+                return method(p.texture, f, &args);
+            }
+            if !traits.compare {
+                args.push(text!("i32({c})"));
+            }
+            args.push(p.texture.text.clone());
+            args.extend(p.sampler.map(|s| s.text.clone()));
+            args.push(place);
+            args.extend(index);
+            args.extend(p.reference.map(|r| r.arg(Lang::Wgsl)));
+            e.offsets_wgsl(t, &p, &mut args);
+            let f = if s.compare {
+                "textureGatherCompare"
+            } else {
+                "textureGather"
+            };
+            Expr::call(f, &args)
+        };
+        match self.lang {
+            Lang::Metal | Lang::Wgsl => {
+                if c > 0 && traits.compare {
+                    self.unsupported(
+                        "the components of a texture that is compared with a reference value",
+                    );
+                }
+                if p.offsets.len() < 2 {
+                    return one(self, p.offsets.first());
+                }
+                // Each component of the result comes from a gather of its own, and there it is the last one.
+                let parts: List<Text> = p
+                    .offsets
+                    .iter()
+                    .map(|o| text!("{}.w", one(self, Some(o)).text))
+                    .collect();
+                let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::F32);
+                Expr::call(&vector_name(self.lang, s, 4), &parts)
+            }
+            Lang::Hlsl => {
+                let mut f = Text::from(if s.compare { "GatherCmp" } else { "Gather" });
+                if c > 0 || p.offsets.len() > 1 {
+                    f.push_str(["Red", "Green", "Blue", "Alpha"][c]);
+                }
+                let mut args: List<Text> = List::new();
+                args.extend(p.sampler.map(|s| s.text.clone()));
+                args.push(p.coord.text.clone());
+                args.extend(p.reference.map(|r| r.text.clone()));
+                args.extend(p.offsets.iter().map(|o| o.text.clone()));
+                method(p.texture, &f, &args)
+            }
+            _ => {
+                let x = self.combined_glsl(t, p.texture, p.sampler, s.compare);
+                let mut args = List::from([x, p.coord.text.clone()]);
+                args.extend(p.reference.map(|r| r.text.clone()));
+                let f = match p.offsets {
+                    [] => "textureGather",
+                    [o] => {
+                        args.push(o.text.clone());
+                        "textureGatherOffset"
+                    }
+                    all => {
+                        if !p.fixed_offsets {
+                            self.unsupported("offsets that are not constants in glsl");
+                        }
+                        let texts: List<Text> = all.iter().map(|o| o.text.clone()).collect();
+                        args.push(Expr::call("ivec2[4]", &texts).text);
+                        "textureGatherOffsets"
+                    }
+                };
+                if c > 0 {
+                    args.push(text!("{c}"));
+                }
+                Expr::call(f, &args)
+            }
+        }
+    }
+
+    /// The arguments of a texel coordinate: the place, and the array index where it is separate.
+    fn texel_place(&mut self, t: &Texture, c: &Expr, ty: Type) -> List<Text> {
+        let lang = self.lang;
+        let n = t.shape.texel_coords();
+        let signed = ty.scalar() == Some(Scalar::I32);
+        let to = |s: Scalar, n: u32| vector_name(lang, s, n);
+        match lang {
+            Lang::Metal => {
+                let uint = ty.scalar() == Some(Scalar::U32);
+                if !t.array {
+                    let e = if uint {
+                        c.text.clone()
+                    } else {
+                        text!("{}({})", to(Scalar::U32, n), c.text)
+                    };
+                    return List::from([e]);
+                }
+                let p = c.primary();
+                let place = text!("{p}.{}", &"xyz"[..n as usize]);
+                let index = text!("{p}.{}", COMPONENTS[n as usize]);
+                if uint {
+                    List::from([place, index])
+                } else {
+                    List::from([
+                        text!("{}({place})", to(Scalar::U32, n)),
+                        text!("uint({index})"),
+                    ])
+                }
+            }
+            Lang::Wgsl => {
+                if !t.array {
+                    return List::from([c.arg(lang)]);
+                }
+                let p = c.primary();
+                List::from([
+                    text!("{p}.{}", &"xyz"[..n as usize]),
+                    text!("{p}.{}", COMPONENTS[n as usize]),
+                ])
+            }
+            Lang::Hlsl => List::from([c.text.clone()]),
+            _ => {
+                let n = t.shape.texel_coords() + t.array as u32;
+                List::from([if signed {
+                    c.text.clone()
+                } else {
+                    text!("{}({})", to(Scalar::I32, n), c.text)
+                }])
+            }
+        }
+    }
+
+    fn fetch(&mut self, i: InstId, t: &Texture, s: Sample, args: &[Expr], coord: Type) -> Expr {
+        let lang = self.lang;
+        let body = self.body();
+        if s.status {
+            self.unsupported("telling whether a texture is resident");
+        }
+        let leveled = t.multisample || !t.is_storage() && t.shape != TexShape::Buffer;
+        let level = leveled.then(|| &args[2]);
+        let offset = s.offset.then(|| &args[args.len() - 1]);
+        let fixed = body.args(i)[args.len() - 1].as_const::<ConstId>().is_some();
+        let mut place = args[1].clone();
+        if let Some(o) = offset
+            && (lang != Lang::Hlsl && (lang != Lang::Glsl || !fixed) || t.is_storage())
+        {
+            // The languages without this operand add it to the coordinate.
+            if t.array {
+                self.unsupported(format_args!(
+                    "an offset for reading an element of a texture array in {}",
+                    lang.name()
+                ));
+            }
+            place = Expr::infix(lang, "+", Prec::Additive, &place, o);
+        }
+        let mut list = self.texel_place(t, &place, coord);
+        match lang {
+            Lang::Metal => {
+                if let Some(l) = level
+                    && t.shape != TexShape::D1
+                {
+                    let signed = self.val_type(body, body.args(i)[2]) != Type::Scalar(Scalar::U32);
+                    list.push(if signed {
+                        text!("uint({})", l.text)
+                    } else {
+                        l.text.clone()
+                    });
+                }
+                method(&args[0], "read", &list)
+            }
+            Lang::Wgsl => {
+                list.insert(0, args[0].text.clone());
+                list.extend(level.map(|l| l.arg(lang)));
+                Expr::call("textureLoad", &list)
+            }
+            Lang::Hlsl => {
+                if t.is_storage() {
+                    return args[0].index(&list[0]);
+                }
+                match level {
+                    Some(l) if !t.multisample => {
+                        let n = t.texel_coords() + 1;
+                        list = List::from([joined(&place, l, |c, l| text!("int{n}({c}, {l})"))]);
+                    }
+                    l => list.extend(l.map(|l| l.text.clone())),
+                }
+                list.extend(offset.map(|o| o.text.clone()));
+                method(&args[0], "Load", &list)
+            }
+            _ => {
+                list.insert(0, args[0].text.clone());
+                if t.is_storage() {
+                    list.extend(level.map(|l| l.text.clone()));
+                    return Expr::call("imageLoad", &list);
+                }
+                if !t.combined {
+                    self.extension("GL_EXT_samplerless_texture_functions");
+                }
+                if let Some(l) = level {
+                    let signed = self.val_type(body, body.args(i)[2]) == Type::Scalar(Scalar::I32);
+                    list.push(if signed {
+                        l.text.clone()
+                    } else {
+                        text!("int({})", l.text)
+                    });
+                }
+                if let Some(o) = offset
+                    && fixed
+                {
+                    list.push(o.text.clone());
+                    return Expr::call("texelFetchOffset", &list);
+                }
+                Expr::call("texelFetch", &list)
+            }
+        }
+    }
+
+    fn texture_store(
+        &mut self,
+        t: &Texture,
+        args: &[Expr],
+        types: &[Type],
+        traits: Traits,
+    ) -> Expr {
+        let lang = self.lang;
+        let mut list = self.texel_place(t, &args[1], types[1]);
+        if lang == Lang::Hlsl {
+            let place = args[0].index(&list[0]);
+            return Expr::new(text!("{} = {}", place.text, args[2].text), Prec::Braces);
+        }
+        let elem = types[2];
+        let mut s = elem.scalar().unwrap_or(Scalar::F32);
+        if s == Scalar::F16 && lang != Lang::Metal {
+            s = Scalar::F32;
+        }
+        let four = vector_name(lang, s, 4);
+        let value = match elem.width().unwrap_or(1) {
+            4 if elem.scalar() == Some(s) => args[2].arg(lang),
+            4 => text!("{four}({})", args[2].text),
+            n => {
+                let zero = literal::scalar(lang, s, 0).text;
+                let mut v = text!("{four}(");
+                if elem.scalar() == Some(s) {
+                    v.push_str(&args[2].arg(lang));
+                } else {
+                    v.push_str(&text!("{}({})", vector_name(lang, s, n), args[2].text));
+                }
+                for _ in n..4 {
+                    v.push_str(&text!(", {zero}"));
+                }
+                v.push(')');
+                v
+            }
+        };
+        match lang {
+            Lang::Metal => {
+                list.insert(0, value);
+                let e = method(&args[0], "write", &list);
+                if traits.reads {
+                    // Without this the thread itself might not see what it wrote.
+                    self.put(text!("{};", e.text));
+                    return method(&args[0], "fence", &[]);
+                }
+                e
+            }
+            Lang::Wgsl => {
+                list.insert(0, args[0].text.clone());
+                list.push(value);
+                Expr::call("textureStore", &list)
+            }
+            _ => {
+                list.insert(0, args[0].text.clone());
+                list.push(value);
+                Expr::call("imageStore", &list)
+            }
+        }
+    }
+
+    /// What the functions for sizes take in GLSL.
+    fn sizeable_glsl(&mut self, t: &Texture, x: &Expr) -> Text {
+        if !t.combined && !t.is_storage() {
+            self.extension("GL_EXT_samplerless_texture_functions");
+        }
+        x.text.clone()
+    }
+    fn texture_size(&mut self, t: &Texture, args: &[Expr], result: Type) -> Expr {
+        let lang = self.lang;
+        let n = t.shape.texel_coords() as usize;
+        let level = args.get(1);
+        let name = self.shape_name(result);
+        match lang {
+            Lang::Metal => {
+                let l: List<Text> = level
+                    .filter(|_| t.shape != TexShape::D1)
+                    .map(|l| l.text.clone())
+                    .into_iter()
+                    .collect();
+                let mut parts: List<Text> = ["get_width", "get_height", "get_depth"][..n]
+                    .iter()
+                    .map(|f| method(&args[0], f, &l).text)
+                    .collect();
+                if t.array {
+                    parts.push(method(&args[0], "get_array_size", &[]).text);
+                }
+                match &parts[..] {
+                    [one] => Expr::atom(one.clone()),
+                    parts => Expr::call(&name, parts),
+                }
+            }
+            Lang::Wgsl => {
+                let mut list = List::from([args[0].text.clone()]);
+                list.extend(level.map(|l| l.arg(lang)));
+                let e = Expr::call("textureDimensions", &list);
+                if !t.array {
+                    return e;
+                }
+                let layers = text!("textureNumLayers({})", args[0].text);
+                Expr::call(&name, &[e.text, layers])
+            }
+            _ => {
+                let mut list = List::from([self.sizeable_glsl(t, &args[0])]);
+                if t.is_storage() {
+                    return Expr::atom(text!("{name}(imageSize({}))", list[0]));
+                }
+                if !t.multisample && t.shape != TexShape::Buffer {
+                    list.push(level.map_or("0".into(), |l| text!("int({})", l.text)));
+                }
+                let e = Expr::call("textureSize", &list);
+                Expr::call(&name, &[e.text])
+            }
+        }
+    }
+
+    /// Questions about resources in HLSL, which answers all of them with one method that fills variables.
+    pub fn dimensions_hlsl(&mut self, i: InstId) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
+        let result = self.declare_result(i);
+        let mut list: List<Text> = List::new();
+        let Type::Texture(t) = self.val_type(body, body.args(i)[0]) else {
+            list.push(result);
+            if matches!(
+                self.val_type(body, body.args(i)[0]),
+                Type::StructuredBuffer { .. }
+            ) {
+                list.push(self.unused_uint());
+            }
+            let e = method(&args[0], "GetDimensions", &list);
+            self.put(text!("{};", e.text));
+            return;
+        };
+        let n = t.texel_coords() as usize;
+        let leveled = !t.multisample
+            && !t.is_storage()
+            && t.shape != TexShape::Buffer
+            && (args.len() > 1 || inst.op == Op::TexLevels);
+        if leveled {
+            list.push(args.get(1).map_or("0U".into(), |l| l.text.clone()));
+        }
+        if inst.op == Op::TexSize {
+            for c in &COMPONENTS[..n] {
+                list.push(if n == 1 {
+                    result.clone()
+                } else {
+                    text!("{result}.{c}")
+                });
+            }
+        } else {
+            for _ in 0..n {
+                list.push(self.unused_uint());
+            }
+            list.push(result);
+        }
+        if inst.op == Op::TexSize && (leveled || t.multisample) {
+            list.push(self.unused_uint());
+        }
+        let e = method(&args[0], "GetDimensions", &list);
+        self.put(text!("{};", e.text));
+    }
+    /// A variable for something that a function gives and nobody reads.
+    fn unused_uint(&mut self) -> Text {
+        let name = self.namer.temp();
+        self.put(text!("uint {name};"));
+        name
+    }
+
+    /// Atomic instructions on storage textures. HLSL and the compare-exchange of MSL are written by `threads`.
+    fn texture_atomic(&mut self, t: &Texture, op: Atomic, args: &[Expr], coord: Type) -> Expr {
+        let lang = self.lang;
+        let mut list = self.texel_place(t, &args[1], coord);
+        let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::U32);
+        match lang {
+            Lang::Metal => {
+                let f = match op {
+                    Atomic::Load => "atomic_load",
+                    Atomic::Store => "atomic_store",
+                    Atomic::Exchange => "atomic_exchange",
+                    Atomic::Add => "atomic_fetch_add",
+                    Atomic::Sub => "atomic_fetch_sub",
+                    Atomic::And => "atomic_fetch_and",
+                    Atomic::Or => "atomic_fetch_or",
+                    Atomic::Xor => "atomic_fetch_xor",
+                    Atomic::Min => "atomic_fetch_min",
+                    Atomic::Max => "atomic_fetch_max",
+                    Atomic::CompareExchange => "",
+                };
+                self.need_version((3, 1), "atomic instructions on textures");
+                if op != Atomic::Load {
+                    list.push(text!("{}({})", vector_name(lang, s, 4), args[2].text));
+                }
+                let e = method(&args[0], f, &list);
+                if op == Atomic::Store {
+                    e
+                } else {
+                    Expr::new(text!("{}.x", e.text), Prec::Postfix)
+                }
+            }
+            Lang::Glsl => {
+                list.insert(0, args[0].text.clone());
+                if s.is_float() {
+                    self.extension("GL_EXT_shader_atomic_float");
+                }
+                let mut value = args[2].clone();
+                let f = match op {
+                    Atomic::Load => {
+                        return {
+                            let e = Expr::call("imageLoad", &list);
+                            Expr::new(text!("{}.x", e.text), Prec::Postfix)
+                        };
+                    }
+                    Atomic::Store | Atomic::Exchange => "imageAtomicExchange",
+                    Atomic::Add => "imageAtomicAdd",
+                    Atomic::Sub => {
+                        value = Expr::new(text!("-{}", value.primary()), Prec::Prefix);
+                        "imageAtomicAdd"
+                    }
+                    Atomic::And => "imageAtomicAnd",
+                    Atomic::Or => "imageAtomicOr",
+                    Atomic::Xor => "imageAtomicXor",
+                    Atomic::Min => "imageAtomicMin",
+                    Atomic::Max => "imageAtomicMax",
+                    Atomic::CompareExchange => {
+                        list.push(args[3].text.clone());
+                        "imageAtomicCompSwap"
+                    }
+                };
+                list.push(value.text);
+                Expr::call(f, &list)
+            }
+            _ => {
+                self.unsupported("atomic instructions on textures in wgsl");
+                args[2].clone()
+            }
+        }
+    }
+    /// The arguments that name a texel, for instructions that are written elsewhere.
+    pub fn texel_args(&mut self, t: &Texture, c: &Expr, ty: Type) -> List<Text> {
+        self.texel_place(t, c, ty)
+    }
+
+    fn stages(&self) -> u32 {
+        self.frame
+            .func
+            .and_then(|f| self.stages.get(&f).copied())
+            .unwrap_or(0)
+    }
+    /// Whether the function runs only in fragment shaders.
+    pub fn only_fragments(&self) -> bool {
+        self.stages() == 1 << Stage::Fragment as u32
+    }
+    fn some_fragments(&self) -> bool {
+        self.stages() & 1 << Stage::Fragment as u32 != 0
+    }
+}
+
+pub fn method(object: &Expr, name: &str, args: &[Text]) -> Expr {
+    let e = Expr::call(name, args);
+    Expr::atom(text!("{}.{}", object.primary(), e.text))
+}
+
+fn shape_glsl(t: &Texture) -> Text {
+    let shape = match t.shape {
+        TexShape::D1 => "1D",
+        TexShape::D2 => "2D",
+        TexShape::D3 => "3D",
+        TexShape::Cube => "Cube",
+        TexShape::Buffer => "Buffer",
+    };
+    let ms = if t.multisample { "MS" } else { "" };
+    let array = if t.array { "Array" } else { "" };
+    text!("{shape}{ms}{array}")
+}
+
+/// Puts a value behind a coordinate. `v.xy` and `v.z` are `v.xyz`, which is most often what the source said.
+fn joined(c: &Expr, last: &Expr, other: impl FnOnce(&str, &str) -> Text) -> Text {
+    if let (Some((a, first)), Some((b, one))) =
+        (c.text.rsplit_once('.'), last.text.rsplit_once('.'))
+        && a == b
+        && c.prec == Prec::Postfix
+        && last.prec == Prec::Postfix
+        && let Some(whole) = ["xy", "xyz", "xyzw"]
+            .iter()
+            .find(|w| w.strip_prefix(first) == Some(one))
+    {
+        return text!("{a}.{whole}");
+    }
+    other(&c.text, &last.text)
+}

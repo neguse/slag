@@ -1,0 +1,526 @@
+//! Types whose bytes the host sees.
+//!
+//! The IR gives every field an offset and every array a stride. The languages compute their own from the types.
+//! This module finds declarations for which both agree. It adds padding, attributes and packed types where they are needed.
+//! A layout that a language cannot express is reported, because the shader would read the wrong bytes.
+
+use super::Emitter;
+use slag_base::{List, Text, text};
+use slag_ir::*;
+
+/// The rules by which a language places what it declares.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Abi {
+    /// Not visible to the host, so the placement does not matter.
+    #[default]
+    Value,
+    /// WGSL memory that threads share. Its structs may contain atomic types, which values cannot.
+    Shared,
+    Metal,
+    Wgsl,
+    Std140,
+    Std430,
+    Scalar,
+    HlslConstant,
+    HlslStructured,
+}
+
+/// How a place stores its value, when that differs from the type of the value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Stored {
+    pub abi: Abi,
+    /// A Metal vector without padding, or an array of them.
+    pub packed: bool,
+    /// A WGSL scalar that is reached only through atomic functions, or an array of them.
+    pub atomic: bool,
+    /// A variable that the language defines, with a scalar type of its own.
+    pub native: Option<Scalar>,
+}
+
+impl Stored {
+    pub fn new(abi: Abi) -> Stored {
+        Stored {
+            abi,
+            ..Stored::default()
+        }
+    }
+}
+
+/// How a struct has been declared.
+pub struct StructForm {
+    pub name: Text,
+    /// For each field, whether it is packed.
+    pub packed: List<bool>,
+    /// Where there are fields that the IR does not know: the index of the field that follows, and their number.
+    pub gaps: List<(usize, u32)>,
+    size: u32,
+    align: u32,
+}
+
+/// How the elements of an array are declared.
+pub struct Element {
+    pub name: Text,
+    /// What leads from an element to the value in it.
+    pub member: Text,
+    size: u32,
+    align: u32,
+}
+
+fn round_up(n: u32, align: u32) -> u32 {
+    n.div_ceil(align.max(1)) * align.max(1)
+}
+
+impl Abi {
+    fn vector(self, bytes: u32, n: u32, packed: bool) -> (u32, u32) {
+        let whole = if n == 3 { 4 } else { n } * bytes;
+        match self {
+            Abi::Metal if packed => (bytes * n, bytes),
+            Abi::Metal => (whole, whole),
+            Abi::Scalar | Abi::HlslStructured | Abi::HlslConstant => (bytes * n, bytes),
+            _ => (bytes * n, whole),
+        }
+    }
+    /// Where the next field goes.
+    fn place(self, end: u32, size: u32, align: u32) -> u32 {
+        let at = round_up(end, align);
+        if self == Abi::HlslConstant && size > 0 && at / 16 != (at + size - 1) / 16 {
+            round_up(at, 16)
+        } else {
+            at
+        }
+    }
+    /// The distance between array elements.
+    fn stride(self, size: u32, align: u32) -> u32 {
+        match self {
+            Abi::Std140 | Abi::HlslConstant => round_up(round_up(size, align), 16),
+            _ => round_up(size, align),
+        }
+    }
+}
+
+/// Fields of 32 bits that fill a gap cannot be too many, or the output would become huge.
+const MAX_PADDING: u32 = 256;
+
+impl Emitter<'_> {
+    pub fn abi(&self, rules: Rules, constant: bool) -> Abi {
+        match (self.lang, rules) {
+            (Lang::Metal, _) => Abi::Metal,
+            (Lang::Wgsl, _) => Abi::Wgsl,
+            (Lang::Hlsl, _) if constant => Abi::HlslConstant,
+            (Lang::Hlsl, _) => Abi::HlslStructured,
+            (_, Rules::Std140) => Abi::Std140,
+            (_, Rules::Std430) => Abi::Std430,
+            (_, Rules::Target) if constant => Abi::Std140,
+            (_, Rules::Target) => Abi::Std430,
+            _ => Abi::Scalar,
+        }
+    }
+    /// Finds the structs whose size matters.
+    pub fn find_repeated(&mut self) {
+        let m = self.m;
+        let mut add = |t: TypeId| {
+            if let Type::Struct(s) = m.ty(t) {
+                self.repeated.insert(s);
+            }
+        };
+        for (_, t) in m.types.iter() {
+            match t {
+                Type::Array { elem, .. }
+                | Type::RuntimeArray { elem, .. }
+                | Type::StructuredBuffer { elem, .. } => add(elem),
+                Type::Ptr {
+                    to,
+                    space: Space::Device,
+                } => add(to),
+                _ => {}
+            }
+        }
+        for (_, s) in m.structs.iter() {
+            for f in s.fields.iter() {
+                add(f.ty);
+            }
+        }
+    }
+    /// The size and alignment that the language gives to a declaration.
+    fn measure(&mut self, t: TypeId, how: Stored) -> (u32, u32) {
+        match self.m.ty(t) {
+            Type::Scalar(s) => (s.bits().max(8) / 8, s.bits().max(8) / 8),
+            Type::Vector(s, n) => how.abi.vector(s.bits().max(8) / 8, n as u32, how.packed),
+            Type::Array { elem, len, stride } => {
+                let e = self.element(elem, stride, how);
+                let stride = how.abi.stride(e.size, e.align);
+                match how.abi {
+                    Abi::HlslConstant => (stride * len.saturating_sub(1) + e.size, 16),
+                    Abi::Std140 => (stride * len, round_up(e.align, 16)),
+                    _ => (stride * len, e.align),
+                }
+            }
+            Type::RuntimeArray { elem, stride } => {
+                let e = self.element(elem, stride, how);
+                (0, e.align)
+            }
+            Type::Struct(s) => {
+                self.struct_name(s, how.abi);
+                let f = &self.forms[&(s, how.abi)];
+                match how.abi {
+                    Abi::Std140 => (round_up(f.size, 16), round_up(f.align, 16)),
+                    Abi::HlslConstant => (f.size, 16),
+                    _ => (f.size, f.align),
+                }
+            }
+            Type::Ptr { .. } => (8, 8),
+            _ => (4, 4),
+        }
+    }
+    /// Whether vectors in a Metal type have to be packed to fit where they are.
+    ///
+    /// `at` is the offset, `align` the alignment of what contains it, and `room` the space up to the next thing.
+    fn wants_packing(&self, t: TypeId, at: u32, align: u32, room: u32) -> bool {
+        match self.m.ty(t) {
+            Type::Vector(s, n) => {
+                let (size, own) = Abi::Metal.vector(s.bits().max(8) / 8, n as u32, false);
+                !at.is_multiple_of(own) || own > align || room < size
+            }
+            Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride }
+                if stride != 0 =>
+            {
+                // Alignments are powers of two, so the lowest bit of either number decides.
+                self.wants_packing(elem, at | stride, align, stride)
+            }
+            _ => false,
+        }
+    }
+    /// How the elements of an array with this stride are declared.
+    pub fn element(&mut self, elem: TypeId, stride: u32, how: Stored) -> Element {
+        let name = self.type_as(elem, how);
+        let (size, align) = if how.abi == Abi::Value || stride == 0 {
+            (0, 1)
+        } else {
+            self.measure(elem, how)
+        };
+        let mut e = Element {
+            name,
+            member: Text::new(),
+            size,
+            align,
+        };
+        if how.abi == Abi::Value || stride == 0 || how.abi.stride(size, align) == stride {
+            return e;
+        }
+        let small = match self.m.ty(elem) {
+            Type::Scalar(s) if s.bits() == 32 => Some((s, ".x")),
+            Type::Vector(s, 2) if s.bits() == 32 => Some((s, ".xy")),
+            _ => None,
+        };
+        if let Some((s, member)) = small
+            && stride == 16
+            && matches!(how.abi, Abi::Metal | Abi::Wgsl)
+            && !how.atomic
+        {
+            e.name = super::types::vector_name(self.lang, s, 4);
+            e.member = member.into();
+            (e.size, e.align) = (16, 16);
+            return e;
+        }
+        if size > stride || !stride.is_multiple_of(align) {
+            self.unsupported(format_args!(
+                "elements of {size} bytes with a distance of {stride} bytes in {}",
+                self.lang.name()
+            ));
+            return e;
+        }
+        let key = (elem, stride, how);
+        if !self.spaced.contains_key(&key) {
+            let name = self.namer.fresh("Spaced");
+            let mut body = Text::new();
+            if self.lang == Lang::Wgsl {
+                body.push_str(&text!("    @size({stride}) value : {},\n", e.name));
+            } else {
+                body.push_str(&text!("    {};\n", self.declare_text(&e.name, "value")));
+                self.pad(&mut body, size, stride);
+            }
+            self.decls
+                .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
+            self.spaced.insert(key, name);
+        }
+        e.name = self.spaced[&key].clone();
+        e.member = ".value".into();
+        e.size = stride;
+        e
+    }
+    /// Adds fields that fill the bytes from `from` to `to`, and returns their number.
+    fn pad(&mut self, body: &mut Text, from: u32, to: u32) -> u32 {
+        let bytes = to - from;
+        if self.lang == Lang::Metal {
+            let words = from.is_multiple_of(4) && bytes.is_multiple_of(4);
+            let (ty, n) = if words {
+                ("uint", bytes / 4)
+            } else {
+                ("uchar", bytes)
+            };
+            let name = self.namer.fresh("pad");
+            body.push_str(&text!("    array<{ty}, int({n})> {name};\n"));
+            1
+        } else if bytes.is_multiple_of(4) && bytes / 4 <= MAX_PADDING {
+            for _ in 0..bytes / 4 {
+                let name = self.namer.fresh("pad");
+                body.push_str(&text!("    uint {name};\n"));
+            }
+            bytes / 4
+        } else {
+            self.unsupported(format_args!(
+                "a gap of {bytes} bytes in a struct in {}",
+                self.lang.name()
+            ));
+            0
+        }
+    }
+    /// The names of the fields of a struct, which are the same in all its declarations.
+    pub fn field_name(&mut self, s: StructId, field: u32) -> Text {
+        if !self.fields.contains_key(&s) {
+            let m = self.m;
+            let names = m.structs[s]
+                .fields
+                .iter()
+                .map(|f| self.namer.fresh(self.names.get(f.name)))
+                .collect();
+            self.fields.insert(s, names);
+        }
+        self.fields[&s][field as usize].clone()
+    }
+    /// The name of a struct, which is declared when it is first asked for.
+    pub fn struct_name(&mut self, s: StructId, abi: Abi) -> Text {
+        let abi = self.struct_abi(s, abi);
+        if let Some(f) = self.forms.get(&(s, abi)) {
+            return f.name.clone();
+        }
+        let m = self.m;
+        let def = &m.structs[s];
+        let name = self.namer.fresh(self.names.get(def.name));
+        // Registered first, so that a struct that contains itself ends here and not in an endless recursion.
+        let form = StructForm {
+            name: name.clone(),
+            packed: list_of(def.fields.len()),
+            gaps: List::new(),
+            size: 0,
+            align: 1,
+        };
+        self.forms.insert((s, abi), form);
+        if !self.enter("structs inside structs") {
+            return name;
+        }
+        let body = match (abi, def.memory) {
+            (Abi::Value | Abi::Shared, _) | (_, None) => self.value_fields(s, abi),
+            (_, Some(memory)) => self.memory_fields(s, abi, memory),
+        };
+        self.leave();
+        self.decls
+            .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
+        name
+    }
+    /// The declaration that is used for a struct under some rules.
+    fn struct_abi(&self, s: StructId, abi: Abi) -> Abi {
+        match (abi, self.m.structs[s].memory) {
+            // A copy of a struct from memory has the type that the struct has there.
+            (Abi::Value | Abi::Shared, Some(memory)) => {
+                self.abi(memory.rules, memory.rules == Rules::D3dConstant)
+            }
+            (Abi::Shared, None) if !self.has_atomics(s) => Abi::Value,
+            _ => abi,
+        }
+    }
+    /// Whether values of the struct and the struct in memory are declared differently.
+    pub fn has_atomics(&self, s: StructId) -> bool {
+        self.m.structs[s].fields.iter().enumerate().any(|(i, f)| {
+            let mut t = f.ty;
+            while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.m.ty(t) {
+                t = elem;
+            }
+            self.atomic_fields.contains(&(s, i as u32))
+                || matches!(self.m.ty(t), Type::Struct(inner) if inner != s && self.has_atomics(inner))
+        })
+    }
+    fn value_fields(&mut self, s: StructId, abi: Abi) -> Text {
+        let m = self.m;
+        let mut body = Text::new();
+        for (i, f) in m.structs[s].fields.iter().enumerate() {
+            let how = Stored {
+                atomic: abi == Abi::Shared && self.atomic_fields.contains(&(s, i as u32)),
+                ..Stored::new(abi)
+            };
+            let name = self.field_name(s, i as u32);
+            let d = self.declare(f.ty, &name, how);
+            let (before, after) = match f.io {
+                Some(io) => self.field_io(s, i as u32, &io),
+                None => Default::default(),
+            };
+            let end = if self.lang == Lang::Wgsl { ',' } else { ';' };
+            body.push_str(&text!("    {before}{d}{after}{end}\n"));
+        }
+        body
+    }
+    fn memory_fields(&mut self, s: StructId, abi: Abi, memory: Memory) -> Text {
+        let m = self.m;
+        let fields = &m.structs[s].fields;
+        let mut body = Text::new();
+        let (mut end, mut align) = (0, 1);
+        let mut packed = List::new();
+        let mut gaps = List::new();
+        // In WGSL the distance to the next field is part of a field, so a line is written when the next one is known.
+        let mut line = Text::new();
+        let mut start = 0;
+        for (i, f) in fields.iter().enumerate() {
+            self.span = m.structs[s].span;
+            let at = f.offset.unwrap_or(end);
+            let next = fields
+                .get(i + 1)
+                .and_then(|f| f.offset)
+                .unwrap_or(memory.size);
+            let how = Stored {
+                packed: abi == Abi::Metal
+                    && self.wants_packing(f.ty, at, memory.align, next.saturating_sub(at)),
+                atomic: self.atomic_fields.contains(&(s, i as u32)),
+                ..Stored::new(abi)
+            };
+            packed.push(how.packed);
+            let (size, own) = self.measure(f.ty, how);
+            let name = self.field_name(s, i as u32);
+            let d = self.declare(f.ty, &name, how);
+            if self.lang == Lang::Wgsl {
+                if i > 0 {
+                    let size = if round_up(end, own) != at {
+                        text!("@size({}) ", at - start)
+                    } else {
+                        Text::new()
+                    };
+                    if at < end || !at.is_multiple_of(own) {
+                        self.bad_offset(at);
+                    }
+                    body.push_str(&text!("    {size}{line},\n"));
+                }
+                // The first field also gives the struct its alignment.
+                line = if i == 0 && memory.align > own {
+                    text!("@align({}) {d}", memory.align)
+                } else {
+                    d
+                };
+                align = align.max(own).max(if i == 0 { memory.align } else { 1 });
+                (start, end) = (at, at + size);
+                continue;
+            }
+            let mut natural = abi.place(end, size, own);
+            if natural < at {
+                gaps.push((i, self.pad(&mut body, end, at)));
+                natural = abi.place(at, size, own);
+            }
+            if natural != at {
+                self.bad_offset(at);
+            }
+            body.push_str(&text!("    {d};\n"));
+            end = at + size;
+            align = align.max(own);
+        }
+        let whole = round_up(end, if abi == Abi::Std140 { 16 } else { align });
+        // The space at the end matters only if something follows.
+        let repeated = self.repeated.contains(&s);
+        if self.lang == Lang::Wgsl {
+            let size = if whole < memory.size && repeated {
+                end = memory.size;
+                text!("@size({}) ", memory.size - start)
+            } else {
+                Text::new()
+            };
+            body.push_str(&text!("    {size}{line},\n"));
+        } else if whole < memory.size && abi != Abi::HlslConstant && repeated {
+            gaps.push((fields.len(), self.pad(&mut body, end, memory.size)));
+            end = memory.size;
+        }
+        let form = self.forms.get_mut(&(s, abi));
+        if let Some(form) = form {
+            form.packed = packed;
+            form.gaps = gaps;
+            form.align = align;
+            form.size = if abi == Abi::HlslConstant {
+                end
+            } else {
+                round_up(end, align)
+            };
+        }
+        body
+    }
+    fn bad_offset(&mut self, at: u32) {
+        self.unsupported(format_args!(
+            "a field at offset {at}, which {} cannot express,",
+            self.lang.name()
+        ));
+    }
+    /// How the elements of a structured buffer are stored.
+    pub fn buffer_element(&mut self, elem: TypeId, rules: Rules, constant: bool) -> Stored {
+        let mut how = Stored::new(self.abi(rules, constant));
+        match self.m.ty(elem) {
+            Type::Vector(s, n) => {
+                let tight =
+                    matches!(rules, Rules::Scalar | Rules::D3dStructured | Rules::C) && !constant;
+                how.packed = self.lang == Lang::Metal && n == 3 && tight;
+                let size = s.bits().max(8) / 8 * 3;
+                if n == 3 && self.lang == Lang::Wgsl && tight {
+                    self.unsupported(format_args!(
+                        "elements of three components with a distance of {size} bytes in wgsl"
+                    ));
+                }
+            }
+            Type::Struct(s) => {
+                self.struct_name(s, how.abi);
+                let abi = self.struct_abi(s, how.abi);
+                let (size, memory) = (self.forms[&(s, abi)].size, self.m.structs[s].memory);
+                if let Some(memory) = memory
+                    && !constant
+                    && size != memory.size
+                {
+                    self.unsupported(format_args!(
+                        "elements with a distance of {} bytes in {}, where they take {size},",
+                        memory.size,
+                        self.lang.name()
+                    ));
+                }
+            }
+            _ => {}
+        }
+        how
+    }
+    /// How a field is stored in a struct that is stored in some way.
+    pub fn field_stored(&mut self, s: StructId, field: u32, how: Stored) -> Stored {
+        self.struct_name(s, how.abi);
+        let abi = self.struct_abi(s, how.abi);
+        let packed = self.forms[&(s, abi)]
+            .packed
+            .get(field as usize)
+            .is_some_and(|p| *p);
+        Stored {
+            packed,
+            atomic: how.abi != Abi::Value && self.atomic_fields.contains(&(s, field)),
+            native: None,
+            abi,
+        }
+    }
+    /// Adds values for the fields that the IR does not know to the values of the others.
+    pub fn fill_gaps(&mut self, s: StructId, fields: &mut List<Text>) {
+        self.struct_name(s, Abi::Value);
+        let form = &self.forms[&(s, self.struct_abi(s, Abi::Value))];
+        // From the back, so that the places of the earlier gaps stay right.
+        for &(at, n) in form.gaps.iter().rev() {
+            match self.lang {
+                // What a list does not mention becomes zero.
+                Lang::Metal if at == fields.len() => {}
+                Lang::Metal => fields.insert(at, "{}".into()),
+                _ => (0..n).for_each(|_| fields.insert(at, "0U".into())),
+            }
+        }
+    }
+}
+
+fn list_of(n: usize) -> List<bool> {
+    let mut l = List::new();
+    l.resize(n, false);
+    l
+}

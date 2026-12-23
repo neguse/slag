@@ -1,0 +1,35 @@
+// metal hlsl glsl
+// Waves with every remaining instruction.
+param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main() -> void {
+  %0 = system_value.SV_DispatchThreadID  : uint3
+  %1 = swizzle.x %0 : uint
+  %2 = cast %0 : float3
+  %3 = wave.quad_read_x %2 : float3
+  %4 = wave.quad_read_y %2 : float3
+  %5 = wave.quad_read_diagonal %2 : float3
+  %6 = wave.quad_read_lane %2, uint(1) : float3
+  %7 = wave.prefix_product %2 : float3
+  %8 = wave.sum %2 : float3
+  %9 = add %3, %4 : float3
+  %10 = add %5, %6 : float3
+  %11 = add %7, %8 : float3
+  %12 = add %9, %10 : float3
+  %13 = add %12, %11 : float3
+  %14 = gt %1, uint(2) : bool
+  %15 = wave.count_true %14 : uint
+  %16 = wave.prefix_count_true %14 : uint
+  %17 = wave.read_lane %1, uint(2) : uint
+  %18 = add %15, %16 : uint
+  %19 = add %18, %17 : uint
+  %20 = cast %19 : float
+  %21 = wave.ballot %14 : uint4
+  %22 = cast %21 : float4
+  %23 = make %13, %20 : float4
+  %24 = add %22, %23 : float4
+  %25 = load @out : structured<float4, rw, std430>
+  %26 = buf_ptr %25, %1 : ptr<storage, float4>
+  store %26, %24
+  return
+}
+entry compute "main_cs" main threads 4 1 1

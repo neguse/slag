@@ -1,0 +1,323 @@
+//! Text in MSL, WGSL, HLSL and GLSL.
+//!
+//! The languages share how a function is written: which values get a name, where parentheses go, and how regions become statements.
+//! What differs is mostly spelling and stands in tables. The rest is in a file for each subject, side by side for all languages.
+//!
+//! | File | Subject |
+//! |---|---|
+//! | `names` | Unique names |
+//! | `expr`, `literal` | Texts of expressions and numbers |
+//! | `types`, `memory` | Names of types, and declarations whose bytes the host sees |
+//! | `plan` | Which values are written where they are used |
+//! | `body` | Statements |
+//! | `ops`, `spelling` | Instructions without effects, and the table of their names |
+//! | `texture`, `threads`, `buffers` | Instructions on resources and between threads |
+//! | `globals`, `entry` | Declarations of resources, entry points and their inputs and outputs |
+
+mod body;
+mod buffers;
+mod entry;
+mod expr;
+mod globals;
+mod literal;
+mod memory;
+mod names;
+mod ops;
+mod plan;
+mod spelling;
+mod texture;
+mod threads;
+mod types;
+
+use body::Frame;
+use core::fmt;
+use expr::Expr;
+use globals::{Hidden, Traits};
+use memory::{Abi, Stored, StructForm};
+use names::Namer;
+use slag_base::{Diag, Diags, List, Map, Names, Set, Sources, Span, Text, text};
+use slag_ir::*;
+
+/// What the host may choose about the text.
+#[derive(Clone, Copy, Default)]
+pub struct Options<'a> {
+    /// Set to write `#line` directives, with the files that they name. WGSL has no such directive.
+    pub lines: Option<&'a Sources>,
+}
+
+/// Writes the entry points, with everything they need, as one source file.
+///
+/// Gives nothing when the module contains something that the language cannot express or that is not handled.
+/// The diagnostics then say what and where.
+pub fn emit(
+    module: &Module<Target>,
+    platform: &Platform,
+    entries: &[EntryId],
+    options: &Options,
+    names: &Names,
+    diags: &mut Diags,
+) -> Option<Text> {
+    let before = diags.errors();
+    let mut e = Emitter::new(module, platform, options, names, diags);
+    e.module(entries);
+    let text = e.finish();
+    (diags.errors() == before).then_some(text)
+}
+
+/// How deep types and regions may be nested. Each level takes some of the stack.
+const MAX_DEPTH: u32 = 200;
+
+struct Emitter<'a> {
+    m: &'a Module<Target>,
+    names: &'a Names,
+    platform: &'a Platform,
+    lang: Lang,
+    options: &'a Options<'a>,
+    diags: &'a mut Diags,
+    /// The place in the source that messages are about.
+    span: Span,
+    depth: u32,
+
+    namer: Namer,
+    /// Lines that have to stand before everything else.
+    heads: Set<Text>,
+    /// Types, resources, constants and helper functions, each after what it needs.
+    decls: Text,
+    /// The functions that are complete.
+    funcs: Text,
+    /// The statements of the function being written.
+    out: Text,
+    indent: u32,
+    /// The line and file that the last `#line` directive has set.
+    line: Option<(u32, Text)>,
+
+    fields: Map<StructId, List<Text>>,
+    forms: Map<(StructId, Abi), StructForm>,
+    spaced: Map<(TypeId, u32, Stored), Text>,
+    /// The place of each global that has been declared.
+    globals: Map<GlobalId, Expr>,
+    /// Constants that needed a declaration.
+    constants: Map<ConstId, Text>,
+    helpers: Map<&'static str, Text>,
+    functions: Map<FuncId, Text>,
+    /// For each function what it needs from the entry point.
+    hidden: Map<FuncId, List<Hidden>>,
+    effects: Map<FuncId, Effect>,
+    traits: Map<GlobalId, Traits>,
+    atomic_fields: Set<(StructId, u32)>,
+    /// The structs whose size decides where something else is, because they are elements of arrays or parts of structs.
+    repeated: Set<StructId>,
+    /// The struct that an entry point returns, with the stage whose attributes it carries.
+    returned: Map<StructId, Stage>,
+    /// The names of the parameters for system values.
+    systems: Map<System, Text>,
+    /// The stages that each function runs in, one bit for each.
+    stages: Map<FuncId, u32>,
+    /// The stage of all entry points, if it is the same.
+    stage: Option<Stage>,
+    frame: Frame,
+}
+
+impl<'a> Emitter<'a> {
+    fn new(
+        m: &'a Module<Target>,
+        platform: &'a Platform,
+        options: &'a Options<'a>,
+        names: &'a Names,
+        diags: &'a mut Diags,
+    ) -> Self {
+        Emitter {
+            m,
+            names,
+            platform,
+            lang: platform.lang,
+            options,
+            diags,
+            span: Span::NONE,
+            depth: 0,
+            namer: Namer::default(),
+            heads: Set::new(),
+            decls: Text::new(),
+            funcs: Text::new(),
+            out: Text::new(),
+            indent: 0,
+            line: None,
+            fields: Map::new(),
+            forms: Map::new(),
+            spaced: Map::new(),
+            globals: Map::new(),
+            constants: Map::new(),
+            helpers: Map::new(),
+            functions: Map::new(),
+            hidden: Map::new(),
+            effects: Map::new(),
+            traits: Map::new(),
+            atomic_fields: Set::new(),
+            repeated: Set::new(),
+            returned: Map::new(),
+            systems: Map::new(),
+            stages: Map::new(),
+            stage: None,
+            frame: Frame::default(),
+        }
+    }
+
+    fn module(&mut self, entries: &[EntryId]) {
+        if !matches!(
+            self.lang,
+            Lang::Metal | Lang::Wgsl | Lang::Hlsl | Lang::Glsl
+        ) {
+            self.unsupported(format_args!("{} as text", self.lang.name()));
+            return;
+        }
+        if self.lang == Lang::Glsl && entries.len() > 1 {
+            self.unsupported(
+                "more than one entry point in one GLSL file, where all are called main,",
+            );
+            return;
+        }
+        let Some(order) = self.call_order(entries) else {
+            return;
+        };
+        for &e in entries {
+            let entry = &self.m.entries[e];
+            self.namer.reserve(self.names.get(entry.name));
+            *self.stages.get_or_insert_with(entry.func, || 0) |= 1 << entry.stage as u32;
+        }
+        let mut stages = entries.iter().map(|&e| self.m.entries[e].stage);
+        self.stage = stages.next().filter(|&s| stages.all(|t| s == t));
+        self.find_returned(entries);
+        self.find_repeated();
+        self.survey(&order);
+        // Entry points come last, because every function has to stand before its callers.
+        for &f in &order {
+            if !entries.iter().any(|&e| self.m.entries[e].func == f) {
+                self.function(f);
+            }
+        }
+        for &e in entries {
+            self.entry_point(e);
+        }
+    }
+
+    fn finish(self) -> Text {
+        let mut t = Text::new();
+        t.push_str(match self.lang {
+            Lang::Metal => {
+                "#include <metal_stdlib>\n#include <metal_math>\n#include <metal_texture>\nusing namespace metal;\n"
+            }
+            Lang::Glsl => "#version 450\n",
+            _ => "",
+        });
+        for h in self.heads.iter() {
+            t.push_str(h);
+            t.push('\n');
+        }
+        if !t.is_empty() {
+            t.push('\n');
+        }
+        t.push_str(&self.decls);
+        t.push_str(&self.funcs);
+        let end = t.trim_end().len();
+        t.truncate(end);
+        t.push('\n');
+        t
+    }
+
+    /// Reports something that cannot be written. The text goes on, so that all problems are found at once.
+    fn unsupported(&mut self, what: impl fmt::Display) {
+        self.diags.push(Diag::unsupported(self.span, what));
+    }
+
+    /// Reports something that only a newer version than the host allows can express.
+    fn need_version(&mut self, version: (u8, u8), what: &str) {
+        if self.platform.version < version {
+            let (major, minor) = version;
+            self.unsupported(format_args!(
+                "{what} in {} before version {major}.{minor}",
+                self.lang.name()
+            ));
+        }
+    }
+
+    /// Goes one level deeper into a type or a region, or reports that it is too deep.
+    fn enter(&mut self, what: &str) -> bool {
+        if self.depth >= MAX_DEPTH {
+            self.unsupported(format_args!("more than {MAX_DEPTH} levels of {what}"));
+            return false;
+        }
+        self.depth += 1;
+        true
+    }
+    fn leave(&mut self) {
+        self.depth -= 1;
+    }
+
+    /// Adds a line at the top of the file, once.
+    fn head(&mut self, line: &str) {
+        if !self.heads.contains(line) {
+            self.heads.insert(line.into());
+        }
+    }
+    fn extension(&mut self, name: &str) {
+        self.head(&text!("#extension {name} : require"));
+    }
+
+    /// Writes one line of the function.
+    fn put(&mut self, line: impl fmt::Display) {
+        for _ in 0..self.indent {
+            self.out.push_str("    ");
+        }
+        let start = self.out.len();
+        let _ = fmt::Write::write_fmt(&mut self.out, format_args!("{line}\n"));
+        if let Some((n, _)) = &mut self.line {
+            // The compiler of the text counts on from the last directive.
+            *n += self.out[start..].bytes().filter(|&b| b == b'\n').count() as u32;
+        }
+    }
+    fn open(&mut self) {
+        self.put("{");
+        self.indent += 1;
+    }
+    fn close(&mut self) {
+        self.indent -= 1;
+        self.put("}");
+    }
+
+    /// Tells the compiler of the text which line of the source the next statement comes from.
+    fn source_line(&mut self, loc: slag_base::Loc) {
+        let Some(sources) = self.options.lines else {
+            return;
+        };
+        if self.lang == Lang::Wgsl {
+            return;
+        }
+        let Some(place) = sources.place(sources.visible(Span::at(loc, 0)).start) else {
+            return;
+        };
+        let (path, line) = sources.shown(&place);
+        if self
+            .line
+            .as_ref()
+            .is_some_and(|(l, p)| *l == line && &**p == path)
+        {
+            return;
+        }
+        let file = if self.lang == Lang::Glsl {
+            // GLSL names files by number.
+            text!("{}", slag_base::Id::index(place.source))
+        } else {
+            let mut quoted = Text::from("\"");
+            for c in path.chars() {
+                if matches!(c, '"' | '\\') {
+                    quoted.push('\\');
+                }
+                quoted.push(c);
+            }
+            quoted.push('"');
+            quoted
+        };
+        self.line = Some((line, path.into()));
+        let _ = fmt::Write::write_fmt(&mut self.out, format_args!("#line {line} {file}\n"));
+    }
+}

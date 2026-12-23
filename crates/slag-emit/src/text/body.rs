@@ -1,0 +1,841 @@
+//! Statements.
+
+use super::expr::{Expr, Prec};
+use super::globals::Hidden;
+use super::memory::{Abi, Stored};
+use super::plan::Plan;
+use super::{Emitter, entry::Output};
+use slag_base::{Diag, List, Map, Span, Text, text};
+use slag_ir::*;
+
+/// An expression longer than this gets a name even where it could stand in place.
+const LONG: usize = 240;
+
+/// A step with more instructions than this, or with regions, is written once even if several jumps lead to it.
+const SHORT_STEP: usize = 16;
+
+/// The function that is being written.
+#[derive(Default)]
+pub struct Frame {
+    pub func: Option<FuncId>,
+    pub plan: Plan,
+    pub values: Map<ValueId, Expr>,
+    /// The fields of parameters that are not in one struct.
+    pub pieces: Map<(ValueId, u32), Expr>,
+    /// Places that this function reaches in another way than the rest of the file.
+    pub hidden: Map<Hidden, Expr>,
+    /// The regions around the current statement that jumps can name.
+    pub targets: Map<InstId, Exit>,
+    /// What `return` has to do with the result.
+    pub output: Output,
+}
+
+/// How jumps to an instruction are written.
+#[derive(Clone, Default)]
+pub struct Exit {
+    results: List<Text>,
+    /// The variables of the parameters of the first region.
+    params: List<Text>,
+    /// The variables of the parameters of the second region, when it is written at the start of the loop.
+    step: Option<List<Text>>,
+    /// Whether the step being written is at the end of the loop, where no jump is needed.
+    last: bool,
+}
+
+impl<'a> Emitter<'a> {
+    pub fn body(&self) -> &'a Body<Target> {
+        let f = self.frame.func.expect("only functions have statements");
+        &self.m.funcs[f].body
+    }
+
+    /// Writes the instructions of a region.
+    pub fn region(&mut self, r: RegionId) {
+        if !self.enter("statements inside statements") {
+            return;
+        }
+        let body = self.body();
+        for &i in body.insts_of(r) {
+            self.inst(i);
+        }
+        self.leave();
+    }
+
+    fn inst(&mut self, i: InstId) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        if !inst.loc.is_none() {
+            self.span = Span::at(inst.loc, 0);
+        }
+        self.source_line(inst.loc);
+        match inst.op {
+            Op::Block => {
+                self.declare_results(i);
+                self.region(inst.regions.at(0));
+            }
+            Op::If => self.if_(i),
+            Op::Switch => self.switch(i),
+            Op::Loop => self.loop_(i),
+            Op::Break => {
+                let target = InstId(inst.data);
+                let results = self.exit(target).results;
+                self.assign(&results, body.args(i));
+                if matches!(body.insts[target].op, Op::Loop | Op::Switch) {
+                    self.put("break;");
+                }
+            }
+            Op::Continue => self.continue_(i),
+            Op::Next => {
+                let target = InstId(inst.data);
+                let exit = self.exit(target);
+                self.assign(&exit.params, body.args(i));
+                if exit.step.is_none() && !exit.last {
+                    self.put("continue;");
+                }
+            }
+            Op::Return => {
+                let last = body.terminator(body.root) == Some(i);
+                if !(last && body.args(i).is_empty()) {
+                    self.return_(body.args(i).first().copied());
+                }
+            }
+            Op::Unreachable => self.unreachable(i),
+            Op::Discard => self.put(match self.lang {
+                Lang::Metal => "discard_fragment();",
+                _ => "discard;",
+            }),
+            Op::Var => self.var(i),
+            Op::Store => {
+                let [place, value] = [body.args(i)[0], body.args(i)[1]];
+                match self.frame.plan.init.get(&i) {
+                    Some(&var) => self.declare_var(var, Some(value)),
+                    None => {
+                        let place = self.val(place);
+                        let v = self.val(value);
+                        self.store(&place, &v, value);
+                    }
+                }
+            }
+            Op::StoreSwizzle => {
+                let place = self.val(body.args(i)[0]);
+                let v = self.val(body.args(i)[1]);
+                self.store_swizzle(&place, Swizzle(inst.data), &v);
+            }
+            Op::WithField | Op::WithElem | Op::WithSwizzle => self.with(i),
+            Op::Call => self.call(i),
+            Op::Select if self.needs_statement(body, i) => {
+                let [c, a, b] = [body.args(i)[0], body.args(i)[1], body.args(i)[2]];
+                let name = self.declare_result(i);
+                let c = self.val(c);
+                self.put(text!("if({})", c.text));
+                self.open();
+                self.assign(core::slice::from_ref(&name), &[a]);
+                self.close();
+                self.put("else");
+                self.open();
+                self.assign(&[name], &[b]);
+                self.close();
+            }
+            op => {
+                if op.is_removable() && self.is_unused(i) {
+                    return;
+                }
+                if self.resource_statement(i) {
+                    return;
+                }
+                if op == Op::Field
+                    && let Some(v) = body.args(i)[0].as_value()
+                    && let Some(e) = self.frame.pieces.get(&(v, inst.data)).cloned()
+                {
+                    self.bind(i, e);
+                    return;
+                }
+                let args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
+                if inst.results.len() == 2 && matches!(op, Op::Modf | Op::Frexp | Op::MulWide) {
+                    self.pair(i, &args);
+                    return;
+                }
+                let e = self.instruction(i, &args);
+                self.bind(i, e);
+            }
+        }
+    }
+
+    fn is_unused(&self, i: InstId) -> bool {
+        self.body().insts[i]
+            .results
+            .iter()
+            .all(|v| self.frame.plan.uses[v] == 0)
+    }
+
+    /// Gives the result of an instruction its text: in place, or as a new name.
+    pub fn bind(&mut self, i: InstId, e: Expr) {
+        let body = self.body();
+        let Some(v) = body.result(i) else {
+            self.put(text!("{};", e.text));
+            return;
+        };
+        let address = matches!(
+            self.m.ty(body.values[v]),
+            Type::Ptr { space, .. } if space != Space::Device
+        );
+        if self.frame.plan.inline[v] && (e.text.len() <= LONG || address || e.is_word()) {
+            self.frame.values.insert(v, e);
+        } else if self.frame.plan.uses[v] == 0 {
+            self.put(text!("{};", e.text));
+        } else {
+            let precise = self.is_precise(&body.insts[i]);
+            self.name_value(v, e, precise);
+        }
+    }
+
+    /// Declares a name that holds a value from now on.
+    pub fn name_value(&mut self, v: ValueId, e: Expr, precise: bool) {
+        let body = self.body();
+        let name = self.new_name(v);
+        let ty = body.values[v];
+        let how = Stored {
+            native: None,
+            atomic: false,
+            ..e.stored
+        };
+        let init = self.as_value(&e, ty);
+        let d = self.declare(ty, &name, how);
+        let var = if self.lang == Lang::Wgsl { "var " } else { "" };
+        let precise = if precise { "precise " } else { "" };
+        self.put(text!("{var}{precise}{d} = {init};"));
+        let e = self.held(Expr::atom(name).stored(how), ty);
+        self.frame.values.insert(v, e);
+    }
+    /// The text that puts a value into a variable. A pointer to device memory is kept as its target.
+    pub fn as_value(&mut self, e: &Expr, ty: TypeId) -> Text {
+        match self.m.ty(ty) {
+            Type::Ptr { .. } => self.address(e),
+            _ => e.text.clone(),
+        }
+    }
+    /// The other way round: a variable with a device pointer stands for the target of the pointer.
+    pub fn held(&mut self, e: Expr, ty: TypeId) -> Expr {
+        match self.m.ty(ty) {
+            Type::Ptr {
+                to,
+                space: Space::Device,
+            } => {
+                let how = self.device_target(to);
+                Expr::deref(&e).stored(how)
+            }
+            _ => e,
+        }
+    }
+    fn new_name(&mut self, v: ValueId) -> Text {
+        match self.body().names.get(&v) {
+            Some(&n) => {
+                let hint = self.names.get(n);
+                self.namer.fresh(hint)
+            }
+            None => self.namer.temp(),
+        }
+    }
+    pub fn address(&mut self, e: &Expr) -> Text {
+        match e.pointer() {
+            Some(p) => p.into(),
+            None => text!("&{}", e.primary()),
+        }
+    }
+
+    /// The text of an operand.
+    pub fn val(&mut self, v: Val) -> Expr {
+        match v.operand::<ConstId>() {
+            Operand::Const(c) => {
+                let aggregate = match self.m.consts.get(c) {
+                    Const::Composite(t, _) => self.m.ty(*t),
+                    _ => Type::Void,
+                };
+                // Lists of values are long, and HLSL has them only in declarations.
+                let named = matches!(aggregate, Type::Array { .. })
+                    || self.lang == Lang::Hlsl && matches!(aggregate, Type::Struct(_));
+                if named {
+                    Expr::atom(self.named_constant(c))
+                } else {
+                    self.constant(c)
+                }
+            }
+            Operand::Value(v) => {
+                match self.frame.values.get(&v).cloned() {
+                    Some(e) => e,
+                    None => {
+                        // Broken IR, not the fault of the shader.
+                        self.diags.push(Diag::new(
+                            slag_base::Severity::Error,
+                            slag_base::Code::INTERNAL,
+                            self.span,
+                            text!("the text emitter met a value before its definition"),
+                        ));
+                        Expr::atom("0")
+                    }
+                }
+            }
+        }
+    }
+
+    // Variables.
+
+    fn var(&mut self, i: InstId) {
+        if !self.frame.plan.late.contains_key(&i) && !self.is_unused(i) {
+            self.declare_var(i, None);
+        }
+    }
+    fn declare_var(&mut self, var: InstId, value: Option<Val>) {
+        let body = self.body();
+        let inst = &body.insts[var];
+        let v = body.result(var).expect("a variable is a value");
+        let Type::Ptr { to, .. } = self.m.ty(body.values[v]) else {
+            return;
+        };
+        let init = value.map(|v| {
+            let e = self.val(v);
+            self.checked(&e, to);
+            self.as_value(&e, to)
+        });
+        let hint = self.names.get(slag_base::Name(inst.data));
+        let name = if hint.is_empty() {
+            self.new_name(v)
+        } else {
+            self.namer.fresh(hint)
+        };
+        let d = self.declare(to, &name, Stored::default());
+        let var = if self.lang == Lang::Wgsl { "var " } else { "" };
+        self.put(match init {
+            Some(init) => text!("{var}{d} = {init};"),
+            None => text!("{var}{d};"),
+        });
+        self.frame.values.insert(v, Expr::atom(name));
+    }
+    /// Reports a copy between two declarations of what is one type in the IR.
+    fn checked(&mut self, e: &Expr, ty: TypeId) {
+        if matches!(self.m.ty(ty), Type::Array { stride, .. } if stride != 0)
+            && !matches!(e.stored.abi, Abi::Value | Abi::Shared)
+        {
+            self.unsupported("copying a whole array out of a buffer");
+        }
+    }
+    /// The value in a place.
+    pub fn load(&mut self, place: &Expr, ty: TypeId) -> Expr {
+        let t = self.m.ty(ty);
+        let how = place.stored;
+        if how.atomic && matches!(t, Type::Scalar(_)) {
+            let a = self.address(place);
+            return Expr::call("atomicLoad", &[a]);
+        }
+        if let Type::Struct(s) = t
+            && self.lang == Lang::Wgsl
+            && self.has_atomics(s)
+        {
+            self.unsupported("copying a struct with fields that are used atomically");
+        }
+        if how.packed && matches!(t, Type::Vector(..)) {
+            let name = self.type_name(ty);
+            return Expr::call(&name, &[place.arg(self.lang)]);
+        }
+        if let Some(native) = how.native {
+            let mut e = place.clone();
+            e.stored = Stored::default();
+            return if t.scalar() == Some(native) {
+                e
+            } else {
+                let name = self.type_name(ty);
+                Expr::call(&name, &[e.arg(self.lang)])
+            };
+        }
+        self.held(place.clone(), ty)
+    }
+    fn store(&mut self, place: &Expr, value: &Expr, v: Val) {
+        let body = self.body();
+        let how = place.stored;
+        if how.atomic {
+            let a = self.address(place);
+            let e = Expr::call("atomicStore", &[a, value.arg(self.lang)]);
+            self.put(text!("{};", e.text));
+            return;
+        }
+        let ty = self.val_type(body, v);
+        if let Some(native) = how.native
+            && let Some(s) = ty.scalar()
+            && s != native
+        {
+            let name = self.shape_name(super::ops::with_scalar(ty, native));
+            let e = Expr::call(&name, &[value.arg(self.lang)]);
+            self.put(text!("{} = {};", place.text, e.text));
+            return;
+        }
+        let value = match ty {
+            Type::Ptr { .. } => self.address(value),
+            _ => value.text.clone(),
+        };
+        self.put(text!("{} = {value};", place.text));
+    }
+    fn store_swizzle(&mut self, place: &Expr, s: Swizzle, v: &Expr) {
+        if self.lang != Lang::Wgsl || s.len() == 1 {
+            let e = Expr::new(
+                text!("{}.{}", place.primary(), super::ops::swizzle_text(s)),
+                Prec::Postfix,
+            );
+            self.put(text!("{} = {};", e.text, v.text));
+            return;
+        }
+        // WGSL cannot assign to several components at once.
+        for (k, c) in s.iter().enumerate() {
+            let (to, from) = (super::ops::LETTERS[c as usize], super::ops::LETTERS[k]);
+            self.put(text!("{}.{to} = {}.{from};", place.primary(), v.primary()));
+        }
+    }
+    /// Changes a part of a copy.
+    fn with(&mut self, i: InstId) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
+        let v = body.result(i).expect("a changed copy is a value");
+        self.name_value(v, args[0].clone(), false);
+        let copy = self.frame.values[&v].clone();
+        let ty = self.val_type(body, body.args(i)[0]);
+        let last = body.args(i)[args.len() - 1];
+        match inst.op {
+            Op::WithField => {
+                let place = self.field(&copy, ty, inst.data);
+                self.store(&place, &args[1], last);
+            }
+            Op::WithElem => {
+                let index = body.args(i)[1];
+                let place = self.element_of(&copy, ty, &args[1], index);
+                self.store(&place, &args[2], last);
+            }
+            _ => self.store_swizzle(&copy, Swizzle(inst.data), &args[1]),
+        }
+    }
+
+    // Calls.
+
+    fn call(&mut self, i: InstId) {
+        let body = self.body();
+        let callee = FuncId(body.insts[i].data);
+        let mut args: List<Text> = List::new();
+        for &a in body.args(i) {
+            let e = self.val(a);
+            let ty = self.val_type(body, a);
+            args.push(match ty {
+                Type::Ptr { space, .. }
+                    if space == Space::Device || matches!(self.lang, Lang::Metal | Lang::Wgsl) =>
+                {
+                    self.address(&e)
+                }
+                _ => e.arg(self.lang),
+            });
+        }
+        for h in self.hidden.get(&callee).cloned().unwrap_or_default() {
+            let a = self.hidden_argument(h);
+            args.push(a);
+        }
+        let name = self.functions.get(&callee).cloned().unwrap_or_default();
+        let e = Expr::call(&name, &args);
+        if body.insts[i].results.is_empty() || self.is_unused(i) {
+            self.put(text!("{};", e.text));
+            return;
+        }
+        let ty = body.values[body.insts[i].results.at(0)];
+        let e = self.held(e, ty);
+        self.bind(i, e);
+    }
+
+    // Regions.
+
+    fn exit(&self, target: InstId) -> Exit {
+        self.frame.targets.get(&target).cloned().unwrap_or_default()
+    }
+    /// Declares a variable without a value.
+    fn declare_empty(&mut self, v: ValueId) -> Text {
+        let name = self.new_name(v);
+        let ty = self.body().values[v];
+        let d = self.declare(ty, &name, Stored::default());
+        let var = if self.lang == Lang::Wgsl { "var " } else { "" };
+        self.put(text!("{var}{d};"));
+        let e = self.held(Expr::atom(name.clone()), ty);
+        self.frame.values.insert(v, e);
+        name
+    }
+    pub fn declare_result(&mut self, i: InstId) -> Text {
+        let v = self.body().insts[i].results.at(0);
+        self.declare_empty(v)
+    }
+    pub fn declare_result_of(&mut self, v: ValueId) -> Text {
+        self.declare_empty(v)
+    }
+    /// Declares the variables that jumps out of an instruction fill.
+    fn declare_results(&mut self, i: InstId) {
+        let results = self.body().insts[i].results;
+        let mut names = List::new();
+        for v in results.iter() {
+            // A name is kept for unused results, so that the jumps still fit. It gets no declaration.
+            names.push(if self.frame.plan.uses[v] == 0 {
+                Text::new()
+            } else {
+                self.declare_empty(v)
+            });
+        }
+        self.frame.targets.insert(
+            i,
+            Exit {
+                results: names,
+                ..Exit::default()
+            },
+        );
+    }
+    /// Gives several variables their values as if at the same time.
+    fn assign(&mut self, names: &[Text], values: &[Val]) {
+        let body = self.body();
+        let mut moves: List<(Text, Text)> = List::new();
+        for (name, &v) in names.iter().zip(values) {
+            let undefined = v
+                .as_const::<ConstId>()
+                .is_some_and(|c| matches!(self.m.consts.get(c), Const::Undef(_)));
+            let e = self.val(v);
+            let text = match self.val_type(body, v) {
+                Type::Ptr { .. } => self.address(&e),
+                _ => e.text,
+            };
+            if name.is_empty() || undefined || *name == text {
+                continue;
+            }
+            moves.push((name.clone(), text));
+        }
+        // An assignment may destroy what a later one reads. One that nobody waits for goes first.
+        // When all wait for each other, a copy breaks the circle.
+        while !moves.is_empty() {
+            let free = (0..moves.len()).find(|&k| {
+                moves
+                    .iter()
+                    .enumerate()
+                    .all(|(j, (_, text))| j == k || !super::expr::mentions(text, &moves[k].0))
+            });
+            let k = match free {
+                Some(k) => k,
+                None => {
+                    let name = moves[0].0.clone();
+                    let at = names.iter().position(|n| *n == name).unwrap_or(0);
+                    let copy = self.namer.temp();
+                    let d = match values[at].as_value() {
+                        Some(v) => self.declare(body.values[v], &copy, Stored::default()),
+                        None => text!("{copy}"),
+                    };
+                    let var = if self.lang == Lang::Wgsl { "var " } else { "" };
+                    self.put(text!("{var}{d} = {name};"));
+                    for (_, text) in moves.iter_mut() {
+                        *text = replace_word(text, &name, &copy);
+                    }
+                    0
+                }
+            };
+            let (name, text) = moves.remove(k);
+            self.put(text!("{name} = {text};"));
+        }
+    }
+
+    fn if_(&mut self, i: InstId) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let c = self.val(body.args(i)[0]);
+        self.declare_results(i);
+        let [then, other] = [inst.regions.at(0), inst.regions.at(1)];
+        if !(self.is_empty(i, then) && self.is_empty(i, other)) {
+            self.hint(inst.flags, "[branch]", "[flatten]");
+        }
+        if self.is_empty(i, then) {
+            if self.is_empty(i, other) {
+                return;
+            }
+            let not = Expr::new(text!("!{}", c.primary()), Prec::Prefix);
+            self.put(text!("if({})", not.text));
+            self.open();
+            self.region(other);
+            self.close();
+            return;
+        }
+        self.put(text!("if({})", c.text));
+        self.open();
+        self.region(then);
+        self.close();
+        if !self.is_empty(i, other) {
+            self.put("else");
+            self.open();
+            self.region(other);
+            self.close();
+        }
+    }
+    /// Whether a region of `i` would be written as nothing.
+    fn is_empty(&self, i: InstId, r: RegionId) -> bool {
+        let body = self.body();
+        let &[only] = body.insts_of(r) else {
+            return false;
+        };
+        let inst = &body.insts[only];
+        inst.op == Op::Break
+            && inst.data == i.0
+            && body.insts[i]
+                .results
+                .iter()
+                .all(|v| self.frame.plan.uses[v] == 0)
+    }
+    /// Writes the hint of the source for a branch, in the one language that has such hints.
+    fn hint(&mut self, flags: u16, first: &str, second: &str) {
+        if self.lang != Lang::Hlsl {
+            return;
+        }
+        if flags & body::flags::BRANCH != 0 {
+            self.put(first);
+        } else if flags & body::flags::FLATTEN != 0 {
+            self.put(second);
+        }
+    }
+
+    fn switch(&mut self, i: InstId) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let x = self.val(body.args(i)[0]);
+        self.declare_results(i);
+        self.hint(inst.flags, "[branch]", "[flatten]");
+        self.put(text!("switch({})", x.text));
+        self.put("{");
+        for (case, r) in body.cases_of(i).iter().zip(inst.regions.iter()) {
+            let mut labels: List<Text> = List::new();
+            for &v in body.args.slice(case.values) {
+                labels.push(self.val(v).text);
+            }
+            if self.lang == Lang::Wgsl {
+                if case.default {
+                    labels.push("default".into());
+                }
+                let mut all = Text::new();
+                for (k, l) in labels.iter().enumerate() {
+                    all.push_str(if k > 0 { ", " } else { "" });
+                    all.push_str(l);
+                }
+                self.put(if labels.len() == 1 && case.default {
+                    "default :".into()
+                } else {
+                    text!("case {all} :")
+                });
+            } else {
+                for l in &labels {
+                    self.put(text!("case {l}:"));
+                }
+                if case.default {
+                    self.put("default:");
+                }
+            }
+            self.indent += 1;
+            self.open();
+            self.region(r);
+            self.close();
+            self.indent -= 1;
+        }
+        self.put("}");
+    }
+
+    fn loop_(&mut self, i: InstId) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let [first, step] = [inst.regions.at(0), inst.regions.at(1)];
+        let args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
+        let mut params = List::new();
+        for ((v, e), &a) in body.regions[first]
+            .params
+            .iter()
+            .zip(&args)
+            .zip(body.args(i))
+        {
+            let undefined = a
+                .as_const::<ConstId>()
+                .is_some_and(|c| matches!(self.m.consts.get(c), Const::Undef(_)));
+            if undefined {
+                params.push(self.declare_empty(v));
+            } else {
+                self.name_value(v, e.clone(), false);
+                let known = self.frame.values[&v].clone();
+                params.push(self.as_value(&known, body.values[v]));
+            }
+        }
+        self.declare_results(i);
+
+        // The step is written at every jump to it. A long one would make the text grow with each jump,
+        // so then it is written once at the start of the loop and skipped the first time.
+        let jumps = self.jumps_to(i, first);
+        let insts = body.insts_of(step);
+        let long =
+            insts.len() > SHORT_STEP || insts.iter().any(|&s| !body.insts[s].regions.is_empty());
+        let once = jumps > 1 && long;
+        let mut started = Text::new();
+        let mut step_params = List::new();
+        if once {
+            for v in body.regions[step].params.iter() {
+                step_params.push(self.declare_empty(v));
+            }
+            started = self.namer.temp();
+            let d = match self.lang {
+                Lang::Wgsl => text!("var {started} : bool"),
+                _ => text!("bool {started}"),
+            };
+            self.put(text!("{d} = false;"));
+        }
+        if let Some(exit) = self.frame.targets.get_mut(&i) {
+            exit.params = params;
+            exit.step = once.then_some(step_params);
+        }
+        if self.lang == Lang::Hlsl && inst.flags & body::flags::KEEP_LOOP != 0 {
+            self.put("[loop]");
+        }
+        self.put("for(;;)");
+        self.open();
+        if once {
+            self.put(text!("if({started})"));
+            self.open();
+            self.region(step);
+            self.close();
+            self.put(text!("{started} = true;"));
+        }
+        self.region(first);
+        self.close();
+    }
+    /// Counts the jumps to the second region of a loop.
+    fn jumps_to(&self, i: InstId, r: RegionId) -> usize {
+        let body = self.body();
+        let mut n = 0;
+        let mut open: List<RegionId> = List::new();
+        open.push(r);
+        while let Some(r) = open.pop() {
+            for &k in body.insts_of(r) {
+                n += (body.insts[k].op == Op::Continue && body.insts[k].data == i.0) as usize;
+                for inner in body.insts[k].regions.iter() {
+                    open.push(inner);
+                }
+            }
+        }
+        n
+    }
+    fn continue_(&mut self, i: InstId) {
+        let body = self.body();
+        let target = InstId(body.insts[i].data);
+        let exit = self.exit(target);
+        let [first, step] = [
+            body.insts[target].regions.at(0),
+            body.insts[target].regions.at(1),
+        ];
+        let last = body.terminator(first) == Some(i);
+        if let Some(params) = &exit.step {
+            self.assign(params, body.args(i));
+            if !last {
+                self.put("continue;");
+            }
+            return;
+        }
+        // The parameters of the step get names here, because its statements follow immediately.
+        for (v, &a) in body.regions[step].params.iter().zip(body.args(i)) {
+            let e = self.val(a);
+            if self.frame.plan.uses[v] == 0 {
+                continue;
+            }
+            // A variable that is read in place may be changed by the step before the value is used.
+            let fixed = a.as_value().is_none_or(|a| !self.frame.plan.inline[a]);
+            if fixed {
+                self.frame.values.insert(v, e);
+            } else {
+                self.name_value(v, e, false);
+            }
+        }
+        if let Some(exit) = self.frame.targets.get_mut(&target) {
+            exit.last = last;
+        }
+        self.region(step);
+    }
+
+    /// Ends a function that returns a value where the compiler of the text might expect a `return`.
+    fn unreachable(&mut self, i: InstId) {
+        let body = self.body();
+        let f = &self.m.funcs[self.frame.func.expect("inside a function")];
+        if matches!(self.m.ty(f.result), Type::Void) {
+            return;
+        }
+        // The region that ends here, and what stands before its end.
+        let insts = body
+            .regions
+            .iter()
+            .map(|(r, _)| body.insts_of(r))
+            .find(|l| l.last() == Some(&i))
+            .unwrap_or(&[]);
+        let before = insts.len().checked_sub(2).map(|k| insts[k]);
+        if let Some(b) = before
+            && body.insts[b].op.has_regions()
+            && !self.is_left(b)
+            // Some WGSL compilers do not see that an endless loop has no end.
+            && !(self.lang == Lang::Wgsl && body.insts[b].op == Op::Loop)
+        {
+            return;
+        }
+        if let Some(t) = self.empty_output() {
+            self.put(text!("return {t};"));
+            return;
+        }
+        let zero = self.zero(f.result);
+        let t = match zero.prec {
+            Prec::Braces => {
+                let name = self.namer.temp();
+                let d = self.declare(f.result, &name, Stored::default());
+                self.put(text!("{d} = {};", zero.text));
+                name
+            }
+            _ => zero.text,
+        };
+        self.put(text!("return {t};"));
+    }
+    /// Whether some path reaches the end of an instruction.
+    fn is_left(&self, i: InstId) -> bool {
+        let body = self.body();
+        let mut open: List<RegionId> = body.insts[i].regions.iter().collect();
+        while let Some(r) = open.pop() {
+            for &k in body.insts_of(r) {
+                let inst = &body.insts[k];
+                if inst.op == Op::Break && inst.data == i.0 {
+                    return true;
+                }
+                open.extend(inst.regions.iter());
+            }
+        }
+        false
+    }
+}
+
+/// Replaces a name in a text wherever it is a whole word.
+fn replace_word(text: &str, from: &str, to: &str) -> Text {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    let mut out = Text::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(from) {
+        let end = at + from.len();
+        let whole = !word(rest[..at].chars().next_back()) && !word(rest[end..].chars().next());
+        out.push_str(&rest[..at]);
+        out.push_str(if whole { to } else { from });
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_whole_words_are_replaced() {
+        assert_eq!(
+            &*replace_word("i_0 + i_01 * f(i_0)", "i_0", "_S1"),
+            "_S1 + i_01 * f(_S1)"
+        );
+    }
+}

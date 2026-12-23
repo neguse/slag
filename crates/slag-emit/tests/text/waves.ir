@@ -1,0 +1,39 @@
+// metal hlsl glsl
+// Instructions that look at other threads of the wave.
+param @out: structured<float4, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main() -> void {
+  %0 = system_value.SV_DispatchThreadID  : uint3
+  %1 = swizzle.x %0 : uint
+  %2 = cast %1 : float
+  %3 = wave.lane_index  : uint
+  %4 = wave.lane_count  : uint
+  %5 = wave.is_first_lane  : bool
+  %6 = wave.sum %2 : float
+  %7 = wave.product %2 : float
+  %8 = wave.min %1 : uint
+  %9 = wave.max %1 : uint
+  %10 = wave.prefix_sum %1 : uint
+  %11 = wave.and %1 : uint
+  %12 = wave.or %1 : uint
+  %13 = wave.xor %1 : uint
+  %14 = wave.any_true %5 : bool
+  %15 = wave.all_true %5 : bool
+  %16 = wave.read_first %2 : float
+  %17 = add %3, %4 : uint
+  %18 = add %17, %8 : uint
+  %19 = add %18, %9 : uint
+  %20 = add %19, %10 : uint
+  %21 = add %20, %11 : uint
+  %22 = add %21, %12 : uint
+  %23 = add %22, %13 : uint
+  %24 = or %14, %15 : bool
+  %25 = select %24, %23, uint(0) : uint
+  %26 = cast %25 : float
+  %27 = add %6, %7 : float
+  %28 = make %26, %27, %16, float(1) : float4
+  %29 = load @out : structured<float4, rw, std430>
+  %30 = buf_ptr %29, %1 : ptr<storage, float4>
+  store %30, %28
+  return
+}
+entry compute "main_cs" main threads 4 1 1
