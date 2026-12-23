@@ -7,6 +7,18 @@ use slag_ir::*;
 use slag_sema::{Fx, Kind, ModuleId, Res, World, flag};
 use slag_syntax::{Ast, DeclId, Expr, ModKind, Modifier, Word};
 
+/// An entry point whose parameters have been looked at.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Open {
+    /// The variable for each parameter that the host provides.
+    uniforms: List<Option<GlobalId>>,
+    /// What is known about each of the other parameters.
+    varyings: List<(Option<Io>, Option<NoteId>)>,
+    params: List<EntryParam>,
+    threads: [u32; 3],
+    result: Option<NoteId>,
+}
+
 /// What the words after the colon and before the type say about a value that is exchanged between stages.
 fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
     let mut io = Io::default();
@@ -328,18 +340,17 @@ impl Expansion {
             _ => false,
         }
     }
-    /// Copies the function of an entry point and turns its `uniform` parameters into variables.
-    pub(crate) fn entry(&mut self, w: &mut World, e: Entry) -> Res<()> {
+    /// Turns the `uniform` parameters of an entry point into variables.
+    pub(crate) fn open_entry(&mut self, w: &mut World, e: Entry) -> Res<Open> {
         let id = EntryId(self.module.entries.len() as u32);
-        let func = w.terms.add(Term::Ref {
-            sym: e.func,
-            args: ListId::EMPTY,
-        });
-        let sig = w.sig(e.func)?;
-        let sig = w.sig_table[sig].clone();
-        let ast = w.ast_of(e.func);
-        let decl = w.syms[e.func].decl;
-        let threads = self.threads(w, e)?;
+        let Term::Ref { sym, args } = w.terms.get(e.func) else {
+            return Ok(Open::default());
+        };
+        let sig = w.sig(sym)?;
+        let sig = w.fill_sig(sig, args)?;
+        let ast = w.ast_of(sym);
+        let decl = w.syms[sym].decl;
+        let threads = self.threads(w, sym)?;
         let mut types = List::new();
         for p in &sig.params {
             self.at = p.span;
@@ -399,42 +410,58 @@ impl Expansion {
             params.push(EntryParam::Uniform(g));
             uniforms.push(Some(g));
         }
-
-        let instance = Instance {
-            func,
-            spaces: List::new(),
-        };
-        let Some(mut f) = self.copy(w, &instance, &uniforms)? else {
+        Ok(Open {
+            uniforms,
+            varyings: ios,
+            params,
+            threads,
+            result: self.note_of_decl(w, &ast, decl, sig.result),
+        })
+    }
+    /// Copies the function of the entry point that is open.
+    pub(crate) fn entry(&mut self, w: &mut World, e: Entry) -> Res<()> {
+        let Some(open) = self.open_entry.clone() else {
             return Ok(());
         };
-        for (p, (io, note)) in f.params.iter_mut().zip(ios) {
+        let Term::Ref { sym, .. } = w.terms.get(e.func) else {
+            return Ok(());
+        };
+        let instance = Instance {
+            func: e.func,
+            spaces: List::new(),
+        };
+        let Some(mut f) = self.copy(w, &instance, &open.uniforms)? else {
+            return Ok(());
+        };
+        for (p, (io, note)) in f.params.iter_mut().zip(open.varyings) {
             p.io = io;
             p.note = note;
         }
-        f.name = w.syms[e.func].name;
+        let ast = w.ast_of(sym);
+        let decl = w.syms[sym].decl;
+        f.name = w.syms[sym].name;
         f.result_io = io_of_decl(w, &ast, decl);
-        let note = self.note_of_decl(w, &ast, decl, sig.result);
         let func = self.module.funcs.push(f);
         self.module.entries.push(EntryPoint {
             func,
             stage: e.stage,
             name: e.name,
-            threads,
+            threads: open.threads,
             early_depth: ast.attr(decl, w.attrs.early_depth).is_some(),
-            params,
-            note,
+            params: open.params,
+            note: open.result,
         });
         Ok(())
     }
-    fn threads(&mut self, w: &mut World, e: Entry) -> Res<[u32; 3]> {
-        let ast = w.ast_of(e.func);
+    fn threads(&mut self, w: &mut World, s: Sym) -> Res<[u32; 3]> {
+        let ast = w.ast_of(s);
         let mut out = [1; 3];
-        let Some(m) = ast.attr(w.syms[e.func].decl, w.attrs.numthreads) else {
+        let Some(m) = ast.attr(w.syms[s].decl, w.attrs.numthreads) else {
             return Ok(out);
         };
         for (o, &a) in out.iter_mut().zip(ast.args(m.args)) {
             let int = TermId::scalar(Scalar::I32);
-            let v = Fx::for_decl(w, e.func)?.constant(a, int)?;
+            let v = Fx::for_decl(w, s)?.constant(a, int)?;
             match w.terms.as_int(v) {
                 Some(n) if n > 0 => *o = n as u32,
                 Some(n) => w.diags.push(Diag::error(

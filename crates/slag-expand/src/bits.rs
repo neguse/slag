@@ -1,0 +1,258 @@
+//! `bit_cast` between types that are not just numbers or vectors of the same size.
+//!
+//! Both sides are laid out like upstream does it for this function: every number at a multiple of its size, a `bool` as 4 bytes, and matrices by rows.
+
+use crate::func::{Copying, Replace};
+use slag_base::{Diag, List, text};
+use slag_ir::*;
+
+/// How many numbers a type may have that is taken apart here.
+const MAX_LEAVES: usize = 4096;
+
+/// A number inside of a value, and where it stands in memory.
+#[derive(Clone, Copy, Debug)]
+struct Leaf {
+    at: u64,
+    scalar: Scalar,
+    value: Val,
+}
+
+fn size_of(s: Scalar) -> u64 {
+    match s {
+        Scalar::Bool => 4,
+        s => s.bits() as u64 / 8,
+    }
+}
+
+/// The unsigned integer with the size of a number.
+fn bits_type(s: Scalar) -> Scalar {
+    match size_of(s) {
+        1 => Scalar::U8,
+        2 => Scalar::U16,
+        4 => Scalar::U32,
+        _ => Scalar::U64,
+    }
+}
+
+impl Replace<'_> {
+    pub(crate) fn bit_cast(&mut self, c: &mut Copying<'_>, v: Val, to: TypeId) -> Val {
+        let from = self.val_type(c, v);
+        if from == to {
+            return v;
+        }
+        let plain = |t: Type| match t {
+            Type::Scalar(s) | Type::Vector(s, _) if s != Scalar::Bool => {
+                Some(s.bits() * t.width().unwrap_or(1))
+            }
+            _ => None,
+        };
+        let (a, b) = (
+            plain(self.x.module.types.get(from)),
+            plain(self.x.module.types.get(to)),
+        );
+        if a.is_some() && a == b {
+            return c.out.val(Op::BitCast, 0, &[v], to);
+        }
+        // Structs of different sizes are cut or filled, but a number that changes its size is a mistake.
+        if let (Type::Scalar(x), Type::Scalar(y)) =
+            (self.x.module.types.get(from), self.x.module.types.get(to))
+            && size_of(x) != size_of(y)
+        {
+            let d = Diag::error(
+                41202,
+                self.x.at,
+                text!(
+                    "'bit_cast' cannot make a '{}' of {} bytes from a '{}' of {} bytes",
+                    y.name(),
+                    size_of(y),
+                    x.name(),
+                    size_of(x)
+                ),
+            );
+            self.w
+                .diags
+                .push(d.help("convert the value to a type of the right size first"));
+            return Val::constant(self.x.module.consts.add(Const::Undef(to)));
+        }
+        let mut leaves = List::new();
+        let made = self
+            .spread(c, v, from, 0, &mut leaves)
+            .and_then(|_| self.gather(c, to, 0, &leaves));
+        match made {
+            Some(v) => v,
+            None => {
+                self.x
+                    .unsupported(self.w, text!("'bit_cast' between types like these"));
+                Val::constant(self.x.module.consts.add(Const::Undef(to)))
+            }
+        }
+    }
+    /// The size and the alignment of a type. `None` for one whose bits are not known.
+    fn extent(&mut self, t: TypeId) -> Option<(u64, u64)> {
+        let repeated = |(size, align): (u64, u64), n: u64| {
+            let stride = size.next_multiple_of(align);
+            Some((stride.checked_mul(n)?, align))
+        };
+        match self.x.module.types.get(t) {
+            Type::Scalar(s) => Some((size_of(s), size_of(s))),
+            Type::Vector(s, n) => repeated((size_of(s), size_of(s)), n as u64),
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } => repeated(
+                (size_of(scalar), size_of(scalar)),
+                rows as u64 * cols as u64,
+            ),
+            Type::Array { elem, len, .. } => {
+                let e = self.extent(elem)?;
+                repeated(e, len as u64)
+            }
+            Type::Struct(s) => {
+                let (mut size, mut align) = (0u64, 1);
+                for f in self.fields(s)? {
+                    let (n, a) = self.extent(f)?;
+                    size = size.next_multiple_of(a).checked_add(n)?;
+                    align = align.max(a);
+                }
+                Some((size.next_multiple_of(align), align))
+            }
+            _ => None,
+        }
+    }
+    fn fields(&mut self, s: StructId) -> Option<List<TypeId>> {
+        let r = self.x.finish_structs(self.w);
+        self.caught(r)?;
+        Some(
+            self.x.module.structs[s]
+                .fields
+                .iter()
+                .map(|f| f.ty)
+                .collect(),
+        )
+    }
+    /// The parts of a composite type, each with its place. `None` for anything else.
+    fn parts(&mut self, t: TypeId) -> Option<List<(TypeId, u64)>> {
+        let (elem, n) = match self.x.module.types.get(t) {
+            Type::Vector(s, n) => (self.x.module.types.scalar(s), n as u64),
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } => (self.x.module.types.vector(scalar, cols as u32), rows as u64),
+            Type::Array { elem, len, .. } => (elem, len as u64),
+            Type::Struct(s) => {
+                let mut at = 0u64;
+                let mut out = List::new();
+                for f in self.fields(s)? {
+                    let (n, a) = self.extent(f)?;
+                    at = at.next_multiple_of(a);
+                    out.push((f, at));
+                    at = at.checked_add(n)?;
+                }
+                return Some(out);
+            }
+            _ => return None,
+        };
+        let (size, align) = self.extent(elem)?;
+        let stride = size.next_multiple_of(align);
+        if n > MAX_LEAVES as u64 {
+            return None;
+        }
+        Some((0..n).map(|i| (elem, i * stride)).collect())
+    }
+    /// Takes a value apart into its numbers.
+    fn spread(
+        &mut self,
+        c: &mut Copying<'_>,
+        v: Val,
+        t: TypeId,
+        at: u64,
+        out: &mut List<Leaf>,
+    ) -> Option<()> {
+        if let Type::Scalar(scalar) = self.x.module.types.get(t) {
+            out.push(Leaf {
+                at,
+                scalar,
+                value: v,
+            });
+            return (out.len() <= MAX_LEAVES).then_some(());
+        }
+        let is_struct = matches!(self.x.module.types.get(t), Type::Struct(_));
+        for (i, (part, offset)) in self.parts(t)?.into_iter().enumerate() {
+            let v = if is_struct {
+                c.out.val(Op::Field, i as u32, &[v], part)
+            } else {
+                let k = self
+                    .x
+                    .module
+                    .consts
+                    .add(Const::Scalar(Scalar::U32, i as u64));
+                c.out.val(Op::Elem, 0, &[v, Val::constant(k)], part)
+            };
+            self.spread(c, v, part, at + offset, out)?;
+        }
+        Some(())
+    }
+    /// Puts a value together from the numbers of another one.
+    fn gather(&mut self, c: &mut Copying<'_>, t: TypeId, at: u64, leaves: &[Leaf]) -> Option<Val> {
+        if let Type::Scalar(s) = self.x.module.types.get(t) {
+            return Some(self.gather_number(c, s, at, leaves));
+        }
+        let mut parts = List::new();
+        for (part, offset) in self.parts(t)? {
+            parts.push(self.gather(c, part, at + offset, leaves)?);
+            if parts.len() > MAX_LEAVES {
+                return None;
+            }
+        }
+        Some(c.out.val(Op::Make, 0, &parts, t))
+    }
+    fn gather_number(&mut self, c: &mut Copying<'_>, s: Scalar, at: u64, leaves: &[Leaf]) -> Val {
+        let size = size_of(s);
+        let ty = self.x.module.types.scalar(s);
+        let same = |l: &&Leaf| l.at == at && l.scalar == s;
+        if let Some(l) = leaves.iter().find(same) {
+            return l.value;
+        }
+        let bits = bits_type(s);
+        let word = self.x.module.types.scalar(bits);
+        let mut all: Option<Val> = None;
+        for l in leaves {
+            let n = size_of(l.scalar);
+            if l.at >= at + size || l.at + n <= at {
+                continue;
+            }
+            // The bits of the other number, moved to where this one has them.
+            let own = bits_type(l.scalar);
+            let own_type = self.x.module.types.scalar(own);
+            let mut v = match l.scalar {
+                Scalar::Bool => c.out.val(Op::Cast, 0, &[l.value], own_type),
+                x if x == own => l.value,
+                _ => c.out.val(Op::BitCast, 0, &[l.value], own_type),
+            };
+            if l.at < at {
+                v = self.shift(c, Op::Shr, v, own, (at - l.at) * 8);
+            }
+            if own != bits {
+                v = c.out.val(Op::Cast, 0, &[v], word);
+            }
+            if l.at > at {
+                v = self.shift(c, Op::Shl, v, bits, (l.at - at) * 8);
+            }
+            all = Some(match all {
+                Some(a) => c.out.val(Op::BitOr, 0, &[a, v], word),
+                None => v,
+            });
+        }
+        let Some(v) = all else {
+            return Val::constant(self.x.zero(ty));
+        };
+        match s {
+            Scalar::Bool => c.out.val(Op::Cast, 0, &[v], ty),
+            s if s == bits => v,
+            _ => c.out.val(Op::BitCast, 0, &[v], ty),
+        }
+    }
+    fn shift(&mut self, c: &mut Copying<'_>, op: Op, v: Val, s: Scalar, by: u64) -> Val {
+        let ty = self.x.module.types.scalar(s);
+        let by = self.x.module.consts.add(Const::Scalar(s, by));
+        c.out.val(op, 0, &[v, Val::constant(by)], ty)
+    }
+}

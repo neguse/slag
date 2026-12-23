@@ -28,7 +28,22 @@ impl Expansion {
         match t.and_then(|t| w.terms.as_int(t)) {
             Some(n) => n,
             None => {
-                self.unsupported(w, "a type that depends on a value which is not known here");
+                let calc = t.filter(|&t| {
+                    matches!(w.terms.get(t), Term::Calc { .. }) && !w.terms.has_params(t)
+                });
+                match calc {
+                    // Everything in it is known, and still there is no value that all targets agree on.
+                    Some(t) => {
+                        let what = w.show(t);
+                        w.diags.push(Diag::error(
+                            40012,
+                            self.at,
+                            text!("the value of '{what}' has to be known when the program is compiled, but it depends on the target"),
+                        ));
+                    }
+                    None => self
+                        .unsupported(w, "a type that depends on a value which is not known here"),
+                }
                 1
             }
         }
@@ -54,6 +69,7 @@ impl Expansion {
             Term::Void => Type::Void,
             Term::Scalar(s) => Type::Scalar(s),
             Term::String => Type::String,
+            Term::NoneType | Term::NullType => Type::Struct(self.absent(w)),
             Term::Norm { ty, .. } => {
                 let id = self.ty(w, ty)?;
                 self.module.types.get(id)
@@ -157,6 +173,14 @@ impl Expansion {
                 flags: self.number(w, a.first().copied()) as u32,
             },
             "texture" => Type::Texture(self.texture(w, &a)?),
+            // What a condition leaves out is there, but holds nothing.
+            "conditional" => match self.number(w, a.get(1).copied()) {
+                0 => Type::Struct(self.absent(w)),
+                _ => {
+                    let id = self.ty(w, arg(0))?;
+                    self.module.types.get(id)
+                }
+            },
             // The place matters, not the type: atomic operations take its address.
             "atomic" => {
                 let id = self.ty(w, arg(0))?;
@@ -223,6 +247,24 @@ impl Expansion {
         })
     }
 
+    /// The type of values that say nothing: of a member that a condition leaves out, and of `none`.
+    fn absent(&mut self, w: &mut World) -> StructId {
+        if let Some(s) = self.absent {
+            return s;
+        }
+        let id = self.module.structs.push(StructDef {
+            name: w.names.add("Nothing"),
+            fields: List::new(),
+            memory: None,
+            note: None,
+            span: slag_base::Span::NONE,
+        });
+        self.absent = Some(id);
+        id
+    }
+    pub(crate) fn is_absent(&self, t: TypeId) -> bool {
+        matches!(self.module.types.get(t), Type::Struct(s) if Some(s) == self.absent)
+    }
     fn struct_of(&mut self, w: &mut World, t: TermId) -> StructId {
         // Two ways to prove that an argument conforms do not make two types.
         let key = w.without_proofs(t);

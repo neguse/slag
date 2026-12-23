@@ -5,13 +5,14 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod bits;
 mod entry;
 mod func;
 mod types;
 
-use slag_base::{List, Map, Name, Shared, Span};
+use slag_base::{List, Map, Name, Span};
 use slag_ir::*;
-use slag_lower::GenericFunc;
+use slag_lower::Bodies;
 use slag_sema::{ModuleId, Res, World};
 
 /// What to expand.
@@ -26,7 +27,8 @@ pub struct Program {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
-    pub func: Sym,
+    /// The function with its generic arguments.
+    pub func: TermId,
     pub stage: Stage,
     /// The name in the output.
     pub name: Name,
@@ -59,17 +61,21 @@ pub struct Expansion {
     types: Map<TermId, TypeId>,
     structs: Map<TermId, StructId>,
     open_structs: List<types::OpenStruct>,
+    absent: Option<StructId>,
     globals: Map<TermId, GlobalId>,
-    generic: Map<Sym, Option<Shared<GenericFunc>>>,
+    bodies: Bodies,
     instances: Map<Instance, FuncId>,
     /// Functions that have a number and no body yet.
     waiting: List<(FuncId, Instance)>,
     starts: List<Start>,
     entries_done: usize,
+    /// The next entry point, whose variables exist and whose function has not been copied.
+    open_entry: Option<entry::Open>,
 }
 
 impl Expansion {
-    pub fn new(program: Program) -> Expansion {
+    /// `bodies` keeps the generic functions, so that another expansion can use them again.
+    pub fn new(program: Program, bodies: Bodies) -> Expansion {
         let mut module = Module::new();
         // Number 0 is `void`, which stands in for types that could not be found.
         module.types.add(Type::Void);
@@ -81,28 +87,37 @@ impl Expansion {
             types: Map::new(),
             structs: Map::new(),
             open_structs: List::new(),
+            absent: None,
             globals: Map::new(),
-            generic: Map::new(),
+            bodies,
             instances: Map::new(),
             waiting: List::new(),
             starts: List::new(),
             entries_done: 0,
+            open_entry: None,
         }
     }
     /// Does the work. After [`slag_base::Stop::Cut`] the same call goes on where it stopped.
     pub fn run(&mut self, w: &mut World) -> Res<()> {
-        self.parameters(w)?;
+        w.settle(|w| self.parameters(w))?;
         while let Some(&e) = self.program.entries.get(self.entries_done) {
-            self.entry(w, e)?;
+            if self.open_entry.is_none() {
+                let open = w.settle(|w| self.open_entry(w, e))?;
+                self.open_entry = Some(open);
+            }
+            w.settle(|w| self.entry(w, e))?;
+            self.open_entry = None;
             self.entries_done += 1;
         }
-        while self.next_function(w)? || self.next_start(w)? {}
-        self.finish_structs(w)?;
+        while w.settle(|w| self.next_function(w))? || w.settle(|w| self.next_start(w))? {
+            w.meter.cut()?;
+        }
+        w.settle(|w| self.finish_structs(w))?;
         self.compute_starts();
         Ok(())
     }
     /// The finished program, which only makes sense when no error has been reported.
-    pub fn finish(self) -> Module<Mono> {
-        self.module
+    pub fn finish(self) -> (Module<Mono>, Bodies) {
+        (self.module, self.bodies)
     }
 }

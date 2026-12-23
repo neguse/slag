@@ -1,12 +1,11 @@
 //! Copies the generic body of a function for one set of arguments.
 
 use crate::{Expansion, Instance};
-use slag_base::{List, Shared, Span, Stop, text};
+use slag_base::{Diag, List, Span, Stop, Text, text};
 use slag_ir::*;
-use slag_lower::GenericFunc;
 use slag_sema::{Kind, Made, Res, World};
 
-type Copying<'a> = Copier<'a, Generic, Mono>;
+pub(crate) type Copying<'a> = Copier<'a, Generic, Mono>;
 
 /// Replaces terms by what they are for the arguments of one instance.
 pub(crate) struct Replace<'a> {
@@ -20,7 +19,7 @@ pub(crate) struct Replace<'a> {
 }
 
 impl Replace<'_> {
-    fn caught<T>(&mut self, r: Res<T>) -> Option<T> {
+    pub(crate) fn caught<T>(&mut self, r: Res<T>) -> Option<T> {
         match r {
             Ok(x) => Some(x),
             Err(stop) => {
@@ -33,7 +32,7 @@ impl Replace<'_> {
         let r = self.w.fill(t, self.args);
         self.caught(r).unwrap_or(TermId::ERROR)
     }
-    fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TypeId {
+    pub(crate) fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TypeId {
         match v.as_value() {
             Some(v) => c.out.ty(v),
             None => match v.as_const() {
@@ -102,6 +101,10 @@ impl Replace<'_> {
             self.give_nothing(c, id);
             return;
         };
+        if self.magic(sym) == "static_assert" {
+            self.check_assertion(&args);
+            return;
+        }
         let results: List<TypeId> = inst
             .results
             .iter()
@@ -137,6 +140,35 @@ impl Replace<'_> {
         for (o, n) in inst.results.iter().zip(c.out.results(new).iter()) {
             c.map(o, Val::value(n));
         }
+    }
+    fn magic(&self, s: Sym) -> &str {
+        self.w.magic.get(&s).map_or("", |&m| self.w.name(m))
+    }
+    /// What the condition of a `static_assert` is can depend on generic arguments, so it is known only here.
+    fn check_assertion(&mut self, args: &[Val]) {
+        let known = args[0]
+            .as_const()
+            .map(|c| self.x.module.consts.get(c).clone());
+        let Some(Const::Scalar(_, holds)) = known else {
+            return;
+        };
+        if holds != 0 {
+            return;
+        }
+        let why = match args
+            .get(1)
+            .and_then(|v| v.as_const())
+            .map(|c| self.x.module.consts.get(c))
+        {
+            Some(&Const::String(n)) => Text::from(self.w.name(n)),
+            _ => Text::new(),
+        };
+        let at = self.x.at;
+        self.w.diags.push(Diag::error(
+            41400,
+            at,
+            text!("this static assertion does not hold: {why}"),
+        ));
     }
     /// A call that turns out to be a single instruction only now, because the type that has the function was a parameter.
     fn instruction(
@@ -283,14 +315,47 @@ impl Edit<Generic, Mono> for Replace<'_> {
                 let args = c.vals(src.args(id), self);
                 self.call(c, id, args);
             }
+            Op::If => {
+                let args = c.vals(src.args(id), self);
+                let known = args[0]
+                    .as_const()
+                    .map(|k| self.x.module.consts.get(k).clone());
+                let Some(Const::Scalar(_, bits)) = known else {
+                    return false;
+                };
+                // The other side may only make sense for other arguments, for which a constraint holds.
+                let results: List<TypeId> = i
+                    .results
+                    .iter()
+                    .map(|r| Edit::<Generic, Mono>::ty(self, src.values[r]))
+                    .collect();
+                let new = c.out.begin(Op::Block, 0, &[], 1, &results);
+                c.map_target(id, new);
+                c.region_to(id, (bits == 0) as usize, new, 0, self);
+                for (o, n) in i.results.iter().zip(c.out.results(new).iter()) {
+                    c.map(o, Val::value(n));
+                }
+            }
             Op::Cast => {
                 let args = c.vals(src.args(id), self);
                 let to = self.result_type(c, id);
-                if self.val_type(c, args[0]) == to {
+                let from = self.val_type(c, args[0]);
+                if from == to {
                     self.instead(c, id, args[0]);
                     return true;
                 }
+                if self.x.is_absent(from) || self.x.is_absent(to) {
+                    let zero = self.x.zero(to);
+                    self.instead(c, id, Val::constant(zero));
+                    return true;
+                }
                 self.emit(c, id, &args, to);
+            }
+            Op::BitCast => {
+                let args = c.vals(src.args(id), self);
+                let to = self.result_type(c, id);
+                let v = self.bit_cast(c, args[0], to);
+                self.instead(c, id, v);
             }
             Op::Make | Op::Splat => {
                 let args = c.vals(src.args(id), self);
@@ -384,15 +449,6 @@ impl Expansion {
         };
         (parts.len() == wanted).then(|| self.composite(ty, parts))
     }
-    /// The generic form of a function. Each function is lowered once.
-    fn lowered(&mut self, w: &mut World, s: Sym) -> Res<Option<Shared<GenericFunc>>> {
-        if let Some(f) = self.generic.get(&s) {
-            return Ok(f.clone());
-        }
-        let f = slag_lower::lower_function(w, s)?.map(Shared::new);
-        self.generic.insert(s, f.clone());
-        Ok(f)
-    }
     /// The number of a function for these arguments. Its body is copied later.
     pub(crate) fn instance(&mut self, w: &mut World, i: Instance) -> Res<FuncId> {
         // How a constraint was proven makes no other function, but the proofs are needed to copy it.
@@ -449,7 +505,6 @@ impl Expansion {
             return Ok(false);
         };
         self.complete(w, f)?;
-        w.meter.cut()?;
         Ok(true)
     }
     /// Copies a function. The parameters for which `uniforms` names a variable are no parameters of the copy.
@@ -463,7 +518,7 @@ impl Expansion {
             Term::Ref { sym, args } => (sym, args),
             _ => return Ok(None),
         };
-        let Some(generic) = self.lowered(w, sym)? else {
+        let Some(generic) = self.bodies.get(w, sym)? else {
             // A function without a body has no meaning here. Errors in a body have been reported.
             if w.kind(sym) != Kind::Global && w.decl(sym).body.is_none() && !w.is_made(sym) {
                 let name = w.show(i.func);
