@@ -554,6 +554,7 @@ attr_names! {
     differentiable "BackwardDifferentiable",
     unique "__NonCopyableType",
     no_discard "NoDiscard",
+    read_none "__readNone",
     constant_id "vk::constant_id",
     glsl_constant_id "constant_id",
     specialization "vk::specialization_constant",

@@ -294,7 +294,14 @@ impl World {
     fn check_made(&mut self, s: Sym, made: Made) -> Res<Checked> {
         let value = match made {
             Made::Default(f, i) => Some(self.check_default(f, i)?),
-            Made::Init(v) => Some(self.check_init(v)?),
+            Made::Init(v) => {
+                let before = self.diags.errors();
+                let checked = self.check_init(v)?;
+                if let Some(c) = checked.as_ref().filter(|_| self.diags.errors() == before) {
+                    self.check_is_fixed(v, c)?;
+                }
+                Some(checked)
+            }
             Made::Start(part) => self.check_start(part)?.map(Some),
             _ => None,
         };

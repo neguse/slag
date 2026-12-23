@@ -42,7 +42,7 @@ macro_rules! messages {
     };
 }
 
-messages! { accesses bitfields calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constraint_types constraints core_words dyn_rules endless errors from_zero functions_as_values host_circles host_constants host_defaults indices instructions interface_contents interface_values interfaces lambdas library_modules link_time linking literals modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs pointers receivers repeats results shared_parameters sizes statements unknown_functions values }
+messages! { accesses bitfields calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constraint_types constraints core_words dyn_rules endless errors from_zero functions_as_values host_circles host_constants host_defaults indices instructions interface_contents interface_values interfaces lambdas late_constants library_modules link_time linking literals modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs pointers receivers repeats results shared_parameters sizes statements unknown_functions values }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

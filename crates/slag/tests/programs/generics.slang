@@ -60,6 +60,7 @@ int asks<T>(T t) { return 1; }
 int asks<T : IBase>(T t) { return 2; }
 int asks<T : IDerived>(T t) { return 3; }
 T fresh<T : IDefaultInitializable>() { return T(); }
+int corners<T : IShape>() { return T.corners; }
 void main()
 {
     Square s = { 3 };
@@ -79,4 +80,7 @@ void main()
     Base base;
     Derived derived;
     printf("%d %d %d\n", asks(1), asks(base), asks(derived));
+    // A function may calculate the value of a constant that belongs to a function.
+    static const int known = corners<Square>() + corners<Cells>();
+    printf("%d\n", known);
 }

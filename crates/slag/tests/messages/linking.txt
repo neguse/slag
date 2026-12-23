@@ -94,19 +94,19 @@ note: 'OnlyShape' is declared here
   |
 
 error[E39999]: the value of 'late' has to be known while compiling
- --> first.slang:9:32
+ --> first.slang:8:32
   |
-9 | export static const int late = compute();
-  |                                ^^^^^^^^^
+8 | export static const int late = firstbithigh(8);
+  |                                ^^^^^^^^^^^^^^^
   |
 help: other modules may calculate with it, so write a number, or a calculation with numbers
 
 warning[S0200]: this 'twice' is not used, because the module 'second' exports one too
-  --> first.slang:10:25
-   |
-10 | export static const int twice = 1;
-   |                         ^^^^^
-   |
+ --> first.slang:9:25
+  |
+9 | export static const int twice = 1;
+  |                         ^^^^^
+  |
 note: the program uses this one
  --> second.slang:2:25
   |
@@ -116,9 +116,9 @@ note: the program uses this one
 help: remove one of them, or write 'extern' instead of 'export' in 'first' if its value is only meant for programs without another one
 
 warning[S0200]: this 'twiceFunction' is not used, because the module 'second' exports one too
-  --> first.slang:11:12
+  --> first.slang:10:12
    |
-11 | export int twiceFunction(int x) { return x * 2; }
+10 | export int twiceFunction(int x) { return x * 2; }
    |            ^^^^^^^^^^^^^
    |
 note: the program uses this one

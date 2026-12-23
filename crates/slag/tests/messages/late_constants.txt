@@ -1,0 +1,84 @@
+error[E31226]: the constant 'from_host' has a value that is only known when the shader runs
+  --> late_constants.slang:14:20
+   |
+14 | static const float from_host = 2 * gain;
+   |                    ^^^^^^^^^
+   |
+note: the host sets 'Settings' when the shader runs
+ --> late_constants.slang:3:9
+  |
+3 | cbuffer Settings { float gain; float3 weights; }
+  |         --------
+  |
+help: remove 'const' to calculate the value each time the shader starts
+
+error[E31226]: the constant 'from_part' has a value that is only known when the shader runs
+  --> late_constants.slang:15:20
+   |
+15 | static const float from_part = weights.yx[1];
+   |                    ^^^^^^^^^
+   |
+note: the host sets 'Settings' when the shader runs
+ --> late_constants.slang:3:9
+  |
+3 | cbuffer Settings { float gain; float3 weights; }
+  |         --------
+  |
+help: remove 'const' to calculate the value each time the shader starts
+
+error[E31226]: the constant 'from_static' has a value that is only known when the shader runs
+  --> late_constants.slang:16:20
+   |
+16 | static const float from_static = max(level, 1.0);
+   |                    ^^^^^^^^^^^
+   |
+note: 'level' can change while the shader runs
+ --> late_constants.slang:9:14
+  |
+9 | static float level = 1;
+  |              -----
+  |
+help: remove 'const' to calculate the value each time the shader starts
+
+error[E31226]: the constant 'from_function' has a value that is only known when the shader runs
+  --> late_constants.slang:17:20
+   |
+17 | static const float from_function = twice(3);
+   |                    ^^^^^^^^^^^^^
+   |
+note: 'twice' runs with the shader and can read other values than its arguments
+  --> late_constants.slang:17:36
+   |
+17 | static const float from_function = twice(3);
+   |                                    --------
+   |
+help: remove 'const' to calculate the value each time the shader starts
+
+error[E31226]: the constant 'from_buffer' has a value that is only known when the shader runs
+  --> late_constants.slang:18:20
+   |
+18 | static const float from_buffer = written[0];
+   |                    ^^^^^^^^^^^
+   |
+note: this is read when the shader runs
+  --> late_constants.slang:18:34
+   |
+18 | static const float from_buffer = written[0];
+   |                                  ----------
+   |
+help: remove 'const' to calculate the value each time the shader starts
+
+error[E31226]: the constant 'list' has a value that is only known when the shader runs
+  --> late_constants.slang:19:20
+   |
+19 | static const float list[2] = { exposure, level };
+   |                    ^^^^
+   |
+note: 'level' can change while the shader runs
+ --> late_constants.slang:9:14
+  |
+9 | static float level = 1;
+  |              -----
+  |
+help: remove 'const' to calculate the value each time the shader starts
+
