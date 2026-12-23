@@ -3,7 +3,7 @@
 use crate::{
     calls, clean, compact, constants, entry, memory, ops, resources, split, structure, tidy, values,
 };
-use slag_base::{Diag, Diags, List, Names, Span, Table, text};
+use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
 use slag_layout::Layouts;
 
@@ -75,7 +75,29 @@ pub fn legalize(
             diags.push(Diag::unsupported(g.span, what));
         }
     }
+    if diags.errors() == before {
+        check_result(&m, platform, names, diags);
+    }
     (diags.errors() == before).then_some(m)
+}
+
+/// Stops a mistake of the passes here, because an emitter would turn it into wrong output.
+fn check_result(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut Diags) {
+    let problems = verify_target(m, platform, names);
+    let Some(first) = problems.first() else {
+        return;
+    };
+    let span = m
+        .entries
+        .iter()
+        .next()
+        .map_or(Span::default(), |(_, e)| m.funcs[e.func].span);
+    diags.push(Diag::new(
+        Severity::Error,
+        Code::INTERNAL,
+        span,
+        text!("the passes made something that the target cannot express: {first}"),
+    ));
 }
 
 fn clean_all(m: &mut Module<Mono>, order: &[FuncId]) {

@@ -85,12 +85,6 @@ fn legal(
         )
         .unwrap();
     }
-    let problems = verify_target(&new, platform, names);
-    assert!(
-        problems.is_empty(),
-        "{platform:?} {problems:#?}\n{}",
-        print(&new, names)
-    );
     Ok(new)
 }
 
