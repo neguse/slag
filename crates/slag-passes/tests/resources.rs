@@ -429,3 +429,20 @@ fn main(%0: uint) -> float {
         "#,
     );
 }
+
+/// Nobody goes over so many elements, but the data in them must not get lost without a word.
+#[test]
+fn a_long_constant_with_resources_is_refused() {
+    let why = refused(
+        Lang::Spirv,
+        r#"
+struct Maybe { map: tex<2d, float4>, some: bool }
+fn main(%0: uint) -> bool {
+  %1 = elem zero<$Maybe[20000]>, %0 : $Maybe
+  %2 = field.1 %1 : bool
+  return %2
+}
+"#,
+    );
+    assert!(why.starts_with("E56004: "), "{why}");
+}

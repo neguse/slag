@@ -733,27 +733,30 @@ fn origin_of_const(t: T, v: Val) -> Origin {
         // A `static` variable may hold anything by the time it is read.
         (true, Type::Ptr { .. }) => Origin::Several,
         (true, _) => {
-            let parts = parts_of_const(t, v);
-            match (parts.is_empty(), data_beside(t, ty)) {
-                (true, _) | (_, 0) => Origin::Nothing,
+            if Facts::<Mono>::is_undef(t, v) || data_beside(t, ty) == 0 {
+                return Origin::Nothing;
+            }
+            match parts_of_const(t, v) {
+                Some(parts) => {
+                    Origin::Parts(parts.iter().map(|p| origin_of_const(t, *p)).collect())
+                }
                 // Nobody could say what each part of such a value is.
-                (_, n) if n > LEAVES => Origin::Several,
-                _ => Origin::Parts(parts.iter().map(|p| origin_of_const(t, *p)).collect()),
+                None => Origin::Several,
             }
         }
     }
 }
 
-/// The parts of a constant that has resources in it. An undefined one says nothing about its data either, so it has none.
-fn parts_of_const(t: T, v: Val) -> List<Val> {
-    let c = v.as_const().expect("the operand is a constant");
-    if matches!(t.consts.get(c), Const::Undef(_)) {
-        return List::new();
-    }
+/// The parts of a constant that has data beside resources, unless they are too many.
+fn parts_of_const(t: T, v: Val) -> Option<List<Val>> {
+    let c = v.as_const()?;
     let ty = Facts::<Mono>::const_ty(t, v);
+    if data_beside(t, ty) > LEAVES {
+        return None;
+    }
     let n = parts_of(t, ty).len() as u32;
     let parts = (0..n).map(|k| fold::part(t, c, k).map(Val::constant));
-    parts.collect::<Option<_>>().unwrap_or_default()
+    parts.collect()
 }
 
 /// How many parts of a type are data beside resources.
@@ -889,7 +892,7 @@ impl Rewrite<'_, '_, '_> {
                 Origin::Place(g, _) => Part::Place(g, List::new()),
                 Origin::Data => Part::Data(v),
                 Origin::Parts(_) => {
-                    let parts = parts_of_const(self.t, v);
+                    let parts = parts_of_const(self.t, v).unwrap_or_default();
                     Part::Parts(parts.iter().map(|p| self.part(c, *p)).collect())
                 }
                 _ => Part::Nothing,
