@@ -401,7 +401,11 @@ impl Reverse<'_, '_> {
         let ty = self.body.values[v];
         let limit = if self.m.w.is_opaque(ty) { 64 } else { CHEAP };
         let new = match self.defs[v] {
-            Some(id) if self.cost(Val::value(v), limit).is_some() => {
+            // What is kept is not made again: its arguments may be gone.
+            Some(id)
+                if !self.slot_of.contains_key(&What::Value(v))
+                    && self.cost(Val::value(v), limit).is_some() =>
+            {
                 let i = self.body.insts[id];
                 let mut args = List::new();
                 for &a in self.body.args(id) {
@@ -445,6 +449,7 @@ impl Reverse<'_, '_> {
                 op.effect() == Effect::Pure
                     && !op.gives_address()
                     && i.results.len() == 1
+                    && i.regions.is_empty()
                     && !is_costly(op)
             }
         };

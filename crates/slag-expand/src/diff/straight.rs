@@ -92,6 +92,8 @@ pub(crate) fn straighten(env: &mut Env<'_>, f: &GenericFunc) -> Res<Option<Gener
         let args = match (end, s.result) {
             (Some(args), _) => args,
             (None, Some(a)) => List::from([s.m.load(a)?]),
+            // The function ends without the value that it promises, so any value will do.
+            (None, None) if f.result != TermId::VOID => List::from([s.m.zero(f.result)]),
             (None, None) => List::new(),
         };
         s.m.b.emit(Op::Return, 0, &args, &[]);
