@@ -140,6 +140,8 @@ impl Emitter<'_> {
                     For::All => true,
                     For::Int => s.is_int(),
                     For::Signed => s.is_signed(),
+                    For::Other => s.is_int() && s.bits() != 32,
+                    For::OtherSigned => s.is_signed() && s.bits() != 32,
                     For::One => matches!(first, Type::Scalar(_)),
                     For::Double => s == Scalar::F64,
                     For::IntExponent => args
@@ -180,7 +182,7 @@ impl Emitter<'_> {
                 Some(Type::Array { .. }) => true,
                 _ => false,
             },
-            Op::Rem => self.lang == Lang::Glsl && ty(0).is_float(),
+            Op::Rem => self.lang == Lang::Glsl && !ty(0).scalar().is_some_and(Scalar::is_unsigned),
             Op::Dot => {
                 !ty(0).is_float()
                     && matches!(ty(0), Type::Vector(..))
@@ -729,13 +731,22 @@ impl Emitter<'_> {
                     args[1].text
                 ))
             }
-            Op::Rem if scalar.is_float() && lang == Lang::Metal => {
+            // `%` on floats has a defined result in HLSL only when both operands have the same sign.
+            Op::Rem if scalar.is_float() && matches!(lang, Lang::Metal | Lang::Hlsl) => {
+                if scalar == Scalar::F64 && lang == Lang::Hlsl {
+                    self.unsupported("the remainder of double in hlsl");
+                }
                 Expr::call("fmod", &[args[0].arg(lang), args[1].arg(lang)])
             }
             Op::Rem if scalar.is_float() && lang == Lang::Glsl => {
                 // `mod` takes the sign of the second operand.
                 let [a, b] = [args[0].primary(), args[1].primary()];
                 Expr::new(text!("{a} - {b} * trunc({a} / {b})"), Prec::Additive)
+            }
+            Op::Rem if scalar.is_signed() && lang == Lang::Glsl => {
+                // `%` has no defined result there when an operand is negative.
+                let [a, b] = [args[0].primary(), args[1].primary()];
+                Expr::new(text!("{a} - {b} * ({a} / {b})"), Prec::Additive)
             }
             Op::Mul if is_matrix(types[0]) && lang == Lang::Glsl => Expr::call(
                 "matrixCompMult",
@@ -783,7 +794,7 @@ impl Emitter<'_> {
                         args[1].primary()
                     ));
                 }
-                Expr::new(t, Prec::Additive)
+                self.narrow(Expr::new(t, Prec::Additive), op, result)
             }
             Op::IsNan | Op::IsInf | Op::IsFinite if lang == Lang::Wgsl => {
                 self.float_class(op, &args[0], types[0])
@@ -860,9 +871,6 @@ impl Emitter<'_> {
                 self.fill_template(t, args, types, result)
             }
             op => {
-                if op == Op::Rem && lang == Lang::Hlsl && scalar == Scalar::F64 {
-                    self.unsupported("the remainder of double in hlsl");
-                }
                 if let Some((sign, prec)) = operator(op) {
                     if lang == Lang::Glsl
                         && vector
@@ -907,7 +915,10 @@ impl Emitter<'_> {
                     ));
                 }
                 match self.spelling(op, types) {
-                    Some(t) if !t.is_empty() => self.fill_template(t, args, types, result),
+                    Some(t) if !t.is_empty() => {
+                        let e = self.fill_template(t, args, types, result);
+                        self.narrow(e, op, types[0])
+                    }
                     _ => {
                         self.unsupported(format_args!("{} in {}", op.name(), lang.name()));
                         args[0].clone()
@@ -922,7 +933,16 @@ impl Emitter<'_> {
         let small = matches!(ty, Type::Scalar(s) if s.is_int() && s.bits() < 32);
         let grows = matches!(
             op,
-            Op::Neg | Op::BitNot | Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem | Op::Shl
+            Op::Neg
+                | Op::BitNot
+                | Op::Add
+                | Op::Sub
+                | Op::Mul
+                | Op::Div
+                | Op::Rem
+                | Op::Shl
+                | Op::Mad
+                | Op::Dot
         );
         if self.lang == Lang::Metal && small && grows {
             let name = self.shape_name(ty);
@@ -939,6 +959,12 @@ impl Emitter<'_> {
             return e.clone();
         }
         let name = self.shape_name(to);
+        let wide = from.scalar().is_some_and(|s| s.bits() == 64);
+        if self.lang == Lang::Metal && matches!(to, Type::Vector(Scalar::Bool, _)) && wide {
+            // The conversion looks only at half of the bits.
+            let from = self.shape_name(from);
+            return Expr::new(text!("{} != {from}(0)", e.at(Prec::Shift)), Prec::Equality);
+        }
         if self.lang == Lang::Metal && is_matrix(from) {
             // MSL converts matrices only from the same number of bits, so the rows are converted.
             let Type::Matrix { rows, .. } = from else {
@@ -1404,6 +1430,7 @@ impl Emitter<'_> {
                 let end = body.find('#').unwrap_or(0);
                 let n = match &body[..end] {
                     "w" => literal::scalar(lang, scalar, scalar.bits() as u64 - 1),
+                    "n" => literal::scalar(lang, Scalar::I32, scalar.bits() as u64 - 1),
                     "W" => literal::scalar(lang, Scalar::U32, scalar.bits() as u64),
                     n if scalar.is_float() => {
                         // Rounded to the type first, as the compiler would do with the number in the source.
@@ -1421,6 +1448,7 @@ impl Emitter<'_> {
             match name {
                 "T" => out.push_str(&self.shape_name(result)),
                 "A" => out.push_str(&self.shape_name(types[0])),
+                "I" => out.push_str(&self.shape_name(with_scalar(types[0], Scalar::I32))),
                 "D" => out.push_str(&self.shape_name(with_scalar(types[0], Scalar::F64))),
                 k => {
                     let e = &args[k.parse::<usize>().unwrap_or(0).min(args.len() - 1)];

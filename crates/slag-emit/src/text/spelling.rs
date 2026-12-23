@@ -23,6 +23,9 @@ pub enum For {
     Int,
     /// Signed integers.
     Signed,
+    /// Integers that do not have 32 bits, and the signed ones among them.
+    Other,
+    OtherSigned,
     /// A single number, where a function takes only vectors.
     One,
     /// An exponent that is an integer.
@@ -115,10 +118,12 @@ pub const FUNCTIONS: &[Row] = &[
     // MSL, HLSL and GLSL count in a type of their own.
     (Op::CountBits, For::All, ["$T(popcount($0))", "$T(countOneBits($0))", "$T(countbits($0))", "$T(bitCount($0))"]),
     (Op::ReverseBits, For::All, ["reverse_bits", "reverseBits", "reversebits", "bitfieldReverse"]),
+    (Op::FirstBitHigh, For::OtherSigned, ["$T(#n# - $I(clz($A($0 ^ ($0 >> #w#)))))", "", "$T(firstbithigh($0))", ""]),
+    (Op::FirstBitHigh, For::Other, ["$T(#n# - $I(clz($0)))", "", "$T(firstbithigh($0))", ""]),
     (Op::FirstBitHigh, For::Signed, ["$T(#w# - clz($0 ^ ($0 >> #w#)))", "$T(firstLeadingBit($0))", "$T(firstbithigh($0))", "$T(findMSB($0))"]),
     (Op::FirstBitHigh, For::All, ["$T(#w# - clz($0))", "$T(firstLeadingBit($0))", "$T(firstbithigh($0))", "$T(findMSB($0))"]),
     // `ctz` gives the width when no bit is set.
-    (Op::FirstBitLow, For::All, ["$T(select(ctz($0), $A(-1), $0 == $A(0)))", "$T(firstTrailingBit($0))", "$T(firstbitlow($0))", "$T(findLSB($0))"]),
+    (Op::FirstBitLow, For::All, ["select($T(ctz($0)), $T(-1), $0 == $A(0))", "$T(firstTrailingBit($0))", "$T(firstbitlow($0))", "$T(findLSB($0))"]),
     (Op::BitFieldExtract, For::All, ["extract_bits", "extractBits", "$2 == 0U ? $A(0) : ($0 << (#W# - $2 - $1)) >> (#W# - $2)", "bitfieldExtract($0, int($1), int($2))"]),
     (Op::BitFieldInsert, For::All, ["insert_bits", "insertBits", "", "bitfieldInsert($0, $1, int($2), int($3))"]),
 ];
