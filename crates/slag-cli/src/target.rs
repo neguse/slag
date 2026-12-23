@@ -1,0 +1,214 @@
+//! What the command line says about one target.
+
+use crate::args::Bad;
+use slag::base::Text;
+use slag::ir::{BindClass, Lang, Platform, Rules};
+use slag::layout::Shift;
+use slag::{CodeTarget, Lines};
+
+/// In which form the code is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// As devices take it.
+    Code,
+    /// SPIR-V as text.
+    Assembly,
+}
+
+/// Everything after one `-target`.
+#[derive(Clone, Debug)]
+pub struct TargetArgs {
+    pub lang: Option<Lang>,
+    pub form: Form,
+    pub outputs: Vec<String>,
+    version: Option<(Lang, (u8, u8))>,
+    lines: Option<Lines>,
+    /// Entry points keep their names in SPIR-V, where they are called `main` otherwise.
+    keep_names: bool,
+    options: CodeTarget,
+}
+
+impl Default for TargetArgs {
+    fn default() -> Self {
+        TargetArgs {
+            lang: None,
+            form: Form::Code,
+            outputs: Vec::new(),
+            version: None,
+            lines: None,
+            keep_names: false,
+            options: CodeTarget::new(Platform::new(Lang::Spirv)),
+        }
+    }
+}
+
+/// What a name after `-target` or the extension of an output file stands for.
+pub fn form_of(name: &str) -> Option<(Lang, Form)> {
+    Some(match name {
+        "spirv" | "spv" => (Lang::Spirv, Form::Code),
+        "spirv-asm" | "spirv-assembly" => (Lang::Spirv, Form::Assembly),
+        "metal" => (Lang::Metal, Form::Code),
+        "wgsl" => (Lang::Wgsl, Form::Code),
+        "glsl" => (Lang::Glsl, Form::Code),
+        "hlsl" => (Lang::Hlsl, Form::Code),
+        _ => return None,
+    })
+}
+
+/// The newest version that the output may ask for when the command line names none.
+///
+/// The output asks for no more than it needs, so this refuses nothing that some device can run.
+fn newest(lang: Lang) -> (u8, u8) {
+    match lang {
+        Lang::Spirv => (1, 6),
+        Lang::Metal => (4, 0),
+        Lang::Hlsl | Lang::Dxil => (0, 0),
+        _ => Platform::new(lang).version,
+    }
+}
+
+/// The language and the version that a profile names, such as `spirv_1_3` or `vs_6_0`.
+fn version_of(profile: &str) -> Option<(Lang, (u8, u8))> {
+    let mut parts = profile.split('_');
+    let family = parts.next()?;
+    let mut number = || parts.next()?.parse::<u16>().ok();
+    let (first, second) = (number()?, number());
+    Some(match family {
+        "glsl" => (Lang::Glsl, (first as u8 / 100, (first % 100) as u8)),
+        "spirv" => (Lang::Spirv, (first as u8, second? as u8)),
+        "metallib" => (Lang::Metal, (first as u8, second? as u8)),
+        _ => (Lang::Hlsl, (first as u8, second? as u8)),
+    })
+}
+
+impl TargetArgs {
+    /// Starts another target with the options that hold for all.
+    pub fn with_name(&self, name: &str) -> Result<TargetArgs, Bad> {
+        let (lang, form) =
+            form_of(name).ok_or_else(|| Bad::Unsupported(format!("the target '{name}'")))?;
+        Ok(TargetArgs {
+            lang: Some(lang),
+            form,
+            ..self.clone()
+        })
+    }
+
+    pub fn set_profile(&mut self, name: &str) {
+        self.version = version_of(name).or(self.version);
+    }
+
+    /// Follows an option about one target. Returns `false` for an option that is not one of these.
+    pub fn follow(
+        &mut self,
+        option: &str,
+        mut value: impl FnMut() -> Result<String, Bad>,
+    ) -> Result<bool, Bad> {
+        let platform = &mut self.options.layout.platform;
+        let mut rules = |constant, storage| {
+            platform.constant_rules = Some(constant);
+            platform.storage_rules = Some(storage);
+        };
+        match option {
+            "-fvk-use-scalar-layout" | "-force-glsl-scalar-layout" => {
+                rules(Rules::Scalar, Rules::Scalar)
+            }
+            "-fvk-use-dx-layout" => rules(Rules::D3dConstant, Rules::D3dStructured),
+            "-fvk-use-c-layout" => rules(Rules::C, Rules::C),
+            "-fvk-use-gl-layout" => platform.storage_rules = Some(Rules::Std430),
+            "-fvk-use-entrypoint-name" => self.keep_names = true,
+            "-fvk-b-shift" | "-fvk-t-shift" | "-fvk-s-shift" | "-fvk-u-shift" => {
+                let class = match option.as_bytes()[5] {
+                    b'b' => BindClass::ConstantRegister,
+                    b't' => BindClass::ResourceRegister,
+                    b's' => BindClass::SamplerRegister,
+                    _ => BindClass::UnorderedRegister,
+                };
+                let by = number(option, &value()?)?;
+                let set = match value()?.as_str() {
+                    "all" => None,
+                    n => Some(number(option, n)?),
+                };
+                self.options.layout.shifts.push(Shift { class, set, by });
+            }
+            "-fvk-bind-globals" => {
+                let index = number(option, &value()?)?;
+                let set = number(option, &value()?)?;
+                self.options.layout.globals = Some((index, set));
+            }
+            "-bindless-space-index" => {
+                self.options.layout.bindless_set = Some(number(option, &value()?)?);
+            }
+            "-line-directive-mode" => {
+                let mode = value()?;
+                self.lines = Some(match mode.as_str() {
+                    "none" => Lines::None,
+                    "default" | "standard" => Lines::Lines,
+                    _ => {
+                        return Err(Bad::Unsupported(format!(
+                            "the line directive mode '{mode}'"
+                        )));
+                    }
+                });
+            }
+            "-g0" => self.options.lines = Lines::None,
+            "-g1" => self.options.lines = Lines::Lines,
+            "-g" | "-g2" | "-g3" => self.options.lines = Lines::Full,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// The target of the request. `separate` says whether the command line names the entry points.
+    pub fn target(&self, separate: bool) -> CodeTarget {
+        let mut t = self.options.clone();
+        let lang = self.lang.unwrap_or(Lang::Spirv);
+        let platform = &mut t.layout.platform;
+        platform.lang = lang;
+        // A profile for another family, such as `ps_6_0` for SPIR-V, says nothing about this version.
+        platform.version = match self.version {
+            Some((l, v)) if l == lang => v,
+            _ => newest(lang),
+        };
+        // A GLSL file has one `main`.
+        t.separate = separate || lang == Lang::Glsl;
+        if lang == Lang::Glsl || lang == Lang::Spirv && separate && !self.keep_names {
+            t.entry_name = Some(Text::from("main"));
+        }
+        if lang != Lang::Spirv {
+            t.lines = self.lines.unwrap_or(Lines::Lines);
+        }
+        t
+    }
+}
+
+fn number(option: &str, text: &str) -> Result<u32, Bad> {
+    let bad = || Bad::Wrong(3, format!("'{option}' needs a number instead of '{text}'"));
+    text.parse().map_err(|_| bad())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_only_sets_the_version_of_its_language() {
+        let mut all = TargetArgs::default();
+        all.set_profile("spirv_1_3");
+        let version = |name: &str| {
+            let t = all.with_name(name).unwrap().target(true);
+            t.layout.platform.version
+        };
+        assert_eq!(version("spirv"), (1, 3));
+        assert_eq!(version("metal"), newest(Lang::Metal));
+    }
+
+    #[test]
+    fn entry_points_are_called_main_only_where_nobody_asks_for_them() {
+        let mut t = TargetArgs::default().with_name("spirv").unwrap();
+        assert_eq!(t.target(false).entry_name, None);
+        assert_eq!(t.target(true).entry_name.as_deref(), Some("main"));
+        t.follow("-fvk-use-entrypoint-name", || unreachable!())
+            .unwrap();
+        assert_eq!(t.target(true).entry_name, None);
+    }
+}

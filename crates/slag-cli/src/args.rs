@@ -1,5 +1,6 @@
 //! The options of the command line, which have the names that `slangc` gives them.
 
+use crate::target::{TargetArgs, form_of};
 use slag::base::{List, Text};
 use slag::ir::{Major, Stage};
 use slag::{EntryRequest, Language, ModuleRequest, Request, Target};
@@ -21,7 +22,10 @@ pub struct Args {
     pub action: Action,
     /// Print messages for programs instead of for people.
     pub rows: bool,
-    pub outputs: Vec<String>,
+    /// One for each target of the request, unless something is run.
+    pub targets: Vec<TargetArgs>,
+    /// Where to write what the host can ask about the program.
+    pub reflection: Option<String>,
 }
 
 /// Why the command line cannot be followed.
@@ -40,14 +44,8 @@ const IGNORED: &[(&str, usize)] = &[
     ("-O1", 0),
     ("-O2", 0),
     ("-O3", 0),
-    ("-g", 0),
-    ("-g0", 0),
-    ("-g1", 0),
-    ("-g2", 0),
-    ("-g3", 0),
     ("-validate-ir", 0),
     ("-validate-ir-detailed", 0),
-    ("-line-directive-mode", 1),
     ("-emit-spirv-directly", 0),
     ("-experimental-feature", 0),
     ("-enable-experimental-passes", 0),
@@ -105,11 +103,19 @@ fn word(items: &str) -> Text {
 
 pub fn parse(args: &[String]) -> Result<Args, Bad> {
     let mut out = Args {
-        request: Request::default(),
+        request: Request {
+            // As `slangc` has it, unlike its library.
+            major: Major::Column,
+            ..Request::default()
+        },
         action: Action::Write,
         rows: false,
-        outputs: Vec::new(),
+        targets: Vec::new(),
+        reflection: None,
     };
+    // What stands before the first `-target` holds for all of them.
+    let mut common = TargetArgs::default();
+    let mut only_layout = false;
     // Every file that is not Slang is a module of its own. All Slang files together are one.
     let mut slang: Option<usize> = None;
     let mut current: Option<Language> = None;
@@ -129,12 +135,17 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
             continue;
         }
+        if out
+            .targets
+            .last_mut()
+            .unwrap_or(&mut common)
+            .follow(a, &mut value)?
+        {
+            continue;
+        }
         match a.as_str() {
-            "-target" => {
-                let name = value()?;
-                return Err(Bad::Unsupported(format!("the target '{name}'")));
-            }
-            "-no-codegen" => {}
+            "-target" => out.targets.push(common.with_name(&value()?)?),
+            "-no-codegen" => only_layout = true,
             "-entry" => entries.push(EntryRequest {
                 module: 0,
                 name: word(&value()?),
@@ -151,6 +162,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
             "-profile" => {
                 let name = value()?;
+                let target = out.targets.last_mut().unwrap_or(&mut common);
+                target.set_profile(&name);
                 if let Some(s) = stage_of_profile(&name) {
                     match entries.last_mut() {
                         Some(e) => e.stage = e.stage.or(Some(s)),
@@ -158,7 +171,11 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                     }
                 }
             }
-            "-o" => out.outputs.push(value()?),
+            "-o" => {
+                let target = out.targets.last_mut().unwrap_or(&mut common);
+                target.outputs.push(value()?);
+            }
+            "-reflection-json" => out.reflection = Some(value()?),
             "-lang" => {
                 let name = value()?;
                 current = Some(
@@ -240,6 +257,25 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     }
     for e in entries.iter_mut() {
         e.stage = e.stage.or(stage);
+    }
+    if out.targets.is_empty() {
+        // The names of the files say what they are.
+        for path in common.outputs.clone() {
+            let ending = path.rsplit('.').next().unwrap_or("");
+            let name = form_of(ending).map_or(ending, |_| ending);
+            let mut t = common.with_name(name)?;
+            t.outputs = vec![path];
+            out.targets.push(t);
+        }
+    }
+    if out.action == Action::Write {
+        for t in &out.targets {
+            // One file for several entry points holds all of them.
+            let separate = !entries.is_empty() && !(entries.len() > 1 && t.outputs.len() == 1);
+            let mut target = t.target(separate);
+            target.only_layout = only_layout;
+            out.request.targets.push(Target::Code(target));
+        }
     }
     out.request.entries = entries;
     Ok(out)

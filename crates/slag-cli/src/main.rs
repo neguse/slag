@@ -3,12 +3,15 @@
 //! It takes the options of `slangc`. It reads the files that the session asks for, which the library never does itself.
 
 mod args;
+mod target;
 
 use args::{Action, Args, Bad};
-use slag::base::Code;
+use slag::base::{Code, Names, Shared};
+use slag::emit::spirv::{TextOptions, disassemble};
 use slag::{Answer, Missing, Runnable, Session, Status, interp, ir};
 use std::io::Write;
 use std::process::ExitCode;
+use target::Form;
 
 /// Something in the program or on the command line is not implemented yet.
 const UNSUPPORTED: u8 = 77;
@@ -60,6 +63,13 @@ fn run(args: &Args) -> ExitCode {
         }
     };
     let is_unsupported = report(args, &answer);
+    // What fails for one target is no reason to keep the code for another from the user.
+    if args.action == Action::Write
+        && let Err(path) = write(args, &answer)
+    {
+        eprintln!("error[{}]: cannot write '{path}'", Code::upstream(4));
+        return ExitCode::FAILURE;
+    }
     if is_unsupported {
         return ExitCode::from(UNSUPPORTED);
     }
@@ -77,6 +87,35 @@ fn run(args: &Args) -> ExitCode {
             ExitCode::from(UNSUPPORTED)
         }
     }
+}
+
+/// Writes the code for all targets into the files of the command line, or prints it.
+///
+/// Gives the name of a file that could not be written.
+fn write<'a>(args: &'a Args, answer: &Answer) -> Result<(), &'a str> {
+    for (t, o) in args.targets.iter().zip(&answer.outputs) {
+        for (i, code) in o.code.iter().enumerate() {
+            let bytes = match code {
+                slag::Code::Spirv(words) if t.form == Form::Assembly => {
+                    let text = disassemble(words, TextOptions::default());
+                    text.unwrap_or_else(|why| why).as_bytes().to_vec()
+                }
+                _ => code.bytes().to_vec(),
+            };
+            match t.outputs.get(i) {
+                Some(path) => std::fs::write(path, &bytes).map_err(|_| path.as_str())?,
+                None => {
+                    let _ = std::io::stdout().write_all(&bytes);
+                }
+            }
+        }
+    }
+    let found = answer.outputs.iter().find_map(|o| o.reflection.as_ref());
+    if let (Some(path), Some(r)) = (&args.reflection, found) {
+        let json = r.json().ok_or(path.as_str())?;
+        std::fs::write(path, json.as_bytes()).map_err(|_| path.as_str())?;
+    }
+    Ok(())
 }
 
 /// Gives the first candidate that is a file, and says of the ones before it that they do not exist.
@@ -155,7 +194,9 @@ fn give_arguments(args: &Args, name: &str, p: &mut Runnable, host: &mut interp::
         .iter()
         .find(|(_, e)| p.names.get(e.name) == name);
     let Some((_, entry)) = entry else { return };
-    let text = p.names.add(file);
+    let mut names = Names::clone(&p.names);
+    let text = names.add(file);
+    p.names = Shared::new(names);
     for param in entry.params.iter() {
         let ir::EntryParam::Uniform(g) = *param else {
             continue;
