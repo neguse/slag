@@ -174,6 +174,40 @@ impl<P: Phase> Body<P> {
         }
         d
     }
+    /// All instructions in the order in which they are written, those of nested regions after the one that contains them.
+    ///
+    /// A value is defined before its uses in this order, which is not true for the order of the tables.
+    pub fn walk(&self) -> List<InstId> {
+        let mut out = List::with_capacity(self.order.len());
+        let mut open: List<Range<OrderId>> = List::from([self.regions[self.root].insts]);
+        while let Some(top) = open.last_mut() {
+            if top.is_empty() {
+                open.pop();
+                continue;
+            }
+            let id = self.order[top.at(0)];
+            top.start += 1;
+            out.push(id);
+            for r in self.insts[id].regions.iter().rev() {
+                open.push(self.regions[r].insts);
+            }
+        }
+        out
+    }
+    /// How many constructs contain each other at the deepest place.
+    pub fn depth(&self) -> usize {
+        let mut deepest = 0;
+        let mut open: List<(RegionId, usize)> = List::from([(self.root, 0)]);
+        while let Some((r, depth)) = open.pop() {
+            deepest = deepest.max(depth);
+            for &i in self.insts_of(r) {
+                for r in self.insts[i].regions.iter() {
+                    open.push((r, depth + 1));
+                }
+            }
+        }
+        deepest
+    }
     pub fn bytes(&self) -> usize {
         self.values.bytes()
             + self.insts.bytes()
@@ -197,6 +231,8 @@ struct Open {
 pub struct Builder<P: Phase> {
     body: Body<P>,
     open: List<Open>,
+    /// The instruction that makes each value. Parameters of regions have none.
+    defs: Table<ValueId, Option<InstId>>,
     /// The place that new instructions get.
     pub loc: Loc,
     pub flags: u16,
@@ -216,6 +252,7 @@ impl<P: Phase> Builder<P> {
                 root: RegionId(0),
             },
             open: List::new(),
+            defs: Table::new(),
             loc: Loc::NONE,
             flags: 0,
         };
@@ -231,6 +268,20 @@ impl<P: Phase> Builder<P> {
     }
     pub fn param(&self, i: usize) -> Val {
         Val::value(self.body.regions[self.body.root].params.at(i))
+    }
+    /// The instruction that made an operand, for passes that look at how a value came about.
+    pub fn def(&self, v: Val) -> Option<InstId> {
+        self.defs.get(v.as_value()?).copied().flatten()
+    }
+    fn made(&mut self, by: InstId) {
+        self.defs.resize(self.body.values.len(), None);
+        for v in self.body.insts[by].results.iter() {
+            self.defs[v] = Some(by);
+        }
+    }
+    /// How many regions are open, the outermost included.
+    pub fn depth(&self) -> usize {
+        self.open.len()
     }
     /// Whether the current region already has its last instruction.
     pub fn ended(&self) -> bool {
@@ -252,6 +303,7 @@ impl<P: Phase> Builder<P> {
             o.insts.push(id);
             o.ended = ends;
         }
+        self.made(id);
         id
     }
     /// Appends an instruction without regions.
@@ -354,6 +406,7 @@ impl<P: Phase> Builder<P> {
     pub fn set_results(&mut self, inst: InstId, results: &[P::Ty]) {
         let results = self.body.values.extend(results.iter().copied());
         self.body.insts[inst].results = results;
+        self.made(inst);
     }
     pub fn set_data(&mut self, inst: InstId, data: u32) {
         self.body.insts[inst].data = data;
@@ -448,8 +501,13 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
         vs.iter().map(|&v| self.val(v, edit)).collect()
     }
     /// Appends the instructions of an old region to the current new one.
+    ///
+    /// Stops when an edit has ended the new region, because the rest can never run and may use values that were never made.
     pub fn region_insts(&mut self, region: RegionId, edit: &mut impl Edit<P, Q>) {
         for i in self.src.regions[region].insts.iter() {
+            if self.out.ended() {
+                break;
+            }
             let id = self.src.order[i];
             self.out.loc = self.src.insts[id].loc;
             if !edit.inst(self, id) {
@@ -498,8 +556,7 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
         };
         self.out.set_flags(new, i.flags);
         self.map_target(id, new);
-        for (r, old) in (0..i.regions.len()).zip(i.regions.iter()) {
-            let _ = old;
+        for r in 0..i.regions.len() {
             self.region(id, new, r, edit);
         }
         for (o, n) in i.results.iter().zip(self.out.results(new).iter()) {
