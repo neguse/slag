@@ -52,6 +52,7 @@ struct Ptr<T, let access : Access = Access.ReadWrite, let addrSpace : AddressSpa
 {
 }
 
+typealias LayoutPtr<T, L : IBufferDataLayout> = Ptr<T, Access.ReadWrite, AddressSpace.Device, L>;
 typealias ImmutablePtr<T, let addrSpace : AddressSpace = AddressSpace.Device, L : IBufferDataLayout = DefaultDataLayout> = Ptr<T, Access.Immutable, addrSpace, L>;
 
 [__op("ptr_cast")] Ptr<T, A, S, L> __pointerCast<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout, U, let B : Access, let R : AddressSpace, K : IBufferDataLayout>(Ptr<U, B, R, K> value);
@@ -93,6 +94,12 @@ COMPARE(<)
 COMPARE(<=)
 COMPARE(>)
 COMPARE(>=)
+
+// The compiler reads the numbers in front of the type: the alignment, and the scope if there is one.
+[__op("load")] T loadAligned<let alignment : int, T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER ptr);
+[__op("store")] void storeAligned<let alignment : int, T, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, Access.ReadWrite, S, L> ptr, T value);
+[require(SPV_KHR_vulkan_memory_model)] [__op("load")] T loadCoherent<let alignment : int, let scope : MemoryScope, T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER ptr);
+[require(SPV_KHR_vulkan_memory_model)] [__op("store")] void storeCoherent<let alignment : int, let scope : MemoryScope, T, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, Access.ReadWrite, S, L> ptr, T value);
 
 POINTER operator+ <T, TInt : __BuiltinIntegerType, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(POINTER p, TInt offset)
 {

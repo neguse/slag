@@ -660,6 +660,14 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
             w.add(true, crate::Atomic::from_bits(d).name());
             w.add(true, Scope::from_bits(d >> 8).name());
         }
+        Op::Load | Op::Store => {
+            let u = MemoryUse::from_bits(d);
+            w.add(
+                u.align.is_some(),
+                &text!("align{}", u.align.unwrap_or_default()),
+            );
+            w.add(u.scope.is_some(), u.scope.map_or("", Scope::name));
+        }
         Op::Barrier => {
             let b = Barrier::from_bits(d);
             w.add(b.sync, "sync");

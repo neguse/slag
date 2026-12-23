@@ -12,8 +12,8 @@ use slag_ir::{
     Val, flags,
 };
 use slag_sema::{
-    Bits, Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, Picks, RefId, Res, Step,
-    StepId, Tree, World,
+    Bits, Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, ParamKind, Picks, RefId,
+    Res, Step, StepId, Tree, World,
 };
 
 /// A function whose generic parameters are still open.
@@ -809,6 +809,9 @@ impl Lower<'_> {
                 core::mem::swap(compare, value);
             }
         }
+        if let Some((Op::Load | Op::Store, _)) = op {
+            vals.extend(self.numbers_of_access(func)?);
+        }
         let i = match op {
             Some((op, data)) => self.b.emit(op, data, &vals, &results),
             None => self.b.emit(Op::Call, func.0, &vals, &results),
@@ -831,6 +834,22 @@ impl Lower<'_> {
         }
         self.copy_back(&back)?;
         Ok(value)
+    }
+    /// The generic arguments in front of the type tell the alignment and the scope of an access.
+    ///
+    /// They can depend on parameters of the function around the call, so expansion makes numbers of them.
+    fn numbers_of_access(&mut self, func: TermId) -> Res<List<Val>> {
+        let Term::Ref { sym, args, .. } = self.w.terms.get(func) else {
+            return Ok(List::new());
+        };
+        let g = self.w.generics(sym)?;
+        let params = &self.w.generics_table[g].params;
+        let n = params
+            .iter()
+            .take_while(|p| p.kind == ParamKind::Value)
+            .count();
+        let args = self.w.terms.list(args);
+        Ok(args.iter().take(n).map(|&a| Val::constant(a)).collect())
     }
     /// Writes what variables have now to the places that they stand for.
     fn copy_back(&mut self, all: &[Copied]) -> Res<()> {

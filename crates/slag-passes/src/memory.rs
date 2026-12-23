@@ -709,6 +709,8 @@ struct Place {
     layout: LayoutId,
     /// The value is this row of a matrix that is stored by columns, and `ptr` points to the matrix.
     row: Option<Val>,
+    /// What the load or store says that this place belongs to.
+    told: MemoryUse,
 }
 
 struct Rewrite<'a, 'b, 'c> {
@@ -768,20 +770,28 @@ impl Rewrite<'_, '_, '_> {
             ty,
             stored,
             layout,
+            told: p.told.at(offset),
             ..p
         })
     }
     fn step(&mut self, c: C, p: Place, index: Val) -> Place {
-        let inner = match self.t.types.get(p.stored) {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => elem,
-            Type::Vector(s, _) => self.t.types.scalar(s),
+        let (inner, stride) = match self.t.types.get(p.stored) {
+            Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride, .. } => {
+                (elem, stride.max(1))
+            }
+            Type::Vector(s, _) => (self.t.types.scalar(s), s.bits() / 8),
             t => unreachable!("{t:?} has no elements"),
+        };
+        let offset = match Facts::<Mono>::number(self.t, index) {
+            Some(k) => stride.wrapping_mul(k as u32),
+            None => stride,
         };
         let to = self.t.types.ptr(inner, p.space);
         Place {
             ptr: c.out.val(Op::ElemPtr, 0, &[p.ptr, index], to),
             stored: inner,
             row: None,
+            told: p.told.at(offset),
             ..p
         }
     }
@@ -1026,7 +1036,7 @@ impl Rewrite<'_, '_, '_> {
             }
             _ if self.has_no_length(c, p.ty) => self.undef(p.ty),
             _ => {
-                let v = c.out.val(Op::Load, 0, &[p.ptr], p.stored);
+                let v = c.out.val(Op::Load, p.told.to_bits(), &[p.ptr], p.stored);
                 self.load_value(c, v, p.ty)
             }
         }
@@ -1138,7 +1148,7 @@ impl Rewrite<'_, '_, '_> {
             _ if self.has_no_length(c, p.ty) => {}
             _ => {
                 let v = self.store_value(c, v, p.ty, p.stored);
-                c.out.emit(Op::Store, 0, &[p.ptr, v], &[]);
+                c.out.emit(Op::Store, p.told.to_bits(), &[p.ptr, v], &[]);
             }
         }
     }
@@ -1391,6 +1401,7 @@ impl Rewrite<'_, '_, '_> {
             stored: self.stored(to, layout)?,
             layout,
             row: None,
+            told: MemoryUse::default(),
         })
     }
     /// Whether an operand is a device pointer to something that has no type in memory.
@@ -1593,6 +1604,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     stored,
                     layout,
                     row: None,
+                    told: MemoryUse::default(),
                 };
                 self.set(c, v, place);
             }
@@ -1624,9 +1636,10 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 }
             }
             Op::Load => {
-                let Some(p) = self.place(c, args[0]) else {
+                let Some(mut p) = self.place(c, args[0]) else {
                     return false;
                 };
+                p.told = MemoryUse::from_bits(i.data);
                 let v = result.expect("a load has a result");
                 if self.needs.fixed[v] {
                     self.kept[v] = Some(p);
@@ -1664,9 +1677,10 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 c.map(v, new);
             }
             Op::Store => {
-                let Some(p) = self.place(c, args[0]) else {
+                let Some(mut p) = self.place(c, args[0]) else {
                     return false;
                 };
+                p.told = MemoryUse::from_bits(i.data);
                 if self.is_small(p.ty, true, i.loc) {
                     let v = c.val(args[1], self);
                     self.store(c, p, v);

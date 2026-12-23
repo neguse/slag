@@ -124,6 +124,10 @@ impl Body<'_, '_> {
             && let Some(h) = self.handle(args[0])
             && let Some((id, _)) = self.variable_of(h.global)
         {
+            if self.e.has_vulkan_memory {
+                self.e
+                    .unsupported("coherent textures next to coherent loads and stores in SPIR-V");
+            }
             self.make_coherent(id);
         }
         let t = i

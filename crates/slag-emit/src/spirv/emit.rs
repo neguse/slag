@@ -88,6 +88,8 @@ pub struct Emitter<'a> {
     /// Storage images without a format that atomic instructions use.
     atomic_images: Set<GlobalId>,
     pub coherent: Set<u32>,
+    /// The module has the memory model of Vulkan.
+    pub has_vulkan_memory: bool,
     pub told: Descriptions,
     reported: Set<Text>,
     failed: bool,
@@ -126,12 +128,14 @@ pub fn emit(
         tables: Map::new(),
         atomic_images: Set::new(),
         coherent: Set::new(),
+        has_vulkan_memory: false,
         told: Descriptions::default(),
         reported: Set::new(),
         failed: false,
     };
     e.w.put(|s| &mut s.strings, op::Source, &[SLANG, 1]);
     e.survey(entries);
+    e.choose_memory_model();
     for (f, _) in module.funcs.iter() {
         if e.funcs[f].stages != 0 && !e.failed {
             func::function(&mut e, f);
@@ -151,7 +155,8 @@ pub fn emit(
     let addresses =
         e.w.has_capability(capability::PhysicalStorageBufferAddresses);
     let addressing = if addresses { ADDRESSES } else { LOGICAL };
-    Some(e.w.finish(addressing, GLSL450))
+    let memory = if e.has_vulkan_memory { VULKAN } else { GLSL450 };
+    Some(e.w.finish(addressing, memory))
 }
 
 /// The number of the language in `OpSource`.
@@ -159,6 +164,7 @@ const SLANG: u32 = 11;
 const LOGICAL: u32 = 0;
 const ADDRESSES: u32 = 5348;
 const GLSL450: u32 = 1;
+const VULKAN: u32 = 3;
 
 impl<'a> Emitter<'a> {
     // Messages.

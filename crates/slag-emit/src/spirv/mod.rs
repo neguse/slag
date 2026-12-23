@@ -8,6 +8,7 @@ mod dis;
 mod emit;
 mod func;
 mod grammar;
+mod memory;
 mod module;
 mod names;
 mod read;

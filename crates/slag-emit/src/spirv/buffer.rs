@@ -2,7 +2,8 @@
 
 use super::emit::{Slot, View};
 use super::func::{Body, Handle, Place};
-use super::names::{capability, memory_semantics, op, scope};
+use super::memory::Access;
+use super::names::{capability, memory_semantics, op, scope, storage_class};
 use super::types::vector;
 use slag_base::{List, text};
 use slag_ir::*;
@@ -105,7 +106,7 @@ impl Body<'_, '_> {
                 let at = self.count_up(&h, 1);
                 let v = self.id(args[1]);
                 let p = self.inside(&h, None, elem, &[zero, at]);
-                self.store(&p, v, i.flags);
+                self.store(&p, v, Access::flags(i.flags));
             }
             (Op::BufConsume, Type::StructuredBuffer { elem, .. }) => {
                 let old = self.count_up(&h, -1);
@@ -113,7 +114,7 @@ impl Body<'_, '_> {
                 let one = self.integer(uint, -1);
                 let at = self.op(op::IAdd, uint, &[old, one]);
                 let p = self.inside(&h, None, elem, &[zero, at]);
-                let v = self.load(&p, i.flags);
+                let v = self.load(&p, Access::flags(i.flags));
                 self.set(i, 0, v);
             }
             (Op::ByteLoad, _) => {
@@ -235,7 +236,7 @@ impl Body<'_, '_> {
         if s.bits() < 32 {
             for k in 0..n {
                 let (p, bit) = self.narrow_at(h, offset, k * s.bits() / 8);
-                let w = self.op(op::Load, uint, &[p]);
+                let w = self.load_word(i, p);
                 let w = self.op(op::ShiftRightLogical, uint, &[w, bit]);
                 let bits = Type::Scalar(s.unsigned());
                 let v = self.op(op::UConvert, bits, &[w]);
@@ -248,7 +249,7 @@ impl Body<'_, '_> {
                 let mut halves = List::new();
                 for w in 0..words {
                     let p = self.word_at(h, offset, start, k * words + w);
-                    halves.push(self.op(op::Load, uint, &[p]));
+                    halves.push(self.load_word(i, p));
                 }
                 if words == 2 {
                     let pair = vector(Scalar::U32, 2);
@@ -320,16 +321,28 @@ impl Body<'_, '_> {
             if words == 1 {
                 let x = self.bit_cast(x, one, uint);
                 let p = self.word_at(h, offset, start, k);
-                self.stmt(op::Store, &[p, x]);
+                self.store_word(i, p, x);
                 continue;
             }
             let pair = self.op(op::Bitcast, vector(Scalar::U32, 2), &[x]);
             for w in 0..2 {
                 let x = self.op(op::CompositeExtract, uint, &[pair, w]);
                 let p = self.word_at(h, offset, start, 2 * k + w);
-                self.stmt(op::Store, &[p, x]);
+                self.store_word(i, p, x);
             }
         }
+    }
+    fn load_word(&mut self, i: &Inst, p: u32) -> u32 {
+        let coherent = i.flags & flags::COHERENT != 0;
+        let mut words = List::from([p]);
+        words.append(&mut self.shared_access(storage_class::StorageBuffer, coherent, None, true));
+        self.op(op::Load, Type::Scalar(Scalar::U32), &words)
+    }
+    fn store_word(&mut self, i: &Inst, p: u32, value: u32) {
+        let coherent = i.flags & flags::COHERENT != 0;
+        let mut words = List::from([p, value]);
+        words.append(&mut self.shared_access(storage_class::StorageBuffer, coherent, None, false));
+        self.stmt(op::Store, &words);
     }
     fn coherent_buffer(&mut self, i: &Inst, h: &Handle) {
         if i.flags & flags::COHERENT != 0
@@ -442,7 +455,7 @@ impl Body<'_, '_> {
             (b.images, ImageMemory),
         ] {
             if on {
-                order |= bit | AcquireRelease;
+                order |= bit | AcquireRelease | self.e.barrier_order();
             }
         }
         let memory = self.e.uint(if b.device {

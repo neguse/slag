@@ -1177,6 +1177,18 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
                 .map_or(Some(Scope::Device), |w| Scope::from_name(w))?;
             crate::Atomic::from_name(first?)? as u32 | (scope as u32) << 8
         }
+        Op::Load | Op::Store => {
+            let mut u = MemoryUse::default();
+            for w in words {
+                match w.strip_prefix("align") {
+                    Some(n) => {
+                        u.align = Some(n.parse().ok().filter(|n: &u32| n.is_power_of_two())?)
+                    }
+                    None => u.scope = Some(Scope::from_name(w)?),
+                }
+            }
+            u.to_bits()
+        }
         Op::Barrier => {
             let has = |n: &str| words.iter().any(|w| &**w == n);
             Barrier {

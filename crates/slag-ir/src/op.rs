@@ -73,9 +73,9 @@ ops! {
 
     /// A variable with undefined content. Result: `ptr<local, T>`. `data` is the name of the source variable.
     Var "var" Writes;
-    /// `[ptr] -> T`
+    /// `[ptr] -> T`. `data` is a [`MemoryUse`].
     Load "load" Reads;
-    /// `[ptr, value]`
+    /// `[ptr, value]`. `data` is a [`MemoryUse`].
     Store "store" Writes;
     /// `[ptr to struct] -> ptr to field`. `data` is the field.
     FieldPtr "field_ptr" Pure;
@@ -535,6 +535,36 @@ names! {
         Workgroup "workgroup",
         Subgroup "subgroup",
         Invocation "invocation",
+    }
+}
+
+/// What a program says about a single load or store. Most say nothing, and then `data` is 0.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct MemoryUse {
+    /// The address is a multiple of this power of two.
+    pub align: Option<u32>,
+    /// These threads see what is stored, and a load sees what they have stored.
+    pub scope: Option<Scope>,
+}
+
+impl MemoryUse {
+    pub fn from_bits(b: u32) -> MemoryUse {
+        MemoryUse {
+            align: (b & 0xff).checked_sub(1).map(|n| 1 << n.min(31)),
+            scope: (b >> 8).checked_sub(1).map(Scope::from_bits),
+        }
+    }
+    pub fn to_bits(self) -> u32 {
+        let align = self.align.map_or(0, |a| a.trailing_zeros() + 1);
+        align | self.scope.map_or(0, |s| s as u32 + 1) << 8
+    }
+    /// The same for a part of the value, a number of bytes behind its start.
+    pub fn at(self, offset: u32) -> MemoryUse {
+        let align = match offset {
+            0 => self.align,
+            n => self.align.map(|a| a.min(1 << n.trailing_zeros())),
+        };
+        MemoryUse { align, ..self }
     }
 }
 

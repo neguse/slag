@@ -861,3 +861,67 @@ fn main() -> float {
         "#,
     );
 }
+
+/// A part has the alignment of the whole only when it starts at a multiple of it. What an access says about threads holds for all parts.
+#[test]
+fn the_parts_of_an_access_say_what_is_true_for_them() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Item { on: bool, v: float3, list: uint[4], m: float2x4 }
+fn main(%0/i: uint, %1/p: ptr<device, $Item>, %2/k: uint) -> uint {
+  %3 = load.align32 %1 : $Item
+  store.align16.workgroup %1, %3
+  %4 = field.2 %3 : uint[4]
+  %5 = elem %4, %2 : uint
+  return %5
+}
+"#,
+        r#"
+        struct Item [scalar size 64 align 4] { on: uint @0, v: float3 @4, list: uint[4 by 4] @16, m: float4[2 by 16] @32 }
+        fn main(%0/i: uint, %1/p: ptr<device, $Item>, %2/k: uint) -> uint {
+          %3 = field_ptr.0 %1 : ptr<device, uint>
+          %4 = load.align32 %3 : uint
+          %5 = cast %4 : bool
+          %6 = field_ptr.1 %1 : ptr<device, float3>
+          %7 = load.align4 %6 : float3
+          %8 = field_ptr.2 %1 : ptr<device, uint[4 by 4]>
+          %9 = elem_ptr %8, uint(0) : ptr<device, uint>
+          %10 = load.align16 %9 : uint
+          %11 = elem_ptr %8, uint(1) : ptr<device, uint>
+          %12 = load.align4 %11 : uint
+          %13 = elem_ptr %8, uint(2) : ptr<device, uint>
+          %14 = load.align8 %13 : uint
+          %15 = elem_ptr %8, uint(3) : ptr<device, uint>
+          %16 = load.align4 %15 : uint
+          %17 = make %10, %12, %14, %16 : uint[4]
+          %18 = field_ptr.3 %1 : ptr<device, float4[2 by 16]>
+          %19 = elem_ptr %18, uint(0) : ptr<device, float4>
+          %20 = load.align32 %19 : float4
+          %21 = elem_ptr %18, uint(1) : ptr<device, float4>
+          %22 = load.align16 %21 : float4
+          %23 = field_ptr.0 %1 : ptr<device, uint>
+          %24 = cast %5 : uint
+          store.align16.workgroup %23, %24
+          %25 = field_ptr.1 %1 : ptr<device, float3>
+          store.align4.workgroup %25, %7
+          %26 = field_ptr.2 %1 : ptr<device, uint[4 by 4]>
+          %27 = elem_ptr %26, uint(0) : ptr<device, uint>
+          store.align16.workgroup %27, %10
+          %28 = elem_ptr %26, uint(1) : ptr<device, uint>
+          store.align4.workgroup %28, %12
+          %29 = elem_ptr %26, uint(2) : ptr<device, uint>
+          store.align8.workgroup %29, %14
+          %30 = elem_ptr %26, uint(3) : ptr<device, uint>
+          store.align4.workgroup %30, %16
+          %31 = field_ptr.3 %1 : ptr<device, float4[2 by 16]>
+          %32 = elem_ptr %31, uint(0) : ptr<device, float4>
+          store.align16.workgroup %32, %20
+          %33 = elem_ptr %31, uint(1) : ptr<device, float4>
+          store.align16.workgroup %33, %22
+          %34 = elem %17, %2 : uint
+          return %34
+        }
+        "#,
+    );
+}

@@ -76,7 +76,7 @@ fn bits_type(s: Scalar) -> Scalar {
 }
 
 /// Whether a value of this type names something that a program cannot look into.
-fn is_handle(t: Type) -> bool {
+pub(crate) fn is_handle(t: Type) -> bool {
     matches!(
         t,
         Type::Texture(_)

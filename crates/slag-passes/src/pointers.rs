@@ -108,6 +108,7 @@ pub fn follow(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) {
             joins,
             homes,
             around,
+            has_mixed: false,
         };
         let new = Copier::run(b, &mut edit);
         funcs[f].body = new;
@@ -304,6 +305,8 @@ struct Follow<'a, 'b> {
     homes: Table<ValueId, Option<RegionId>>,
     /// The region that an instruction of the old body is in, and the instruction with that region.
     around: Table<InstId, Option<(RegionId, Option<InstId>)>>,
+    /// The function has a pointer to several kinds of memory, which has been reported.
+    has_mixed: bool,
 }
 
 type C<'x, 'y> = &'x mut Copier<'y, Mono, Mono>;
@@ -603,7 +606,12 @@ impl Follow<'_, '_> {
 
     /// Reports a pointer that would have to be a value of the target.
     fn refuse(&mut self, loc: Loc, is_mixed: bool) {
+        // Whatever else is made of such a pointer is wrong for the same reason.
+        if self.has_mixed {
+            return;
+        }
         if is_mixed {
+            self.has_mixed = true;
             let d = Diag::error(
                 58003,
                 Span::at(loc, 1),

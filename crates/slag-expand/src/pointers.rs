@@ -4,6 +4,7 @@
 //! On a GPU each kind of memory has its own, and most have none that a program could keep.
 
 use crate::Expansion;
+use crate::bits::is_handle;
 use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::*;
@@ -69,7 +70,11 @@ impl Replace<'_> {
             self.instead(c, id, args[0]);
             return;
         }
-        if old == Space::Local && i.data == STRICT {
+        // A variable with a resource stands for the resource, and its memory plays no part.
+        let types = &self.x.module.types;
+        let is_resource =
+            matches!(types.get(from), Type::Ptr { to, .. } if is_handle(types.get(to)));
+        if old == Space::Local && i.data == STRICT && !is_resource {
             let word = Span::at(self.x.at.start, "__getAddress".len());
             let at = match self.w.sources.text(word) == "__getAddress" {
                 true => word,
@@ -89,6 +94,48 @@ impl Replace<'_> {
         }
         // A pass finds out later what is done with the address.
         self.emit(c, id, &args, to);
+    }
+
+    /// A load or store about which the program says more. Behind its own arguments are the alignment and maybe the scope.
+    pub(crate) fn access(&mut self, c: &mut Copying<'_>, id: InstId) {
+        let i = c.src.insts[id];
+        let args = c.vals(c.src.args(id), self);
+        let own = if i.op == Op::Load { 1 } else { 2 };
+        let number = |k: usize| match self.x.module.consts.get(args.get(own + k)?.as_const()?) {
+            Const::Scalar(_, n) => Some(*n as u32),
+            _ => None,
+        };
+        let (align, scope) = (number(0), number(1));
+        let align = align.filter(|a| a.is_power_of_two());
+        if align.is_none() {
+            let d = Diag::error(
+                41301,
+                self.x.at,
+                "the alignment of a load or store has to be a power of two",
+            );
+            self.w
+                .diags
+                .push(d.help("write 1, 2, 4, 8 or another power of two"));
+        }
+        // The library numbers the scopes like SPIR-V does.
+        let scope = scope.and_then(|s| match s {
+            1 => Some(Scope::Device),
+            2 => Some(Scope::Workgroup),
+            3 => Some(Scope::Subgroup),
+            4 => Some(Scope::Invocation),
+            5 => Some(Scope::QueueFamily),
+            _ => {
+                let what = text!("this scope of a load or store");
+                self.x.unsupported(self.w, what);
+                None
+            }
+        });
+        let results: List<TypeId> = i.results.iter().map(|_| self.result_type(c, id)).collect();
+        let told = MemoryUse { align, scope };
+        let new = c.out.emit(i.op, told.to_bits(), &args[..own], &results);
+        if let Some(r) = i.results.first() {
+            c.map(r, c.out.result(new, 0));
+        }
     }
 
     fn borrow(&mut self, c: &mut Copying<'_>, id: InstId, place: Val) {

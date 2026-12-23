@@ -2,9 +2,9 @@
 
 use super::debug::Scope;
 use super::emit::{Emitter, Slot};
+use super::memory::Access;
 use super::names::{
-    capability, decoration, function_control, loop_control, memory_access, op, selection_control,
-    storage_class,
+    capability, decoration, function_control, loop_control, op, selection_control, storage_class,
 };
 use super::types::vector;
 use slag_base::*;
@@ -553,7 +553,7 @@ impl<'a> Body<'_, 'a> {
             Op::Store => {
                 let p = self.place(args[0]);
                 let v = self.id(args[1]);
-                self.store(&p, v, i.flags);
+                self.store(&p, v, Access::of(i));
             }
             Op::FieldPtr => {
                 let mut p = self.place(args[0]);
@@ -991,11 +991,16 @@ impl<'a> Body<'_, 'a> {
             self.values[r] = Value::Handle(h);
             return;
         }
-        let id = match self.global(from).map(|g| self.slot(g)) {
+        // Shared memory is a place like any other, about which a load can say more.
+        let slot = self
+            .global(from)
+            .filter(|&g| self.e.m.globals[g].space != Space::Shared)
+            .map(|g| self.slot(g));
+        let id = match slot {
             Some(slot) => self.load_slot(slot, t),
             None => {
                 let p = self.place(from);
-                self.load(&p, i.flags)
+                self.load(&p, Access::of(i))
             }
         };
         self.values[r] = Value::Id(id);
@@ -1072,26 +1077,7 @@ impl<'a> Body<'_, 'a> {
         }
         self.op(op::CompositeConstruct, t, &parts)
     }
-    /// What a load or store says about the memory, after its operands.
-    fn access(&mut self, p: &Place, flags: u16) -> List<u32> {
-        if flags & flags::COHERENT != 0 && p.class != storage_class::Function {
-            self.make_coherent(p.base);
-        }
-        if p.class == storage_class::PhysicalStorageBuffer {
-            let align = self.e.scalar_align(p.to);
-            return List::from([memory_access::Aligned, align]);
-        }
-        List::new()
-    }
-    /// Other threads see what is written through the variable.
-    pub fn make_coherent(&mut self, id: u32) {
-        // Only variables can be marked, and an id of a function is not one.
-        let of_module = self.e.funcs[self.f].variables.iter().any(|v| v.0 == id);
-        if of_module && self.e.coherent.insert(id) {
-            self.e.w.decorate(id, decoration::Coherent, &[]);
-        }
-    }
-    pub fn load(&mut self, p: &Place, flags: u16) -> u32 {
+    pub fn load(&mut self, p: &Place, a: Access) -> u32 {
         let t = self.e.m.ty(p.to);
         if let Some(first) = p.spread {
             let n = match t {
@@ -1101,13 +1087,13 @@ impl<'a> Body<'_, 'a> {
             return self.load_spread(p.base, p.class, &p.path, first, t, n);
         }
         let mut words = List::from([self.pointer(p)]);
-        words.append(&mut self.access(p, flags));
+        words.append(&mut self.access(p, a, true));
         self.op(op::Load, t, &words)
     }
-    pub fn store(&mut self, p: &Place, value: u32, flags: u16) {
+    pub fn store(&mut self, p: &Place, value: u32, a: Access) {
         let Some(first) = p.spread else {
             let mut words = List::from([self.pointer(p), value]);
-            words.append(&mut self.access(p, flags));
+            words.append(&mut self.access(p, a, false));
             self.stmt(op::Store, &words);
             return;
         };
@@ -1235,7 +1221,7 @@ impl<'a> Body<'_, 'a> {
                 spread: None,
                 ..p.clone()
             };
-            words.append(&mut self.access(&whole, i.flags));
+            words.append(&mut self.access(&whole, Access::flags(i.flags), false));
             self.stmt(op::Store, &words);
         }
     }

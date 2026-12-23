@@ -202,6 +202,29 @@ fn a_pointer_that_leads_to_several_places_is_reported() {
     assert_eq!(buffer, Err(vec!["S0001".to_string()]));
 }
 
+/// Nothing that is made of such a pointer can be right, so the first report is enough.
+#[test]
+fn a_mixed_pointer_is_reported_once() {
+    let new = in_buffers(
+        "
+  %1 = eq %0, uint(0) : bool
+  %2 = load @out : structured<int, rw>
+  %3 = buf_ptr %2, %0 : ptr<storage, int>
+  %4 = ptr_cast %3 : ptr<device, int>
+  %5 = if^1 %1 : ptr<device, int> {
+    %6 = load @device : ptr<device, int>
+    break^1 %6
+  } else {
+    break^1 %4
+  }
+  %7 = load %5 : int
+  store %5, %7
+  return
+",
+    );
+    assert_eq!(new, Err(vec!["E58003".to_string()]));
+}
+
 /// The variable is gone when the loop has ended, so its address means nothing there.
 #[test]
 fn an_address_does_not_leave_the_block_of_its_variable() {
