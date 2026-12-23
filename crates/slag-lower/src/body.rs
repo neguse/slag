@@ -1019,16 +1019,19 @@ impl Lower<'_> {
             .and_then(|a| self.w.ops.get(&a))
             .is_some_and(|(op, _)| *op == Op::TexStore)
     }
-    /// How often the code so far may have changed a variable, its first value included.
-    fn writes(&self, l: LocalId) -> usize {
+    /// Whether the code so far may have changed a variable after it got its first value.
+    fn is_changed(&self, l: LocalId) -> bool {
         let Some(Slot::Var(v)) = self.locals[l] else {
-            return 0;
+            return false;
         };
         let body = self.b.body();
-        body.insts
+        // Most variables that count belong to their loop, so this looks at little more than the loop.
+        let start = self.b.def(v).map_or(0, |i| i.0);
+        Range::<InstId>::new(start, body.insts.len() as u32)
             .iter()
-            .filter(|(i, inst)| inst.op != Op::Load && body.args(*i).contains(&v))
-            .count()
+            .filter(|&i| body.insts[i].op != Op::Load && body.args(i).contains(&v))
+            .nth(1)
+            .is_some()
     }
     /// Whether an address is that of a variable of this function.
     fn is_variable(&self, a: Val) -> bool {
@@ -1777,7 +1780,7 @@ impl Lower<'_> {
                 self.close();
                 if let Some(c) = counted {
                     // When the body moves the variable too, the header does not say how often it runs.
-                    let holds = self.writes(c.by) <= 1;
+                    let holds = !self.is_changed(c.by);
                     if !holds && times.is_none() {
                         self.b.set_data(l, 0);
                     }
