@@ -640,19 +640,17 @@ impl<'a> Body<'_, 'a> {
     }
     /// The construct that a jump goes to, if SPIR-V can express the jump.
     ///
-    /// Only the innermost loop and the innermost `switch` can be left from inside other constructs.
+    /// From inside other constructs, only the innermost loop can be left, and the innermost `switch` if no loop is in between.
     fn aim(&self, i: &Inst) -> Option<usize> {
         let target = InstId(i.data);
         let op = |f: &Frame| self.b.insts[f.inst].op;
-        let at = match i.op {
-            Op::Break if matches!(self.b.insts[target].op, Op::If | Op::Block) => {
-                self.frames.len().checked_sub(1)
-            }
-            Op::Break => self
+        let at = match self.b.insts[target].op {
+            Op::Loop => self.frames.iter().rposition(|f| op(f) == Op::Loop),
+            Op::Switch => self
                 .frames
                 .iter()
                 .rposition(|f| matches!(op(f), Op::Loop | Op::Switch)),
-            _ => self.frames.iter().rposition(|f| op(f) == Op::Loop),
+            _ => self.frames.len().checked_sub(1),
         }?;
         let f = &self.frames[at];
         (f.inst == target && f.stepping == (i.op == Op::Next)).then_some(at)
