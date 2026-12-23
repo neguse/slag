@@ -460,10 +460,13 @@ impl Expansion {
             None => w.show(t),
         };
         let name = w.names.add(&name);
-        // The host sees a tuple without the types of its elements, and what a buffer without a variable holds as a struct without a name.
+        // The host sees a type without its generic arguments, as upstream names it, and what a buffer without a variable holds as a struct without a name.
+        let has_arguments =
+            matches!(w.terms.get(t), Term::Ref { args, .. } if args != ListId::EMPTY);
         let shown = match block {
             Some(s) if w.is_open_block(s) => Some(Text::new()),
-            _ => w.is_tuple(t).then_some(plain.clone()),
+            None if has_arguments => Some(plain.clone()),
+            _ => None,
         };
         let note = (shown.is_some() || !attrs.is_empty()).then(|| {
             self.note(Note {

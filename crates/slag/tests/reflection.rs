@@ -1,0 +1,104 @@
+//! What a host reads about a whole program.
+
+mod common;
+
+use common::*;
+use slag::base::List;
+use slag::ir::{Lang, Platform, Stage};
+use slag::{CodeTarget, EntryRequest, Request, Status, Target};
+use std::path::{Path, PathBuf};
+use std::{env, fs, process::Command};
+
+fn described(lang: Lang) -> Target {
+    let mut t = CodeTarget::new(Platform::new(lang));
+    t.only_layout = true;
+    Target::Code(t)
+}
+
+fn json(request: &Request, source: &str) -> String {
+    let answer = session(&[("main.slang", source)]).compile(request);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    let found = answer.outputs[0].reflection.as_ref().unwrap();
+    found.json().unwrap().as_str().to_string()
+}
+
+/// The files next to the shaders are what upstream writes for them.
+///
+/// With `SLANG_BIN=DIR`, the `slangc` in that folder is asked again, and `UPDATE=1` stores what it says.
+#[test]
+fn descriptions_are_those_of_upstream() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reflection");
+    let cases = [
+        ("rays", Lang::Spirv, "spirv_1_5"),
+        ("rays", Lang::Hlsl, "sm_6_0"),
+    ];
+    for (shader, lang, profile) in cases {
+        let source = folder.join(format!("{shader}.slang"));
+        let stored = folder.join(format!("{shader}.{}.json", lang.name()));
+        if let Some(bin) = env::var_os("SLANG_BIN") {
+            let out = env::temp_dir().join(format!("slag-{}-{shader}.json", std::process::id()));
+            Command::new(PathBuf::from(bin).join("slangc"))
+                .arg(&source)
+                .args(["-target", lang.name(), "-profile", profile])
+                .args(["-no-codegen", "-reflection-json"])
+                .arg(&out)
+                .output()
+                .expect("slangc starts");
+            let said = fs::read_to_string(&out).unwrap();
+            fs::remove_file(&out).ok();
+            match env::var_os("UPDATE") {
+                Some(_) => fs::write(&stored, said).unwrap(),
+                None => assert_eq!(fs::read_to_string(&stored).unwrap(), said),
+            }
+        }
+        let mut request = request("main.slang");
+        request.targets = List::from([described(lang)]);
+        let ours = json(&request, &fs::read_to_string(source).unwrap());
+        let theirs = fs::read_to_string(stored).unwrap();
+        let mut lines = ours.lines().zip(theirs.lines()).enumerate();
+        assert_eq!(lines.find(|(_, (a, b))| a != b), None, "{shader}");
+        assert_eq!(ours.len(), theirs.len(), "{shader}");
+    }
+}
+
+/// A shader that is a type has a description, but nobody can give code for it yet.
+#[test]
+fn a_shader_can_be_a_type() {
+    let source = "import slang.raytracing.portable;
+struct Color { float4 value; }
+struct Scene : rt::ITraceContext
+{
+    typealias AccelerationStructure = rt::AccelerationStructure;
+    typealias Motion = rt::NoMotion;
+}
+struct Beyond : rt::IPayloadContext
+{
+    typealias TraceContext = Scene;
+    typealias Payload = Color;
+    typealias Record = void;
+}
+struct Sky : rt::IMissShader
+{
+    typealias Context = Beyond;
+    static void invoke(rt::MissInput<Beyond> input) { input.payload.value = 1; }
+}
+Texture2D stars;
+";
+    let mut request = request("main.slang");
+    request.experimental = true;
+    request.complete = true;
+    request.entries.push(EntryRequest {
+        module: 0,
+        name: text("Sky"),
+        stage: Some(Stage::Miss),
+        arguments: List::new(),
+    });
+    request.targets = List::from([described(Lang::Spirv)]);
+    let found = json(&request, source);
+    assert!(found.contains("\"name\": \"stars\""), "{found}");
+    assert!(found.contains("\"name\": \"Sky\""), "{found}");
+
+    request.targets = List::from([Target::Code(CodeTarget::new(Platform::new(Lang::Spirv)))]);
+    let answer = session(&[("main.slang", source)]).compile(&request);
+    assert_eq!(codes(&answer), ["S0001"], "{}", pages(&answer));
+}
