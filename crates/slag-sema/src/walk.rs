@@ -53,6 +53,7 @@ impl World {
             _ => self.refuse_bits(&ast, d),
         }
         self.check_modifiers(unit, &ast, d);
+        self.check_parameter_modifiers(&ast, d);
         self.generics(s)?;
         self.check_param_names(s);
         self.check_name(s)?;
@@ -72,22 +73,28 @@ impl World {
             Kind::Field => {
                 self.check_field_modifiers(s);
                 let t = self.type_of(s)?;
+                self.check_coherent(s, t);
                 self.check_elements(s, t)?;
             }
             Kind::Global => {
                 self.check_constant(s);
                 let t = self.type_of(s)?;
+                self.check_coherent(s, t);
                 self.check_elements(s, t)?;
                 self.is_endless(t)?;
             }
             Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property | Kind::Get | Kind::Set => {
                 self.sig(s)?;
             }
-            Kind::Extension | Kind::Alias | Kind::Base | Kind::Bits => {
+            Kind::Extension | Kind::Alias | Kind::Base => {
                 self.type_of(s)?;
             }
             Kind::Struct if self.decl(s).ty.is_some() => {
                 self.type_of(s)?;
+            }
+            Kind::Bits => {
+                let t = self.type_of(s)?;
+                self.check_coherent(s, t);
             }
             Kind::Constraint => self.check_constraint(s)?,
             Kind::Case => {

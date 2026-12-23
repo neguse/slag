@@ -1012,9 +1012,10 @@ impl<'a, P: Expanded> Binder<'a, P> {
                 self.types.diags.push(
                     Diag::warning(
                         38010,
-                        p.span,
+                        module.globals[global].span,
                         text!("'{what}' has no effect on the entry point parameter '{name}'"),
                     )
+                    .note(p.span, text!("'{what}' is written here"))
                     .help(help),
                 );
             }

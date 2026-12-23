@@ -4,9 +4,11 @@ use crate::check::Fx;
 use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Span};
-use slag_ir::{Scalar, Term, TermId};
-use slag_syntax::{BinaryOp, Expr, ExprId, Kind as Token};
+use slag_base::{Diag, List, Range, Span};
+use slag_ir::{Scalar, Sym, Term, TermId};
+use slag_syntax::{
+    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, Kind as Token, ModId, ModKind, Modifier, Word,
+};
 
 /// The number of `AddressSpace.GroupShared` in the library.
 const GROUP_SHARED: u64 = 3;
@@ -60,6 +62,52 @@ impl World {
         });
         Some((to, if can_write { Place::Var } else { Place::Fixed }))
     }
+    /// Reports `const T*`, which looks as if it could protect what the pointer points to.
+    pub(crate) fn check_pointer_modifiers(&mut self, ast: &Ast, d: DeclId) {
+        let decl = &ast.decls[d];
+        let is_variable = matches!(decl.kind, DeclKind::Var | DeclKind::Let | DeclKind::Param);
+        let is_pointer = |e: ExprId| matches!(ast.exprs[e], Expr::PtrType(_));
+        if !is_variable || !decl.ty.is_some_and(is_pointer) {
+            return;
+        }
+        for m in ast.mods(d) {
+            if let ModKind::Word(Word::Const | Word::ConstExpr) = m.kind {
+                let what = "'const' is not allowed before a pointer type with '*'";
+                self.diags.push(Diag::error(20017, m.span, what).help(
+                    "write 'Ptr<T, Access.Read>' to protect the value, or 'const Ptr<T>' to protect the pointer",
+                ));
+            }
+        }
+    }
+    /// The same for the parameters of a function.
+    pub(crate) fn check_parameter_modifiers(&mut self, ast: &Ast, d: DeclId) {
+        for &p in ast.members(ast.decls[d].params) {
+            self.check_pointer_modifiers(ast, p);
+            self.refuse_coherent(ast, p);
+        }
+    }
+    /// Reports that a pointer is declared as coherent, which only loads and stores can be.
+    pub(crate) fn check_coherent(&mut self, s: Sym, ty: TermId) {
+        if self.pointee(ty).is_none() {
+            return;
+        }
+        let (ast, d) = (self.ast_of(s), self.syms[s].decl);
+        if ast.mods(d).iter().any(is_coherent) {
+            let at = self.syms[s].span;
+            let d = Diag::error(30078, at, "a pointer cannot be coherent");
+            self.diags.push(d.help(
+                "remove the modifier, and use 'loadCoherent' and 'storeCoherent' where it matters",
+            ));
+        }
+    }
+    /// Reports the same word at a variable or parameter of a function, which no other thread sees.
+    pub(crate) fn refuse_coherent(&mut self, ast: &Ast, d: DeclId) {
+        for m in ast.mods(d).iter().filter(|m| is_coherent(m)) {
+            let what = "a variable or parameter of a function cannot be coherent";
+            self.diags
+                .push(Diag::error(31201, m.span, what).help("remove the modifier"));
+        }
+    }
     /// The type of a pointer with the access, memory and layout of another one.
     fn pointer_like(&mut self, like: TermId, to: TermId) -> TermId {
         let Term::Ref { sym, args } = self.terms.get(like) else {
@@ -82,7 +130,26 @@ impl World {
     }
 }
 
+fn is_coherent(m: &Modifier) -> bool {
+    matches!(
+        m.kind,
+        ModKind::Word(Word::Coherent | Word::GloballyCoherent)
+    )
+}
+
 impl Fx<'_> {
+    /// Reports `const` inside of a type, as in `Ptr<const int>`.
+    pub(crate) fn refuse_const(&mut self, mods: Range<ModId>) {
+        let ast = self.ast.clone();
+        for m in ast.mods.slice(mods) {
+            if m.kind == ModKind::Word(Word::Const) {
+                let what = "'const' is no part of a type";
+                self.report(Diag::error(20018, m.span, what).help(
+                    "remove it, or write 'Ptr<T, Access.Read>' for a pointer that is only for reading",
+                ));
+            }
+        }
+    }
     /// `&place`, which works for everything that can be changed.
     pub(crate) fn address_of(&mut self, n: NodeId, span: Span) -> Res<NodeId> {
         if self.is_error(n) {

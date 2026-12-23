@@ -176,6 +176,7 @@ impl World {
         if self.modules[self.units[unit].module].library {
             return;
         }
+        self.check_pointer_modifiers(ast, d);
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
                 (ModKind::Attribute, _) => {

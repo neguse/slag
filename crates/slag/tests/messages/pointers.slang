@@ -41,3 +41,13 @@ void computeMain()
     int* d3 = 5;
     int d4 = *c;
 }
+
+struct Marked
+{
+    globallycoherent int* p;
+}
+
+void modifiers(const int* p, Ptr<const int> q)
+{
+    globallycoherent int x = 0;
+}

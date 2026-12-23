@@ -1399,6 +1399,7 @@ impl<'w> Fx<'w> {
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
             Expr::ModType { mods, base } => {
+                self.refuse_const(mods);
                 let mut t = self.type_expr(base)?;
                 let words: List<slag_syntax::Word> = self
                     .ast
@@ -1545,19 +1546,23 @@ impl<'w> Fx<'w> {
         if self.is_error(base) {
             return Ok(self.error_node(span));
         }
-        if via == Via::Arrow && self.w.pointee(node.ty).is_none() {
+        // A `ConstantBuffer` is followed like a pointer.
+        let is_pointer = self.w.pointee(node.ty).or(self.w.buffer_content(node.ty));
+        if via == Via::Arrow && is_pointer.is_none() {
             let t = self.show(node.ty);
             let gap = Span::new(node.span.end, span.end.max(node.span.end));
             let between = self.w.sources.text(gap);
             let arrow = between
                 .find("->")
                 .map(|at| Span::at(Loc(gap.start.0 + at as u32), 2));
+            let at = arrow.unwrap_or(span);
             self.report(
                 Diag::error(
                     30101,
-                    arrow.unwrap_or(span),
+                    at,
                     text!("'->' needs a pointer, but this is a value of type '{t}'"),
                 )
+                .token(at)
                 .help("use '.' to select a member of a value"),
             );
             return Ok(self.error_node(span));

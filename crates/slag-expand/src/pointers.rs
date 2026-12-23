@@ -5,7 +5,7 @@
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
-use slag_base::{Diag, List, Name};
+use slag_base::{Diag, List, Name, Span};
 use slag_ir::*;
 use slag_lower::{BORROWED, STRICT};
 
@@ -50,11 +50,17 @@ impl Replace<'_> {
             return;
         }
         if old == Space::Local && i.data == STRICT {
+            let word = Span::at(self.x.at.start, "__getAddress".len());
+            let at = match self.w.sources.text(word) == "__getAddress" {
+                true => word,
+                false => self.x.at,
+            };
             let d = Diag::error(
                 31160,
-                self.x.at,
+                at,
                 "a variable of a function has no address on this target",
-            );
+            )
+            .token(at);
             self.w.diags.push(d.help(
                 "pass the variable as 'inout' instead, or keep the value in a buffer or in 'groupshared' memory",
             ));
