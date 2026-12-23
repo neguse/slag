@@ -22,14 +22,16 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # For each target the ending of its files, and the commands that judge one file. The first one that exists is used.
-# Programs may ask for scalar layouts and for sizes of groups that are chosen later. A host has to switch both on.
+# Programs may ask for scalar layouts, for sizes of groups that are chosen later and for numbers with 16 bits. A host has to switch these on.
 TARGETS = {
     "spirv": ("spv", [["spirv-val", "--target-env", "vulkan1.4", "--scalar-block-layout", "--allow-localsizeid"]]),
     "metal": ("metal", [["metal-check"], ["xcrun", "metal", "-fsyntax-only"]]),
     "wgsl": ("wgsl", [["naga"], ["tint", "--format", "none"]]),
     "glsl": ("glsl", [["glslangValidator", "-V", "--target-env", "vulkan1.3", "-o", os.devnull]]),
-    "hlsl": ("hlsl", [["dxc", "-T", "lib_6_6", "-Fo", os.devnull]]),
+    "hlsl": ("hlsl", [["dxc", "-T", "{profile}", "-enable-16bit-types", "-Fo", os.devnull]]),
 }
+# A library holds all entry points of a file. Only the profile of a stage makes DXC check what goes in and out of an entry point.
+PROFILES = {"vertex": "vs", "hull": "hs", "domain": "ds", "geometry": "gs", "fragment": "ps", "compute": "cs", "mesh": "ms", "amplification": "as"}
 
 
 def run(command):
@@ -58,7 +60,10 @@ def judge_of(target):
 
 def judged(command, out, entry="", stage=""):
     """Whether a command accepts a file, as an exit code and what it says."""
-    command = [w.format(entry=entry, stage=stage, out=out) for w in command]
+    profile = PROFILES.get(stage, "lib") + "_6_6"
+    command = [w.format(entry=entry, stage=stage, out=out, profile=profile) for w in command]
+    if command[0] == "dxc" and not profile.startswith("lib"):
+        command += ["-E", entry]
     # naga wants shaders to switch arrays of resources on. The other compilers of WGSL do not know that word, so the code does not have it.
     if command[0] == "naga":
         text = out.read_text()

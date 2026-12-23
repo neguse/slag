@@ -66,7 +66,8 @@ def programs(collection, root):
 
 def first_error(text):
     lines = [l for l in text.splitlines() if re.match(r"(fatal )?error", l)] or text.splitlines() or [""]
-    return lines[0].strip()[:300]
+    # slag says for each file that it was not checked because of another one. The mistake is in the other one.
+    return next((l for l in lines if "this file was not checked" not in l), lines[0]).strip()[:300]
 
 
 def compile_one(compiler, program, target, out):
