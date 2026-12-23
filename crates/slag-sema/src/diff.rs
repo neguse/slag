@@ -480,7 +480,6 @@ impl World {
         }
         Ok(v)
     }
-    /// A function as its derivatives see it, with its own parameters.
     /// The signature of a function with `this` as its first parameter.
     pub(crate) fn plain_sig(&mut self, f: Sym) -> Res<Sig> {
         let sig = self.sig(f)?;
@@ -499,6 +498,7 @@ impl World {
         sig.result = self.fill(sig.result, args)?;
         Ok(sig)
     }
+    /// A function as its derivatives see it, with its own parameters.
     fn own_view(&mut self, f: Sym, cx: GenericsId) -> Res<View> {
         let params = self.params_with_this(f)?;
         let sig = self.sig(f)?;
@@ -917,7 +917,6 @@ impl Fx<'_> {
         Ok(false)
     }
 
-    /// `no_diff value`
     /// An interface can leave it open whether a function has a derivative.
     fn check_promised(&mut self, f: Sym, at: Span) {
         let maybe = self.w.attrs.maybe_differentiable;
@@ -938,6 +937,7 @@ impl Fx<'_> {
             );
         }
     }
+    /// `no_diff value`
     pub(crate) fn no_diff(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
         let n = self.expr(e)?;
         if self.is_error(n) {
