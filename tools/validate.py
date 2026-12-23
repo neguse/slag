@@ -1,12 +1,13 @@
 """Compiles shaders for every target and lets the validators of the platforms judge the code.
 
-    python3 tools/validate.py [--slagc <path>] [--keep <folder>] [<file.slang> ...]
+    python3 tools/validate.py [--slagc <path>] [--slangc <path>] [--keep <folder>] [<file.slang> ...]
 
 Without files it takes the shaders of `crates/slag/tests/targets`.
 The entry points are those with `[shader("...")]`.
 A first line `// targets: spirv glsl` names the targets that have what a shader uses.
 A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
 A validator that this machine does not have is left out, which the summary says.
+Upstream's compiler, given with `--slangc`, can take the place of the one for GLSL.
 Without the Metal toolchain, build `tools/metal-check.m` and put it on the path.
 The exit code is 1 when a shader does not compile or a validator rejects its code.
 """
@@ -44,13 +45,20 @@ SOURCES = (".slang", ".vert", ".frag", ".comp")
 ENTRY = re.compile(r'\[shader\("(\w+)"\)\](?:\s*\[[^\]]*\]+)*\s*[\w<>:,.]+\s+(\w+)\s*\(')
 
 
+# A file of GLSL has one entry point, whose stage its ending tells.
+STAGES = {".vert": "vertex", ".frag": "fragment", ".comp": "compute"}
+
+
 def programs(file, target):
-    """The options that choose entry points, for each program that a file gives. One of DXIL has only one entry point."""
-    if target != "dxil":
-        return [[]]
-    entries = ENTRY.findall(pathlib.Path(file).read_text())
-    # A file of GLSL has one, whose stage its ending tells.
-    return [["-stage", stage, "-entry", entry] for stage, entry in entries] or [[]]
+    """The options that choose entry points, and these as pairs of stage and name, for each program that a file gives."""
+    file = pathlib.Path(file)
+    if file.suffix in STAGES:
+        return [([], [(STAGES[file.suffix], "main")])]
+    entries = ENTRY.findall(file.read_text())
+    # Programs of these languages have only one.
+    if target in ("dxil", "glsl"):
+        return [(["-stage", stage, "-entry", entry], [(stage, entry)]) for stage, entry in entries]
+    return [([], entries)]
 
 
 def run(command):
@@ -105,9 +113,12 @@ def available(command):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--slagc", default=str(ROOT / "target/release/slagc"))
+    parser.add_argument("--slangc", help="upstream's compiler")
     parser.add_argument("--keep", help="a folder for the generated files")
     parser.add_argument("files", nargs="*")
     args = parser.parse_args()
+    if args.slangc:
+        use_compiler(args.slangc)
     files = args.files or sorted(str(f) for f in ROOT.glob("crates/slag/tests/targets/*") if f.suffix in SOURCES)
     judges = {t: judge_of(t) for t in TARGETS}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-validate-"))
@@ -124,7 +135,7 @@ def main():
         return experimental + [word for name in named for word in ("-capability", name)]
 
     def check(job):
-        number, (file, target, chosen) = job
+        number, (file, target, (chosen, entries)) = job
         ending, _ = TARGETS[target]
         out = folder / f"{number}-{pathlib.Path(file).stem}.{ending}"
         code, text = run([args.slagc, file, "-target", target, *chosen, *options(file), "-o", str(out)])
@@ -132,8 +143,11 @@ def main():
             return target, "not compiled", file, text
         if judges[target] is None:
             return target, "not judged", file, ""
-        code, text = judged(judges[target], out)
-        return target, "accepted" if code == 0 else "rejected", file, text
+        for stage, entry in entries or [("", "")]:
+            code, text = judged(judges[target], out, entry, stage)
+            if code != 0:
+                return target, "rejected", f"{file} {entry}", text
+        return target, "accepted", file, ""
 
     jobs = list(enumerate((f, t, p) for f in files for t in targets(f) for p in programs(f, t)))
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
