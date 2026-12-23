@@ -168,7 +168,8 @@ fn wgsl_operands(op: Prec, left: Prec) -> (Prec, Prec) {
             (l, Prec::Prefix)
         }
         // Equality and relational operators are one group and cannot be chained.
-        Prec::Equality | Prec::Relational => (Prec::Shift, Prec::Shift),
+        // The language looks for templates before it reads expressions, so the `>` of a shift on the right would close the `<` of `a < b >> c`.
+        Prec::Equality | Prec::Relational => (Prec::Shift, Prec::Additive),
         Prec::Shift => (Prec::Prefix, Prec::Prefix),
         p => (p, tighter(p)),
     }
@@ -208,6 +209,8 @@ mod tests {
         assert_eq!(&*join(w, "<<", Prec::Shift, &sum, &c), "(a + b) << c");
         assert_eq!(&*join(w, "<", Prec::Relational, &sum, &c), "a + b < c");
         assert_eq!(&*join(Lang::Metal, "||", Prec::Or, &and, &c), "a && b || c");
+        let shift = Expr::infix(w, ">>", Prec::Shift, &a, &b);
+        assert_eq!(&*join(w, "<", Prec::Relational, &c, &shift), "c < (a >> b)");
     }
 
     #[test]

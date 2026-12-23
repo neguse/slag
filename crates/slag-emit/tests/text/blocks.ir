@@ -1,0 +1,87 @@
+// metal
+// Parameter blocks that contain resources: numbers around them, a struct and an array of structs with both, a block in a block, and one without numbers.
+struct Inner [metal size 32 align 16] { tint: float4 @0, gain: float @24 }
+struct Light [metal size 32 align 16] { color: float3 @0 }
+struct Material [metal size 256 align 16] { color: float3 @0, rough: float @16, inner: $Inner @48, lights: $Light[3 by 32] @128 }
+struct Nested [metal size 32 align 16] { shift: float2 @8 }
+struct Plain [metal size 16 align 16] { all: float4 @0 }
+param @mat: cbuffer<$Material, metal> in handle bind(buffer 0 1)
+param @mat.albedo: tex<2d, float4> in handle bind(buffer 0 1) bind(buffer 1 24)
+param @mat.smp: sampler in handle bind(buffer 0 1) bind(buffer 1 32)
+param @mat.extra: structured<float4, ro, std430> in handle bind(buffer 0 1) bind(buffer 1 40)
+param @mat.inner.map: tex<2d, float4> in handle bind(buffer 0 1) bind(buffer 1 64)
+param @mat.many: tex<2d, float4>[3 by 8] in handle bind(buffer 0 1) bind(buffer 1 88)
+param @mat.lights.shadow: tex<2d, float4>[3 by 32] in handle bind(buffer 0 1) bind(buffer 1 144)
+param @mat.nested: cbuffer<$Nested, metal> in handle bind(buffer 0 1) bind(buffer 1 112)
+param @mat.nested.map: tex<2d, float4> in handle bind(buffer 0 1) bind(buffer 1 112) bind(buffer 2 16)
+param @mat.store: tex<2d, float4, rgba16f, write> in handle bind(buffer 0 1) bind(buffer 1 120)
+param @maps.first: tex<2d, float4> in handle bind(buffer 0 0) bind(buffer 1 0)
+param @maps.smp: sampler in handle bind(buffer 0 0) bind(buffer 1 16)
+param @plain: cbuffer<$Plain, metal> in handle bind(buffer 0 2)
+fn lit(%0/uv: float2, %1/i: uint) -> float4 {
+  %2 = elem_ptr @mat.lights.shadow, %1 : ptr<handle, tex<2d, float4>>
+  %3 = load %2 : tex<2d, float4>
+  %4 = load @mat.smp : sampler
+  %5 = tex_sample.level %3, %4, %0, float(0) : float4
+  %6 = load @mat : cbuffer<$Material, metal>
+  %7 = const_ptr %6 : ptr<uniform, $Material>
+  %8 = field_ptr.3 %7 : ptr<uniform, $Light[3 by 32]>
+  %9 = elem_ptr %8, %1 : ptr<uniform, $Light>
+  %10 = field_ptr.0 %9 : ptr<uniform, float3>
+  %11 = load %10 : float3
+  %12 = make %11, float(1) : float4
+  %13 = mul %5, %12 : float4
+  return %13
+}
+fn main(%0/uv: float2 io(TEXCOORD 0), %1/i: uint io(IDX 0 nointerpolation)) -> float4 io(SV_Target 0) {
+  %2 = load @mat.albedo : tex<2d, float4>
+  %3 = load @mat.smp : sampler
+  %4 = tex_sample.implicit %2, %3, %0 : float4
+  %5 = load @mat : cbuffer<$Material, metal>
+  %6 = const_ptr %5 : ptr<uniform, $Material>
+  %7 = field_ptr.0 %6 : ptr<uniform, float3>
+  %8 = load %7 : float3
+  %9 = field_ptr.1 %6 : ptr<uniform, float>
+  %10 = load %9 : float
+  %11 = make %8, %10 : float4
+  %12 = mul %4, %11 : float4
+  %13 = load @mat.inner.map : tex<2d, float4>
+  %14 = tex_sample.implicit %13, %3, %0 : float4
+  %15 = field_ptr.2 %6 : ptr<uniform, $Inner>
+  %16 = field_ptr.0 %15 : ptr<uniform, float4>
+  %17 = load %16 : float4
+  %18 = mul %14, %17 : float4
+  %19 = add %12, %18 : float4
+  %20 = load @mat.extra : structured<float4, ro, std430>
+  %21 = buf_ptr %20, %1 : ptr<storage, float4>
+  %22 = load %21 : float4
+  %23 = add %19, %22 : float4
+  %24 = elem_ptr @mat.many, %1 : ptr<handle, tex<2d, float4>>
+  %25 = load %24 : tex<2d, float4>
+  %26 = tex_sample.implicit %25, %3, %0 : float4
+  %27 = add %23, %26 : float4
+  %28 = load @mat.nested : cbuffer<$Nested, metal>
+  %29 = const_ptr %28 : ptr<uniform, $Nested>
+  %30 = field_ptr.0 %29 : ptr<uniform, float2>
+  %31 = load %30 : float2
+  %32 = add %0, %31 : float2
+  %33 = load @mat.nested.map : tex<2d, float4>
+  %34 = tex_sample.implicit %33, %3, %32 : float4
+  %35 = add %27, %34 : float4
+  %36 = load @mat.store : tex<2d, float4, rgba16f, write>
+  %37 = splat %1 : uint2
+  tex_store %36, %37, %35
+  %38 = load @maps.first : tex<2d, float4>
+  %39 = load @maps.smp : sampler
+  %40 = tex_sample.implicit %38, %39, %0 : float4
+  %41 = call lit(%0, %1) : float4
+  %42 = add %40, %41 : float4
+  %43 = add %35, %42 : float4
+  %44 = load @plain : cbuffer<$Plain, metal>
+  %45 = const_ptr %44 : ptr<uniform, $Plain>
+  %46 = field_ptr.0 %45 : ptr<uniform, float4>
+  %47 = load %46 : float4
+  %48 = add %43, %47 : float4
+  return %48
+}
+entry fragment "main_fs" main
