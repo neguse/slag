@@ -5,6 +5,7 @@ use super::ir::{
     self as ll, Binary, BlockId, Cast, Const, Inst, InstId, Pred, Ty, TyId, Value, attribute, flag,
 };
 use super::ops;
+use core::cmp::Ordering;
 use slag_base::{List, Map, Table, float, list};
 use slag_ir::Scalar;
 
@@ -311,6 +312,22 @@ impl Emitter<'_> {
             if let Some(n) = known {
                 return self.out.int_const(bits, n);
             }
+        }
+        // A number that only passes through a wide type must not ask the device for 64 bits.
+        if op == Cast::Trunc
+            && let Value::Inst(i) = v
+            && let ll::Op::Cast(before @ (Cast::ZExt | Cast::SExt)) = self.build.f.insts[i].op
+        {
+            let own = self.build.f.args(i)[0];
+            let bits = match self.out.ty(to) {
+                Ty::Int(n) => *n,
+                _ => 0,
+            };
+            return match self.bits_of(own).cmp(&bits) {
+                Ordering::Equal => own,
+                Ordering::Less => self.inst(ll::Op::Cast(before), to, &[own], 0),
+                Ordering::Greater => self.inst(ll::Op::Cast(Cast::Trunc), to, &[own], 0),
+            };
         }
         self.inst(ll::Op::Cast(op), to, &[v], 0)
     }

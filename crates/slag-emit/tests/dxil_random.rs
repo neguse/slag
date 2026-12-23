@@ -14,7 +14,7 @@ use slag_passes::{Calls, legalize};
 
 const GROUPS: [u32; 3] = [3, 1, 1];
 
-fn interpret(m: &Module<Target>, names: &Names, host: &mut Host) -> Option<Report> {
+fn interpret<P: Expanded>(m: &Module<P>, names: &Names, host: &mut Host) -> Option<Report> {
     let program = Program::new(m, names).unwrap_or_else(|e| panic!("{e:?}"));
     let entry = program.entry("main").unwrap();
     let mut meter = Meter::unlimited();
@@ -100,18 +100,11 @@ fn is_nan(bits: u64) -> bool {
     }
 }
 
-/// Whether the bits are those that memory of the interpreter has before the first write.
-///
-/// A program that stores a value which nobody has set leaves open what the buffer gets.
-fn is_unset(bits: u64) -> bool {
-    matches!(bits, 0xcdcd | 0xcdcd_cdcd | 0xcdcd_cdcd_cdcd_cdcd)
-}
-
 /// The first few places that have different values.
 fn differences(wanted: &Written, got: &Written) -> String {
     let wrong = wanted.iter().filter(|(k, w)| {
         let v = got.get(k);
-        v != Some(w) && !is_unset(**w) && !(is_nan(**w) && v.is_some_and(|&v| is_nan(v)))
+        v != Some(w) && !(is_nan(**w) && v.is_some_and(|&v| is_nan(v)))
     });
     let lines = wrong.take(8).map(|(k, w)| {
         let v = got.get(k);
@@ -186,6 +179,13 @@ fn random_shaders_compute_the_same_in_dxil() {
             new.entries.push(entry);
         }
         let source = Source::new(&mut m, &mut names);
+        // Only the source tells that it reads a value which nobody has set. The passes make a constant of it that can be anything.
+        let mut bound = source.bind();
+        let report = interpret(source.m, source.names, &mut bound.host);
+        if report.is_none_or(|r| is_open(&r)) {
+            open += 1;
+            continue;
+        }
         let mut bound = source.bind_target(&new);
         let Some(report) = interpret(&new, source.names, &mut bound.host) else {
             open += 1;

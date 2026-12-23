@@ -242,6 +242,19 @@ void main(uint3 id : SV_DispatchThreadID)
     assert!(
         text.contains("!\"output\"") && !text.contains("!\"wide\"") && !text.contains("!\"image\"")
     );
+    // Numbers that come back from a wide type unchanged do not need it either.
+    let source = "
+RWStructuredBuffer<uint> output;
+[numthreads(1, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    output[id.x] = uint(uint64_t(id.y)) + uint(int64_t(int(id.z)));
+    output[id.y] = uint(uint64_t(id.x > 3));
+}
+";
+    let (text, features) = accepted(source, Stage::Compute, None);
+    assert_eq!(features, 0, "{text}");
+    assert!(text.contains("zext i1") && !text.contains("sext"), "{text}");
 }
 
 /// A hull shader for `quad` whose function for the patch gives `Factors`.
