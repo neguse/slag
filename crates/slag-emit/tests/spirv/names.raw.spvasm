@@ -1,0 +1,78 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos SPIR-V Tools Assembler; 0
+; Bound: 47
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability Float64
+               OpExtension "SPV_KHR_non_semantic_info"
+          %1 = OpExtInstImport "GLSL.std.450"
+          %2 = OpExtInstImport "NonSemantic.Shader.DebugInfo.100"
+          %3 = OpExtInstImport "NonSemantic.Something"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main \"quoted\" \\ é" %5 %6 %7
+               OpExecutionMode %4 OriginUpperLeft
+          %8 = OpString "a
+b"
+               OpSource Slang 1 %8
+               OpName %4 "main"
+               OpName %9 "main"
+               OpName %10 ""
+               OpName %7 "a b.c"
+               OpMemberName %11 0 "x"
+               OpDecorate %5 BuiltIn FragCoord
+               OpDecorate %6 BuiltIn SampleId
+               OpDecorate %6 Flat
+               OpDecorate %11 Block
+               OpMemberDecorate %11 0 Offset 0
+               OpDecorate %12 ArrayStride 16
+               OpDecorate %7 Location 0
+         %13 = OpTypeVoid
+         %14 = OpTypeFunction %13
+         %15 = OpTypeBool
+         %16 = OpTypeFloat 32
+         %17 = OpTypeFloat 64
+         %18 = OpTypeInt 32 1
+         %19 = OpTypeInt 32 0
+         %20 = OpTypeInt 64 1
+         %21 = OpTypeVector %16 4
+         %22 = OpTypeMatrix %21 3
+         %23 = OpConstant %19 3
+         %12 = OpTypeArray %21 %23
+         %24 = OpTypeRuntimeArray %16
+         %11 = OpTypeStruct %12
+         %25 = OpTypePointer Uniform %11
+         %26 = OpTypePointer Input %21
+         %27 = OpTypePointer Input %18
+         %28 = OpTypePointer Output %21
+         %29 = OpConstantTrue %15
+         %30 = OpConstantFalse %15
+         %31 = OpConstant %16 -0.5
+         %32 = OpConstant %17 1e-300
+         %33 = OpConstant %20 -5
+         %34 = OpConstant %18 -1
+          %9 = OpConstant %16 2
+         %10 = OpConstant %16 3
+         %35 = OpConstant %16 1
+         %36 = OpSpecConstant %19 7
+         %37 = OpSpecConstantOp %19 IAdd %36 %23
+         %38 = OpConstantComposite %21 %35 %35 %35 %35
+         %39 = OpExtInst %13 %2 DebugExpression
+         %40 = OpExtInst %13 %3 9 %23
+          %5 = OpVariable %26 Input
+          %6 = OpVariable %27 Input
+          %7 = OpVariable %28 Output
+          %4 = OpFunction %13 Inline|DontInline %14
+         %41 = OpLabel
+         %42 = OpLoad %21 %5 Volatile|Aligned 16
+         %43 = OpExtInst %21 %1 Sqrt %42
+         %44 = OpLoad %18 %6
+               OpStore %7 %43
+               OpSelectionMerge %45 None
+               OpSwitch %44 %45 -1 %46 2 %46
+         %46 = OpLabel
+               OpBranch %45
+         %45 = OpLabel
+               OpReturn
+               OpFunctionEnd
