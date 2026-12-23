@@ -294,7 +294,7 @@ impl<'a> Make<'a> {
     }
     /// Where the derivative of a field of a struct is.
     pub fn field_dual(&mut self, ty: TermId, field: u32) -> Res<FieldDual> {
-        let Some((sym, _)) = self.w.head(ty) else {
+        let Some((sym, args)) = self.w.head(ty) else {
             return Ok(FieldDual::None);
         };
         if sym == self.w.known.optional {
@@ -317,10 +317,28 @@ impl<'a> Make<'a> {
         if !self.w.has_derivative(f) {
             return Ok(FieldDual::None);
         }
-        Ok(match self.w.derivative_field(f, d)? {
-            Some(g) => FieldDual::Field(self.w.field_position(g)?),
-            None => FieldDual::None,
-        })
+        let Some(g) = self.w.derivative_field(f, d)? else {
+            return Ok(FieldDual::None);
+        };
+        // A generic struct that keeps derivatives in a struct of its own kind only fits for some arguments.
+        let of = |w: &mut World, f: Sym, args: ListId| {
+            let t = w.type_of(f)?;
+            w.fill(t, args)
+        };
+        let from = of(self.w, f, args)?;
+        let to = match self.w.head(d) {
+            Some((_, args)) => of(self.w, g, args)?,
+            None => TermId::ERROR,
+        };
+        let wanted = self.differential(from)?;
+        if wanted.map(|t| self.w.without_proofs(t)) != Some(self.w.without_proofs(to)) {
+            let (name, d) = (text!("{}", self.w.sym_name(f)), self.w.show(d));
+            self.env().unsupported(text!(
+                "keeping the derivative of '{name}' in a '{d}', which has another type for it"
+            ));
+            return Ok(FieldDual::None);
+        }
+        Ok(FieldDual::Field(self.w.field_position(g)?))
     }
 }
 

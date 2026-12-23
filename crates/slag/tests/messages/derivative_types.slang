@@ -1,0 +1,37 @@
+// Mistakes in types that say how their derivatives are kept.
+struct Change : IDifferentiable
+{
+    typealias Differential = Change;
+    float dx;
+    float2 dy;
+}
+struct Place : IDifferentiable
+{
+    typealias Differential = Change;
+    [DerivativeMember(Change.dz)] float x;
+    [DerivativeMember(Change.dx)] float2 y;
+    [DerivativeMember(Change.dx)] int count;
+    float z;
+    no_diff float w;
+}
+struct Lonely { [DerivativeMember(Change.dx)] float x; }
+[DerivativeMember(Change.dx)] static float outside;
+
+// Only what is made for 'float' and the like is its own derivative.
+struct Pair<T : __BuiltinFloatingPointType> : IDifferentiable
+{
+    typealias Differential = Pair<T>;
+    T a;
+}
+
+struct Half : IDifferentiable { typealias Differential = float; }
+struct Chain : IDifferentiable { typealias Differential = Place; [DerivativeMember(Place.z)] float x; }
+
+struct Sum : IDifferentiable
+{
+    typealias Differential = Sum;
+    float x;
+    static Sum dzero() { return {}; }
+}
+
+void main() { }

@@ -1,0 +1,144 @@
+error[E30027]: 'plain' has no forward derivative
+  --> derivatives.slang:13:5
+   |
+13 |     fwd_diff(plain)(diffPair(1.0f));
+   |     ^^^^^^^^
+   |
+note: 'plain' is declared here
+ --> derivatives.slang:8:7
+  |
+8 | float plain(float x) { return x; }
+  |       -----
+  |
+help: write '[ForwardDifferentiable]' in front of 'plain'
+
+error[E30027]: 'onward' has no backward derivative
+  --> derivatives.slang:14:5
+   |
+14 |     bwd_diff(onward)(diffPair(1.0f), 1.0f);
+   |     ^^^^^^^^
+   |
+note: 'onward' is declared here
+ --> derivatives.slang:9:31
+  |
+9 | [ForwardDifferentiable] float onward(float x) { return x * x; }
+  |                               ------
+  |
+help: write '[Differentiable]' in front of 'onward'
+
+error[E30098]: 'at' belongs to a value, so it has no derivative on its own
+  --> derivatives.slang:15:14
+   |
+15 |     fwd_diff(line.at)(diffPair(1.0f));
+   |              ^^^^^^^
+   |
+help: name it through its type and give the value as the first argument, as in 'fwd_diff(Type::at)(value, ...)'
+
+error[E33070]: a derivative needs a function, but this is a value of type 'float'
+  --> derivatives.slang:16:14
+   |
+16 |     fwd_diff(1.0f);
+   |              ^^^^
+   |
+
+error[E30019]: a value of type 'DifferentialPair<float>' is needed here, but this is 'float'
+  --> derivatives.slang:17:22
+   |
+17 |     fwd_diff(square)(1.0f);
+   |                      ^^^^
+   |
+
+error[E39999]: too few arguments: 1 is given, and 2 are needed
+  --> derivatives.slang:19:5
+   |
+19 |     bwd_diff(square)(p);
+   |     ^^^^^^^^^^^^^^^^
+   |
+note: candidate: func square(inout DifferentialPair<float>, float) -> void
+  --> derivatives.slang:10:24
+   |
+10 | [Differentiable] float square(float x) { return x * x; }
+   |                        ------
+   |
+
+error[E31150]: the derivative has other parameters than (DifferentialPair<float>, DifferentialPair<float>)
+  --> derivatives.slang:23:2
+   |
+23 | [ForwardDerivative(one_too_few)] float first(float x, float y) { return x; }
+   |  ^^^^^^^^^^^^^^^^^
+   |
+note: this is the derivative that is named
+  --> derivatives.slang:24:6
+   |
+24 | Pair one_too_few(Pair x) { return x; }
+   |      -----------
+   |
+help: both functions need parameters and generic parameters that belong together
+
+error[E38106]: this derivative returns 'float', but has to return 'DifferentialPair<float>'
+  --> derivatives.slang:26:37
+   |
+26 | [ForwardDerivativeOf(second)] float no_pair(Pair x) { return x.p; }
+   |                                     ^^^^^^^
+   |
+help: declare the result as 'DifferentialPair<float>'
+
+error[E31149]: parameter 0 of the derivative is passed as 'in', but has to be passed as 'inout'
+  --> derivatives.slang:28:2
+   |
+28 | [BackwardDerivativeOf(third)] void not_inout(Pair x, float d) { }
+   |  ^^^^^^^^^^^^^^^^^^^^
+   |
+help: declare it as 'inout DifferentialPair<float>'
+
+error[E31148]: the function for this derivative was not found
+  --> derivatives.slang:29:2
+   |
+29 | [BackwardDerivative(missing)] float fourth(float x) { return x; }
+   |  ^^^^^^^^^^^^^^^^^^
+   |
+help: name a function in this attribute
+
+error[E30015]: the name 'missing' is not declared
+  --> derivatives.slang:29:21
+   |
+29 | [BackwardDerivative(missing)] float fourth(float x) { return x; }
+   |                     ^^^^^^^
+   |
+
+error[E31001]: '[ForwardDerivative]' needs exactly one name
+  --> derivatives.slang:30:2
+   |
+30 | [ForwardDerivative] float fifth(float x) { return x; }
+   |  ^^^^^^^^^^^^^^^^^
+   |
+help: write '[ForwardDerivative(name)]'
+
+error[E38038]: 'by_reference' cannot be differentiated, because it receives 'x' by reference
+  --> derivatives.slang:33:49
+   |
+33 | [Differentiable] float by_reference(__ref float x) { return x; }
+   |                                                 ^
+   |
+note: this asks for a derivative
+  --> derivatives.slang:33:2
+   |
+33 | [Differentiable] float by_reference(__ref float x) { return x; }
+   |  --------------
+   |
+help: remove that attribute if nobody needs the derivative, or pass the parameter by value
+
+error[E38105]: 'grow' has no forward derivative, but the interface promises one
+  --> derivatives.slang:44:11
+   |
+44 |     float grow(float r) { return r; }
+   |           ^^^^
+   |
+note: 'IShape' asks for it
+  --> derivatives.slang:39:28
+   |
+39 |     [Differentiable] float grow(float r);
+   |                            ----
+   |
+help: write '[Differentiable]' in front of 'grow'
+

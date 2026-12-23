@@ -29,8 +29,6 @@ pub struct Outline {
 pub struct Told {
     /// Where the code uses a value that it has read.
     pub uses: Map<ValueId, Loc>,
-    /// The signs of assignments.
-    pub stores: Map<InstId, Loc>,
 }
 
 impl Told {
@@ -484,8 +482,7 @@ impl Check<'_> {
         }
     }
     fn loc(&self, id: InstId) -> Loc {
-        let told = self.outline.told.stores.get(&id);
-        told.copied().unwrap_or(self.f.body.insts[id].loc)
+        self.f.body.insts[id].loc
     }
     fn is_set(&self, part: u32) -> bool {
         let word = self.known.as_ref().and_then(|k| k.get(part as usize / 64));

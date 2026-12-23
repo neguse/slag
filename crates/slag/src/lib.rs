@@ -561,6 +561,10 @@ impl Front {
             }
             self.world.run(|w| w.check_needs(m))?;
             let mut found = self.new_messages();
+            if found.has_errors() {
+                // What is wrong elsewhere can be the reason why a path has no 'return'.
+                found.remove(41010);
+            }
             self.messages.append(&mut found);
             // Bodies with other mistakes have holes, and what gets lost there says nothing.
             if !self.shown(job).has_errors() {
@@ -569,6 +573,13 @@ impl Front {
                     w.run(|w| slag_expand::check_derivatives(w, bodies, s))?;
                 }
                 let mut found = self.new_messages();
+                if !found.has_errors() {
+                    let (w, bodies) = (&mut self.world, &mut self.bodies);
+                    for &s in &functions {
+                        w.run(|w| slag_expand::check_repeated(w, bodies, s))?;
+                    }
+                    found.append(&mut self.new_messages());
+                }
                 self.messages.append(&mut found);
             }
             if self.shown(job).has_errors() {

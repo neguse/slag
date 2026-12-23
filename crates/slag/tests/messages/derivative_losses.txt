@@ -1,0 +1,48 @@
+error[E41022]: the derivative gets lost here, because 'plain' has no reverse derivative
+ --> derivative_losses.slang:7:62
+  |
+7 | [Differentiable] float through_a_call(float x) { return plain(x); }
+  |                                                              ^
+  |
+help: write 'no_diff' in front of the call if no derivative is wanted, or mark 'plain' with '[Differentiable]'
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+ --> derivative_losses.slang:8:62
+  |
+8 | [Differentiable] float through_a_buffer(float x) { buffer[0] = x; return x; }
+  |                                                              ^
+  |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+ --> derivative_losses.slang:9:59
+  |
+9 | [Differentiable] float through_a_global(float x) { global = x; return x; }
+  |                                                           ^
+  |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivative_losses.slang:10:65
+   |
+10 | [Differentiable] void to_a_struct(float x, inout Plain p) { p.v = x; }
+   |                                                                 ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E30510]: a derivative has to know how often this loop runs at most
+  --> derivative_losses.slang:13:5
+   |
+13 |     for (int i = 0; i < n; i++) x *= x;
+   |     ^^^
+   |
+help: write '[MaxIters(n)]' or '[ForceUnroll]' in front of the loop
+
+error[E38037]: a function that calls a reverse derivative cannot be differentiated
+  --> derivative_losses.slang:20:19
+   |
+20 |     bwd_diff(back)(p, 1.0f);
+   |                   ^
+   |
+help: nest 'fwd_diff', or use 'bwd_diff' once on a function that uses 'fwd_diff'
+

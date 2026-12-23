@@ -1230,7 +1230,9 @@ impl Fx<'_> {
                     let (from, to) = (self.show(ty), self.show(p.ty));
                     let is_boxed = matches!(self.w.terms.get(p.ty), Term::Dyn(_))
                         && !self.w.terms.has_opened(ty);
-                    let d = if is_boxed {
+                    let is_var = self.t.nodes[n].place == Place::Var;
+                    let place = self.token_of(here);
+                    let mut d = if is_boxed {
                         Diag::error(
                             30077,
                             span,
@@ -1240,15 +1242,18 @@ impl Fx<'_> {
                         .help(text!("give '{fname}' a type parameter with the constraint '{to}', or make the variable one of type '{to}'"))
                         .token(self.token_of(span))
                     } else {
-                        let what = if self.t.nodes[n].place == Place::Var {
+                        let what = if is_var {
                             text!(
                                 "'{fname}' writes a value of type '{to}', but this variable has the type '{from}'"
                             )
                         } else {
                             text!("'{fname}' writes to this argument, so it has to be a variable")
                         };
-                        Diag::error(30047, self.token_of(here), what)
+                        Diag::error(30047, place, what)
                     };
+                    if !is_boxed && !is_var && from != to {
+                        d = d.note_code(30064, place, text!("the '{from}' would also have to become a '{to}' first, and nothing could be written back through that"));
+                    }
                     self.report(d.note_code(40011, at, text!("candidate: {sig}")));
                 }
                 return Ok(());

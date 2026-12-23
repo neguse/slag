@@ -510,14 +510,8 @@ impl Lower<'_> {
     fn effect(&mut self, n: NodeId) -> Res<()> {
         match self.t.nodes[n].kind {
             NodeKind::Assign { place, value } => {
-                let loc = core::mem::replace(&mut self.b.loc, self.t.nodes[n].span.start);
+                let loc = core::mem::replace(&mut self.b.loc, self.t.nodes[n].at);
                 self.assign(place, value)?;
-                if self.w.has_classes
-                    && let Some((id, i)) = self.b.body().insts.iter().last()
-                    && i.op == Op::Store
-                {
-                    self.told.stores.insert(id, self.t.nodes[n].at);
-                }
                 self.b.loc = loc;
             }
             _ => _ = self.value(n)?,

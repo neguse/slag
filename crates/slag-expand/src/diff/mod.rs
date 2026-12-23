@@ -10,6 +10,7 @@ mod activity;
 mod back;
 mod close;
 mod count;
+mod effects;
 mod forward;
 mod given;
 mod loss;
@@ -19,8 +20,9 @@ mod rules;
 mod straight;
 mod walk;
 
+pub use effects::check_repeated;
 pub use loss::check_derivatives;
-use slag_base::{Diag, List, Map, Shared, Span, text};
+use slag_base::{Diag, List, Loc, Map, Shared, Span, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};
 use slag_sema::{Custom, Derived, GenericsId, Res, Role, View, World};
@@ -111,6 +113,10 @@ impl Shape {
     fn gives_pointer(&self) -> bool {
         let writes = |p: &Part| p.is_pointer() && p.pass.writes();
         self.result.is_pointer() || self.params.iter().any(writes)
+    }
+    fn has_values(&self) -> bool {
+        let is_value = |p: &Part| p.dual.is_some() && !p.is_pointer();
+        self.params.iter().chain([&self.result]).any(is_value)
     }
     fn has_pointers(&self) -> bool {
         self.params
@@ -208,21 +214,30 @@ impl<'a> Env<'a> {
         Ok(match how {
             Derived::Forward => forward::transform(self, func)?.map(Shared::new),
             Derived::Backward => back::whole(self, func)?.map(Shared::new),
-            Derived::Apply => self.split(func)?.map(|s| s.apply),
-            Derived::Propagate => self.split(func)?.map(|s| s.propagate),
+            Derived::Apply => self.split(func, self.at.start)?.map(|s| s.apply),
+            Derived::Propagate => self.split(func, self.at.start)?.map(|s| s.propagate),
         })
     }
     /// The two halves of the reverse derivative of a function. `None` when there is none, which has been reported.
-    pub fn split(&mut self, func: TermId) -> Res<Option<Split>> {
+    ///
+    /// `at` is the place of the call.
+    pub fn split(&mut self, func: TermId, at: Loc) -> Res<Option<Split>> {
         let key = self.w.without_proofs(func);
         if let Some(s) = self.d.splits.get(&key) {
             return Ok(s.clone());
         }
         let name = self.w.show(func);
         if self.d.splitting.contains(&key) {
-            self.unsupported(text!(
-                "the reverse derivative of '{name}', which calls itself"
-            ));
+            // What one call keeps would have to hold what the next one keeps.
+            let place = self.w.sources.token(at);
+            self.w.diags.push(
+                Diag::error(
+                    55201,
+                    place,
+                    text!("'{name}' calls itself, so there is no reverse derivative of it"),
+                )
+                .help("use a loop with '[MaxIters(n)]' instead"),
+            );
             return Ok(None);
         }
         if self.d.splitting.len() >= DEEPEST {

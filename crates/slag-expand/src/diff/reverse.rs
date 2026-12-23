@@ -680,7 +680,7 @@ impl Reverse<'_, '_> {
         if let Some(by) = self.m.w.custom(Custom::Backward, info.func)? {
             return self.call_given(id, &info, by);
         }
-        let Some(split) = self.m.env().split(info.func)? else {
+        let Some(split) = self.m.env().split(info.func, i.loc)? else {
             self.failed = true;
             return Ok(());
         };

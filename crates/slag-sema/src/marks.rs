@@ -5,7 +5,7 @@ use crate::custom::Custom;
 use crate::diff::{Derived, Level, Role};
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Span, text};
+use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::{ListId, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, Expr, ExprId, ModKind, Modifier, Word};
 
@@ -103,14 +103,10 @@ impl World {
     }
     /// The name of an attribute, which is what the messages about it point to.
     pub(crate) fn mark_span(&self, m: &Modifier) -> Span {
-        let n = if m.kind == ModKind::Attribute {
-            self.name(m.name).len()
-        } else {
-            0
-        };
-        match n {
-            0 => m.span,
-            n => Span::new(m.span.start, m.span.start.offset(n)),
+        match m.kind {
+            // Some attributes have several names, so the length of the name says nothing.
+            ModKind::Attribute => self.sources.token(m.span.start),
+            _ => m.span,
         }
     }
     /// The attribute that asks for a derivative of a function or gives one.
@@ -324,13 +320,14 @@ impl World {
             _ => "Differentiable",
         };
         let way = if is_backward { "backward" } else { "forward" };
+        let asks = text!("'{}' asks for it", self.sym_name(self.interface_around(r)));
         self.diags.push(
             Diag::error(
                 number,
                 self.syms[f].span,
                 text!("'{name}' has no {way} derivative, but the interface promises one"),
             )
-            .note(self.syms[r].span, "it is asked for here")
+            .note(self.syms[r].span, asks)
             .help(text!("write '[{mark}]' in front of '{name}'")),
         );
         Ok(if number == 38110 {
@@ -340,6 +337,14 @@ impl World {
         })
     }
 
+    /// The interface that a requirement belongs to. An accessor stands inside of another requirement.
+    fn interface_around(&self, r: Sym) -> Sym {
+        let mut at = r;
+        while !matches!(self.kind(at), Kind::Interface | Kind::Module) {
+            at = self.syms[at].parent;
+        }
+        at
+    }
     /// Whether a derivative of a function is made from its body.
     pub(crate) fn is_followed(&mut self, f: Sym) -> Res<bool> {
         let level = self.marked_level(f);
@@ -408,7 +413,7 @@ impl World {
         if let Some(t) = of_differential
             && !self.equal(cx, t, differential)?
         {
-            let (d, dd) = (self.show(differential), self.show(t));
+            let (d, dd) = (self.show_there(cx, differential), self.show_there(cx, t));
             let place = self.head(differential).map(|(s, _)| self.syms[s].span);
             let e = Diag::error(
                 30096,
@@ -427,6 +432,7 @@ impl World {
         if !is_same && is_written {
             self.check_fields(s, ty, differential)?;
         }
+        let mut is_checked = false;
         for name in [self.attrs.dzero, self.attrs.dadd] {
             if let Some(&f) = self.named_in(owner, name).first() {
                 let r = self.named_in(self.known.differentiable, name).first();
@@ -437,6 +443,10 @@ impl World {
                 }
                 continue;
             }
+            if !is_checked {
+                is_checked = true;
+                self.check_field_types(cx, ty, differential)?;
+            }
             self.check_made_method(
                 s,
                 cx,
@@ -446,6 +456,47 @@ impl World {
             )?;
         }
         Ok(())
+    }
+    /// What the compiler writes for `dzero` and `dadd` puts the derivative of each field into its place, so the types have to fit.
+    fn check_field_types(&mut self, cx: GenericsId, ty: TermId, differential: TermId) -> Res<()> {
+        let Some((_, args)) = self.head(differential) else {
+            return Ok(());
+        };
+        for (f, _, wanted) in self.differentiable_fields(cx, ty)? {
+            let Some(wanted) = wanted else {
+                continue;
+            };
+            let Some(place) = self.derivative_field(f, differential)? else {
+                continue;
+            };
+            let t = self.type_of(place)?;
+            let t = self.fill(t, args)?;
+            if self.equal(cx, t, wanted)? || self.terms.has_error(t) {
+                continue;
+            }
+            // `[DerivativeMember]` has its own message about this.
+            if self.written_place(f)?.is_some() {
+                continue;
+            }
+            let (name, t) = (text!("{}", self.sym_name(f)), self.show_there(cx, t));
+            let (d, wanted) = (
+                self.show_there(cx, differential),
+                self.show_there(cx, wanted),
+            );
+            self.diags.push(
+                Diag::error(
+                    30019,
+                    self.syms[f].span,
+                    text!("the derivative of '{name}' is of type '{wanted}', but '{d}' has a '{t}' for it"),
+                )
+                .help("leave out 'Differential' and let the compiler make a type that fits"),
+            );
+        }
+        Ok(())
+    }
+    /// Writes a type with the names that the generic parameters have where it is used.
+    fn show_there(&self, cx: GenericsId, t: TermId) -> Text {
+        self.show_in(t, Some(&self.generics_table[cx]))
     }
     /// Every field with a derivative needs a place in a differential type that the program chose.
     fn check_fields(&mut self, s: Sym, ty: TermId, differential: TermId) -> Res<()> {
@@ -459,7 +510,10 @@ impl World {
             if d.is_none() || self.is_unknown_there(owner, f)? || self.written_place(f)?.is_some() {
                 continue;
             }
-            let (name, d) = (text!("{}", self.sym_name(f)), self.show(differential));
+            let (name, d) = (
+                text!("{}", self.sym_name(f)),
+                self.show_there(cx, differential),
+            );
             self.diags.push(
                 Diag::error(
                     number,
@@ -492,7 +546,7 @@ impl World {
         if let Some(d) = chosen {
             let fields = self.differentiable_fields(cx, d)?;
             if !fields.iter().any(|(_, _, d)| d.is_some()) {
-                let (t, d) = (self.show(ty), self.show(d));
+                let (t, d) = (self.show_there(cx, ty), self.show_there(cx, d));
                 let at = match self.kind(s) {
                     Kind::Extension => {
                         let ast = self.ast_of(s);
@@ -521,7 +575,7 @@ impl World {
             if d.is_some() && self.is_unknown_there(owner, f)? && self.written_place(f)?.is_none() {
                 let (f, t, at) = (
                     text!("{}", self.sym_name(f)),
-                    self.show(t),
+                    self.show_there(cx, t),
                     self.syms[f].span,
                 );
                 self.diags.push(
@@ -569,7 +623,7 @@ impl World {
             false => self.self_ref(owner)?,
         };
         let Some((_, around)) = self.differential(cx, ty)? else {
-            let name = self.show(ty);
+            let name = self.show_there(cx, ty);
             self.diags.push(
                 Diag::error(
                     38100,
@@ -583,7 +637,7 @@ impl World {
         let t = self.type_of(f)?;
         let Some((_, wanted)) = self.differential(cx, t)? else {
             if !self.terms.has_error(t) {
-                let t = self.show(t);
+                let t = self.show_there(cx, t);
                 self.diags.push(
                     Diag::error(
                         30310,

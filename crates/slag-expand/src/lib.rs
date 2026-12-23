@@ -21,7 +21,7 @@ mod sites;
 mod size;
 mod types;
 
-pub use diff::check_derivatives;
+pub use diff::{check_derivatives, check_repeated};
 use slag_base::{Diags, List, Map, Name, Set, Span};
 use slag_ir::*;
 use slag_lower::Bodies;

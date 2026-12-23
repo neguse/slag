@@ -1,11 +1,3 @@
-warning[E41010]: 'late' can end without returning a value
- --> statements.slang:1:5
-  |
-1 | int late(bool b)
-  |     ^^^^
-  |
-help: add a 'return' at the end
-
 error[E30019]: a value of type 'void' is needed here, but this is 'int'
  --> statements.slang:5:23
   |

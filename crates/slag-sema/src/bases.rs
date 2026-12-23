@@ -2,9 +2,10 @@
 //!
 //! No other question depends on this. Who uses a member that is missing gets an error term, about which nothing is said, because it is reported here.
 
+use crate::Level;
 use crate::marks::Kept;
 use crate::world::*;
-use slag_base::{Diag, List, Set, Text, text};
+use slag_base::{Diag, Diags, List, Set, Text, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 
 /// What the checks of one declaration have seen.
@@ -14,8 +15,8 @@ struct Seen {
     interfaces: Set<TermId>,
     /// The members that fulfil a requirement.
     used: Set<Sym>,
-    /// A member lacks a derivative that is asked for. One message says enough about that.
-    lacks_derivative: bool,
+    /// The first member that lacks a derivative that is asked for. That only counts when nothing else is wrong.
+    lacks_derivative: Option<Diags>,
 }
 
 impl World {
@@ -49,7 +50,13 @@ impl World {
                 let n = self.generics_table[cx].params.len() as u32;
                 let args = self.terms.identity(n);
                 let proof = self.terms.add(Term::Ref { sym: b, args });
+                let before = self.diags.errors();
                 self.check_promises(s, b, proof, i, t, &mut seen)?;
+                if let Some(mut d) = seen.lacks_derivative.take()
+                    && self.diags.errors() == before
+                {
+                    self.diags.append(&mut d);
+                }
             }
         }
         if self.kind(s) != Kind::Interface {
@@ -317,13 +324,14 @@ impl World {
         let is_value = matches!(self.kind(r), Kind::Assoc | Kind::Global);
         if let Some(m) = by {
             self.fulfilled.push((m, r));
-            let kept = match seen.lacks_derivative {
-                true => Kept::Yes,
-                false => self.keeps_promise(m, r)?,
-            };
+            let before = self.diags.len();
+            let kept = self.keeps_promise(m, r)?;
+            if kept == Kept::No {
+                let d = self.diags.split_off(before);
+                seen.lacks_derivative.get_or_insert(d);
+            }
             if kept != Kept::Yes {
                 seen.used.insert(m);
-                seen.lacks_derivative = kept == Kept::No;
                 return Ok(());
             }
             if self.syms[m].parent == s {
@@ -387,7 +395,16 @@ impl World {
             && self.kind(r) != Kind::Assoc
         {
             seen.used.insert(m);
-            let d = self.compare(cx, ty, proof, m, r)?;
+            let mut d = self.compare(cx, ty, proof, m, r)?;
+            if self.kind(m) == Kind::Func
+                && self.marked_level(r) != Level::None
+                && self.level(m)? == Level::None
+            {
+                d = d.note(
+                    self.syms[m].span,
+                    "it also needs '[Differentiable]', because the interface promises a derivative",
+                );
+            }
             self.diags
                 .push(d.note(at, text!("'{i}' asks for '{shown}'")));
             return Ok(());

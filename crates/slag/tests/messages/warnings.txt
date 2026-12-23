@@ -1,0 +1,16 @@
+warning[E41010]: 'late' can end without returning a value
+ --> warnings.slang:3:5
+  |
+3 | int late(bool b)
+  |     ^^^^
+  |
+help: add a 'return' at the end
+
+warning[E42050]: a reverse derivative may run 'counted' again, with everything that it writes
+ --> warnings.slang:8:7
+  |
+8 | float counted(float x)
+  |       ^^^^^^^
+  |
+help: write '[PreferRecompute(SideEffectBehavior.Allow)]' if that does no harm, or '[PreferCheckpoint]' instead
+

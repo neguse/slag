@@ -192,6 +192,11 @@ impl Diags {
         self.errors += (d.severity == Severity::Error) as usize;
         self.items.push(d);
     }
+    /// Takes out the warnings with a number.
+    pub fn remove(&mut self, warning: u32) {
+        self.items
+            .retain(|d| d.code != Code(warning) || d.severity != Severity::Warning);
+    }
     pub fn append(&mut self, other: &mut Diags) {
         self.errors += other.errors;
         self.items.append(&mut other.items);
@@ -228,6 +233,15 @@ impl Diags {
         self.items.truncate(len);
         let errors = |d: &&Diag| d.severity == Severity::Error;
         self.errors = self.items.iter().filter(errors).count();
+    }
+    /// Takes out everything after the first `len` diagnostics.
+    pub fn split_off(&mut self, len: usize) -> Diags {
+        let mut out = Diags::new();
+        for d in &self.items[len..] {
+            out.push(d.clone());
+        }
+        self.truncate(len);
+        out
     }
     pub fn has_errors(&self) -> bool {
         self.errors > 0

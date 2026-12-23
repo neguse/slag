@@ -181,6 +181,21 @@ impl World {
         };
         says(f) || self.kind(f).is_accessor() && says(self.syms[f].parent)
     }
+    /// Whether a function asks to be computed again instead of keeping its result, without saying that its effects do no harm.
+    pub fn is_repeated(&self, f: Sym) -> bool {
+        if self.is_made(f) {
+            return false;
+        }
+        let ast = self.ast_of(f);
+        let Some(m) = ast.attr(self.syms[f].decl, self.attrs.prefer_recompute) else {
+            return false;
+        };
+        let allows = |&e: &ExprId| match ast.exprs[e] {
+            Expr::Member { name, .. } => self.name(name) == "Allow",
+            _ => false,
+        };
+        !ast.args(m.args).first().is_some_and(allows)
+    }
     /// Which derivatives the marks of a function promise.
     pub fn marked_level(&self, f: Sym) -> Level {
         if self.is_made(f) || !self.is_marked(f) {

@@ -1,0 +1,101 @@
+error[E31130]: this has to name a field of 'Change', which keeps the derivative
+  --> derivative_types.slang:11:6
+   |
+11 |     [DerivativeMember(Change.dz)] float x;
+   |      ^^^^^^^^^^^^^^^^
+   |
+help: write '[DerivativeMember(Change.field)]' with the name of a field
+
+error[E30027]: 'dz' is not a member of 'Change'
+  --> derivative_types.slang:11:30
+   |
+11 |     [DerivativeMember(Change.dz)] float x;
+   |                              ^^
+   |
+
+error[E30019]: this field has the type 'float', but the derivative has the type 'float2'
+  --> derivative_types.slang:12:30
+   |
+12 |     [DerivativeMember(Change.dx)] float2 y;
+   |                              ^^
+   |
+
+error[E30310]: a value of type 'int' has no derivative
+  --> derivative_types.slang:13:6
+   |
+13 |     [DerivativeMember(Change.dx)] int count;
+   |      ^^^^^^^^^^^^^^^^
+   |
+help: remove the attribute
+
+error[E30121]: nothing says where 'Change' keeps the derivative of 'z'
+  --> derivative_types.slang:14:11
+   |
+14 |     float z;
+   |           ^
+   |
+help: write '[DerivativeMember(Change.z)]' in front of the field with the right name, or 'no_diff'
+
+error[E38100]: 'Lonely' has no type 'Differential' that a derivative could be kept in
+  --> derivative_types.slang:17:18
+   |
+17 | struct Lonely { [DerivativeMember(Change.dx)] float x; }
+   |                  ^^^^^^^^^^^^^^^^
+   |
+help: let 'Lonely' conform to 'IDifferentiable'
+
+error[E31132]: '[DerivativeMember]' can only be used for a field
+  --> derivative_types.slang:18:2
+   |
+18 | [DerivativeMember(Change.dx)] static float outside;
+   |  ^^^^^^^^^^^^^^^^
+   |
+help: remove it
+
+error[E30019]: the derivative of 'a' is of type 'T.Differential', but 'Pair<T>' has a 'T' for it
+  --> derivative_types.slang:24:7
+   |
+24 |     T a;
+   |       ^
+   |
+help: leave out 'Differential' and let the compiler make a type that fits
+
+warning[E30123]: the 'dzero' of 'Half' that the compiler writes does nothing, because no field of 'float' has a derivative
+  --> derivative_types.slang:27:8
+   |
+27 | struct Half : IDifferentiable { typealias Differential = float; }
+   |        ^^^^
+   |
+help: write 'dzero' in 'Half'
+
+warning[E30123]: the 'dadd' of 'Half' that the compiler writes does nothing, because no field of 'float' has a derivative
+  --> derivative_types.slang:27:8
+   |
+27 | struct Half : IDifferentiable { typealias Differential = float; }
+   |        ^^^^
+   |
+help: write 'dadd' in 'Half'
+
+error[E30096]: the derivative of a 'Place' is a 'Change', so 'Place' cannot be a 'Differential'
+  --> derivative_types.slang:28:16
+   |
+28 | struct Chain : IDifferentiable { typealias Differential = Place; [DerivativeMember(Place.z)] float x; }
+   |                ^^^^^^^^^^^^^^^
+   |
+note: 'Place' is declared here
+ --> derivative_types.slang:8:8
+  |
+8 | struct Place : IDifferentiable
+  |        -----
+  |
+help: use a type that is its own 'Differential', such as 'Change'
+
+error[E38110]: 'dzero' has no forward derivative, but the interface promises one
+  --> derivative_types.slang:34:16
+   |
+34 |     static Sum dzero() { return {}; }
+   |                ^^^^^
+   |
+note: 'IDifferentiable' asks for it
+help: write '[Differentiable]' in front of 'dzero'
+

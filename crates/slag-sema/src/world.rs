@@ -573,6 +573,7 @@ attr_names! {
     dadd "dadd",
     result_gradient "resultGradient",
     derivative_member "DerivativeMember",
+    prefer_recompute "PreferRecompute",
     no_diff_this "NoDiffThis",
     differentiable "Differentiable",
     forward_differentiable "ForwardDifferentiable",

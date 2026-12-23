@@ -6,7 +6,7 @@ use super::make::{FieldDual, Kinds, Make};
 use super::rules::{self, Values};
 use super::walk::Old;
 use super::{Env, Part, Shape, Treatment};
-use slag_base::{List, Map, Table, text};
+use slag_base::{Diag, List, Map, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
 use slag_sema::{Derived, GenericsId, Res, Role};
@@ -355,6 +355,7 @@ impl Forward<'_, '_> {
         };
         let all = self.m.follows() == Kinds::All;
         let mut shape = self.m.env().shape(func)?;
+        let is_mixed = shape.gives_pointer() && shape.has_values();
         if !all {
             shape = shape.of_pointers();
         }
@@ -374,6 +375,20 @@ impl Forward<'_, '_> {
                     self.m.store(d, zero);
                 }
             }
+            return Ok(());
+        }
+        if is_mixed {
+            let at = self.m.w.sources.token(i.loc);
+            let name = self.m.w.show(func);
+            self.m.w.diags.push(
+                Diag::error(
+                    30118,
+                    at,
+                    text!("'{name}' gives a pointer with a derivative, and also has values with derivatives"),
+                )
+                .help("use one function for the values and another for the pointer"),
+            );
+            self.old.copy(&mut self.m, id);
             return Ok(());
         }
         let mut args = List::new();

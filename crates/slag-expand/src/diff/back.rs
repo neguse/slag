@@ -12,7 +12,7 @@ use slag_sema::{Derived, Res};
 /// The values in the pairs of the caller stay as they are, also those that the function would change.
 pub(crate) fn whole(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFunc>> {
     let shape = env.shape(func)?.of_values();
-    let Some(split) = env.split(func)? else {
+    let Some(split) = env.split(func, env.at.start)? else {
         return Ok(None);
     };
     let Term::Ref { sym, .. } = env.w.terms.get(func) else {
