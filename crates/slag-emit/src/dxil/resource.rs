@@ -102,6 +102,8 @@ pub struct Record {
     pub first: u32,
     /// How many resources there are, or all ones if only the host knows.
     pub count: u32,
+    /// The global is an array. Only there may code choose a resource while it runs, also if there is just one.
+    pub is_array: bool,
     pub detail: Detail,
     pub coherent: bool,
     pub counter: bool,
@@ -250,8 +252,9 @@ impl Emitter<'_> {
         self.loc = Loc::NONE;
     }
     fn add_record(&mut self, id: GlobalId) {
-        let g = &self.m.globals[id];
-        let (t, count) = one_of(self.m, g.ty);
+        let m = self.m;
+        let g = &m.globals[id];
+        let (t, count) = one_of(m, g.ty);
         let mut r = Record {
             global: id,
             in_heap: g.kind == GlobalKind::Heap,
@@ -262,6 +265,7 @@ impl Emitter<'_> {
             space: 0,
             first: 0,
             count,
+            is_array: matches!(m.ty(g.ty), Type::Array { .. } | Type::RuntimeArray { .. }),
             detail: Detail::Raw,
             coherent: g.coherent,
             counter: false,
@@ -600,16 +604,16 @@ impl Emitter<'_> {
         }
         Some(self.out.md_node(lists))
     }
-    /// The type of as many resources as a global has.
-    pub fn all_of(&mut self, count: u32, one: TyId) -> TyId {
+    /// The type of all that a global has, if this is the type of one of them.
+    pub fn all_of(&mut self, is_array: bool, count: u32, one: TyId) -> TyId {
         match count {
-            1 => one,
+            _ if !is_array => one,
             u32::MAX => self.out.add_type(Ty::Array(0, one)),
             n => self.out.add_type(Ty::Array(n as u64, one)),
         }
     }
     fn record_node(&mut self, r: &Record) -> MdId {
-        let ty = self.all_of(r.count, r.ty);
+        let ty = self.all_of(r.is_array, r.count, r.ty);
         let ptr = self.out.ptr(ty, 0);
         let symbol = match r.var {
             Some(v) if self.out.vars[v].ptr == ptr => Value::Var(v),

@@ -35,7 +35,6 @@ impl Emitter<'_> {
             let meets = (a.index as u64) < end(b) && (b.index as u64) < end(a);
             meets && a.stream == b.stream && a.name.as_str().eq_ignore_ascii_case(b.name.as_str())
         };
-        let to_targets = self.stage() == Stage::Fragment;
         let of_patch = match self.stage() {
             Stage::Mesh => "values of a primitive",
             _ => "values of a patch",
@@ -60,12 +59,6 @@ impl Emitter<'_> {
                         "count the targets from 0 to 7",
                     ));
                 }
-                if to_targets && what == "outputs" && e.kind == 0 {
-                    found.push((
-                        text!("the output `{name}` of a fragment shader goes nowhere in Direct3D"),
-                        "give it a semantic such as `SV_Target`",
-                    ));
-                }
                 if s.elements[..k].iter().any(|o| same(o, e)) {
                     found.push((
                         text!("two {what} have the semantic `{name}`, and Direct3D knows them only by it"),
@@ -76,7 +69,7 @@ impl Emitter<'_> {
         }
         let is_central =
             |e: &Element| e.kind == meaning::POSITION && e.mode == mode::NO_PERSPECTIVE;
-        if to_targets
+        if self.stage() == Stage::Fragment
             && self
                 .outputs
                 .has(&[meaning::DEPTH_LESS_EQUAL, meaning::DEPTH_GREATER_EQUAL])

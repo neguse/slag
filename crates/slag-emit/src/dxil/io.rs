@@ -487,7 +487,12 @@ impl Emitter<'_> {
                     self.enlist(f.ty, f.io, side, out);
                 }
             }
-            (_, Some(io)) => {
+            (_, Some(mut io)) => {
+                if io.system.is_none() && (self.stage(), side) == (Stage::Fragment, Side::Output) {
+                    // Nothing else receives it, so it goes to the render target of its location, as in the other languages.
+                    io.index = io.location.unwrap_or(io.index);
+                    io.system = Some(System::Target);
+                }
                 let Some(mut shape) = self.shape(t) else {
                     self.unsupported("an input or output with this type in DXIL");
                     return;

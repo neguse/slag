@@ -191,6 +191,46 @@ Result main(Varyings v, bool is_front : SV_IsFrontFace)
     );
 }
 
+/// Programs for other systems name no semantics, and the first output of a fragment shader still is the first color.
+#[test]
+fn what_a_fragment_shader_gives_without_a_semantic_goes_to_render_targets() {
+    let given = |source: &str| elements(source, Stage::Fragment, b"OSG1");
+    assert_eq!(given("float4 main() { return 1; }"), ["SV_Target0 0 f"]);
+    let several = "struct O { float4 a; float2 b; float d : SV_Depth; float c : GLOW; };
+O main() { O o = {}; return o; }";
+    assert_eq!(
+        given(several),
+        [
+            "SV_Target0 0 f",
+            "SV_Target1 1 3",
+            "SV_Target2 2 1",
+            "SV_Depth0 - 1"
+        ]
+    );
+}
+
+/// The validator takes a number that is known only when the code runs for an array, but not for a single resource.
+#[test]
+fn an_array_of_one_resource_stays_an_array() {
+    let source = "RWStructuredBuffer<uint> many[1];
+RWStructuredBuffer<uint> alone;
+[numthreads(1, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) { many[id.y][0] = 1; alone[0] = 2; }";
+    let (text, _) = accepted(source, Stage::Compute, None);
+    let type_of = |name: &str| {
+        let line = text.lines().find(|l| l.contains(&format!("!\"{name}\"")));
+        line.unwrap().split(", ").nth(1).unwrap().to_string()
+    };
+    assert_eq!(
+        type_of("many"),
+        "[1 x %\"class.RWStructuredBuffer<unsigned int>\"]* undef"
+    );
+    assert_eq!(
+        type_of("alone"),
+        "%\"class.RWStructuredBuffer<unsigned int>\"* undef"
+    );
+}
+
 #[test]
 fn inputs_are_evaluated_at_other_places() {
     let source = "
@@ -316,8 +356,6 @@ fn what_direct3d_does_not_allow_is_reported() {
     let twice =
         "float4 main(float2 a : UV, float2 b : uv0) : SV_Target { return a.xyxy + b.xyxy; }";
     assert_eq!(refused(twice, Stage::Fragment), limit(1));
-    let nowhere = "float4 main() { return 1; }";
-    assert_eq!(refused(nowhere, Stage::Fragment), limit(1));
     let far = "float4 main() : SV_Target8 { return 1; }";
     assert_eq!(refused(far, Stage::Fragment), limit(1));
     let long = "float4 main(float4 a[33] : A) : SV_Target { return a[32]; }";

@@ -191,7 +191,8 @@ impl Emitter<'_> {
     /// The variable that stands for a resource, and the type of what it holds.
     fn resource_variable(&mut self, record: u32) -> (Value, ll::TyId) {
         let r = &self.bound.records[record as usize];
-        let (count, ty, global, var) = (r.count, r.ty, r.global, r.var);
+        let (is_array, count) = (r.is_array, r.count);
+        let (ty, global, var) = (r.ty, r.global, r.var);
         // Later versions of the library have handles that do not know their resources yet.
         let one = match self.minor {
             6.. => self.handle_type(),
@@ -200,7 +201,7 @@ impl Emitter<'_> {
         if let Some(v) = var {
             return (Value::Var(v), one);
         }
-        let all = self.all_of(count, one);
+        let all = self.all_of(is_array, count, one);
         let var = Var {
             name: self.free_name(self.name_of(self.m.globals[global].name)),
             ty: all,
@@ -233,10 +234,12 @@ impl Emitter<'_> {
     }
     pub fn make_library_handle(&mut self, record: u32, index: Value, nonuniform: bool) -> Value {
         let (mut place, one) = self.resource_variable(record);
-        if self.bound.records[record as usize].count != 1 {
+        let r = &self.bound.records[record as usize];
+        let (is_array, count) = (r.is_array, r.count);
+        if is_array {
             let zero = self.int(0);
             let ptr = self.out.ptr(one, 0);
-            let all = self.all_of(self.bound.records[record as usize].count, one);
+            let all = self.all_of(is_array, count, one);
             place = if self.is_constant(index) {
                 // The validator takes every place in an array without a length for one after its end, but does not look into constants.
                 self.out.add_const(ll::Const::Gep {
