@@ -1,0 +1,522 @@
+//! Diagnostics as records.
+//!
+//! A diagnostic is data, not text: editors and hosts read the fields, and only the last step turns them into a page.
+
+use crate::{List, Set, Sources, Span, Text};
+use core::fmt::{self, Write};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Severity {
+    Note,
+    Warning,
+    Error,
+}
+
+impl Severity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Note => "note",
+            Severity::Warning => "warning",
+            Severity::Error => "error",
+        }
+    }
+}
+
+/// The number of a diagnostic.
+///
+/// Numbers are those of upstream, so that tools and tests can tell what went wrong without reading the wording.
+/// Problems that upstream does not know get numbers of slag's own, which are shown with an `S`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Code(u32);
+
+const OWN: u32 = 1 << 31;
+
+impl Code {
+    pub const fn upstream(n: u32) -> Code {
+        Code(n)
+    }
+    pub const fn own(n: u32) -> Code {
+        Code(n | OWN)
+    }
+    /// A construct that slag does not handle yet. It stops the compilation instead of producing wrong output.
+    pub const UNSUPPORTED: Code = Code::own(1);
+    /// Two parts of slag disagree. This is never the fault of the shader.
+    pub const INTERNAL: Code = Code::own(2);
+}
+
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0 & OWN != 0 {
+            write!(f, "S{:04}", self.0 & !OWN)
+        } else {
+            write!(f, "E{:05}", self.0)
+        }
+    }
+}
+
+impl fmt::Debug for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+/// A place and what is wrong there.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Label {
+    pub span: Span,
+    pub text: Text,
+}
+
+/// An additional remark, usually about another place.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Note {
+    pub code: Option<Code>,
+    pub message: Text,
+    pub span: Span,
+}
+
+/// An edit that removes the problem. Applying it must give a source that compiles.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Fix {
+    pub span: Span,
+    pub replacement: Text,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Diag {
+    pub code: Code,
+    pub severity: Severity,
+    pub message: Text,
+    /// The first label is the place to change. The others show what it conflicts with.
+    pub labels: List<Label>,
+    pub notes: List<Note>,
+    pub help: List<Text>,
+    pub fixes: List<Fix>,
+    /// Indices of the targets of the request for which the problem was found. Empty means that it concerns all of them.
+    pub targets: List<u32>,
+}
+
+impl Diag {
+    pub fn new(severity: Severity, code: Code, span: Span, message: impl Into<Text>) -> Diag {
+        Diag {
+            code,
+            severity,
+            message: message.into(),
+            labels: List::from([Label {
+                span,
+                text: Text::new(),
+            }]),
+            notes: List::new(),
+            help: List::new(),
+            fixes: List::new(),
+            targets: List::new(),
+        }
+    }
+    pub fn error(code: u32, span: Span, message: impl Into<Text>) -> Diag {
+        Diag::new(Severity::Error, Code::upstream(code), span, message)
+    }
+    pub fn warning(code: u32, span: Span, message: impl Into<Text>) -> Diag {
+        Diag::new(Severity::Warning, Code::upstream(code), span, message)
+    }
+    /// Reports a construct that slag does not handle yet.
+    pub fn unsupported(span: Span, what: impl fmt::Display) -> Diag {
+        let mut message = Text::new();
+        let _ = write!(message, "slag does not support {what} yet");
+        Diag::new(Severity::Error, Code::UNSUPPORTED, span, message)
+    }
+    /// Describes what is wrong at the primary place.
+    pub fn here(mut self, text: impl Into<Text>) -> Diag {
+        self.labels[0].text = text.into();
+        self
+    }
+    pub fn label(mut self, span: Span, text: impl Into<Text>) -> Diag {
+        self.labels.push(Label {
+            span,
+            text: text.into(),
+        });
+        self
+    }
+    pub fn note(mut self, span: Span, message: impl Into<Text>) -> Diag {
+        self.notes.push(Note {
+            code: None,
+            message: message.into(),
+            span,
+        });
+        self
+    }
+    pub fn note_code(mut self, code: u32, span: Span, message: impl Into<Text>) -> Diag {
+        self.notes.push(Note {
+            code: Some(Code::upstream(code)),
+            message: message.into(),
+            span,
+        });
+        self
+    }
+    pub fn help(mut self, text: impl Into<Text>) -> Diag {
+        self.help.push(text.into());
+        self
+    }
+    pub fn fix(mut self, span: Span, replacement: impl Into<Text>) -> Diag {
+        self.fixes.push(Fix {
+            span,
+            replacement: replacement.into(),
+        });
+        self
+    }
+    pub fn span(&self) -> Span {
+        self.labels[0].span
+    }
+}
+
+/// The diagnostics of one computation.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Diags {
+    items: List<Diag>,
+    errors: usize,
+}
+
+impl Diags {
+    pub fn new() -> Self {
+        Diags::default()
+    }
+    pub fn push(&mut self, d: Diag) {
+        self.errors += (d.severity == Severity::Error) as usize;
+        self.items.push(d);
+    }
+    pub fn append(&mut self, other: &mut Diags) {
+        self.errors += other.errors;
+        self.items.append(&mut other.items);
+        other.errors = 0;
+    }
+    pub fn has_errors(&self) -> bool {
+        self.errors > 0
+    }
+    pub fn errors(&self) -> usize {
+        self.errors
+    }
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &Diag> {
+        self.items.iter()
+    }
+    /// Orders by place and removes exact duplicates.
+    ///
+    /// The order in which questions were asked depends on what the session already knew, so it must not be visible.
+    /// `file_rank` gives the position of a source in the order of inclusion.
+    pub fn sorted(self, sources: &Sources, file_rank: impl Fn(crate::SourceId) -> u32) -> Diags {
+        let mut seen = Set::new();
+        let mut keyed: List<_> = self
+            .items
+            .into_iter()
+            .filter(|d| seen.insert(d.clone()))
+            .map(|d| {
+                let place = sources.place(sources.visible(d.span()).start);
+                let key = place.map_or((0, 0), |p| (file_rank(p.source) + 1, p.offset));
+                (key, d)
+            })
+            .collect();
+        keyed.sort_by_key(|(key, _)| *key);
+        let mut out = Diags::new();
+        for (_, d) in keyed {
+            out.push(d);
+        }
+        out
+    }
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.errors = 0;
+    }
+}
+
+/// One line per place, with tab-separated fields: number, kind, path, start line and column, end line and column, text.
+///
+/// This is the form that upstream prints for `-enable-machine-readable-diagnostics`.
+pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
+    let mut row = |code: Option<Code>, kind: &str, span: Span, text: &str| {
+        match code {
+            Some(c) => _ = write!(out, "{c}"),
+            None => out.push('E'),
+        }
+        let _ = write!(out, "\t{kind}\t");
+        let span = sources.visible(span);
+        match (sources.place(span.start), sources.place(span.end)) {
+            (Some(a), Some(b)) => {
+                let (path, line) = sources.shown(&a);
+                let end = sources.shown(&b).1;
+                let _ = write!(
+                    out,
+                    "{path}\t{line}\t{}\t{end}\t{}\t",
+                    a.column,
+                    b.column.max(a.column)
+                );
+            }
+            _ => out.push_str("\t0\t0\t0\t0\t"),
+        }
+        for c in text.chars() {
+            out.push(if matches!(c, '\n' | '\t') { ' ' } else { c });
+        }
+        out.push('\n');
+    };
+    row(Some(d.code), d.severity.as_str(), d.span(), &d.message);
+    for l in &d.labels {
+        let text = if l.text.is_empty() {
+            &d.message
+        } else {
+            &l.text
+        };
+        row(Some(d.code), "span", l.span, text);
+    }
+    for n in &d.notes {
+        row(n.code, "note", n.span, &n.message);
+    }
+    for h in &d.help {
+        row(None, "help", Span::NONE, h);
+    }
+}
+
+/// The page a person reads.
+pub fn render_page(d: &Diag, sources: &Sources, out: &mut Text) {
+    let _ = writeln!(out, "{}[{}]: {}", d.severity.as_str(), d.code, d.message);
+    let mut blocks: List<Block> = List::new();
+    for (i, l) in d.labels.iter().enumerate() {
+        add_mark(&mut blocks, sources, l.span, &l.text, i == 0);
+        if i == 0 {
+            for call in macro_steps(sources, l.span) {
+                add_mark(
+                    &mut blocks,
+                    sources,
+                    call,
+                    "in the macro defined here",
+                    false,
+                );
+            }
+        }
+    }
+    for b in &blocks {
+        draw(b, sources, out);
+    }
+    for n in &d.notes {
+        let _ = writeln!(out, "note: {}", n.message);
+        let mut blocks = List::new();
+        add_mark(&mut blocks, sources, n.span, "", false);
+        for b in &blocks {
+            draw(b, sources, out);
+        }
+    }
+    for h in &d.help {
+        let _ = writeln!(out, "help: {h}");
+    }
+}
+
+/// For a place inside a macro, where the text was written in the definition.
+fn macro_steps(sources: &Sources, span: Span) -> List<Span> {
+    let spelled = sources.spelling(span.start);
+    if spelled == sources.visible(span).start || spelled.is_none() {
+        return List::new();
+    }
+    let len = (span.end.0.saturating_sub(span.start.0) as usize).max(1);
+    List::from([Span::at(spelled, len)])
+}
+
+/// Marks that are shown together because they are in the same file.
+struct Block<'a> {
+    source: crate::SourceId,
+    marks: List<Mark<'a>>,
+}
+
+struct Mark<'a> {
+    line: u32,
+    column: u32,
+    end: Option<u32>,
+    text: &'a str,
+    primary: bool,
+}
+
+fn add_mark<'a>(
+    blocks: &mut List<Block<'a>>,
+    sources: &Sources,
+    span: Span,
+    text: &'a str,
+    primary: bool,
+) {
+    let span = if primary {
+        sources.visible(span)
+    } else {
+        Span::new(sources.spelling(span.start), sources.visible(span).end)
+    };
+    let Some(a) = sources.place(span.start) else {
+        return;
+    };
+    let end = sources
+        .place(span.end)
+        .filter(|b| b.source == a.source && b.line == a.line)
+        .map(|b| b.column);
+    let mark = Mark {
+        line: a.line,
+        column: a.column,
+        end,
+        text,
+        primary,
+    };
+    match blocks.iter_mut().find(|b| b.source == a.source) {
+        Some(b) => b.marks.push(mark),
+        None => blocks.push(Block {
+            source: a.source,
+            marks: List::from([mark]),
+        }),
+    }
+}
+
+fn draw(block: &Block, sources: &Sources, out: &mut Text) {
+    // `#line` marks are looked up by position, so go from the line to its first character.
+    let shown = |line: u32| {
+        let whole = &sources.get(block.source).text;
+        let offset =
+            sources.line_text(block.source, line).as_ptr() as usize - whole.as_ptr() as usize;
+        match sources.place(sources.start_of(block.source).offset(offset)) {
+            Some(p) => {
+                let (path, line) = sources.shown(&p);
+                (Text::from(path), line)
+            }
+            None => (Text::new(), line),
+        }
+    };
+    let width = block
+        .marks
+        .iter()
+        .map(|m| digits(shown(m.line).1))
+        .max()
+        .unwrap_or(1);
+    let first = &block.marks[0];
+    let (path, line) = shown(first.line);
+    let _ = writeln!(out, "{:width$}--> {path}:{line}:{}", "", first.column);
+    let _ = writeln!(out, "{:width$} |", "");
+    let mut lines: List<u32> = block.marks.iter().map(|m| m.line).collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let mut last = 0;
+    for &line in &lines {
+        if last != 0 && line > last + 1 {
+            let _ = writeln!(out, "{:width$} ...", "");
+        }
+        last = line;
+        let text = sources.line_text(block.source, line);
+        let _ = writeln!(out, "{:>width$} | {text}", shown(line).1);
+        for m in block.marks.iter().filter(|m| m.line == line) {
+            let _ = write!(out, "{:width$} | ", "");
+            let at = (m.column as usize - 1).min(text.len());
+            let end = m.end.map_or(text.len(), |e| e as usize - 1);
+            let mut under = 0;
+            for (i, c) in text.char_indices() {
+                if i < at {
+                    // A tab has to stay a tab, or the marks do not line up with the text above.
+                    let _ = match c {
+                        '\t' => out.write_char('\t'),
+                        c if is_wide(c) => out.write_str("  "),
+                        _ => out.write_char(' '),
+                    };
+                } else if i < end {
+                    under += 1 + is_wide(c) as usize;
+                }
+            }
+            let c = if m.primary { '^' } else { '-' };
+            for _ in 0..under.max(1) {
+                out.push(c);
+            }
+            if !m.text.is_empty() {
+                let _ = write!(out, " {}", m.text);
+            }
+            out.push('\n');
+        }
+    }
+    let _ = writeln!(out, "{:width$} |", "");
+}
+
+fn digits(mut n: u32) -> usize {
+    let mut d = 1;
+    while n >= 10 {
+        n /= 10;
+        d += 1;
+    }
+    d
+}
+
+/// Whether a terminal draws the character two columns wide.
+fn is_wide(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x115f | 0x2e80..=0xa4cf | 0xac00..=0xd7a3 | 0xf900..=0xfaff
+        | 0xfe30..=0xfe6f | 0xff00..=0xff60 | 0xffe0..=0xffe6 | 0x1f300..=0x1faff | 0x20000..=0x3fffd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Loc;
+
+    fn sources() -> (Sources, Loc) {
+        let mut s = Sources::new();
+        let f = s.add_file("main.slang", Text::from("a\n\tb = 漢字 + cc;\n"));
+        let start = s.start_of(f);
+        (s, start)
+    }
+
+    #[test]
+    fn rows_have_the_upstream_fields() {
+        let (s, start) = sources();
+        let d = Diag::error(30015, Span::at(start.offset(7), 6), "undefined identifier")
+            .here("no 漢字")
+            .note(Span::at(start, 1), "see\nthis");
+        let mut out = Text::new();
+        render_rows(&d, &s, &mut out);
+        assert_eq!(
+            &*out,
+            "E30015\terror\tmain.slang\t2\t6\t2\t12\tundefined identifier\n\
+             E30015\tspan\tmain.slang\t2\t6\t2\t12\tno 漢字\n\
+             E\tnote\tmain.slang\t1\t1\t1\t2\tsee this\n"
+        );
+    }
+
+    #[test]
+    fn page_marks_line_up_under_wide_characters() {
+        let (s, start) = sources();
+        let d = Diag::error(
+            30015,
+            Span::at(start.offset(16), 2),
+            "undefined identifier 'cc'",
+        )
+        .label(Span::at(start.offset(7), 6), "first operand")
+        .help("declare it");
+        let mut out = Text::new();
+        render_page(&d, &s, &mut out);
+        assert_eq!(
+            &*out,
+            "error[E30015]: undefined identifier 'cc'\n\
+             \x20--> main.slang:2:15\n\
+             \x20 |\n\
+             2 | \tb = 漢字 + cc;\n\
+             \x20 | \t           ^^\n\
+             \x20 | \t    ---- first operand\n\
+             \x20 |\n\
+             help: declare it\n"
+        );
+    }
+
+    #[test]
+    fn sorting_hides_the_order_of_discovery() {
+        let (s, start) = sources();
+        let a = Diag::error(1, Span::at(start, 1), "a");
+        let b = Diag::error(2, Span::at(start.offset(3), 1), "b");
+        let mut one = Diags::new();
+        one.push(b.clone());
+        one.push(a.clone());
+        one.push(b.clone());
+        let mut two = Diags::new();
+        two.push(a);
+        two.push(b);
+        assert_eq!(one.sorted(&s, |_| 0), two.sorted(&s, |_| 0));
+    }
+}

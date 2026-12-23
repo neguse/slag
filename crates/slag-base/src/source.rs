@@ -1,0 +1,364 @@
+//! Positions in source text, including text that macros produce.
+//!
+//! Every file and every macro expansion owns a range of one 32-bit position space.
+//! A position is therefore a single number, and the chain of macro calls behind it can always be recovered.
+
+use crate::digest::{Digest, digest};
+use crate::{List, Table, Text, id};
+use core::fmt;
+
+/// A position in the text of a session. Zero means that there is no position.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct Loc(pub u32);
+
+impl Loc {
+    pub const NONE: Loc = Loc(0);
+    pub fn is_none(self) -> bool {
+        self.0 == 0
+    }
+    pub fn offset(self, by: usize) -> Loc {
+        if self.is_none() {
+            self
+        } else {
+            Loc(self.0 + by as u32)
+        }
+    }
+}
+
+impl fmt::Debug for Loc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "@{}", self.0)
+    }
+}
+
+/// Text from `start` up to, but not including, `end`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Span {
+    pub start: Loc,
+    pub end: Loc,
+}
+
+impl Span {
+    pub const NONE: Span = Span {
+        start: Loc::NONE,
+        end: Loc::NONE,
+    };
+    pub fn new(start: Loc, end: Loc) -> Span {
+        Span { start, end }
+    }
+    pub fn at(start: Loc, len: usize) -> Span {
+        Span {
+            start,
+            end: start.offset(len),
+        }
+    }
+    pub fn is_none(self) -> bool {
+        self.start.is_none()
+    }
+    /// The text from the start of `self` to the end of `other`.
+    pub fn to(self, other: Span) -> Span {
+        match (self.is_none(), other.is_none()) {
+            (true, _) => other,
+            (_, true) => self,
+            _ => Span::new(self.start, other.end),
+        }
+    }
+}
+
+impl fmt::Debug for Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "@{}..{}", self.start.0, self.end.0)
+    }
+}
+
+id!(SourceId);
+
+#[derive(Clone, Debug)]
+pub enum SourceKind {
+    File,
+    /// The body of a macro, copied to the place of a call.
+    Macro {
+        call: Span,
+        body: Loc,
+    },
+    /// A token that `##` or `#` made out of others.
+    Made {
+        call: Span,
+        from: Span,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub kind: SourceKind,
+    base: u32,
+    len: u32,
+    /// The path as the host gave it. Empty for macros.
+    pub path: Text,
+    /// The text of a file or of a made token.
+    pub text: Text,
+    lines: List<u32>,
+    marks: List<LineMark>,
+    pub digest: Digest,
+}
+
+/// The effect of a `#line` directive on the text after it.
+#[derive(Clone, Debug)]
+struct LineMark {
+    offset: u32,
+    line: u32,
+    path: Option<Text>,
+}
+
+/// A position as a person reads it. Lines and columns start at 1, and columns count bytes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Place {
+    pub source: SourceId,
+    pub offset: u32,
+    pub line: u32,
+    pub column: u32,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct Sources {
+    items: Table<SourceId, Source>,
+    next: u32,
+}
+
+impl Sources {
+    pub fn new() -> Self {
+        Sources {
+            items: Table::new(),
+            next: 1,
+        }
+    }
+    fn push(&mut self, kind: SourceKind, len: usize, path: Text, text: Text) -> SourceId {
+        let base = self.next.max(1);
+        // One position is left free after each range so that the end of one is not the start of the next.
+        self.next = base.saturating_add(len as u32).saturating_add(1);
+        let mut lines = List::new();
+        if matches!(kind, SourceKind::File) {
+            lines.push(0);
+            let b = text.as_bytes();
+            for (i, c) in b.iter().enumerate() {
+                let end = *c == b'\n' || (*c == b'\r' && b.get(i + 1) != Some(&b'\n'));
+                if end {
+                    lines.push(i as u32 + 1);
+                }
+            }
+        }
+        let digest = digest(text.as_bytes());
+        self.items.push(Source {
+            kind,
+            base,
+            len: len as u32,
+            path,
+            text,
+            lines,
+            marks: List::new(),
+            digest,
+        })
+    }
+    pub fn add_file(&mut self, path: &str, text: Text) -> SourceId {
+        self.push(SourceKind::File, text.len(), Text::from(path), text)
+    }
+    /// Reserves positions for the body of a macro, which is `len` bytes long at `body`.
+    pub fn add_macro(&mut self, call: Span, body: Loc, len: usize) -> Loc {
+        let id = self.push(
+            SourceKind::Macro { call, body },
+            len,
+            Text::new(),
+            Text::new(),
+        );
+        Loc(self.items[id].base)
+    }
+    pub fn add_made(&mut self, call: Span, from: Span, text: Text) -> Loc {
+        let id = self.push(
+            SourceKind::Made { call, from },
+            text.len(),
+            Text::new(),
+            text,
+        );
+        Loc(self.items[id].base)
+    }
+    /// Says whether the position space still has room. A request that uses it up has reached its size limit.
+    pub fn is_full(&self) -> bool {
+        self.next > u32::MAX / 2
+    }
+    pub fn get(&self, id: SourceId) -> &Source {
+        &self.items[id]
+    }
+    pub fn ids(&self) -> impl Iterator<Item = SourceId> + use<> {
+        self.items.ids()
+    }
+    pub fn start_of(&self, id: SourceId) -> Loc {
+        Loc(self.items[id].base)
+    }
+    pub fn find(&self, loc: Loc) -> Option<SourceId> {
+        if loc.is_none() {
+            return None;
+        }
+        let i = self
+            .items
+            .as_slice()
+            .partition_point(|s| s.base <= loc.0)
+            .checked_sub(1)?;
+        let s = &self.items.as_slice()[i];
+        (loc.0 <= s.base + s.len).then_some(SourceId(i as u32))
+    }
+    /// Where the characters were written, which for macro text is inside the definition.
+    pub fn spelling(&self, mut loc: Loc) -> Loc {
+        while let Some(s) = self.find(loc).map(|id| &self.items[id]) {
+            match s.kind {
+                SourceKind::File => break,
+                SourceKind::Macro { body, .. } => loc = body.offset((loc.0 - s.base) as usize),
+                SourceKind::Made { from, .. } => loc = from.start,
+            }
+        }
+        loc
+    }
+    /// The place in a file that a user would point at, which for macro text is the outermost call.
+    pub fn visible(&self, span: Span) -> Span {
+        Span::new(
+            self.outermost(span.start, false),
+            self.outermost(span.end, true),
+        )
+    }
+    fn outermost(&self, mut loc: Loc, end: bool) -> Loc {
+        // The end of a span is one past its last character, which may be one past a macro's range.
+        let probe = |l: Loc| if end && l.0 > 1 { Loc(l.0 - 1) } else { l };
+        while let Some(s) = self.find(probe(loc)).map(|id| &self.items[id]) {
+            match s.kind {
+                SourceKind::File => break,
+                SourceKind::Macro { call, .. } | SourceKind::Made { call, .. } => {
+                    loc = if end { call.end } else { call.start }
+                }
+            }
+        }
+        loc
+    }
+    /// The calls that produced a position, innermost first.
+    pub fn calls(&self, mut loc: Loc) -> List<Span> {
+        let mut out = List::new();
+        while let Some(s) = self.find(loc).map(|id| &self.items[id]) {
+            match s.kind {
+                SourceKind::File => break,
+                SourceKind::Macro { call, .. } | SourceKind::Made { call, .. } => {
+                    out.push(call);
+                    loc = call.start;
+                }
+            }
+        }
+        out
+    }
+    pub fn place(&self, loc: Loc) -> Option<Place> {
+        let source = self.find(loc)?;
+        let s = &self.items[source];
+        let offset = loc.0 - s.base;
+        let line = s.lines.partition_point(|&l| l <= offset).max(1);
+        Some(Place {
+            source,
+            offset,
+            line: line as u32,
+            column: offset - s.lines.get(line - 1).copied().unwrap_or(0) + 1,
+        })
+    }
+    /// The path and line to show, which `#line` may have changed.
+    pub fn shown(&self, place: &Place) -> (&str, u32) {
+        let s = &self.items[place.source];
+        let i = s.marks.partition_point(|m| m.offset <= place.offset);
+        let Some(m) = i.checked_sub(1).map(|i| &s.marks[i]) else {
+            return (&s.path, place.line);
+        };
+        let from = s.lines.partition_point(|&l| l <= m.offset) as u32;
+        let path = s.marks[..i].iter().rev().find_map(|m| m.path.as_deref());
+        (path.unwrap_or(&s.path), m.line + (place.line - from))
+    }
+    /// Records that the line starting after `loc` is called `line`, and optionally that the file is called `path`.
+    pub fn set_line(&mut self, loc: Loc, line: u32, path: Option<Text>) {
+        if let Some(p) = self.place(loc) {
+            let s = &mut self.items[p.source];
+            // The directive names the line after it.
+            let offset = s
+                .lines
+                .get(p.line as usize)
+                .copied()
+                .unwrap_or(s.text.len() as u32);
+            s.marks.push(LineMark { offset, line, path });
+        }
+    }
+    /// The text of a line, without its line break.
+    pub fn line_text(&self, source: SourceId, line: u32) -> &str {
+        let s = &self.items[source];
+        let at = |i: usize| s.lines.get(i).map_or(s.text.len(), |&l| l as usize);
+        s.text[at(line as usize - 1)..at(line as usize)].trim_end_matches(['\n', '\r'])
+    }
+    /// The characters of a span, when both ends are in the same text.
+    pub fn text(&self, span: Span) -> &str {
+        let Some(id) = self.find(span.start) else {
+            return "";
+        };
+        let s = &self.items[id];
+        if let SourceKind::Macro { body, .. } = s.kind {
+            let start = body.offset((span.start.0 - s.base) as usize);
+            return self.text(Span::at(start, (span.end.0 - span.start.0) as usize));
+        }
+        let (a, b) = (span.start.0 - s.base, span.end.0.wrapping_sub(s.base));
+        s.text.get(a as usize..b as usize).unwrap_or("")
+    }
+    pub fn bytes(&self) -> usize {
+        self.items.bytes()
+            + self
+                .items
+                .as_slice()
+                .iter()
+                .map(|s| s.text.bytes() + s.lines.bytes() + s.path.bytes())
+                .sum::<usize>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_lines_and_columns() {
+        let mut s = Sources::new();
+        let f = s.add_file("a.slang", Text::from("ab\ncd\r\nef"));
+        let at = |s: &Sources, o: usize| {
+            let p = s.place(s.start_of(f).offset(o)).unwrap();
+            (p.line, p.column)
+        };
+        assert_eq!(at(&s, 0), (1, 1));
+        assert_eq!(at(&s, 3), (2, 1));
+        assert_eq!(at(&s, 8), (3, 2));
+        assert_eq!(at(&s, 9), (3, 3));
+        assert_eq!(s.line_text(f, 2), "cd");
+    }
+
+    #[test]
+    fn macro_text_points_at_the_call_and_at_the_definition() {
+        let mut s = Sources::new();
+        let f = s.add_file("a.slang", Text::from("#define M x+y\nz = M;"));
+        let start = s.start_of(f);
+        let call = Span::at(start.offset(18), 1);
+        let body = s.add_macro(call, start.offset(10), 3);
+        let y = Span::at(body.offset(2), 1);
+        assert_eq!(s.text(y), "y");
+        assert_eq!(s.visible(y), call);
+        assert_eq!(s.spelling(y.start), start.offset(12));
+    }
+
+    #[test]
+    fn line_directives_change_what_is_shown() {
+        let mut s = Sources::new();
+        let f = s.add_file("a.slang", Text::from("a\n#line 10 \"b.h\"\nc\nd"));
+        let start = s.start_of(f);
+        s.set_line(start.offset(2), 10, Some(Text::from("b.h")));
+        let p = s.place(start.offset(19)).unwrap();
+        assert_eq!(p.line, 4);
+        assert_eq!(s.shown(&p), ("b.h", 11));
+        let p = s.place(start).unwrap();
+        assert_eq!(s.shown(&p), ("a.slang", 1));
+    }
+}
