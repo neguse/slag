@@ -520,9 +520,12 @@ impl Texture {
     pub fn texel_coords(&self) -> u32 {
         self.shape.texel_coords() + self.array as u32
     }
-    /// Components of the place of one texel, with the array index. In a cube the third one is the side.
-    pub fn place_coords(&self) -> u32 {
-        self.texel_coords() + (self.shape == TexShape::Cube) as u32
+    /// Whether the place of one texel can have this many components, with the array index. In a cube the third one is the side.
+    /// In a storage texture, the third one can also count the sides of all cubes of an array.
+    pub fn is_place(&self, n: u32) -> bool {
+        let is_cube = self.shape == TexShape::Cube;
+        n == self.texel_coords() + is_cube as u32
+            || is_cube && self.array && self.is_storage() && n == 3
     }
 }
 

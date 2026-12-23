@@ -707,9 +707,9 @@ impl<P: Expanded> Verifier<'_, P> {
                 let n = 2 + level as usize + s.offset as usize;
                 args.len() == n
                     && results.len() == 1 + s.status as usize
-                    && results[0] == t.elem
+                    && self.is_texel(&t, results[0])
                     && shape(ty(self, 1)?)?.scalar.is_int()
-                    && shape(ty(self, 1)?)?.cols.max(1) as u32 == t.place_coords()
+                    && t.is_place(shape(ty(self, 1)?)?.cols.max(1) as u32)
             }
             Op::TexStore => {
                 let Type::Texture(t) = ty(self, 0)? else {
@@ -718,8 +718,8 @@ impl<P: Expanded> Verifier<'_, P> {
                 args.len() == 3
                     && results.is_empty()
                     && t.access.writes()
-                    && args[2] == t.elem
-                    && shape(ty(self, 1)?)?.cols.max(1) as u32 == t.place_coords()
+                    && self.is_texel(&t, args[2])
+                    && t.is_place(shape(ty(self, 1)?)?.cols.max(1) as u32)
             }
             Op::TexSize => {
                 let Type::Texture(t) = ty(self, 0)? else {
@@ -912,7 +912,7 @@ impl<P: Expanded> Verifier<'_, P> {
                     None => what == Attribute::Centroid,
                     Some(&t) if what == Attribute::Snapped => match ty(self, 0)? {
                         Type::Ptr { .. } => matches!(self.m.ty(t), Type::Vector(Scalar::F32, 2)),
-                        _ => matches!(self.m.ty(t), Type::Vector(Scalar::I32, 2)),
+                        _ => matches!(self.m.ty(t), Type::Vector(Scalar::I32 | Scalar::F32, 2)),
                     },
                     Some(&t) => what != Attribute::Centroid && self.is_index(t),
                 };
@@ -1113,6 +1113,12 @@ impl<P: Expanded> Verifier<'_, P> {
             Type::Struct(s) => self.m.structs[s].fields.get(field as usize).map(|f| f.ty),
             _ => None,
         }
+    }
+    /// Whether a texel can be read or written as this type: as its element, or as four components when a shader can write to the texture.
+    fn is_texel(&mut self, t: &Texture, ty: TypeId) -> bool {
+        let scalar = self.m.ty(t.elem).scalar();
+        let four = scalar.map(|s| self.m.types.vector(s, 4));
+        ty == t.elem || t.is_storage() && Some(ty) == four
     }
     fn sample(&mut self, i: &Inst, args: &[TypeId], results: &[TypeId]) -> Option<bool> {
         let Type::Texture(t) = self.m.ty(*args.first()?) else {

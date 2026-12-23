@@ -73,7 +73,12 @@ fn mistake(
         ));
     }
     if op == Op::TexLoad {
-        let can = matches!(lang, Lang::Metal | Lang::Interp) && !t.array;
+        // The images of Vulkan are written side by side, so their cubes can also be read like that.
+        let can = match lang {
+            Lang::Metal | Lang::Interp => !t.array,
+            Lang::Spirv | Lang::Glsl => t.is_storage(),
+            _ => false,
+        };
         if t.shape == TexShape::Cube && !can {
             return Some((
                 text!("{} cannot read a single texel of this cube", lang.name()),

@@ -563,6 +563,10 @@ impl Loader<'_> {
         Ok(Some(id))
     }
     fn import(&mut self, name: &str, from: SourceId, span: Span) -> Result<Option<ModuleId>, Stop> {
+        // Like upstream, this one module of the library comes before the files of the program.
+        if name == GLSL {
+            return Ok(self.w.library_module(name));
+        }
         let Some(file) = self.file_of(name, from, Need::Import)? else {
             // Like upstream, a file of the program comes before a module of the library.
             let Some(m) = self.w.library_module(name) else {
@@ -618,6 +622,9 @@ impl Loader<'_> {
             .push(d.help("add its folder to the ones that are searched"));
     }
 }
+
+/// The module with the names of GLSL.
+const GLSL: &str = "glsl";
 
 /// Says at an import why the file with the import was not checked.
 pub(crate) fn not_checked(module: &str, import: Span) -> Diag {

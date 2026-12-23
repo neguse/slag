@@ -17,6 +17,9 @@ fn literal_operands(i: &Inst, args: &[Val]) -> core::ops::Range<usize> {
             let end = args.len() - (s.min_level && !args.is_empty()) as usize;
             if s.offset { end - 1..end } else { none }
         }
+        Op::TexGather if Sample::from_bits(i.data).offsets => {
+            args.len().saturating_sub(4)..args.len()
+        }
         Op::Wave => match Wave::from_bits(i.data) {
             Wave::Rotate if args.len() > 2 => last,
             w if w.combination().is_some() && args.len() > 1 => last,

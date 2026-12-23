@@ -12,6 +12,7 @@
 //! ```
 //!
 //! The modules that a program imports are in upstream's sources, and `modules.txt` has the reasons for what is not the same in them.
+//! `glsl.txt` has those for the module `glsl`, whose text `Session::getGLSLLibraryCode` returns. It has to be in the first folder as `glsl.slang`.
 
 mod compare;
 mod read;
@@ -126,6 +127,25 @@ fn every_difference_from_upstream_has_a_reason() {
     let found = compare::compare(&theirs, &ours);
     let table = include_str!("differences.txt");
     explain(&found, "differences.txt", table);
+}
+
+/// The module that GLSL sources get. Its text is generated like that of the core library, as `glsl.slang`.
+#[test]
+#[ignore = "needs the text of upstream's library, see the top of this file"]
+fn every_difference_in_the_module_for_glsl_has_a_reason() {
+    let folder = folder("SLAG_UPSTREAM_LIBRARY");
+    let theirs = |name: &str| {
+        let text = std::fs::read_to_string(folder.join(name)).unwrap();
+        (name.to_string(), text)
+    };
+    let around = ["core.slang", "hlsl.slang", "diff.slang"].map(theirs);
+    let ours = slag_library::MODULES.iter().find(|(n, _)| *n == "glsl");
+    let ours = texts(ours.expect("there is a module 'glsl'").1);
+    let found = compare::compare(
+        &read::read_inside(&around, &[theirs("glsl.slang")]),
+        &read::read_inside(&texts(slag_library::CORE), &ours),
+    );
+    explain(&found, "glsl.txt", include_str!("glsl.txt"));
 }
 
 /// Finds the files that start a module, in an order that does not depend on the machine.

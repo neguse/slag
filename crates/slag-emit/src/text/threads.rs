@@ -670,6 +670,11 @@ impl Emitter<'_> {
                     Expr::new(e, Prec::Equality)
                 };
             }
+            // It answers for each component.
+            (Lang::Hlsl, Wave::AllEqual) if matches!(types[0], Type::Vector(..)) => {
+                let each = Expr::call(names[slot], &texts);
+                return Expr::call("all", &[each.text]);
+            }
             (Lang::Wgsl, Wave::AllEqual) => {
                 let e = text!("subgroupMin({}) == subgroupMax({})", texts[0], texts[0]);
                 let vector = matches!(types[0], Type::Vector(..));

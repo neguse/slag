@@ -106,11 +106,7 @@ pub fn reduce<P: Phase, F: Facts<P>>(
         }
         Op::Load => {
             let v = constant_at(f, out, args[0], CHAIN)?;
-            matches!(
-                f.shape(ty),
-                Shape::Scalar | Shape::Vector(..) | Shape::Matrix(..)
-            )
-            .then_some(v)
+            is_short(f, ty).then_some(v)
         }
         _ if args.len() == 2 => {
             let (a, b) = (args[0], args[1]);
@@ -155,6 +151,27 @@ fn with_constant(op: Op, s: Scalar, n: u64, x: Val, c: Val) -> Option<Val> {
     }
 }
 
+/// Whether a constant can stand wherever its value is used. A table would be built again at every use.
+fn is_short<P: Phase, F: Facts<P>>(f: &mut F, ty: P::Ty) -> bool {
+    matches!(
+        f.shape(ty),
+        Shape::Scalar | Shape::Vector(..) | Shape::Matrix(..)
+    )
+}
+
+/// One part of a table that has been read as a whole.
+fn part_of_table<P: Phase, F: Facts<P>>(
+    f: &mut F,
+    out: &Builder<P>,
+    ptr: Val,
+    index: u32,
+    ty: P::Ty,
+) -> Option<Val> {
+    let table = constant_at(f, out, ptr, CHAIN)?;
+    let part = f.part(table, index)?;
+    is_short(f, ty).then_some(part)
+}
+
 fn constant_at<P: Phase, F: Facts<P>>(
     f: &mut F,
     out: &Builder<P>,
@@ -194,6 +211,7 @@ fn field<P: Phase, F: Facts<P>>(
             Op::Make => return Some(args[k as usize]),
             Op::WithField if out.body().insts[d].data == k => return Some(args[1]),
             Op::WithField => from = args[0],
+            Op::Load => return part_of_table(f, out, args[0], k, ty),
             _ => break,
         }
     }
@@ -249,6 +267,7 @@ fn elem<P: Phase, F: Facts<P>>(
                 Some(_) => from = args[0],
                 None => break,
             },
+            Op::Load => return part_of_table(f, out, args[0], i, ty),
             _ => break,
         }
     }

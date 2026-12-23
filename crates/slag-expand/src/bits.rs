@@ -194,6 +194,40 @@ impl Replace<'_> {
         }
         c.out.val(Op::Make, 0, &parts, to)
     }
+    /// Converts a number or vector to one with another number of components, which only the library asks for.
+    pub(crate) fn resize(
+        &mut self,
+        c: &mut Copying<'_>,
+        v: Val,
+        from: TypeId,
+        to: TypeId,
+    ) -> Option<Val> {
+        let types = &mut self.x.module.types;
+        let (have, want) = (types.get(from).width()?, types.get(to).width()?);
+        let (old, new) = (types.get(from).scalar()?, types.get(to).scalar()?);
+        if have == want {
+            return None;
+        }
+        let kept = have.min(want);
+        let cut = types.vector(old, kept);
+        let part = types.vector(new, kept);
+        let zero = types.scalar(new);
+        let mut v = v;
+        if kept < have {
+            let first = Swizzle::new(&[0, 1, 2, 3][..kept as usize]);
+            v = c.out.val(Op::Swizzle, first.0, &[v], cut);
+        }
+        if old != new {
+            v = c.out.val(Op::Cast, 0, &[v], part);
+        }
+        if kept < want {
+            let zero = Val::constant(self.x.zero(zero));
+            let mut parts = List::from([v]);
+            parts.extend((kept..want).map(|_| zero));
+            v = c.out.val(Op::Make, 0, &parts, to);
+        }
+        Some(v)
+    }
     /// Whether there is nothing in a value that has to be copied. Structs can contain empty ones very often.
     fn is_hollow(&mut self, t: TypeId, order: Order, known: &mut Sizes) -> bool {
         let extent = self.extent_for(t, order, known);

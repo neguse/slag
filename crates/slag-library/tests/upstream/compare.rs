@@ -408,7 +408,8 @@ pub fn compare(theirs: &Library, ours: &Library) -> Vec<Difference> {
         by: ours,
         index: ours.index(),
     };
-    let is_compared = |i: &&Item| !i.is_hidden() && !is_the_checkers(i);
+    let is_compared =
+        |i: &&Item| !i.is_hidden() && !i.marks.contains_key("around") && !is_the_checkers(i);
     for i in theirs.items.iter().filter(is_compared) {
         for (part, found) in search.partners(i) {
             let difference = |what, sides| Difference {

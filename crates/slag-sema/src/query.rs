@@ -1029,7 +1029,10 @@ impl World {
     pub fn libraries(&self, m: ModuleId) -> List<ModuleId> {
         self.modules
             .iter()
-            .filter(|(id, x)| x.library && *id != m)
+            .filter(|(id, x)| {
+                let is_everywhere = x.image.is_none_or(|(_, n)| n == crate::library::EVERYWHERE);
+                x.library && is_everywhere && *id != m
+            })
             .map(|(id, _)| id)
             .collect()
     }

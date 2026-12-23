@@ -9,6 +9,9 @@ use slag_image::{Image, Table};
 use slag_ir::{Scalar, Sym};
 use slag_syntax::{Ast, Decl, DeclId, DeclKind, NameClass, Tokens, Word};
 
+/// The place in the image of the module that every program sees without importing it.
+pub(crate) const EVERYWHERE: usize = 0;
+
 /// The name under which the library has a semantic. Programs can write it in small and large letters.
 pub(crate) fn semantic_key(name: &str) -> Text {
     let mut out = Text::new();
@@ -19,13 +22,11 @@ pub(crate) fn semantic_key(name: &str) -> Text {
 }
 
 impl World {
-    /// Starts with the modules of an image that every program sees. Hardly anything of them has been read.
+    /// Starts with the module of an image that every program sees. Hardly anything of it has been read.
     pub fn with_library(image: Image) -> World {
         let mut w = World::with_names(Names::with(image.names()));
-        for (number, name) in image.modules().enumerate() {
-            if image.options(number).library {
-                w.open_module(image, number, name);
-            }
+        if let Some(name) = image.modules().next() {
+            w.open_module(image, EVERYWHERE, name);
         }
         w
     }

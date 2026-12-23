@@ -484,6 +484,10 @@ impl Replace<'_> {
                     self.instead(c, id, Val::constant(zero));
                     return true;
                 }
+                if let Some(v) = self.resize(c, args[0], from, to) {
+                    self.instead(c, id, v);
+                    return true;
+                }
                 if let Type::Array { .. } = self.x.module.types.get(to) {
                     let v = self.cast_array(c, args[0], to);
                     self.instead(c, id, v);

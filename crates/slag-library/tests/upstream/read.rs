@@ -182,10 +182,15 @@ impl Files for NoFiles {
 }
 
 pub fn read(files: &[(String, String)]) -> Library {
+    read_inside(&[], files)
+}
+
+/// Reads a module that uses the declarations of `around`. Those come out with a mark, so that they can be partners without being compared themselves.
+pub fn read_inside(around: &[(String, String)], files: &[(String, String)]) -> Library {
     let (mut names, mut sources) = (Names::new(), Sources::new());
     let (mut diags, mut meter) = (Diags::new(), Meter::unlimited());
     let mut trees = Vec::new();
-    for (name, text) in files {
+    for (name, text) in around.iter().chain(files) {
         let id = sources.add_library(name, Text::from(text.as_str()));
         let mut cx = Context {
             names: &mut names,
@@ -220,15 +225,21 @@ pub fn read(files: &[(String, String)]) -> Library {
         }
     }
     let mut out = Library::default();
-    for tree in &trees {
+    for (i, tree) in trees.iter().enumerate() {
         let reader = Reader {
             tree,
             names: &names,
             sources: &sources,
             global: &global,
         };
+        let first = out.items.len();
         let root = tree.root.unwrap();
         reader.members(root, &Around::default(), &mut out);
+        if i < around.len() {
+            for item in &mut out.items[first..] {
+                item.marks.insert("around", String::new());
+            }
+        }
     }
     out
 }

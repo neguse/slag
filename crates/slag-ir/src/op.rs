@@ -114,6 +114,7 @@ ops! {
     /// Converts numbers, elementwise. Integers are cut, or extended by the sign of the source type.
     /// Floats become integers by dropping the fraction. A number becomes `bool` by comparing with zero, and `bool` becomes 0 or 1.
     /// Between matrices that differ only in their order in memory it does nothing.
+    /// In generic functions a vector can become a longer or shorter one. Expansion cuts it or fills it with zeros.
     Cast "cast" Pure;
     /// The same bits as another type of equal total size: scalars and vectors only.
     BitCast "bitcast" Pure;
@@ -310,8 +311,9 @@ ops! {
     TexGather "tex_gather" Reads;
     /// `[texture, integer coordinate, level or sample, offset]`. `data` is a [`Sample`].
     /// The level is present for textures with mip levels, the sample for multisampled ones, neither for storage images and buffers.
+    /// The result is the element of the texture. For a storage texture it can also be all four components of the texel.
     TexLoad "tex_load" Reads;
-    /// `[storage texture, integer coordinate, value]`
+    /// `[storage texture, integer coordinate, value]`, where the value is an element or all four components of the texel.
     TexStore "tex_store" Writes;
     /// `[texture, level] -> uint size, one component for each dimension, then the number of layers`. The level is optional.
     TexSize "tex_size" Pure;
@@ -639,8 +641,8 @@ names! {
         Centroid "centroid",
         /// The place is the number of a sample.
         Sample "sample",
-        /// The place has two numbers, which count sixteenths of a pixel from its centre.
-        /// With the address of the input, they are two floats that count pixels.
+        /// The place has two numbers: integers count sixteenths of a pixel from its centre, and floats count pixels.
+        /// With the address of the input, they are floats.
         Snapped "snapped",
         /// The place is the number of a vertex, and nothing is computed between them.
         Vertex "vertex",

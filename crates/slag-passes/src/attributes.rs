@@ -321,7 +321,18 @@ impl Name<'_, '_> {
     /// The place in the form of the targets with inputs in globals.
     fn converted(&mut self, c: &mut Copier<'_, Mono, Mono>, what: Attribute, place: Val) -> Val {
         if what == Attribute::Snapped {
-            return self.in_pixels(c, place);
+            let constant = place.as_const().map(|k| self.t.consts.get(k));
+            let ty = match (place.as_value(), constant) {
+                (Some(v), _) => Some(c.out.ty(v)),
+                (_, Some(&Const::Composite(t, _) | &Const::Zero(t) | &Const::Undef(t))) => Some(t),
+                (_, Some(&Const::Calc { ty, .. })) => Some(ty),
+                _ => None,
+            };
+            let scalar = ty.and_then(|t| self.t.types.get(t).scalar());
+            return match scalar {
+                Some(Scalar::F32) => place,
+                _ => self.in_pixels(c, place),
+            };
         }
         let int = self.t.types.scalar(Scalar::I32);
         c.out.val(Op::Cast, 0, &[place], int)
