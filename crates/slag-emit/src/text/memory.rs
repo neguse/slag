@@ -36,6 +36,9 @@ pub struct Stored {
     pub address: bool,
     /// A WGSL scalar that is reached only through atomic functions, or an array of them.
     pub atomic: bool,
+    /// The target of a pointer that is written like the pointer itself.
+    /// In GLSL these are the structs whose fields are those of the block, and in Metal arrays without a length.
+    pub is_bare: bool,
     /// A variable that the language defines, with a scalar type of its own.
     pub native: Option<Scalar>,
     /// A vector or array of GLSL whose components are elements of a larger array of floats, from this one on.
@@ -63,7 +66,7 @@ pub struct StructForm {
     /// Whether an attribute gives it more alignment than its fields have by themselves.
     raised: bool,
     /// While the fields are being written, how deep the emitter is in types when it writes one of them.
-    open: Option<u32>,
+    pub open: Option<u32>,
 }
 
 /// How the elements of an array are declared.

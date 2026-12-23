@@ -113,6 +113,7 @@ pub mod flag {
     pub const CONST_REF: u32 = 1 << 18;
     pub const PUBLIC: u32 = 1 << 19;
     pub const BY_REF: u32 = 1 << 20;
+    pub const GIVES_PLACE: u32 = 1 << 21;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -478,6 +479,7 @@ attr_names! {
     nonmutating "nonmutating",
     constref "constref",
     by_ref "__ref",
+    gives_place "__place",
     rank "OverloadRank",
     deprecated "deprecated",
     removed "RemovedSince",
@@ -785,6 +787,7 @@ impl World {
                 ModKind::Attribute if m.name == self.attrs.nonmutating => flag::NONMUTATING,
                 ModKind::Attribute if m.name == self.attrs.constref => flag::CONST_REF,
                 ModKind::Attribute if m.name == self.attrs.by_ref => flag::BY_REF,
+                ModKind::Attribute if m.name == self.attrs.gives_place => flag::GIVES_PLACE,
                 _ => 0,
             };
         }

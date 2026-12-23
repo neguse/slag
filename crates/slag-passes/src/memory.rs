@@ -1356,6 +1356,21 @@ impl Rewrite<'_, '_, '_> {
         let stored = match self.t.types.get(ty) {
             Type::Scalar(Scalar::Bool) => uint,
             Type::Vector(Scalar::Bool, n) => self.t.types.vector(Scalar::U32, n as u32),
+            // The bytes of a pointer are the number of its address.
+            Type::Ptr { .. } => {
+                let number = self.t.types.scalar(Scalar::U64);
+                return match value {
+                    Some(v) => {
+                        let v = self.emit(c, Op::PtrToInt, 0, &[v], number);
+                        self.bytes_of_one(c, raw, offset, number, Some(v))
+                    }
+                    None => {
+                        let v = self.bytes_of_one(c, raw, offset, number, None);
+                        let ty = self.ty(ty);
+                        self.emit(c, Op::IntToPtr, 0, &[v], ty)
+                    }
+                };
+            }
             _ => self.ty(ty),
         };
         match value {

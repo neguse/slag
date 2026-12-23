@@ -25,6 +25,7 @@ mod memory;
 mod names;
 mod ops;
 mod plan;
+mod references;
 mod spelling;
 mod texture;
 mod threads;
@@ -37,6 +38,7 @@ use expr::Expr;
 use globals::{Hidden, Traits};
 use memory::{Abi, Element, Stored, StructForm};
 use names::Namer;
+use references::Reference;
 use slag_base::{Diag, Diags, List, Map, Names, Set, Sources, Span, Table, Text, text};
 use slag_ir::*;
 use types::Extent;
@@ -131,6 +133,12 @@ struct Emitter<'a> {
     members: Map<Shape, List<Member>>,
     /// The structs of blocks without numbers: what they are named after, and the name once they are declared.
     own_structs: List<(Text, Option<Text>)>,
+    /// The types of pointers in GLSL, by what they lead to.
+    references: Map<TypeId, Reference>,
+    /// The targets whose blocks are declared at the end.
+    waiting: List<TypeId>,
+    /// What the rules of storage buffers make of a struct, where they agree with its layout.
+    standard: Map<StructId, Option<(u32, u32)>>,
     /// Types that the language lacks and that have been reported.
     missing: Set<Scalar>,
     /// The struct that an entry point returns, with the stage whose attributes it carries.
@@ -191,6 +199,9 @@ impl<'a> Emitter<'a> {
             roots: Map::new(),
             members: Map::new(),
             own_structs: List::new(),
+            references: Map::new(),
+            waiting: List::new(),
+            standard: Map::new(),
             missing: Set::new(),
             returned: Map::new(),
             systems: Map::new(),
@@ -240,6 +251,7 @@ impl<'a> Emitter<'a> {
         for &e in entries {
             self.entry_point(e);
         }
+        self.finish_references();
     }
 
     fn finish(self) -> Text {

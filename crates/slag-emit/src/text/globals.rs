@@ -763,7 +763,7 @@ impl Emitter<'_> {
             }
         }
     }
-    fn block_name(&mut self, kind: &str, elem: TypeId) -> Text {
+    pub fn block_name(&mut self, kind: &str, elem: TypeId) -> Text {
         let hint = match self.m.ty(elem) {
             Type::Struct(s) => self.names.get(self.m.structs[s].name).into(),
             _ => self.type_name(elem),

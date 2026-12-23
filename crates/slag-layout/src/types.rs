@@ -584,7 +584,10 @@ impl<P: Expanded> Builder<'_, P> {
         set: RuleSet,
     ) -> Made {
         let e = self.make(elem, origin, set);
-        if e.info.size == Size::UNBOUNDED {
+        // The rules of the C language give such an element no size at all.
+        let is_open = e.info.class == Class::Bytes
+            && matches!(self.module.types.get(elem), Type::RuntimeArray { .. });
+        if e.info.size == Size::UNBOUNDED || is_open {
             return self.unsupported("an array whose elements have no length");
         }
         // It would take every descriptor set there is, and nothing after it could be bound.

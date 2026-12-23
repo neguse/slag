@@ -621,7 +621,12 @@ impl Emitter<'_> {
                             let d = self.declare(global.ty, &e.text, Stored::default());
                             let line = match global.init {
                                 _ if global.kind == GlobalKind::Shared => {
-                                    text!("threadgroup {d};")
+                                    let t = self.type_name(global.ty);
+                                    match self.m.ty(global.ty) {
+                                        // In front of the type, the word would be about the target.
+                                        Type::Ptr { .. } => text!("{t} threadgroup {};", e.text),
+                                        _ => text!("threadgroup {t} {};", e.text),
+                                    }
                                 }
                                 Some(c) => text!("{d} = {};", self.constant(c).text),
                                 None => text!("{d};"),

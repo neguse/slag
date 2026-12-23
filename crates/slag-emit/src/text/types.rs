@@ -246,7 +246,11 @@ impl Emitter<'_> {
                 let e = self.element(elem, stride, how);
                 match self.lang {
                     Lang::Wgsl => text!("array<{}>", e.name),
-                    _ => text!("{}[]", e.name),
+                    _ => {
+                        let at = e.name.find('[').unwrap_or(e.name.len());
+                        let (base, dims) = e.name.split_at(at);
+                        text!("{base}[]{dims}")
+                    }
                 }
             }
             Type::Struct(s) => self.struct_name(s, how.abi),
@@ -256,8 +260,14 @@ impl Emitter<'_> {
                 space: Space::Device,
             } if self.lang == Lang::Metal => {
                 let how = self.device_target(to);
-                text!("{} device*", self.type_as(to, how))
+                let target = self.type_as(to, how);
+                // The language has no arrays without a length. A pointer to the first element does the same.
+                text!("{} device*", target.trim_end_matches("[]"))
             }
+            Type::Ptr {
+                to,
+                space: Space::Device,
+            } if self.lang == Lang::Glsl => self.reference_name(to),
             t if t.is_resource() => self.resource_type(t, None),
             t => {
                 self.unsupported(format_args!(
@@ -294,6 +304,9 @@ impl Emitter<'_> {
     }
     /// How the target of a 64-bit pointer is laid out.
     pub fn device_target(&self, to: TypeId) -> Stored {
+        if self.lang == Lang::Glsl {
+            return self.reference_target(to);
+        }
         let packed = match self.m.ty(to) {
             Type::Vector(_, n) => n == 3,
             Type::Array { .. } | Type::RuntimeArray { .. } => {
@@ -303,6 +316,7 @@ impl Emitter<'_> {
         };
         Stored {
             abi: Abi::Metal,
+            is_bare: matches!(self.m.ty(to), Type::RuntimeArray { .. }),
             packed,
             address: self.leads_to_pointers(to),
             ..Stored::default()

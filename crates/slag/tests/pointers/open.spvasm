@@ -1,0 +1,156 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 93
+; Schema: 0
+               OpCapability Shader
+               OpCapability PhysicalStorageBufferAddresses
+               OpMemoryModel PhysicalStorageBuffer64 GLSL450
+               OpEntryPoint GLCompute %compute_main "compute_main" %gl_GlobalInvocationID %result %globalParams %list %shared_pointer
+               OpExecutionMode %compute_main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %put "put"
+               OpName %to "to"
+               OpName %i "i"
+               OpName %compute_main "compute_main"
+               OpName %id "id"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpName %GlobalParams "GlobalParams"
+               OpMemberName %GlobalParams 0 "numbers"
+               OpMemberName %GlobalParams 1 "pairs"
+               OpMemberName %GlobalParams 2 "deep"
+               OpName %globalParams "globalParams"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %list "list"
+               OpName %shared_pointer "shared_pointer"
+               OpDecorate %_ptr_PhysicalStorageBuffer_int ArrayStride 4
+               OpDecorate %to Aliased
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_int ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 2
+               OpDecorate %result DescriptorSet 0
+               OpDecorate %_arr_v4float_int_3 ArrayStride 16
+               OpDecorate %_arr__arr_v4float_int_3_int_2 ArrayStride 48
+               OpDecorate %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 ArrayStride 96
+               OpDecorate %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int ArrayStride 8
+               OpMemberDecorate %GlobalParams 0 Offset 0
+               OpMemberDecorate %GlobalParams 1 Offset 8
+               OpMemberDecorate %GlobalParams 2 Offset 16
+               OpDecorate %GlobalParams Block
+               OpDecorate %globalParams Binding 0
+               OpDecorate %globalParams DescriptorSet 0
+               OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
+               OpDecorate %_runtimearr__ptr_PhysicalStorageBuffer_int ArrayStride 8
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %list Binding 1
+               OpDecorate %list DescriptorSet 0
+       %void = OpTypeVoid
+        %int = OpTypeInt 32 1
+%_ptr_PhysicalStorageBuffer_int = OpTypePointer PhysicalStorageBuffer %int
+          %6 = OpTypeFunction %void %_ptr_PhysicalStorageBuffer_int %int
+      %int_7 = OpConstant %int 7
+         %12 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+      %int_0 = OpConstant %int 0
+%_runtimearr_int = OpTypeRuntimeArray %int
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_int
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+      %int_3 = OpConstant %int 3
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+      %int_2 = OpConstant %int 2
+%_arr__arr_v4float_int_3_int_2 = OpTypeArray %_arr_v4float_int_3 %int_2
+%_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 = OpTypePointer PhysicalStorageBuffer %_arr__arr_v4float_int_3_int_2
+%_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int = OpTypePointer PhysicalStorageBuffer %_ptr_PhysicalStorageBuffer_int
+%GlobalParams = OpTypeStruct %_ptr_PhysicalStorageBuffer_int %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int
+%_ptr_Uniform_GlobalParams = OpTypePointer Uniform %GlobalParams
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams Uniform
+%_ptr_Uniform__ptr_PhysicalStorageBuffer_int = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_int
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+%_ptr_Uniform__ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2
+%_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
+%_ptr_Uniform__ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int
+%_runtimearr__ptr_PhysicalStorageBuffer_int = OpTypeRuntimeArray %_ptr_PhysicalStorageBuffer_int
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr__ptr_PhysicalStorageBuffer_int
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+       %list = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer__ptr_PhysicalStorageBuffer_int = OpTypePointer StorageBuffer %_ptr_PhysicalStorageBuffer_int
+     %uint_1 = OpConstant %uint 1
+       %bool = OpTypeBool
+%_ptr_Workgroup__ptr_PhysicalStorageBuffer_int = OpTypePointer Workgroup %_ptr_PhysicalStorageBuffer_int
+%shared_pointer = OpVariable %_ptr_Workgroup__ptr_PhysicalStorageBuffer_int Workgroup
+      %int_4 = OpConstant %int 4
+        %put = OpFunction %void None %6
+         %to = OpFunctionParameter %_ptr_PhysicalStorageBuffer_int
+          %i = OpFunctionParameter %int
+          %9 = OpLabel
+         %10 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int %to %i
+               OpStore %10 %int_7 Aligned 4
+               OpReturn
+               OpFunctionEnd
+%compute_main = OpFunction %void None %12
+         %13 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %36 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_int %globalParams %int_0
+         %37 = OpLoad %_ptr_PhysicalStorageBuffer_int %36
+         %38 = OpCompositeExtract %uint %id 1
+         %39 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int %37 %38
+         %40 = OpLoad %int %39 Aligned 4
+         %41 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_int %globalParams %int_0
+         %42 = OpLoad %_ptr_PhysicalStorageBuffer_int %41
+         %44 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int %42 %int_1
+         %45 = OpCompositeExtract %uint %id 1
+         %46 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int %44 %45
+         %47 = OpLoad %int %46 Aligned 4
+         %48 = OpIAdd %int %40 %47
+         %50 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_0
+               OpStore %50 %48
+         %52 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 %globalParams %int_1
+         %53 = OpLoad %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 %52
+         %54 = OpCompositeExtract %uint %id 0
+         %55 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 %53 %54
+         %57 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %55 %int_1 %int_2 %int_3
+         %58 = OpLoad %float %57 Aligned 4
+         %59 = OpConvertFToS %int %58
+         %60 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_1
+               OpStore %60 %59
+         %62 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %globalParams %int_2
+         %63 = OpLoad %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %62
+         %64 = OpLoad %_ptr_PhysicalStorageBuffer_int %63 Aligned 8
+         %65 = OpFunctionCall %void %put %64 %int_2
+         %71 = OpAccessChain %_ptr_StorageBuffer__ptr_PhysicalStorageBuffer_int %list %int_0 %int_1
+         %72 = OpLoad %_ptr_PhysicalStorageBuffer_int %71
+         %73 = OpFunctionCall %void %put %72 %int_3
+         %74 = OpCompositeExtract %uint %id 0
+         %77 = OpUGreaterThan %bool %74 %uint_1
+               OpSelectionMerge %78 None
+               OpBranchConditional %77 %79 %80
+         %79 = OpLabel
+         %81 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_int %globalParams %int_0
+         %82 = OpLoad %_ptr_PhysicalStorageBuffer_int %81
+               OpBranch %78
+         %80 = OpLabel
+         %83 = OpAccessChain %_ptr_StorageBuffer__ptr_PhysicalStorageBuffer_int %list %int_0 %int_0
+         %84 = OpLoad %_ptr_PhysicalStorageBuffer_int %83
+               OpBranch %78
+         %78 = OpLabel
+         %85 = OpPhi %_ptr_PhysicalStorageBuffer_int %82 %79 %84 %80
+               OpStore %shared_pointer %85
+         %88 = OpLoad %_ptr_PhysicalStorageBuffer_int %shared_pointer
+         %89 = OpCompositeExtract %uint %id 1
+         %90 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int %88 %89
+         %92 = OpFunctionCall %void %put %90 %int_4
+               OpReturn
+               OpFunctionEnd

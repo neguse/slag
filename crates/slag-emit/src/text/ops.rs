@@ -447,6 +447,14 @@ impl Emitter<'_> {
                 let name = self.type_name(t);
                 self.held(Expr::new(text!("({name})0"), Prec::Prefix), t)
             }
+            Type::Ptr { .. } if self.lang == Lang::Glsl => {
+                let name = self.type_name(t);
+                let number = self.shape_name(Type::Scalar(Scalar::U64));
+                self.held(
+                    Expr::call(&name, &[Expr::call(&number, &["0".into()]).text]),
+                    t,
+                )
+            }
             Type::Array { .. } if self.lists_zeros(t) => self.written_zero(t),
             Type::Array { .. } | Type::Struct(_) => {
                 let name = self.type_name(t);
@@ -629,20 +637,27 @@ impl Emitter<'_> {
             }
             Op::PtrToInt => {
                 let a = self.address(&args[0]);
-                Expr::call("ulong", &[a])
+                let number = self.shape_name(Type::Scalar(Scalar::U64));
+                Expr::call(&number, &[a])
             }
             Op::IntToPtr | Op::PtrCast => {
                 let ty = result.expect("a pointer has a type");
                 let name = self.type_name(ty);
-                let x = if inst.op == Op::PtrCast {
-                    self.address(&args[0])
-                } else {
-                    args[0].at(Prec::Prefix)
+                let x = match inst.op {
+                    Op::PtrCast => self.address(&args[0]),
+                    _ if self.lang == Lang::Glsl => args[0].text.clone(),
+                    _ => args[0].at(Prec::Prefix),
                 };
+                if self.lang == Lang::Glsl {
+                    return self.held(Expr::call(&name, &[x]), ty);
+                }
                 self.held(Expr::new(text!("({name}){x}"), Prec::Prefix), ty)
             }
             Op::PtrOffset => {
                 let a = self.address(&args[0]);
+                if args[0].stored.is_bare {
+                    return self.step_over_block(a, &args[1], types[1], types[0]);
+                }
                 let e = Expr::new(
                     text!("{a} + {}", args[1].at(Prec::Multiplicative)),
                     Prec::Additive,

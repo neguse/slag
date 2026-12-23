@@ -119,7 +119,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %3 = load %2 : ptr<device, uint>
          %4 = load %3 : uint
          store @sink, %4",
-        "wgsl hlsl glsl",
+        "wgsl hlsl",
         "S0001",
     ),
     (

@@ -4,6 +4,7 @@ use super::expr::{Expr, Prec};
 use super::globals::Hidden;
 use super::memory::{Abi, Stored};
 use super::plan::{Logic, Plan};
+use super::references;
 use super::{Emitter, entry::Output};
 use slag_base::{Diag, List, Map, Set, Span, Text, text};
 use slag_ir::*;
@@ -326,7 +327,11 @@ impl<'a> Emitter<'a> {
                 space: Space::Device,
             } => {
                 let how = self.device_target(to);
-                Expr::deref(&e).stored(how)
+                match self.lang {
+                    Lang::Glsl => references::target(&e, how),
+                    _ if how.is_bare => e.stored(how),
+                    _ => Expr::deref(&e).stored(how),
+                }
             }
             _ => e,
         }
@@ -341,10 +346,16 @@ impl<'a> Emitter<'a> {
         }
     }
     pub fn address(&mut self, e: &Expr) -> Text {
-        match e.pointer() {
-            Some(p) => p.into(),
-            None => text!("&{}", e.primary()),
+        if self.lang != Lang::Glsl && !e.stored.is_bare {
+            return match e.pointer() {
+                Some(p) => p.into(),
+                None => text!("&{}", e.primary()),
+            };
         }
+        references::pointer_to(e).unwrap_or_else(|| {
+            self.unsupported("a pointer to a part of a value in GLSL");
+            "0".into()
+        })
     }
 
     /// The text of an operand.

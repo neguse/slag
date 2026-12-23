@@ -105,13 +105,15 @@ fn material() {
 #[test]
 fn pointers() {
     let entry = [("compute_main", Stage::Compute)];
-    let [spirv, metal, ..] = LANGS;
+    let [spirv, metal, _, glsl, _] = LANGS;
     check_for(&[spirv, metal], "pointers/aligned", &entry);
     check_for(&[spirv], "pointers/coherent", &entry);
     check_for(&[spirv, metal], "pointers/handles", &entry);
+    check_for(&[spirv, metal, glsl], "pointers/open", &entry);
     check_for(&[spirv, metal], "pointers/places", &entry);
+    check_for(&[spirv, glsl], "pointers/references", &entry);
     check_for(&[spirv, metal], "pointers/shared", &entry);
-    check_for(&[spirv], "pointers/tail", &entry);
+    check_for(&[spirv, glsl], "pointers/tail", &entry);
     check_for(&[spirv, metal], "pointers/untyped", &entry);
 }
 

@@ -96,21 +96,34 @@ impl Replace<'_> {
         self.emit(c, id, &args, to);
     }
 
-    /// Reports a step from a pointer to `void` where it has no meaning.
+    /// A step from a pointer to something without a size. All others stay as they are.
     ///
-    /// Only SPIR-V has one, because its pointers always have the distance of two elements.
-    pub(crate) fn check_step(&mut self, c: &mut Copying<'_>, id: InstId) {
-        let to = self.result_type(c, id);
-        let Type::Ptr { to, .. } = self.x.module.types.get(to) else {
-            return;
+    /// Over an array without a length it goes to the next element.
+    /// From a pointer to `void` only SPIR-V has one, because its pointers always have the distance of two elements.
+    pub(crate) fn step(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let ty = self.result_type(c, id);
+        let Type::Ptr { to, space } = self.x.module.types.get(ty) else {
+            return false;
         };
-        if self.x.module.types.get(to) != Type::Void {
-            return;
-        }
-        self.x.uses_target = true;
-        if self.x.program.target.has.only_target() != Cap::find("spirv") {
-            let what = text!("a step from a pointer to 'void', which has no size");
-            self.x.unsupported(self.w, what);
+        match self.x.module.types.get(to) {
+            Type::RuntimeArray { elem, .. } => {
+                let args = c.vals(c.src.args(id), self);
+                let one = self.x.module.types.ptr(elem, space);
+                let first = c.out.val(Op::PtrCast, 0, &[args[0]], one);
+                let next = c.out.val(Op::PtrOffset, 0, &[first, args[1]], one);
+                let whole = c.out.val(Op::PtrCast, 0, &[next], ty);
+                self.instead(c, id, whole);
+                true
+            }
+            Type::Void => {
+                self.x.uses_target = true;
+                if self.x.program.target.has.only_target() != Cap::find("spirv") {
+                    let what = text!("a step from a pointer to 'void', which has no size");
+                    self.x.unsupported(self.w, what);
+                }
+                false
+            }
+            _ => false,
         }
     }
     /// A load or store about which the program says more. Behind its own arguments are the alignment and maybe the scope.

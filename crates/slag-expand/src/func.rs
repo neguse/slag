@@ -409,8 +409,7 @@ impl Replace<'_> {
             }
             Op::PtrCast => self.point(c, id),
             Op::PtrOffset => {
-                self.check_step(c, id);
-                return false;
+                return self.step(c, id);
             }
             Op::Load if i.args.len() > 1 => self.access(c, id),
             Op::Store if i.args.len() > 2 => self.access(c, id),
