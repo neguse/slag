@@ -387,6 +387,15 @@ impl Gen<'_> {
                 t => unreachable!("{t:?}"),
             }
         }
+        if self.o.resources {
+            for n in ["keptSmall", "keptRaws"] {
+                if self.r.chance(30) {
+                    let g = find(self, n);
+                    let at = self.m.global_addr(g);
+                    self.vars.push((at, self.m.globals[g].ty));
+                }
+            }
+        }
         if self.r.chance(50) {
             let g = find(self, "shared");
             let at = self.m.global_addr(g);
@@ -511,6 +520,21 @@ impl Gen<'_> {
         let mut b: Builder<Mono> = Builder::new(&[uint3]);
         let id = b.param(0);
         let x = b.val(Op::Swizzle, Swizzle::new(&[0]).0, &[id], uint);
+        if self.o.resources {
+            std::mem::swap(&mut b, &mut self.b);
+            self.vals.clear();
+            self.vars.clear();
+            self.reads.clear();
+            for n in ["keptSmall", "keptRaws"] {
+                let mut all = self.m.globals.iter();
+                let g = all.find(|(_, g)| self.names.get(g.name) == n).unwrap().0;
+                drop(all);
+                let at = self.m.global_addr(g);
+                let x = self.value(self.m.globals[g].ty, 1);
+                self.b.emit(Op::Store, 0, &[at, x], &[]);
+            }
+            std::mem::swap(&mut b, &mut self.b);
+        }
         let f = &self.m.funcs[last].body;
         let tys: Vec<TypeId> = f.params().iter().map(|v| f.values[v]).collect();
         let mut args = Vec::new();
@@ -680,6 +704,13 @@ impl Gen<'_> {
                 note: None,
             });
             self.bound.push((g, gives));
+        }
+        if self.o.shader {
+            // The entry point sets them, and all functions may use them.
+            for (name, ty) in [("keptSmall", small), ("keptRaws", three)] {
+                let g = global(self.names.add(name), ty, GlobalKind::Static, Space::Private);
+                self.m.globals.push(g);
+            }
         }
         // One source for each type.
         self.fixed = self.r.chance(80);
@@ -1178,7 +1209,13 @@ impl Gen<'_> {
     fn space(&self, p: Val) -> Space {
         let ty = match p.as_value() {
             Some(v) => self.b.ty(v),
-            None => return Space::Shared,
+            None => {
+                let all = self.m.globals.iter();
+                let mut all = all.filter(|(_, g)| g.space != Space::Handle);
+                let is = |c: ConstId, g| *self.m.consts.get(c) == Const::Global(g);
+                let c = p.as_const().expect("the operand is a constant");
+                return all.find(|(g, _)| is(c, *g)).unwrap().1.space;
+            }
         };
         match self.m.ty(ty) {
             Type::Ptr { space, .. } => space,
