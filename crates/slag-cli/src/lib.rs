@@ -199,7 +199,11 @@ fn write<'a>(args: &'a Args, answer: &Answer, system: &mut dyn System) -> Result
         for (i, code) in o.code.iter().enumerate() {
             let bytes = match code {
                 slag::Code::Spirv(words) if t.form == Form::Assembly => {
-                    let text = disassemble(words, TextOptions::default());
+                    let options = TextOptions {
+                        sections: true,
+                        ..TextOptions::default()
+                    };
+                    let text = disassemble(words, options);
                     text.unwrap_or_else(|why| why).as_bytes().to_vec()
                 }
                 slag::Code::Dxil(bytes) if t.form == Form::Assembly => {

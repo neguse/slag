@@ -3,6 +3,7 @@
 //! Every node becomes a list in parentheses. A declaration writes only the fields that it uses, each with a mark in front of it:
 //! `[...]` modifiers, `<...>` generic parameters, `:` bases, `(...)` parameters, `->` or the bare type, `=` the value, `where`, `{...}` members.
 
+use crate::asm::*;
 use crate::ast::*;
 use slag_base::{List, Name, Names, Range, Text, text};
 
@@ -134,6 +135,79 @@ impl Writer<'_> {
         self.close();
     }
 
+    /// `(spirv_asm (result : ($$ int) = OpIAdd ($ a) %b))`
+    fn asm(&mut self, block: AsmId) {
+        let ast = self.ast;
+        let b = ast.asm.blocks[block];
+        self.open("spirv_asm");
+        if b.assume_valid {
+            self.word("assume_valid");
+        }
+        for i in ast.asm.insts.slice(b.insts) {
+            self.parts.push(Part::Open("("));
+            if let Some(r) = &i.result {
+                self.asm_operand(r);
+                if let Some(ty) = &i.ty {
+                    self.word(":");
+                    self.asm_operand(ty);
+                }
+                self.word("=");
+            }
+            self.asm_operand(&i.opcode);
+            for o in ast.asm.operands.slice(i.operands) {
+                self.asm_operand(o);
+            }
+            self.close();
+        }
+        self.close();
+    }
+
+    fn asm_operand(&mut self, o: &AsmOperand) {
+        use AsmOperandKind as K;
+        if o.is_joined {
+            self.word("|");
+        }
+        match o.kind {
+            K::Result => self.word("result"),
+            K::Id(n) => {
+                let text = text!("%{}", self.names.get(n));
+                self.parts.push(Part::Text(text));
+            }
+            K::Word(n) => self.name(n),
+            K::Int(n) => self.parts.push(Part::Text(text!("{n}"))),
+            K::Str(n) => {
+                let text = text!("{:?}", self.names.get(n));
+                self.parts.push(Part::Text(text));
+            }
+            K::Value(e) => self.node("$", [e]),
+            K::Address(e) => self.node("&", [e]),
+            K::Immediate(e) => self.node("!", [e]),
+            K::Type(e) => self.node("$$", [e]),
+            K::SampledType(e) => self.node("sampled_type", [e]),
+            K::ImageType(e) => self.node("image_type", [e]),
+            K::SampledImageType(e) => self.node("sampled_image_type", [e]),
+            K::ConvertTexel(e) => self.node("convert_texel", [e]),
+            K::Truncate => self.word("truncate"),
+            K::EntryPoint => self.word("entry_point"),
+            K::BuiltIn { name, ty } => {
+                self.open("built_in");
+                self.name(name);
+                self.exprs([ty]);
+                self.close();
+            }
+            K::Glsl450 => self.word("glsl450"),
+            K::DebugPrintf => self.word("debug_printf"),
+            K::Location(what, e) => {
+                let what = match what {
+                    AsmLocation::Payload => "payload_at",
+                    AsmLocation::Attribute => "attribute_at",
+                    AsmLocation::Callable => "callable_at",
+                };
+                self.node(what, [e]);
+            }
+        }
+    }
+
     fn expr(&mut self, e: ExprId) {
         match self.ast.exprs[e] {
             Expr::Error => self.word("<error>"),
@@ -233,17 +307,7 @@ impl Writer<'_> {
             Expr::Expand(e) => self.node("expand", [e]),
             Expr::Each(e) => self.node("each", [e]),
             Expr::New { ty, args } => self.node_with("new", [ty], args),
-            Expr::SpirvAsm {
-                tokens,
-                assume_valid,
-            } => {
-                self.open("spirv_asm");
-                if assume_valid {
-                    self.word("assume_valid");
-                }
-                self.parts.push(Part::Text(text!("#{}", tokens.len())));
-                self.close();
-            }
+            Expr::SpirvAsm { block, .. } => self.asm(block),
             Expr::Let(d) => self.parts.push(Part::Decl(d)),
             Expr::PtrType(e) => self.node("ptr", [e]),
             Expr::FuncType { params, result } => {

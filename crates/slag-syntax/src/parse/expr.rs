@@ -6,7 +6,7 @@ use super::words::{Key, Start, Term};
 use super::{Guess, NameClass, Nesting, Parser, closer_of};
 use crate::ast::*;
 use crate::literal::{self, FloatProblem};
-use crate::token::{Kind, TokenRange, flags};
+use crate::token::{Kind, flags};
 use slag_base::{Diag, Diags, List, Name, Range, Text, text};
 
 /// How tightly an operator binds, from the loosest to the tightest.
@@ -240,7 +240,7 @@ impl Parser<'_, '_> {
         self.postfix(start, atom, true)
     }
 
-    fn postfix(&mut self, start: usize, mut e: ExprId, may_call: bool) -> ExprId {
+    pub(super) fn postfix(&mut self, start: usize, mut e: ExprId, may_call: bool) -> ExprId {
         loop {
             let token = self.span();
             let via = match self.kind {
@@ -535,7 +535,7 @@ impl Parser<'_, '_> {
 
     // Atoms.
 
-    fn atom(&mut self) -> ExprId {
+    pub(super) fn atom(&mut self) -> ExprId {
         let start = self.place.at;
         let e = match self.kind {
             Kind::LParen => return self.parentheses(),
@@ -654,37 +654,6 @@ impl Parser<'_, '_> {
         self.close(open);
         let args = self.take_args(from);
         Expr::Special { what, args }
-    }
-
-    fn spirv_asm(&mut self) -> ExprId {
-        let start = self.place.at;
-        self.advance();
-        let mut assume_valid = false;
-        if self.kind == Kind::LBracket {
-            let open = self.place.at;
-            self.advance();
-            assume_valid = self.cx.names.get(self.name()) == "__assumeValidResourceOperands";
-            if !assume_valid {
-                self.unexpected(20004, "`__assumeValidResourceOperands`");
-            }
-            self.advance();
-            self.close(open);
-        }
-        if self.kind != Kind::LBrace {
-            self.unexpected(20001, "`{` with SPIR-V instructions");
-            return self.error_expr();
-        }
-        let Some(tokens) = self.braces() else {
-            return self.error_expr();
-        };
-        let tokens = TokenRange::new(tokens.start + 1, tokens.end - 1);
-        self.add_from(
-            start,
-            Expr::SpirvAsm {
-                tokens,
-                assume_valid,
-            },
-        )
     }
 
     // Literals.
@@ -821,13 +790,13 @@ impl Parser<'_, '_> {
         self.add_from(start, Expr::Paren(inside))
     }
 
-    fn cast(&mut self, start: usize, ty: ExprId) -> ExprId {
+    pub(super) fn cast(&mut self, start: usize, ty: ExprId) -> ExprId {
         let value = self.prefix();
         self.add_from(start, Expr::Cast { ty, value })
     }
 
     /// The inside of parentheses, which ends before the `)`, or before a `,` where tuples exist.
-    fn expression_or_type(&mut self) -> ExprId {
+    pub(super) fn expression_or_type(&mut self) -> ExprId {
         let tuples = self.options.version >= 2026 && !self.options.glsl && !self.options.hlsl;
         let level = if tuples { Level::Assign } else { Level::Comma };
         let ends = |p: &Self| p.kind == Kind::RParen || tuples && p.kind == Kind::Comma;

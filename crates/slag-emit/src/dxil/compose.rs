@@ -227,6 +227,7 @@ impl Emitter<'_> {
             | Op::CoopMul
             | Op::CoopOuter
             | Op::CoopSum
+            | Op::Asm
             | Op::StringHash => self.unsupported(text!("`{}` in DXIL", i.op.name())),
             // `control` has done the first ones, and expansion replaces the others.
             Op::Block

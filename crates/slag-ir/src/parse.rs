@@ -1028,7 +1028,7 @@ impl<P: Expanded> Parser<'_, P> {
                         None => return Err(text!("unknown function {f}")),
                     }
                 }
-                Op::Var => {
+                Op::Var | Op::Asm => {
                     if let Tok::Str(s) = self.peek().clone() {
                         self.next();
                         data = self.names.add(&s).0;

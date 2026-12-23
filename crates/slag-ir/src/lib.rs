@@ -16,6 +16,7 @@ pub mod parse;
 pub mod print;
 pub mod rays;
 pub mod setup;
+pub mod spirv;
 pub mod target;
 pub mod term;
 pub mod types;

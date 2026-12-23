@@ -50,8 +50,10 @@ fn errors(diags: &Diags) -> String {
         .collect()
 }
 
-/// Every resource comes from a global, or from an element of one.
+/// Every resource comes from a global, or from an element of one. Only the blocks of a program make others, which parameters may pass on.
 fn assert_named(m: &Module<Mono>, names: &Names) {
+    let all = m.funcs.iter().flat_map(|(_, f)| f.body.insts.iter());
+    let has_block = all.into_iter().any(|(_, i)| i.op == Op::Asm);
     for (_, f) in m.funcs.iter() {
         let b = &f.body;
         let defs = b.definitions();
@@ -68,7 +70,8 @@ fn assert_named(m: &Module<Mono>, names: &Names) {
             }
             let op = defs[v].map(|i| b.insts[i].op);
             assert!(
-                matches!(op, Some(Op::Load | Op::ElemPtr | Op::AccelAt)),
+                matches!(op, Some(Op::Load | Op::ElemPtr | Op::AccelAt))
+                    || has_block && matches!(op, None | Some(Op::Asm)),
                 "{v:?} is a resource from {op:?}\n{}",
                 print(m, names)
             );
@@ -748,5 +751,74 @@ fn main(%0: uint, %1: uint2) -> void {
   return
 }
 ",
+    );
+}
+
+/// What a block takes is named by its global, and what it gives is used as it comes.
+#[test]
+fn blocks_take_and_give_resources() {
+    let text = r#"
+param @t: tex<2d, float4> in handle bind(texture 0 0)
+param @both: tex<2d, float4, combined> in handle bind(texture 0 1)
+fn main(%0: float2) -> float4 {
+  %1 = load @t : tex<2d, float4>
+  %2 = load @both : tex<2d, float4, combined>
+  %3 = asm "%x = OpImage image_type(0) $1; OpNop; result = OpCopyObject image_type(0) %x" %1, %2 : tex<2d, float4>
+  %4 = call read(%3) : float4
+  return %4
+}
+fn read(%0: tex<2d, float4>) -> float4 noinline {
+  %1 = asm "result = OpImageFetch sampled_type(0) $1 #1" undef<float4>, %0 : float4
+  return %1
+}
+entry fragment "main" main
+"#;
+    check(
+        Lang::Spirv,
+        text,
+        r#"
+param @t: tex<2d, float4> in handle bind(descriptor 0 0)
+param @both: tex<2d, float4, combined> in handle bind(descriptor 0 1)
+fn read(%0: tex<2d, float4>) -> float4 noinline {
+  %1 = asm "result = OpImageFetch sampled_type(0) $1 #1" undef<float4>, %0 : float4
+  return %1
+}
+fn main(%0: float2) -> float4 {
+  %1 = load @t : tex<2d, float4>
+  %2 = load @both : tex<2d, float4, combined>
+  %3 = asm "%x = OpImage image_type(0) $1; OpNop; result = OpCopyObject image_type(0) %x" %1, %2 : tex<2d, float4>
+  %4 = call read(%3) : float4
+  return %4
+}
+entry fragment "main" main
+"#,
+    );
+}
+
+/// Nobody knows what the instructions of a block do with a texture that has never been set, unless its author says that they do nothing.
+#[test]
+fn blocks_want_resources_that_are_set() {
+    let text = |promise: &str| {
+        format!(
+            r#"
+fn main(%0: float2) -> float4 {{
+  %1 = asm "{promise}result = OpImageFetch sampled_type(0) $1 $2" undef<float4>, undef<tex<2d, float4>>, %0 : float4
+  return %1
+}}
+entry fragment "main" main
+"#
+        )
+    };
+    let unset = "E56003: a resource is used here that has never been set\n";
+    assert_eq!(refused(Lang::Spirv, &text("")), unset);
+    check(
+        Lang::Spirv,
+        &text("[valid] "),
+        r#"
+fn main(%0: float2) -> float4 {
+  return undef<float4>
+}
+entry fragment "main" main
+"#,
     );
 }

@@ -11,6 +11,7 @@
 //! the `left` of binary operators, the base of members, calls and indexes, and the `no` of `else if`.
 //! The variables of one declaration share the node of their type, so a node can have more than one parent.
 
+use crate::asm::{AsmId, AsmTables};
 use crate::token::TokenRange;
 use slag_base::{List, Name, Range, Span, Table, id};
 
@@ -36,6 +37,7 @@ pub struct Ast {
     pub members: Table<MemberId, DeclId>,
     pub mods: Table<ModId, Modifier>,
     pub wheres: Table<WhereId, Where>,
+    pub asm: AsmTables,
     /// What each statement of a module makes, in order. Empty for the tree of a body.
     pub parts: List<ModulePart>,
     /// The declaration that contains all others. It is a [`DeclKind::Module`], or in the tree of a body a [`DeclKind::Scope`].
@@ -82,6 +84,7 @@ impl Ast {
             + self.members.bytes()
             + self.mods.bytes()
             + self.wheres.bytes()
+            + self.asm.bytes()
             + self.parts.bytes()
             + self.open_bodies.bytes()
     }
@@ -316,12 +319,10 @@ pub enum Expr {
         ty: ExprId,
         args: Range<ArgId>,
     },
-    /// `spirv_asm { ... }`, with the tokens between the braces.
-    /// [`parse_operand`](crate::parse_operand) reads the expressions and types among them.
+    /// `spirv_asm { ... }`. The arguments are all expressions and types that its operands contain.
     SpirvAsm {
-        tokens: TokenRange,
-        /// `[__assumeValidResourceOperands]` stands before the braces.
-        assume_valid: bool,
+        block: AsmId,
+        args: Range<ArgId>,
     },
     /// A declaration used as a condition: `if (let x = value)`, and in HLSL `if (int x = value)`.
     /// The first form holds when the optional value has a value. The variable is visible in the statement that follows, and in HLSL also in the `else`.
@@ -365,7 +366,6 @@ impl Expr {
             | Expr::ThisType
             | Expr::ReturnVal
             | Expr::InferredType
-            | Expr::SpirvAsm { .. }
             | Expr::Let(_)
             | Expr::Lambda { .. } => ([None; 3], Range::EMPTY),
             Expr::Member { base: e, .. }
@@ -394,9 +394,10 @@ impl Expr {
                 ([Some(ty), Some(value), None], Range::EMPTY)
             }
             Expr::Select { cond, yes, no } => ([Some(cond), Some(yes), Some(no)], Range::EMPTY),
-            Expr::Tuple { args } | Expr::List { args } | Expr::Special { args, .. } => {
-                ([None; 3], args)
-            }
+            Expr::Tuple { args }
+            | Expr::List { args }
+            | Expr::Special { args, .. }
+            | Expr::SpirvAsm { args, .. } => ([None; 3], args),
         };
         (parts, args)
     }

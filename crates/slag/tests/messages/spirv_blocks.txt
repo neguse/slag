@@ -1,0 +1,203 @@
+error[E29100]: SPIR-V has no instruction 'OpIAddd'
+ --> spirv_blocks.slang:7:26
+  |
+7 |     uint a = spirv_asm { result:$$uint = OpIAddd $x $x };
+  |                          ^^^^^^
+  |                                          ------- this is not an instruction
+  |
+help: did you mean 'OpIAdd'?
+
+error[E29100]: SPIR-V has no instruction 'IAdd'
+ --> spirv_blocks.slang:8:26
+  |
+8 |     uint b = spirv_asm { result:$$uint = IAdd $x $x };
+  |                          ^^^^^^
+  |                                          ---- this is not an instruction
+  |
+help: did you mean 'OpIAdd'?
+
+error[E30019]: a value of type 'uint' is needed here, but this is 'void'
+ --> spirv_blocks.slang:9:14
+  |
+9 |     uint c = spirv_asm { %sum:$$uint = OpIAdd $x $x };
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: the last instruction of a block gives its value, as in 'result:$$uint = OpCopyObject %x'
+
+error[E29112]: OpIAdd needs more operands
+  --> spirv_blocks.slang:10:42
+   |
+10 |     uint d = spirv_asm { result:$$uint = OpIAdd $x };
+   |                                          ^^^^^^
+   |
+help: the specification of SPIR-V lists them; 'result' or a '%name' counts as one
+
+error[E29106]: OpIAdd does not take this operand
+  --> spirv_blocks.slang:11:55
+   |
+11 |     uint e = spirv_asm { result:$$uint = OpIAdd $x $x $x };
+   |                                                       ^^
+   |
+help: remove it, or write ';' before the next instruction
+
+error[E29114]: '%x' has no value here
+  --> spirv_blocks.slang:12:50
+   |
+12 |     uint f = spirv_asm { result:$$uint = OpIAdd %x $x };
+   |                                                  ^
+   |
+help: an instruction before this one has to give it, as in '%x = ...;'. A variable of the program is written '$x'
+
+error[E29112]: OpIAdd needs more operands
+  --> spirv_blocks.slang:13:35
+   |
+13 |     uint g = spirv_asm { result = OpIAdd $x $x };
+   |                                   ^^^^^^
+   |
+help: the type of the result is one of them, as in '%x:$$float = OpIAdd ...'
+
+error[S0202]: OpIAdd needs a type like '$$float4' here
+  --> spirv_blocks.slang:13:42
+   |
+13 |     uint g = spirv_asm { result = OpIAdd $x $x };
+   |                                          ^^
+   |                                   ------ this instruction needs it
+   |
+
+error[S0202]: OpIAdd needs a value: '$x' of the program, or '%x' of another instruction here
+  --> spirv_blocks.slang:14:49
+   |
+14 |     uint h = spirv_asm { result:$$uint = OpIAdd 5 $x };
+   |                                                 ^
+   |                                          ------ this instruction needs it
+   |
+help: '$(5)' is a constant of the program with this value
+
+error[E29107]: SPIR-V has no Scope 'Devce'
+  --> spirv_blocks.slang:15:67
+   |
+15 |     uint i = spirv_asm { result:$$uint = OpAtomicIAdd &numbers[0] Devce None $x };
+   |                                                                   ^^^^^
+   |
+help: did you mean 'Device'?
+
+error[E30019]: a value of type 'uint' is needed here, but this is 'void'
+  --> spirv_blocks.slang:16:14
+   |
+16 |     uint j = spirv_asm { result:$$uint = OpCopyObject $x; OpNop };
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: the last instruction of a block gives its value, as in 'result:$$uint = OpCopyObject %x'
+
+error[E29101]: 'result' stands for the value of the block, which the last instruction gives
+  --> spirv_blocks.slang:16:26
+   |
+16 |     uint j = spirv_asm { result:$$uint = OpCopyObject $x; OpNop };
+   |                          ^^^^^^
+   |
+note: end the block with an OpCopyObject that gives 'result'
+
+error[S0202]: OpExtInst needs a set of instructions here
+  --> spirv_blocks.slang:17:52
+   |
+17 |     uint k = spirv_asm { result:$$uint = OpExtInst $x FindILsb $x };
+   |                                                    ^^
+   |
+help: write 'glsl450', or the '%name' of an OpExtInstImport
+
+error[E29107]: SPIR-V knows no 'Relaxed'
+  --> spirv_blocks.slang:18:86
+   |
+18 |     uint l = spirv_asm { %a:$$float = OpFAdd $y $y; result:$$uint = OpConvertFToU %a Relaxed };
+   |                                                                                      ^^^^^^^
+   |
+help: write '$Relaxed' for a variable of the program, and '%Relaxed' for the result of another instruction
+
+error[E29113]: '%a' has got its value already
+  --> spirv_blocks.slang:19:43
+   |
+19 |     spirv_asm { %a = OpTypeInt 32 0; %a = OpTypeInt 32 0; };
+   |                                           ^^^^^^^^^
+   |
+help: give this result another name
+
+error[E29107]: SPIR-V has no Capability 'Shadr'
+  --> spirv_blocks.slang:20:30
+   |
+20 |     spirv_asm { OpCapability Shadr; OpExtension Name; OpMemoryBarrier Device 6; };
+   |                              ^^^^^
+   |
+help: did you mean 'Shader'?
+
+error[E29107]: SPIR-V knows no 'Name'
+  --> spirv_blocks.slang:20:49
+   |
+20 |     spirv_asm { OpCapability Shadr; OpExtension Name; OpMemoryBarrier Device 6; };
+   |                                                 ^^^^
+   |
+help: a text stands in quotes, as in "Name"
+
+error[E29112]: OpStore needs more operands
+  --> spirv_blocks.slang:21:17
+   |
+21 |     spirv_asm { OpStore &x };
+   |                 ^^^^^^^
+   |
+help: the specification of SPIR-V lists them; 'result' or a '%name' counts as one
+
+note[E29103]: this has no address that SPIR-V could use
+  --> spirv_blocks.slang:22:27
+   |
+22 |     spirv_asm { OpStore &(x + 1) $x };
+   |                           ^^^^^
+   |
+help: write '$' for the value, or store it in a variable first
+
+warning[E29116]: OpTypePointer knows nothing of the layout that Slang gives to memory
+  --> spirv_blocks.slang:23:22
+   |
+23 |     spirv_asm { %p = OpTypePointer Function $$uint; %q:$$uint = OpSpecConstantOp Add $x $x; };
+   |                      ^^^^^^^^^^^^^
+   |
+help: write '$$T' for a type of the program, and '$x' or '&x' for something that has a place in memory
+
+error[E29107]: SPIR-V knows no 'Add'
+  --> spirv_blocks.slang:23:82
+   |
+23 |     spirv_asm { %p = OpTypePointer Function $$uint; %q:$$uint = OpSpecConstantOp Add $x $x; };
+   |                                                                                  ^^^
+   |
+help: did you mean 'OpIAdd'?
+
+error[S0202]: there is no set of extended instructions 'GLSL.std.451'
+  --> spirv_blocks.slang:24:38
+   |
+24 |     spirv_asm { %s = OpExtInstImport "GLSL.std.451"; };
+   |                                      ^^^^^^^^^^^^^^
+   |
+help: write a known one, such as "GLSL.std.450", or one that starts with "NonSemantic."
+
+error[S0001]: slag does not support OpBranch in 'spirv_asm' yet
+  --> spirv_blocks.slang:25:17
+   |
+25 |     spirv_asm { OpBranch %s; };
+   |                 ^^^^^^^^
+   |
+help: write calls, jumps and returns in Slang, and what a module declares as options and attributes
+
+error[S0202]: OpExecutionMode is about an entry point, which has no other name here
+  --> spirv_blocks.slang:26:33
+   |
+26 |     spirv_asm { OpExecutionMode $x LocalSize 1 1 1 };
+   |                                 ^^
+   |
+help: write '__entryPoint' for each entry point that runs this code
+
+error[S0202]: this has to be a constant, because it becomes a part of the instruction
+  --> spirv_blocks.slang:27:28
+   |
+27 |     spirv_asm { OpStore &x !x };
+   |                            ^^
+   |
+help: write a number, or the name of a 'static const' integer
+

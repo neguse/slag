@@ -1,21 +1,23 @@
 //! Writes a module of target IR as SPIR-V.
 
+use super::block::Asked;
 use super::debug::{Debug, Descriptions};
 use super::func;
-use super::grammar::kind;
 use super::heap::{HeapStrides, Heaps};
 use super::module::{Lacking, Writer};
 use super::names::{
     built_in, capability, decoration, execution_mode, execution_model, op, scope, storage_class,
 };
 use super::rays::class_of;
-use super::read;
+use super::rules::Mode;
 use super::texture::{atomic_format, has_word};
 use super::types::{Content, Marked};
 use crate::Length;
 use crate::formats::{named_format, unusual_format};
 use crate::hits::{Vendor, location};
 use slag_base::*;
+use slag_ir::spirv::Block;
+use slag_ir::spirv::grammar::kind;
 use slag_ir::*;
 
 pub const TOO_LONG: &str = "an instruction with more than 65535 words in SPIR-V";
@@ -71,9 +73,11 @@ pub struct FuncInfo {
     globals: Set<GlobalId>,
     calls: List<FuncId>,
     /// Computes differences between neighbouring threads.
-    crosses: Option<Loc>,
+    pub crosses: Option<Loc>,
     /// The variables that the written function refers to, with their storage classes.
     pub variables: List<(u32, u32)>,
+    /// What blocks in the function say about the entry points that reach it: `OpExecutionMode` or its relative, and the words.
+    pub modes: List<Mode>,
 }
 
 pub struct Emitter<'a> {
@@ -110,6 +114,12 @@ pub struct Emitter<'a> {
     /// There is one entry point, so what holds for the module holds for it.
     is_alone: bool,
     pub told: Descriptions,
+    /// The blocks of `spirv_asm`, by their code.
+    pub blocks: Map<Name, Shared<Block>>,
+    /// What these blocks need, until the module declares it.
+    pub asked: List<Asked>,
+    /// What these blocks declare for themselves, by the block, the line and the words.
+    pub own: Map<List<u32>, u32>,
     reported: Set<Text>,
     failed: bool,
 }
@@ -152,6 +162,9 @@ pub fn emit(
         hits_of: None,
         is_alone: entries.len() == 1,
         told: Descriptions::default(),
+        blocks: Map::new(),
+        asked: List::new(),
+        own: Map::new(),
         reported: Set::new(),
         failed: false,
     };
@@ -164,12 +177,12 @@ pub fn emit(
         }
     }
     if !e.failed {
+        e.settle_asked();
         e.check_pushed(entries);
     }
-    for &entry in entries {
-        if !e.failed {
-            e.entry(entry);
-        }
+    // What is wrong with one entry point says nothing about the others.
+    if !e.failed {
+        entries.iter().for_each(|&entry| e.entry(entry));
     }
     if e.w.overflow {
         e.unsupported(TOO_LONG);
@@ -199,6 +212,12 @@ impl<'a> Emitter<'a> {
     }
     pub fn report(&mut self, d: Diag) {
         self.failed = true;
+        if self.reported.insert(d.message.clone()) {
+            self.diags.push(d);
+        }
+    }
+    /// Says something about code that is written all the same.
+    pub fn warn(&mut self, d: Diag) {
         if self.reported.insert(d.message.clone()) {
             self.diags.push(d);
         }
@@ -239,7 +258,7 @@ impl<'a> Emitter<'a> {
     }
     pub fn capability(&mut self, c: u32) {
         if let Err(l) = self.w.capability(c) {
-            let name = read::enum_row(kind::Capability, c).map_or("", |r| r.name);
+            let name = spirv::enum_row(kind::Capability, c).map_or("", |r| r.name);
             self.lacking(&text!("the capability {name}"), l);
         }
     }
@@ -278,6 +297,7 @@ impl<'a> Emitter<'a> {
                             self.atomic_images.insert(g);
                         }
                     }
+                    Op::Asm => self.survey_block(inst, &mut info),
                     Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexLod => {
                         info.crosses.get_or_insert(inst.loc);
                     }
@@ -359,6 +379,7 @@ impl<'a> Emitter<'a> {
         let func = self.funcs[e.func].id;
         let model = self.model(e.stage);
         self.modes(e, func, &reached);
+        self.block_modes(e.stage, func, &reached);
         let mut words = List::from([model, func]);
         super::asm::push_string(&mut words, self.names.get(e.name));
         // Up to version 1.3 the interface holds only what stages exchange, later it holds every variable.

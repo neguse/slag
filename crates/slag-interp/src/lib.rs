@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 mod access;
+mod blocks;
 mod compute;
 mod coop;
 mod exposed;
@@ -34,6 +35,7 @@ mod special;
 mod texture;
 mod wave;
 
+pub use blocks::{has_blocks, translate};
 pub use host::{Buffer, Handle, Host};
 pub use program::Program;
 pub use run::{Batch, Shaded, Varying, dispatch, draw};

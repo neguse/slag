@@ -1,0 +1,24 @@
+error[S0202]: the execution mode 'LocalSize' contradicts 'LocalSize', which the entry point has already
+ --> spirv_blocks_modes.slang:7:5
+  |
+7 |     spirv_asm { OpExecutionMode __entryPoint LocalSize 8 1 1 };
+  |     ^^^^^^^^^
+  |
+help: the attributes of an entry point say the same in Slang, and only one of both can count
+
+error[S0202]: the execution mode 'OriginLowerLeft' does not belong to a compute shader
+  --> spirv_blocks_modes.slang:14:5
+   |
+14 |     spirv_asm { OpExecutionMode __entryPoint LocalSize 4 1 1; OpExecutionMode __entryPoint OriginLowerLeft; };
+   |     ^^^^^^^^^
+   |
+help: remove it, or ask for the mode only where that stage runs
+
+error[S0202]: the execution mode 'OriginLowerLeft' contradicts 'OriginUpperLeft', which the entry point has already
+  --> spirv_blocks_modes.slang:21:5
+   |
+21 |     spirv_asm { OpExecutionMode __entryPoint OriginLowerLeft; OpExecutionMode __entryPoint EarlyFragmentTests; };
+   |     ^^^^^^^^^
+   |
+help: the attributes of an entry point say the same in Slang, and only one of both can count
+

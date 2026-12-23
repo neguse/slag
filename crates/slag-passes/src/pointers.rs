@@ -36,9 +36,13 @@ pub fn are_needed(m: &Module<Mono>) -> bool {
             // The address of a global. A null pointer costs only the time that the pass takes.
             None => true,
         };
-        b.order.as_slice().iter().any(|&i| {
-            matches!(b.insts[i].op, Op::PtrCast | Op::PtrOffset)
-                && b.args(i).first().is_some_and(is_place)
+        b.order.as_slice().iter().any(|&i| match b.insts[i].op {
+            Op::PtrCast | Op::PtrOffset => b.args(i).first().is_some_and(is_place),
+            Op::Asm => b.insts[i].results.iter().any(|v| {
+                let ty = m.types.get(b.values[v]);
+                matches!(ty, Type::Ptr { .. }) && !is_device(ty)
+            }),
+            _ => false,
         })
     })
 }
@@ -248,7 +252,8 @@ impl Analysis<'_, '_, '_> {
         }
         let ty = self.t.types.get(b.values[v]);
         let new = match i.op {
-            Op::Var => Origin::Place(Val::value(v), List::new()),
+            // Only the code of a block knows where its result leads, so the result itself is the place.
+            Op::Var | Op::Asm => Origin::Place(Val::value(v), List::new()),
             Op::FieldPtr => self.of(args[0]).then(Step::Field(i.data)),
             Op::ElemPtr => self.of(args[0]).then(Step::Index),
             Op::BufPtr => self.of(args[0]).then(Step::Element),

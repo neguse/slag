@@ -77,7 +77,7 @@ pub enum NodeKind {
     Error,
 
     // These have no value. A finished body contains none of them.
-    /// The expression names a type.
+    /// The expression names a type. Only an argument of `Op::Asm` can stay one.
     Type(TermId),
     /// A namespace or module.
     Scope(Sym),
@@ -175,6 +175,8 @@ pub enum NodeKind {
         /// Written as `__getAddress`. A GPU never gives the address of a variable of a function for that.
         strict: bool,
     },
+    /// Where something is stored, as an instruction wants to have it. This is only an argument of `Op::Asm`.
+    PlaceOf(NodeId),
     /// Only one of the two values is computed.
     Select {
         cond: NodeId,
@@ -419,6 +421,7 @@ impl Tree {
             | NodeKind::Deref(a)
             | NodeKind::Let(_, a)
             | NodeKind::AddressOf { of: a, .. }
+            | NodeKind::PlaceOf(a)
             | NodeKind::Try { call: a, .. } => ([Some(a), None, None], none),
             NodeKind::Index { base: a, index: b }
             | NodeKind::And(a, b)

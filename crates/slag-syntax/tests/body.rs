@@ -186,8 +186,35 @@ fn some_words_have_an_expression_syntax_of_their_own() {
         ),
         (
             "let y = spirv_asm { OpX $$a; result:$$int = OpY };",
-            "(let y auto = (spirv_asm #10))",
+            "(let y auto = (spirv_asm (OpX ($$ a)) (result : ($$ int) = OpY)))",
         ),
+    ]);
+}
+
+#[test]
+fn a_block_of_spirv_is_a_list_of_instructions() {
+    check(&[
+        (
+            r#"spirv_asm { OpExtension "SPV_a"; %6 = OpConstant $$uint 0x10 };"#,
+            r#"(spirv_asm (OpExtension "SPV_a") (%6 = OpConstant ($$ uint) 16))"#,
+        ),
+        (
+            "spirv_asm { OpStore &a[1].x $(b + 1) Volatile | 2; OpImageWrite $t.a %c !f };",
+            "(spirv_asm (OpStore (& (. (index a 1) x)) ($ (paren (+ b 1))) Volatile | 2) (OpImageWrite ($ (. t a)) %c (! f)))",
+        ),
+        (
+            "spirv_asm [__assumeValidResourceOperands] { OpX glsl450 debugPrintf __entryPoint result; __truncate $$Array<T, 2> };",
+            "(spirv_asm assume_valid (OpX glsl450 debug_printf entry_point result) (truncate ($$ (<> Array T 2))))",
+        ),
+        (
+            "spirv_asm { OpX builtin(Position:float4) builtin(Layer : $$int) __sampledType(T) __imageType(t[0]) __sampledImageType(t) __convertTexel(a, b) };",
+            "(spirv_asm (OpX (built_in Position float4) (built_in Layer int) (sampled_type T) (image_type (index t 0)) (sampled_image_type t) (convert_texel (, a b))))",
+        ),
+        (
+            "spirv_asm { OpX __rayPayloadFromLocation(1) __rayAttributeFromLocation(a) __rayCallableFromLocation((a)) };",
+            "(spirv_asm (OpX (payload_at 1) (attribute_at a) (callable_at (paren a))))",
+        ),
+        ("spirv_asm { };", "(spirv_asm)"),
     ]);
 }
 

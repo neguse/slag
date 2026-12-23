@@ -14,6 +14,7 @@ fn both_forms_are_those_of_spirv_dis() {
     let raw = TextOptions {
         friendly_names: false,
         header: true,
+        sections: false,
     };
     assert!(*disassemble(&words, raw).unwrap() == *RAW);
     assert!(*disassemble(&words, TextOptions::default()).unwrap() == *FRIENDLY);
@@ -26,6 +27,7 @@ fn raw_ids_and_no_header() {
     let raw = TextOptions {
         friendly_names: false,
         header: false,
+        sections: false,
     };
     assert_eq!(
         &*disassemble(&words, raw).unwrap(),
@@ -35,6 +37,39 @@ fn raw_ids_and_no_header() {
         &*disassemble(&words, TextOptions::default()).unwrap(),
         "; SPIR-V\n; Version: 1.0\n; Generator: Khronos; 0\n; Bound: 4\n; Schema: 0\n               OpCapability Shader\n               OpName %x \"x\"\n          %x = OpTypeInt 32 0\n"
     );
+}
+
+/// People find their way in a long module by these lines, and tests look for them.
+#[test]
+fn sections_have_headings() {
+    let source = "OpCapability Shader\nOpName %1 \"f\"\nOpDecorate %4 Location 0\n%2 = OpTypeVoid\n%3 = OpTypeFunction %2\n%1 = OpFunction %2 None %3\n%5 = OpLabel\nOpReturn\nOpFunctionEnd\n";
+    let options = TextOptions {
+        header: false,
+        sections: true,
+        ..TextOptions::default()
+    };
+    let text = disassemble(&assemble(source, (1, 0)).unwrap(), options).unwrap();
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let expected = [
+        "OpCapability Shader",
+        "",
+        "; Debug Information",
+        "OpName %f \"f\"",
+        "",
+        "; Annotations",
+        "OpDecorate %4 Location 0",
+        "",
+        "; Types, variables and constants",
+        "%void = OpTypeVoid",
+        "%3 = OpTypeFunction %void",
+        "",
+        "; Function f",
+        "%f = OpFunction %void None %3",
+        "%5 = OpLabel",
+        "OpReturn",
+        "OpFunctionEnd",
+    ];
+    assert_eq!(lines, expected);
 }
 
 /// The text of a constant that has the given spelling.

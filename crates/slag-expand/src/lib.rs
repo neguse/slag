@@ -7,6 +7,7 @@
 
 mod again;
 mod ask;
+mod asm;
 mod bits;
 mod choice;
 mod defaults;

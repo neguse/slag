@@ -56,7 +56,7 @@ impl Emitter<'_> {
                     names_threads(i) || results.any(|v| self.has_coop_vec(b.values[v]))
                 })
             });
-        if used || self.options.has_vulkan_memory {
+        if used || self.options.has_vulkan_memory || self.blocks_want_vulkan_memory() {
             self.has_vulkan_memory = true;
             self.capability(capability::VulkanMemoryModel);
             // Without it, no access or atomic instruction may concern all threads of the device.

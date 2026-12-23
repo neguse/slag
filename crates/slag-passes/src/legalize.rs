@@ -1,9 +1,9 @@
 //! The passes in their order.
 
 use crate::{
-    atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry, exchange,
-    interlock, late, literals, memory, neighbours, objects, ops, pairs, pieces, pointers, precise,
-    rays, resources, sampling, split, statics, strings, structure, subpass, tidy, values,
+    asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
+    exchange, interlock, late, literals, memory, neighbours, objects, ops, pairs, pieces, pointers,
+    precise, rays, resources, sampling, split, statics, strings, structure, subpass, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -64,6 +64,10 @@ pub fn legalize(
     calls::copy_arguments(&mut m);
     // Small bodies first, because they are copied for each call.
     clean_all(&mut m, &order);
+    asm::refuse(&m, &order, platform, diags);
+    if diags.errors() != before {
+        return None;
+    }
     let users = statics::users(&mut m, &order);
     let has_places = pointers::are_needed(&m);
     let knowing = literals::users(&m, &order);

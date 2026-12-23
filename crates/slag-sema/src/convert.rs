@@ -8,7 +8,7 @@ use crate::infer::number_cost;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Set, Span, text};
-use slag_ir::{Scalar, Swizzle, Sym, Term, TermId};
+use slag_ir::{Op, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{Expr, ModKind, Word};
 
 /// Conversions that cost this much only happen when the program asks for them.
@@ -175,6 +175,14 @@ impl Fx<'_> {
                 self.show(to)
             ),
         );
+        if let NodeKind::Op { op: Op::Asm, .. } = self.t.nodes[n].kind
+            && self.ty(n) == TermId::VOID
+        {
+            let to = self.show(to);
+            d = d.help(text!(
+                "the last instruction of a block gives its value, as in 'result:$${to} = OpCopyObject %x'"
+            ));
+        }
         if self.w.is_function(to)
             && let Some(name) = self.taken_by(self.ty(n))
         {

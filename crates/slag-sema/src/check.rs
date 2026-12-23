@@ -1628,7 +1628,7 @@ impl<'w> Fx<'w> {
             Expr::Expand(e) => self.expand(e, span),
             Expr::Each(e) => self.each(e, span),
             Expr::New { ty, args } => self.new_object(ty, args, span),
-            Expr::SpirvAsm { .. } => Ok(self.unsupported(span, "'spirv_asm'")),
+            Expr::SpirvAsm { block, .. } => self.spirv_asm(block, span),
             Expr::Let(d) => self.let_condition(d, span),
             Expr::PtrType(e) => {
                 let t = self.value_type(e)?;
@@ -2388,7 +2388,7 @@ fn matrix_picks(name: &str, rows: u32, cols: u32) -> Option<Picks> {
 }
 
 /// The number of letters to change, add, drop or swap to turn one name into the other, if it is at most `limit`.
-fn distance(a: &str, b: &str, limit: usize) -> Option<usize> {
+pub(crate) fn distance(a: &str, b: &str, limit: usize) -> Option<usize> {
     if a == b || a.is_empty() || b.is_empty() || a.len().abs_diff(b.len()) > limit {
         return None;
     }

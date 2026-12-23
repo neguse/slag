@@ -2,13 +2,13 @@
 
 mod arith;
 mod asm;
+mod block;
 mod buffer;
 mod coop;
 mod debug;
 mod dis;
 mod emit;
 mod func;
-mod grammar;
 mod heap;
 mod hits;
 mod memory;
@@ -16,6 +16,7 @@ mod module;
 mod names;
 mod rays;
 mod read;
+mod rules;
 mod special;
 mod stage;
 mod system;

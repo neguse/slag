@@ -2,6 +2,7 @@
 //!
 //! Variables become memory, and control flow becomes regions. Nothing here depends on the target.
 
+mod asm;
 mod bits;
 mod errors;
 
@@ -477,7 +478,7 @@ impl Lower<'_> {
         for (_, n) in self.t.nodes.iter() {
             match n.kind {
                 NodeKind::Assign { place, .. } | NodeKind::Update { place, .. } => self.mark(place),
-                NodeKind::AddressOf { of, .. } => self.mark(of),
+                NodeKind::AddressOf { of, .. } | NodeKind::PlaceOf(of) => self.mark(of),
                 NodeKind::Call { func, args } => {
                     let callee = callee_of(self.w, func);
                     let args = self.t.args(args);
@@ -675,6 +676,11 @@ impl Lower<'_> {
                 self.b.val(Op::Make, 0, &args, ty)
             }
             NodeKind::Zero => self.zero(ty),
+            NodeKind::Op {
+                op: Op::Asm,
+                data,
+                args,
+            } => self.asm(data, args, ty)?,
             NodeKind::Op { op, data, args } => {
                 let args = self.args(args)?;
                 self.b.val(op, data, &args, ty)
@@ -777,6 +783,7 @@ impl Lower<'_> {
             NodeKind::Func(_) => self.zero(ty),
             NodeKind::Error
             | NodeKind::Type(_)
+            | NodeKind::PlaceOf(_)
             | NodeKind::Scope(_)
             | NodeKind::Overload(_)
             | NodeKind::Unclear(_)

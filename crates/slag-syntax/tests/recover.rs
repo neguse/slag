@@ -320,3 +320,20 @@ fn long_chains_are_no_nesting() {
         assert!(tree.len() > n);
     }
 }
+
+#[test]
+fn every_instruction_of_a_block_of_spirv_starts_afresh() {
+    body_problems(
+        "spirv_asm {\n%a =;\n%a :;\n%a : b;\nOpX %b\n%c = OpY;\n%a : b =;\nOpZ -1;\nOpX a |; };\na = (1;",
+        &[
+            "E20003 3:5 `;`",
+            "E20003 4:5 `;`",
+            "E20001 5:7 `;`",
+            "E20003 7:4 `=`",
+            "E20003 8:9 `;`",
+            "E20003 9:5 `-`",
+            "E20003 10:8 `;`",
+            "E20001 11:7 `` -> `)`",
+        ],
+    );
+}

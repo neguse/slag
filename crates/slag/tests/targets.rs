@@ -174,6 +174,43 @@ fn atomics() {
 }
 
 #[test]
+fn instructions_of_spirv() {
+    let compute = Stage::Compute;
+    let entries = [
+        ("places", compute),
+        ("numbers_of_all_kinds", compute),
+        ("texels", Stage::Fragment),
+    ];
+    check("spirv_blocks", &entries);
+}
+
+/// A branch that a target leaves out may contain them.
+#[test]
+fn instructions_of_spirv_are_only_for_spirv() {
+    let source = |around: &str| {
+        let block = "spirv_asm { result:$$uint = OpIAdd $x $x }";
+        let (before, after) = around.split_once('@').unwrap();
+        format!(
+            "RWStructuredBuffer<uint> b;
+            uint twice(uint x) {{ {before} return {block}; {after} }}
+            [shader(\"compute\")] [numthreads(1, 1, 1)] void run(uint3 i : SV_DispatchThreadID) {{ b[0] = twice(i.x); }}"
+        )
+    };
+    let chosen = source("__target_switch { case spirv: @ default: return x + x; }");
+    for (lang, _) in LANGS {
+        let compile = |source: &str| {
+            let request = request_for("main.slang", &[("run", Stage::Compute)], &[lang]);
+            session(&[("main.slang", source)]).compile(&request)
+        };
+        let answer = compile(&chosen);
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+        let answer = compile(&source("@"));
+        let expected: &[&str] = if lang == Lang::Spirv { &[] } else { &["S0508"] };
+        assert_eq!(codes(&answer), expected, "{}", pages(&answer));
+    }
+}
+
+#[test]
 fn arguments_in_shared_memory() {
     check("shared_counts", &[("tally", Stage::Compute)]);
     check("shared_parts", &[("spread", Stage::Compute)]);

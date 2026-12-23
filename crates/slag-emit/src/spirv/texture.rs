@@ -36,12 +36,16 @@ impl Body<'_, '_> {
         };
         Some((self.bound(v), t))
     }
+    /// The id of a resource without a variable: what the program found by its address, or what `spirv_asm` has given.
+    fn made(&self, v: Val) -> Option<u32> {
+        match self.values[v.as_value()?] {
+            Value::Id(id) if self.type_of(v).is_resource() => Some(id),
+            _ => None,
+        }
+    }
     /// Loads what the host has bound for a texture, a sampler or an acceleration structure.
     pub fn bound(&mut self, v: Val) -> u32 {
-        // What the program found by its address has no variable.
-        if let (Type::AccelerationStructure, Some(v)) = (self.type_of(v), v.as_value())
-            && let Value::Id(id) = self.values[v]
-        {
+        if let Some(id) = self.made(v) {
             return id;
         }
         let Some(h) = self.handle(v) else { return 0 };
@@ -204,6 +208,9 @@ impl Body<'_, '_> {
     }
     /// Whether the resource may be a different one for each thread.
     fn differs(&mut self, v: Val) -> bool {
+        if let Some(id) = self.made(v) {
+            return self.nonuniform.contains(&id);
+        }
         self.handle(v).is_some_and(|h| h.nonuniform)
     }
     fn sample(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
@@ -447,8 +454,9 @@ impl Body<'_, '_> {
         self.texel_as(r, scalar, 4, t)
     }
     /// Whether the module names a format for the image although the source does not.
-    fn has_format(&mut self, v: Val, t: &Texture) -> bool {
-        has_word(self.e.m, t) || self.handle(v).is_some_and(|h| self.e.has_format(h.global))
+    pub fn has_format(&mut self, v: Val, t: &Texture) -> bool {
+        has_word(self.e.m, t)
+            || self.made(v).is_none() && self.handle(v).is_some_and(|h| self.e.has_format(h.global))
     }
     fn write_texel(&mut self, i: &Inst, args: &[Val]) {
         let Some((image, tex)) = self.image(args[0]) else {
@@ -506,6 +514,10 @@ impl Body<'_, '_> {
         self.convert(r, one, t)
     }
     fn texel_atomic(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
+        if self.made(args[0]).is_some() {
+            self.e
+                .unsupported("atomic instructions for a texture that 'spirv_asm' has made");
+        }
         let h = self.handle(args[0]);
         let Some((p, image)) = h.as_ref().and_then(|h| self.binding(h)) else {
             return 0;

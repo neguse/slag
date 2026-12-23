@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes crates/slag-emit/src/spirv/{grammar,names}.rs from the grammar files that Khronos publishes.
+"""Writes crates/slag-ir/src/spirv/grammar.rs and crates/slag-emit/src/spirv/names.rs from the grammar files that Khronos publishes.
 
 Usage: python3 tools/spirv_tables.py
 
@@ -11,7 +11,9 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GRAMMAR = os.path.join(HERE, "spirv-grammar")
-OUT = os.path.join(HERE, "..", "crates", "slag-emit", "src", "spirv")
+CRATES = os.path.join(HERE, "..", "crates")
+GRAMMAR_OUT = os.path.join(CRATES, "slag-ir", "src", "spirv", "grammar.rs")
+NAMES_OUT = os.path.join(CRATES, "slag-emit", "src", "spirv", "names.rs")
 
 # The sets of extended instructions: the file, the text of OpExtInstImport, and whether any later version has the same start.
 SETS = [
@@ -39,7 +41,7 @@ KNOWN = [
     "LiteralInteger", "LiteralFloat", "LiteralString",
     "LiteralContextDependentNumber", "LiteralExtInstInteger", "LiteralSpecConstantOpInteger",
     "PairIdRefIdRef", "PairIdRefLiteralInteger", "PairLiteralIntegerIdRef",
-    "StorageClass", "BuiltIn", "Capability",
+    "StorageClass", "BuiltIn", "Capability", "Decoration", "ExecutionMode",
 ]
 
 # Kinds whose numbers the emitter needs.
@@ -50,6 +52,9 @@ CONSTANTS = [
 ]
 
 OPTIONAL, MANY = 0xFE, 0xFF
+
+# The version of what no version of SPIR-V has.
+NEVER = 0xFF
 
 LICENSE = """\
 // Made by tools/spirv_tables.py. Change that script instead of this file.
@@ -128,6 +133,38 @@ class Patterns:
         return self.found[items]
 
 
+class Needs:
+    """What an instruction or a value needs from the module: the version, the extension that offers it before, and capabilities of which one is enough."""
+
+    def __init__(self, text):
+        self.text = text
+        self.found = {}
+
+    def add(self, item, numbers):
+        need = (version_of(item), extension_of(item), tuple(numbers[c] for c in item.get("capabilities", [])))
+        self.text.add(need[1])
+        self.found.setdefault(need, None)
+        return need
+
+    def finish(self):
+        self.data = []
+        for (version, ext, caps) in self.found:
+            self.found[(version, ext, caps)] = len(self.data)
+            self.data += [version, self.text.at(ext), len(caps), *caps]
+        assert len(self.data) < 1 << 16
+
+
+def version_of(item):
+    v = item.get("version", "1.0")
+    return NEVER if v == "None" else int(v.replace(".", ""))
+
+
+def extension_of(item):
+    """Several vendors may offer the same thing. An extension that is not from one vendor is known to more devices."""
+    every = item.get("extensions", [])
+    return next((x for x in every if not x.startswith("SPV_NV")), next(iter(every), ""))
+
+
 def main():
     core = load("spirv.core.grammar.json")
     sets = [(load(f"extinst.{f}.grammar.json"), name, prefix) for f, name, prefix in SETS]
@@ -165,7 +202,12 @@ def main():
         return sorted((v, *r) for v, r in out.items())
 
     ops = rows((i["opcode"], i["opname"][2:], i) for i in core["instructions"])
-    enums = []
+    capabilities = {e["enumerant"]: number(e["value"]) for e in kinds["Capability"]["enumerants"]}
+    capabilities.update((a, number(e["value"])) for e in kinds["Capability"]["enumerants"] for a in e.get("aliases", []))
+    needs = Needs(text)
+    op_needs = {i["opcode"]: needs.add(i, capabilities) for i in core["instructions"]}
+    aliases = [(a[2:], i["opcode"]) for i in core["instructions"] for a in i.get("aliases", [])]
+    enums, enum_aliases = [], []
     for k in order:
         kind = kinds[k]
         mask = kind["category"] == "BitEnum"
@@ -173,7 +215,12 @@ def main():
         if mask:
             # Names for several bits at once are only a shorter way to write them.
             items = [(v, n, e) for v, n, e in items if v & (v - 1) == 0]
-        enums.append((k, mask, rows(items)))
+        own = {}
+        for v, _, e in items:
+            own.setdefault(v, needs.add(e, capabilities))
+        enums.append((k, mask, rows(items), own))
+        enum_aliases += [(index[k], a, number(e["value"])) for e in kind.get("enumerants", []) for a in e.get("aliases", [])]
+        text.add(k)
     exts = [(name, prefix, rows((i["opcode"], i["opname"], i) for i in g["instructions"])) for g, name, prefix in sets]
     for name, _, _ in exts:
         text.add(name)
@@ -181,14 +228,17 @@ def main():
     # The version a capability became part of, and the extension that offers it earlier.
     caps = []
     for e in kinds["Capability"]["enumerants"]:
-        v = e.get("version", "None")
-        version = 0xFF if v == "None" else int(v.replace(".", ""))
-        ext = next((x for x in e.get("extensions", []) if not x.startswith("SPV_NV")), "")
-        ext = ext or next(iter(e.get("extensions", [])), "")
+        version = version_of({"version": e.get("version", "None")})
+        ext = extension_of(e)
         text.add(ext)
         caps.append((number(e["value"]), version, ext))
     caps.sort()
+    for a, _ in aliases:
+        text.add(a)
+    for _, a, _ in enum_aliases:
+        text.add(a)
     text.finish()
+    needs.finish()
 
     def table(name, doc, ty, items):
         lines, line = [], "   "
@@ -202,10 +252,11 @@ def main():
         body = "\n".join(lines)
         return f"/// {doc}\n#[rustfmt::skip]\npub static {name}: [{ty}; {len(items)}] = [\n{body}\n];\n"
 
-    flat, ranges = [], []
-    for _, mask, r in enums:
+    flat, ranges, enum_needs = [], [], []
+    for _, mask, r, own in enums:
         ranges.append((len(flat), len(flat) + len(r), str(mask).lower()))
         flat += r
+        enum_needs += [needs.found[own[v]] for v, _, _ in r]
     ext_flat, ext_ranges = [], []
     for name, prefix, r in exts:
         ext_ranges.append((text.at(name), str(prefix).lower(), len(ext_flat), len(ext_flat) + len(r)))
@@ -237,12 +288,21 @@ def main():
                      "(u16, bool, u16, u16)", ext_ranges))
     out.append(table("CAPABILITIES", "Number of a capability, the version it became part of (255 for none), and the extension that offers it before.",
                      "(u16, u8, u16)", [(v, ver, text.at(e)) for v, ver, e in caps]))
+    out.append(table("KIND_NAMES", "The name of each kind.", "u16", [text.at(k) for k in order]))
+    out.append(table("OP_ALIASES", "Other names of instructions, with the number.",
+                     "(u16, u32)", sorted((text.at(a), n) for a, n in aliases)))
+    out.append(table("ENUM_ALIASES", "Other names of values, with the kind and the number.",
+                     "(u8, u16, u32)", sorted((k, text.at(a), v) for k, a, v in enum_aliases)))
+    out.append(table("NEEDS", "What something needs: the version (255 for none), the name of the extension that offers it before, "
+                     "the number of capabilities, and the capabilities, of which one is enough.", "u16", needs.data))
+    out.append(table("OP_NEEDS", "Where the needs of each row of `OPS` start in `NEEDS`.", "u16", [needs.found[op_needs[r[0]]] for r in ops]))
+    out.append(table("ENUM_NEEDS", "Where the needs of each row of `ENUMS` start in `NEEDS`.", "u16", enum_needs))
     out.append(f"pub const OPTIONAL: u8 = {OPTIONAL};\npub const MANY: u8 = {MANY};\n")
     out.append("/// The kinds that need more than a look into the tables.")
     out.append("#[allow(non_upper_case_globals)]\npub mod kind {")
     out += [f"    pub const {k}: u8 = {index[k]};" for k in KNOWN]
     out.append("}")
-    with open(os.path.join(OUT, "grammar.rs"), "w", encoding="utf-8") as f:
+    with open(GRAMMAR_OUT, "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
 
     out = [LICENSE, "//! The numbers of SPIR-V under the names of the specification.\n#![allow(non_upper_case_globals, dead_code)]\n"]
@@ -264,7 +324,7 @@ def main():
         module(name, "u32", [(i["opname"], i["opcode"]) for i in g["instructions"]])
     while out[-1].endswith("\n"):
         out[-1] = out[-1][:-1]
-    with open(os.path.join(OUT, "names.rs"), "w", encoding="utf-8") as f:
+    with open(NAMES_OUT, "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
 
 

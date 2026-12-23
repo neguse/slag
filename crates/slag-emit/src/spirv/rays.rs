@@ -267,7 +267,9 @@ impl Emitter<'_> {
             | built_in::SubgroupGeMask
             | built_in::SubgroupGtMask
             | built_in::SubgroupLeMask
-            | built_in::SubgroupLtMask => stages.any(|s| s.is_of_rays() && s != Stage::AnyHit),
+            | built_in::SubgroupLtMask
+            | built_in::SMIDNV
+            | built_in::WarpIDNV => stages.any(|s| s.is_of_rays() && s != Stage::AnyHit),
             _ => false,
         }
     }

@@ -7,7 +7,7 @@ use crate::tree::NodeKind;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Set, Shared, Span, Text, text};
 use slag_ir::{Cap, ListId, Pass, Stage, Sym, Term, TermId};
-use slag_syntax::{Expr, Operand, Options, Tokens};
+use slag_syntax::{Expr, Options, Tokens};
 
 /// A function with its generic arguments, and the stage for which it runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,14 +55,7 @@ impl World {
                 glsl: false,
                 ..options
             };
-            let (ast, e, _) = slag_syntax::parse_operand(
-                &tokens,
-                range,
-                Operand::Expression,
-                options,
-                around,
-                cx,
-            )?;
+            let (ast, e, _) = slag_syntax::parse_expression(&tokens, range, options, around, cx)?;
             Ok(Some((Shared::new(ast), e)))
         })
     }

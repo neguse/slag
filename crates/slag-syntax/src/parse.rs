@@ -9,6 +9,7 @@
 //! Where the grammar is ambiguous, the parser tries one reading and takes everything back when it fails, which [`Parser::attempt`] does.
 //! A failed attempt is an error without a message. It is remembered, because attempts inside of attempts would otherwise take exponential time.
 
+mod asm;
 mod container;
 mod decl;
 mod expr;
@@ -104,20 +105,10 @@ pub fn parse_body(
     p.finish().map(|(ast, _)| (ast, body))
 }
 
-/// What to read from the middle of a run of tokens.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Operand {
-    /// `f(x)[i].y`, as after `$` in `spirv_asm`.
-    Postfix,
-    Expression,
-    Type,
-}
-
-/// Reads one expression or type from the front of `range`, and says where it ends.
-pub fn parse_operand(
+/// Reads one expression from the front of `range`, and says where it ends.
+pub fn parse_expression(
     tokens: &Tokens,
     range: TokenRange,
-    what: Operand,
     options: Options,
     oracle: &mut dyn Oracle,
     cx: &mut Context,
@@ -125,11 +116,7 @@ pub fn parse_operand(
     let range = range.start as usize..range.end as usize;
     let mut p = Parser::new(tokens, range, options, Some(oracle), cx);
     p.new_root(DeclKind::Scope);
-    let e = match what {
-        Operand::Postfix => p.postfix_expression(),
-        Operand::Expression => p.expression(),
-        Operand::Type => p.ty(),
-    };
+    let e = p.expression();
     p.finish()
         .map(|(ast, end)| (ast, e, TokenId(end.at as u32)))
 }
@@ -179,7 +166,7 @@ struct Local {
 /// The lengths of everything that grows while the parser reads.
 struct Mark {
     place: Place,
-    ast: [usize; 12],
+    ast: [usize; 15],
     runs: [usize; 5],
     found: usize,
     errors: u32,
@@ -944,6 +931,9 @@ impl<'a, 'b> Parser<'a, 'b> {
                 a.members.len(),
                 a.mods.len(),
                 a.wheres.len(),
+                a.asm.blocks.len(),
+                a.asm.insts.len(),
+                a.asm.operands.len(),
             ],
             runs: [
                 self.args.len(),
@@ -976,6 +966,9 @@ impl<'a, 'b> Parser<'a, 'b> {
         a.members.truncate(m.ast[9]);
         a.mods.truncate(m.ast[10]);
         a.wheres.truncate(m.ast[11]);
+        a.asm.blocks.truncate(m.ast[12]);
+        a.asm.insts.truncate(m.ast[13]);
+        a.asm.operands.truncate(m.ast[14]);
         self.args.truncate(m.runs[0]);
         self.items.truncate(m.runs[1]);
         self.members.truncate(m.runs[2]);

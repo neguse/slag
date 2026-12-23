@@ -1164,6 +1164,7 @@ impl<P: Expanded> Verifier<'_, P> {
                 };
                 params[..] == *args && result_ok
             }
+            Op::Asm => results.len() <= 1,
             Op::Printf => matches!(ty(self, 0)?, Type::String) && results.is_empty(),
             Op::NonUniform => self.same(args, results, 1),
             Op::StringHash => {

@@ -1,10 +1,11 @@
 //! Reads the text form of SPIR-V.
 
-use super::grammar::kind;
 use super::names::op;
-use super::read::{self, Number, Pending, Set};
+use super::read::Number;
 use super::{HEADER, MAGIC};
 use slag_base::{List, Map, Text, float, text};
+use slag_ir::spirv::grammar::kind;
+use slag_ir::spirv::{self, Pending, Set};
 
 struct Token {
     text: Text,
@@ -137,7 +138,7 @@ impl Assembler {
         };
         let mut rest = tokens[if result != 0 { 2 } else { 0 }..].iter();
         let name = rest.next().map_or("", |t| &*t.text);
-        let row = name.strip_prefix("Op").and_then(read::op_named);
+        let row = name.strip_prefix("Op").and_then(spirv::op_named);
         let Some((opcode, pattern)) = row else {
             return Err(text!("there is no instruction '{name}'"));
         };
@@ -151,14 +152,14 @@ impl Assembler {
         loop {
             // The result is written before the name, so it is due even when no token is left.
             if pending.peek() == Some(kind::IdResult) {
-                pending.next();
+                pending.take();
                 has_result = true;
                 words.push(result);
                 self.types.insert(result, ty);
                 continue;
             }
             let Some(t) = rest.next() else { break };
-            let Some(k) = pending.next() else {
+            let Some(k) = pending.take() else {
                 return Err(text!("{name} does not take '{}'", t.text));
             };
             match k {
@@ -194,7 +195,7 @@ impl Assembler {
                         return Err(text!("expected a string, found '{}'", t.text));
                     }
                     if opcode == op::ExtInstImport {
-                        let Some(set) = read::set_of(&t.text) else {
+                        let Some(set) = spirv::set_of(&t.text) else {
                             return Err(text!("the set '{}' is not known", t.text));
                         };
                         self.imports.insert(result, set);
@@ -207,20 +208,20 @@ impl Assembler {
                         .imports
                         .get(&import)
                         .ok_or(text!("{name} needs an imported set"))?;
-                    let (n, pattern) = match read::ext_named(set, &t.text) {
+                    let (n, pattern) = match spirv::ext_named(set, &t.text) {
                         Some(x) => x,
-                        None if read::is_nonsemantic(set) => (integer(&t.text)? as u32, 0),
+                        None if spirv::is_nonsemantic(set) => (integer(&t.text)? as u32, 0),
                         None => return Err(text!("the set has no instruction '{}'", t.text)),
                     };
                     words.push(n);
                     pending.clear();
-                    if read::is_nonsemantic(set) {
+                    if spirv::is_nonsemantic(set) {
                         pending.push_many(kind::IdRef);
                     }
                     pending.push(pattern);
                 }
                 kind::LiteralSpecConstantOpInteger => {
-                    let Some((n, pattern)) = read::op_named(&t.text) else {
+                    let Some((n, pattern)) = spirv::op_named(&t.text) else {
                         return Err(text!("there is no instruction '{}'", t.text));
                     };
                     words.push(n);
@@ -230,7 +231,7 @@ impl Assembler {
                     let mut value = 0;
                     let mut patterns = List::new();
                     for part in t.text.split('|') {
-                        let Some((v, pattern)) = read::enum_named(k, part) else {
+                        let Some((v, pattern)) = spirv::enum_named(k, part) else {
                             return Err(text!("{name} does not know '{part}'"));
                         };
                         value |= v;

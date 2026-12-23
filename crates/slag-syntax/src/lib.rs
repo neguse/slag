@@ -7,6 +7,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod asm;
 pub mod ast;
 mod condition;
 mod dump;
@@ -20,11 +21,12 @@ pub mod preprocess;
 pub mod token;
 pub mod warnings;
 
+pub use asm::*;
 pub use ast::*;
 pub use dump::{dump, dump_expr, dump_stmt};
 pub use parse::{
-    NameClass, Operand, Options, Oracle, SPELLINGS, attribute_name, parse_body, parse_module,
-    parse_operand,
+    NameClass, Options, Oracle, SPELLINGS, attribute_name, parse_body, parse_expression,
+    parse_module,
 };
 pub use preprocess::{Files, Language, Unit, preprocess};
 pub use token::{Kind, Token, TokenId, TokenRange, Tokens};

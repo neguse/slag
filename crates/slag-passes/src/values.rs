@@ -533,6 +533,28 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         let ty = result.map(|v| src.values[v]);
         let gone = ty.is_some_and(|t| self.c.of(t).is_none());
         let some_gone = args.iter().any(|a| self.vanishes(src, *a));
+        if i.op == Op::Asm {
+            // The code counts the arguments, so none of them may go.
+            let void = self.t.types.add(Type::Void);
+            let mut all = List::new();
+            for &a in args {
+                all.push(match self.vanishes(src, a) {
+                    true => Facts::<Mono>::undef(self.t, void),
+                    false => c.val(a, self),
+                });
+            }
+            let new = match ty.and_then(|t| self.c.of(t)) {
+                Some(ty) => Some(c.out.val(i.op, i.data, &all, ty)),
+                None => {
+                    c.out.emit(i.op, i.data, &all, &[]);
+                    None
+                }
+            };
+            if let (Some(v), Some(new)) = (result, new) {
+                c.map(v, new);
+            }
+            return true;
+        }
         if gone && i.op != Op::Call {
             return true;
         }

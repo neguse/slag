@@ -4,6 +4,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod asm;
 pub mod atomics;
 pub mod attributes;
 pub mod blocks;

@@ -12,6 +12,8 @@
 //!
 //! Functions that return resources or change a variable that contains some have to be in the place of their calls before.
 
+mod asm;
+
 use crate::coherence::has_coherent_part;
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
 use crate::reduce;
@@ -71,6 +73,7 @@ pub fn split_resources(
     let before = diags.errors();
     let mut s = Splitter {
         platform,
+        names,
         diags,
         globals: Map::new(),
         refused: Map::new(),
@@ -81,7 +84,7 @@ pub fn split_resources(
         waiting: List::new(),
         size: 0,
     };
-    s.declare(m, names, bindings);
+    s.declare(m, bindings);
     let old: Table<FuncId, Func<Mono>> = core::mem::take(&mut m.funcs);
     // Functions are copied when a call asks for them, so those that nobody calls are left out.
     let roots: List<FuncId> = match m.entries.is_empty() {
@@ -138,6 +141,8 @@ enum Origin {
     Place(GlobalId, List<Step<()>>),
     /// An acceleration structure of which the program knows the address, so that no global is needed to name it.
     Address,
+    /// This value of the body, which code of the target itself has made. It cannot be named, but passed on.
+    Made(ValueId),
     Parts(List<Origin>),
     /// It depends on the run which declaration this is.
     Several,
@@ -150,6 +155,7 @@ enum Part {
     Data(Val),
     Place(GlobalId, List<Step<Val>>),
     Address(Val),
+    Made(Val),
     Parts(List<Part>),
 }
 
@@ -163,6 +169,7 @@ struct Separate {
 
 struct Splitter<'a> {
     platform: &'a Platform,
+    names: &'a mut Names,
     diags: &'a mut Diags,
     /// The new global for each resource in the old ones, by its fields.
     globals: Map<(GlobalId, List<u32>), Separate>,
@@ -216,7 +223,7 @@ impl Splitter<'_> {
     // Declarations.
 
     /// Makes the globals that replace those with resources, and the buffers for loose data.
-    fn declare(&mut self, m: &mut Module<Mono>, names: &mut Names, bindings: &dyn Bindings) {
+    fn declare(&mut self, m: &mut Module<Mono>, bindings: &dyn Bindings) {
         let old: List<GlobalId> = m.globals.ids().collect();
         let mut loose: Map<Option<EntryId>, List<(GlobalId, TypeId)>> = Map::new();
         for &g in &old {
@@ -240,8 +247,8 @@ impl Splitter<'_> {
                 coherent: global.coherent,
                 memory_words: global.memory_words,
             };
-            let name: Text = names.get(global.name).into();
-            self.leaves(m, names, &mut walk, name, global.ty, &mut found, g);
+            let name: Text = self.names.get(global.name).into();
+            self.leaves(m, &mut walk, name, global.ty, &mut found, g);
             for leaf in found {
                 let place = match bindings.place(g, &leaf.path) {
                     // Layout knows only what the source declares.
@@ -283,7 +290,7 @@ impl Splitter<'_> {
                     format: leaf.format,
                     coherent: leaf.coherent,
                     memory_words: leaf.memory_words,
-                    name: names.add(&name),
+                    name: self.names.add(&name),
                     ty,
                     space: Space::Handle,
                     bindings: place.bindings,
@@ -310,7 +317,7 @@ impl Splitter<'_> {
                 Some(_) => ("EntryPointParams", "entryPointParams"),
             };
             let s = m.structs.push(StructDef {
-                name: names.add(ty),
+                name: self.names.add(ty),
                 fields: data
                     .iter()
                     .map(|(g, ty)| Field::new(m.globals[*g].name, *ty))
@@ -331,7 +338,7 @@ impl Splitter<'_> {
                 coherent: false,
                 memory_words: MemoryWords::default(),
                 exchange: None,
-                name: names.add(var),
+                name: self.names.add(var),
                 ty,
                 kind: GlobalKind::Param,
                 space: Space::Handle,
@@ -356,7 +363,6 @@ impl Splitter<'_> {
     fn leaves(
         &mut self,
         m: &mut Module<Mono>,
-        names: &Names,
         w: &mut Walk,
         name: Text,
         ty: TypeId,
@@ -373,7 +379,7 @@ impl Splitter<'_> {
         match m.types.get(ty) {
             Type::Array { elem, len, .. } => {
                 w.lengths.push(len.max(1));
-                self.leaves(m, names, w, name, elem, out, g);
+                self.leaves(m, w, name, elem, out, g);
                 w.lengths.pop();
             }
             Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
@@ -386,7 +392,7 @@ impl Splitter<'_> {
                     _ => None,
                 };
                 w.lengths.push(0);
-                self.leaves(m, names, w, name, elem, out, g);
+                self.leaves(m, w, name, elem, out, g);
                 w.lengths.pop();
                 w.late = None;
             }
@@ -395,14 +401,14 @@ impl Splitter<'_> {
                 let points = 1 + w.lengths.len() - named;
                 for k in 0..m.structs[s].fields.len() {
                     let f = &m.structs[s].fields[k];
-                    let (own, ty) = (names.get(f.name), f.ty);
+                    let (own, ty) = (self.names.get(f.name), f.ty);
                     let around = core::mem::replace(&mut w.format, f.format);
                     let around_it = (w.coherent, w.memory_words);
                     w.coherent |= f.coherent;
                     w.memory_words = w.memory_words.and(f.memory_words);
                     w.path.push(k as u32);
                     let name = text!("{name}{:.<points$}{own}", "");
-                    self.leaves(m, names, w, name, ty, out, g);
+                    self.leaves(m, w, name, ty, out, g);
                     w.path.pop();
                     w.format = around;
                     (w.coherent, w.memory_words) = around_it;
@@ -459,7 +465,7 @@ impl Splitter<'_> {
                         _ => Type::ConstantBuffer { elem: data, rules },
                     })));
                 }
-                self.leaves(m, names, w, name, elem, out, g);
+                self.leaves(m, w, name, elem, out, g);
             }
         }
     }
@@ -740,7 +746,8 @@ impl Analysis<'_, '_, '_> {
         let mut from = from.iter();
         for v in b.params().iter() {
             if origins[v] == Origin::Nothing {
-                origins[v] = from.next().cloned().unwrap_or(Origin::Nothing);
+                let o = from.next().cloned().unwrap_or(Origin::Nothing);
+                origins[v] = asm::received(o, v);
             }
         }
         let mut a = Analysis {
@@ -824,6 +831,7 @@ impl Analysis<'_, '_, '_> {
                 o => o,
             },
             Op::AccelAt => Origin::Address,
+            Op::Asm => Origin::Made(i.results.at(0)),
             Op::Make | Op::TexCombine => Origin::Parts(args.iter().map(|a| self.of(*a)).collect()),
             Op::TexPart => {
                 let k = part_number(self.t, ty);
@@ -986,6 +994,7 @@ fn payload_types(t: T, o: &Origin, ty: TypeId, uint: TypeId, out: &mut List<Type
             out.extend(indices.map(|_| uint));
         }
         Origin::Address => out.push(t.types.vector(Scalar::U32, 2)),
+        Origin::Made(_) => out.push(ty),
         Origin::Parts(p) => {
             let tys = parts_of(t, ty);
             for (o, ty) in p.iter().zip(tys) {
@@ -1011,6 +1020,7 @@ fn rebuild(o: &Origin, given: &mut impl Iterator<Item = Val>) -> Part {
             Part::Place(*g, s.iter().map(step).collect())
         }
         Origin::Address => Part::Address(next()),
+        Origin::Made(_) => Part::Made(next()),
         Origin::Parts(p) => {
             let mut parts = List::new();
             for o in p {
@@ -1182,7 +1192,8 @@ impl Rewrite<'_, '_, '_> {
         match (o, p) {
             (Origin::Nothing | Origin::Several, _) => {}
             (Origin::Data, p) => out.push(self.data(c, p, ty)),
-            (Origin::Address, Part::Address(v)) => out.push(v),
+            (Origin::Address, Part::Address(v)) | (Origin::Made(_), Part::Made(v)) => out.push(v),
+            (Origin::Made(_), _) => out.push(Facts::<Mono>::undef(self.t, ty)),
             (Origin::Address, _) => {
                 let ty = self.t.types.vector(Scalar::U32, 2);
                 out.push(Facts::<Mono>::undef(self.t, ty));
@@ -1432,7 +1443,8 @@ impl Rewrite<'_, '_, '_> {
         for r in i.regions.iter() {
             own.extend(src.regions[r].params.iter());
         }
-        if own.iter().any(|v| Self::has_several(&self.origins[*v])) {
+        let is_unknown = |o: &Origin| Self::has_several(o) || asm::is_made(o);
+        if own.iter().any(|v| is_unknown(&self.origins[*v])) {
             self.report(i.loc);
         }
         let results = self.types(src, i.results);
@@ -1479,10 +1491,7 @@ impl Rewrite<'_, '_, '_> {
         for (&a, p) in src.args(id).iter().zip(params.iter()) {
             let ty = self.old[callee].body.values[p];
             let part = self.part(c, a);
-            let origin = match a.as_value() {
-                Some(v) => self.origins[v].clone(),
-                None => origin_of_const(self.t, a),
-            };
+            let origin = self.origin(a);
             if !holds(self.t, ty) {
                 args.push(self.data(c, part, ty));
                 continue;
@@ -1491,7 +1500,7 @@ impl Rewrite<'_, '_, '_> {
                 self.report(i.loc);
             }
             self.payload(c, part, &origin, ty, &mut args);
-            from.push(origin);
+            from.push(asm::passed(origin));
         }
         let new = self.s.copy_of(self.old, callee, from);
         let results: List<TypeId> = i.results.iter().map(|v| src.values[v]).collect();
@@ -1500,6 +1509,12 @@ impl Rewrite<'_, '_, '_> {
         if let Some(v) = i.results.first() {
             let new = c.out.result(call, 0);
             c.map(v, new);
+        }
+    }
+    fn origin(&mut self, v: Val) -> Origin {
+        match v.as_value() {
+            Some(v) => self.origins[v].clone(),
+            None => origin_of_const(self.t, v),
         }
     }
     /// Whether an operand is or leads to something in a parameter of the module.
@@ -1586,6 +1601,10 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             self.call(c, id);
             return true;
         }
+        if i.op == Op::Asm {
+            self.asm(c, id);
+            return true;
+        }
         let Some(first) = args.first() else {
             // A variable with resources in it.
             self.report(i.loc);
@@ -1629,6 +1648,14 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     self.failed = true;
                 }
                 match &whole {
+                    Part::Made(_) => {
+                        let what = "a part of a texture that 'spirv_asm' has made";
+                        self.s
+                            .diags
+                            .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                        self.failed = true;
+                        Part::Nothing
+                    }
                     Part::Place(g, s) => Part::Place(*g, extended(s, Step::Separate(k))),
                     p => self.field(p, k),
                 }
@@ -1760,22 +1787,14 @@ impl Rewrite<'_, '_, '_> {
         }
         for (a, part) in parts {
             let v = match part {
-                Part::Data(v) => Some(v),
+                Part::Data(v) | Part::Made(v) => Some(v),
                 Part::Address(v) => {
                     let ty = whole_type(self.t, src, a);
                     Some(c.out.val(Op::AccelAt, 0, &[v], ty))
                 }
                 Part::Place(g, s) if !self.is_address(src, a) => self.handle(c, g, &s),
                 Part::Nothing if !self.failed && !self.of_static(a) => {
-                    self.failed = true;
-                    self.s.diags.push(
-                        Diag::error(
-                            56003,
-                            Span::at(i.loc, 1),
-                            "a resource is used here that has never been set",
-                        )
-                        .help("give the variable a value on every way that leads here"),
-                    );
+                    self.report_unset(i.loc, 1);
                     None
                 }
                 _ => {
@@ -1791,6 +1810,17 @@ impl Rewrite<'_, '_, '_> {
         for (o, n) in i.results.iter().zip(c.out.results(new).iter()) {
             c.map(o, Val::value(n));
         }
+    }
+    fn report_unset(&mut self, loc: Loc, width: usize) {
+        if self.failed {
+            return;
+        }
+        self.failed = true;
+        let what = "a resource is used here that has never been set";
+        self.s.diags.push(
+            Diag::error(56003, Span::at(loc, width), what)
+                .help("give the variable a value on every way that leads here"),
+        );
     }
     fn is_address(&mut self, b: &Body<Mono>, v: Val) -> bool {
         let ty = whole_type(self.t, b, v);

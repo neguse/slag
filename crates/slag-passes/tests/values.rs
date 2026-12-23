@@ -837,3 +837,30 @@ fn main() -> void {
 "#,
     );
 }
+
+/// The code of a block counts its arguments, so one without data leaves something in its place.
+#[test]
+fn a_block_keeps_the_numbers_of_its_arguments() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Empty { }
+struct Both { e: $Empty, x: int }
+fn main(%0: $Empty, %1: $Both, %2: ptr<local, $Both>) -> int {
+  %3 = asm "OpStore &1 $0; result = OpCopyObject $$2 $3" %0, %2, undef<$Both>, %1 : $Both
+  %4 = field.1 %3 : int
+  return %4
+}
+entry compute "main" main threads 1 1 1
+"#,
+        r#"
+struct Both { x: int }
+fn main(%0: $Both, %1: ptr<local, $Both>) -> int {
+  %2 = asm "OpStore &1 $0; result = OpCopyObject $$2 $3" undef<void>, %1, undef<$Both>, %0 : $Both
+  %3 = field.0 %2 : int
+  return %3
+}
+entry compute "main" main threads 1 1 1
+"#,
+    );
+}

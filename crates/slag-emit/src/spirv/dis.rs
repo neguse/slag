@@ -2,11 +2,12 @@
 //!
 //! Tests and tools compare this text, so every space counts.
 
-use super::grammar::kind;
 use super::names::{fp_encoding, op};
-use super::read::{self, Inst, Number, Operand, Reader};
+use super::read::{Inst, Number, Operand, Reader};
 use core::fmt::Write;
 use slag_base::{Map, Set, Text, text};
+use slag_ir::spirv;
+use slag_ir::spirv::grammar::kind;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TextOptions {
@@ -14,6 +15,8 @@ pub struct TextOptions {
     pub friendly_names: bool,
     /// The comment lines at the start. Without them the text is that of `--no-header`.
     pub header: bool,
+    /// An empty line and the name of the section where one starts, as with `--comment`. The other comments of that option are left out.
+    pub sections: bool,
 }
 
 impl Default for TextOptions {
@@ -21,6 +24,7 @@ impl Default for TextOptions {
         TextOptions {
             friendly_names: true,
             header: true,
+            sections: false,
         }
     }
 }
@@ -42,7 +46,11 @@ pub fn disassemble(words: &[u32], options: TextOptions) -> Result<Text, Text> {
     if options.header {
         header(words, &mut out);
     }
+    let mut section = "";
     while let Some(i) = r.next()? {
+        if options.sections {
+            begin_section(&i, &names, &mut section, &mut out);
+        }
         let start = out.len();
         if i.result != 0 {
             let id = names.get(i.result);
@@ -64,6 +72,28 @@ pub fn disassemble(words: &[u32], options: TextOptions) -> Result<Text, Text> {
         out.push('\n');
     }
     Ok(out)
+}
+
+/// Writes a heading when an instruction begins another section than the one before.
+fn begin_section(i: &Inst, names: &Friendly, last: &mut &'static str, out: &mut Text) {
+    let section = match i.name {
+        "Function" => {
+            let _ = writeln!(out, "\n; Function {}", names.get(i.result));
+            *last = "Function";
+            return;
+        }
+        _ if *last == "Function" => return,
+        "String" | "Source" | "SourceContinued" | "SourceExtension" | "Name" | "MemberName"
+        | "ModuleProcessed" => "Debug Information",
+        n if n.contains("Decorat") => "Annotations",
+        "Variable" | "Undef" | "ExtInst" => "Types, variables and constants",
+        n if n.starts_with("Type") || n.contains("Constant") => "Types, variables and constants",
+        _ => return,
+    };
+    if section != *last {
+        let _ = writeln!(out, "\n; {section}");
+        *last = section;
+    }
 }
 
 fn header(words: &[u32], out: &mut Text) {
@@ -163,22 +193,22 @@ fn operand(i: &Inst, o: &Operand, names: &Friendly, out: &mut Text) {
             }
             out.push('"');
         }
-        kind::LiteralExtInstInteger => match read::ext_row(i.set, word) {
+        kind::LiteralExtInstInteger => match spirv::ext_row(i.set, word) {
             Some(r) => out.push_str(r.name),
             None => _ = write!(out, "{word}"),
         },
         kind::LiteralSpecConstantOpInteger => {
-            out.push_str(read::op_row(word).map_or("", |r| r.name));
+            out.push_str(spirv::op_row(word).map_or("", |r| r.name));
         }
-        k if read::is_mask(k) && word != 0 => {
+        k if spirv::is_mask(k) && word != 0 => {
             let mut separator = "";
             for bit in (0..32).map(|b| 1 << b).filter(|b| word & b != 0) {
                 out.push_str(separator);
-                out.push_str(read::enum_row(k, bit).map_or("", |r| r.name));
+                out.push_str(spirv::enum_row(k, bit).map_or("", |r| r.name));
                 separator = "|";
             }
         }
-        k => out.push_str(read::enum_row(k, word).map_or("", |r| r.name)),
+        k => out.push_str(spirv::enum_row(k, word).map_or("", |r| r.name)),
     }
 }
 
@@ -390,7 +420,7 @@ impl Friendly {
             }
             op::TypeRuntimeArray => self.set(id, &text!("_runtimearr_{}", self.get(word(2)))),
             op::TypePointer | op::TypeUntypedPointerKHR => {
-                let class = read::enum_row(kind::StorageClass, word(2)).map_or("", |r| r.name);
+                let class = spirv::enum_row(kind::StorageClass, word(2)).map_or("", |r| r.name);
                 let n = match i.op {
                     op::TypePointer => text!("_ptr_{class}_{}", self.get(word(3))),
                     _ => text!("_ptr_{class}"),
@@ -407,7 +437,7 @@ impl Friendly {
             op::TypeQueue => self.set(id, "Queue"),
             op::TypePipe => {
                 let access = i.operands.get(1).map(|o| o.kind);
-                let access = access.and_then(|k| read::enum_row(k, word(2)));
+                let access = access.and_then(|k| spirv::enum_row(k, word(2)));
                 self.set(id, &text!("Pipe{}", access.map_or("", |r| r.name)));
             }
             op::TypePipeStorage => self.set(id, "PipeStorage"),
@@ -435,7 +465,7 @@ impl Friendly {
 
 /// The name of a variable that holds a built-in value. Those of GLSL are preferred.
 fn built_in_name(value: u32) -> Option<Text> {
-    let name = read::enum_row(kind::BuiltIn, value)?.name;
+    let name = spirv::enum_row(kind::BuiltIn, value)?.name;
     Some(match value {
         0..=29 => {
             let mut n = text!("gl_");

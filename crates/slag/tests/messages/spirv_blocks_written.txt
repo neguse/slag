@@ -1,0 +1,63 @@
+error[S0202]: the value and the memory of OpStore have different types
+  --> spirv_blocks_written.slang:12:5
+   |
+12 |     spirv_asm { OpStore &numbers[0] $y };
+   |     ^^^^^^^^^
+   |
+help: convert the value outside of the block, or with OpBitcast
+
+error[S0001]: slag does not support a type in 'spirv_asm' that has another form in this memory than as a value yet
+  --> spirv_blocks_written.slang:13:5
+   |
+13 |     spirv_asm { OpStore &flags[0] $b };
+   |     ^
+   |
+
+error[S0202]: OpStore needs an address, and this is a value
+  --> spirv_blocks_written.slang:14:5
+   |
+14 |     spirv_asm { OpStore $x $x };
+   |     ^^^^^^^^^
+   |
+help: write '&x' for the place of a variable
+
+error[S0202]: OpConstantComposite stands outside of functions, and can use only constants
+  --> spirv_blocks_written.slang:15:5
+   |
+15 |     spirv_asm { %pair:$$uint2 = OpConstantComposite $x $x };
+   |     ^^^^^^^^^
+   |
+help: compute the value with OpCompositeConstruct or another instruction that runs
+
+error[S0202]: OpAtomicIAdd needs a constant for Scope
+  --> spirv_blocks_written.slang:16:5
+   |
+16 |     spirv_asm { %old:$$uint = OpAtomicIAdd &shared $x None $x };
+   |     ^^^^^^^^^
+   |
+help: write its name or its number
+
+warning[S0601]: OpMemoryBarrier does not say how it orders memory
+  --> spirv_blocks_written.slang:17:5
+   |
+17 |     spirv_asm { OpMemoryBarrier Device UniformMemory };
+   |     ^^^^^^^^^
+   |
+help: add 'Acquire', 'Release' or 'AcquireRelease' to the kinds of memory
+
+error[S0202]: '__truncate' gets a value of another type than it names
+  --> spirv_blocks_written.slang:18:5
+   |
+18 |     spirv_asm { %q:$$uint = __truncate $$uint $y; };
+   |     ^^^^^^^^^
+   |
+help: name the type of the value before the value
+
+warning[S0601]: no device with Vulkan has the capability 'Kernel'
+  --> spirv_blocks_written.slang:19:5
+   |
+19 |     spirv_asm { OpCapability Kernel; };
+   |     ^^^^^^^^^
+   |
+help: remove it, and what needs it
+

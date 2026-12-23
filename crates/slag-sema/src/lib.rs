@@ -61,6 +61,7 @@ mod shared;
 mod show;
 mod size;
 mod specialized;
+mod spirv_asm;
 mod stages;
 mod stmt;
 mod textures;

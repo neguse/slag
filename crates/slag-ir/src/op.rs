@@ -462,6 +462,10 @@ ops! {
 
     /// `data` is the [`Callee`](crate::Phase::Callee).
     Call "call" Writes;
+    /// The instructions of a `spirv_asm` block. `data` is their text, as a [`crate::spirv::Block`] writes it, which counts the arguments from 0.
+    /// An argument is a value, or the address of a place, or for a type the `undef` of that type.
+    /// Only the emitter of SPIR-V and the interpreter know what they do. For everyone else they read and write everything.
+    Asm "asm" Writes;
     /// `[format string, values]`
     Printf "printf" Writes;
     /// `[format string, values]`, or nothing at all. The program ends with a message.
@@ -980,6 +984,7 @@ impl Op {
                 | Call
                 | Return
                 | Printf
+                | Asm
                 | Break
                 | Continue
                 | Next

@@ -476,6 +476,10 @@ impl Edit<Generic, Mono> for Replace<'_> {
         self.w.meter.work(1);
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
         self.check_choice(c, id);
+        if i.op == Op::Asm {
+            self.asm(c, id);
+            return true;
+        }
         if !i.op.has_regions() {
             return self.packs(c, id)
                 || self.dynamic(c, id)

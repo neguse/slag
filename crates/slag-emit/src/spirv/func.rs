@@ -234,9 +234,12 @@ impl<'a> Body<'_, 'a> {
     pub fn temporary(&mut self, ty: u32) -> u32 {
         let ptr = self.e.pointer(storage_class::Function, ty);
         let id = self.e.w.id();
-        let words = [ptr, id, storage_class::Function];
-        self.e.w.put_in(&mut self.vars, op::Variable, &words);
+        self.declare_local(&[ptr, id, storage_class::Function]);
         id
+    }
+    /// Appends an `OpVariable` where the variables of the function stand.
+    pub fn declare_local(&mut self, words: &[u32]) {
+        self.e.w.put_in(&mut self.vars, op::Variable, words);
     }
 
     // Reading operands.
@@ -341,7 +344,7 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         }
     }
-    fn slot(&mut self, g: GlobalId) -> Slot {
+    pub fn slot(&mut self, g: GlobalId) -> Slot {
         let stages = self.e.funcs[self.f].stages;
         let s = self.e.slot(g, stages);
         self.touch_slot(s);
@@ -688,6 +691,7 @@ impl<'a> Body<'_, 'a> {
                 let what = text!("the instruction {}", i.op.name());
                 self.e.unsupported(&what);
             }
+            Op::Asm => self.asm(i, args),
             Op::SystemValue => {
                 let Some(&s) = System::ALL.get(i.data as usize) else {
                     return;

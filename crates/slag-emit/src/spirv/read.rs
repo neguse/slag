@@ -1,158 +1,12 @@
 //! Takes a SPIR-V binary apart with the help of the grammar tables.
 
-use super::grammar::{self, KINDS, MANY, OPTIONAL, PATTERNS, SETS, kind};
 use super::names::{fp_encoding, op};
 use super::{HEADER, MAGIC};
 use slag_base::{List, Map, Text, text};
-
-/// The name that starts at a place of the names table.
-pub fn name(at: u16) -> &'static str {
-    let rest = &grammar::NAMES[at as usize..];
-    &rest[..rest.find('\n').unwrap_or(rest.len())]
-}
-
-/// A row of a table: the name and the operands that follow.
-#[derive(Clone, Copy)]
-pub struct Row {
-    pub name: &'static str,
-    pub pattern: u16,
-}
-
-fn find(rows: &[(u32, u16, u16)], number: u32) -> Option<Row> {
-    let i = rows.binary_search_by_key(&number, |r| r.0).ok()?;
-    Some(Row {
-        name: name(rows[i].1),
-        pattern: rows[i].2,
-    })
-}
-
-pub fn op_row(number: u32) -> Option<Row> {
-    find(&grammar::OPS, number)
-}
-
-fn values_of(kind: u8) -> &'static [(u32, u16, u16)] {
-    let (start, end, _) = KINDS[kind as usize];
-    &grammar::ENUMS[start as usize..end as usize]
-}
-
-pub fn is_mask(kind: u8) -> bool {
-    KINDS[kind as usize].2
-}
-
-pub fn is_enum(kind: u8) -> bool {
-    !values_of(kind).is_empty()
-}
-
-/// The row of an enumerant. For a mask, `value` has at most one bit.
-pub fn enum_row(kind: u8, value: u32) -> Option<Row> {
-    find(values_of(kind), value)
-}
-
-/// The number and the operands of the enumerant with this name.
-pub fn enum_named(kind: u8, wanted: &str) -> Option<(u32, u16)> {
-    named(values_of(kind), wanted)
-}
-
-fn named(rows: &[(u32, u16, u16)], wanted: &str) -> Option<(u32, u16)> {
-    let r = rows.iter().find(|r| name(r.1) == wanted)?;
-    Some((r.0, r.2))
-}
-
-/// The number and the operands of the instruction with this name, without its `Op`.
-pub fn op_named(wanted: &str) -> Option<(u32, u16)> {
-    named(&grammar::OPS, wanted)
-}
-
-pub fn ext_named(set: Set, wanted: &str) -> Option<(u32, u16)> {
-    named(ext_rows(set), wanted)
-}
-
-/// An imported set of extended instructions. `None` stands for a set whose instructions are not known but have no effect.
-pub type Set = Option<u8>;
-
-pub fn set_of(import: &str) -> Option<Set> {
-    let known = SETS.iter().position(|&(at, is_prefix, ..)| {
-        let n = name(at);
-        n == import || is_prefix && import.starts_with(n)
-    });
-    match known {
-        Some(i) => Some(Some(i as u8)),
-        None => import.starts_with("NonSemantic.").then_some(None),
-    }
-}
-
-/// Whether instructions of the set never change what the module does. Such sets may grow, so unknown instructions are fine.
-pub fn is_nonsemantic(set: Set) -> bool {
-    set.is_none_or(|s| name(SETS[s as usize].0).starts_with("NonSemantic."))
-}
-
-fn ext_rows(set: Set) -> &'static [(u32, u16, u16)] {
-    set.map_or(&[], |s| {
-        let (.., start, end) = SETS[s as usize];
-        &grammar::EXTS[start as usize..end as usize]
-    })
-}
-
-pub fn ext_row(set: Set, number: u32) -> Option<Row> {
-    find(ext_rows(set), number)
-}
-
-/// The operands still to come, the next one last.
-#[derive(Default)]
-pub struct Pending(List<(u8, u8)>);
-
-impl Pending {
-    pub fn clear(&mut self) {
-        self.0.clear();
-    }
-    /// Puts a list of operands before those that are already expected.
-    pub fn push(&mut self, pattern: u16) {
-        self.push_from(pattern, 0);
-    }
-    /// The same without the first operands.
-    pub fn push_from(&mut self, pattern: u16, skip: usize) {
-        let at = pattern as usize;
-        let items = &PATTERNS[at + 1..at + 1 + PATTERNS[at] as usize];
-        let start = self.0.len();
-        let mut quantifier = 0;
-        for &i in items {
-            if i == OPTIONAL || i == MANY {
-                quantifier = i;
-            } else {
-                self.0.push((quantifier, i));
-                quantifier = 0;
-            }
-        }
-        self.0[start..].reverse();
-        let len = self.0.len();
-        self.0.truncate(len - skip);
-    }
-    pub fn push_many(&mut self, kind: u8) {
-        self.0.push((MANY, kind));
-    }
-    /// The next operand, when there is something left to read. Repeated and paired operands are taken apart.
-    pub fn next(&mut self) -> Option<u8> {
-        let (quantifier, k) = self.0.pop()?;
-        if quantifier == MANY {
-            self.0.push((MANY, k));
-        }
-        let (first, second) = match k {
-            kind::PairIdRefIdRef => (kind::IdRef, kind::IdRef),
-            kind::PairIdRefLiteralInteger => (kind::IdRef, kind::LiteralInteger),
-            kind::PairLiteralIntegerIdRef => (kind::LiteralContextDependentNumber, kind::IdRef),
-            k => return Some(k),
-        };
-        self.0.push((0, second));
-        Some(first)
-    }
-    pub fn peek(&self) -> Option<u8> {
-        self.0.last().map(|p| p.1)
-    }
-    /// Whether an instruction may end here.
-    pub fn is_done(&self) -> bool {
-        self.0.last().is_none_or(|p| p.0 != 0)
-    }
-}
+use slag_ir::spirv::grammar::kind;
+use slag_ir::spirv::{
+    Pending, Set, enum_row, ext_row, is_enum, is_mask, is_nonsemantic, op_row, set_of,
+};
 
 /// How the bits of a literal are to be read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -313,7 +167,7 @@ impl<'a> Reader<'a> {
         self.pending.push(row.pattern);
         let mut at = 1;
         while at < len {
-            let Some(k) = self.pending.next() else {
+            let Some(k) = self.pending.take() else {
                 return Err(text!("Op{} has more than its {at} words", row.name));
             };
             let operand = self.operand(&mut i, k, at)?;

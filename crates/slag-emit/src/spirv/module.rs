@@ -1,10 +1,11 @@
 //! A module that is being written: its sections, its ids, and what it asks of the device.
 
 use super::asm::push_string;
-use super::grammar::CAPABILITIES;
 use super::names::{capability, op};
-use super::{HEADER, MAGIC, read};
-use slag_base::{List, Map};
+use super::{HEADER, MAGIC};
+use slag_base::{List, Map, Set, Text};
+use slag_ir::spirv;
+use slag_ir::spirv::grammar::CAPABILITIES;
 
 /// A version that a feature needs and the target does not allow.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -19,6 +20,21 @@ fn put(section: &mut List<u32>, op: u16, words: &[u32]) -> bool {
     section.push((len as u32) << 16 | op as u32);
     section.extend_from_slice(words);
     true
+}
+
+/// The same instructions without those that say again what another one has said.
+fn without_twins(section: &[u32]) -> List<u32> {
+    let mut seen = Set::new();
+    let mut out = List::new();
+    let mut rest = section;
+    while let Some(&first) = rest.first() {
+        let (inst, after) = rest.split_at((first >> 16).max(1) as usize);
+        if seen.insert(inst) {
+            out.extend_from_slice(inst);
+        }
+        rest = after;
+    }
+    out
 }
 
 /// The parts of a module, in the order in which the specification wants them.
@@ -38,12 +54,14 @@ pub struct Writer {
     version: (u8, u8),
     ids: u32,
     capabilities: List<u32>,
-    extensions: List<&'static str>,
-    sets: List<(&'static str, u32)>,
+    extensions: List<Text>,
+    sets: List<(Text, u32)>,
     pub sections: Sections,
     /// Declarations that have to exist only once, by their words without the result.
     known: Map<List<u32>, u32>,
     strings: Map<List<u32>, u32>,
+    /// The program itself has written annotations or execution modes, so some of them may be there twice.
+    pub has_twins: bool,
     /// Set when an instruction did not fit its format. The module is unusable then.
     pub overflow: bool,
 }
@@ -60,6 +78,7 @@ impl Writer {
             sections: Sections::default(),
             known: Map::new(),
             strings: Map::new(),
+            has_twins: false,
             overflow: false,
         }
     }
@@ -85,9 +104,9 @@ impl Writer {
         self.version = self.version.max(version);
         Ok(())
     }
-    pub fn extension(&mut self, name: &'static str) {
-        if !self.extensions.contains(&name) {
-            self.extensions.push(name);
+    pub fn extension(&mut self, name: &str) {
+        if !self.extensions.iter().any(|e| &**e == name) {
+            self.extensions.push(name.into());
         }
     }
     /// Declares a capability, and what makes it available.
@@ -98,7 +117,7 @@ impl Writer {
             return Ok(());
         }
         let row = CAPABILITIES.iter().find(|r| r.0 as u32 == c);
-        let (core, extension) = row.map_or((10, ""), |r| (r.1, read::name(r.2)));
+        let (core, extension) = row.map_or((10, ""), |r| (r.1, spirv::name(r.2)));
         let core = (core / 10, core % 10);
         if self.need(core).is_err() {
             if extension.is_empty() {
@@ -116,16 +135,19 @@ impl Writer {
             self.capabilities.push(c);
         }
     }
+    pub fn capabilities(&self) -> &[u32] {
+        &self.capabilities
+    }
     pub fn has_capability(&self, c: u32) -> bool {
         self.capabilities.contains(&c)
     }
     /// An imported set of instructions.
-    pub fn set(&mut self, name: &'static str) -> u32 {
-        if let Some(s) = self.sets.iter().find(|s| s.0 == name) {
+    pub fn set(&mut self, name: &str) -> u32 {
+        if let Some(s) = self.sets.iter().find(|s| &*s.0 == name) {
             return s.1;
         }
         let id = self.id();
-        self.sets.push((name, id));
+        self.sets.push((name.into(), id));
         id
     }
     /// Appends an instruction to the section that `at` picks.
@@ -136,6 +158,18 @@ impl Writer {
         words: &[u32],
     ) {
         self.overflow |= !put(at(&mut self.sections), op, words);
+    }
+    /// The first mode of an entry point for which a test holds. The test gets the mode and its operands.
+    pub fn other_mode(&self, func: u32, test: impl Fn(&[u32]) -> bool) -> Option<u32> {
+        let mut rest = &self.sections.modes[..];
+        while let Some(&first) = rest.first() {
+            let (inst, after) = rest.split_at((first >> 16).max(3) as usize);
+            if inst[1] == func && test(&inst[2..]) {
+                return Some(inst[2]);
+            }
+            rest = after;
+        }
+        None
     }
     /// The same for code that is not in its section yet.
     pub fn put_in(&mut self, code: &mut List<u32>, op: u16, words: &[u32]) {
@@ -234,7 +268,11 @@ impl Writer {
             put(&mut out, op::ExtInstImport, &words);
         }
         put(&mut out, op::MemoryModel, &[addressing, memory]);
-        let s = self.sections;
+        let mut s = self.sections;
+        if self.has_twins {
+            s.annotations = without_twins(&s.annotations);
+            s.modes = without_twins(&s.modes);
+        }
         for part in [
             s.entries,
             s.modes,
