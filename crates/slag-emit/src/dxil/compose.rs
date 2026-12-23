@@ -196,6 +196,7 @@ impl Emitter<'_> {
             Op::TraceRay | Op::CallShader | Op::ReportHit | Op::EndHit | Op::RayGet => {
                 self.ray_stage(i, args);
             }
+            Op::HitObject | Op::HitObjectGet | Op::ReorderThread => self.hit_object(i, args),
             Op::OutletPtr | Op::OutletSet | Op::MeshCounts | Op::DispatchMesh => {
                 self.mesh_op(i, args);
             }
@@ -218,9 +219,6 @@ impl Emitter<'_> {
             | Op::TessFactors
             | Op::Exchanged
             | Op::AccelAt
-            | Op::HitObject
-            | Op::HitObjectGet
-            | Op::ReorderThread
             | Op::UniformLoad
             | Op::Abort
             | Op::DebugBreak

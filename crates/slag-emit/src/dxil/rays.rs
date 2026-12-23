@@ -10,7 +10,7 @@ use super::emit::{Emitter, Known};
 use super::ir::{self as ll, MdId, Ty, TyId, Value};
 use super::memory::Place;
 use super::mesh::Packed;
-use super::table::op;
+use super::table::{OPS, op};
 use crate::flags;
 use slag_base::{Diag, List, Map, Name, Set, list, text};
 use slag_ir::rays::COMMITTED;
@@ -125,6 +125,8 @@ pub struct Rays {
     pub received: [u32; 2],
     /// The structs of payloads that say which shaders use their fields.
     pub described: Map<TyId, StructId>,
+    /// The variables that get a hit before anybody asks for the one that they have at first.
+    pub filled: Set<ValueId>,
 }
 
 /// The operand of an instruction that is the address of what goes to other shaders.
@@ -132,6 +134,11 @@ fn payload_of(i: &Inst) -> Option<usize> {
     match i.op {
         Op::TraceRay => Some(10),
         Op::CallShader => Some(1),
+        Op::HitObject => match HitStep::from_bits(i.data) {
+            HitStep::Trace => Some(11),
+            HitStep::Invoke | HitStep::Attributes => Some(1),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -170,17 +177,7 @@ impl Emitter<'_> {
     /// A variable of the function that has the layout of what shaders exchange.
     pub fn packed_variable(&mut self, t: TypeId, name: Name) -> Packed {
         let ty = self.packed_type(t);
-        let align = self.size_of(ty).1.trailing_zeros() as u8 + 1;
-        let ptr = self.out.ptr(ty, 0);
-        let one = self.int(1);
-        let i = self.in_prologue(|e| e.raw(ll::Op::Alloca, ptr, &[one], 0));
-        let inst = &mut self.build.f.insts[i];
-        inst.inner = Some(ty);
-        inst.align = align;
-        if self.options.lines.is_some() && name != Name::NONE {
-            self.name_value(Value::Inst(i), self.name_of(name));
-        }
-        Packed::new(Value::Inst(i))
+        Packed::new(self.allocate(ty, name))
     }
     /// The memory of a variable outside of functions that goes to other shaders.
     pub fn sent_static(&mut self, id: GlobalId) -> Option<Packed> {
@@ -197,7 +194,17 @@ impl Emitter<'_> {
         }
         Some(p)
     }
-    fn check_attributes(&mut self, size: u32) {
+    /// The address of attributes that the shader has made.
+    pub fn packed_attributes(&mut self, v: Val) -> Value {
+        let ty = self.type_id(v);
+        let leaves = self.leaves(v);
+        let p = self.packed_variable(ty, Name::NONE);
+        let packed = self.packed_type(ty);
+        self.check_attributes(self.size_of(packed).0);
+        self.store_packed(&p, ty, &leaves);
+        p.ptr
+    }
+    pub fn check_attributes(&mut self, size: u32) {
         if size > ATTRIBUTES {
             self.exceeds(
                 text!(
@@ -281,7 +288,7 @@ impl Emitter<'_> {
     // The instructions of these shaders.
 
     /// The address of what goes to other shaders.
-    fn sent(&mut self, v: Val) -> Value {
+    pub fn sent(&mut self, v: Val) -> Value {
         match self.place(v) {
             Some(Place::Packed(p)) => self.packed_struct(&p, self.target_of(v)),
             _ => {
@@ -299,7 +306,7 @@ impl Emitter<'_> {
             Op::RayGet => {
                 let value = RayValue::from_bits(i.data);
                 match question_of_stage(value) {
-                    Some(op) => self.answer(i, op, None),
+                    Some(op) => self.answer(i, op, &[]),
                     None => {
                         self.unsupported(text!("the value `{}` of a ray in DXIL", value.name()));
                     }
@@ -317,14 +324,9 @@ impl Emitter<'_> {
             }
             Op::ReportHit => {
                 let mut all = self.operands(&args[..2]);
-                let ty = self.type_id(args[2]);
-                let attributes = self.leaves(args[2]);
-                let p = self.packed_variable(ty, Name::NONE);
-                let packed = self.packed_type(ty);
-                self.check_attributes(self.size_of(packed).0);
-                self.store_packed(&p, ty, &attributes);
-                all.push(p.ptr);
-                let of = self.type_of(p.ptr);
+                let attributes = self.packed_attributes(args[2]);
+                all.push(attributes);
+                let of = self.type_of(attributes);
                 let hits = self.dx_call(op::REPORT_HIT, of, &all);
                 self.give(i, &[hits]);
             }
@@ -369,7 +371,7 @@ impl Emitter<'_> {
         self.dx_call(op::ALLOCATE_RAY_QUERY2, void, &[own, more])
     }
     /// The number of the query at an address.
-    fn query(&mut self, v: Val) -> Value {
+    pub fn query(&mut self, v: Val) -> Value {
         match self.place(v) {
             Some(Place::Memory { object, part, at }) => self.load_scalar(object, part, at),
             _ => {
@@ -379,7 +381,7 @@ impl Emitter<'_> {
         }
     }
     /// The numbers of a value, each as an operand, and a resource as its handle.
-    fn operands(&mut self, args: &[Val]) -> List<Value> {
+    pub fn operands(&mut self, args: &[Val]) -> List<Value> {
         let mut out = List::new();
         for &a in args {
             match self.ty(a) {
@@ -432,18 +434,21 @@ impl Emitter<'_> {
         };
         let query = self.query(args[0]);
         let op = ops[(i.data & COMMITTED != 0) as usize];
-        self.answer(i, op, Some(query));
+        self.answer(i, op, &[query]);
     }
-    /// Asks for each number of an answer. `of` is what is asked, if the operation has to know it.
-    fn answer(&mut self, i: &Inst, op: u16, of: Option<Value>) {
+    /// Asks for each number of an answer. `of` is what comes before the place of the number.
+    pub fn answer(&mut self, i: &Inst, op: u16, of: &[Value]) {
         let Some(result) = i.results.first() else {
             return;
         };
         let ty = self.m.ty(self.b.values[result]);
         let one = self.t.scalar(ty.scalar().unwrap_or(Scalar::U32));
+        // Hit objects count the numbers in another type.
+        let is_byte = OPS[op as usize].types.ends_with('c');
+        let place = |e: &mut Self, n: u32| if is_byte { e.byte(n) } else { e.int(n) };
         let mut out = List::new();
         let mut ask = |e: &mut Self, which: &[Value]| {
-            let args: List<Value> = of.into_iter().chain(which.iter().copied()).collect();
+            let args: List<Value> = of.iter().chain(which).copied().collect();
             out.push(e.dx_call(op, one, &args));
         };
         match ty {
@@ -451,14 +456,14 @@ impl Emitter<'_> {
             Type::Matrix { rows, cols, .. } => {
                 for r in 0..rows as u32 {
                     for c in 0..cols as u32 {
-                        let which = [self.int(c), self.byte(r)];
+                        let which = [self.int(c), place(self, r)];
                         ask(self, &which);
                     }
                 }
             }
             Type::Vector(_, n) => {
                 for k in 0..n as u32 {
-                    let which = [self.byte(k)];
+                    let which = [place(self, k)];
                     ask(self, &which);
                 }
             }

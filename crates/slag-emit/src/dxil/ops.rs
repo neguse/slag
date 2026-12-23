@@ -111,6 +111,7 @@ impl Emitter<'_> {
             b'd' => self.t.double,
             b'o' => of,
             b'H' => self.handle_type(),
+            b'O' => self.hit_type(),
             b'R' => {
                 let name = text!("dx.types.ResRet.{suffix}");
                 self.known_struct(&name, list![of, of, of, of, int])

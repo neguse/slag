@@ -384,6 +384,7 @@ impl<'a> Emitter<'a> {
         self.find_resources();
         self.find_payloads();
         self.find_sent();
+        self.find_filled();
         self.receive();
         let result = self.whole_body();
         self.loc = Loc::NONE;

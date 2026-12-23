@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 
 struct Path { float4 color; uint depth; };
 struct Shadow { bool isLit; };

@@ -15,6 +15,7 @@ mod emit;
 mod flags;
 mod flow;
 mod hash;
+mod hits;
 mod io;
 pub mod ir;
 mod library;

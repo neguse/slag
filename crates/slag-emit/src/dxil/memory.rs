@@ -153,24 +153,32 @@ impl Emitter<'_> {
             _ => self.out.add_type(Ty::Array(len as u64, t)),
         }
     }
+    /// The memory for one variable of the function.
+    pub fn allocate(&mut self, ty: TyId, name: Name) -> Value {
+        let ptr = self.out.ptr(ty, 0);
+        let one = self.int(1);
+        let align = self.size_of(ty).1.trailing_zeros() as u8 + 1;
+        let i = self.in_prologue(|e| e.raw(ll::Op::Alloca, ptr, &[one], 0));
+        let inst = &mut self.build.f.insts[i];
+        inst.inner = Some(ty);
+        inst.align = align;
+        if self.options.lines.is_some() && name != Name::NONE {
+            self.name_value(Value::Inst(i), self.name_of(name));
+        }
+        Value::Inst(i)
+    }
     /// A variable of each thread, with undefined content.
     pub fn make_variable(&mut self, t: TypeId, name: Name) -> u32 {
+        if let Some(count) = self.hits_in(t) {
+            return self.make_hits(count, name);
+        }
         let mut parts = List::new();
         for (scalar, len) in self.layout(t) {
             let ty = self.memory_type(scalar, len);
-            let ptr = self.out.ptr(ty, 0);
-            let one = self.int(1);
-            let i = self.in_prologue(|e| e.raw(ll::Op::Alloca, ptr, &[one], 0));
-            let inst = &mut self.build.f.insts[i];
-            inst.inner = Some(ty);
-            inst.align = natural_alignment(self.out.ty(self.t.scalar(stored(scalar))));
-            if self.options.lines.is_some() && name != Name::NONE {
-                self.name_value(Value::Inst(i), self.name_of(name));
-            }
             parts.push(Part {
                 scalar,
                 len,
-                ptr: Value::Inst(i),
+                ptr: self.allocate(ty, name),
                 ty,
             });
         }
@@ -240,6 +248,9 @@ impl Emitter<'_> {
             }
             GlobalKind::Static => {
                 let object = self.make_variable(g.ty, g.name);
+                if self.hits_in(g.ty).is_some() {
+                    self.in_prologue(|e| e.empty_hits(object));
+                }
                 if let Some(c) = g.init {
                     let mut leaves = List::new();
                     self.constant(c, super::emit::MAX_LEAVES, &mut leaves);
@@ -416,6 +427,9 @@ impl Emitter<'_> {
             return;
         }
         let object = self.make_variable(to, Name(i.data));
+        if self.hits_in(to).is_some() && !self.rays.filled.contains(&r) {
+            self.empty_hits(object);
+        }
         self.set_place(
             i,
             Place::Memory {
@@ -557,8 +571,12 @@ impl Emitter<'_> {
             }
         }
     }
+    /// The address of one element of a variable that has only one array.
+    pub fn element_address(&mut self, object: u32, n: u32) -> Value {
+        self.address(object, 0, Index::START.step(1, n)).0
+    }
     /// The address of one scalar.
-    fn address(&mut self, object: u32, part: u32, at: Index) -> (Value, Scalar) {
+    pub fn address(&mut self, object: u32, part: u32, at: Index) -> (Value, Scalar) {
         let o = &self.objects[object as usize];
         let space = o.space;
         let Some(&p) = o.parts.get(part as usize) else {
@@ -569,7 +587,10 @@ impl Emitter<'_> {
         }
         let index = self.number(at);
         let zero = self.int(0);
-        let elem = self.t.scalar(stored(p.scalar));
+        let elem = match *self.out.ty(p.ty) {
+            Ty::Array(_, elem) => elem,
+            _ => p.ty,
+        };
         let ptr = self.out.ptr(elem, space);
         let v = self.inst(ll::Op::Gep, ptr, &[p.ptr, zero, index], 0);
         if let Value::Inst(i) = v {

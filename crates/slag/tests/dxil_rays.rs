@@ -188,3 +188,65 @@ fn what_direct3d_does_not_allow_is_reported() {
         "a miss shader uses `groupshared` variables, but its threads are in no group",
     );
 }
+
+/// A variable without a hit has a meaning, so code that can read it before a ray fills it has to find one there.
+#[test]
+fn a_hit_stands_for_no_ray_until_it_gets_one() {
+    let source = |code: &str| {
+        format!(
+            "{PASSED} RWStructuredBuffer<uint> results;
+[shader(\"raygeneration\")] void run()
+{{
+    RayDesc ray = {{ float3(0), 0, float3(1), 1 }};
+    uint n = DispatchRaysIndex().x;
+    {code}
+}}"
+        )
+    };
+    let first = |code: &str| accepted(&source(code), Stage::RayGeneration, 0);
+    let made = "call %dx.types.HitObject @dx.op.hitObject_MakeNop(i32 266)";
+
+    let code = first(
+        "HitObject hit = HitObject::MakeMiss(0, n, ray); ReorderThread(hit); results[0] = hit.IsMiss();",
+    );
+    has(&code, "!{!\"lib\", i32 6, i32 9}");
+    assert!(!code.contains(made), "{code}");
+    // Without a hint none of its bits counts.
+    has(&code, "i32 undef, i32 0)  ; MaybeReorderThread");
+
+    // The variable of each pass begins without a hit.
+    let code = first(
+        "while (n-- > 0) { HitObject hit; if (n > 3) hit = HitObject::MakeMiss(0, n, ray); results[n] = hit.IsNop(); }",
+    );
+    has(&code, made);
+    let kept = code
+        .lines()
+        .filter(|l| l.contains("store %dx.types.HitObject"));
+    assert_eq!(kept.count(), 2, "{code}");
+
+    let code = first("HitObject hits[3]; results[0] = hits[n].IsNop();");
+    has(&code, "alloca [3 x %dx.types.HitObject]");
+    let kept = code
+        .lines()
+        .filter(|l| l.contains("store %dx.types.HitObject"));
+    assert_eq!(kept.count(), 3, "{code}");
+}
+
+#[test]
+fn hits_that_direct3d_cannot_have_are_reported() {
+    let source = |code: &str| {
+        format!(
+            "struct Wide {{ float4x4 m; float x; }}; RWStructuredBuffer<float> results;
+[shader(\"raygeneration\")] void run() {{ HitObject hit; results[0] = {code}; }}"
+        )
+    };
+    let refused = |code: &str| refused(&source(code), Stage::RayGeneration, 9);
+    has(
+        &refused("(float)hit.LoadLocalRootTableConstant(6)"),
+        "error[E55204]: a constant of a shader record is at byte 6, which is no multiple of 4",
+    );
+    has(
+        &refused("hit.GetAttributes<Wide>().x"),
+        "error[E55204]: the attributes of a hit have 68 bytes, and Direct3D allows 32",
+    );
+}
