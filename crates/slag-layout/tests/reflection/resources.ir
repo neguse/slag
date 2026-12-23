@@ -1,0 +1,15 @@
+struct Light { color: float4, shadow: tex<2d, float4>, filter: sampler }
+struct Scene { sun: $Light, count: structured<uint, rw, target> }
+param @scene: block<$Scene, target> in handle
+param @light: cbuffer<$Light, target> in handle
+param @loose: $Light[2] in handle
+param @one: tex<2d, float> in handle
+param @both: tex<2d, float4, combined>[2] in handle
+param @many: sampler[] in handle
+param @list: structured<float4, append, target> in handle
+param @image: tex<2d, float4, rw, format rgba8> in handle
+param @raw: bytes<rw> in handle
+param @scale: float in uniform entry 0
+param @extra: $Light in handle entry 0
+fn main() -> void { return }
+entry compute "main" main threads 1 1 1 params(@scale, @extra)

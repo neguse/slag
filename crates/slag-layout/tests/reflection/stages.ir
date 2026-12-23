@@ -1,0 +1,11 @@
+struct VertexIn { position: float3 io(POSITION 0), uv: float2[2] io(TEXCOORD 0) }
+struct Varyings { position: float4 sys(SV_Position 0), frame: float3x2c io(FRAME 0), id: uint io(ID 0 flat) }
+struct Located { a: float4 io(A 0) note(location(3)), b: float2 io(B 0) note(location(1)) }
+struct Targets { color: float4 sys(SV_Target 0), bright: float4 sys(SV_Target 1), depth: float sys(SV_Depth 0) }
+param @camera: float4x4c in uniform entry 0
+fn vertexMain(%0/input: $VertexIn, %1/index: uint sys(SV_VertexID 0)) -> $Varyings { return zero<$Varyings> }
+fn fragmentMain(%0/input: $Varyings, %1/front: bool sys(SV_IsFrontFace 0)) -> $Targets { return zero<$Targets> }
+fn locatedMain(%0/input: $Located, %1/w: float io(W 0 sample)) -> float4 sys(SV_Target 2) { return zero<float4> }
+entry vertex "vertexMain" vertexMain params(0, 1, @camera)
+entry fragment "fragmentMain" fragmentMain
+entry fragment "locatedMain" locatedMain

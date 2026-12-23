@@ -1,0 +1,9 @@
+struct Inner { h: half3, b: bool }
+struct Empty { }
+struct Data { a: float3, b: float, flags: bool3, inner: $Inner[2], m: float2x3c, r: half3x2, d: double, color: uint8_t note(enum "Color"), one: float note(vector1), big: int64_t, empty: $Empty, tail: uint8_t[3] }
+param @constants: cbuffer<$Data, target> in handle
+param @storage: structured<$Inner, rw, target> in handle
+param @first: float in uniform
+param @second: $Inner in uniform
+fn main() -> void { return }
+entry compute "main" main threads 4 2 1

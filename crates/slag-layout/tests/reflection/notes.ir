@@ -1,0 +1,11 @@
+struct Base { count: int note(default int(3)) }
+struct Derived note(attr "Tag"(float 0.1, int 1, "a\"b")) { base: $Base note(name "$base"), size: float2 note(attr "Tag"(float 1e-7, int -2, "tab\t")), next: ptr<device, $Base> }
+param @values: cbuffer<$Derived, target> in handle note(attr "Tag"(float 100000000000.0, int 7, "é"))
+param @common: sampler in handle note(shared)
+spec 4 @quality: int = int(2)
+param @result: structured<uint, rw, target> in handle
+param @step: int in uniform entry 0 note(attr "Tag"(float 3.0, int 0, "") default int(5))
+fn main() -> void { return }
+entry compute "main" main threads 1 1 1 note(attr "Tag"(float 2.5, int 0, ""))
+hashed "hello"
+hashed "é"

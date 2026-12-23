@@ -983,12 +983,18 @@ impl<'a, P: Expanded> Binder<'a, P> {
             let Some(note) = module.globals[global].note else {
                 continue;
             };
+            let can_bind = self.types.options.has_descriptors();
             for p in &module.notes[note].places {
                 let (what, help) = match p.at {
-                    At::Binding { .. } if self.explicit_class(&f).is_none() => (
-                        "vk::binding",
-                        "make it a parameter of the module to bind it",
-                    ),
+                    // An empty block needs no descriptor either, but nobody is misled about where it is.
+                    At::Binding { .. }
+                        if !can_bind || !module.has_resource(module.globals[global].ty) =>
+                    {
+                        (
+                            "vk::binding",
+                            "make it a parameter of the module to bind it",
+                        )
+                    }
                     At::Register { .. } => (
                         "register",
                         "make it a parameter of the module to choose its register",

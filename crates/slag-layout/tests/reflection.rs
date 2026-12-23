@@ -1,0 +1,169 @@
+//! The JSON of whole modules, next to the Slang that they come from.
+//!
+//! The expected files are what upstream writes for the Slang. They exist only for one target of each shader.
+//! With `SLANG_BIN=DIR`, the `slangc` in that folder is asked for all cases, and `UPDATE=1` stores what it says.
+
+use slag_base::{Diags, Names};
+use slag_ir::*;
+use slag_layout::{Options, Shift, assign_with, json, reflect::Reflection};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+struct Case {
+    shader: &'static str,
+    variant: &'static str,
+    /// What `slangc` needs in addition to the options that all cases have.
+    args: &'static str,
+    options: fn() -> Options,
+}
+
+fn target(lang: Lang) -> Options {
+    Options::new(Platform::new(lang))
+}
+/// D3D without a shader model, which has no register spaces.
+fn old_d3d() -> Options {
+    let mut o = target(Lang::Hlsl);
+    o.platform.version = (0, 0);
+    o
+}
+fn with_rules(constant: Rules, storage: Rules) -> Options {
+    let mut o = target(Lang::Spirv);
+    o.platform.constant_rules = Some(constant);
+    o.platform.storage_rules = Some(storage);
+    o
+}
+fn shifted() -> Options {
+    let mut o = target(Lang::Spirv);
+    let mut shift = |class, by, set| o.shifts.push(Shift { class, set, by });
+    shift(BindClass::ResourceRegister, 10, Some(0));
+    shift(BindClass::UnorderedRegister, 20, None);
+    shift(BindClass::ConstantRegister, 40, Some(0));
+    o
+}
+
+const fn case(
+    shader: &'static str,
+    variant: &'static str,
+    args: &'static str,
+    options: fn() -> Options,
+) -> Case {
+    Case {
+        shader,
+        variant,
+        args,
+        options,
+    }
+}
+
+const CASES: &[Case] = &[
+    case("data", "spirv", "-target spirv", || target(Lang::Spirv)),
+    case("data", "metal", "-target metal", || target(Lang::Metal)),
+    case("data", "hlsl", "-target hlsl", old_d3d),
+    case(
+        "data",
+        "scalar",
+        "-target spirv -fvk-use-scalar-layout",
+        || with_rules(Rules::Scalar, Rules::Scalar),
+    ),
+    case("data", "dx", "-target spirv -fvk-use-dx-layout", || {
+        with_rules(Rules::D3dConstant, Rules::D3dStructured)
+    }),
+    case("data", "c", "-target spirv -fvk-use-c-layout", || {
+        with_rules(Rules::C, Rules::C)
+    }),
+    case("resources", "glsl", "-target glsl", || target(Lang::Glsl)),
+    case("resources", "metal", "-target metal", || {
+        target(Lang::Metal)
+    }),
+    case("resources", "wgsl", "-target wgsl", || target(Lang::Wgsl)),
+    case(
+        "resources",
+        "hlsl60",
+        "-target hlsl -profile sm_6_0",
+        || target(Lang::Hlsl),
+    ),
+    case("explicit", "spirv", "-target spirv", || target(Lang::Spirv)),
+    case("explicit", "hlsl", "-target hlsl", old_d3d),
+    case("explicit", "metal", "-target metal", || target(Lang::Metal)),
+    case(
+        "explicit",
+        "shift",
+        "-target spirv -fvk-t-shift 10 0 -fvk-u-shift 20 all -fvk-b-shift 40 0",
+        shifted,
+    ),
+    case(
+        "explicit",
+        "globals",
+        "-target spirv -fvk-bind-globals 7 5",
+        || {
+            let mut o = target(Lang::Spirv);
+            o.globals = Some((7, 5));
+            o
+        },
+    ),
+    case("stages", "spirv", "-target spirv", || target(Lang::Spirv)),
+    case("stages", "hlsl", "-target hlsl", old_d3d),
+    case("notes", "spirv", "-target spirv", || target(Lang::Spirv)),
+    case("notes", "hlsl", "-target hlsl", old_d3d),
+];
+
+/// What `slangc` writes, or `None` when there is none.
+fn upstream(dir: &Path, c: &Case, name: &str) -> Option<String> {
+    let slangc = PathBuf::from(env::var_os("SLANG_BIN")?).join("slangc");
+    let out = env::temp_dir().join(format!("slag-{}-{name}.json", std::process::id()));
+    let run = Command::new(slangc)
+        .arg(dir.join(format!("{}.slang", c.shader)))
+        .args(c.args.split(' '))
+        .args(["-no-codegen", "-reflection-json"])
+        .arg(&out)
+        .output()
+        .expect("slangc starts");
+    let said = fs::read_to_string(&out)
+        .unwrap_or_else(|_| panic!("{name}: {}", String::from_utf8_lossy(&run.stderr)));
+    fs::remove_file(&out).ok();
+    Some(said)
+}
+
+fn ours(dir: &Path, c: &Case) -> String {
+    let source = fs::read_to_string(dir.join(format!("{}.ir", c.shader))).unwrap();
+    let mut names = Names::new();
+    let mut module: Module<Mono> = parse(&source, &mut names).unwrap();
+    let mut diags = Diags::new();
+    let layouts = assign_with(&mut module, &(c.options)(), &names, &mut diags);
+    assert!(!diags.has_errors(), "{diags:?}");
+    let reflection = Reflection::new(&module, layouts, &names);
+    json::write(&reflection, &names).as_str().to_string()
+}
+
+#[test]
+fn json_is_that_of_upstream() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reflection");
+    let update = env::var_os("UPDATE").is_some();
+    let mut failed = Vec::new();
+    for c in CASES {
+        let name = format!("{}.{}", c.shader, c.variant);
+        let file = dir.join(format!("{name}.json"));
+        let stored = fs::read_to_string(&file).ok();
+        let said = upstream(&dir, c, &name);
+        if let (Some(old), Some(new)) = (&stored, &said)
+            && old != new
+        {
+            assert!(update, "{name}.json is not what slangc says");
+            fs::write(&file, new).unwrap();
+        }
+        let Some(want) = said.or(stored) else {
+            println!("skipped {name}, because SLANG_BIN is not set");
+            continue;
+        };
+        let have = ours(&dir, c);
+        if have != want {
+            let mut lines = have.lines().zip(want.lines()).enumerate();
+            let line = lines.find(|(_, (a, b))| a != b);
+            failed.push(format!("{name}: {line:?}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}

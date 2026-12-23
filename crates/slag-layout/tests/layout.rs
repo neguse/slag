@@ -1,0 +1,510 @@
+//! Numbers for small modules: offsets under each set of rules, bindings on each target, and what is reported.
+
+use slag_base::{Diags, Names};
+use slag_ir::*;
+use slag_layout::{Class, Layouts, Options, Shape, Shift, Size, assign_with, reflect::Reflection};
+use std::fmt::Write;
+
+struct Made {
+    module: Module<Mono>,
+    names: Names,
+    layouts: Layouts,
+    diags: Diags,
+}
+
+const MAIN: &str = "
+fn main() -> void { return }
+entry compute \"main\" main threads 1 1 1";
+
+fn make(options: Options, source: &str) -> Made {
+    let mut names = Names::new();
+    let mut module = parse(source, &mut names).unwrap_or_else(|e| panic!("{}", &*e));
+    let mut diags = Diags::new();
+    let layouts = assign_with(&mut module, &options, &names, &mut diags);
+    Made {
+        module,
+        names,
+        layouts,
+        diags,
+    }
+}
+fn target(lang: Lang) -> Options {
+    Options::new(Platform::new(lang))
+}
+/// D3D without a shader model, which has no register spaces.
+fn old_d3d() -> Options {
+    let mut o = target(Lang::Hlsl);
+    o.platform.version = (0, 0);
+    o
+}
+
+impl Made {
+    fn global(&self, name: &str) -> GlobalId {
+        let mut all = self.module.globals.iter();
+        let found = all.find(|(_, g)| self.names.get(g.name) == name);
+        found.unwrap_or_else(|| panic!("no global {name}")).0
+    }
+    fn show(&self, bindings: &[Binding]) -> String {
+        let texts: Vec<String> = bindings
+            .iter()
+            .map(|b| match b.set {
+                0 => format!("{}{}", b.class.name(), b.index),
+                s => format!("{}{}.{s}", b.class.name(), b.index),
+            })
+            .collect();
+        texts.join("+")
+    }
+    /// All parameters with their bindings, as the passes see them.
+    fn bindings(&self) -> String {
+        let mut out = String::new();
+        for g in self.module.globals.as_slice() {
+            write!(
+                out,
+                "{}={} ",
+                self.names.get(g.name),
+                self.show(&g.bindings)
+            )
+            .unwrap();
+        }
+        out.trim_end().to_string()
+    }
+    fn member(&self, global: &str, path: &[u32]) -> String {
+        self.show(&self.layouts.binding(self.global(global), path))
+    }
+    fn codes(&self) -> Vec<String> {
+        self.diags
+            .iter()
+            .map(|d| format!("{}", d.code).trim_matches(['[', ']']).to_string())
+            .collect()
+    }
+}
+
+/// Offsets of the members of the first struct, then its size and alignment.
+fn offsets(m: &mut Made, rules: Rules) -> String {
+    let ty = m.module.types.add(Type::Struct(StructId(0)));
+    let id = m.layouts.of(&m.module, ty, rules, &mut m.diags);
+    let t = &m.layouts.types[id];
+    assert_eq!(t.rules, rules);
+    let Shape::Struct(fields) = &t.shape else {
+        panic!("not a struct")
+    };
+    let mut out = String::new();
+    for f in fields {
+        write!(out, "{} ", f.bytes()).unwrap();
+    }
+    write!(out, "size {} align {}", t.size(), t.align).unwrap();
+    out
+}
+
+#[test]
+fn each_set_of_rules_places_the_same_members_differently() {
+    let source = "
+struct S { a: float, b: float3, c: float, d: bool3, e: $Inner[2], f: float2x3c, g: half3x2, h: uint8_t, i: double }
+struct Inner { a: float2, b: half }";
+    let mut m = make(target(Lang::Spirv), source);
+    for (rules, want) in [
+        (Rules::Scalar, "0 4 16 20 32 56 80 92 96 size 104 align 8"),
+        (
+            Rules::Std140,
+            "0 16 28 32 48 80 128 176 184 size 192 align 16",
+        ),
+        (
+            Rules::Std430,
+            "0 16 28 32 48 80 104 116 120 size 128 align 16",
+        ),
+        (
+            Rules::D3dConstant,
+            "0 4 16 20 32 64 112 148 152 size 160 align 16",
+        ),
+        (
+            Rules::D3dStructured,
+            "0 4 16 20 32 56 80 92 96 size 104 align 8",
+        ),
+        (
+            Rules::Metal,
+            "0 16 32 36 40 72 96 108 112 size 128 align 16",
+        ),
+        (Rules::C, "0 4 16 20 24 48 72 84 88 size 96 align 8"),
+    ] {
+        assert_eq!(offsets(&mut m, rules), want, "{}", rules.name());
+    }
+    assert!(m.diags.is_empty());
+}
+
+#[test]
+fn empty_structs_and_arrays_take_no_bytes() {
+    let source = "
+struct S { a: $Empty, b: float, c: $Empty[4], d: float[0], e: float }
+struct Empty { }";
+    let mut m = make(target(Lang::Spirv), source);
+    for rules in [Rules::Scalar, Rules::Std430, Rules::D3dConstant, Rules::C] {
+        let text = offsets(&mut m, rules);
+        assert!(text.starts_with("0 0 "), "{}: {text}", rules.name());
+    }
+}
+
+const PARAMS: &str = "
+struct Light { color: float4, shadow: tex<2d, float4>, filter: sampler }
+param @t: tex<2d, float4> in handle
+param @s: sampler in handle
+param @u: structured<float, rw, target> in handle
+param @cb: cbuffer<$Light, target> in handle
+param @block: block<$Light, target> in handle
+param @both: tex<2d, float4, combined>[2] in handle
+param @loose: $Light in handle
+param @x: float in uniform
+param @last: bytes<ro> in handle";
+
+#[test]
+fn parameters_are_numbered_in_the_order_of_the_source() {
+    let source = format!("{PARAMS}{MAIN}");
+    for (options, want) in [
+        (
+            target(Lang::Spirv),
+            "t=descriptor1 s=descriptor2 u=descriptor3 cb=descriptor4 block=descriptor0.1 both=descriptor7 loose= x= last=descriptor10",
+        ),
+        (
+            target(Lang::Hlsl),
+            "t=t0 s=s0 u=u0 cb=b1 block=b0.1 both=t2+s2 loose= x= last=t5",
+        ),
+        (
+            old_d3d(),
+            "t=t0 s=s0 u=u0 cb=b1 block=b2 both=t3+s3 loose= x= last=t6",
+        ),
+        (
+            target(Lang::Metal),
+            "t=texture0 s=sampler0 u=buffer1 cb=buffer2 block=buffer3 both=texture2+sampler2 loose= x= last=buffer4",
+        ),
+        (
+            target(Lang::Wgsl),
+            "t=descriptor1 s=descriptor2 u=descriptor3 cb=descriptor4 block=descriptor0.1 both=descriptor7+descriptor8 loose= x= last=descriptor11",
+        ),
+    ] {
+        let m = make(options, &source);
+        assert_eq!(m.bindings(), want, "{:?}", m.layouts.options.platform);
+        assert!(m.diags.is_empty(), "{:?}", m.diags);
+    }
+}
+
+#[test]
+fn members_with_resources_have_bindings_of_their_own() {
+    let source = format!("{PARAMS}{MAIN}");
+    let paths = [
+        ("cb", 1),
+        ("cb", 2),
+        ("block", 1),
+        ("block", 2),
+        ("loose", 1),
+        ("loose", 2),
+    ];
+    for (options, want) in [
+        (
+            target(Lang::Spirv),
+            "descriptor5 descriptor6 descriptor1.1 descriptor2.1 descriptor8 descriptor9",
+        ),
+        (target(Lang::Hlsl), "t1 s1 t0.1 s0.1 t4 s4"),
+        (old_d3d(), "t1 s1 t2 s2 t5 s5"),
+    ] {
+        let m = make(options, &source);
+        let have: Vec<String> = paths.iter().map(|(g, i)| m.member(g, &[*i])).collect();
+        assert_eq!(have.join(" "), want);
+        // Data has offsets instead.
+        assert_eq!(m.member("loose", &[0]), "");
+        assert_eq!(m.member("loose", &[7]), "");
+    }
+}
+
+#[test]
+fn loose_data_shares_one_buffer() {
+    let source = format!(
+        "
+param @a: float in uniform
+param @t: tex<2d, float4> in handle
+param @b: float3 in uniform{MAIN}"
+    );
+    let m = make(target(Lang::Spirv), &source);
+    assert_eq!(m.bindings(), "a= t=descriptor1 b=");
+    let place = m.layouts.scope.offsets[0];
+    assert_eq!((place.index, place.set), (Size::ZERO, 0));
+    let b = m.global("b");
+    assert_eq!(m.layouts.globals[b].bytes(), Size::new(16));
+    let buffer = m.layouts.scope.buffer.unwrap();
+    assert!(matches!(
+        m.layouts.types[buffer].shape,
+        Shape::Container { .. }
+    ));
+}
+
+#[test]
+fn places_from_the_source_come_first() {
+    let source = format!(
+        "
+param @a: tex<2d, float4> in handle
+param @b: tex<2d, float4> in handle note(binding(0 0) register(\"t1\"))
+param @c: tex<2d, float4>[2] in handle
+param @d: tex<2d, float4> in handle note(binding(2 0) register(\"t0\" \"space2\"))
+param @e: sampler in handle{MAIN}"
+    );
+    let m = make(target(Lang::Spirv), &source);
+    assert_eq!(
+        m.bindings(),
+        "a=descriptor1 b=descriptor0 c=descriptor3 d=descriptor2 e=descriptor4"
+    );
+    let m = make(target(Lang::Hlsl), &source);
+    assert_eq!(m.bindings(), "a=t0 b=t1 c=t2 d=t0.2 e=s0");
+}
+
+#[test]
+fn hosts_can_move_registers_and_the_buffer_of_loose_data() {
+    let source = format!(
+        "
+param @x: float in uniform note(implicit)
+param @t: tex<2d, float4> in handle note(register(\"t1\"))
+param @u: structured<float, rw, target> in handle note(register(\"u1\"))
+param @s: sampler in handle{MAIN}"
+    );
+    let mut o = target(Lang::Spirv);
+    for (class, by) in [
+        (BindClass::ResourceRegister, 10),
+        (BindClass::UnorderedRegister, 20),
+        (BindClass::ConstantRegister, 30),
+    ] {
+        o.shifts.push(Shift {
+            class,
+            set: None,
+            by,
+        });
+    }
+    let m = make(o, &source);
+    assert_eq!(m.member("t", &[]), "descriptor11");
+    assert_eq!(m.member("u", &[]), "descriptor21");
+    assert_eq!(m.layouts.scope.offsets[0].index, Size::new(30));
+
+    let mut o = target(Lang::Spirv);
+    o.globals = Some((7, 3));
+    let place = make(o, &source).layouts.scope.offsets[0];
+    assert_eq!((place.index, place.set), (Size::new(7), 3));
+}
+
+const STAGES: &str = "
+struct In { position: float3 io(POSITION 0), uv: float2[2] io(TEXCOORD 0) }
+struct Out { position: float4 sys(SV_Position 0), frame: float3x2c io(FRAME 0), id: uint io(ID 0 flat) }
+struct Chosen { a: float4 io(A 0) note(location(3)), b: float2 io(B 0) note(location(1)) }
+param @camera: float4x4c in uniform entry 0
+param @map: tex<2d, float4> in handle entry 0
+fn vertex(%0/i: $In, %1/n: uint sys(SV_VertexID 0)) -> $Out { return zero<$Out> }
+fn pixel(%0/i: $Out, %1/c: $Chosen, %2/w: float io(W 0 sample)) -> float4 sys(SV_Target 2) { return zero<float4> }
+entry vertex \"vertex\" vertex params(0, @camera, 1, @map)
+entry fragment \"pixel\" pixel";
+
+#[test]
+fn values_between_stages_get_locations() {
+    let m = make(target(Lang::Spirv), STAGES);
+    assert!(m.diags.is_empty(), "{:?}", m.diags);
+    let locations = |layout| {
+        let Shape::Struct(fields) = &m.layouts.types[layout].shape else {
+            panic!("not a struct")
+        };
+        fields.iter().map(|f| f.location()).collect::<Vec<_>>()
+    };
+    let vertex = &m.layouts.entries[EntryId(0)];
+    assert_eq!(locations(vertex.params[0].layout), [Some(0), Some(1)]);
+    assert_eq!(vertex.params[2].location(), None);
+    let out = vertex.result.as_ref().unwrap().layout;
+    assert_eq!(locations(out), [None, Some(0), Some(2)]);
+    assert!(!vertex.sample_rate);
+    let pixel = &m.layouts.entries[EntryId(1)];
+    assert_eq!(locations(pixel.params[1].layout), [Some(3), Some(1)]);
+    // Places inside a struct count from its start, and what follows comes after all of it.
+    assert_eq!(pixel.params[1].location(), Some(3));
+    assert_eq!(pixel.params[2].location(), Some(7));
+    assert!(pixel.sample_rate);
+}
+
+#[test]
+fn uniform_parameters_of_entry_points_go_where_the_target_has_room() {
+    for (options, class) in [
+        (target(Lang::Spirv), BindClass::PushConstant),
+        (target(Lang::Hlsl), BindClass::ConstantRegister),
+        (target(Lang::Metal), BindClass::MetalBuffer),
+        (target(Lang::Wgsl), BindClass::Descriptor),
+    ] {
+        let m = make(options, STAGES);
+        let scope = &m.layouts.entries[EntryId(0)].scope;
+        let buffer = &m.layouts.types[scope.buffer.unwrap()];
+        assert!(!buffer.count(Class::Bind(class)).is_zero(), "{class:?}");
+    }
+    assert_eq!(
+        make(target(Lang::Spirv), STAGES).member("map", &[]),
+        "descriptor0"
+    );
+}
+
+#[test]
+fn specialization_constants_get_numbers() {
+    let source = format!(
+        "
+spec {none} @a: int = int(1)
+spec 0 @b: int = int(1)
+spec {none} @c: int = int(1){MAIN}",
+        none = GlobalKind::UNNUMBERED
+    );
+    let m = make(target(Lang::Spirv), &source);
+    let kinds: Vec<GlobalKind> = m.module.globals.iter().map(|(_, g)| g.kind).collect();
+    assert_eq!(kinds, [1, 0, 2].map(GlobalKind::Specialization));
+}
+
+#[test]
+fn mistakes_are_reported_with_the_numbers_of_upstream() {
+    let t = "tex<2d, float4> in handle";
+    for (options, params, want) in [
+        (
+            target(Lang::Hlsl),
+            format!("param @a: {t} note(register(\"t0\"))\nparam @b: {t} note(register(\"t0\"))"),
+            vec!["E39001"],
+        ),
+        (
+            target(Lang::Spirv),
+            format!("param @a: {t} note(binding(3 1))\nparam @b: {t} note(binding(3 1))"),
+            vec!["E39001"],
+        ),
+        (
+            target(Lang::Hlsl),
+            format!("param @a: {t} note(register(\"q0\"))"),
+            vec!["E39007"],
+        ),
+        (
+            target(Lang::Hlsl),
+            format!("param @a: {t} note(register(\"t\"))"),
+            vec!["E39008"],
+        ),
+        (
+            target(Lang::Hlsl),
+            format!("param @a: {t} note(register(\"t0\" \"t1\"))"),
+            vec!["E39009"],
+        ),
+        (
+            target(Lang::Spirv),
+            format!("param @a: {t} note(register(\"t0\"))"),
+            vec!["E39029"],
+        ),
+        (
+            target(Lang::Spirv),
+            "param @a: block<float4, target> in handle note(binding(1 0))".into(),
+            vec!["E39015"],
+        ),
+        (
+            target(Lang::Spirv),
+            "param @a: float in uniform note(implicit binding(1 0))".into(),
+            vec!["E31104", "E39019", "E39071"],
+        ),
+        (
+            target(Lang::Spirv),
+            format!("param @a: {t} entry 0 note(register(\"t0\"))"),
+            vec!["E38010"],
+        ),
+    ] {
+        let m = make(options, &format!("{params}{MAIN}"));
+        assert_eq!(m.codes(), want, "{params}");
+        for d in m.diags.iter() {
+            assert!(!d.help.is_empty(), "{params}: no way to repair it");
+        }
+    }
+    let m = make(
+        target(Lang::Spirv),
+        "
+struct S { a: float4 io(A 0) note(location(1)), b: float4 io(B 0) }
+fn main(%0/s: $S, %1/t: tex<2d, float4> io(T 0)) -> void { return }
+entry fragment \"main\" main",
+    );
+    assert_eq!(m.codes(), ["E39023", "E39028"]);
+}
+
+#[test]
+fn a_conflict_names_both_places() {
+    let source = format!(
+        "
+param @first: sampler in handle note(binding(3 1))
+param @second: sampler in handle note(binding(3 1)){MAIN}"
+    );
+    let m = make(target(Lang::Spirv), &source);
+    let d = m.diags.iter().next().unwrap();
+    assert!(d.message.contains("'first'") && d.message.contains("'second'"));
+    assert!(d.labels.len() + d.notes.len() >= 2);
+}
+
+#[test]
+fn what_does_not_fit_is_reported_instead_of_cut_off() {
+    let t = "tex<2d, float4>";
+    for (options, source) in [
+        // The first array takes the registers up to the last.
+        (
+            target(Lang::Hlsl),
+            format!("param @a: {t}[] in handle note(register(\"t0\"))\nparam @b: {t} in handle"),
+        ),
+        (
+            target(Lang::Hlsl),
+            format!("param @a: {t}[4000000000] in handle\nparam @b: {t}[4000000000] in handle"),
+        ),
+        (
+            target(Lang::Hlsl),
+            format!("param @a: {t} in handle note(register(\"t99999999999999999999\"))"),
+        ),
+        (
+            target(Lang::Spirv),
+            "param @a: float4[4000000000][4000000000] in uniform".into(),
+        ),
+        (
+            target(Lang::Spirv),
+            "param @a: block<float4, target>[] in handle".into(),
+        ),
+    ] {
+        let m = make(options, &format!("{source}{MAIN}"));
+        assert_eq!(m.codes(), ["S0001"], "{source}");
+    }
+}
+
+#[test]
+fn deep_and_wide_types_end() {
+    let mut deep = String::from("struct S0 { a: float }\n");
+    for i in 1..5000 {
+        writeln!(deep, "struct S{i} {{ a: $S{} }}", i - 1).unwrap();
+    }
+    let source = format!("{deep}param @a: $S4999 in uniform{MAIN}");
+    assert_eq!(make(target(Lang::Spirv), &source).codes(), ["E39997"]);
+
+    // Each level has twice the members of the one before.
+    let mut wide = String::from("struct S0 { a: tex<2d, float4>, b: float io(A 0) }\n");
+    for i in 1..100 {
+        writeln!(wide, "struct S{i} {{ a: $S{0}, b: $S{0} }}", i - 1).unwrap();
+    }
+    for lang in Lang::ALL {
+        let source = format!("{wide}param @a: $S20[3] in handle{MAIN}");
+        assert!(make(target(lang), &source).diags.is_empty());
+    }
+    let source = wide.replace("a: tex<2d, float4>, ", "")
+        + "fn main(%0/a: $S99) -> void { return }\nentry fragment \"main\" main";
+    assert_eq!(make(target(Lang::Spirv), &source).codes(), ["S0001"]);
+}
+
+#[test]
+fn reflection_knows_what_the_code_uses() {
+    let source = "
+param @a: tex<2d, float4> in handle
+param @b: tex<2d, float4> in handle
+param @c: tex<2d, float4>[] in handle
+fn helper() -> void { %0 = load @b : tex<2d, float4>
+  return }
+fn main() -> void { call helper()
+  return }
+entry compute \"main\" main threads 1 1 1";
+    let m = make(target(Lang::Hlsl), source);
+    let mut r = Reflection::new(&m.module, m.layouts, &m.names);
+    let entry = EntryId(0);
+    let class = Class::Bind(BindClass::ResourceRegister);
+    assert_eq!(r.entries[entry].uses(class, 0, 1), None);
+    r.record_uses(entry, &m.module, m.module.entries[entry].func);
+    assert_eq!(r.entries[entry].uses(class, 0, 0), Some(false));
+    assert_eq!(r.entries[entry].uses(class, 0, 1), Some(true));
+    assert_eq!(r.entries[entry].uses(class, 1, 5), Some(false));
+}

@@ -1,0 +1,1256 @@
+{
+    "version": "1.1",
+    "parameters": [
+        {
+            "name": "scene",
+            "binding": {"kind": "subElementRegisterSpace", "index": 1},
+            "type": {
+                "kind": "parameterBlock",
+                "elementType": {
+                    "kind": "struct",
+                    "name": "Scene",
+                    "fields": [
+                        {
+                            "name": "sun",
+                            "type": {
+                                "kind": "struct",
+                                "name": "Light",
+                                "fields": [
+                                    {
+                                        "name": "color",
+                                        "type": {
+                                            "kind": "vector",
+                                            "elementCount": 4,
+                                            "elementType": {
+                                                "kind": "scalar",
+                                                "scalarType": "float32"
+                                            },
+                                            "sizes": [
+                                                {"kind": "uniform", "value": 16, "alignment": 4}
+                                            ]
+                                        },
+                                        "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                                    },
+                                    {
+                                        "name": "shadow",
+                                        "type": {
+                                            "kind": "resource",
+                                            "baseShape": "texture2D",
+                                            "resultType": {
+                                                "kind": "vector",
+                                                "elementCount": 4,
+                                                "elementType": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "float32"
+                                                }
+                                            },
+                                            "sizes": [
+                                                {"kind": "shaderResource", "value": 1}
+                                            ]
+                                        },
+                                        "binding": {"kind": "shaderResource", "index": 0}
+                                    },
+                                    {
+                                        "name": "filter",
+                                        "type": {
+                                            "kind": "samplerState",
+                                            "sizes": [
+                                                {"kind": "samplerState", "value": 1}
+                                            ]
+                                        },
+                                        "binding": {"kind": "samplerState", "index": 0}
+                                    }
+                                ],
+                                "sizes": [
+                                    {"kind": "shaderResource", "value": 1},
+                                    {"kind": "samplerState", "value": 1},
+                                    {"kind": "uniform", "value": 16, "alignment": 16}
+                                ]
+                            },
+                            "bindings": [
+                                {"kind": "shaderResource", "index": 0},
+                                {"kind": "samplerState", "index": 0},
+                                {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                            ]
+                        },
+                        {
+                            "name": "count",
+                            "type": {
+                                "kind": "resource",
+                                "baseShape": "structuredBuffer",
+                                "access": "readWrite",
+                                "resultType": {
+                                    "kind": "scalar",
+                                    "scalarType": "uint32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "sizes": [
+                                    {"kind": "unorderedAccess", "value": 1}
+                                ]
+                            },
+                            "binding": {"kind": "unorderedAccess", "index": 0}
+                        }
+                    ],
+                    "sizes": [
+                        {"kind": "shaderResource", "value": 1},
+                        {"kind": "samplerState", "value": 1},
+                        {"kind": "unorderedAccess", "value": 1},
+                        {"kind": "uniform", "value": 16, "alignment": 16}
+                    ]
+                },
+                "containerVarLayout": {
+                    "bindings": [
+                        {"kind": "constantBuffer", "index": 0},
+                        {"kind": "subElementRegisterSpace", "index": 0}
+                    ]
+                },
+                "elementVarLayout": {
+                    "type": {
+                        "kind": "struct",
+                        "name": "Scene",
+                        "fields": [
+                            {
+                                "name": "sun",
+                                "type": {
+                                    "kind": "struct",
+                                    "name": "Light",
+                                    "fields": [
+                                        {
+                                            "name": "color",
+                                            "type": {
+                                                "kind": "vector",
+                                                "elementCount": 4,
+                                                "elementType": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "float32"
+                                                },
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 16, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                                        },
+                                        {
+                                            "name": "shadow",
+                                            "type": {
+                                                "kind": "resource",
+                                                "baseShape": "texture2D",
+                                                "resultType": {
+                                                    "kind": "vector",
+                                                    "elementCount": 4,
+                                                    "elementType": {
+                                                        "kind": "scalar",
+                                                        "scalarType": "float32"
+                                                    }
+                                                },
+                                                "sizes": [
+                                                    {"kind": "shaderResource", "value": 1}
+                                                ]
+                                            },
+                                            "binding": {"kind": "shaderResource", "index": 0}
+                                        },
+                                        {
+                                            "name": "filter",
+                                            "type": {
+                                                "kind": "samplerState",
+                                                "sizes": [
+                                                    {"kind": "samplerState", "value": 1}
+                                                ]
+                                            },
+                                            "binding": {"kind": "samplerState", "index": 0}
+                                        }
+                                    ],
+                                    "sizes": [
+                                        {"kind": "shaderResource", "value": 1},
+                                        {"kind": "samplerState", "value": 1},
+                                        {"kind": "uniform", "value": 16, "alignment": 16}
+                                    ]
+                                },
+                                "bindings": [
+                                    {"kind": "shaderResource", "index": 0},
+                                    {"kind": "samplerState", "index": 0},
+                                    {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                                ]
+                            },
+                            {
+                                "name": "count",
+                                "type": {
+                                    "kind": "resource",
+                                    "baseShape": "structuredBuffer",
+                                    "access": "readWrite",
+                                    "resultType": {
+                                        "kind": "scalar",
+                                        "scalarType": "uint32",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "sizes": [
+                                        {"kind": "unorderedAccess", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "unorderedAccess", "index": 0}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "shaderResource", "value": 1},
+                            {"kind": "samplerState", "value": 1},
+                            {"kind": "unorderedAccess", "value": 1},
+                            {"kind": "uniform", "value": 16, "alignment": 16}
+                        ]
+                    },
+                    "bindings": [
+                        {"kind": "shaderResource", "index": 0},
+                        {"kind": "samplerState", "index": 0},
+                        {"kind": "unorderedAccess", "index": 0},
+                        {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                    ]
+                },
+                "sizes": [
+                    {"kind": "subElementRegisterSpace", "value": 1}
+                ]
+            }
+        },
+        {
+            "name": "light",
+            "bindings": [
+                {"kind": "constantBuffer", "index": 1},
+                {"kind": "shaderResource", "index": 0},
+                {"kind": "samplerState", "index": 0}
+            ],
+            "type": {
+                "kind": "constantBuffer",
+                "elementType": {
+                    "kind": "struct",
+                    "name": "Light",
+                    "fields": [
+                        {
+                            "name": "color",
+                            "type": {
+                                "kind": "vector",
+                                "elementCount": 4,
+                                "elementType": {
+                                    "kind": "scalar",
+                                    "scalarType": "float32"
+                                },
+                                "sizes": [
+                                    {"kind": "uniform", "value": 16, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                        },
+                        {
+                            "name": "shadow",
+                            "type": {
+                                "kind": "resource",
+                                "baseShape": "texture2D",
+                                "resultType": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    }
+                                },
+                                "sizes": [
+                                    {"kind": "shaderResource", "value": 1}
+                                ]
+                            },
+                            "binding": {"kind": "shaderResource", "index": 0}
+                        },
+                        {
+                            "name": "filter",
+                            "type": {
+                                "kind": "samplerState",
+                                "sizes": [
+                                    {"kind": "samplerState", "value": 1}
+                                ]
+                            },
+                            "binding": {"kind": "samplerState", "index": 0}
+                        }
+                    ],
+                    "sizes": [
+                        {"kind": "shaderResource", "value": 1},
+                        {"kind": "samplerState", "value": 1},
+                        {"kind": "uniform", "value": 16, "alignment": 16}
+                    ]
+                },
+                "containerVarLayout": {
+                    "binding": {"kind": "constantBuffer", "index": 0}
+                },
+                "elementVarLayout": {
+                    "type": {
+                        "kind": "struct",
+                        "name": "Light",
+                        "fields": [
+                            {
+                                "name": "color",
+                                "type": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    },
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 16, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                            },
+                            {
+                                "name": "shadow",
+                                "type": {
+                                    "kind": "resource",
+                                    "baseShape": "texture2D",
+                                    "resultType": {
+                                        "kind": "vector",
+                                        "elementCount": 4,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "float32"
+                                        }
+                                    },
+                                    "sizes": [
+                                        {"kind": "shaderResource", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "shaderResource", "index": 0}
+                            },
+                            {
+                                "name": "filter",
+                                "type": {
+                                    "kind": "samplerState",
+                                    "sizes": [
+                                        {"kind": "samplerState", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "samplerState", "index": 0}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "shaderResource", "value": 1},
+                            {"kind": "samplerState", "value": 1},
+                            {"kind": "uniform", "value": 16, "alignment": 16}
+                        ]
+                    },
+                    "bindings": [
+                        {"kind": "shaderResource", "index": 0},
+                        {"kind": "samplerState", "index": 0},
+                        {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                    ]
+                },
+                "sizes": [
+                    {"kind": "constantBuffer", "value": 1},
+                    {"kind": "shaderResource", "value": 1},
+                    {"kind": "samplerState", "value": 1}
+                ]
+            }
+        },
+        {
+            "name": "loose",
+            "bindings": [
+                {"kind": "uniform", "offset": 0, "size": 32, "elementStride": 16},
+                {"kind": "shaderResource", "index": 1, "count": 2},
+                {"kind": "samplerState", "index": 1, "count": 2}
+            ],
+            "type": {
+                "kind": "array",
+                "elementCount": 2,
+                "elementType": {
+                    "kind": "struct",
+                    "name": "Light",
+                    "fields": [
+                        {
+                            "name": "color",
+                            "type": {
+                                "kind": "vector",
+                                "elementCount": 4,
+                                "elementType": {
+                                    "kind": "scalar",
+                                    "scalarType": "float32"
+                                },
+                                "sizes": [
+                                    {"kind": "uniform", "value": 16, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                        },
+                        {
+                            "name": "shadow",
+                            "type": {
+                                "kind": "resource",
+                                "baseShape": "texture2D",
+                                "resultType": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    }
+                                },
+                                "sizes": [
+                                    {"kind": "shaderResource", "value": 1}
+                                ]
+                            },
+                            "binding": {"kind": "shaderResource", "index": 0}
+                        },
+                        {
+                            "name": "filter",
+                            "type": {
+                                "kind": "samplerState",
+                                "sizes": [
+                                    {"kind": "samplerState", "value": 1}
+                                ]
+                            },
+                            "binding": {"kind": "samplerState", "index": 0}
+                        }
+                    ],
+                    "sizes": [
+                        {"kind": "shaderResource", "value": 1},
+                        {"kind": "samplerState", "value": 1},
+                        {"kind": "uniform", "value": 16, "alignment": 16}
+                    ]
+                },
+                "uniformStride": 16,
+                "sizes": [
+                    {"kind": "uniform", "value": 32, "alignment": 16},
+                    {"kind": "shaderResource", "value": 2},
+                    {"kind": "samplerState", "value": 2}
+                ]
+            }
+        },
+        {
+            "name": "one",
+            "binding": {"kind": "shaderResource", "index": 3},
+            "type": {
+                "kind": "resource",
+                "baseShape": "texture2D",
+                "resultType": {
+                    "kind": "scalar",
+                    "scalarType": "float32"
+                },
+                "sizes": [
+                    {"kind": "shaderResource", "value": 1}
+                ]
+            }
+        },
+        {
+            "name": "both",
+            "bindings": [
+                {"kind": "shaderResource", "index": 4, "count": 2},
+                {"kind": "samplerState", "index": 3, "count": 2}
+            ],
+            "type": {
+                "kind": "array",
+                "elementCount": 2,
+                "elementType": {
+                    "kind": "resource",
+                    "baseShape": "texture2D",
+                    "combined": true,
+                    "resultType": {
+                        "kind": "vector",
+                        "elementCount": 4,
+                        "elementType": {
+                            "kind": "scalar",
+                            "scalarType": "float32"
+                        }
+                    },
+                    "sizes": [
+                        {"kind": "shaderResource", "value": 1},
+                        {"kind": "samplerState", "value": 1}
+                    ]
+                },
+                "sizes": [
+                    {"kind": "shaderResource", "value": 2},
+                    {"kind": "samplerState", "value": 2}
+                ]
+            }
+        },
+        {
+            "name": "many",
+            "binding": {"kind": "samplerState", "space": 2, "index": 0, "count": "unbounded"},
+            "type": {
+                "kind": "array",
+                "elementCount": 0,
+                "elementType": {
+                    "kind": "samplerState",
+                    "sizes": [
+                        {"kind": "samplerState", "value": 1}
+                    ]
+                },
+                "sizes": [
+                    {"kind": "samplerState", "value": "unbounded"}
+                ]
+            }
+        },
+        {
+            "name": "list",
+            "binding": {"kind": "unorderedAccess", "index": 0},
+            "type": {
+                "kind": "resource",
+                "baseShape": "structuredBuffer",
+                "access": "append",
+                "resultType": {
+                    "kind": "vector",
+                    "elementCount": 4,
+                    "elementType": {
+                        "kind": "scalar",
+                        "scalarType": "float32"
+                    },
+                    "sizes": [
+                        {"kind": "uniform", "value": 16, "alignment": 4}
+                    ]
+                },
+                "sizes": [
+                    {"kind": "unorderedAccess", "value": 1}
+                ]
+            }
+        },
+        {
+            "name": "image",
+            "binding": {"kind": "unorderedAccess", "index": 1},
+            "format": "rgba8",
+            "type": {
+                "kind": "resource",
+                "baseShape": "texture2D",
+                "access": "readWrite",
+                "resultType": {
+                    "kind": "vector",
+                    "elementCount": 4,
+                    "elementType": {
+                        "kind": "scalar",
+                        "scalarType": "float32"
+                    }
+                },
+                "sizes": [
+                    {"kind": "unorderedAccess", "value": 1}
+                ]
+            }
+        },
+        {
+            "name": "raw",
+            "binding": {"kind": "unorderedAccess", "index": 2},
+            "type": {
+                "kind": "resource",
+                "baseShape": "byteAddressBuffer",
+                "access": "readWrite",
+                "sizes": [
+                    {"kind": "unorderedAccess", "value": 1}
+                ]
+            }
+        }
+    ],
+    "globalScope": {
+        "kind": "constantBuffer",
+        "binding": {"kind": "constantBuffer", "index": 0},
+        "parameters": [
+            {
+                "name": "scene",
+                "binding": {"kind": "subElementRegisterSpace", "index": 1},
+                "type": {
+                    "kind": "parameterBlock",
+                    "elementType": {
+                        "kind": "struct",
+                        "name": "Scene",
+                        "fields": [
+                            {
+                                "name": "sun",
+                                "type": {
+                                    "kind": "struct",
+                                    "name": "Light",
+                                    "fields": [
+                                        {
+                                            "name": "color",
+                                            "type": {
+                                                "kind": "vector",
+                                                "elementCount": 4,
+                                                "elementType": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "float32"
+                                                },
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 16, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                                        },
+                                        {
+                                            "name": "shadow",
+                                            "type": {
+                                                "kind": "resource",
+                                                "baseShape": "texture2D",
+                                                "resultType": {
+                                                    "kind": "vector",
+                                                    "elementCount": 4,
+                                                    "elementType": {
+                                                        "kind": "scalar",
+                                                        "scalarType": "float32"
+                                                    }
+                                                },
+                                                "sizes": [
+                                                    {"kind": "shaderResource", "value": 1}
+                                                ]
+                                            },
+                                            "binding": {"kind": "shaderResource", "index": 0}
+                                        },
+                                        {
+                                            "name": "filter",
+                                            "type": {
+                                                "kind": "samplerState",
+                                                "sizes": [
+                                                    {"kind": "samplerState", "value": 1}
+                                                ]
+                                            },
+                                            "binding": {"kind": "samplerState", "index": 0}
+                                        }
+                                    ],
+                                    "sizes": [
+                                        {"kind": "shaderResource", "value": 1},
+                                        {"kind": "samplerState", "value": 1},
+                                        {"kind": "uniform", "value": 16, "alignment": 16}
+                                    ]
+                                },
+                                "bindings": [
+                                    {"kind": "shaderResource", "index": 0},
+                                    {"kind": "samplerState", "index": 0},
+                                    {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                                ]
+                            },
+                            {
+                                "name": "count",
+                                "type": {
+                                    "kind": "resource",
+                                    "baseShape": "structuredBuffer",
+                                    "access": "readWrite",
+                                    "resultType": {
+                                        "kind": "scalar",
+                                        "scalarType": "uint32",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "sizes": [
+                                        {"kind": "unorderedAccess", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "unorderedAccess", "index": 0}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "shaderResource", "value": 1},
+                            {"kind": "samplerState", "value": 1},
+                            {"kind": "unorderedAccess", "value": 1},
+                            {"kind": "uniform", "value": 16, "alignment": 16}
+                        ]
+                    },
+                    "containerVarLayout": {
+                        "bindings": [
+                            {"kind": "constantBuffer", "index": 0},
+                            {"kind": "subElementRegisterSpace", "index": 0}
+                        ]
+                    },
+                    "elementVarLayout": {
+                        "type": {
+                            "kind": "struct",
+                            "name": "Scene",
+                            "fields": [
+                                {
+                                    "name": "sun",
+                                    "type": {
+                                        "kind": "struct",
+                                        "name": "Light",
+                                        "fields": [
+                                            {
+                                                "name": "color",
+                                                "type": {
+                                                    "kind": "vector",
+                                                    "elementCount": 4,
+                                                    "elementType": {
+                                                        "kind": "scalar",
+                                                        "scalarType": "float32"
+                                                    },
+                                                    "sizes": [
+                                                        {"kind": "uniform", "value": 16, "alignment": 4}
+                                                    ]
+                                                },
+                                                "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                                            },
+                                            {
+                                                "name": "shadow",
+                                                "type": {
+                                                    "kind": "resource",
+                                                    "baseShape": "texture2D",
+                                                    "resultType": {
+                                                        "kind": "vector",
+                                                        "elementCount": 4,
+                                                        "elementType": {
+                                                            "kind": "scalar",
+                                                            "scalarType": "float32"
+                                                        }
+                                                    },
+                                                    "sizes": [
+                                                        {"kind": "shaderResource", "value": 1}
+                                                    ]
+                                                },
+                                                "binding": {"kind": "shaderResource", "index": 0}
+                                            },
+                                            {
+                                                "name": "filter",
+                                                "type": {
+                                                    "kind": "samplerState",
+                                                    "sizes": [
+                                                        {"kind": "samplerState", "value": 1}
+                                                    ]
+                                                },
+                                                "binding": {"kind": "samplerState", "index": 0}
+                                            }
+                                        ],
+                                        "sizes": [
+                                            {"kind": "shaderResource", "value": 1},
+                                            {"kind": "samplerState", "value": 1},
+                                            {"kind": "uniform", "value": 16, "alignment": 16}
+                                        ]
+                                    },
+                                    "bindings": [
+                                        {"kind": "shaderResource", "index": 0},
+                                        {"kind": "samplerState", "index": 0},
+                                        {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                                    ]
+                                },
+                                {
+                                    "name": "count",
+                                    "type": {
+                                        "kind": "resource",
+                                        "baseShape": "structuredBuffer",
+                                        "access": "readWrite",
+                                        "resultType": {
+                                            "kind": "scalar",
+                                            "scalarType": "uint32",
+                                            "sizes": [
+                                                {"kind": "uniform", "value": 4, "alignment": 4}
+                                            ]
+                                        },
+                                        "sizes": [
+                                            {"kind": "unorderedAccess", "value": 1}
+                                        ]
+                                    },
+                                    "binding": {"kind": "unorderedAccess", "index": 0}
+                                }
+                            ],
+                            "sizes": [
+                                {"kind": "shaderResource", "value": 1},
+                                {"kind": "samplerState", "value": 1},
+                                {"kind": "unorderedAccess", "value": 1},
+                                {"kind": "uniform", "value": 16, "alignment": 16}
+                            ]
+                        },
+                        "bindings": [
+                            {"kind": "shaderResource", "index": 0},
+                            {"kind": "samplerState", "index": 0},
+                            {"kind": "unorderedAccess", "index": 0},
+                            {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                        ]
+                    },
+                    "sizes": [
+                        {"kind": "subElementRegisterSpace", "value": 1}
+                    ]
+                }
+            },
+            {
+                "name": "light",
+                "bindings": [
+                    {"kind": "constantBuffer", "index": 1},
+                    {"kind": "shaderResource", "index": 0},
+                    {"kind": "samplerState", "index": 0}
+                ],
+                "type": {
+                    "kind": "constantBuffer",
+                    "elementType": {
+                        "kind": "struct",
+                        "name": "Light",
+                        "fields": [
+                            {
+                                "name": "color",
+                                "type": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    },
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 16, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                            },
+                            {
+                                "name": "shadow",
+                                "type": {
+                                    "kind": "resource",
+                                    "baseShape": "texture2D",
+                                    "resultType": {
+                                        "kind": "vector",
+                                        "elementCount": 4,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "float32"
+                                        }
+                                    },
+                                    "sizes": [
+                                        {"kind": "shaderResource", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "shaderResource", "index": 0}
+                            },
+                            {
+                                "name": "filter",
+                                "type": {
+                                    "kind": "samplerState",
+                                    "sizes": [
+                                        {"kind": "samplerState", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "samplerState", "index": 0}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "shaderResource", "value": 1},
+                            {"kind": "samplerState", "value": 1},
+                            {"kind": "uniform", "value": 16, "alignment": 16}
+                        ]
+                    },
+                    "containerVarLayout": {
+                        "binding": {"kind": "constantBuffer", "index": 0}
+                    },
+                    "elementVarLayout": {
+                        "type": {
+                            "kind": "struct",
+                            "name": "Light",
+                            "fields": [
+                                {
+                                    "name": "color",
+                                    "type": {
+                                        "kind": "vector",
+                                        "elementCount": 4,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "float32"
+                                        },
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 16, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                                },
+                                {
+                                    "name": "shadow",
+                                    "type": {
+                                        "kind": "resource",
+                                        "baseShape": "texture2D",
+                                        "resultType": {
+                                            "kind": "vector",
+                                            "elementCount": 4,
+                                            "elementType": {
+                                                "kind": "scalar",
+                                                "scalarType": "float32"
+                                            }
+                                        },
+                                        "sizes": [
+                                            {"kind": "shaderResource", "value": 1}
+                                        ]
+                                    },
+                                    "binding": {"kind": "shaderResource", "index": 0}
+                                },
+                                {
+                                    "name": "filter",
+                                    "type": {
+                                        "kind": "samplerState",
+                                        "sizes": [
+                                            {"kind": "samplerState", "value": 1}
+                                        ]
+                                    },
+                                    "binding": {"kind": "samplerState", "index": 0}
+                                }
+                            ],
+                            "sizes": [
+                                {"kind": "shaderResource", "value": 1},
+                                {"kind": "samplerState", "value": 1},
+                                {"kind": "uniform", "value": 16, "alignment": 16}
+                            ]
+                        },
+                        "bindings": [
+                            {"kind": "shaderResource", "index": 0},
+                            {"kind": "samplerState", "index": 0},
+                            {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                        ]
+                    },
+                    "sizes": [
+                        {"kind": "constantBuffer", "value": 1},
+                        {"kind": "shaderResource", "value": 1},
+                        {"kind": "samplerState", "value": 1}
+                    ]
+                }
+            },
+            {
+                "name": "loose",
+                "bindings": [
+                    {"kind": "uniform", "offset": 0, "size": 32, "elementStride": 16},
+                    {"kind": "shaderResource", "index": 1, "count": 2},
+                    {"kind": "samplerState", "index": 1, "count": 2}
+                ],
+                "type": {
+                    "kind": "array",
+                    "elementCount": 2,
+                    "elementType": {
+                        "kind": "struct",
+                        "name": "Light",
+                        "fields": [
+                            {
+                                "name": "color",
+                                "type": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    },
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 16, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                            },
+                            {
+                                "name": "shadow",
+                                "type": {
+                                    "kind": "resource",
+                                    "baseShape": "texture2D",
+                                    "resultType": {
+                                        "kind": "vector",
+                                        "elementCount": 4,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "float32"
+                                        }
+                                    },
+                                    "sizes": [
+                                        {"kind": "shaderResource", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "shaderResource", "index": 0}
+                            },
+                            {
+                                "name": "filter",
+                                "type": {
+                                    "kind": "samplerState",
+                                    "sizes": [
+                                        {"kind": "samplerState", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "samplerState", "index": 0}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "shaderResource", "value": 1},
+                            {"kind": "samplerState", "value": 1},
+                            {"kind": "uniform", "value": 16, "alignment": 16}
+                        ]
+                    },
+                    "uniformStride": 16,
+                    "sizes": [
+                        {"kind": "uniform", "value": 32, "alignment": 16},
+                        {"kind": "shaderResource", "value": 2},
+                        {"kind": "samplerState", "value": 2}
+                    ]
+                }
+            },
+            {
+                "name": "one",
+                "binding": {"kind": "shaderResource", "index": 3},
+                "type": {
+                    "kind": "resource",
+                    "baseShape": "texture2D",
+                    "resultType": {
+                        "kind": "scalar",
+                        "scalarType": "float32"
+                    },
+                    "sizes": [
+                        {"kind": "shaderResource", "value": 1}
+                    ]
+                }
+            },
+            {
+                "name": "both",
+                "bindings": [
+                    {"kind": "shaderResource", "index": 4, "count": 2},
+                    {"kind": "samplerState", "index": 3, "count": 2}
+                ],
+                "type": {
+                    "kind": "array",
+                    "elementCount": 2,
+                    "elementType": {
+                        "kind": "resource",
+                        "baseShape": "texture2D",
+                        "combined": true,
+                        "resultType": {
+                            "kind": "vector",
+                            "elementCount": 4,
+                            "elementType": {
+                                "kind": "scalar",
+                                "scalarType": "float32"
+                            }
+                        },
+                        "sizes": [
+                            {"kind": "shaderResource", "value": 1},
+                            {"kind": "samplerState", "value": 1}
+                        ]
+                    },
+                    "sizes": [
+                        {"kind": "shaderResource", "value": 2},
+                        {"kind": "samplerState", "value": 2}
+                    ]
+                }
+            },
+            {
+                "name": "many",
+                "binding": {"kind": "samplerState", "space": 2, "index": 0, "count": "unbounded"},
+                "type": {
+                    "kind": "array",
+                    "elementCount": 0,
+                    "elementType": {
+                        "kind": "samplerState",
+                        "sizes": [
+                            {"kind": "samplerState", "value": 1}
+                        ]
+                    },
+                    "sizes": [
+                        {"kind": "samplerState", "value": "unbounded"}
+                    ]
+                }
+            },
+            {
+                "name": "list",
+                "binding": {"kind": "unorderedAccess", "index": 0},
+                "type": {
+                    "kind": "resource",
+                    "baseShape": "structuredBuffer",
+                    "access": "append",
+                    "resultType": {
+                        "kind": "vector",
+                        "elementCount": 4,
+                        "elementType": {
+                            "kind": "scalar",
+                            "scalarType": "float32"
+                        },
+                        "sizes": [
+                            {"kind": "uniform", "value": 16, "alignment": 4}
+                        ]
+                    },
+                    "sizes": [
+                        {"kind": "unorderedAccess", "value": 1}
+                    ]
+                }
+            },
+            {
+                "name": "image",
+                "binding": {"kind": "unorderedAccess", "index": 1},
+                "format": "rgba8",
+                "type": {
+                    "kind": "resource",
+                    "baseShape": "texture2D",
+                    "access": "readWrite",
+                    "resultType": {
+                        "kind": "vector",
+                        "elementCount": 4,
+                        "elementType": {
+                            "kind": "scalar",
+                            "scalarType": "float32"
+                        }
+                    },
+                    "sizes": [
+                        {"kind": "unorderedAccess", "value": 1}
+                    ]
+                }
+            },
+            {
+                "name": "raw",
+                "binding": {"kind": "unorderedAccess", "index": 2},
+                "type": {
+                    "kind": "resource",
+                    "baseShape": "byteAddressBuffer",
+                    "access": "readWrite",
+                    "sizes": [
+                        {"kind": "unorderedAccess", "value": 1}
+                    ]
+                }
+            }
+        ]
+    },
+    "entryPoints": [
+        {
+            "name": "main",
+            "stage": "compute",
+            "scope": {
+                "kind": "constantBuffer",
+                "binding": {"kind": "constantBuffer", "index": 0},
+                "parameters": [
+                    {
+                        "name": "scale",
+                        "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0},
+                        "type": {
+                            "kind": "scalar",
+                            "scalarType": "float32",
+                            "sizes": [
+                                {"kind": "uniform", "value": 4, "alignment": 4}
+                            ]
+                        }
+                    },
+                    {
+                        "name": "extra",
+                        "bindings": [
+                            {"kind": "shaderResource", "index": 0},
+                            {"kind": "samplerState", "index": 0},
+                            {"kind": "uniform", "offset": 16, "size": 16, "elementStride": 0}
+                        ],
+                        "type": {
+                            "kind": "struct",
+                            "name": "Light",
+                            "fields": [
+                                {
+                                    "name": "color",
+                                    "type": {
+                                        "kind": "vector",
+                                        "elementCount": 4,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "float32"
+                                        },
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 16, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                                },
+                                {
+                                    "name": "shadow",
+                                    "type": {
+                                        "kind": "resource",
+                                        "baseShape": "texture2D",
+                                        "resultType": {
+                                            "kind": "vector",
+                                            "elementCount": 4,
+                                            "elementType": {
+                                                "kind": "scalar",
+                                                "scalarType": "float32"
+                                            }
+                                        },
+                                        "sizes": [
+                                            {"kind": "shaderResource", "value": 1}
+                                        ]
+                                    },
+                                    "binding": {"kind": "shaderResource", "index": 0}
+                                },
+                                {
+                                    "name": "filter",
+                                    "type": {
+                                        "kind": "samplerState",
+                                        "sizes": [
+                                            {"kind": "samplerState", "value": 1}
+                                        ]
+                                    },
+                                    "binding": {"kind": "samplerState", "index": 0}
+                                }
+                            ],
+                            "sizes": [
+                                {"kind": "shaderResource", "value": 1},
+                                {"kind": "samplerState", "value": 1},
+                                {"kind": "uniform", "value": 16, "alignment": 16}
+                            ]
+                        }
+                    }
+                ]
+            },
+            "parameters": [
+                {
+                    "name": "scale",
+                    "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0},
+                    "type": {
+                        "kind": "scalar",
+                        "scalarType": "float32",
+                        "sizes": [
+                            {"kind": "uniform", "value": 4, "alignment": 4}
+                        ]
+                    }
+                },
+                {
+                    "name": "extra",
+                    "bindings": [
+                        {"kind": "shaderResource", "index": 0},
+                        {"kind": "samplerState", "index": 0},
+                        {"kind": "uniform", "offset": 16, "size": 16, "elementStride": 0}
+                    ],
+                    "type": {
+                        "kind": "struct",
+                        "name": "Light",
+                        "fields": [
+                            {
+                                "name": "color",
+                                "type": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    },
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 16, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 4}
+                            },
+                            {
+                                "name": "shadow",
+                                "type": {
+                                    "kind": "resource",
+                                    "baseShape": "texture2D",
+                                    "resultType": {
+                                        "kind": "vector",
+                                        "elementCount": 4,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "float32"
+                                        }
+                                    },
+                                    "sizes": [
+                                        {"kind": "shaderResource", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "shaderResource", "index": 0}
+                            },
+                            {
+                                "name": "filter",
+                                "type": {
+                                    "kind": "samplerState",
+                                    "sizes": [
+                                        {"kind": "samplerState", "value": 1}
+                                    ]
+                                },
+                                "binding": {"kind": "samplerState", "index": 0}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "shaderResource", "value": 1},
+                            {"kind": "samplerState", "value": 1},
+                            {"kind": "uniform", "value": 16, "alignment": 16}
+                        ]
+                    }
+                }
+            ],
+            "threadGroupSize": [1, 1, 1]
+        }
+    ]
+}
