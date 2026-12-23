@@ -192,7 +192,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %2 = byte_load %1, uint(0) : uint
          store @sink, %2",
         "metal wgsl",
-        "",
+        "S0001 E56105",
     ),
     (
         "reading from a lane of a quad that only the shader knows",

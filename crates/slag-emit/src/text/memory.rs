@@ -77,7 +77,7 @@ pub struct Element {
 }
 
 /// Sizes that are too large to count stay the largest number, which then does not fit where the IR has it.
-fn round_up(n: u32, align: u32) -> u32 {
+pub fn round_up(n: u32, align: u32) -> u32 {
     n.div_ceil(align.max(1)).saturating_mul(align.max(1))
 }
 

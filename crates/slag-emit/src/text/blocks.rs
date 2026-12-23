@@ -5,7 +5,7 @@
 
 use super::Emitter;
 use super::expr::{Expr, Prec};
-use super::memory::Abi;
+use super::memory::{Abi, round_up};
 use slag_base::{List, Text, text};
 use slag_ir::*;
 
@@ -315,7 +315,7 @@ impl Emitter<'_> {
     /// Writes members that follow each other after byte `end` of a struct.
     pub fn write_members(&mut self, members: &[Member], end: &mut u32, body: &mut Text) {
         for x in members {
-            let natural = end.next_multiple_of(HANDLE);
+            let natural = round_up(*end, HANDLE);
             if x.at < *end || !x.at.is_multiple_of(HANDLE) {
                 self.bad_offset(x.at);
             } else if x.at > natural {

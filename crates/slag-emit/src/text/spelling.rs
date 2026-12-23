@@ -8,8 +8,10 @@
 //! | `$0` to `$3` | An operand |
 //! | `$T` | The type of the result |
 //! | `$A` | The type of the first operand |
+//! | `$I`, `$D` | The same shape with elements of `int` or `double` |
 //! | `#1.5#` | A number in the scalar type of the first operand |
-//! | `#w#` | The number of bits of that type, less one |
+//! | `#w#`, `#n#` | The number of bits of that type, less one, in that type or as an `int` |
+//! | `#W#` | The number of bits of that type, as a `uint` |
 //!
 //! An operand that appears twice gets a name first. An empty text means that the language has no way to express the instruction.
 
@@ -74,10 +76,10 @@ pub const FUNCTIONS: &[Row] = &[
     (Op::Degrees, For::All, ["$0 * #57.29577951308232#", "degrees", "degrees", "degrees"]),
     (Op::Radians, For::All, ["$0 * #0.017453292519943295#", "radians", "radians", "radians"]),
     (Op::Saturate, For::All, ["saturate", "saturate", "saturate", "clamp($0, #0.0#, #1.0#)"]),
-    // WGSL lets a compiler assume that there is no NaN, so there the bits are tested. That is written in `ops`.
-    same(Op::IsNan, "isnan"),
-    same(Op::IsInf, "isinf"),
-    same(Op::IsFinite, "isfinite"),
+    // WGSL lets a compiler assume that there is no NaN, so there `ops` tests the bits. GLSL has only the first two functions.
+    (Op::IsNan, For::All, ["isnan", "", "isnan", "isnan"]),
+    (Op::IsInf, For::All, ["isinf", "", "isinf", "isinf"]),
+    (Op::IsFinite, For::All, ["isfinite", "", "isfinite", ""]),
     same(Op::Pow, "pow"),
     (Op::Atan2, For::All, ["atan2", "atan2", "atan2", "atan"]),
     same(Op::Min, "min"),

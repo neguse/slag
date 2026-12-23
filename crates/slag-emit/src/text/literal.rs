@@ -96,7 +96,7 @@ fn int(lang: Lang, s: Scalar, bits: u64) -> Expr {
     };
     match (lang, s) {
         (Lang::Wgsl, _) => {
-            // The number between the parentheses has no type of its own, so every value fits.
+            // The number between the parentheses has no type of its own, so every value of 32 bits fits. WGSL has no wider ones.
             let name = scalar_name(lang, s);
             Expr::atom(text!("{name}({n})"))
         }
