@@ -7,10 +7,16 @@ use crate::reflect::{Declaration, Reflection};
 use crate::types::MAX_DEPTH;
 use crate::{Class, LayoutId, Scope, Shape, Size, VarLayout};
 use core::fmt::{self, Write};
-use slag_base::{Name, Names, Set, Text};
+use slag_base::{Diag, Diags, Name, Names, Set, Span, Text, text};
 use slag_ir::*;
 
-pub fn write(r: &Reflection, names: &Names) -> Text {
+/// How many bytes are written at most.
+///
+/// The JSON repeats a type wherever it is used, so structs that contain the same struct twice double it at each level.
+const MAX_BYTES: usize = 1 << 28;
+
+/// `None` when a short program would need more memory than hosts have, which is reported.
+pub fn write(r: &Reflection, names: &Names, diags: &mut Diags) -> Option<Text> {
     let mut w = Writer {
         r,
         names,
@@ -21,9 +27,17 @@ pub fn write(r: &Reflection, names: &Names) -> Text {
         seen: Set::new(),
         depth: 0,
     };
-    // Writing to memory cannot fail.
-    let _ = w.program();
-    w.out
+    if w.program().is_ok() {
+        return Some(w.out);
+    }
+    diags.push(
+        Diag::unsupported(
+            Span::NONE,
+            text!("reflection with more than {MAX_BYTES} bytes of JSON"),
+        )
+        .help("use fewer structs that contain the same struct several times, or read the records instead of the JSON"),
+    );
+    None
 }
 
 /// A type as the host sees it.
@@ -52,6 +66,9 @@ impl Write for Writer<'_> {
             }
             self.out.push_str(line);
             self.line_start = line.ends_with('\n');
+        }
+        if self.out.len() > MAX_BYTES {
+            return Err(fmt::Error);
         }
         Ok(())
     }

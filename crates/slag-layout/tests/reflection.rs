@@ -135,7 +135,8 @@ fn ours(dir: &Path, c: &Case) -> String {
     let layouts = assign_with(&mut module, &(c.options)(), &names, &mut diags);
     assert!(!diags.has_errors(), "{diags:?}");
     let reflection = Reflection::new(&module, layouts, &names);
-    json::write(&reflection, &names).as_str().to_string()
+    let json = json::write(&reflection, &names, &mut diags);
+    json.expect("the JSON is short").as_str().to_string()
 }
 
 #[test]

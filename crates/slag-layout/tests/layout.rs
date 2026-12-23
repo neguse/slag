@@ -2,7 +2,9 @@
 
 use slag_base::{Diags, Names};
 use slag_ir::*;
-use slag_layout::{Class, Layouts, Options, Shape, Shift, Size, assign_with, reflect::Reflection};
+use slag_layout::{
+    Class, Layouts, Options, Shape, Shift, Size, assign_with, json, reflect::Reflection,
+};
 use std::fmt::Write;
 
 struct Made {
@@ -539,6 +541,14 @@ fn deep_and_wide_types_end() {
         let source = format!("{wide}param @a: $S20[3] in handle{MAIN}");
         assert!(make(target(lang), &source).diags.is_empty());
     }
+    let m = make(
+        target(Lang::Spirv),
+        &format!("{wide}param @a: $S30 in handle{MAIN}"),
+    );
+    let r = Reflection::new(&m.module, m.layouts, &m.names);
+    let mut diags = Diags::new();
+    assert!(json::write(&r, &m.names, &mut diags).is_none());
+    assert_eq!(diags.iter().next().unwrap().code.to_string(), "S0001");
     let source = wide.replace("a: tex<2d, float4>, ", "")
         + "fn main(%0/a: $S99) -> void { return }\nentry fragment \"main\" main";
     assert_eq!(make(target(Lang::Spirv), &source).codes(), ["S0001"]);
