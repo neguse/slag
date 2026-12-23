@@ -493,7 +493,19 @@ impl Fx<'_> {
         if self.is_bad_shape(shape, span) {
             return Ok(self.error_node(span));
         }
-        let ty = self.w.terms.expand(ty, shape);
+        let types = self.w.terms.expand(ty, shape);
+        // Known dimensions are a tuple, like those that were written as one.
+        let is_known = match self.w.terms.get(types) {
+            Term::Pack(items) => {
+                let items = self.w.terms.list(items);
+                !items.iter().any(|&t| self.w.terms.is_pack_type(t))
+            }
+            _ => false,
+        };
+        let ty = match is_known {
+            true => self.tuple_of(&[types]).unwrap_or(TermId::ERROR),
+            false => types,
+        };
         Ok(self.constant_node(shape, ty, span))
     }
     /// The type of the elements of a value that can be a shape.

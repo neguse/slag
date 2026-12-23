@@ -476,6 +476,32 @@ impl Fx<'_> {
         let count = self.w.norm(count)?;
         Ok(self.constant_node(count, int, span))
     }
+    /// The numbers in a tuple that is known while the program is compiled. As an argument for a pack of values it stands for them.
+    pub(crate) fn known_numbers(&mut self, n: NodeId) -> Res<Option<List<NodeId>>> {
+        if self.names_type(n) || self.w.tuple_pack(self.ty(n)).is_none() {
+            return Ok(None);
+        }
+        let Some(all) = self.fold(n)? else {
+            return Ok(None);
+        };
+        let span = self.span(n);
+        let mut out = List::new();
+        // A tuple in a tuple adds its numbers in its place.
+        let mut open = List::from([(all, self.ty(n))]);
+        while let Some((t, ty)) = open.pop() {
+            let Some(types) = self.w.tuple_pack(ty) else {
+                out.push(self.constant_node(t, ty, span));
+                continue;
+            };
+            let (values, types) = (self.w.terms.entries(t), self.w.terms.entries(types));
+            // With an unknown pack in it, the types may not belong to the numbers one by one.
+            if values.len() != types.len() {
+                return Ok(None);
+            }
+            open.extend(values.into_iter().zip(types).rev());
+        }
+        Ok(Some(out))
+    }
     /// The type of a tuple with elements of these types.
     pub(crate) fn tuple_of(&mut self, elements: &[TermId]) -> Option<TermId> {
         let tuple = self.w.library_type("tuple", |k| k.tuple);

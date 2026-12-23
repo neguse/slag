@@ -126,12 +126,15 @@ impl Terms {
     }
     /// The mistake in the first operation on shapes inside of a term.
     pub fn bad_shape(&mut self, t: TermId) -> Option<(Shape, BadShape)> {
-        if !self.info(t).shape {
+        self.bad_shape_in(t, &mut Set::new())
+    }
+    fn bad_shape_in(&mut self, t: TermId, seen: &mut Set<TermId>) -> Option<(Shape, BadShape)> {
+        if !self.info(t).shape || !seen.insert(t) {
             return None;
         }
         let term = self.get(t);
         for x in self.parts(term).collect::<List<_>>() {
-            if let Some(bad) = self.bad_shape(x) {
+            if let Some(bad) = self.bad_shape_in(x, seen) {
                 return Some(bad);
             }
         }

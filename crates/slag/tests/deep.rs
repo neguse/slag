@@ -404,6 +404,39 @@ fn structs_that_contain_others_twice_are_looked_at_once() {
     });
 }
 
+/// Each name stands for a type that contains the one before it twice, and nobody knows what `T` and `U` are.
+#[test]
+fn unknown_types_that_contain_others_twice_are_looked_at_once() {
+    on_a_small_stack(|| {
+        for first in [
+            "Two<T, int>",
+            "Tuple<expand each U>",
+            "Two<__packBranch(U, int, float), int>",
+            "functype(T) -> T",
+            "Shape<__shapeSwap(D, 0, 1)>",
+            "Shape<__shapeSwap(D, N, 1)>",
+        ] {
+            let names = repeat(50, |i| format!("typealias A{} = Two<A{i}, A{i}>;\n", i + 1));
+            let answer = compile(&program(
+                &format!(
+                    "struct Two<A, B> {{ int x; }}
+                    struct Shape<let each D : int> {{ int x; }}
+                    int use<T>(Two<T, T> p) {{ return p.x; }}
+                    int f<let N : int, T, each U, let each D : int>(T t, expand each U u, Shape<D> s)
+                    {{
+                        typealias A0 = {first};
+                        {names}
+                        Two<A50, A50> p = {{ 1 }};
+                        return use(p);
+                    }}"
+                ),
+                "Shape<2, 3> s; x = f<0>(x, 1, 2.0, s);",
+            ));
+            assert_eq!(answer.status, Status::Ok, "{first}: {}", pages(&answer));
+        }
+    });
+}
+
 /// Every call needs a new copy of the function, for a type or number that has not been there before.
 #[test]
 fn generic_code_that_always_needs_more_of_itself_is_an_error() {

@@ -1066,7 +1066,17 @@ impl<'w> Fx<'w> {
             }
             let take = if p.kind.is_pack() { share } else { 1 };
             let mut items = List::new();
+            let mut nodes = List::new();
             for &n in &given[at..at + take] {
+                match p.kind {
+                    ParamKind::ValuePack => match self.known_numbers(n)? {
+                        Some(parts) => nodes.extend(parts),
+                        None => nodes.push(n),
+                    },
+                    _ => nodes.push(n),
+                }
+            }
+            for n in nodes {
                 let term = match p.kind {
                     ParamKind::Value | ParamKind::ValuePack => {
                         let mut ty = infer.preview(self.w, p.ty)?.unwrap_or(p.ty);

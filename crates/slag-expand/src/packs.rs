@@ -115,7 +115,7 @@ impl Replace<'_> {
             }
             Op::Each => {
                 let from = src.args(id)[0];
-                let types = self.term_of(c, from);
+                let pack = self.term_of(c, from);
                 let v = c.val(from, self);
                 let is_only = i.data & 1 != 0;
                 let (skipped, left_out) = (i.data as u16 as usize >> 1, i.data as usize >> 16);
@@ -123,7 +123,8 @@ impl Replace<'_> {
                     false => self.elements.last().map_or(0, |e| e.index) + skipped,
                     true => 0,
                 };
-                match self.elements_of(types) {
+                match self.elements_of(pack) {
+                    None if pack.is_error() => self.give_nothing(c, id),
                     Some(types) if is_only && types.len() != 1 => {
                         self.w.diags.push(
                             Diag::error(

@@ -46,6 +46,14 @@ struct Tensor<T : IFloat, let each D : int>
     Tensor<T, __shapeReduce(D, Axis)> reduce<let Axis : int>() { return {}; }
 }
 Tensor<T, __shapeConcat(X, Y, Axis)> concat<let Axis : int, T : IFloat, let each X : int, let each Y : int>(Tensor<T, X> a, Tensor<T, Y> b) { return {}; }
+// A tuple of numbers that are known stands for them where a pack of values is asked for.
+int digits<let each D : int>()
+{
+    int all = 0;
+    expand all = all * 10 + each D;
+    return all;
+}
+int around<let N : int, let each D : int>() { return digits<(1, D, N)>() + digits<__shapeSwap((N, 3), 0, 1)>(); }
 Tensor<T, __shapeSwap(D, I, J)> swap<let I : int, let J : int, T : IFloat, let each D : int>(Tensor<T, D> a) { return {}; }
 Tensor<T, __shapeConcat(D, (__first(D), 1), 1)> widen<T : IFloat, let each D : int>(Tensor<T, D> a) where nonempty(D) { return {}; }
 void show<T : IFloat, let each D : int>(Tensor<T, D> a) { Tensor<T, D>::show(); }
@@ -84,5 +92,12 @@ void main()
     Named n = {};
     None m = {};
     printf("%d %d\n", use(n, 3, 4.0), use(m));
-    printf("%d %d\n", __first((40, 50)), __trimLast(makeTuple(1, 2, 3))._1);
+    printf("%d %d\n", __first((40, 50)), (__trimLast(makeTuple(1, 2, 3)))._1);
+    printf("%d %d %d\n", digits<(2, 3)>(), digits<1, (2, (3, 4)), 5>(), digits<__trimFirst((7, 8, 9))>());
+    printf("%d %d\n", digits<__shapeSwap((2, 3), 0, 1)>(), digits<9, __shapeReduce((2, 3), 1)>());
+    let joined = __shapeConcat((2, 3), (2, 4), 1);
+    Tuple<int, int> swapped = __shapeSwap((2, 3), 0, 1);
+    printf("%d %d %d\n", joined._1, swapped._0, around<7, 2, 3>());
+    Tensor<float, (4, 5)> y = {};
+    show(y);
 }

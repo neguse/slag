@@ -51,7 +51,24 @@ impl World {
     ///
     /// The type behind an alias was checked without knowing the arguments of the alias, which can fulfil more.
     pub(crate) fn keep_promises(&mut self, cx: GenericsId, t: TermId) -> Res<TermId> {
-        let t = self.with_parts(t, |w, part| w.keep_promises(cx, part))?;
+        self.keep_seen(cx, t, &mut Map::new())
+    }
+    /// The same type can be in another one on 2^n ways, so each is looked at once.
+    fn keep_seen(
+        &mut self,
+        cx: GenericsId,
+        t: TermId,
+        seen: &mut Map<TermId, TermId>,
+    ) -> Res<TermId> {
+        if let Some(&known) = seen.get(&t) {
+            return Ok(known);
+        }
+        let new = self.with_parts(t, |w, part| w.keep_seen(cx, part, seen))?;
+        let new = self.keep_own(cx, new)?;
+        seen.insert(t, new);
+        Ok(new)
+    }
+    fn keep_own(&mut self, cx: GenericsId, t: TermId) -> Res<TermId> {
         let Term::Ref { sym, args } = self.terms.get(t) else {
             return Ok(t);
         };
