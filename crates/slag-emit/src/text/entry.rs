@@ -184,7 +184,17 @@ impl Emitter<'_> {
             (_, false) => text!("{once}{result} {list}"),
         };
         self.open();
-        self.statements(f);
+        self.region(func.body.root);
+        // Compilers of these languages want a result even from a function that never ends.
+        let returns = super::plan::all_insts(&func.body)
+            .iter()
+            .any(|&i| func.body.insts[i].op == Op::Return);
+        let wanted = matches!(self.lang, Lang::Glsl | Lang::Hlsl);
+        if wanted && m.ty(func.result) != Type::Void && !returns {
+            let zero = self.zero(func.result);
+            self.put(text!("return {};", zero.text));
+        }
+        self.close();
         self.end(header);
     }
     /// The declaration of a parameter, and what stands for it in the function.

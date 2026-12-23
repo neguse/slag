@@ -1,0 +1,31 @@
+// metal wgsl hlsl glsl
+// GLSL wants a result from a function even if it never comes to its end.
+param @out: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn spin() -> float noinline {
+  loop^4 () {
+    %0 = load @out : structured<float, rw, std430>
+    %1 = buf_ptr %0, int(1) : ptr<storage, float>
+    %2 = load %1 : float
+    %3 = add %2, float(1) : float
+    store %1, %3
+    continue^4
+  } step () {
+    next^4
+  }
+  unreachable
+}
+fn main() -> void {
+  %0 = load @out : structured<float, rw, std430>
+  %1 = buf_ptr %0, int(0) : ptr<storage, float>
+  %2 = load %1 : float
+  %3 = gt %2, float(0) : bool
+  if^4 %3 {
+    %4 = call spin() : float
+    store %1, %4
+    break^4
+  } else {
+    break^4
+  }
+  return
+}
+entry compute "main_cs" main threads 1 1 1
