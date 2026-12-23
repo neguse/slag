@@ -1,0 +1,14 @@
+// glsl
+// Textures with a sampler of their own.
+param @map: tex<2d, float4, combined> in handle bind(descriptor 0 0)
+param @shadow: tex<2d, float, combined, depth> in handle bind(descriptor 0 1)
+input @uv: float2 in input io(UV 0 loc 0)
+output @color: float4 in output sys(SV_Target 0)
+fn main() -> void {
+  %0 = load @map : tex<2d, float4, combined>
+  %1 = load @uv : float2
+  %2 = tex_sample %0, %1 : float4
+  store @color, %2
+  return
+}
+entry fragment "main" main

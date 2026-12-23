@@ -68,7 +68,7 @@ impl<'a> Emitter<'a> {
         if !inst.loc.is_none() {
             self.span = Span::at(inst.loc, 0);
         }
-        self.source_line(inst.loc);
+        self.place = Some(inst.loc);
         match inst.op {
             Op::Block => {
                 self.declare_results(i);
@@ -259,7 +259,10 @@ impl<'a> Emitter<'a> {
     pub fn bind(&mut self, i: InstId, e: Expr) {
         let body = self.body();
         let Some(v) = body.result(i) else {
-            self.put(text!("{};", e.text));
+            // A barrier that neither waits nor orders any memory has no text.
+            if !e.text.is_empty() {
+                self.put(text!("{};", e.text));
+            }
             return;
         };
         let address = matches!(

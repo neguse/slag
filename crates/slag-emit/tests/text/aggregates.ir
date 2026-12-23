@@ -1,0 +1,68 @@
+// metal wgsl hlsl glsl
+// Structs, arrays and matrices as values: changed copies of them, choices and results of functions, and globals that functions share.
+struct Inner { m: float2x3, list: int[3] }
+struct Outer { inner: $Inner, flags: bool2, pairs: float2[2] }
+struct Out [std430 size 16 align 16] { v: float4 @0 }
+param @out: structured<$Out, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+shared @cells: uint[8] in shared
+static @state: $Outer in private
+fn fill(%0/k: float) -> $Outer {
+  %1 = splat %0 : float3
+  %2 = make %1, const<float3>{ float(1), float(2), float(3) } : float2x3
+  %3 = make int(1), int(2), int(3) : int[3]
+  %4 = with_elem %3, int(1), int(7) : int[3]
+  %5 = with_elem %2, uint(1), %1 : float2x3
+  %6 = make %5, %4 : $Inner
+  %7 = splat %0 : float2
+  %8 = make %7, %7 : float2[2]
+  %9 = make %6, const<bool2>{ true, false }, %8 : $Outer
+  %10 = with_field.0 %6, %2 : $Inner
+  %11 = gt %0, float(1) : bool
+  %12 = if^13 %11 : $Outer {
+    %14 = with_field.0 %9, %10 : $Outer
+    break^13 %14
+  } else {
+    break^13 %9
+  }
+  return %12
+}
+fn note(%0/i: uint) -> void {
+  %1 = elem_ptr @cells, %0 : ptr<shared, uint>
+  %2 = atomic.add %1, uint(2) : uint
+  %3 = field_ptr.2 @state : ptr<private, float2[2]>
+  %4 = bitand %0, uint(1) : uint
+  %5 = elem_ptr %3, %4 : ptr<private, float2>
+  %6 = cast %2 : float
+  %7 = splat %6 : float2
+  store %5, %7
+  return
+}
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = cast %0 : float
+  %2 = call fill(%1) : $Outer
+  store @state, %2
+  %3 = bitand %0, uint(7) : uint
+  call note(%3)
+  barrier
+  barrier.sync.shared
+  %4 = load @state : $Outer
+  %5 = field.0 %4 : $Inner
+  %6 = field.0 %5 : float2x3
+  %7 = elem %6, int(0) : float3
+  %8 = field.2 %4 : float2[2]
+  %9 = elem %8, int(1) : float2
+  %10 = swizzle.x %9 : float
+  %11 = make %7, %10 : float4
+  %12 = field_ptr.0 @state : ptr<private, $Inner>
+  %13 = field_ptr.0 %12 : ptr<private, float2x3>
+  %14 = elem_ptr %13, %3 : ptr<private, float3>
+  %15 = elem_ptr %14, int(2) : ptr<private, float>
+  store %15, %10
+  %16 = load @out : structured<$Out, rw, std430>
+  %17 = buf_ptr %16, %0 : ptr<storage, $Out>
+  %18 = field_ptr.0 %17 : ptr<storage, float4>
+  store %18, %11
+  return
+}
+entry compute "main_cs" main threads 8 1 1

@@ -202,6 +202,26 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "metal wgsl",
         "",
     ),
+    // The passes replace these two. Nothing may be left out without a word if one of them comes through.
+    (
+        "going on into the next region of a switch",
+        "",
+        "switch^0 int(1) {
+           case int(1) { fallthrough }
+           case default { break^0 }
+         }",
+        "metal wgsl hlsl glsl",
+        "S0001",
+    ),
+    (
+        "the size of the elements of a buffer",
+        "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : structured<float, rw, std430>
+         %1 = buf_stride %0 : uint
+         store @sink, %1",
+        "metal wgsl hlsl glsl",
+        "E55204",
+    ),
     (
         "functions that call themselves",
         "fn g() -> void {\ncall g()\nreturn\n}",

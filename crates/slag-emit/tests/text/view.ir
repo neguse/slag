@@ -1,0 +1,10 @@
+// metal
+// The number of the view, which Metal counts among the amplified copies of a vertex shader.
+struct V { pos: float4 sys(SV_Position 0), layer: uint sys(SV_RenderTargetArrayIndex 0), port: uint sys(SV_ViewportArrayIndex 0), size: float sys(SV_PointSize 0) }
+fn vs(%0/view: uint sys(SV_ViewID 0), %1/id: uint sys(SV_VertexID 0)) -> $V {
+  %2 = cast %1 : float
+  %3 = splat %2 : float4
+  %4 = make %3, %0, %0, float(4) : $V
+  return %4
+}
+entry vertex "vs_main" vs

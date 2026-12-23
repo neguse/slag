@@ -634,7 +634,12 @@ impl Emitter<'_> {
         types: &[Type],
         result: Type,
     ) -> Expr {
-        if let Type::Matrix { rows, .. } = types[0]
+        let Some(&first) = types.first() else {
+            // Whatever computes something takes operands. The rest is for the passes to replace.
+            self.unsupported(format_args!("the instruction {}", op.name()));
+            return Expr::atom("0");
+        };
+        if let Type::Matrix { rows, .. } = first
             && is_elementwise(op)
             && !self.has_matrix_operator(op)
         {
@@ -659,8 +664,8 @@ impl Emitter<'_> {
             let name = self.shape_name(result);
             return Expr::call(&name, &parts);
         }
-        let vector = matches!(types[0], Type::Vector(..));
-        let scalar = types[0].scalar().unwrap_or(Scalar::I32);
+        let vector = matches!(first, Type::Vector(..));
+        let scalar = first.scalar().unwrap_or(Scalar::I32);
         let lang = self.lang;
         match op {
             Op::Cast => self.cast(&args[0], types[0], result),

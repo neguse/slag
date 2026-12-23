@@ -6,9 +6,11 @@ use slag_ir::*;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[allow(dead_code, reason = "each test uses a part of this module")]
 pub const LANGS: [Lang; 4] = [Lang::Metal, Lang::Wgsl, Lang::Hlsl, Lang::Glsl];
 
 /// Prints all entry points of a module, or gives the messages.
+#[allow(dead_code, reason = "each test uses a part of this module")]
 pub fn print(source: &str, lang: Lang) -> Result<String, String> {
     let mut names = Names::new();
     let m: Module<Target> = parse_ok(source, &mut names);

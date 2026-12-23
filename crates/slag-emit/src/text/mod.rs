@@ -92,6 +92,8 @@ struct Emitter<'a> {
     indent: u32,
     /// The line and file that the last `#line` directive has set.
     line: Option<(u32, Text)>,
+    /// The place in the source that the next line of the text comes from.
+    place: Option<slag_base::Loc>,
 
     fields: Map<StructId, List<Text>>,
     forms: Map<(StructId, Abi), StructForm>,
@@ -153,6 +155,7 @@ impl<'a> Emitter<'a> {
             out: Text::new(),
             indent: 0,
             line: None,
+            place: None,
             fields: Map::new(),
             forms: Map::new(),
             spaced: Map::new(),
@@ -303,6 +306,9 @@ impl<'a> Emitter<'a> {
 
     /// Writes one line of the function.
     fn put(&mut self, line: impl fmt::Display) {
+        if let Some(loc) = self.place.take() {
+            self.source_line(loc);
+        }
         for _ in 0..self.indent {
             self.out.push_str("    ");
         }
@@ -322,7 +328,7 @@ impl<'a> Emitter<'a> {
         self.put("}");
     }
 
-    /// Tells the compiler of the text which line of the source the next statement comes from.
+    /// Tells the compiler of the text which line of the source the next line comes from.
     fn source_line(&mut self, loc: slag_base::Loc) {
         let Some(sources) = self.options.lines else {
             return;

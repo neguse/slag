@@ -50,7 +50,8 @@ impl Namer {
 fn scrub(hint: &str) -> Text {
     let mut out = Text::new();
     for c in hint.chars() {
-        if c == '_' {
+        // Resources that were taken out of structs are named by the way to them, `scene.mats.base`.
+        if c == '_' || c == '.' {
             if !out.ends_with('_') {
                 out.push('_');
             }
@@ -137,6 +138,7 @@ mod tests {
     fn any_text_becomes_an_identifier() {
         assert_eq!(&*scrub("List<int>"), "Listx3Cintx3E");
         assert_eq!(&*scrub("a__b_"), "a_b");
+        assert_eq!(&*scrub("scene.mats.base"), "scene_mats_base");
         assert_eq!(&*scrub("2d"), "_2d");
         assert_eq!(&*scrub("gl_Position"), "x_gl_Position");
         assert_eq!(&*scrub("é"), "xE9");

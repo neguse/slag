@@ -320,6 +320,9 @@ impl Emitter<'_> {
 
     fn barrier(&mut self, b: Barrier) -> Expr {
         let memory = b.shared || b.buffers || b.images;
+        if !b.sync && !memory {
+            return Expr::atom("");
+        }
         match self.lang {
             Lang::Metal => {
                 let mut flags = Text::new();
@@ -365,7 +368,7 @@ impl Emitter<'_> {
                 Expr::atom(text!("{what}MemoryBarrier{sync}()"))
             }
             _ => {
-                if b.sync && !memory {
+                if !memory {
                     return Expr::atom("barrier()");
                 }
                 self.extension("GL_KHR_memory_scope_semantics");

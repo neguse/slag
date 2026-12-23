@@ -120,6 +120,7 @@ impl Emitter<'_> {
         self.out.clear();
         self.indent = 0;
         self.line = None;
+        self.place = None;
         self.span = self.m.funcs[f].span;
     }
     fn end(&mut self, header: Text) {
