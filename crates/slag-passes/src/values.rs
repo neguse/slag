@@ -477,6 +477,20 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     c.map(result.expect("a new value is a result"), v);
                     return true;
                 }
+                // An array without elements still has code that would use one, behind a condition that never holds.
+                Op::Elem | Op::ElemPtr if self.vanishes(src, args[0]) => {
+                    let v = result.expect("an element is a result");
+                    let ty = self.ty(src.values[v]);
+                    let new = match self.t.types.get(ty) {
+                        Type::Ptr { to, .. } if i.op == Op::ElemPtr => {
+                            let ptr = self.t.types.ptr(to, Space::Local);
+                            c.out.val(Op::Var, 0, &[], ptr)
+                        }
+                        _ => Facts::<Mono>::undef(self.t, ty),
+                    };
+                    c.map(v, new);
+                    return true;
+                }
                 Op::Break | Op::Continue | Op::Next => {
                     let args = self.kept_args(c, args);
                     let to = c.target(InstId(i.data));

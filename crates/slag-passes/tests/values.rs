@@ -531,6 +531,31 @@ entry compute "main" main threads 1 1 1
     assert_eq!(errors(Lang::Spirv, text), []);
 }
 
+/// Code that would use an element stays behind its condition, although there is no element.
+#[test]
+fn an_element_of_an_empty_array_is_undefined() {
+    check(
+        Lang::Spirv,
+        r#"
+fn at(%0/a: float[0], %1/i: int) -> float {
+  %2 = var : ptr<local, float[0]>
+  %3 = elem_ptr %2, %1 : ptr<local, float>
+  store %3, float(1.0)
+  %4 = load %3 : float
+  %5 = elem %0, %1 : float
+  %6 = add %4, %5 : float
+  return %6
+}
+"#,
+        r#"
+fn at(%0/i: int) -> float {
+  %1 = add float(1.0), undef<float> : float
+  return %1
+}
+"#,
+    );
+}
+
 /// Such a row is not in one piece, so only code that names it can write it.
 #[test]
 fn a_choice_between_rows_that_are_stored_in_columns_is_reported() {

@@ -850,6 +850,10 @@ impl<'w> Fx<'w> {
                 let place = if writes { Place::Var } else { Place::Value };
                 Ok(self.placed(NodeKind::Access { member, args }, ty, span, place))
             }
+            // Inside of an accessor its name hides functions outside of it.
+            _ if kind.is_accessor() => {
+                Ok(self.unsupported(span, "calling an accessor by its own name"))
+            }
             _ => Ok(self.error_node(span)),
         }
     }
