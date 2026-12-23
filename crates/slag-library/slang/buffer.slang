@@ -437,18 +437,18 @@ REDUCE(__atomic_reduce_xor, "atomic.xor")
 [require(atomic_reduce)] void __atomic_reduce_inc<T>(__ref T val, ORDER) { __atomic_increment(val, order); }
 [require(atomic_reduce)] void __atomic_reduce_dec<T>(__ref T val, ORDER) { __atomic_decrement(val, order); }
 
-#define INTERLOCKED(NAME, FUNCTION, OP, BOUND) \
+#define INTERLOCKED(NAME, OP, BOUND) \
     [require(WORDS)] [__op(OP)] void NAME<T : BOUND>(__ref T dest, T value); \
     [require(WORDS)] [__op(OP)] void NAME<T : BOUND>(__ref T dest, T value, out T original_value); \
-    [require(WORDS)] void NAME(__ref uint dest, int value) { FUNCTION(dest, __cast<uint>(value)); }
+    [require(WORDS)] [__op(OP)] void NAME(__ref uint dest, int value);
 
-INTERLOCKED(InterlockedAdd, __atomic_add, "atomic.add", IArithmeticAtomicable)
-INTERLOCKED(InterlockedAnd, __atomic_and, "atomic.and", IArithmeticAtomicable)
-INTERLOCKED(InterlockedOr, __atomic_or, "atomic.or", IArithmeticAtomicable)
-INTERLOCKED(InterlockedXor, __atomic_xor, "atomic.xor", IArithmeticAtomicable)
-INTERLOCKED(InterlockedMax, __atomic_max, "atomic.max", IArithmeticAtomicable)
-INTERLOCKED(InterlockedMin, __atomic_min, "atomic.min", IArithmeticAtomicable)
-INTERLOCKED(InterlockedExchange, __atomic_exchange, "atomic.exchange", IAtomicable)
+INTERLOCKED(InterlockedAdd, "atomic.add", IArithmeticAtomicable)
+INTERLOCKED(InterlockedAnd, "atomic.and", IArithmeticAtomicable)
+INTERLOCKED(InterlockedOr, "atomic.or", IArithmeticAtomicable)
+INTERLOCKED(InterlockedXor, "atomic.xor", IArithmeticAtomicable)
+INTERLOCKED(InterlockedMax, "atomic.max", IArithmeticAtomicable)
+INTERLOCKED(InterlockedMin, "atomic.min", IArithmeticAtomicable)
+INTERLOCKED(InterlockedExchange, "atomic.exchange", IAtomicable)
 
 [require(WORDS)] [__op("atomic.compare_exchange")] void InterlockedCompareExchange<T : IAtomicable>(__ref T dest, T compare_value, T value, out T original_value);
 [require(WORDS)] [__op("atomic.compare_exchange")] void InterlockedCompareStore<T : IAtomicable>(__ref T dest, T compare_value, T value);

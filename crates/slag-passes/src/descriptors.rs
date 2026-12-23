@@ -25,7 +25,7 @@ pub fn declare_heaps(
         let b = &f.body;
         let named = |i: &Inst| match i.op {
             Op::Descriptor | Op::DescriptorHeap => true,
-            Op::NonUniform => matches!(m.types.get(b.values[i.results.at(0)]), Type::Vector(..)),
+            Op::NonUniform => !matches!(m.types.get(b.values[i.results.at(0)]), Type::Scalar(_)),
             _ => false,
         };
         b.insts.iter().any(|(_, i)| named(i))
@@ -218,10 +218,12 @@ impl Edit<Mono, Mono> for Declare<'_, '_> {
             Op::DescriptorHeap => self.all(c, id),
             Op::NonUniform => {
                 let ty = c.src.values[i.results.at(0)];
-                let Type::Vector(Scalar::U32, n) = self.t.types.get(ty) else {
-                    return false;
-                };
-                self.each_nonuniform(c, id, n)
+                match self.t.types.get(ty) {
+                    Type::Scalar(_) => return false,
+                    Type::Vector(_, n) => self.each_nonuniform(c, id, n),
+                    // The handle is the resource itself on this target, and no number names it.
+                    _ => c.val(c.src.args(id)[0], self),
+                }
             }
             _ => return false,
         };

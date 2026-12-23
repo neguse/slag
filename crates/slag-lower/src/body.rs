@@ -941,6 +941,16 @@ impl Lower<'_> {
             }
             // The source names the value to compare with first. A texel is a texture and a location.
             let first = 1 + matches!(op, Some((Op::TexAtomic, _))) as usize;
+            // Some functions take a signed number for a place of unsigned ones. The instruction has one type.
+            let place = nodes.first().map(|&n| self.ty(n));
+            if let Some(to) = place.filter(|t| t.as_scalar().is_some()) {
+                for (v, &n) in vals[first..].iter_mut().zip(&nodes[1..]) {
+                    let ty = self.ty(n);
+                    if ty != to && ty.as_scalar().is_some() {
+                        *v = self.b.val(Op::Cast, 0, &[*v], to);
+                    }
+                }
+            }
             if Atomic::from_bits(data) == Atomic::CompareExchange && vals.len() > first + 1 {
                 vals.swap(first, first + 1);
             }

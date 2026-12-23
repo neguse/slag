@@ -383,6 +383,34 @@ void clear(RWTexture2D<float4> t) { t[uint2(0)] = 0; }
     assert_eq!(codes, ["E31101"]);
 }
 
+/// Metal keeps the resource itself where other targets have its number.
+#[test]
+fn handles_can_differ_between_threads_on_metal() {
+    let source = "struct P { Texture2D<float4>.Handle t; SamplerState.Handle s; }
+ParameterBlock<P> p; RWStructuredBuffer<float4> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{ o[0] = nonuniform(p.t).SampleLevel(nonuniform(p.s), float2(0), 0); }";
+    let main = [("main", Stage::Compute)];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &[Lang::Metal]));
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    assert!(code_of(&a, 0).contains(".sample("));
+}
+
+#[test]
+fn atomics_on_unsigned_texels_take_signed_values() {
+    let source = "RWBuffer<uint> t;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint i : SV_GroupIndex)
+{ InterlockedAdd(t[i], -int(i)); }";
+    let main = [("main", Stage::Compute)];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &[Lang::Glsl]));
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let glsl = code_of(&a, 0);
+    assert!(
+        glsl.contains("imageAtomicAdd(t_0, int(gl_LocalInvocationIndex), uint(-int("),
+        "{glsl}"
+    );
+}
+
 /// A handle is a number, and the array that it counts in has the type of the resource.
 #[test]
 fn handles_name_subpass_inputs() {
