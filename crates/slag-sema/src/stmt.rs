@@ -466,6 +466,7 @@ impl Fx<'_> {
             let place = if fixed { Place::Fixed } else { Place::Var };
             let l = self.declare_local(p.name, p.ty, p.span, place, None);
             self.t.locals[l].pass = Some(p.pass);
+            self.t.locals[l].is_shared = p.is_shared;
         }
         let ctor = self.w.kind(s) == Kind::Ctor;
         if let Some(owner) = self.w.owner(s)

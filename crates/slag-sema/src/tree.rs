@@ -248,6 +248,8 @@ pub struct Local {
     pub span: Span,
     /// Set for parameters.
     pub pass: Option<Pass>,
+    /// Set for parameters that refer to `groupshared` memory.
+    pub is_shared: bool,
     pub place: Place,
     /// The value, when it is known while compiling.
     pub value: Option<TermId>,

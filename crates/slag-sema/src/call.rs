@@ -381,7 +381,9 @@ impl Fx<'_> {
                 self.finish(&a, args, span)
             }
             Some(i)
-                if tried.iter().filter(|a| a.stage == tried[i].stage).count() == 1
+                // The types say which one was meant, and only the values are wrong.
+                if (tried[i].stage == Stage::Places
+                    || tried.iter().filter(|a| a.stage == tried[i].stage).count() == 1)
                     && !(self.w.is_operator(tried[i].cand.sym)
                         && self.w.has(tried[i].cand.sym, flag::LIBRARY)) =>
             {
@@ -825,12 +827,16 @@ impl Fx<'_> {
                 all.push(n);
                 continue;
             };
-            if p.pass.writes() {
+            let given = if p.pass.writes() {
                 let n = self.boxed(n, p.ty);
-                all.push(self.place_as(n, p.ty));
+                self.place_as(n, p.ty)
             } else {
-                all.push(self.convert(n, p.ty, Site::Argument)?);
-            }
+                self.convert(n, p.ty, Site::Argument)?
+            };
+            all.push(match self.check_shared_argument(p, n, given) {
+                true => given,
+                false => self.error_node(span),
+            });
         }
         for (i, p) in a.params.iter().enumerate().skip(args.len()) {
             all.push(self.node(
@@ -1092,6 +1098,7 @@ impl Fx<'_> {
         };
         let d = match a.problem {
             Problem::NotAPlace(_) => d,
+            Problem::NoThis => d.token(self.token_of(name)),
             Problem::GenericCount { .. } => d.token(self.token_of(name)),
             // The arguments that the program wrote are looked at before the call.
             Problem::Unsolved(Unsolved::Proof(..)) if !a.cand.given.is_empty() => {

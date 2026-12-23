@@ -107,6 +107,7 @@ fn pointers() {
     let entry = [("compute_main", Stage::Compute)];
     let [spirv, metal, ..] = LANGS;
     check_for(&[spirv, metal], "pointers/places", &entry);
+    check_for(&[spirv, metal], "pointers/shared", &entry);
     check_for(&[spirv], "pointers/tail", &entry);
 }
 

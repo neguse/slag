@@ -579,15 +579,7 @@ impl Lower<'_> {
             NodeKind::DefaultArg { func, index } => self.default_arg(func, index, ty)?,
             NodeKind::AddressOf { of, strict } => {
                 let mut place = self.place(of)?;
-                // Nothing else needs the address of a component, and not every target has it.
-                if let Some((Part::Swizzle(mask), _)) = place.parts.last_mut()
-                    && let &[one] = &mask.iter().collect::<List<u32>>()[..]
-                {
-                    let one = Val::constant(self.w.terms.int(one as i64));
-                    if let Some(last) = place.parts.last_mut() {
-                        last.0 = Part::Elem(one, node.at);
-                    }
-                }
+                self.name_component(&mut place, node.at);
                 match self.address(&place) {
                     Some(a) => {
                         let data = if strict { STRICT } else { 0 };
@@ -760,7 +752,8 @@ impl Lower<'_> {
                     back.push(Copied { place: p, temp, ty });
                 }
                 Pass::Ref | Pass::ConstRef => {
-                    let p = self.place(n)?;
+                    let mut p = self.place(n)?;
+                    self.name_component(&mut p, self.t.nodes[n].at);
                     if let Some((Op::Atomic, data)) = op
                         && let Root::Access { member, args, .. } = &p.root
                         && p.parts.is_empty()
@@ -1160,6 +1153,30 @@ impl Lower<'_> {
             ty = t;
         }
         (a, ty, parts.len())
+    }
+    /// Makes the only component that a place names an element, which has an address.
+    ///
+    /// Only what needs an address asks for this, because not every target has one for a component.
+    fn name_component(&mut self, p: &mut Place, at: Loc) {
+        let Some(&(last, ty)) = p.parts.last() else {
+            return;
+        };
+        let mut number = |i: u32| Part::Elem(Val::constant(self.w.terms.int(i as i64)), at);
+        match last {
+            Part::Swizzle(mask) if mask.len() == 1 => {
+                p.parts.pop();
+                p.parts.extend(mask.iter().map(|i| (number(i), ty)));
+            }
+            Part::Picks(picks) if picks.len() == 1 => {
+                p.parts.pop();
+                let (row, column) = picks.get(0);
+                let (row, column) = (number(row), number(column));
+                let matrix = p.parts.last().map_or(p.ty, |l| l.1);
+                p.parts.push((row, self.row_type(matrix)));
+                p.parts.push((column, ty));
+            }
+            _ => {}
+        }
     }
     /// The address of a place, if all of it has one.
     fn address(&mut self, p: &Place) -> Option<Val> {

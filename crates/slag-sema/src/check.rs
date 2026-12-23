@@ -455,6 +455,27 @@ impl<'w> Fx<'w> {
         }
         Ok(n)
     }
+    /// Reports `this.name` in a static function, when only a value has such a member.
+    fn needs_this(&mut self, name: Name, span: Span) -> Res<bool> {
+        let Some(owner) = self.w.owner(self.scope).filter(|_| self.this.is_none()) else {
+            return Ok(false);
+        };
+        let ty = self.w.this_type(owner)?;
+        let found = self.members(ty, None, name)?;
+        if found.is_empty() || found.iter().any(|c| self.w.has(c.sym, flag::STATIC)) {
+            return Ok(false);
+        }
+        let name = text!("{}", self.w.name(name));
+        let d = Diag::error(
+            30120,
+            span,
+            text!("'{name}' belongs to a value, but a static function has no 'this'"),
+        );
+        self.report(d.token(self.token_of(span)).help(text!(
+            "remove 'static' from the function, or give it the value whose '{name}' it needs"
+        )));
+        Ok(true)
+    }
     pub(crate) fn this_node(&mut self, span: Span) -> Res<NodeId> {
         match self.this {
             Some((owner, place)) => {
@@ -1290,6 +1311,11 @@ impl<'w> Fx<'w> {
             }
             Expr::ReturnVal => Ok(self.unsupported(span, "'__return_val'")),
             Expr::Member { base, name, via } => {
+                if let Expr::This = self.ast.exprs[base]
+                    && self.needs_this(name, span)?
+                {
+                    return Ok(self.error_node(span));
+                }
                 let b = self.expr(base)?;
                 self.member(b, name, via, span)
             }
@@ -1654,6 +1680,7 @@ impl<'w> Fx<'w> {
             ty,
             span,
             pass: None,
+            is_shared: false,
             place: Place::Fixed,
             value: None,
             init: None,
@@ -2016,6 +2043,7 @@ impl<'w> Fx<'w> {
             ty,
             span,
             pass: None,
+            is_shared: false,
             place,
             value,
             init: None,

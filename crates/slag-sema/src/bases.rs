@@ -487,6 +487,13 @@ impl World {
                 ));
             }
         }
+        let mut pairs = has.params.iter().zip(wanted.params.iter());
+        if let Some((p, _)) = pairs.find(|(p, q)| p.is_shared && !q.is_shared) {
+            let param = text!("{}", self.name(p.name));
+            return Ok(other(text!(
+                "the parameter '{param}' of '{name}' refers to 'groupshared' memory, but the interface allows any"
+            )));
+        }
         if has.throws != TermId::VOID && !self.equal(cx, has.throws, wanted.throws)? {
             let (a, b) = (self.show(has.throws), self.show(wanted.throws));
             return Ok(other(match wanted.throws {

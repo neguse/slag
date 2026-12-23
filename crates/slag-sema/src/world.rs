@@ -248,6 +248,8 @@ pub struct Param {
     pub name: Name,
     pub ty: TermId,
     pub pass: slag_ir::Pass,
+    /// It refers to `groupshared` memory.
+    pub is_shared: bool,
     pub has_default: bool,
     pub span: Span,
     /// The declaration in the syntax tree of the unit. Parameters that the checker adds have none.

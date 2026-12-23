@@ -1,6 +1,7 @@
 //! Questions about one declaration: its generic parameters, its type, its signature.
 
 use crate::check::Fx;
+use crate::shared::{is_shared, shared_pass};
 use crate::world::*;
 use slag_base::{Diag, List, Map, Name, Span, Stop, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId, Terms};
@@ -14,7 +15,9 @@ const MAX_DEPTH: u32 = 96;
 /// How a parameter with these modifiers takes its argument.
 pub(crate) fn pass_of(mods: &[Modifier]) -> Pass {
     let has = |w: Word| mods.iter().any(|m| m.kind == ModKind::Word(w));
-    if has(Word::InOut) || has(Word::In) && has(Word::Out) {
+    if let Some(pass) = shared_pass(mods) {
+        pass
+    } else if has(Word::InOut) || has(Word::In) && has(Word::Out) {
         Pass::InOut
     // Nobody can see whether an `out` parameter is the variable of the caller or is copied to it at the end.
     } else if has(Word::Out) || has(Word::RefWriteOnly) {
@@ -897,6 +900,7 @@ impl World {
                     name,
                     ty: sig.result,
                     pass: Pass::In,
+                    is_shared: false,
                     has_default: false,
                     span: data.span,
                     decl: None,
@@ -926,6 +930,7 @@ impl World {
                 name: d.name,
                 ty,
                 pass,
+                is_shared: is_shared(ast.mods(p)),
                 has_default: d.init.is_some(),
                 span: d.name_span,
                 decl: Some(p),

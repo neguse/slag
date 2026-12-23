@@ -84,6 +84,7 @@ impl World {
         for &p in ast.members(ast.decls[d].params) {
             self.check_pointer_modifiers(ast, p);
             self.refuse_coherent(ast, p);
+            self.check_shared_parameter(ast, p);
         }
     }
     /// Reports that a pointer is declared as coherent, which only loads and stores can be.
@@ -125,6 +126,14 @@ impl World {
         let mut args = List::from(self.terms.list(args));
         if let Some(Term::Value { ty, .. }) = args.get(2).map(|&a| self.terms.get(a)) {
             args[2] = self.terms.value(ty, GROUP_SHARED);
+            // Messages can name a value only when the values of the cases are known.
+            if let Some(e) = self.is_enum(ty) {
+                for c in List::from(self.children_of(e)) {
+                    if self.kind(c) == Kind::Case {
+                        self.value_of(c)?;
+                    }
+                }
+            }
         }
         Ok(self.terms.reference(sym, &args))
     }
@@ -183,6 +192,7 @@ impl Fx<'_> {
             NodeKind::Swizzle { mask, .. } if mask.len() > 1 => {
                 Some("a pointer to several components of a vector")
             }
+            NodeKind::Picks { picks, .. } if picks.len() == 1 => None,
             NodeKind::Picks { .. } | NodeKind::Parts { .. } => {
                 Some("a pointer to several elements of a value")
             }
@@ -219,6 +229,9 @@ impl Fx<'_> {
         let mut at = n;
         loop {
             at = match self.t.nodes[at].kind {
+                NodeKind::Local(l) if self.t.locals[l].is_shared => {
+                    return self.w.pointer_to_shared(to).map(Some);
+                }
                 NodeKind::Local(_) => return self.w.pointer(to).map(Some),
                 NodeKind::Global(t) => {
                     let is_shared = self

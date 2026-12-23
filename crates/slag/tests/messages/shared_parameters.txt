@@ -1,0 +1,123 @@
+error[E30707]: a 'groupshared' parameter refers to memory, so it cannot be 'inout'
+  --> shared_parameters.slang:11:13
+   |
+11 | void copied(inout groupshared int[4] all) {}
+   |             ^^^^^
+   |
+help: remove 'inout', or write 'const groupshared' for a parameter that is only for reading
+
+error[E30707]: a 'groupshared' parameter refers to memory, so it cannot be '__constref'
+  --> shared_parameters.slang:12:15
+   |
+12 | void borrowed(__constref groupshared int[4] all) {}
+   |               ^^^^^^^^^^
+   |
+help: remove '__constref', or write 'const groupshared' for a parameter that is only for reading
+
+error[E30011]: the left side of '=' cannot be changed
+  --> shared_parameters.slang:13:44
+   |
+13 | void fixed(const groupshared int[4] all) { all[0] = 1; fill(all, 1); sum(all); InterlockedAdd(all[0], 1); }
+   |                                            ^^^^^^
+   |
+note: 'all' is declared here and cannot be changed
+  --> shared_parameters.slang:13:37
+   |
+13 | void fixed(const groupshared int[4] all) { all[0] = 1; fill(all, 1); sum(all); InterlockedAdd(all[0], 1); }
+   |                                     ---
+   |
+
+error[E30047]: 'fill' writes to this argument, so it has to be a variable
+  --> shared_parameters.slang:13:61
+   |
+13 | void fixed(const groupshared int[4] all) { all[0] = 1; fill(all, 1); sum(all); InterlockedAdd(all[0], 1); }
+   |                                                             ^^^
+   |
+note: candidate: func fill(__ref int[4], int) -> void
+ --> shared_parameters.slang:5:6
+  |
+5 | void fill(groupshared int[4] all, int n) { for (int i = 0; i < n; i++) all[i] = i; }
+  |      ----
+  |
+
+error[E30047]: 'InterlockedAdd' writes to this argument, so it has to be a variable
+  --> shared_parameters.slang:13:95
+   |
+13 | void fixed(const groupshared int[4] all) { all[0] = 1; fill(all, 1); sum(all); InterlockedAdd(all[0], 1); }
+   |                                                                                               ^^^^^^
+   |
+note: candidate: func InterlockedAdd<T>(__ref T, T) -> void
+
+error[E30019]: a value of type 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.GroupShared, DefaultDataLayout>'
+  --> shared_parameters.slang:14:45
+   |
+14 | int* wrong(groupshared int[4] all) { return __getAddress(all[1]); }
+   |                                             ^^^^^^^^^^^^^^^^^^^^
+   |
+
+error[E38105]: the parameter 'all' of 'any' refers to 'groupshared' memory, but the interface allows any
+  --> shared_parameters.slang:19:65
+   |
+19 | struct Narrow : IFill { void go(groupshared int[4] all) {} void any(groupshared int[4] all) {} }
+   |                                                                 ^^^
+   |
+note: 'IFill' asks for 'func any(__ref int[4]) -> void'
+  --> shared_parameters.slang:16:57
+   |
+16 | interface IFill { void go(groupshared int[4] all); void any(__ref int[4] all); }
+   |                                                         ---
+   |
+
+error[E30120]: 'v' belongs to a value, but a static function has no 'this'
+  --> shared_parameters.slang:20:104
+   |
+20 | struct Static { int v; int f(int x) { return x; } int f(float x) { return 0; } static int g() { return this.v + this.f(1); } static int h() { return f(1); } }
+   |                                                                                                        ^^^^^^
+   |
+help: remove 'static' from the function, or give it the value whose 'v' it needs
+
+error[E30120]: 'f' belongs to a value, but a static function has no 'this'
+  --> shared_parameters.slang:20:113
+   |
+20 | struct Static { int v; int f(int x) { return x; } int f(float x) { return 0; } static int g() { return this.v + this.f(1); } static int h() { return f(1); } }
+   |                                                                                                                 ^^^^^^
+   |
+help: remove 'static' from the function, or give it the value whose 'f' it needs
+
+error[E30100]: 'f' belongs to a value, but there is no value here
+  --> shared_parameters.slang:20:150
+   |
+20 | struct Static { int v; int f(int x) { return x; } int f(float x) { return 0; } static int g() { return this.v + this.f(1); } static int h() { return f(1); } }
+   |                                                                                                                                                      ^
+   |
+note: candidate: func f(int) -> int
+  --> shared_parameters.slang:20:28
+   |
+20 | struct Static { int v; int f(int x) { return x; } int f(float x) { return 0; } static int g() { return this.v + this.f(1); } static int h() { return f(1); } }
+   |                            -
+   |
+
+error[E30711]: 'all' refers to 'groupshared' memory, but this argument is not there
+  --> shared_parameters.slang:31:10
+   |
+31 |     fill(local, 4);
+   |          ^^^^^
+   |
+help: pass a 'groupshared' variable or a part of one, or declare 'all' without 'groupshared'
+
+error[E30711]: 'x' refers to 'groupshared' memory, but this argument is not there
+  --> shared_parameters.slang:32:9
+   |
+32 |     one(own.a);
+   |         ^^^^^
+   |
+help: pass a 'groupshared' variable or a part of one, or declare 'x' without 'groupshared'
+
+error[E30711]: 'x' refers to 'groupshared' memory, but this argument is not there
+  --> shared_parameters.slang:33:9
+   |
+33 |     two(vec.xy);
+   |         ^^^^^^
+   |
+help: pass a 'groupshared' variable or a part of one, or declare 'x' without 'groupshared'
+

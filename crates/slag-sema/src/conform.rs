@@ -633,7 +633,8 @@ impl World {
             return Ok(false);
         }
         for (p, q) in a.params.iter().zip(b.params.iter()) {
-            if p.pass != q.pass || !self.equal(cx, p.ty, q.ty)? {
+            let is_same = p.pass == q.pass && (q.is_shared || !p.is_shared);
+            if !is_same || !self.equal(cx, p.ty, q.ty)? {
                 return Ok(false);
             }
         }
