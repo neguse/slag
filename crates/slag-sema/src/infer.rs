@@ -193,6 +193,11 @@ impl Infer {
                 let (x, y) = (List::from(w.terms.list(x)), List::from(w.terms.list(y)));
                 Ok(self.unify_lists(w, cx, &x, &y)? && self.unify(w, cx, r, s)?)
             }
+            // Such as a lambda, which can stand for a function.
+            (Term::Func { .. }, Term::Ref { .. }) => match w.type_of_call(a)? {
+                Some(a) => self.unify(w, cx, p, a),
+                None => Ok(false),
+            },
             (Term::Mode { pass: x, ty: p }, Term::Mode { pass: y, ty: a }) => {
                 Ok(x == y && self.unify(w, cx, p, a)?)
             }

@@ -631,6 +631,7 @@ interface IMutatingFunc<TR, each TP>
     [mutating] TR operator()(expand each TP p);
 }
 
+[__magic("func")]
 interface IFunc<TR, each TP> : IMutatingFunc<TR, expand each TP>
 {
     TR operator()(expand each TP p);

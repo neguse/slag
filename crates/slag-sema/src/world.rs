@@ -320,6 +320,8 @@ pub enum Made {
     Init(Sym),
     /// Gives what a field without an initial value, or the base of a struct, starts with in a constructor.
     Start(Sym),
+    /// Makes a value of this struct, which has no fields, and calls it.
+    Call(TermId),
 }
 
 /// Declarations of the core library that the checker knows by name.
@@ -336,6 +338,8 @@ pub struct Known {
     pub int_ptr: Sym,
     pub uint_ptr: Sym,
     pub enum_type: Sym,
+    /// `IFunc`, to which lambdas conform.
+    pub func: Sym,
     pub differentiable: Sym,
     pub matrix_layout: Sym,
     pub string: Sym,
@@ -412,6 +416,8 @@ pub struct World {
     /// Constraints that could not be read because something that they build on was unfinished.
     pub(crate) unread_claims: List<Sym>,
     pub(crate) norms: Map<TermId, Fact<TermId>>,
+    /// What [`World::without_proofs`] has made of types.
+    pub(crate) bare: Map<TermId, TermId>,
     /// What the constraints of interfaces say.
     pub(crate) claims: Map<Sym, Fact<crate::equal::Claim>>,
     /// How many of them ask for equal types.
@@ -423,6 +429,14 @@ pub struct World {
     /// Where the declarations inside of bodies are, by the function and by [`World::reading`].
     pub(crate) inside: Map<(Sym, u32), Inside>,
     pub(crate) syms_inside: Map<(UnitId, DeclId), Sym>,
+    /// The structs of lambdas. A loop that runs while the program is compiled has several copies of one, which are counted.
+    pub(crate) lambdas: Map<(UnitId, DeclId, u32), Sym>,
+    /// The number for the name of the next lambda in a declaration.
+    pub(crate) lambda_numbers: Map<Sym, usize>,
+    /// The bodies of the `operator()` of lambdas. They can only be checked together with the code around them.
+    pub(crate) lambda_bodies: Map<Sym, crate::tree::Checked>,
+    /// The functions of [`World::caller`], by the parameters that they see, the struct and the type of the function.
+    pub(crate) callers: Map<(GenericsId, TermId, TermId), Sym>,
     pub(crate) canons: Map<(GenericsId, TermId), Fact<TermId>>,
     /// The packs that are not empty where a term is being read, because the term is only used then. A pack means something for its own parameters only.
     pub(crate) filled_packs: List<(GenericsId, TermId)>,
@@ -587,12 +601,17 @@ impl World {
             open_answers: 0,
             unread_claims: List::new(),
             norms: Map::new(),
+            bare: Map::new(),
             claims: Map::new(),
             equal_constraints: 0,
             comparisons: List::new(),
             reading: 0,
             inside: Map::new(),
             syms_inside: Map::new(),
+            lambdas: Map::new(),
+            lambda_numbers: Map::new(),
+            lambda_bodies: Map::new(),
+            callers: Map::new(),
             canons: Map::new(),
             filled_packs: List::new(),
             answers: Map::new(),
@@ -1046,6 +1065,7 @@ impl World {
                     "intptr" => Some(&mut k.int_ptr),
                     "uintptr" => Some(&mut k.uint_ptr),
                     "enum" => Some(&mut k.enum_type),
+                    "func" => Some(&mut k.func),
                     "differentiable" => Some(&mut k.differentiable),
                     "matrix_layout" => Some(&mut k.matrix_layout),
                     "string" => Some(&mut k.string),

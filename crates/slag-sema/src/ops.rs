@@ -556,6 +556,9 @@ impl Fx<'_> {
         }
         let root = self.root_of(n);
         match self.t.nodes[root].kind {
+            NodeKind::This if !self.lambdas.is_empty() => {
+                d = d.help("a lambda works with copies of the variables around it, so let it return the new value");
+            }
             NodeKind::This if node.place == Place::Fixed => {
                 d = d.help("mark the function with [mutating] if it should change its value");
             }

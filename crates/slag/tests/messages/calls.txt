@@ -116,7 +116,7 @@ note: candidate: func larger<T>(T, T) -> T
   |   ------
   |
 
-error[E39999]: 'larger' cannot be called with (int, Plain)
+error[E30442]: 'larger' cannot be called with (int, Plain)
   --> calls.slang:24:5
    |
 24 |     larger(1, a);

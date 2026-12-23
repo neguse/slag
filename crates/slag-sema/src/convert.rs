@@ -171,6 +171,13 @@ impl Fx<'_> {
                 self.show(to)
             ),
         );
+        if self.w.is_function(to)
+            && let Some(name) = self.taken_by(self.ty(n))
+        {
+            d = d.help(text!(
+                "a function cannot take '{name}' with it, but a parameter of the type 'IFunc<...>' takes such a lambda"
+            ));
+        }
         if self.ty(n) != TermId::OVERLOAD {
             d = self.say_how_to_fit(n, to, d)?;
         }
@@ -333,6 +340,11 @@ impl Fx<'_> {
         }
         if let NodeKind::Overload(set) = node.kind {
             return self.choose_function(set, to, span);
+        }
+        if self.w.is_function(to)
+            && let Some(f) = self.call_as_function(n, to)?
+        {
+            return Ok(Some(f));
         }
         if self.w.terms.is_pack_type(from) && self.w.terms.is_pack_type(to) {
             return self.convert_pack(n, to, site);

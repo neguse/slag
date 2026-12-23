@@ -269,6 +269,10 @@ impl Fx<'_> {
             return None;
         };
         let at = self.names.iter().rposition(|&(n, _)| n == name)?;
+        // What a lambda has taken from the code around cannot be changed, which is reported like for any other variable.
+        if self.lambdas.last().is_some_and(|a| a.starts_after(at)) {
+            return None;
+        }
         match self.names[at].1 {
             Entry::Local(l) if self.w.is_function(self.t.locals[l].ty) => Some((at, l)),
             _ => None,

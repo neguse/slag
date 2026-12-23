@@ -188,6 +188,11 @@ impl Parser<'_, '_> {
     fn where_clause(&mut self, start: usize, optional: bool) -> Where {
         let from = self.args.len();
         let word = self.word();
+        // The other clauses begin with a type, which could be long, so messages point to their `where`.
+        let start = match word {
+            Key::NonEmpty => self.place.at,
+            _ => start,
+        };
         let is_count = |p: &Self| {
             p.next_word(0) == Key::Term(Term::Special(Special::CountOf))
                 && p.next_kind(1) == Kind::LParen

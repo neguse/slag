@@ -23,6 +23,7 @@ mod fold;
 mod functions;
 mod infer;
 mod init;
+mod lambda;
 mod library;
 mod link;
 mod modifiers;

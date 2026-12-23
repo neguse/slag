@@ -5,6 +5,7 @@
 use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, text};
 use slag_ir::*;
+use slag_sema::Kind;
 
 /// How many copies the `expand` of one function may make. Those that lie in each other multiply.
 const MAX_COPIES: u32 = 1 << 16;
@@ -89,6 +90,11 @@ impl Replace<'_> {
         c.out.val(Op::Make, 0, &all, ty)
     }
 
+    /// Whether values of a type have fields with names, unlike those of tuples, vectors and arrays.
+    fn has_fields(&mut self, t: TermId) -> bool {
+        let head = self.w.head(t);
+        head.is_some_and(|(s, _)| self.w.kind(s) == Kind::Struct && !self.w.magic.contains_key(&s))
+    }
     /// Copies an instruction that handles packs. `false` when it does not.
     pub(crate) fn packs(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         let src = c.src;
@@ -170,6 +176,11 @@ impl Replace<'_> {
             // A pack stands for all of its elements.
             Op::Make | Op::Printf => {
                 let args = src.args(id);
+                let result = i.results.first().map(|r| self.term_of(c, Val::value(r)));
+                // A field of a declared struct has the pack as a whole. Lambdas take packs with them like this.
+                if result.is_some_and(|t| self.has_fields(t)) {
+                    return false;
+                }
                 let mut parts = List::new();
                 let mut any = false;
                 for &a in args {
@@ -186,7 +197,6 @@ impl Replace<'_> {
                         parts.push(v);
                     }
                 }
-                let result = i.results.first().map(|r| self.term_of(c, Val::value(r)));
                 let is_struct = result.is_some_and(|t| self.elements_of(t).is_some());
                 if !any && !is_struct {
                     return false;

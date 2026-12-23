@@ -9,7 +9,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Span, text};
 use slag_ir::{Calc, Pass, Scalar, Term, TermId};
-use slag_syntax::{ExprId, ModKind, Modifier, Word};
+use slag_syntax::{Expr, ExprId, ModKind, Modifier, Special, Word};
 
 impl World {
     /// Whether a term can be the argument for a pack parameter, as far as its form says.
@@ -237,6 +237,12 @@ impl Fx<'_> {
         if self.t.nodes[n].kind == NodeKind::Error {
             return Ok(self.error_node(span));
         }
+        if self.is_in_expanded_lambda() {
+            return Ok(self.unsupported(
+                span,
+                "'each' in a lambda that is part of what 'expand' repeats",
+            ));
+        }
         if self.expansions.is_empty() {
             self.report(
                 Diag::error(
@@ -443,6 +449,15 @@ impl Fx<'_> {
             self.ty(n)
         };
         if t.is_error() {
+            // An element is no pack, whatever else is wrong with it.
+            if let Expr::Special {
+                what: Special::First | Special::Last,
+                ..
+            } = self.ast.exprs[e]
+            {
+                let at = self.ast.expr_spans[e];
+                self.error(30083, at, "'countof' needs a pack, but this is an element");
+            }
             return Ok(self.error_node(span));
         }
         let t = self.w.canon(self.cx, t)?;

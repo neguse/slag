@@ -1101,8 +1101,13 @@ impl Fx<'_> {
             Problem::Unsolved(e) => {
                 let g = self.w.generics(s)?;
                 let why = self.explain(g, e);
+                let number = match e {
+                    Unsolved::Missing(_) => 30439,
+                    Unsolved::Conflict(..) => 30442,
+                    _ => 39999,
+                };
                 Diag::error(
-                    39999,
+                    number,
                     name,
                     text!("'{fname}' cannot be called with {}", self.arg_types(args)),
                 )
@@ -1200,7 +1205,10 @@ impl Fx<'_> {
         };
         // Those that came furthest are most likely what was meant. Another number of arguments is only worth a word when all have one.
         let most = tried.iter().map(|a| a.stage).max().unwrap_or(Stage::Arity);
+        // A member of the type says all that the requirement which it fulfils would say.
+        let has_own = tried.iter().any(|a| a.cand.proof.is_none());
         let mut order: List<usize> = (0..tried.len())
+            .filter(|&i| !has_own || tried[i].cand.proof.is_none())
             .filter(|&i| most == Stage::Arity || tried[i].stage > Stage::Arity)
             .collect();
         order.sort_by(|&x, &y| tried[y].stage.cmp(&tried[x].stage).then(x.cmp(&y)));

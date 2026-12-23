@@ -1084,7 +1084,7 @@ impl World {
         })
     }
     /// A parameter whose type is a pack takes one argument for each type in it, as if `expand each` stood there.
-    fn spread(&mut self, s: Sym, ty: TermId) -> Res<TermId> {
+    pub(crate) fn spread(&mut self, s: Sym, ty: TermId) -> Res<TermId> {
         let Term::Param(i) = self.terms.get(ty) else {
             return Ok(ty);
         };

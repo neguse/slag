@@ -165,6 +165,10 @@ impl World {
     }
     /// Checks the body of a function. `None` when it has none.
     pub fn check_body(&mut self, s: Sym) -> Res<Option<Checked>> {
+        if let Some(checked) = self.lambda_bodies.get(&s).cloned() {
+            self.record_uses(s, &checked);
+            return Ok(Some(checked));
+        }
         if let Some(&made) = self.made.get(&s) {
             let checked = self.check_made(s, made)?;
             self.record_uses(s, &checked);
@@ -313,6 +317,7 @@ impl World {
                 }
             }
             Made::Forward(ty, name) => fx.forwarded(s, ty, name, &args, span)?,
+            Made::Call(ty) => fx.call_struct(ty, &args, span)?,
             Made::Default(..) | Made::Init(_) | Made::Start(_) => fx.error_node(span),
         };
         let root = if sig.result == TermId::VOID {
@@ -451,12 +456,7 @@ impl Fx<'_> {
         let ast = self.w.ast_of(s);
         let g = self.w.generics(s)?;
         for p in sig.params.iter() {
-            let fixed = p.pass == Pass::ConstRef || p.decl.is_some_and(|d| ast.has(d, Word::Const));
-            let place = if fixed { Place::Fixed } else { Place::Var };
-            let function = self.w.function_of_param(g, p);
-            let function = function.map(|i| self.w.terms.param(i));
-            let l = self.declare_local(p.name, p.ty, p.span, place, function);
-            self.t.locals[l].pass = Some(p.pass);
+            self.declare_param(g, p, &ast);
         }
         let ctor = self.w.kind(s) == Kind::Ctor;
         if let Some(owner) = self.w.owner(s)
@@ -469,12 +469,20 @@ impl Fx<'_> {
         self.result = if ctor { TermId::VOID } else { sig.result };
         Ok(slag_base::Range::new(start, self.t.locals.len() as u32))
     }
+    pub(crate) fn declare_param(&mut self, g: GenericsId, p: &Param, ast: &Ast) {
+        let fixed = p.pass == Pass::ConstRef || p.decl.is_some_and(|d| ast.has(d, Word::Const));
+        let place = if fixed { Place::Fixed } else { Place::Var };
+        let function = self.w.function_of_param(g, p);
+        let function = function.map(|i| self.w.terms.param(i));
+        let l = self.declare_local(p.name, p.ty, p.span, place, function);
+        self.t.locals[l].pass = Some(p.pass);
+    }
     pub(crate) fn step(&mut self, s: Step) -> StepId {
         self.w.meter.work(1);
         self.t.step_locs.push(self.statement);
         self.t.steps.push(s)
     }
-    fn sequence(&mut self, steps: &[StepId]) -> StepId {
+    pub(crate) fn sequence(&mut self, steps: &[StepId]) -> StepId {
         // A deferred statement needs the block, because its end is when it runs.
         if let &[one] = steps
             && !matches!(self.t.steps[one], Step::Defer(_))
@@ -488,7 +496,7 @@ impl Fx<'_> {
         self.step(Step::Block(slag_base::Range::EMPTY))
     }
 
-    fn stmt(&mut self, s: StmtId) -> Res<StepId> {
+    pub(crate) fn stmt(&mut self, s: StmtId) -> Res<StepId> {
         let start = self.ast.stmt_spans[s].start;
         let around = core::mem::replace(&mut self.statement, start);
         self.w.depth += 1;
@@ -857,6 +865,9 @@ impl Fx<'_> {
             self.error(30110, span, "'return' cannot leave a 'defer'");
             return Ok(self.nothing());
         }
+        if !self.lambdas.is_empty() {
+            return self.return_from_lambda(e, span);
+        }
         let result = self.result;
         let value = match e {
             Some(e) => {
@@ -1127,20 +1138,7 @@ impl Fx<'_> {
     ///
     /// A check that starts again has to find the same symbols, because it waits for an answer about one of them.
     fn sym_inside(&mut self, d: DeclId) -> Option<Sym> {
-        let key = (self.scope, self.w.reading);
-        let unit = match self.w.inside.get(&key) {
-            Some(inside) => inside.unit,
-            None => {
-                let first = self.w.syms.len();
-                let outer = self.w.units[self.unit].clone();
-                let unit = self.w.units.push(Unit {
-                    ast: self.ast.clone(),
-                    ..outer
-                });
-                self.w.inside.insert(key, Inside { unit, first });
-                unit
-            }
-        };
+        let unit = self.unit_inside();
         if let Some(&s) = self.w.syms_inside.get(&(unit, d)) {
             return Some(s);
         }
@@ -1149,6 +1147,21 @@ impl Fx<'_> {
         self.w.syms[s].flags |= flag::LOCAL;
         self.w.syms_inside.insert((unit, d), s);
         Some(s)
+    }
+    /// The unit for the declarations in the body that is being checked.
+    pub(crate) fn unit_inside(&mut self) -> UnitId {
+        let key = (self.scope, self.w.reading);
+        if let Some(inside) = self.w.inside.get(&key) {
+            return inside.unit;
+        }
+        let first = self.w.syms.len();
+        let outer = self.w.units[self.unit].clone();
+        let unit = self.w.units.push(Unit {
+            ast: self.ast.clone(),
+            ..outer
+        });
+        self.w.inside.insert(key, Inside { unit, first });
+        unit
     }
     /// Reports a second declaration of a name in the same block.
     fn conflict(&mut self, d: DeclId) {

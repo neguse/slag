@@ -64,6 +64,10 @@ pub struct Fx<'w> {
     pub(crate) expansions: List<List<TermId>>,
     /// What [`Fx::fold`] has found out about the first nodes.
     pub(crate) folds: Table<NodeId, Folded>,
+    /// The code around each lambda whose body is being checked, from the outside inwards.
+    pub(crate) lambdas: List<crate::lambda::Around>,
+    /// How often each lambda has been checked.
+    pub(crate) lambda_counts: Map<slag_syntax::DeclId, u32>,
 }
 
 impl<'w> Fx<'w> {
@@ -94,6 +98,8 @@ impl<'w> Fx<'w> {
             known_parts: Map::new(),
             expansions: List::new(),
             folds: Table::new(),
+            lambdas: List::new(),
+            lambda_counts: Map::new(),
         })
     }
     /// For names in a scope that is not a declaration with types, such as a module.
@@ -128,6 +134,8 @@ impl<'w> Fx<'w> {
             known_parts: Map::new(),
             expansions: List::new(),
             folds: Table::new(),
+            lambdas: List::new(),
+            lambda_counts: Map::new(),
         }
     }
 
@@ -205,6 +213,9 @@ impl<'w> Fx<'w> {
         self.error_node(span)
     }
     pub(crate) fn show(&self, t: TermId) -> Text {
+        if let Some(text) = self.lambda_type(t) {
+            return text;
+        }
         self.w.show_in(t, Some(&self.w.generics_table[self.cx]))
     }
     /// Describes a node for a message that expected something else.
@@ -446,6 +457,10 @@ impl<'w> Fx<'w> {
     }
     pub(crate) fn this_node(&mut self, span: Span) -> Res<NodeId> {
         match self.this {
+            Some((owner, _)) if !self.lambdas.is_empty() => {
+                let ty = self.w.this_type(owner)?;
+                self.take_this(ty, span)
+            }
             Some((owner, place)) => {
                 let ty = self.w.this_type(owner)?;
                 Ok(self.placed(NodeKind::This, ty, span, place))
@@ -462,9 +477,9 @@ impl<'w> Fx<'w> {
     }
 
     pub(crate) fn name(&mut self, name: Name, span: Span) -> Res<NodeId> {
-        let local = self.names.iter().rev().find(|(n, _)| *n == name);
-        match local.map(|&(_, e)| e) {
-            Some(Entry::Local(l)) => return Ok(self.local_node(l, span)),
+        let local = self.names.iter().rposition(|&(n, _)| n == name);
+        match local.map(|at| self.names[at].1) {
+            Some(Entry::Local(_)) => return self.variable(local.unwrap_or(0), span),
             Some(Entry::Type(t, _)) => return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span)),
             Some(Entry::Sym(sym)) => {
                 let n = self.w.generics_table[self.cx].params.len() as u32;
@@ -1326,7 +1341,7 @@ impl<'w> Fx<'w> {
                 let items = self.refs(&items);
                 Ok(self.node(NodeKind::List(items), TermId::INIT_LIST, span))
             }
-            Expr::Lambda { .. } => Ok(self.unsupported(span, "a lambda expression")),
+            Expr::Lambda { body, owner } => self.lambda(owner, body, span),
             Expr::Special { what, args } => self.special(what, args, span),
             Expr::Is { value, ty } => {
                 let v = self.expr(value)?;

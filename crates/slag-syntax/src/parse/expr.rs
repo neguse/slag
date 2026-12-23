@@ -890,6 +890,8 @@ impl Parser<'_, '_> {
         let (first, outer) = (self.heights.len(), self.deepest);
         self.deepest = self.depth;
         self.inside_brackets(|p| p.parameters(false));
+        // Messages about the whole lambda point to the arrow, like those of upstream.
+        let arrow = self.span();
         self.expect(Kind::FatArrow);
         let at = self.place.at;
         let body = if self.kind == Kind::LBrace {
@@ -904,7 +906,21 @@ impl Parser<'_, '_> {
         let tallest = self.heights.as_slice()[first..].iter().max();
         let inside = self.deepest - self.depth + tallest.map_or(0, |&h| h as u32);
         self.deepest = self.deepest.max(outer);
-        let (span, token) = (self.span_from(start), self.tokens[start].span());
-        self.add_over(inside, Expr::Lambda { params, body }, span, token)
+        let span = self.span_from(start);
+        let name = self.cx.names.add("()");
+        let call = self.ast.decls.push(Decl {
+            params,
+            span,
+            ..Decl::new(DeclKind::Func, name, arrow)
+        });
+        let members = self.ast.members.extend([call]);
+        let owner = self.ast.decls.push(Decl {
+            members,
+            span,
+            ..Decl::new(DeclKind::Struct, Name::NONE, arrow)
+        });
+        self.ast.decls[call].parent = Some(owner);
+        let lambda = Expr::Lambda { body, owner };
+        self.add_over(inside, lambda, span, arrow)
     }
 }
