@@ -569,7 +569,28 @@ fn derivatives_that_cannot_be_made_are_reported() {
         }
         [Differentiable] float f(Box<Two> b) { return b.v.a; }
         void main() { Box<Two> b, d; fwd_diff(f)(diffPair(b, d)); }";
-    for (code, source) in [("E55201", recursion), ("E30118", mixed), ("S0001", misfit)] {
+    // The first function calls one that only matters because of what it calls in turn.
+    let circle = "float leaf(float x) { return x * x; }
+        [BackwardDerivativeOf(leaf)] void back(inout DifferentialPair<float> x, float d) { }
+        [Differentiable] float f(float x, int n);
+        [Differentiable] float g(float x, int n) { if (n > 0) f(x, n - 1); return x; }
+        [Differentiable] float f(float x, int n) { g(x, n); leaf(x); return x; }
+        [Differentiable] float h(float x, int n) { f(x, n); return x; }
+        void main() { var p = diffPair(3.0f); bwd_diff(h)(p, 2, 1.0f); }";
+    let negative = "[Differentiable] float f(float x, int n)
+        {
+            float r = x;
+            [MaxIters(-3)] for (;;) { if (n-- <= 0) break; r *= x; }
+            return r;
+        }
+        void main() { var p = diffPair(3.0f); bwd_diff(f)(p, 2, 1.0f); }";
+    for (code, source) in [
+        ("E55201", recursion),
+        ("E55201", circle),
+        ("E30510", negative),
+        ("E30118", mixed),
+        ("S0001", misfit),
+    ] {
         let request = common::request_to_run("a.slang");
         let answer = common::session(&[("a.slang", source)]).compile(&request);
         let pages = common::pages(&answer);
