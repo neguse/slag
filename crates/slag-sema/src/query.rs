@@ -98,6 +98,10 @@ impl World {
         }
         r
     }
+    /// Reports something that the caller remembers as reported, and would not report when a calculation starts again.
+    pub fn report_once(&mut self, d: Diag) {
+        self.settled.push(d);
+    }
     /// Reports that a type or value at this place has become too large. An error has taken its place.
     pub(crate) fn check_height(&mut self, at: Span) {
         if self.terms.take_too_high() {

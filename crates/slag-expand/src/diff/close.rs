@@ -22,8 +22,8 @@ struct Close<'a> {
 }
 
 /// Fills in the arguments of a function. `None` for one without a body.
-pub(crate) fn closed(env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<GenericFunc>>> {
-    let Env { w, bodies, d, at } = env;
+pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<GenericFunc>>> {
+    let Env { w, bodies, d, at } = env.again();
     let f = if let Some(func) = w.requirement_of(sym)? {
         Shared::new(calling(w, sym, func)?)
     } else if let Some(f) = bodies.get(w, sym)? {
@@ -32,6 +32,9 @@ pub(crate) fn closed(env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<
         let func = own_ref(w, sym)?;
         Shared::new(calling(w, sym, func)?)
     } else {
+        if !w.is_made(sym) {
+            env.report_bodiless(sym)?;
+        }
         return Ok(None);
     };
     let mut params = List::new();

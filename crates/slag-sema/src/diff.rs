@@ -4,6 +4,7 @@
 //! It has the generic parameters of `f` and a signature that follows from that of `f`, so overload resolution, inference and proofs treat it like any other function.
 //! Its body is made when the program is expanded, because only then all types are known.
 
+use crate::access::Access;
 use crate::check::Fx;
 use crate::custom::{Custom, Head};
 use crate::tree::*;
@@ -856,11 +857,17 @@ impl World {
             return Ok(ty);
         }
         let around = self.syms[owner];
+        // Whoever may use the struct or a field may also use its derivative.
+        let access = |w: &World, s: Sym| match w.access_of(s) {
+            Access::Public => flag::PUBLIC,
+            Access::Internal => flag::INTERNAL,
+            Access::Private => flag::PRIVATE,
+        };
         let n = self.syms.push(SymData {
             kind: Kind::Struct,
             name: self.attrs.differential,
             parent: s,
-            flags: around.flags & flag::LIBRARY | flag::MADE,
+            flags: around.flags & flag::LIBRARY | flag::MADE | access(self, s),
             ..around
         });
         self.generics.insert(n, Some(cx));
@@ -880,7 +887,7 @@ impl World {
             let new = self.add_sym(SymData {
                 parent: n,
                 index: i as u32,
-                flags: flag::MADE,
+                flags: flag::MADE | access(self, f),
                 ..old
             });
             self.types.insert(new, Fact::Done(d));

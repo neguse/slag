@@ -298,7 +298,7 @@ impl World {
             _ => {}
         }
         self.customs.insert(key, Fact::Busy);
-        let r = self.settle(|w| find(&mut Fx::for_decl(w, key.1)?));
+        let r = self.fact(|w| find(&mut Fx::for_decl(w, key.1)?));
         self.customs.insert(key, r.map_or(Fact::Open, Fact::Done));
         r
     }

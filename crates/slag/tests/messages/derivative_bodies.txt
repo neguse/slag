@@ -1,0 +1,16 @@
+error[E45001]: the program uses 'left', which has no body
+ --> derivative_bodies.slang:2:24
+  |
+2 | [Differentiable] float left(float x);
+  |                        ^^^^
+  |
+help: give it a body, or write 'extern' when another module defines it with 'export'
+
+error[E45001]: no module of the program supplies 'later'
+ --> derivative_bodies.slang:3:31
+  |
+3 | [Differentiable] extern float later(float x);
+  |                               ^^^^^
+  |
+help: add a module that defines it with 'export', or give it the body to use without one here
+

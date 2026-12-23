@@ -688,10 +688,6 @@ impl World {
     }
     /// The type with the same proof in all places where a proof stands, so that equal types become the same term.
     pub fn without_proofs(&mut self, t: TermId) -> TermId {
-        // A type can be in itself on 2^n ways, such as `P<P<int, int>, P<int, int>>`.
-        if let Some(&known) = self.bare.get(&t) {
-            return known;
-        }
         if self.is_proof(t) {
             return TermId::REFL;
         }

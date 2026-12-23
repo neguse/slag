@@ -25,7 +25,7 @@ pub use loss::check_derivatives;
 use slag_base::{Diag, List, Loc, Map, Set, Shared, Span, list, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};
-use slag_sema::{Custom, Derived, GenericsId, Res, Role, View, World};
+use slag_sema::{Custom, Derived, GenericsId, Res, Role, View, World, flag};
 
 /// How many functions may call each other between a derivative and the function that is being looked at.
 /// Each of them takes room on the stack of the compiler.
@@ -55,6 +55,10 @@ pub(crate) struct Diff {
     splitting: List<TermId>,
     /// The instructions in all of these functions.
     size: usize,
+    /// The functions without a body that have been reported.
+    bodiless: Set<Sym>,
+    /// Something has been reported, so a function that is missing here has a reason.
+    pub has_failed: bool,
 }
 
 /// A function as the two halves of its reverse derivative.
@@ -156,6 +160,23 @@ impl<'a> Env<'a> {
             at: self.at,
         }
     }
+    /// Reports a function that the program uses and nobody has written. Gives `false` for any other.
+    ///
+    /// A function can be called and differentiated, but its body is missing only once.
+    pub fn report_bodiless(&mut self, sym: Sym) -> Res<bool> {
+        let w = &mut *self.w;
+        let is_ours = w.has(sym, flag::LIBRARY) || w.is_unwritten(sym);
+        if is_ours || w.decl(sym).body.is_some() || w.is_defined_outside(sym) {
+            return Ok(false);
+        }
+        if self.d.bodiless.insert(sym) {
+            self.stored(|env| {
+                env.w.report_unresolved(sym, None);
+                Ok(())
+            })?;
+        }
+        Ok(true)
+    }
     pub fn unsupported(&mut self, what: impl core::fmt::Display) {
         self.w.diags.push(Diag::unsupported(self.at, what));
     }
@@ -179,16 +200,25 @@ impl<'a> Env<'a> {
             return Ok(None);
         }
         self.d.open.push(key);
-        let f = match self.w.original(sym, args)? {
-            None => close::closed(self.again(), sym, args),
-            Some((how, f)) => self.made(how, f),
-        };
+        let f = self.stored(|env| match env.w.original(sym, args)? {
+            None => close::closed(env.again(), sym, args),
+            Some((how, f)) => env.made(how, f),
+        });
         self.d.open.pop();
         let f = f?;
         let size = f.as_ref().map_or(0, |f| f.body.insts.len());
         self.d.size = self.d.size.saturating_add(size);
         self.d.closed.insert(key, f.clone());
         Ok(f)
+    }
+    /// Runs a calculation whose answer is stored together with what it reports.
+    fn stored<T>(&mut self, make: impl FnOnce(&mut Env<'_>) -> Res<T>) -> Res<T> {
+        let Env { w, bodies, d, at } = self.again();
+        w.settle(|w| {
+            let r = make(&mut Env { w, bodies, d, at });
+            d.has_failed |= r.is_ok() && w.diags.has_errors();
+            r
+        })
     }
     /// Whether there is no room for another function, which is reported once.
     fn is_full(&mut self, func: TermId) -> bool {
@@ -199,9 +229,13 @@ impl<'a> Env<'a> {
             return false;
         }
         self.d.size = usize::MAX;
+        self.d.has_failed = true;
         let name = self.w.show(func);
-        self.unsupported(text!(
-            "derivatives with more than {LARGEST} instructions together, the last of '{name}'"
+        self.w.report_once(Diag::unsupported(
+            self.at,
+            text!(
+                "derivatives with more than {LARGEST} instructions together, the last of '{name}'"
+            ),
         ));
         true
     }
@@ -279,12 +313,15 @@ impl<'a> Env<'a> {
             return Ok(None);
         }
         self.d.splitting.push(key);
-        let s = match given::split(self, func) {
-            Ok(None) => reverse::split(self, func),
-            s => s,
-        };
+        let s = self.stored(|env| {
+            let s = match given::split(env, func)? {
+                None => reverse::split(env, func)?,
+                s => s,
+            };
+            Ok(s.filter(|s| env.is_small(func, s.context)))
+        });
         self.d.splitting.pop();
-        let s = s?.filter(|s| self.is_small(func, s.context));
+        let s = s?;
         self.d.splits.insert(key, s.clone());
         Ok(s)
     }

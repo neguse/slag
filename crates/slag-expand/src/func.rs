@@ -6,7 +6,7 @@ use crate::packs::Element;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
-use slag_sema::{Kind, Made, Res, World, flag};
+use slag_sema::{Kind, Made, Res, World};
 
 pub(crate) type Copying<'a> = Copier<'a, Generic, Mono>;
 
@@ -741,15 +741,15 @@ impl Expansion {
             // A function without a body has no meaning here. Errors in a body have been reported.
             let has_none = w.decl(sym).body.is_none() || w.is_unwritten(sym);
             if w.kind(sym) != Kind::Global && has_none && !w.is_made(sym) {
-                // Somebody has to write the body of a function of the program. The library has functions whose meaning is still missing here.
-                let is_ours = w.has(sym, flag::LIBRARY) || w.is_unwritten(sym);
-                if !is_ours && !w.is_defined_outside(sym) {
-                    w.report_unresolved(sym, None);
-                } else {
+                // The library has functions whose meaning is still missing here.
+                if !self.derivatives(w).report_bodiless(sym)? {
                     let name = w.show(i.func);
                     self.unsupported(w, text!("the function '{name}', which has no body"));
                 }
-            } else if w.original(sym, args)?.is_some() && !w.diags.has_errors() {
+            } else if w.original(sym, args)?.is_some()
+                && !self.diff.has_failed
+                && !w.diags.has_errors()
+            {
                 let name = w.show(i.func);
                 self.unsupported(w, text!("this derivative of '{name}'"));
             }

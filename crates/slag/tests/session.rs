@@ -125,28 +125,59 @@ fn a_mistake_in_a_request_does_not_stay() {
     assert_eq!(codes(&s.compile(&wrong)), ["E38000"]);
 }
 
+/// Sends a request again until it is finished. Gives the last answer, and how many calls it took.
+fn in_pieces(s: &mut Session, request: &slag::Request, work: u64) -> (slag::Answer, usize) {
+    let mut request = request.clone();
+    request.limits = Limits {
+        work_per_call: Some(work),
+        ..Limits::default()
+    };
+    for calls in 1..100_000 {
+        let a = s.compile(&request);
+        if a.status != Status::Paused {
+            return (a, calls);
+        }
+    }
+    panic!("the request does not come to an end");
+}
+
 #[test]
 fn work_in_small_pieces_gives_the_same_result() {
     let source = include_str!("programs/generics.slang");
     let request = request_to_run("m.slang");
     let whole = run(&session(&[("m.slang", source)]).compile(&request));
     let mut s = session(&[("m.slang", source)]);
-    let mut pieces = request.clone();
-    pieces.limits = Limits {
-        work_per_call: Some(300),
-        ..Limits::default()
-    };
-    let mut calls = 1;
-    let last = loop {
-        let a = s.compile(&pieces);
-        if a.status != Status::Paused {
-            break a;
-        }
-        calls += 1;
-        assert!(calls < 10_000, "the request does not come to an end");
-    };
+    let (last, calls) = in_pieces(&mut s, &request, 300);
     assert!(calls > 1);
     assert_eq!(run(&last), whole);
+}
+
+#[test]
+fn derivatives_in_small_pieces_report_the_same() {
+    // In the second one, several calls ask for the derivative of a function that has none.
+    let files = [
+        include_str!("messages/derivative_bodies.slang"),
+        "[Differentiable] float less(float x, int n) { return n < 1 ? x : less(x * x, n - 1); }
+        [Differentiable] float outer(float x) { return less(x, 3) * x; }
+        void main()
+        {
+            var x = diffPair(2.0);
+            bwd_diff(outer)(x, 1.0);
+            bwd_diff(less)(x, 3, 1.0);
+            bwd_diff(outer)(x, 1.0);
+        }",
+    ];
+    let request = request_to_run("m.slang");
+    for source in files {
+        let whole = pages(&session(&[("m.slang", source)]).compile(&request));
+        assert!(!whole.is_empty());
+        for work in [30, 40, 100, 170, 290] {
+            let mut s = session(&[("m.slang", source)]);
+            let (last, calls) = in_pieces(&mut s, &request, work);
+            assert!(calls > 1);
+            assert_eq!(pages(&last), whole, "in pieces of {work}");
+        }
+    }
 }
 
 #[test]
@@ -346,6 +377,48 @@ fn a_module_of_the_request_supplies_what_another_one_leaves_open() {
     for _ in 0..2 {
         assert_eq!(run(&s.compile(&tuned("small.slang"))), "2 2 0\n");
         assert_eq!(run(&s.compile(&tuned("large.slang"))), "8 14 1\n");
+    }
+}
+
+#[test]
+fn a_derivative_belongs_to_what_the_request_supplies() {
+    let source = r#"
+        interface ICurve : IDifferentiable { [Differentiable] float at(float x); }
+        struct Line : ICurve { float a; [Differentiable] float at(float x) { return (a + 5) * x; } }
+        extern struct Curve : ICurve = Line;
+        extern static const int count = 1;
+        struct Held : IDifferentiable { Curve c; float w; }
+        [Differentiable] float power(float x) { float y = x; [MaxIters(count)] for (int i = 0; i < count; i++) y *= x; return y; }
+        [Differentiable] float use(Held h, float x) { return h.c.at(power(x)) * h.w; }
+        void main()
+        {
+            Held h = {};
+            h.w = 2;
+            var p = diffPair(h);
+            var x = diffPair(3.0);
+            bwd_diff(use)(p, x, 1.0);
+            printf("%f %f %f\n", fwd_diff(use)(diffPair(h), diffPair(3.0, 1.0)).d, x.d, p.d.w);
+        }
+    "#;
+    let bent = "import tuned;
+        struct Bent : ICurve { float a; float b; [Differentiable] float at(float x) { return x * x + a; } }
+        export struct Curve : ICurve = Bent;
+        export static const int count = 2;";
+    let mut s = session(&[
+        ("tuned.slang", source),
+        ("none.slang", "static const int other = 2;"),
+        ("bent.slang", bent),
+    ]);
+    // 5x^2 * w, and then (x^3)^2 * w.
+    for _ in 0..2 {
+        assert_eq!(
+            run(&s.compile(&tuned("none.slang"))),
+            "60.000000 60.000000 45.000000\n"
+        );
+        assert_eq!(
+            run(&s.compile(&tuned("bent.slang"))),
+            "2916.000000 2916.000000 729.000000\n"
+        );
     }
 }
 

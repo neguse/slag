@@ -881,7 +881,7 @@ impl Expansion {
                         Span::NONE,
                         "the number 0 for a type of a value of 'IDifferentiable', which is the one for no derivative",
                     );
-                    w.diags.push(d);
+                    w.report_once(d);
                 }
                 b.members[n].asked = Some(0);
             }
@@ -1260,7 +1260,7 @@ impl Expansion {
     fn report_once(&mut self, w: &mut World, t: TermId, d: impl FnOnce(&str, Span) -> Diag) {
         if self.dynamic.reported.insert(t, ()).is_none() {
             let name = w.show(t);
-            w.diags.push(d(&name, self.at));
+            w.report_once(d(&name, self.at));
         }
     }
     /// The body of a function that waited for all types.
