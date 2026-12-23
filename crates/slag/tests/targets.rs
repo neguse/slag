@@ -469,6 +469,48 @@ int twice() { return params.count * 2; }
     assert_eq!(format!("{place:?}"), "PushConstant");
 }
 
+/// Up to SPIR-V 1.5 a pixel ends where it is discarded, and nothing after that is in the module.
+#[test]
+fn a_block_of_push_constants_counts_only_where_it_is_read() {
+    let mixed = "[[vk::push_constant]] ConstantBuffer<float4> tint;
+[shader(\"fragment\")] float4 shade(float4 at : SV_Position, uniform float k) : SV_Target
+{
+    float4 c = k;
+    if (at.x > 10) { discard; c += tint; }
+    return c;
+}";
+    let two = "[[vk::push_constant]] ConstantBuffer<float4> tint;
+[[vk::push_constant]] ConstantBuffer<float4> light;
+[shader(\"fragment\")] float4 shade() : SV_Target { return tint * light; }";
+    let compile = |source: &str, lang: Lang, version: Option<(u8, u8)>| {
+        let mut request = request_for("m.slang", &[("shade", Stage::Fragment)], &[lang]);
+        for t in &mut request.targets {
+            let Target::Code(t) = t else { unreachable!() };
+            let platform = &mut t.layout.platform;
+            platform.version = version.unwrap_or(platform.version);
+        }
+        pages(&session(&[("m.slang", source)]).compile(&request))
+    };
+    assert_eq!(compile(mixed, Lang::Spirv, Some((1, 5))), "");
+    let refused = [
+        (mixed, Lang::Spirv, Some((1, 6))),
+        (mixed, Lang::Glsl, None),
+        (two, Lang::Spirv, None),
+        (two, Lang::Glsl, None),
+        (two, Lang::Wgsl, None),
+    ];
+    for (source, lang, version) in refused {
+        let said = compile(source, lang, version);
+        let is_right = said.starts_with("error[E39033]: 'shade' uses 2 blocks");
+        assert!(is_right, "{lang:?} {version:?}: {said}");
+    }
+    // The parameters of an entry point are a uniform buffer in WGSL.
+    assert_eq!(compile(mixed, Lang::Wgsl, None), "");
+    for lang in [Lang::Hlsl, Lang::Metal] {
+        assert_eq!(compile(two, lang, None), "");
+    }
+}
+
 #[test]
 fn images_have_the_format_that_their_declaration_names() {
     let source =

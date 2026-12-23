@@ -152,6 +152,9 @@ pub fn emit(
             func::function(&mut e, f);
         }
     }
+    if !e.failed {
+        e.check_pushed(entries);
+    }
     for &entry in entries {
         if !e.failed {
             e.entry(entry);
@@ -317,6 +320,27 @@ impl<'a> Emitter<'a> {
 
     // Entry points.
 
+    /// Reports entry points that use too many blocks of push constants.
+    ///
+    /// The functions have to be written, because what follows an `OpKill` is not. The program can name more blocks than the module does.
+    fn check_pushed(&mut self, entries: &[EntryId]) {
+        for &e in entries {
+            let reached = self.reached(self.m.entries[e].func);
+            let is_used = |id: u32| {
+                let named = (id, storage_class::PushConstant);
+                let mut funcs = reached.iter();
+                funcs.any(|&f| self.funcs[f].variables.contains(&named))
+            };
+            let blocks = self.slots.iter().filter_map(|(&g, s)| match s {
+                Slot::Variable { id, .. } if is_used(*id) => Some(g),
+                _ => None,
+            });
+            let blocks = blocks.collect();
+            if let Some(d) = crate::pushed::too_many(self.m, e, blocks, "Vulkan", self.names) {
+                self.report(d);
+            }
+        }
+    }
     fn entry(&mut self, id: EntryId) {
         let e = &self.m.entries[id];
         self.loc = self.m.funcs[e.func].span.start;

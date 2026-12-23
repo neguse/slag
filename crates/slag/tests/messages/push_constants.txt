@@ -1,0 +1,35 @@
+error[E39033]: 'both' uses 2 blocks of push constants, but Vulkan allows one for each entry point
+  --> push_constants.slang:38:6
+   |
+38 | void both(uint3 id : SV_DispatchThreadID)
+   |      ^^^^
+   |
+note: 'view' is one block
+  --> push_constants.slang:11:44
+   |
+11 | [[vk::push_constant]] ConstantBuffer<View> view;
+   |                                            ----
+   |
+note: 'fog' is one block
+  --> push_constants.slang:12:27
+   |
+12 | [[vk::push_constant]] Fog fog;
+   |                           ---
+   |
+help: put all the data into one struct, and pass it as one block
+
+error[E39033]: 'with_parameters' uses 2 blocks of push constants, but Vulkan allows one for each entry point
+  --> push_constants.slang:46:6
+   |
+46 | void with_parameters(uint3 id : SV_DispatchThreadID, uniform float scale, uniform float3 offset)
+   |      ^^^^^^^^^^^^^^^
+   |
+note: 'view' is one block
+  --> push_constants.slang:11:44
+   |
+11 | [[vk::push_constant]] ConstantBuffer<View> view;
+   |                                            ----
+   |
+note: the 'uniform' parameters of 'with_parameters' are one block: 'scale', 'offset'
+help: put all the data into one struct, and pass it as one block
+

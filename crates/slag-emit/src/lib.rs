@@ -6,6 +6,7 @@ pub mod spirv;
 pub mod text;
 
 mod formats;
+mod pushed;
 
 use slag_ir::{ConstId, Type, Val, Wave};
 
