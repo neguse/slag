@@ -37,9 +37,12 @@ impl Row {
         )
     }
 
-    /// Returns true for a row that starts a diagnostic, not for a label or a note of one.
+    /// Returns true for a row that starts a diagnostic, not for a label, a note, or some advice of one.
     fn is_primary(&self) -> bool {
-        !matches!(self.severity.as_str(), "span" | "note" | "note-span")
+        !matches!(
+            self.severity.as_str(),
+            "span" | "note" | "note-span" | "help"
+        )
     }
 }
 
