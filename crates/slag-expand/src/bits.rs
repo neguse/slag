@@ -4,12 +4,20 @@
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
-use slag_base::{Diag, List, text};
+use slag_base::{Diag, List, Span, text};
 use slag_ir::*;
 use slag_sema::World;
 
 /// How many numbers a type may have that is taken apart here.
 const MAX_LEAVES: usize = 4096;
+
+/// A use of `bit_cast` between types of different sizes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Uneven {
+    from: u64,
+    to: u64,
+    at: Span,
+}
 
 /// A number inside of a value, and where it stands in memory.
 #[derive(Clone, Copy, Debug)]
@@ -75,9 +83,10 @@ impl Replace<'_> {
         {
             // The size of a box can still grow, so this is only a mistake when it is still so in the end.
             let at = self.x.at;
-            self.x
-                .uneven
-                .insert((from, to), (a != b).then_some((a, b, at)));
+            self.x.uneven.insert(
+                (from, to),
+                (a != b).then_some(Uneven { from: a, to: b, at }),
+            );
         }
         let mut leaves = List::new();
         let made = self
@@ -326,7 +335,7 @@ impl Replace<'_> {
 impl Expansion {
     /// Reports uses of `bit_cast` between types of different sizes.
     pub(crate) fn report_uneven(&mut self, w: &mut World) {
-        for &(from, to, at) in self.uneven.values().flatten() {
+        for &Uneven { from, to, at } in self.uneven.values().flatten() {
             let d = Diag::error(
                 41202,
                 at,

@@ -104,8 +104,8 @@ pub struct Expansion {
     uses_target: bool,
     demands: List<choice::Demand>,
     dynamic: dynamic::Dynamic,
-    /// The sizes of types between which `bit_cast` was used, when they differ.
-    uneven: Map<(TypeId, TypeId), Option<(u64, u64, Span)>>,
+    /// The types between which `bit_cast` was used. A use is a mistake when their sizes differ.
+    uneven: Map<(TypeId, TypeId), Option<bits::Uneven>>,
     /// The next entry point, whose variables exist and whose function has not been copied.
     open_entry: Option<entry::Open>,
 }
