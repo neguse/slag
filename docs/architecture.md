@@ -50,13 +50,13 @@ flowchart LR
 | クレート | 役割 | 使えるもの |
 |---|---|---|
 | `slag-capi` | C ABIと `slag.h` | `std`、`unsafe` |
-| `slag-wasm` | JavaScript向けの薄い層 | `std`、`unsafe` |
+| `slag-wasm` | WASMのモジュールと、JavaScriptから使う薄い層 | `std`、`unsafe` |
 | `slag-cli`、`slag-lsp` | コマンドラインと言語サーバー | `std`、ファイル、子プロセス |
 | `slag-conformance` | テスト実行器と台帳。上流のバイナリとの比較 | `std`、ファイル、子プロセス、`unsafe` |
 | `slag-device` | 実機とブラウザの上で、テストの束を動かす | `std`、ファイル、`unsafe` |
 | `slag` | セッションと要求。上のクレートが使う唯一の入口 | `core` と `alloc` |
 | `slag-interp` | 単相IRと目的IRのインタプリタ | `core` と `alloc` |
-| `slag-emit` | SPIR-V、MSL、WGSL、HLSL、GLSL、DXILの出力。出力先ごとに外せる | `core` と `alloc` |
+| `slag-emit` | SPIR-V、MSL、WGSL、HLSL、GLSL、DXILの出力 | `core` と `alloc` |
 | `slag-passes` | 単相IRから目的IRへの変換 | `core` と `alloc` |
 | `slag-layout` | 配置とリフレクション | `core` と `alloc` |
 | `slag-expand` | リンク、単相化、微分 | `core` と `alloc` |
@@ -139,47 +139,44 @@ slagはファイルを読まず、読み込みのコールバックも持たな�
 
 ### C ABI
 
+宣言の全部は[slag.h](../crates/slag-capi/include/slag.h)にある。
+主な関数は次のとおりである。
+
 ```c
-typedef int32_t slag_status;
-enum {
-	SLAG_OK, SLAG_FAILED, SLAG_NEED_SOURCE, SLAG_PAUSED, SLAG_LIMIT,
-	SLAG_INVALID_ARGUMENT, SLAG_BAD_IMAGE, SLAG_INTERNAL_ERROR
-};
-
-/* A session belongs to one thread at a time. Create one per thread to compile in parallel. */
 slag_status slag_session_create(const slag_session_desc* desc, slag_session** out);
-void slag_session_destroy(slag_session* session);
-
-/* Sources are copied. Providing a path again replaces its content. Paths with the same identity are the same file. */
 slag_status slag_provide_source(slag_session* session, slag_str path, slag_str identity, slag_bytes content);
 slag_status slag_provide_absent(slag_session* session, slag_str path);
-
-/* Opening copies the bytes and checks them once. Sessions on any thread can share an image.
-   An image can be closed at any time: sessions keep the images they use alive. */
-slag_status slag_image_open(slag_bytes bytes, slag_image** out);
-size_t slag_image_sources(const slag_image* image, const slag_source_info** out);
-void slag_image_close(slag_image* image);
-slag_status slag_provide_image(slag_session* session, slag_str module, const slag_image* image);
-
-/* On SLAG_NEED_SOURCE, provide what slag_result_missing lists and call again. On SLAG_PAUSED, call again. */
 slag_status slag_compile(slag_session* session, const slag_request* request, slag_result** out);
+slag_status slag_run(const slag_result* program, const slag_run_desc* desc, slag_result** out);
 
-/* A result is immutable and outlives its session. Returned strings end with a NUL byte. */
-size_t slag_result_missing(const slag_result* result, const slag_missing** out);
-size_t slag_result_diagnostics(const slag_result* result, const slag_diagnostic** out);
-slag_status slag_result_status(const slag_result* result, uint32_t target);
+const slag_missing* slag_result_missing(const slag_result* result, size_t index);
+const slag_message* slag_result_message(const slag_result* result, size_t index);
 slag_bytes slag_result_code(const slag_result* result, uint32_t target, uint32_t entry);
-slag_bytes slag_result_image(const slag_result* result, uint32_t module);
 const slag_reflection* slag_result_reflection(const slag_result* result, uint32_t target);
-void slag_result_destroy(slag_result* result);
-
-/* Runs a compute entry point compiled for the interpreter target.
-   The desc holds the entry point, group counts, buffers, a work limit and room for printed text. */
-slag_status slag_run(const slag_result* result, slag_run_desc* desc);
-
-uint32_t slag_version(void);
-int slag_has_target(slag_target target);
+slag_str slag_result_json(const slag_result* result, uint32_t target);
 ```
+
+`slag.h` は、`slag-capi` のRustの宣言から作る。
+説明の文も宣言に書くので、ヘッダーと実装は食い違わない。
+テストが、リポジトリに置いた `slag.h` と作り直したものを比べる。
+
+構造体は先頭に自分の大きさを持ち、後の版で項目を足しても古いホストが動く。
+足りない項目はゼロとして読み、ゼロは必ず既定値を表す。
+新しいホストが古いslagの知らない項目を設定していたら、無視せずに `SLAG_INVALID_ARGUMENT` を返す。
+結果の一覧は、配列ではなく番号で1件ずつ取り出す。
+配列で渡すと、要素の大きさが変わったときに古いホストが2件目を読み違えるからである。
+
+結果は変わらず、セッションがなくなっても、どのスレッドからでも使える。
+文字列はNULで終わる。
+リフレクションとJSONは、尋ねられたときに作る。
+ホストの使い方の間違いも結果の中の診断になり、`request->targets[1].format` のように、違っている項目を名前で示す。
+
+`slag_run` には、バッファやテクスチャを `params.lights[2]` のようなソースの名前で渡す。
+ホストはバインディングの番号もオフセットも知らなくてよい。
+
+イメージを開く関数と、検査済みのモジュールを取り出す関数もここに入る。
+イメージは一度だけ検査し、どのスレッドのセッションとも共有できる。
+セッションが使っているイメージは、ホストが閉じても残る。
 
 1つの要求は1つのプログラムを表す。
 要求には、モジュール、エントリポイント、出力先の一覧を入れる。
@@ -194,8 +191,6 @@ int slag_has_target(slag_target target);
 診断は、どの出力先で見つかったかを持つ。
 同じ間違いが複数の出力先で見つかったときは1つにまとめ、出力先の一覧を付ける。
 結果には、使ったソースの一覧も入る。
-
-構造体は先頭に自分の大きさを持ち、後の版で項目を足しても古いホストが動く。
 
 上流のグローバルセッションに当たるものはない。
 コアライブラリは読み取り専用のデータなので、セッションを作るたびに用意するものがない。
@@ -263,14 +258,26 @@ Rustの標準ライブラリは、不具合を受け止めるときに、メッ�
 `RUST_BACKTRACE=1` のときはファイルも開く。
 そこで `slag-capi` は表示の処理を自分のものに差し替え、メッセージを `SLAG_INTERNAL_ERROR` と一緒にホストへ返す。
 
-WASMでは、slagの不具合は例外としてJavaScriptに届く。
-`slag-wasm` がインスタンスを作り直す。
+WASMでは不具合を受け止められず、モジュールの実行がそこで止まる。
+`slag-wasm` はセッションごとに別のインスタンスを作るので、止まるのはそのセッションだけである。
+JavaScriptには、止まった理由の文が付いた例外が届く。
+
+### JavaScript
+
+`slag-wasm` のモジュールは、`slag.h` と同じ関数を公開し、何も取り込まない。
+`slag.js` が、JavaScriptのオブジェクトと、モジュールのメモリにある構造体を変換する。
+構造体の中の位置はモジュールに尋ねるので、JavaScript側に一覧を持たない。
+TypeScriptの型も、`slag.h` と同じ宣言から作る。
+
+`compileWith` は、足りないソースを取得しながら最後までコンパイルする。
+取得する関数はホストが渡すので、`fetch` でも、エディタのメモリでもよい。
+ホストの使い方の間違いは例外にし、シェーダーの間違いは診断のまま返す。
 
 ### 配布の形
 
 | 環境 | 形 | 守ること |
 |---|---|---|
-| iOS | 静的ライブラリ | 実行時のコード生成と子プロセスを使わない。MSLだけの構成を選べる |
+| iOS | 静的ライブラリ | 実行時のコード生成と子プロセスを使わない |
 | Android | 静的ライブラリと共有ライブラリ | 16 KBのページ境界にそろえる |
 | WASM | `.wasm` と小さなJavaScript | 1スレッドで動き、JavaScriptから取り込む関数がない |
 | デスクトップ | 静的ライブラリ、共有ライブラリ、`slag.h` | ホストのビルドにRustを要求しない |
@@ -280,6 +287,10 @@ WASMでは、slagの不具合は例外としてJavaScriptに届く。
 まとめないと、別のRust製ライブラリも使うアプリケーションで記号が衝突することがある。
 まとめるときは、必要な部品だけを読み込む。
 すべての部品を読み込むと、使わない関数をアプリケーションのリンカが捨てられなくなり、加わる大きさが増える。
+`tools/package.py` が、環境ごとの形にまとめ、見える記号を確かめ、アプリケーションに加わる大きさを測る。
+
+すべての出力先を1つのライブラリに入れる。
+出力先ごとの部分は全体の中で小さく、外しても加わる大きさはほとんど変わらないからである。
 
 ## データの形
 
@@ -505,9 +516,6 @@ slagは仕事を14の工程にまとめ、工程ごとに、終わったとき�
 ソース位置と、変数と値の対応は最後の工程まで残す。
 SPIR-Vのデバッグ情報と、テキスト出力の行番号に使う。
 
-出力先は1つずつビルドから外せる。
-iOSに載せるならMSLだけでよい。
-
 ## 診断
 
 ### 記録として作る
@@ -645,11 +653,10 @@ slagをMITにする場合は、上流由来のファイルを分けて管理す�
 | セッションの作成 | 1 ms以下、ヒープ1 MiB以下。何個目でも同じ | 58 ms、136 MiB |
 | 1本のコンパイル | 同じ機械と入力で、中央値と95パーセンタイルが上流以下 | 2.3 ms、12.2 ms |
 | コンパイル中に増えるヒープの最大 | 同じ入力で上流以下 | 中央値3.5 MiB、最大7.6 MiB |
-| WASMの配布サイズ | SPIR-V、MSL、WGSLを出力する構成で、gzip後4 MB以下 | 全機能で10.6 MB |
-| iOSのアプリケーションに加わる大きさ | MSLだけの構成で、圧縮前12 MB以下 | macOS版の本体が31.8 MB |
+| WASMの配布サイズ | gzip後4 MB以下 | 10.6 MB |
+| iOSのアプリケーションに加わる大きさ | 圧縮前12 MB以下 | macOS版の本体が31.8 MB |
 
-大きさの予算は、インタプリタを含まない構成で測る。
-値は、Rustで書かれたシェーダーの翻訳器nagaの実測から決めた。
+大きさの予算の値は、Rustで書かれたシェーダーの翻訳器nagaの実測から決めた。
 nagaは、使わない関数と記号を除いた形で測った。
 コアライブラリはイメージとして別に数えるので、次の行数には含めていない。
 slagの不具合を受け止めてホストへ返す仕組みの分も含めていない。
