@@ -11,20 +11,22 @@ impl World {
             return;
         }
         for m in ast.mods(d) {
-            if m.kind == ModKind::Word(Word::ConstExpr) {
-                let found = match ast.decls[d].kind {
-                    DeclKind::Var | DeclKind::Let => {
-                        Diag::warning(31227, m.span, "'constexpr' only means 'const' here")
-                            .help("write 'const'")
-                            .fix(m.span, "const")
-                    }
-                    DeclKind::Param => continue,
-                    _ => Diag::warning(31228, m.span, "'constexpr' has no effect here")
+            let found = match (m.kind, &ast.decls[d].kind) {
+                (ModKind::Word(Word::ConstExpr), DeclKind::Param) => continue,
+                (ModKind::Word(Word::ConstExpr), DeclKind::Var | DeclKind::Let) => {
+                    Diag::warning(31227, m.span, "'constexpr' only means 'const' here")
+                        .help("write 'const'")
+                        .fix(m.span, "const")
+                }
+                (ModKind::Word(Word::ConstExpr), _) => {
+                    Diag::warning(31228, m.span, "'constexpr' has no effect here")
                         .help("remove it")
-                        .fix(m.span, ""),
-                };
-                self.diags.push(found);
-            }
+                        .fix(m.span, "")
+                }
+                (ModKind::BitField, _) => Diag::unsupported(m.span, "fields of some bits"),
+                _ => continue,
+            };
+            self.diags.push(found);
         }
     }
 }
