@@ -10,7 +10,7 @@ use crate::facts::{Facts, Shape, Tables, split};
 use crate::placement::{contents_in_bytes, layout_at};
 use crate::reduce;
 use crate::resources::Shrunk;
-use slag_base::{Diag, Diags, List, Loc, Map, Span, Table, text};
+use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table, text};
 use slag_ir::*;
 use slag_layout::{self as layout, LayoutId, Layouts, rules::Style};
 
@@ -352,7 +352,7 @@ impl Context<'_> {
         if !pointers {
             return;
         }
-        let in_memory: List<TypeId> = self.stored.values().filter_map(|t| *t).collect();
+        let in_memory: Set<TypeId> = self.stored.values().filter_map(|t| *t).collect();
         for t in old {
             if !in_memory.contains(&t) {
                 self.value(m, t);
