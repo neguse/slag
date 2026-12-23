@@ -440,6 +440,10 @@ impl Context<'_> {
             }
             _ => return Tree::Leaf(self.leaf(s, w, name, ty, io)),
         };
+        if parts.is_empty() {
+            // It passes nothing, but arrays of it have to end, too.
+            self.count(s, 1);
+        }
         // The outermost semantic counts, and its index goes up with every value.
         let outermost = w.inherited.is_none();
         if outermost {
@@ -477,12 +481,14 @@ impl Context<'_> {
         ty: TypeId,
         io: Option<Io>,
     ) -> Leaf {
-        s.values += 1;
-        if s.values == MAX_VALUES {
-            let what = format_args!("more than {MAX_VALUES} values between stages");
-            self.diags.push(Diag::unsupported(s.span, what));
-        }
         let mut io = w.inherited.or(io).unwrap_or_default();
+        self.count(
+            s,
+            match io.system {
+                Some(System::ClipDistance | System::CullDistance) => distances(&self.m.types, ty),
+                _ => 1,
+            },
+        );
         if let Some(next) = &mut w.inherited {
             next.index += 1;
             next.location = next.location.map(|l| l.saturating_add(1));
@@ -509,6 +515,15 @@ impl Context<'_> {
             io.interp.flat |= !ends && number.is_some_and(|n| !n.is_float() || n == Scalar::F64);
         }
         Leaf { ty, name, io }
+    }
+    /// Counts values, and reports it once when they are too many.
+    fn count(&mut self, s: &mut Shell, n: u32) {
+        let before = s.values;
+        s.values = before.saturating_add(n as usize);
+        if before <= MAX_VALUES && s.values > MAX_VALUES {
+            let what = format_args!("more than {MAX_VALUES} values between stages");
+            self.diags.push(Diag::unsupported(s.span, what));
+        }
     }
     fn number_of(&self, mut ty: TypeId) -> Option<Scalar> {
         loop {
@@ -653,7 +668,7 @@ impl Context<'_> {
         match have {
             Some(o) => {
                 if let Type::Array { len, .. } = self.m.types.get(o.ty) {
-                    o.ty = self.m.types.array(float, len + more);
+                    o.ty = self.m.types.array(float, len.saturating_add(more));
                 }
             }
             None => {
@@ -837,12 +852,14 @@ fn hardware(p: &Platform, s: System) -> List<System> {
     }
 }
 
-/// The number of floats in a scalar, a vector or an array of them.
-fn distances(types: &Types, ty: TypeId) -> u32 {
-    match types.get(ty) {
-        Type::Array { elem, len, .. } => len * types.get(elem).width().unwrap_or(1),
-        t => t.width().unwrap_or(1),
+/// The number of floats in a scalar, a vector or an array of them, however deep.
+fn distances(types: &Types, mut ty: TypeId) -> u32 {
+    let mut n = 1u32;
+    while let Type::Array { elem, len, .. } = types.get(ty) {
+        n = n.saturating_mul(len);
+        ty = elem;
     }
+    n.saturating_mul(types.get(ty).width().unwrap_or(1))
 }
 
 /// Whether a value that the hardware has as `have` can stand for one of type `declared`.

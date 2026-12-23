@@ -539,4 +539,54 @@ fn entry_points_that_cannot_be_made_are_reported() {
         ),
         "S0001: slag does not support more than 4096 values between stages yet\n"
     );
+    assert_eq!(
+        refused(
+            "struct Empty { }\nfn main(%0/all: $Empty[100000][100000] io(A 0)) -> void {\n  return\n}\nentry fragment \"main\" main\n"
+        ),
+        "S0001: slag does not support more than 4096 values between stages yet\n"
+    );
 }
+
+/// Metal has one array for all distances, so their number is what counts.
+#[test]
+fn too_many_clip_distances_are_reported() {
+    let refused = |a: &str, b: &str| {
+        let text = CLIP_TWO.replace("LEN_A", a).replace("LEN_B", b);
+        legal(Lang::Metal, &text).err().unwrap_or_default()
+    };
+    let why = "S0001: slag does not support more than 4096 values between stages yet\n";
+    assert_eq!(refused("4", "4"), "");
+    assert_eq!(refused("4294967295", "4"), why);
+    assert_eq!(refused("4", "4294967295"), why);
+    assert_eq!(refused("4294967295", "4294967295"), why);
+    assert_eq!(refused("4000][4000][4000", "4"), why);
+}
+
+#[test]
+fn clip_distances_in_nested_arrays_are_counted_one_by_one() {
+    let text = CLIP_TWO.replace("LEN_A", "2][2").replace("LEN_B", "1");
+    check(
+        Lang::Metal,
+        &text,
+        r#"
+        struct main_Result { a: float[8] sys(SV_ClipDistance 0), entryPointParam_main: float4 sys(SV_Position 0) }
+        fn main() -> $main_Result {
+          %0 = swizzle.x undef<float4> : float
+          %1 = swizzle.y undef<float4> : float
+          %2 = swizzle.z undef<float4> : float
+          %3 = swizzle.w undef<float4> : float
+          %4 = make undef<float>, undef<float>, undef<float>, undef<float>, %0, %1, %2, %3 : float[8]
+          %5 = make %4, zero<float4> : $main_Result
+          return %5
+        }
+        entry vertex "main" main
+        "#,
+    );
+}
+
+const CLIP_TWO: &str = r#"
+fn main(%0/a: out ptr<local, float[LEN_A]> sys(SV_ClipDistance 0), %1/b: out ptr<local, float4[LEN_B]> sys(SV_ClipDistance 1)) -> float4 sys(SV_Position 0) {
+  return zero<float4>
+}
+entry vertex "main" main
+"#;
