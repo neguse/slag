@@ -26,6 +26,8 @@ pub struct Node {
     pub kind: NodeKind,
     pub ty: TermId,
     pub span: Span,
+    /// The token that stands for the expression in messages of later stages, such as the parenthesis of a call.
+    pub at: Loc,
     pub place: Place,
     /// An integer that stands in the source as a number. It converts at a lower cost than other integers.
     pub literal: bool,

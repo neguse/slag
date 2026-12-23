@@ -393,7 +393,7 @@ impl Lower<'_> {
         let node = self.t.nodes[n];
         let ty = node.ty;
         self.w.meter.work(1);
-        let loc = core::mem::replace(&mut self.b.loc, node.span.start);
+        let loc = core::mem::replace(&mut self.b.loc, node.at);
         let v = match node.kind {
             // `none` and `nullptr` say everything with their type.
             NodeKind::Const(t @ (TermId::NONE | TermId::NULL)) => self.zero(t),

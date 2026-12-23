@@ -778,7 +778,6 @@ impl Fx<'_> {
         let result = self.w.fill(result, a.args)?;
         if let Some(t) = self.unbound_argument(c.sym, a.args)? {
             self.not_static(c.sym, t, span);
-            return Ok(self.error_node(span));
         }
         if throws != TermId::VOID {
             return Ok(self.unsupported(span, "calling a function that can throw"));

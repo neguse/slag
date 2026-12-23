@@ -2,10 +2,32 @@
 
 use crate::world::*;
 use slag_base::{Diag, Name, Span, Text, text};
-use slag_ir::{Cap, Need};
+use slag_ir::{Cap, Need, Sym};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Word};
 
 impl World {
+    /// Reports modifiers that say where a value is or how it is passed. A field is where its struct is.
+    pub(crate) fn check_field_modifiers(&mut self, field: Sym) {
+        const PLACES: [Word; 4] = [Word::GroupShared, Word::Ref, Word::ConstRef, Word::Borrow];
+        if self.has(field, flag::STATIC | flag::LIBRARY) {
+            return;
+        }
+        let ast = self.ast_of(field);
+        for m in ast.mods(self.syms[field].decl) {
+            let Some(w) = PLACES.into_iter().find(|&w| m.kind == ModKind::Word(w)) else {
+                continue;
+            };
+            self.diags.push(
+                Diag::error(
+                    31201,
+                    m.span,
+                    text!("the modifier '{}' is not allowed at a field", w.text()),
+                )
+                .help("a pointer such as 'T*' can refer to a value that is somewhere else")
+                .fix(m.span, ""),
+            );
+        }
+    }
     /// Reports modifiers that do not do what they say at this declaration.
     pub(crate) fn check_modifiers(&mut self, unit: UnitId, ast: &Ast, d: DeclId) {
         if self.modules[self.units[unit].module].library {

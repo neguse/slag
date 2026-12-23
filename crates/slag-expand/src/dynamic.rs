@@ -113,6 +113,8 @@ pub(crate) struct Dynamic {
     works: Map<Work, Made>,
     /// The types that the source marks with `export`, because parts of the program elsewhere may use them.
     exported: List<TermId>,
+    /// The types that have no bits, all of which have been reported.
+    pub whole: Map<TypeId, ()>,
     /// The types about which something has been reported.
     reported: Map<TermId, ()>,
     /// The interfaces whose values are used although no type is known for them so far, and where that happens.
@@ -797,8 +799,10 @@ impl Expansion {
     }
     /// Finds out how large the bits in each box have to be. A box can be inside of the value in another one.
     fn measure_values(&mut self, w: &mut World) -> Res<()> {
-        let rounds = self.dynamic.boxes.len() + self.dynamic.bits.len() + 1;
-        for _ in 0..=rounds {
+        let mut round = 0;
+        // Measuring one type can bring up new ones.
+        while round <= self.dynamic.boxes.len() + self.dynamic.bits.len() + 1 {
+            round += 1;
             let mut same = true;
             for i in 0..self.dynamic.boxes.len() {
                 let b = self.dynamic.boxes.entry_at(i).1;
@@ -861,7 +865,7 @@ impl Expansion {
         if let &[t] = types {
             let ty = self.ty(w, t)?;
             self.finish_structs(w)?;
-            if self.extent(ty).is_none() && !self.holds(ty, id) {
+            if !self.has_bits(w, t, ty)? && !self.holds(ty, id) {
                 return Ok(Room::Value(ty));
             }
         }
@@ -911,18 +915,26 @@ impl Expansion {
     fn size_inside(&mut self, w: &mut World, t: TermId) -> Res<u64> {
         let ty = self.ty(w, t)?;
         self.finish_structs(w)?;
-        if let Some((size, _)) = self.extent(ty) {
+        if let Some((size, _)) = self.extent(ty)
+            && self.has_bits(w, t, ty)?
+        {
             return Ok(size);
         }
-        self.report_once(w, t, |name, at| {
+        self.dynamic.whole.insert(ty, ());
+        let at = w.head(t).map(|(s, _)| w.syms[s].span);
+        self.report_once(w, t, |name, used| {
             Diag::error(
                 41014,
-                at,
+                at.unwrap_or(used),
                 text!("a value of type '{name}' cannot be put into a value of an interface, because it contains something that has no bits"),
             )
             .help("a resource or sampler can only be inside of it when this is the only type that values of the interface have")
         });
         Ok(0)
+    }
+    /// Whether a value is nothing more than its bits, so that a copy of them is a copy of the value.
+    fn has_bits(&self, w: &mut World, t: TermId, ty: TypeId) -> Res<bool> {
+        Ok(self.extent(ty).is_some() && !w.is_unique(t)?)
     }
     fn report_size(&mut self, w: &mut World, t: TermId, own: u64, given: u64) {
         let at = w.head(t).map(|(s, _)| w.syms[s].span);

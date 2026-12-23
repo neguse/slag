@@ -48,6 +48,8 @@ pub struct Fx<'w> {
     pub(crate) jumps: List<Jump>,
     /// Set while candidates are only tried. Nothing is reported then.
     pub(crate) quiet: bool,
+    /// The expression that is being checked, and the token that stands for it.
+    current: (Span, Loc),
     /// Where the statement starts that is being checked.
     pub(crate) statement: Loc,
     /// Where the names of the innermost block start in `names`.
@@ -80,6 +82,7 @@ impl<'w> Fx<'w> {
             jumps: List::new(),
             quiet: false,
             statement: Loc::NONE,
+            current: (Span::NONE, Loc::NONE),
             block_start: 0,
             in_defer: false,
             starts_loop: false,
@@ -111,6 +114,7 @@ impl<'w> Fx<'w> {
             jumps: List::new(),
             quiet: true,
             statement: Loc::NONE,
+            current: (Span::NONE, Loc::NONE),
             block_start: 0,
             in_defer: false,
             starts_loop: false,
@@ -131,7 +135,12 @@ impl<'w> Fx<'w> {
         place: Place,
     ) -> NodeId {
         self.w.meter.work(1);
+        let at = match self.current {
+            (whole, token) if whole == span => token,
+            _ => span.start,
+        };
         self.t.nodes.push(Node {
+            at,
             kind,
             ty,
             span,
@@ -1146,9 +1155,12 @@ impl<'w> Fx<'w> {
 
     pub fn expr(&mut self, e: ExprId) -> Res<NodeId> {
         let span = self.ast.expr_spans[e];
+        let token = self.ast.expr_tokens[e].start;
+        let around = core::mem::replace(&mut self.current, (span, token));
         self.w.depth += 1;
         let r = self.expr_at(e, span);
         self.w.depth -= 1;
+        self.current = around;
         r
     }
     fn expr_at(&mut self, e: ExprId, span: Span) -> Res<NodeId> {

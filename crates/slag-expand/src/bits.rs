@@ -101,8 +101,11 @@ impl Replace<'_> {
         match made {
             Some(v) => v,
             None => {
-                self.x
-                    .unsupported(self.w, text!("'bit_cast' between types like these"));
+                let whole = &self.x.dynamic.whole;
+                if !whole.contains_key(&from) && !whole.contains_key(&to) {
+                    self.x
+                        .unsupported(self.w, text!("'bit_cast' between types like these"));
+                }
                 Val::constant(self.x.module.consts.add(Const::Undef(to)))
             }
         }

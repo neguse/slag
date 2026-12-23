@@ -46,6 +46,10 @@ impl World {
         }
         match self.kind(s) {
             Kind::Interface => self.check_interface(s)?,
+            Kind::Field => {
+                self.check_field_modifiers(s);
+                self.type_of(s)?;
+            }
             Kind::Func
             | Kind::Ctor
             | Kind::Subscript
@@ -55,7 +59,7 @@ impl World {
             | Kind::RefGet => {
                 self.sig(s)?;
             }
-            Kind::Extension | Kind::Alias | Kind::Base | Kind::Field | Kind::Global => {
+            Kind::Extension | Kind::Alias | Kind::Base | Kind::Global => {
                 self.type_of(s)?;
             }
             Kind::Constraint => {

@@ -198,8 +198,10 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 target.outputs.push(value()?);
             }
             "-conformance" => {
+                // Scripts for `slangc` also pass quotes on, which it takes away.
                 let text = value()?;
-                let found = conformance(&text).ok_or(Bad::Wrong(
+                let inner = text.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+                let found = conformance(inner.unwrap_or(&text)).ok_or(Bad::Wrong(
                     71,
                     format!(
                         "'{text}' is not of the form 'Type:Interface' or 'Type:Interface=number'"

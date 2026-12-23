@@ -187,6 +187,39 @@ impl World {
             );
         }
     }
+    /// Whether a value has to stay where it is, because a copy of it would be something else.
+    pub fn is_unique(&mut self, t: TermId) -> Res<bool> {
+        self.unique_inside(t, 0)
+    }
+    fn unique_inside(&mut self, t: TermId, depth: u32) -> Res<bool> {
+        self.meter.work(1);
+        if depth > MAX_NESTED {
+            return Ok(false);
+        }
+        if let Some((elem, _)) = self.as_array(t) {
+            return self.unique_inside(elem, depth + 1);
+        }
+        let Term::Ref { sym, args } = self.terms.get(t) else {
+            return Ok(false);
+        };
+        if self.has_attr(sym, self.attrs.unique) {
+            return Ok(true);
+        }
+        if let Some(&magic) = self.magic.get(&sym) {
+            return Ok(self.name(magic) == "atomic");
+        }
+        if self.kind(sym) != Kind::Struct {
+            return Ok(false);
+        }
+        for f in self.fields_of(sym) {
+            let ty = self.type_of(f)?;
+            let ty = self.fill(ty, args)?;
+            if self.unique_inside(ty, depth + 1)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     fn obstacle(&mut self, t: TermId, depth: u32) -> Res<Option<Obstacle>> {
         self.meter.work(1);
         // A type that contains itself is reported where it is declared.
