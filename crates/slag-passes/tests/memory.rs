@@ -548,3 +548,35 @@ fn main(%0/i: uint) -> float3 {
         "#,
     );
 }
+
+#[test]
+fn only_the_used_elements_of_a_long_array_are_loaded() {
+    check(
+        Lang::Spirv,
+        r#"
+param @all: structured<float2[1000], ro> in handle
+fn main(%0/i: uint) -> float2 {
+  %1 = load @all : structured<float2[1000], ro>
+  %2 = buf_ptr %1, %0 : ptr<storage, float2[1000]>
+  %3 = load %2 : float2[1000]
+  %4 = elem %3, uint(3) : float2
+  %5 = elem %3, uint(999) : float2
+  %6 = add %4, %5 : float2
+  return %6
+}
+"#,
+        r#"
+        param @all: structured<float2[1000 by 8], ro, std430> in handle bind(descriptor 0 0)
+        fn main(%0/i: uint) -> float2 {
+          %1 = load @all : structured<float2[1000 by 8], ro, std430>
+          %2 = buf_ptr %1, %0 : ptr<storage, float2[1000 by 8]>
+          %3 = elem_ptr %2, uint(999) : ptr<storage, float2>
+          %4 = load %3 : float2
+          %5 = elem_ptr %2, uint(3) : ptr<storage, float2>
+          %6 = load %5 : float2
+          %7 = add %6, %4 : float2
+          return %7
+        }
+        "#,
+    );
+}

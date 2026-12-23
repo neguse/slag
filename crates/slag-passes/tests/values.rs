@@ -414,3 +414,54 @@ entry compute "main" main threads 1 1 1
         assert_eq!(errors(lang, text), [("S0001".to_string(), why)]);
     }
 }
+
+#[test]
+fn values_that_are_too_large_to_move_are_reported() {
+    let text = r#"
+struct Big { all: float4x4[8][8][8][8][8] }
+param @raw: bytes<rw> in handle
+fn main() -> void {
+  %1 = load @raw : bytes<rw>
+  %2 = byte_load.4 %1, uint(0) : $Big
+  byte_store.4 %1, uint(4), %2
+  return
+}
+entry compute "main" main threads 1 1 1
+"#;
+    let why = "this copies a value of more than 16384 numbers and vectors at once";
+    let error = ("E55204".to_string(), why.to_string());
+    assert_eq!(errors(Lang::Spirv, text), [error.clone(), error]);
+}
+
+/// Such a row is not in one piece, so only code that names it can write it.
+#[test]
+fn a_choice_between_rows_that_are_stored_in_columns_is_reported() {
+    let text = r#"
+param @all: structured<float2x2c, rw> in handle
+fn change(%0/p: ref ptr<storage, float2>) -> void {
+  store %0, zero<float2>
+  return
+}
+fn main(%0: uint3 sys(SV_DispatchThreadID 0)) -> void {
+  %1 = load @all : structured<float2x2c, rw>
+  %2 = buf_ptr %1, uint(0) : ptr<storage, float2x2c>
+  %3 = elem_ptr %2, uint(1) : ptr<storage, float2>
+  %4 = elem_ptr %2, uint(0) : ptr<storage, float2>
+  %5 = eq %0, zero<uint3> : bool3
+  %6 = all %5 : bool
+  %7 = select %6, %3, %4 : ptr<storage, float2>
+  call change(%7)
+  return
+}
+entry compute "main" main threads 1 1 1
+"#;
+    let why =
+        "slag does not support the address of a row of a matrix that is stored by columns yet";
+    assert_eq!(
+        errors(Lang::Spirv, text),
+        [("S0001".to_string(), why.to_string())]
+    );
+    // An address that is known at last is no problem.
+    let known = text.replace("select %6,", "select true,");
+    assert_eq!(errors(Lang::Spirv, &known), []);
+}

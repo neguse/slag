@@ -308,3 +308,40 @@ fn f(%0/x: float) -> float2 {
         "#,
     );
 }
+
+/// The code of the chosen case goes on in the next one, so the switch cannot become that case alone.
+#[test]
+fn a_known_case_that_falls_through_keeps_the_next_one() {
+    let text = clean_text(
+        r#"
+fn f(%0/x: int) -> int {
+  %1 = var : ptr<local, int>
+  store %1, %0
+  switch^0 int(1) {
+  case int(1) {
+    store %1, int(5)
+    fallthrough
+  }
+  case int(2) {
+    %2 = load %1 : int
+    %3 = add %2, %0 : int
+    store %1, %3
+    break^0
+  }
+  case default { break^0 }
+  }
+  %4 = load %1 : int
+  return %4
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+        fn f(%0/x: int) -> int {
+          %1 = add int(5), %0 : int
+          return %1
+        }
+        "#,
+    );
+}

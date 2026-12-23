@@ -579,7 +579,8 @@ impl Gen<'_> {
             }
             self.bound = kept;
         }
-        self.pool.extend([raw, small, large]);
+        let four = self.m.types.array(small, 4);
+        self.pool.extend([raw, small, large, three, four]);
     }
 
     /// A value out of a parameter of the module.
@@ -1209,6 +1210,24 @@ impl Gen<'_> {
             }
         }
         let holds = self.m.has_resource(t);
+        if holds && self.r.chance(30) {
+            // An element of an array of resources that has been put together here.
+            let mut arrays = Vec::new();
+            for &(v, ty) in &self.vals {
+                if let Type::Array { elem, len, .. } = self.m.ty(ty)
+                    && elem == t
+                {
+                    arrays.push((v, len));
+                }
+            }
+            if !arrays.is_empty() {
+                let (v, len) = arrays[self.r.below(arrays.len())];
+                let i = self.index(len);
+                let v = self.b.val(Op::Elem, 0, &[v, i], t);
+                self.vals.push((v, t));
+                return v;
+            }
+        }
         if (holds && (self.fixed || self.r.chance(50)) || self.r.chance(15))
             && let Some(v) = self.given(t)
         {
