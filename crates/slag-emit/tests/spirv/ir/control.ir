@@ -36,39 +36,82 @@ fn collatz(%0/n: uint) -> uint {
 fn do_while(%0/n: uint) -> uint {
   // The condition is tested after the body, and `continue` in the middle also goes there.
   %1 = loop^1 (%2/i: uint = uint(0), %3/sum: uint = uint(0)) : uint {
-    %4 = rem %2, uint(3) : uint
-    %5 = eq %4, uint(1) : bool
-    if^2 %5 {
-      continue^1 %3
-    } else {
-      break^2
+    %4 = switch^2 uint(0) : uint {
+      case default {
+        %5 = rem %2, uint(3) : uint
+        %6 = eq %5, uint(1) : bool
+        if^3 %6 {
+          break^2 %3
+        } else {
+          break^3
+        }
+        %7 = add %3, %2 : uint
+        break^2 %7
+      }
     }
-    %6 = add %3, %2 : uint
-    continue^1 %6
-  } step (%7: uint) {
     %8 = add %2, uint(1) : uint
     %9 = lt %8, %0 : bool
-    if^3 %9 {
-      break^3
+    if^4 %9 {
+      break^4
     } else {
-      break^1 %7
+      break^1 %4
     }
-    next^1 %8, %7
+    continue^1 %8, %4
+  } step (%10: uint, %11: uint) {
+    next^1 %10, %11
   }
   return %1
 }
 fn do_while_plain(%0/n: uint) -> uint {
   %1 = loop^1!1 (%2/i: uint = uint(0)) : uint {
     %3 = add %2, uint(2) : uint
-    continue^1 %3
-  } step (%4: uint) {
-    %5 = lt %4, %0 : bool
-    if^3!2 %5 {
-      break^3
+    %4 = lt %3, %0 : bool
+    if^2!2 %4 {
+      break^2
     } else {
-      break^1 %4
+      break^1 %3
     }
-    next^1 %4
+    continue^1 %3
+  } step (%5: uint) {
+    next^1 %5
+  }
+  return %1
+}
+fn step(%0/n: uint) -> uint {
+  // `continue` comes from inside a `switch`, and the second region has branches and a loop of its own.
+  %1 = loop^1 (%2/i: uint = uint(0), %3/sum: uint = uint(0)) : uint {
+    %4 = lt %2, %0 : bool
+    if^2 %4 { break^2 } else { break^1 %3 }
+    %5 = bitand %2, uint(3) : uint
+    %6 = switch^3 %5 : uint {
+      case uint(0) {
+        %7 = gt %3, uint(50) : bool
+        if^4 %7 { continue^1 uint(0) } else { break^4 }
+        break^3 uint(9)
+      }
+      case uint(1) { continue^1 uint(5) }
+      case default { break^3 %5 }
+    }
+    continue^1 %6
+  } step (%8: uint) {
+    %9 = gt %8, uint(4) : bool
+    %10 = if^5 %9 : uint {
+      %11 = loop^6 (%12: uint = %8) : uint {
+        %13 = gt %12, uint(1) : bool
+        if^7 %13 { break^7 } else { break^6 %12 }
+        continue^6
+      } step () {
+        %14 = shr %12, uint(1) : uint
+        next^6 %14
+      }
+      break^5 %11
+    } else {
+      break^5 %8
+    }
+    %15 = add %3, %10 : uint
+    %16 = add %15, %8 : uint
+    %17 = add %2, uint(1) : uint
+    next^1 %17, %16
   }
   return %1
 }
@@ -195,6 +238,8 @@ fn main() -> void {
   call put(uint(6), %8)
   %9 = call wide(%1) : uint
   call put(uint(7), %9)
+  %10 = call step(%1) : uint
+  call put(uint(8), %10)
   return
 }
 entry compute "main" main threads 8 8 1

@@ -57,12 +57,13 @@ struct Frame {
     /// The block after the construct. 0 for a `block`, whose code simply goes on.
     merge: u32,
     exits: List<Exit>,
-    /// Where `continue` goes. 0 when it is the end of the body, so that the code goes on.
+    /// Where `continue` goes in a loop: to its second region.
     step: u32,
     steps: List<Exit>,
-    /// Where `next` goes.
-    back: u32,
-    nexts: List<Exit>,
+    /// The second region is being written. It ends with `next` and has no other way out.
+    stepping: bool,
+    /// The block that repeats the loop, and the values for the next round.
+    next: Option<Exit>,
 }
 
 pub struct Body<'e, 'a> {
@@ -442,6 +443,10 @@ impl<'a> Body<'_, 'a> {
                     .internal(text!("`fallthrough` is not removed for SPIR-V"));
                 self.block = 0;
             }
+            Op::Return if self.frames.iter().any(|f| f.stepping) => {
+                self.e
+                    .internal(text!("the second region of a loop has a `return`"));
+            }
             Op::Return => {
                 if self.interlock {
                     self.stmt(op::EndInvocationInterlockEXT, &[]);
@@ -461,7 +466,8 @@ impl<'a> Body<'_, 'a> {
             }
             Op::Discard => {
                 // Only the later instruction lets the pixel go on as a helper of its neighbours.
-                if self.e.w.allows((1, 6)) {
+                // The older one must not stand in the code that repeats a loop.
+                if self.e.w.allows((1, 6)) || self.frames.iter().any(|f| f.stepping) {
                     self.e.capability(capability::DemoteToHelperInvocation);
                     self.stmt(op::DemoteToHelperInvocation, &[]);
                 } else {
@@ -628,32 +634,58 @@ impl<'a> Body<'_, 'a> {
             exits: List::new(),
             step: 0,
             steps: List::new(),
-            back: 0,
-            nexts: List::new(),
+            stepping: false,
+            next: None,
         });
     }
-    fn leave(&mut self, i: &Inst, args: &[Val]) {
-        let values = self.ids(args);
+    /// The construct that a jump goes to, if SPIR-V can express the jump.
+    ///
+    /// Only the innermost loop and the innermost `switch` can be left from inside other constructs.
+    fn aim(&self, i: &Inst) -> Option<usize> {
         let target = InstId(i.data);
-        let Some(at) = self.frames.iter().rposition(|f| f.inst == target) else {
-            self.e
-                .internal(text!("a jump leaves a construct that it is not in"));
+        let op = |f: &Frame| self.b.insts[f.inst].op;
+        let at = match i.op {
+            Op::Break if matches!(self.b.insts[target].op, Op::If | Op::Block) => {
+                self.frames.len().checked_sub(1)
+            }
+            Op::Break => self
+                .frames
+                .iter()
+                .rposition(|f| matches!(op(f), Op::Loop | Op::Switch)),
+            _ => self.frames.iter().rposition(|f| op(f) == Op::Loop),
+        }?;
+        let f = &self.frames[at];
+        (f.inst == target && f.stepping == (i.op == Op::Next)).then_some(at)
+    }
+    fn leave(&mut self, i: &Inst, args: &[Val]) {
+        let Some(at) = self.aim(i) else {
+            self.e.internal(text!(
+                "the form of a `{}` is not possible in SPIR-V",
+                i.op.name()
+            ));
             return;
         };
-        let from = self.block;
-        let f = &mut self.frames[at];
-        let (exits, to) = match i.op {
-            Op::Break => (&mut f.exits, f.merge),
-            Op::Continue => (&mut f.steps, f.step),
-            _ => (&mut f.nexts, f.back),
+        let exit = Exit {
+            from: self.block,
+            values: self.ids(args),
         };
-        exits.push(Exit { from, values });
+        let f = &mut self.frames[at];
+        let to = match i.op {
+            Op::Break => {
+                f.exits.push(exit);
+                f.merge
+            }
+            Op::Continue => {
+                f.steps.push(exit);
+                f.step
+            }
+            _ => {
+                f.next = Some(exit);
+                0
+            }
+        };
         if to != 0 {
             self.jump(to);
-        } else if at + 1 != self.frames.len() {
-            self.e.internal(text!(
-                "a `break` out of a `block` is not the last instruction of the block"
-            ));
         }
     }
     /// Starts the block where several ways meet, and gives the values that depend on the way.
@@ -716,10 +748,7 @@ impl<'a> Body<'_, 'a> {
             return 0;
         };
         let i = &self.b.insts[jump];
-        let target = InstId(i.data);
-        let Some(at) = self.frames.iter().rposition(|f| f.inst == target) else {
-            return 0;
-        };
+        let Some(at) = self.aim(i) else { return 0 };
         let f = &self.frames[at];
         let to = if i.op == Op::Break { f.merge } else { f.step };
         if to == 0 || to == taken {
@@ -794,7 +823,8 @@ impl<'a> Body<'_, 'a> {
         let mut default = merge;
         let mut words = List::new();
         let mut labels = List::new();
-        let mut direct = false;
+        // Without a default case, other values go on behind the construct.
+        let mut direct = b.cases_of(id).iter().all(|c| !c.default);
         for (r, c) in i.regions.iter().zip(b.cases_of(id)) {
             let skips = i.results.is_empty() && self.only_break(id, r);
             let label = if skips { merge } else { self.e.w.id() };
@@ -837,50 +867,13 @@ impl<'a> Body<'_, 'a> {
         }
         self.end_selection(i);
     }
-    /// How a loop's second region can be written.
-    ///
-    /// The code that repeats a loop may neither leave the loop nor end the shader.
-    /// If the second region does, it becomes a part of the body, and only a jump back remains.
-    fn step_is_simple(&self, r: RegionId) -> bool {
-        let mut open = List::from([r]);
-        let mut inside: Set<u32> = Set::new();
-        while let Some(r) = open.pop() {
-            for &id in self.b.insts_of(r) {
-                let i = &self.b.insts[id];
-                match i.op {
-                    Op::Break if !inside.contains(&i.data) => return false,
-                    Op::Loop | Op::Return | Op::Unreachable | Op::Discard => return false,
-                    _ => {}
-                }
-                if i.op.has_regions() {
-                    inside.insert(id.0);
-                    open.extend(i.regions.iter());
-                }
-            }
-        }
-        true
-    }
-    /// Whether the body goes to the next round from anywhere but its end.
-    fn continues_early(&self, id: InstId, r: RegionId) -> bool {
-        let mut open = List::from([r]);
-        while let Some(at) = open.pop() {
-            for &k in self.b.insts_of(at) {
-                let i = &self.b.insts[k];
-                if i.op == Op::Continue && i.data == id.0 && at != r {
-                    return true;
-                }
-                open.extend(i.regions.iter());
-            }
-        }
-        false
-    }
     fn repeat(&mut self, id: InstId) {
         let b = self.b;
         let i = &b.insts[id];
         let (body, step) = (i.regions.at(0), i.regions.at(1));
         let before = self.block;
         let start = self.ids(b.args(id));
-        let [header, merge, back] = [0; 3].map(|_| self.e.w.id());
+        let [header, merge, next] = [0; 3].map(|_| self.e.w.id());
         self.jump(header);
         self.label(header);
         // The values of the next round are not known yet, so their places are filled in at the end.
@@ -899,64 +892,35 @@ impl<'a> Body<'_, 'a> {
         } else {
             loop_control::None
         };
-        self.stmt(op::LoopMerge, &[merge, back, control]);
+        self.stmt(op::LoopMerge, &[merge, next, control]);
         let inner = self.e.w.id();
         self.jump(inner);
         self.label(inner);
 
         self.frame(id, merge);
         let at = self.frames.len() - 1;
-        let simple = self.step_is_simple(step);
-        let wrapped = !simple && self.continues_early(id, body);
-        self.frames[at].step = if simple {
-            back
-        } else if wrapped {
-            // A `switch` with one case gives the early jumps a place to go to inside the loop.
-            let (after, only) = (self.e.w.id(), self.e.w.id());
-            let zero = self.e.uint(0);
-            self.stmt(op::SelectionMerge, &[after, selection_control::None]);
-            self.stmt(op::Switch, &[zero, only]);
-            self.label(only);
-            after
-        } else {
-            0
-        };
+        self.frames[at].step = next;
         self.region(body);
         let steps = core::mem::take(&mut self.frames[at].steps);
-        let step_label = self.frames[at].step;
-        let step_params = b.regions[step].params;
-        let reaches_step = !steps.is_empty();
-        if step_label == 0 {
-            // The body ends where the second region begins.
-            if let Some(s) = steps.first() {
-                for (v, &id) in step_params.iter().zip(&s.values) {
-                    self.values[v] = Value::Id(id);
-                }
-            }
-        } else if reaches_step {
-            self.meet(step_label, &steps, step_params);
-        } else if wrapped {
-            self.meet(step_label, &[], step_params);
-        } else {
-            self.label(step_label);
-        }
-        let mut last = back;
-        if reaches_step {
-            self.frames[at].back = if simple { header } else { back };
-            self.region(step);
-        }
-        let nexts = core::mem::take(&mut self.frames[at].nexts);
-        if !simple {
-            self.label(back);
-            self.jump(header);
-        } else if let Some(n) = nexts.first() {
-            last = n.from;
-        } else {
+        let end = if steps.is_empty() {
             // Nothing repeats the loop, but its form asks for a block that would.
-            self.jump(header);
+            self.label(next);
+            None
+        } else {
+            self.meet(next, &steps, b.regions[step].params);
+            self.frames[at].stepping = true;
+            self.region(step);
+            self.frames[at].next.take()
+        };
+        let last = self.block;
+        if last == 0 {
+            self.e
+                .internal(text!("the second region of a loop has no `next`"));
+            return;
         }
+        self.jump(header);
         for (n, (&hole, v)) in holes.iter().zip(params.iter()).enumerate() {
-            let value = match nexts.first() {
+            let value = match &end {
                 Some(e) => e.values[n],
                 None => {
                     let t = self.e.m.ty(b.values[v]);
@@ -966,7 +930,6 @@ impl<'a> Body<'_, 'a> {
             self.code[hole] = value;
             self.code[hole + 1] = last;
         }
-        self.block = 0;
         self.end_selection(i);
     }
 
@@ -999,7 +962,6 @@ impl<'a> Body<'_, 'a> {
         };
         self.values[r] = Value::Id(id);
     }
-    /// Loads all of a global.
     /// The value of a system value that has no global.
     pub fn built_in(&mut self, s: System, t: Type) -> u32 {
         let stages = self.e.funcs[self.f].stages;
@@ -1007,6 +969,7 @@ impl<'a> Body<'_, 'a> {
         self.touch_slot(slot);
         self.load_slot(slot, t)
     }
+    /// Loads all of a global.
     fn load_slot(&mut self, slot: Slot, t: Type) -> u32 {
         match slot {
             Slot::Constant(id) => id,
