@@ -7,11 +7,16 @@
 //! With these texts as `core.slang`, `hlsl.slang` and `diff.slang` in a folder, run
 //!
 //! ```sh
-//! SLAG_UPSTREAM_LIBRARY=<folder> cargo test -p slag-library -- --ignored --nocapture
+//! SLAG_UPSTREAM_LIBRARY=<folder> SLAG_UPSTREAM_MODULES=<upstream>/source/standard-modules \
+//!     cargo test -p slag-library -- --ignored --nocapture
 //! ```
+//!
+//! The modules that a program imports are in upstream's sources, and `modules.txt` has the reasons for what is not the same in them.
 
 mod compare;
 mod read;
+
+use std::path::{Path, PathBuf};
 
 /// A line of `differences.txt`: a difference that has a reason.
 struct Entry {
@@ -65,23 +70,11 @@ fn fits(pattern: &str, text: &str) -> bool {
     rest.ends_with(last)
 }
 
-#[test]
-#[ignore = "needs the text of upstream's library, see the top of this file"]
-fn every_difference_from_upstream_has_a_reason() {
-    let folder = std::env::var("SLAG_UPSTREAM_LIBRARY").expect("SLAG_UPSTREAM_LIBRARY is a folder");
-    let theirs = ["core.slang", "hlsl.slang", "diff.slang"].map(|name| {
-        let path = std::path::Path::new(&folder).join(name);
-        (name.to_string(), std::fs::read_to_string(path).unwrap())
-    });
-    let ours: Vec<_> = slag_library::CORE
-        .iter()
-        .map(|f| (f.name.to_string(), f.text.to_string()))
-        .collect();
-    let (theirs, mut ours) = (read::read(&theirs), read::read(&ours));
-    ours.items.extend(read::attributes());
-    let mut entries = entries(include_str!("differences.txt"));
+/// Shows the differences without a reason and the entries that name none, and fails if there are any.
+fn explain(found: &[compare::Difference], file: &str, table: &str) {
+    let mut entries = entries(table);
     let mut unexplained = 0;
-    for d in compare::compare(&theirs, &ours) {
+    for d in found {
         let mut has_reason = false;
         for e in entries.iter_mut() {
             if e.what == d.what && fits(&e.pattern, &d.item) {
@@ -101,15 +94,113 @@ fn every_difference_from_upstream_has_a_reason() {
     let mut gone = 0;
     for e in entries.iter().filter(|e| !e.is_used) {
         gone += 1;
-        println!(
-            "differences.txt:{}: nothing is '{}: {}'",
-            e.line, e.what, e.pattern
-        );
+        println!("{file}:{}: nothing is '{}: {}'", e.line, e.what, e.pattern);
     }
     assert!(
         unexplained == 0 && gone == 0,
         "{unexplained} differences have no reason, and {gone} entries name none"
     );
+}
+
+fn folder(variable: &str) -> PathBuf {
+    let path = std::env::var_os(variable);
+    path.unwrap_or_else(|| panic!("{variable} is a folder"))
+        .into()
+}
+
+fn texts(files: &[slag_library::File]) -> Vec<(String, String)> {
+    let text = |f: &slag_library::File| (f.name.to_string(), f.text.to_string());
+    files.iter().map(text).collect()
+}
+
+#[test]
+#[ignore = "needs the text of upstream's library, see the top of this file"]
+fn every_difference_from_upstream_has_a_reason() {
+    let folder = folder("SLAG_UPSTREAM_LIBRARY");
+    let theirs = ["core.slang", "hlsl.slang", "diff.slang"].map(|name| {
+        let text = std::fs::read_to_string(folder.join(name)).unwrap();
+        (name.to_string(), text)
+    });
+    let (theirs, mut ours) = (read::read(&theirs), read::read(&texts(slag_library::CORE)));
+    ours.items.extend(read::attributes());
+    let found = compare::compare(&theirs, &ours);
+    let table = include_str!("differences.txt");
+    explain(&found, "differences.txt", table);
+}
+
+/// Finds the files that start a module, in an order that does not depend on the machine.
+fn modules_in(folder: &Path, out: &mut Vec<PathBuf>) {
+    let is_name = |line: &str| {
+        let line = line.strip_prefix("public ").unwrap_or(line);
+        line.starts_with("module ")
+    };
+    let entries = std::fs::read_dir(folder).unwrap();
+    let mut paths: Vec<PathBuf> = entries.map(|e| e.unwrap().path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            modules_in(&path, out);
+        } else if path.extension().is_some_and(|e| e == "slang") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            if text.lines().any(is_name) {
+                out.push(path);
+            }
+        }
+    }
+}
+
+/// A file of a module and those that it includes.
+fn files_of(start: &Path) -> Vec<(String, String)> {
+    let folder = start.parent().unwrap();
+    let text = std::fs::read_to_string(start).unwrap();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("__include \"") {
+            let name = name.split('"').next().unwrap();
+            let text = std::fs::read_to_string(folder.join(name)).unwrap();
+            out.push((name.to_string(), text));
+        }
+    }
+    let name = start.file_name().unwrap().to_string_lossy();
+    out.push((name.into_owned(), text));
+    out
+}
+
+#[test]
+#[ignore = "needs the sources of upstream, see the top of this file"]
+fn every_difference_in_a_module_has_a_reason() {
+    let folder = folder("SLAG_UPSTREAM_MODULES");
+    let mut starts = Vec::new();
+    modules_in(&folder, &mut starts);
+    let mut found = Vec::new();
+    for start in starts {
+        let path = start.strip_prefix(&folder).unwrap().with_extension("");
+        let path = path.to_string_lossy().replace('\\', "/");
+        // The file with the name of its folder is what an import of the folder gets.
+        let name = match path.split_once('/') {
+            Some((a, b)) if a == b => a,
+            _ => &path,
+        };
+        let (name, parts) = (format!("slang/{name}"), format!("slang/{name}/__"));
+        let is_ours = |n: &str| n == name || n.starts_with(&parts);
+        let ours: Vec<_> = slag_library::MODULES
+            .iter()
+            .filter(|(n, _)| is_ours(n))
+            .flat_map(|(_, files)| texts(files))
+            .collect();
+        if ours.is_empty() {
+            found.push(compare::Difference {
+                what: "missing",
+                item: format!("module {name}"),
+                place: path,
+                sides: None,
+            });
+            continue;
+        }
+        let (theirs, ours) = (read::read(&files_of(&start)), read::read(&ours));
+        found.extend(compare::compare(&theirs, &ours));
+    }
+    explain(&found, "modules.txt", include_str!("modules.txt"));
 }
 
 #[test]

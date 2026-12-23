@@ -1,0 +1,31 @@
+# Upstream needs a name for this combination, so that conformances of scalars are found in one way only.
+missing: __IScalarNumericDotProduct*
+missing: * : __IScalarNumericDotProduct
+
+# The mask of a scalar is `bool`.
+result: *.isNaN()
+result: *.isFinite()
+result: *.isInfinite()
+
+# The functions of the core library are called by their names, because the module that has the built-in types declares none of the same name.
+missing: module slang/numerics/__builtin
+
+# Comparisons of vectors, which the module `__builtin` has in upstream.
+extra: equal<*
+extra: less<*
+extra: lessOrEqual<*
+
+# A later stage: derivatives.
+missing: module slang/numerics/differentiable
+missing: module slang/numerics/__builtin-differentiable
+
+# A later stage: cooperative vectors and matrices.
+missing: CoopVec<*
+missing: module slang/neural
+
+# A later stage: ray tracing and work graphs.
+missing: module slang/raytracing*
+missing: module slang/experimental/workgraph
+
+# These lists count references to memory that only programs on a host have.
+missing: module slang/collections
