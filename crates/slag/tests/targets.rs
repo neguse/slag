@@ -390,6 +390,28 @@ fn functions_are_copied_for_each_stage_only_when_they_depend_on_it() {
     assert_eq!([count(" + 10L"), count(" * 5L")], [2, 1], "{code}");
 }
 
+/// Only the fragment shader makes a `Late`, so the vertex shader is finished when the type is found.
+#[test]
+fn methods_that_depend_on_the_stage_are_called_through_interfaces() {
+    let source = "interface IStage { int number(); }
+        struct Early : IStage { int x; int number() { return x * 5; } }
+        struct Late : IStage { int x; int number() { __stage_switch { case vertex: return 1; case fragment: return 2; default: return 3; } } }
+        RWStructuredBuffer<IStage> all;
+        int of(uint i) { return all[i].number(); }
+        [shader(\"vertex\")] float4 v(uint i : I) : SV_Position { all[0] = Early(4); return float(of(i)); }
+        [shader(\"fragment\")] float4 f(nointerpolation uint i : I) : SV_Target { all[1] = Late(4); return float(of(i)); }";
+    let mut r = request_for("m.slang", &[], &[Lang::Hlsl]);
+    r.complete = true;
+    let a = session(&[("m.slang", source)]).compile(&r);
+    let code = code_of(&a, 0);
+    let count = |part: &str| code.matches(part).count();
+    assert!(a.messages.is_empty(), "{}", pages(&a));
+    let versions = ["return 1L;", "return 2L;", "return 3L;"].map(count);
+    assert_eq!(versions, [1, 1, 0], "{code}");
+    // Each shader chooses between both types, and both use the same function for the one that does not depend on the stage.
+    assert_eq!([count("switch"), count(" * 5L")], [2, 1], "{code}");
+}
+
 #[test]
 fn a_target_without_a_case_is_refused() {
     let source = "RWStructuredBuffer<int> b;

@@ -17,13 +17,13 @@ use slag_sema::{GenericsId, Kind, Res, World, flag};
 const MAX_CHOICES: usize = 1024;
 /// How many times in a row the functions that choose may bring up something new.
 /// A type that makes values of the same type with other arguments would do so forever.
-const MAX_ROUNDS: u32 = 128;
+pub(crate) const MAX_ROUNDS: u32 = 128;
 /// The bytes for the value when neither the interface nor a type needs more. Hosts write buffers with this size.
 const DEFAULT_SIZE: u64 = 16;
 
 /// A type that values of an interface can have.
 #[derive(Clone, Copy, Debug)]
-struct Member {
+pub(crate) struct Member {
     /// The type without proofs, by which it is found.
     key: TermId,
     ty: TermId,
@@ -105,8 +105,8 @@ pub(crate) enum Work {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Made {
-    func: FuncId,
+pub(crate) struct Made {
+    pub func: FuncId,
     at: Span,
 }
 
@@ -114,7 +114,8 @@ struct Made {
 pub(crate) struct Dynamic {
     boxes: Map<TermId, Box>,
     bits: Map<TermId, Bits>,
-    works: Map<Work, Made>,
+    /// With the stage of the entry points that can use the function, when it depends on that.
+    pub works: Map<(Work, Option<Stage>), Made>,
     /// The types that the source marks with `export`, because parts of the program elsewhere may use them.
     exported: List<TermId>,
     /// The types that have no bits, all of which have been reported.
@@ -128,16 +129,26 @@ pub(crate) struct Dynamic {
     /// The interfaces whose values are used although no type is known for them so far, and where that happens.
     missing: Map<TermId, Span>,
     /// How many times in a row choosing brought up something new. More than [`MAX_ROUNDS`] once this has been reported.
-    rounds: u32,
+    pub rounds: u32,
     /// The type that was found last, its interface, and the function that has such values.
     newest: Option<(TermId, TermId, Span)>,
+    /// Interfaces with types that their values can have, and the proofs, from an earlier attempt.
+    pub expected: List<(TermId, TermId, TermId)>,
+    /// How many types were known when the first stage was left.
+    pub at_first_stage: Option<usize>,
 }
 
 impl Dynamic {
     /// What a function does that has been waiting for all types.
     pub(crate) fn work_of(&self, f: FuncId) -> Option<&Work> {
         let mut all = self.works.iter();
-        all.find(|(_, made)| made.func == f).map(|(w, _)| w)
+        all.find(|(_, made)| made.func == f).map(|((w, _), _)| w)
+    }
+    /// The interfaces, each with the types that their values can have, and the proofs.
+    pub(crate) fn known_types(&self) -> List<(TermId, TermId, TermId)> {
+        let boxes = self.boxes.values();
+        let members = boxes.flat_map(|b| b.members.iter().map(|m| (b.interface, m.ty, m.proof)));
+        members.collect()
     }
     /// Grows whenever something new has appeared.
     fn measure(&self) -> usize {
@@ -230,7 +241,7 @@ impl Expansion {
         Ok(Some(Type::Struct(self.dynamic.boxes.entry_at(i).1.id)))
     }
     /// Says that values of an interface can have this type.
-    fn add_member(
+    pub(crate) fn add_member(
         &mut self,
         w: &mut World,
         interface: TermId,
@@ -745,7 +756,10 @@ impl Expansion {
         result: Option<TypeId>,
         name: Name,
     ) -> FuncId {
-        if let Some(m) = self.dynamic.works.get(&work) {
+        let shared = (work, None);
+        let known = self.dynamic.works.get(&shared);
+        let own = (shared.0.clone(), self.stage);
+        if let Some(m) = known.or_else(|| self.dynamic.works.get(&own)) {
             return m.func;
         }
         let params = types.iter().map(|&t| {
@@ -770,7 +784,7 @@ impl Expansion {
             span: self.at,
         });
         let made = Made { func, at: self.at };
-        self.dynamic.works.insert(work, made);
+        self.dynamic.works.insert(shared, made);
         func
     }
     /// Writes the bodies of all functions that depend on which types there are.
@@ -786,7 +800,10 @@ impl Expansion {
         self.number_members(w);
         self.measure_values(w)?;
         for i in 0..self.dynamic.works.len() {
-            let (work, made) = self.dynamic.works.entry_at(i);
+            let ((work, stage), made) = self.dynamic.works.entry_at(i);
+            if stage.is_some() && *stage != self.stage {
+                continue;
+            }
             let (work, made) = (work.clone(), *made);
             self.at = made.at;
             let body = self.work_body(w, &work, made)?;

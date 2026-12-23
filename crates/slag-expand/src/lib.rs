@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod again;
 mod bits;
 mod choice;
 mod dynamic;
@@ -105,6 +106,8 @@ pub struct Expansion {
     current: Option<FuncId>,
     /// Functions with a `__stage_switch`.
     stage_dependent: Set<FuncId>,
+    /// Whether some function has a `__stage_switch`.
+    uses_stage: bool,
     uses_target: bool,
     demands: List<choice::Demand>,
     dynamic: dynamic::Dynamic,
@@ -139,6 +142,7 @@ impl Expansion {
             stage: None,
             current: None,
             stage_dependent: Set::new(),
+            uses_stage: false,
             uses_target: false,
             demands: List::new(),
             dynamic: dynamic::Dynamic::default(),
@@ -149,7 +153,22 @@ impl Expansion {
     }
     /// Does the work. After [`slag_base::Stop::Cut`] the same call goes on where it stopped.
     pub fn run(&mut self, w: &mut World) -> Res<()> {
+        self.entries(w)?;
+        while self.starts_again() {
+            self.entries(w)?;
+        }
+        w.settle(|w| self.finish_structs(w))?;
+        w.settle(|w| self.describe_boxes(w))?;
+        w.settle(|w| self.report_sites(w))?;
+        self.report_uneven(w);
+        self.compute_starts();
+        self.check_demands(w);
+        Ok(())
+    }
+    /// Copies what the entry points use.
+    fn entries(&mut self, w: &mut World) -> Res<()> {
         w.settle(|w| self.requested_members(w))?;
+        w.settle(|w| self.expected_members(w))?;
         w.settle(|w| self.parameters(w))?;
         while let Some(&e) = self.program.entries.get(self.entries_done) {
             if self.stage != Some(e.stage) {
@@ -165,14 +184,7 @@ impl Expansion {
             self.open_entry = None;
             self.entries_done += 1;
         }
-        self.functions(w)?;
-        w.settle(|w| self.finish_structs(w))?;
-        w.settle(|w| self.describe_boxes(w))?;
-        w.settle(|w| self.report_sites(w))?;
-        self.report_uneven(w);
-        self.compute_starts();
-        self.check_demands(w);
-        Ok(())
+        self.functions(w)
     }
     /// Copies all functions that something uses.
     fn functions(&mut self, w: &mut World) -> Res<()> {

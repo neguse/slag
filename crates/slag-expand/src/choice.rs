@@ -37,6 +37,7 @@ impl Expansion {
             return Cap::DEFAULT;
         }
         let has = if op == Calc::Stage {
+            self.uses_stage = true;
             if let Some(f) = self.current {
                 self.stage_dependent.insert(f);
             }
@@ -156,6 +157,9 @@ impl Expansion {
     }
     /// Gets ready for an entry point of another stage. What depends on the stage has to be copied again for it.
     pub(crate) fn leave_stage(&mut self, w: &mut World) {
+        if self.stage.is_some() {
+            self.dynamic.note_types();
+        }
         let Some(stage) = self.stage.filter(|_| !self.stage_dependent.is_empty()) else {
             return;
         };
@@ -193,6 +197,7 @@ impl Expansion {
             (key, f)
         });
         self.instances = instances.collect::<Map<_, _>>();
+        self.dynamic.bind_to_stage(stage, &found);
     }
     /// The copy of a function that the current stage can use.
     pub(crate) fn known_instance(&self, key: &Instance) -> Option<FuncId> {
