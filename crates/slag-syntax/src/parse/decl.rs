@@ -332,7 +332,7 @@ impl Parser<'_, '_> {
                     self.parameters_of(id, false);
                 }
                 if self.kind == Kind::LBrace {
-                    self.ast.decls[id].body = self.braces();
+                    self.body_of(id);
                 } else {
                     self.unexpected(20001, "`{`");
                 }

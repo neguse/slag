@@ -96,16 +96,16 @@ fn block(comment: &str) -> Text {
             .lines()
             .skip(1)
             .all(|l| is_blank(l) || l.trim_start().starts_with('*'));
-    // Markdown takes a text that starts far from the left for code.
-    let starts_below = text.lines().next().is_some_and(is_blank);
-    let indents = text.lines().filter(|l| !is_blank(l));
+    // Markdown takes text for code when it starts four blanks from the left. The first line starts behind the bracket.
+    let indents = text.lines().skip(1).filter(|l| !is_blank(l));
     let indents = indents.map(|l| l.len() - l.trim_start().len());
-    let indent = indents.min().filter(|_| starts_below).unwrap_or(0);
-    format(text.lines().map(|l| match has_stars {
+    let indent = indents.min().filter(|&n| n > 3).unwrap_or(0);
+    format(text.lines().enumerate().map(|(i, l)| match has_stars {
         true => {
             let l = l.trim_start().trim_start_matches('*');
             l.strip_prefix(' ').unwrap_or(l)
         }
+        false if i == 0 => l,
         false => l.get(indent..).unwrap_or_default(),
     }))
 }

@@ -529,6 +529,9 @@ impl Fx<'_> {
         self.t.locals[l].pass = Some(p.pass);
         self.t.locals[l].is_shared = p.is_shared;
         self.t.locals[l].is_precise = p.decl.is_some_and(|d| ast.has(d, Word::Precise));
+        if self.notes() {
+            self.note_declared(l);
+        }
     }
     pub(crate) fn step(&mut self, s: Step) -> StepId {
         self.w.meter.work(1);

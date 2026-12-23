@@ -493,7 +493,15 @@ impl Loader<'_> {
                 library: false,
                 experimental: reading.experimental,
             };
-            let ast = slag_syntax::parse_module(&unit.tokens, options, &mut cx)?;
+            #[cfg_attr(not(feature = "editor"), allow(unused_mut))]
+            let mut ast = slag_syntax::parse_module(&unit.tokens, options, &mut cx)?;
+            // Somebody who is writing a function wants to know what its names mean before its end is there.
+            #[cfg(feature = "editor")]
+            if reading.tolerant {
+                for &(d, body) in &ast.open_bodies {
+                    ast.decls[d].body = Some(body);
+                }
+            }
             let options = Options {
                 version: ast.version,
                 ..options

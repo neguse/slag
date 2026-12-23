@@ -195,7 +195,7 @@ impl Parser<'_, '_> {
             self.advance();
         }
         if self.kind == Kind::LBrace {
-            self.ast.decls[id].body = self.braces();
+            self.body_of(id);
         } else if self.starts_line() && self.stopped.is_none() {
             self.complain(|p| {
                 let place = p.after_previous();
@@ -207,6 +207,21 @@ impl Parser<'_, '_> {
         }
     }
 
+    /// Skips the body of a declaration, and keeps what there is of it when its `}` is missing.
+    pub(super) fn body_of(&mut self, id: DeclId) {
+        let start = self.place.at;
+        let body = self.braces();
+        self.ast.decls[id].body = body;
+        if body.is_none() && self.trying == 0 {
+            let end = if self.stopped.is_some() {
+                self.end
+            } else {
+                self.place.at
+            };
+            let range = TokenRange::new(start as u32, end as u32);
+            self.ast.open_bodies.push((id, range));
+        }
+    }
     /// Skips `{ ... }`. When the last `}` is missing, that is reported.
     pub(super) fn braces(&mut self) -> Option<TokenRange> {
         let start = self.place.at;

@@ -32,7 +32,10 @@ pub fn edits(
         program => program,
     };
     // It reads the brackets of an attribute best as C#.
-    let mut args = vec![format!("--assume-filename={path}.cs")];
+    let mut args = vec![
+        "--output-replacements-xml".to_string(),
+        format!("--assume-filename={path}.cs"),
+    ];
     if let Some((first, last)) = task.lines {
         args.push(format!("--lines={}:{}", first + 1, last + 1));
     }
@@ -43,14 +46,10 @@ pub fn edits(
     if !style.is_empty() {
         args.push(format!("--style={style}"));
     }
-    let new = host.run(program, &args, folder_of(path), &document.text)?;
-    let edits = compare(&document.text, &new)?;
-    Some(
-        edits
-            .into_iter()
-            .filter_map(|e| limit(e, document, task))
-            .collect(),
-    )
+    let said = host.run(program, &args, folder_of(path), &document.text)?;
+    let edits = replacements(&said, document)?;
+    let edits = edits.into_iter().filter_map(|e| limit(e, document, task));
+    Some(edits.collect())
 }
 
 /// Whether the style that the user wants says something about this file.
@@ -70,29 +69,40 @@ fn has_style(path: &str, settings: &Settings, host: &mut dyn Host) -> bool {
     false
 }
 
-/// The gaps between words that differ. `None` when the words themselves do, because the program has then not understood the source.
-fn compare(old: &str, new: &str) -> Option<Vec<Edit>> {
+/// Reads `<replacement offset='3' length='1'>&#10;</replacement>`. `None` for anything that does not fit the text.
+fn replacements(said: &str, document: &Document) -> Option<Vec<Edit>> {
     let mut out = Vec::new();
-    let (mut a, mut b) = (0, 0);
-    loop {
-        let gap = |text: &str, at: usize| {
-            let rest = text[at..].trim_start_matches([' ', '\t', '\r', '\n']);
-            text.len() - rest.len()
+    for piece in said.split("<replacement ").skip(1) {
+        let (head, rest) = piece.split_once('>')?;
+        let (new, _) = rest.split_once("</replacement>")?;
+        let number = |name: &str| {
+            let (_, value) = head.split_once(name)?;
+            value.split('\'').nth(1)?.parse::<usize>().ok()
         };
-        let (a_end, b_end) = (gap(old, a), gap(new, b));
-        if old[a..a_end] != new[b..b_end] {
-            out.push((a, a_end, new[b..b_end].to_string()));
-        }
-        (a, b) = (a_end, b_end);
-        match (old[a..].chars().next(), new[b..].chars().next()) {
-            (None, None) => return Some(out),
-            (Some(x), Some(y)) if x == y => {
-                a += x.len_utf8();
-                b += y.len_utf8();
-            }
-            _ => return None,
-        }
+        let start = number("offset=")?;
+        let end = start.checked_add(number("length=")?)?;
+        document.text.get(start..end)?;
+        out.push((start, end, unescaped(new)?));
     }
+    Some(out)
+}
+
+fn unescaped(text: &str) -> Option<String> {
+    let mut parts = text.split('&');
+    let mut out = parts.next()?.to_string();
+    for part in parts {
+        let (name, rest) = part.split_once(';')?;
+        out.push(match name {
+            "lt" => '<',
+            "gt" => '>',
+            "amp" => '&',
+            "quot" => '"',
+            "apos" => '\'',
+            _ => char::from_u32(name.strip_prefix('#')?.parse().ok()?)?,
+        });
+        out.push_str(rest);
+    }
+    Some(out)
 }
 
 /// An edit as far as the task allows it.
@@ -101,6 +111,11 @@ fn limit((start, end, mut new): Edit, document: &Document, task: Task) -> Option
         return None;
     }
     let old = &document.text[start..end];
+    // A comment with new line breaks needs all of its edits.
+    let is_whole = task.moves_lines && task.end >= document.text.len();
+    if !is_whole && !(old.trim().is_empty() && new.trim().is_empty()) {
+        return None;
+    }
     let before = document.text[..start].chars().next_back();
     let after = document.text[end..].chars().next();
     // Some styles put the end of a struct on a line of its own.
@@ -121,12 +136,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_gaps_between_words_change() {
-        let edits = compare("int  a=1;\n\n}", "int a = 1;\n}").unwrap();
-        let wanted = [(3, 5, " "), (6, 6, " "), (7, 7, " "), (9, 11, "\n")];
-        assert_eq!(edits, wanted.map(|(a, b, t)| (a, b, t.to_string())));
-        assert_eq!(compare("a b", "a c"), None);
-        assert_eq!(compare("a", "a b"), None);
+    fn the_answer_of_the_program_is_read() {
+        let d = Document::new("int  a;ä".into());
+        let said = "<replacements xml:space='preserve'>\n<replacement offset='3' length='2'>&#10;// &lt;a&gt; &amp;</replacement>\n<replacement offset='7' length='0'></replacement>\n</replacements>";
+        let wanted = vec![(3, 5, "\n// <a> &".to_string()), (7, 7, String::new())];
+        assert_eq!(replacements(said, &d), Some(wanted));
+        let outside = "<replacement offset='8' length='1'></replacement>";
+        assert_eq!(
+            replacements(outside, &d),
+            None,
+            "in the middle of a character"
+        );
+        assert_eq!(replacements("error: no style", &d), Some(vec![]));
     }
 
     #[test]

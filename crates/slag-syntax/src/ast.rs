@@ -40,6 +40,8 @@ pub struct Ast {
     pub parts: List<ModulePart>,
     /// The declaration that contains all others. It is a [`DeclKind::Module`], or in the tree of a body a [`DeclKind::Scope`].
     pub root: Option<DeclId>,
+    /// Bodies whose `}` is missing, up to where the parser went on. The declarations have no body, and the mistake is reported.
+    pub open_bodies: List<(DeclId, TokenRange)>,
     /// The language version of the module. A module of version 2018 that uses `public`, `module` or `__include` becomes one of 2025.
     /// Bodies have to be read with this version.
     pub version: u32,
@@ -81,6 +83,7 @@ impl Ast {
             + self.mods.bytes()
             + self.wheres.bytes()
             + self.parts.bytes()
+            + self.open_bodies.bytes()
     }
 }
 
