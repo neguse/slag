@@ -335,6 +335,17 @@ pub(crate) struct OpenFacets {
     pub reads: u32,
 }
 
+/// Answers that are unfinished because the constraints of a declaration are still being read, and for no other reason.
+///
+/// Reading a constraint asks for the same ones very often. Without this, constraints that build on each other would take exponential time.
+#[derive(Clone, Default)]
+pub(crate) struct Drafts {
+    pub facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
+    pub canons: Map<(GenericsId, TermId), TermId>,
+    /// How often an answer built on such constraints. [`World::partial_reads`] counts these too.
+    pub reads: u32,
+}
+
 /// Why a function exists that nobody wrote.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Made {
@@ -475,6 +486,7 @@ pub struct World {
     pub(crate) opaque: Map<TermId, bool>,
     pub(crate) facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
     pub(crate) open_facets: List<OpenFacets>,
+    pub(crate) drafts: Drafts,
     /// How often something was read before it was finished.
     pub(crate) partial_reads: u32,
     /// How many constraints of interfaces are being read.
@@ -725,6 +737,7 @@ impl World {
             opaque: Map::new(),
             facets: Map::new(),
             open_facets: List::new(),
+            drafts: Drafts::default(),
             partial_reads: 0,
             open_claims: 0,
             open_answers: 0,

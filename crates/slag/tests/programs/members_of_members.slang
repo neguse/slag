@@ -36,10 +36,22 @@ struct Part : IShaped { typealias Mask = bool; typealias Scalar = Inner; }
 struct Both : ISplit { typealias Mask = bool; typealias Scalar = Outer; typealias Whole = Part; }
 T.Scalar outer<T : ISplit>(float x) { return T.Scalar(x, 1); }
 T.Whole.Scalar inner<T : ISplit>(int n) { return T.Whole.Scalar(n, true); }
+
+// A constraint repeats, or says more about, what the interface promises about its member.
+interface ILink { associatedtype Next : ILink; int value(); }
+interface ILongLink : ILink {}
+struct Link : ILongLink { typealias Next = Link; int n; int value() { return n; } }
+int second<T : ILink>(T.Next.Next x) { return x.value(); }
+int repeated<T : ILink>(T.Next.Next x) where T.Next : ILink { T.Next.Next y = x; return second<T>(y); }
+T.Next.Next passed<T : ILink>(T.Next.Next x) where T.Next : ILongLink { return x; }
+int narrowed<T : ILink>(T.Next.Next x) where T.Next : ILongLink { return second<T>(passed<T>(x)); }
+
 void main()
 {
     printf("%d %d\n", near(1.5, 1.0, 1.0), near(3.5, 1.0, 1.0));
     printf("%d %d\n", compared(1.0, 2.0), perhaps(2.0, 1.0).value);
     printf("%d %d\n", compared_last(1.0, 2.0), compared_last(2.0, 1.0));
     printf("%g %d\n", outer<Both>(2.5).x, inner<Both>(7).n);
+    Link link = { 5 };
+    printf("%d %d\n", repeated<Link>(link), narrowed<Link>(link));
 }

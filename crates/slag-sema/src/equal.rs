@@ -173,6 +173,10 @@ impl World {
         if !self.may_be_equal(cx, t) {
             return Ok(t);
         }
+        if let Some(&r) = self.drafts.canons.get(&(cx, t)) {
+            self.read_draft();
+            return Ok(r);
+        }
         match self.canons.get(&(cx, t)) {
             Some(&Fact::Done(r)) => return Ok(r),
             Some(Fact::Busy) => {
@@ -181,9 +185,14 @@ impl World {
             }
             _ => {}
         }
-        let reads = self.partial_reads;
+        let (reads, before) = (self.partial_reads, self.drafts.reads);
         self.canons.insert((cx, t), Fact::Busy);
         let r = self.find_canon(cx, t);
+        if let Ok(r) = r
+            && self.is_draft(reads, before)
+        {
+            self.drafts.canons.insert((cx, t), r);
+        }
         let fact = match r {
             Ok(r) if self.partial_reads == reads => Fact::Done(r),
             _ => Fact::Open,
@@ -201,22 +210,45 @@ impl World {
             return false;
         }
         self.is_open(t)
-            && (self.terms.has_proj(t) && (self.equal_constraints > 0 || self.promises_twice(cx))
-                || self.generics_table[cx]
-                    .params
-                    .iter()
-                    .any(|p| matches!(p.kind, ParamKind::Equal { .. })))
+            && (self.asks_for_equal(cx)
+                || self.terms.has_proj(t)
+                    && (self.equal_constraints > 0 || self.promises_twice(cx)))
     }
-    /// Whether two constraints are about the same type, as in `T : IA & IB`.
+    fn asks_for_equal(&self, cx: GenericsId) -> bool {
+        let mut params = self.generics_table[cx].params.iter();
+        params.any(|p| matches!(p.kind, ParamKind::Equal { .. }))
+    }
+    /// Whether something can say here that two types are equal.
+    fn has_equations(&self, cx: GenericsId) -> bool {
+        self.equal_constraints > 0 || self.asks_for_equal(cx)
+    }
+    /// Whether two promises may be about the same type, as in `T : IA & IB`, or in `T.A : IA` when the interface of `T` says something about `A` too.
     ///
-    /// Both can lead to an interface that `IA` and `IB` inherit from, and then an associated type has two terms.
+    /// Both can lead to the same interface, and then an associated type has two terms.
     fn promises_twice(&self, cx: GenericsId) -> bool {
         let params = &self.generics_table[cx].params;
-        let promises = |p: &GenericParam| matches!(p.kind, ParamKind::Conforms { .. });
-        params.iter().enumerate().any(|(i, p)| {
-            let mut before = params[..i].iter();
-            promises(p) && before.any(|q| promises(q) && q.subject == p.subject)
+        let mut subjects = params.iter().enumerate().filter(|(_, p)| is_promise(p));
+        subjects.any(|(i, p)| {
+            matches!(self.terms.get(p.subject), Term::Proj { .. })
+                || params[..i]
+                    .iter()
+                    .any(|q| is_promise(q) && q.subject == p.subject)
         })
+    }
+    /// The same for one type. It can say yes for a type that only looks similar.
+    fn is_promised_twice(&self, cx: GenericsId, t: TermId) -> bool {
+        let member = |t: TermId| match self.terms.get(t) {
+            Term::Proj { req, args, .. } => Some((req, args)),
+            _ => None,
+        };
+        let promises = self.generics_table[cx]
+            .params
+            .iter()
+            .filter(|p| is_promise(p));
+        match member(t) {
+            Some(m) => promises.clone().any(|p| member(p.subject) == Some(m)),
+            None => promises.filter(|p| p.subject == t).count() > 1,
+        }
     }
     fn find_canon(&mut self, cx: GenericsId, t: TermId) -> Res<TermId> {
         if let Some(known) = self.canon_of_end(cx, t)? {
@@ -238,7 +270,7 @@ impl World {
     /// All terms that are known to mean the same as this one, starting with itself in its best form.
     pub(crate) fn class_of(&mut self, cx: GenericsId, t: TermId) -> Res<List<TermId>> {
         let mut class = List::from([self.canon_parts(cx, t)?]);
-        if !self.may_be_equal(cx, t) {
+        if !self.has_equations(cx) || !self.may_be_equal(cx, t) {
             return Ok(class);
         }
         let mut given = List::new();
@@ -286,7 +318,7 @@ impl World {
             return Ok(t);
         };
         let better = self.canon(cx, owner)?;
-        if better == owner && !self.promises_twice(cx) {
+        if better == owner && !self.is_promised_twice(cx, owner) {
             return Ok(t);
         }
         let interface = self.canon(cx, interface)?;
@@ -323,9 +355,48 @@ impl World {
         if !self.may_be_equal(cx, a) && !self.may_be_equal(cx, b) {
             return Ok(false);
         }
+        if !self.has_equations(cx)
+            && let (Term::Proj { .. }, _) | (_, Term::Proj { .. }) =
+                (self.terms.get(a), self.terms.get(b))
+        {
+            return self.equal_members(cx, a, b);
+        }
         let (a, b) = (self.canon(cx, a)?, self.canon(cx, b)?);
         Ok(self.same_type(a, b))
     }
+    /// The same for associated types where nothing says that types are equal.
+    ///
+    /// They are equal when they are the same member of the same type. The best form of a term asks for all promises about its parts, and those would be compared here again.
+    fn equal_members(&mut self, cx: GenericsId, a: TermId, b: TermId) -> Res<bool> {
+        let (
+            Term::Proj {
+                witness: v,
+                req: s,
+                args: x,
+            },
+            Term::Proj {
+                witness: w,
+                req: t,
+                args: y,
+            },
+        ) = (self.terms.get(a), self.terms.get(b))
+        else {
+            return Ok(false);
+        };
+        if s != t || x != y || !self.is_proof(v) || !self.is_proof(w) {
+            return Ok(false);
+        }
+        let (Some((of_a, in_a)), Some((of_b, in_b))) = (self.proven(cx, v)?, self.proven(cx, w)?)
+        else {
+            return Ok(false);
+        };
+        Ok(self.equal(cx, of_a, of_b)? && self.equal(cx, in_a, in_b)?)
+    }
+}
+
+/// Whether a parameter promises something. One that has not been read yet does not, and all of those would look as if they were about one type.
+fn is_promise(p: &GenericParam) -> bool {
+    matches!(p.kind, ParamKind::Conforms { .. }) && !p.ty.is_error()
 }
 
 /// One step from a type to one that is named through it.

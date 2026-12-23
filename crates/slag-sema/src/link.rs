@@ -112,6 +112,7 @@ impl World {
         swap(&mut self.open_facets, &mut other.open_facets);
         swap(&mut self.norms, &mut other.norms);
         swap(&mut self.canons, &mut other.canons);
+        self.end_drafts();
         self.is_linked = is_linked;
     }
     /// Whether something in a term is not known yet. What had to wait for the program is known when questions are about it.

@@ -462,6 +462,29 @@ fn unknown_types_that_contain_others_twice_are_looked_at_once() {
     });
 }
 
+#[test]
+fn constraints_that_build_on_each_other_are_read_once() {
+    on_a_small_stack(|| {
+        let way = ".A".repeat(20);
+        for bound in ["I", "I, J", "K"] {
+            // Each constraint asks what is known about the types before it.
+            let wheres = repeat(20, |k| format!(" where T{} : {bound}", ".A".repeat(k + 1)));
+            let answer = compile(&program(
+                &format!(
+                    "interface I {{ associatedtype A : I; int v(); }}
+                    interface J : I {{}}
+                    interface K : J {{}}
+                    struct End : K {{ typealias A = End; int n; int v() {{ return n; }} }}
+                    int same<T : I>(T{way} x) {{ return x.v(); }}
+                    int f<T : I>(T{way} x){wheres} {{ return same<T>(x); }}"
+                ),
+                "End e = { 1 }; x = f<End>(e);",
+            ));
+            assert_eq!(answer.status, Status::Ok, "{bound}: {}", pages(&answer));
+        }
+    });
+}
+
 /// Every call needs a new copy of the function, for a type or number that has not been there before.
 #[test]
 fn generic_code_that_always_needs_more_of_itself_is_an_error() {

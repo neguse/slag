@@ -425,6 +425,7 @@ impl World {
             }
         }
         self.filling.pop();
+        self.end_drafts();
         r.map(|()| id)
     }
     fn fill_generics(
@@ -451,9 +452,11 @@ impl World {
                     ty = TermId::ERROR;
                 }
                 self.generics_table[id].params[at].ty = ty;
+                self.end_drafts();
             } else if matches!(d.kind, DeclKind::ValueParam | DeclKind::ValuePackParam) {
                 self.error(30625, d.name_span, "a generic value parameter needs a type");
                 self.generics_table[id].params[at].ty = TermId::ERROR;
+                self.end_drafts();
             }
         }
         for &(at, right, left) in proofs {
@@ -485,6 +488,7 @@ impl World {
                     _ => t,
                 };
                 self.generics_table[id].params[at].subject = t;
+                self.end_drafts();
             }
             let ty = match kind {
                 ParamKind::Conforms { .. } => {
@@ -501,6 +505,7 @@ impl World {
                 }
             };
             self.generics_table[id].params[at].ty = ty;
+            self.end_drafts();
         }
         for (i, &p) in ast.members(decl.generics).iter().enumerate() {
             let d = ast.decls[p];

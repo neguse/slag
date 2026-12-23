@@ -230,6 +230,7 @@ impl World {
             self.generics_table[id].params[at].ty = TermId::VOID;
         }
         self.generics_table[id].params[at].subject = left;
+        self.end_drafts();
         Ok(())
     }
     /// The number of a message about a constraint on the size of a pack, and its text.

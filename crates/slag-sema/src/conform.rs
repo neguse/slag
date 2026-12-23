@@ -895,6 +895,22 @@ impl World {
             _ => Fact::Open,
         }
     }
+    /// Notes that an answer builds on one of [`World::drafts`].
+    pub(crate) fn read_draft(&mut self) {
+        self.partial_reads += 1;
+        self.drafts.reads += 1;
+    }
+    /// Whether an answer is unfinished only because constraints are still being read. It stays right until the next one is.
+    ///
+    /// The arguments are what [`World::partial_reads`] and [`Drafts::reads`] were before.
+    pub(crate) fn is_draft(&self, reads: u32, drafts: u32) -> bool {
+        self.drafts.reads != drafts && self.partial_reads - reads == self.drafts.reads - drafts
+    }
+    /// Forgets the answers that something new about generic parameters can change.
+    pub(crate) fn end_drafts(&mut self) {
+        self.drafts.facets.clear();
+        self.drafts.canons.clear();
+    }
     /// Whether the constraints of these parameters are still being read.
     fn is_being_filled(&self, g: GenericsId) -> bool {
         let is_it = |s| self.generics.get(s) == Some(&Some(g));
@@ -913,6 +929,11 @@ impl World {
         if let Some(f) = self.facets.get(&key) {
             return Ok(f.clone());
         }
+        if let Some(f) = self.drafts.facets.get(&key) {
+            let f = f.clone();
+            self.read_draft();
+            return Ok(f);
+        }
         if let Some(open) = self.open_facets.iter_mut().find(|l| l.key == key) {
             open.reads += 1;
             self.partial_reads += 1;
@@ -925,7 +946,7 @@ impl World {
         self.settle_extensions()?;
         self.meter.work(8);
         let at = self.open_facets.len();
-        let reads = self.partial_reads;
+        let (reads, before) = (self.partial_reads, self.drafts.reads);
         self.open_facets.push(OpenFacets {
             key,
             facets: List::new(),
@@ -936,9 +957,10 @@ impl World {
         let open = self.open_facets.pop();
         r?;
         let (list, own_reads) = open.map_or_else(Default::default, |l| (l.facets, l.reads));
-        if self.partial_reads - reads == own_reads {
+        let drafts = self.drafts.reads - before;
+        if self.partial_reads - reads == own_reads + drafts {
             // Nothing but this list was read before it was finished, and now it is.
-            self.partial_reads = reads;
+            self.partial_reads = reads + drafts;
         }
         let list = Shared::new(list);
         let is_outermost = self.is_at_rest();
@@ -953,6 +975,8 @@ impl World {
         // An answer that used something unfinished may lack something. It is kept only when nothing is unfinished any more.
         if self.partial_reads == reads || is_outermost {
             self.facets.insert(key, list.clone());
+        } else if self.is_draft(reads, before) {
+            self.drafts.facets.insert(key, list.clone());
         }
         Ok(list)
     }
@@ -960,8 +984,10 @@ impl World {
         &self.open_facets[at].facets
     }
     fn find_facets(&mut self, cx: GenericsId, ty: TermId, at: usize) -> Res<()> {
-        if self.is_being_filled(cx) || self.unsorted > 0 {
+        if self.unsorted > 0 {
             self.partial_reads += 1;
+        } else if self.is_being_filled(cx) {
+            self.read_draft();
         }
         let head = self.head(ty);
         if let Some((sym, args)) = head {
