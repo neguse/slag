@@ -1,0 +1,35 @@
+// Resources whose accesses follow the order of the primitives, and those that other threads see at once.
+param @t: tex<2d, float4, ordered, format rgba8> in handle bind(descriptor 0 0)
+param @b: structured<uint, ordered, std430> in handle bind(descriptor 0 1)
+param @c: tex<2d, uint, rw, format r32ui> in handle bind(descriptor 0 2)
+param @d: bytes<rw> in handle bind(descriptor 0 3)
+input @pos: float4 in input sys(SV_Position 0)
+output @color: float4 in output sys(SV_Target 0 loc 0)
+fn main() -> void {
+  %0 = load @pos : float4
+  %1 = swizzle.xy %0 : float2
+  %2 = cast %1 : int2
+  %3 = load @t : tex<2d, float4, ordered, format rgba8>
+  %4 = tex_load %3, %2 : float4
+  %5 = add %4, %0 : float4
+  tex_store %3, %2, %5
+  %6 = load @b : structured<uint, ordered, std430>
+  %7 = buf_ptr %6, uint(1) : ptr<storage, uint>
+  %8 = load %7 : uint
+  %9 = add %8, uint(1) : uint
+  store %7, %9
+  %10 = load @c : tex<2d, uint, rw, format r32ui>
+  %11 = tex_load!1 %10, %2 : uint
+  %12 = load @d : bytes<rw>
+  %13 = byte_load.4!1 %12, uint(8) : uint2
+  byte_store.4!1 %12, uint(16), %13
+  %14 = gt %11, uint(4) : bool
+  if^1 %14 {
+    return
+  } else {
+    break^1
+  }
+  store @color, %5
+  return
+}
+entry fragment "main" main

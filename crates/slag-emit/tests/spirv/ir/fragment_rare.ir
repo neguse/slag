@@ -1,0 +1,38 @@
+// What only some devices give to a fragment shader or take from it.
+input @bary: float3 in input sys(SV_Barycentrics 0)
+input @flat: float3 in input sys(SV_Barycentrics 1 noperspective)
+input @point: float2 in input sys(SV_PointCoord 0)
+input @inner: bool in input sys(SV_InnerCoverage 0)
+input @rate: uint in input sys(SV_ShadingRate 0)
+input @view: uint in input sys(SV_ViewID 0)
+input @port: uint in input sys(SV_ViewportArrayIndex 0)
+input @cull: float in input sys(SV_CullDistance 0)
+input @corner: float4[3] in input io(COLOR 0 loc 0 pervertex)
+output @color: float4 in output sys(SV_Target 0 loc 0)
+output @depth: float in output sys(SV_DepthGreaterEqual 0)
+output @stencil: uint in output sys(SV_StencilRef 0)
+fn main() -> void {
+  %0 = load @bary : float3
+  %1 = load @flat : float3
+  %2 = load @point : float2
+  %3 = load @inner : bool
+  %4 = load @rate : uint
+  %5 = load @view : uint
+  %6 = load @port : uint
+  %7 = load @cull : float
+  %8 = elem_ptr @corner, int(1) : ptr<input, float4>
+  %9 = load %8 : float4
+  %10 = add %0, %1 : float3
+  %11 = make %2, %7 : float3
+  %12 = add %10, %11 : float3
+  %13 = make %12, float(1) : float4
+  %14 = add %13, %9 : float4
+  store @color, %14
+  store @depth, %7
+  %15 = add %4, %5 : uint
+  %16 = add %15, %6 : uint
+  %17 = select %3, %16, uint(0) : uint
+  store @stencil, %17
+  return
+}
+entry fragment "main" main

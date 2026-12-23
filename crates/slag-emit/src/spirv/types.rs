@@ -213,12 +213,14 @@ impl Emitter<'_> {
     pub fn pointer(&mut self, class: u32, to: u32) -> u32 {
         self.w.declare(op::TypePointer, None, &[class, to])
     }
-    fn device_pointer(&mut self, to: TypeId) -> u32 {
+    /// The type of addresses in the memory of the device. The same address type always has the same id, because its values meet in calls and jumps.
+    pub fn device_pointer(&mut self, to: TypeId) -> u32 {
         self.capability(capability::PhysicalStorageBufferAddresses);
         let class = storage_class::PhysicalStorageBuffer;
         let stride = self.stride(to, Rules::Std430);
         // A struct that contains a pointer to itself has to be declared after the pointer.
-        if self.open_structs.is_empty() {
+        let is_struct = matches!(self.m.ty(to), Type::Struct(_));
+        if self.open_structs.is_empty() || !is_struct {
             let to = self.type_id(to);
             return self.stepping_pointer(class, to, stride);
         }

@@ -123,6 +123,12 @@ impl Body<'_, '_> {
     }
 
     pub fn texture(&mut self, i: &Inst, args: &[Val]) {
+        if i.flags & flags::COHERENT != 0
+            && let Some(h) = self.handle(args[0])
+            && let Some((id, _)) = self.variable_of(h.global)
+        {
+            self.make_coherent(id);
+        }
         let t = i
             .results
             .first()

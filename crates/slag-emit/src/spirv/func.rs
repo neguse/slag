@@ -283,6 +283,11 @@ impl<'a> Body<'_, 'a> {
                 let what = text!("%{} is used where it has no value", v.0);
                 self.e.internal(what)
             }
+            // An address in the memory of the device is a value like any other.
+            Value::Place(p) if p.class == storage_class::PhysicalStorageBuffer => {
+                let p = p.clone();
+                self.pointer(&p)
+            }
             Value::Place(_) | Value::Handle(_) => {
                 self.e
                     .unsupported("a choice between variables or resources in SPIR-V");
@@ -389,6 +394,12 @@ impl<'a> Body<'_, 'a> {
     pub fn pointer(&mut self, p: &Place) -> u32 {
         if p.path.is_empty() {
             return p.base;
+        }
+        if p.class == storage_class::PhysicalStorageBuffer {
+            let ty = self.e.device_pointer(p.to);
+            let mut words = List::from([p.base]);
+            words.extend_from_slice(&p.path);
+            return self.op_as(op::AccessChain, ty, &words);
         }
         let to = self.e.type_id(p.to);
         self.chain(p.base, p.class, to, &p.path, p.nonuniform)
