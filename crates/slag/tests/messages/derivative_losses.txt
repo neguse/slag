@@ -46,42 +46,66 @@ error[E38037]: a function that calls a reverse derivative cannot be differentiat
    |
 help: nest 'fwd_diff', or use 'bwd_diff' once on a function that uses 'fwd_diff'
 
-error[E41022]: the derivative gets lost here, because the type of a function in a parameter has no reverse derivative
-  --> derivative_losses.slang:25:83
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivative_losses.slang:27:79
    |
-25 | [Differentiable] float by_function(functype(float) -> float f, float x) { return f(x) * x; }
+27 | [Differentiable] float part_of_a_parameter(no_diff Ray r, float x) { r.length = x; return r.length * x; }
+   |                                                                               ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41025]: the derivative gets lost, because there is no room for it in the variable that this call writes
+  --> derivative_losses.slang:28:79
+   |
+28 | [Differentiable] float parameter_for_a_call(no_diff float p, float x) { square(p); return p * x; }
+   |                                                                               ^
+   |
+help: pass a local variable, and copy it afterwards
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivative_losses.slang:29:92
+   |
+29 | [Differentiable] float copy_of_a_parameter(no_diff float p, float x) { Plain c; p = x; c.v = p; return c.v * x; }
+   |                                                                                            ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41022]: the derivative gets lost here, because the type of a function in a parameter has no reverse derivative
+  --> derivative_losses.slang:32:83
+   |
+32 | [Differentiable] float by_function(functype(float) -> float f, float x) { return f(x) * x; }
    |                                                                                   ^
    |
 help: write 'no_diff' in front of the call if no derivative is wanted, or take a value of 'IDifferentiableFunc' instead of a function
 
 error[E41022]: the derivative gets lost here, because a lambda has no reverse derivative
-  --> derivative_losses.slang:29:17
+  --> derivative_losses.slang:36:17
    |
-29 |     return twice(x);
+36 |     return twice(x);
    |                 ^
    |
 help: write 'no_diff' in front of the call if no derivative is wanted, or call a function with '[Differentiable]' instead
 
 error[E41022]: the derivative gets lost here, because 'plain' has no reverse derivative
-  --> derivative_losses.slang:37:24
+  --> derivative_losses.slang:44:24
    |
-37 |     expand sum += plain((each parts).get());
+44 |     expand sum += plain((each parts).get());
    |                        ^
    |
 help: write 'no_diff' in front of the call if no derivative is wanted, or mark 'plain' with '[Differentiable]'
 
 error[E41025]: the derivative of what 'add' changes gets lost when it is called through 'ICounter', which has none for it
-  --> derivative_losses.slang:51:39
+  --> derivative_losses.slang:58:39
    |
-51 |     [Differentiable] [mutating] float add(float x) { sum += x; return sum; }
+58 |     [Differentiable] [mutating] float add(float x) { sum += x; return sum; }
    |                                       ^^^
    |
 help: let 'ICounter' ask for 'IDifferentiable' for the type that is changed, or leave it out there
 
 error[E41025]: the derivative of what 'start' changes gets lost when it is called through 'ICounter', which has none for it
-  --> derivative_losses.slang:52:34
+  --> derivative_losses.slang:59:34
    |
-52 |     [Differentiable] static void start(out Counter c, float x) { c.sum = x; }
+59 |     [Differentiable] static void start(out Counter c, float x) { c.sum = x; }
    |                                  ^^^^^
    |
 help: let 'ICounter' ask for 'IDifferentiable' for the type that is changed, or leave it out there

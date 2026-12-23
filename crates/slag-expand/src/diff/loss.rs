@@ -5,7 +5,7 @@
 //! Going forward, it finds the values that carry a derivative; one of them must not be stored where there is no room for it.
 
 use super::make::const_type;
-use slag_base::{Diag, List, Map, Table, Text, text};
+use slag_base::{Diag, List, Map, Set, Table, Text, text};
 use slag_ir::*;
 use slag_lower::Bodies;
 use slag_sema::{Derived, GenericsId, Kind, Level, Res, Role, World};
@@ -42,6 +42,8 @@ struct Flow<'a> {
     wholes: Map<ValueId, usize>,
     /// The addresses of places that have room for a derivative.
     rooms: Table<ValueId, bool>,
+    /// The variables of parameters without a derivative that the function writes to.
+    muted: Set<ValueId>,
     calls: Map<InstId, Callee>,
     /// From which values a derivative is expected, or which values carry one.
     on: Table<ValueId, bool>,
@@ -88,6 +90,7 @@ pub fn check_derivatives(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<()
         defs: f.body.definitions(),
         wholes: Map::new(),
         rooms: Table::new(),
+        muted: Set::new(),
         calls: Map::new(),
         on: Table::new(),
         starts: Map::new(),
@@ -418,6 +421,7 @@ impl Flow<'_> {
         for (v, &no_diff) in self.body.params().iter().zip(no_diff) {
             self.rooms[v] = !no_diff && self.can(self.body.values[v])?;
         }
+        self.find_muted(no_diff);
         for &id in walk {
             let i = self.body.insts[id];
             let Some(r) = i.results.first() else {
@@ -429,13 +433,32 @@ impl Flow<'_> {
                     .is_some_and(|b: ValueId| f.rooms[b])
             };
             self.rooms[r] = match i.op {
-                Op::Var => self.can(self.body.values[r])?,
+                Op::Var => !self.muted.contains(&r) && self.can(self.body.values[r])?,
                 Op::ElemPtr => has_room(self),
                 Op::FieldPtr => has_room(self) && self.field_has_room(base, i.data)?,
                 _ => false,
             };
         }
         Ok(())
+    }
+    /// Lowering stores a parameter that is written to in a variable with its name, before anything else.
+    fn find_muted(&mut self, no_diff: &[bool]) {
+        let names = &self.body.names;
+        for &id in self.body.insts_of(self.body.root) {
+            if self.body.insts[id].op != Op::Store {
+                continue;
+            }
+            let args = self.body.args(id);
+            let (Some(var), Some(from)) = (args[0].as_value(), args[1].as_value()) else {
+                continue;
+            };
+            let mut params = self.body.params().iter().zip(no_diff);
+            if params.any(|(p, &no_diff)| p == from && no_diff)
+                && names.get(&var) == names.get(&from)
+            {
+                self.muted.insert(var);
+            }
+        }
     }
     /// The struct behind a value or an address.
     fn struct_at(&mut self, base: Val) -> Res<Option<Sym>> {
@@ -512,6 +535,35 @@ impl Flow<'_> {
         let mut have = self.end(i);
         self.changed |= join(&mut have, s);
         self.ends.insert(i, have);
+    }
+    /// What still carries a derivative where the paths through an instruction meet.
+    ///
+    /// Upstream gives up what is in a parameter without a derivative there, and does not call that a loss.
+    fn joined(&self, by: InstId, s: &State) -> State {
+        let mut s = s.clone();
+        for &v in self.muted.iter() {
+            if let Some(&n) = self.wholes.get(&v)
+                && s[n]
+                && self.writes(by, v)
+            {
+                s[n] = false;
+            }
+        }
+        s
+    }
+    /// Whether something inside of an instruction writes to a variable that is only written as a whole.
+    fn writes(&self, by: InstId, var: ValueId) -> bool {
+        let mut open = List::from([by]);
+        while let Some(id) = open.pop() {
+            let i = &self.body.insts[id];
+            if i.op == Op::Store && self.body.args(id)[0] == Val::value(var) {
+                return true;
+            }
+            for r in i.regions.iter() {
+                open.extend_from_slice(self.body.insts_of(r));
+            }
+        }
+        false
     }
     fn reset(&mut self) {
         self.on = Table::new();
@@ -744,6 +796,7 @@ impl Flow<'_> {
             match i.op {
                 Op::Break => {
                     let target = InstId(i.data);
+                    let s = self.joined(target, &s);
                     self.reach_end(target, &s);
                     if self.body.insts[target].op == Op::Expand {
                         self.reach_start(self.body.insts[target].regions.at(0), &s);
@@ -754,16 +807,24 @@ impl Flow<'_> {
                         }
                     }
                 }
-                Op::Continue => self.reach_start(self.body.insts[InstId(i.data)].regions.at(1), &s),
-                Op::Next => self.reach_start(self.body.insts[InstId(i.data)].regions.at(0), &s),
+                Op::Continue | Op::Next => {
+                    let n = usize::from(i.op == Op::Continue);
+                    let to = InstId(i.data);
+                    let s = self.joined(to, &s);
+                    self.reach_start(self.body.insts[to].regions.at(n), &s);
+                }
                 Op::Fallthrough => {
+                    // Upstream copies the next case, so no paths meet there.
                     if let Some(r) = next {
                         self.reach_start(r, &s);
                     }
                 }
                 op if op.has_regions() => {
                     if self.can_miss(id) {
-                        self.reach_end(id, &s);
+                        self.reach_end(id, &self.joined(id, &s));
+                    }
+                    if op == Op::Loop {
+                        s = self.joined(id, &s);
                     }
                     for (n, r) in i.regions.iter().enumerate() {
                         if op != Op::Loop || n == 0 {

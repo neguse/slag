@@ -21,6 +21,13 @@ float plain(float x) { return x * 2; }
     return p.d;
 }
 
+// A parameter without a derivative stays one when the function writes to it.
+struct Ray : IDifferentiable { float2 at; float length; }
+[Differentiable] void square(inout float x) { x *= x; }
+[Differentiable] float part_of_a_parameter(no_diff Ray r, float x) { r.length = x; return r.length * x; }
+[Differentiable] float parameter_for_a_call(no_diff float p, float x) { square(p); return p * x; }
+[Differentiable] float copy_of_a_parameter(no_diff float p, float x) { Plain c; p = x; c.v = p; return c.v * x; }
+
 // The type of a function in a parameter does not say whether there is a derivative, and a lambda has none.
 [Differentiable] float by_function(functype(float) -> float f, float x) { return f(x) * x; }
 [Differentiable] float by_lambda(float x)
@@ -56,5 +63,15 @@ struct Counter : ICounter, IDifferentiable
 // All of these say that they mean it.
 [Differentiable] float function_on_purpose(functype(float) -> float f, float x) { return no_diff f(x) * x; }
 [Differentiable] float on_purpose(float x) { buffer[0] = detach(x); return no_diff(plain(x)); }
+[Differentiable] float whole_parameter(no_diff Ray r, float x)
+{
+    Plain p = {};
+    [MaxIters(2)] for (int i = 0; i < 2; i++)
+    {
+        p.v = r.length;
+        r = Ray(float2(x), x);
+    }
+    return p.v * x;
+}
 
 void main() { }
