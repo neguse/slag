@@ -708,7 +708,7 @@ impl<P: Expanded> Verifier<'_, P> {
                     && results.len() == 1 + s.status as usize
                     && results[0] == t.elem
                     && shape(ty(self, 1)?)?.scalar.is_int()
-                    && shape(ty(self, 1)?)?.cols.max(1) as u32 == t.texel_coords()
+                    && shape(ty(self, 1)?)?.cols.max(1) as u32 == t.place_coords()
             }
             Op::TexStore => {
                 let Type::Texture(t) = ty(self, 0)? else {
@@ -718,7 +718,7 @@ impl<P: Expanded> Verifier<'_, P> {
                     && results.is_empty()
                     && t.access.writes()
                     && args[2] == t.elem
-                    && shape(ty(self, 1)?)?.cols.max(1) as u32 == t.texel_coords()
+                    && shape(ty(self, 1)?)?.cols.max(1) as u32 == t.place_coords()
             }
             Op::TexSize => {
                 let Type::Texture(t) = ty(self, 0)? else {

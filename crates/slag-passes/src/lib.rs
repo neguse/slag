@@ -25,6 +25,7 @@ pub mod pointers;
 pub mod promote;
 pub mod reduce;
 pub mod resources;
+pub mod sampling;
 pub mod statics;
 pub mod strings;
 pub mod structure;

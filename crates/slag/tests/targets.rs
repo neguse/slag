@@ -411,6 +411,51 @@ fn atomics_on_unsigned_texels_take_signed_values() {
     );
 }
 
+/// The library declares each function once for all textures, so this depends on the type and on the target.
+#[test]
+fn textures_have_only_what_their_shape_and_their_texels_allow() {
+    let declared = "Texture3D<float> solid; TextureCube<float> cube; Texture2D<int> whole;
+SamplerState s; SamplerComparisonState c;";
+    let said = |call: &str, lang: Lang| {
+        let main = "[shader(\"pixel\")] float4 main(float3 at : AT) : SV_Target";
+        let source = format!("{declared}\n{main} {{ return {call}; }}");
+        let request = request_for("m.slang", &[("main", Stage::Fragment)], &[lang]);
+        let a = session(&[("m.slang", source.as_str())]).compile(&request);
+        let codes: Vec<String> = a.messages.iter().map(|m| m.code.to_string()).collect();
+        match a.status {
+            Status::Ok => code_of(&a, 0),
+            _ => codes.join(" "),
+        }
+    };
+    let all = [Lang::Spirv, Lang::Glsl, Lang::Hlsl, Lang::Metal, Lang::Wgsl];
+    for lang in all {
+        assert_eq!(said("solid.Gather(s, at)", lang), "E41400", "{lang:?}");
+        assert_eq!(
+            said("solid.SampleCmp(c, at, 0)", lang),
+            "E41400",
+            "{lang:?}"
+        );
+        assert_eq!(
+            said("cube.Sample(s, at, int2(1, 0))", lang),
+            "E41400",
+            "{lang:?}"
+        );
+        // An offset of nothing is no offset.
+        assert!(
+            said("cube.Sample(s, at, int2(0))", lang).contains("main"),
+            "{lang:?}"
+        );
+        let samples_whole = matches!(lang, Lang::Spirv | Lang::Glsl | Lang::Metal);
+        let answer = said("whole.Sample(s, at.xy)", lang);
+        assert_eq!(answer != "E41400", samples_whole, "{lang:?}");
+        let answer = said("cube.Load(int4(1, 2, 3, 0)) + cube[uint3(at)]", lang);
+        match lang {
+            Lang::Metal => assert!(answer.contains(".read(location_1.xy, location_1.z, ")),
+            _ => assert_eq!(answer, "E41400 E41400", "{lang:?}"),
+        }
+    }
+}
+
 /// Only the vertex shader has the number from the hardware.
 #[test]
 fn a_vertex_shader_can_pass_the_number_of_its_instance_on() {

@@ -270,7 +270,6 @@ missing: IFloat.*
 missing: vector<T, N>.$init(vector<T, N>)
 missing: matrix<T, R, C, L>.$init(matrix<T, R, C, L>)
 missing: matrix<int16_t, R, C, L>.T
-missing: vector<T, N>.$init<U>(vector<U, N>)*
 missing: _Texture<*>.access *
 missing: _Texture<*>.isMS *
 missing: _Texture<*>.isCombined *
@@ -285,9 +284,9 @@ extra: T[N].operator[]*
 extra: vector<T, N>.operator[]*
 extra: matrix<T, R, C, L>.operator[]*
 
-# No target can load texels from textures of these shapes.
+# No target can load texels from textures of these shapes. In an array of cubes, a place with its level would have five components.
 missing: _Texture<T, __Shape3D, 1, 0*
-missing: _Texture<T, __ShapeCube, isArray, 0*
+missing: _Texture<T, __ShapeCube, 1, 0*
 missing: _Texture<T, __ShapeBuffer, isArray, 0*
 missing: _Texture<T, __Shape1D, isArray, 1*
 missing: _Texture<T, __Shape3D, isArray, 1*

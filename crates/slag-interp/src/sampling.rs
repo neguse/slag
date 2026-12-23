@@ -306,7 +306,7 @@ impl Strand {
         let at = ops.next();
         let mut place = self.whole(at, t, axes);
         let mut texel = Texel::default();
-        if u.ty.array {
+        if u.ty.array || u.ty.shape == TexShape::Cube {
             texel.layer = index(self.get(at.0 + axes, t));
         }
         if u.i.op == Op::TexLoad {

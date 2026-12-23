@@ -222,6 +222,8 @@ LOADS(__Shape1D, 1, 2, 3, xy, z, 1)
 LOADS(__Shape2D, 0, 2, 3, xy, z, 2)
 LOADS(__Shape2D, 1, 3, 4, xyz, w, 2)
 LOADS(__Shape3D, 0, 3, 4, xyz, w, 3)
+// The third component is the side. Only Metal has these, and a pass says so for the other targets.
+LOADS(__ShapeCube, 0, 3, 4, xyz, w, 2)
 MULTISAMPLE_LOADS(0, 2, 3, xy, z)
 MULTISAMPLE_LOADS(1, 3, 4, xyz, w)
 

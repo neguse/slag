@@ -489,8 +489,13 @@ impl Texture {
     pub fn coords(&self) -> u32 {
         self.shape.coords() + self.array as u32
     }
+    /// Components of a size, with the length of the array.
     pub fn texel_coords(&self) -> u32 {
         self.shape.texel_coords() + self.array as u32
+    }
+    /// Components of the place of one texel, with the array index. In a cube the third one is the side.
+    pub fn place_coords(&self) -> u32 {
+        self.texel_coords() + (self.shape == TexShape::Cube) as u32
     }
 }
 

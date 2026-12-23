@@ -873,7 +873,9 @@ impl Emitter<'_> {
                 with_scalar(from, ty.scalar().unwrap_or(Scalar::I32)),
             )
         });
-        let apart = t.array && matches!(lang, Lang::Metal | Lang::Wgsl);
+        // A side of a cube is like a layer of an array.
+        let layered = t.array || t.shape == TexShape::Cube;
+        let apart = layered && matches!(lang, Lang::Metal | Lang::Wgsl);
         if !apart && let Some(o) = offset.take() {
             let o = if t.array {
                 let zero = self.shape_name(ty);
@@ -896,7 +898,7 @@ impl Emitter<'_> {
         match lang {
             Lang::Metal => {
                 let uint = ty.scalar() == Some(Scalar::U32);
-                if !t.array {
+                if !layered {
                     let e = if uint {
                         c.text.clone()
                     } else {
