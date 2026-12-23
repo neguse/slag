@@ -13,9 +13,7 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
     let platform = Platform::new(lang);
     let layouts = slag_layout::assign(&mut m, &platform, names, &mut diags);
     let order = calls::callees_first(&m, names, &mut diags).unwrap();
-    for &f in &order {
-        calls::copy_arguments(&mut m, f);
-    }
+    calls::copy_arguments(&mut m);
     calls::inline(&mut m, &order, &mut diags, resources::needs_inlining).unwrap();
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {

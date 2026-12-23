@@ -33,9 +33,7 @@ pub fn legalize(
         clean_all(&mut m, &order);
         return Some(compact::compact(&m, &order));
     }
-    for &f in &order {
-        calls::copy_arguments(&mut m, f);
-    }
+    calls::copy_arguments(&mut m);
     // Small bodies first, because they are copied for each call.
     clean_all(&mut m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {

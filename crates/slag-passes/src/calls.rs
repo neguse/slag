@@ -88,14 +88,24 @@ fn is_whole<P: Phase>(b: &Body<P>, defs: &Table<ValueId, Option<InstId>>, v: Val
 ///
 /// This is what the source language says: the value is copied in and copied back.
 /// Afterwards a pointer argument is the address of a whole variable, or belongs to a parameter that is a reference.
-pub fn copy_arguments<P: Expanded>(m: &mut Module<P>, f: FuncId) {
+pub fn copy_arguments<P: Expanded>(m: &mut Module<P>) {
     let modes: Table<FuncId, List<Mode>> = m
         .funcs
         .iter()
         .map(|(_, f)| f.params.iter().map(|p| p.mode).collect())
         .collect();
-    let (mut tables, funcs) = split(m);
-    let b = &funcs[f].body;
+    let (mut t, funcs) = split(m);
+    for (_, f) in funcs.iter_mut() {
+        copy_arguments_in(&mut f.body, &modes, &mut t);
+    }
+}
+
+fn copy_arguments_in<P: Expanded>(
+    body: &mut Body<P>,
+    modes: &Table<FuncId, List<Mode>>,
+    t: &mut Tables,
+) {
+    let b = &*body;
     let defs = b.definitions();
     let is_copied = |b: &Body<P>, mode: Mode, v: Val| {
         matches!(mode, Mode::Out | Mode::InOut) && !is_whole(b, &defs, v)
@@ -163,15 +173,14 @@ pub fn copy_arguments<P: Expanded>(m: &mut Module<P>, f: FuncId) {
             true
         }
     }
-    let new = Copier::run(
+    *body = Copier::run(
         b,
         &mut Copy {
-            t: &mut tables,
-            modes: &modes,
+            t,
+            modes,
             is_copied,
         },
     );
-    funcs[f].body = new;
 }
 
 /// Puts the bodies of functions in the place of their calls.
