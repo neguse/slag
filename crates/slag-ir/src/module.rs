@@ -245,6 +245,8 @@ pub struct EntryPoint {
     pub threads: [u32; 3],
     /// Requires depth and stencil tests before the shader runs.
     pub early_depth: bool,
+    /// Indices of buffers have 64 bits. Without it, only 32 of them count, whatever the type of the index is.
+    pub wide_indices: bool,
     /// The parameters in the order of the source, which decides their numbers and the order in reflection.
     /// Empty when nobody asked: then come those of the function, followed by the globals of the entry point.
     pub params: List<EntryParam>,

@@ -1041,6 +1041,7 @@ impl<P: Expanded> Parser<'_, P> {
             }
         }
         let early_depth = self.eat_word("early_depth");
+        let wide_indices = self.eat_word("wide_indices");
         let mut params = List::new();
         if self.eat_word("params") {
             self.expect('(')?;
@@ -1064,6 +1065,7 @@ impl<P: Expanded> Parser<'_, P> {
             name,
             threads,
             early_depth,
+            wide_indices,
             params,
             note,
         });

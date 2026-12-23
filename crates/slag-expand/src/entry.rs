@@ -439,12 +439,17 @@ impl Expansion {
         f.name = w.syms[sym].name;
         f.result_io = io_of_decl(w, &ast, decl);
         let func = self.module.funcs.push(f);
+        // A function that it calls can ask for this too, so what the entry point needs decides and not its attribute.
+        let need = w.need_of(sym)?;
+        let wide = Cap::find("spvShader64BitIndexingEXT");
+        let wide_indices = wide.is_some_and(|c| w.need(need).mentions(c));
         self.module.entries.push(EntryPoint {
             func,
             stage: e.stage,
             name: e.name,
             threads: open.threads,
             early_depth: ast.attr(decl, w.attrs.early_depth).is_some(),
+            wide_indices,
             params: open.params,
             note: open.result,
         });

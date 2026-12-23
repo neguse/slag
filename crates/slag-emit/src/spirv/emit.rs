@@ -372,6 +372,10 @@ impl<'a> Emitter<'a> {
             let [x, y, z] = e.threads;
             self.mode(func, LocalSize, &[x.max(1), y.max(1), z.max(1)]);
         }
+        if e.wide_indices {
+            self.capability(capability::Shader64BitIndexingEXT);
+            self.mode(func, Shader64BitIndexingEXT, &[]);
+        }
         let crosses = reached.iter().find_map(|&f| self.funcs[f].crosses);
         let Some(loc) = crosses.filter(|_| e.stage != Stage::Fragment) else {
             return;

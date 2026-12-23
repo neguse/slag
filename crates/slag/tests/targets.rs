@@ -423,6 +423,26 @@ fn a_promised_extension_chooses_the_later_discard() {
 }
 
 #[test]
+fn an_entry_point_has_wide_indices_when_its_code_needs_them() {
+    let source = "RWStructuredBuffer<int> b;
+        [require(spvShader64BitIndexingEXT)] int far(int64_t i) { return b[i]; }
+        [Shader64BitIndexing] [numthreads(1, 1, 1)] void marked() { b[0] = 1; }
+        [numthreads(1, 1, 1)] void calls() { b[0] = far(5); }
+        [numthreads(1, 1, 1)] void plain() { b[0] = 1; }";
+    for (entry, wide) in [("marked", true), ("calls", true), ("plain", false)] {
+        let a = needs(source, (entry, Stage::Compute), Lang::Spirv, |_| {});
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        let code = code_of(&a, 0);
+        for word in ["OpCapability", &format!("OpExecutionMode %{entry}")] {
+            let line = format!("{word} Shader64BitIndexingEXT");
+            assert_eq!(code.contains(&line), wide, "{entry}: {code}");
+        }
+        let extension = "OpExtension \"SPV_EXT_shader_64bit_indexing\"";
+        assert_eq!(code.contains(extension), wide, "{code}");
+    }
+}
+
+#[test]
 fn some_shapes_of_textures_need_more_in_glsl() {
     let source = "TextureCubeArray<float4> cubes; Texture1DArray<float4> lines; Texture2DArray<float4> planes;
         SamplerState s; SamplerComparisonState c; WTexture2D<float4> written;

@@ -260,6 +260,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
             if e.early_depth {
                 self.put(" early_depth");
             }
+            if e.wide_indices {
+                self.put(" wide_indices");
+            }
             if !e.params.is_empty() {
                 self.put(" params(");
                 for (i, p) in e.params.iter().enumerate() {

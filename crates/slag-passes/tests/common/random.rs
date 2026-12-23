@@ -605,6 +605,7 @@ impl Gen<'_> {
             stage: Stage::Compute,
             threads: [1, 1, 1],
             early_depth: false,
+            wide_indices: false,
             params: Default::default(),
             note: None,
         });

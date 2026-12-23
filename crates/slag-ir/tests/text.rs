@@ -58,7 +58,7 @@ fn shade(%0/uv: float2 io(TEXCOORD 0 loc 0)) -> float4 sys(SV_Target 0) {
   return %20
 }
 entry fragment "main" shade early_depth
-entry compute "cs" shade threads 8 8 1
+entry compute "cs" shade threads 8 8 1 wide_indices
 "#;
 
 #[test]
