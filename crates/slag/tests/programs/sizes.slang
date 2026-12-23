@@ -33,4 +33,8 @@ void main()
     printf("%d %d %d\n", __naturalStrideOf<Held>(), __naturalStrideOf<float3>(), __naturalStrideOf<bool>());
     printf("%d %d %d %d\n", __naturalAlignmentOf<float3>(), __naturalAlignmentOf<float4>(), __elemToByteOffset<Held>(3), __byteToElemOffset<float2>(24));
     printf("%d %d %d %d\n", __sizeOf<Mixed>(), __alignOf(mixed), __sizeOf(p), __alignOf<int8_t>());
+
+    Mixed* at = &mixed;
+    printf("%d %d %d\n", __offsetOf(mixed, mixed.c), __offsetOf(mixed, mixed.m), __offsetOf(mixed, mixed.e));
+    printf("%d %d %d\n", int(uint64_t(&at->c) - uint64_t(at)), int(uint64_t(&at->m) - uint64_t(at)), int(uint64_t(&at->e) - uint64_t(at)));
 }

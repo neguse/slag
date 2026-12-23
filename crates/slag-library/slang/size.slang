@@ -18,3 +18,8 @@ int32_t __byteToElemOffset<T>(int32_t byteOffset) { return byteOffset / __natura
 [require(cpp_cuda_llvm)] int __sizeOf<T>(T v) { return sizeof(T, CDataLayout); }
 [require(cpp_cuda_llvm)] int __alignOf<T>() { return alignof(T, CDataLayout); }
 [require(cpp_cuda_llvm)] int __alignOf<T>(T v) { return alignof(T, CDataLayout); }
+// A copy of an argument would be somewhere else, so both have to be places that can be written to.
+[require(cpp_cuda)] int __offsetOf<T, F>(__ref T t, __ref F field)
+{
+    return int(__addressOf(__getAddress(field)) - __addressOf(__getAddress(t)));
+}
