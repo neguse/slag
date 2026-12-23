@@ -4,7 +4,7 @@
 
 use crate::func::{Copying, Replace};
 use crate::{Expansion, Instance};
-use slag_base::{Diag, List, Map, Set, Span, Text, list, text};
+use slag_base::{Diag, List, Map, Set, Span, Table, Text, list, text};
 use slag_ir::*;
 use slag_sema::World;
 
@@ -160,17 +160,20 @@ impl Expansion {
             return;
         };
         let mut found = core::mem::take(&mut self.stage_dependent);
-        // Whoever calls such a function depends on the stage, too.
-        loop {
-            let before = found.len();
-            for (f, func) in self.module.funcs.iter() {
-                let calls = |i: &Inst| i.op == Op::Call && found.contains(&FuncId(i.data));
-                if !found.contains(&f) && func.body.insts.iter().any(|(_, i)| calls(i)) {
-                    found.insert(f);
-                }
+        let mut callers: Table<FuncId, List<FuncId>> = Table::new();
+        callers.resize(self.module.funcs.len(), List::new());
+        for (f, func) in self.module.funcs.iter() {
+            for (_, i) in func.body.insts.iter().filter(|(_, i)| i.op == Op::Call) {
+                callers[FuncId(i.data)].push(f);
             }
-            if found.len() == before {
-                break;
+        }
+        // Whoever calls such a function depends on the stage, too.
+        let mut open: List<FuncId> = found.iter().copied().collect();
+        while let Some(f) = open.pop() {
+            for &c in &callers[f] {
+                if found.insert(c) {
+                    open.push(c);
+                }
             }
         }
         for s in self.starts.clone() {

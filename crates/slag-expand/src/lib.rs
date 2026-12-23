@@ -24,7 +24,7 @@ pub struct Program {
     pub entries: List<Entry>,
     /// The order in memory of matrices for which the source gives none.
     pub major: Major,
-    /// What the target has. Only `__target_switch` and `__requireCapability` look at it, see [`Expansion::uses_target`].
+    /// What the target has. Only a program for which [`Expansion::uses_target`] holds depends on it.
     pub target: Offer,
 }
 

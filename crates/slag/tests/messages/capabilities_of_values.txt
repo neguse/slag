@@ -4,6 +4,7 @@ error[E36105]: there is no capability 'nothing'
 2 | __require_capability nothing;
   |                      ^^^^^^^
   |
+help: name a target or a version of it, such as 'spirv', 'hlsl' or 'sm_6_0', or a feature such as 'raytracing'
 
 error[E36108]: 'constant' is declared for the target 'hlsl', but uses something that is not available there
   --> capabilities_of_values.slang:15:5

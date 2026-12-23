@@ -93,7 +93,8 @@ impl World {
         let found = Cap::find(&written);
         if found.is_none() {
             let d = Diag::error(36105, span, text!("there is no capability '{written}'"));
-            self.diags.push(d);
+            self.diags
+                .push(d.help("name a target or a version of it, such as 'spirv', 'hlsl' or 'sm_6_0', or a feature such as 'raytracing'"));
         }
         found
     }

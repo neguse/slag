@@ -1070,20 +1070,20 @@ impl World {
                 )));
             }
             Lack::Beyond(c) => {
-                self.explain_feature(s, *c, 36104)?;
+                self.explain_feature(s, *c)?;
             }
             Lack::Features(caps) => {
                 for &c in caps.iter() {
-                    self.explain_feature(s, c, 36104)?;
+                    self.explain_feature(s, c)?;
                 }
             }
         }
         Ok(())
     }
-    fn explain_feature(&mut self, s: Sym, c: Cap, code: u32) -> Res<()> {
+    fn explain_feature(&mut self, s: Sym, c: Cap) -> Res<()> {
         let name = self.title(s);
         let d = Diag::error(
-            code,
+            36104,
             self.syms[s].span,
             text!(
                 "'{name}' needs '{}', which its '[require]' does not name",

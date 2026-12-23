@@ -178,6 +178,7 @@ error[E36105]: there is no capability 'nothing'
 58 | [require(spirv, nothing)]
    |                 ^^^^^^^
    |
+help: name a target or a version of it, such as 'spirv', 'hlsl' or 'sm_6_0', or a feature such as 'raytracing'
 
 error[E36106]: '[require]' takes names of capabilities
   --> capabilities.slang:60:10
