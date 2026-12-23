@@ -506,6 +506,7 @@ impl Straight<'_, '_> {
             }
         } else if test.is_none()
             && let Some(n) = self.m.w.terms.as_int(times)
+            && (0..i64::from(i32::MAX)).contains(&n)
         {
             // The last time only finds out that the loop is over.
             times = self.m.w.terms.int(n + 1);

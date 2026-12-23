@@ -25,10 +25,19 @@ error[E41001]: a value of 'Smooth' would contain another one of the same type, a
   |
 help: store the number of an element in a buffer or an array instead of the value
 
-error[E30019]: a value of type 'Smooth.Differential' is needed here, but this is 'Smooth'
-  --> cycles.slang:21:31
+error[E41001]: a value of 'Sixth' would contain another one of the same type, and so on without an end
+  --> cycles.slang:16:8
    |
-21 |     fwd_diff(use)(diffPair(a, a), { });
+16 | struct Sixth { Third a; }
+   |        ^^^^^
+   |                      - this leads back to the type that contains it
+   |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E30019]: a value of type 'Smooth.Differential' is needed here, but this is 'Smooth'
+  --> cycles.slang:29:31
+   |
+29 |     fwd_diff(use)(diffPair(a, a), { });
    |                               ^
    |
 

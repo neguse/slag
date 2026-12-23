@@ -491,7 +491,8 @@ impl Reverse<'_, '_> {
     /// The most repetitions of a loop.
     fn bound(&mut self, l: InstId) -> TermId {
         let n = TermId(self.body.insts[l].data);
-        if n.0 != 0 && self.m.w.terms.as_int(n).is_some() {
+        // An array with a length below zero would count as empty, and what it keeps would get lost.
+        if n.0 != 0 && self.m.w.terms.as_int(n).is_some_and(|n| n >= 0) {
             return n;
         }
         if !self.failed {

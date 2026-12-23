@@ -22,7 +22,7 @@ mod walk;
 
 pub use effects::check_repeated;
 pub use loss::check_derivatives;
-use slag_base::{Diag, List, Loc, Map, Shared, Span, text};
+use slag_base::{Diag, List, Loc, Map, Set, Shared, Span, list, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};
 use slag_sema::{Custom, Derived, GenericsId, Res, Role, View, World};
@@ -302,31 +302,48 @@ impl<'a> Env<'a> {
     }
     /// Whether the way back through a call does something that nobody may leave out.
     pub fn acts_back(&mut self, func: TermId) -> Res<bool> {
-        let key = self.w.without_proofs(func);
-        if let Some(&a) = self.d.acts.get(&key) {
-            return Ok(a);
+        let first = self.w.without_proofs(func);
+        let mut seen: Set<TermId> = Set::new();
+        let mut open = list![func];
+        while let Some(func) = open.pop() {
+            let key = self.w.without_proofs(func);
+            let known = self.d.acts.get(&key).copied();
+            if known == Some(false) || !seen.insert(key) {
+                continue;
+            }
+            if known == Some(true) || self.calls_back(func, &mut open)? {
+                self.d.acts.insert(first, true);
+                return Ok(true);
+            }
         }
+        // Everything that can be reached from here does nothing, so the same is true for each of them.
+        for &key in seen.iter() {
+            self.d.acts.insert(key, false);
+        }
+        Ok(false)
+    }
+    /// Whether the program gives the way back of this function. If not, `next` gets the functions that it calls.
+    fn calls_back(&mut self, func: TermId, next: &mut List<TermId>) -> Res<bool> {
         let Term::Ref { sym, .. } = self.w.terms.get(func) else {
             return Ok(false);
         };
         if self.w.is_library(sym) || self.treatment(func)? == Treatment::Constant {
             return Ok(false);
         }
-        // Until the answer is known, a function that calls itself does nothing more than what else is in it.
-        self.d.acts.insert(key, false);
-        let mut acts = self.w.custom(Custom::Backward, func)?.is_some()
-            || self.w.custom(Custom::Apply, func)?.is_some();
-        if !acts && let Some(f) = self.source(func)? {
+        if self.w.custom(Custom::Backward, func)?.is_some()
+            || self.w.custom(Custom::Apply, func)?.is_some()
+        {
+            return Ok(true);
+        }
+        if let Some(f) = self.source(func)? {
             for id in f.body.walk() {
                 let i = f.body.insts[id];
-                acts = acts
-                    || i.op == Op::Call
-                        && i.flags & flags::NO_DIFF == 0
-                        && self.acts_back(TermId(i.data))?;
+                if i.op == Op::Call && i.flags & flags::NO_DIFF == 0 {
+                    next.push(TermId(i.data));
+                }
             }
         }
-        self.d.acts.insert(key, acts);
-        Ok(acts)
+        Ok(false)
     }
     pub fn is_trivial(&mut self, func: TermId) -> bool {
         match self.w.terms.get(func) {
