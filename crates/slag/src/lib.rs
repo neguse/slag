@@ -630,6 +630,15 @@ impl Front {
                 }
             }
         }
+        // Behind a wrong stage come mistakes that this explains, so it does not wait until they are gone.
+        for t in request.targets.iter() {
+            if let Target::Code(c) = t {
+                let (offer, stage) = (t.offer(request), c.profile.and_then(|p| p.stage));
+                for &e in out.iter() {
+                    self.world.check_profile(e, &offer, stage);
+                }
+            }
+        }
         Ok(out)
     }
     fn conformances(&mut self, request: &Request) -> Result<List<Conformance>, Stop> {
@@ -655,16 +664,13 @@ impl Front {
     /// Whether the entry points need only what a target has.
     fn allows(&mut self, job: &mut Job, target: &Target) -> Result<bool, Stop> {
         let offer = target.offer(&job.request);
-        let mut profile = None;
-        if let Target::Code(t) = target {
-            profile = t.profile.and_then(|p| p.stage);
-            if let Some(d) = t.conflict() {
-                self.world.diags.push(d);
-            }
+        if let Target::Code(t) = target
+            && let Some(d) = t.conflict()
+        {
+            self.world.diags.push(d);
         }
         for &e in job.entries.iter().flat_map(|l| l.iter()) {
-            self.world
-                .run(|w| w.check_entry_needs(e, &offer, profile))?;
+            self.world.run(|w| w.check_entry_needs(e, &offer))?;
         }
         let found = self.new_messages();
         let fits = !found.has_errors();

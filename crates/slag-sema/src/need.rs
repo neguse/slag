@@ -730,22 +730,14 @@ pub fn options_for(missing: &[Cap]) -> Text {
 }
 
 impl World {
-    /// Compares what an entry point needs with what a target has.
-    ///
-    /// `profile` is the stage in the name of the profile, which says only what somebody expected.
-    pub fn check_entry_needs(
-        &mut self,
-        e: crate::EntryPoint,
-        offer: &Offer,
-        profile: Option<Stage>,
-    ) -> Res<()> {
-        let Term::Ref { sym, args } = self.terms.get(e.func) else {
-            return Ok(());
+    /// Compares the stage of an entry point with the one in the name of the profile, which says only what somebody expected.
+    pub fn check_profile(&mut self, e: crate::EntryPoint, offer: &Offer, profile: Option<Stage>) {
+        let Term::Ref { sym, .. } = self.terms.get(e.func) else {
+            return;
         };
         if self.ignores_needs || offer.rule == Rule::Any {
-            return Ok(());
+            return;
         }
-        let place = self.syms[sym].span;
         if let (Some(expected), Some(marked)) = (profile, self.stage_of(sym))
             && expected != marked
         {
@@ -766,6 +758,16 @@ impl World {
                     .push(d.help("choose a profile without a stage, such as 'sm_6_0'"));
             }
         }
+    }
+    /// Compares what an entry point needs with what a target has.
+    pub fn check_entry_needs(&mut self, e: crate::EntryPoint, offer: &Offer) -> Res<()> {
+        let Term::Ref { sym, args } = self.terms.get(e.func) else {
+            return Ok(());
+        };
+        if self.ignores_needs || offer.rule == Rule::Any {
+            return Ok(());
+        }
+        let place = self.syms[sym].span;
         let mut uses = List::from([Use {
             what: What::Decl(sym),
             span: place,
