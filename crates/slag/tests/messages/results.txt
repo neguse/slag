@@ -1,0 +1,142 @@
+error[E30069]: 'nothing' has no result that a caller could drop
+ --> results.slang:5:18
+  |
+5 | [NoDiscard] void nothing() { }
+  |                  ^^^^^^^
+  |
+help: remove '[NoDiscard]'
+
+error[E31002]: '[NoDiscard]' is only possible at a function
+  --> results.slang:14:6
+   |
+14 |     [NoDiscard] property int twice { get { return value * 2; } }
+   |      ^^^^^^^^^
+   |
+help: remove it
+
+error[E30059]: the result of 'next' is dropped, but the function says that it has to be used
+  --> results.slang:18:36
+   |
+18 | void read<T : ISource>(T source) { source.next(); }
+   |                                    ^^^^^^^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'count' is dropped, but the function says that it has to be used
+  --> results.slang:22:5
+   |
+22 |     count();
+   |     ^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'count' is dropped, but the function says that it has to be used
+  --> results.slang:23:7
+   |
+23 |     ((count()));
+   |       ^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'same' is dropped, but the function says that it has to be used
+  --> results.slang:24:5
+   |
+24 |     same<int>(count());
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'count' is dropped, but the function says that it has to be used
+  --> results.slang:25:15
+   |
+25 |     if (some) count(); else same(1.0);
+   |               ^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'same' is dropped, but the function says that it has to be used
+  --> results.slang:25:29
+   |
+25 |     if (some) count(); else same(1.0);
+   |                             ^^^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'count' is dropped, but the function says that it has to be used
+  --> results.slang:26:28
+   |
+26 |     for (int i = 0; i < 2; count(), i++) { }
+   |                            ^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'same' is dropped, but the function says that it has to be used
+  --> results.slang:27:14
+   |
+27 |     some && (same(true));
+   |              ^^^^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'count' is dropped, but the function says that it has to be used
+  --> results.slang:28:12
+   |
+28 |     some ? count() : same(2);
+   |            ^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'same' is dropped, but the function says that it has to be used
+  --> results.slang:28:22
+   |
+28 |     some ? count() : same(2);
+   |                      ^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of 'count' is dropped, but the function says that it has to be used
+  --> results.slang:29:11
+   |
+29 |     defer count();
+   |           ^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30059]: the result of '+' is dropped, but the function says that it has to be used
+  --> results.slang:30:5
+   |
+30 |     Sum(1) + Sum(2);
+   |     ^^^^^^^^^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+
+error[E30006]: this 'return' needs a value of type 'Unique'
+  --> results.slang:45:16
+   |
+45 |     if (early) return;
+   |                ^^^^^^^
+   |
+
+error[S0001]: slag does not support '__return_val' inside of 'defer' yet
+  --> results.slang:46:11
+   |
+46 |     defer __return_val.id = 2;
+   |           ^^^^^^^^^^^^
+   |
+
+error[E38104]: '__return_val' only exists in functions whose result cannot be copied
+  --> results.slang:48:17
+   |
+48 | Holder hold() { __return_val.inside.id = 3; }
+   |                 ^^^^^^^^^^^^
+   |
+help: return the value, or mark the struct of the result with '[__NonCopyableType]'
+
+error[E38104]: '__return_val' only exists in functions whose result cannot be copied
+  --> results.slang:49:23
+   |
+49 | int number() { return __return_val; }
+   |                       ^^^^^^^^^^^^
+   |
+help: return the value, or mark the struct of the result with '[__NonCopyableType]'
+

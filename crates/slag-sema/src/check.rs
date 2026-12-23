@@ -72,6 +72,8 @@ pub struct Fx<'w> {
     /// Where the names of the innermost block start in `names`.
     pub(crate) block_start: usize,
     pub(crate) in_defer: bool,
+    /// The variable that `__return_val` means, once something has used it.
+    pub(crate) own_result: Option<LocalId>,
     /// The next declaration is that of a `for`.
     pub(crate) starts_loop: bool,
     /// `new` stands in front of the type that is constructed next.
@@ -107,6 +109,7 @@ impl<'w> Fx<'w> {
             current: (Span::NONE, Loc::NONE),
             block_start: 0,
             in_defer: false,
+            own_result: None,
             starts_loop: false,
             makes_object: false,
             known_parts: Map::new(),
@@ -143,6 +146,7 @@ impl<'w> Fx<'w> {
             current: (Span::NONE, Loc::NONE),
             block_start: 0,
             in_defer: false,
+            own_result: None,
             starts_loop: false,
             makes_object: false,
             known_parts: Map::new(),
@@ -1324,7 +1328,7 @@ impl<'w> Fx<'w> {
                 let t = self.w.this_type(s)?;
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
-            Expr::ReturnVal => Ok(self.unsupported(span, "'__return_val'")),
+            Expr::ReturnVal => self.result_place(span),
             Expr::Member { base, name, via } => {
                 let of_type = match self.ast.exprs[base] {
                     Expr::This => self.type_of_this(name, span)?,

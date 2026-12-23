@@ -208,6 +208,7 @@ impl World {
         let params = fx.enter_function(s)?;
         fx.ast = Shared::new(ast);
         let root = fx.stmt(root)?;
+        let root = fx.with_result(root, fx.w.syms[s].span);
         fx.report_uncovered();
         let tree = core::mem::take(&mut fx.t);
         if let Some(&inside) = self.inside.get(&(s, self.reading)) {
@@ -487,7 +488,7 @@ impl Fx<'_> {
         self.t.step_locs.push(self.statement);
         self.t.steps.push(s)
     }
-    fn sequence(&mut self, steps: &[StepId]) -> StepId {
+    pub(crate) fn sequence(&mut self, steps: &[StepId]) -> StepId {
         // A deferred statement needs the block, because its end is when it runs.
         if let &[one] = steps
             && !matches!(self.t.steps[one], Step::Defer(_))
@@ -542,6 +543,7 @@ impl Fx<'_> {
             Stmt::Expr(e) => {
                 let n = self.value(e)?;
                 self.unused_comparison(e);
+                self.check_dropped(n);
                 Ok(self.step(Step::Expr(n)))
             }
             Stmt::Decl(decls) => {
@@ -601,6 +603,9 @@ impl Fx<'_> {
                     Some(e) => Some(self.value(e)?),
                     None => None,
                 };
+                if let Some(n) = step {
+                    self.check_dropped(n);
+                }
                 let id = self.push_jump(label, true, false);
                 let body = self.scoped(body)?;
                 self.jumps.pop();

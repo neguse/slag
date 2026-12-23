@@ -42,7 +42,7 @@ macro_rules! messages {
     };
 }
 
-messages! { accesses bitfields calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constraint_types constraints core_words dyn_rules endless errors from_zero indices instructions interface_contents interface_values interfaces link_time linking literals modules names numbers objects pointers receivers repeats shared_parameters sizes statements values }
+messages! { accesses bitfields calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constraint_types constraints core_words dyn_rules endless errors from_zero indices instructions interface_contents interface_values interfaces link_time linking literals modules names numbers objects pointers receivers repeats results shared_parameters sizes statements values }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

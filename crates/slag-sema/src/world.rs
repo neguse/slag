@@ -515,6 +515,7 @@ attr_names! {
     // The parser gives `[Differentiable]` this longer name.
     differentiable "BackwardDifferentiable",
     unique "__NonCopyableType",
+    no_discard "NoDiscard",
     constant_id "vk::constant_id",
     specialization "vk::specialization_constant",
     instruction "vk::spirv_instruction",

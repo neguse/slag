@@ -17,6 +17,7 @@ impl World {
         }
         self.check_private(s);
         self.check_receiver(s)?;
+        self.check_no_discard(s)?;
         match self.kind(d.parent) {
             Kind::Interface => self.check_asked(s),
             Kind::Extension if d.kind == Kind::Field => {
