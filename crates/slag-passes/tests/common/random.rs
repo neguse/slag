@@ -260,7 +260,14 @@ impl Gen<'_> {
             let g = global(self.names.add(name), ty, GlobalKind::Param, Space::Handle);
             m.globals.push(g);
         };
-        for (name, elem) in [("items", riches), ("longs", long)] {
+        let buffers = [
+            ("items", riches),
+            ("longs", long),
+            ("threes", float3),
+            ("flagged", bool3),
+            ("grids", by_columns),
+        ];
+        for (name, elem) in buffers {
             let buffer = Type::StructuredBuffer {
                 elem,
                 access: Access::ReadWrite,
@@ -274,7 +281,7 @@ impl Gen<'_> {
             rules: Rules::Target,
         };
         add(m, "fixed", fixed);
-        for (name, elem) in [("cbRich", rich), ("cbLong", long)] {
+        for (name, elem) in [("cbRich", rich), ("cbLong", long), ("cbGrid", numbers)] {
             let buffer = Type::ConstantBuffer {
                 elem,
                 rules: Rules::Target,
@@ -300,7 +307,9 @@ impl Gen<'_> {
             let mut all = g.m.globals.iter();
             all.find(|(_, x)| g.names.get(x.name) == n).unwrap().0
         };
-        let mut all = vec!["items", "longs", "fixed", "cbRich", "cbLong"];
+        let mut all = vec![
+            "items", "longs", "threes", "flagged", "grids", "fixed", "cbRich", "cbLong", "cbGrid",
+        ];
         if self.o.resources {
             all.extend(["cbLarge", "blockLarge", "blockOuter", "blockDeep"]);
         }

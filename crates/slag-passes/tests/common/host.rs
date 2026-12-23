@@ -337,8 +337,12 @@ impl<'a> Source<'a> {
                 fill(&mut bytes, &leaves);
                 (b.host.add_buffer(&bytes), None)
             }
-            Type::StructuredBuffer { elem, access, .. } => {
-                let stride = size_of(new, elem);
+            Type::StructuredBuffer {
+                elem,
+                access,
+                rules,
+            } => {
+                let stride = stride_of(new, elem, rules);
                 let old = self.type_at(name);
                 let mut leaves = Vec::new();
                 for k in 0..ELEMENTS {
@@ -471,6 +475,20 @@ impl<'a> Source<'a> {
             }
             (a, b) => panic!("{name}: {a:?} is stored as {b:?}"),
         }
+    }
+}
+
+/// The bytes from one element of a structured buffer to the next.
+fn stride_of(m: &Module<Target>, t: TypeId, rules: Rules) -> usize {
+    let size = size_of(m, t);
+    let is_wide = !matches!(
+        rules,
+        Rules::Scalar | Rules::C | Rules::D3dStructured | Rules::D3dConstant
+    );
+    match m.ty(t) {
+        // A bare vector does not say its size, and with these rules three components take the place of four.
+        Type::Vector(_, 3) if is_wide => size / 3 * 4,
+        _ => size,
     }
 }
 
