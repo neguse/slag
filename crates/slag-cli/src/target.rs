@@ -62,7 +62,7 @@ fn newest(lang: Lang) -> (u8, u8) {
     match lang {
         Lang::Spirv => (1, 6),
         Lang::Metal => (4, 0),
-        Lang::Hlsl | Lang::Dxil => (0, 0),
+        Lang::Hlsl | Lang::Dxil => (6, 10),
         _ => Platform::new(lang).version,
     }
 }
@@ -234,6 +234,7 @@ mod tests {
         };
         assert_eq!(version("spirv"), (1, 3));
         assert_eq!(version("metal"), newest(Lang::Metal));
+        assert_eq!(version("hlsl"), newest(Lang::Hlsl));
     }
 
     #[test]
