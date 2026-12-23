@@ -1182,6 +1182,13 @@ impl Emitter<'_> {
         };
         match lang {
             Lang::Metal => {
+                if t.multisample {
+                    self.lacks(
+                        41404,
+                        "cannot write to multisampled texture".into(),
+                        "write to a texture array that has one layer for each sample".into(),
+                    );
+                }
                 list.insert(0, value);
                 let e = method(&args[0], "write", &list);
                 if traits.reads {
@@ -1346,7 +1353,12 @@ impl Emitter<'_> {
                     Atomic::Max => "atomic_fetch_max",
                     Atomic::CompareExchange => "",
                 };
-                self.need_version((3, 1), "atomic instructions on textures");
+                // No version has these for samples, so asking for a newer one would mislead.
+                if t.multisample {
+                    self.check_sampled_atomic(t);
+                } else {
+                    self.need_version((3, 1), "atomic instructions on textures");
+                }
                 if op != Atomic::Load {
                     list.push(text!("{}({})", vector_name(lang, s, 4), args[2].text));
                 }

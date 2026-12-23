@@ -1723,6 +1723,25 @@ fn a_target_without_a_case_is_refused() {
     }
 }
 
+#[test]
+fn samples_that_a_target_cannot_write_are_refused() {
+    let source = "RWTexture2DMS<uint> image;
+        [numthreads(1, 1, 1)] void write(uint3 id : SV_DispatchThreadID) { image[id.xy, 1] = 2; }
+        [numthreads(1, 1, 1)] void add(uint3 id : SV_DispatchThreadID) { InterlockedAdd(image[id.xy, 1], 2); }";
+    let langs = [Lang::Spirv, Lang::Metal, Lang::Hlsl];
+    let refused = |name| {
+        let request = request_for("m.slang", &[(name, Stage::Compute)], &langs);
+        let a = session(&[("m.slang", source)]).compile(&request);
+        let errors = a.messages.iter().filter(|m| m.code.as_str() != "E39019");
+        let errors = errors.map(|m| (m.code.to_string(), m.targets.to_vec(), m.place.line));
+        errors.collect::<Vec<_>>()
+    };
+    // Metal has no way to name the sample, so its code would write to all of them.
+    assert_eq!(refused("write"), [("E41404".to_string(), vec![1], 2)]);
+    let at = |target| ("S0001".to_string(), vec![target], 3);
+    assert_eq!(refused("add"), [at(1), at(2)]);
+}
+
 fn codes_with_targets(a: &Answer) -> Vec<(&str, &[u32])> {
     let all = a.messages.iter();
     all.map(|m| (m.code.as_str(), &m.targets[..])).collect()

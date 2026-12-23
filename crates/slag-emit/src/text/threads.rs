@@ -134,6 +134,9 @@ impl Emitter<'_> {
         if !is_statement {
             return false;
         }
+        if let Type::Texture(t) = self.val_type(body, body.args(i)[0]) {
+            self.check_sampled_atomic(&t);
+        }
         let args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
         let v = inst.results.at(0);
         let types: List<Type> = body
@@ -215,6 +218,16 @@ impl Emitter<'_> {
         true
     }
 
+    /// Reports an atomic instruction on one sample of a texture, for which only GLSL has a function.
+    pub fn check_sampled_atomic(&mut self, t: &Texture) {
+        if t.multisample {
+            self.unsupported(format_args!(
+                "atomic instructions on multisampled textures in {}",
+                self.lang.name()
+            ));
+        }
+    }
+
     /// Atomic instructions in HLSL are functions, or methods of raw buffers, that write the old value into a variable.
     fn interlocked(&mut self, body: &Body<Target>, i: InstId, op: Atomic, args: &[Expr]) {
         let inst = &body.insts[i];
@@ -237,10 +250,6 @@ impl Emitter<'_> {
                 name.push_str("64");
             }
         } else if inst.op == Op::TexAtomic {
-            let t = self.val_type(body, body.args(i)[0]);
-            if matches!(t, Type::Texture(t) if t.multisample) {
-                self.unsupported("atomic instructions on multisampled textures in hlsl");
-            }
             list.push(args[0].index(&args[1].text).text);
             rest = 2;
         } else {
