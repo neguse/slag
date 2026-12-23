@@ -7,7 +7,7 @@ use super::Emitter;
 use super::expr::{Expr, Prec};
 use super::globals::Traits;
 use super::literal;
-use super::ops::swizzle_text;
+use super::ops::{swizzle_text, with_scalar};
 use super::types::{scalar_name, vector_name};
 use slag_base::{Diag, List, Text, text};
 use slag_ir::*;
@@ -36,8 +36,16 @@ impl Emitter<'_> {
         let s = elem.scalar().unwrap_or(Scalar::F32);
         let depth = t.depth || traits.compare;
         let array = if t.array { "_array" } else { "" };
-        if t.shape == TexShape::D3 && t.array {
-            self.unsupported("arrays of three-dimensional textures");
+        if !self.has_texture(t, depth) {
+            let storage = if t.is_storage() { "storage " } else { "" };
+            let depth = if depth { "depth " } else { "" };
+            let ms = if t.multisample { "multisampled " } else { "" };
+            let array = if t.array { "arrays of " } else { "" };
+            self.unsupported(format_args!(
+                "{array}{storage}{depth}{ms}textures of the shape {} in {}",
+                t.shape.name(),
+                self.lang.name()
+            ));
         }
         if t.combined && self.lang != Lang::Glsl {
             self.unsupported(format_args!(
@@ -96,9 +104,6 @@ impl Emitter<'_> {
                     return text!("texture_storage_{shape}{array}<{format}, {access}>");
                 }
                 let ms = if t.multisample { "multisampled_" } else { "" };
-                if t.multisample && t.array {
-                    self.unsupported("arrays of multisampled textures in wgsl");
-                }
                 if depth {
                     return text!("texture_depth_{ms}{shape}{array}");
                 }
@@ -136,6 +141,20 @@ impl Emitter<'_> {
                 let shadow = if t.combined && depth { "Shadow" } else { "" };
                 text!("{}{kind}{}{shadow}", self.prefix_glsl(s), shape_glsl(t))
             }
+        }
+    }
+    /// Whether the language has a type for such textures. Typed buffers are reported where their type is written.
+    fn has_texture(&self, t: &Texture, depth: bool) -> bool {
+        use TexShape::*;
+        let flat = matches!(t.shape, D2 | Cube);
+        match self.lang {
+            _ if t.array && t.shape == D3 => false,
+            Lang::Wgsl if t.is_storage() => t.shape != Cube && !(t.shape == D1 && t.array),
+            Lang::Wgsl => {
+                !(t.multisample && t.array) && !(t.shape == D1 && t.array) && (flat || !depth)
+            }
+            Lang::Metal => flat || !depth,
+            _ => true,
         }
     }
     fn prefix_glsl(&mut self, s: Scalar) -> &'static str {
@@ -283,6 +302,7 @@ impl Emitter<'_> {
             Op::TexSample => {
                 let s = Sample::from_bits(inst.data);
                 let p = self.parts(i, args);
+                self.check_comparison(&t, s);
                 let e = match self.lang {
                     Lang::Metal => self.sample_metal(&t, s, &p),
                     Lang::Wgsl => self.sample_wgsl(&t, s, &p, traits),
@@ -296,6 +316,7 @@ impl Emitter<'_> {
             Op::TexGather => {
                 let s = Sample::from_bits(inst.data);
                 let p = self.parts(i, args);
+                self.check_comparison(&t, s);
                 let e = self.gather(&t, s, &p, traits);
                 let elem = self.m.ty(t.elem).scalar();
                 if self.lang == Lang::Wgsl && elem == Some(Scalar::F16) {
@@ -374,6 +395,17 @@ impl Emitter<'_> {
         }
     }
 
+    /// Reports textures that cannot be compared, and those of GLSL that can only be compared.
+    fn check_comparison(&mut self, t: &Texture, s: Sample) {
+        if s.compare && t.shape == TexShape::D3 {
+            self.unsupported("comparing with the texels of a three-dimensional texture");
+        }
+        if !s.compare && t.combined && t.depth && self.lang == Lang::Glsl {
+            self.unsupported(
+                "reading a depth texture with its own sampler without a comparison in glsl",
+            );
+        }
+    }
     /// The components that the source asked for, of the four that every texture gives.
     fn texel(&mut self, e: Expr, t: &Texture, single: bool, result: Type) -> Expr {
         let n = result.width().unwrap_or(1);
@@ -562,6 +594,9 @@ impl Emitter<'_> {
         args.extend(p.level.map(|l| l.text.clone()));
         args.extend(p.gradient.into_iter().flatten().map(|g| g.text.clone()));
         if let [offset] = p.offsets {
+            if !p.fixed_offsets {
+                self.need_version((6, 7), "an offset that is not a constant");
+            }
             args.push(offset.text.clone());
         } else if p.min_level.is_some() {
             // The offset comes first, so it has to be there.
@@ -755,9 +790,47 @@ impl Emitter<'_> {
     }
 
     /// The arguments of a texel coordinate: the place, and the array index where it is separate.
-    fn texel_place(&mut self, t: &Texture, c: &Expr, ty: Type) -> List<Text> {
+    /// An offset does not move the array index.
+    fn texel_place(
+        &mut self,
+        t: &Texture,
+        c: &Expr,
+        ty: Type,
+        offset: Option<&Expr>,
+    ) -> List<Text> {
         let lang = self.lang;
         let n = t.shape.texel_coords();
+        let plus = |a: &Expr, o: &Expr| Expr::infix(lang, "+", Prec::Additive, a, o);
+        let mut c = c.clone();
+        let mut offset = offset.map(|o| {
+            let from = match n {
+                1 => Type::Scalar(Scalar::I32),
+                n => Type::Vector(Scalar::I32, n as u8),
+            };
+            self.cast(
+                o,
+                from,
+                with_scalar(from, ty.scalar().unwrap_or(Scalar::I32)),
+            )
+        });
+        let apart = t.array && matches!(lang, Lang::Metal | Lang::Wgsl);
+        if !apart && let Some(o) = offset.take() {
+            let o = if t.array {
+                let zero = self.shape_name(ty);
+                Expr::call(&zero, &[o.text, "0".into()])
+            } else {
+                o
+            };
+            c = plus(&c, &o);
+        }
+        // The place in a layer, where the layer is an argument of its own.
+        let within = |p: &str| {
+            let place = Expr::new(text!("{p}.{}", &"xyz"[..n as usize]), Prec::Postfix);
+            match &offset {
+                Some(o) => plus(&place, o).text,
+                None => place.text,
+            }
+        };
         let signed = ty.scalar() == Some(Scalar::I32);
         let to = |s: Scalar, n: u32| vector_name(lang, s, n);
         match lang {
@@ -772,7 +845,7 @@ impl Emitter<'_> {
                     return List::from([e]);
                 }
                 let p = c.primary();
-                let place = text!("{p}.{}", &"xyz"[..n as usize]);
+                let place = within(&p);
                 let index = text!("{p}.{}", COMPONENTS[n as usize]);
                 if uint {
                     List::from([place, index])
@@ -788,10 +861,7 @@ impl Emitter<'_> {
                     return List::from([c.arg(lang)]);
                 }
                 let p = c.primary();
-                List::from([
-                    text!("{p}.{}", &"xyz"[..n as usize]),
-                    text!("{p}.{}", COMPONENTS[n as usize]),
-                ])
+                List::from([within(&p), text!("{p}.{}", COMPONENTS[n as usize])])
             }
             Lang::Hlsl => List::from([c.text.clone()]),
             _ => {
@@ -815,20 +885,12 @@ impl Emitter<'_> {
         let level = leveled.then(|| &args[2]);
         let offset = s.offset.then(|| &args[args.len() - 1]);
         let fixed = body.args(i)[args.len() - 1].as_const::<ConstId>().is_some();
-        let mut place = args[1].clone();
-        if let Some(o) = offset
-            && (lang != Lang::Hlsl && (lang != Lang::Glsl || !fixed) || t.is_storage())
-        {
-            // The languages without this operand add it to the coordinate.
-            if t.array {
-                self.unsupported(format_args!(
-                    "an offset for reading an element of a texture array in {}",
-                    lang.name()
-                ));
-            }
-            place = Expr::infix(lang, "+", Prec::Additive, &place, o);
-        }
-        let mut list = self.texel_place(t, &place, coord);
+        // Where there is no operand for an offset, or only one for constants, it is added to the coordinate.
+        let has_operand = lang == Lang::Hlsl || lang == Lang::Glsl && !t.multisample;
+        let apart = has_operand && fixed && !t.is_storage();
+        let added = offset.filter(|_| !apart);
+        let offset = offset.filter(|_| apart);
+        let mut list = self.texel_place(t, &args[1], coord, added);
         match lang {
             Lang::Metal => {
                 if let Some(l) = level
@@ -855,6 +917,10 @@ impl Emitter<'_> {
                 match level {
                     Some(l) if !t.multisample => {
                         let n = t.texel_coords() + 1;
+                        let place = match added {
+                            Some(_) => Expr::new(list[0].clone(), Prec::Additive),
+                            None => args[1].clone(),
+                        };
                         list = List::from([joined(&place, l, |c, l| text!("int{n}({c}, {l})"))]);
                     }
                     l => list.extend(l.map(|l| l.text.clone())),
@@ -879,9 +945,7 @@ impl Emitter<'_> {
                         text!("int({})", l.text)
                     });
                 }
-                if let Some(o) = offset
-                    && fixed
-                {
+                if let Some(o) = offset {
                     list.push(o.text.clone());
                     return Expr::call("texelFetchOffset", &list);
                 }
@@ -898,7 +962,7 @@ impl Emitter<'_> {
         traits: Traits,
     ) -> Expr {
         let lang = self.lang;
-        let mut list = self.texel_place(t, &args[1], types[1]);
+        let mut list = self.texel_place(t, &args[1], types[1], None);
         if lang == Lang::Hlsl {
             let place = args[0].index(&list[0]);
             return Expr::new(text!("{} = {}", place.text, args[2].text), Prec::Braces);
@@ -1063,7 +1127,7 @@ impl Emitter<'_> {
     /// Atomic instructions on storage textures. HLSL and the compare-exchange of MSL are written by `threads`.
     fn texture_atomic(&mut self, t: &Texture, op: Atomic, args: &[Expr], coord: Type) -> Expr {
         let lang = self.lang;
-        let mut list = self.texel_place(t, &args[1], coord);
+        let mut list = self.texel_place(t, &args[1], coord, None);
         let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::U32);
         match lang {
             Lang::Metal => {
@@ -1131,7 +1195,7 @@ impl Emitter<'_> {
     }
     /// The arguments that name a texel, for instructions that are written elsewhere.
     pub fn texel_args(&mut self, t: &Texture, c: &Expr, ty: Type) -> List<Text> {
-        self.texel_place(t, c, ty)
+        self.texel_place(t, c, ty, None)
     }
 
     fn stages(&self) -> u32 {

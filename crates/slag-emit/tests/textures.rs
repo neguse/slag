@@ -19,6 +19,7 @@ struct Row {
     /// | `i1` to `i3`, `u1` to `u3` | A coordinate in integers, signed or not |
     /// | `l` | A constant number as a level or sample |
     /// | `o1` to `o3` | A constant offset |
+    /// | `p2` | An offset that is not a constant |
     /// | `v` | What was read last |
     args: &'static str,
     /// The type of the result, or nothing.
@@ -55,6 +56,7 @@ const ROWS: &[Row] = &[
     row("tex<cube, float4>", "tex_sample", "s 3", "float4", ""),
     row("tex<cube, float4, array>", "tex_sample", "s 4", "float4", ""),
     row("tex<2d, float4>", "tex_sample.offset", "s 2 o2", "float4", ""),
+    row("tex<2d, float4>", "tex_sample.offset", "s 2 p2", "float4", "mwg"),
     row("tex<2d, float4>", "tex_sample.offset.min", "s 2 o2 r", "float4", "w"),
     row("tex<2d, float4>", "tex_sample.min", "s 2 r", "float4", "w"),
     row("tex<2d, float4>", "tex_sample.bias", "s 2 r", "float4", ""),
@@ -80,7 +82,10 @@ const ROWS: &[Row] = &[
     row("tex<2d, float, depth>", "tex_sample", "s 2", "float", ""),
     row("tex<2d, float, depth>", "tex_sample.level", "s 2 r", "float", ""),
     row("tex<2d, float, depth>", "tex_sample.zero", "s 2", "float", ""),
+    row("tex<1d, float4, array>", "tex_sample", "s 2", "float4", "w"),
+    row("tex<3d, float>", "tex_sample.zero.compare", "c 3 r", "float", "mwhg"),
     row("tex<2d, float4, combined>", "tex_sample", "2", "float4", "mwh"),
+    row("tex<2d, float, depth, combined>", "tex_sample", "2", "float", "mwhg"),
     row("tex<2d, float, depth, combined>", "tex_sample.compare", "2 r", "float", "mwh"),
 
     row("tex<2d, float4>", "tex_gather", "s 2", "float4", ""),
@@ -95,7 +100,15 @@ const ROWS: &[Row] = &[
     row("tex<2d, float4>", "tex_load", "i2 l", "float4", ""),
     row("tex<2d, float2>", "tex_load", "u2 l", "float2", ""),
     row("tex<2d, float4>", "tex_load.offset", "i2 l o2", "float4", ""),
+    row("tex<2d, float4>", "tex_load.offset", "u2 l p2", "float4", ""),
     row("tex<2d, float4, array>", "tex_load", "i3 l", "float4", ""),
+    row("tex<2d, float4, array>", "tex_load.offset", "i3 l o2", "float4", ""),
+    row("tex<2d, float4, array>", "tex_load.offset", "i3 l p2", "float4", ""),
+    row("tex<2d, float4, array>", "tex_load.offset", "u3 l p2", "float4", ""),
+    row("tex<2d, float4, ms>", "tex_load.offset", "i2 l o2", "float4", ""),
+    row("tex<2d, float4, rw>", "tex_load.offset", "i2 o2", "float4", ""),
+    row("tex<1d, float4, array>", "tex_load", "i2 l", "float4", "w"),
+    row("tex<3d, float, depth>", "tex_load", "i3 l", "float", "mw"),
     row("tex<3d, float4>", "tex_load", "i3 l", "float4", ""),
     row("tex<1d, float4>", "tex_load", "i1 l", "float4", ""),
     row("tex<2d, float4, ms>", "tex_load", "i2 l", "float4", ""),
@@ -233,6 +246,10 @@ impl Writer {
                         "u" => self.value(
                             format!("swizzle.{} %2", letters(n)),
                             &format!("uint{}", shape(n)),
+                        ),
+                        "p" => self.value(
+                            format!("swizzle.{} %1", letters(n)),
+                            &format!("int{}", shape(n)),
                         ),
                         _ => {
                             let ones = vec!["int(1)"; n.parse().unwrap()].join(", ");
