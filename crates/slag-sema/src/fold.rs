@@ -1,6 +1,6 @@
 //! Values that are known while compiling.
 //!
-//! Only integers, `bool` and enums are calculated here, because only they can be generic arguments, lengths or `case` labels.
+//! Only integers, `bool` and enums are calculated here, because only they can be generic arguments, lengths or `case` labels. They may come from the elements of a constant array.
 //! Everything else is left to the optimizer, which works on the finished program.
 
 use crate::check::Fx;
@@ -50,11 +50,48 @@ impl Fx<'_> {
         if let NodeKind::Const(t) = node.kind {
             return Ok(Some(t));
         }
-        if !self.is_countable(node.ty) {
+        let ty = node.ty;
+        if !self.is_countable(self.w.innermost(ty)) {
             return Ok(None);
         }
-        let ty = node.ty;
         Ok(match node.kind {
+            NodeKind::Index { base, index } if self.w.as_array(self.ty(base)).is_some() => {
+                let index = self.fold(index)?.and_then(|i| self.w.terms.as_int(i));
+                let Some(index) = index.and_then(|i| usize::try_from(i).ok()) else {
+                    return Ok(None);
+                };
+                match self.fold(base)?.map(|t| self.w.terms.get(t)) {
+                    Some(Term::Composite { items, .. }) => {
+                        self.w.terms.list(items).get(index).copied()
+                    }
+                    _ => None,
+                }
+            }
+            NodeKind::Local(l) => match self.t.locals[l].init {
+                Some(n) => return self.fold(n),
+                None => None,
+            },
+            NodeKind::Global(t) => match self.w.terms.get(t) {
+                Term::Ref { sym, args } if self.w.as_array(ty).is_some() => {
+                    match self.w.elements_of(sym)? {
+                        Some(v) => Some(self.w.fill(v, args)?),
+                        None => None,
+                    }
+                }
+                _ => None,
+            },
+            NodeKind::Make(parts) if self.w.as_array(ty).is_some() => {
+                let mut items = List::new();
+                for n in List::from(self.t.args(parts)) {
+                    match self.fold(n)? {
+                        Some(v) => items.push(v),
+                        None => return Ok(None),
+                    }
+                }
+                let items = self.w.terms.add_list(&items);
+                Some(self.w.terms.add(Term::Composite { ty, items }))
+            }
+            NodeKind::Zero if self.is_countable(ty) => Some(self.w.terms.value(ty, 0)),
             NodeKind::Cast(a) | NodeKind::Retype(a) if self.is_countable(self.ty(a)) => {
                 let Some(v) = self.fold(a)? else {
                     return Ok(None);

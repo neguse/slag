@@ -51,6 +51,14 @@ namespace Near
 int sizes<each T, each U>() { return countof(T) * 10 + countof(U); }
 int tagged<let N : int, each T>() { return N * 10 + countof(T); }
 struct Start : IDefaultInitializable { int n = 6; }
+// The function that asks for the most goes first.
+interface IBase { }
+interface IDerived : IBase { }
+struct Base : IBase { }
+struct Derived : IDerived { }
+int asks<T>(T t) { return 1; }
+int asks<T : IBase>(T t) { return 2; }
+int asks<T : IDerived>(T t) { return 3; }
 T fresh<T : IDefaultInitializable>() { return T(); }
 void main()
 {
@@ -68,4 +76,7 @@ void main()
     printf("%d %d\n", sizes<int, float>(), sizes<int, int, float, float>());
     printf("%g %d\n", scaled(float2x2(1, 2, 3, 4), 2.0f)[1][0], Near.Nearer.use());
     printf("%d %d %d\n", tagged<3>(), tagged<3, int, float>(), fresh<Start>().n);
+    Base base;
+    Derived derived;
+    printf("%d %d %d\n", asks(1), asks(base), asks(derived));
 }

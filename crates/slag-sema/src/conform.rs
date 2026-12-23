@@ -30,13 +30,18 @@ impl World {
         match self.norms.get(&t) {
             Some(&Fact::Done(r)) => return Ok(r),
             // The answer depends on itself. The term stays as it is, which the question further out can still use.
-            Some(Fact::Busy) => return Ok(t),
+            Some(Fact::Busy) => {
+                self.partial_reads += 1;
+                return Ok(t);
+            }
             _ => {}
         }
         self.meter.work(2);
+        let reads = self.partial_reads;
         self.norms.insert(t, Fact::Busy);
         let r = self.norm_parts(t);
-        self.norms.insert(t, r.map_or(Fact::Open, Fact::Done));
+        let fact = self.fact_of(r, reads);
+        self.norms.insert(t, fact);
         r
     }
     fn norm_list(&mut self, l: ListId) -> Res<ListId> {
@@ -290,11 +295,18 @@ impl World {
         let key = (inside, req);
         match self.answers.get(&key) {
             Some(&Fact::Done(t)) => Ok(Some(t)),
-            Some(Fact::Busy) => Ok(None),
+            Some(Fact::Busy) => {
+                self.partial_reads += 1;
+                Ok(None)
+            }
             _ => {
+                let reads = self.partial_reads;
                 self.answers.insert(key, Fact::Busy);
+                self.open_answers += 1;
                 let r = self.find_answer(inside, owner, req);
-                self.answers.insert(key, r.map_or(Fact::Open, Fact::Done));
+                self.open_answers -= 1;
+                let fact = self.fact_of(r, reads);
+                self.answers.insert(key, fact);
                 r.map(Some)
             }
         }
@@ -318,7 +330,7 @@ impl World {
         let inside = self.inside(interface, ty, proof);
         let data = self.syms[req];
         match data.kind {
-            Kind::Assoc => self.find_assoc(cx, ty, req, inside),
+            Kind::Assoc => self.find_assoc(cx, ty, owner, req, inside),
             Kind::Base | Kind::Constraint => {
                 let Some(c) = self.claim(req)? else {
                     return Ok(TermId::ERROR);
@@ -330,7 +342,7 @@ impl World {
                     .unwrap_or(TermId::ERROR))
             }
             Kind::Global => {
-                for f in self.facets(cx, ty)?.iter().filter(|f| f.proof.is_none()) {
+                for f in self.places(cx, ty, owner)? {
                     let found = self
                         .named_in(f.scope, data.name)
                         .iter()
@@ -349,7 +361,7 @@ impl World {
                 Ok(TermId::ERROR)
             }
             k if k.is_accessor() => {
-                let member = self.find_member(cx, ty, data.parent, Some(req), inside)?;
+                let member = self.find_member(cx, ty, owner, data.parent, Some(req), inside)?;
                 let Term::Ref { sym, args } = self.terms.get(member) else {
                     return Ok(TermId::ERROR);
                 };
@@ -363,12 +375,31 @@ impl World {
                 };
                 Ok(self.terms.add(Term::Ref { sym, args }))
             }
-            _ => self.find_member(cx, ty, req, None, inside),
+            _ => self.find_member(cx, ty, owner, req, None, inside),
         }
     }
-    fn find_assoc(&mut self, cx: GenericsId, ty: TermId, req: Sym, inside: ListId) -> Res<TermId> {
+    /// Where the members of a type are that can fulfil what `owner` claims.
+    ///
+    /// Those beside the claim go first, because every extension can bring its own answers for another variant of an interface.
+    fn places(&mut self, cx: GenericsId, ty: TermId, owner: Sym) -> Res<List<Facet>> {
+        let facets = self.facets(cx, ty)?;
+        let (own, others): (List<Facet>, List<Facet>) = facets
+            .iter()
+            .copied()
+            .filter(|f| f.proof.is_none())
+            .partition(|f| f.scope == owner);
+        Ok(own.into_iter().chain(others).collect())
+    }
+    fn find_assoc(
+        &mut self,
+        cx: GenericsId,
+        ty: TermId,
+        owner: Sym,
+        req: Sym,
+        inside: ListId,
+    ) -> Res<TermId> {
         let name = self.syms[req].name;
-        for f in self.facets(cx, ty)?.iter().filter(|f| f.proof.is_none()) {
+        for f in self.places(cx, ty, owner)? {
             let found = self
                 .named_in(f.scope, name)
                 .iter()
@@ -404,6 +435,7 @@ impl World {
         &mut self,
         cx: GenericsId,
         ty: TermId,
+        owner: Sym,
         req: Sym,
         accessor: Option<Sym>,
         inside: ListId,
@@ -426,7 +458,7 @@ impl World {
         let wanted_args = self.terms.add_list(&wanted_args);
         let wanted = self.sig(req)?;
         let wanted = self.fill_sig(wanted, wanted_args)?;
-        let facets = self.facets(cx, ty)?;
+        let places = self.places(cx, ty, owner)?;
         // Structs without constructors can be made from the values of their fields.
         let mut near: Option<Sym> = match data.kind {
             Kind::Ctor => self
@@ -438,7 +470,7 @@ impl World {
         let own_type = self.head(ty).map(|(s, _)| s);
         // A method of the base takes the base, so it needs a function that picks out the base first.
         let mut inherited = false;
-        for f in facets.iter().filter(|f| f.proof.is_none()) {
+        for f in &places {
             for s in List::from(self.named_in(f.scope, data.name)) {
                 let kind = self.kind(s);
                 if kind == Kind::Field && data.kind == Kind::Property {
@@ -738,6 +770,27 @@ impl World {
 
     // Facets.
 
+    /// Whether nothing is unfinished on which an answer could depend.
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.open_facets.is_empty()
+            && self.open_claims == 0
+            && self.open_answers == 0
+            && self.filling.is_empty()
+    }
+    /// What to store of an answer. One that used something unfinished may be wrong, and is kept only when nothing is unfinished any more.
+    ///
+    /// `reads` is what [`World::partial_reads`] was before.
+    fn fact_of(&self, r: Res<TermId>, reads: u32) -> Fact<TermId> {
+        match r {
+            Ok(t) if self.partial_reads == reads || self.is_at_rest() => Fact::Done(t),
+            _ => Fact::Open,
+        }
+    }
+    /// Whether the constraints of these parameters are still being read.
+    fn is_being_filled(&self, g: GenericsId) -> bool {
+        let is_it = |s| self.generics.get(s) == Some(&Some(g));
+        self.filling.iter().any(is_it)
+    }
     /// The places where members of a type are found, the nearest first.
     pub fn facets(&mut self, cx: GenericsId, ty: TermId) -> Res<Shared<List<Facet>>> {
         // Only a type with parameters depends on the constraints around it.
@@ -768,7 +821,7 @@ impl World {
         let list = self.open_facets.pop().map(|(_, l)| l).unwrap_or_default();
         r?;
         let list = Shared::new(list);
-        let is_outermost = at == 0 && self.open_claims == 0;
+        let is_outermost = self.is_at_rest();
         let unread = core::mem::take(&mut self.unread_claims);
         if is_outermost && !unread.is_empty() {
             for c in unread {
@@ -787,6 +840,9 @@ impl World {
         &self.open_facets[at].1
     }
     fn find_facets(&mut self, cx: GenericsId, ty: TermId, at: usize) -> Res<()> {
+        if self.is_being_filled(cx) {
+            self.partial_reads += 1;
+        }
         let head = self.head(ty);
         if let Some((sym, args)) = head {
             self.add_type(cx, at, sym, args, ty, 0)?;
@@ -989,6 +1045,11 @@ impl World {
         let g = self.generics(e)?;
         if self.generics_table[g].params.is_empty() {
             return Ok((target == ty).then_some(ListId::EMPTY));
+        }
+        if self.is_being_filled(g) {
+            // Without its constraints it would fit too much.
+            self.partial_reads += 1;
+            return Ok(None);
         }
         let mut infer = Infer::new(self, g);
         infer.exact = true;

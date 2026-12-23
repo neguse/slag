@@ -41,7 +41,7 @@ impl World {
         cycle: impl FnOnce(&mut World) -> V,
         make: impl FnOnce(&mut World) -> Res<V>,
     ) -> Res<V> {
-        let (Ask::Type(key) | Ask::Value(key) | Ask::Sig(key)) = ask;
+        let (Ask::Type(key) | Ask::Value(key) | Ask::Elements(key) | Ask::Sig(key)) = ask;
         match table(self).get(&key) {
             Some(&Fact::Done(v)) => return Ok(v),
             Some(Fact::Busy) => return Ok(cycle(self)),
@@ -91,6 +91,7 @@ impl World {
                 let r = match ask {
                     Ask::Type(s) => self.type_of(s).map(|_| ()),
                     Ask::Value(s) => self.value_of(s).map(|_| ()),
+                    Ask::Elements(s) => self.elements_of(s).map(|_| ()),
                     Ask::Sig(s) => self.sig(s).map(|_| ()),
                 };
                 self.depth = depth;
@@ -577,6 +578,13 @@ impl World {
             _ => None,
         }
     }
+    /// What an array of arrays holds in the end. The type itself when it is no array.
+    pub(crate) fn innermost(&self, mut t: TermId) -> TermId {
+        while let Some((elem, _)) = self.as_array(t) {
+            t = elem;
+        }
+        t
+    }
     pub(crate) fn is_unsized_array(&self, t: TermId) -> bool {
         matches!(self.as_array(t), Some((_, TermId::UNSIZED)))
     }
@@ -964,6 +972,24 @@ impl World {
             |w| w.make_value(s),
         )
     }
+    /// The elements of a constant array, as one term, when they are known while compiling.
+    pub(crate) fn elements_of(&mut self, s: Sym) -> Res<Option<TermId>> {
+        self.once(
+            |w| &mut w.elements,
+            Ask::Elements(s),
+            |w| {
+                w.cycle_error(s);
+                None
+            },
+            |w| match (w.is_constant(s), w.decl(s).init) {
+                (true, Some(e)) => {
+                    let ty = w.type_of(s)?;
+                    Fx::for_decl(w, s)?.try_constant(e, ty)
+                }
+                _ => Ok(None),
+            },
+        )
+    }
     fn make_value(&mut self, s: Sym) -> Res<Option<TermId>> {
         let data = self.syms[s];
         let decl = self.decl(s);
@@ -997,8 +1023,10 @@ impl World {
             Kind::Global if self.is_constant(s) => {
                 let ty = self.type_of(s)?;
                 match decl.init {
-                    Some(e) => Fx::for_decl(self, s)?.try_constant(e, ty),
-                    None => Ok(None),
+                    Some(e) if self.as_array(ty).is_none() => {
+                        Fx::for_decl(self, s)?.try_constant(e, ty)
+                    }
+                    _ => Ok(None),
                 }
             }
             _ => Ok(None),

@@ -857,9 +857,9 @@ impl<'w> Fx<'w> {
             }
         }
     }
-    /// The value of an initial value, if it is a number that is known while compiling.
+    /// The value of an initial value, if it is a number, or an array of numbers, that is known while compiling.
     pub fn try_constant(&mut self, e: ExprId, ty: TermId) -> Res<Option<TermId>> {
-        if ty.as_scalar().is_none() && self.w.is_enum(ty).is_none() {
+        if !self.is_countable(self.w.innermost(ty)) && ty.as_scalar().is_none() {
             return Ok(None);
         }
         let quiet = core::mem::replace(&mut self.quiet, true);
@@ -1605,6 +1605,7 @@ impl<'w> Fx<'w> {
             pass: None,
             place: Place::Fixed,
             value: None,
+            init: None,
         });
         (l, self.placed(NodeKind::Local(l), ty, span, Place::Fixed))
     }
@@ -1969,6 +1970,7 @@ impl<'w> Fx<'w> {
             pass: None,
             place,
             value,
+            init: None,
         });
         self.names.push((name, Entry::Local(l)));
         l

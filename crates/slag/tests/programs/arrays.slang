@@ -57,6 +57,23 @@ float weigh(float2x3 m[2])
 }
 float weighAny(float2x3 m[]) { return m[m.getCount() - 1][1][2]; }
 
+// The elements of constant arrays are constants.
+static const int Lengths[] = { 2, 3, 4 };
+static const int Second = Lengths[1];
+struct Limits { static const int most[2] = { 11, 12 }; }
+int number<let N : int>() { return N; }
+int constants(int which)
+{
+    const int own[] = { 5, 6, 7 };
+    int sized[own[1]];
+    switch (which)
+    {
+    case Lengths[0]: return number<own[2]>() * 100 + sized.getCount();
+    case Second: return number<Limits.most[1]>();
+    }
+    return 0;
+}
+
 void main()
 {
     int a[3] = { 1, 2, 3 };
@@ -89,4 +106,5 @@ void main()
     plain = m.columns;
     float2x3 deep[2][2] = m.nested;
     printf("%f %f %f\n", weigh(plain), weigh(deep[0]), weigh(deep[1]));
+    printf("%d %d %d\n", constants(2), constants(3), constants(4));
 }

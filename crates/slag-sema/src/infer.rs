@@ -551,6 +551,12 @@ impl Infer {
                 }
                 match proof {
                     Some(t) => {
+                        // A function that asks for the interface itself goes before one that asks for what it is derived from.
+                        let mut at = t;
+                        while let Term::Proj { witness, .. } = w.terms.get(at) {
+                            self.cost += 1;
+                            at = witness;
+                        }
                         self.found[i] = Some(Found {
                             term: t,
                             fixed: true,

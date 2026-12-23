@@ -158,6 +158,7 @@ pub struct Module {
 pub enum Ask {
     Type(Sym),
     Value(Sym),
+    Elements(Sym),
     Sig(Sym),
 }
 
@@ -351,12 +352,15 @@ pub struct World {
     /// The type of a field or variable, the target of an alias or extension, the term of a base.
     pub(crate) types: Map<Sym, Fact<TermId>>,
     pub(crate) values: Map<Sym, Fact<Option<TermId>>>,
+    pub(crate) elements: Map<Sym, Fact<Option<TermId>>>,
     pub(crate) facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
     /// Lists of facets that are being put together, and how often one of them was read in that state.
     pub(crate) open_facets: List<((GenericsId, TermId), List<Facet>)>,
     pub(crate) partial_reads: u32,
     /// How many constraints of interfaces are being read.
     pub(crate) open_claims: u32,
+    /// How many requirements of interfaces are being answered.
+    pub(crate) open_answers: u32,
     /// Constraints that could not be read because something that they build on was unfinished.
     pub(crate) unread_claims: List<Sym>,
     pub(crate) norms: Map<TermId, Fact<TermId>>,
@@ -488,10 +492,12 @@ impl World {
             sig_table: Table::new(),
             types: Map::new(),
             values: Map::new(),
+            elements: Map::new(),
             facets: Map::new(),
             open_facets: List::new(),
             partial_reads: 0,
             open_claims: 0,
+            open_answers: 0,
             unread_claims: List::new(),
             norms: Map::new(),
             claims: Map::new(),

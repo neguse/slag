@@ -32,7 +32,7 @@ impl World {
             }
             _ => {}
         }
-        let is_inner = self.open_claims > 0 || !self.open_facets.is_empty();
+        let is_inner = !self.is_at_rest();
         let reads = self.partial_reads;
         self.claims.insert(c, Fact::Busy);
         self.open_claims += 1;

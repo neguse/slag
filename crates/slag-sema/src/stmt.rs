@@ -1111,6 +1111,7 @@ impl Fx<'_> {
             _ => None,
         };
         let local = self.declare_local(decl.name, ty, decl.name_span, place, value);
+        self.t.locals[local].init = init.filter(|_| constant);
         Ok(Some(self.step(Step::Var { local, init })))
     }
 }

@@ -225,6 +225,8 @@ pub struct Local {
     pub place: Place,
     /// The value, when it is known while compiling.
     pub value: Option<TermId>,
+    /// The initial value of a constant, which it always keeps.
+    pub init: Option<NodeId>,
 }
 
 /// One declaration that a name may mean.
