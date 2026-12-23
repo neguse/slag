@@ -151,7 +151,7 @@ V run(InputPatch<V, 3> v, uint i : SV_OutputControlPointID) {{ return v[i]; }}"
         );
     };
     check("tri", "integer", "triangle_cw", 3, &[]);
-    check("cube", "integer", "triangle_cw", 3, &["S0400 4"]);
+    check("cube", "integer", "triangle_cw", 3, &["S0800 4"]);
     check("tri", "half", "triangle_cw", 3, &["E57003 5"]);
     check("tri", "integer", "square", 3, &["E50061 6"]);
     check("tri", "integer", "triangle_cw", 5, &["E30024 9"]);

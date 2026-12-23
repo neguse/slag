@@ -17,7 +17,7 @@ fn word_of(w: &World, s: Sym, attr: Name) -> Option<(Text, Span)> {
     }
 }
 
-const DOMAIN: Code = Code::own(400);
+const DOMAIN: Code = Code::own(800);
 
 fn has(w: &World, s: Sym, attr: Name) -> bool {
     w.ast_of(s).attr(w.syms[s].decl, attr).is_some()

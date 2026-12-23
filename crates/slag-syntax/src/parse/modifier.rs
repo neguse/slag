@@ -191,6 +191,7 @@ impl Parser<'_, '_> {
         self.cx.names.add(&known)
     }
 
+    /// `[a, b::c(1)]` or `[[a]]`.
     fn attributes(&mut self) {
         let open = self.place.at;
         self.advance();
