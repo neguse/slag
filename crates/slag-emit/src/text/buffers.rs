@@ -179,7 +179,9 @@ impl Emitter<'_> {
     fn element_at(&mut self, offset: &Expr, bytes: u32, k: u32) -> Text {
         let lang = self.lang;
         if let Some(n) = literal_offset(offset) {
-            return super::literal::scalar(lang, Scalar::U32, (n / bytes + k) as u64).text;
+            // An index that is added up while the shader runs also starts again at zero.
+            let n = (n / bytes).wrapping_add(k);
+            return super::literal::scalar(lang, Scalar::U32, n as u64).text;
         }
         let number = |n: u32| super::literal::scalar(lang, Scalar::U32, n as u64);
         let index = match bytes {
@@ -279,7 +281,7 @@ impl Emitter<'_> {
         let lang = self.lang;
         let number = |n: u32| super::literal::scalar(lang, Scalar::U32, n as u64);
         let at = match (literal_offset(offset), more) {
-            (Some(n), _) => number(n + more),
+            (Some(n), _) => number(n.wrapping_add(more)),
             (None, 0) => offset.clone(),
             (None, n) => Expr::infix(lang, "+", Prec::Additive, offset, &number(n)),
         };

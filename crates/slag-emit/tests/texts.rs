@@ -132,6 +132,17 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "E56112",
     ),
     (
+        "an offset from which the components start again at zero",
+        "param @b: bytes<ro> in handle bind(descriptor 0 0) bind(t 0 0) bind(buffer 0 0)",
+        "%0 = load @b : bytes<ro>
+         %1 = byte_load %0, uint(4294967294) : half2
+         %2 = swizzle.y %1 : half
+         %3 = cast %2 : uint
+         store @sink, %3",
+        "",
+        "",
+    ),
+    (
         "copies of structs with atomic fields",
         "struct C [std430 size 4 align 4] { n: uint @0 }
          param @b: structured<$C, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",

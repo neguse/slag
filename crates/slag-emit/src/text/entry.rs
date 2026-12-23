@@ -107,6 +107,9 @@ fn output(s: System) -> Option<Builtin> {
     Some(Builtin { metal, wgsl, ty })
 }
 
+/// The most clip distances, and also cull distances, that every compiler of GLSL accepts.
+const MAX_DISTANCES: u32 = 8;
+
 impl Emitter<'_> {
     // Functions.
 
@@ -1041,6 +1044,12 @@ impl Emitter<'_> {
                         "gl_CullDistance"
                     };
                     let (first, all) = self.distances(global, s);
+                    if all > MAX_DISTANCES {
+                        self.unsupported(format_args!(
+                            "more than {MAX_DISTANCES} numbers in {name}"
+                        ));
+                        return Expr::atom(name);
+                    }
                     let line = text!("out float {name}[{all}];\n\n");
                     if !self.decls.contains(&*line) {
                         self.decls.push_str(&line);
@@ -1139,8 +1148,10 @@ impl Emitter<'_> {
                 Type::Array { len, .. } => len,
                 t => t.width().unwrap_or(1),
             };
-            all += n;
-            first += if key(g) < key(global) { n } else { 0 };
+            all = u32::saturating_add(all, n);
+            if key(g) < key(global) {
+                first = u32::saturating_add(first, n);
+            }
         }
         (first, all)
     }
