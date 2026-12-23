@@ -1008,19 +1008,19 @@ impl Emitter<'_> {
                     } else {
                         "gl_CullDistance"
                     };
-                    let d = match t {
-                        Type::Array { len, .. } => text!("{name}[{len}]"),
-                        _ => text!("{name}[1]"),
-                    };
-                    self.decls.push_str(&text!("out float {d};\n\n"));
+                    let (first, all) = self.distances(global, s);
+                    let line = text!("out float {name}[{all}];\n\n");
+                    if !self.decls.contains(&*line) {
+                        self.decls.push_str(&line);
+                    }
                     let e = Expr::atom(name);
                     return match t {
-                        Type::Array { .. } => e,
-                        Type::Scalar(_) => e.index("0"),
-                        _ => {
-                            self.unsupported("several clip distances in one vector in glsl");
-                            e
-                        }
+                        Type::Array { len, .. } if len == all => e,
+                        Type::Scalar(_) => e.index(&text!("{first}")),
+                        _ => e.stored(Stored {
+                            spread: Some(first),
+                            ..Stored::default()
+                        }),
                     };
                 }
                 System::RenderTargetArrayIndex | System::ViewportArrayIndex => {
@@ -1090,6 +1090,27 @@ impl Emitter<'_> {
         self.decls
             .push_str(&text!("layout(location = {n}) {words}{way} {d};\n\n"));
         Expr::atom(name)
+    }
+    /// Where the values of an output are in the array that all clip distances share, and how long that array is.
+    fn distances(&self, global: &Global, s: System) -> (u32, u32) {
+        let m = self.m;
+        let key = |g: &Global| g.io.map_or(0, |io| io.index);
+        let (mut first, mut all) = (0, 0);
+        for (id, g) in m.globals.iter() {
+            // What another entry point writes is not in this file.
+            let ours = m.entries.len() == 1 || self.used.contains(&id);
+            let same = g.io.is_some_and(|io| io.system == Some(s));
+            if g.kind != GlobalKind::Output || !same || !ours {
+                continue;
+            }
+            let n = match m.ty(g.ty) {
+                Type::Array { len, .. } => len,
+                t => t.width().unwrap_or(1),
+            };
+            all += n;
+            first += if key(g) < key(global) { n } else { 0 };
+        }
+        (first, all)
     }
     /// The variable of GLSL with a system value.
     pub fn system_glsl(&mut self, s: System) -> Expr {

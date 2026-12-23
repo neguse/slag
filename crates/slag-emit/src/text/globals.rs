@@ -113,7 +113,6 @@ impl Emitter<'_> {
                 }
             }
         }
-        let mut used: Set<GlobalId> = Set::new();
         for &f in order {
             let body = &m.funcs[f].body;
             let defs = body.definitions();
@@ -125,7 +124,7 @@ impl Emitter<'_> {
                     if let Some(c) = a.as_const::<ConstId>()
                         && let Const::Global(g) = *m.consts.get(c)
                     {
-                        used.insert(g);
+                        self.used.insert(g);
                         if self.is_hidden(g) {
                             let root = self.roots.get(&g);
                             hidden.insert(root.map_or(Hidden::Global(g), |&k| Hidden::Block(k)));
@@ -190,7 +189,7 @@ impl Emitter<'_> {
         self.share_traits();
         // Declarations keep the order of the source, whatever order the functions use them in.
         for (g, _) in m.globals.iter() {
-            if used.contains(&g) && !self.is_hidden(g) {
+            if self.used.contains(&g) && !self.is_hidden(g) {
                 self.global_name(g);
             }
         }

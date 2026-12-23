@@ -108,6 +108,8 @@ struct Emitter<'a> {
     hidden: Map<FuncId, List<Hidden>>,
     effects: Map<FuncId, Effect>,
     traits: Map<GlobalId, Traits>,
+    /// The globals that the entry points reach.
+    used: Set<GlobalId>,
     atomic_fields: Set<(StructId, u32)>,
     /// The structs whose size decides where something else is, because they are elements of arrays or parts of structs.
     repeated: Set<StructId>,
@@ -166,6 +168,7 @@ impl<'a> Emitter<'a> {
             hidden: Map::new(),
             effects: Map::new(),
             traits: Map::new(),
+            used: Set::new(),
             atomic_fields: Set::new(),
             repeated: Set::new(),
             blocks: List::new(),

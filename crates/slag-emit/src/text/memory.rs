@@ -36,6 +36,8 @@ pub struct Stored {
     pub atomic: bool,
     /// A variable that the language defines, with a scalar type of its own.
     pub native: Option<Scalar>,
+    /// A vector or array of GLSL whose components are elements of a larger array of floats, from this one on.
+    pub spread: Option<u32>,
 }
 
 impl Stored {
@@ -537,8 +539,8 @@ impl Emitter<'_> {
         Stored {
             packed,
             atomic: how.abi != Abi::Value && self.atomic_fields.contains(&(s, field)),
-            native: None,
             abi,
+            ..Stored::default()
         }
     }
     /// Adds values for the fields that the IR does not know to the values of the others.

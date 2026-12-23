@@ -1,0 +1,28 @@
+// glsl
+// Clip distances of several outputs, which share one array in the order of their numbers, whatever the order of the outputs.
+output @late: float2 in output sys(SV_ClipDistance 1)
+output @first: float3 in output sys(SV_ClipDistance 0)
+output @last: float in output sys(SV_ClipDistance 2)
+output @cull: float[2] in output sys(SV_CullDistance 0)
+output @pos: float4 in output sys(SV_Position 0)
+fn main() -> void {
+  %0 = system_value.SV_VertexID  : uint
+  %1 = cast %0 : float
+  %2 = splat %1 : float4
+  store @pos, %2
+  %3 = make %1, float(1), float(2) : float3
+  %4 = mul %3, %3 : float3
+  store @first, %4
+  %5 = swizzle.yx %3 : float2
+  store_swizzle.yx @late, %5
+  %6 = elem_ptr @late, int(1) : ptr<output, float>
+  %7 = load %6 : float
+  store @last, %7
+  %8 = make %1, %7 : float[2]
+  store @cull, %8
+  %9 = load @first : float3
+  %10 = add %9, %3 : float3
+  store @first, %10
+  return
+}
+entry vertex "main" main
