@@ -872,7 +872,11 @@ impl Expansion {
             let null = b.members.iter().position(|m| w.is_null_differential(m.ty));
             if let Some(n) = null {
                 let mut others = b.members.iter().enumerate().filter(|(i, _)| *i != n);
-                if others.any(|(_, m)| m.asked == Some(0)) {
+                let null = b.members[n].ty;
+                // The numbers are given again in each round.
+                if others.any(|(_, m)| m.asked == Some(0))
+                    && self.dynamic.reported.insert(null, ()).is_none()
+                {
                     let d = Diag::unsupported(
                         Span::NONE,
                         "the number 0 for a type of a value of 'IDifferentiable', which is the one for no derivative",
