@@ -92,6 +92,11 @@ fn particles() {
 }
 
 #[test]
+fn material() {
+    check("material", &[("fragment_main", Stage::Fragment)]);
+}
+
+#[test]
 fn the_reflection_tells_where_each_target_binds_the_parameters() {
     let source = include_str!("targets/surface.slang");
     let langs = [Lang::Spirv, Lang::Metal, Lang::Hlsl];

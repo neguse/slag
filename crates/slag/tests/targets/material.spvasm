@@ -1,0 +1,201 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 119
+; Schema: 0
+               OpCapability Shader
+               OpCapability SampledImageArrayDynamicIndexing
+               OpCapability ImageQuery
+         %49 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %fragment_main "fragment_main" %uv_0 %direction_0 %light %layer %entryPointParam_fragment_main
+               OpExecutionMode %fragment_main OriginUpperLeft
+               OpSource Slang 1
+               OpName %blend "blend"
+               OpName %uv "uv"
+               OpName %i "i"
+               OpName %material_layers_mask "material.layers.mask"
+               OpName %material_nearest "material.nearest"
+               OpName %amount "amount"
+               OpName %material_albedo "material.albedo"
+               OpName %Material "Material"
+               OpMemberName %Material 0 "tint"
+               OpName %material "material"
+               OpName %material_layers_color "material.layers.color"
+               OpName %GetDimensions "GetDimensions"
+               OpName %mipLevel "mipLevel"
+               OpName %width "width"
+               OpName %height "height"
+               OpName %numberOfLevels "numberOfLevels"
+               OpName %sky "sky"
+               OpName %size "size"
+               OpName %reflected "reflected"
+               OpName %direction "direction"
+               OpName %roughness "roughness"
+               OpName %width_0 "width"
+               OpName %height_0 "height"
+               OpName %levels "levels"
+               OpName %fragment_main "fragment_main"
+               OpName %uv_0 "uv"
+               OpName %uv_1 "uv"
+               OpName %direction_0 "direction"
+               OpName %direction_1 "direction"
+               OpName %light "light"
+               OpName %light_0 "light"
+               OpName %layer "layer"
+               OpName %layer_0 "layer"
+               OpName %base "base"
+               OpName %shadows "shadows"
+               OpName %lit "lit"
+               OpName %entryPointParam_fragment_main "entryPointParam_fragment_main"
+               OpDecorate %material_layers_mask Binding 3
+               OpDecorate %material_layers_mask DescriptorSet 1
+               OpDecorate %material_nearest Binding 4
+               OpDecorate %material_nearest DescriptorSet 1
+               OpDecorate %material_albedo Binding 1
+               OpDecorate %material_albedo DescriptorSet 1
+               OpMemberDecorate %Material 0 Offset 0
+               OpDecorate %Material Block
+               OpDecorate %material Binding 0
+               OpDecorate %material DescriptorSet 1
+               OpDecorate %material_layers_color Binding 2
+               OpDecorate %material_layers_color DescriptorSet 1
+               OpDecorate %sky Binding 1
+               OpDecorate %sky DescriptorSet 0
+               OpDecorate %uv_0 Location 0
+               OpDecorate %direction_0 Location 1
+               OpDecorate %light Location 2
+               OpDecorate %layer Location 3
+               OpDecorate %layer Flat
+               OpDecorate %shadows Binding 0
+               OpDecorate %shadows DescriptorSet 0
+               OpDecorate %entryPointParam_fragment_main Location 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+    %v2float = OpTypeVector %float 2
+       %uint = OpTypeInt 32 0
+          %9 = OpTypeFunction %v4float %v2float %uint
+         %13 = OpTypeImage %float 2D 2 0 0 1 Unknown
+        %int = OpTypeInt 32 1
+      %int_2 = OpConstant %int 2
+%_arr_13_int_2 = OpTypeArray %13 %int_2
+%_ptr_UniformConstant__arr_13_int_2 = OpTypePointer UniformConstant %_arr_13_int_2
+%material_layers_mask = OpVariable %_ptr_UniformConstant__arr_13_int_2 UniformConstant
+%_ptr_UniformConstant_13 = OpTypePointer UniformConstant %13
+         %22 = OpTypeSampler
+%_ptr_UniformConstant_22 = OpTypePointer UniformConstant %22
+%material_nearest = OpVariable %_ptr_UniformConstant_22 UniformConstant
+         %26 = OpTypeSampledImage %13
+%_ptr_UniformConstant_26 = OpTypePointer UniformConstant %26
+%material_albedo = OpVariable %_ptr_UniformConstant_26 UniformConstant
+      %int_0 = OpConstant %int 0
+   %Material = OpTypeStruct %v4float
+%_ptr_Uniform_Material = OpTypePointer Uniform %Material
+   %material = OpVariable %_ptr_Uniform_Material Uniform
+%_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
+%_arr_26_int_2 = OpTypeArray %26 %int_2
+%_ptr_UniformConstant__arr_26_int_2 = OpTypePointer UniformConstant %_arr_26_int_2
+%material_layers_color = OpVariable %_ptr_UniformConstant__arr_26_int_2 UniformConstant
+       %void = OpTypeVoid
+%_ptr_Function_uint = OpTypePointer Function %uint
+         %53 = OpTypeFunction %void %uint %_ptr_Function_uint %_ptr_Function_uint %_ptr_Function_uint
+         %59 = OpTypeImage %float Cube 2 0 0 1 Unknown
+         %60 = OpTypeSampledImage %59
+%_ptr_UniformConstant_60 = OpTypePointer UniformConstant %60
+        %sky = OpVariable %_ptr_UniformConstant_60 UniformConstant
+     %v2uint = OpTypeVector %uint 2
+    %v3float = OpTypeVector %float 3
+         %72 = OpTypeFunction %v3float %v3float %float
+     %uint_0 = OpConstant %uint 0
+         %87 = OpTypeFunction %void
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+       %uv_0 = OpVariable %_ptr_Input_v2float Input
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+%direction_0 = OpVariable %_ptr_Input_v3float Input
+      %light = OpVariable %_ptr_Input_v3float Input
+%_ptr_Input_uint = OpTypePointer Input %uint
+      %layer = OpVariable %_ptr_Input_uint Input
+        %103 = OpTypeImage %float 2D 1 0 0 1 Unknown
+        %104 = OpTypeSampledImage %103
+%_ptr_UniformConstant_104 = OpTypePointer UniformConstant %104
+    %shadows = OpVariable %_ptr_UniformConstant_104 UniformConstant
+  %float_0_5 = OpConstant %float 0.5
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_fragment_main = OpVariable %_ptr_Output_v4float Output
+      %blend = OpFunction %v4float None %9
+         %uv = OpFunctionParameter %v2float
+          %i = OpFunctionParameter %uint
+         %12 = OpLabel
+         %20 = OpAccessChain %_ptr_UniformConstant_13 %material_layers_mask %i
+         %21 = OpLoad %13 %20
+         %25 = OpLoad %22 %material_nearest
+         %27 = OpSampledImage %26 %21 %25
+         %28 = OpImageSampleImplicitLod %v4float %27 %uv
+     %amount = OpCompositeExtract %float %28 0
+         %32 = OpLoad %26 %material_albedo
+         %33 = OpImageSampleImplicitLod %v4float %32 %uv
+         %39 = OpAccessChain %_ptr_Uniform_v4float %material %int_0
+         %40 = OpLoad %v4float %39
+         %41 = OpFMul %v4float %33 %40
+         %45 = OpAccessChain %_ptr_UniformConstant_26 %material_layers_color %i
+         %46 = OpLoad %26 %45
+         %47 = OpImageSampleImplicitLod %v4float %46 %uv
+         %48 = OpCompositeConstruct %v4float %amount %amount %amount %amount
+         %50 = OpExtInst %v4float %49 FMix %41 %47 %48
+               OpReturnValue %50
+               OpFunctionEnd
+%GetDimensions = OpFunction %void None %53
+   %mipLevel = OpFunctionParameter %uint
+      %width = OpFunctionParameter %_ptr_Function_uint
+     %height = OpFunctionParameter %_ptr_Function_uint
+%numberOfLevels = OpFunctionParameter %_ptr_Function_uint
+         %58 = OpLabel
+         %63 = OpLoad %60 %sky
+         %64 = OpImage %59 %63
+       %size = OpImageQuerySizeLod %v2uint %64 %mipLevel
+         %67 = OpCompositeExtract %uint %size 0
+               OpStore %width %67
+         %68 = OpCompositeExtract %uint %size 1
+               OpStore %height %68
+         %69 = OpImage %59 %63
+         %70 = OpImageQueryLevels %uint %69
+               OpStore %numberOfLevels %70
+               OpReturn
+               OpFunctionEnd
+  %reflected = OpFunction %v3float None %72
+  %direction = OpFunctionParameter %v3float
+  %roughness = OpFunctionParameter %float
+         %75 = OpLabel
+    %width_0 = OpVariable %_ptr_Function_uint Function
+   %height_0 = OpVariable %_ptr_Function_uint Function
+     %levels = OpVariable %_ptr_Function_uint Function
+         %80 = OpFunctionCall %void %GetDimensions %uint_0 %width_0 %height_0 %levels
+         %81 = OpLoad %uint %levels
+         %82 = OpConvertUToF %float %81
+         %83 = OpFMul %float %roughness %82
+         %84 = OpLoad %60 %sky
+         %85 = OpImageSampleExplicitLod %v4float %84 %direction Lod %83
+         %86 = OpVectorShuffle %v3float %85 %85 0 1 2
+               OpReturnValue %86
+               OpFunctionEnd
+%fragment_main = OpFunction %void None %87
+         %88 = OpLabel
+       %uv_1 = OpLoad %v2float %uv_0
+%direction_1 = OpLoad %v3float %direction_0
+    %light_0 = OpLoad %v3float %light
+    %layer_0 = OpLoad %uint %layer
+       %base = OpFunctionCall %v4float %blend %uv_1 %layer_0
+        %101 = OpVectorShuffle %v2float %light_0 %light_0 0 1
+        %102 = OpCompositeExtract %float %light_0 2
+        %107 = OpLoad %104 %shadows
+        %lit = OpImageSampleDrefImplicitLod %float %107 %101 %102
+        %109 = OpVectorShuffle %v3float %base %base 0 1 2
+        %110 = OpCompositeConstruct %v3float %lit %lit %lit
+        %111 = OpFMul %v3float %109 %110
+        %113 = OpFunctionCall %v3float %reflected %direction_1 %float_0_5
+        %114 = OpFAdd %v3float %111 %113
+        %115 = OpCompositeExtract %float %base 3
+        %116 = OpCompositeConstruct %v4float %114 %115
+               OpStore %entryPointParam_fragment_main %116
+               OpReturn
+               OpFunctionEnd

@@ -453,7 +453,7 @@ impl Emitter<'_> {
             self.span = m.structs[s].span;
             let at = f.offset.unwrap_or(end);
             let (before, after) = rest.split_at(rest.partition_point(|x| x.at < at));
-            self.write_members(before, &mut end, &mut body);
+            self.write_members(before, 0, &mut end, &mut body);
             rest = after;
             let next = fields
                 .get(i + 1)
@@ -508,7 +508,7 @@ impl Emitter<'_> {
             end = at.saturating_add(size);
             align = align.max(own);
         }
-        self.write_members(rest, &mut end, &mut body);
+        self.write_members(rest, 0, &mut end, &mut body);
         let whole = round_up(end, if abi == Abi::Std140 { 16 } else { align });
         // The space at the end matters only if something follows.
         let repeated = self.repeated.contains(&s);

@@ -1,0 +1,37 @@
+// metal
+// Arrays of structs that contain only resources, in a parameter block. The shader uses only some of the resources, and the rest must keep their places.
+struct Data [metal size 288 align 16] { c: float4 @0 }
+param @b: cbuffer<$Data, metal> in handle bind(buffer 0 0)
+param @b.ms..s: sampler[4 by 16] in handle bind(buffer 0 0) bind(buffer 1 24)
+param @b.last: tex<2d, float4> in handle bind(buffer 0 0) bind(buffer 1 80)
+param @b.deep..x: tex<2d, float4>[2 by 88] in handle bind(buffer 0 0) bind(buffer 1 88)
+param @b.deep..inner..u: tex<2d, float4>[3 by 24][2 by 88] in handle bind(buffer 0 0) bind(buffer 1 112)
+param @b.one..s: sampler[1 by 16] in handle bind(buffer 0 0) bind(buffer 1 272)
+param @b.end: tex<2d, float4> in handle bind(buffer 0 0) bind(buffer 1 280)
+fn main(%0/uv: float2 io(TEXCOORD 0 loc 0), %1/i: uint io(IDX 0 loc 1 flat)) -> float4 sys(SV_Target 0) {
+  %2 = elem_ptr @b.ms..s, %1 : ptr<handle, sampler>
+  %3 = load %2 : sampler
+  %4 = load @b.last : tex<2d, float4>
+  %5 = tex_sample %4, %3, %0 : float4
+  %6 = elem_ptr @b.deep..inner..u, %1 : ptr<handle, tex<2d, float4>[3 by 24]>
+  %7 = elem_ptr %6, uint(2) : ptr<handle, tex<2d, float4>>
+  %8 = load %7 : tex<2d, float4>
+  %9 = elem_ptr @b.one..s, %1 : ptr<handle, sampler>
+  %10 = load %9 : sampler
+  %11 = tex_sample %8, %10, %0 : float4
+  %12 = add %5, %11 : float4
+  %13 = elem_ptr @b.deep..x, uint(1) : ptr<handle, tex<2d, float4>>
+  %14 = load %13 : tex<2d, float4>
+  %15 = tex_sample %14, %10, %0 : float4
+  %16 = add %12, %15 : float4
+  %17 = load @b.end : tex<2d, float4>
+  %18 = tex_sample %17, %10, %0 : float4
+  %19 = add %16, %18 : float4
+  %20 = load @b : cbuffer<$Data, metal>
+  %21 = const_ptr %20 : ptr<uniform, $Data>
+  %22 = field_ptr.0 %21 : ptr<uniform, float4>
+  %23 = load %22 : float4
+  %24 = add %19, %23 : float4
+  return %24
+}
+entry fragment "main_fs" main

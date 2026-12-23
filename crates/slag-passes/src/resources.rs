@@ -226,6 +226,7 @@ impl Splitter<'_> {
             let mut walk = Walk {
                 path: List::new(),
                 lengths: List::new(),
+                named: 0,
             };
             let name: Text = names.get(global.name).into();
             self.leaves(m, names, &mut walk, name, global.ty, &mut found, g);
@@ -238,6 +239,10 @@ impl Splitter<'_> {
                     }
                 };
                 let mut ty = leaf.ty;
+                let mut name = leaf.name;
+                if place.strides.is_none() {
+                    name = without_arrays(&name);
+                }
                 let total = leaf.lengths.iter().try_fold(1u32, |n, &l| n.checked_mul(l));
                 if let Some(strides) = &place.strides {
                     if leaf.lengths.contains(&0) {
@@ -266,7 +271,7 @@ impl Splitter<'_> {
                     };
                 }
                 let new = m.globals.push(Global {
-                    name: names.add(&leaf.name),
+                    name: names.add(&name),
                     ty,
                     space: Space::Handle,
                     bindings: place.bindings,
@@ -365,13 +370,17 @@ impl Splitter<'_> {
                 w.lengths.pop();
             }
             Type::Struct(s) => {
+                let named = core::mem::replace(&mut w.named, w.lengths.len());
+                let points = 1 + w.lengths.len() - named;
                 for k in 0..m.structs[s].fields.len() {
                     let f = &m.structs[s].fields[k];
-                    let (name, ty) = (text!("{name}.{}", names.get(f.name)), f.ty);
+                    let (own, ty) = (names.get(f.name), f.ty);
                     w.path.push(k as u32);
+                    let name = text!("{name}{:.<points$}{own}", "");
                     self.leaves(m, names, w, name, ty, out, g);
                     w.path.pop();
                 }
+                w.named = named;
             }
             t => {
                 let leaf = |ty| Leaf {
@@ -523,14 +532,29 @@ struct Walk {
     path: List<u32>,
     /// The lengths of the arrays around the place, outermost first. An array without a length has 0.
     lengths: List<u32>,
+    /// How many of these arrays are around a struct on the way.
+    named: usize,
 }
 
 /// A resource inside a parameter of the module.
 struct Leaf {
+    /// The way to it: `material.layers..mask`. Every array around a struct adds a point.
     name: Text,
     path: List<u32>,
     lengths: List<u32>,
     ty: TypeId,
+}
+
+/// The way to a resource whose arrays are taken apart, so that nobody asks which part of the way is one.
+fn without_arrays(way: &str) -> Text {
+    let mut out = Text::new();
+    for word in way.split('.').filter(|w| !w.is_empty()) {
+        if !out.is_empty() {
+            out.push('.');
+        }
+        out.push_str(word);
+    }
+    out
 }
 
 type T<'a, 'b> = &'a mut Tables<'b>;

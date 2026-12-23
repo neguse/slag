@@ -626,6 +626,19 @@ impl Types {
     pub fn get(&self, id: TypeId) -> Type {
         *self.0.at(id.index())
     }
+    /// Gives other meanings to some numbers. Every type that contains one of them changes with it.
+    ///
+    /// No other number may have one of the new types, because a type has only one number.
+    pub fn replace(&mut self, new: &[(TypeId, Type)]) {
+        let mut all: List<Type> = self.0.iter().copied().collect();
+        for (id, t) in new {
+            all[id.index()] = *t;
+        }
+        self.0 = Set::new();
+        for t in all {
+            self.0.intern(t);
+        }
+    }
     pub fn find(&self, t: &Type) -> Option<TypeId> {
         self.0.index_of(t).map(TypeId::new)
     }

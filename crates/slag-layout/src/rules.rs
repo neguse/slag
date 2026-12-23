@@ -359,8 +359,6 @@ impl Family {
                 resources: Resources::MetalSlots,
                 family: Family::Metal,
             },
-            // Buffers and resources inside a block follow the rules of Vulkan, combined textures included.
-            Family::Wgsl => RuleSet::khronos(Rules::Std140),
             f => f.constant(Rules::Target, options),
         }
     }

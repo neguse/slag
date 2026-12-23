@@ -302,7 +302,7 @@ fn main(%0/at: int2, %1/i: uint) -> float4 {
         param @mat.many: tex<2d, float4>[3 by 8] in handle bind(buffer 0 1) bind(buffer 1 64)
         param @mat.nested: block<$Nested, metal> in handle bind(buffer 0 1) bind(buffer 1 88)
         param @mat.nested.map: tex<2d, float4> in handle bind(buffer 0 1) bind(buffer 1 88) bind(buffer 2 8)
-        param @mat.lights.shadows: tex<2d, float4>[2 by 8][3 by 32] in handle bind(buffer 0 1) bind(buffer 1 112)
+        param @mat.lights..shadows: tex<2d, float4>[2 by 8][3 by 32] in handle bind(buffer 0 1) bind(buffer 1 112)
         param @mat.plain: cbuffer<$Plain#4, metal> in handle bind(buffer 0 1) bind(buffer 1 192)
         param @plain: block<$Plain#5, metal> in handle bind(buffer 0 2)
         fn main(%0/at: int2, %1/i: uint) -> float4 {
@@ -312,7 +312,7 @@ fn main(%0/at: int2, %1/i: uint) -> float4 {
           %5 = elem_ptr %4, %1 : ptr<uniform, $Light>
           %6 = field_ptr.0 %5 : ptr<uniform, float3>
           %7 = load %6 : float3
-          %8 = elem_ptr @mat.lights.shadows, %1 : ptr<handle, tex<2d, float4>[2 by 8]>
+          %8 = elem_ptr @mat.lights..shadows, %1 : ptr<handle, tex<2d, float4>[2 by 8]>
           %9 = elem_ptr %8, uint(1) : ptr<handle, tex<2d, float4>>
           %10 = load %9 : tex<2d, float4>
           %11 = tex_load %10, %0, int(0) : float4
@@ -389,9 +389,9 @@ fn main(%0/i: uint) -> uint {
         struct Lights [metal size 144 align 16] { all: $Light[4 by 32] @0, count: uint @136 }
         struct Light [metal size 32 align 16] { color: float3 @0 }
         param @lights: block<$Lights, metal> in handle bind(buffer 0 0)
-        param @lights.all.shadow: bytes<ro>[4 by 32] in handle bind(buffer 0 0) bind(buffer 1 16)
+        param @lights.all..shadow: bytes<ro>[4 by 32] in handle bind(buffer 0 0) bind(buffer 1 16)
         fn main(%0/i: uint) -> uint {
-          %1 = elem_ptr @lights.all.shadow, %0 : ptr<handle, bytes<ro>>
+          %1 = elem_ptr @lights.all..shadow, %0 : ptr<handle, bytes<ro>>
           %2 = load %1 : bytes<ro>
           %3 = byte_load.4 %2, uint(0) : uint
           return %3

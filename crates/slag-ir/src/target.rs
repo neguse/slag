@@ -68,6 +68,8 @@
 //!   It is there whenever a global leads through the block, even if no code loads it.
 //! - An array of resources in a block has a stride, which is the distance between its elements: 8 if they follow each other.
 //!   With arrays around arrays, each has its own stride. Elsewhere a parameter is never an array of arrays.
+//! - The name of a global is the way to it in the source, such as `material.layers..mask`.
+//!   Every array around a struct on the way adds one more point behind its name, so the structs can be named like those of the source.
 
 use crate::types::{Rules, Scalar};
 

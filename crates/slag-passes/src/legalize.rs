@@ -1,8 +1,8 @@
 //! The passes in their order.
 
 use crate::{
-    calls, clean, compact, constants, entry, memory, ops, resources, split, statics, structure,
-    tidy, values,
+    calls, clean, compact, constants, entry, memory, ops, pairs, resources, split, statics,
+    structure, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -37,6 +37,9 @@ pub fn legalize(
         clean_all(&mut m, &order);
         return Some(compact::compact(&m, &order));
     }
+    if !matches!(platform.lang, Lang::Spirv | Lang::Glsl) {
+        pairs::separate(&mut m, names);
+    }
     calls::copy_arguments(&mut m);
     // Small bodies first, because they are copied for each call.
     clean_all(&mut m, &order);
@@ -52,6 +55,7 @@ pub fn legalize(
     // The pass has left out what nobody calls.
     let order: List<FuncId> = m.funcs.ids().collect();
     clean_all(&mut m, &order);
+    pairs::check(&m, &shrunk, diags);
     memory::legalize_memory(&mut m, layouts, &shrunk, diags)?;
     values::legalize_types(&mut m, platform);
     // Some instructions are a problem only with certain constants, so these have to be known.

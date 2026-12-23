@@ -15,6 +15,7 @@ pub mod fold;
 mod legalize;
 pub mod memory;
 pub mod ops;
+pub mod pairs;
 pub mod placement;
 pub mod promote;
 pub mod reduce;

@@ -1,6 +1,7 @@
 //! The questions that passes ask about places, answered by the layouts of the module.
 
 use crate::entry::Locations;
+use crate::pairs;
 use crate::resources::{Bindings, Place};
 use slag_base::List;
 use slag_ir::*;
@@ -47,8 +48,17 @@ impl Bindings for Layouts {
         {
             return Ok(place);
         }
+        let mut bindings = self.binding(global, path);
+        // The parts of a texture with its own sampler are one thing for layout, with a binding for each.
+        if bindings.is_empty()
+            && let Some((&part, whole)) = path.split_last()
+            && let both = self.binding(global, whole)
+            && both.len() == 2
+        {
+            bindings.push(both[pairs::binding_of(part)]);
+        }
         Ok(Place {
-            bindings: self.binding(global, path),
+            bindings,
             strides: None,
         })
     }
@@ -101,6 +111,8 @@ fn in_argument_buffer(
 ) -> Result<Option<Place>, &'static str> {
     // The bytes of a resource or pointer in an argument buffer.
     const HANDLE: Size = Size::new(8);
+    // A texture and its sampler.
+    const PAIR: Size = Size::new(16);
     // One more step on the way, as the contract with emitters describes it.
     let step_to = |way: &List<Binding>, byte| Binding {
         class: BindClass::MetalBuffer,
@@ -147,6 +159,16 @@ fn in_argument_buffer(
             _ => {}
         }
         let Some(field) = layouts.field(at, step) else {
+            let is_part = !way.is_empty() && layouts.types[at].size() == PAIR;
+            if is_part && k + 1 == path.len() {
+                let handles = pairs::binding_of(step) as u32;
+                byte = byte.saturating_add(8 * handles);
+                way.push(step_to(&way, byte));
+                return Ok(Some(Place {
+                    bindings: way,
+                    strides: Some(strides),
+                }));
+            }
             return Ok(None);
         };
         let start = field.bytes().small().and_then(|n| byte.checked_add(n));

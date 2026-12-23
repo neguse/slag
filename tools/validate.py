@@ -35,6 +35,16 @@ def run(command):
     return done.returncode, done.stdout + done.stderr
 
 
+def judged(command, out):
+    """naga wants shaders to switch arrays of resources on. The other compilers of WGSL do not know that word, so the code does not have it."""
+    if command[0] == "naga":
+        text = out.read_text()
+        if "binding_array<" in text:
+            out = out.with_suffix(".naga.wgsl")
+            out.write_text("enable wgpu_binding_array;\n" + text)
+    return run(command + [str(out)])
+
+
 def available(command):
     """`xcrun` exists without the compiler that it would start."""
     if not shutil.which(command[0]):
@@ -62,7 +72,7 @@ def main():
             return target, "not compiled", file, text
         if judges[target] is None:
             return target, "not judged", file, ""
-        code, text = run(judges[target] + [str(out)])
+        code, text = judged(judges[target], out)
         return target, "accepted" if code == 0 else "rejected", file, text
 
     jobs = [(n, f, t) for n, f in enumerate(files) for t in TARGETS]

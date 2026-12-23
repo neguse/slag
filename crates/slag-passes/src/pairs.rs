@@ -1,0 +1,172 @@
+//! Takes textures that carry their own samplers apart.
+//!
+//! Only the languages of Khronos have such a type.
+//! For the others it becomes a struct of a texture and a sampler.
+//! The pass for resources then gives each of them a declaration of its own, as it does for every struct with resources.
+
+use crate::facts::{Facts, split};
+use crate::resources::Shrunk;
+use slag_base::{Diag, Diags, List, Map, Names, Set, Span, list};
+use slag_ir::*;
+
+const TEXTURE: u32 = 0;
+/// For reading without a comparison.
+const SAMPLER: u32 = 1;
+/// For comparing with a reference value.
+/// The two are different types in most languages, and only the uses of a parameter tell which one the host binds there.
+/// So the struct has both, and the one that nobody uses goes away with everything else that nobody uses.
+const COMPARISON: u32 = 2;
+
+/// Which of the two bindings that layout gives to the whole belongs to a field of the struct.
+pub fn binding_of(field: u32) -> usize {
+    (field != TEXTURE) as usize
+}
+
+/// Replaces the types of textures with samplers by structs, and gives both parts to the instructions that need them.
+pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
+    let pairs = m.types.iter().filter_map(|(id, t)| match t {
+        Type::Texture(t) if t.combined => Some((id, t)),
+        _ => None,
+    });
+    let pairs: List<(TypeId, Texture)> = pairs.collect();
+    if pairs.is_empty() {
+        return;
+    }
+    let mut parts: Map<TypeId, [TypeId; 3]> = Map::new();
+    let mut new = List::new();
+    for (id, t) in pairs {
+        let types = [
+            m.types.add(Type::Texture(Texture {
+                combined: false,
+                ..t
+            })),
+            m.types.add(Type::Sampler { compare: false }),
+            m.types.add(Type::Sampler { compare: true }),
+        ];
+        let fields = ["texture", "sampler", "sampler"];
+        let fields = fields.iter().zip(types);
+        let s = m.structs.push(StructDef {
+            name: names.add("CombinedTexture"),
+            fields: fields.map(|(n, ty)| Field::new(names.add(n), ty)).collect(),
+            memory: None,
+            span: Span::NONE,
+            note: None,
+        });
+        parts.insert(id, types);
+        new.push((id, Type::Struct(s)));
+    }
+    m.types.replace(&new);
+    let (mut t, funcs) = split(m);
+    for (_, f) in funcs.iter_mut() {
+        f.body = Copier::run(
+            &f.body,
+            &mut Separate {
+                t: &mut t,
+                parts: &parts,
+            },
+        );
+    }
+}
+
+struct Separate<'a, 'b> {
+    t: &'a mut crate::Tables<'b>,
+    parts: &'a Map<TypeId, [TypeId; 3]>,
+}
+
+impl Edit<Mono, Mono> for Separate<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let i = c.src.insts[id];
+        let second = match i.op {
+            Op::TexSample | Op::TexGather => match Sample::from_bits(i.data).compare {
+                true => Some(COMPARISON),
+                false => Some(SAMPLER),
+            },
+            Op::TexLod => Some(SAMPLER),
+            Op::TexLoad
+            | Op::TexStore
+            | Op::TexSize
+            | Op::TexLevels
+            | Op::TexSamples
+            | Op::TexAtomic => None,
+            _ => return false,
+        };
+        let mut args = c.vals(c.src.args(id), self);
+        let pair = args.remove(0);
+        let ty = Facts::<Mono>::ty_of(self.t, &c.out, pair);
+        let Some(types) = self.parts.get(&ty) else {
+            return false;
+        };
+        let mut all = list![c.out.val(Op::Field, TEXTURE, &[pair], types[0])];
+        if let Some(k) = second {
+            all.push(c.out.val(Op::Field, k, &[pair], types[k as usize]));
+        }
+        all.extend(args);
+        let results: List<TypeId> = i.results.iter().map(|v| c.src.values[v]).collect();
+        let new = c.out.emit(i.op, i.data, &all, &results);
+        c.out.set_flags(new, i.flags);
+        let made: List<Val> = c.out.results(new).iter().map(Val::value).collect();
+        for (old, new) in i.results.iter().zip(made) {
+            c.map(old, new);
+        }
+        true
+    }
+}
+
+/// Reports samplers that an entry point uses in both ways, because a declaration has one type.
+pub fn check(m: &Module<Mono>, shrunk: &Shrunk, diags: &mut Diags) {
+    let mut reported = Set::new();
+    for (_, e) in m.entries.iter() {
+        let used = used_from(m, e.func);
+        for (&g, (old, path)) in shrunk.globals.iter() {
+            let Some((&SAMPLER, outer)) = path.split_last() else {
+                continue;
+            };
+            let twin = shrunk.globals.iter().find(|(h, (o, p))| {
+                // A struct of the program can have two samplers at these places, too, but the host binds them at two places.
+                o == old
+                    && p.split_last() == Some((&COMPARISON, outer))
+                    && m.globals[**h].bindings == m.globals[g].bindings
+            });
+            let is_mixed = used.contains(&g) && twin.is_some_and(|(h, _)| used.contains(h));
+            if is_mixed && reported.insert(*old) {
+                diags.push(Diag::unsupported(
+                    m.globals[g].span,
+                    "a texture with its own sampler that is read both with and without a comparison",
+                ));
+            }
+        }
+    }
+}
+
+/// The globals that a function and those that it calls mention.
+fn used_from(m: &Module<Mono>, f: FuncId) -> Set<GlobalId> {
+    let mut used = Set::new();
+    let mut seen = Set::new();
+    let mut open = list![f];
+    while let Some(f) = open.pop() {
+        if !seen.insert(f) {
+            continue;
+        }
+        let b = &m.funcs[f].body;
+        for &i in b.order.as_slice() {
+            if b.insts[i].op == Op::Call {
+                open.push(FuncId(b.insts[i].data));
+            }
+            for c in b.args(i).iter().filter_map(|v| v.as_const()) {
+                if let Const::Global(g) = m.consts.get(c) {
+                    used.insert(*g);
+                }
+            }
+        }
+    }
+    used
+}
