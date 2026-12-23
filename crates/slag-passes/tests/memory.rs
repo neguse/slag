@@ -631,6 +631,51 @@ fn main(%0: uint) -> float {
     );
 }
 
+/// The struct is as large as the part before the array, as in C.
+#[test]
+fn an_array_without_a_length_can_end_what_a_pointer_points_to() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Item { on: bool, v: float3 }
+struct List { count: uint16_t, all: $Item[] }
+param @list: ptr<device, $List> in uniform
+fn main(%0: uint) -> float {
+  %1 = load @list : ptr<device, $List>
+  %2 = field_ptr.1 %1 : ptr<device, $Item[]>
+  %3 = elem_ptr %2, %0 : ptr<device, $Item>
+  %4 = load %3 : $Item
+  store %3, const<$Item>{true, const<float3>{float(1.0), float(2.0), float(3.0)}}
+  %5 = field.1 %4 : float3
+  %6 = swizzle.x %5 : float
+  return %6
+}
+"#,
+        r#"
+        struct GlobalParams [std140 size 16 align 1] { list: ptr<device, $List> @0 }
+        struct List [scalar size 4 align 4] { count: uint16_t @0, all: $Item[by 16] @4 }
+        struct Item [scalar size 16 align 4] { on: uint @0, v: float3 @4 }
+        param @globalParams: cbuffer<$GlobalParams, std140> in handle bind(descriptor 0 0)
+        fn main(%0: uint) -> float {
+          %1 = load @globalParams : cbuffer<$GlobalParams, std140>
+          %2 = const_ptr %1 : ptr<uniform, $GlobalParams>
+          %3 = field_ptr.0 %2 : ptr<uniform, ptr<device, $List>>
+          %4 = load %3 : ptr<device, $List>
+          %5 = field_ptr.1 %4 : ptr<device, $Item[by 16]>
+          %6 = elem_ptr %5, %0 : ptr<device, $Item>
+          %7 = field_ptr.1 %6 : ptr<device, float3>
+          %8 = load %7 : float3
+          %9 = field_ptr.0 %6 : ptr<device, uint>
+          store %9, uint(1)
+          %10 = field_ptr.1 %6 : ptr<device, float3>
+          store %10, const<float3>{float(1.0), float(2.0), float(3.0)}
+          %11 = swizzle.x %8 : float
+          return %11
+        }
+        "#,
+    );
+}
+
 #[test]
 fn buffers_in_an_array_without_a_length_have_their_types_too() {
     check(

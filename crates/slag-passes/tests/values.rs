@@ -440,7 +440,7 @@ fn main() -> void {
 }
 entry compute "main" main threads 1 1 1
 "#;
-    let why = "slag does not support a struct of more than 4 gigabytes, or of a size that only the host knows yet";
+    let why = "slag does not support an array without a length among other data, unless it is at the end of what a pointer points to, yet";
     assert_eq!(
         errors(Lang::Spirv, text),
         [("S0001".to_string(), why.to_string())]
@@ -632,6 +632,36 @@ param @b: structured<float, rw> in handle";
     assert_eq!(
         only(Lang::Metal, &main(tail, read)),
         "slag does not support an array without a length among other data on metal yet"
+    );
+    // The content of a buffer cannot end with one, also when a pointer to the same type can, and neither can a struct inside another.
+    let open = "slag does not support an array without a length among other data, \
+                unless it is at the end of what a pointer points to, yet";
+    for declarations in [
+        "param @k: cbuffer<$Tail> in handle\nparam @b: structured<float, rw> in handle",
+        "param @l: ptr<device, $Tail> in uniform\nparam @k: cbuffer<$Tail> in handle\nparam @b: structured<float, rw> in handle",
+    ] {
+        let text = main(
+            &format!("struct Tail {{ n: uint, rest: float[] }}\n{declarations}"),
+            read,
+        );
+        assert_eq!(only(Lang::Spirv, &text), open);
+    }
+    let nested = "struct Tail { n: uint, rest: float[] }\nstruct Out { first: float, t: $Tail }
+param @k: ptr<device, $Out> in uniform\nparam @b: structured<float, rw> in handle";
+    let code = "  %1 = load @k : ptr<device, $Out>
+  %2 = field_ptr.0 %1 : ptr<device, float>
+  %3 = load %2 : float
+  %6 = load @b : structured<float, rw>
+  %7 = buf_ptr %6, uint(0) : ptr<storage, float>
+  store %7, %3
+";
+    assert_eq!(only(Lang::Spirv, &main(nested, code)), open);
+    let whole = "struct Tail { n: uint, rest: float[] }\nparam @l: ptr<device, $Tail> in uniform";
+    let load = "  %1 = load @l : ptr<device, $Tail>\n  %2 = load %1 : $Tail\n  store %1, %2\n";
+    let all = errors(Lang::Spirv, &main(whole, load));
+    assert_eq!(
+        all[0].1,
+        "slag does not support an array without a length as a value yet"
     );
     let block = "struct All { these: structured<uint, rw>[] }
 param @p: block<$All> in handle";

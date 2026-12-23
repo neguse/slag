@@ -74,9 +74,10 @@ pub fn legalize(
     let order = calls::callees_first(&m, names, diags)?;
     let m: Module<Target> = compact::compact(&m, &order);
     values::missing_types(&m, platform, diags);
+    let is_new = diags.errors() == before;
     for (_, g) in m.globals.iter() {
         // Layout has said why when it gives no number, but its caller may have gone on.
-        if g.kind == GlobalKind::Param && g.bindings.is_empty() {
+        if is_new && g.kind == GlobalKind::Param && g.bindings.is_empty() {
             let what = text!("the parameter '{}' without a binding", names.get(g.name));
             diags.push(Diag::unsupported(g.span, what));
         }

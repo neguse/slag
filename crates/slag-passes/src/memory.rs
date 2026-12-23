@@ -12,7 +12,7 @@ use crate::reduce;
 use crate::resources::Shrunk;
 use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table, list, text};
 use slag_ir::*;
-use slag_layout::{self as layout, LayoutId, Layouts, rules::Style};
+use slag_layout::{self as layout, LayoutId, Layouts, Size, rules::Style};
 
 /// Arrays with more elements are moved by a loop, so that the code does not grow with the data.
 const UNROLLED: u32 = 16;
@@ -146,6 +146,10 @@ impl Context<'_> {
             let Some(at) = self.content(m, g, elem) else {
                 continue;
             };
+            if self.is_open(at) {
+                self.open(span);
+                continue;
+            }
             let before = self.diags.errors();
             let Some(new) = self.stored(m, elem, at, span) else {
                 if self.diags.errors() == before {
@@ -218,13 +222,17 @@ impl Context<'_> {
     /// Where a field without data begins, which its layout does not say because no byte is there.
     ///
     /// This is the place that C gives an array without elements at the end of a struct.
-    fn start(&mut self, s: StructId, fields: usize, k: u32, at: LayoutId) -> Option<u64> {
+    fn start(&mut self, s: StructId, fields: u32, k: u32, at: LayoutId) -> Option<u64> {
         if !self.starts.contains_key(&(s, at)) {
             let mut end = 0;
             let mut all = List::new();
             for k in 0..fields {
-                let (inner, offset) = self.field(s, k as u32, at)?;
-                let size = self.layouts.types[inner].size().finite()?;
+                let (inner, offset) = self.field(s, k, at)?;
+                let size = match self.layouts.types[inner].size() {
+                    // Nothing comes after it.
+                    Size::UNBOUNDED => 1,
+                    size => size.finite()?,
+                };
                 let start = match size {
                     0 => u64::next_multiple_of(end, self.alignment(inner).max(1) as u64),
                     _ => offset as u64,
@@ -309,7 +317,7 @@ impl Context<'_> {
                 let elem = self.stored(m, elem, inner, span);
                 elem.map(|elem| m.types.add(Type::RuntimeArray { elem, stride }))
             }
-            Type::Struct(s) => return self.stored_struct(m, ty, s, at),
+            Type::Struct(s) => return self.stored_struct(m, ty, s, at, false),
             Type::Ptr {
                 to,
                 space: Space::Device,
@@ -325,11 +333,29 @@ impl Context<'_> {
         ty: TypeId,
         s: StructId,
         at: LayoutId,
+        behind_pointer: bool,
     ) -> Option<TypeId> {
         let def = m.structs[s].clone();
         let t = &self.layouts.types[at];
         let (rules, align) = (t.rules, t.align);
-        let Some(size) = t.size().small() else {
+        let size = match t.size() {
+            // The size that C gives a struct with such an array at its end. No target can say this of what is in a buffer.
+            Size::UNBOUNDED if behind_pointer => {
+                let last = def.fields.len().checked_sub(1);
+                last.and_then(|k| self.start(s, k as u32 + 1, k as u32, at))
+                    .and_then(|n| u32::try_from(n).ok())
+            }
+            Size::UNBOUNDED => {
+                let open = |(_, f): &(usize, &Field)| {
+                    matches!(m.types.get(f.ty), Type::RuntimeArray { .. })
+                };
+                let field = def.fields.iter().enumerate().find(open);
+                let span = self.place_of(m, s, field.map_or(0, |f| f.0));
+                return self.open(span);
+            }
+            size => size.small(),
+        };
+        let Some(size) = size else {
             self.diags.push(Diag::unsupported(
                 def.span,
                 "a struct of more than 4 gigabytes, or of a size that only the host knows",
@@ -360,10 +386,12 @@ impl Context<'_> {
             if counted {
                 let lang = self.layouts.options.platform.lang.name();
                 let what = text!("an array without a length among other data on {lang}");
-                // The struct of all loose parameters is written nowhere, but each of them is.
-                let loose = self.shrunk.scopes.get(&s).and_then(|all| all.get(k));
-                let span = loose.map_or(def.span, |g| m.globals[*g].span);
+                let span = self.place_of(m, s, k);
                 self.diags.push(Diag::unsupported(span, what));
+                continue;
+            }
+            if self.is_open(inner) && matches!(m.types.get(f.ty), Type::Struct(_)) {
+                self.open(def.span);
                 continue;
             }
             if let Some(ty) = self.stored(m, f.ty, inner, def.span) {
@@ -382,6 +410,20 @@ impl Context<'_> {
         m.structs[new].fields = fields;
         Some(new_ty)
     }
+    /// Whether the size of something is open, because it ends with an array without a length.
+    fn is_open(&self, at: LayoutId) -> bool {
+        self.layouts.types[at].size() == Size::UNBOUNDED
+    }
+    fn open(&mut self, span: Span) -> Option<TypeId> {
+        let what = "an array without a length among other data, unless it is at the end of what a pointer points to,";
+        self.diags.push(Diag::unsupported(span, what));
+        None
+    }
+    /// Where a field is written. The struct of all loose parameters is written nowhere, but each of them is.
+    fn place_of(&self, m: &Module<Mono>, s: StructId, k: usize) -> Span {
+        let loose = self.shrunk.scopes.get(&s).and_then(|all| all.get(k));
+        loose.map_or(m.structs[s].span, |g| m.globals[*g].span)
+    }
     fn misplaced(&mut self, span: Span) -> Option<TypeId> {
         self.diags.push(Diag::unsupported(
             span,
@@ -395,7 +437,10 @@ impl Context<'_> {
     /// A type without data has no form in memory, so such a pointer counts numbers.
     fn pointer(&mut self, m: &mut Module<Mono>, to: TypeId, span: Span) -> TypeId {
         let at = self.pointees[&to];
-        let to = self.stored(m, to, at, span);
+        let to = match (m.types.get(to), self.stored.get(&(to, at))) {
+            (Type::Struct(s), None) => self.stored_struct(m, to, s, at, true),
+            _ => self.stored(m, to, at, span),
+        };
         let to = to.unwrap_or_else(|| m.types.scalar(Scalar::U32));
         m.types.ptr(to, Space::Device)
     }
@@ -834,6 +879,16 @@ impl Rewrite<'_, '_, '_> {
             _ => 1,
         }
     }
+    /// Whether this is an array that nobody can copy, which is reported.
+    fn has_no_length(&mut self, c: C, ty: TypeId) -> bool {
+        let found = matches!(self.t.types.get(ty), Type::RuntimeArray { .. });
+        if found {
+            let what = "an array without a length as a value";
+            let span = Span::at(c.out.loc, 1);
+            self.c.diags.push(Diag::unsupported(span, what));
+        }
+        found
+    }
     fn is_small(&mut self, ty: TypeId, loops: bool, loc: Loc) -> bool {
         let ok = self.size(ty, loops) <= PARTS;
         if !ok {
@@ -933,6 +988,7 @@ impl Rewrite<'_, '_, '_> {
                 }
                 self.emit(c, Op::Make, 0, &parts, ty)
             }
+            _ if self.has_no_length(c, p.ty) => self.undef(p.ty),
             _ => {
                 let v = c.out.val(Op::Load, 0, &[p.ptr], p.stored);
                 self.load_value(c, v, p.ty)
@@ -1041,6 +1097,7 @@ impl Rewrite<'_, '_, '_> {
                     self.store(c, at, x);
                 }
             }
+            _ if self.has_no_length(c, p.ty) => {}
             _ => {
                 let v = self.store_value(c, v, p.ty, p.stored);
                 c.out.emit(Op::Store, 0, &[p.ptr, v], &[]);
@@ -1350,7 +1407,7 @@ impl Rewrite<'_, '_, '_> {
         let Type::Struct(s) = self.t.types.get(p.ty) else {
             return None;
         };
-        let fields = self.t.structs[s].fields.len();
+        let fields = self.t.structs[s].fields.len() as u32;
         let offset = self.c.start(s, fields, k, p.layout)?;
         if offset == 0 {
             return Some(self.converted(c, p.ptr, ty));
