@@ -43,4 +43,8 @@ pub const MODULES: &[(&str, &[File])] = &[
         "slang/numerics/__types",
         files!["numerics/interfaces.slang", "numerics/types.slang"],
     ),
+    (
+        "slang/raytracing/portable",
+        files!["raytracing/types.slang", "raytracing/inputs.slang", "raytracing/programs.slang"],
+    ),
 ];

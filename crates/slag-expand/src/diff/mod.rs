@@ -166,7 +166,10 @@ impl<'a> Env<'a> {
     /// A function can be called and differentiated, but its body is missing only once.
     pub fn report_bodiless(&mut self, sym: Sym) -> Res<bool> {
         let w = &mut *self.w;
-        let is_ours = w.has(sym, flag::LIBRARY) || w.is_unwritten(sym);
+        // A module that belongs to slag has functions that only some targets can do.
+        let is_ours = w.has(sym, flag::LIBRARY)
+            || w.modules[w.module_of(sym)].image.is_some()
+            || w.is_unwritten(sym);
         if is_ours || w.decl(sym).body.is_some() || w.is_defined_outside(sym) {
             return Ok(false);
         }

@@ -1,6 +1,7 @@
 //! Functions that the host can start.
 
 use crate::check::Fx;
+use crate::shader_types::Named;
 use crate::stmt::Around;
 use crate::tree::NodeKind;
 use crate::world::*;
@@ -13,6 +14,8 @@ use slag_syntax::{Expr, Operand, Options, Tokens};
 pub struct EntryPoint {
     pub func: TermId,
     pub stage: Stage,
+    /// How the request names the type that is the shader, when the function is only what the type has for the device.
+    pub shader: Option<Name>,
 }
 
 /// A type that the host puts into values of an interface.
@@ -278,7 +281,7 @@ impl World {
         self.put_inside(m, &open.all, given)
     }
     /// The type that the host names, seen from a module. `None` when there is none.
-    fn type_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
+    pub(crate) fn type_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
         let Some((ast, e)) = self.read_text(m, code)? else {
             return Ok(None);
         };
@@ -362,6 +365,19 @@ impl World {
         arguments: &[Text],
         stage: Option<Stage>,
     ) -> Res<Option<(EntryPoint, List<Inside>)>> {
+        match self.shader_named(m, code, stage)? {
+            Named::Shader(func, stage) => {
+                let shader = Some(self.names.add(code));
+                let e = EntryPoint {
+                    func,
+                    stage,
+                    shader,
+                };
+                return Ok(Some((e, List::new())));
+            }
+            Named::Wrong => return Ok(None),
+            Named::Other => {}
+        }
         if let Some(s) = self.starts_open(m, code, arguments)? {
             let at = self.syms[s].span;
             self.error(
@@ -414,7 +430,12 @@ impl World {
                 return Ok(None);
             }
         };
-        let e = EntryPoint { func, stage };
+        let shader = None;
+        let e = EntryPoint {
+            func,
+            stage,
+            shader,
+        };
         self.check_entry(e)?;
         let args = self.head(func).map_or(ListId::EMPTY, |(_, args)| args);
         let mut open = OpenPlaces::default();
@@ -447,7 +468,12 @@ impl World {
                         continue;
                     };
                     let func = self.entry_ref(s)?;
-                    let e = EntryPoint { func, stage };
+                    let shader = None;
+                    let e = EntryPoint {
+                        func,
+                        stage,
+                        shader,
+                    };
                     self.check_entry(e)?;
                     out.push(e);
                 }
@@ -476,6 +502,9 @@ impl World {
         }
         let sig = self.sig(sym)?;
         let sig = self.fill_sig(sig, args)?;
+        if self.takes_shader_input(sym, &sig) {
+            return Ok(());
+        }
         if sig.throws != TermId::VOID && !sig.throws.is_error() {
             self.error(
                 38053,
@@ -522,6 +551,9 @@ impl World {
         let Some((s, args)) = self.head(t) else {
             return Ok(false);
         };
+        if self.is_given_by_host(t) {
+            return Ok(true);
+        }
         if let Some(&magic) = self.magic.get(&s) {
             let word = self.name(magic).split(' ').next().unwrap_or("");
             return Ok(matches!(

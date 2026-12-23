@@ -464,6 +464,8 @@ pub struct World {
     pub known: Known,
     /// The magic name of library types: what the rest of the compiler knows them by.
     pub magic: Map<Sym, Name>,
+    /// What declarations of the library are for shaders that are types.
+    pub(crate) roles: Map<Sym, crate::shader_types::Role>,
     /// What the library says about the values of the hardware, by the names of their semantics.
     pub(crate) semantics: Map<Name, (UnitId, DeclId)>,
     /// Library functions that are a single instruction.
@@ -685,6 +687,8 @@ attr_names! {
     specialization "vk::specialization_constant",
     instruction "vk::spirv_instruction",
     from_library "DllImport",
+    known_builtin "KnownBuiltin",
+    sealed "sealed",
 }
 
 impl Default for World {
@@ -729,6 +733,7 @@ impl World {
             named: Map::new(),
             known: Known::default(),
             magic: Map::new(),
+            roles: Map::new(),
             semantics: Map::new(),
             ops: Map::new(),
             usings: Map::new(),
@@ -1168,8 +1173,12 @@ impl World {
             }
             _ => {}
         }
-        if flags & flag::LIBRARY != 0 {
+        let comes_with_image = self.modules[self.units[unit].module].image.is_some();
+        if flags & flag::LIBRARY != 0 || comes_with_image {
             self.library_marks(ast, d, s);
+        }
+        if comes_with_image {
+            self.note_role(ast, d, s);
         }
         if matches!(kind, Kind::Func) {
             self.note_offers(ast, d, s);

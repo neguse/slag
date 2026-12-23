@@ -130,6 +130,13 @@ impl Collector<'_> {
                 if counts {
                     self.add(What::Decl(sym), span);
                 }
+                // A proof is about a type that may be named nowhere else, as an associated type of an argument.
+                if self.w.kind(sym) == Kind::Base
+                    && let Some(owner) = self.w.owner(sym)
+                    && !self.w.has(owner, flag::HAS_GENERICS)
+                {
+                    self.add(What::Decl(owner), span);
+                }
             }
             open.extend(self.w.terms.parts(term));
         }

@@ -782,7 +782,11 @@ impl World {
             let one = self.need_of_use(&u.what, Place::Decl(sym))?;
             need = need.and(&one);
         }
-        let Err(missing) = offer.check(e.stage, &need) else {
+        let fits = match e.shader {
+            Some(_) => offer.check_type(e.stage, &need),
+            None => offer.check(e.stage, &need),
+        };
+        let Err(missing) = fits else {
             return Ok(());
         };
         let name = text!("{}", self.sym_name(sym));

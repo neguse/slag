@@ -90,6 +90,9 @@ fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
             t.capabilities.push(Cap::find(name).unwrap());
         }
     }
+    // The modules that come with slag may change, so the user has to ask for them. A file of the host would hide one.
+    request.experimental = source.contains("import slang.");
+    request.complete = true;
     let answer = session(&[(&*file, &*source)]).compile(&request);
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
     let mut wrong = Vec::new();
@@ -313,6 +316,7 @@ fn shaders_that_rays_run() {
             ("lamp", Stage::Callable),
         ],
     );
+    check("ray_programs", &[("start", Stage::RayGeneration)]);
     check(
         "ray_payloads",
         &[

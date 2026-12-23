@@ -104,16 +104,17 @@ def main():
         named = pathlib.Path(file).read_text().split("\n")[0].partition("// targets: ")[2].split()
         return [t for t in TARGETS if not named or t in named]
 
-    def capabilities(file):
-        line = (pathlib.Path(file).read_text().split("\n") + [""])[1]
-        named = line.partition("// capabilities: ")[2].split()
-        return [word for name in named for word in ("-capability", name)]
+    def options(file):
+        text = pathlib.Path(file).read_text()
+        named = (text.split("\n") + [""])[1].partition("// capabilities: ")[2].split()
+        experimental = ["-experimental-feature"] if "import slang." in text else []
+        return experimental + [word for name in named for word in ("-capability", name)]
 
     def check(job):
         number, file, target = job
         ending, _ = TARGETS[target]
         out = folder / f"{number}-{pathlib.Path(file).stem}.{ending}"
-        code, text = run([args.slagc, file, "-target", target, *capabilities(file), "-o", str(out)])
+        code, text = run([args.slagc, file, "-target", target, *options(file), "-o", str(out)])
         if code != 0:
             return target, "not compiled", file, text
         if judges[target] is None:

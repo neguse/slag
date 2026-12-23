@@ -94,6 +94,7 @@ impl World {
             self.check_reference_fields(s)?;
         }
         self.check_marks(s)?;
+        self.check_usable_types(s)?;
         match self.kind(s) {
             Kind::RefGet => self.check_place_accessor(s)?,
             Kind::Interface => self.check_interface(s)?,

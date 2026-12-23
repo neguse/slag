@@ -733,7 +733,13 @@ impl<'w> Fx<'w> {
         Ok(out)
     }
     pub(crate) fn not_visible(&mut self, s: Sym, used: Span) {
-        let name = text!("{}", self.w.sym_name(s));
+        let name = match self.w.kind(s) {
+            Kind::Ctor => text!(
+                "a constructor of '{}'",
+                self.w.path_of(self.w.syms[s].parent)
+            ),
+            _ => text!("'{}'", self.w.sym_name(s)),
+        };
         let word = match self.w.access_of(s) {
             Access::Private => "private",
             _ => "internal to its module",
@@ -743,9 +749,9 @@ impl<'w> Fx<'w> {
             Diag::error(
                 30600,
                 used,
-                text!("'{name}' cannot be used here, because it is {word}"),
+                text!("{name} cannot be used here, because it is {word}"),
             )
-            .note(at, text!("'{name}' is declared here")),
+            .note(at, text!("{name} is declared here")),
         );
     }
     /// Warns about a declaration that its author does not want to be used any more.

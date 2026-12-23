@@ -6,6 +6,7 @@
 use crate::access::Access;
 use crate::check::Fx;
 use crate::convert::{EXPLICIT, Site};
+use crate::shader_types::Role;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Range, Span, text};
@@ -123,6 +124,11 @@ impl Fx<'_> {
         }
         if self.w.is_class(to) {
             return self.needs_new(to, span).map(Some);
+        }
+        if self.w.role_of(to) == Some(Role::Table) {
+            let (t, what) = (self.show(to), "because only the host has one");
+            self.error(30513, span, text!("nothing makes a value of '{t}', {what}"));
+            return Ok(Some(self.error_node(span)));
         }
         if let &[n] = &args[..]
             && self.w.optional_content(to).is_some()
@@ -651,6 +657,12 @@ impl Fx<'_> {
         if let Some(n) = self.call_empty_ctor(ty, span)? {
             return Ok(n);
         }
+        if !self.quiet
+            && let Some(ctor) = self.hidden_empty_ctor(ty)?
+        {
+            self.not_visible(ctor, self.token_of(span));
+            return Ok(self.error_node(span));
+        }
         if !self.quiet && self.needs_object(ty)? && self.no_object(ty, span)? {
             return Ok(self.error_node(span));
         }
@@ -688,6 +700,18 @@ impl Fx<'_> {
             let sig = self.w.sig(c.sym)?;
             if self.w.sig_table[sig].params.iter().all(|p| p.has_default) {
                 return self.try_construct(ty, &[], span);
+            }
+        }
+        Ok(None)
+    }
+    /// The constructor without parameters of a type if it may not be called here. Zero in its place would be a value that the type does not want to have.
+    fn hidden_empty_ctor(&mut self, ty: TermId) -> Res<Option<Sym>> {
+        if self.w.shape(ty).is_some() || self.w.as_array(ty).is_some() {
+            return Ok(None);
+        }
+        for c in self.members(ty, None, self.w.attrs.ctor)? {
+            if self.any_without_args(&[c])? && !self.w.is_visible(c.sym, self.scope, self.unit)? {
+                return Ok(Some(c.sym));
             }
         }
         Ok(None)

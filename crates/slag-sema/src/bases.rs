@@ -127,6 +127,9 @@ impl World {
     /// Whether a type may stand in this place of a list of bases.
     fn check_base(&mut self, s: Sym, b: Sym, at: u32, t: TermId) -> Res<bool> {
         let is_library = self.has(s, flag::LIBRARY);
+        if !self.check_sealed(s, b, t) {
+            return Ok(false);
+        }
         if self.interface_of(t).is_some() || is_library {
             return Ok(true);
         }
@@ -188,11 +191,20 @@ impl World {
             ),
             _ => return Ok(true),
         };
-        self.diags.push(d);
+        self.diags.push(d.token(self.base_token(b)));
         if self.is_class(t) {
             self.refuse_class(span, t);
         }
         Ok(false)
+    }
+    /// Where the name of a base is, without what stands before it.
+    pub(crate) fn base_token(&self, b: Sym) -> slag_base::Span {
+        let data = &self.syms[b];
+        let ast = self.ast_of(b);
+        match crate::query::bases_in(&ast, data.decl).get(data.index as usize) {
+            Some(&e) => ast.expr_tokens[e],
+            None => data.span,
+        }
     }
     /// Checks the requirements of an interface and of those that it inherits from.
     fn check_promises(
@@ -207,6 +219,7 @@ impl World {
         if !seen.interfaces.insert(term) {
             return Ok(());
         }
+        self.check_shader(s, base, interface)?;
         let cx = self.generics(s)?;
         for r in List::from(self.children_of(interface)) {
             match self.kind(r) {
@@ -274,7 +287,7 @@ impl World {
                 ),
                 false => text!("'{subject}' does not conform to '{bound}', as '{i}' asks for"),
             };
-            let d = Diag::error(38029, self.syms[base].span, what);
+            let d = Diag::error(38029, self.syms[base].span, what).token(self.base_token(base));
             self.diags
                 .push(d.note(self.syms[r].span, "it is asked for here"));
         }
@@ -289,6 +302,9 @@ impl World {
         r: Sym,
         seen: &mut Seen,
     ) -> Res<()> {
+        if let Some(&by) = self.named_in(s, self.syms[r].name).first() {
+            self.check_listed_once(s, r, by)?;
+        }
         let mut found = self.stored_answer(proof, r)?;
         if found != TermId::ERROR && matches!(self.kind(r), Kind::Property | Kind::Subscript) {
             for a in List::from(self.children_of(r)) {
@@ -418,7 +434,8 @@ impl World {
             38100,
             self.syms[base].span,
             text!("'{i}' asks for {member}, which '{t}' does not have"),
-        );
+        )
+        .token(self.base_token(base));
         self.diags.push(d.note(at, text!("add '{shown}'")));
         Ok(())
     }

@@ -552,6 +552,36 @@ impl Expansion {
             result: self.note_of_decl(w, sym, &ast, decl, sig.result)?,
         })
     }
+    /// Adds an entry point that only descriptions of the program mention.
+    pub(crate) fn entry_without_code(&mut self, w: &World, e: Entry) {
+        let span = match w.terms.get(e.func) {
+            Term::Ref { sym, .. } => w.syms[sym].span,
+            _ => Span::NONE,
+        };
+        let mut body = Builder::new(&[]);
+        body.emit(Op::Return, 0, &[], &[]);
+        let result = self.void();
+        let func = self.module.funcs.push(Func {
+            name: e.name,
+            params: List::new(),
+            result,
+            result_io: None,
+            body: body.finish(),
+            inline: Inline::Free,
+            span,
+        });
+        self.module.entries.push(EntryPoint {
+            func,
+            stage: e.stage,
+            name: e.name,
+            threads: [Count::Known(1); 3],
+            early_depth: false,
+            wide_indices: false,
+            setup: Setup::default(),
+            params: List::new(),
+            note: None,
+        });
+    }
     /// Copies the function of the entry point that is open.
     pub(crate) fn entry(&mut self, w: &mut World, e: Entry) -> Res<()> {
         let Some(open) = self.open_entry.clone() else {

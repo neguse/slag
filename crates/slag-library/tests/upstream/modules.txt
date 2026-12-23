@@ -23,8 +23,7 @@ missing: module slang/numerics/__builtin-differentiable
 missing: CoopVec<*
 missing: module slang/neural
 
-# A later stage: ray tracing and work graphs.
-missing: module slang/raytracing*
+# A later stage: work graphs.
 missing: module slang/experimental/workgraph
 
 # These lists count references to memory that only programs on a host have.

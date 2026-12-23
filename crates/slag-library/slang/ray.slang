@@ -33,6 +33,8 @@ struct RaytracingAccelerationStructure
 }
 // The halves of the address, the lower one first. Shaders without numbers of 64 bits can use this too.
 [__op("accel_at")] T __accelerationStructureAt<T>(uint2 address);
+// For generic code on targets that have no other type of this kind.
+[__magic("same_value")] RaytracingAccelerationStructure __onlyAccelerationStructure<T>(T structure);
 extension RaytracingAccelerationStructure : __IDynamicResourceCastable<__DynamicResourceKind.General>
 {
     static const DescriptorKind kind = DescriptorKind.AccelerationStructure;

@@ -1376,6 +1376,18 @@ impl Fx<'_> {
             init = self.implicit_value(ty, decl.name_span)?;
         }
         self.w.is_endless(ty)?;
+        let is_usable = match written {
+            Some(e) => {
+                let (at, token) = (ast.expr_spans[e], ast.expr_tokens[e]);
+                self.w.check_optional(ty, at, token)?
+            }
+            None => true,
+        };
+        if is_usable {
+            let is_static = ast.has(d, Word::Static);
+            self.w
+                .check_local(ty, decl.name_span, is_static, decl.init.is_some());
+        }
         let twice = self.conflict(d);
         let constant = ast.has(d, Word::Const) || ast.has(d, Word::ConstExpr);
         let place = if constant || decl.kind == DeclKind::Let {

@@ -55,6 +55,7 @@ mod query;
 mod repeat;
 mod results;
 mod semantics;
+mod shader_types;
 mod shared;
 mod show;
 mod size;

@@ -610,10 +610,21 @@ impl Offer {
     }
     /// Whether code runs in a stage, and otherwise what is missing. An empty list says that it is not for this target and stage at all.
     pub fn check(&self, stage: Stage, need: &Need) -> Result<(), List<Cap>> {
+        self.check_at(self.in_stage(stage), need)
+    }
+    /// The same for a shader of ray tracing that is a type. Metal has the stages for these, but no functions that run in them.
+    pub fn check_type(&self, stage: Stage, need: &Need) -> Result<(), List<Cap>> {
+        let place = self.has.and(&Need::of_stage(stage));
+        let on_metal = place.and(&Need::named("metal"));
+        match on_metal.is_impossible() {
+            true => self.check(stage, need),
+            false => self.check_at(on_metal, need),
+        }
+    }
+    fn check_at(&self, place: Need, need: &Need) -> Result<(), List<Cap>> {
         if self.rule == Rule::Any {
             return Ok(());
         }
-        let place = self.in_stage(stage);
         let need = &need.without_vendor();
         if place.is_impossible() || need.is_impossible() || place.excludes(need) {
             return Err(List::new());

@@ -705,6 +705,19 @@ impl Front {
         }
         for &e in job.entries.iter().flat_map(|l| l.iter()) {
             self.world.run(|w| w.check_entry_needs(e, &offer))?;
+            let has_code = !matches!(target, Target::Code(t) if t.only_layout);
+            if let (true, Some(name)) = (has_code, e.shader) {
+                let w = &mut self.world;
+                let at = match w.terms.get(e.func) {
+                    slag_ir::Term::Ref { sym, .. } => w.syms[sym].span,
+                    _ => slag_base::Span::NONE,
+                };
+                let name = slag_base::text!("{}", w.names.get(name));
+                let what =
+                    slag_base::text!("code for '{name}', which is a shader because of its type");
+                let help = "write a function with the attribute '[shader(...)]', the payload and the attributes of the hit";
+                w.diags.push(Diag::unsupported(at, what).help(help));
+            }
         }
         let found = self.new_messages();
         let fits = !found.has_errors();
@@ -728,10 +741,12 @@ impl Front {
                 .map(|e| Entry {
                     func: e.func,
                     stage: e.stage,
-                    name: match self.world.terms.get(e.func) {
-                        slag_ir::Term::Ref { sym, .. } => self.world.syms[sym].name,
+                    name: match (e.shader, self.world.terms.get(e.func)) {
+                        (Some(name), _) => name,
+                        (_, slag_ir::Term::Ref { sym, .. }) => self.world.syms[sym].name,
                         _ => slag_base::Name::NONE,
                     },
+                    is_type: e.shader.is_some(),
                 })
                 .collect(),
             conformances: job.conformances.clone(),

@@ -326,6 +326,9 @@ impl Fx<'_> {
         }
         let optional = self.w.library_type("optional", |k| k.optional);
         let to = self.w.terms.reference(optional, &[wanted]);
+        if !self.can_be_absent(to, span)? {
+            return Ok(self.error_node(span));
+        }
         if self.base_steps(self.ty(v), wanted)?.is_some() {
             return self.convert(v, to, Site::Explicit);
         }

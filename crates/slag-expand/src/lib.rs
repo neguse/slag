@@ -55,6 +55,8 @@ pub struct Entry {
     pub stage: Stage,
     /// The name in the output.
     pub name: Name,
+    /// The type is the shader, and the function is only what it has for the device. Such an entry point has no code here, because nothing says yet what the function gets.
+    pub is_type: bool,
 }
 
 /// A type that the host may put into values of an interface.
@@ -226,6 +228,11 @@ impl Expansion {
                 self.functions(w)?;
                 self.leave_stage(w);
                 self.stage = Some(e.stage);
+            }
+            if e.is_type {
+                self.entry_without_code(w, e);
+                self.entries_done += 1;
+                continue;
             }
             if self.open_entry.is_none() {
                 let open = w.settle(|w| self.open_entry(w, e))?;

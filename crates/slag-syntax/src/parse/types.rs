@@ -173,18 +173,16 @@ impl Parser<'_, '_> {
                 _ => return ty,
             };
             self.advance();
-            let name = self.name();
+            let (name, token) = (self.name(), self.span());
             if !self.expect_name("the name of a type") {
                 return ty;
             }
-            ty = self.add_from(
-                start,
-                Expr::Member {
-                    base: ty,
-                    name,
-                    via,
-                },
-            );
+            let member = Expr::Member {
+                base: ty,
+                name,
+                via,
+            };
+            ty = self.add_with(start, token, member);
         }
     }
 

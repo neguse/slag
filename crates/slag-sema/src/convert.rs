@@ -421,7 +421,11 @@ impl Fx<'_> {
         }
         if let Some(inner) = self.w.optional_content(to) {
             if from == TermId::NONE {
-                return Ok(Some((self.node(NodeKind::Zero, to, span), 150)));
+                let n = match self.can_be_absent(to, span)? {
+                    true => self.node(NodeKind::Zero, to, span),
+                    false => self.error_node(span),
+                };
+                return Ok(Some((n, 150)));
             }
             if let Some(content) = self.w.optional_content(from)
                 && !self.w.equal(self.cx, from, inner)?

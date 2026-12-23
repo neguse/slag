@@ -7,6 +7,12 @@ use slag_base::{List, Text, text};
 use slag_ir::{Sym, TermId};
 
 impl World {
+    /// Whether a texture comes with a sampler.
+    pub(crate) fn is_combined_texture(&self, t: TermId) -> bool {
+        let args = self.head_read(t).map(|(_, args)| self.terms.list(args));
+        let combined = args.and_then(|args| args.get(7));
+        combined.is_some_and(|&n| self.terms.as_int(n) == Some(1))
+    }
     /// `Texture2D` and `float4` for `_Texture<float4, __Shape2D, 0, 0, 0, 0, 0, 0, 0>`.
     ///
     /// `own` are the arguments without proofs. `None` for what has no such name, such as a texture whose shape is a parameter.

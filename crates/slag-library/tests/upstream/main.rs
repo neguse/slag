@@ -177,8 +177,9 @@ fn files_of(start: &Path) -> Vec<(String, String)> {
     for line in text.lines() {
         if let Some(name) = line.strip_prefix("__include \"") {
             let name = name.split('"').next().unwrap();
-            let text = std::fs::read_to_string(folder.join(name)).unwrap();
-            out.push((name.to_string(), text));
+            // The name may leave out how the file ends.
+            let path = folder.join(name).with_extension("slang");
+            out.push((name.to_string(), std::fs::read_to_string(path).unwrap()));
         }
     }
     let name = start.file_name().unwrap().to_string_lossy();
@@ -196,9 +197,9 @@ fn every_difference_in_a_module_has_a_reason() {
     for start in starts {
         let path = start.strip_prefix(&folder).unwrap().with_extension("");
         let path = path.to_string_lossy().replace('\\', "/");
-        // The file with the name of its folder is what an import of the folder gets.
-        let name = match path.split_once('/') {
-            Some((a, b)) if a == b => a,
+        // The file with the name of a folder around it is what an import of its folder gets.
+        let name = match path.rsplit_once('/') {
+            Some((folder, file)) if folder.split('/').any(|f| f == file) => folder,
             _ => &path,
         };
         let (name, parts) = (format!("slang/{name}"), format!("slang/{name}/__"));

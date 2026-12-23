@@ -1,0 +1,80 @@
+error[E30830]: only the module 'slang/raytracing/portable' can have types that conform to 'IRayMotion', because it is marked 'sealed'
+  --> ray_programs.slang:39:17
+   |
+39 | struct Wobble : rt::IRayMotion {}
+   |                 ^^^^^^^^^^^^^^
+   |
+help: use one of the types of 'slang/raytracing/portable' that conform to it
+
+error[E38091]: 'float' cannot be a shader, because it is no struct of the program
+  --> ray_programs.slang:42:19
+   |
+42 | extension float : rt::IMissShader
+   |                   ^^^^^^^^^^^^^^^
+   |
+help: declare a struct that conforms to 'IMissShader'
+
+error[E38029]: 'IHitGroup' asks for two equal types here, but they are 'Other' and 'Surface'
+  --> ray_programs.slang:49:16
+   |
+49 | struct Mixed : rt::IHitGroup
+   |                ^^^^^^^^^^^^^
+   |
+note: it is asked for here
+
+error[E38074]: 'Twice' lists the miss shader 'Sky' more than once
+  --> ray_programs.slang:62:15
+   |
+62 |     typealias MissShaders = rt::MissShaderList<Sky, Sky>;
+   |               ^^^^^^^^^^^
+   |
+help: list it once, and let the host use it as often as it needs
+
+error[E20026]: nothing can keep a value of 'MissInput<Beyond>', which only the device gives to a shader
+  --> ray_programs.slang:74:39
+   |
+74 | struct Keeper { rt::MissInput<Beyond> input; }
+   |                                       ^^^^^
+   |
+help: pass it on as an 'in' parameter, or copy it to a local variable with an initial value
+
+error[E20026]: nothing can keep a value of 'MissInput<Beyond>', which only the device gives to a shader
+  --> ray_programs.slang:76:41
+   |
+76 | void change(inout rt::MissInput<Beyond> input) { input = {}; }
+   |                                         ^^^^^
+   |
+help: pass it on as an 'in' parameter, or copy it to a local variable with an initial value
+
+error[E30600]: a constructor of 'rt::MissInput' cannot be used here, because it is private
+  --> ray_programs.slang:76:58
+   |
+76 | void change(inout rt::MissInput<Beyond> input) { input = {}; }
+   |                                                          ^
+   |
+note: a constructor of 'rt::MissInput' is declared here
+
+error[E30076]: 'own_table' cannot be a 'static' variable, because 'TraceProgramDescriptor<Shaders>' holds a resource that no variable can keep
+  --> ray_programs.slang:79:44
+   |
+79 | static rt::TraceProgramDescriptor<Shaders> own_table;
+   |                                            ^^^^^^^^^
+   |
+note: without 'static' it is a parameter that the host sets
+
+error[E30902]: 'Optional' cannot hold 'TraceProgramDescriptor<Shaders>', because a resource cannot be absent
+  --> ray_programs.slang:80:1
+   |
+80 | Optional<rt::TraceProgramDescriptor<Shaders>> maybe_table;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: pass a 'bool' next to the resource that says whether to use it
+
+error[E20025]: there are no values of 'IMissShader', because the device calls shaders by their type
+  --> ray_programs.slang:83:17
+   |
+83 | rt::IMissShader any_shader;
+   |                 ^^^^^^^^^^
+   |
+help: use a generic parameter that conforms to the interface
+
