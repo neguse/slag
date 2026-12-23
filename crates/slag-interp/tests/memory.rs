@@ -585,6 +585,38 @@ entry compute \"main\" main threads 1 1 1";
     assert_eq!(out.floats("lights"), expected);
 }
 
+/// Handles have the size of the interpreter, so the host finds them where the same arrays without strides have them.
+#[test]
+fn the_strides_of_an_argument_buffer_do_not_move_handles() {
+    let ir = "param @out: bytes<rw> in handle bind(buffer 0 1)
+param @block.all: bytes<ro>[2 by 8][3 by 32] in handle bind(buffer 0 0) bind(buffer 1 16)
+fn main() -> void {
+  %0 = load @out : bytes<rw>
+  %1 = elem_ptr @block.all, uint(2) : ptr<handle, bytes<ro>[2 by 8]>
+  %2 = elem_ptr %1, uint(1) : ptr<handle, bytes<ro>>
+  %3 = load %2 : bytes<ro>
+  %4 = byte_load.4 %3, uint(4) : uint
+  byte_store.4 %0, uint(0), %4
+  return
+}
+entry compute \"main\" main threads 1 1 1";
+    let mut names = slag_base::Names::new();
+    let module = slag_ir::parse_ok::<Target>(ir, &mut names);
+    let program = Program::new(&module, &names).unwrap();
+    let mut host = Host::new();
+    let out = host.add_buffer(&[0; 4]);
+    host.bind(program.param("out").unwrap(), 0, out);
+    for k in 0..6u8 {
+        let one = host.add_buffer(&[0, 0, 0, 0, k, 0, 0, 0]);
+        host.bind(program.param("block.all").unwrap(), k as usize * 16, one);
+    }
+    let entry = program.entry("main").unwrap();
+    let mut meter = slag_base::Meter::unlimited();
+    let options = Options::default();
+    dispatch(&program, entry, [1; 3], &mut host, &options, &mut meter).unwrap();
+    assert_eq!(host.buffer(out).unwrap().bytes[..], [5, 0, 0, 0]);
+}
+
 #[test]
 fn what_the_host_forgets_or_cannot_give_is_an_error() {
     let ir = "param @out: structured<uint, rw, c> in handle

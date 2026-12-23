@@ -28,10 +28,9 @@ impl<P: Expanded> Program<'_, P> {
             Type::Array { len, .. } if index >= len as u64 => NULL,
             Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
                 let info = self.types[elem];
-                far(match stride {
-                    _ if slots => info.slots,
-                    0 => info.size,
-                    s => s as u64,
+                far(match slots {
+                    true => info.slots,
+                    false => info.distance(stride),
                 })
             }
             Type::Vector(_, n) if index >= n as u64 => NULL,

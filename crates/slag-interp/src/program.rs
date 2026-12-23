@@ -12,6 +12,20 @@ pub struct TypeInfo {
     pub slots: u64,
     pub size: u64,
     pub align: u64,
+    /// Whether it is a resource or an array of resources.
+    pub handles: bool,
+}
+
+impl TypeInfo {
+    /// The bytes from one element of this type to the next in an array with this stride. Without a stride it is 0.
+    ///
+    /// The stride of an array of resources counts the handles of the target, which have another size than those here.
+    pub fn distance(&self, stride: u32) -> u64 {
+        match stride {
+            s if s > 0 && !self.handles => s as u64,
+            _ => self.size,
+        }
+    }
 }
 
 /// Where a field starts.
@@ -101,7 +115,22 @@ fn type_info(
     types: &Table<TypeId, Option<TypeInfo>>,
     fields: &mut Table<StructId, List<Place>>,
 ) -> Option<TypeInfo> {
-    let info = |slots: u64, size: u64, align: u64| Some(TypeInfo { slots, size, align });
+    let info = |slots: u64, size: u64, align: u64| {
+        Some(TypeInfo {
+            slots,
+            size,
+            align,
+            handles: false,
+        })
+    };
+    let handle = |size: u64| {
+        Some(TypeInfo {
+            slots: 1,
+            size,
+            align: 8,
+            handles: true,
+        })
+    };
     match t {
         Type::Void => info(0, 0, 1),
         Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. } => {
@@ -114,13 +143,12 @@ fn type_info(
         }
         Type::Array { elem, len, stride } => {
             let e = types[elem]?;
-            let stride = if stride > 0 { stride as u64 } else { e.size };
             let len = len as u64;
-            info(
-                e.slots.saturating_mul(len),
-                stride.saturating_mul(len),
-                e.align,
-            )
+            Some(TypeInfo {
+                slots: e.slots.saturating_mul(len),
+                size: e.distance(stride).saturating_mul(len),
+                ..e
+            })
         }
         Type::RuntimeArray { elem, .. } => info(0, 0, types[elem]?.align),
         Type::Struct(s) => {
@@ -130,6 +158,7 @@ fn type_info(
                 slots: 0,
                 size: 0,
                 align: 1,
+                handles: false,
             };
             for f in &def.fields {
                 let i = types[f.ty]?;
@@ -151,8 +180,8 @@ fn type_info(
         }
         Type::Ptr { .. } => info(2, 8, 8),
         // The sizes are those of the C++ types with which upstream passes these resources.
-        Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => info(1, 16, 8),
-        _ => info(1, 8, 8),
+        Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => handle(16),
+        _ => handle(8),
     }
 }
 
@@ -234,10 +263,7 @@ impl<'a, P: Expanded> Program<'a, P> {
                     }
                 }
                 Type::Array { elem, len, stride } => {
-                    let stride = match stride {
-                        0 => self.types[elem].size,
-                        s => s as u64,
-                    };
+                    let stride = self.types[elem].distance(stride);
                     for i in (0..len as u64).rev() {
                         open.push((elem, at + i * stride));
                     }
