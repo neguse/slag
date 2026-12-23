@@ -96,8 +96,8 @@ pub fn part(t: &mut Tables, c: ConstId, index: u32) -> Option<ConstId> {
         } => (index < rows as u32).then(|| t.types.vector(scalar, cols as u32)),
         _ => None,
     };
-    match t.consts.get(c).clone() {
-        Const::Composite(_, parts) => parts.get(index as usize).copied(),
+    match *t.consts.get(c) {
+        Const::Composite(_, ref parts) => parts.get(index as usize).copied(),
         Const::Zero(ty) => {
             let ty = of(t, ty)?;
             Some(match t.types.get(ty) {
