@@ -11,6 +11,7 @@ use crate::diagnostics::{self, Expectation};
 use crate::directive::Kind;
 use crate::json::Json;
 use crate::judge::{self, Judgement};
+use crate::lang_server;
 use crate::ledger::{Key, Ledger, State, Verdict};
 use crate::process::{self, Exit, Output};
 use crate::scope;
@@ -107,8 +108,7 @@ impl Lab {
             Kind::Other => self.other(test).map(|outcome| vec![outcome]),
             Kind::ComputeCpu | Kind::ComputeGpu => self.compute(test, &source),
             Kind::Reflection => self.reflection(test, &source).map(|outcome| vec![outcome]),
-            // Every line of this kind is left out above.
-            Kind::LangServer => Ok(Vec::new()),
+            Kind::LangServer => self.lang_server(test, &source).map(|outcome| vec![outcome]),
         };
         result.unwrap_or_else(|error| vec![self.broken("text", error)])
     }
@@ -377,6 +377,41 @@ impl Lab {
             expected,
             actual,
             ..self.decide("json", &run, judgement)
+        })
+    }
+
+    /// Plays the session of an editor that the comments of the test describe.
+    fn lang_server(&self, test: &Test, source: &str) -> Result<Outcome, String> {
+        let server = self.subject.slangc.with_file_name(match self.subject.side {
+            Side::Upstream => "slangd",
+            Side::Slag => "slagd",
+        });
+        let file = self.subject.root.join(&test.path);
+        let answer = lang_server::play(&server, &file, source, test, self.subject.limit);
+        let (expected, judgement) = match (test.directive.option("filecheck"), &answer) {
+            (_, Err(error)) => (String::new(), Err(format!("{error}\n"))),
+            (Some(prefix), Ok(text)) => (
+                rules(source, prefix),
+                judge::file_check(source, prefix, text),
+            ),
+            (None, Ok(text)) => {
+                let expected = lang_server::expected_text(&self.subject.root, &test.path);
+                let expected = expected.ok_or("the golden file is missing")?;
+                let judgement = lang_server::golden(&expected, text);
+                (expected, judgement)
+            }
+        };
+        let state = if judgement.is_ok() {
+            State::Pass
+        } else {
+            State::Fail
+        };
+        Ok(Outcome {
+            commands: vec![server.to_string_lossy().into_owned()],
+            detail: judgement.err().unwrap_or_default(),
+            expected,
+            actual: answer.unwrap_or_default(),
+            ..Outcome::new("protocol", state, None)
         })
     }
 

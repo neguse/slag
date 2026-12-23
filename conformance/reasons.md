@@ -36,7 +36,6 @@
 | cpu-feature | 上流のCPUデバイスにない機能を使うので、上流のハーネスもCPUでは飛ばす。CPU用のコンパイルか実行が失敗することは確かめた。 |
 | cpu-input | `TEST_INPUT` の値を、上流がCPU用に作ったカーネルへ渡せない。 |
 | bad-input | `TEST_INPUT` の書き方に対応していない。 |
-| lang-server | 言語サーバーとのやり取りを再生する仕組みがまだない。 |
 | tool-spvdb | SPIR-Vのデバッガーが必要である。 |
 | tool-dxc | DXCが必要である。 |
 | tool-fxc | FXCが必要である。 |

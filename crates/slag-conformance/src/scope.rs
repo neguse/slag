@@ -104,7 +104,6 @@ pub fn not_run(test: &Test) -> Option<(State, &'static str)> {
     }
     let command = test.directive.command.as_str();
     match test.kind {
-        Kind::LangServer => Some((State::Undecided, "lang-server")),
         Kind::Other => match command {
             "SIMPLE" | "SIMPLE_LINE" => None,
             "SPVDB_DEBUGGER" => Some((State::Undecided, "tool-spvdb")),

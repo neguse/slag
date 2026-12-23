@@ -1,4 +1,6 @@
-//! Reads JSON and compares two documents by structure.
+//! Reads and writes JSON, and compares two documents by structure.
+
+use std::fmt;
 
 /// A JSON value. Objects keep their order, because the first difference is easier to find that way.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +61,47 @@ impl Json {
             _ => &[],
         }
     }
+}
+
+impl fmt::Display for Json {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Json::Null => f.write_str("null"),
+            Json::Bool(value) => write!(f, "{value}"),
+            Json::Number(value) => write!(f, "{value}"),
+            Json::Text(text) => write_text(f, text),
+            Json::List(items) => {
+                f.write_str("[")?;
+                for (index, item) in items.iter().enumerate() {
+                    f.write_str(if index == 0 { "" } else { "," })?;
+                    write!(f, "{item}")?;
+                }
+                f.write_str("]")
+            }
+            Json::Object(members) => {
+                f.write_str("{")?;
+                for (index, (key, value)) in members.iter().enumerate() {
+                    f.write_str(if index == 0 { "" } else { "," })?;
+                    write_text(f, key)?;
+                    write!(f, ":{value}")?;
+                }
+                f.write_str("}")
+            }
+        }
+    }
+}
+
+fn write_text(f: &mut fmt::Formatter, text: &str) -> fmt::Result {
+    f.write_str("\"")?;
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => write!(f, "\\{c}")?,
+            '\n' => f.write_str("\\n")?,
+            c if c < ' ' => write!(f, "\\u{:04x}", c as u32)?,
+            c => write!(f, "{c}")?,
+        }
+    }
+    f.write_str("\"")
 }
 
 struct Reader<'a> {
@@ -283,6 +326,12 @@ mod tests {
             assert!(Json::parse(broken).is_err(), "{broken}");
         }
         assert!(Json::parse(&"[".repeat(100_000)).is_err());
+    }
+
+    #[test]
+    fn writes_what_it_reads() {
+        let text = r#"{"a":[1,-2.5,true,null],"b":"x\n\"\\\u0001é","c":{}}"#;
+        assert_eq!(Json::parse(text).unwrap().to_string(), text);
     }
 
     #[test]

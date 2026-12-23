@@ -11,6 +11,7 @@ mod host;
 mod job;
 mod json;
 mod judge;
+mod lang_server;
 mod ledger;
 mod process;
 mod regex;
@@ -59,8 +60,8 @@ options
   --jobs N          number of commands at the same time (4)
   --timeout SECONDS limit for one command (60)
   --ledger-only     let `check` skip the run
-  --slagc FILE      judge this `slagc` instead of upstream            (SLAGC)
-  --upstream DIR    folder with the released `slangc` and `slangi`    (SLANG_BIN)
+  --slagc FILE      judge this `slagc`, and `slagd` next to it, instead of upstream (SLAGC)
+  --upstream DIR    folder with the released `slangc`, `slangi`, and `slangd` (SLANG_BIN)
   --source DIR      clone of shader-slang/slang                       (SLANG_SOURCE)
   --spec DIR        clone of shader-slang/spec                        (SLANG_SPEC)
   --work DIR        folder for copies and stored answers (target/conformance)

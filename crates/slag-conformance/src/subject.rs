@@ -7,6 +7,7 @@
 //! - It exits with [`UNSUPPORTED_EXIT`] when it stops at something that it does not implement yet, after a diagnostic that says so.
 //! - `slagc <file> <options> -run-main` takes the place of `slangi <file> <options>`. It runs `main`, or the function after `-entry`. The standard output holds only the text that the program prints. The exit code is 0 after a normal end, whatever `main` returns, and 1 if the program does not compile or stops with an error.
 //! - `slagc <file> <options> -run <job>` runs a compute shader. The module `job` describes the job file and the output.
+//! - `slagd` stands next to `slagc`, as `slangd` stands next to `slangc`, and speaks the language server protocol on its standard input and output.
 
 use std::fmt::Write;
 use std::fs;
