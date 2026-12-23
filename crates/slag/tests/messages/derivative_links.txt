@@ -1,7 +1,7 @@
 error[E45001]: the program has no 'marked' that fits this one
- --> wanted.slang:3:38
+ --> wanted.slang:8:38
   |
-3 | public extern [Differentiable] float marked(float x);
+8 | public extern [Differentiable] float marked(float x);
   |                                      ^^^^^^
   |
 note: there is 'marked' here, but it says something else about its derivatives
@@ -13,9 +13,9 @@ note: there is 'marked' here, but it says something else about its derivatives
 help: write '[Differentiable]' or '[ForwardDifferentiable]' in front of both, or of none
 
 error[E45001]: the program has no 'unmarked' that fits this one
- --> wanted.slang:4:21
+ --> wanted.slang:9:21
   |
-4 | public extern float unmarked(float x);
+9 | public extern float unmarked(float x);
   |                     ^^^^^^^^
   |
 note: there is 'unmarked' here, but it says something else about its derivatives
@@ -27,11 +27,11 @@ note: there is 'unmarked' here, but it says something else about its derivatives
 help: write '[Differentiable]' or '[ForwardDifferentiable]' in front of both, or of none
 
 error[S0001]: slag does not support another derivative of 'given' in another module yet
- --> wanted.slang:6:49
-  |
-6 | [ForwardDerivative(oneWay)] public extern float given(float x);
-  |                                                 ^^^^^
-  |
+  --> wanted.slang:11:49
+   |
+11 | [ForwardDerivative(oneWay)] public extern float given(float x);
+   |                                                 ^^^^^
+   |
 note: this one names it
  --> given.slang:6:51
   |
@@ -40,30 +40,30 @@ note: this one names it
   |
 
 error[S0001]: slag does not support a derivative of 'turn' that only the 'extern' struct names yet
-  --> wanted.slang:11:39
+  --> wanted.slang:16:39
    |
-11 |     [ForwardDerivative(turned)] float turn(float x);
+16 |     [ForwardDerivative(turned)] float turn(float x);
    |                                       ^^^^
    |
 
 error[S0001]: slag does not support a derivative by name of 'kept', whose body has 'no_diff' at other places yet
-  --> wanted.slang:17:53
+  --> wanted.slang:22:53
    |
-17 | public float second(float x) { return fwd_diff(kept)(x, diffPair(x, 1.0)).d; }
+22 | public float second(float x) { return fwd_diff(kept)(x, diffPair(x, 1.0)).d; }
    |                                                     ^
    |
 
 error[S0001]: slag does not support 'Differential' of 'Turned' with other fields or parameters in another module yet
-  --> wanted.slang:23:22
+  --> wanted.slang:28:22
    |
-23 | public extern struct Turned : IDifferentiable { public float x; public int n; }
+28 | public extern struct Turned : IDifferentiable { public float x; public int n; }
    |                      ^^^^^^
    |
 
 error[S0001]: slag does not support 'Differential' of 'Even' with other fields or parameters in another module yet
-  --> wanted.slang:27:22
+  --> wanted.slang:32:22
    |
-27 | public extern struct Even : IDifferentiable { public float x; }
+32 | public extern struct Even : IDifferentiable { public float x; }
    |                      ^^^^
    |
 

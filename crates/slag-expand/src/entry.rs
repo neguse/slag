@@ -238,16 +238,16 @@ impl Expansion {
         };
         let data = w.syms[sym];
         let at = core::mem::replace(&mut self.at, data.span);
-        let (ty, inner) = if data.kind == Kind::Block {
-            (w.constant_buffer(t)?, t)
+        let ty = if data.kind == Kind::Block {
+            w.block_type(sym)?
         } else {
             let ty = w.type_of(sym)?;
             let ty = w.fill(ty, args)?;
             self.check_global(w, ty, data.span);
-            (ty, ty)
+            ty
         };
         let id = self.ty(w, ty)?;
-        let note = self.note_of(w, sym, inner)?;
+        let note = self.note_of(w, sym, ty)?;
         let ast = w.ast_of(sym);
         let (kind, space) = if w.has(sym, flag::SHARED) {
             (GlobalKind::Shared, Space::Shared)

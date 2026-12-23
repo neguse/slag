@@ -55,16 +55,7 @@ impl World {
             return Ok(self.module_of(s) == self.units[unit].module);
         }
         let around = self.enclosing(self.syms[s].parent, |k| {
-            matches!(
-                k,
-                Kind::Struct
-                    | Kind::Class
-                    | Kind::Interface
-                    | Kind::Enum
-                    | Kind::Extension
-                    | Kind::Namespace
-                    | Kind::Module
-            )
+            matches!(k, Kind::Namespace | Kind::Module) || k.has_members()
         });
         let Some(around) = around else {
             return Ok(false);

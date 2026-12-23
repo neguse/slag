@@ -495,19 +495,19 @@ impl Layouts {
 }
 
 /// Where a walk through fields has arrived, counted from the start of everything.
-#[derive(Default)]
-struct Place {
+#[derive(Clone, Default)]
+pub(crate) struct Place {
     offsets: List<Offset>,
     /// The set of the ordinary resources here.
     set: u32,
 }
 
 impl Place {
-    fn of(&self, class: Class) -> (Size, u32) {
+    pub(crate) fn of(&self, class: Class) -> (Size, u32) {
         let o = self.offsets.iter().find(|o| o.class == class);
         o.map_or((Size::ZERO, self.set), |o| (o.index, o.set + self.set))
     }
-    fn enter(&mut self, var: &VarLayout) {
+    pub(crate) fn enter(&mut self, var: &VarLayout) {
         let sets = self.of(Class::Set).0;
         let mut next = List::new();
         for o in &var.offsets {
@@ -524,13 +524,13 @@ impl Place {
         self.offsets = next;
     }
     /// Moves to the buffer that a container binds for itself.
-    fn enter_own(&mut self, shape: &Shape) {
+    pub(crate) fn enter_own(&mut self, shape: &Shape) {
         let Shape::Container { own, .. } = shape else {
             return;
         };
         self.enter_set(own);
     }
-    fn enter_container(&mut self, shape: &Shape) {
+    pub(crate) fn enter_container(&mut self, shape: &Shape) {
         let Shape::Container { own, contents, .. } = shape else {
             return;
         };

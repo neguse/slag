@@ -748,6 +748,7 @@ impl Lower<'_> {
             | NodeKind::Type(_)
             | NodeKind::Scope(_)
             | NodeKind::Overload(_)
+            | NodeKind::Unclear(_)
             | NodeKind::List(_) => Val::constant(TermId::ERROR),
         };
         self.b.loc = loc;

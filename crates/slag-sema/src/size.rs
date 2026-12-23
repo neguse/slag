@@ -214,7 +214,7 @@ impl Fx<'_> {
         span: Span,
     ) -> Res<NodeId> {
         let int = TermId::scalar(Scalar::I32);
-        let n = self.expr(of)?;
+        let n = self.undecided(of)?;
         let t = match self.t.nodes[n].kind {
             NodeKind::Type(_) => self.as_type(n)?,
             _ => self.ty(n),

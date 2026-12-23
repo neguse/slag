@@ -7,7 +7,7 @@ use common::*;
 use slag_base::{Diags, Meter, Names, Severity};
 use slag_interp::{Event, Host, Options, Program, Report, dispatch};
 use slag_ir::*;
-use slag_passes::legalize;
+use slag_passes::{Calls, legalize};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const LANGS: [Lang; 6] = [
@@ -69,7 +69,7 @@ fn legal(
     let mut m = m.clone();
     let mut diags = Diags::new();
     let layouts = slag_layout::assign(&mut m, platform, names, &mut diags);
-    let new = legalize(m, &layouts, platform, names, &mut diags);
+    let new = legalize(m, &layouts, platform, Calls::Needed, names, &mut diags);
     let errors = diags.iter().filter(|d| d.severity == Severity::Error);
     let errors: String = errors
         .map(|d| format!("{}: {}\n", d.code, d.message))
@@ -86,6 +86,38 @@ fn legal(
         .unwrap();
     }
     Ok(new)
+}
+
+/// `forever` keeps `main` from going on, and `set` writes to a variable of `main`.
+#[test]
+fn calls_disappear_when_their_results_are_not_needed_and_nothing_else_happens() {
+    let source = r#"
+param @o: structured<int, rw, target> in handle
+fn twice(%0/x: int) -> int { %1 = var "y" : ptr<local, int>; store %1, %0; %2 = load %1 : int; %3 = add %2, %0 : int; return %3 }
+fn all(%0/x: int) -> void { %1 = call twice(%0) : int; return }
+fn set(%0/p: out ptr<local, int>) -> void { store %0, int(7); return }
+fn forever() -> void { loop^1 () { continue^1 } step () { next^1 }; return }
+fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {
+  %1 = swizzle.x %0 : uint
+  %2 = cast %1 : int
+  %3 = call twice(%2) : int
+  call all(%2)
+  %4 = var "z" : ptr<local, int>
+  call set(%4)
+  call forever()
+  %5 = load %4 : int
+  %6 = load @o : structured<int, rw, target>
+  %7 = buf_ptr %6, int(0) : ptr<storage, int>
+  store %7, %5
+  return
+}
+entry compute "main" main threads 1 1 1
+"#;
+    let (m, mut names) = read(source);
+    let new = legal(&m, &mut names, &Platform::new(Lang::Wgsl)).unwrap();
+    let text = print(&new, &names).to_string();
+    let kept: Vec<_> = text.lines().filter(|l| l.contains("call ")).collect();
+    assert_eq!(kept, ["  call set(%1)", "  call forever()"], "{text}");
 }
 
 #[test]

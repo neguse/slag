@@ -7,7 +7,7 @@ use crate::check::{Fx, float_bits};
 use crate::infer::number_cost;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, Span, text};
+use slag_base::{Diag, List, Set, Span, text};
 use slag_ir::{Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{Expr, ModKind, Word};
 
@@ -156,7 +156,7 @@ impl Fx<'_> {
     }
     fn mismatch(&mut self, n: NodeId, to: TermId) -> Res<()> {
         // Problems inside a list have been reported where they are.
-        if matches!(self.t.nodes[n].kind, NodeKind::List(_)) {
+        if matches!(self.t.nodes[n].kind, NodeKind::List(_)) || self.settled(n)? != n {
             return Ok(());
         }
         let what = match self.ty(n) {
@@ -178,8 +178,12 @@ impl Fx<'_> {
                 "a function cannot take '{name}' with it, but a parameter of the type 'IFunc<...>' takes such a lambda"
             ));
         }
-        if self.ty(n) != TermId::OVERLOAD {
-            d = self.say_how_to_fit(n, to, d)?;
+        let from = self.ty(n);
+        if from != TermId::OVERLOAD {
+            d = match self.show(from) == self.show(to) {
+                true => self.say_what_differs(from, to, d),
+                false => self.say_how_to_fit(n, to, d)?,
+            };
         }
         if let (Term::Opened { interface: a, .. }, Term::Opened { interface: b, .. }) =
             (self.w.terms.get(self.ty(n)), self.w.terms.get(to))
@@ -195,6 +199,44 @@ impl Fx<'_> {
         }
         self.report(d);
         Ok(())
+    }
+    /// Tells two types apart that are written alike.
+    fn say_what_differs(&self, from: TermId, to: TermId, d: Diag) -> Diag {
+        let Some((given, wanted)) = self.namesakes(from, to) else {
+            return d;
+        };
+        let name = text!("{}", self.w.sym_name(wanted));
+        let at = |s: Sym| self.w.syms[s].span;
+        let d = d
+            .note(at(wanted), text!("this '{name}' is needed"))
+            .note(at(given), text!("this '{name}' is given"));
+        match self.w.has(wanted, flag::EXTERN) {
+            true => d.help(text!(
+                "only the program as a whole says what the 'extern' type stands for. Where the module with its definition is not imported, '{name}' means the 'extern' one"
+            )),
+            false => d,
+        }
+    }
+    /// Two different declarations with one name at the same place in two types.
+    fn namesakes(&self, a: TermId, b: TermId) -> Option<(Sym, Sym)> {
+        let terms = &self.w.terms;
+        // Types can contain the same type many times on every level, so each pair is looked at once.
+        let (mut open, mut seen) = (List::from([(a, b)]), Set::default());
+        while let Some((a, b)) = open.pop() {
+            if a == b || !seen.insert((a, b)) {
+                continue;
+            }
+            let (a, b) = (terms.get(a), terms.get(b));
+            match (a, b) {
+                (Term::Ref { sym: s, .. }, Term::Ref { sym: t, .. }) if s != t => {
+                    if self.w.sym_name(s) == self.w.sym_name(t) {
+                        return Some((s, t));
+                    }
+                }
+                _ => open.extend(terms.parts(a).zip(terms.parts(b))),
+            }
+        }
+        None
     }
     /// Says what to write to get a value of the needed type, if that is clear.
     fn say_how_to_fit(&mut self, n: NodeId, to: TermId, d: Diag) -> Res<Diag> {

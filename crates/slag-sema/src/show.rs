@@ -65,6 +65,16 @@ impl World {
     pub fn show(&self, t: TermId) -> Text {
         self.show_in(t, None)
     }
+    /// The name of a declaration with those of the namespaces and types around it.
+    pub(crate) fn path_of(&self, s: Sym) -> Text {
+        let mut path = text!("{}", self.sym_name(s));
+        let mut around = self.syms[s].parent;
+        while self.kind(around) == Kind::Namespace || self.kind(around).is_type() {
+            path = text!("{}::{path}", self.sym_name(around));
+            around = self.syms[around].parent;
+        }
+        path
+    }
     /// A type with the names of what is around it, by which a host can name it.
     pub fn full_name(&self, t: TermId) -> Text {
         let mut around = List::new();
@@ -196,7 +206,10 @@ impl Show<'_> {
     }
     fn declared(&mut self, sym: Sym, args: ListId, out: &mut Text) {
         let w = self.w;
-        out.push_str(w.sym_name(sym));
+        out.push_str(match w.kind(sym) {
+            Kind::Block => w.block_name(sym),
+            _ => w.sym_name(sym),
+        });
         // Arguments of the declarations around this one say nothing new inside a message.
         let own = match w.generics.get(&sym) {
             Some(&Some(g)) => {

@@ -426,6 +426,58 @@ impl Writer<'_> {
             w.write_str("\n}")
         })
     }
+    fn holds_only_data(&self, block: LayoutId) -> bool {
+        let types = &self.r.layouts.types;
+        let Shape::Container { contents, .. } = &types[block].shape else {
+            return false;
+        };
+        let uses = &types[contents.layout].uses;
+        uses.iter().all(|u| u.class == Class::Bytes)
+    }
+    /// Whether the first place of a class belongs to a buffer whose data is used.
+    ///
+    /// For upstream such a buffer uses all resources that it contains.
+    fn is_with_used_data(&self, entry: EntryId, v: &VarLayout, class: Class) -> bool {
+        let r = self.r;
+        let types = &r.layouts.types;
+        let takes = |layout: LayoutId, class: Class| {
+            let uses = &types[layout].uses;
+            uses.iter().any(|u| u.class == class && !u.count.is_zero())
+        };
+        let mut at = crate::Place::default();
+        at.enter(v);
+        let mut layout = v.layout;
+        loop {
+            let shape = &types[layout].shape;
+            match shape {
+                Shape::Array { elem, .. } => layout = *elem,
+                Shape::Struct(fields) => {
+                    let Some(first) = fields.iter().find(|f| takes(f.layout, class)) else {
+                        return false;
+                    };
+                    at.enter(first);
+                    layout = first.layout;
+                }
+                Shape::Container { own, contents, .. } => {
+                    let mut buffer = at.clone();
+                    buffer.enter_own(shape);
+                    let is_used = types[own.layout].uses.iter().any(|u| {
+                        let (index, set) = buffer.of(u.class);
+                        let index = index.small().filter(|_| takes(own.layout, u.class));
+                        matches!(u.class, Class::Bind(_))
+                            && index.and_then(|i| r.entries[entry].uses(u.class, set, i))
+                                == Some(true)
+                    });
+                    if is_used || takes(own.layout, class) {
+                        return is_used;
+                    }
+                    at.enter_container(shape);
+                    layout = contents.layout;
+                }
+                _ => return false,
+            }
+        }
+    }
     /// Where something is. `entry` adds whether that entry point uses it.
     fn binding(
         &mut self,
@@ -476,16 +528,18 @@ impl Writer<'_> {
                 && let Some(used) = r.entries[entry].uses(u.class, set, index)
             {
                 let known = match u.class {
-                    // Upstream cannot tell whether something in a block is used, and always says no.
-                    Class::Set => Some(false),
+                    // Upstream only knows about the data of a block. When there are resources beside the data, it looks for the block in the wrong set, and finds only the first one.
+                    Class::Set => {
+                        let is_found = index == 0 || w.holds_only_data(v.layout);
+                        Some(is_found && w.is_with_used_data(entry, v, u.class))
+                    }
                     Class::Bind(
                         BindClass::PushConstant
                         | BindClass::ShaderRecord
                         | BindClass::InputAttachment,
                     ) => None,
-                    Class::Bind(_) | Class::Specialization | Class::Input | Class::Output => {
-                        Some(used)
-                    }
+                    Class::Bind(_) => Some(used || w.is_with_used_data(entry, v, u.class)),
+                    Class::Specialization | Class::Input | Class::Output => Some(used),
                     _ => None,
                 };
                 if let Some(used) = known {

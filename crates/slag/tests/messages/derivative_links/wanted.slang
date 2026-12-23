@@ -1,5 +1,10 @@
 module wanted;
 
+/// Where the definitions are imported too, their names mean those.
+public typedef Shade Shadow;
+public typedef Turned Spun;
+public typedef Even Flat;
+
 public extern [Differentiable] float marked(float x);
 public extern float unmarked(float x);
 public extern [Differentiable] float kept(no_diff float x, float y);

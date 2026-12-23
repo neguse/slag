@@ -11,13 +11,13 @@ void main()
 {
     var one = diffPair(1.5, 1.0);
     var x = diffPair(1.5);
-    Mat m = {};
+    Shown m = {};
     m.fill(2, 3);
     var pm = diffPair(m);
     bwd_diff(twice)(pm, x, 1.0);
     printf("%f %f\n", fwd_diff(twice)(diffPair(m), one).d, x.d);
 
-    Knob k = {};
+    Turner k = {};
     k.fill(4);
     bwd_diff(turned)(k, x, 1.0);
     printf("%f %f\n", fwd_diff(turned)(k, one).d, x.d);
@@ -43,13 +43,13 @@ void main()
     printf("%f %f\n", slope(1.5), slopeBack(1.5));
     printf("%f\n", fwd_diff(hill)(one).d);
 
-    Mixed s = {};
+    Blend s = {};
     s.x = 3;
     s.k = 2;
     s.y = float2(5, 7);
-    Mixed.Differential d = mixBack(s, 4);
+    Blend.Differential d = mixBack(s, 4);
     printf("%f %f %f %f\n", mixForward(s, 4), d.x, d.y.x, d.y.y);
-    Two<float> t = { 2, 3 };
+    Couple<float> t = { 2, 3 };
     var pt = diffPair(t);
     bwd_diff(join<float>)(pt, 1.0);
     printf("%f %f\n", pt.d.a, pt.d.b);

@@ -270,7 +270,7 @@ impl Fx<'_> {
             None => None,
         };
         let ty = match value {
-            Some(n) => self.natural_type(n),
+            Some(n) => self.natural_type(n)?,
             None => TermId::VOID,
         };
         let around = self.lambdas.last_mut().expect("only lambdas come here");

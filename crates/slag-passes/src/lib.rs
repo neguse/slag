@@ -27,7 +27,7 @@ pub mod tidy;
 pub mod values;
 
 pub use facts::{Facts, Shape, Tables, split};
-pub use legalize::legalize;
+pub use legalize::{Calls, legalize};
 
 use slag_ir::*;
 

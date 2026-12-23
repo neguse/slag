@@ -5,7 +5,7 @@ struct Light_0
     float3 color_0;
 };
 
-struct Frame_1
+struct SLANG_ParameterGroup_Frame_0
 {
     float4 view_projection_0[4L];
     Light_0 lights_0[2L];
@@ -14,7 +14,7 @@ struct Frame_1
 
 cbuffer Frame_0 : register(b0)
 {
-    Frame_1 Frame_0;
+    SLANG_ParameterGroup_Frame_0 Frame_0;
 }
 
 Texture2D<float4> albedo_0 : register(t0);

@@ -20,14 +20,14 @@ struct Light_0
     vec3 color_0;
 };
 
-struct Frame_1
+struct SLANG_ParameterGroup_Frame_0
 {
     vec4 view_projection_0[4];
     Light_0 lights_0[2];
     int light_count_0;
 };
 
-layout(std140, binding = 0) uniform block_Frame_0
+layout(std140, binding = 0) uniform block_SLANG_ParameterGroup_Frame_0
 {
     vec4 view_projection_0[4];
     Light_0 lights_0[2];
@@ -60,14 +60,14 @@ struct Light_0
     vec3 color_0;
 };
 
-struct Frame_1
+struct SLANG_ParameterGroup_Frame_0
 {
     vec4 view_projection_0[4];
     Light_0 lights_0[2];
     int light_count_0;
 };
 
-layout(std140, binding = 0) uniform block_Frame_0
+layout(std140, binding = 0) uniform block_SLANG_ParameterGroup_Frame_0
 {
     vec4 view_projection_0[4];
     Light_0 lights_0[2];

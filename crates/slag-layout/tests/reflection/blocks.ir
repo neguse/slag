@@ -1,0 +1,14 @@
+struct Entry { color: float3, weight: float }
+struct Frame_t note(name "") { view: float4x4, time: float }
+struct SLANG_ParameterGroup_Light { direction: float3, power: float }
+struct Table_t note(name "") { rows: float4[4], count: int }
+struct Shadow_t note(name "") { bias: float, depths: tex<2d, float> }
+param @Frame: cbuffer<$Frame_t, target> in handle
+param @light: cbuffer<$SLANG_ParameterGroup_Light, target> in handle note(register("b3"))
+param @Table: cbuffer<$Table_t, target> in handle note(texture_buffer)
+param @entry: cbuffer<$Entry, target> in handle note(texture_buffer)
+param @entries: cbuffer<$Entry, target>[2] in handle note(texture_buffer)
+param @Shadow: cbuffer<$Shadow_t, target> in handle
+param @result: structured<float4, rw, target> in handle
+fn main() -> void { return }
+entry compute "main" main threads 1 1 1

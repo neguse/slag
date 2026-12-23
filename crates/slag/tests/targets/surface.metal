@@ -24,7 +24,7 @@ struct Light_1
     float3 color_1;
 };
 
-struct Frame_1
+struct SLANG_ParameterGroup_Frame_0
 {
     array<float4, int(4)> view_projection_0;
     array<Light_1, int(2)> lights_0;
@@ -56,13 +56,13 @@ float3 shade_0(Light_0 light_0, float3 normal_0)
     return light_0.color_0 * float3(max(dot(normal_0, -light_0.direction_0), 0.0f) * light_0.strength_0);
 }
 
-[[vertex]] Varyings_0 vertex_main(vertexInput_0 _S1 [[stage_in]], uint SV_VulkanInstanceID_0 [[instance_id]], uint SV_StartInstanceLocation_0 [[base_instance]], Frame_1 constant* Frame_0 [[buffer(0)]])
+[[vertex]] Varyings_0 vertex_main(vertexInput_0 _S1 [[stage_in]], uint SV_VulkanInstanceID_0 [[instance_id]], uint SV_StartInstanceLocation_0 [[base_instance]], SLANG_ParameterGroup_Frame_0 constant* Frame_0 [[buffer(0)]])
 {
     Varyings_0 _S2 = Varyings_0{ float4(_S1.position_0, 1.0f) * matrix<float,int(4),int(4)>(Frame_0->view_projection_0[0U], Frame_0->view_projection_0[1U], Frame_0->view_projection_0[2U], Frame_0->view_projection_0[3U]), _S1.normal_1, _S1.uv_0, (SV_VulkanInstanceID_0 - SV_StartInstanceLocation_0) % 4U };
     return _S2;
 }
 
-[[fragment]] pixelOutput_0 fragment_main(pixelInput_0 _S3 [[stage_in]], float4 i_position_0 [[position]], bool is_front_0 [[front_facing]], Frame_1 constant* Frame_0 [[buffer(0)]], texture2d<float, access::sample> albedo_0 [[texture(0)]], sampler linear_sampler_0 [[sampler(0)]])
+[[fragment]] pixelOutput_0 fragment_main(pixelInput_0 _S3 [[stage_in]], float4 i_position_0 [[position]], bool is_front_0 [[front_facing]], SLANG_ParameterGroup_Frame_0 constant* Frame_0 [[buffer(0)]], texture2d<float, access::sample> albedo_0 [[texture(0)]], sampler linear_sampler_0 [[sampler(0)]])
 {
     float3 _S4;
     if(is_front_0)

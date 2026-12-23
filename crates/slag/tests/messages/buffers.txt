@@ -1,0 +1,89 @@
+error[E30015]: the name 'Frame' is not declared
+  --> buffers.slang:13:15
+   |
+13 |     float a = Frame.time;
+   |               ^^^^^
+   |
+note: 'Frame' is only the name that the host sees
+ --> buffers.slang:2:9
+  |
+2 | cbuffer Frame
+  |         -----
+  |
+help: write the members without it, or give the buffer a variable, as in 'cbuffer Frame { ... } Frame;'
+
+error[E30015]: the name 'power' is not declared
+  --> buffers.slang:14:15
+   |
+14 |     float b = power + hidden + light.power + later(1);
+   |               ^^^^^
+   |
+help: did you mean 'powr'?
+
+error[E30600]: 'hidden' cannot be used here, because it is private
+  --> buffers.slang:14:23
+   |
+14 |     float b = power + hidden + light.power + later(1);
+   |                       ^^^^^^
+   |
+note: 'hidden' is declared here
+ --> buffers.slang:5:19
+  |
+5 |     private float hidden;
+  |                   ------
+  |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> buffers.slang:15:5
+   |
+15 |     time = 3;
+   |     ^^^^
+   |
+note: 'Frame' is set by the host, and a shader can only read it
+ --> buffers.slang:2:9
+  |
+2 | cbuffer Frame
+  |         -----
+  |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> buffers.slang:16:5
+   |
+16 |     light.power = 3;
+   |     ^^^^^^^^^^^
+   |
+note: 'light' is set by the host, and a shader can only read it
+ --> buffers.slang:9:32
+  |
+9 | cbuffer Light { float power; } light;
+  |                                -----
+  |
+
+error[E30050]: 'reset' changes the value it is called on, but this value cannot be changed
+  --> buffers.slang:17:5
+   |
+17 |     reset();
+   |     ^^^^^
+   |
+note: candidate: func reset() -> void
+ --> buffers.slang:7:21
+  |
+7 |     [mutating] void reset() { time = 0; }
+  |                     -----
+  |
+
+error[E30015]: the name 'Light' is not declared
+  --> buffers.slang:18:15
+   |
+18 |     float c = Light.power + tme;
+   |               ^^^^^
+   |
+help: did you mean 'light'?
+
+error[E30015]: the name 'tme' is not declared
+  --> buffers.slang:18:29
+   |
+18 |     float c = Light.power + tme;
+   |                             ^^^
+   |
+

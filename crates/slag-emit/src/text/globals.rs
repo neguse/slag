@@ -579,7 +579,10 @@ impl Emitter<'_> {
             Some(Some(n)) => text!("[{}]", self.array_len(n)),
             Some(None) => "[]".into(),
         };
+        // Both kinds of buffer have one type in the IR, and only the numbers of a texture buffer are those of textures.
+        let is_texture_buffer = m_has(self.m, g, BindClass::ResourceRegister);
         let class = match t {
+            Type::ConstantBuffer { .. } if is_texture_buffer => BindClass::ResourceRegister,
             Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => {
                 BindClass::ConstantRegister
             }
@@ -612,12 +615,16 @@ impl Emitter<'_> {
         let how = self.target_stored(t, Traits::default());
         let line = match t {
             Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                let (word, kind) = match class {
+                    BindClass::ResourceRegister => ("tbuffer", "TextureBuffer"),
+                    _ => ("cbuffer", "ConstantBuffer"),
+                };
                 if len.is_some() || !push.is_empty() {
                     let ty = self.type_as(elem, how);
-                    text!("{push}ConstantBuffer<{ty}> {name}{dims}{register};")
+                    text!("{push}{kind}<{ty}> {name}{dims}{register};")
                 } else {
                     let d = self.declare(elem, name, how);
-                    text!("cbuffer {name}{register}\n{{\n    {d};\n}}")
+                    text!("{word} {name}{register}\n{{\n    {d};\n}}")
                 }
             }
             t => {

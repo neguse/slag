@@ -5,6 +5,7 @@
 use crate::access::Access;
 use crate::diff::Derived;
 use crate::fold::Folded;
+use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Table, Text, text};
@@ -20,6 +21,8 @@ pub(crate) enum Entry {
     Sym(Sym),
     /// Another name, declared at this place, for a type that belongs to a local variable.
     Type(TermId, Span),
+    /// One block declares it twice, at these places. `None` when that is an error, which has been reported.
+    Twice(Option<[Span; 2]>),
 }
 
 /// A statement that `break` or `continue` can name.
@@ -94,6 +97,8 @@ pub struct Fx<'w> {
     pub(crate) guards_shared: bool,
     /// Names are looked up without asking whether they may be used here.
     pub(crate) sees_all: bool,
+    /// A declaration that its own name does not mean here, but something further out.
+    itself: Option<Sym>,
 }
 
 impl<'w> Fx<'w> {
@@ -101,6 +106,13 @@ impl<'w> Fx<'w> {
     pub fn for_decl(w: &'w mut World, s: Sym) -> Res<Fx<'w>> {
         let cx = w.generics(s)?;
         let d = w.syms[s];
+        // A variable that takes its type from its value cannot be a part of that value.
+        let takes_type = matches!(d.kind, Kind::Global | Kind::Field) && {
+            let ast = &w.units[d.unit].ast;
+            let ty = ast.decls[d.decl].ty.map(|e| ast.exprs[e]);
+            matches!(ty, None | Some(Expr::InferredType))
+        };
+        let is_beside = takes_type || matches!(d.kind, Kind::Alias | Kind::Property);
         // What stands after the colon of a type is outside of that type. Only its generic parameters can be used there.
         let scope = if d.kind == Kind::Base { d.parent } else { s };
         let ast = w.units[d.unit].ast.clone();
@@ -133,7 +145,13 @@ impl<'w> Fx<'w> {
             differentiable: false,
             guards_shared: false,
             sees_all: false,
+            itself: is_beside.then_some(s),
         })
+    }
+    /// For the type of a declaration, as in `struct S { Light Light; }`, where the first name does not mean the member.
+    pub(crate) fn beside(self) -> Fx<'w> {
+        let itself = Some(self.scope);
+        Fx { itself, ..self }
     }
     /// For names in a scope that is not a declaration with types, such as a module.
     pub(crate) fn for_scope(w: &'w mut World, unit: UnitId, scope: Sym) -> Fx<'w> {
@@ -176,6 +194,7 @@ impl<'w> Fx<'w> {
             differentiable: false,
             guards_shared: false,
             sees_all: false,
+            itself: None,
         }
     }
 
@@ -267,6 +286,7 @@ impl<'w> Fx<'w> {
                 Some(c) => text!("the function '{}'", self.w.sym_name(c.sym)),
                 None => Text::from("a function"),
             },
+            NodeKind::Unclear(_) => Text::from("a name with several meanings"),
             NodeKind::List(_) => Text::from("an initializer list"),
             _ => text!("a value of type '{}'", self.show(self.ty(n))),
         }
@@ -274,13 +294,6 @@ impl<'w> Fx<'w> {
 
     // Names.
 
-    /// Whether the declaration can contain members that code inside it uses without `this`.
-    fn has_members(k: Kind) -> bool {
-        matches!(
-            k,
-            Kind::Struct | Kind::Class | Kind::Interface | Kind::Extension | Kind::Enum
-        )
-    }
     /// The position of a generic parameter among those that the declaration sees.
     fn generic_param(&mut self, s: Sym, name: Name) -> Res<Option<u32>> {
         if !self.w.has(s, flag::HAS_GENERICS) || self.w.kind(s) == Kind::Base {
@@ -310,7 +323,9 @@ impl<'w> Fx<'w> {
         }
     }
     /// The declarations that a name can mean outside of the body, from the inside outwards.
-    /// Functions of all scopes count. Everything else hides what is further out.
+    ///
+    /// The search ends at the first scope where the name has one meaning that is no function.
+    /// As long as there are functions, or several meanings, scopes further out can add some.
     pub(crate) fn lookup(&mut self, name: Name, span: Span) -> Res<Result<NodeId, List<Cand>>> {
         let mut out: List<Cand> = List::new();
         let mut distance = 0;
@@ -324,7 +339,7 @@ impl<'w> Fx<'w> {
             }
             let kind = self.w.kind(s);
             let before = out.len();
-            if Fx::has_members(kind) && s != self.scope {
+            if kind.has_members() && s != self.scope {
                 let ty = self.w.this_type(s)?;
                 let this = match self.this {
                     Some((owner, _)) if owner == s => Some(self.this_node(span)?),
@@ -343,42 +358,21 @@ impl<'w> Fx<'w> {
             for c in out[before..].iter_mut() {
                 c.distance = distance;
             }
-            if out
-                .iter()
-                .any(|c| !matches!(self.w.kind(c.sym), Kind::Func))
-            {
+            if self.is_settled(&out) {
                 break;
             }
             s = self.w.syms[s].parent;
             distance += 1;
         }
         // The core library lies around every module.
-        let start = out.len();
-        if out.iter().all(|c| matches!(self.w.kind(c.sym), Kind::Func)) {
+        if !self.is_settled(&out) {
+            let start = out.len();
             self.named_in_library(name, &mut out);
             for c in out[start..].iter_mut() {
                 c.distance = distance;
             }
         }
-        // What is not a function hides functions further out, and is hidden by functions further in.
-        if let Some(at) = out
-            .iter()
-            .position(|c| !matches!(self.w.kind(c.sym), Kind::Func))
-        {
-            if self.w.kind(out[at].sym) == Kind::Namespace {
-                // Several namespaces with one name are used like one.
-                let near = out[at].distance;
-                let w = &*self.w;
-                out.retain(|c| w.kind(c.sym) == Kind::Namespace && c.distance == near);
-            } else if at == 0 {
-                out.truncate(1);
-            } else {
-                let k = self.w.kind(out[at].sym);
-                if !matches!(k, Kind::Subscript | Kind::Ctor) {
-                    out.truncate(at);
-                }
-            }
-        }
+        self.keep_nearest(&mut out);
         Ok(Err(out))
     }
     /// What a namespace, module or function declares under a name, with what `using` and `import` add.
@@ -389,8 +383,7 @@ impl<'w> Fx<'w> {
         outer: ListId,
         out: &mut List<Cand>,
     ) -> Res<()> {
-        // `typedef Foo Foo;` gives something further out a name here.
-        let itself = Some(self.scope).filter(|&s| self.w.kind(s) == Kind::Alias);
+        let itself = self.itself;
         let mut add = |sym: Sym| {
             if !out.iter().any(|c| c.sym == sym) && Some(sym) != itself {
                 out.push(Cand {
@@ -435,6 +428,9 @@ impl<'w> Fx<'w> {
         }
     }
     /// The members of a type with this name. `this` is the value before the dot.
+    ///
+    /// What is no function hides everything in types and interfaces further away.
+    /// Interfaces that know nothing of each other are equally near, so that a type parameter can have two members with one name.
     pub(crate) fn members(
         &mut self,
         ty: TermId,
@@ -447,6 +443,8 @@ impl<'w> Fx<'w> {
             if self.w.named_in(f.scope, name).is_empty() {
                 continue;
             }
+            let (start, is_asked) = (out.len(), self.w.kind(f.scope) == Kind::Interface);
+            let is_near = start == 0 || is_asked && self.is_unrelated(&out, f.scope)?;
             let this = match this {
                 Some(n) if f.up > 0 => Some(self.upcast(n, f.up)?),
                 t => t,
@@ -457,7 +455,7 @@ impl<'w> Fx<'w> {
             };
             for s in List::from(self.w.named_in(f.scope, name)) {
                 let k = self.w.kind(s);
-                if matches!(k, Kind::Base | Kind::Other) {
+                if matches!(k, Kind::Base | Kind::Other) || Some(s) == self.itself {
                     continue;
                 }
                 let cand = Cand {
@@ -469,11 +467,13 @@ impl<'w> Fx<'w> {
                     free,
                     distance: 0,
                 };
-                if matches!(k, Kind::Func | Kind::Ctor | Kind::Subscript) {
+                if is_near || k.is_overloadable() {
                     out.push(cand);
-                } else if out.is_empty() {
-                    return Ok(List::from([cand]));
                 }
+            }
+            let mut found = out[start..].iter().map(|c| self.w.kind(c.sym));
+            if !is_asked && found.any(|k| !k.is_overloadable()) {
+                break;
             }
         }
         Ok(out)
@@ -550,9 +550,18 @@ impl<'w> Fx<'w> {
     }
 
     pub(crate) fn name(&mut self, name: Name, span: Span) -> Res<NodeId> {
+        self.name_as(name, span, Wanted::Any)
+    }
+    fn name_as(&mut self, name: Name, span: Span, wanted: Wanted) -> Res<NodeId> {
         let local = self.names.iter().rposition(|&(n, _)| n == name);
         match local.map(|at| self.names[at].1) {
             Some(Entry::Local(_)) => return self.variable(local.unwrap_or(0), span),
+            Some(Entry::Twice(places)) => {
+                if let Some(places) = places {
+                    self.report_twice(name, places, span);
+                }
+                return Ok(self.error_node(span));
+            }
             Some(Entry::Type(t, _)) => return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span)),
             Some(Entry::Sym(sym)) => {
                 let n = self.w.generics_table[self.cx].params.len() as u32;
@@ -574,12 +583,31 @@ impl<'w> Fx<'w> {
         }
         match self.lookup(name, span)? {
             Ok(n) => Ok(n),
+            // That there is no value to which a member could belong is not what is wrong with a type.
+            Err(cands)
+                if matches!(wanted, Wanted::Type | Wanted::Generic)
+                    && self.is_member_without_value(&cands) =>
+            {
+                let (name, at) = (self.w.name(name), self.w.syms[cands[0].sym].span);
+                let (number, needed) = match wanted {
+                    Wanted::Type => (30060, "a type is needed here"),
+                    _ => (39999, "generic arguments need a generic declaration"),
+                };
+                let what = text!("{needed}, but '{name}' is a member");
+                let note = text!("'{name}' is declared here");
+                self.report(Diag::error(number, span, what).note(at, note));
+                Ok(self.error_node(span))
+            }
             Err(cands) if !cands.is_empty() => self.entity(cands, span),
             Err(_) => {
                 self.undefined(name, span);
                 Ok(self.error_node(span))
             }
         }
+    }
+    fn is_member_without_value(&self, cands: &[Cand]) -> bool {
+        let is_member = |c: &Cand| matches!(self.w.kind(c.sym), Kind::Field | Kind::Bits);
+        matches!(cands, [c] if c.this.is_none() && is_member(c))
     }
     pub(crate) fn local_node(&mut self, l: LocalId, span: Span) -> NodeId {
         let v = self.t.locals[l];
@@ -602,11 +630,30 @@ impl<'w> Fx<'w> {
             span,
             text!("the name '{}' is not declared", self.w.name(name)),
         );
-        if let Some(near) = self.similar(name) {
+        if let Some(block) = self.open_block(name) {
+            let name = text!("{}", self.w.name(name));
+            let at = self.w.syms[block].span;
+            d = d
+                .note(at, text!("'{name}' is only the name that the host sees"))
+                .help(text!("write the members without it, or give the buffer a variable, as in 'cbuffer {name} {{ ... }} {name};'"));
+        } else if let Some(near) = self.similar(name) {
             let near = text!("{}", self.w.name(near));
             d = d.help(text!("did you mean '{near}'?")).fix(span, near);
         }
         self.report(d);
+    }
+    /// A visible `cbuffer` or `tbuffer` that has a name and no variable.
+    fn open_block(&self, name: Name) -> Option<Sym> {
+        let mut scope = self.scope;
+        while !scope.is_none() {
+            let inside = self.w.children_of(scope).iter().copied();
+            let is_it = |s: &Sym| self.w.syms[*s].name == name && self.w.is_open_block(*s);
+            if let Some(s) = { inside }.find(is_it) {
+                return Some(s);
+            }
+            scope = self.w.syms[scope].parent;
+        }
+        None
     }
     /// A visible name that differs by a typing mistake.
     fn similar(&self, name: Name) -> Option<Name> {
@@ -724,10 +771,16 @@ impl<'w> Fx<'w> {
         if cands.is_empty() {
             return Ok(self.error_node(span));
         }
-        let cands = match self.sees_all {
+        let mut cands = match self.sees_all {
             true => cands,
             false => self.visible(cands, span)?,
         };
+        if let Some(n) = self.unclear(&mut cands, span) {
+            return Ok(n);
+        }
+        for c in cands.iter_mut().filter(|c| c.this.is_none()) {
+            c.this = self.value_around(c.sym, span)?;
+        }
         let Some(&c) = cands.first() else {
             return Ok(self.error_node(span));
         };
@@ -804,34 +857,19 @@ impl<'w> Fx<'w> {
                 let place = if changes { Place::Var } else { Place::Fixed };
                 Ok(self.placed(NodeKind::Global(t), ty, span, place))
             }
-            Kind::Block => {
-                let content = self.w.self_ref(c.sym)?;
-                let ty = self.w.constant_buffer(content)?;
-                Ok(self.placed(NodeKind::Global(content), ty, span, Place::Fixed))
-            }
-            Kind::Field | Kind::Bits => {
-                let parent = self.w.syms[c.sym].parent;
-                let base = if self.w.kind(parent) == Kind::Block {
-                    let content = self.w.self_ref(parent)?;
-                    let ty = self.w.constant_buffer(content)?;
-                    let g = self.placed(NodeKind::Global(content), ty, span, Place::Fixed);
-                    self.placed(NodeKind::Deref(g), content, span, Place::Fixed)
-                } else {
-                    match c.this {
-                        Some(n) => n,
-                        None => {
-                            let name = text!("{}", self.w.sym_name(c.sym));
-                            self.error(
-                                30100,
-                                span,
-                                text!("'{name}' belongs to a value, but there is no value here"),
-                            );
-                            return Ok(self.error_node(span));
-                        }
-                    }
-                };
-                self.field(base, c.sym, c.outer, span)
-            }
+            Kind::Block => self.block(c.sym, span),
+            Kind::Field | Kind::Bits => match c.this {
+                Some(base) => self.field(base, c.sym, c.outer, span),
+                None => {
+                    let name = text!("{}", self.w.sym_name(c.sym));
+                    self.error(
+                        30100,
+                        span,
+                        text!("'{name}' belongs to a value, but there is no value here"),
+                    );
+                    Ok(self.error_node(span))
+                }
+            },
             Kind::Property => {
                 let member = self.member_ref(c, c.outer)?;
                 let ty = self.w.sig(c.sym)?;
@@ -856,6 +894,31 @@ impl<'w> Fx<'w> {
             }
             _ => Ok(self.error_node(span)),
         }
+    }
+    /// The value that something in a `cbuffer` without a variable belongs to when only its name is written.
+    fn value_around(&mut self, s: Sym, span: Span) -> Res<Option<NodeId>> {
+        let block = self.w.syms[s].parent;
+        let belongs = matches!(
+            self.w.kind(s),
+            Kind::Field | Kind::Bits | Kind::Func | Kind::Property
+        );
+        if !belongs || self.w.has(s, flag::STATIC) || !self.w.is_open_block(block) {
+            return Ok(None);
+        }
+        let content = self.w.self_ref(block)?;
+        let g = self.block(block, span)?;
+        Ok(Some(self.placed(
+            NodeKind::Deref(g),
+            content,
+            span,
+            Place::Fixed,
+        )))
+    }
+    /// The variable of a `cbuffer` or `tbuffer`.
+    fn block(&mut self, s: Sym, span: Span) -> Res<NodeId> {
+        let ty = self.w.block_type(s)?;
+        let content = self.w.self_ref(s)?;
+        Ok(self.placed(NodeKind::Global(content), ty, span, Place::Fixed))
     }
     pub(crate) fn field(
         &mut self,
@@ -923,7 +986,7 @@ impl<'w> Fx<'w> {
 
     /// The type that an expression names. An interface stays an interface.
     pub fn type_expr(&mut self, e: ExprId) -> Res<TermId> {
-        let n = self.expr(e)?;
+        let n = self.expr_as(e, Wanted::Type)?;
         self.as_type(n)
     }
     /// The type that an expression names, as the type of a value.
@@ -952,11 +1015,33 @@ impl<'w> Fx<'w> {
     }
     fn not_a_type(&mut self, n: NodeId) {
         let what = self.describe(n);
-        self.error(
-            30060,
-            self.span(n),
-            text!("a type is needed here, but this is {what}"),
-        );
+        let what = text!("a type is needed here, but this is {what}");
+        let d = Diag::error(30060, self.span(n), what);
+        let d = self.with_place(n, d);
+        self.report(d);
+    }
+    /// Shows the declaration of what an expression names, because the name can also be that of something further out.
+    fn with_place(&self, n: NodeId, d: Diag) -> Diag {
+        let named = match self.t.nodes[n].kind {
+            NodeKind::Local(l) => {
+                let l = &self.t.locals[l];
+                return d.note(l.span, text!("'{}' is declared here", self.w.name(l.name)));
+            }
+            NodeKind::Field { field, .. } => Some(field),
+            NodeKind::Global(t) => match self.w.terms.get(t) {
+                Term::Ref { sym, .. } => Some(sym),
+                _ => None,
+            },
+            NodeKind::Overload(set) => self.t.cands(set).first().map(|c| c.sym),
+            _ => None,
+        };
+        match named.filter(|&s| !self.w.has(s, flag::LIBRARY)) {
+            Some(s) => {
+                let name = self.w.sym_name(s);
+                d.note(self.w.syms[s].span, text!("'{name}' is declared here"))
+            }
+            None => d,
+        }
     }
     /// A type or a constant, for places that take both.
     pub fn term_expr(&mut self, e: ExprId) -> Res<TermId> {
@@ -1014,29 +1099,26 @@ impl<'w> Fx<'w> {
     /// The type of a variable that is declared without one.
     pub fn type_of_init(&mut self, e: ExprId) -> Res<TermId> {
         let n = self.value(e)?;
-        Ok(self.natural_type(n))
+        self.natural_type(n)
     }
     /// The type that a variable gets from its initial value.
-    pub(crate) fn natural_type(&mut self, n: NodeId) -> TermId {
-        if let Ok(Some((_, ty))) = self.function_value(n) {
-            return ty;
+    pub(crate) fn natural_type(&mut self, n: NodeId) -> Res<TermId> {
+        if let Some((_, ty)) = self.function_value(n)? {
+            return Ok(ty);
         }
-        match self.ty(n) {
+        let n = self.settled(n)?;
+        Ok(match self.ty(n) {
             TermId::INIT_LIST | TermId::NONE | TermId::NULL | TermId::OVERLOAD => {
                 let what = self.describe(n);
-                let code = match self.t.nodes[n].kind {
-                    NodeKind::Overload(set) if self.t.cands(set).len() > 1 => 39999,
-                    _ => 30019,
-                };
                 self.error(
-                    code,
+                    30019,
                     self.span(n),
                     text!("the type of the variable cannot be taken from {what}"),
                 );
                 TermId::ERROR
             }
             t => t,
-        }
+        })
     }
 
     /// Applies the generic arguments to a type declaration. `None` when there was no `<...>`.
@@ -1136,7 +1218,12 @@ impl<'w> Fx<'w> {
             let take = if p.kind.is_pack() { share } else { 1 };
             let mut items = List::new();
             let mut nodes = List::new();
+            let wanted = match p.kind {
+                ParamKind::Value | ParamKind::ValuePack => Wanted::Value,
+                _ => Wanted::Type,
+            };
             for &n in &given[at..at + take] {
+                let n = self.narrow(n, wanted)?;
                 match p.kind {
                     ParamKind::ValuePack => match self.known_numbers(n)? {
                         Some(parts) => nodes.extend(parts),
@@ -1208,7 +1295,10 @@ impl<'w> Fx<'w> {
             Expr::Name(name) | Expr::GlobalName(name) => {
                 match self.lookup(name, self.ast.expr_spans[e])? {
                     Ok(_) => return Ok(Some(Sym::NONE)),
-                    Err(c) => c.first().map(|c| c.sym),
+                    Err(c) => {
+                        let mut types = c.iter().filter(|c| self.w.kind(c.sym).is_type());
+                        types.next().or(c.first()).map(|c| c.sym)
+                    }
                 }
             }
             Expr::Generic { base, .. } | Expr::ModType { base, .. } | Expr::Paren(base) => {
@@ -1218,7 +1308,7 @@ impl<'w> Fx<'w> {
             Expr::PtrType(_) => Some(self.w.library_type("ptr", |k| k.ptr)),
             Expr::Tuple { .. } => Some(self.w.library_type("tuple", |k| k.tuple)),
             Expr::Member { .. } => {
-                let n = self.aside(|fx| fx.expr(e))?;
+                let n = self.aside(|fx| fx.expr_as(e, Wanted::Type))?;
                 match self.t.nodes[n].kind {
                     NodeKind::Type(t) => return Ok(self.w.head(t).map(|(s, _)| s)),
                     NodeKind::Overload(set) => Some(self.t.cands(set)[0].sym),
@@ -1240,7 +1330,12 @@ impl<'w> Fx<'w> {
 
     /// An expression that has to have a value.
     pub fn value(&mut self, e: ExprId) -> Res<NodeId> {
-        let n = self.expr(e)?;
+        let n = self.expr_as(e, Wanted::Value)?;
+        self.need_value(n)
+    }
+    /// An expression whose value will be converted to a type.
+    pub(crate) fn value_for(&mut self, e: ExprId, ty: TermId) -> Res<NodeId> {
+        let n = self.expr_as(e, Wanted::Like(ty))?;
         self.need_value(n)
     }
     pub(crate) fn need_value(&mut self, n: NodeId) -> Res<NodeId> {
@@ -1284,12 +1379,25 @@ impl<'w> Fx<'w> {
         }
     }
 
+    /// An expression at a place that does not say which of several meanings of a name is meant.
     pub fn expr(&mut self, e: ExprId) -> Res<NodeId> {
+        self.expr_as(e, Wanted::Any)
+    }
+    /// An expression at a place that only some meanings of a name fit.
+    pub(crate) fn expr_as(&mut self, e: ExprId, wanted: Wanted) -> Res<NodeId> {
+        let n = self.expr_in(e, wanted)?;
+        self.narrow(n, wanted)
+    }
+    /// An expression of which [`Fx::narrow`] still has to say what it means if it is a name with several meanings.
+    pub(crate) fn undecided(&mut self, e: ExprId) -> Res<NodeId> {
+        self.expr_in(e, Wanted::Any)
+    }
+    fn expr_in(&mut self, e: ExprId, wanted: Wanted) -> Res<NodeId> {
         let span = self.ast.expr_spans[e];
         let token = self.ast.expr_tokens[e].start;
         let around = core::mem::replace(&mut self.current, (span, token));
         self.w.depth += 1;
-        let r = self.expr_at(e, span);
+        let r = self.expr_at(e, span, wanted);
         self.w.depth -= 1;
         self.current = around;
         self.w.check_height(span);
@@ -1316,16 +1424,18 @@ impl<'w> Fx<'w> {
                 continue;
             }
             l = self.need_value(l)?;
+            l = self.settled(l)?;
             let r = self.value(right)?;
+            let r = self.settled(r)?;
             self.current = (span, self.ast.expr_tokens[e].start);
             l = self.binary(op, l, r, span)?;
         }
         Ok(l)
     }
-    fn expr_at(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
+    fn expr_at(&mut self, e: ExprId, span: Span, wanted: Wanted) -> Res<NodeId> {
         match self.ast.exprs[e] {
             Expr::Error => Ok(self.error_node(span)),
-            Expr::Name(name) => self.name(name, span),
+            Expr::Name(name) => self.name_as(name, span, wanted),
             Expr::GlobalName(name) => {
                 let root = self.w.modules[self.w.units[self.unit].module].root;
                 let mut out = List::new();
@@ -1368,7 +1478,7 @@ impl<'w> Fx<'w> {
             Expr::This => self.this_node(span),
             Expr::ThisType => {
                 let mut s = self.scope;
-                while !s.is_none() && !Fx::has_members(self.w.kind(s)) {
+                while !s.is_none() && !self.w.kind(s).has_members() {
                     s = self.w.syms[s].parent;
                 }
                 if s.is_none() {
@@ -1408,11 +1518,8 @@ impl<'w> Fx<'w> {
                 let v = self.value(value)?;
                 self.cast(t, v, span)
             }
-            Expr::Paren(e) => {
-                let n = self.expr(e)?;
-                // Parentheses keep a place a place. Only the marked range grows.
-                Ok(n)
-            }
+            // Parentheses keep a place a place. Only the marked range grows.
+            Expr::Paren(e) => self.expr_in(e, wanted),
             Expr::Tuple { args } => self.tuple(args, span),
             Expr::List { args } => {
                 let mut items = List::new();
@@ -1526,7 +1633,7 @@ impl<'w> Fx<'w> {
         args: Range<slag_syntax::ArgId>,
         span: Span,
     ) -> Res<NodeId> {
-        let b = self.expr(base)?;
+        let b = self.expr_as(base, Wanted::Generic)?;
         let node = self.t.nodes[b];
         if let Expr::Member { .. } = self.ast.exprs[base]
             && !matches!(
@@ -1539,11 +1646,16 @@ impl<'w> Fx<'w> {
             return Ok(self.error_node(span));
         }
         let mut given = List::new();
+        let mut is_wrong = false;
         for a in List::from(self.ast.args(args)) {
-            given.push(self.for_type(|f| f.expr(a))?);
+            let n = self.for_type(|f| f.type_or_value(a))?;
+            is_wrong |= self.is_error(n);
+            given.push(n);
         }
         match node.kind {
             NodeKind::Error => Ok(b),
+            // Which declaration fits cannot be said without them.
+            _ if is_wrong => Ok(self.error_node(span)),
             // `struct Type<>` has no parameters, and is used as `Type<>`.
             NodeKind::Type(_) if given.is_empty() => Ok(b),
             NodeKind::Overload(set) => {
@@ -1568,11 +1680,11 @@ impl<'w> Fx<'w> {
             }
             _ => {
                 let what = self.describe(b);
-                self.error(
-                    39999,
-                    node.span,
-                    text!("generic arguments need a generic declaration, but this is {what}"),
-                );
+                let what =
+                    text!("generic arguments need a generic declaration, but this is {what}");
+                let d = Diag::error(39999, node.span, what);
+                let d = self.with_place(b, d);
+                self.report(d);
                 Ok(self.error_node(span))
             }
         }
@@ -2036,7 +2148,7 @@ impl<'w> Fx<'w> {
                 self.w.as_value_type(t)
             } else {
                 *n = self.need_value(*n)?;
-                self.natural_type(*n)
+                self.natural_type(*n)?
             });
         }
         if parts.iter().any(|t| t.is_error()) {

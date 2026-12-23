@@ -8,6 +8,7 @@ use crate::call::Misfit;
 use crate::check::Fx;
 use crate::diff::{Derived, Role};
 use crate::infer::Infer;
+use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, Text, list, text};
@@ -540,7 +541,8 @@ impl Fx<'_> {
             && self.ast.exprs[base] == Expr::This
             && self.this.is_none()
         {
-            return self.name(name, self.ast.expr_spans[e]);
+            let n = self.name(name, self.ast.expr_spans[e])?;
+            return self.narrow(n, Wanted::Called);
         }
         if let Expr::Member { base, name, .. } = self.ast.exprs[at]
             && let Expr::Member {
@@ -564,10 +566,10 @@ impl Fx<'_> {
                 return Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span));
             }
         }
-        self.expr(e)
+        self.expr_as(e, Wanted::Called)
     }
     fn accessors(&mut self, ty: ExprId, member: Name, kind: Kind) -> Res<Option<List<Cand>>> {
-        let t = self.expr(ty)?;
+        let t = self.expr_as(ty, Wanted::Type)?;
         if !matches!(
             self.t.nodes[t].kind,
             NodeKind::Type(_) | NodeKind::Overload(_)

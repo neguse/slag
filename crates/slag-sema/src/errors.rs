@@ -75,7 +75,7 @@ impl Fx<'_> {
         if self.is_error(value) {
             return Ok(self.nothing());
         }
-        let error = self.natural_type(value);
+        let error = self.natural_type(value)?;
         let value = self.convert(value, error, Site::Implicit)?;
         let to = match self.way_of(error)? {
             Way::To(id) => Some(id),

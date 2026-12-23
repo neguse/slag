@@ -17,6 +17,9 @@ int same;
 void same() {}
 void twice(int a, float a) {}
 T most<T, let T : int>(T a) { return a; }
+// The name of a buffer may be that of anything else, but not that of another buffer.
+cbuffer Pair { float left; }
+tbuffer Pair { float right; } both_;
 
 // These have been accepted for a long time.
 static const int size = 1;

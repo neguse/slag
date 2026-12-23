@@ -33,7 +33,14 @@ fn legal(lang: Lang, text: &str) -> (Module<Target>, Names) {
     let platform = Platform::new(lang);
     let mut diags = Diags::new();
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    let done = legalize(m, &layouts, &platform, &mut names, &mut diags);
+    let done = legalize(
+        m,
+        &layouts,
+        &platform,
+        Calls::Needed,
+        &mut names,
+        &mut diags,
+    );
     let problems: Vec<_> = diags.iter().map(|d| d.message.to_string()).collect();
     (done.unwrap_or_else(|| panic!("{problems:?}")), names)
 }
@@ -44,7 +51,14 @@ fn errors(lang: Lang, text: &str) -> Vec<(String, String)> {
     let platform = Platform::new(lang);
     let mut diags = Diags::new();
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    let done = legalize(m, &layouts, &platform, &mut names, &mut diags);
+    let done = legalize(
+        m,
+        &layouts,
+        &platform,
+        Calls::Needed,
+        &mut names,
+        &mut diags,
+    );
     assert_eq!(done.is_none(), diags.errors() > 0);
     diags
         .iter()
@@ -416,7 +430,15 @@ fn errors_from_before_do_not_change_the_result() {
         if earlier {
             diags.push(Diag::unsupported(Span::NONE, "something else"));
         }
-        let m = legalize(m, &layouts, &platform, &mut names, &mut diags).expect("no new error");
+        let m = legalize(
+            m,
+            &layouts,
+            &platform,
+            Calls::Needed,
+            &mut names,
+            &mut diags,
+        )
+        .expect("no new error");
         print(&m, &names).to_string()
     };
     assert_eq!(result(true), result(false));

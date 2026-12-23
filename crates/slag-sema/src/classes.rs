@@ -5,6 +5,7 @@
 
 use crate::check::Fx;
 use crate::init::Rest;
+use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Range, Span, Text, text};
@@ -285,7 +286,7 @@ impl Fx<'_> {
     /// `new Type(args)`
     pub(crate) fn new_object(&mut self, ty: ExprId, args: Range<ArgId>, span: Span) -> Res<NodeId> {
         self.makes_object = false;
-        let f = self.expr(ty)?;
+        let f = self.expr_as(ty, Wanted::Type)?;
         let mut given = List::new();
         for a in List::from(self.ast.args(args)) {
             given.push(self.value(a)?);

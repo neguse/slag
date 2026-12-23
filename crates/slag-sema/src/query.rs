@@ -611,11 +611,16 @@ impl World {
         if self.kind(s).is_accessor() {
             p = self.syms[p].parent;
         }
-        matches!(
-            self.kind(p),
-            Kind::Struct | Kind::Class | Kind::Interface | Kind::Enum | Kind::Extension
-        )
-        .then_some(p)
+        self.kind(p).has_members().then_some(p)
+    }
+    /// Whether a type or interface inherits from another one.
+    pub(crate) fn derives_from(&mut self, s: Sym, base: Sym) -> Res<bool> {
+        if !self.kind(s).is_type() {
+            return Ok(false);
+        }
+        let ty = self.this_type(s)?;
+        let cx = self.inner_generics(s)?;
+        Ok(self.facets(cx, ty)?.iter().any(|f| f.scope == base))
     }
     /// The type of a field, variable or enum case, what an alias or a struct stands for, what an extension extends, or what a base names.
     pub fn type_of(&mut self, s: Sym) -> Res<TermId> {
@@ -650,11 +655,11 @@ impl World {
                 Some(e) => Fx::for_decl(self, s)?.type_expr(e),
                 None => Ok(TermId::ERROR),
             },
-            Kind::Struct if let Some(e) = decl.ty => Fx::for_decl(self, s)?.type_expr(e),
+            Kind::Struct if let Some(e) = decl.ty => Fx::for_decl(self, s)?.beside().type_expr(e),
             Kind::Field | Kind::Bits | Kind::Global => {
                 let ty = match decl.ty {
                     Some(e) if ast.exprs[e] != Expr::InferredType => {
-                        Fx::for_decl(self, s)?.value_type(e)?
+                        Fx::for_decl(self, s)?.beside().value_type(e)?
                     }
                     _ => match decl.init {
                         Some(e) => {
@@ -822,10 +827,10 @@ impl World {
             _ => None,
         }
     }
-    /// What a `ConstantBuffer` or `ParameterBlock` holds.
+    /// What a `ConstantBuffer`, `TextureBuffer` or `ParameterBlock` holds.
     pub fn buffer_content(&self, t: TermId) -> Option<TermId> {
         let k = &self.known;
-        self.first_arg(t, &[k.constant_buffer, k.parameter_block])
+        self.first_arg(t, &[k.constant_buffer, k.texture_buffer, k.parameter_block])
     }
     pub fn pointee(&self, t: TermId) -> Option<TermId> {
         self.first_arg(t, &[self.known.ptr])
@@ -849,6 +854,21 @@ impl World {
     pub fn constant_buffer(&mut self, content: TermId) -> Res<TermId> {
         let buffer = self.library_type("cbuffer", |k| k.constant_buffer);
         self.with_defaults(buffer, content)
+    }
+    /// The type of the variable that a `cbuffer` or `tbuffer` declares. The block itself is the type of what it holds.
+    pub fn block_type(&mut self, s: Sym) -> Res<TermId> {
+        let content = self.self_ref(s)?;
+        let d = &self.syms[s];
+        if self.units[d.unit].ast.decls[d.decl].kind == DeclKind::CBuffer {
+            return self.constant_buffer(content);
+        }
+        let buffer = self.library_type("tbuffer", |k| k.texture_buffer);
+        self.with_defaults(buffer, content)
+    }
+    /// The name of a block, which its variable does not have.
+    pub fn block_name(&self, s: Sym) -> &str {
+        let d = &self.syms[s];
+        self.name(self.units[d.unit].ast.decls[d.decl].name)
     }
     pub fn pointer(&mut self, to: TermId) -> Res<TermId> {
         let ptr = self.library_type("ptr", |k| k.ptr);

@@ -5,6 +5,7 @@
 use crate::check::Fx;
 use crate::convert::{EXPLICIT, Site};
 use crate::infer::{Infer, Unsolved};
+use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
 use core::cmp::Ordering;
@@ -13,7 +14,7 @@ use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
 use slag_syntax::{ArgId, Expr, ExprId, ModKind};
 
 /// How many candidates a message lists.
-const LISTED: usize = 10;
+pub(crate) const LISTED: usize = 10;
 
 /// How far a candidate came. Later is better.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -108,7 +109,7 @@ impl World {
 
 impl Fx<'_> {
     pub(crate) fn call(&mut self, func: ExprId, args: Range<ArgId>, span: Span) -> Res<NodeId> {
-        let f = self.expr(func)?;
+        let f = self.expr_as(func, Wanted::Called)?;
         let mut given = List::new();
         for a in List::from(self.ast.args(args)) {
             given.push(self.value(a)?);
@@ -874,12 +875,7 @@ impl Fx<'_> {
         }
         // The member of a derived type or interface hides that of its base.
         for (p, q, better) in [(pa, pb, Ordering::Less), (pb, pa, Ordering::Greater)] {
-            if !self.w.kind(p).is_type() {
-                continue;
-            }
-            let ty = self.w.this_type(p)?;
-            let cx = self.w.inner_generics(p)?;
-            if self.w.facets(cx, ty)?.iter().any(|f| f.scope == q) {
+            if self.w.derives_from(p, q)? {
                 return Ok(better);
             }
         }
@@ -1349,6 +1345,7 @@ impl Fx<'_> {
                 Problem::GenericCount { .. } => {
                     Text::from(": the number of generic arguments differs")
                 }
+                Problem::Given => Text::from(": the arguments in '<...>' do not fit"),
                 _ => Text::new(),
             };
             d = d.note_code(

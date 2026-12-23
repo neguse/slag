@@ -62,12 +62,25 @@ error[E30019]: a value of type '(int) -> int' is needed here, but this is the fu
    |           ^^^^^^^^
    |
 
-error[E39999]: the type of the variable cannot be taken from the function 'over'
+error[E39999]: 'over' can mean 2 different things here
   --> functions_as_values.slang:25:19
    |
 25 |     let unclear = over;
    |                   ^^^^
    |
+note: candidate: func over(int) -> int
+ --> functions_as_values.slang:6:5
+  |
+6 | int over(int x) { return x; }
+  |     ----
+  |
+note: candidate: func over(float) -> float
+ --> functions_as_values.slang:7:7
+  |
+7 | float over(float x) { return x; }
+  |       ----
+  |
+help: only arguments choose one of the functions, as in 'over(...)'
 
 error[E33070]: a value of type '(int) -> int' cannot be called
   --> functions_as_values.slang:29:5

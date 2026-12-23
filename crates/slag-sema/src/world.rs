@@ -68,6 +68,22 @@ impl Kind {
             Kind::Struct | Kind::Class | Kind::Interface | Kind::Enum | Kind::Alias | Kind::Assoc
         )
     }
+    /// Whether functions inside of the declaration can belong to a value of it.
+    pub fn has_members(self) -> bool {
+        matches!(
+            self,
+            Kind::Struct
+                | Kind::Class
+                | Kind::Interface
+                | Kind::Enum
+                | Kind::Extension
+                | Kind::Block
+        )
+    }
+    /// Whether declarations of this kind can share a name, because the arguments say which one is meant.
+    pub fn is_overloadable(self) -> bool {
+        matches!(self, Kind::Func | Kind::Ctor | Kind::Subscript)
+    }
     pub fn is_callable(self) -> bool {
         matches!(
             self,
@@ -357,6 +373,7 @@ pub struct Known {
     /// What a function returns that can throw.
     pub result: Sym,
     pub constant_buffer: Sym,
+    pub texture_buffer: Sym,
     pub parameter_block: Sym,
     pub int_ptr: Sym,
     pub uint_ptr: Sym,
@@ -869,10 +886,19 @@ impl World {
         self.children
             .get_or_insert_with(data.parent, List::new)
             .push(s);
-        self.named
-            .get_or_insert_with((data.parent, data.name), List::new)
-            .push(s);
+        if !self.is_open_block(s) {
+            self.named
+                .get_or_insert_with((data.parent, data.name), List::new)
+                .push(s);
+        }
         s
+    }
+    /// Whether this is a `cbuffer` or `tbuffer` without a variable.
+    ///
+    /// Its members are found like declarations beside it. Its name is only for the host, so programs cannot use it, and only other buffers may not have it too.
+    pub fn is_open_block(&self, s: Sym) -> bool {
+        let d = &self.syms[s];
+        d.kind == Kind::Block && self.units[d.unit].ast.decls[d.decl].init.is_none()
     }
 
     /// Enters all declarations of a unit, so that they can be found by name.
@@ -928,6 +954,16 @@ impl World {
         }
         f
     }
+    /// Makes something also visible around the declaration that contains it.
+    fn show_around(&mut self, parent: Sym, s: Sym) {
+        let (around, name) = (self.syms[parent].parent, self.syms[s].name);
+        self.named
+            .get_or_insert_with((around, name), List::new)
+            .push(s);
+        if self.is_open_block(around) {
+            self.show_around(around, s);
+        }
+    }
     /// Enters one declaration and everything in it.
     pub(crate) fn declare(
         &mut self,
@@ -943,7 +979,7 @@ impl World {
             self.kind(parent),
             Kind::Struct | Kind::Class | Kind::Interface | Kind::Extension | Kind::Block
         );
-        let mut name = decl.name;
+        let (mut name, mut span) = (decl.name, decl.name_span);
         let kind = match decl.kind {
             DeclKind::Module | DeclKind::Scope => Kind::Module,
             DeclKind::Namespace => {
@@ -997,7 +1033,15 @@ impl World {
             }
             DeclKind::Var | DeclKind::Let if in_type && flags & flag::STATIC == 0 => Kind::Field,
             DeclKind::Var | DeclKind::Let => Kind::Global,
-            DeclKind::CBuffer | DeclKind::TBuffer => Kind::Block,
+            DeclKind::CBuffer | DeclKind::TBuffer => {
+                // `cbuffer Name { ... } variable;`
+                if let Some(e) = decl.init
+                    && let slag_syntax::Expr::Name(n) = ast.exprs[e]
+                {
+                    (name, span) = (n, ast.expr_spans[e]);
+                }
+                Kind::Block
+            }
             DeclKind::Using => {
                 self.usings
                     .get_or_insert_with(parent, List::new)
@@ -1020,11 +1064,6 @@ impl World {
                 return None;
             }
         }
-        let kind = match kind {
-            // The members of a block are found like variables beside it.
-            Kind::Global if self.kind(parent) == Kind::Block => Kind::Field,
-            k => k,
-        };
         let index = match kind {
             Kind::Field | Kind::Case => self
                 .children_of(parent)
@@ -1040,25 +1079,18 @@ impl World {
             unit,
             decl: d,
             index,
-            span: decl.name_span,
+            span,
             flags,
         });
+        if self.is_open_block(parent) && !matches!(kind, Kind::Ctor | Kind::Subscript | Kind::Other)
+        {
+            self.show_around(parent, s);
+        }
         match kind {
             Kind::Extension => self.new_extensions.push(s),
             Kind::Class => self.has_classes = true,
             // The cases of an enum without a name, or of one that asks for it, are found like variables beside it.
-            Kind::Case if self.is_unscoped(parent) => {
-                let around = self.syms[parent].parent;
-                self.named
-                    .get_or_insert_with((around, name), List::new)
-                    .push(s);
-            }
-            Kind::Field if self.kind(parent) == Kind::Block => {
-                let around = self.syms[parent].parent;
-                self.named
-                    .get_or_insert_with((around, name), List::new)
-                    .push(s);
-            }
+            Kind::Case if self.is_unscoped(parent) => self.show_around(parent, s),
             Kind::Enum => {
                 // Every enum conforms to the library's interface for enums without saying so.
                 self.add_sym(SymData {
@@ -1194,6 +1226,7 @@ impl World {
                     "tuple" => Some(&mut k.tuple),
                     "result" => Some(&mut k.result),
                     "cbuffer" => Some(&mut k.constant_buffer),
+                    "tbuffer" => Some(&mut k.texture_buffer),
                     "block" => Some(&mut k.parameter_block),
                     "intptr_t" => Some(&mut k.int_ptr),
                     "uintptr_t" => Some(&mut k.uint_ptr),

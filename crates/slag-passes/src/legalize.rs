@@ -16,6 +16,15 @@ const MEMBERS: u32 = 1 << 16;
 /// How deep statements may contain each other at the end. Emitters follow them by recursion and use more stack for each than passes do.
 const DEPTH: usize = 180;
 
+/// The calls that stay in the program.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Calls {
+    /// Those that change something, or give a result that is used.
+    Needed,
+    /// All, so that a debugger can step into every function.
+    All,
+}
+
 /// Turns a checked and expanded program into what the target can express, as [`slag_ir::target`] promises it to emitters.
 ///
 /// The layouts are those of this module, from [`slag_layout::assign`].
@@ -24,9 +33,11 @@ pub fn legalize(
     mut m: Module<Mono>,
     layouts: &Layouts,
     platform: &Platform,
+    calls: Calls,
     names: &mut Names,
     diags: &mut Diags,
 ) -> Option<Module<Target>> {
+    let clean_all = |m: &mut Module<Mono>, order: &[FuncId]| clean_all(m, order, calls);
     let before = diags.errors();
     check_types(&m, diags)?;
     check_threads(&m, platform, diags);
@@ -156,10 +167,14 @@ fn check_result(m: &Module<Target>, platform: &Platform, names: &Names, diags: &
     ));
 }
 
-fn clean_all(m: &mut Module<Mono>, order: &[FuncId]) {
+fn clean_all(m: &mut Module<Mono>, order: &[FuncId], calls: Calls) {
     let (mut t, funcs) = split(m);
     for &f in order {
         clean(&mut funcs[f].body, &mut t);
+        // The callers come later, and drop the calls whose results they do not need.
+        if calls == Calls::Needed && tidy::is_idle::<Mono, _>(&funcs[f].body, &t) {
+            t.idle.insert(f);
+        }
     }
 }
 

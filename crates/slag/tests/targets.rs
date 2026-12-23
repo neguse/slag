@@ -5,7 +5,9 @@ mod common;
 use common::*;
 use slag::base::List;
 use slag::ir::{Cap, GlobalId, Lang, Platform, Stage};
-use slag::{Answer, Code, CodeTarget, EntryRequest, Limits, Profile, Request, Status, Target};
+use slag::{
+    Answer, Code, CodeTarget, EntryRequest, Limits, Lines, Profile, Request, Status, Target,
+};
 use std::path::Path;
 
 const LANGS: [(Lang, &str); 5] = [
@@ -98,6 +100,11 @@ fn particles() {
 }
 
 #[test]
+fn blocks() {
+    check("blocks", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn material() {
     check("material", &[("fragment_main", Stage::Fragment)]);
 }
@@ -186,6 +193,59 @@ fn the_reflection_tells_where_each_target_binds_the_parameters() {
             "albedo ResourceRegister 0",
             "linear_sampler SamplerRegister 0"
         ]
+    );
+}
+
+/// The marks are those of upstream, which counts everything in a buffer with resources as used once its data is.
+#[test]
+fn the_json_says_which_parameters_an_entry_point_uses() {
+    let source = "struct Paint { float4 tint; Texture2D<float4> image; }
+struct Noise { Texture2D<float4> image; }
+cbuffer Plain { float gain; }
+cbuffer Mixed { float bias; Texture2D<float4> depths; }
+ParameterBlock<Paint> paint;
+ParameterBlock<Noise> noise;
+ConstantBuffer<Paint> other;
+RWStructuredBuffer<float4> result;
+[numthreads(1, 1, 1)] void main()
+{
+    result[0] = depths[uint2(0, 0)] + noise.image[uint2(0, 0)] + other.tint;
+}";
+    let langs = [Lang::Spirv, Lang::Metal, Lang::Hlsl];
+    let entries = [("main", Stage::Compute)];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &entries, &langs));
+    let marks = |target: usize| {
+        let json = a.outputs[target].reflection.as_ref().unwrap().json();
+        let json = json.unwrap();
+        let mut marks: Vec<(String, Vec<String>)> = Vec::new();
+        for line in json.lines() {
+            if let Some((_, name)) = line.split_once("\"name\": \"") {
+                marks.push((name.split('"').next().unwrap().into(), Vec::new()));
+            }
+            for (_, mark) in line
+                .match_indices("\"used\": ")
+                .map(|(i, m)| line.split_at(i + m.len()))
+            {
+                marks.last_mut().unwrap().1.push(mark[..1].into());
+            }
+        }
+        marks.retain(|m| !m.1.is_empty());
+        let marks = marks
+            .iter()
+            .map(|(name, used)| format!("{name} {}", used.join(" ")));
+        marks.collect::<Vec<_>>().join(", ")
+    };
+    assert_eq!(
+        marks(0),
+        "Plain 0, Mixed 0, paint 0, noise 0, other 1, result 1"
+    );
+    assert_eq!(
+        marks(1),
+        "Plain 0, Mixed 0 1, paint 0, noise 1, other 1 1, result 1"
+    );
+    assert_eq!(
+        marks(2),
+        "Plain 0, Mixed 0 1, paint 0, noise 0, other 1 1, result 1"
     );
 }
 
@@ -715,4 +775,21 @@ fn a_profile_is_a_limit() {
     // The stage in the name of a profile is only what somebody expected.
     let (codes, status, page) = with(Lang::Hlsl, "ps_6_6", &[]);
     assert_eq!((&codes[..], status), ("E36112", Status::Ok), "{page}");
+}
+
+/// Without it, a function that only the author of the shader looks at would be missing in a debugger.
+#[test]
+fn a_function_without_an_effect_stays_for_a_debugger() {
+    let source = "RWStructuredBuffer<float> b;
+void look(float x) { if (x > 2) return; float y = x * 2; }
+[numthreads(1, 1, 1)] void main() { look(b[0]); b[0] = 1; }";
+    let main = [("main", Stage::Compute)];
+    let texts = [Lines::Lines, Lines::Full].map(|lines| {
+        let mut target = CodeTarget::new(Platform::new(Lang::Spirv));
+        target.lines = lines;
+        let mut request = request_for("m.slang", &main, &[]);
+        request.targets.push(Target::Code(target));
+        code_of(&session(&[("m.slang", source)]).compile(&request), 0)
+    });
+    assert_eq!(texts.map(|t| t.contains("OpFunctionCall")), [false, true]);
 }

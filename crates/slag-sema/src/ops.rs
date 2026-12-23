@@ -407,6 +407,7 @@ impl Fx<'_> {
         let n = self.expr(arg)?;
         // `*` after a type is read as a pointer by the parser, so only values get here.
         let n = self.need_value(n)?;
+        let n = self.settled(n)?;
         if self.is_error(n) {
             return Ok(self.error_node(span));
         }
@@ -638,7 +639,10 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let l = self.value(left)?;
-        let r = self.value(right)?;
+        let r = match op {
+            None => self.value_for(right, self.ty(l))?,
+            Some(_) => self.value(right)?,
+        };
         if self.is_error(l) || self.is_error(r) {
             return Ok(self.error_node(span));
         }

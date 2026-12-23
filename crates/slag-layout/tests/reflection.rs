@@ -104,6 +104,9 @@ const CASES: &[Case] = &[
             o
         },
     ),
+    case("blocks", "hlsl", "-target hlsl", old_d3d),
+    case("blocks", "glsl", "-target glsl", || target(Lang::Glsl)),
+    case("blocks", "wgsl", "-target wgsl", || target(Lang::Wgsl)),
     case("stages", "spirv", "-target spirv", || target(Lang::Spirv)),
     case("stages", "hlsl", "-target hlsl", old_d3d),
     case("notes", "spirv", "-target spirv", || target(Lang::Spirv)),

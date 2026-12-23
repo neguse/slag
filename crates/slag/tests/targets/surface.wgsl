@@ -7,14 +7,14 @@ struct Light_0
     color_0 : vec3<f32>,
 };
 
-struct Frame_1
+struct SLANG_ParameterGroup_Frame_0
 {
     view_projection_0 : array<vec4<f32>, i32(4)>,
     lights_0 : array<Light_0, i32(2)>,
     light_count_0 : i32,
 };
 
-@binding(0) @group(0) var<uniform> Frame_0 : Frame_1;
+@binding(0) @group(0) var<uniform> Frame_0 : SLANG_ParameterGroup_Frame_0;
 
 @binding(1) @group(0) var albedo_0 : texture_2d<f32>;
 

@@ -82,6 +82,8 @@ pub enum NodeKind {
     Scope(Sym),
     /// Functions or generic types with one name, from which the context has to choose.
     Overload(SetId),
+    /// A name with several meanings, of which not all are functions. The place where it stands has to choose.
+    Unclear(SetId),
     /// `{ ... }` before its type is known.
     List(Range<RefId>),
 
@@ -377,6 +379,7 @@ impl Tree {
             | NodeKind::Type(_)
             | NodeKind::Scope(_)
             | NodeKind::Overload(_)
+            | NodeKind::Unclear(_)
             | NodeKind::Const(_)
             | NodeKind::Local(_)
             | NodeKind::This

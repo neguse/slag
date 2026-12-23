@@ -3,7 +3,7 @@
 #include <metal_texture>
 using namespace metal;
 
-struct Params_1
+struct SLANG_ParameterGroup_Params_0
 {
     void device* first_0;
     uint device* second_0;
@@ -45,7 +45,7 @@ float device* x24init_3(void device* ptr_3)
     return ((float device*)ptr_3);
 }
 
-[[kernel]] void compute_main(Params_1 constant* Params_0 [[buffer(0)]], float device* result_0 [[buffer(1)]])
+[[kernel]] void compute_main(SLANG_ParameterGroup_Params_0 constant* Params_0 [[buffer(0)]], float device* result_0 [[buffer(1)]])
 {
     void device* all_0 = x24init_0(Params_0->second_0);
     result_0[int(0)] = *x24init_1(pick_0(Params_0->first_0, all_0, Params_0->choice_0 == 0U));

@@ -194,7 +194,7 @@ impl Fx<'_> {
             return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
         }
         n = self.need_value(n)?;
-        let ty = self.natural_type(n);
+        let ty = self.natural_type(n)?;
         if self.is_error(n) || ty.is_error() {
             return Ok(self.error_node(span));
         }

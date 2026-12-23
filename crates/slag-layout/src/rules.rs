@@ -239,7 +239,8 @@ impl Resources {
             },
             Resources::Metal => match r {
                 CountedBuffer => (bind(BindClass::MetalBuffer, 2), None),
-                Texture | RwTexture | TextureBuffer => one(BindClass::MetalTexture),
+                // Upstream counts a texture buffer as a texture and then writes code that no compiler takes.
+                Texture | RwTexture => one(BindClass::MetalTexture),
                 Sampler => one(BindClass::MetalSampler),
                 Subpass => one(BindClass::InputAttachment),
                 Combined | RwCombined => (
@@ -360,13 +361,6 @@ impl Family {
                 family: Family::Metal,
             },
             f => f.constant(Rules::Target, options),
-        }
-    }
-    pub fn texture_buffer(self, options: &Options) -> RuleSet {
-        match self.plain() {
-            Some(r) => r,
-            None if self == Family::Wgsl => RuleSet::khronos(Rules::Std430),
-            None => RuleSet::khronos(options.platform.constant_rules.unwrap_or(Rules::Std430)),
         }
     }
     /// Inside a structured buffer.

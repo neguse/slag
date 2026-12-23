@@ -45,6 +45,10 @@ pub trait Facts<P: Phase> {
     fn part(&mut self, v: Val, index: u32) -> Option<Val>;
     /// What an instruction reads from this address, if that never changes.
     fn stored(&mut self, ptr: Val) -> Option<Val>;
+    /// Whether it is known that running a function changes nothing.
+    fn is_idle(&self, _: P::Callee) -> bool {
+        false
+    }
 
     /// The value of a constant integer or `bool`.
     fn number(&self, v: Val) -> Option<u64> {
@@ -63,7 +67,10 @@ pub fn has_resource(types: &Types, structs: &Structs, t: TypeId) -> bool {
     contains(types, structs, t, Type::is_resource)
 }
 
-impl<P: Phase<Ty = TypeId, Const = ConstId>> Facts<P> for Tables<'_> {
+impl<P: Phase<Ty = TypeId, Const = ConstId, Callee = FuncId>> Facts<P> for Tables<'_> {
+    fn is_idle(&self, f: FuncId) -> bool {
+        self.idle.contains(&f)
+    }
     fn shape(&mut self, ty: TypeId) -> Shape<TypeId> {
         match self.types.get(ty) {
             Type::Scalar(_) => Shape::Scalar,

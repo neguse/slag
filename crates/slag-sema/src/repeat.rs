@@ -114,12 +114,51 @@ impl World {
                 .all(|(p, q)| pass(p.pass) == pass(q.pass) && self.same_type(p.ty, q.ty)))
     }
 
+    /// Whether nothing else in the scope may have the name of a declaration.
+    fn needs_own_name(&self, s: Sym) -> bool {
+        let d = &self.syms[s];
+        let is_named = d.kind.is_type()
+            || matches!(d.kind, Kind::Func | Kind::Case | Kind::Global | Kind::Field)
+            || d.kind == Kind::Block && !self.is_open_block(s);
+        is_named && !d.name.is_none() && d.flags & (flag::LIBRARY | flag::MADE) == 0
+    }
+    /// What it means that a declaration has the name of an earlier one.
+    fn repeats_as(&self, s: Sym) -> Repeat {
+        let d = &self.syms[s];
+        let is_var = matches!(d.kind, Kind::Global | Kind::Field);
+        match is_var && infers_type(&self.units[d.unit].ast, d.decl) {
+            true => Repeat::Warning,
+            false => Repeat::Error,
+        }
+    }
+    /// Whether a declaration has been refused because an earlier one has its name.
+    pub(crate) fn is_refused(&self, new: Sym, old: Sym) -> bool {
+        self.syms[new].parent == self.syms[old].parent
+            && self.needs_own_name(new)
+            && self.repeats_as(new) == Repeat::Error
+    }
+    /// Reports a buffer whose own name another buffer in the same scope has already. What else has the name does not matter, because programs cannot use that of a buffer.
+    fn check_block_name(&mut self, s: Sym) {
+        let (name, decl) = (text!("{}", self.block_name(s)), self.decl(s));
+        let mut beside = self.children_of(self.syms[s].parent).iter().copied();
+        let before = beside
+            .by_ref()
+            .take_while(|&t| t != s)
+            .filter(|&t| self.kind(t) == Kind::Block && self.block_name(t) == &*name)
+            .last();
+        if let Some(old) = before {
+            let at = self.decl(old).name_span;
+            self.diags
+                .push(conflict(&name, decl.name_span, at, Repeat::Error));
+        }
+    }
     /// Reports a declaration whose name another one in the same scope has already.
     pub(crate) fn check_name(&mut self, s: Sym) -> Res<()> {
         let d = self.syms[s];
-        let is_named = d.kind.is_type()
-            || matches!(d.kind, Kind::Func | Kind::Case | Kind::Global | Kind::Field);
-        if !is_named || d.name.is_none() || d.flags & (flag::LIBRARY | flag::MADE) != 0 {
+        if d.kind == Kind::Block {
+            self.check_block_name(s);
+        }
+        if !self.needs_own_name(s) {
             return Ok(());
         }
         let own = List::from(self.named_in(d.parent, d.name));
@@ -132,13 +171,7 @@ impl World {
                 continue;
             }
             is_new = false;
-            let ast = self.ast_of(s);
-            let is_var = matches!(d.kind, Kind::Global | Kind::Field);
-            let how = match is_var && infers_type(&ast, d.decl) {
-                true => Repeat::Warning,
-                false => Repeat::Error,
-            };
-            if self.compare_names(t, s, how)? {
+            if self.compare_names(t, s, self.repeats_as(s))? {
                 break;
             }
         }
@@ -148,9 +181,7 @@ impl World {
         // The cases of some enums and the members of buffers are also visible outside of them.
         let around = self.syms[d.parent].parent;
         let is_case = d.kind == Kind::Case;
-        if is_case && self.is_unscoped(d.parent)
-            || d.kind == Kind::Field && self.kind(d.parent) == Kind::Block
-        {
+        if is_case && self.is_unscoped(d.parent) || self.is_open_block(d.parent) {
             if before > 0 {
                 return Ok(());
             }

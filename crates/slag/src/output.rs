@@ -6,6 +6,7 @@ use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{spirv, text};
 use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
 use slag_layout::reflect::Reflection;
+use slag_passes::Calls;
 
 /// What to make of the program.
 #[derive(Clone, PartialEq, Debug)]
@@ -152,7 +153,11 @@ pub(crate) fn write(
     if target.only_layout {
         return Some((List::new(), reflection));
     }
-    let mut module = slag_passes::legalize(module, &layouts, platform, names, diags)?;
+    let calls = match target.lines {
+        Lines::Full => Calls::All,
+        Lines::None | Lines::Lines => Calls::Needed,
+    };
+    let mut module = slag_passes::legalize(module, &layouts, platform, calls, names, diags)?;
     debug_assert_eq!(slag_ir::verify(&module, names), List::new());
     for (id, e) in module.entries.iter() {
         reflection.record_uses(id, &module, e.func);

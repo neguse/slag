@@ -1,0 +1,360 @@
+warning[E30204]: 'power' is already declared in this scope
+  --> meanings.slang:24:22
+   |
+24 | cbuffer Moon { float power; }
+   |                      ^^^^^
+   |
+note: 'power' was declared here
+  --> meanings.slang:23:21
+   |
+23 | cbuffer Sun { float power; }
+   |                     -----
+   |
+
+error[E39999]: 'LANES' can mean 2 different things here
+  --> meanings.slang:27:43
+   |
+27 | int lanes<T : IWide & IDeep>() { return T.LANES; }
+   |                                           ^^^^^
+   |
+note: candidate: the constant 'IWide::LANES'
+  --> meanings.slang:25:36
+   |
+25 | interface IWide { static const int LANES; }
+   |                                    -----
+   |
+note: candidate: the constant 'IDeep::LANES'
+  --> meanings.slang:26:36
+   |
+26 | interface IDeep { static const int LANES; }
+   |                                    -----
+   |
+help: give them different names
+
+warning[E30204]: 'First' is already declared in this scope
+  --> meanings.slang:29:29
+   |
+29 | [UnscopedEnum] enum Place { First, Second }
+   |                             ^^^^^
+   |
+note: 'First' was declared here
+  --> meanings.slang:28:29
+   |
+28 | [UnscopedEnum] enum Order { First, Last }
+   |                             -----
+   |
+
+error[E39999]: 'near' can mean 2 different things here
+  --> meanings.slang:37:34
+   |
+37 |     int use() { return near(2) + near; }
+   |                                  ^^^^
+   |
+note: candidate: func near(int) -> int
+  --> meanings.slang:36:9
+   |
+36 |     int near(int x) { return x; }
+   |         ----
+   |
+note: candidate: the constant 'near'
+  --> meanings.slang:33:18
+   |
+33 | static const int near = 1;
+   |                  ----
+   |
+help: write 'inner::near' if that one is meant, or give them different names
+
+error[E39999]: generic arguments need a generic declaration, but 'Row' is a member
+  --> meanings.slang:46:5
+   |
+46 |     Row<3> other;
+   |     ^^^
+   |
+note: 'Row' is declared here
+  --> meanings.slang:45:12
+   |
+45 |     Row<2> Row;
+   |            ---
+   |
+
+error[E30060]: a type is needed here, but 'Sort' is a member
+  --> meanings.slang:48:5
+   |
+48 |     Sort sort;
+   |     ^^^^
+   |
+note: 'Sort' is declared here
+  --> meanings.slang:47:11
+   |
+47 |     float Sort;
+   |           ----
+   |
+
+error[E30060]: a type is needed here, but this is a value of type 'float'
+  --> meanings.slang:49:17
+   |
+49 |     int get() { Sort s; return 1; }
+   |                 ^^^^
+   |
+note: 'Sort' is declared here
+  --> meanings.slang:47:11
+   |
+47 |     float Sort;
+   |           ----
+   |
+
+error[E39999]: 'shade' can mean 2 different things here
+  --> meanings.slang:56:44
+   |
+56 | float dark() { float x = shade; float3 y = shade; return x + blend(1) + blend(float2(1, 2)); }
+   |                                            ^^^^^
+   |
+note: candidate: the constant 'warm::shade'
+ --> meanings.slang:5:24
+  |
+5 |     static const float shade = 1;
+  |                        -----
+  |
+note: candidate: the constant 'cold::shade'
+  --> meanings.slang:14:25
+   |
+14 |     static const float3 shade = 2;
+   |                         -----
+   |
+help: write 'warm::shade' or 'cold::shade' to say which one is meant
+
+error[E39999]: 'tone' can mean 2 different things here
+  --> meanings.slang:60:13
+   |
+60 |     int a = tone;
+   |             ^^^^
+   |
+note: candidate: the constant 'warm::tone'
+ --> meanings.slang:4:22
+  |
+4 |     static const int tone = 1;
+  |                      ----
+  |
+note: candidate: the constant 'cold::tone'
+  --> meanings.slang:13:22
+   |
+13 |     static const int tone = 2;
+   |                      ----
+   |
+help: write 'warm::tone' or 'cold::tone' to say which one is meant
+
+error[E39999]: 'tone' can mean 2 different things here
+  --> meanings.slang:61:16
+   |
+61 |     a = length<tone>();
+   |                ^^^^
+   |
+note: candidate: the constant 'warm::tone'
+ --> meanings.slang:4:22
+  |
+4 |     static const int tone = 1;
+  |                      ----
+  |
+note: candidate: the constant 'cold::tone'
+  --> meanings.slang:13:22
+   |
+13 |     static const int tone = 2;
+   |                      ----
+   |
+help: write 'warm::tone' or 'cold::tone' to say which one is meant
+
+error[E30015]: the name 'missing' is not declared
+  --> meanings.slang:62:16
+   |
+62 |     a = length<missing>() + length<int>();
+   |                ^^^^^^^
+   |
+
+error[E39999]: no 'length' takes arguments of type ()
+  --> meanings.slang:62:29
+   |
+62 |     a = length<missing>() + length<int>();
+   |                             ^^^^^^^^^^^
+   |
+note: candidate: func length<N>() -> int: the arguments in '<...>' do not fit
+  --> meanings.slang:39:5
+   |
+39 | int length<let N : int>() { return N; }
+   |     ------
+   |
+note: candidate: func length<T>(T) -> T: the number of arguments differs
+note: candidate: func length<T, N>(vector<T, N>) -> T: the number of arguments differs
+
+error[E39999]: 'tone' can mean 2 different things here
+  --> meanings.slang:63:9
+   |
+63 |     Row<tone> row;
+   |         ^^^^
+   |
+note: candidate: the constant 'warm::tone'
+ --> meanings.slang:4:22
+  |
+4 |     static const int tone = 1;
+  |                      ----
+  |
+note: candidate: the constant 'cold::tone'
+  --> meanings.slang:13:22
+   |
+13 |     static const int tone = 2;
+   |                      ----
+   |
+help: write 'warm::tone' or 'cold::tone' to say which one is meant
+
+error[E39999]: 'Mix' can mean 2 different things here
+  --> meanings.slang:64:5
+   |
+64 |     Mix m;
+   |     ^^^
+   |
+note: candidate: the struct 'warm::Mix'
+ --> meanings.slang:6:12
+  |
+6 |     struct Mix { float a; }
+  |            ---
+  |
+note: candidate: the struct 'cold::Mix'
+  --> meanings.slang:15:12
+   |
+15 |     struct Mix { float b; }
+   |            ---
+   |
+help: write 'warm::Mix' or 'cold::Mix' to say which one is meant
+
+error[E39999]: 'Pair' can mean 2 different things here
+  --> meanings.slang:65:5
+   |
+65 |     Pair<int> p;
+   |     ^^^^
+   |
+note: candidate: the struct 'warm::Pair'
+ --> meanings.slang:7:12
+  |
+7 |     struct Pair<T> { T a; }
+  |            ----
+  |
+note: candidate: the struct 'cold::Pair'
+  --> meanings.slang:16:12
+   |
+16 |     struct Pair<T> { T b; }
+   |            ----
+   |
+help: write 'warm::Pair' or 'cold::Pair' to say which one is meant
+
+error[E39999]: 'power' can mean 2 different things here
+  --> meanings.slang:67:15
+   |
+67 |     float f = power;
+   |               ^^^^^
+   |
+note: candidate: the member 'power' of 'Sun'
+  --> meanings.slang:23:21
+   |
+23 | cbuffer Sun { float power; }
+   |                     -----
+   |
+note: candidate: the member 'power' of 'Moon'
+  --> meanings.slang:24:22
+   |
+24 | cbuffer Moon { float power; }
+   |                      -----
+   |
+help: give them different names
+
+error[E39999]: 'First' can mean 2 different things here
+  --> meanings.slang:68:13
+   |
+68 |     int i = First;
+   |             ^^^^^
+   |
+note: candidate: the case 'Order::First'
+  --> meanings.slang:28:29
+   |
+28 | [UnscopedEnum] enum Order { First, Last }
+   |                             -----
+   |
+note: candidate: the case 'Place::First'
+  --> meanings.slang:29:29
+   |
+29 | [UnscopedEnum] enum Place { First, Second }
+   |                             -----
+   |
+help: write 'Order::First' or 'Place::First' to say which one is meant
+
+error[E39999]: 'over' can mean 2 different things here
+  --> meanings.slang:69:13
+   |
+69 |     let g = over;
+   |             ^^^^
+   |
+note: candidate: func over(int) -> int
+  --> meanings.slang:31:5
+   |
+31 | int over(int x) { return x; }
+   |     ----
+   |
+note: candidate: func over(float) -> float
+  --> meanings.slang:32:7
+   |
+32 | float over(float x) { return x; }
+   |       ----
+   |
+help: only arguments choose one of the functions, as in 'over(...)'
+
+error[E39999]: 'over' can mean 2 different things here
+  --> meanings.slang:70:5
+   |
+70 |     over + 1;
+   |     ^^^^
+   |
+note: candidate: func over(int) -> int
+  --> meanings.slang:31:5
+   |
+31 | int over(int x) { return x; }
+   |     ----
+   |
+note: candidate: func over(float) -> float
+  --> meanings.slang:32:7
+   |
+32 | float over(float x) { return x; }
+   |       ----
+   |
+help: only arguments choose one of the functions, as in 'over(...)'
+
+warning[E30204]: 'x' is already declared in this scope
+  --> meanings.slang:72:9
+   |
+72 |     let x = 2.0;
+   |         ^
+   |
+note: 'x' was declared here
+  --> meanings.slang:71:9
+   |
+71 |     let x = 1;
+   |         -
+   |
+
+error[E39999]: 'x' can mean 2 different things here
+  --> meanings.slang:73:9
+   |
+73 |     f = x;
+   |         ^
+   |
+note: candidate: the variable 'x'
+  --> meanings.slang:71:9
+   |
+71 |     let x = 1;
+   |         -
+   |
+note: candidate: the variable 'x'
+  --> meanings.slang:72:9
+   |
+72 |     let x = 2.0;
+   |         -
+   |
+help: give them different names
+

@@ -281,7 +281,7 @@ impl World {
     }
     fn check_value(&mut self, s: Sym, e: ExprId, ty: TermId) -> Res<Checked> {
         let mut fx = Fx::for_decl(self, s)?;
-        let n = fx.value(e)?;
+        let n = fx.value_for(e, ty)?;
         let n = fx.convert(n, ty, Site::Implicit)?;
         fx.report_uncovered();
         Ok(Checked {
@@ -486,8 +486,15 @@ impl Fx<'_> {
         let start = self.t.locals.len() as u32;
         let ast = self.w.ast_of(s);
         let g = self.w.generics(s)?;
+        let first = self.names.len();
         for p in sig.params.iter() {
             self.declare_param(g, p, &ast);
+        }
+        let params = List::from(&self.names[first..]);
+        for (i, &(name, _)) in params.iter().enumerate() {
+            if !name.is_none() && params[..i].iter().any(|&(n, _)| n == name) {
+                self.names.push((name, Entry::Twice(None)));
+            }
         }
         let ctor = self.w.kind(s) == Kind::Ctor;
         if let Some(owner) = self.w.owner(s)
@@ -593,6 +600,7 @@ impl Fx<'_> {
             Stmt::Block(items) => self.scoped_items(items),
             Stmt::Expr(e) => {
                 let n = self.value(e)?;
+                let n = self.settled(n)?;
                 self.unused_comparison(e);
                 self.check_dropped(n);
                 Ok(self.step(Step::Expr(n)))
@@ -819,7 +827,7 @@ impl Fx<'_> {
             );
             return Ok(self.error_node(span));
         }
-        let n = self.value(e)?;
+        let n = self.value_for(e, TermId::BOOL)?;
         let n = self.convert(n, TermId::BOOL, Site::Implicit)?;
         self.decided(n)
     }
@@ -1240,9 +1248,10 @@ impl Fx<'_> {
             if self.belongs_to_value(d)?
                 && let Some(e) = decl.ty
             {
-                self.conflict(d);
+                let twice = self.conflict(d);
                 let t = self.type_expr(e)?;
                 self.names.push((decl.name, Entry::Type(t, decl.name_span)));
+                self.names.extend(twice);
             }
             return Ok(None);
         }
@@ -1254,11 +1263,12 @@ impl Fx<'_> {
     }
     fn declare_inside(&mut self, d: DeclId) -> Res<Option<Sym>> {
         let decl = self.ast.decls[d];
-        self.conflict(d);
+        let twice = self.conflict(d);
         let Some(s) = self.sym_inside(d) else {
             return Ok(None);
         };
         self.names.push((decl.name, Entry::Sym(s)));
+        self.names.extend(twice);
         if decl.kind == DeclKind::Enum && self.w.is_unscoped(s) {
             for c in List::from(self.w.children_of(s)) {
                 if self.w.kind(c) == Kind::Case {
@@ -1297,8 +1307,8 @@ impl Fx<'_> {
         self.w.inside.insert(key, Inside { unit, first });
         unit
     }
-    /// Reports a second declaration of a name in the same block.
-    fn conflict(&mut self, d: DeclId) {
+    /// Reports a second declaration of a name in the same block. What it returns stands for the name afterwards.
+    fn conflict(&mut self, d: DeclId) -> Option<(Name, Entry)> {
         let decl = self.ast.decls[d];
         let (name, span) = (decl.name, decl.name_span);
         let old = self.names[self.block_start.min(self.names.len())..]
@@ -1306,18 +1316,22 @@ impl Fx<'_> {
             .rev()
             .find(|(n, _)| *n == name)
             .map(|&(_, e)| e);
-        let at = match old {
-            Some(Entry::Local(l)) => self.t.locals[l].span,
-            Some(Entry::Type(_, at)) => at,
-            Some(Entry::Sym(s)) if self.w.kind(s) != Kind::Func => self.w.syms[s].span,
-            _ => return,
+        let at = match old? {
+            Entry::Local(l) => self.t.locals[l].span,
+            Entry::Type(_, at) | Entry::Twice(Some([_, at])) => at,
+            Entry::Sym(s) if self.w.kind(s) != Kind::Func => self.w.syms[s].span,
+            Entry::Twice(None) => return Some((name, Entry::Twice(None))),
+            Entry::Sym(_) => return None,
         };
-        let name = text!("{}", self.w.name(name));
-        let how = match decl.kind {
-            DeclKind::Var | DeclKind::Let if infers_type(&self.ast, d) => Repeat::Warning,
-            _ => Repeat::Error,
+        let (how, places) = match decl.kind {
+            DeclKind::Var | DeclKind::Let if infers_type(&self.ast, d) => {
+                (Repeat::Warning, Some([at, span]))
+            }
+            _ => (Repeat::Error, None),
         };
-        self.report(conflict(&name, span, at, how));
+        let shown = text!("{}", self.w.name(name));
+        self.report(conflict(&shown, span, at, how));
+        Some((name, Entry::Twice(places)))
     }
     fn local_var(&mut self, d: DeclId) -> Res<Option<StepId>> {
         let decl = self.ast.decls[d];
@@ -1345,9 +1359,12 @@ impl Fx<'_> {
         }
         let mut init = None;
         if let Some(e) = decl.init {
-            let n = self.value(e)?;
+            let n = match written {
+                Some(_) => self.value_for(e, ty)?,
+                None => self.value(e)?,
+            };
             if written.is_none() {
-                ty = self.natural_type(n);
+                ty = self.natural_type(n)?;
             } else if self.w.is_unsized_array(ty) {
                 ty = self.complete_array(ty, e)?;
             }
@@ -1363,7 +1380,7 @@ impl Fx<'_> {
             init = self.implicit_value(ty, decl.name_span)?;
         }
         self.w.is_endless(ty)?;
-        self.conflict(d);
+        let twice = self.conflict(d);
         let constant = ast.has(d, Word::Const) || ast.has(d, Word::ConstExpr);
         let place = if constant || decl.kind == DeclKind::Let {
             Place::Fixed
@@ -1379,6 +1396,7 @@ impl Fx<'_> {
         };
         let local = self.declare_local(decl.name, ty, decl.name_span, place, value);
         self.t.locals[local].init = init.filter(|_| constant);
+        self.names.extend(twice);
         Ok(Some(self.step(Step::Var { local, init })))
     }
 }

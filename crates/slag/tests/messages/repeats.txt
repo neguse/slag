@@ -143,63 +143,76 @@ note: 'T' was declared here
    |        -
    |
 
-warning[E30204]: 'size' is already declared in this scope
-  --> repeats.slang:23:24
+error[E30200]: 'Pair' is already declared in this scope
+  --> repeats.slang:22:9
    |
-23 | cbuffer Settings { int size; }
+22 | tbuffer Pair { float right; } both_;
+   |         ^^^^
+   |
+note: 'Pair' was declared here
+  --> repeats.slang:21:9
+   |
+21 | cbuffer Pair { float left; }
+   |         ----
+   |
+
+warning[E30204]: 'size' is already declared in this scope
+  --> repeats.slang:26:24
+   |
+26 | cbuffer Settings { int size; }
    |                        ^^^^
    |
 note: 'size' was declared here
-  --> repeats.slang:22:18
+  --> repeats.slang:25:18
    |
-22 | static const int size = 1;
+25 | static const int size = 1;
    |                  ----
    |
 
 warning[E30204]: 'first' is already declared in this scope
-  --> repeats.slang:25:5
+  --> repeats.slang:28:5
    |
-25 | let first = 2;
+28 | let first = 2;
    |     ^^^^^
    |
 note: 'first' was declared here
-  --> repeats.slang:24:18
+  --> repeats.slang:27:18
    |
-24 | static const int first = 1;
+27 | static const int first = 1;
    |                  -----
    |
 
 warning[E30203]: the case 'Mode' has the name of its enum
-  --> repeats.slang:26:28
+  --> repeats.slang:29:28
    |
-26 | [UnscopedEnum] enum Mode { Mode, Other }
+29 | [UnscopedEnum] enum Mode { Mode, Other }
    |                            ^^^^
    |
 help: the name means the enum or the case, depending on where it stands. Another name is clearer
 
 error[E30200]: 'a' is already declared in this scope
-  --> repeats.slang:31:9
+  --> repeats.slang:34:9
    |
-31 |     int a = 2;
+34 |     int a = 2;
    |         ^
    |
 note: 'a' was declared here
-  --> repeats.slang:30:9
+  --> repeats.slang:33:9
    |
-30 |     int a = 1;
+33 |     int a = 1;
    |         -
    |
 
 warning[E30204]: 'b' is already declared in this scope
-  --> repeats.slang:33:9
+  --> repeats.slang:36:9
    |
-33 |     let b = 2;
+36 |     let b = 2;
    |         ^
    |
 note: 'b' was declared here
-  --> repeats.slang:32:9
+  --> repeats.slang:35:9
    |
-32 |     let b = 1;
+35 |     let b = 1;
    |         -
    |
 

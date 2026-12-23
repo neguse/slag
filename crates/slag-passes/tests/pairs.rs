@@ -13,7 +13,14 @@ fn params(lang: Lang, text: &str) -> Result<String, String> {
     let mut diags = Diags::new();
     let platform = Platform::new(lang);
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    let done = legalize(m, &layouts, &platform, &mut names, &mut diags);
+    let done = legalize(
+        m,
+        &layouts,
+        &platform,
+        Calls::Needed,
+        &mut names,
+        &mut diags,
+    );
     let mistakes = diags.iter().filter(|d| d.severity == Severity::Error);
     let mistakes: String = mistakes
         .map(|d| format!("{}: {}\n", d.code, d.message))

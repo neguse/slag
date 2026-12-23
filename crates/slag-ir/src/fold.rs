@@ -5,7 +5,7 @@
 //! devices may replace subnormal numbers by zero, and NaN has many forms.
 
 use crate::*;
-use slag_base::{List, Table, float};
+use slag_base::{List, Set, Table, float};
 
 /// The tables of a module whose functions are being changed.
 pub struct Tables<'a> {
@@ -13,6 +13,8 @@ pub struct Tables<'a> {
     pub consts: &'a mut Consts,
     pub structs: &'a Structs,
     pub globals: &'a Table<GlobalId, Global>,
+    /// Functions that are known to change nothing when they run. Those that are missing here may change something.
+    pub idle: Set<FuncId>,
 }
 
 /// Splits a module into its functions and the tables that they refer to.
@@ -23,6 +25,7 @@ pub fn split<P: Expanded>(m: &mut Module<P>) -> (Tables<'_>, &mut Table<FuncId, 
             consts: &mut m.consts,
             structs: &m.structs,
             globals: &m.globals,
+            idle: Set::default(),
         },
         &mut m.funcs,
     )

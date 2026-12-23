@@ -354,20 +354,28 @@ impl Expansion {
         let is_endless = w.is_endless(t)?;
         let is_result = matches!(w.terms.get(t), Term::Ref { sym, .. }
             if w.magic.get(&sym).is_some_and(|&m| w.name(m) == "result"));
-        let name = match is_result {
-            // No program can write this type, so its code has a name that says what it is.
-            true => Text::from("ResultType"),
-            false => w.show(t),
+        let (plain, span, block) = match w.terms.get(t) {
+            Term::Ref { sym, .. } => {
+                let block = (w.kind(sym) == Kind::Block).then_some(sym);
+                (Text::from(w.sym_name(sym)), w.syms[sym].span, block)
+            }
+            _ => (Text::new(), slag_base::Span::NONE, None),
+        };
+        // No program can write the first two types, so the code has names that say what they are.
+        let name = match block {
+            _ if is_result => Text::from("ResultType"),
+            Some(s) => text!("SLANG_ParameterGroup_{}", w.block_name(s)),
+            None => w.show(t),
         };
         let name = w.names.add(&name);
-        let (plain, span) = match w.terms.get(t) {
-            Term::Ref { sym, .. } => (Text::from(w.sym_name(sym)), w.syms[sym].span),
-            _ => (Text::new(), slag_base::Span::NONE),
+        // The host sees a tuple without the types of its elements, and what a buffer without a variable holds as a struct without a name.
+        let shown = match block {
+            Some(s) if w.is_open_block(s) => Some(Text::new()),
+            _ => w.is_tuple(t).then_some(plain.clone()),
         };
-        // The host sees a tuple without the types of its elements.
-        let note = w.is_tuple(t).then(|| {
+        let note = shown.map(|name| {
             self.note(Note {
-                name: Some(w.names.add(&plain)),
+                name: Some(w.names.add(&name)),
                 ..Note::default()
             })
         });

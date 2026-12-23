@@ -14,6 +14,9 @@ public interface IKnob
 public extern struct Mat : IShade;
 public extern struct Many<T : IShade, let N : int> : IShade;
 public extern struct Knob : IKnob;
+/// `Mat` means the definition where that is imported too.
+public typedef Mat Shown;
+public typedef Knob Turner;
 public extern static const int count;
 public extern [Differentiable] float curve(float x);
 /// Nobody uses or supplies this one.
@@ -80,6 +83,8 @@ public extern struct Two<T : IFloat> : IDifferentiable
     public T a;
     public T b;
 }
+public typedef Mixed Blend;
+public typealias Couple<T : IFloat> = Two<T>;
 [Differentiable]
 public float mix(Mixed s, float t) { return s.x * t + s.y.y * s.y.x * s.k; }
 public float mixForward(Mixed s, float t)

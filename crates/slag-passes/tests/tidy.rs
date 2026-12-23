@@ -345,3 +345,76 @@ fn f(%0/x: int) -> int {
         "#,
     );
 }
+
+#[test]
+fn leaving_early_disappears_when_nothing_is_left_to_do() {
+    let text = clean_text(
+        r#"
+param @o: structured<int, rw, target> in handle
+fn pass(%0/x: int) -> void {
+  %1 = lt %0, int(3) : bool
+  if^1 %1 {
+    return
+  } else {
+    break^1
+  }
+  %2 = eq %0, int(4) : bool
+  if^2 %2 {
+    %3 = eq %0, int(5) : bool
+    if^3 %3 {
+      return
+    } else {
+      break^3
+    }
+    %4 = add %0, int(1) : int
+    break^2
+  } else {
+    break^2
+  }
+  return
+}
+fn keep(%0/x: int) -> void {
+  %1 = lt %0, int(3) : bool
+  block^1 {
+    if^2 %1 {
+      break^1
+    } else {
+      break^2
+    }
+    %2 = add %0, int(1) : int
+    break^1
+  }
+  if^3 %1 {
+    return
+  } else {
+    break^3
+  }
+  %3 = load @o : structured<int, rw, target>
+  %4 = buf_ptr %3, int(0) : ptr<storage, int>
+  store %4, %0
+  return
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+            param @o: structured<int, rw, target> in handle
+            fn pass(%0/x: int) -> void {
+              return
+            }
+            fn keep(%0/x: int) -> void {
+              %1 = lt %0, int(3) : bool
+              if^1 %1 {
+                return
+              } else {
+                break^1
+              }
+              %2 = load @o : structured<int, rw, target>
+              %3 = buf_ptr %2, int(0) : ptr<storage, int>
+              store %3, %0
+              return
+            }
+            "#,
+    );
+}

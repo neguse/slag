@@ -5,7 +5,7 @@
 
 use crate::facts::Facts;
 use crate::reduce;
-use slag_base::{List, Table};
+use slag_base::{Id, List, Set, Table};
 use slag_ir::*;
 
 /// Rounds after which the rest is left as it is. Each round costs a copy of the body.
@@ -31,6 +31,30 @@ pub fn tidy<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F, structured
             return;
         }
     }
+}
+
+/// Whether running a body changes nothing that is still there afterwards.
+/// A loop without an end is a change, because it keeps other code from running.
+pub fn is_idle<P: Phase, F: Facts<P>>(body: &Body<P>, facts: &F) -> bool {
+    let mut is_own: Table<ValueId, bool> = Table::new();
+    is_own.resize(body.values.len(), false);
+    let (mut loops, mut left) = (List::new(), Set::default());
+    for i in body.walk() {
+        let inst = &body.insts[i];
+        let first = body.args(i).first().and_then(|a| a.as_value());
+        let is_inside = first.is_some_and(|v| is_own[v]);
+        match inst.op {
+            Op::Var => is_own[inst.results.at(0)] = true,
+            Op::FieldPtr | Op::ElemPtr => is_own[inst.results.at(0)] = is_inside,
+            Op::Store | Op::StoreSwizzle if is_inside => {}
+            Op::Call if facts.is_idle(P::Callee::new(inst.data as usize)) => {}
+            Op::Loop => loops.push(i),
+            Op::Break => _ = left.insert(InstId(inst.data)),
+            op if op.effect() == Effect::Control || op.is_removable() => {}
+            _ => return false,
+        }
+    }
+    loops.iter().all(|l| left.contains(l))
 }
 
 /// Where a value comes from.
@@ -61,6 +85,46 @@ enum Known {
     Nothing,
     Is(Val),
     Differs,
+}
+
+/// A region around the instruction that is looked at.
+struct Around {
+    /// The construct that it belongs to, or `None` for the function.
+    owner: Option<InstId>,
+    /// Whether its end leads to what stands behind that construct, and nowhere else.
+    is_plain: bool,
+    /// Whether something with an effect stands between the instruction and the end.
+    is_busy: bool,
+}
+
+impl Around {
+    fn new<P: Phase>(body: &Body<P>, owner: Option<InstId>, end: InstId) -> Around {
+        let end = (body.insts[end].op, body.insts[end].data);
+        let is_plain = match owner {
+            None => end.0 == Op::Return,
+            Some(o) => {
+                end == (Op::Break, o.0) && !matches!(body.insts[o].op, Op::Loop | Op::Expand)
+            }
+        };
+        Around {
+            owner,
+            is_plain,
+            is_busy: false,
+        }
+    }
+}
+
+/// Whether a jump at the end of the last of these regions leads where going on behind its construct leads too, without anything that has an effect on the way.
+fn leads_to(around: &[Around], target: Option<InstId>) -> bool {
+    for a in around.iter().rev().skip(1) {
+        if a.is_busy || !a.is_plain {
+            return false;
+        }
+        if a.owner == target {
+            return true;
+        }
+    }
+    false
 }
 
 struct Survey<'a, P: Phase> {
@@ -210,7 +274,7 @@ impl Plan {
             }
         }
         plan.find_same(&s, facts);
-        plan.mark(&s);
+        plan.mark(&s, facts);
         plan
     }
 
@@ -261,7 +325,7 @@ impl Plan {
         }
     }
 
-    fn mark<P: Phase>(&mut self, s: &Survey<P>) {
+    fn mark<P: Phase, F: Facts<P>>(&mut self, s: &Survey<P>, facts: &F) {
         let body = s.body;
         // Variables that nobody reads need no stores.
         let mut variable: Table<ValueId, Option<ValueId>> = Table::new();
@@ -298,6 +362,7 @@ impl Plan {
                     var_of(&variable, body.args(i)[0]).is_none_or(|v| read[v])
                 }
                 Op::Return => true,
+                Op::Call => !facts.is_idle(P::Callee::new(inst.data as usize)),
                 op if op.has_regions() || op.is_terminator() => false,
                 op => !op.is_removable(),
             }
@@ -309,17 +374,40 @@ impl Plan {
         reach.resize(body.insts.len(), u32::MAX);
         let mut anchored: Table<InstId, bool> = Table::new();
         anchored.resize(body.insts.len(), false);
+        let mut around: List<Around> = List::new();
         for &i in s.order.iter().rev() {
             let inst = &body.insts[i];
-            let mut has_effect = effect[i] || needed(i);
+            let is_end = inst.op.is_terminator();
+            let left = if is_end { s.parent[i] } else { Some(i) };
+            if around.last().is_some_and(|a| a.owner == left) {
+                around.pop();
+            }
+            if is_end {
+                around.push(Around::new(body, left, i));
+            }
+            // Jumping over code without an effect is the same as running it.
+            let target = match inst.op {
+                Op::Return => None,
+                _ => Some(InstId(inst.data)),
+            };
+            let passes_nothing = match inst.op {
+                Op::Return => body.args(i).is_empty(),
+                Op::Break => body.insts[InstId(inst.data)].results.is_empty(),
+                _ => false,
+            } && leads_to(&around, target);
+            let mut has_effect = effect[i] || needed(i) && !passes_nothing;
             let mut out = reach[i];
             match inst.op {
+                Op::Break if passes_nothing => {}
                 Op::Break | Op::Continue | Op::Next => out = s.at[InstId(inst.data)],
                 // A loop that nothing ends keeps the code after it from running.
                 Op::Loop => has_effect |= s.jumps(i, Op::Break).next().is_none(),
                 _ => {}
             }
             anchored[i] = has_effect || out < s.at[i];
+            if let Some(a) = around.last_mut().filter(|_| !is_end) {
+                a.is_busy |= anchored[i];
+            }
             if let Some(p) = s.parent[i] {
                 effect[p] |= has_effect;
                 reach[p] = reach[p].min(out);

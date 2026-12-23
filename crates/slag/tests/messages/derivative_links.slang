@@ -9,13 +9,13 @@ RWStructuredBuffer<float> numbers;
 void main()
 {
     let x = diffPair(numbers[0], 1.0);
-    Shade s = {};
+    Shadow s = {};
     numbers[0] = fwd_diff(first)(x).d;
     numbers[1] = second(2);
     numbers[2] = fwd_diff(third)(x).d;
     numbers[3] = fwd_diff(fourth)(s, x).d;
-    Turned t = {};
+    Spun t = {};
     numbers[4] = fifth(t);
-    Even e = {};
+    Flat e = {};
     numbers[5] = sixthForward(e);
 }

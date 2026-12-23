@@ -492,17 +492,18 @@ impl<P: Expanded> Builder<'_, P> {
                 made
             }
             Type::ConstantBuffer { elem, rules } => {
-                if origin == Origin::TextureBuffer {
-                    let inner = set.family.texture_buffer(self.options);
-                    return self.group(ty, elem, origin, set, inner, Resource::TextureBuffer);
-                }
+                // Upstream's reflection gives the contents of a texture buffer the places of a storage buffer on Vulkan, but its code reads those of a constant buffer.
+                let kind = match origin {
+                    Origin::TextureBuffer => Resource::TextureBuffer,
+                    _ => Resource::ConstantBuffer,
+                };
                 let push = set.resources == Resources::Push && rules == Rules::Target;
                 let written = match self.options.platform.constant_rules {
                     None if push => Rules::Std430,
                     _ => rules,
                 };
                 let inner = set.family.constant(written, self.options);
-                self.group(ty, elem, origin, set, inner, Resource::ConstantBuffer)
+                self.group(ty, elem, origin, set, inner, kind)
             }
             Type::ParameterBlock { elem, .. } => {
                 let inner = set.family.block(self.options);
