@@ -23,6 +23,8 @@ pub const NEWEST: u8 = 9;
 pub struct Options {
     /// Write names of values and places in the source.
     pub debug: bool,
+    /// The output has at least shader model 6.`oldest`, also when the program needs less.
+    pub oldest: u8,
 }
 
 /// A finished shader.
@@ -106,7 +108,7 @@ pub fn emit(
         return None;
     };
     let limit = platform.version.1.min(NEWEST);
-    let mut minor = 0;
+    let mut minor = options.oldest.min(limit);
     // Some things are written in another way in later shader models, so a program that needs one is written again.
     // The number only grows, so this ends.
     loop {

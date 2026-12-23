@@ -13,3 +13,8 @@ slag-ir = { path = "../slag-ir" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+slag-layout = { path = "../slag-layout" }
+slag-passes = { path = "../slag-passes" }
+slag-interp = { path = "../slag-interp" }

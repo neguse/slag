@@ -55,7 +55,10 @@ name = "slag-emit"
 version = "0.1.0"
 dependencies = [
  "slag-base",
+ "slag-interp",
  "slag-ir",
+ "slag-layout",
+ "slag-passes",
 ]
 
 [[package]]

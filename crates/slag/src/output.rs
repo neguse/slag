@@ -215,6 +215,7 @@ pub(crate) fn write(
                 }
                 let options = dxil::Options {
                     debug: target.lines != Lines::None,
+                    oldest: 0,
                 };
                 let p = dxil::emit(&module, &platform, entries, &options, names, diags)?;
                 Code::Dxil(p.container)

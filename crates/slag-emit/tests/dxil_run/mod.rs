@@ -1,0 +1,998 @@
+//! Runs compute shaders in DXIL, to see whether they do what they should.
+//!
+//! It knows what a program without textures needs: numbers, control flow, buffers, memory of a group, barriers and waves.
+//! Everything else is an error, so that no test passes because something was left out.
+
+// Each test uses a part of it.
+#![allow(dead_code)]
+
+use slag_base::{Id, float};
+use slag_emit::dxil::ir::*;
+use std::collections::BTreeMap;
+
+/// The classes of resources in the arguments of `createHandle`.
+pub const READ: u8 = 0;
+pub const UNORDERED: u8 = 1;
+pub const CONSTANT: u8 = 2;
+
+#[derive(Clone, Default, Debug)]
+pub struct Buffer {
+    pub bytes: Vec<u8>,
+    pub counter: u32,
+}
+
+/// The buffers that the host binds, by class, space and register.
+pub type Buffers = BTreeMap<(u8, u32, u32), Buffer>;
+
+/// How a resource of the metadata is laid out.
+#[derive(Clone, Copy, Debug)]
+struct Shape {
+    space: u32,
+    /// Bytes from one element to the next. Raw buffers count bytes.
+    stride: usize,
+    /// For typed buffers the bits and the number of the components.
+    typed: Option<(u32, usize)>,
+}
+
+#[derive(Clone, Debug)]
+enum V {
+    Bits(u64),
+    /// The fields of a structure.
+    Many(Vec<u64>),
+    /// A number in the memory with this number.
+    Place(usize, i64),
+    Handle(u8, u32, u32, Option<Shape>),
+}
+
+struct Thread {
+    id: [u32; 3],
+    block: BlockId,
+    before: BlockId,
+    at: usize,
+    values: Vec<Option<V>>,
+}
+
+/// Why a thread does not go on.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Stop {
+    Done,
+    Barrier,
+    /// All threads of the wave have to come to the instruction.
+    Wave(InstId),
+}
+
+enum Next {
+    Block(BlockId),
+    Stop(Stop),
+}
+
+struct Machine<'a> {
+    m: &'a Module,
+    f: &'a Function,
+    buffers: &'a mut Buffers,
+    shapes: BTreeMap<(u8, u32), Shape>,
+    /// The memory of the shader: for each variable its numbers.
+    memory: Vec<Vec<u64>>,
+    vars: Vec<usize>,
+    group: [u32; 3],
+    size: [u32; 3],
+    /// Instructions that may still run.
+    left: u64,
+}
+
+/// What memory holds before the first write.
+/// The interpreter fills it in the same way, so a program that copies it gives the same on both sides.
+const POISON: u64 = 0xcdcd_cdcd_cdcd_cdcd;
+
+type R<T> = Result<T, String>;
+
+fn wrap(bits: u32, n: u64) -> u64 {
+    if bits >= 64 { n } else { n & ((1 << bits) - 1) }
+}
+
+fn signed(bits: u32, n: u64) -> i64 {
+    ((n << (64 - bits)) as i64) >> (64 - bits)
+}
+
+/// The number of a float with so many bits.
+fn number(bits: u32, n: u64) -> f64 {
+    match bits {
+        16 => float::from_f16_bits(n as u16) as f64,
+        32 => f32::from_bits(n as u32) as f64,
+        _ => f64::from_bits(n),
+    }
+}
+
+fn bits_of(bits: u32, x: f64) -> u64 {
+    match bits {
+        16 => float::to_f16_bits(x) as u64,
+        32 => (x as f32).to_bits() as u64,
+        _ => x.to_bits(),
+    }
+}
+
+/// Runs the only function of a module for groups of threads.
+pub fn run(m: &Module, groups: [u32; 3], buffers: &mut Buffers) -> R<()> {
+    let mut defined = m.funcs.iter().filter(|(_, f)| !f.blocks.is_empty());
+    let (_, f) = defined.next().ok_or("there is no function")?;
+    let mut machine = Machine {
+        m,
+        f,
+        buffers,
+        shapes: BTreeMap::new(),
+        memory: Vec::new(),
+        vars: Vec::new(),
+        group: [0; 3],
+        size: [1; 3],
+        left: 1 << 26,
+    };
+    machine.read_metadata()?;
+    for z in 0..groups[2] {
+        for y in 0..groups[1] {
+            for x in 0..groups[0] {
+                machine.group = [x, y, z];
+                machine.run_group()?;
+            }
+        }
+    }
+    Ok(())
+}
+
+impl<'a> Machine<'a> {
+    fn bits(&self, t: TyId) -> R<u32> {
+        Ok(match self.m.ty(t) {
+            Ty::Int(n) => *n,
+            Ty::Half => 16,
+            Ty::Float => 32,
+            Ty::Double => 64,
+            t => return Err(format!("a number is wanted instead of {t:?}")),
+        })
+    }
+    fn is_float(&self, t: TyId) -> bool {
+        matches!(self.m.ty(t), Ty::Half | Ty::Float | Ty::Double)
+    }
+    /// The size of an operand.
+    fn size_of(&self, v: Value) -> R<u32> {
+        self.bits(self.m.type_in(self.f, v).ok_or("an operand has no type")?)
+    }
+
+    // Metadata.
+
+    fn node(&self, id: Option<MdId>) -> R<&'a [Option<MdId>]> {
+        match id.map(|i| &self.m.metadata[i]) {
+            Some(Md::Node { items, .. }) => Ok(items),
+            _ => Err("a node is missing".into()),
+        }
+    }
+    fn int(&self, id: Option<MdId>) -> R<u64> {
+        match id.map(|i| &self.m.metadata[i]) {
+            Some(&Md::Value(_, v)) => self.m.as_int(v).ok_or("no integer".into()),
+            _ => Err("an integer is missing".into()),
+        }
+    }
+    fn named(&self, name: &str) -> Option<MdId> {
+        let (_, nodes) = self.m.named.iter().find(|n| n.0.as_str() == name)?;
+        nodes.first().copied()
+    }
+    fn read_metadata(&mut self) -> R<()> {
+        const THREADS: u64 = 4;
+        const STRIDE: u64 = 1;
+        const TYPED: u64 = 10;
+        let entry = self.node(self.named("dx.entryPoints"))?;
+        for pair in self.node(entry[4])?.chunks(2) {
+            if self.int(pair[0])? == THREADS {
+                for (k, &n) in self.node(pair[1])?.iter().enumerate() {
+                    self.size[k] = self.int(n)? as u32;
+                }
+            }
+        }
+        let Some(resources) = self.named("dx.resources") else {
+            return Ok(());
+        };
+        for (class, &list) in self.node(Some(resources))?.iter().enumerate() {
+            let list = if list.is_some() {
+                self.node(list)?
+            } else {
+                &[]
+            };
+            for &r in list {
+                let r = self.node(r)?;
+                let mut shape = Shape {
+                    space: self.int(r[3])? as u32,
+                    stride: 1,
+                    typed: None,
+                };
+                if class < 2 {
+                    if let Some(Some(more)) = r.last() {
+                        for pair in self.node(Some(*more))?.chunks(2) {
+                            if self.int(pair[0])? == STRIDE {
+                                shape.stride = self.int(pair[1])? as usize;
+                            }
+                        }
+                    }
+                    if self.int(r[6])? == TYPED {
+                        shape = typed(shape.space, self.element(r[1])?);
+                    }
+                }
+                let id = self.int(r[0])? as u32;
+                self.shapes.insert((class as u8, id), shape);
+            }
+        }
+        Ok(())
+    }
+    /// The bits and the number of the components of a typed buffer, by the type in its record.
+    fn element(&self, id: Option<MdId>) -> R<(u32, usize)> {
+        let Some(&Md::Value(mut ty, _)) = id.map(|i| &self.m.metadata[i]) else {
+            return Err("a resource has no type".into());
+        };
+        loop {
+            ty = match self.m.ty(ty) {
+                Ty::Ptr(t, _) | Ty::Array(_, t) => *t,
+                Ty::Struct { fields, .. } => fields[0],
+                Ty::Vector(n, t) => return Ok((self.bits(*t)?, *n as usize)),
+                _ => return Ok((self.bits(ty)?, 1)),
+            };
+        }
+    }
+
+    // Threads.
+
+    fn reserve(&mut self, ty: TyId) -> usize {
+        let n = match self.m.ty(ty) {
+            Ty::Array(n, _) => *n as usize,
+            _ => 1,
+        };
+        self.memory.push(vec![POISON; n]);
+        self.memory.len() - 1
+    }
+    fn run_group(&mut self) -> R<()> {
+        self.memory.clear();
+        self.vars.clear();
+        for (_, v) in self.m.vars.iter() {
+            let at = self.reserve(v.ty);
+            if let Some(Value::Const(c)) = v.init {
+                self.fill(c, at)?;
+            }
+            self.vars.push(at);
+        }
+        let [x, y, z] = self.size;
+        let mut threads: Vec<Thread> = (0..x * y * z)
+            .map(|n| Thread {
+                id: [n % x, n / x % y, n / (x * y)],
+                block: BlockId(0),
+                before: BlockId(0),
+                at: 0,
+                values: vec![None; self.f.insts.len()],
+            })
+            .collect();
+        let mut stops = Vec::new();
+        for t in &mut threads {
+            stops.push(self.go_on(t)?);
+        }
+        loop {
+            // Waves go first, and among them the one that is in front of the others in the program.
+            let place = |t: &Thread| (t.block.0, t.at);
+            let waiting = threads.iter().zip(&stops);
+            let waiting = waiting.filter(|(_, s)| matches!(s, Stop::Wave(_)));
+            if let Some(first) = waiting.map(|(t, _)| place(t)).min() {
+                let is_here =
+                    |k: &usize| matches!(stops[*k], Stop::Wave(_)) && place(&threads[*k]) == first;
+                let who: Vec<usize> = (0..threads.len()).filter(is_here).collect();
+                if let Stop::Wave(i) = stops[who[0]] {
+                    self.wave(i, &who, &mut threads)?;
+                }
+                for k in who {
+                    threads[k].at += 1;
+                    stops[k] = self.go_on(&mut threads[k])?;
+                }
+                continue;
+            }
+            if stops.iter().all(|s| *s == Stop::Done) {
+                return Ok(());
+            }
+            for (t, s) in threads.iter_mut().zip(&mut stops) {
+                if *s == Stop::Barrier {
+                    *s = self.go_on(t)?;
+                }
+            }
+        }
+    }
+    fn fill(&mut self, c: ConstId, at: usize) -> R<()> {
+        match self.m.constant(c) {
+            Const::Null(_) => self.memory[at].fill(0),
+            Const::Undef(_) => {}
+            Const::Aggregate(_, items) => {
+                for (k, &v) in items.iter().enumerate() {
+                    self.memory[at][k] = self.constant(v)?;
+                }
+            }
+            _ => self.memory[at][0] = self.constant(Value::Const(c))?,
+        }
+        Ok(())
+    }
+    fn constant(&self, v: Value) -> R<u64> {
+        let Value::Const(c) = v else {
+            return Err("a constant is wanted".into());
+        };
+        Ok(match *self.m.constant(c) {
+            Const::Int(_, n) | Const::Float(_, n) => n,
+            Const::Null(_) => 0,
+            Const::Undef(t) => wrap(self.bits(t).unwrap_or(64), POISON),
+            ref c => return Err(format!("the constant {c:?} is no number")),
+        })
+    }
+    fn go_on(&mut self, t: &mut Thread) -> R<Stop> {
+        loop {
+            let block = &self.f.blocks[t.block];
+            let i = *block.get(t.at).ok_or("a block does not end with a jump")?;
+            self.left = self.left.checked_sub(1).ok_or("the program does not end")?;
+            if self.f.insts[i].op == Op::Phi {
+                // All phis of a block take their values at the same time.
+                let mut new = Vec::new();
+                let is_phi = |i: &&InstId| self.f.insts[**i].op == Op::Phi;
+                for &p in block.iter().take_while(is_phi) {
+                    let mut pairs = self.f.args(p).chunks(2);
+                    let from = Value::Block(t.before);
+                    let pair = pairs.find(|c| c[1] == from).ok_or("a phi lacks a block")?;
+                    new.push((p, self.value(t, pair[0])?));
+                }
+                t.at += new.len();
+                for (p, v) in new {
+                    t.values[p.index()] = Some(v);
+                }
+                continue;
+            }
+            match self.step(t, i)? {
+                None => t.at += 1,
+                Some(Next::Block(b)) => (t.before, t.block, t.at) = (t.block, b, 0),
+                Some(Next::Stop(s)) => {
+                    t.at += (s == Stop::Barrier) as usize;
+                    return Ok(s);
+                }
+            }
+        }
+    }
+    fn value(&self, t: &Thread, v: Value) -> R<V> {
+        Ok(match v {
+            Value::Inst(i) => {
+                let v = t.values[i.index()].clone();
+                v.ok_or("a value is used before it is set")?
+            }
+            Value::Var(v) => V::Place(self.vars[v.index()], 0),
+            Value::Const(c) => match self.m.constant(c) {
+                Const::Gep { args, .. } => self.address(t, args)?,
+                Const::Aggregate(_, items) => {
+                    V::Many(items.iter().map(|&v| self.constant(v)).collect::<R<_>>()?)
+                }
+                _ => V::Bits(self.constant(v)?),
+            },
+            _ => return Err(format!("the operand {v:?}")),
+        })
+    }
+    fn num(&self, t: &Thread, v: Value) -> R<u64> {
+        match self.value(t, v)? {
+            V::Bits(n) => Ok(n),
+            v => Err(format!("{v:?} is no number")),
+        }
+    }
+    fn address(&self, t: &Thread, args: &[Value]) -> R<V> {
+        let V::Place(memory, at) = self.value(t, args[0])? else {
+            return Err("an address is wanted".into());
+        };
+        let last = *args.last().ok_or("an address has no operands")?;
+        let n = signed(self.size_of(last)?, self.num(t, last)?);
+        Ok(V::Place(memory, at + n))
+    }
+    fn cell(&mut self, t: &Thread, v: Value) -> R<&mut u64> {
+        let V::Place(memory, at) = self.value(t, v)? else {
+            return Err("an address is wanted".into());
+        };
+        let numbers = &mut self.memory[memory];
+        let n = numbers.len();
+        let cell = usize::try_from(at).ok().and_then(|at| numbers.get_mut(at));
+        cell.ok_or(format!("{at} is outside of a variable with {n} numbers"))
+    }
+    fn step(&mut self, t: &mut Thread, i: InstId) -> R<Option<Next>> {
+        let inst = &self.f.insts[i];
+        let args = self.f.args(i);
+        let jump = |to: Value| match to {
+            Value::Block(b) => Ok(Some(Next::Block(b))),
+            _ => Err("a jump leads to no block".to_string()),
+        };
+        let out = match inst.op {
+            Op::Br => {
+                return match *args {
+                    [to] => jump(to),
+                    [yes, no, c] => jump(if self.num(t, c)? != 0 { yes } else { no }),
+                    _ => Err("a jump has odd operands".into()),
+                };
+            }
+            Op::Switch => {
+                let v = self.num(t, args[0])?;
+                for pair in args[2..].chunks(2) {
+                    if self.num(t, pair[0])? == v {
+                        return jump(pair[1]);
+                    }
+                }
+                return jump(args[1]);
+            }
+            Op::Ret => return Ok(Some(Next::Stop(Stop::Done))),
+            Op::Alloca => V::Place(self.reserve(inst.inner.ok_or("no type")?), 0),
+            Op::Gep => self.address(t, args)?,
+            Op::Load => V::Bits(wrap(self.bits(inst.ty)?, *self.cell(t, args[0])?)),
+            Op::Store => {
+                let n = self.num(t, args[1])?;
+                *self.cell(t, args[0])? = n;
+                return Ok(None);
+            }
+            Op::Rmw(op) => {
+                let bits = self.bits(inst.ty)?;
+                let n = self.num(t, args[1])?;
+                let cell = self.cell(t, args[0])?;
+                let old = *cell;
+                *cell = change(op, bits, old, n);
+                V::Bits(old)
+            }
+            Op::CmpXchg => {
+                let (compare, new) = (self.num(t, args[1])?, self.num(t, args[2])?);
+                let cell = self.cell(t, args[0])?;
+                let old = *cell;
+                if old == compare {
+                    *cell = new;
+                }
+                V::Many(vec![old, (old == compare) as u64])
+            }
+            Op::ExtractValue(n) => match self.value(t, args[0])? {
+                V::Many(l) => V::Bits(*l.get(n as usize).ok_or("no such field")?),
+                _ => return Err("a structure is wanted".into()),
+            },
+            Op::Select => {
+                let which = if self.num(t, args[0])? != 0 { 1 } else { 2 };
+                self.value(t, args[which])?
+            }
+            Op::Binary(op) => {
+                let (a, b) = (self.num(t, args[0])?, self.num(t, args[1])?);
+                let bits = self.bits(inst.ty)?;
+                V::Bits(match self.is_float(inst.ty) {
+                    true => float_op(op, bits, number(bits, a), number(bits, b))?,
+                    false => wrap(bits, int_op(op, bits, a, b)?),
+                })
+            }
+            Op::Cast(op) => {
+                let (from, n) = (self.size_of(args[0])?, self.num(t, args[0])?);
+                V::Bits(convert(op, from, self.bits(inst.ty)?, n)?)
+            }
+            Op::Cmp(p) => {
+                let (a, b) = (self.num(t, args[0])?, self.num(t, args[1])?);
+                V::Bits(compare(p, self.size_of(args[0])?, a, b) as u64)
+            }
+            Op::Call(_) => match self.call(t, i)? {
+                Done::Value(v) => v,
+                Done::Nothing => return Ok(None),
+                Done::Stop(s) => return Ok(Some(Next::Stop(s))),
+            },
+            op => return Err(format!("the instruction {op:?}")),
+        };
+        t.values[i.index()] = Some(out);
+        Ok(None)
+    }
+
+    // Operations.
+
+    fn buffer(&mut self, t: &Thread, v: Value) -> R<(&mut Buffer, Shape)> {
+        let V::Handle(class, space, register, shape) = self.value(t, v)? else {
+            return Err("a handle is wanted".into());
+        };
+        let b = self.buffers.get_mut(&(class, space, register));
+        let b = b.ok_or(format!(
+            "nothing is bound to class {class}, space {space}, register {register}"
+        ))?;
+        Ok((b, shape.ok_or("a handle has no properties")?))
+    }
+    /// The byte that the two coordinates of a buffer mean.
+    fn place(&self, t: &Thread, shape: &Shape, args: &[Value]) -> R<usize> {
+        let index = self.num(t, args[0])? as usize;
+        let inside = match self.is_undef(args[1]) {
+            true => 0,
+            false => self.num(t, args[1])? as usize,
+        };
+        Ok(index * shape.stride + inside)
+    }
+    fn is_undef(&self, v: Value) -> bool {
+        matches!(v, Value::Const(c) if matches!(self.m.constant(c), Const::Undef(_)))
+    }
+    fn field_bits(&self, t: TyId) -> R<u32> {
+        match self.m.ty(t) {
+            Ty::Struct { fields, .. } => self.bits(fields[0]),
+            _ => Err("a structure is wanted".into()),
+        }
+    }
+    fn call(&mut self, t: &Thread, i: InstId) -> R<Done> {
+        let inst = &self.f.insts[i];
+        let args = self.f.args(i);
+        let op = self.num(t, args[0])? as u32;
+        let a = &args[1..];
+        if let Some(v) = self.mathematics(t, op, a)? {
+            return Ok(Done::Value(V::Bits(v)));
+        }
+        let lane = t.id[0] + self.size[0] * (t.id[1] + self.size[1] * t.id[2]);
+        let out = match op {
+            41 => {
+                let p = signed(32, self.num(t, a[0])?) * signed(32, self.num(t, a[1])?);
+                V::Many(vec![wrap(32, (p >> 32) as u64), wrap(32, p as u64)])
+            }
+            42 => {
+                let p = self.num(t, a[0])? * self.num(t, a[1])?;
+                V::Many(vec![p >> 32, wrap(32, p)])
+            }
+            57 => {
+                let class = self.num(t, a[0])? as u8;
+                let shape = self.shapes.get(&(class, self.num(t, a[1])? as u32));
+                let shape = *shape.ok_or("a handle names no resource")?;
+                V::Handle(class, shape.space, self.num(t, a[2])? as u32, Some(shape))
+            }
+            217 => {
+                let V::Many(bind) = self.value(t, a[0])? else {
+                    return Err("a binding is wanted".into());
+                };
+                let register = self.num(t, a[1])? as u32;
+                if (register as u64) < bind[0] || register as u64 > bind[1] {
+                    return Err(format!("register {register} is outside of its range"));
+                }
+                V::Handle(bind[3] as u8, bind[2] as u32, register, None)
+            }
+            216 => {
+                let V::Handle(class, space, register, _) = self.value(t, a[0])? else {
+                    return Err("a handle is wanted".into());
+                };
+                let V::Many(p) = self.value(t, a[1])? else {
+                    return Err("properties are wanted".into());
+                };
+                V::Handle(class, space, register, Some(properties(space, p[0], p[1])))
+            }
+            59 => {
+                let row = self.num(t, a[1])? as usize * 16;
+                let bits = self.field_bits(inst.ty)?;
+                let (b, _) = self.buffer(t, a[0])?;
+                let at = |k: u32| row + (k * bits / 8) as usize;
+                V::Many((0..128 / bits).map(|k| read(b, at(k), bits)).collect())
+            }
+            68 | 139 => {
+                let bits = self.field_bits(inst.ty)?;
+                let shape = self.buffer(t, a[0])?.1;
+                let at = self.place(t, &shape, &a[1..3])?;
+                let mask = if op == 139 { self.num(t, a[3])? } else { 15 };
+                let (b, _) = self.buffer(t, a[0])?;
+                let mut out = Vec::new();
+                for k in 0..4 {
+                    let place = at + k * bits as usize / 8;
+                    out.push(match shape.typed {
+                        Some((_, count)) if k >= count => 0,
+                        None if mask >> k & 1 == 0 => wrap(bits, POISON),
+                        _ => read(b, place, bits),
+                    });
+                }
+                out.push(1);
+                V::Many(out)
+            }
+            69 | 140 => {
+                let shape = self.buffer(t, a[0])?.1;
+                let at = self.place(t, &shape, &a[1..3])?;
+                let bits = self.size_of(a[3])?;
+                let mask = self.num(t, a[7])?;
+                let mut values = Vec::new();
+                for k in 0..4 {
+                    if mask >> k & 1 != 0 && shape.typed.is_none_or(|s| k < s.1) {
+                        if self.is_undef(a[3 + k]) {
+                            return Err("a store writes a value that is not set".into());
+                        }
+                        values.push((at + k * bits as usize / 8, self.num(t, a[3 + k])?));
+                    }
+                }
+                let (b, _) = self.buffer(t, a[0])?;
+                for (at, v) in values {
+                    write(b, at, bits, v);
+                }
+                return Ok(Done::Nothing);
+            }
+            70 => {
+                let up = self.num(t, a[1])? == 1;
+                let (b, _) = self.buffer(t, a[0])?;
+                let old = b.counter;
+                b.counter = if up {
+                    old.wrapping_add(1)
+                } else {
+                    old.wrapping_sub(1)
+                };
+                V::Bits(if up { old } else { b.counter } as u64)
+            }
+            72 => {
+                let (b, shape) = self.buffer(t, a[0])?;
+                V::Many(vec![(b.bytes.len() / shape.stride) as u64, 0, 0, 0])
+            }
+            78 | 79 => {
+                let first = if op == 78 { 2 } else { 1 };
+                let shape = self.buffer(t, a[0])?.1;
+                let at = self.place(t, &shape, &a[first..first + 2])?;
+                let bits = self.bits(inst.ty)?;
+                let v = self.num(t, a[first + 3])?;
+                let old = read(self.buffer(t, a[0])?.0, at, bits);
+                let next = if op == 79 {
+                    let new = self.num(t, a[first + 4])?;
+                    if old == v { new } else { old }
+                } else {
+                    const KINDS: [Rmw; 9] = [
+                        Rmw::Add,
+                        Rmw::And,
+                        Rmw::Or,
+                        Rmw::Xor,
+                        Rmw::Min,
+                        Rmw::Max,
+                        Rmw::UMin,
+                        Rmw::UMax,
+                        Rmw::Xchg,
+                    ];
+                    let kind = KINDS.get(self.num(t, a[1])? as usize);
+                    change(*kind.ok_or("an unknown atomic operation")?, bits, old, v)
+                };
+                write(self.buffer(t, a[0])?.0, at, bits, next);
+                V::Bits(old)
+            }
+            80 => {
+                return Ok(match self.num(t, a[0])? & 1 != 0 {
+                    true => Done::Stop(Stop::Barrier),
+                    false => Done::Nothing,
+                });
+            }
+            93 => {
+                let k = self.num(t, a[0])? as usize;
+                V::Bits((self.group[k] * self.size[k] + t.id[k]) as u64)
+            }
+            94 => V::Bits(self.group[self.num(t, a[0])? as usize] as u64),
+            95 => V::Bits(t.id[self.num(t, a[0])? as usize] as u64),
+            96 | 111 => V::Bits(lane as u64),
+            112 => V::Bits(self.size.iter().product::<u32>() as u64),
+            102 => {
+                let n = self.num(t, a[0])?;
+                V::Many(vec![wrap(32, n), n >> 32])
+            }
+            110 | 113..=123 | 135 | 136 | 222 => return Ok(Done::Stop(Stop::Wave(i))),
+            _ => return Err(format!("the operation {op}")),
+        };
+        Ok(Done::Value(out))
+    }
+    /// The operations that turn numbers into a number.
+    fn mathematics(&self, t: &Thread, op: u32, a: &[Value]) -> R<Option<u64>> {
+        if !matches!(op, 6..=56 | 101 | 124..=131) || matches!(op, 41 | 42) {
+            return Ok(None);
+        }
+        let of = self.size_of(a[0])?;
+        let n: Vec<u64> = a.iter().map(|&v| self.num(t, v)).collect::<R<_>>()?;
+        let x = |k: usize| number(of, n[k]);
+        let real = |v: f64| bits_of(of, v);
+        // The number of a bit, or minus one if there is none. From the top, bits count from the other end.
+        let from_top = |v: u64| match v {
+            0 => wrap(32, u64::MAX),
+            v => (v.leading_zeros() - (64 - of)) as u64,
+        };
+        let (width, offset) = ((n[0] & 31) as u32, (n.get(1).unwrap_or(&0) & 31) as u32);
+        Ok(Some(match op {
+            6 => real(x(0).abs()),
+            7 => real(x(0).max(0.0).min(1.0)),
+            8 => x(0).is_nan() as u64,
+            9 => x(0).is_infinite() as u64,
+            10 => x(0).is_finite() as u64,
+            12 => real(x(0).cos()),
+            13 => real(x(0).sin()),
+            14 => real(x(0).tan()),
+            15 => real(x(0).acos()),
+            16 => real(x(0).asin()),
+            17 => real(x(0).atan()),
+            18 => real(x(0).cosh()),
+            19 => real(x(0).sinh()),
+            20 => real(x(0).tanh()),
+            21 => real(x(0).exp2()),
+            22 => real(x(0) - x(0).floor()),
+            23 => real(x(0).log2()),
+            24 => real(x(0).sqrt()),
+            25 => real(1.0 / x(0).sqrt()),
+            26 => real(x(0).round_ties_even()),
+            27 => real(x(0).floor()),
+            28 => real(x(0).ceil()),
+            29 => real(x(0).trunc()),
+            30 => n[0].reverse_bits() >> (64 - of),
+            31 => n[0].count_ones() as u64,
+            32 if n[0] == 0 => wrap(32, u64::MAX),
+            32 => n[0].trailing_zeros() as u64,
+            33 => from_top(n[0]),
+            34 => {
+                let v = signed(of, n[0]);
+                from_top(wrap(of, if v < 0 { !v } else { v } as u64))
+            }
+            // If one is no number, these give the other.
+            35 => real(x(0).max(x(1))),
+            36 => real(x(0).min(x(1))),
+            37 => wrap(of, signed(of, n[0]).max(signed(of, n[1])) as u64),
+            38 => wrap(of, signed(of, n[0]).min(signed(of, n[1])) as u64),
+            39 => n[0].max(n[1]),
+            40 => n[0].min(n[1]),
+            46 => real(number(of, real(x(0) * x(1))) + x(2)),
+            47 => real(x(0).mul_add(x(1), x(2))),
+            48 | 49 => wrap(of, n[0].wrapping_mul(n[1]).wrapping_add(n[2])),
+            51 if width == 0 => 0,
+            51 if width + offset >= 32 => wrap(32, (signed(32, n[2]) >> offset) as u64),
+            51 => wrap(32, signed(width, wrap(width, n[2] >> offset)) as u64),
+            52 if width == 0 => 0,
+            52 => wrap(width, n[2] >> offset),
+            53 => {
+                let mask = wrap(32, ((1u64 << width) - 1) << offset);
+                (n[2] << offset) & mask | n[3] & !mask
+            }
+            54..=56 => {
+                let count = op as usize - 52;
+                let part = |k: usize| number(of, real(x(k) * x(k + count)));
+                real((1..count).fold(part(0), |sum, k| number(of, real(sum + part(k)))))
+            }
+            101 => n[0] | n[1] << 32,
+            124..=129 => n[0],
+            130 => bits_of(16, number(32, n[0])),
+            131 => bits_of(32, number(16, wrap(16, n[0]))),
+            _ => return Err(format!("the operation {op}")),
+        }))
+    }
+    /// An operation that needs the values of several threads.
+    fn wave(&self, i: InstId, who: &[usize], threads: &mut [Thread]) -> R<()> {
+        let args = self.f.args(i);
+        let inst = &self.f.insts[i];
+        let op = self.num(&threads[who[0]], args[0])? as u32;
+        let numbers = |k: usize| -> R<Vec<u64>> {
+            who.iter()
+                .map(|&w| self.num(&threads[w], args[k]))
+                .collect()
+        };
+        let all = match args.len() {
+            1 => Vec::new(),
+            _ => numbers(1)?,
+        };
+        let more = |k: usize| -> R<u64> { Ok(numbers(k)?[0]) };
+        let bits = self.bits(inst.ty).unwrap_or(32);
+        let is_float = self.is_float(inst.ty);
+        let combine = |l: &[u64], kind: u64, sign: u64| -> R<u64> {
+            let first = match kind {
+                0 => 0,
+                1 if is_float => bits_of(bits, 1.0),
+                1 => 1,
+                _ => *l.first().ok_or("nothing to choose from")?,
+            };
+            l.iter().try_fold(first, |a, &b| {
+                let (x, y) = (number(bits, a), number(bits, b));
+                Ok(match (kind, is_float) {
+                    (0, true) => bits_of(bits, x + y),
+                    (1, true) => bits_of(bits, x * y),
+                    (2, true) => bits_of(bits, x.min(y)),
+                    (3, true) => bits_of(bits, x.max(y)),
+                    (0, _) => wrap(bits, a.wrapping_add(b)),
+                    (1, _) => wrap(bits, a.wrapping_mul(b)),
+                    (2, _) => change(if sign == 0 { Rmw::Min } else { Rmw::UMin }, bits, a, b),
+                    (3, _) => change(if sign == 0 { Rmw::Max } else { Rmw::UMax }, bits, a, b),
+                    _ => return Err(format!("the operation {kind} of a wave")),
+                })
+            })
+        };
+        let lane = |w: usize| who.iter().position(|&o| o == w);
+        let of_lane = |w: usize| -> R<u64> { Ok(all[lane(w).ok_or("no such lane")?]) };
+        let mut out: Vec<V> = Vec::new();
+        for (k, &w) in who.iter().enumerate() {
+            out.push(V::Bits(match op {
+                110 => (k == 0) as u64,
+                113 => all.iter().any(|&v| v != 0) as u64,
+                114 => all.iter().all(|&v| v != 0) as u64,
+                115 => all.iter().all(|&v| v == all[0]) as u64,
+                116 => {
+                    let mut words = vec![0; 4];
+                    for (&w, &v) in who.iter().zip(&all) {
+                        words[w / 32] |= v << (w % 32);
+                    }
+                    out.push(V::Many(words));
+                    continue;
+                }
+                117 => of_lane(numbers(2)?[k] as usize)?,
+                118 => all[0],
+                119 => combine(&all, more(2)?, more(3)?)?,
+                120 => {
+                    let l = all.iter().copied();
+                    match more(2)? {
+                        0 => l.fold(wrap(bits, u64::MAX), |a, b| a & b),
+                        1 => l.fold(0, |a, b| a | b),
+                        _ => l.fold(0, |a, b| a ^ b),
+                    }
+                }
+                121 => combine(&all[..k], more(2)?, more(3)?)?,
+                122 => of_lane(w / 4 * 4 + numbers(2)?[k] as usize)?,
+                123 => of_lane(w ^ (more(2)? as usize + 1))?,
+                135 => all.iter().sum(),
+                136 => all[..k].iter().sum(),
+                222 => {
+                    let near = |o: usize| lane(o).is_some_and(|k| all[k] != 0);
+                    let mut votes = (0..4).map(|n| near(w / 4 * 4 + n));
+                    match more(2)? {
+                        0 => votes.any(|v| v) as u64,
+                        _ => votes.all(|v| v) as u64,
+                    }
+                }
+                _ => return Err(format!("the operation {op} of a wave")),
+            }));
+        }
+        for (&w, v) in who.iter().zip(out) {
+            threads[w].values[i.index()] = Some(v);
+        }
+        Ok(())
+    }
+}
+
+/// What a call leaves behind.
+enum Done {
+    Value(V),
+    Nothing,
+    Stop(Stop),
+}
+
+fn typed(space: u32, (bits, count): (u32, usize)) -> Shape {
+    Shape {
+        space,
+        stride: bits as usize / 8 * count,
+        typed: Some((bits, count)),
+    }
+}
+
+/// The two words next to a handle in later shader models.
+fn properties(space: u32, kind: u64, more: u64) -> Shape {
+    let plain = Shape {
+        space,
+        stride: 1,
+        typed: None,
+    };
+    match kind & 0xff {
+        10 => {
+            let bits = match more & 0xff {
+                2 | 3 | 8 => 16,
+                6 | 7 | 10 => 64,
+                _ => 32,
+            };
+            typed(space, (bits, (more >> 8 & 0xff) as usize))
+        }
+        12 => Shape {
+            stride: more as usize,
+            ..plain
+        },
+        _ => plain,
+    }
+}
+
+/// What lies outside of a buffer reads as zero and is not written.
+fn read(b: &Buffer, at: usize, bits: u32) -> u64 {
+    let n = bits as usize / 8;
+    let mut word = [0; 8];
+    if let Some(part) = b.bytes.get(at..at + n) {
+        word[..n].copy_from_slice(part);
+    }
+    u64::from_le_bytes(word)
+}
+
+fn write(b: &mut Buffer, at: usize, bits: u32, v: u64) {
+    let n = bits as usize / 8;
+    if let Some(part) = b.bytes.get_mut(at..at + n) {
+        part.copy_from_slice(&v.to_le_bytes()[..n]);
+    }
+}
+
+fn change(op: Rmw, bits: u32, a: u64, b: u64) -> u64 {
+    let (x, y) = (signed(bits, a), signed(bits, b));
+    let out = match op {
+        Rmw::Xchg => b,
+        Rmw::Add => a.wrapping_add(b),
+        Rmw::Sub => a.wrapping_sub(b),
+        Rmw::And => a & b,
+        Rmw::Nand => !(a & b),
+        Rmw::Or => a | b,
+        Rmw::Xor => a ^ b,
+        Rmw::Max => x.max(y) as u64,
+        Rmw::Min => x.min(y) as u64,
+        Rmw::UMax => a.max(b),
+        Rmw::UMin => a.min(b),
+    };
+    wrap(bits, out)
+}
+
+fn float_op(op: Binary, bits: u32, x: f64, y: f64) -> R<u64> {
+    // A double has more than twice the digits of the smaller types, so rounding the result a second time changes nothing.
+    let out = match op {
+        Binary::Add => x + y,
+        Binary::Sub => x - y,
+        Binary::Mul => x * y,
+        Binary::Div => x / y,
+        Binary::Rem => x % y,
+        op => return Err(format!("{op:?} of floats")),
+    };
+    Ok(bits_of(bits, out))
+}
+
+fn int_op(op: Binary, bits: u32, a: u64, b: u64) -> R<u64> {
+    let (x, y) = (signed(bits, a), signed(bits, b));
+    if matches!(op, Binary::UDiv | Binary::Div | Binary::URem | Binary::Rem) && b == 0 {
+        return Err("a division by zero".into());
+    }
+    if matches!(op, Binary::Shl | Binary::LShr | Binary::AShr) && b >= bits as u64 {
+        return Err(format!("a shift of {bits} bits by {b}"));
+    }
+    Ok(match op {
+        Binary::Add => a.wrapping_add(b),
+        Binary::Sub => a.wrapping_sub(b),
+        Binary::Mul => a.wrapping_mul(b),
+        Binary::UDiv => a / b,
+        Binary::Div => x.wrapping_div(y) as u64,
+        Binary::URem => a % b,
+        Binary::Rem => x.wrapping_rem(y) as u64,
+        Binary::Shl => a << b,
+        Binary::LShr => a >> b,
+        Binary::AShr => (x >> b) as u64,
+        Binary::And => a & b,
+        Binary::Or => a | b,
+        Binary::Xor => a ^ b,
+    })
+}
+
+fn convert(op: Cast, from: u32, to: u32, n: u64) -> R<u64> {
+    let x = || number(from, n);
+    Ok(match op {
+        Cast::Trunc | Cast::ZExt | Cast::Bitcast => wrap(to, n),
+        Cast::SExt => wrap(to, signed(from, n) as u64),
+        // The hardware takes the nearest number that fits, and zero for what is no number.
+        Cast::FpToUi => (x() as u64).min(wrap(to, u64::MAX)),
+        Cast::FpToSi => {
+            let top = wrap(to - 1, u64::MAX) as i64;
+            wrap(to, (x() as i64).clamp(-top - 1, top) as u64)
+        }
+        // On the way through a double, a number of 64 bits would be rounded twice.
+        Cast::UiToFp if to == 32 => (n as f32).to_bits() as u64,
+        Cast::SiToFp if to == 32 => (signed(from, n) as f32).to_bits() as u64,
+        Cast::UiToFp => bits_of(to, n as f64),
+        Cast::SiToFp => bits_of(to, signed(from, n) as f64),
+        Cast::FpTrunc | Cast::FpExt => bits_of(to, x()),
+        op => return Err(format!("{op:?}")),
+    })
+}
+
+fn compare(p: Pred, bits: u32, a: u64, b: u64) -> bool {
+    let (i, j) = (signed(bits, a), signed(bits, b));
+    let (x, y) = (number(bits, a), number(bits, b));
+    let open = x.is_nan() || y.is_nan();
+    match p {
+        Pred::False => false,
+        Pred::Oeq => x == y,
+        Pred::Ogt => x > y,
+        Pred::Oge => x >= y,
+        Pred::Olt => x < y,
+        Pred::Ole => x <= y,
+        Pred::One => !open && x != y,
+        Pred::Ord => !open,
+        Pred::Uno => open,
+        Pred::Ueq => open || x == y,
+        Pred::FUgt => open || x > y,
+        Pred::FUge => open || x >= y,
+        Pred::FUlt => open || x < y,
+        Pred::FUle => open || x <= y,
+        Pred::Une => open || x != y,
+        Pred::True => true,
+        Pred::Eq => a == b,
+        Pred::Ne => a != b,
+        Pred::Ugt => a > b,
+        Pred::Uge => a >= b,
+        Pred::Ult => a < b,
+        Pred::Ule => a <= b,
+        Pred::Sgt => i > j,
+        Pred::Sge => i >= j,
+        Pred::Slt => i < j,
+        Pred::Sle => i <= j,
+    }
+}
