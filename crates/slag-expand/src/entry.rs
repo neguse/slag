@@ -426,10 +426,7 @@ impl Expansion {
         let Term::Ref { sym, .. } = w.terms.get(e.func) else {
             return Ok(());
         };
-        let instance = Instance {
-            func: e.func,
-            spaces: List::new(),
-        };
+        let instance = Instance::new(e.func, List::new());
         let Some(mut f) = self.copy(w, &instance, &open.uniforms)? else {
             return Ok(());
         };

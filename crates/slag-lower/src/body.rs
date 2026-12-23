@@ -4,8 +4,8 @@
 
 use slag_base::{Diag, List, Map, Name, Range, Set, Span, Table, text};
 use slag_ir::{
-    Atomic, Body, Builder, Generic, InstId, ListId, Op, Pass, Swizzle, Sym, Term, TermId, Val,
-    flags,
+    Atomic, Body, Builder, Calc, Generic, InstId, ListId, Op, Pass, Swizzle, Sym, Term, TermId,
+    Val, flags,
 };
 use slag_sema::{
     Checked, GenericsId, JumpId, Kind, LocalId, Made, NodeId, NodeKind, Picks, RefId, Res, Step,
@@ -1330,6 +1330,14 @@ impl Lower<'_> {
                 self.after(l);
             }
             Step::Switch { id, value, cases } => {
+                let choice = match self.t.nodes[value].kind {
+                    NodeKind::Const(t) => match self.w.terms.get(t) {
+                        Term::Calc { op, .. } => Some(op),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let is_choice = matches!(choice, Some(Calc::Target | Calc::Stage));
                 let v = self.value(value)?;
                 let cases = List::from(self.t.cases.slice(cases));
                 let mut list: List<(List<Val>, bool)> = List::new();
@@ -1337,7 +1345,8 @@ impl Lower<'_> {
                     let values = self.args(c.values)?;
                     list.push((values, c.default));
                 }
-                if !cases.iter().any(|c| c.default) {
+                let has_default = cases.iter().any(|c| c.default);
+                if !has_default {
                     list.push((List::new(), true));
                 }
                 let refs: List<(&[Val], bool)> = list.iter().map(|(v, d)| (&v[..], *d)).collect();
@@ -1353,9 +1362,12 @@ impl Lower<'_> {
                     self.open(i, r);
                     if let Some(c) = cases.get(r) {
                         self.step(c.body)?;
-                        if r + 1 < cases.len() && !self.b.ended() {
+                        if r + 1 < cases.len() && !self.b.ended() && !is_choice {
                             self.b.emit(Op::Fallthrough, 0, &[], &[]);
                         }
+                    } else if choice == Some(Calc::Target) {
+                        // A target without a case is an error, so nothing goes on from here.
+                        self.b.emit(Op::Unreachable, 0, &[], &[]);
                     }
                     self.break_out(i);
                     self.close();

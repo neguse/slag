@@ -364,6 +364,14 @@ impl Expansion {
                 let s = self.scalar_of(w, ty)?;
                 self.module.consts.add(Const::Scalar(s, bits))
             }
+            Term::Calc {
+                op: op @ (Calc::Target | Calc::Stage),
+                args,
+                ..
+            } => {
+                let n = self.choose(w, op, args);
+                self.module.consts.add(Const::Scalar(Scalar::I32, n as u64))
+            }
             Term::Text(name) => self.module.consts.add(Const::String(name)),
             Term::Void => {
                 let v = self.void();

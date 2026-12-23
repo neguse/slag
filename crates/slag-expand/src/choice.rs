@@ -1,0 +1,165 @@
+//! What depends on the target or on the stage of the entry point: `__target_switch` and `__stage_switch`.
+//!
+//! The cases that are not taken never get into the program, because they may need what the target does not have.
+
+use crate::func::{Copying, Replace};
+use crate::{Expansion, Instance};
+use slag_base::{Diag, List, Map, text};
+use slag_ir::*;
+use slag_sema::World;
+
+impl Expansion {
+    /// The number of the case to take, for [`Calc::Target`] and [`Calc::Stage`]. `caps` has the numbers of all cases.
+    pub(crate) fn choose(&mut self, w: &mut World, op: Calc, caps: ListId) -> i64 {
+        let caps: List<Option<Cap>> = w
+            .terms
+            .list(caps)
+            .iter()
+            .filter_map(|&t| w.terms.as_int(t))
+            .map(|n| u16::try_from(n).ok().map(Cap))
+            .collect();
+        let has = if op == Calc::Stage {
+            if let Some(f) = self.current {
+                self.stage_dependent.insert(f);
+            }
+            self.stage.map(Need::of_stage).unwrap_or_default()
+        } else {
+            self.uses_target = true;
+            self.program.target.clone()
+        };
+        match has.best_case(&caps) {
+            Some(i) => caps[i].map_or(Cap::DEFAULT, |c| c.0 as i64),
+            None => {
+                if op == Calc::Target {
+                    self.report_no_case(w, &has, &caps);
+                }
+                Cap::DEFAULT
+            }
+        }
+    }
+    fn report_no_case(&mut self, w: &mut World, has: &Need, caps: &[Option<Cap>]) {
+        let target = has.only_target().map_or("target", Cap::public_name);
+        let more: List<List<Cap>> = caps
+            .iter()
+            .flatten()
+            .map(|c| has.missing(&c.need()))
+            .filter(|m| !m.is_empty())
+            .collect();
+        let d = if more.is_empty() {
+            let text = text!("this '__target_switch' has no case for '{target}'");
+            Diag::error(41009, self.at, text).help(text!(
+                "add 'case {target}:', or a 'default:' for all other targets"
+            ))
+        } else {
+            let text = text!(
+                "every case for '{target}' in this '__target_switch' needs more than the target has"
+            );
+            let names = |m: &List<Cap>| {
+                let names: List<&str> = m.iter().map(|c| c.public_name()).collect();
+                text!("'{}'", names.join(" + "))
+            };
+            let names: List<_> = more.iter().map(names).collect();
+            Diag::error(41011, self.at, text).help(text!(
+                "compile with '-capability' and {}, or add a 'default:'",
+                names.join(" or ")
+            ))
+        };
+        w.diags.push(d);
+    }
+    /// Gets ready for an entry point of another stage. What depends on the stage has to be copied again for it.
+    pub(crate) fn leave_stage(&mut self, w: &mut World) {
+        let Some(stage) = self.stage.filter(|_| !self.stage_dependent.is_empty()) else {
+            return;
+        };
+        let mut found = core::mem::take(&mut self.stage_dependent);
+        // Whoever calls such a function depends on the stage, too.
+        loop {
+            let before = found.len();
+            for (f, func) in self.module.funcs.iter() {
+                let calls = |i: &Inst| i.op == Op::Call && found.contains(&FuncId(i.data));
+                if !found.contains(&f) && func.body.insts.iter().any(|(_, i)| calls(i)) {
+                    found.insert(f);
+                }
+            }
+            if found.len() == before {
+                break;
+            }
+        }
+        for s in self.starts.clone() {
+            if s.func.is_some_and(|f| found.contains(&f)) {
+                self.at = w.syms[s.sym].span;
+                self.unsupported(
+                    w,
+                    "a variable with an initial value that depends on the stage, for entry points of several stages",
+                );
+            }
+        }
+        let instances = self.instances.iter().map(|(key, &f)| {
+            let mut key = key.clone();
+            if key.stage.is_none() && found.contains(&f) {
+                key.stage = Some(stage);
+            }
+            (key, f)
+        });
+        self.instances = instances.collect::<Map<_, _>>();
+    }
+    /// The copy of a function that the current stage can use.
+    pub(crate) fn known_instance(&self, key: &Instance) -> Option<FuncId> {
+        let of_stage = || {
+            let key = Instance {
+                stage: self.stage,
+                ..key.clone()
+            };
+            self.instances.get(&key)
+        };
+        self.instances.get(key).or_else(of_stage).copied()
+    }
+}
+
+impl Replace<'_> {
+    /// Copies only the case that is taken, when the value of a `switch` is known. Gives `false` when it is not.
+    pub(crate) fn known_switch(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let src = c.src;
+        let value = c.vals(src.args(id), self)[0];
+        let Some(value) = self.number(value) else {
+            return false;
+        };
+        let cases: List<Case> = List::from(src.cases_of(id));
+        let mut taken = cases.iter().position(|c| c.default);
+        for (i, case) in cases.iter().enumerate() {
+            let values = c.vals(src.args.slice(case.values), self);
+            if values.iter().any(|&v| self.number(v) == Some(value)) {
+                taken = Some(i);
+            }
+        }
+        let Some(taken) = taken else {
+            return false;
+        };
+        let end = src.terminator(src.insts[id].regions.at(taken));
+        if end.is_some_and(|e| src.insts[e].op == Op::Fallthrough) {
+            return false;
+        }
+        self.only_region(c, id, taken);
+        true
+    }
+    fn number(&self, v: Val) -> Option<u64> {
+        match self.x.module.consts.get(v.as_const()?) {
+            Const::Scalar(_, bits) => Some(*bits),
+            _ => None,
+        }
+    }
+    /// Copies one region of an `if` or a `switch` in the place of the whole.
+    pub(crate) fn only_region(&mut self, c: &mut Copying<'_>, id: InstId, region: usize) {
+        let results = c.src.insts[id].results;
+        let types: List<TypeId> = results
+            .iter()
+            .map(|r| Edit::<Generic, Mono>::ty(self, c.src.values[r]))
+            .collect();
+        let new = c.out.begin(Op::Block, 0, &[], 1, &types);
+        c.map_target(id, new);
+        c.region_to(id, region, new, 0, self);
+        for (o, n) in results.iter().zip(c.out.results(new).iter()) {
+            c.map(o, Val::value(n));
+        }
+    }
+}

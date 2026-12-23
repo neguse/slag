@@ -359,13 +359,24 @@ impl Show<'_> {
             Calc::AlignOf => "alignof",
             Calc::Holds => "holds",
             Calc::Same => " is ",
+            Calc::Target => "target",
+            Calc::Stage => "stage",
         };
         match (op, self.w.terms.list(args)) {
             (Calc::Neg | Calc::BitNot | Calc::Not | Calc::Cast, &[a]) => {
                 out.push_str(sign);
                 self.operand(a, out);
             }
-            (Calc::Count | Calc::SizeOf | Calc::AlignOf | Calc::Select | Calc::Holds, _) => {
+            (
+                Calc::Count
+                | Calc::SizeOf
+                | Calc::AlignOf
+                | Calc::Select
+                | Calc::Holds
+                | Calc::Target
+                | Calc::Stage,
+                _,
+            ) => {
                 out.push_str(sign);
                 out.push('(');
                 self.list(args, out);

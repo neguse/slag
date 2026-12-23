@@ -8,6 +8,7 @@
 mod inputs;
 mod load;
 mod message;
+mod offer;
 mod output;
 mod path;
 
@@ -244,6 +245,15 @@ struct Front {
     messages: Diags,
 }
 
+/// A program with everything that its entry points reach.
+struct Expanded {
+    /// What the targets have for which it was made. `None` when it is the same for all.
+    target: Option<slag_ir::Need>,
+    /// `None` when it has mistakes.
+    module: Option<Module<Mono>>,
+    messages: Diags,
+}
+
 /// A request on its way. What it has reached is kept when a call ends early.
 struct Job {
     request: Request,
@@ -252,8 +262,8 @@ struct Job {
     outputs: List<Output>,
     /// The program, as long as it is not complete.
     open: Option<Expansion>,
-    /// The complete program, which is the same for all targets. `None` inside when it has mistakes.
-    program: Option<Option<Module<Mono>>>,
+    /// The complete programs. There is only one, unless the source asks what the target is.
+    programs: List<Expanded>,
     names: Shared<Names>,
     sources: Shared<Sources>,
     /// What is wrong with the entry points and the targets. Mistakes in modules stay with the modules, for the next request.
@@ -340,7 +350,7 @@ impl Session {
                     entries: None,
                     outputs: List::new(),
                     open: None,
-                    program: None,
+                    programs: List::new(),
                     names: Shared::default(),
                     sources: Shared::default(),
                     messages: Diags::new(),
@@ -410,8 +420,8 @@ impl Front {
             let output = match t {
                 Target::None => Output::empty(Status::Ok),
                 _ => {
-                    self.expand(job)?;
-                    self.output(job, &t)
+                    let program = self.expand(job, &t)?;
+                    self.output(job, &t, program)
                 }
             };
             job.outputs.push(output);
@@ -503,10 +513,12 @@ impl Front {
         }
         Ok(out)
     }
-    /// Makes the program that the entry points reach.
-    fn expand(&mut self, job: &mut Job) -> Result<(), Stop> {
-        if job.program.is_some() {
-            return Ok(());
+    /// Makes the program that the entry points reach, if there is none yet for such a target. Gives its position.
+    fn expand(&mut self, job: &mut Job, target: &Target) -> Result<usize, Stop> {
+        let target = target.offers();
+        let fits = |p: &Expanded| p.target.as_ref().is_none_or(|t| *t == target);
+        if let Some(i) = job.programs.iter().position(fits) {
+            return Ok(i);
         }
         let bodies = &mut self.bodies;
         let program = Program {
@@ -525,6 +537,7 @@ impl Front {
                 })
                 .collect(),
             major: job.request.major,
+            target: target.clone(),
         };
         let x = job
             .open
@@ -533,17 +546,26 @@ impl Front {
         let Some(x) = job.open.take() else {
             unreachable!("it has just been finished");
         };
+        let target = x.uses_target().then_some(target);
         let (module, bodies) = x.finish();
         self.bodies = bodies;
-        let mut found = self.new_messages();
-        job.program = Some((!found.has_errors()).then_some(module));
-        job.messages.append(&mut found);
+        let messages = self.new_messages();
+        job.programs.push(Expanded {
+            target,
+            module: (!messages.has_errors()).then_some(module),
+            messages,
+        });
         job.names = Shared::new(self.world.names.clone());
         job.sources = Shared::new(self.world.sources.clone());
-        Ok(())
+        Ok(job.programs.len() - 1)
     }
-    fn output(&mut self, job: &mut Job, target: &Target) -> Output {
-        let Some(Some(module)) = &job.program else {
+    fn output(&mut self, job: &mut Job, target: &Target, program: usize) -> Output {
+        let (this, all) = (job.outputs.len() as u32, job.request.targets.iter());
+        let count = all.filter(|t| **t != Target::None).count();
+        let program = &job.programs[program];
+        job.messages
+            .add_for_target(program.messages.clone(), this, count);
+        let Some(module) = &program.module else {
             return Output::empty(Status::Failed);
         };
         let target = match target {
@@ -589,8 +611,6 @@ impl Front {
                 names: Shared::new(names),
             });
         }
-        let (this, all) = (job.outputs.len() as u32, job.request.targets.iter());
-        let count = all.filter(|t| **t != Target::None).count();
         job.messages.add_for_target(found, this, count);
         out
     }

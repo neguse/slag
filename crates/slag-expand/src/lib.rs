@@ -6,11 +6,12 @@
 #![forbid(unsafe_code)]
 
 mod bits;
+mod choice;
 mod entry;
 mod func;
 mod types;
 
-use slag_base::{List, Map, Name, Span};
+use slag_base::{List, Map, Name, Set, Span};
 use slag_ir::*;
 use slag_lower::Bodies;
 use slag_sema::{ModuleId, Res, World};
@@ -23,6 +24,8 @@ pub struct Program {
     pub entries: List<Entry>,
     /// The order in memory of matrices for which the source gives none.
     pub major: Major,
+    /// What the target has. Only `__target_switch` looks at it, see [`Expansion::uses_target`].
+    pub target: Need,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +42,18 @@ pub struct Entry {
 struct Instance {
     func: TermId,
     spaces: List<Space>,
+    /// Set for a copy that only entry points of this stage can use, as soon as there are some of another stage.
+    stage: Option<Stage>,
+}
+
+impl Instance {
+    fn new(func: TermId, spaces: List<Space>) -> Instance {
+        Instance {
+            func,
+            spaces,
+            stage: None,
+        }
+    }
 }
 
 /// A `static` variable with an initial value.
@@ -69,6 +84,13 @@ pub struct Expansion {
     waiting: List<(FuncId, Instance)>,
     starts: List<Start>,
     entries_done: usize,
+    /// The stage of the entry points from which functions are reached now.
+    stage: Option<Stage>,
+    /// The function that is being copied, unless it is an entry point.
+    current: Option<FuncId>,
+    /// Functions with a `__stage_switch`.
+    stage_dependent: Set<FuncId>,
+    uses_target: bool,
     /// The next entry point, whose variables exist and whose function has not been copied.
     open_entry: Option<entry::Open>,
 }
@@ -94,6 +116,10 @@ impl Expansion {
             waiting: List::new(),
             starts: List::new(),
             entries_done: 0,
+            stage: None,
+            current: None,
+            stage_dependent: Set::new(),
+            uses_target: false,
             open_entry: None,
         }
     }
@@ -101,6 +127,11 @@ impl Expansion {
     pub fn run(&mut self, w: &mut World) -> Res<()> {
         w.settle(|w| self.parameters(w))?;
         while let Some(&e) = self.program.entries.get(self.entries_done) {
+            if self.stage != Some(e.stage) {
+                self.functions(w)?;
+                self.leave_stage(w);
+                self.stage = Some(e.stage);
+            }
             if self.open_entry.is_none() {
                 let open = w.settle(|w| self.open_entry(w, e))?;
                 self.open_entry = Some(open);
@@ -109,12 +140,21 @@ impl Expansion {
             self.open_entry = None;
             self.entries_done += 1;
         }
-        while w.settle(|w| self.next_function(w))? || w.settle(|w| self.next_start(w))? {
-            w.meter.cut()?;
-        }
+        self.functions(w)?;
         w.settle(|w| self.finish_structs(w))?;
         self.compute_starts();
         Ok(())
+    }
+    /// Copies all functions that something uses.
+    fn functions(&mut self, w: &mut World) -> Res<()> {
+        while w.settle(|w| self.next_function(w))? || w.settle(|w| self.next_start(w))? {
+            w.meter.cut()?;
+        }
+        Ok(())
+    }
+    /// Whether another target gives another program.
+    pub fn uses_target(&self) -> bool {
+        self.uses_target
     }
     /// The finished program, which only makes sense when no error has been reported.
     pub fn finish(self) -> (Module<Mono>, Bodies) {

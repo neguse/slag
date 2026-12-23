@@ -9,6 +9,7 @@ mod access;
 mod bases;
 mod call;
 mod check;
+mod choice;
 mod conform;
 mod convert;
 mod entry;

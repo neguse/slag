@@ -3,7 +3,7 @@
 use crate::{Runnable, Status};
 use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{spirv, text};
-use slag_ir::{EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
+use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
 use slag_layout::reflect::Reflection;
 
 /// What to make of the program.
@@ -39,6 +39,11 @@ pub struct CodeTarget {
     pub lines: Lines,
     /// How the entry points are called in the code. Without it they keep their names, if the language allows them.
     pub entry_name: Option<Text>,
+    /// What the target has besides its language, as one name for a version and as single features.
+    ///
+    /// With any of these, a program that needs more is refused.
+    pub profile: Option<Cap>,
+    pub capabilities: List<Cap>,
 }
 
 impl CodeTarget {
@@ -49,6 +54,8 @@ impl CodeTarget {
             only_layout: false,
             lines: Lines::None,
             entry_name: None,
+            profile: None,
+            capabilities: List::new(),
         }
     }
 }

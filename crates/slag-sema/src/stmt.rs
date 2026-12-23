@@ -8,8 +8,8 @@ use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, text};
 use slag_ir::{Calc, Pass, Scalar, Sym, Term, TermId};
 use slag_syntax::{
-    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, NameClass, Oracle, Stmt,
-    StmtId, Word,
+    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, ItemId, ModKind, Modifier, NameClass, Oracle,
+    Stmt, StmtId, Word,
 };
 
 /// How often `$for` may repeat its body.
@@ -443,6 +443,22 @@ impl Fx<'_> {
         self.statement = around;
         r
     }
+    /// Checks statements that stand after each other, in a scope of their own.
+    pub(crate) fn scoped_items(&mut self, items: slag_base::Range<ItemId>) -> Res<StepId> {
+        let names = self.names.len();
+        let items = List::from(self.ast.items(items));
+        self.block_start = names;
+        for &i in &items {
+            self.declare_ahead(i)?;
+        }
+        let mut out = List::new();
+        for i in items {
+            self.block_start = names;
+            out.push(self.stmt(i)?);
+        }
+        self.names.truncate(names);
+        Ok(self.sequence(&out))
+    }
     /// Checks a statement in a scope of its own.
     fn scoped(&mut self, s: StmtId) -> Res<StepId> {
         let names = self.names.len();
@@ -455,21 +471,7 @@ impl Fx<'_> {
         let span = self.ast.stmt_spans[s];
         match self.ast.stmts[s] {
             Stmt::Error | Stmt::Empty => Ok(self.nothing()),
-            Stmt::Block(items) => {
-                let names = self.names.len();
-                let items = List::from(self.ast.items(items));
-                self.block_start = names;
-                for &i in &items {
-                    self.declare_ahead(i)?;
-                }
-                let mut out = List::new();
-                for i in items {
-                    self.block_start = names;
-                    out.push(self.stmt(i)?);
-                }
-                self.names.truncate(names);
-                Ok(self.sequence(&out))
-            }
+            Stmt::Block(items) => self.scoped_items(items),
             Stmt::Expr(e) => {
                 let n = self.value(e)?;
                 self.unused_comparison(e);
@@ -635,14 +637,8 @@ impl Fx<'_> {
                 self.unsupported(span, "'catch'");
                 Ok(self.nothing())
             }
-            Stmt::TargetSwitch(_) => {
-                self.unsupported(span, "'__target_switch'");
-                Ok(self.nothing())
-            }
-            Stmt::StageSwitch(_) => {
-                self.unsupported(span, "'__stage_switch'");
-                Ok(self.nothing())
-            }
+            Stmt::TargetSwitch(cases) => self.choice(cases, false, span),
+            Stmt::StageSwitch(cases) => self.choice(cases, true, span),
             Stmt::ForIn { .. } => {
                 self.unsupported(span, "a loop over a sequence");
                 Ok(self.nothing())
@@ -736,7 +732,7 @@ impl Fx<'_> {
                 && (m.name == self.w.attrs.unroll || m.name == self.w.attrs.force_unroll)
         })
     }
-    fn push_jump(&mut self, label: Name, is_loop: bool, is_switch: bool) -> JumpId {
+    pub(crate) fn push_jump(&mut self, label: Name, is_loop: bool, is_switch: bool) -> JumpId {
         let id = JumpId(self.t.jumps);
         self.t.jumps += 1;
         self.jumps.push(Jump {

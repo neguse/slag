@@ -121,7 +121,7 @@ impl Replace<'_> {
                 _ => None,
             })
             .collect();
-        let r = self.x.instance(self.w, Instance { func, spaces });
+        let r = self.x.instance(self.w, Instance::new(func, spaces));
         let Some(f) = self.caught(r) else {
             self.give_nothing(c, id);
             return;
@@ -324,18 +324,9 @@ impl Edit<Generic, Mono> for Replace<'_> {
                     return false;
                 };
                 // The other side may only make sense for other arguments, for which a constraint holds.
-                let results: List<TypeId> = i
-                    .results
-                    .iter()
-                    .map(|r| Edit::<Generic, Mono>::ty(self, src.values[r]))
-                    .collect();
-                let new = c.out.begin(Op::Block, 0, &[], 1, &results);
-                c.map_target(id, new);
-                c.region_to(id, (bits == 0) as usize, new, 0, self);
-                for (o, n) in i.results.iter().zip(c.out.results(new).iter()) {
-                    c.map(o, Val::value(n));
-                }
+                self.only_region(c, id, (bits == 0) as usize);
             }
+            Op::Switch => return self.known_switch(c, id),
             Op::Cast => {
                 let args = c.vals(src.args(id), self);
                 let to = self.result_type(c, id);
@@ -490,11 +481,8 @@ impl Expansion {
     /// The number of a function for these arguments. Its body is copied later.
     pub(crate) fn instance(&mut self, w: &mut World, i: Instance) -> Res<FuncId> {
         // How a constraint was proven makes no other function, but the proofs are needed to copy it.
-        let key = Instance {
-            func: w.without_proofs(i.func),
-            spaces: i.spaces.clone(),
-        };
-        if let Some(&f) = self.instances.get(&key) {
+        let key = Instance::new(w.without_proofs(i.func), i.spaces.clone());
+        if let Some(f) = self.known_instance(&key) {
             return Ok(f);
         }
         let sym = slag_lower::callee_of(w, i.func);
@@ -523,7 +511,10 @@ impl Expansion {
             return Ok(());
         };
         let i = self.waiting[at].1.clone();
-        let func = self.copy(w, &i, &[])?;
+        let around = self.current.replace(f);
+        let func = self.copy(w, &i, &[]);
+        self.current = around;
+        let func = func?;
         if let Some(func) = func {
             let old = &self.module.funcs[f];
             self.module.funcs[f] = Func {
@@ -652,13 +643,7 @@ impl Expansion {
     pub(crate) fn init_function(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<FuncId> {
         let f = w.value_function(Made::Init(s))?;
         let func = w.terms.add(Term::Ref { sym: f, args });
-        self.instance(
-            w,
-            Instance {
-                func,
-                spaces: List::new(),
-            },
-        )
+        self.instance(w, Instance::new(func, List::new()))
     }
     /// The value that a function without parameters returns, if it is a constant.
     pub(crate) fn constant_result(&mut self, w: &mut World, f: FuncId) -> Res<Option<ConstId>> {

@@ -3,11 +3,11 @@
 //! Every expression has a type here, every name is resolved, and every conversion is a node of its own.
 //! The declaration may still be generic: the terms can contain its parameters.
 
-use slag_base::{Loc, Name, Range, Span, Table, id};
-use slag_ir::{ListId, Op, Pass, Swizzle, Sym, TermId};
+use slag_base::{List, Loc, Name, Range, Span, Table, id};
+use slag_ir::{Cap, ListId, Op, Pass, Swizzle, Sym, TermId};
 
 id!(
-    NodeId, RefId, StepId, StepRefId, LocalId, CaseId, JumpId, SetId, CandId
+    NodeId, RefId, StepId, StepRefId, LocalId, CaseId, JumpId, SetId, CandId, LabelId
 );
 
 /// What may be done with the result of an expression.
@@ -259,6 +259,31 @@ pub struct Tree {
     pub cands: Table<CandId, Cand>,
     pub sets: Table<SetId, Range<CandId>>,
     pub jumps: u32,
+    /// What the cases stand for of those switches that are decided while the program is compiled.
+    pub choices: List<Choice>,
+    pub labels: Table<LabelId, Label>,
+}
+
+/// A `__target_switch` or `__stage_switch`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Choice {
+    /// That of its [`Step::Switch`].
+    pub id: JumpId,
+    pub by_stage: bool,
+    pub span: Span,
+    pub labels: Range<LabelId>,
+}
+
+/// One target or stage for which a case is meant.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Label {
+    /// `None` for `default`.
+    pub cap: Option<Cap>,
+    /// The name in the source, which can stand for several targets.
+    pub written: Option<Cap>,
+    pub span: Span,
+    /// Which case of the switch it is.
+    pub case: u32,
 }
 
 impl Tree {
@@ -278,6 +303,7 @@ impl Tree {
             + self.locals.bytes()
             + self.cands.bytes()
             + self.sets.bytes()
+            + self.labels.bytes()
     }
 }
 

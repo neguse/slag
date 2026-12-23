@@ -7,13 +7,15 @@
 use crate::caps_table::{ATOMS, NAMES, ROWS, SETS, STAGES, TARGETS, WORDS};
 use crate::module::Stage;
 use crate::target::Lang;
-use slag_base::{List, Text};
+use slag_base::{List, Text, text};
 
 /// A name for a capability, which is its position in the order of the names.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Cap(pub u16);
 
 impl Cap {
+    /// The number that stands for `default` among those of capabilities.
+    pub const DEFAULT: i64 = -1;
     pub fn find(name: &str) -> Option<Cap> {
         let i = NAMES.binary_search_by(|(n, ..)| (*n).cmp(name)).ok()?;
         Some(Cap(i as u16))
@@ -42,6 +44,23 @@ impl Cap {
         }
         out.tidy();
         out
+    }
+    /// The targets that the name stands for when it says nothing else about them. `cpp` stands for two, `sm_6_6` for none.
+    pub fn whole_targets(self) -> List<Cap> {
+        let own = self.need();
+        let targets: List<Cap> = own.by_target().filter_map(|n| n.only_target()).collect();
+        let all = targets
+            .iter()
+            .fold(Need::default(), |all, t| all.or(&t.need()));
+        if all == own { targets } else { List::new() }
+    }
+    /// The stage alone. A name such as `raygen` also asks for a target that has ray tracing.
+    pub fn stage(self) -> Option<Cap> {
+        let is_stage = |c: &Cap| STAGES.contains(&c.0);
+        let alone = || Cap::find(&text!("_{}", self.name()));
+        Some(self)
+            .filter(is_stage)
+            .or_else(|| alone().filter(is_stage))
     }
     fn rows(self) -> &'static [(u16, u16, u16)] {
         let (_, start, len) = NAMES[self.0 as usize];

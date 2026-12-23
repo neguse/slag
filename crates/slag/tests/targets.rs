@@ -261,3 +261,73 @@ fn what_other_entry_points_need_does_not_change_the_code() {
         assert_eq!(code(used.compile(r)), code(alone));
     }
 }
+
+/// The numbers that the code returns, in its order.
+fn returned(code: &str) -> Vec<&str> {
+    let numbers = code
+        .split("return ")
+        .skip(1)
+        .filter_map(|r| r.split(';').next());
+    numbers.collect()
+}
+
+#[test]
+fn each_target_gets_its_own_case() {
+    let source = "RWStructuredBuffer<int> b;
+        int kind() { __target_switch { case hlsl: return 1; case spirv: return 2; default: return 3; } }
+        [numthreads(1, 1, 1)] void main() { b[0] = kind(); }";
+    let main = [("main", Stage::Compute)];
+    let langs = [Lang::Hlsl, Lang::Glsl, Lang::Hlsl];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &langs));
+    let numbers: Vec<_> = (0..3).map(|i| code_of(&a, i)).collect();
+    let numbers: Vec<_> = numbers.iter().map(|c| returned(c)).collect();
+    assert_eq!(numbers, [["1L"], ["3"], ["1L"]], "{}", pages(&a));
+}
+
+#[test]
+fn functions_are_copied_for_each_stage_only_when_they_depend_on_it() {
+    let source = "int stage() { __stage_switch { case vertex: return 1; case fragment: return 2; default: return 3; } }
+        int more() { return stage() + 10; }
+        int same(int x) { return x * 5; }
+        [shader(\"vertex\")] float4 v(int i : I) : SV_Position { return float(more() + same(i)); }
+        [shader(\"fragment\")] float4 f(nointerpolation int i : I) : SV_Target { return float(more() + same(i)); }
+        [shader(\"vertex\")] float4 w(int i : I) : SV_Position { return float(more() - same(i)); }";
+    let mut r = request_for("m.slang", &[], &[Lang::Hlsl]);
+    r.complete = true;
+    let a = session(&[("m.slang", source)]).compile(&r);
+    let code = code_of(&a, 0);
+    let count = |part: &str| code.matches(part).count();
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    assert_eq!(
+        [
+            count("return 1L;"),
+            count("return 2L;"),
+            count("return 3L;")
+        ],
+        [1, 1, 0],
+        "{code}"
+    );
+    assert_eq!([count(" + 10L"), count(" * 5L")], [2, 1], "{code}");
+}
+
+#[test]
+fn a_target_without_a_case_is_refused() {
+    let source = "RWStructuredBuffer<int> b;
+        int kind() { __target_switch { case hlsl: return 1; case _sm_6_6: return 2; case spirv_1_6: return 3; } }
+        [numthreads(1, 1, 1)] void main() { b[0] = kind(); }";
+    let main = [("main", Stage::Compute)];
+    let langs = [Lang::Metal, Lang::Spirv, Lang::Hlsl];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &langs));
+    let found: Vec<_> = a
+        .messages
+        .iter()
+        .map(|m| (m.code.as_str(), &m.targets[..]))
+        .collect();
+    assert_eq!(
+        found,
+        [("E41009", &[0][..]), ("E41011", &[1])],
+        "{}",
+        pages(&a)
+    );
+    assert_eq!(a.outputs[2].status, Status::Ok);
+}

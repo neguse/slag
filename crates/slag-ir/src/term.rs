@@ -130,6 +130,12 @@ pub enum Calc {
     Holds,
     /// Whether two types are the same.
     Same,
+    /// The one of the arguments that fits the target best. They are the numbers of capabilities, and [`crate::Cap::DEFAULT`].
+    ///
+    /// Only the expansion of a program knows its value.
+    Target,
+    /// The same for the stage of the entry point.
+    Stage,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -828,7 +834,13 @@ fn calculate(op: Calc, of: TermId, n: &[i64]) -> Option<i64> {
             }
         }
         Calc::Cast => a,
-        Calc::Count | Calc::SizeOf | Calc::AlignOf | Calc::Holds | Calc::Same => return None,
+        Calc::Count
+        | Calc::SizeOf
+        | Calc::AlignOf
+        | Calc::Holds
+        | Calc::Same
+        | Calc::Target
+        | Calc::Stage => return None,
     })
 }
 
