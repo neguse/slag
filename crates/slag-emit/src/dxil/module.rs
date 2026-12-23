@@ -52,6 +52,8 @@ pub fn finish(mut e: Emitter) -> Option<Finished> {
         Stage::Geometry => "gs",
         Stage::Hull => "hs",
         Stage::Domain => "ds",
+        Stage::Mesh => "ms",
+        Stage::Amplification => "as",
         _ => "cs",
     });
     if e.stage() != Stage::Compute {
@@ -80,7 +82,7 @@ pub fn finish(mut e: Emitter) -> Option<Finished> {
         (*b"OSG1", parts::signature(&e.outputs, true, domain)),
     ];
     if !e.patch.elements.is_empty() {
-        let is_output = e.stage() == Stage::Hull;
+        let is_output = matches!(e.stage(), Stage::Hull | Stage::Mesh);
         parts.push((*b"PSG1", parts::signature(&e.patch, is_output, domain)));
     }
     parts.push((*b"PSV0", e.validation_part(&depends, uses_view)));
@@ -99,8 +101,12 @@ pub fn side_of(op: u16) -> Option<Side> {
         | op::EVAL_CENTROID
         | op::EVAL_SAMPLE_INDEX
         | op::EVAL_SNAPPED => Some(Side::Input),
-        op::STORE_OUTPUT | op::LOAD_OUTPUT_CONTROL_POINT => Some(Side::Output),
-        op::STORE_PATCH_CONSTANT | op::LOAD_PATCH_CONSTANT => Some(Side::Patch),
+        op::STORE_OUTPUT | op::LOAD_OUTPUT_CONTROL_POINT | op::STORE_VERTEX_OUTPUT => {
+            Some(Side::Output)
+        }
+        op::STORE_PATCH_CONSTANT | op::LOAD_PATCH_CONSTANT | op::STORE_PRIMITIVE_OUTPUT => {
+            Some(Side::Patch)
+        }
         _ => None,
     }
 }
@@ -111,7 +117,15 @@ impl Emitter<'_> {
         let from_buffers = self.stage() == Stage::Vertex;
         let placed = self.inputs.place(from_buffers);
         let placed = placed.and_then(|()| self.outputs.place(false));
-        if let Err(what) = placed.and_then(|()| self.patch.place(false)) {
+        let placed = placed.and_then(|()| self.patch.place(false));
+        let of_mesh = self.outputs.rows[0] + self.patch.rows[0];
+        let placed = match self.stage() {
+            Stage::Mesh if of_mesh > super::mesh::ROWS => placed.and(Err(
+                "more values of vertices and primitives than 32 registers can hold",
+            )),
+            _ => placed,
+        };
+        if let Err(what) = placed {
             self.loc = self.func.span.start;
             self.exceeds(
                 what.into(),
@@ -120,7 +134,8 @@ impl Emitter<'_> {
             return None;
         }
         self.count_used();
-        Some(())
+        self.check_written();
+        (!self.has_failed()).then_some(())
     }
     /// Tells everything about the module but its entry points, and gives the node with the resources.
     pub fn describe_module(&mut self, kind: &str) -> Option<MdId> {
@@ -175,9 +190,9 @@ impl Emitter<'_> {
         let v = self.out.md_value(ty, v);
         self.out.md_node(list![Some(v)])
     }
-    /// The threads of a group. Other stages than compute have none.
+    /// The threads of a group, for the stages that have groups.
     pub fn group_size(&self) -> [u32; 3] {
-        if self.stage() != Stage::Compute {
+        if !self.has_groups() {
             return [0; 3];
         }
         self.entry.threads.map(|n| match n {
@@ -199,13 +214,17 @@ impl Emitter<'_> {
                 };
                 if let (Some(id), Some(col)) = (self.out.as_int(args[0]), self.out.as_int(args[2]))
                 {
-                    found.push((side, id as usize, 1 << col));
+                    let is_chosen = self.out.as_int(args[1]).is_none();
+                    found.push((side, id as usize, 1 << col, is_chosen));
                 }
             }
         }
-        for (side, id, bit) in found {
+        for (side, id, bit, is_chosen) in found {
             if let Some(e) = self.side_mut(side).elements.get_mut(id) {
                 e.used |= bit;
+                if is_chosen {
+                    e.chosen |= bit;
+                }
             }
         }
     }
@@ -253,7 +272,8 @@ impl Emitter<'_> {
     }
     /// Adds what is special about the stage: pairs of a tag and a value.
     pub fn add_properties(&mut self, fold: Option<Value>, more: &mut List<Option<MdId>>) {
-        if let Some((tag, node)) = self.primitive_properties(fold) {
+        let own = self.primitive_properties(fold);
+        if let Some((tag, node)) = own.or_else(|| self.mesh_properties()) {
             more.extend([Some(self.out.md_int(32, tag)), Some(node)]);
         }
         const THREADS: u32 = 4;

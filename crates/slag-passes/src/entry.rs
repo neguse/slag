@@ -1569,10 +1569,12 @@ impl Context<'_> {
         let name = name.unwrap_or_else(|| self.names.add("payload"));
         Some(match self.platform.lang {
             // It has to be a variable of the group there.
-            Lang::Hlsl if own.is_some_and(|g| self.m.globals[g].kind == GlobalKind::Shared) => {
+            Lang::Hlsl | Lang::Dxil
+                if own.is_some_and(|g| self.m.globals[g].kind == GlobalKind::Shared) =>
+            {
                 Payload::Own
             }
-            Lang::Hlsl => {
+            Lang::Hlsl | Lang::Dxil => {
                 let g = self.payload_global(name, to);
                 self.m.globals[g].space = Space::Shared;
                 Payload::Global(g)

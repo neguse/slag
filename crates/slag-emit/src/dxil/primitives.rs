@@ -4,7 +4,7 @@
 //! The second one is called the fold here. It sees what the first one received and made.
 
 use super::emit::Emitter;
-use super::io::Spot;
+use super::io::{Among, Spot};
 use super::ir::{Function, InstId as LlInst, MdId, Value};
 use super::signature::{Element, STREAMS, Side, meaning};
 
@@ -67,6 +67,14 @@ impl Emitter<'_> {
                     spots,
                     is_used: false,
                 });
+                true
+            }
+            Type::Outlet { of, kind } => {
+                self.receive_taker(v, (of, kind), io);
+                true
+            }
+            Type::Struct(_) if io.is_some_and(|io| io.system == Some(System::MeshPayload)) => {
+                self.receive_payload(v);
                 true
             }
             Type::Array { elem, len, .. }
@@ -155,7 +163,7 @@ impl Emitter<'_> {
         let values = self.leaves(args[1]);
         self.streams[n].is_used = true;
         let spots = self.streams[n].spots.clone();
-        self.send_numbers(op::STORE_OUTPUT, &spots, &values);
+        self.send_numbers(op::STORE_OUTPUT, &spots, &values, Among::default());
         self.dx_call(op::EMIT_STREAM, self.t.void, &[stream]);
     }
     /// Writes zeros to the streams that get no vertex. Without a vertex they go nowhere, but the validator wants every output written.
@@ -163,7 +171,7 @@ impl Emitter<'_> {
         let unused = self.streams.iter().filter(|s| !s.is_used);
         let spots: List<Spot> = unused.flat_map(|s| s.spots.iter().copied()).collect();
         let zeros: List<Value> = spots.iter().map(|s| self.scalar(s.scalar, 0)).collect();
-        self.send_numbers(op::STORE_OUTPUT, &spots, &zeros);
+        self.send_numbers(op::STORE_OUTPUT, &spots, &zeros, Among::default());
     }
 
     // Hull shaders.
@@ -347,6 +355,7 @@ impl Emitter<'_> {
                 }
             }
             Stage::Hull | Stage::Domain => self.check_patch(shape, &mut found),
+            Stage::Mesh | Stage::Amplification => self.check_mesh(),
             _ => {}
         }
         for (what, help) in found {

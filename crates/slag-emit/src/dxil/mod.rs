@@ -20,6 +20,7 @@ pub mod ir;
 mod library;
 mod limits;
 mod memory;
+mod mesh;
 mod module;
 mod ops;
 mod parts;

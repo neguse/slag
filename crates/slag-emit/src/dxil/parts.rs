@@ -67,6 +67,7 @@ fn system_value(kind: u8, domain: Option<Domain>, row: u32) -> u32 {
         20 => 69,
         28 => 23,
         29 => 24,
+        30 => 25,
         _ => 0,
     }
 }
@@ -140,6 +141,8 @@ pub fn shader_kind(s: Stage) -> u32 {
         Stage::Hull => 3,
         Stage::Domain => 4,
         Stage::Compute => 5,
+        Stage::Mesh => 13,
+        Stage::Amplification => 14,
         _ => 0,
     }
 }
@@ -217,7 +220,7 @@ impl Emitter<'_> {
                 *to = n.to_le_bytes();
             }
         };
-        // One more number behind these is about vertices in a geometry shader, and about the patch in the others.
+        // One more number behind these is about vertices in a geometry shader, and about the patch or the primitives in the others.
         let mut more = [0u8; 2];
         match stage {
             Stage::Vertex => own[0] = has_position,
@@ -234,6 +237,17 @@ impl Emitter<'_> {
                 put(&[self.points(), has_position as u32, shape.divides]);
                 more[0] = self.patch.rows[0] as u8;
             }
+            Stage::Mesh => {
+                let numbers = setup.vertices | setup.primitives << 16;
+                put(&[
+                    self.shared_bytes(self.out.vars.iter().map(|v| v.1)),
+                    0,
+                    self.mesh.payload,
+                    numbers,
+                ]);
+                more = [self.patch.rows[0] as u8, self.topology() as u8];
+            }
+            Stage::Amplification => put(&[self.mesh.payload]),
             Stage::Fragment => {
                 own[0] = self.outputs.has(&[
                     meaning::DEPTH,
@@ -287,7 +301,7 @@ impl Emitter<'_> {
             word(&mut out, ELEMENT);
             out.append(&mut elements);
         }
-        let to_patch = stage == Stage::Hull;
+        let to_patch = matches!(stage, Stage::Hull | Stage::Mesh);
         let (inputs, outputs, patch) = (self.inputs.rows[0], self.outputs.rows, self.patch.rows[0]);
         if uses_view {
             for (r, &rows) in d.outputs.iter().zip(&outputs) {
@@ -336,6 +350,5 @@ fn describe(e: &Element, texts: &mut List<u8>, indices: &mut List<u32>, out: &mu
         None => (0, 0),
     };
     out.extend_from_slice(&[e.rows as u8, row, e.cols | place, e.kind]);
-    // The lower half of the byte for the stream is for components that are indexed.
-    out.extend_from_slice(&[number(e.scalar), e.mode, e.stream << 4, 0]);
+    out.extend_from_slice(&[number(e.scalar), e.mode, e.stream << 4 | e.chosen, 0]);
 }

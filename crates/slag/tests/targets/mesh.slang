@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl metal
+// targets: spirv glsl hlsl metal dxil
 // Groups of triangles that another shader starts, and lines.
 
 struct Task

@@ -1,4 +1,4 @@
-//! What stages around tessellation and geometry shaders give each other, by the semantics of their values.
+//! What the stages around tessellation, geometry and mesh shaders give each other, by the semantics of their values.
 
 use super::*;
 
@@ -21,6 +21,15 @@ pub struct Exchange {
     pub number: u32,
     pub primitive: u32,
     pub place: [f32; 3],
+    /// Which group of a mesh or amplification shader it is.
+    pub group: [u32; 3],
+    /// The numbers that an amplification shader sends to its mesh shaders, one after the other.
+    pub payload: Vec<u64>,
+    /// How many groups an amplification shader starts, or how many vertices and primitives a mesh has.
+    pub counts: Vec<u32>,
+    /// The vertices and primitives of a mesh, and the vertices of each primitive.
+    pub parts: [BTreeMap<u32, Values>; 2],
+    pub indices: BTreeMap<u32, [u32; 3]>,
 }
 
 /// Runs a function of a stage with primitives once: the one for the patch of a hull shader, or else the entry point.
@@ -39,7 +48,12 @@ pub fn run_stage(m: &Module, is_fold: bool, e: &mut Exchange, buffers: &mut Buff
         machine.f = &m.funcs[f];
     }
     machine.exchange = std::mem::take(e);
+    machine.group = machine.exchange.group;
     machine.run_group()?;
+    if let Some(sent) = machine.sent {
+        // The mesh shaders start when all threads are done.
+        machine.exchange.payload = machine.memory[sent].clone();
+    }
     *e = std::mem::take(&mut machine.exchange);
     Ok(())
 }
@@ -101,6 +115,45 @@ impl Machine<'_> {
                 let v = self.num(t, a[3])?;
                 let spot = self.spot(t, 2, a)?;
                 self.exchange.patch.insert(spot, v);
+                Ok(Some(Done::Nothing))
+            }
+            168 => {
+                let counts = [self.num(t, a[0])?, self.num(t, a[1])?];
+                self.exchange.counts = counts.map(|n| n as u32).into();
+                Ok(Some(Done::Nothing))
+            }
+            169 => {
+                let mut all = [0; 4];
+                for (to, &v) in all.iter_mut().zip(a) {
+                    *to = self.num(t, v)? as u32;
+                }
+                let [which, vertices @ ..] = all;
+                self.exchange.indices.insert(which, vertices);
+                Ok(Some(Done::Nothing))
+            }
+            170 => {
+                let copy = self.exchange.payload.clone();
+                self.memory.push(copy);
+                Ok(Some(Done::Value(V::Place(self.memory.len() - 1, 0))))
+            }
+            171 | 172 => {
+                let of_primitives = (op == 172) as usize;
+                let spot = self.spot(t, 1 + of_primitives, a)?;
+                let (v, which) = (self.num(t, a[3])?, self.num(t, a[4])? as u32);
+                let part = self.exchange.parts[of_primitives].entry(which);
+                part.or_default().insert(spot, v);
+                Ok(Some(Done::Nothing))
+            }
+            173 => {
+                let mut counts = Vec::new();
+                for &v in &a[..3] {
+                    counts.push(self.num(t, v)? as u32);
+                }
+                self.exchange.counts = counts;
+                let V::Place(memory, 0) = self.value(t, a[3])? else {
+                    return Err("a payload is wanted".into());
+                };
+                self.sent = Some(memory);
                 Ok(Some(Done::Nothing))
             }
             108 => Ok(Some(Done::Value(V::Bits(x.primitive as u64)))),

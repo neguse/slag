@@ -84,6 +84,8 @@ struct Machine<'a> {
     /// Instructions that may still run.
     left: u64,
     exchange: stages::Exchange,
+    /// The memory that an amplification shader sends to its mesh shaders.
+    sent: Option<usize>,
 }
 
 /// What memory holds before the first write.
@@ -156,6 +158,7 @@ impl<'a> Machine<'a> {
             size: [1; 3],
             left: 1 << 26,
             exchange: Default::default(),
+            sent: None,
         })
     }
     fn bits(&self, t: TyId) -> R<u32> {
@@ -195,12 +198,19 @@ impl<'a> Machine<'a> {
     }
     fn read_metadata(&mut self) -> R<()> {
         const THREADS: u64 = 4;
+        const MESH: u64 = 9;
+        const AMPLIFICATION: u64 = 10;
         const STRIDE: u64 = 1;
         const TYPED: u64 = 10;
         let entry = self.node(self.entry)?;
         for pair in self.node(entry[4])?.chunks(2) {
-            if self.int(pair[0])? == THREADS {
-                for (k, &n) in self.node(pair[1])?.iter().enumerate() {
+            let tag = self.int(pair[0])?;
+            let mut size = pair[1];
+            if [MESH, AMPLIFICATION].contains(&tag) {
+                size = self.node(size)?[0];
+            }
+            if [THREADS, MESH, AMPLIFICATION].contains(&tag) {
+                for (k, &n) in self.node(size)?.iter().enumerate() {
                     self.size[k] = self.int(n)? as u32;
                 }
             }
@@ -291,12 +301,16 @@ impl<'a> Machine<'a> {
 
     // Threads.
 
-    fn reserve(&mut self, ty: TyId) -> usize {
-        let n = match self.m.ty(ty) {
-            Ty::Array(n, _) => *n as usize,
+    /// The scalars of a type in memory.
+    fn numbers_of(&self, ty: TyId) -> usize {
+        match self.m.ty(ty) {
+            Ty::Array(n, t) => *n as usize * self.numbers_of(*t),
+            Ty::Struct { fields, .. } => fields.iter().map(|&t| self.numbers_of(t)).sum(),
             _ => 1,
-        };
-        self.memory.push(vec![POISON; n]);
+        }
+    }
+    fn reserve(&mut self, ty: TyId) -> usize {
+        self.memory.push(vec![POISON; self.numbers_of(ty)]);
         self.memory.len() - 1
     }
     fn run_group(&mut self) -> R<()> {
@@ -414,7 +428,7 @@ impl<'a> Machine<'a> {
             }
             Value::Var(v) => V::Place(self.vars[v.index()], 0),
             Value::Const(c) => match self.m.constant(c) {
-                Const::Gep { args, .. } => self.address(t, args)?,
+                Const::Gep { source, args, .. } => self.address(t, *source, args)?,
                 Const::Aggregate(_, items) => {
                     V::Many(items.iter().map(|&v| self.constant(v)).collect::<R<_>>()?)
                 }
@@ -432,13 +446,35 @@ impl<'a> Machine<'a> {
             v => Err(format!("{v:?} is no number")),
         }
     }
-    fn address(&self, t: &Thread, args: &[Value]) -> R<V> {
-        let V::Place(memory, at) = self.value(t, args[0])? else {
+    fn address(&self, t: &Thread, whole: TyId, args: &[Value]) -> R<V> {
+        let V::Place(memory, mut at) = self.value(t, args[0])? else {
             return Err("an address is wanted".into());
         };
-        let last = *args.last().ok_or("an address has no operands")?;
-        let n = signed(self.size_of(last)?, self.num(t, last)?);
-        Ok(V::Place(memory, at + n))
+        let steps = |v: Value| Ok::<_, String>(signed(self.size_of(v)?, self.num(t, v)?));
+        at += steps(args[1])? * self.numbers_of(whole) as i64;
+        let mut inside = whole;
+        for &v in &args[2..] {
+            let n = steps(v)?;
+            inside = match self.m.ty(inside) {
+                Ty::Array(len, _) if !(0..*len as i64).contains(&n) => {
+                    return Err(format!("{n} is outside of an array with {len} elements"));
+                }
+                Ty::Array(_, elem) => {
+                    at += n * self.numbers_of(*elem) as i64;
+                    *elem
+                }
+                Ty::Struct { fields, .. } => {
+                    let before = &fields[..n as usize];
+                    at += before
+                        .iter()
+                        .map(|&f| self.numbers_of(f) as i64)
+                        .sum::<i64>();
+                    fields[n as usize]
+                }
+                _ => return Err("an address goes into a number".into()),
+            };
+        }
+        Ok(V::Place(memory, at))
     }
     fn cell(&mut self, t: &Thread, v: Value) -> R<&mut u64> {
         let V::Place(memory, at) = self.value(t, v)? else {
@@ -475,7 +511,7 @@ impl<'a> Machine<'a> {
             }
             Op::Ret => return Ok(Some(Next::Stop(Stop::Done))),
             Op::Alloca => V::Place(self.reserve(inst.inner.ok_or("no type")?), 0),
-            Op::Gep => self.address(t, args)?,
+            Op::Gep => self.address(t, inst.inner.ok_or("no type")?, args)?,
             Op::Load if matches!(self.m.ty(inst.ty), Ty::Struct { .. }) => {
                 self.resource(t, args[0], inst.ty)?
             }

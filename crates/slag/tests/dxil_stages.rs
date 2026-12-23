@@ -1,4 +1,4 @@
-//! Tessellation and geometry shaders in DXIL do what they should.
+//! Tessellation, geometry and mesh shaders in DXIL do what they should.
 
 mod common;
 #[path = "../../slag-emit/tests/dxil_run/mod.rs"]
@@ -237,4 +237,92 @@ fn a_geometry_shader_gives_its_vertices_in_order() {
     assert!(e.vertices.is_empty());
     // The validator refuses a shader that writes an output nowhere.
     assert_eq!(e.outputs.len(), 3);
+}
+
+const MESH: &str = r#"
+struct Inner { float3 at; bool is_on; };
+struct Task { uint ids[4]; uint count; float2x3 m; Inner inner[2]; };
+groupshared Task task;
+cbuffer Settings { uint which; }
+
+[shader("amplification")]
+[numthreads(4, 1, 1)]
+void start(uint i : SV_GroupIndex)
+{
+    if (i == 0)
+    {
+        task.m = float2x3(1, 2, 3, 4, 5, 6);
+        task.m[1][which] = 50;
+        task.inner[which].at = float3(7, 8, 9);
+        task.inner[which].at.xz = float2(70, 90);
+        task.inner[which].is_on = true;
+    }
+    // Each thread writes a part of its own, and none waits for the others.
+    task.ids[i] = i * 10;
+    InterlockedAdd(task.count, i);
+    DispatchMesh(which + 1, 1, 2, task);
+}
+
+struct Vert { float4 place : SV_Position; float2 pairs[3] : PAIRS; };
+struct Prim { uint id : SV_PrimitiveID; bool hidden : SV_CullPrimitive; };
+
+[shader("mesh")]
+[numthreads(3, 1, 1)]
+[outputtopology("triangle")]
+void draw(
+    in payload Task from,
+    uint i : SV_GroupIndex,
+    out vertices Vert v[3],
+    out indices uint3 n[1],
+    out primitives Prim p[1])
+{
+    SetMeshOutputCounts(3, 1);
+    v[i].place = float4(from.inner[which].at, from.m[which][i]);
+    v[i].place.y = from.count;
+    for (int k = 0; k < 3; k++)
+        v[i].pairs[k] = float2(k, from.ids[i + 1]);
+    if (i == 0)
+    {
+        n[0] = uint3(2, 0, 1);
+        p[0] = { 5, from.inner[which].is_on };
+    }
+}
+"#;
+
+#[test]
+fn a_mesh_gets_what_the_shader_before_it_sent() {
+    let mut buffers = Buffers::new();
+    buffers.insert((CONSTANT, 0, 0), words(&[f32::from_bits(1)]));
+    let start = compile(MESH, "start", Stage::Amplification, 5);
+    let mut e = Exchange::default();
+    run(&start, false, &mut e, &mut buffers);
+    assert_eq!(e.counts, [2, 1, 2]);
+    assert_eq!(e.payload[..4], [0, 10, 20, 30]);
+    // Memory of a group has no defined content, and the atomic counts from what is there.
+    assert_eq!(e.payload[4], 0xcdcd_cdcd + 6);
+    e.payload[4] = 6;
+    // The matrix stands column by column, as in shaders from other compilers.
+    let real = |n: &u64| f32::from_bits(*n as u32);
+    let matrix: Vec<f32> = e.payload[5..11].iter().map(real).collect();
+    assert_eq!(matrix, [1.0, 4.0, 2.0, 50.0, 3.0, 6.0]);
+
+    let draw = compile(MESH, "draw", Stage::Mesh, 5);
+    run(&draw, false, &mut e, &mut buffers);
+    assert_eq!(e.counts, [3, 1]);
+    assert_eq!(e.indices[&0], [2, 0, 1]);
+    let last = |x: f32, id: f32| {
+        values(&[
+            ("SV_Position0", &[70.0, 6.0, 90.0, x]),
+            ("PAIRS0", &[0.0, id]),
+            ("PAIRS1", &[1.0, id]),
+            ("PAIRS2", &[2.0, id]),
+        ])
+    };
+    let [vertices, primitives] = &e.parts;
+    assert_eq!(vertices[&0], last(4.0, 10.0));
+    assert_eq!(vertices[&1], last(50.0, 20.0));
+    assert_eq!(vertices[&2], last(6.0, 30.0));
+    let primitive = &primitives[&0];
+    assert_eq!(primitive[&("SV_PrimitiveID0".into(), 0)], 5);
+    assert_eq!(primitive[&("SV_CullPrimitive0".into(), 0)], 1);
 }

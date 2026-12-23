@@ -44,6 +44,15 @@ pub struct Spot {
     pub scalar: Scalar,
 }
 
+/// Which of several places an output goes to, where that is known only when the code runs.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Among {
+    /// How many registers it is behind its first place.
+    pub behind: Option<Value>,
+    /// The vertex or the primitive of a mesh.
+    pub number: Option<Value>,
+}
+
 impl Emitter<'_> {
     /// Gives the parameters of the entry point their values.
     pub fn receive(&mut self) {
@@ -348,6 +357,19 @@ impl Emitter<'_> {
                 | System::CullDistance => Some(Placing::Free),
                 _ => None,
             },
+            (Stage::Mesh, Side::Output) => match s {
+                System::Position => Some(Placing::System),
+                System::ClipDistance | System::CullDistance => Some(Placing::Distance),
+                _ => None,
+            },
+            (Stage::Mesh, Side::Patch) => match s {
+                System::RenderTargetArrayIndex
+                | System::ViewportArrayIndex
+                | System::PrimitiveId
+                | System::ShadingRate => Some(Placing::System),
+                System::CullPrimitive => Some(Placing::None),
+                _ => None,
+            },
             (Stage::Vertex | Stage::Hull | Stage::Domain | Stage::Geometry, _)
             | (Stage::Fragment, Side::Input) => match s {
                 System::Position | System::RenderTargetArrayIndex | System::ViewportArrayIndex => {
@@ -421,6 +443,8 @@ impl Emitter<'_> {
             | (Stage::Fragment, Side::Output)
             | (Stage::Hull | Stage::Domain, Side::Patch) => mode::UNDEFINED,
             (Stage::Geometry, Side::Input) if placing == Placing::None => mode::UNDEFINED,
+            // All of a primitive has the same.
+            (Stage::Mesh, Side::Patch) => mode::CONSTANT,
             _ => interpolation(io.interp, scalar, system),
         };
         let scalar = match system {
@@ -440,6 +464,7 @@ impl Emitter<'_> {
             row: None,
             col: 0,
             used: 0,
+            chosen: 0,
             stream: match side {
                 Side::Output => self.streams.len() as u8,
                 _ => 0,
@@ -508,10 +533,10 @@ impl Emitter<'_> {
             false => op::STORE_OUTPUT,
         };
         let sent = core::mem::take(&mut self.sent);
-        self.send_numbers(op, &sent, values);
+        self.send_numbers(op, &sent, values, Among::default());
         self.sent = sent;
     }
-    pub fn send_numbers(&mut self, op: u16, to: &[Spot], values: &[Value]) {
+    pub fn send_numbers(&mut self, op: u16, to: &[Spot], values: &[Value], among: Among) {
         for (spot, &v) in to.iter().zip(values) {
             let s = spot.scalar;
             let to = self.exchanged(s);
@@ -522,8 +547,13 @@ impl Emitter<'_> {
                 v
             };
             let v = self.convert(s, to, v);
-            let (id, row, col) = (self.int(spot.id), self.int(spot.row), self.byte(spot.col));
-            self.dx_call(op, ty, &[id, row, col, v]);
+            let (id, mut row, col) = (self.int(spot.id), self.int(spot.row), self.byte(spot.col));
+            if let Some(behind) = among.behind {
+                row = self.bin(super::ir::Binary::Add, behind, row);
+            }
+            let mut args = list![id, row, col, v];
+            args.extend(among.number);
+            self.dx_call(op, ty, &args);
         }
     }
     /// A value that the hardware defines and that has an operation of its own.

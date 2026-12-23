@@ -427,6 +427,11 @@ impl Emitter<'_> {
                 };
                 self.shared_atomic(kind, s, ptr, value, compare)
             }
+            // Only the memory of an amplification shader comes here, which is shared.
+            Place::Packed(p) => {
+                let ptr = self.packed_address(p, s);
+                self.shared_atomic(kind, s, ptr, value, compare)
+            }
             Place::Buffer { buffer, index, at } => {
                 if i.flags & flags::COHERENT != 0 {
                     self.record_mut(buffer).coherent = true;

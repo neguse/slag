@@ -6,6 +6,7 @@
 use super::build::{natural_alignment, stored};
 use super::emit::{Emitter, Known};
 use super::ir::{self as ll, Binary, Cast, Const as LlConst, Pred, Ty, TyId, Value};
+use super::mesh::{Given, Packed};
 use super::resource::Handle;
 use slag_base::{List, Map, Name, Text, text};
 use slag_ir::*;
@@ -102,6 +103,10 @@ pub enum Place {
         index: Value,
         nonuniform: bool,
     },
+    /// What a mesh shader gives.
+    Given(Given),
+    /// What an amplification shader sends to a mesh shader.
+    Packed(Packed),
 }
 
 impl Emitter<'_> {
@@ -334,6 +339,9 @@ impl Emitter<'_> {
                     nonuniform: false,
                 });
             }
+            if let Some(p) = self.sent_payload(g) {
+                return Some(Place::Packed(p));
+            }
             return Some(Place::Memory {
                 object: self.global_memory(g),
                 part: 0,
@@ -386,6 +394,12 @@ impl Emitter<'_> {
                     .add
                     .wrapping_add(fields[i.data as usize].offset.unwrap_or(0));
             }
+            Place::Given(g) => {
+                for f in &fields[..i.data as usize] {
+                    g.first += self.leaf_count(f.ty) as u32;
+                }
+            }
+            Place::Packed(p) => *p = p.field(self.int(i.data)),
             Place::Bound { .. } => {}
         }
         self.set_place(i, p);
@@ -404,6 +418,11 @@ impl Emitter<'_> {
             _ => (1, 0),
         };
         match &mut p {
+            Place::Given(g) => {
+                let size = self.leaf_count(self.target_of(args[0])) as u32;
+                self.step_given(g, size / len.max(1), len, index);
+            }
+            Place::Packed(p) => self.step_packed(p, whole, index),
             Place::Memory { at, .. } => *at = self.step(*at, len, index),
             Place::Constant { at, .. } | Place::Buffer { at, .. } => match self.out.as_int(index) {
                 Some(n) => at.add = at.add.wrapping_add((n as u32).wrapping_mul(stride)),
@@ -509,6 +528,9 @@ impl Emitter<'_> {
     }
     pub fn load_scalar(&mut self, object: u32, part: u32, at: Index) -> Value {
         let (ptr, s) = self.address(object, part, at);
+        self.load_from(ptr, s)
+    }
+    pub fn load_from(&mut self, ptr: Value, s: Scalar) -> Value {
         let ty = self.t.scalar(stored(s));
         let align = natural_alignment(self.out.ty(ty));
         let i = self.raw(ll::Op::Load, ty, &[ptr], 0);
@@ -517,6 +539,9 @@ impl Emitter<'_> {
     }
     pub fn store_scalar(&mut self, object: u32, part: u32, at: Index, v: Value) {
         let (ptr, s) = self.address(object, part, at);
+        self.store_to(ptr, s, v);
+    }
+    pub fn store_to(&mut self, ptr: Value, s: Scalar, v: Value) {
         let v = self.widen(s, v);
         let ty = self.t.scalar(stored(s));
         let align = natural_alignment(self.out.ty(ty));
@@ -585,6 +610,13 @@ impl Emitter<'_> {
                 }
                 self.set_leaves(r, &leaves);
             }
+            Place::Given(_) => {
+                self.unsupported("reading what a mesh shader gives in DXIL");
+            }
+            Place::Packed(p) => {
+                let v = self.load_packed(&p, t);
+                self.set_leaves(r, &v);
+            }
             Place::Constant { buffer, at } => {
                 let v = self.load_constants(&buffer, &at, t);
                 self.set_leaves(r, &v);
@@ -603,6 +635,8 @@ impl Emitter<'_> {
             Some(Place::Memory { object, part, at }) => {
                 self.store_memory(object, part, at, t, &leaves);
             }
+            Some(Place::Given(g)) => self.give_part(g, &leaves),
+            Some(Place::Packed(p)) => self.store_packed(&p, t, &leaves),
             Some(Place::Buffer { buffer, index, at }) => {
                 let told = MemoryUse::from_bits(i.data);
                 self.store_buffer(&buffer, index, &at, t, &leaves, told.align);
@@ -622,6 +656,18 @@ impl Emitter<'_> {
             match &p {
                 Place::Memory { object, part, at } => {
                     self.store_scalar(*object, *part, at.step(n, c), v);
+                }
+                Place::Given(g) => {
+                    let mut g = *g;
+                    g.first += c;
+                    self.give_part(g, &[v]);
+                }
+                Place::Packed(p) => {
+                    let mut p = p.clone();
+                    let c = self.int(c);
+                    self.step_packed(&mut p, whole, c);
+                    let ptr = self.packed_address(&p, s);
+                    self.store_to(ptr, s, v);
                 }
                 Place::Buffer { buffer, index, at } => {
                     let mut at = at.clone();

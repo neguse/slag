@@ -3,7 +3,7 @@
 //! A library has no registers in its handles: each resource is a variable of the module, and code loads it from there.
 
 use super::emit::Emitter;
-use super::flags::{feature_bits, flag};
+use super::flags::{compares, feature_bits, flag};
 use super::ir::{
     self as ll, Attribute, FnId, Function, InstId as LlInst, MdId, SHARED, Value, Var, attribute,
 };
@@ -163,15 +163,7 @@ impl Emitter<'_> {
                     minor = minor.max(OPS[op as usize].minor);
                 }
                 match op {
-                    op::SAMPLE
-                    | op::SAMPLE_BIAS
-                    | op::SAMPLE_CMP
-                    | op::SAMPLE_CMP_BIAS
-                    | op::CALCULATE_LOD
-                    | op::DERIV_COARSE_X
-                    | op::DERIV_COARSE_Y
-                    | op::DERIV_FINE_X
-                    | op::DERIV_FINE_Y => more |= COMPARES,
+                    op if compares(op) => more |= COMPARES,
                     op::BARRIER if self.out.as_int(args[0]) != Some(BETWEEN_GROUPS) => {
                         more |= IN_GROUP;
                     }

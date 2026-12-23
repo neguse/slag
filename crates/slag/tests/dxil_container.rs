@@ -328,6 +328,46 @@ void main(point V v[1], {streams}) {{ s.Append(v[0]); }}"
     assert_eq!(refused(&geometry(129, one), Stage::Geometry), limit(3));
     let two = "inout TriangleStream<V> s, inout PointStream<V> t";
     assert_eq!(refused(&geometry(8, two), Stage::Geometry), limit(3));
+    let mesh = |threads: u32, vertices: u32, body: &str| {
+        format!(
+            "struct V {{ float4 a[4] : A; float4 b : SV_Position; }};
+[outputtopology(\"triangle\")] [numthreads({threads}, 1, 1)]
+void main(uint i : SV_GroupIndex, out vertices V v[{vertices}], out indices uint3 n[1])
+{{
+  {body}
+}}"
+        )
+    };
+    let give = "V o = {}; v[i] = o; n[0] = 0;";
+    let counts = "SetMeshOutputCounts(3, 1);";
+    let whole = format!("{counts} {give}");
+    accepted(&mesh(128, 256, &whole), Stage::Mesh, None);
+    assert_eq!(refused(&mesh(129, 3, &whole), Stage::Mesh), limit(3));
+    assert_eq!(refused(&mesh(1, 257, &whole), Stage::Mesh), limit(3));
+    let late = format!("{give} {counts}");
+    assert_eq!(refused(&mesh(1, 3, &late), Stage::Mesh), limit(5));
+    let sometimes = format!("if (i == 0) {counts} {give}");
+    assert_eq!(refused(&mesh(1, 3, &sometimes), Stage::Mesh), limit(5));
+    let twice = format!("{counts}\n  {counts} {give}");
+    assert_eq!(refused(&mesh(1, 3, &twice), Stage::Mesh), limit(6));
+    let half = format!("{counts} v[i].b = 1; n[0] = 0;");
+    assert_eq!(refused(&mesh(1, 3, &half), Stage::Mesh), limit(3));
+    let start = |body: &str| {
+        format!(
+            "struct T {{ uint a[4096]; }}; groupshared T t;
+[numthreads(1, 1, 1)]
+void main(uint i : SV_GroupIndex)
+{{
+  {body}
+}}"
+        )
+    };
+    let send = "DispatchMesh(1, 1, 1, t);";
+    accepted(&start(send), Stage::Amplification, None);
+    let sometimes = format!("if (i == 0) {{ {send} }}");
+    let start = |body: &str| refused(&start(body), Stage::Amplification);
+    assert_eq!(start(&sometimes), limit(5));
+    assert_eq!(start("t.a[0] = 1;"), limit(3));
 }
 
 #[test]

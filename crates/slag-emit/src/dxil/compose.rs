@@ -191,6 +191,9 @@ impl Emitter<'_> {
                     self.unsupported(text!("`{}` of these types in DXIL", i.op.name()));
                 }
             }
+            Op::OutletPtr | Op::OutletSet | Op::MeshCounts | Op::DispatchMesh => {
+                self.mesh_op(i, args);
+            }
             Op::Alloc
             | Op::PtrToInt
             | Op::IntToPtr
@@ -207,10 +210,6 @@ impl Emitter<'_> {
             | Op::DescriptorHeap
             | Op::Clock
             | Op::Interlock
-            | Op::OutletPtr
-            | Op::OutletSet
-            | Op::MeshCounts
-            | Op::DispatchMesh
             | Op::TessFactors
             | Op::RayQuery
             | Op::RayQueryGet
@@ -292,6 +291,11 @@ impl Emitter<'_> {
                 }
                 one.iter().copied().cycle().take(n as usize).collect()
             }
+            Op::Field if let Some(p) = self.packed(args[0]) => {
+                let part = p.field(self.int(i.data));
+                self.give_packed(i, part);
+                return;
+            }
             Op::Field => {
                 let all = self.leaves(args[0]);
                 let (at, n) = self.field_range(args[0], i.data);
@@ -306,6 +310,11 @@ impl Emitter<'_> {
             }
             Op::Elem => {
                 let index = self.index(args[1]);
+                if let Some(mut p) = self.packed(args[0]) {
+                    self.step_packed(&mut p, self.ty(args[0]), index);
+                    self.give_packed(i, p);
+                    return;
+                }
                 if !self.is_constant(index)
                     && let Some(point) = self.point(args[0], index)
                 {
@@ -366,6 +375,15 @@ impl Emitter<'_> {
             _ => return,
         };
         self.give(i, &out);
+    }
+    /// A part of a payload, which is not read before somebody needs it.
+    fn give_packed(&mut self, i: &Inst, p: super::mesh::Packed) {
+        if let Some(r) = i.results.first() {
+            self.set(
+                r,
+                super::emit::Known::Place(super::memory::Place::Packed(p)),
+            );
+        }
     }
     /// Where the scalars of a field are among those of the struct.
     fn field_range(&self, v: Val, field: u32) -> (usize, usize) {

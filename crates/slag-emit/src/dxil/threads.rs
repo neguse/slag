@@ -74,10 +74,10 @@ impl Emitter<'_> {
             // Threads that wait need some memory to wait for.
             bits |= mode::SHARED;
         }
-        if self.stage() != Stage::Compute {
+        if !self.has_groups() {
             if bits & (mode::SYNC | mode::SHARED) != 0 {
                 self.unsupported(
-                    "a barrier between the threads of a group outside of compute shaders in DXIL",
+                    "a barrier between the threads of a group in a shader that has none in DXIL",
                 );
             }
             bits = mode::MEMORY_OF_ALL;

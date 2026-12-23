@@ -49,6 +49,7 @@ pub fn kind(s: Option<System>) -> u8 {
         Some(System::InsideTessFactor) => meaning::INSIDE_TESS_FACTOR,
         Some(System::Barycentrics) => 28,
         Some(System::ShadingRate) => 29,
+        Some(System::CullPrimitive) => 30,
         // Everything else is a value like any other.
         _ => 0,
     }
@@ -119,6 +120,8 @@ pub struct Element {
     pub col: u8,
     /// The components that the code reads or writes.
     pub used: u8,
+    /// The components of which the code chooses the row while it runs.
+    pub chosen: u8,
     /// Which stream of a geometry shader has it.
     pub stream: u8,
 }
@@ -376,6 +379,7 @@ impl Emitter<'_> {
     }
     fn element_node(&mut self, id: u32, e: &Element) -> MdId {
         const STREAM: u32 = 0;
+        const CHOSEN: u32 = 2;
         const USED: u32 = 3;
         let indices = (0..e.rows)
             .map(|k| Some(self.out.md_int(32, e.index.wrapping_add(k))))
@@ -387,7 +391,7 @@ impl Emitter<'_> {
             None => (u32::MAX, u8::MAX as u32),
         };
         let mut more = List::new();
-        for (tag, n) in [(STREAM, e.stream), (USED, e.used)] {
+        for (tag, n) in [(STREAM, e.stream), (CHOSEN, e.chosen), (USED, e.used)] {
             if n != 0 {
                 more.extend([tag, n as u32].map(|n| Some(self.out.md_int(32, n))));
             }

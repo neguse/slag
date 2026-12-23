@@ -1,7 +1,8 @@
 //! What Direct3D 12 does not allow in any shader model.
 
 use super::emit::Emitter;
-use super::ir::{SHARED, Ty};
+use super::ir::{SHARED, Var};
+use super::mesh;
 use super::resource::{Detail, Record};
 use super::signature::{Element, Placing, meaning, mode};
 use super::tidy::used_variables;
@@ -13,7 +14,8 @@ const ELEMENT: u32 = 2048;
 /// Bytes of a constant buffer.
 const CONSTANTS: u32 = 1 << 16;
 /// Bytes of all `groupshared` variables.
-const SHARED_MEMORY: u64 = 1 << 15;
+const SHARED_MEMORY: u32 = 1 << 15;
+const SHARED_MEMORY_OF_MESH: u32 = 28 << 10;
 /// Threads of a group in each direction, and all together.
 const THREADS: [u32; 3] = [1024, 1024, 64];
 const ALL_THREADS: u64 = 1024;
@@ -34,11 +36,15 @@ impl Emitter<'_> {
             meets && a.stream == b.stream && a.name.as_str().eq_ignore_ascii_case(b.name.as_str())
         };
         let to_targets = self.stage() == Stage::Fragment;
+        let of_patch = match self.stage() {
+            Stage::Mesh => "values of a primitive",
+            _ => "values of a patch",
+        };
         let mut found: List<(Text, &str)> = List::new();
         for (what, s) in [
             ("inputs", &self.inputs),
             ("outputs", &self.outputs),
-            ("values of a patch", &self.patch),
+            (of_patch, &self.patch),
         ] {
             for (k, e) in s.elements.iter().enumerate() {
                 let name = text!("{}{}", e.name, e.index);
@@ -124,32 +130,29 @@ impl Emitter<'_> {
         self.loc = self.func.span.start;
         self.check_semantics();
         self.check_primitives();
-        if self.stage() == Stage::Compute {
+        if self.has_groups() {
             self.check_threads();
         }
-        let mut shared = 0u64;
         let used = used_variables(&self.build.f, &self.out);
-        let vars = used.iter().map(|&v| &self.out.vars[v]);
-        for v in vars.filter(|v| v.space == SHARED) {
-            let (len, elem) = match self.out.ty(v.ty) {
-                Ty::Array(n, t) => (*n, *t),
-                _ => (1, v.ty),
-            };
-            let bytes = match self.out.ty(elem) {
-                Ty::Half => 2,
-                Ty::Double => 8,
-                Ty::Int(n) => *n as u64 / 8,
-                _ => 4,
-            };
-            shared += len * bytes;
-        }
-        if shared > SHARED_MEMORY {
+        let shared = self.shared_bytes(used.iter().map(|&v| &self.out.vars[v]));
+        let most = match self.stage() {
+            Stage::Mesh => SHARED_MEMORY_OF_MESH,
+            _ => SHARED_MEMORY,
+        };
+        if shared > most {
             self.exceeds(
-                text!("the `groupshared` variables have {shared} bytes, and Direct3D allows {SHARED_MEMORY}"),
+                text!(
+                    "the `groupshared` variables have {shared} bytes, and Direct3D allows {most}"
+                ),
                 "use smaller types or a buffer",
             );
         }
         self.loc = Loc::NONE;
+    }
+    /// The bytes of those variables that the threads of a group share.
+    pub fn shared_bytes<'v>(&self, vars: impl Iterator<Item = &'v Var>) -> u32 {
+        let shared = vars.filter(|v| v.space == SHARED);
+        shared.fold(0, |n: u32, v| n.saturating_add(self.size_of(v.ty).0))
     }
     /// Checks that no two resources in use have the same place.
     pub fn check_registers(&mut self) {
@@ -177,16 +180,20 @@ impl Emitter<'_> {
     fn check_threads(&mut self) {
         let size = self.group_size();
         let [x, y, z] = size;
+        let (most, most_together) = match self.stage() {
+            Stage::Compute => (THREADS, ALL_THREADS),
+            _ => ([mesh::THREADS; 3], mesh::THREADS as u64),
+        };
         let all = size.iter().map(|&n| n as u64).product::<u64>();
         let fits = size
             .iter()
-            .zip(THREADS)
+            .zip(most)
             .all(|(&n, most)| (1..=most).contains(&n));
-        if !fits || all > ALL_THREADS {
-            let [a, b, c] = THREADS;
+        if !fits || all > most_together {
+            let [a, b, c] = most;
             self.exceeds(
-                text!("a group has {x} * {y} * {z} threads, and Direct3D allows {ALL_THREADS}"),
-                &text!("choose at most {a}, {b} and {c} for the directions, and at most {ALL_THREADS} for their product"),
+                text!("a group has {x} * {y} * {z} threads, and Direct3D allows {most_together}"),
+                &text!("choose at most {a}, {b} and {c} for the directions, and at most {most_together} for their product"),
             );
         }
         let has_quads = match (y, z) {
@@ -194,7 +201,14 @@ impl Emitter<'_> {
             _ => x % 2 == 0 && y % 2 == 0,
         };
         if let Some(at) = self.neighbours.filter(|_| !has_quads) {
-            let what = "a compute shader with groups of this size has no neighbours to compare for a derivative";
+            let stage = match self.stage() {
+                Stage::Amplification => "an amplification",
+                Stage::Mesh => "a mesh",
+                _ => "a compute",
+            };
+            let what = text!(
+                "{stage} shader with groups of this size has no neighbours to compare for a derivative"
+            );
             let d = Diag::error(36107, Span::at(at, 1), what).help(
                 "make the first number of `[numthreads]` a multiple of 4 and the others 1, or the first two multiples of 2",
             );

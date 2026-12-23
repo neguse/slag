@@ -7,6 +7,7 @@ use super::build::{Build, Common};
 use super::io::Spot;
 use super::ir::{self as ll, FnId, TyId, Value};
 use super::memory::{Object, Place};
+use super::mesh::Mesh;
 use super::module::Finished;
 use super::primitives::{Before, Points, Stream};
 use super::resource::{Bound, Handle};
@@ -96,6 +97,8 @@ pub struct Emitter<'a> {
     pub points: u32,
     /// The parameters that take vertices, by the number of the stream.
     pub streams: List<Stream>,
+    /// What only mesh and amplification shaders have.
+    pub mesh: Mesh,
     /// The first function of a hull shader, while this is the second one.
     pub before: Option<Before>,
     /// What loads from buffers give, with their status, while somebody asks for it.
@@ -292,6 +295,7 @@ impl<'a> Emitter<'a> {
             points_of: Map::new(),
             points: 0,
             streams: List::new(),
+            mesh: Mesh::default(),
             before: None,
             rows: None,
             sent: List::new(),
@@ -343,19 +347,30 @@ impl<'a> Emitter<'a> {
                 | Stage::Geometry
                 | Stage::Hull
                 | Stage::Domain
+                | Stage::Mesh
+                | Stage::Amplification
         ) {
             self.loc = self.func.span.start;
             let stage = self.entry.stage.name();
             self.unsupported(format_args!("a shader of the stage `{stage}` in DXIL"));
             return;
         }
-        if self.stage() == Stage::Hull && self.options.library {
+        if matches!(
+            self.stage(),
+            Stage::Hull | Stage::Mesh | Stage::Amplification
+        ) && self.options.library
+        {
             self.loc = self.func.span.start;
-            self.unsupported("a hull shader in a library of DXIL");
+            let stage = self.stage().name();
+            self.unsupported(format_args!("a {stage} shader in a library of DXIL"));
             return;
         }
+        if self.has_groups() && self.stage() != Stage::Compute {
+            self.loc = self.func.span.start;
+            self.need(5, "a mesh or amplification shader");
+        }
         let is_open = |n: &Count| !matches!(n, Count::Known(_));
-        if self.entry.stage == Stage::Compute && self.entry.threads.iter().any(is_open) {
+        if self.has_groups() && self.entry.threads.iter().any(is_open) {
             self.loc = self.func.span.start;
             self.unsupported("groups of threads whose size is a specialization constant in DXIL");
             return;
@@ -363,8 +378,13 @@ impl<'a> Emitter<'a> {
         if self.entry.setup.lanes != 0 {
             self.loc = self.func.span.start;
             self.need(6, "a number of lanes for each wave");
+            if self.stage() != Stage::Compute {
+                self.unsupported("a number of lanes outside of compute shaders in DXIL");
+                return;
+            }
         }
         self.find_resources();
+        self.find_payloads();
         self.receive();
         let result = self.whole_body();
         self.loc = Loc::NONE;
@@ -445,6 +465,8 @@ impl<'a> Emitter<'a> {
             Stage::Geometry => stage::GEOMETRY,
             Stage::Hull => stage::HULL,
             Stage::Domain => stage::DOMAIN,
+            Stage::Mesh => stage::MESH,
+            Stage::Amplification => stage::AMPLIFICATION,
             _ => 0,
         }
     }
@@ -569,6 +591,9 @@ impl<'a> Emitter<'a> {
                 out
             }
             Operand::Value(id) => {
+                if let Some(p) = self.packed(v) {
+                    return self.load_packed(&p, self.b.values[id]);
+                }
                 let n = self.leaf_count(self.b.values[id]) as usize;
                 if let Some(&Known::Leaves(at)) = self.known.get(&id)
                     && let Some(l) = self.leaves.get(at as usize..at as usize + n)

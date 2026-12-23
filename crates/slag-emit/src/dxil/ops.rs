@@ -176,7 +176,10 @@ impl Emitter<'_> {
         }
         let name = match own {
             Some((_, suffix)) => text!("dx.op.{}.{suffix}", row.class),
-            None => text!("dx.op.{}", row.class),
+            None => match self.pointee_name(of) {
+                Some(of) => text!("dx.op.{}.{of}", row.class),
+                None => text!("dx.op.{}", row.class),
+            },
         };
         let mut params = list![self.t.int];
         for &letter in &row.types.as_bytes()[1..] {
@@ -203,6 +206,16 @@ impl Emitter<'_> {
         }
         self.ops.insert((row.class, of), f);
         (f, ret)
+    }
+    /// The name of the struct to which an address leads.
+    fn pointee_name(&self, t: TyId) -> Option<Text> {
+        match self.out.ty(t) {
+            Ty::Ptr(to, _) => match self.out.ty(*to) {
+                Ty::Struct { name, .. } => Some(name.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
     }
     /// A function without a body.
     pub fn declare(

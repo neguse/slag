@@ -46,6 +46,7 @@ flags! {
     SHADING_RATE = 24 0x8_0000,
     TYPED_ATOMICS_64 = 27 0x40_0000,
     SHARED_ATOMICS_64 = 28 0x80_0000,
+    COMPARES_IN_MESH = 29 0x100_0000,
     RESOURCE_HEAP = 30 0x200_0000,
     SAMPLER_HEAP = 31 0x400_0000,
     HEAP_ATOMICS_64 = 32 0x1000_0000,
@@ -62,6 +63,22 @@ const NATIVE_LOW_PRECISION: u64 = 0x4_0000;
 pub fn feature_bits(flags: u64) -> u64 {
     let low = flags & flag::LOW_PRECISION != 0;
     features(flags) | if low { NATIVE_LOW_PRECISION } else { 0 }
+}
+
+/// Whether an operation compares neighbouring threads.
+pub fn compares(op: u16) -> bool {
+    matches!(
+        op,
+        op::SAMPLE
+            | op::SAMPLE_BIAS
+            | op::SAMPLE_CMP
+            | op::SAMPLE_CMP_BIAS
+            | op::CALCULATE_LOD
+            | op::DERIV_COARSE_X
+            | op::DERIV_COARSE_Y
+            | op::DERIV_FINE_X
+            | op::DERIV_FINE_Y
+    )
 }
 
 /// The most resources that every hardware lets a shader write to.
@@ -166,8 +183,11 @@ impl Emitter<'_> {
     }
     /// Whether the shader runs before the triangles become pixels, where not every hardware can write to resources.
     fn is_early(&self) -> bool {
-        let is_late = matches!(self.stage(), Stage::Fragment | Stage::Compute);
-        !is_late && !self.options.library
+        let is_early = matches!(
+            self.stage(),
+            Stage::Vertex | Stage::Hull | Stage::Domain | Stage::Geometry
+        );
+        is_early && !self.options.library
     }
     /// Whether numbers of 16 bits have exactly that size, which is the only way in which they are written here.
     pub fn uses_native_16(&self) -> bool {
@@ -222,6 +242,9 @@ impl Emitter<'_> {
             args.get(r)
                 .is_some_and(|o| o.iter().any(|&v| !self.is_constant(v)))
         };
+        if compares(op) && matches!(self.stage(), Stage::Mesh | Stage::Amplification) {
+            *flags |= flag::COMPARES_IN_MESH;
+        }
         let clamps = || args.last().is_some_and(|&v| !self.is_absent(v));
         match op {
             110..=123 | 135 | 136 | 165..=167 | 222 => *flags |= flag::WAVE,

@@ -121,7 +121,7 @@ fn root(e: &Emitter, f: &Function, mut v: Value) -> Value {
 }
 
 /// For each block the blocks whose last instruction decides whether it runs.
-fn deciders(f: &Function) -> Table<BlockId, List<BlockId>> {
+pub fn deciders(f: &Function) -> Table<BlockId, List<BlockId>> {
     let n = f.blocks.len();
     let mut out: Table<BlockId, List<BlockId>> = Table::new();
     out.resize(n, List::new());
@@ -228,6 +228,17 @@ fn deciders(f: &Function) -> Table<BlockId, List<BlockId>> {
     out
 }
 
+/// Whether an operation gives a number to the next stage.
+fn is_write(op: u16) -> bool {
+    matches!(
+        op,
+        op::STORE_OUTPUT
+            | op::STORE_PATCH_CONSTANT
+            | op::STORE_VERTEX_OUTPUT
+            | op::STORE_PRIMITIVE_OUTPUT
+    )
+}
+
 fn meet(nearest: &List<usize>, rank: &List<usize>, mut a: usize, mut b: usize) -> usize {
     while a != b {
         if rank[a] < rank[b] {
@@ -248,15 +259,19 @@ impl Emitter<'_> {
         let (&number, args) = f.args(i).split_first()?;
         Some((self.out.as_int(number)? as u16, args))
     }
-    /// The stream and the place of the component that an operation of [`side_of`] reads or writes.
-    fn component_of(&self, side: Side, args: &[Value]) -> Option<(u8, u32)> {
+    /// The stream and the places of the components that an operation of [`side_of`] can read or write.
+    fn components_of(&self, side: Side, args: &[Value]) -> Option<(u8, List<u32>)> {
         let e = self
             .side(side)
             .elements
             .get(self.out.as_int(args[0])? as usize)?;
         let [row, col] = [args[1], args[2]].map(|v| self.out.as_int(v));
-        let n = (e.row? + row? as u32) * 4 + e.col as u32 + col? as u32;
-        Some((e.stream, n))
+        let (first, col) = (e.row?, e.col as u32 + col? as u32);
+        let rows = match row {
+            Some(n) => n as u32..n as u32 + 1,
+            None => 0..e.rows,
+        };
+        Some((e.stream, rows.map(|n| (first + n) * 4 + col).collect()))
     }
     /// Finds out what the outputs of the finished shader depend on.
     pub fn dependencies(&self) -> Dependencies {
@@ -272,7 +287,7 @@ impl Emitter<'_> {
         let values = count(&self.patch.elements, 0);
         let takes_patch = stage == Stage::Domain;
         let mut patch = match stage {
-            Stage::Hull => Some(Reach::new(inputs, values)),
+            Stage::Hull | Stage::Mesh => Some(Reach::new(inputs, values)),
             Stage::Domain => Some(Reach::new(values, outputs[0].outputs)),
             _ => None,
         };
@@ -334,12 +349,12 @@ impl Emitter<'_> {
                     }
                     _ => {}
                 }
-                if let Some((op @ (op::STORE_OUTPUT | op::STORE_PATCH_CONSTANT), args)) =
-                    self.operation(f, i)
+                if let Some((op, args)) = self.operation(f, i)
+                    && is_write(op)
                     && let Some(side) = side_of(op)
-                    && let Some((stream, n)) = self.component_of(side, args)
+                    && let Some((stream, all)) = self.components_of(side, args)
                 {
-                    writes.push(((side, stream, n), i));
+                    writes.extend(all.iter().map(|&n| ((side, stream, n), i)));
                 }
             }
         }
@@ -361,14 +376,13 @@ impl Emitter<'_> {
                     }
                 };
                 if let Some((op, args)) = self.operation(f, i) {
-                    let is_write = matches!(op, op::STORE_OUTPUT | op::STORE_PATCH_CONSTANT);
                     if op == op::VIEW_ID {
                         tell(output, Source::View);
-                    } else if !is_write
+                    } else if !is_write(op)
                         && let Some(side) = side_of(op)
-                        && let Some((_, n)) = self.component_of(side, args)
+                        && let Some((_, all)) = self.components_of(side, args)
                     {
-                        tell(output, Source::Of(side, n));
+                        all.iter().for_each(|&n| tell(output, Source::Of(side, n)));
                     }
                 }
                 for &a in f.args(i) {
