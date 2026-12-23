@@ -23,6 +23,7 @@ mod library;
 mod modifiers;
 mod need;
 mod ops;
+mod promise;
 mod query;
 mod repeat;
 mod show;

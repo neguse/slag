@@ -264,11 +264,27 @@ impl Fx<'_> {
             return self.test(v, wanted, span);
         }
         let inside = self.open(v);
-        if let Some(proof) = self.w.find_proof(self.cx, self.ty(inside), wanted)? {
-            let yes = match self.is_optional(proof) {
-                true => self.w.terms.calc(Calc::Holds, TermId::BOOL, &[proof]),
-                false => self.w.terms.bool(true),
-            };
+        self.type_is(self.ty(inside), wanted, span)
+    }
+    /// `T is wanted`
+    pub(crate) fn type_is(&mut self, t: TermId, wanted: TermId, span: Span) -> Res<NodeId> {
+        if self.w.terms.has_error(t) || self.w.terms.has_error(wanted) {
+            return Ok(self.error_node(span));
+        }
+        if !self.is_interface(wanted) {
+            return self.is_same(t, wanted, span);
+        }
+        let holds = match self.w.find_proof(self.cx, t, wanted)? {
+            Some(_) => Some(self.w.terms.bool(true)),
+            None => {
+                let promise = self.w.optional_promise(self.cx, t, wanted)?;
+                promise.map(|j| {
+                    let proof = self.w.terms.param(j);
+                    self.w.terms.calc(Calc::Holds, TermId::BOOL, &[proof])
+                })
+            }
+        };
+        if let Some(yes) = holds {
             return Ok(self.constant_node(yes, TermId::BOOL, span));
         }
         let t = self.show(wanted);
@@ -343,6 +359,26 @@ impl Fx<'_> {
                 args,
             };
             return Ok(self.node(kind, TermId::BOOL, span));
+        }
+        self.is_same(from, wanted, span)
+    }
+    /// Whether two types are the same, or the first one inherits from the second.
+    fn is_same(&mut self, from: TermId, wanted: TermId, span: Span) -> Res<NodeId> {
+        if self.base_steps(from, wanted)?.is_some() {
+            let yes = self.w.terms.bool(true);
+            return Ok(self.constant_node(yes, TermId::BOOL, span));
+        }
+        if self.base_steps(wanted, from)?.is_some() {
+            let (a, b) = (self.show(from), self.show(wanted));
+            self.report(
+                Diag::error(
+                    30300,
+                    span,
+                    text!("a value of type '{a}' does not know whether it was a '{b}'"),
+                )
+                .help("test a value whose type is an interface"),
+            );
+            return Ok(self.error_node(span));
         }
         let (a, b) = (self.w.without_proofs(from), self.w.without_proofs(wanted));
         if !self.w.terms.is_open(a) && !self.w.terms.is_open(b) && !self.w.same_type(a, b) {

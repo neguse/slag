@@ -24,3 +24,18 @@ float wrong(IShape a, IShape b, Plain p)
 struct Slots { IShape item; __subscript(int i) -> IShape { ref { return item; } } }
 dyn struct Marked { int x; }
 interface IAll : IShape & IMissing { }
+
+struct Small : Plain { int n; }
+void tests<T, U>(T t, Plain p, IShape s) where optional T : IShape where optional U : IShape
+{
+    t.area();
+    if (U is IShape)
+        t.area();
+    measure(t);
+    bool wrong = T is IEmpty;
+    wrong = p is Disc;
+    wrong = p is Small;
+    wrong = s is IEmpty;
+    let c = s as IEmpty;
+    let d = p as Disc;
+}

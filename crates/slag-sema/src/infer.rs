@@ -534,6 +534,7 @@ impl Infer {
                 let interface = self.filled(w, p.ty)?;
                 let mut proof = w.find_proof(cx, subject, interface)?;
                 if proof.is_none()
+                    && !optional
                     && let Term::Param(k) = w.terms.get(p.subject)
                     && let Some(s) = subject.as_scalar()
                     && self.found[k as usize].is_some_and(|f| !f.fixed)
@@ -560,9 +561,15 @@ impl Infer {
                         Ok(Ok(()))
                     }
                     None if optional => {
+                        // The caller may know no more than this function: whether the constraint holds is still open.
+                        let same = w.optional_promise(cx, subject, interface)?;
+                        let term = match same {
+                            Some(j) => w.terms.param(j),
+                            None => TermId::NONE,
+                        };
                         self.cost += UNFULFILLED;
                         self.found[i] = Some(Found {
-                            term: TermId::NONE,
+                            term,
                             fixed: true,
                             weak: false,
                         });

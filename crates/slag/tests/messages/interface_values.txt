@@ -101,3 +101,88 @@ error[E30015]: the name 'IMissing' is not declared
    |                           ^^^^^^^^
    |
 
+warning[E30816]: structs that inherit from structs will go away
+  --> interface_values.slang:28:16
+   |
+28 | struct Small : Plain { int n; }
+   |                ^^^^^
+   |
+help: make a field of type 'Plain' instead
+
+error[E30403]: 'area' is only there when 'T' conforms to 'IShape', which has not been tested here
+  --> interface_values.slang:31:7
+   |
+31 |     t.area();
+   |       ^^^^
+   |
+help: use it inside of 'if (T is IShape)'
+
+error[E30403]: 'area' is only there when 'T' conforms to 'IShape', which has not been tested here
+  --> interface_values.slang:33:11
+   |
+33 |         t.area();
+   |           ^^^^
+   |
+help: use it inside of 'if (T is IShape)'
+
+error[E38029]: 'T' does not conform to 'IShape', which the generic parameter asks for
+  --> interface_values.slang:34:5
+   |
+34 |     measure(t);
+   |     ^^^^^^^
+   |
+note: candidate: func measure<T>(T) -> float
+ --> interface_values.slang:7:7
+  |
+7 | float measure<T : IShape>(T t) { return t.area(); }
+  |       -------
+  |
+
+error[E30301]: 'is' cannot test for the interface 'IEmpty'
+  --> interface_values.slang:35:18
+   |
+35 |     bool wrong = T is IEmpty;
+   |                  ^^^^^^^^^^^
+   |
+help: test for a type that conforms, or give the type parameter a constraint with 'where optional'
+
+error[E30304]: a value of type 'Plain' is never a 'Disc'
+  --> interface_values.slang:36:13
+   |
+36 |     wrong = p is Disc;
+   |             ^^^^^^^^^
+   |
+help: test a value whose type is an interface
+
+error[E30300]: a value of type 'Plain' does not know whether it was a 'Small'
+  --> interface_values.slang:37:13
+   |
+37 |     wrong = p is Small;
+   |             ^^^^^^^^^^
+   |
+help: test a value whose type is an interface
+
+error[E30301]: 'is' cannot test for the interface 'IEmpty'
+  --> interface_values.slang:38:13
+   |
+38 |     wrong = s is IEmpty;
+   |             ^^^^^^^^^^^
+   |
+help: test for a type that conforms, or give the type parameter a constraint with 'where optional'
+
+error[E30302]: 'as' cannot turn a value into the interface 'IEmpty'
+  --> interface_values.slang:39:13
+   |
+39 |     let c = s as IEmpty;
+   |             ^^^^^^^^^^^
+   |
+help: name a type that conforms, or test 'T is ...' for a type parameter with an optional constraint
+
+error[E30304]: a value of type 'Plain' is never a 'Disc'
+  --> interface_values.slang:40:13
+   |
+40 |     let d = p as Disc;
+   |             ^^^^^^^^^
+   |
+help: test a value whose type is an interface
+

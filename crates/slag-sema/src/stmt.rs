@@ -513,7 +513,13 @@ impl Fx<'_> {
             Stmt::If { cond, yes, no } => {
                 let names = self.names.len();
                 let cond = self.condition(cond)?;
-                let yes = self.scoped(yes)?;
+                let around = self.cx;
+                if let Some(promise) = self.shown_by(cond)? {
+                    self.cx = self.w.when_kept(around, promise);
+                }
+                let yes = self.scoped(yes);
+                self.cx = around;
+                let yes = yes?;
                 // HLSL lets the `else` see the variable of the condition.
                 if !self.is_hlsl() {
                     self.names.truncate(names);

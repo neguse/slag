@@ -784,7 +784,8 @@ impl<'w> Fx<'w> {
         match self.w.kind(c.sym) {
             Kind::Alias => {
                 let t = self.w.type_of(c.sym)?;
-                self.w.fill(t, args)
+                let t = self.w.fill(t, args)?;
+                self.w.keep_promises(self.cx, t)
             }
             _ => self.member_ref(c, args),
         }
@@ -1278,8 +1279,14 @@ impl<'w> Fx<'w> {
             Expr::Special { what, args } => self.special(what, args, span),
             Expr::Is { value, ty } => {
                 let v = self.expr(value)?;
-                if let NodeKind::Type(t) = self.t.nodes[v].kind {
-                    return self.type_is(t, ty, span);
+                let is_type = match self.t.nodes[v].kind {
+                    NodeKind::Type(_) => true,
+                    NodeKind::Overload(set) => self.w.kind(self.t.cands(set)[0].sym).is_type(),
+                    _ => false,
+                };
+                if is_type {
+                    let (t, wanted) = (self.as_type(v)?, self.type_expr(ty)?);
+                    return self.type_is(t, wanted, span);
                 }
                 let v = self.need_value(v)?;
                 let t = self.type_expr(ty)?;
@@ -1368,42 +1375,6 @@ impl<'w> Fx<'w> {
             }
             Expr::InferredType => Ok(self.error_node(span)),
         }
-    }
-    /// `T is U`, which is known when the type arguments are.
-    fn type_is(&mut self, t: TermId, wanted: ExprId, span: Span) -> Res<NodeId> {
-        let wanted = self.type_expr(wanted)?;
-        if t.is_error() || wanted.is_error() {
-            return Ok(self.error_node(span));
-        }
-        let interface = self
-            .w
-            .head(wanted)
-            .is_some_and(|(s, _)| self.w.kind(s) == Kind::Interface);
-        let answer = if interface {
-            match self.w.find_proof(self.cx, t, wanted)? {
-                Some(proof) if self.is_optional(proof) => {
-                    self.w.terms.calc(Calc::Holds, TermId::BOOL, &[proof])
-                }
-                Some(_) => self.w.terms.bool(true),
-                None if self.w.terms.has_params(t) => {
-                    return Ok(self.unsupported(span, "'is' with a type that is not known here"));
-                }
-                None => self.w.terms.bool(false),
-            }
-        } else {
-            let (a, b) = (self.w.without_proofs(t), self.w.without_proofs(wanted));
-            self.w.terms.calc(Calc::Same, TermId::BOOL, &[a, b])
-        };
-        Ok(self.constant_node(answer, TermId::BOOL, span))
-    }
-    /// Whether a proof comes from a constraint that need not hold.
-    pub(crate) fn is_optional(&self, proof: TermId) -> bool {
-        let params = &self.w.generics_table[self.cx].params;
-        self.w.terms.any_param(proof, &mut |i| {
-            params
-                .get(i as usize)
-                .is_some_and(|p| p.kind == ParamKind::Conforms { optional: true })
-        })
     }
     /// Checks an expression of which only the value stays, as a part of a type. The code does not need what it names.
     fn for_type(&mut self, check: impl FnOnce(&mut Self) -> Res<NodeId>) -> Res<NodeId> {
@@ -1516,7 +1487,7 @@ impl<'w> Fx<'w> {
                 }
                 let found = self.members(ty, None, name)?;
                 if found.is_empty() {
-                    self.no_member(name, ty, span);
+                    self.no_member(name, ty, span)?;
                     return Ok(self.error_node(span));
                 }
                 return self.entity(found, span);
@@ -1552,7 +1523,7 @@ impl<'w> Fx<'w> {
         }
         let found = self.members(ty, Some(base), name)?;
         if found.is_empty() {
-            self.no_member(name, ty, span);
+            self.no_member(name, ty, span)?;
             return Ok(self.error_node(span));
         }
         self.entity(found, span)
@@ -1637,7 +1608,20 @@ impl<'w> Fx<'w> {
         let tuple = self.w.library_type("tuple", |k| k.tuple);
         self.w.terms.reference(tuple, &[pack])
     }
-    fn no_member(&mut self, name: Name, ty: TermId, span: Span) {
+    fn no_member(&mut self, name: Name, ty: TermId, span: Span) -> Res<()> {
+        if let Some(interface) = self.untested(ty, name)? {
+            let (name, ty) = (text!("{}", self.w.name(name)), self.show(ty));
+            let interface = self.show(interface);
+            self.report(
+                Diag::error(
+                    30403,
+                    self.token_of(span),
+                    text!("'{name}' is only there when '{ty}' conforms to '{interface}', which has not been tested here"),
+                )
+                .help(text!("use it inside of 'if ({ty} is {interface})'")),
+            );
+            return Ok(());
+        }
         let mut d = Diag::error(
             30027,
             self.token_of(span),
@@ -1665,6 +1649,7 @@ impl<'w> Fx<'w> {
             d = d.help(text!("did you mean '{}'?", self.w.name(n)));
         }
         self.report(d);
+        Ok(())
     }
     /// Components of a vector, elements of a matrix, or a scalar repeated.
     fn swizzle(&mut self, base: NodeId, name: Name, span: Span) -> Res<Option<NodeId>> {
