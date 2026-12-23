@@ -12,6 +12,7 @@
 //! Functions that return resources or change a variable that contains some have to be in the place of their calls before.
 
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
+use crate::fold;
 use crate::reduce;
 use slag_base::{Diag, Diags, List, Loc, Map, Names, Span, Table, Text, text};
 use slag_ir::*;
@@ -726,7 +727,46 @@ fn origin_of_const(t: T, v: Val) -> Origin {
         (false, _) => Origin::Data,
         // A `static` variable may hold anything by the time it is read.
         (true, Type::Ptr { .. }) => Origin::Several,
-        (true, _) => Origin::Nothing,
+        (true, _) => {
+            let parts = parts_of_const(t, v);
+            match (parts.is_empty(), data_beside(t, ty)) {
+                (true, _) | (_, 0) => Origin::Nothing,
+                // Nobody could say what each part of such a value is.
+                (_, n) if n > LEAVES => Origin::Several,
+                _ => Origin::Parts(parts.iter().map(|p| origin_of_const(t, *p)).collect()),
+            }
+        }
+    }
+}
+
+/// The parts of a constant that has resources in it. An undefined one says nothing about its data either, so it has none.
+fn parts_of_const(t: T, v: Val) -> List<Val> {
+    let c = v.as_const().expect("the operand is a constant");
+    if matches!(t.consts.get(c), Const::Undef(_)) {
+        return List::new();
+    }
+    let ty = Facts::<Mono>::const_ty(t, v);
+    let n = parts_of(t, ty).len() as u32;
+    let parts = (0..n).map(|k| fold::part(t, c, k).map(Val::constant));
+    parts.collect::<Option<_>>().unwrap_or_default()
+}
+
+/// How many parts of a type are data beside resources.
+fn data_beside(t: T, ty: TypeId) -> usize {
+    if !holds(t, ty) {
+        return 1;
+    }
+    match t.types.get(ty) {
+        Type::Array { elem, len, .. } => data_beside(t, elem).saturating_mul(len as usize),
+        Type::Struct(s) => {
+            let mut n = 0usize;
+            for k in 0..t.structs[s].fields.len() {
+                let ty = t.structs[s].fields[k].ty;
+                n = n.saturating_add(data_beside(t, ty));
+            }
+            n
+        }
+        _ => 0,
     }
 }
 
@@ -843,6 +883,10 @@ impl Rewrite<'_, '_, '_> {
             None => match origin_of_const(self.t, v) {
                 Origin::Place(g, _) => Part::Place(g, List::new()),
                 Origin::Data => Part::Data(v),
+                Origin::Parts(_) => {
+                    let parts = parts_of_const(self.t, v);
+                    Part::Parts(parts.iter().map(|p| self.part(c, *p)).collect())
+                }
                 _ => Part::Nothing,
             },
         }

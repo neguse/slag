@@ -1230,6 +1230,10 @@ impl Gen<'_> {
             }
         }
         let holds = self.m.has_resource(t);
+        if holds && matches!(self.m.ty(t), Type::Struct(_)) && self.r.chance(6) {
+            // The resources in it must not be used, but the data beside them may.
+            return Val::constant(self.m.consts.add(Const::Zero(t)));
+        }
         if holds && self.r.chance(30) {
             // An element of an array of resources that has been put together here.
             let mut arrays = Vec::new();

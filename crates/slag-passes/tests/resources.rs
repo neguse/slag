@@ -384,3 +384,48 @@ fn main() -> uint {
         "#,
     );
 }
+
+/// A constant has no resources, but the data next to them has values.
+#[test]
+fn the_data_in_a_constant_with_resources_is_kept() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Maybe { map: tex<2d, float4>, some: bool, more: float[2] }
+param @map: tex<2d, float4> in handle
+fn choose(%0: $Maybe, %1: uint) -> float {
+  %2 = field.1 %0 : bool
+  %3 = field.2 %0 : float[2]
+  %4 = elem %3, %1 : float
+  %5 = select %2, %4, float(5.0) : float
+  return %5
+}
+fn main(%0: uint) -> float {
+  %1 = call choose(zero<$Maybe>, %0) : float
+  %2 = load @map : tex<2d, float4>
+  %3 = with_field.0 const<$Maybe>{zero<tex<2d, float4>>, true, const<float[2]>{float(1.0), float(2.0)}}, %2 : $Maybe
+  %4 = call choose(%3, %0) : float
+  %5 = add %1, %4 : float
+  return %5
+}
+"#,
+        r#"
+        fn choose#0(%0: bool, %1: float[2], %2: uint) -> float {
+          %3 = elem %1, %2 : float
+          %4 = select %0, %3, float(5.0) : float
+          return %4
+        }
+        fn choose#1(%0: bool, %1: float[2], %2: uint) -> float {
+          %3 = elem %1, %2 : float
+          %4 = select %0, %3, float(5.0) : float
+          return %4
+        }
+        fn main(%0: uint) -> float {
+          %1 = call choose#0(false, zero<float[2]>, %0) : float
+          %2 = call choose#1(true, const<float[2]>{float(1.0), float(2.0)}, %0) : float
+          %3 = add %1, %2 : float
+          return %3
+        }
+        "#,
+    );
+}
