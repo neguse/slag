@@ -695,6 +695,10 @@ impl World {
         if self.is_proof(t) {
             return TermId::REFL;
         }
+        // Without a memory, a part that is shared at each of many levels would be visited twice as often at each of them.
+        if let Some(&bare) = self.bare.get(&t) {
+            return bare;
+        }
         let strip = |w: &mut World, l: ListId| {
             let out: List<TermId> = List::from(w.terms.list(l))
                 .iter()

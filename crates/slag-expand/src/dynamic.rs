@@ -1019,8 +1019,38 @@ impl Expansion {
             }
             any |= circles > 0;
         }
+        if !any && let Some(func) = self.deepest_call(w, &inside) {
+            any = true;
+            self.report_once(w, func, |f, used| {
+                let most = crate::diff::DEEPEST;
+                Diag::unsupported(
+                    used,
+                    text!("a derivative through more than {most} calls, the last of '{f}'"),
+                )
+            });
+        }
         self.dynamic.is_lost |= any;
         Ok(any)
+    }
+    /// A function at the end of too many calls through interfaces of which each keeps something for the next.
+    ///
+    /// `inside` has for each box the types with the boxes in them.
+    fn deepest_call(&self, w: &World, inside: &[List<(TermId, List<usize>)>]) -> Option<TermId> {
+        let boxes = self.dynamic.boxes.values();
+        // Those that have as many others inside of each other as there were rounds.
+        let mut deep: List<bool> = boxes.map(|b| w.is_kept(b.interface)).collect();
+        for _ in 0..crate::diff::DEEPEST {
+            let has_deep = |types: &List<(TermId, List<usize>)>| {
+                types
+                    .iter()
+                    .any(|(_, found)| found.iter().any(|&i| deep[i]))
+            };
+            let next = inside.iter().zip(&deep);
+            deep = next.map(|(types, &d)| d && has_deep(types)).collect();
+        }
+        let i = deep.iter().position(|&d| d)?;
+        let (t, _) = inside[i].first()?;
+        Some(w.as_context_of(*t).unwrap_or(*t))
     }
     /// Finds out how large the bits in each box have to be. A box can be inside of the value in another one.
     fn measure_values(&mut self, w: &mut World) -> Res<()> {
@@ -1029,8 +1059,10 @@ impl Expansion {
         }
         // Measuring one type can bring up new ones, but without a circle this ends.
         loop {
+            let known = (self.dynamic.boxes.len(), self.dynamic.bits.len());
             let mut same = true;
-            for i in 0..self.dynamic.boxes.len() {
+            // Boxes inside of others mostly come later, and the size of the outer ones depends on them.
+            for i in (0..known.0).rev() {
                 let b = self.dynamic.boxes.entry_at(i).1;
                 let (id, old, fixed) = (b.bits, b.room.clone(), b.fixed);
                 let inside = b.contents();
@@ -1041,7 +1073,7 @@ impl Expansion {
                     same = false;
                 }
             }
-            for i in 0..self.dynamic.bits.len() {
+            for i in (0..known.1).rev() {
                 let Bits {
                     term,
                     id,
@@ -1063,7 +1095,7 @@ impl Expansion {
                     same = false;
                 }
             }
-            if same {
+            if same && known == (self.dynamic.boxes.len(), self.dynamic.bits.len()) {
                 return Ok(());
             }
         }

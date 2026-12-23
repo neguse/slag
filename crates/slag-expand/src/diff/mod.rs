@@ -29,7 +29,11 @@ use slag_sema::{Custom, Derived, GenericsId, Res, Role, View, World};
 
 /// How many functions may call each other between a derivative and the function that is being looked at.
 /// Each of them takes room on the stack of the compiler.
-const DEEPEST: usize = 64;
+pub(crate) const DEEPEST: usize = 64;
+
+/// How many instructions the functions for derivatives may have together.
+/// The derivative of a derivative is several times as large as the first one, so a few more of them would never end.
+const LARGEST: usize = 1 << 18;
 
 /// What has been made for derivatives.
 #[derive(Default)]
@@ -43,6 +47,8 @@ pub(crate) struct Diff {
     open: List<TermId>,
     /// The functions that are being split.
     splitting: List<TermId>,
+    /// The instructions in all of these functions.
+    size: usize,
 }
 
 /// A function as the two halves of its reverse derivative.
@@ -163,6 +169,9 @@ impl<'a> Env<'a> {
             ));
             return Ok(None);
         }
+        if self.is_full(func) {
+            return Ok(None);
+        }
         self.d.open.push(key);
         let f = match self.w.original(sym, args)? {
             None => close::closed(self.again(), sym, args),
@@ -170,8 +179,25 @@ impl<'a> Env<'a> {
         };
         self.d.open.pop();
         let f = f?;
+        let size = f.as_ref().map_or(0, |f| f.body.insts.len());
+        self.d.size = self.d.size.saturating_add(size);
         self.d.closed.insert(key, f.clone());
         Ok(f)
+    }
+    /// Whether there is no room for another function, which is reported once.
+    fn is_full(&mut self, func: TermId) -> bool {
+        if self.d.size == usize::MAX {
+            return true;
+        }
+        if self.d.size < LARGEST {
+            return false;
+        }
+        self.d.size = usize::MAX;
+        let name = self.w.show(func);
+        self.unsupported(text!(
+            "derivatives with more than {LARGEST} instructions together, the last of '{name}'"
+        ));
+        true
     }
     /// The function that stands for another one in all derivatives. Mostly it is the function itself.
     pub fn primal(&mut self, func: TermId) -> Res<TermId> {
