@@ -26,7 +26,7 @@ impl Bodies {
         if let Some(f) = self.known.get(&s) {
             return Ok(f.clone());
         }
-        let f = w.settle(|w| lower_function(w, s))?.map(Shared::new);
+        let f = w.fact(|w| lower_function(w, s))?.map(Shared::new);
         self.known.insert(s, f.clone());
         w.meter.cut()?;
         Ok(f)

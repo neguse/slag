@@ -386,7 +386,7 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let (a, b) = (self.w.without_proofs(from), self.w.without_proofs(wanted));
-        if !self.w.terms.is_open(a) && !self.w.terms.is_open(b) && !self.w.same_type(a, b) {
+        if !self.w.is_open(a) && !self.w.is_open(b) && !self.w.same_type(a, b) {
             let (a, b) = (self.show(from), self.show(wanted));
             self.report(
                 Diag::error(30304, span, text!("a value of type '{a}' is never a '{b}'"))

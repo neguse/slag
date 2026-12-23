@@ -29,15 +29,41 @@ impl World {
                 );
                 Ok(())
             }
-            Kind::Property if self.kind(self.syms[d.parent].parent) == Kind::Interface => {
-                let all = self.children_of(d.parent);
-                // The parser has reported a property where only some accessors have a body.
-                if !self.is_unwritten(s) && all.iter().all(|&a| self.decl(a).body.is_some()) {
-                    self.no_default(s, "an accessor of a property");
-                }
+            Kind::Property | Kind::Subscript
+                if self.kind(self.syms[d.parent].parent) == Kind::Interface =>
+            {
+                self.check_accessor(s);
                 Ok(())
             }
             _ => Ok(()),
+        }
+    }
+    /// The accessors that an interface asks for have all a default implementation or none. Those of a property never have one.
+    fn check_accessor(&mut self, s: Sym) {
+        if self.is_unwritten(s) {
+            return;
+        }
+        let parent = self.syms[s].parent;
+        let mut all = self.children_of(parent).iter();
+        let with = all.clone().find(|&&a| self.decl(a).body.is_some());
+        match (with, all.find(|&&a| self.decl(a).body.is_none())) {
+            (Some(&with), Some(&without)) if without == s => {
+                let d = Diag::error(
+                    30318,
+                    self.syms[s].span,
+                    "this accessor has no body, but another one has",
+                );
+                let with = self.syms[with].span;
+                let d = d
+                    .label(with, "this one has a default implementation")
+                    .token(with);
+                self.diags
+                    .push(d.help("give all accessors a body, or none"));
+            }
+            (Some(_), None) if self.kind(parent) == Kind::Property => {
+                self.no_default(s, "an accessor of a property");
+            }
+            _ => {}
         }
     }
     /// `private` hides a member from what is outside of its type, so there has to be a type.

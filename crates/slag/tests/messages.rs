@@ -9,14 +9,14 @@ use std::path::Path;
 fn check(name: &str) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/messages");
     let file = format!("{name}.slang");
-    let source = std::fs::read_to_string(folder.join(&file)).unwrap();
+    let sources = common::sources(&folder.join(&file));
     // Some mistakes show only when the functions are put together for an entry point.
-    let mut request = match source.contains("[shader(") {
+    let mut request = match sources[0].1.contains("[shader(") {
         true => common::request_to_run(&file),
         false => common::request(&file),
     };
     request.complete = true;
-    let answer = common::session(&[(&file, &source)]).compile(&request);
+    let answer = common::session(&sources).compile(&request);
     let pages = common::pages(&answer);
     let expected = folder.join(format!("{name}.txt"));
     if std::env::var_os("SLAG_BLESS").is_some() {
@@ -42,7 +42,7 @@ macro_rules! messages {
     };
 }
 
-messages! { calls capabilities capabilities_of_values circles com constraint_types constraints dyn_rules endless interface_contents interface_values interfaces modules names numbers objects repeats statements values }
+messages! { calls capabilities capabilities_of_values circles com constraint_types constraints dyn_rules endless indices interface_contents interface_values interfaces link_time linking literals modules names numbers objects repeats statements values }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

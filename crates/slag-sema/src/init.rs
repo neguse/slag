@@ -165,18 +165,25 @@ impl Fx<'_> {
         };
         let made = match self.parts(to)? {
             Parts::None => {
-                if let &[n] = &args[..] {
-                    let n = self.convert(n, to, Site::Implicit)?;
-                    return Ok(Some(n));
+                let is_scalar = to.as_scalar().is_some();
+                let has_parts =
+                    !is_scalar && self.w.shape(to).is_some() || self.w.as_array(to).is_some();
+                if let &[n] = &args[..]
+                    && (!has_parts || self.cost_of(n, to, Site::Implicit)?.is_some())
+                {
+                    return self.convert(n, to, Site::Implicit).map(Some);
                 }
-                if to.as_scalar().is_none() {
+                if has_parts {
                     let t = self.show(to);
                     self.error(
-                        30019,
+                        30523,
                         span,
-                        text!("a value of type '{t}' cannot be made from a list"),
+                        text!("a list cannot fill '{t}', because it is not known here how many values it takes"),
                     );
                     return Ok(Some(self.error_node(span)));
+                }
+                if !is_scalar {
+                    return Ok(Some(self.report_no_list(to, args[0], span)));
                 }
                 rest.at = 1;
                 self.convert(args[0], to, Site::Implicit)?
@@ -184,6 +191,9 @@ impl Fx<'_> {
             parts => self.read_parts(to, parts, &mut rest, span)?,
         };
         let at = rest.at;
+        if at < args.len() && self.is_hidden(to) {
+            return self.report_hidden(to, span).map(Some);
+        }
         if at < args.len() && !self.is_error(made) {
             let (t, extra) = (self.show(to), self.span(args[at]));
             self.report(
@@ -200,6 +210,25 @@ impl Fx<'_> {
             return Ok(Some(self.error_node(span)));
         }
         Ok(Some(made))
+    }
+    /// Reports values for a type that only stands for another one, so that nothing here knows what it is made of.
+    pub(crate) fn report_hidden(&mut self, t: TermId, span: Span) -> Res<NodeId> {
+        let name = self.show(t);
+        let help = match self.members(t, None, self.w.attrs.ctor)?.is_empty() {
+            true => text!(
+                "give an interface of '{name}' a constructor, or make the value in a function of the interface"
+            ),
+            false => text!("'{name}(...)' calls the constructor of its interface"),
+        };
+        self.report(
+            Diag::error(
+                30523,
+                span,
+                text!("'{name}' stands for another type, so nothing is known here about the values that it takes"),
+            )
+            .help(help),
+        );
+        Ok(self.error_node(span))
     }
     /// `Type(...)` for a struct without constructors, which takes a value for each field. `None` for other types.
     pub(crate) fn construct_from_fields(
@@ -369,15 +398,15 @@ impl Fx<'_> {
             .filter(|c| any || c.proof.is_none())
             .collect::<List<Cand>>();
         if cands.is_empty() {
-            let t = self.show(to);
-            self.error(
-                30019,
-                span,
-                text!("a value of type '{t}' cannot be made from a list"),
-            );
-            return Ok(Some(self.error_node(span)));
+            return Ok(Some(self.report_no_list(to, args[0], span)));
         }
         self.resolve(cands, args, span, span).map(Some)
+    }
+    fn report_no_list(&mut self, to: TermId, first: NodeId, span: Span) -> NodeId {
+        let t = self.show(to);
+        let what = text!("a value of type '{t}' cannot be made from a list");
+        self.report(Diag::error(30019, span, what).token(self.span(first)));
+        self.error_node(span)
     }
     /// Reads the parts of a type from a list whose braces may enclose more than this type.
     fn read_parts(&mut self, ty: TermId, parts: Parts, rest: &mut Rest, span: Span) -> Res<NodeId> {

@@ -54,55 +54,73 @@ error[E30317]: an accessor of a property cannot have a default implementation in
    |
 help: remove the body, and write it in the types that conform to the interface
 
-error[E30312]: 'again' is asked for by an interface, which cannot override anything
-  --> interface_contents.slang:19:18
+error[E30318]: this accessor has no body, but another one has
+  --> interface_contents.slang:18:28
    |
-19 |     override int again();
+18 |     property int partial { get; set { } }
+   |                            ^^^
+   |                                 --- this one has a default implementation
+   |
+help: give all accessors a body, or none
+
+error[E30318]: this accessor has no body, but another one has
+  --> interface_contents.slang:20:52
+   |
+20 |     __subscript(uint i) -> int { get { return 1; } set; }
+   |                                                    ^^^
+   |                                  --- this one has a default implementation
+   |
+help: give all accessors a body, or none
+
+error[E30312]: 'again' is asked for by an interface, which cannot override anything
+  --> interface_contents.slang:21:18
+   |
+21 |     override int again();
    |                  ^^^^^
    |
 help: remove 'override', or give the method to a type that conforms to the interface
 
 error[E30603]: 'private' is only for members of a type
-  --> interface_contents.slang:20:5
+  --> interface_contents.slang:22:5
    |
-20 |     private int hidden();
+22 |     private int hidden();
    |     ^^^^^^^
    |
 help: remove it, because everybody who uses the interface sees what it asks for
 
 error[E31400]: an extension cannot add a variable to each value
-  --> interface_contents.slang:25:9
+  --> interface_contents.slang:27:9
    |
-25 |     int added;
+27 |     int added;
    |         ^^^^^
    |
 help: declare it in the type itself, or make it 'static'
 
 error[E30603]: 'private' is only for members of a type
-  --> interface_contents.slang:28:1
+  --> interface_contents.slang:30:1
    |
-28 | private int global;
+30 | private int global;
    | ^^^^^^^
    |
 help: write 'internal' to hide it from other modules
 
 error[E38100]: 'IOpen' asks for 'open', which 'NoOpen' does not have
-  --> interface_contents.slang:29:17
+  --> interface_contents.slang:31:17
    |
-29 | struct NoOpen : IOpen { }
+31 | struct NoOpen : IOpen { }
    |                 ^^^^^
    |
 note: add 'property int open'
-  --> interface_contents.slang:30:32
+  --> interface_contents.slang:32:32
    |
-30 | interface IOpen { property int open { } }
+32 | interface IOpen { property int open { } }
    |                                ----
    |
 
 warning[E38109]: values of 'Once' cannot be copied, so they cannot become values of 'ICopied'
-  --> interface_contents.slang:32:15
+  --> interface_contents.slang:34:15
    |
-32 | struct Once : ICopied { int get() { return 1; } }
+34 | struct Once : ICopied { int get() { return 1; } }
    |               ^^^^^^^
    |
 help: use 'ICopied' only as a constraint of generic parameters

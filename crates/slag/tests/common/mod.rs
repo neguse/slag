@@ -4,6 +4,7 @@
 use slag::base::{List, Meter, Text};
 use slag::ir::Rules;
 use slag::{Answer, EntryRequest, ModuleRequest, Request, Session, Status, Target};
+use std::path::{Path, PathBuf};
 
 pub fn text(s: &str) -> Text {
     Text::from(s)
@@ -32,12 +33,27 @@ pub fn request_to_run(file: &str) -> Request {
     r
 }
 
-pub fn session(files: &[(&str, &str)]) -> Session {
+pub fn session(files: &[(impl AsRef<str>, impl AsRef<str>)]) -> Session {
     let mut s = Session::new();
     for (path, content) in files {
-        s.provide(path, "", content);
+        s.provide(path.as_ref(), "", content.as_ref());
     }
     s
+}
+
+/// The names and texts of a test with one file, `main`, and of the modules that it imports. These are in a folder with the name of the test.
+pub fn sources(main: &Path) -> Vec<(String, String)> {
+    let modules = std::fs::read_dir(main.with_extension(""));
+    let modules = modules
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().path());
+    let files = std::iter::once(main.to_path_buf()).chain(modules);
+    let read = |p: PathBuf| {
+        let name = p.file_name().unwrap().to_str().unwrap().into();
+        (name, std::fs::read_to_string(&p).unwrap())
+    };
+    files.map(read).collect()
 }
 
 /// The numbers of all messages, in the order in which they are shown.

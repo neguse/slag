@@ -1,0 +1,28 @@
+error[E30029]: index 2 is outside of 'int[2]', which has 2 elements here
+ --> indices.slang:2:46
+  |
+2 | int element<let N : int>(int a[N]) { return a[2]; }
+  |                                              ^
+  |
+
+error[E30029]: index 2 is outside of 'int2', which has 2 elements here
+ --> indices.slang:3:56
+  |
+3 | int component<let N : int>(vector<int, N> v) { return v[2]; }
+  |                                                        ^
+  |
+
+error[E30029]: index 2 is outside of 'int2x2', which has 2 elements here
+ --> indices.slang:4:53
+  |
+4 | int row<let N : int>(matrix<int, N, 2> m) { return m[2][1]; }
+  |                                                     ^
+  |
+
+error[E30029]: index 3 is outside of 'int[3]', which has 3 elements here
+ --> indices.slang:8:6
+  |
+8 |     a[N] = 4;
+  |      ^
+  |
+

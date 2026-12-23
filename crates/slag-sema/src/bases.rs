@@ -17,6 +17,9 @@ struct Seen {
 
 impl World {
     pub(crate) fn check_bases(&mut self, s: Sym) -> Res<()> {
+        if self.hides_type(s) {
+            return self.check_type_behind(s);
+        }
         let bases: List<Sym> = self
             .children_of(s)
             .iter()
@@ -58,6 +61,49 @@ impl World {
                     self.diags
                         .push(d.help("remove 'override', or check the name and the parameters"));
                 }
+            }
+        }
+        Ok(())
+    }
+    /// Checks that the type behind `struct A : I = B;` can do what `A` promises. Without one, the finished program is checked.
+    fn check_type_behind(&mut self, s: Sym) -> Res<()> {
+        let behind = match self.decl(s).ty {
+            Some(_) => Some(self.type_of(s)?),
+            None => None,
+        };
+        let cx = self.generics(s)?;
+        for b in List::from(self.children_of(s)) {
+            if self.kind(b) != Kind::Base {
+                continue;
+            }
+            let (t, at) = (self.type_of(b)?, self.syms[b].index);
+            if self.terms.has_error(t) || !self.check_base(s, b, at, t)? {
+                continue;
+            }
+            let span = self.syms[b].span;
+            if self.interface_of(t).is_none() {
+                self.diags.push(
+                    Diag::unsupported(
+                        span,
+                        "a struct that stands for another type and inherits from a struct",
+                    )
+                    .help("name an interface that has what is needed"),
+                );
+                continue;
+            }
+            if let Some(behind) = behind
+                && self.find_proof(cx, behind, t)?.is_none()
+            {
+                let (name, ty) = (text!("{}", self.sym_name(s)), self.show(behind));
+                let t = self.show(t);
+                let d = Diag::error(
+                    38029,
+                    span,
+                    text!("'{name}' stands for '{ty}', which does not conform to '{t}'"),
+                );
+                self.diags.push(d.help(text!(
+                    "add an extension that makes '{ty}' conform: 'extension {ty} : {t} {{ ... }}'"
+                )));
             }
         }
         Ok(())

@@ -929,6 +929,10 @@ impl Fx<'_> {
                 if k.is_error() {
                     continue;
                 }
+                if self.w.terms.as_int(k).is_none() {
+                    self.not_known_here(39999, e, k, "the value of a 'case'");
+                    continue;
+                }
                 let at = self.ast.expr_spans[e];
                 if let Some(&(_, first)) = seen.iter().find(|(t, _)| *t == k) {
                     self.report(
@@ -996,7 +1000,7 @@ impl Fx<'_> {
             if !first.is_error() && !last.is_error() {
                 self.unsupported(
                     span,
-                    "'$for' with a range that depends on generic arguments",
+                    "'$for' with a range that depends on generic arguments or other modules",
                 );
             }
             return Ok(self.nothing());

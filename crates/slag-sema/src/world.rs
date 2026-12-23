@@ -171,6 +171,7 @@ pub enum Ask {
     Value(Sym),
     Elements(Sym),
     Sig(Sym),
+    Meaning(Sym),
 }
 
 /// Whether a fact is known.
@@ -415,6 +416,10 @@ pub struct World {
     /// Extensions whose target has not been looked at.
     pub(crate) new_extensions: List<Sym>,
     pub(crate) kept: crate::promise::Kept,
+    /// The program that [`World::in_program`] is about.
+    pub(crate) links: crate::link::Links,
+    /// Whether questions are answered as this program sees them. What is known about types then is kept apart.
+    pub(crate) is_linked: bool,
     /// How many extensions are being sorted right now. What is found out meanwhile may lack what they add.
     pub(crate) unsorted: u32,
     pub attrs: AttrNames,
@@ -487,6 +492,10 @@ attr_names! {
     // The parser gives `[Differentiable]` this longer name.
     differentiable "BackwardDifferentiable",
     unique "__NonCopyableType",
+    constant_id "vk::constant_id",
+    specialization "vk::specialization_constant",
+    instruction "vk::spirv_instruction",
+    from_library "DllImport",
 }
 
 impl Default for World {
@@ -573,6 +582,8 @@ impl World {
             extensions: Map::new(),
             new_extensions: List::new(),
             kept: Map::new(),
+            links: crate::link::Links::default(),
+            is_linked: false,
             unsorted: 0,
             attrs,
         }
@@ -703,6 +714,9 @@ impl World {
     /// Enters a declaration that the source does not contain.
     pub fn add_sym(&mut self, data: SymData) -> Sym {
         let s = self.syms.push(data);
+        if self.waits_for_program(s) {
+            self.terms.decide_later(s);
+        }
         self.children
             .get_or_insert_with(data.parent, List::new)
             .push(s);
@@ -792,8 +806,6 @@ impl World {
                 }
                 Kind::Namespace
             }
-            // `struct A : I = B;` is another name for `B`.
-            DeclKind::Struct if decl.ty.is_some() => Kind::Alias,
             DeclKind::Struct => Kind::Struct,
             DeclKind::Class => Kind::Class,
             DeclKind::Interface => Kind::Interface,

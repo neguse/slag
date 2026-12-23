@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use slag::base::List;
-use slag::{Limits, Need, Status, WarningRules};
+use slag::{Limits, Need, Session, Status, WarningRules};
 
 const MAIN: &str = r#"
 import shapes.round;
@@ -16,7 +16,7 @@ const COLORS: &str = "public int red() { return 255; }";
 
 #[test]
 fn missing_sources_are_asked_for_together() {
-    let mut s = session(&[]);
+    let mut s = Session::new();
     let request = request_to_run("src/main.slang");
     let a = s.compile(&request);
     assert_eq!(a.status, Status::NeedSource);
@@ -269,4 +269,80 @@ fn files_with_one_identity_are_one_file() {
     s.provide("a/x.h", "same", "#pragma once\nstatic const int x = 4;\n");
     s.provide("b/x.h", "same", "#pragma once\nstatic const int x = 4;\n");
     assert_eq!(run(&s.compile(&request_to_run("m.slang"))), "4\n");
+}
+
+#[test]
+fn a_broken_file_costs_no_further_sources() {
+    let mut s = session(&[("m.slang", "import part;\n#include \"more.h\"\nint x = = 1;")]);
+    s.provide("more.h", "", "");
+    let a = s.compile(&request("m.slang"));
+    assert_eq!(a.status, Status::Failed);
+    assert_eq!(codes(&a), ["E20002"]);
+
+    // The files of a request are read together, so the first one waits for the second one too.
+    s.provide("m.slang", "", "import part;");
+    s.provide("n.slang", "", "int y = = 1;");
+    let mut two = request("m.slang");
+    two.modules.push(request("n.slang").modules[0].clone());
+    let a = s.compile(&two);
+    assert_eq!(a.status, Status::Failed);
+    assert_eq!(codes(&a), ["E20002"]);
+
+    let a = s.compile(&request("m.slang"));
+    assert_eq!(a.status, Status::NeedSource);
+}
+
+const TUNED: &str = r#"
+extern static const int size;
+extern static const bool isFast = false;
+interface IStep { int step(int x); }
+struct Plain : IStep { int step(int x) { return x + 1; } }
+extern struct Step : IStep = Plain;
+[shader("compute")]
+[numthreads(size, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    int table[size];
+    table[id.x] = Step().step(int(id.x));
+    if (id.x == size - 1)
+        printf("%d %d %d\n", size, table[size - 1], isFast ? 1 : 0);
+}
+"#;
+
+/// A request in which the second file has what the first one leaves open.
+fn tuned(file: &str) -> slag::Request {
+    let mut r = request_to_run("tuned.slang");
+    r.modules.push(request(file).modules[0].clone());
+    r
+}
+
+#[test]
+fn a_module_of_the_request_supplies_what_another_one_leaves_open() {
+    let mut s = session(&[
+        ("tuned.slang", TUNED),
+        ("small.slang", "export static const int size = 2;"),
+        (
+            "large.slang",
+            "import tuned;\nstruct Double : IStep { int step(int x) { return x * 2; } }\nexport struct Step : IStep = Double;\nexport static const int size = 8;\nexport static const bool isFast = true;",
+        ),
+    ]);
+    for _ in 0..2 {
+        assert_eq!(run(&s.compile(&tuned("small.slang"))), "2 2 0\n");
+        assert_eq!(run(&s.compile(&tuned("large.slang"))), "8 14 1\n");
+    }
+}
+
+#[test]
+fn what_nobody_supplies_is_reported_for_every_request() {
+    let mut s = session(&[("tuned.slang", TUNED)]);
+    let request = request_to_run("tuned.slang");
+    let first = s.compile(&request);
+    assert_eq!(codes(&first), ["E45001"]);
+    assert!(first.messages[0].text.contains("'size'"));
+    assert_eq!(pages(&s.compile(&request)), pages(&first));
+
+    // A file that is only checked needs no value.
+    let mut checked = request.clone();
+    checked.targets = List::from([slag::Target::None]);
+    assert_eq!(s.compile(&checked).status, Status::Ok);
 }

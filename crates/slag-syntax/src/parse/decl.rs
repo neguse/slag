@@ -358,7 +358,6 @@ impl Parser<'_, '_> {
                 }
                 self.wheres(id);
                 self.accessors(head, id);
-                self.check_accessor_bodies(id);
                 self.end(head, id);
             }
             Start::Property => {
@@ -376,7 +375,6 @@ impl Parser<'_, '_> {
                 let id = self.begin(head, DeclKind::Property, name.name, name.span);
                 self.ast.decls[id].ty = Some(ty);
                 self.accessors(head, id);
-                self.check_accessor_bodies(id);
                 self.end(head, id);
             }
             Start::Semantic => {

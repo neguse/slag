@@ -28,18 +28,11 @@ error[E15900]: #error: this is wrong
   |  ^^^^^
   |
 
-error[E30015]: the name 'y' is not declared
- --> modules.slang:7:29
-  |
-7 | void main() { int x = TWICE(y); int z = TWICE(1, 2); }
-  |                             ^
-  |
-
 error[E15501]: the macro `TWICE` takes 1 argument, but this call has 2
- --> modules.slang:7:46
+ --> modules.slang:7:28
   |
-7 | void main() { int x = TWICE(y); int z = TWICE(1, 2); }
-  |                                              ^^^^^^
+7 | void main() { int z = TWICE(1, 2); }
+  |                            ^^^^^^
   |
 note: the macro is defined here
  --> modules.slang:4:9

@@ -664,7 +664,7 @@ impl<'w> Fx<'w> {
                     });
                     let t = self.w.norm(t)?;
                     // Only values that are known while checking are more than the address of a variable.
-                    if self.is_countable(ty) {
+                    if self.w.is_countable(ty) {
                         return Ok(self.constant_node(t, ty, span));
                     }
                     return Ok(self.placed(NodeKind::Global(t), ty, span, Place::Fixed));
@@ -686,6 +686,13 @@ impl<'w> Fx<'w> {
                     sym: c.sym,
                     args: c.outer,
                 });
+                // The program gives it a number, so everything that takes a generic argument can use it.
+                if self.w.terms.is_decided_later(c.sym)
+                    && self.w.is_constant(c.sym)
+                    && self.w.is_countable(ty)
+                {
+                    return Ok(self.constant_node(t, ty, span));
+                }
                 let place = if changes { Place::Var } else { Place::Fixed };
                 Ok(self.placed(NodeKind::Global(t), ty, span, place))
             }
@@ -864,6 +871,15 @@ impl<'w> Fx<'w> {
             );
         }
     }
+    /// Reports a value that decides something before generic arguments and other modules are known. `what` needs it.
+    pub(crate) fn not_known_here(&mut self, code: u32, e: ExprId, value: TermId, what: &str) {
+        let on = match self.w.terms.is_late(value) {
+            true => "a constant of another module",
+            false => "generic arguments",
+        };
+        let at = self.ast.expr_spans[e];
+        self.error(code, at, text!("{what} cannot depend on {on}"));
+    }
     /// The value of an expression that has to be known while compiling.
     pub fn constant(&mut self, e: ExprId, ty: TermId) -> Res<TermId> {
         let n = self.value(e)?;
@@ -884,7 +900,7 @@ impl<'w> Fx<'w> {
     }
     /// The value of an initial value, if it is a number, or an array of numbers, that is known while compiling.
     pub fn try_constant(&mut self, e: ExprId, ty: TermId) -> Res<Option<TermId>> {
-        if !self.is_countable(self.w.innermost(ty)) && ty.as_scalar().is_none() {
+        if !self.w.is_countable(self.w.innermost(ty)) && ty.as_scalar().is_none() {
             return Ok(None);
         }
         let quiet = core::mem::replace(&mut self.quiet, true);
@@ -1815,7 +1831,7 @@ impl<'w> Fx<'w> {
             if self.is_error(index) {
                 return Ok(self.error_node(span));
             }
-            self.check_bounds(ty, index)?;
+            self.check_bounds(ty, index, span)?;
             let place = match self.w.pointee(ty) {
                 Some(_) => Place::Var,
                 None => self.t.nodes[base].place,
@@ -1859,7 +1875,8 @@ impl<'w> Fx<'w> {
         }
         Ok(len)
     }
-    fn check_bounds(&mut self, ty: TermId, index: NodeId) -> Res<()> {
+    /// Reports an index that is wrong for all generic arguments. The expansion finds the others. `whole` is the expression with the brackets.
+    fn check_bounds(&mut self, ty: TermId, index: NodeId, whole: Span) -> Res<()> {
         let len = match (self.w.as_array(ty), self.w.as_vector(ty)) {
             (Some((_, n)), _) | (_, Some((_, n))) => self.w.terms.as_int(n),
             _ => self.w.as_matrix(ty).and_then(|m| self.w.terms.as_int(m[1])),
@@ -1870,11 +1887,12 @@ impl<'w> Fx<'w> {
         };
         if i < 0 || i >= len {
             let t = self.show(ty);
-            self.error(
+            let d = Diag::error(
                 30029,
                 self.span(index),
                 text!("index {i} is outside of '{t}', which has {len} elements"),
             );
+            self.report(d.token(self.token_of(whole)));
         }
         Ok(())
     }

@@ -1,3 +1,4 @@
+#define TWICE(x) ((x) * 2)
 struct Light { float3 color; float intensity; private int secret; }
 float3 shade(Light light, float2 uv)
 {
@@ -14,5 +15,6 @@ void main()
     float f = Light;
     int a = 1;
     int a = 2;
+    int b = TWICE(y);
     break;
 }

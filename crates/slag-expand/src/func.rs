@@ -5,7 +5,7 @@ use crate::known::Known;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
-use slag_sema::{Kind, Made, Res, World};
+use slag_sema::{Kind, Made, Res, World, flag};
 
 pub(crate) type Copying<'a> = Copier<'a, Generic, Mono>;
 
@@ -182,6 +182,35 @@ impl Replace<'_> {
     fn magic(&self, s: Sym) -> &str {
         self.w.magic.get(&s).map_or("", |&m| self.w.name(m))
     }
+    /// Reports an index that is wrong with these generic arguments, or with the numbers of this program. The checker has found those that are always wrong.
+    fn check_index(&mut self, c: &Copying<'_>, id: InstId, of: TypeId, index: Val) {
+        let index = index.as_const().map(|c| self.x.module.consts.get(c));
+        let Some(&Const::Scalar(_, bits)) = index else {
+            return;
+        };
+        let len = match self.x.module.types.get(of) {
+            Type::Array { len, .. } => len as i64,
+            Type::Matrix { rows, .. } => rows as i64,
+            Type::Vector(_, n) => n as i64,
+            Type::Scalar(_) => 1,
+            _ => return,
+        };
+        let i = bits as i64;
+        if (0..len).contains(&i) {
+            return;
+        }
+        let t = self.term_of(c, c.src.args(id)[0]);
+        let t = match self.w.terms.get(t) {
+            Term::Mode { ty, .. } => ty,
+            _ => t,
+        };
+        let t = self.w.show(t);
+        self.w.diags.push(Diag::error(
+            30029,
+            self.x.at,
+            text!("index {i} is outside of '{t}', which has {len} elements here"),
+        ));
+    }
     /// What the condition of a `static_assert` is can depend on generic arguments, so it is known only here.
     fn check_assertion(&mut self, args: &[Val]) {
         let known = args[0]
@@ -332,6 +361,9 @@ impl Replace<'_> {
                     self.give_nothing(c, id);
                     return true;
                 };
+                if i.op == Op::ElemPtr {
+                    self.check_index(c, id, to, args[1]);
+                }
                 // A vector of one component has become its component.
                 if i.op == Op::ElemPtr && self.is_scalar(to) {
                     self.instead(c, id, args[0]);
@@ -486,6 +518,9 @@ impl Replace<'_> {
                     (i.op, self.x.module.types.get(from))
                 {
                     from = to;
+                }
+                if matches!(i.op, Op::Elem | Op::WithElem) {
+                    self.check_index(c, id, from, args[1]);
                 }
                 if !self.is_scalar(from) {
                     return false;
@@ -649,8 +684,14 @@ impl Expansion {
             // A function without a body has no meaning here. Errors in a body have been reported.
             let has_none = w.decl(sym).body.is_none() || w.is_unwritten(sym);
             if w.kind(sym) != Kind::Global && has_none && !w.is_made(sym) {
-                let name = w.show(i.func);
-                self.unsupported(w, text!("the function '{name}', which has no body"));
+                // Somebody has to write the body of a function of the program. The library has functions whose meaning is still missing here.
+                let is_ours = w.has(sym, flag::LIBRARY) || w.is_unwritten(sym);
+                if !is_ours && !w.is_defined_outside(sym) {
+                    w.report_unresolved(sym, None);
+                } else {
+                    let name = w.show(i.func);
+                    self.unsupported(w, text!("the function '{name}', which has no body"));
+                }
             }
             return Ok(None);
         };

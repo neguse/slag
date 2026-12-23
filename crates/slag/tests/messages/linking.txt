@@ -1,0 +1,131 @@
+error[E30029]: index 2 is outside of 'int[2]', which has 2 elements here
+  --> linking.slang:20:29
+   |
+20 |     printf("%d %d", x, cells[2]);
+   |                             ^
+   |
+
+error[E45001]: no module of the program supplies 'missing'
+ --> wanted.slang:5:32
+  |
+5 | public extern static const int missing;
+  |                                ^^^^^^^
+  |
+help: add a module with 'export static const' and the value, or give the value to use without one here
+
+error[E45001]: no module of the program supplies 'missingFunction'
+ --> wanted.slang:6:19
+  |
+6 | public extern int missingFunction(int x);
+  |                   ^^^^^^^^^^^^^^^
+  |
+help: add a module that defines it with 'export', or give it the body to use without one here
+
+error[E45001]: no module of the program supplies 'MissingType'
+ --> wanted.slang:7:22
+  |
+7 | public extern struct MissingType : INamed;
+  |                      ^^^^^^^^^^^
+  |
+help: add a module with 'export struct MissingType', or name the type to use without one, as in 'extern struct MissingType = ...;'
+
+error[E45001]: the program uses 'noBody', which has no body
+ --> wanted.slang:8:12
+  |
+8 | public int noBody(int x);
+  |            ^^^^^^
+  |
+help: give it a body, or write 'extern' when another module defines it with 'export'
+
+error[E45001]: the program has no 'number' that fits this one
+  --> wanted.slang:10:32
+   |
+10 | public extern static const int number;
+   |                                ^^^^^^
+   |
+note: there is 'number' here, but it has another type
+ --> first.slang:3:27
+  |
+3 | export static const float number = 1;
+  |                           ------
+  |
+help: give both the same type
+
+error[E45001]: the program has no 'function' that fits this one
+  --> wanted.slang:11:19
+   |
+11 | public extern int function(int x);
+   |                   ^^^^^^^^
+   |
+note: there is 'function' here, but its parameters or its result differ
+ --> first.slang:4:12
+  |
+4 | export int function(float x) { return 1; }
+  |            --------
+  |
+help: add a module that defines it with 'export', or give it the body to use without one here
+
+error[E45001]: the program has no 'Fields' that fits this one
+  --> wanted.slang:12:22
+   |
+12 | public extern struct Fields { public int a; public float b; }
+   |                      ^^^^^^
+   |
+note: there is 'Fields' here, but it has other fields or generic parameters
+ --> first.slang:5:15
+  |
+5 | export struct Fields { float b; int a; }
+  |               ------
+  |
+help: give both the same generic parameters and the same fields in the same order, or leave out the braces here
+
+error[E45001]: the program supplies 'OnlyShape' for 'Promise', but 'OnlyShape' does not conform to 'INamed'
+  --> wanted.slang:13:32
+   |
+13 | public extern struct Promise : INamed;
+   |                                ^^^^^^
+   |                      ------- 'Promise' is declared here
+   |
+note: 'OnlyShape' is declared here
+ --> first.slang:6:8
+  |
+6 | struct OnlyShape : IShape { int id() { return 1; } }
+  |        ---------
+  |
+
+error[E39999]: the value of 'late' has to be known while compiling
+ --> first.slang:9:32
+  |
+9 | export static const int late = compute();
+  |                                ^^^^^^^^^
+  |
+help: other modules may calculate with it, so write a number, or a calculation with numbers
+
+warning[S0200]: this 'twice' is not used, because the module 'second' exports one too
+  --> first.slang:10:25
+   |
+10 | export static const int twice = 1;
+   |                         ^^^^^
+   |
+note: the program uses this one
+ --> second.slang:2:25
+  |
+2 | export static const int twice = 2;
+  |                         -----
+  |
+help: remove one of them, or write 'extern' instead of 'export' in 'first' if its value is only meant for programs without another one
+
+warning[S0200]: this 'twiceFunction' is not used, because the module 'second' exports one too
+  --> first.slang:11:12
+   |
+11 | export int twiceFunction(int x) { return x * 2; }
+   |            ^^^^^^^^^^^^^
+   |
+note: the program uses this one
+ --> second.slang:3:12
+  |
+3 | export int twiceFunction(int x) { return x * 3; }
+  |            -------------
+  |
+help: remove one of them, or write 'extern' instead of 'export' in 'first' if its value is only meant for programs without another one
+

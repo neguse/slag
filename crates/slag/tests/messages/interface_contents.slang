@@ -15,7 +15,9 @@ interface IBodies
     __init() { }
     property int whole { get { return 1; } }
     property int open { }
+    property int partial { get; set { } }
     __subscript(int i) -> int { get { return i; } }
+    __subscript(uint i) -> int { get { return 1; } set; }
     override int again();
     private int hidden();
 }

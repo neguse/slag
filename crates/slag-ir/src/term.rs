@@ -13,7 +13,7 @@
 
 use crate::types::Scalar;
 use slag_base::map::hash_of;
-use slag_base::{Id, List, Map, Name, id};
+use slag_base::{Id, List, Map, Name, Set, id};
 
 id!(
     TermId,
@@ -283,6 +283,8 @@ struct Info {
     proj: bool,
     /// There is a [`Term::Opened`].
     opened: bool,
+    /// There is a declaration that means something else in the finished program.
+    late: bool,
     /// How many terms lie in each other, the term itself included.
     height: u8,
 }
@@ -295,6 +297,8 @@ pub struct Terms {
     /// Results of [`Terms::subst`], which often repeats itself.
     cache: Map<(TermId, ListId), TermId>,
     was_too_high: bool,
+    /// Declarations that only the finished program gives a meaning, such as `extern` constants.
+    late: Set<Sym>,
 }
 
 impl Default for Terms {
@@ -316,6 +320,7 @@ impl Terms {
             lists: Lists::default(),
             cache: Map::new(),
             was_too_high: false,
+            late: Set::new(),
         };
         t.lists.add(&[]);
         // The constants in `TermId` name these by position.
@@ -359,6 +364,7 @@ impl Terms {
             + self.lists.ranges.bytes()
             + self.lists.slots.bytes()
             + self.cache.bytes()
+            + self.late.bytes()
     }
     fn info(&self, id: TermId) -> Info {
         *self.terms.entry_at(id.index()).1
@@ -368,6 +374,7 @@ impl Terms {
             params: 0,
             error: t == Term::Error,
             opened: matches!(t, Term::Opened { .. }),
+            late: matches!(t, Term::Ref { sym, .. } if self.late.contains(&sym)),
             proj: matches!(
                 t,
                 Term::Proj { .. }
@@ -384,6 +391,7 @@ impl Terms {
             i.error |= x.error;
             i.proj |= x.proj;
             i.opened |= x.opened;
+            i.late |= x.late;
             i.height = i.height.max(x.height + 1);
         }
         if let Term::Param(n) = t {
@@ -470,9 +478,24 @@ impl Terms {
     pub fn has_opened(&self, t: TermId) -> bool {
         self.info(t).opened
     }
-    /// Whether some type in the term is only known through what it conforms to.
+    /// Whether some type or number in the term is not known, or a type only through what it conforms to.
     pub fn is_open(&self, t: TermId) -> bool {
-        self.has_params(t) || self.has_opened(t)
+        self.has_params(t) || self.has_opened(t) || self.is_late(t)
+    }
+    /// Says that only the finished program gives a declaration its meaning. This has to come before the first term that names it.
+    pub fn decide_later(&mut self, s: Sym) {
+        self.late.insert(s);
+    }
+    pub fn is_decided_later(&self, s: Sym) -> bool {
+        self.late.contains(&s)
+    }
+    /// Whether there is any such declaration.
+    pub fn has_late(&self) -> bool {
+        !self.late.is_empty()
+    }
+    /// Whether the term names one.
+    pub fn is_late(&self, t: TermId) -> bool {
+        self.info(t).late
     }
     pub fn has_error(&self, t: TermId) -> bool {
         self.info(t).error

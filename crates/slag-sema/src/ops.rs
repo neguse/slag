@@ -200,6 +200,10 @@ impl Fx<'_> {
     pub(crate) fn is_abstract(&self, t: TermId) -> bool {
         matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. })
     }
+    /// Whether a type is only a name for another one, which nothing here can look into.
+    pub(crate) fn is_hidden(&self, t: TermId) -> bool {
+        matches!(self.w.terms.get(t), Term::Ref { sym, .. } if self.w.hides_type(sym))
+    }
 
     pub(crate) fn binary(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
         if op == BinaryOp::Comma {

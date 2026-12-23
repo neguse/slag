@@ -9,7 +9,6 @@ void main()
     slow(f);
     half h = f;
     int j = 99999999999999999999;
-    int k = 089;
     float4 v = float4(float2(1, 2), 3);
     bool3 b = v;
     int m = f % 2;

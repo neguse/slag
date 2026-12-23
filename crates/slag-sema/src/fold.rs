@@ -47,11 +47,14 @@ fn calculation(op: Op) -> Option<(Calc, bool)> {
     })
 }
 
-impl Fx<'_> {
+impl World {
     /// Whether the checker calculates with values of this type.
     pub(crate) fn is_countable(&self, t: TermId) -> bool {
-        t.as_scalar().is_some_and(|s| !s.is_float()) || self.w.is_enum(t).is_some()
+        t.as_scalar().is_some_and(|s| !s.is_float()) || self.is_enum(t).is_some()
     }
+}
+
+impl Fx<'_> {
     /// The same value as a constant, when generic arguments decide it.
     ///
     /// Each copy of the function then has only the code that can run for its arguments.
@@ -113,7 +116,7 @@ impl Fx<'_> {
     /// The first operand of an operator that this file calculates.
     fn first_counted(&self, n: NodeId) -> Option<NodeId> {
         let node = self.t.nodes[n];
-        if !self.is_countable(node.ty) {
+        if !self.w.is_countable(node.ty) {
             return None;
         }
         match node.kind {
@@ -133,7 +136,7 @@ impl Fx<'_> {
             return Ok(Some(t));
         }
         let ty = node.ty;
-        if !self.is_countable(self.w.innermost(ty)) {
+        if !self.w.is_countable(self.w.innermost(ty)) {
             return Ok(None);
         }
         Ok(match node.kind {
@@ -173,8 +176,8 @@ impl Fx<'_> {
                 let items = self.w.terms.add_list(&items);
                 Some(self.w.terms.add(Term::Composite { ty, items }))
             }
-            NodeKind::Zero if self.is_countable(ty) => Some(self.w.terms.value(ty, 0)),
-            NodeKind::Cast(a) | NodeKind::Retype(a) if self.is_countable(self.ty(a)) => {
+            NodeKind::Zero if self.w.is_countable(ty) => Some(self.w.terms.value(ty, 0)),
+            NodeKind::Cast(a) | NodeKind::Retype(a) if self.w.is_countable(self.ty(a)) => {
                 let Some(v) = self.fold(a)? else {
                     return Ok(None);
                 };
@@ -199,7 +202,7 @@ impl Fx<'_> {
                 let mut values = List::new();
                 for a in List::from(self.t.args(args)) {
                     match self.fold(a)? {
-                        Some(v) if self.is_countable(self.ty(a)) => values.push(v),
+                        Some(v) if self.w.is_countable(self.ty(a)) => values.push(v),
                         _ => return Ok(None),
                     }
                 }

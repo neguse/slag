@@ -1,102 +1,109 @@
 error[E30027]: 'intensty' is not a member of 'Light'
- --> names.slang:4:29
+ --> names.slang:5:29
   |
-4 |     float brightnes = light.intensty;
+5 |     float brightnes = light.intensty;
   |                             ^^^^^^^^
   |
 help: did you mean 'intensity'?
 
 error[E30015]: the name 'lihgt' is not declared
- --> names.slang:5:16
+ --> names.slang:6:16
   |
-5 |     float3 c = lihgt.color * brightnes;
+6 |     float3 c = lihgt.color * brightnes;
   |                ^^^^^
   |
 help: did you mean 'light'?
 
 error[E30600]: 'secret' cannot be used here, because it is private
- --> names.slang:6:19
+ --> names.slang:7:19
   |
-6 |     int n = light.secret;
+7 |     int n = light.secret;
   |                   ^^^^^^
   |
 note: 'secret' is declared here
- --> names.slang:1:59
+ --> names.slang:2:59
   |
-1 | struct Light { float3 color; float intensity; private int secret; }
+2 | struct Light { float3 color; float intensity; private int secret; }
   |                                                           ------
   |
 
 error[E30027]: 'float3' has no component 'xyzw'
- --> names.slang:7:14
+ --> names.slang:8:14
   |
-7 |     return c.xyzw + uv.z + sine(uv.x);
+8 |     return c.xyzw + uv.z + sine(uv.x);
   |              ^^^^
   |
 
 error[E30027]: 'float2' has no component 'z'
- --> names.slang:7:24
+ --> names.slang:8:24
   |
-7 |     return c.xyzw + uv.z + sine(uv.x);
+8 |     return c.xyzw + uv.z + sine(uv.x);
   |                        ^
   |
 
 error[E30015]: the name 'sine' is not declared
- --> names.slang:7:28
+ --> names.slang:8:28
   |
-7 |     return c.xyzw + uv.z + sine(uv.x);
+8 |     return c.xyzw + uv.z + sine(uv.x);
   |                            ^^^^
   |
 help: did you mean 'sin'?
 
 error[E30015]: the name 'Ligth' is not declared
- --> names.slang:9:1
-  |
-9 | Ligth missing;
-  | ^^^^^
-  |
+  --> names.slang:10:1
+   |
+10 | Ligth missing;
+   | ^^^^^
+   |
 help: did you mean 'Light'?
 
 error[E38101]: there is no 'this' here, because this code does not belong to a value
-  --> names.slang:10:35
+  --> names.slang:11:35
    |
-10 | float twice(float x) { return x * this.scale; }
+11 | float twice(float x) { return x * this.scale; }
    |                                   ^^^^
    |
 
 error[E30106]: a value is needed here, but 'Light' is a type
-  --> names.slang:13:5
+  --> names.slang:14:5
    |
-13 |     Light = 3;
+14 |     Light = 3;
    |     ^^^^^
    |
 help: 'Light(...)' makes a value of this type
 
 error[E30106]: a value is needed here, but 'Light' is a type
-  --> names.slang:14:15
+  --> names.slang:15:15
    |
-14 |     float f = Light;
+15 |     float f = Light;
    |               ^^^^^
    |
 help: 'Light(...)' makes a value of this type
 
 error[E30200]: 'a' is already declared in this scope
-  --> names.slang:16:9
+  --> names.slang:17:9
    |
-16 |     int a = 2;
+17 |     int a = 2;
    |         ^
    |
 note: 'a' was declared here
-  --> names.slang:15:9
+  --> names.slang:16:9
    |
-15 |     int a = 1;
+16 |     int a = 1;
    |         -
    |
 
-error[E30003]: 'break' is only allowed inside a loop or 'switch'
-  --> names.slang:17:5
+error[E30015]: the name 'y' is not declared
+  --> names.slang:18:19
    |
-17 |     break;
+18 |     int b = TWICE(y);
+   |                   ^
+   |
+
+error[E30003]: 'break' is only allowed inside a loop or 'switch'
+  --> names.slang:19:5
+   |
+19 |     break;
    |     ^^^^^^
    |
 

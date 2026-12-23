@@ -155,6 +155,14 @@ impl Fx<'_> {
             }
             return self.cast(t, n, span);
         }
+        if self.is_hidden(t) {
+            // Its interfaces say how to make one. Without arguments it is zero when they do not.
+            let cands = self.members(t, None, self.w.attrs.ctor)?;
+            let is_asked = !cands.is_empty();
+            if is_asked && (!args.is_empty() || self.any_without_args(&cands)?) {
+                return self.resolve(cands, args, span, span);
+            }
+        }
         if let Some(n) = self.construct_from_fields(t, args, span)? {
             return Ok(n);
         }
@@ -244,7 +252,7 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<Option<NodeId>> {
-        let any = self.is_abstract(t);
+        let any = self.is_abstract(t) || self.is_hidden(t);
         let cands: List<Cand> = self
             .members(t, None, self.w.attrs.ctor)?
             .into_iter()

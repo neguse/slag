@@ -14,7 +14,7 @@ mod path;
 
 use load::{Modules, Reading, Store};
 use message::messages;
-use slag_base::{Diag, Diags, List, Loc, Names, Severity, Shared, Sources, Span, Stop, Text, text};
+use slag_base::{Diag, Diags, List, Loc, Names, Severity, Shared, Sources, Span, Stop, Text};
 use slag_expand::{Conformance, Entry, Expansion, Program};
 use slag_ir::{Lang, Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
@@ -499,22 +499,25 @@ impl Front {
     /// Loads and checks all modules.
     fn check(&mut self, store: &Store, job: &Job) -> Result<(), Stop> {
         let mut stop = None;
-        for (i, m) in self.modules.clone().iter().enumerate() {
-            if self.main.len() > i {
-                continue;
-            }
-            match self.loaded.main(
-                &mut self.world,
-                store,
-                &self.reading,
-                &m.name,
-                &m.files,
-                m.language,
-            ) {
-                Ok(Some(id)) if stop.is_none() => self.main.push(id),
-                Ok(_) => {}
+        let modules = self.modules.clone();
+        let (w, reading) = (&mut self.world, &self.reading);
+        // A mistake in the syntax of one file must not cost the sources that another one imports.
+        let mut files = List::new();
+        for m in modules.iter().skip(self.main.len()) {
+            match self.loaded.read(w, store, reading, &m.files, m.language) {
                 Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
-                Err(s) => return Err(s),
+                r => files.push((m, r?)),
+            }
+        }
+        if stop.is_none() {
+            for (m, files) in files {
+                let loaded = &mut self.loaded;
+                match loaded.main(w, store, reading, &m.name, files, m.language) {
+                    Ok(Some(id)) if stop.is_none() => self.main.push(id),
+                    Ok(_) => {}
+                    Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
+                    Err(s) => return Err(s),
+                }
             }
         }
         if let Some(s) = stop {
@@ -549,11 +552,8 @@ impl Front {
                     continue;
                 }
                 let name = self.world.modules[m].name;
-                let name = text!(
-                    "this file was not checked, because the module '{}' has mistakes",
-                    self.world.names.get(name)
-                );
-                self.messages.push(Diag::error(39999, span, name));
+                let name = self.world.names.get(name);
+                self.messages.push(load::not_checked(name, span));
                 seen.push(from);
                 open.push(from);
             }

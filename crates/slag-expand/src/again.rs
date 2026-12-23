@@ -37,6 +37,7 @@ impl Expansion {
             return false;
         }
         let bodies = core::mem::take(&mut self.bodies);
+        // The world has the links while this runs.
         *self = Expansion::new(self.program.clone(), bodies);
         self.dynamic.expected = known;
         true

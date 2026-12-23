@@ -18,7 +18,7 @@ mod types;
 use slag_base::{Diags, List, Map, Name, Set, Span};
 use slag_ir::*;
 use slag_lower::Bodies;
-use slag_sema::{ModuleId, Res, World};
+use slag_sema::{Links, ModuleId, Res, World};
 
 /// What to expand.
 #[derive(Clone, Debug)]
@@ -85,6 +85,8 @@ struct Start {
 /// An expansion in progress. It can stop after each function and go on later.
 pub struct Expansion {
     program: Program,
+    /// What the modules of the program leave to each other. `None` before the first look at the modules.
+    links: Option<Links>,
     module: Module<Mono>,
     major: Major,
     /// The place in the source that is being looked at.
@@ -131,6 +133,7 @@ impl Expansion {
         Expansion {
             major: program.major,
             program,
+            links: None,
             module,
             at: Span::NONE,
             types: Map::new(),
@@ -159,6 +162,15 @@ impl Expansion {
     }
     /// Does the work. After [`slag_base::Stop::Cut`] the same call goes on where it stopped.
     pub fn run(&mut self, w: &mut World) -> Res<()> {
+        let mut links = match self.links.take() {
+            Some(links) => links,
+            None => w.links_of(&self.program.modules, &self.modules(w)),
+        };
+        let r = w.in_program(&mut links, |w| self.expand(w));
+        self.links = Some(links);
+        r
+    }
+    fn expand(&mut self, w: &mut World) -> Res<()> {
         self.entries(w)?;
         while self.starts_again() {
             self.entries(w)?;
@@ -177,6 +189,8 @@ impl Expansion {
         w.settle(|w| self.expected_members(w))?;
         w.settle(|w| self.parameters(w))?;
         while let Some(&e) = self.program.entries.get(self.entries_done) {
+            let func = w.settle(|w| w.norm(e.func))?;
+            let e = Entry { func, ..e };
             if self.stage != Some(e.stage) {
                 self.functions(w)?;
                 self.leave_stage(w);

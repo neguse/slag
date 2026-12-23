@@ -2,7 +2,7 @@
 
 use crate::path;
 use crate::{Language, Missing, Need};
-use slag_base::{Diag, Diags, List, Map, Name, SourceId, Span, Stop, Text, text};
+use slag_base::{Diag, Diags, List, Map, Name, Set, SourceId, Span, Stop, Text, text};
 use slag_ir::Sym;
 use slag_sema::{File, Kind, Made, ModuleId, World};
 use slag_syntax::{DeclKind, Options, Word};
@@ -226,11 +226,13 @@ pub(crate) struct Modules {
     found: Found,
     /// Files that have been read and do not belong to a module yet.
     read: Map<SourceId, Option<File>>,
+    /// Files with mistakes that leave open what is declared in them. What they import is not needed before these are gone.
+    broken: Set<SourceId>,
     /// By the identity of the first file.
     done: Map<u64, ModuleId>,
     /// In an order in which every module comes after those that it imports.
     pub order: List<ModuleId>,
-    /// An import that cannot be followed. Nothing after it makes sense.
+    /// A file is missing or broken. Nothing after it makes sense.
     pub failed: bool,
     /// Where each import stands, by the importing and the imported module.
     pub import_spans: Map<(ModuleId, ModuleId), Span>,
@@ -272,16 +274,15 @@ impl Modules {
         all
     }
 
-    /// Loads a module that the request names, made of all these files.
-    pub(crate) fn main(
+    /// Reads the files of a module that the request names, and nothing that they import.
+    pub(crate) fn read(
         &mut self,
         w: &mut World,
         store: &Store,
         reading: &Reading,
-        name: &str,
         files: &[Text],
         language: Option<Language>,
-    ) -> Result<Option<ModuleId>, Stop> {
+    ) -> Result<List<SourceId>, Stop> {
         let mut ids: List<SourceId> = List::new();
         let mut stop = None;
         for f in files {
@@ -308,14 +309,37 @@ impl Modules {
                 Err(s) => stop = Some(s),
             }
         }
-        if let Some(s) = stop {
-            return Err(s);
+        let mut l = Loader {
+            w,
+            store,
+            reading,
+            m: self,
+            open: List::new(),
+        };
+        for &id in ids.iter() {
+            match l.read(id, language) {
+                Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
+                r => r?,
+            }
+            l.m.failed |= l.m.broken.contains(&id);
         }
-        if self.failed || ids.is_empty() {
+        stop.map_or(Ok(ids), Err)
+    }
+    /// Loads a module that the request names, made of all these files.
+    pub(crate) fn main(
+        &mut self,
+        w: &mut World,
+        store: &Store,
+        reading: &Reading,
+        name: &str,
+        files: List<SourceId>,
+        language: Option<Language>,
+    ) -> Result<Option<ModuleId>, Stop> {
+        let Some(&first) = files.first().filter(|_| !self.failed) else {
             return Ok(None);
-        }
+        };
         let name = match name {
-            "" => Text::from(path::stem(&files[0])),
+            "" => Text::from(path::stem(&w.sources.get(first).path)),
             n => Text::from(n),
         };
         let mut l = Loader {
@@ -325,7 +349,7 @@ impl Modules {
             m: self,
             open: List::new(),
         };
-        l.module(ids, &name, language)
+        l.module(files, &name, language)
     }
 }
 
@@ -355,7 +379,7 @@ impl Loader<'_> {
             reading,
             found,
         };
-        let (file, warnings) = self.w.settle(|w| {
+        let (file, warnings, is_broken) = self.w.settle(|w| {
             let mut cx = slag_syntax::Context {
                 names: &mut w.names,
                 sources: &mut w.sources,
@@ -391,9 +415,12 @@ impl Loader<'_> {
                 tokens: unit.tokens,
                 options,
             };
-            Ok((file, unit.warnings))
+            Ok((file, unit.warnings, w.diags.has_errors()))
         })?;
         self.m.warnings.push(warnings);
+        if is_broken {
+            self.m.broken.insert(id);
+        }
         self.m.read.insert(id, Some(file));
         Ok(())
     }
@@ -437,12 +464,16 @@ impl Loader<'_> {
         let mut name = self.w.names.add(name);
         // `__include` adds files, which can include others.
         let mut imports: List<(SourceId, Name, Span, bool)> = List::new();
-        let mut stop = None;
+        let (mut stop, mut is_broken) = (None, false);
         let mut i = 0;
         while i < files.len() {
             let id = files[i];
             i += 1;
             self.read(id, language)?;
+            if self.m.broken.contains(&id) {
+                is_broken = true;
+                continue;
+            }
             self.m.found.imports.insert(id, List::new());
             let Some(Some(f)) = self.m.read.get(&id) else {
                 continue;
@@ -468,13 +499,19 @@ impl Loader<'_> {
                             files.push(f);
                         }
                     }
-                    Ok(None) => self.no_file(&text, span),
+                    Ok(None) => {
+                        self.no_file(&text, span);
+                        is_broken = true;
+                    }
                     Err(s) => stop = Some(s),
                 }
             }
         }
         self.open.push(key);
         let mut inside: List<(ModuleId, Span, bool)> = List::new();
+        if is_broken {
+            imports.clear();
+        }
         for (from, n, span, exported) in imports {
             let text = text!("{}", self.w.name(n));
             // Every module sees the core library anyway.
@@ -483,7 +520,7 @@ impl Loader<'_> {
             }
             match self.import(&text, from, span) {
                 Ok(Some(m)) => inside.push((m, span, exported)),
-                Ok(None) => self.m.failed = true,
+                Ok(None) => is_broken = true,
                 Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
                 Err(s) => {
                     stop = Some(s);
@@ -495,7 +532,8 @@ impl Loader<'_> {
         if let Some(s) = stop {
             return Err(s);
         }
-        if self.m.failed {
+        if is_broken {
+            self.m.failed = true;
             return Ok(None);
         }
         let mut parts = List::new();
@@ -542,7 +580,11 @@ impl Loader<'_> {
             ));
             return Ok(None);
         }
-        self.module(List::from([file]), name, None)
+        let m = self.module(List::from([file]), name, None)?;
+        if m.is_none() {
+            self.w.diags.push(not_checked(name, span));
+        }
+        Ok(m)
     }
     fn follows(&mut self, file: SourceId, next: SourceId) {
         self.m
@@ -556,8 +598,16 @@ impl Loader<'_> {
         self.w
             .diags
             .push(d.help("add its folder to the ones that are searched"));
-        self.m.failed = true;
     }
+}
+
+/// Says at an import why the file with the import was not checked.
+pub(crate) fn not_checked(module: &str, import: Span) -> Diag {
+    Diag::error(
+        39999,
+        import,
+        text!("this file was not checked, because the module '{module}' has mistakes"),
+    )
 }
 
 /// The modules that are a part of the compiler. Nothing of them has been read yet.

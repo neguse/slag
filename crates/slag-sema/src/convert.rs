@@ -649,18 +649,23 @@ impl Fx<'_> {
             let list = self.node(NodeKind::List(empty), TermId::INIT_LIST, span);
             return self.convert(list, to, Site::Explicit);
         }
-        if self.cost_of(n, to, Site::Implicit)?.is_none()
+        let any = self.is_hidden(to);
+        if !any
+            && self.cost_of(n, to, Site::Implicit)?.is_none()
             && let Some(n) = self.construct_from_fields(to, &[n], span)?
         {
             return Ok(n);
         }
         if self.w.shape(to).is_none() && self.cost_of(n, to, Site::Explicit)?.is_none() {
             let ctors = self.members(to, None, self.w.attrs.ctor)?;
-            let ctors: slag_base::List<Cand> =
-                ctors.into_iter().filter(|c| c.proof.is_none()).collect();
+            let ctors = ctors.into_iter().filter(|c| any || c.proof.is_none());
+            let ctors: slag_base::List<Cand> = ctors.collect();
             if !ctors.is_empty() {
                 // Its constructors say best what it can be made from.
                 return self.resolve(ctors, &[n], span, span);
+            }
+            if any {
+                return self.report_hidden(to, span);
             }
         }
         let n = self.convert(n, to, Site::Explicit)?;

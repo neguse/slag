@@ -43,7 +43,7 @@ impl Expansion {
         self.module.types.add(Type::Void)
     }
     /// The number that a generic argument stands for.
-    fn number(&mut self, w: &mut World, t: Option<TermId>) -> i64 {
+    pub(crate) fn number(&mut self, w: &mut World, t: Option<TermId>) -> i64 {
         match t.and_then(|t| w.terms.as_int(t)) {
             Some(n) => n,
             None => {
@@ -60,6 +60,7 @@ impl Expansion {
                             text!("the value of '{what}' has to be known when the program is compiled, but it depends on the target"),
                         ));
                     }
+                    None if t.is_some_and(|t| t.is_error()) => {}
                     None => self
                         .unsupported(w, "a type that depends on a value which is not known here"),
                 }

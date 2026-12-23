@@ -2,7 +2,7 @@
 //!
 //! Variables become memory, and control flow becomes regions. Nothing here depends on the target.
 
-use slag_base::{Diag, List, Map, Name, Range, Set, Span, Table, text};
+use slag_base::{Diag, List, Loc, Map, Name, Range, Set, Span, Table, text};
 use slag_ir::{
     Atomic, Body, Builder, Calc, Generic, InstId, ListId, Op, Pass, Swizzle, Sym, Term, TermId,
     Val, flags,
@@ -44,7 +44,8 @@ enum Part {
     Field(u32),
     /// The fields with these numbers, as a tuple.
     Fields(ListId),
-    Elem(Val),
+    /// The index, and the place of its brackets.
+    Elem(Val, Loc),
     Swizzle(Swizzle),
     Picks(Picks),
     /// The same number under another type.
@@ -804,7 +805,7 @@ impl Lower<'_> {
                 }
                 let mut p = self.place(base)?;
                 let i = self.value(index)?;
-                p.parts.push((Part::Elem(i), ty));
+                p.parts.push((Part::Elem(i, node.at), ty));
                 p
             }
             NodeKind::Swizzle { base, mask } => {
@@ -1017,7 +1018,7 @@ impl Lower<'_> {
             let at = self.address_type(t);
             a = match part {
                 Part::Field(f) => self.b.val(Op::FieldPtr, f, &[a], at),
-                Part::Elem(e) => self.b.val(Op::ElemPtr, 0, &[a, e], at),
+                Part::Elem(e, loc) => self.element_at(loc, Op::ElemPtr, &[a, e], at),
                 _ => return (a, ty, i),
             };
             ty = t;
@@ -1032,7 +1033,7 @@ impl Lower<'_> {
         let whole = p
             .parts
             .iter()
-            .all(|(part, _)| matches!(part, Part::Field(_) | Part::Elem(_)));
+            .all(|(part, _)| matches!(part, Part::Field(_) | Part::Elem(..)));
         whole.then(|| self.walk(a, p.ty, &p.parts).0)
     }
     fn load(&mut self, p: &Place) -> Res<Val> {
@@ -1056,6 +1057,13 @@ impl Lower<'_> {
             ty = t;
         }
         Ok(v)
+    }
+    /// An instruction that uses an index. What is wrong with the index is reported where it stands, not where the place is read or written.
+    fn element_at(&mut self, loc: Loc, op: Op, args: &[Val], ty: TermId) -> Val {
+        let around = core::mem::replace(&mut self.b.loc, loc);
+        let v = self.b.val(op, 0, args, ty);
+        self.b.loc = around;
+        v
     }
     /// One element of a matrix.
     fn element(&mut self, m: Val, ty: TermId, (r, c): (u32, u32)) -> Val {
@@ -1084,7 +1092,7 @@ impl Lower<'_> {
                 }
                 self.b.val(Op::Make, 0, &items, ty)
             }
-            Part::Elem(i) => self.b.val(Op::Elem, 0, &[v, i], ty),
+            Part::Elem(i, loc) => self.element_at(loc, Op::Elem, &[v, i], ty),
             Part::Swizzle(m) => self.b.val(Op::Swizzle, m.0, &[v], ty),
             Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
             Part::Open => self.b.val(Op::OpenDyn, 0, &[v], ty),
@@ -1165,7 +1173,7 @@ impl Lower<'_> {
                 }
                 old
             }
-            Part::Elem(i) => self.b.val(Op::WithElem, 0, &[old, i, v], ty),
+            Part::Elem(i, loc) => self.element_at(loc, Op::WithElem, &[old, i, v], ty),
             Part::Swizzle(m) => self.b.val(Op::WithSwizzle, m.0, &[old, v], ty),
             Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
             Part::Open => {

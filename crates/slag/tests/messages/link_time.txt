@@ -1,0 +1,7 @@
+error[E20001]: missing `;`
+  --> link_time.slang:49:56
+   |
+49 | struct Generic<let N : int> { enum Inside { First = N } }
+   |                                                        ^ add `;` here
+   |
+

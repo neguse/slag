@@ -34,14 +34,18 @@ pub(crate) fn pass_of(mods: &[Modifier]) -> Pass {
 
 impl World {
     /// Calculates a fact once. A question that leads back to itself gets the answer of `cycle`.
-    fn once<V: Copy>(
+    pub(crate) fn once<V: Copy>(
         &mut self,
         table: fn(&mut World) -> &mut Map<Sym, Fact<V>>,
         ask: Ask,
         cycle: impl FnOnce(&mut World) -> V,
         make: impl FnOnce(&mut World) -> Res<V>,
     ) -> Res<V> {
-        let (Ask::Type(key) | Ask::Value(key) | Ask::Elements(key) | Ask::Sig(key)) = ask;
+        let (Ask::Type(key)
+        | Ask::Value(key)
+        | Ask::Elements(key)
+        | Ask::Sig(key)
+        | Ask::Meaning(key)) = ask;
         match table(self).get(&key) {
             Some(&Fact::Done(v)) => return Ok(v),
             Some(Fact::Busy) => return Ok(cycle(self)),
@@ -54,7 +58,7 @@ impl World {
         self.meter.work(4);
         table(self).insert(key, Fact::Busy);
         self.depth += 1;
-        let r = self.settle(|w| {
+        let r = self.fact(|w| {
             let r = make(w);
             // Whoever asked about something of the library has a place that the user can change.
             if !w.has(key, flag::LIBRARY) {
@@ -66,6 +70,10 @@ impl World {
         table(self).insert(key, r.map_or(Fact::Open, Fact::Done));
         self.meter.cut()?;
         r
+    }
+    /// Runs a calculation whose answer the caller stores for a declaration. It has to hold for every program, so nothing in it looks at a single one.
+    pub fn fact<T>(&mut self, make: impl FnOnce(&mut World) -> Res<T>) -> Res<T> {
+        self.seen_as(false, |w| w.settle(make))
     }
     /// Runs a calculation whose answer the caller stores, and stores what it reports in the same way.
     ///
@@ -106,9 +114,10 @@ impl World {
                 let depth = core::mem::replace(&mut self.depth, 0);
                 let r = match ask {
                     Ask::Type(s) => self.type_of(s).map(|_| ()),
-                    Ask::Value(s) => self.value_of(s).map(|_| ()),
+                    Ask::Value(s) => self.written_value(s).map(|_| ()),
                     Ask::Elements(s) => self.elements_of(s).map(|_| ()),
                     Ask::Sig(s) => self.sig(s).map(|_| ()),
+                    Ask::Meaning(s) => self.meaning(s).map(|_| ()),
                 };
                 self.depth = depth;
                 match r {
@@ -119,7 +128,7 @@ impl World {
             }
         }
     }
-    fn cycle_error(&mut self, s: Sym) {
+    pub(crate) fn cycle_error(&mut self, s: Sym) {
         let (name, span) = (self.syms[s].name, self.syms[s].span);
         let name = text!("{}", self.name(name));
         self.error(
@@ -158,7 +167,7 @@ impl World {
             self.generics.insert(s, Some(outer));
             return Ok(outer);
         }
-        let r = self.settle(|w| w.read_generics(s, outer, &ast));
+        let r = self.fact(|w| w.read_generics(s, outer, &ast));
         if r.is_err() {
             self.generics.insert(s, None);
         }
@@ -449,7 +458,7 @@ impl World {
         )
         .then_some(p)
     }
-    /// The type of a field, variable or enum case, what an alias stands for, what an extension extends, or what a base names.
+    /// The type of a field, variable or enum case, what an alias or a struct stands for, what an extension extends, or what a base names.
     pub fn type_of(&mut self, s: Sym) -> Res<TermId> {
         self.once(
             |w| &mut w.types,
@@ -482,6 +491,7 @@ impl World {
                 Some(e) => Fx::for_decl(self, s)?.type_expr(e),
                 None => Ok(TermId::ERROR),
             },
+            Kind::Struct if let Some(e) = decl.ty => Fx::for_decl(self, s)?.type_expr(e),
             Kind::Field | Kind::Global => {
                 let ty = match decl.ty {
                     Some(e) if ast.exprs[e] != Expr::InferredType => {
@@ -781,7 +791,7 @@ impl World {
         };
         // A name in one `using` may come from the one before it.
         self.opened.insert(s, Some(List::new()));
-        let r = self.settle(|w| w.open(s, &usings));
+        let r = self.fact(|w| w.open(s, &usings));
         if let Err(stop) = r {
             self.opened.insert(s, None);
             return Err(stop);
@@ -986,7 +996,16 @@ impl World {
     // Values.
 
     /// The value of a constant or enum case, when it is known while compiling.
+    ///
+    /// Another module can give an `extern` constant another value than the one that stands at its declaration.
     pub fn value_of(&mut self, s: Sym) -> Res<Option<TermId>> {
+        match self.kind(s) == Kind::Global && self.terms.is_decided_later(s) {
+            true => Ok(None),
+            false => self.written_value(s),
+        }
+    }
+    /// The value that a declaration gives.
+    pub(crate) fn written_value(&mut self, s: Sym) -> Res<Option<TermId>> {
         self.once(
             |w| &mut w.values,
             Ask::Value(s),
@@ -1007,7 +1026,7 @@ impl World {
                 None
             },
             |w| match (w.is_constant(s), w.decl(s).init) {
-                (true, Some(e)) => {
+                (true, Some(e)) if !w.terms.is_decided_later(s) => {
                     let ty = w.type_of(s)?;
                     Fx::for_decl(w, s)?.try_constant(e, ty)
                 }
@@ -1024,10 +1043,16 @@ impl World {
                 let tag = self.tag_type(data.parent)?;
                 let bits = if let Some(e) = decl.init {
                     let v = Fx::for_decl(self, s)?.constant(e, tag)?;
-                    match self.terms.as_int(v) {
-                        Some(n) => n as u64,
-                        None => return Ok(None),
+                    if v.is_error() {
+                        return Ok(None);
                     }
+                    let Some(n) = self.terms.as_int(v) else {
+                        let code = if self.terms.is_late(v) { 39999 } else { 32003 };
+                        let what = "the value of an enum's case";
+                        Fx::for_decl(self, s)?.not_known_here(code, e, v, what);
+                        return Ok(None);
+                    };
+                    n as u64
                 } else {
                     let before = self.children_of(data.parent).iter().copied().find(|&c| {
                         self.kind(c) == Kind::Case && self.syms[c].index + 1 == data.index

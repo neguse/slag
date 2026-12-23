@@ -66,6 +66,7 @@ impl World {
                 self.check_elements(s, t)?;
             }
             Kind::Global => {
+                self.check_constant(s);
                 let t = self.type_of(s)?;
                 self.check_elements(s, t)?;
                 self.is_endless(t)?;
@@ -74,6 +75,9 @@ impl World {
                 self.sig(s)?;
             }
             Kind::Extension | Kind::Alias | Kind::Base => {
+                self.type_of(s)?;
+            }
+            Kind::Struct if self.decl(s).ty.is_some() => {
                 self.type_of(s)?;
             }
             Kind::Constraint => self.check_constraint(s)?,

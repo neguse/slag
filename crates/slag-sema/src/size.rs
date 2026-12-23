@@ -43,17 +43,19 @@ impl Size {
 }
 
 impl World {
-    /// The value of a term that asks for the size of a type. It stays as it is when that depends on generic arguments or on the target.
+    /// The value of a term that asks something about types. It stays as it is when that depends on generic arguments or on the target.
     pub(crate) fn measured(&mut self, t: TermId) -> Res<TermId> {
         let Term::Calc { op, ty, args } = self.terms.get(t) else {
             return Ok(t);
         };
-        let &[of] = self.terms.list(args) else {
-            return Ok(t);
+        let of = match (op, self.terms.list(args)) {
+            (Calc::SizeOf | Calc::AlignOf, &[of]) if !self.is_open(of) => of,
+            // Terms compare two types themselves, unless one of them had to wait for the program.
+            (Calc::Same, &[a, b]) if !self.is_open(a) && !self.is_open(b) => {
+                return Ok(self.terms.value(ty, (a == b) as u64));
+            }
+            _ => return Ok(t),
         };
-        if !matches!(op, Calc::SizeOf | Calc::AlignOf) || self.terms.is_open(of) {
-            return Ok(t);
-        }
         if self.is_endless(of)? {
             return Ok(t);
         }

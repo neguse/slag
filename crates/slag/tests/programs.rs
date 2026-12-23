@@ -8,17 +8,18 @@ fn folder() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs")
 }
 
-/// The name of a program with its ending, which says the language, and its text.
-fn source(name: &str) -> (String, String) {
-    let is_hlsl = folder().join(name).with_extension("hlsl").exists();
-    let file = format!("{name}.{}", if is_hlsl { "hlsl" } else { "slang" });
-    let text = std::fs::read_to_string(folder().join(&file)).unwrap();
-    (file, text)
+/// The files of a program. The ending of the first one says the language.
+fn sources(name: &str) -> Vec<(String, String)> {
+    let main = folder().join(name).with_extension("hlsl");
+    common::sources(&match main.exists() {
+        true => main,
+        false => main.with_extension("slang"),
+    })
 }
 
 fn check(name: &str) {
-    let (file, text) = source(name);
-    let answer = common::session(&[(&file, &text)]).compile(&common::request_to_run(&file));
+    let sources = sources(name);
+    let answer = common::session(&sources).compile(&common::request_to_run(&sources[0].0));
     let expected = std::fs::read_to_string(folder().join(name).with_extension("txt")).unwrap();
     assert_eq!(common::run(&answer), expected);
 }
@@ -35,7 +36,7 @@ macro_rules! programs {
     };
 }
 
-programs! { arrays bits calls choices constraints control dialect dynamic_objects enums extensions functions generics interface_arguments interface_combinations interface_values interfaces numbers operators optional_constraints optional_from_list optionals recursion replaced_defaults structs tuples vectors }
+programs! { arrays bits calls choices constraints control dialect dynamic_objects enums extensions functions generics interface_arguments interface_combinations interface_values interfaces linking numbers operators optional_constraints optional_from_list optionals recursion replaced_defaults structs tuples vectors }
 
 #[test]
 fn every_program_in_the_folder_has_a_test() {
@@ -53,17 +54,23 @@ fn every_program_in_the_folder_has_a_test() {
 #[test]
 fn broken_programs_are_reported() {
     for name in ALL {
-        let (file, whole) = source(name);
-        let lines: Vec<&str> = whole.lines().collect();
-        for left_out in (1..lines.len()).step_by(7) {
-            let rest = lines.iter().enumerate().filter(|(i, _)| *i != left_out);
-            let source: String = rest.map(|(_, l)| format!("{l}\n")).collect();
-            let mut session = common::session(&[(&file, &source)]);
-            let answer = session.compile(&common::request_to_run(&file));
+        let whole = sources(name);
+        let main = &whole[0].0;
+        let counts = whole.iter().map(|(_, text)| text.lines().count());
+        let all = counts.enumerate();
+        let places = all.flat_map(|(file, n)| (1..n).step_by(7).map(move |line| (file, line)));
+        for (broken, left_out) in places {
+            let mut sources = whole.clone();
+            let lines = whole[broken].1.lines().enumerate();
+            let rest = lines.filter(|(i, _)| *i != left_out);
+            sources[broken].1 = rest.map(|(_, l)| format!("{l}\n")).collect();
+            let mut session = common::session(&sources);
+            let answer = session.compile(&common::request_to_run(main));
             let failed = answer.status == slag::Status::Failed;
             assert!(
                 answer.status == slag::Status::Ok || failed,
-                "{name}, line {left_out}"
+                "{name}, {}, line {left_out}",
+                whole[broken].0
             );
             assert_eq!(failed, answer.outputs[0].program.is_none());
         }

@@ -1,0 +1,8 @@
+error[E10003]: `8` is not a digit in base 8
+ --> literals.slang:4:14
+  |
+4 |     int k = 089;
+  |              ^
+  |
+help: remove the leading `0` to write a decimal number
+

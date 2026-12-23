@@ -5,7 +5,24 @@ use slag_base::{Diag, Name, Span, Text, text};
 use slag_ir::{Cap, Need, Sym};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Word};
 
+/// Words with which upstream's core library says that the compiler knows what a declaration means.
+const MAGIC: [&str; 5] = [
+    "__builtin_requirement",
+    "__builtin_type",
+    "__intrinsic_op",
+    "__intrinsic_type",
+    "__magic_type",
+];
+
 impl World {
+    /// Whether something outside of the program says what a function does: an instruction of the target, or another library.
+    pub fn is_defined_outside(&self, s: Sym) -> bool {
+        let ast = self.ast_of(s);
+        let d = self.syms[s].decl;
+        let names = [self.attrs.instruction, self.attrs.from_library];
+        ast.mods(d).iter().any(|m| m.kind == ModKind::Library)
+            || names.iter().any(|&n| ast.attr(d, n).is_some())
+    }
     /// Reports modifiers that say where a value is or how it is passed. A field is where its struct is.
     pub(crate) fn check_field_modifiers(&mut self, field: Sym) {
         const PLACES: [Word; 4] = [Word::GroupShared, Word::Ref, Word::ConstRef, Word::Borrow];
@@ -26,6 +43,81 @@ impl World {
                 .help("a pointer such as 'T*' can refer to a value that is somewhere else")
                 .fix(m.span, ""),
             );
+        }
+    }
+    /// Reports words before a variable outside of functions that leave open who gives it its value.
+    pub(crate) fn check_constant(&mut self, s: Sym) {
+        let data = self.syms[s];
+        if data.flags & flag::LIBRARY != 0 {
+            return;
+        }
+        let ast = self.ast_of(s);
+        let at = |w: Word| {
+            let all = ast.mods(data.decl).iter();
+            let mut found = all.filter(|m| m.kind == ModKind::Word(w));
+            found.next().map(|m| m.span)
+        };
+        let has = |w: Word| at(w).is_some();
+        let (is_static, is_const) = (has(Word::Static), has(Word::Const));
+        let has_value = ast.decls[data.decl].init.is_some();
+        let name = text!("{}", self.sym_name(s));
+        if (has(Word::Extern) || has(Word::Export)) && is_static != is_const {
+            let (word, other) = match is_static {
+                true => (Word::Static, "const"),
+                false => (Word::Const, "static"),
+            };
+            let word_at = at(word).unwrap_or(data.span);
+            let word = word.text();
+            let d = Diag::error(
+                31223,
+                data.span,
+                text!(
+                    "modules can share constants and parameters, but '{name}' is neither: it has '{word}' without '{other}'"
+                ),
+            );
+            self.diags.push(
+                d.help(text!("write 'static const' for a constant, or remove '{word}' for a parameter that the host sets"))
+                    .fix(word_at, "static const"),
+            );
+        }
+        let is_global = matches!(self.kind(data.parent), Kind::Module | Kind::Namespace);
+        let is_specialized = [self.attrs.constant_id, self.attrs.specialization]
+            .iter()
+            .any(|&a| ast.attr(data.decl, a).is_some());
+        if is_global
+            && (is_const || has(Word::Uniform))
+            && !is_static
+            && has_value
+            && !is_specialized
+            && !self.units[data.unit].options.glsl
+        {
+            let d = Diag::error(
+                31224,
+                data.span,
+                text!(
+                    "'{name}' is a parameter that the host sets, so it cannot have an initial value"
+                ),
+            )
+            .help("write 'static const' for a constant, or remove the value");
+            self.diags
+                .push(match (at(Word::Const), has(Word::Uniform)) {
+                    (Some(at), false) => d.fix(at, "static const"),
+                    _ => d,
+                });
+        }
+        if is_static
+            && is_const
+            && !has_value
+            && !has(Word::Extern)
+            && self.kind(data.parent) != Kind::Interface
+        {
+            let d = Diag::error(
+                31225,
+                data.span,
+                text!("the constant '{name}' has no value"),
+            );
+            self.diags
+                .push(d.help("write one after '=', or write 'extern' if another module gives it"));
         }
     }
     /// Reports modifiers that do not do what they say at this declaration.
@@ -64,6 +156,10 @@ impl World {
                         .fix(m.span, "")
                 }
                 (ModKind::BitField, _) => Diag::unsupported(m.span, "fields of some bits"),
+                (ModKind::Library, _) if MAGIC.contains(&self.names.get(m.name)) => {
+                    let name = self.names.get(m.name);
+                    Diag::unsupported(m.span, text!("'{name}' outside of the core library"))
+                }
                 _ => continue,
             };
             self.diags.push(found);

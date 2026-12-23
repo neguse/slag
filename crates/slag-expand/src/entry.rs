@@ -218,7 +218,11 @@ impl Expansion {
                                 sym: s,
                                 args: ListId::EMPTY,
                             });
-                            self.global(w, t)?;
+                            // An `extern` parameter is the one that another module exports.
+                            let t = w.norm(t)?;
+                            if !t.is_error() {
+                                self.global(w, t)?;
+                            }
                         }
                         _ => {}
                     }
@@ -350,7 +354,7 @@ impl Expansion {
         let sig = w.fill_sig(sig, args)?;
         let ast = w.ast_of(sym);
         let decl = w.syms[sym].decl;
-        let threads = self.threads(w, sym)?;
+        let threads = self.threads(w, sym, args)?;
         let mut types = List::new();
         for p in &sig.params {
             self.at = p.span;
@@ -455,7 +459,7 @@ impl Expansion {
         });
         Ok(())
     }
-    fn threads(&mut self, w: &mut World, s: Sym) -> Res<[u32; 3]> {
+    fn threads(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<[u32; 3]> {
         let ast = w.ast_of(s);
         let mut out = [1; 3];
         let Some(m) = ast.attr(w.syms[s].decl, w.attrs.numthreads) else {
@@ -463,15 +467,19 @@ impl Expansion {
         };
         for (o, &a) in out.iter_mut().zip(ast.args(m.args)) {
             let int = TermId::scalar(Scalar::I32);
-            let v = Fx::for_decl(w, s)?.constant(a, int)?;
-            match w.terms.as_int(v) {
-                Some(n) if n > 0 => *o = n as u32,
-                Some(n) => w.diags.push(Diag::error(
+            let v = w.fact(|w| Fx::for_decl(w, s)?.constant(a, int))?;
+            let v = w.fill(v, args)?;
+            if v.is_error() {
+                continue;
+            }
+            self.at = ast.expr_spans[a];
+            match self.number(w, Some(v)) {
+                n if n > 0 => *o = n as u32,
+                n => w.diags.push(Diag::error(
                     31102,
                     ast.expr_spans[a],
                     text!("a thread group cannot have {n} threads in one direction"),
                 )),
-                None => {}
             }
         }
         Ok(out)

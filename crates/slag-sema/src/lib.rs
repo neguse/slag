@@ -22,6 +22,7 @@ mod fold;
 mod infer;
 mod init;
 mod library;
+mod link;
 mod modifiers;
 mod need;
 mod nest;
@@ -39,6 +40,7 @@ pub mod world;
 
 pub use check::Fx;
 pub use entry::{EntryPoint, Inside};
+pub use link::Links;
 pub use need::{options_for, shortage};
 pub use tree::*;
 pub use world::*;

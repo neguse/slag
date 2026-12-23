@@ -54,41 +54,33 @@ error[E10012]: this number needs more than 64 bits
    |
 help: the largest number is 18446744073709551615
 
-error[E10003]: `8` is not a digit in base 8
-  --> numbers.slang:12:14
-   |
-12 |     int k = 089;
-   |              ^
-   |
-help: remove the leading `0` to write a decimal number
-
 warning[E31200]: this constructor is deprecated: a component is missing
-  --> numbers.slang:13:16
+  --> numbers.slang:12:16
    |
-13 |     float4 v = float4(float2(1, 2), 3);
+12 |     float4 v = float4(float2(1, 2), 3);
    |                ^^^^^^^^^^^^^^^^^^^^^^^
    |
 
 error[E30019]: a value of type 'bool3' is needed here, but this is 'float4'
-  --> numbers.slang:14:15
+  --> numbers.slang:13:15
    |
-14 |     bool3 b = v;
+13 |     bool3 b = v;
    |               ^
    |
 help: '.xyz' takes the first 3 components
 
 warning[E30081]: this conversion from 'float' to 'int' may lose something
-  --> numbers.slang:15:13
+  --> numbers.slang:14:13
    |
-15 |     int m = f % 2;
+14 |     int m = f % 2;
    |             ^^^^^
    |
 help: write 'int(...)' if that is what you want
 
 error[E39999]: '<<' works on integers, but this is 'float'
-  --> numbers.slang:16:13
+  --> numbers.slang:15:13
    |
-16 |     int s = f << 1;
+15 |     int s = f << 1;
    |             ^
    |
 

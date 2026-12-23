@@ -383,22 +383,4 @@ impl Parser<'_, '_> {
         d.span = span;
         self.members.push(id);
     }
-
-    /// In an interface, either all accessors have a default implementation or none.
-    pub(super) fn check_accessor_bodies(&mut self, id: DeclId) {
-        if self.ast.decls[self.container].kind != DeclKind::Interface {
-            return;
-        }
-        let members = self.ast.members(self.ast.decls[id].members);
-        let without = members.iter().find(|&&m| self.ast.decls[m].body.is_none());
-        let with = members.iter().find(|&&m| self.ast.decls[m].body.is_some());
-        if let (Some(&without), Some(&with)) = (without, with) {
-            let with = self.ast.decls[with].name_span;
-            let message = "this accessor has no body, but another one has";
-            let d = Diag::error(30318, self.ast.decls[without].name_span, message)
-                .label(with, "this one has a default implementation")
-                .help("give all accessors a body, or none");
-            self.push(d);
-        }
-    }
 }

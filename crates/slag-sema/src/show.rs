@@ -178,7 +178,45 @@ impl Show<'_> {
                     let _ = write!(out, ".{}", w.sym_name(s));
                 }
             }
+            Term::Ref { sym, args }
+                if w.kind(sym) == Kind::Base && w.kind(w.syms[sym].parent) != Kind::Extension =>
+            {
+                self.declared(w.syms[sym].parent, args, out);
+            }
             _ => self.term(proof, out),
+        }
+    }
+    fn declared(&mut self, sym: Sym, args: ListId, out: &mut Text) {
+        let w = self.w;
+        out.push_str(w.sym_name(sym));
+        // Arguments of the declarations around this one say nothing new inside a message.
+        let own = match w.generics.get(&sym) {
+            Some(&Some(g)) => {
+                let g = &w.generics_table[g];
+                (g.outer as usize, g.own as usize)
+            }
+            _ => (0, usize::MAX),
+        };
+        if !w.has(sym, flag::HAS_GENERICS) {
+            return;
+        }
+        let shown = w
+            .terms
+            .list(args)
+            .iter()
+            .copied()
+            .skip(own.0)
+            .take(own.1)
+            .filter(|&t| !self.is_proof(t));
+        let mut first = true;
+        let shown: slag_base::List<TermId> = shown.collect();
+        for t in shown {
+            out.push_str(if first { "<" } else { ", " });
+            first = false;
+            self.term(t, out);
+        }
+        if !first {
+            out.push('>');
         }
     }
     fn term(&mut self, t: TermId, out: &mut Text) {
@@ -252,38 +290,7 @@ impl Show<'_> {
             Term::Overload => out.push_str("function"),
             Term::String => out.push_str("String"),
             Term::Scalar(s) => out.push_str(s.name()),
-            Term::Ref { sym, args } => {
-                out.push_str(w.sym_name(sym));
-                // Arguments of the declarations around this one say nothing new inside a message.
-                let own = match w.generics.get(&sym) {
-                    Some(&Some(g)) => {
-                        let g = &w.generics_table[g];
-                        (g.outer as usize, g.own as usize)
-                    }
-                    _ => (0, usize::MAX),
-                };
-                if !w.has(sym, flag::HAS_GENERICS) {
-                    return;
-                }
-                let shown = w
-                    .terms
-                    .list(args)
-                    .iter()
-                    .copied()
-                    .skip(own.0)
-                    .take(own.1)
-                    .filter(|&t| !self.is_proof(t));
-                let mut first = true;
-                let shown: slag_base::List<TermId> = shown.collect();
-                for t in shown {
-                    out.push_str(if first { "<" } else { ", " });
-                    first = false;
-                    self.term(t, out);
-                }
-                if !first {
-                    out.push('>');
-                }
-            }
+            Term::Ref { sym, args } => self.declared(sym, args, out),
             Term::Param(i) => self.param(i, out),
             Term::Proj { witness, req, .. } => {
                 self.proven_type(witness, out);

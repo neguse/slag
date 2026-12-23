@@ -25,9 +25,13 @@ impl World {
         self.norm_list(l)
     }
 
-    /// Replaces every [`Term::Proj`] whose proof is known by what the proof says.
+    /// Whether a term may stand for another one.
+    fn is_question(&self, t: TermId) -> bool {
+        self.terms.has_proj(t) || self.is_linked && self.terms.is_late(t)
+    }
+    /// Replaces every [`Term::Proj`] whose proof is known by what the proof says, and in a program every name that waited for it by what it means.
     pub fn norm(&mut self, t: TermId) -> Res<TermId> {
-        if !self.terms.has_proj(t) {
+        if !self.is_question(t) {
             return Ok(t);
         }
         match self.norms.get(&t) {
@@ -48,7 +52,7 @@ impl World {
         r
     }
     fn norm_list(&mut self, l: ListId) -> Res<ListId> {
-        if !self.terms.list(l).iter().any(|&t| self.terms.has_proj(t)) {
+        if !self.terms.list(l).iter().any(|&t| self.is_question(t)) {
             return Ok(l);
         }
         let mut out = List::new();
@@ -64,7 +68,12 @@ impl World {
             return self.answer(witness, req, args);
         }
         let t = self.with_parts(t, World::norm)?;
-        self.measured(t)
+        match self.terms.get(t) {
+            Term::Ref { sym, args } if self.is_linked && self.terms.is_decided_later(sym) => {
+                self.meant(sym, args)
+            }
+            _ => self.measured(t),
+        }
     }
     /// Puts another term in the place of each part of a term. A [`Term::Proj`] has no parts here, because its proof decides what it means.
     pub(crate) fn with_parts(
@@ -267,6 +276,9 @@ impl World {
         match self.terms.get(w) {
             Term::Ref { sym, args } if self.kind(sym) == Kind::Base => {
                 let parent = self.syms[sym].parent;
+                if self.hides_type(parent) {
+                    return Ok(None);
+                }
                 let n = self.generics_len(parent)?;
                 let id = self.terms.identity(n);
                 let inside = self.terms.add(Term::Ref { sym, args: id });
@@ -341,7 +353,7 @@ impl World {
                 let reads = self.partial_reads;
                 self.answers.insert(key, Fact::Busy);
                 self.open_answers += 1;
-                let r = self.find_answer(inside, owner, req);
+                let r = self.seen_as(false, |w| w.find_answer(inside, owner, req));
                 self.open_answers -= 1;
                 let fact = self.fact_of(r, reads);
                 self.answers.insert(key, fact);
@@ -610,7 +622,7 @@ impl World {
         sig.this_type = self.fill(sig.this_type, args)?;
         Ok(sig)
     }
-    fn same_shape(&mut self, cx: GenericsId, a: &Sig, b: &Sig) -> Res<bool> {
+    pub(crate) fn same_shape(&mut self, cx: GenericsId, a: &Sig, b: &Sig) -> Res<bool> {
         let writes = |s: &Sig| s.this.is_some_and(Pass::writes);
         if a.params.len() != b.params.len()
             || a.this.is_some() != b.this.is_some()
@@ -930,7 +942,7 @@ impl World {
             }
         }
         // Promises of the interfaces to which the type belongs, also under its other names.
-        if self.terms.is_open(ty) {
+        if self.is_open(ty) {
             let mut add = |w: &mut World, c: crate::equal::Claim, proof: TermId| {
                 if w.equal(cx, c.subject, ty)? {
                     w.add_interface(at, c.bound, ty, proof, 0)?;

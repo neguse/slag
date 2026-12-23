@@ -275,10 +275,11 @@ impl Expansion {
     /// Adds the types that the request names.
     pub(crate) fn requested_members(&mut self, w: &mut World) -> Res<()> {
         for c in self.program.conformances.clone() {
-            let Some(proof) = w.find_proof(GenericsId(0), c.ty, c.interface)? else {
+            let (ty, interface) = (w.norm(c.ty)?, w.norm(c.interface)?);
+            let Some(proof) = w.find_proof(GenericsId(0), ty, interface)? else {
                 continue;
             };
-            let m = self.add_member(w, c.interface, c.ty, proof)?;
+            let m = self.add_member(w, interface, ty, proof)?;
             m.is_requested = true;
             m.asked = c.number.or(m.asked);
         }
@@ -311,10 +312,15 @@ impl Expansion {
                 }
                 scopes.push(s);
                 if kind != Kind::Namespace && w.syms[s].flags & flag::EXPORT != 0 {
-                    exported.push(w.terms.add(Term::Ref {
+                    let t = w.terms.add(Term::Ref {
                         sym: s,
                         args: ListId::EMPTY,
-                    }));
+                    });
+                    // Of a name for another type, that type is the candidate.
+                    let t = w.norm(t)?;
+                    if !t.is_error() && !exported.contains(&t) {
+                        exported.push(t);
+                    }
                 }
             }
             i += 1;
