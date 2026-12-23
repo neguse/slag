@@ -406,7 +406,12 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             Op::PtrCast => one(1) && self.is_device(args[0]) && self.is_device(results[0]),
             // Expansion leaves none of these.
-            Op::MakeDyn | Op::OpenDyn | Op::IsDyn | Op::AsType => false,
+            Op::MakeDyn
+            | Op::OpenDyn
+            | Op::IsDyn
+            | Op::AsType
+            | Op::CreateDyn
+            | Op::Reinterpret => false,
             Op::PtrOffset => {
                 one(2) && self.is_device(args[0]) && args[0] == results[0] && self.is_index(args[1])
             }

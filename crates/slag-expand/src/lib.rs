@@ -104,6 +104,8 @@ pub struct Expansion {
     uses_target: bool,
     demands: List<choice::Demand>,
     dynamic: dynamic::Dynamic,
+    /// The sizes of types between which `bit_cast` was used, when they differ.
+    uneven: Map<(TypeId, TypeId), Option<(u64, u64, Span)>>,
     /// The next entry point, whose variables exist and whose function has not been copied.
     open_entry: Option<entry::Open>,
 }
@@ -135,6 +137,7 @@ impl Expansion {
             uses_target: false,
             demands: List::new(),
             dynamic: dynamic::Dynamic::default(),
+            uneven: Map::new(),
             open_entry: None,
         }
     }
@@ -159,6 +162,7 @@ impl Expansion {
         self.functions(w)?;
         w.settle(|w| self.finish_structs(w))?;
         w.settle(|w| self.describe_boxes(w))?;
+        self.report_uneven(w);
         self.compute_starts();
         self.check_demands(w);
         Ok(())

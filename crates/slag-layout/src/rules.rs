@@ -80,11 +80,6 @@ impl Style {
                 ..SCALAR
             },
             Rules::C => C,
-            Rules::Packed => Style {
-                pad_arrays: true,
-                pad_structs: true,
-                ..SCALAR
-            },
             Rules::Metal => Style {
                 vectors: Vectors::Padded,
                 ..C
@@ -311,7 +306,7 @@ impl RuleSet {
     pub const ARGUMENT_BYTES: RuleSet =
         RuleSet::new(Rules::Metal, Resources::MetalBytes, Family::Metal);
     /// The bits of a value inside of one of an interface, for hosts that write them.
-    pub const INSIDE: RuleSet = RuleSet::new(Rules::Packed, Resources::Cpu, Family::Cpu);
+    pub const INSIDE: RuleSet = RuleSet::new(Rules::Scalar, Resources::Cpu, Family::Cpu);
     /// The rules for the bytes, for whoever stores the type.
     pub fn rules(self) -> Rules {
         match self.values {

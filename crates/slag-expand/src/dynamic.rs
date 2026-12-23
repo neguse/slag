@@ -43,6 +43,8 @@ struct Box {
     /// The size that the source gives.
     fixed: Option<u64>,
     members: List<Member>,
+    /// The types whose bits are put into the box with a number that the program computes.
+    bare: Map<TermId, ()>,
     /// How many of the exported types have been looked at.
     seen: usize,
 }
@@ -83,6 +85,10 @@ enum Work {
     Take(TermId, TermId),
     /// Finds out whether it is there.
     Test(TermId, TermId),
+    /// Puts the bits of a value of this type into a box of this interface, with a number that is only known at run time.
+    Create(TermId, TermId),
+    /// Takes the bits of one type for those of another, when a box is inside of one of them.
+    Cast(TypeId, TypeId, Order),
     Choose(Choice),
 }
 
@@ -143,6 +149,7 @@ impl Expansion {
             size: 0,
             fixed,
             members: List::new(),
+            bare: Map::new(),
             seen: 0,
         };
         self.dynamic.boxes.insert(key, new);
@@ -399,6 +406,27 @@ impl Replace<'_> {
                     self.give_nothing(c, id);
                 }
             }
+            Op::CreateDyn => {
+                let to = self.term_of(c, Val::value(i.results.at(0)));
+                let ty = self.term_of(c, args[1]);
+                let Term::Dyn(interface) = self.w.terms.get(to) else {
+                    self.x.unsupported(
+                        self.w,
+                        text!("'createDynamicObject' for something that is no interface"),
+                    );
+                    self.give_nothing(c, id);
+                    return true;
+                };
+                if self.w.terms.has_opened(ty) {
+                    self.choose(c, id);
+                } else {
+                    let i = self.x.box_of(self.w, interface);
+                    if let Some(i) = self.caught(i) {
+                        self.x.dynamic.boxes.value_at_mut(i).bare.insert(ty, ());
+                    }
+                    self.work(c, id, Work::Create(interface, ty));
+                }
+            }
             _ if !self.opens => return false,
             // These only hand values on, whatever is in them.
             Op::Var | Op::Store | Op::Break | Op::Next | Op::Continue | Op::Return => {
@@ -592,17 +620,39 @@ impl Replace<'_> {
     }
     /// Replaces an instruction with one operand by a call of a function that does this.
     fn work(&mut self, c: &mut Copying<'_>, id: InstId, work: Work) {
-        let v = c.val(c.src.args(id)[0], self);
-        let (from, to) = (self.val_type(c, v), self.result_type(c, id));
+        let vals = c.vals(c.src.args(id), self);
+        let to = self.result_type(c, id);
+        let v = self.call_work(c, &vals, to, work);
+        self.instead(c, id, v);
+    }
+    fn call_work(&mut self, c: &mut Copying<'_>, vals: &[Val], to: TypeId, work: Work) -> Val {
+        let types: List<TypeId> = vals.iter().map(|&v| self.val_type(c, v)).collect();
         let name = match &work {
+            Work::Create(i, _) => text!("create_{}", self.w.show(*i)),
+            Work::Cast(..) => text!("bits"),
             Work::Make(i, _) => text!("make_{}", self.w.show(*i)),
             Work::Take(_, t) => text!("as_{}", self.w.show(*t)),
             _ => text!("is"),
         };
         let name = self.w.names.add(&name);
-        let f = self.x.work_function(work, &[from], Some(to), name);
-        let v = c.out.val(Op::Call, f.0, &[v], to);
-        self.instead(c, id, v);
+        let f = self.x.work_function(work, &types, Some(to), name);
+        c.out.val(Op::Call, f.0, vals, to)
+    }
+    /// Takes the bits of a value for those of another type.
+    pub(crate) fn cast_bits(
+        &mut self,
+        c: &mut Copying<'_>,
+        v: Val,
+        to: TypeId,
+        order: Order,
+    ) -> Val {
+        let from = self.val_type(c, v);
+        let r = self.x.finish_structs(self.w);
+        self.caught(r);
+        if from != to && (self.x.holds_box(from) || self.x.holds_box(to)) {
+            return self.call_work(c, &[v], to, Work::Cast(from, to, order));
+        }
+        self.bit_cast(c, v, to, order)
     }
 }
 
@@ -712,6 +762,24 @@ impl Expansion {
         }
         Ok(())
     }
+    /// Whether something in a type gets its size only when all types are known.
+    fn holds_box(&self, t: TypeId) -> bool {
+        match self.module.types.get(t) {
+            Type::Array { elem, .. } => self.holds_box(elem),
+            Type::Struct(s) => {
+                self.dynamic
+                    .boxes
+                    .values()
+                    .any(|b| b.id == s || b.bits == s)
+                    || self.dynamic.bits.values().any(|b| b.id == s)
+                    || self.module.structs[s]
+                        .fields
+                        .iter()
+                        .any(|f| self.holds_box(f.ty))
+            }
+            _ => false,
+        }
+    }
     /// Finds out how large the bits in each box have to be. A box can be inside of the value in another one.
     fn measure_values(&mut self, w: &mut World) -> Res<()> {
         let rounds = self.dynamic.boxes.len() + self.dynamic.bits.len() + 1;
@@ -719,12 +787,14 @@ impl Expansion {
             let mut same = true;
             for i in 0..self.dynamic.boxes.len() {
                 let b = self.dynamic.boxes.entry_at(i).1;
-                let (id, old, fixed, members) = (b.bits, b.size, b.fixed, b.members.clone());
+                let (id, old, fixed) = (b.bits, b.size, b.fixed);
+                let inside = b.members.iter().map(|m| m.ty);
+                let inside: List<TermId> = inside.chain(b.bare.keys().copied()).collect();
                 let mut size = fixed.unwrap_or(DEFAULT_SIZE);
-                for m in &members {
-                    let own = self.size_inside(w, m.ty)?;
+                for ty in inside {
+                    let own = self.size_inside(w, ty)?;
                     match fixed {
-                        Some(n) if own > n => self.report_size(w, m.ty, own, n),
+                        Some(n) if own > n => self.report_size(w, ty, own, n),
                         _ => size = size.max(own),
                     }
                 }
@@ -828,6 +898,12 @@ impl Expansion {
         let result = match *work {
             Work::Make(_, ty) => Some(r.pack(&mut c, v, ty, to)),
             Work::Take(_, ty) => Some(r.unpack(&mut c, v, ty, to)),
+            Work::Cast(_, to, order) => Some(r.bit_cast(&mut c, v, to, order)),
+            Work::Create(interface, _) => {
+                let bits = c.out.param(1);
+                let i = r.x.box_of(r.w, interface)?;
+                Some(r.fill_box(&mut c, i, v, bits))
+            }
             Work::Test(interface, ty) => {
                 let key = r.w.without_proofs(ty);
                 let members = r.x.members_of(r.w, interface)?;
@@ -1009,22 +1085,34 @@ impl Replace<'_> {
             let Type::Struct(s) = r.x.module.types.get(to) else {
                 return r.bit_cast(c, v, to, Order::Memory);
             };
-            let Some(b) = boxes.values().find(|b| b.id == s) else {
+            let Some(i) = boxes.values().position(|b| b.id == s) else {
                 return r.bit_cast(c, v, to, Order::Memory);
             };
+            let members = &boxes.entry_at(i).1.members;
             let key = r.w.without_proofs(ty);
-            let number = b.members.iter().find(|m| m.key == key);
-            let (bits, number) = (b.bits, number.map_or(0, |m| m.number));
-            let bits = r.x.module.types.add(Type::Struct(bits));
-            let bits = r.bit_cast(c, v, bits, Order::Memory);
-            let pair = r.x.module.types.vector(Scalar::U32, 2);
-            let (number, zero) = (r.x.number_constant(number), r.x.number_constant(0));
-            let parts = [number, zero].iter().filter_map(|v| v.as_const()).collect();
-            let number = r.x.composite(pair, parts);
-            let header = r.x.zero(pair);
-            let parts = [Val::constant(header), Val::constant(number), bits];
-            c.out.val(Op::Make, 0, &parts, to)
+            let number = members
+                .iter()
+                .find(|m| m.key == key)
+                .map_or(0, |m| m.number);
+            let number = r.x.number_constant(number);
+            r.fill_box(c, i, number, v)
         })
+    }
+    /// A box with this number for the type, and with the bits of a value.
+    fn fill_box(&mut self, c: &mut Copying<'_>, i: usize, number: Val, v: Val) -> Val {
+        let b = self.x.dynamic.boxes.entry_at(i).1;
+        let (id, bits) = (b.id, b.bits);
+        let bits = self.x.module.types.add(Type::Struct(bits));
+        let bits = self.bit_cast(c, v, bits, Order::Memory);
+        let pair = self.x.module.types.vector(Scalar::U32, 2);
+        let parts = [number, self.x.number_constant(0)];
+        let number = match self.consts(&parts) {
+            Some(parts) => Val::constant(self.x.composite(pair, parts)),
+            None => c.out.val(Op::Make, 0, &parts, pair),
+        };
+        let header = Val::constant(self.x.zero(pair));
+        let to = self.x.module.types.add(Type::Struct(id));
+        c.out.val(Op::Make, 0, &[header, number, bits], to)
     }
     /// The opposite of [`Replace::pack`].
     fn unpack(&mut self, c: &mut Copying<'_>, v: Val, ty: TermId, to: TypeId) -> Val {

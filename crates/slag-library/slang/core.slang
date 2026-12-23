@@ -609,6 +609,13 @@ struct Tuple<each T> {}
 
 /// Takes the bits of a value for those of another type.
 [__op("bitcast")] T bit_cast<T, U>(U value);
+/// Takes the bits of a value for those of a type that can have another size.
+[__op("reinterpret")] T reinterpret<T, U>(U value);
+
+/// Makes a value of an interface from the number of its type and from its bits.
+[__op("create_dyn")] T createDynamicObject<T, U>(uint typeId, U value);
+/// All bits of the value are 0.
+T createDynamicObject<T>(uint typeId) { return createDynamicObject<T, uint>(typeId, 0); }
 
 [__op("splat")] Array<T, N> makeArrayFromElement<T, let N : int>(T element);
 

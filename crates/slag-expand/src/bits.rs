@@ -1,12 +1,12 @@
 //! `bit_cast` between types that are not just numbers or vectors of the same size.
 //!
-//! Both sides are laid out like upstream does it for this function: every number at a multiple of its size, and a `bool` as 4 bytes.
-//! [`Rules::Packed`] are the same rules for hosts.
+//! Both sides are laid out by [`Rules::Scalar`], like upstream does it for this function.
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, text};
 use slag_ir::*;
+use slag_sema::World;
 
 /// How many numbers a type may have that is taken apart here.
 const MAX_LEAVES: usize = 4096;
@@ -20,9 +20,9 @@ struct Leaf {
 }
 
 /// How the numbers of a matrix follow each other.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Order {
-    /// By rows, whatever the type says.
+    /// By rows, whatever the type says. This is what `bit_cast` does, which takes only numbers of the same size.
     Rows,
     /// The way in which memory has the matrix, because a host writes the bits.
     Memory,
@@ -70,26 +70,14 @@ impl Replace<'_> {
         if a.is_some() && a == b {
             return c.out.val(Op::BitCast, 0, &[v], to);
         }
-        // Structs of different sizes are cut or filled, but a number that changes its size is a mistake.
-        if let (Type::Scalar(x), Type::Scalar(y)) =
-            (self.x.module.types.get(from), self.x.module.types.get(to))
-            && size_of(x) != size_of(y)
+        if order == Order::Rows
+            && let (Some((a, _)), Some((b, _))) = (self.extent(from), self.extent(to))
         {
-            let d = Diag::error(
-                41202,
-                self.x.at,
-                text!(
-                    "'bit_cast' cannot make a '{}' of {} bytes from a '{}' of {} bytes",
-                    y.name(),
-                    size_of(y),
-                    x.name(),
-                    size_of(x)
-                ),
-            );
-            self.w
-                .diags
-                .push(d.help("convert the value to a type of the right size first"));
-            return Val::constant(self.x.module.consts.add(Const::Undef(to)));
+            // The size of a box can still grow, so this is only a mistake when it is still so in the end.
+            let at = self.x.at;
+            self.x
+                .uneven
+                .insert((from, to), (a != b).then_some((a, b, at)));
         }
         let mut leaves = List::new();
         let made = self
@@ -336,11 +324,29 @@ impl Replace<'_> {
 }
 
 impl Expansion {
+    /// Reports uses of `bit_cast` between types of different sizes.
+    pub(crate) fn report_uneven(&mut self, w: &mut World) {
+        for &(from, to, at) in self.uneven.values().flatten() {
+            let d = Diag::error(
+                41202,
+                at,
+                text!("'bit_cast' cannot make a value of {to} bytes from one of {from} bytes"),
+            );
+            w.diags
+                .push(d.help("convert the value to a type of the right size first"));
+        }
+        self.uneven.clear();
+    }
     /// The size and the alignment of a type whose structs all have their fields. `None` for one whose bits are not known.
     pub(crate) fn extent(&self, t: TypeId) -> Option<(u64, u64)> {
+        // What follows may use the gap behind the last element or field.
         let repeated = |(size, align): (u64, u64), n: u64| {
             let stride = size.next_multiple_of(align);
-            Some((stride.checked_mul(n)?, align))
+            let last = n.checked_sub(1).map_or(0, |_| size);
+            Some((
+                stride.checked_mul(n.saturating_sub(1))?.checked_add(last)?,
+                align,
+            ))
         };
         match self.module.types.get(t) {
             Type::Scalar(s) => Some((size_of(s), size_of(s))),
@@ -363,7 +369,7 @@ impl Expansion {
                     size = size.next_multiple_of(a).checked_add(n)?;
                     align = align.max(a);
                 }
-                Some((size.next_multiple_of(align), align))
+                Some((size, align))
             }
             _ => None,
         }

@@ -104,7 +104,7 @@ impl Replace<'_> {
             None => self.x.void(),
         }
     }
-    fn consts(&self, args: &[Val]) -> Option<List<ConstId>> {
+    pub(crate) fn consts(&self, args: &[Val]) -> Option<List<ConstId>> {
         args.iter().map(|a| a.as_const()).collect()
     }
     fn is_scalar(&self, t: TypeId) -> bool {
@@ -423,10 +423,14 @@ impl Replace<'_> {
                 let v = c.out.val(op, i.data, &args, ty);
                 self.instead(c, id, v);
             }
-            Op::BitCast => {
+            Op::BitCast | Op::Reinterpret => {
                 let args = c.vals(src.args(id), self);
                 let to = self.result_type(c, id);
-                let v = self.bit_cast(c, args[0], to, Order::Rows);
+                let order = match i.op {
+                    Op::BitCast => Order::Rows,
+                    _ => Order::Memory,
+                };
+                let v = self.cast_bits(c, args[0], to, order);
                 self.instead(c, id, v);
             }
             Op::Make | Op::Splat => {

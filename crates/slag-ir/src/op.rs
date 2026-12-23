@@ -133,6 +133,10 @@ ops! {
     IsDyn "is_dyn" Pure;
     /// `[value] -> T`. The same value, or the one inside a `dyn I`, for a type that is known to be `T`.
     AsType "as_type" Pure;
+    /// `[integer, value] -> dyn I`. A value whose type has this number and whose bits are those of the operand.
+    CreateDyn "create_dyn" Pure;
+    /// `[value] -> T`. The bits of the value as another type, laid out like in a value of an interface. Bits that are missing are 0.
+    Reinterpret "reinterpret" Pure;
 
     // Arithmetic, elementwise. Integers wrap around.
 

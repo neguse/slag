@@ -295,6 +295,7 @@ impl Expansion {
     }
     /// Looks up the fields of all structs that have been mentioned.
     pub(crate) fn finish_structs(&mut self, w: &mut World) -> Res<()> {
+        let at = self.at;
         while let Some(&s) = self.open_structs.last() {
             let count = self.open_structs.len();
             let fields = self.fields_of(w, s.term)?;
@@ -302,6 +303,7 @@ impl Expansion {
             // The fields may have added more structs behind this one.
             self.open_structs.remove(count - 1);
         }
+        self.at = at;
         Ok(())
     }
     fn fields_of(&mut self, w: &mut World, t: TermId) -> Res<List<Field>> {
