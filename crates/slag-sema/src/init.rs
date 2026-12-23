@@ -93,7 +93,7 @@ impl Fx<'_> {
         }
         let base = self.base_struct(ty)?;
         let mut fields = List::new();
-        for f in self.w.fields_of(sym) {
+        for f in self.w.fields_of(sym)? {
             let t = self.w.type_of(f)?;
             fields.push((f, self.w.fill(t, args)?));
         }
@@ -196,17 +196,17 @@ impl Fx<'_> {
         }
         if at < args.len() && !self.is_error(made) {
             let (t, extra) = (self.show(to), self.span(args[at]));
-            self.report(
-                Diag::error(
-                    30523,
-                    span,
-                    text!(
-                        "the list has {} values, but '{t}' takes only {at}",
-                        args.len()
-                    ),
-                )
-                .label(extra, "this value is left over"),
+            let d = Diag::error(
+                30523,
+                span,
+                text!(
+                    "the list has {} values, but '{t}' takes only {at}",
+                    args.len()
+                ),
             );
+            let d = d.label(extra, "this value is left over");
+            let d = self.hint_at_bits(d, to)?;
+            self.report(d);
             return Ok(Some(self.error_node(span)));
         }
         Ok(Some(made))
@@ -254,7 +254,7 @@ impl Fx<'_> {
         let least = fields.iter().rposition(|f| !f.1).map_or(0, |i| i + 1);
         let types: List<TermId> = fields.iter().map(|f| f.0).collect();
         if args.len() < least || args.len() > types.len() {
-            self.report_field_count(ty, &types, least, args.len(), span);
+            self.report_field_count(ty, &types, least, args.len(), span)?;
             return Ok(Some(self.error_node(span)));
         }
         let mut values = List::new();
@@ -292,7 +292,7 @@ impl Fx<'_> {
             return Ok(false);
         }
         for (f, t) in fields {
-            if self.w.access_of(f) >= access {
+            if self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
                 out.push((t, self.w.decl(f).init.is_some() || self.has_empty_value(t)?));
             }
         }
@@ -305,7 +305,9 @@ impl Fx<'_> {
             return Ok(false);
         };
         let access = self.w.head(ty).map(|(sym, _)| self.w.access_of(sym));
-        Ok(fields.iter().any(|f| Some(self.w.access_of(f.0)) != access))
+        Ok(fields
+            .iter()
+            .any(|f| Some(self.w.access_of(f.0)) != access && !self.w.is_shared_by_bits(f.0)))
     }
     /// Whether there is a value of the type that nobody has to give, as there is none of a texture.
     fn has_empty_value(&mut self, ty: TermId) -> Res<bool> {
@@ -367,7 +369,7 @@ impl Fx<'_> {
             out.push(self.with_fields(b, access, values, rest, span)?);
         }
         for (f, t) in fields {
-            let given = match self.w.access_of(f) >= access {
+            let given = match self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
                 true => values.next(),
                 false => None,
             };
@@ -444,7 +446,7 @@ impl Fx<'_> {
                     if self.is_too_much(rest, span) {
                         return Ok(self.error_node(span));
                     }
-                    out.push(if rest.next().is_some() {
+                    out.push(if rest.next().is_some() && !self.w.is_shared_by_bits(f) {
                         self.read_value(t, rest, span)?
                     } else {
                         self.field_default(ty, f, t, rest, span)?

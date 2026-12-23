@@ -75,6 +75,7 @@ pub(crate) struct Reading {
     pub complete: bool,
     pub ignore_capabilities: bool,
     pub evaluate_both: bool,
+    pub packing: slag_sema::Packing,
 }
 
 /// Looks for files among those that the host has given.

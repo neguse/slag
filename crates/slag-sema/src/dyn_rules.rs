@@ -156,7 +156,7 @@ impl World {
         if self.kind(s) != Kind::Struct {
             return Ok(());
         }
-        for f in self.fields_of(s) {
+        for f in self.fields_of(s)? {
             let t = self.type_of(f)?;
             let (code, what) = match self.obstacle(t)? {
                 Some(Obstacle::Unsized) => (33079, "has no size"),
@@ -261,7 +261,7 @@ impl World {
                     let ty = self.type_of(b)?;
                     open.push(self.fill(ty, args)?);
                 }
-                for f in self.fields_of(sym) {
+                for f in self.fields_of(sym)? {
                     let ty = self.type_of(f)?;
                     open.push(self.fill(ty, args)?);
                 }

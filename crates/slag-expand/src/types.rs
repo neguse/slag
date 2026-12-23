@@ -404,7 +404,7 @@ impl Expansion {
                 ..Field::new(name, ty)
             });
         }
-        for f in w.fields_of(sym) {
+        for f in w.fields_of(sym)? {
             let ty = w.type_of(f)?;
             let ty = w.fill(ty, args)?;
             let name = w.syms[f].name;

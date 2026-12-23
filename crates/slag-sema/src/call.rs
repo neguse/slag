@@ -322,7 +322,8 @@ impl Fx<'_> {
             for i in 0..outer {
                 infer.give(i as usize, self.w.terms.list(c.outer)[i as usize]);
             }
-            let fields: List<Sym> = self.w.fields_of(c.sym);
+            let mut fields: List<Sym> = self.w.fields_of(c.sym)?;
+            fields.retain(|&f| !self.w.is_shared_by_bits(f));
             for (&f, &a) in fields.iter().zip(args) {
                 let p = self.w.type_of(f)?;
                 infer.unify(self.w, self.cx, p, self.ty(a))?;
@@ -952,7 +953,7 @@ impl Fx<'_> {
         least: usize,
         got: usize,
         span: Span,
-    ) {
+    ) -> Res<()> {
         let name = self.show(t);
         let mut sig = text!("{name}(");
         for (i, &f) in fields.iter().enumerate() {
@@ -971,7 +972,9 @@ impl Fx<'_> {
             let at = self.w.syms[s].span;
             d = d.note_code(40011, at, text!("candidate: {sig}, one for each field"));
         }
+        let d = self.hint_at_bits(d, t)?;
         self.report(d);
+        Ok(())
     }
     fn arg_types(&self, args: &[NodeId]) -> Text {
         let mut t = Text::from("(");

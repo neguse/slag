@@ -171,7 +171,7 @@ impl World {
             match word.split(' ').next().unwrap_or("") {
                 "" if self.kind(sym) == Kind::Struct => {
                     let base = self.struct_base(sym)?;
-                    for f in base.into_iter().chain(self.fields_of(sym)) {
+                    for f in base.into_iter().chain(self.fields_of(sym)?) {
                         let t = self.type_of(f)?;
                         parts.push((f, self.fill(t, args)?));
                         if self.terms.take_too_high() {

@@ -245,6 +245,15 @@ impl World {
         let span = self.syms[part].span;
         let is_base = self.kind(part) == Kind::Base;
         let mut fx = Fx::for_decl(self, part)?;
+        // The bits of fields that a constructor leaves out are zero.
+        if fx.w.is_shared_by_bits(part) {
+            let n = fx.node(NodeKind::Zero, ty, span);
+            return Ok(Some(Checked {
+                value: Some(n),
+                tree: core::mem::take(&mut fx.t),
+                ..Checked::default()
+            }));
+        }
         let value = match fx.implicit_value(ty, span)? {
             None if is_base => fx.empty_value(ty, span)?,
             v => v,
@@ -1173,6 +1182,7 @@ impl Fx<'_> {
         let decl = self.ast.decls[d];
         let ast = self.ast.clone();
         self.w.check_modifiers(self.unit, &ast, d);
+        self.w.refuse_bits(&ast, d);
         let written = decl.ty.filter(|&e| ast.exprs[e] != Expr::InferredType);
         let mut ty = match written {
             Some(e) => {

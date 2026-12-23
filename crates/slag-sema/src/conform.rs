@@ -417,7 +417,7 @@ impl World {
                 };
                 let sym = match self.kind(sym) {
                     k if k.is_accessor() => sym,
-                    Kind::Field => self.field_accessor(sym, data.kind, owner),
+                    Kind::Field | Kind::Bits => self.field_accessor(sym, data.kind, owner),
                     _ => match self.accessor(sym, data.kind) {
                         Some(a) => a,
                         None => return Ok(TermId::ERROR),
@@ -523,7 +523,7 @@ impl World {
         for f in &places {
             for s in List::from(self.named_in(f.scope, data.name)) {
                 let kind = self.kind(s);
-                if kind == Kind::Field && data.kind == Kind::Property {
+                if matches!(kind, Kind::Field | Kind::Bits) && data.kind == Kind::Property {
                     let t = self.type_of(s)?;
                     if self.fill(t, f.args)? == wanted.result {
                         return Ok(self.terms.add(Term::Ref {

@@ -220,7 +220,7 @@ impl World {
                     None => Ok(Need::default()),
                 }
             }
-            Kind::Global | Kind::Field => {
+            Kind::Global | Kind::Field | Kind::Bits => {
                 let t = self.type_of(s)?;
                 let mut need = Need::default();
                 let mut uses = uses_of_type(self, t, self.syms[s].span);
@@ -854,7 +854,7 @@ impl World {
                     what: What::Decl(sym),
                     span,
                 });
-                for field in self.fields_of(sym) {
+                for field in self.fields_of(sym)? {
                     out.extend(self.system_use(&self.ast_of(field), Some(self.syms[field].decl)));
                     let ty = self.type_of(field)?;
                     open.push(self.fill(ty, args)?);

@@ -20,6 +20,8 @@ use slag_ir::{Lang, Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
 use slag_sema::{EntryPoint, Inside, ModuleId, World};
 
+pub use slag_sema::Packing;
+
 pub use inputs::{Bound, Inputs, Misfit};
 pub use message::{Fix, Label, Message, Place};
 pub use offer::Profile;
@@ -136,6 +138,8 @@ pub struct Request {
     pub major: Major,
     /// Add a note for each call that has to choose between several types while the program runs.
     pub report_sites: bool,
+    /// How fields of some bits share memory.
+    pub packing: Packing,
     /// The host has given everything that there is, so nothing is missing: it does not exist.
     pub complete: bool,
     pub warnings: WarningRules,
@@ -194,6 +198,7 @@ impl Default for Request {
             version: 2018,
             major: Major::Row,
             report_sites: false,
+            packing: Packing::default(),
             complete: false,
             warnings: WarningRules::default(),
             ignore_capabilities: false,
@@ -362,6 +367,7 @@ impl Session {
             complete: request.complete,
             ignore_capabilities: request.ignore_capabilities,
             evaluate_both: request.evaluate_both,
+            packing: request.packing,
         };
         let usable = self.front.as_ref().is_some_and(|f| {
             f.reading == reading
@@ -374,6 +380,7 @@ impl Session {
             let mut world = self.library.clone();
             world.ignores_needs = request.ignore_capabilities;
             world.evaluates_both = request.evaluate_both;
+            world.packing = request.packing;
             self.front = Some(Front {
                 reading,
                 modules: request.modules.clone(),

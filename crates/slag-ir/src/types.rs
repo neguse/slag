@@ -93,6 +93,15 @@ impl Scalar {
             _ => Scalar::U32,
         }
     }
+    /// The signed integer of the same width.
+    pub fn signed(self) -> Scalar {
+        match self.bits() {
+            8 => Scalar::I8,
+            16 => Scalar::I16,
+            64 => Scalar::I64,
+            _ => Scalar::I32,
+        }
+    }
     /// Cuts or sign-extends the bits of an integer so that each value has one representation in a constant.
     pub fn wrap(self, bits: u64) -> u64 {
         match self {

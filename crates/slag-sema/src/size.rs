@@ -111,6 +111,9 @@ impl World {
         let Term::Ref { sym, args } = self.terms.get(t) else {
             return Ok(None);
         };
+        if self.is_address_number(t) {
+            return Ok(Some(Size { bytes: 8, align: 8 }));
+        }
         let mut parts = List::new();
         if sym == self.known.tuple {
             let Term::Pack(items) = self.terms.get(self.terms.list(args)[0]) else {
@@ -122,7 +125,7 @@ impl World {
                 let ty = self.type_of(b)?;
                 parts.push(self.fill(ty, args)?);
             }
-            for f in self.fields_of(sym) {
+            for f in self.fields_of(sym)? {
                 let ty = self.type_of(f)?;
                 parts.push(self.fill(ty, args)?);
             }

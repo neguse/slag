@@ -3,7 +3,7 @@
 use crate::target::{TargetArgs, form_of};
 use slag::base::{List, Text};
 use slag::ir::{Major, Stage};
-use slag::{ConformanceRequest, EntryRequest, Language, ModuleRequest, Request, Target};
+use slag::{ConformanceRequest, EntryRequest, Language, ModuleRequest, Packing, Request, Target};
 
 /// What to do after the program has been compiled.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +37,14 @@ pub enum Bad {
     Unsupported(String),
 }
 
+/// The rules by which fields of some bits share memory.
+const PACKINGS: [(&str, Packing); 3] = [
+    ("default", Packing::Dense),
+    ("msvc", Packing::Msvc),
+    ("legacy-msb-first-msvc", Packing::MsvcFromTop),
+];
+/// The name for the third of them from before they had names. `slangc` warns about it.
+pub const OLD_PACKING: &str = "-msvc-style-bitfield-packing";
 /// Options that change nothing about what is correct, each with the number of its values.
 const IGNORED: &[(&str, usize)] = &[
     ("-O", 0),
@@ -122,6 +130,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     // What stands before the first `-target` holds for all of them.
     let mut common = TargetArgs::default();
     let mut only_layout = false;
+    let mut packing: Option<Packing> = None;
+    let mut old_packing = false;
     // Every file that is not Slang is a module of its own. All Slang files together are one.
     let mut slang: Option<usize> = None;
     let mut current: Option<Language> = None;
@@ -133,7 +143,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         let mut value = || {
             it.next()
                 .cloned()
-                .ok_or(Bad::Wrong(3, format!("'{a}' needs a value")))
+                .ok_or(Bad::Wrong(100001, format!("'{a}' needs a value")))
         };
         if let Some(&(_, n)) = IGNORED.iter().find(|(name, _)| name == a) {
             for _ in 0..n {
@@ -230,6 +240,18 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-D" => define(&mut out.request, &value()?),
             "-matrix-layout-row-major" => out.request.major = Major::Row,
             "-matrix-layout-column-major" => out.request.major = Major::Column,
+            "-bitfield-packing-rules" => {
+                let name = value()?;
+                let named = PACKINGS.iter().find(|(n, _)| *n == name);
+                packing = Some(named.map(|(_, p)| *p).ok_or_else(|| {
+                    let names = PACKINGS.map(|(n, _)| n).join("', '");
+                    Bad::Wrong(
+                        62,
+                        format!("there are no rules '{name}' for '{a}'; write '{names}'"),
+                    )
+                })?);
+            }
+            OLD_PACKING => old_packing = true,
             ROWS => out.rows = true,
             "-warnings-as-errors" => {
                 let which = value()?;
@@ -274,6 +296,16 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     if out.request.modules.is_empty() {
         return Err(Bad::Wrong(5, "there is no input file".into()));
     }
+    out.request.packing = match (packing, old_packing) {
+        (Some(_), true) => {
+            let what = format!(
+                "'{OLD_PACKING}' and '-bitfield-packing-rules' say different things; remove the first one"
+            );
+            return Err(Bad::Wrong(135, what));
+        }
+        (None, true) => Packing::MsvcFromTop,
+        (named, false) => named.unwrap_or_default(),
+    };
     if out.action == Action::RunMain {
         // Whatever the function is marked as, it runs once and without neighbours.
         stage = Some(Stage::Compute);
@@ -359,6 +391,9 @@ mod tests {
             parse("a.slang -obfuscate"),
             Err(Bad::Unsupported(_))
         ));
-        assert!(matches!(parse("a.slang -stage"), Err(Bad::Wrong(3, _))));
+        assert!(matches!(
+            parse("a.slang -stage"),
+            Err(Bad::Wrong(100001, _))
+        ));
     }
 }

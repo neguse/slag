@@ -719,7 +719,7 @@ impl<'w> Fx<'w> {
                 let ty = self.w.constant_buffer(content)?;
                 Ok(self.placed(NodeKind::Global(content), ty, span, Place::Fixed))
             }
-            Kind::Field => {
+            Kind::Field | Kind::Bits => {
                 let parent = self.w.syms[c.sym].parent;
                 let base = if self.w.kind(parent) == Kind::Block {
                     let content = self.w.self_ref(parent)?;

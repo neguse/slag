@@ -384,7 +384,7 @@ impl World {
     }
     /// Whether code for the fields of `wanted` also fits the other struct. An `extern` struct without fields says nothing about them.
     fn has_same_fields(&mut self, wanted: Sym, s: Sym, args: ListId) -> Res<bool> {
-        let (a, b) = (self.fields_of(wanted), self.fields_of(s));
+        let (a, b) = (self.written_fields(wanted), self.written_fields(s));
         let (x, y) = (self.struct_base(wanted)?, self.struct_base(s)?);
         if a.is_empty() && x.is_none() {
             return Ok(true);
@@ -394,7 +394,9 @@ impl World {
         }
         let bases = x.into_iter().zip(y);
         for (f, g) in bases.chain(a.into_iter().zip(b)) {
-            if self.syms[f].name != self.syms[g].name || !self.has_same_type(f, g, args)? {
+            let is_same = self.syms[f].name == self.syms[g].name
+                && self.written_bits(f) == self.written_bits(g);
+            if !is_same || !self.has_same_type(f, g, args)? {
                 return Ok(false);
             }
         }

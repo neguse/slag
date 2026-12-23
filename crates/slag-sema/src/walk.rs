@@ -43,6 +43,15 @@ impl World {
     fn check_declaration(&mut self, s: Sym) -> Res<()> {
         let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
         let ast = self.units[unit].ast.clone();
+        if self.is_shared_by_bits(s) {
+            return Ok(());
+        }
+        match self.kind(s) {
+            Kind::Bits => self.check_bits(s)?,
+            // An interface or extension cannot have the variable at all, which is reported on its own.
+            Kind::Field if self.kind(self.syms[s].parent) != Kind::Block => {}
+            _ => self.refuse_bits(&ast, d),
+        }
         self.check_modifiers(unit, &ast, d);
         self.generics(s)?;
         self.check_param_names(s);
@@ -74,7 +83,7 @@ impl World {
             Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property | Kind::Get | Kind::Set => {
                 self.sig(s)?;
             }
-            Kind::Extension | Kind::Alias | Kind::Base => {
+            Kind::Extension | Kind::Alias | Kind::Base | Kind::Bits => {
                 self.type_of(s)?;
             }
             Kind::Struct if self.decl(s).ty.is_some() => {

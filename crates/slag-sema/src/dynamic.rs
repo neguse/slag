@@ -191,7 +191,7 @@ impl Fx<'_> {
                 {
                     let least = fields.iter().rposition(|f| !f.1).map_or(0, |i| i + 1);
                     let types: List<TermId> = fields.iter().map(|f| f.0).collect();
-                    self.report_field_count(ty, &types, least, 0, at);
+                    self.report_field_count(ty, &types, least, 0, at)?;
                 }
                 return Ok(true);
             }

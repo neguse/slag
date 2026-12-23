@@ -2,6 +2,7 @@
 //!
 //! Variables become memory, and control flow becomes regions. Nothing here depends on the target.
 
+mod bits;
 mod errors;
 
 use errors::Tried;
@@ -11,8 +12,8 @@ use slag_ir::{
     Val, flags,
 };
 use slag_sema::{
-    Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, Picks, RefId, Res, Step, StepId,
-    Tree, World,
+    Bits, Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, Picks, RefId, Res, Step,
+    StepId, Tree, World,
 };
 
 /// A function whose generic parameters are still open.
@@ -55,6 +56,8 @@ enum Part {
     Retype,
     /// The value inside of one that has an interface as its type.
     Open,
+    /// Some bits of an integer, as an integer of another type.
+    Bits(Bits),
 }
 
 #[derive(Clone, Debug)]
@@ -95,7 +98,12 @@ impl Place {
                 .iter()
                 .all(|(part, _)| matches!(part, Part::Field(_) | Part::Elem(..)))
     }
-    /// The same, or it is one component of a vector with an address.
+    /// Whether reading the place gives what was written to it.
+    fn gives_back(&self) -> bool {
+        !matches!(self.root, Root::Access { .. })
+            && !self.parts.iter().any(|(p, _)| matches!(p, Part::Bits(_)))
+    }
+    /// It has an address, or it is one component of a vector with an address.
     fn is_in_memory(&self) -> bool {
         matches!(self.root, Root::Address(_))
             && self.parts.iter().all(|(part, _)| match part {
@@ -437,6 +445,24 @@ impl Lower<'_> {
 
     // Values.
 
+    /// Runs an expression whose value nobody wants.
+    fn effect(&mut self, n: NodeId) -> Res<()> {
+        match self.t.nodes[n].kind {
+            NodeKind::Assign { place, value } => {
+                let loc = core::mem::replace(&mut self.b.loc, self.t.nodes[n].span.start);
+                self.assign(place, value)?;
+                self.b.loc = loc;
+            }
+            _ => _ = self.value(n)?,
+        }
+        Ok(())
+    }
+    fn assign(&mut self, place: NodeId, value: NodeId) -> Res<(Place, Val)> {
+        let p = self.place(place)?;
+        let v = self.value(value)?;
+        self.store(&p, v)?;
+        Ok((p, v))
+    }
     fn args(&mut self, r: Range<RefId>) -> Res<List<Val>> {
         let mut out = List::new();
         for &a in self.t.args(r) {
@@ -566,10 +592,12 @@ impl Lower<'_> {
                 self.choose(c, ty, |_| Ok(yes), |s| s.value(b))?
             }
             NodeKind::Assign { place, value } => {
-                let p = self.place(place)?;
-                let v = self.value(value)?;
-                self.store(&p, v)?;
-                v
+                let p = self.assign(place, value)?;
+                // Reading it again can give something else, or have an effect of its own.
+                match p.0.gives_back() {
+                    true => p.1,
+                    false => self.load(&p.0)?,
+                }
             }
             NodeKind::Update { place, value, post } => {
                 let p = self.place(place)?;
@@ -580,7 +608,7 @@ impl Lower<'_> {
                 .current
                 .expect("the current value only exists inside an update"),
             NodeKind::Comma(a, b) => {
-                self.value(a)?;
+                self.effect(a)?;
                 self.value(b)?
             }
             NodeKind::Let(l, a) => {
@@ -850,8 +878,17 @@ impl Lower<'_> {
             NodeKind::Global(t) => at(Root::Address(Val::constant(t))),
             NodeKind::Field { base, field } => {
                 let mut p = self.place(base)?;
-                let i = self.w.field_position(field)?;
-                p.parts.push((Part::Field(i), ty));
+                let bits = self.w.bits_of(field)?;
+                let within = bits.map_or(field, |b| b.within);
+                let i = self.w.field_position(within)?;
+                match bits {
+                    Some(b) => {
+                        let whole = self.w.type_of(b.within)?;
+                        p.parts.push((Part::Field(i), whole));
+                        p.parts.push((Part::Bits(b), ty));
+                    }
+                    None => p.parts.push((Part::Field(i), ty)),
+                }
                 p
             }
             NodeKind::Super(base) => {
@@ -1165,6 +1202,7 @@ impl Lower<'_> {
             Part::Swizzle(m) => self.b.val(Op::Swizzle, m.0, &[v], ty),
             Part::Retype => self.b.val(Op::Cast, 0, &[v], ty),
             Part::Open => self.b.val(Op::OpenDyn, 0, &[v], ty),
+            Part::Bits(b) => self.take_bits(v, from, b, ty),
             Part::Picks(p) => {
                 let items: List<Val> = (0..p.len())
                     .map(|k| self.element(v, from, p.get(k)))
@@ -1256,6 +1294,7 @@ impl Lower<'_> {
                 };
                 self.b.val(Op::MakeDyn, proof.0, &[v], ty)
             }
+            Part::Bits(b) => self.replace_bits(old, ty, b, v, t),
             Part::Picks(p) => {
                 let elem = self.w.element(ty);
                 let row_type = self.row_type(ty);
@@ -1332,7 +1371,7 @@ impl Lower<'_> {
             return Ok(());
         };
         let base = self.w.struct_base(sym)?;
-        for part in base.into_iter().chain(self.w.fields_of(sym)) {
+        for part in base.into_iter().chain(self.w.fields_of(sym)?) {
             let Some(f) = self.w.start_function(part)? else {
                 continue;
             };
@@ -1416,7 +1455,7 @@ impl Lower<'_> {
     }
     fn step_here(&mut self, s: StepId) -> Res<()> {
         match self.t.steps[s] {
-            Step::Expr(n) => _ = self.value(n)?,
+            Step::Expr(n) => self.effect(n)?,
             Step::Var { local, init } => {
                 let v = match init {
                     Some(n) => Some(self.value(n)?),
@@ -1479,7 +1518,7 @@ impl Lower<'_> {
                 self.close();
                 self.open(l, 1);
                 if let Some(s) = step {
-                    self.value(s)?;
+                    self.effect(s)?;
                 }
                 if let (true, Some(c)) = (after, cond) {
                     self.test(l, c)?;

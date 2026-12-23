@@ -492,7 +492,7 @@ impl World {
                 None => Ok(TermId::ERROR),
             },
             Kind::Struct if let Some(e) = decl.ty => Fx::for_decl(self, s)?.type_expr(e),
-            Kind::Field | Kind::Global => {
+            Kind::Field | Kind::Bits | Kind::Global => {
                 let ty = match decl.ty {
                     Some(e) if ast.exprs[e] != Expr::InferredType => {
                         Fx::for_decl(self, s)?.value_type(e)?
@@ -729,14 +729,6 @@ impl World {
         Ok(TermId::scalar(Scalar::I32))
     }
 
-    /// The fields of a struct in order, without those of the struct it inherits from.
-    pub fn fields_of(&self, s: Sym) -> List<Sym> {
-        self.children_of(s)
-            .iter()
-            .copied()
-            .filter(|&c| self.kind(c) == Kind::Field)
-            .collect()
-    }
     /// The base of a struct that is a struct itself, which is stored in front of its fields.
     pub fn struct_base(&mut self, s: Sym) -> Res<Option<Sym>> {
         for b in List::from(self.children_of(s)) {
@@ -754,7 +746,9 @@ impl World {
     /// The position of a field in memory and in lists of all fields. The struct that is inherited from has position 0.
     pub fn field_position(&mut self, field: Sym) -> Res<u32> {
         let d = self.syms[field];
-        Ok(d.index + self.struct_base(d.parent)?.is_some() as u32)
+        let fields = self.fields_of(d.parent)?;
+        let at = fields.iter().position(|&f| f == field).unwrap_or(0) as u32;
+        Ok(at + self.struct_base(d.parent)?.is_some() as u32)
     }
 
     // Modules and namespaces.

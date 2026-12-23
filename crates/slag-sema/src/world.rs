@@ -4,6 +4,7 @@
 //! There is no order in which declarations are checked, so a program may use a name before its declaration.
 //! A question that leads back to itself is an error of the program, and the fact that is being calculated says so.
 
+pub use crate::bits::{Bits, Packing};
 use slag_base::{
     Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id,
 };
@@ -48,6 +49,8 @@ pub enum Kind {
     /// A variable outside of functions and types, or a `static` one.
     Global,
     Field,
+    /// A field that is only some bits of a field in memory.
+    Bits,
     /// One entry after the colon of a type, which claims that the type conforms or inherits. Also a constraint of an associated type.
     Base,
     /// A constraint that an interface has besides those: `__constraint A : B;`, or `where` after an associated type.
@@ -436,6 +439,11 @@ pub struct World {
     pub ignores_needs: bool,
     /// `&&` and `||` in the sources of the host compute both operands.
     pub evaluates_both: bool,
+    /// How fields of some bits share memory.
+    pub packing: Packing,
+    /// The fields in memory of the structs that have fields of some bits.
+    pub(crate) packed: Map<Sym, List<Sym>>,
+    pub(crate) bits: Map<Sym, Bits>,
 }
 
 macro_rules! attr_names {
@@ -584,6 +592,9 @@ impl World {
             fulfilled: List::new(),
             ignores_needs: false,
             evaluates_both: false,
+            packing: Packing::default(),
+            packed: Map::new(),
+            bits: Map::new(),
             extensions: Map::new(),
             new_extensions: List::new(),
             kept: Map::new(),
@@ -832,6 +843,13 @@ impl World {
             DeclKind::Get => Kind::Get,
             DeclKind::Set => Kind::Set,
             DeclKind::Ref => Kind::RefGet,
+            DeclKind::Var
+                if self.kind(parent) == Kind::Struct
+                    && flags & flag::STATIC == 0
+                    && ast.mods(d).iter().any(|m| m.kind == ModKind::BitField) =>
+            {
+                Kind::Bits
+            }
             DeclKind::Var | DeclKind::Let if in_type && flags & flag::STATIC == 0 => Kind::Field,
             DeclKind::Var | DeclKind::Let => Kind::Global,
             DeclKind::CBuffer | DeclKind::TBuffer => Kind::Block,

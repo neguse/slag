@@ -196,7 +196,7 @@ impl World {
         if self.kind(s) != Kind::Struct {
             return Ok(());
         }
-        for f in self.fields_of(s) {
+        for f in self.fields_of(s)? {
             let t = self.type_of(f)?;
             let t = self.fill(t, args)?;
             self.open_places(t, out)?;
@@ -264,7 +264,7 @@ impl World {
                         self.open_places(t, &mut open)?;
                     }
                     Kind::Block => {
-                        for f in self.fields_of(s) {
+                        for f in self.fields_of(s)? {
                             let t = self.type_of(f)?;
                             self.open_places(t, &mut open)?;
                         }
@@ -543,7 +543,7 @@ impl World {
         }
         let reads = self.partial_reads;
         let mut found = false;
-        for f in self.fields_of(s) {
+        for f in self.fields_of(s)? {
             let t = self.type_of(f)?;
             let t = self.fill(t, args)?;
             if self.holds_resources(t)? {

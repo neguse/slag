@@ -7,6 +7,7 @@
 
 mod access;
 mod bases;
+mod bits;
 mod both;
 mod call;
 mod check;

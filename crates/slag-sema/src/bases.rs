@@ -314,7 +314,7 @@ impl World {
                 seen.used.insert(m);
                 if self.has_default(r)
                     && !self.has(m, flag::OVERRIDE)
-                    && self.kind(m) != Kind::Field
+                    && !matches!(self.kind(m), Kind::Field | Kind::Bits)
                 {
                     let (name, i) = (
                         text!("{}", self.sym_name(m)),

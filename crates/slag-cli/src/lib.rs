@@ -45,21 +45,36 @@ macro_rules! complain {
 }
 
 /// A mistake on the command line, in the form that programs read.
-fn row(code: u32, what: &str) -> Text {
+fn row(d: Diag) -> Text {
     let mut out = Text::new();
-    let d = Diag::error(code, Span::NONE, what);
     render_rows(&d, &Sources::default(), &mut out);
     out
+}
+/// Says that an option should not be used any more. That counts even when the command line has a mistake elsewhere.
+fn warn_about_options(words: &[String], rows: bool, system: &mut dyn System) {
+    if !words.iter().any(|w| w == args::OLD_PACKING) {
+        return;
+    }
+    let what = format!(
+        "'{}' numbers the bits from the top, unlike MSVC; write '-bitfield-packing-rules legacy-msb-first-msvc' for that, or 'msvc' for the order of MSVC",
+        args::OLD_PACKING
+    );
+    match rows {
+        true => system.print_error(&row(Diag::warning(134, Span::NONE, what))),
+        false => complain!(system, "warning[{}]: {what}", Code::upstream(134)),
+    }
 }
 
 /// Follows a command line, which does not have the name of the program. Gives the exit code.
 pub fn run(words: &[String], system: &mut dyn System) -> u8 {
+    // The option counts even behind a mistake, where nobody has read it.
+    let rows = words.iter().any(|w| w == args::ROWS);
+    warn_about_options(words, rows, system);
     let mut args = match args::parse(words) {
         Ok(a) => a,
         Err(Bad::Wrong(code, what)) => {
-            // The option counts even behind the mistake, where nobody has read it.
-            match words.iter().any(|w| w == args::ROWS) {
-                true => system.print_error(&row(code, &what)),
+            match rows {
+                true => system.print_error(&row(Diag::error(code, Span::NONE, what))),
                 false => complain!(system, "error[{}]: {what}", Code::upstream(code)),
             }
             return FAILED;

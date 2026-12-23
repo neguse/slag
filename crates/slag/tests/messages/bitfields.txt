@@ -1,0 +1,102 @@
+error[E31301]: only integers can have a number of bits, but this is 'float'
+ --> bitfields.slang:3:11
+  |
+3 |     float half : 4;
+  |           ^^^^
+  |
+help: use 'int' or 'uint'
+
+error[E31300]: 'uint' has only 32 bits
+ --> bitfields.slang:4:10
+  |
+4 |     uint wide : 40;
+  |          ^^^^ this asks for 40
+  |
+help: write at most ': 32', or use a wider type
+
+error[S0001]: slag does not support a number of bits here yet
+ --> bitfields.slang:5:25
+  |
+5 |     static int shared : 3;
+  |                         ^
+  |
+help: only fields of a struct that are not 'static' can have one
+
+error[E31201]: 'const' is not allowed at a field of some bits
+ --> bitfields.slang:6:5
+  |
+6 |     const uint fixed : 2;
+  |     ^^^^^
+  |
+help: remove it
+
+error[S0001]: slag does not support an initial value for a field of some bits yet
+ --> bitfields.slang:7:22
+  |
+7 |     uint start : 2 = 1;
+  |                      ^
+  |
+
+error[S0001]: slag does not support a number of bits here yet
+  --> bitfields.slang:10:31
+   |
+10 | cbuffer Block { uint inside : 4; }
+   |                               ^
+   |
+help: only fields of a struct that are not 'static' can have one
+
+error[E30523]: the list has 2 values, but 'Two' takes only 1
+  --> bitfields.slang:14:13
+   |
+14 |     Two t = { 1, 2 };
+   |             ^^^^^^^^
+   |                  - this value is left over
+   |
+help: fields of some bits start with zero and can only be assigned by name
+
+error[E39999]: too many arguments: 2 are given, and at most 1 is needed
+  --> bitfields.slang:15:13
+   |
+15 |     Two u = Two(1, 2);
+   |             ^^^^^^^^^
+   |
+note: candidate: Two(int), one for each field
+ --> bitfields.slang:9:8
+  |
+9 | struct Two { uint a : 4; int b : 4; int c; }
+  |        ---
+  |
+help: fields of some bits start with zero and can only be assigned by name
+
+error[S0001]: slag does not support a number of bits here yet
+  --> bitfields.slang:16:17
+   |
+16 |     int local : 3;
+   |                 ^
+   |
+help: only fields of a struct that are not 'static' can have one
+
+error[E31400]: an interface cannot have variables
+  --> bitfields.slang:18:22
+   |
+18 | interface ITwo { int asked : 3; }
+   |                      ^^^^^
+   |
+help: ask for a property: 'property asked : T { get; set; }'
+
+error[E30303]: an interface can only ask for the value 'asked' as a constant
+  --> bitfields.slang:18:22
+   |
+18 | interface ITwo { int asked : 3; }
+   |                      ^^^^^
+   |
+help: declare it with 'static const'
+
+error[E31400]: an extension cannot add a variable to each value
+  --> bitfields.slang:19:21
+   |
+19 | extension Two { int added : 4; }
+   |                     ^^^^^
+   |
+help: declare it in the type itself, or make it 'static'
+
