@@ -1,0 +1,491 @@
+//! Runs test lines with a subject and collects the verdicts.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
+use crate::diagnostics::{self, Expectation};
+use crate::directive::Kind;
+use crate::judge::{self, Judgement};
+use crate::ledger::{Key, Ledger, State, Verdict};
+use crate::process::{self, Exit, Output};
+use crate::scope;
+use crate::subject::{self, Run, Side, Subject, UNSUPPORTED_EXIT};
+use crate::work::{Test, golden};
+
+/// Everything that judging one line needs.
+pub struct Lab {
+    pub subject: Subject,
+    /// Holds kernels, job files, and other files that no test names.
+    pub scratch: PathBuf,
+    pub expectations: BTreeMap<Key, Vec<Expectation>>,
+    pub ledger: Ledger,
+    /// Keeps the full texts of lines that pass, which takes much memory for a full run.
+    pub is_verbose: bool,
+}
+
+/// The result of one method for one line, with what a reader needs to understand it.
+#[derive(Clone, Debug)]
+pub struct Outcome {
+    pub method: &'static str,
+    pub verdict: Verdict,
+    pub commands: Vec<String>,
+    /// Why the line failed.
+    pub detail: String,
+    pub expected: String,
+    pub actual: String,
+    /// The translated annotations, when upstream passed by their wording.
+    pub translation: Option<Vec<Expectation>>,
+}
+
+impl Outcome {
+    pub fn new(method: &'static str, state: State, reason: Option<&str>) -> Self {
+        Outcome {
+            method,
+            verdict: Verdict::Decided(state, reason.map(str::to_string)),
+            commands: Vec::new(),
+            detail: String::new(),
+            expected: String::new(),
+            actual: String::new(),
+            translation: None,
+        }
+    }
+
+    pub fn state(&self) -> Option<State> {
+        match self.verdict {
+            Verdict::Decided(state, _) => Some(state),
+            Verdict::Skipped(_) => None,
+        }
+    }
+}
+
+impl Lab {
+    fn judge_briefly(&self, test: &Test) -> Vec<Outcome> {
+        let mut outcomes = self.judge(test);
+        if !self.is_verbose {
+            for outcome in &mut outcomes {
+                outcome.actual.clear();
+                outcome.expected.clear();
+            }
+        }
+        outcomes
+    }
+
+    /// Judges one line with every method that the subject has for it.
+    fn judge(&self, test: &Test) -> Vec<Outcome> {
+        let path = self.subject.root.join(&test.path);
+        let source = match fs::read(&path) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(_) if test.kind == Kind::Spec => String::new(),
+            Err(error) => return vec![self.broken("text", format!("{}: {error}", test.path))],
+        };
+        if let Some((state, reason)) = scope::not_run(test) {
+            return vec![Outcome::new(
+                methods(test.kind, self.subject.side)[0],
+                state,
+                Some(reason),
+            )];
+        }
+        if self.subject.side == Side::Slag
+            && let Some(reason) = scope::out_of_slag(test, &source)
+        {
+            let methods = methods(test.kind, Side::Slag).iter();
+            return methods
+                .map(|name| Outcome::new(name, State::OutOfScope, Some(reason)))
+                .collect();
+        }
+        let result = match test.kind {
+            Kind::Text => self.text(test, &source).map(|outcome| vec![outcome]),
+            Kind::Diag => self.diagnostics(test, &source),
+            Kind::Console => self.console(test, &source).map(|outcome| vec![outcome]),
+            Kind::Accept | Kind::Compile => self.accept(test).map(|outcome| vec![outcome]),
+            Kind::Spec => self.example(test).map(|outcome| vec![outcome]),
+            Kind::Other => self.other(test).map(|outcome| vec![outcome]),
+            _ => Ok(vec![Outcome::new("text", State::Undecided, Some("todo"))]),
+        };
+        result.unwrap_or_else(|error| vec![self.broken("text", error)])
+    }
+
+    /// Reports a defect of the runner or of its surroundings.
+    fn broken(&self, method: &'static str, error: String) -> Outcome {
+        Outcome {
+            verdict: Verdict::Skipped("runner-error".into()),
+            detail: error,
+            ..Outcome::new(method, State::Undecided, None)
+        }
+    }
+
+    /// Turns a judgement into a state.
+    fn decide(&self, method: &'static str, run: &Run, judgement: Judgement) -> Outcome {
+        let output = &run.output;
+        let missing = judge::missing_tool(output).filter(|_| self.subject.side == Side::Upstream);
+        let verdict = match (&judgement, missing) {
+            (_, Some(tool)) => Verdict::Skipped(format!("tool-{tool}")),
+            (Ok(()), None) => Verdict::Decided(State::Pass, None),
+            (Err(_), None) => {
+                let state = match self.subject.side {
+                    Side::Upstream if judge::is_internal_error(output) => State::BrokenOracle,
+                    Side::Slag if output.exit == Exit::Code(UNSUPPORTED_EXIT) => State::Unsupported,
+                    _ => State::Fail,
+                };
+                Verdict::Decided(state, None)
+            }
+        };
+        Outcome {
+            verdict,
+            commands: vec![run.command.clone()],
+            detail: judgement.err().unwrap_or_default(),
+            actual: judge::harness_text(output),
+            ..Outcome::new(method, State::Pass, None)
+        }
+    }
+
+    fn text(&self, test: &Test, source: &str) -> Result<Outcome, String> {
+        let directive = &test.directive;
+        let prefix = directive.option("filecheck").unwrap_or_default();
+        let mut args = subject::compile_args(test);
+        subject::print_spirv_as_text(&mut args);
+        let mut run = self
+            .subject
+            .slangc(args)
+            .map_err(|error| error.to_string())?;
+        if let Err(tool) = self.disassemble(&mut run.output)? {
+            return Ok(Outcome {
+                verdict: Verdict::Skipped(tool),
+                commands: vec![run.command],
+                ..Outcome::new("text", State::Undecided, None)
+            });
+        }
+        let mut text = if directive.command == "SIMPLE_LINE" {
+            first_line(&run.output)
+        } else {
+            judge::harness_text(&run.output)
+        };
+        let is_spirv = directive
+            .arg_values("-target")
+            .iter()
+            .any(|name| name.starts_with("spirv"));
+        if is_spirv && !directive.has_arg("-preserve-embedded-source") {
+            text = judge::drop_embedded_source(&text);
+        }
+        let mut judgement = judge::file_check(source, prefix, &text);
+        if directive.command != "SIMPLE_LINE" {
+            judgement = judgement.and(judge::exit_code(directive, &run.output, 0));
+        }
+        Ok(Outcome {
+            expected: rules(source, prefix),
+            actual: text,
+            ..self.decide("text", &run, judgement)
+        })
+    }
+
+    /// Turns binary SPIR-V on the standard output into text, or returns the tool that is missing.
+    fn disassemble(&self, output: &mut Output) -> Result<Result<(), String>, String> {
+        const MAGIC: [u8; 4] = 0x0723_0203u32.to_le_bytes();
+        if !output.stdout.starts_with(&MAGIC) {
+            return Ok(Ok(()));
+        }
+        if !process::has_tool("spirv-dis") {
+            return Ok(Err("tool-spirv-dis".into()));
+        }
+        let name = format!("{:?}.spv", thread::current().id());
+        let file = self.scratch.join(name);
+        fs::write(&file, &output.stdout).map_err(|error| error.to_string())?;
+        let args = ["--no-color", "--comment", &file.to_string_lossy()].map(str::to_string);
+        let text = process::run(
+            Path::new("spirv-dis"),
+            &args,
+            &self.scratch,
+            self.subject.limit,
+        );
+        output.stdout = text.map_err(|error| error.to_string())?.stdout;
+        Ok(Ok(()))
+    }
+
+    fn diagnostics(&self, test: &Test, source: &str) -> Result<Vec<Outcome>, String> {
+        let directive = &test.directive;
+        let args = subject::compile_args(test);
+        let run = self
+            .subject
+            .slangc(args)
+            .map_err(|error| error.to_string())?;
+        let mut outcomes = Vec::new();
+        let mut translation = None;
+        if self.subject.side == Side::Upstream {
+            let is_user_file = |file: &str| self.subject.root.join(file).is_file();
+            let judgement =
+                judge::wording(source, directive, &test.path, &run.output, is_user_file);
+            translation = judgement.as_ref().ok().cloned();
+            outcomes.push(Outcome {
+                expected: annotations(source, directive.option("diag").unwrap_or_default()),
+                translation: translation.clone(),
+                ..self.decide("wording", &run, judgement.map(drop))
+            });
+        }
+        let stored = self.expectations.get(&(test.path.clone(), directive.index));
+        let number = match stored.or(translation.as_ref()) {
+            Some(expected) => {
+                let judgement = judge::numbers(expected, directive, &test.path, &run.output);
+                let lines: Vec<String> = expected.iter().map(Expectation::describe).collect();
+                Outcome {
+                    expected: lines.join("\n") + "\n",
+                    ..self.decide("number", &run, judgement)
+                }
+            }
+            None => {
+                let first = outcomes.first();
+                let verdict = first.map(|outcome| outcome.verdict.clone());
+                let undecided = Outcome::new("number", State::Undecided, Some("no-expectation"));
+                match verdict {
+                    Some(verdict @ Verdict::Skipped(_)) => Outcome {
+                        verdict,
+                        ..undecided
+                    },
+                    _ => undecided,
+                }
+            }
+        };
+        outcomes.push(number);
+        Ok(outcomes)
+    }
+
+    fn console(&self, test: &Test, source: &str) -> Result<Outcome, String> {
+        let directive = &test.directive;
+        let args = subject::interpreter_args(test);
+        let mut run = self
+            .subject
+            .interpret(args)
+            .map_err(|error| error.to_string())?;
+        // The harness runs the interpreter in its own process, where every failure counts as 1.
+        if self.subject.side == Side::Upstream
+            && let Exit::Code(code) = run.output.exit
+        {
+            run.output.exit = Exit::Code((code != 0) as i32);
+        }
+        let prefix = directive.option("filecheck").unwrap_or_default();
+        let text = judge::harness_text(&run.output);
+        let judgement = judge::file_check(source, prefix, &text).and(judge::exit_code(
+            directive,
+            &run.output,
+            0,
+        ));
+        let method = methods(Kind::Console, self.subject.side)[0];
+        Ok(Outcome {
+            expected: rules(source, prefix),
+            ..self.decide(method, &run, judgement)
+        })
+    }
+
+    fn accept(&self, test: &Test) -> Result<Outcome, String> {
+        let run = self
+            .subject
+            .slangc(subject::compile_args(test))
+            .map_err(|error| error.to_string())?;
+        let judgement = judge::exit_code(&test.directive, &run.output, 0);
+        Ok(self.decide("exit", &run, judgement))
+    }
+
+    /// Compiles an example of the specification.
+    ///
+    /// The examples do not say whether they are valid, so the answer of upstream is the expectation for slag.
+    fn example(&self, test: &Test) -> Result<Outcome, String> {
+        let args = ["-no-codegen", "-enable-machine-readable-diagnostics"].map(str::to_string);
+        let args = [vec![example_file(test)], args.to_vec()].concat();
+        let run = self
+            .subject
+            .slangc(args)
+            .map_err(|error| error.to_string())?;
+        let is_accepted = run.output.exit == Exit::Code(0);
+        if self.subject.side == Side::Upstream {
+            let is_broken = judge::is_internal_error(&run.output);
+            let judgement = if is_broken {
+                Err("no answer\n".into())
+            } else {
+                Ok(())
+            };
+            let method = if is_accepted || is_broken {
+                "accept"
+            } else {
+                "reject"
+            };
+            return Ok(self.decide(method, &run, judgement));
+        }
+        let answer = self
+            .ledger
+            .rows
+            .get(&(test.path.clone(), test.directive.index));
+        let Some(method) = answer
+            .and_then(|row| row.upstream.first())
+            .map(|cell| &cell.method)
+        else {
+            return Ok(Outcome::new(
+                "accept",
+                State::Undecided,
+                Some("no-expectation"),
+            ));
+        };
+        let (method, wanted) = if method == "accept" {
+            ("accept", true)
+        } else {
+            ("reject", false)
+        };
+        let judgement = match is_accepted == wanted {
+            true => Ok(()),
+            false => Err(format!("upstream answers `{method}`\n")),
+        };
+        Ok(self.decide(method, &run, judgement))
+    }
+
+    /// Judges the lines whose golden file holds what upstream prints.
+    fn other(&self, test: &Test) -> Result<Outcome, String> {
+        if self.subject.side == Side::Slag {
+            return Ok(Outcome::new(
+                "text",
+                State::Undecided,
+                Some("golden-wording"),
+            ));
+        }
+        let run = self
+            .subject
+            .slangc(subject::compile_args(test))
+            .map_err(|error| error.to_string())?;
+        let actual = match test.directive.command.as_str() {
+            "SIMPLE_LINE" => first_line(&run.output),
+            _ => judge::harness_text(&run.output),
+        };
+        let expected = golden(
+            &self.subject.root,
+            &test.path,
+            test.directive.index,
+            ".expected",
+        );
+        let expected = expected.ok_or("the golden file is missing")?;
+        let judgement = judge::golden(&expected, &actual);
+        Ok(Outcome {
+            expected,
+            actual,
+            ..self.decide("text", &run, judgement)
+        })
+    }
+}
+
+/// Names the ways to judge a kind, which are the methods of its ledger cells.
+pub fn methods(kind: Kind, side: Side) -> &'static [&'static str] {
+    match (kind, side) {
+        (Kind::Text | Kind::Other, _) => &["text"],
+        (Kind::Diag, Side::Upstream) => &["wording", "number"],
+        (Kind::Diag, Side::Slag) => &["number"],
+        (Kind::ComputeCpu, Side::Upstream) => &["cpu"],
+        (Kind::ComputeGpu, Side::Upstream) => &["gpu"],
+        (Kind::ComputeCpu | Kind::Console, Side::Slag) => &["interp"],
+        (Kind::ComputeGpu, Side::Slag) => &["interp", "gpu"],
+        (Kind::Console, Side::Upstream) => &["run"],
+        (Kind::Accept | Kind::Compile, _) => &["exit"],
+        (Kind::Reflection, _) => &["json"],
+        (Kind::LangServer, _) => &["protocol"],
+        (Kind::Spec, _) => &["accept"],
+    }
+}
+
+/// Returns the place of an example inside the unpacked sources.
+pub fn example_file(test: &Test) -> String {
+    let stem = test
+        .path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&test.path)
+        .trim_end_matches(".md");
+    format!("spec-examples/{stem}-{:02}.slang", test.directive.index)
+}
+
+/// Prints the line of the first diagnostic, which is all that `SIMPLE_LINE` looks at.
+fn first_line(output: &Output) -> String {
+    match diagnostics::first_line(&output.stderr_text()) {
+        Some(line) => format!("{line}\n"),
+        None => "No output diagnostics\n".into(),
+    }
+}
+
+/// Lists the lines of a test file that hold the rules with `prefix`.
+fn rules(source: &str, prefix: &str) -> String {
+    let lines = (1..).zip(source.lines()).filter(|(_, line)| {
+        line.split(prefix)
+            .skip(1)
+            .any(|rest| rest.starts_with([':', '-', '{']))
+    });
+    lines
+        .map(|(number, line)| format!("{number:5} {}\n", line.trim()))
+        .collect()
+}
+
+fn annotations(source: &str, prefix: &str) -> String {
+    let found = diagnostics::parse_annotations(source, prefix);
+    let show = |annotation: &diagnostics::Annotation| {
+        let place = annotation
+            .carets
+            .map_or("anywhere".into(), |(line, start, end)| {
+                format!("{line}:{start}-{line}:{end}")
+            });
+        format!("{place}\t{}\n", annotation.text)
+    };
+    found.iter().map(show).collect()
+}
+
+/// Judges `tests` with several threads and calls `report` in the order of `tests`.
+///
+/// Lines of one file run one after another, because they may write the same files.
+pub fn run_all(
+    lab: &Lab,
+    tests: &[&Test],
+    jobs: usize,
+    mut report: impl FnMut(&Test, Vec<Outcome>),
+) {
+    let groups: Vec<&[&Test]> = tests.chunk_by(|a, b| a.path == b.path).collect();
+    let next = AtomicUsize::new(0);
+    let finished = Mutex::new(BTreeMap::new());
+    thread::scope(|scope| {
+        for _ in 0..jobs.max(1) {
+            scope.spawn(|| {
+                while let Some(group) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let index = group.as_ptr() as usize;
+                    let outcomes: Vec<_> =
+                        group.iter().map(|test| lab.judge_briefly(test)).collect();
+                    finished
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .insert(index, outcomes);
+                }
+            });
+        }
+    });
+    let mut finished = finished
+        .into_inner()
+        .unwrap_or_else(|error| error.into_inner());
+    for group in groups {
+        let outcomes = finished
+            .remove(&(group.as_ptr() as usize))
+            .unwrap_or_default();
+        for (test, outcomes) in group.iter().zip(outcomes) {
+            report(test, outcomes);
+        }
+    }
+}
+
+/// Runs the lines that write modules, so that other lines find them.
+///
+/// The files run at the same time, but the lines of one file keep their order.
+pub fn prepare(lab: &Lab, tests: &[Test], jobs: usize, is_wanted: impl Fn(&Test) -> bool) {
+    let writes = |test: &&Test| {
+        let directive = &test.directive;
+        test.kind == Kind::Compile || directive.option("id").is_some()
+    };
+    let first: Vec<&Test> = tests
+        .iter()
+        .filter(writes)
+        .filter(|test| is_wanted(test))
+        .collect();
+    run_all(lab, &first, jobs, |_, _| {});
+}

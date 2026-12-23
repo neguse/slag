@@ -1,9 +1,644 @@
-#![allow(dead_code)]
+//! Judges a Slang compiler by upstream's tests and keeps the results in a ledger.
+//!
+//! `docs/conformance.md` says what counts as compatible, and the usage text below lists the commands.
+
 mod diagnostics;
 mod directive;
 mod filecheck;
 mod json;
+mod judge;
+mod ledger;
+mod process;
 mod regex;
+mod report;
+mod runner;
+mod scope;
+mod subject;
 mod test_input;
+mod work;
 
-fn main() {}
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use diagnostics::Expectation;
+use directive::{Directive, Kind};
+use ledger::{Key, Ledger, Row, State, Verdict};
+use runner::{Lab, Outcome};
+use subject::{Side, Subject};
+use work::{Cache, Test};
+
+const USAGE: &str = "\
+usage: slag-conformance <command> [options] [path text]
+
+commands
+  run       judge the selected lines and explain the failures; the ledger stays as it is
+  update    judge the selected lines and write the results to the ledger
+  check     fail if the ledger does not match the pinned revision or a line stopped passing
+  summary   count the states of the ledger by kind
+  expect    translate the wording of the diagnostic tests into numbers and positions
+  list      print the selected lines
+
+selection
+  <path text>       only paths that contain the text
+  --kind KIND       text, diag, compute-cpu, compute-gpu, console, accept, compile, reflection,
+                    lang-server, other, or spec
+  --index N         only the lines with this index in their file
+  --state STATE     only lines that have this state in the ledger, such as 不合格
+  --sample N        about N lines, always the same ones
+
+options
+  --verbose         print the command, the expected text, and the actual text of every line
+  --jobs N          number of commands at the same time (4)
+  --timeout SECONDS limit for one command (60)
+  --ledger-only     let `check` skip the run
+  --slagc FILE      judge this `slagc` instead of upstream            (SLAGC)
+  --upstream DIR    folder with the released `slangc` and `slangi`    (SLANG_BIN)
+  --source DIR      clone of shader-slang/slang                       (SLANG_SOURCE)
+  --spec DIR        clone of shader-slang/spec                        (SLANG_SPEC)
+  --work DIR        folder for copies and stored answers (target/conformance)
+  --data DIR        folder with the ledger (conformance)
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = Options::parse(&args).and_then(|options| options.execute());
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+struct Options {
+    command: String,
+    text: Option<String>,
+    kind: Option<Kind>,
+    index: Option<usize>,
+    state: Option<State>,
+    sample: Option<usize>,
+    is_verbose: bool,
+    is_ledger_only: bool,
+    jobs: usize,
+    limit: Duration,
+    slagc: Option<PathBuf>,
+    upstream: Option<PathBuf>,
+    source: Option<PathBuf>,
+    spec: Option<PathBuf>,
+    work: PathBuf,
+    data: PathBuf,
+}
+
+/// The revisions and the counts that the ledger must match.
+struct Pinned {
+    slang: String,
+    spec: String,
+    tests: usize,
+    examples: usize,
+}
+
+impl Options {
+    fn parse(args: &[String]) -> Result<Self, String> {
+        let from_env = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        let mut options = Options {
+            command: args.first().cloned().ok_or(USAGE)?,
+            text: None,
+            kind: None,
+            index: None,
+            state: None,
+            sample: None,
+            is_verbose: false,
+            is_ledger_only: false,
+            jobs: 4,
+            limit: Duration::from_secs(60),
+            slagc: from_env("SLAGC"),
+            upstream: from_env("SLANG_BIN"),
+            source: from_env("SLANG_SOURCE"),
+            spec: from_env("SLANG_SPEC"),
+            work: "target/conformance".into(),
+            data: "conformance".into(),
+        };
+        let mut rest = args[1..].iter();
+        while let Some(arg) = rest.next() {
+            let mut value = || rest.next().ok_or(format!("`{arg}` needs a value"));
+            let number = |text: &String| {
+                text.parse::<usize>()
+                    .map_err(|_| format!("`{arg}` needs a number, not `{text}`"))
+            };
+            match arg.as_str() {
+                "--kind" => {
+                    let id = value()?;
+                    options.kind = Some(Kind::parse(id).ok_or(format!("unknown kind `{id}`"))?);
+                }
+                "--state" => {
+                    let name = value()?;
+                    let state = State::parse(name).ok_or(format!("unknown state `{name}`"))?;
+                    options.state = Some(state);
+                }
+                "--index" => options.index = Some(number(value()?)?),
+                "--sample" => options.sample = Some(number(value()?)?),
+                "--jobs" => options.jobs = number(value()?)?,
+                "--timeout" => options.limit = Duration::from_secs(number(value()?)? as u64),
+                "--verbose" | "-v" => options.is_verbose = true,
+                "--ledger-only" => options.is_ledger_only = true,
+                "--slagc" => options.slagc = Some(value()?.into()),
+                "--upstream" => options.upstream = Some(value()?.into()),
+                "--source" => options.source = Some(value()?.into()),
+                "--spec" => options.spec = Some(value()?.into()),
+                "--work" => options.work = value()?.into(),
+                "--data" => options.data = value()?.into(),
+                _ if arg.starts_with('-') || options.text.is_some() => {
+                    return Err(format!("unknown argument `{arg}`\n\n{USAGE}"));
+                }
+                _ => options.text = Some(arg.clone()),
+            }
+        }
+        Ok(options)
+    }
+
+    fn execute(&self) -> Result<bool, String> {
+        match self.command.as_str() {
+            "run" => self.run(),
+            "update" => self.update(),
+            "check" => self.check(),
+            "expect" => self.expect(),
+            "summary" => {
+                print!("{}", report::summary(&self.read_ledger()?));
+                Ok(true)
+            }
+            "list" => {
+                let tests = self.tests()?;
+                for test in self.select(&tests, &self.read_ledger()?) {
+                    println!("{}", report::describe(test));
+                }
+                Ok(true)
+            }
+            _ => Err(USAGE.into()),
+        }
+    }
+
+    fn side(&self) -> Side {
+        if self.slagc.is_some() {
+            Side::Slag
+        } else {
+            Side::Upstream
+        }
+    }
+
+    fn read(&self, name: &str) -> Result<String, String> {
+        let path = self.data.join(name);
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    fn write(&self, name: &str, text: &str) -> Result<(), String> {
+        let path = self.data.join(name);
+        fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    fn pinned(&self) -> Result<Pinned, String> {
+        let text = self.read("pinned.tsv")?;
+        let value = |name: &str| {
+            let mut rows = text.lines().filter_map(|line| line.split_once('\t'));
+            let found = rows.find(|(key, _)| *key == name);
+            found
+                .map(|(_, value)| value)
+                .ok_or(format!("pinned.tsv has no `{name}`"))
+        };
+        let count = |name: &str| {
+            value(name)?
+                .parse()
+                .map_err(|_| format!("`{name}` in pinned.tsv is not a number"))
+        };
+        Ok(Pinned {
+            slang: value("slang")?.into(),
+            spec: value("spec")?.into(),
+            tests: count("tests")?,
+            examples: count("examples")?,
+        })
+    }
+
+    /// A ledger that does not exist yet is empty.
+    fn read_ledger(&self) -> Result<Ledger, String> {
+        match self.data.join("ledger.tsv").exists() {
+            true => Ledger::parse(&self.read("ledger.tsv")?),
+            false => Ok(Ledger::default()),
+        }
+    }
+
+    /// Returns the copy of upstream's tests that belongs to the current subject.
+    ///
+    /// Each subject has its own copy, because both write modules with the same names.
+    fn root(&self) -> Result<PathBuf, String> {
+        let work = std::path::absolute(&self.work).map_err(|error| error.to_string())?;
+        let revision = self.pinned()?.slang;
+        let name = if self.side() == Side::Slag {
+            "slag"
+        } else {
+            "upstream"
+        };
+        let root = work.join(format!(
+            "{name}-{}",
+            revision.get(..12).unwrap_or(&revision)
+        ));
+        if !root.exists() {
+            let source = self
+                .source
+                .as_ref()
+                .ok_or("`--source` or SLANG_SOURCE is needed once")?;
+            work::unpack(source, &revision, &["tests", "docs/generated/tests"], &root)?;
+        }
+        Ok(root)
+    }
+
+    /// Lists every test line and every example of the specification.
+    fn tests(&self) -> Result<Vec<Test>, String> {
+        let root = self.root()?;
+        let mut tests = self.examples(&root)?;
+        tests.extend(work::tests(&root)?);
+        Ok(tests)
+    }
+
+    fn examples(&self, root: &Path) -> Result<Vec<Test>, String> {
+        let revision = self.pinned()?.spec;
+        let folder = self
+            .work
+            .join(format!("spec-{}", revision.get(..12).unwrap_or(&revision)));
+        if !folder.exists() {
+            let source = self
+                .spec
+                .as_ref()
+                .ok_or("`--spec` or SLANG_SPEC is needed once")?;
+            work::unpack(source, &revision, &["specification"], &folder)?;
+        }
+        let fail = |error: std::io::Error| format!("{}: {error}", folder.display());
+        let mut names = Vec::new();
+        for entry in fs::read_dir(folder.join("specification")).map_err(fail)? {
+            let name = entry
+                .map_err(fail)?
+                .file_name()
+                .to_string_lossy()
+                .into_owned();
+            if name.ends_with(".md") && name != "README.md" {
+                names.push(name);
+            }
+        }
+        names.sort();
+        fs::create_dir_all(root.join("spec-examples")).map_err(fail)?;
+        let mut tests = Vec::new();
+        for name in names {
+            let text =
+                fs::read_to_string(folder.join("specification").join(&name)).map_err(fail)?;
+            for example in work::examples(&text) {
+                let test = Test {
+                    path: format!("specification/{name}"),
+                    kind: Kind::Spec,
+                    hash: work::content_hash(example.code.as_bytes()),
+                    directive: Directive {
+                        index: example.index,
+                        line: example.line,
+                        command: "SPEC".into(),
+                        options: Vec::new(),
+                        args: Vec::new(),
+                        is_ignored: false,
+                    },
+                };
+                let file = root.join(runner::example_file(&test));
+                if !file.exists() {
+                    fs::write(file, example.code).map_err(fail)?;
+                }
+                tests.push(test);
+            }
+        }
+        Ok(tests)
+    }
+
+    fn select<'a>(&self, tests: &'a [Test], ledger: &Ledger) -> Vec<&'a Test> {
+        let is_wanted = |test: &&Test| {
+            let has_state = |state: State| {
+                let row = ledger.rows.get(&(test.path.clone(), test.directive.index));
+                row.is_some_and(|row| {
+                    row.cells(self.side())
+                        .iter()
+                        .any(|cell| cell.state == state)
+                })
+            };
+            self.text
+                .as_ref()
+                .is_none_or(|text| test.path.contains(text))
+                && self.kind.is_none_or(|kind| test.kind == kind)
+                && self.index.is_none_or(|index| test.directive.index == index)
+                && self.state.is_none_or(has_state)
+        };
+        let mut selected: Vec<&Test> = tests.iter().filter(is_wanted).collect();
+        if let Some(count) = self.sample
+            && count < selected.len()
+        {
+            // The order of the hashes spreads the sample and stays the same for every run.
+            let order = |test: &&Test| {
+                work::digest(format!("{}#{}", test.path, test.directive.index).as_bytes())
+            };
+            selected.sort_by_key(order);
+            selected.truncate(count);
+            selected
+                .sort_by(|a, b| (&a.path, a.directive.index).cmp(&(&b.path, b.directive.index)));
+        }
+        selected
+    }
+
+    fn lab(&self) -> Result<Lab, String> {
+        let root = self.root()?;
+        let work = std::path::absolute(&self.work).map_err(|error| error.to_string())?;
+        let scratch = work.join("scratch");
+        fs::create_dir_all(&scratch).map_err(|error| error.to_string())?;
+        let subject = match &self.slagc {
+            Some(slagc) => Subject {
+                side: Side::Slag,
+                slangc: std::path::absolute(slagc).map_err(|error| error.to_string())?,
+                root,
+                limit: self.limit,
+                cache: None,
+                identity: String::new(),
+            },
+            None => {
+                let folder = self
+                    .upstream
+                    .as_ref()
+                    .ok_or("`--upstream`, SLANG_BIN, or `--slagc` is needed")?;
+                let slangc = folder.join("slangc");
+                let slangc = std::path::absolute(slangc).map_err(|error| error.to_string())?;
+                let version = process::run(&slangc, &["-v".into()], &root, self.limit)
+                    .map_err(|error| format!("{}: {error}", slangc.display()))?;
+                let version = version.stdout_text() + &version.stderr_text();
+                Subject {
+                    side: Side::Upstream,
+                    slangc,
+                    limit: self.limit,
+                    cache: Some(Cache {
+                        directory: work.join("answers"),
+                    }),
+                    identity: format!("{} {}", version.trim(), self.pinned()?.slang),
+                    root,
+                }
+            }
+        };
+        Ok(Lab {
+            subject,
+            scratch,
+            expectations: self.read_expectations()?,
+            ledger: self.read_ledger()?,
+            is_verbose: self.is_verbose,
+        })
+    }
+
+    /// Judges the selected lines, after the lines that write modules for them.
+    fn judge(
+        &self,
+        lab: &Lab,
+        tests: &[Test],
+        report: impl FnMut(&Test, Vec<Outcome>),
+    ) -> Result<(), String> {
+        let selected = self.select(tests, &lab.ledger);
+        if selected.is_empty() {
+            return Err("no line matches the selection".into());
+        }
+        let is_wanted = |test: &Test| {
+            // The stored answers of upstream make it cheap to prepare everything.
+            lab.subject.side == Side::Upstream || selected.iter().any(|one| one.path == test.path)
+        };
+        runner::prepare(lab, tests, self.jobs, is_wanted);
+        runner::run_all(lab, &selected, self.jobs, report);
+        Ok(())
+    }
+
+    fn run(&self) -> Result<bool, String> {
+        let lab = self.lab()?;
+        let tests = self.tests()?;
+        let mut tally = report::Tally::default();
+        self.judge(&lab, &tests, |test, outcomes| {
+            for outcome in &outcomes {
+                print!(
+                    "{}",
+                    report::outcome(test, outcome, &lab.subject.root, self.is_verbose)
+                );
+                tally.add(outcome);
+            }
+        })?;
+        print!("{}", tally.print());
+        Ok(tally.failures() == 0)
+    }
+
+    fn update(&self) -> Result<bool, String> {
+        let lab = self.lab()?;
+        let tests = self.tests()?;
+        let mut ledger = self.fill(&lab.ledger, &tests, &lab.subject.root)?;
+        let mut tally = report::Tally::default();
+        let side = self.side();
+        self.judge(&lab, &tests, |test, outcomes| {
+            let Some(row) = ledger
+                .rows
+                .get_mut(&(test.path.clone(), test.directive.index))
+            else {
+                return;
+            };
+            let old = std::mem::take(row.cells_mut(side));
+            for outcome in &outcomes {
+                tally.add(outcome);
+                let before = old.iter().find(|cell| cell.method == outcome.method);
+                row.cells_mut(side)
+                    .push(ledger::merge(before, outcome.method, &outcome.verdict));
+            }
+        })?;
+        self.write("ledger.tsv", &ledger.print())?;
+        print!("{}", tally.print());
+        Ok(true)
+    }
+
+    /// Gives every line of the pinned revision a row, and removes the rows of lines that are gone.
+    fn fill(&self, old: &Ledger, tests: &[Test], root: &Path) -> Result<Ledger, String> {
+        let mut ledger = Ledger::default();
+        for test in tests {
+            let key = (test.path.clone(), test.directive.index);
+            let mut row = Row {
+                kind: test.kind,
+                hash: test.hash.clone(),
+                upstream: Vec::new(),
+                slag: Vec::new(),
+            };
+            // The states of a line that changed say nothing about the new line.
+            if let Some(old) = old.rows.get(&key).filter(|old| old.hash == test.hash) {
+                row.upstream = old.upstream.clone();
+                row.slag = old.slag.clone();
+            }
+            if row.slag.is_empty() {
+                let source = fs::read(root.join(&test.path)).unwrap_or_default();
+                let source = String::from_utf8_lossy(&source);
+                let (state, reason) = match scope::out_of_slag(test, &source) {
+                    Some(reason) => (State::OutOfScope, reason),
+                    None => (State::Undecided, "no-slagc"),
+                };
+                let methods = runner::methods(test.kind, Side::Slag).iter();
+                row.slag = methods
+                    .map(|name| ledger::Cell::new(name, state, Some(reason)))
+                    .collect();
+            }
+            if row.upstream.is_empty() {
+                let methods = runner::methods(test.kind, Side::Upstream).iter();
+                let new = |name: &&str| ledger::Cell::new(name, State::Undecided, Some("not-run"));
+                row.upstream = methods.map(new).collect();
+            }
+            ledger.rows.insert(key, row);
+        }
+        Ok(ledger)
+    }
+
+    fn check(&self) -> Result<bool, String> {
+        let pinned = self.pinned()?;
+        let ledger = self.read_ledger()?;
+        let tests = self.tests()?;
+        let reasons = ledger::reason_ids(&self.read("reasons.md")?);
+        let mut problems = report::structure(&ledger, &tests, &reasons);
+        let examples = tests.iter().filter(|test| test.kind == Kind::Spec).count();
+        for (name, found, wanted) in [
+            ("test lines", tests.len() - examples, pinned.tests),
+            ("examples", examples, pinned.examples),
+        ] {
+            if found != wanted {
+                problems.push(format!(
+                    "the revision has {found} {name}, but {wanted} are pinned"
+                ));
+            }
+        }
+        if !self.is_ledger_only {
+            let lab = self.lab()?;
+            let side = self.side();
+            let mut tally = report::Tally::default();
+            self.judge(&lab, &tests, |test, outcomes| {
+                let row = ledger.rows.get(&(test.path.clone(), test.directive.index));
+                for outcome in &outcomes {
+                    tally.add(outcome);
+                    let cells = row.map(|row| row.cells(side)).unwrap_or_default();
+                    let passed = cells
+                        .iter()
+                        .any(|cell| cell.method == outcome.method && cell.state == State::Pass);
+                    let is_lost = outcome.state().is_some_and(|state| state != State::Pass);
+                    if passed && is_lost {
+                        print!(
+                            "{}",
+                            report::outcome(test, outcome, &lab.subject.root, false)
+                        );
+                        problems.push(format!(
+                            "{} {} {} does not pass any more",
+                            test.path, test.directive.index, outcome.method
+                        ));
+                    }
+                }
+            })?;
+            print!("{}", tally.print());
+        }
+        for problem in &problems {
+            println!("{problem}");
+        }
+        println!("{} problems in {} rows", problems.len(), ledger.rows.len());
+        Ok(problems.is_empty())
+    }
+
+    /// Rebuilds the translated expectations from the lines that upstream passes by their wording.
+    fn expect(&self) -> Result<bool, String> {
+        if self.side() != Side::Upstream {
+            return Err("the expectations come from upstream, so `--slagc` does not fit".into());
+        }
+        let lab = self.lab()?;
+        let tests = self.tests()?;
+        let mut expectations = lab.expectations.clone();
+        self.judge(&lab, &tests, |test, outcomes| {
+            for outcome in outcomes {
+                if let Some(translation) = outcome.translation
+                    && matches!(outcome.verdict, Verdict::Decided(State::Pass, _))
+                {
+                    let key = (test.path.clone(), test.directive.index);
+                    expectations.insert(key, translation);
+                }
+            }
+        })?;
+        self.write("diagnostics.tsv", &print_expectations(&expectations))?;
+        let count: usize = expectations.values().map(Vec::len).sum();
+        println!("{count} annotations in {} lines", expectations.len());
+        Ok(true)
+    }
+
+    fn read_expectations(&self) -> Result<BTreeMap<Key, Vec<Expectation>>, String> {
+        match self.data.join("diagnostics.tsv").exists() {
+            true => parse_expectations(&self.read("diagnostics.tsv")?),
+            false => Ok(BTreeMap::new()),
+        }
+    }
+}
+
+const EXPECTATIONS_HEADER: &str = "path\tindex\tseverity\tcode\tposition";
+
+/// A line that expects no diagnostic gets a row with the severity `none`, so that it differs from an unknown line.
+fn print_expectations(expectations: &BTreeMap<Key, Vec<Expectation>>) -> String {
+    let mut text = format!("{EXPECTATIONS_HEADER}\n");
+    for ((path, index), expected) in expectations {
+        if expected.is_empty() {
+            text += &format!("{path}\t{index}\tnone\t-\t-\n");
+        }
+        for expectation in expected {
+            text += &format!("{path}\t{index}\t{}\n", expectation.describe());
+        }
+    }
+    text
+}
+
+fn parse_expectations(text: &str) -> Result<BTreeMap<Key, Vec<Expectation>>, String> {
+    let mut expectations: BTreeMap<Key, Vec<Expectation>> = BTreeMap::new();
+    for (number, line) in (1..).zip(text.lines()).skip(1) {
+        let parse = || {
+            let mut fields = line.splitn(3, '\t');
+            let key = (fields.next()?.to_string(), fields.next()?.parse().ok()?);
+            Some((key, Expectation::parse(fields.next()?)?))
+        };
+        let (key, expectation) =
+            parse().ok_or(format!("diagnostics.tsv line {number}: cannot read it"))?;
+        let expected = expectations.entry(key).or_default();
+        if expectation.severity != "none" {
+            expected.push(expectation);
+        }
+    }
+    Ok(expectations)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stores_expectations() {
+        let text = format!(
+            "{EXPECTATIONS_HEADER}\na\t0\terror\tE1\t1:2-1:3\na\t0\tnote\t-\t-\nb\t1\tnone\t-\t-\n"
+        );
+        let expectations = parse_expectations(&text).unwrap();
+        assert_eq!(expectations[&("a".to_string(), 0)].len(), 2);
+        assert_eq!(expectations[&("b".to_string(), 1)], []);
+        assert_eq!(print_expectations(&expectations), text);
+        assert!(parse_expectations("x\nbad").is_err());
+    }
+
+    #[test]
+    fn reads_options() {
+        let parse =
+            |text: &str| Options::parse(&text.split(' ').map(str::to_string).collect::<Vec<_>>());
+        let options =
+            parse("run --kind diag --index 2 generics -v").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!((options.kind, options.index), (Some(Kind::Diag), Some(2)));
+        assert_eq!(options.text.as_deref(), Some("generics"));
+        assert!(options.is_verbose);
+        assert!(parse("run --kind nothing").is_err());
+        assert!(parse("run a b").is_err());
+    }
+}

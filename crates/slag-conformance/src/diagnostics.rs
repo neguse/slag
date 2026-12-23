@@ -67,6 +67,17 @@ pub fn parse_rows(text: &str) -> Vec<Row> {
     rows
 }
 
+/// Returns the line that the first diagnostic points at, in either form of the diagnostics.
+pub fn first_line(text: &str) -> Option<u32> {
+    if let Some(row) = parse_rows(text).first() {
+        return Some(row.start.0);
+    }
+    // The form for people has the place on the second line, as in ` --> a.slang:12:3`.
+    let (_, place) = text.split_once("--> ")?;
+    let mut numbers = place.lines().next()?.rsplit(':').skip(1);
+    numbers.next()?.trim().parse().ok()
+}
+
 /// Drops the rows that the upstream harness does not see: rows without text, and labels that repeat their diagnostic.
 pub fn upstream_rows(text: &str) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
