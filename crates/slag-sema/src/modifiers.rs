@@ -183,6 +183,9 @@ impl World {
             return Ok(());
         }
         self.check_pointer_modifiers(ast, d);
+        if self.units[unit].options.glsl {
+            self.check_built_in_name(ast, d);
+        }
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
                 (ModKind::Attribute, _) => {

@@ -1,9 +1,10 @@
 //! The words in `layout(...)`, which GLSL has where Slang has attributes.
 
+use crate::blocks::BlockKind;
 use crate::glsl::ray_space;
 use crate::threads::ThreadCount;
 use crate::world::*;
-use slag_base::{Diag, Span, text};
+use slag_base::{Code, Diag, Severity, Span, text};
 use slag_ir::{Format, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, ExprId, ModKind, Modifier, Word};
 
@@ -36,6 +37,11 @@ const ALONE: [&str; 9] = [
     "scalar",
 ];
 
+/// A word that upstream accepts and ignores, although the block is in other memory by the rules of GLSL.
+const WITHOUT_EFFECT: Code = Code::own(203);
+/// A variable with the name of a built-in one that has nothing to do with it.
+const ORDINARY: Code = Code::own(204);
+
 /// The direction of a word such as `local_size_x`, and whether it takes the number of a specialization constant.
 fn direction(word: &str) -> Option<(usize, bool)> {
     let word = word.strip_prefix("local_size_")?;
@@ -54,6 +60,21 @@ impl World {
     pub(crate) fn check_layout(&mut self, ast: &Ast, d: DeclId, m: &Modifier) {
         let word = self.names.get(m.name);
         let at = Span::at(m.span.start, word.len());
+        const PLACES: [&str; 3] = ["push_constant", "shaderRecordNV", "shaderRecordEXT"];
+        if PLACES.contains(&word) && BlockKind::of(ast, d) == BlockKind::Storage {
+            let what = text!(
+                "'{word}' has no effect at a 'buffer' block, so the host has to bind '{}' like any other buffer",
+                self.name(ast.decls[d].name)
+            );
+            let mut found = Diag::new(Severity::Warning, WITHOUT_EFFECT, at, what)
+                .help("write 'uniform' instead of 'buffer'");
+            let buffer = |m: &&Modifier| m.kind == ModKind::Word(Word::Buffer);
+            if let Some(m) = ast.mods(d).iter().find(buffer) {
+                found = found.fix(m.span, "uniform");
+            }
+            self.diags.push(found);
+            return;
+        }
         let is_number = WITH_NUMBER.contains(&word);
         let found = if m.args.is_empty() {
             // Some words stand behind the parentheses.
@@ -76,6 +97,39 @@ impl World {
             return;
         };
         self.diags.push(found);
+    }
+    /// Warns about an `in` or `out` variable that a shader declares although GLSL has a built-in one with this name.
+    ///
+    /// Upstream gives it a location like any other, so `out float gl_ClipDistance[1];` clips nothing.
+    pub(crate) fn check_built_in_name(&mut self, ast: &Ast, d: DeclId) {
+        const MEANINGS: [(&str, &str); 7] = [
+            ("gl_ClipDistance", "SV_ClipDistance"),
+            ("gl_CullDistance", "SV_CullDistance"),
+            ("gl_SampleMask", "SV_Coverage"),
+            ("gl_SampleMaskIn", "SV_Coverage"),
+            ("gl_TessCoord", "SV_DomainLocation"),
+            ("gl_TessLevelInner", "SV_InsideTessFactor"),
+            ("gl_TessLevelOuter", "SV_TessFactor"),
+        ];
+        let decl = &ast.decls[d];
+        let name = self.name(decl.name);
+        let is_meant = ast.mods(d).iter().any(|m| m.kind == ModKind::Semantic);
+        if decl.kind != DeclKind::Var
+            || !name.starts_with("gl_")
+            || !(ast.has(d, Word::In) || ast.has(d, Word::Out))
+            || is_meant
+        {
+            return;
+        }
+        let help = match MEANINGS.iter().find(|m| m.0 == name) {
+            Some((_, meaning)) => text!("write ': {meaning}' after it to get what GLSL means"),
+            None => text!("remove the declaration to use the built-in one, or choose another name"),
+        };
+        let what = text!(
+            "'{name}' is a variable like any other here, although GLSL has a built-in one with this name"
+        );
+        let found = Diag::new(Severity::Warning, ORDINARY, decl.name_span, what);
+        self.diags.push(found.help(help));
     }
     fn is_member(&self, ast: &Ast, d: DeclId) -> bool {
         let parent = ast.decls[d].parent.map(|p| ast.decls[p].kind);

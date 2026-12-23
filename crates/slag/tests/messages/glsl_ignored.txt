@@ -1,0 +1,40 @@
+warning[S0203]: 'push_constant' has no effect at a 'buffer' block, so the host has to bind 'Pushed' like any other buffer
+ --> glsl_ignored.glsl:3:8
+  |
+3 | layout(push_constant) buffer Pushed { vec4 color; } pushed;
+  |        ^^^^^^^^^^^^^
+  |
+help: write 'uniform' instead of 'buffer'
+
+warning[S0203]: 'shaderRecordEXT' has no effect at a 'buffer' block, so the host has to bind 'Record' like any other buffer
+ --> glsl_ignored.glsl:4:8
+  |
+4 | layout(shaderRecordEXT, std430) readonly buffer Record { vec4 color; } record;
+  |        ^^^^^^^^^^^^^^^
+  |
+help: write 'uniform' instead of 'buffer'
+
+warning[S0204]: 'gl_ClipDistance' is a variable like any other here, although GLSL has a built-in one with this name
+ --> glsl_ignored.glsl:5:10
+  |
+5 | in float gl_ClipDistance[2];
+  |          ^^^^^^^^^^^^^^^
+  |
+help: write ': SV_ClipDistance' after it to get what GLSL means
+
+warning[S0204]: 'gl_SampleMask' is a variable like any other here, although GLSL has a built-in one with this name
+ --> glsl_ignored.glsl:6:9
+  |
+6 | out int gl_SampleMask[1];
+  |         ^^^^^^^^^^^^^
+  |
+help: write ': SV_Coverage' after it to get what GLSL means
+
+warning[S0204]: 'gl_Position' is a variable like any other here, although GLSL has a built-in one with this name
+ --> glsl_ignored.glsl:7:9
+  |
+7 | in vec4 gl_Position;
+  |         ^^^^^^^^^^^
+  |
+help: remove the declaration to use the built-in one, or choose another name
+

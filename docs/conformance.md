@@ -294,6 +294,8 @@ python3 tools/device.py serve cases.bundle
 | GLSLの `callableDataInEXT` で受け取った値を使う | 送る側の変数として扱うので、呼び出し元の値が届かない | GLSLの仕様 | 受け取る変数にする |
 | GLSLの `rayPayloadInEXT`、`callableDataInEXT`、`hitAttributeEXT` の変数を、HLSLに出力する | `static` 変数にするので、値が届かず、書いた値も戻らない | GLSLの仕様 | エントリポイントの引数にする |
 | GLSLで `rayQueryGetIntersectionCandidateAABBOpaqueEXT` を呼ぶ | 不透明なら `false` を返す | GLSLの仕様では、不透明なら `true` を返す | 上流に合わせる |
+| GLSLの `buffer` ブロックに `layout(push_constant)` か `layout(shaderRecordEXT)` を書く | 黙って無視し、ふつうのバッファとして番号を付ける | GLSLの仕様では `push_constant` は `uniform` だけに書け、`shaderRecordEXT` のブロックはシェーダーレコードを読む | 上流に合わせ、警告を出す |
+| GLSLで `out float gl_ClipDistance[1];` のように、上流の `glsl` モジュールにない組み込み変数を宣言する | 同じ名前のふつうの変数にし、locationを付けるので、何も切り取られない | GLSLの仕様では組み込み変数の再宣言になる | 上流に合わせ、警告を出す |
 | `[SpecializationConstant] const int N` を使って `float a[N]` と書き、SPIR-V以外に出力する | 内部エラーになるか、終わらない | 食い違いはないが、GLSLとWGSLにも同じ配列がある | GLSLではSPIR-Vと同じ場所で使え、WGSLでは `groupshared` の変数で使える。ほかは診断にする |
 | 特殊化定数で長さが決まる配列があるプログラムの、リフレクションを求める | 内部エラーになる | 食い違いはないが、ホストが読めない | 長さの分からない配列と同じ答えにする |
 | 特殊化定数で長さが決まる配列を最後に持つ構造体を、`StructuredBuffer` の要素にする | 要素の間隔を書かないので、検証器がコードを拒否する | SPIR-Vの仕様は間隔を求める | 診断にする |
