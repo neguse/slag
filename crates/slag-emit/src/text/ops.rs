@@ -234,12 +234,16 @@ impl Emitter<'_> {
                 matches!(self.lang, Lang::Wgsl | Lang::Glsl) && matches!(ty(0), Type::Vector(..))
             }
             Op::BitCast => {
-                // Two halves of a wide number are taken from one vector.
-                self.lang == Lang::Hlsl
-                    && ty(0).width()
-                        != body
-                            .result(i)
-                            .and_then(|v| self.m.ty(body.values[v]).width())
+                // Every component is written by itself if their sizes differ, and in HLSL also those of `double`.
+                let to = body.result(i).map(|v| self.m.ty(body.values[v]));
+                let bits = |t: Type| t.scalar().map(Scalar::bits);
+                let apart = to.is_some_and(|to| bits(ty(0)) != bits(to));
+                let double = matches!(ty(0), Type::Vector(..)) && bits(ty(0)) == Some(64);
+                match self.lang {
+                    Lang::Hlsl => apart || double,
+                    Lang::Glsl => apart && ty(0) != Type::Vector(Scalar::U32, 2),
+                    _ => false,
+                }
             }
             Op::MulWide | Op::Modf | Op::Frexp => true,
             Op::StoreSwizzle | Op::WithSwizzle => {
@@ -1075,17 +1079,18 @@ impl Emitter<'_> {
         Expr::call(&name, &[e.arg(self.lang)])
     }
 
+    /// Gives the bits of a number or vector another type of the same size.
     fn bitcast(&mut self, e: &Expr, from: Type, to: Type) -> Expr {
         if from == to {
             return e.clone();
         }
-        let name = self.shape_name(to);
         let (Some(a), Some(b)) = (from.scalar(), to.scalar()) else {
             return e.clone();
         };
         let lang = self.lang;
         let x = e.arg(lang);
         if matches!(lang, Lang::Metal | Lang::Wgsl) {
+            let name = self.shape_name(to);
             let f = if lang == Lang::Metal {
                 "as_type"
             } else {
@@ -1093,98 +1098,135 @@ impl Emitter<'_> {
             };
             return Expr::atom(text!("{f}<{name}>({x})"));
         }
-        if a.bits() == b.bits() && a.is_int() && b.is_int() {
-            return Expr::call(&name, &[x]);
+        if a.bits() == b.bits() {
+            return self.bitcast_each(e, from, to);
         }
-        let f = match (lang, a, b) {
-            (Lang::Hlsl, _, _) if a.bits() == b.bits() => match b {
-                Scalar::F32 => "asfloat",
-                Scalar::I32 => "asint",
-                Scalar::U32 => "asuint",
-                Scalar::F16 => "asfloat16",
-                Scalar::I16 => "asint16",
-                Scalar::U16 => "asuint16",
-                _ => "",
-            },
-            (Lang::Glsl, Scalar::F32, Scalar::I32) => "floatBitsToInt",
-            (Lang::Glsl, Scalar::F32, Scalar::U32) => "floatBitsToUint",
-            (Lang::Glsl, Scalar::I32, Scalar::F32) => "intBitsToFloat",
-            (Lang::Glsl, Scalar::U32, Scalar::F32) => "uintBitsToFloat",
-            (Lang::Glsl, Scalar::F16, Scalar::I16) => "float16BitsToInt16",
-            (Lang::Glsl, Scalar::F16, Scalar::U16) => "float16BitsToUint16",
-            (Lang::Glsl, Scalar::I16, Scalar::F16) => "int16BitsToFloat16",
-            (Lang::Glsl, Scalar::U16, Scalar::F16) => "uint16BitsToFloat16",
-            (Lang::Glsl, Scalar::F64, Scalar::I64) => "doubleBitsToInt64",
-            (Lang::Glsl, Scalar::F64, Scalar::U64) => "doubleBitsToUint64",
-            (Lang::Glsl, Scalar::I64, Scalar::F64) => "int64BitsToDouble",
-            (Lang::Glsl, Scalar::U64, Scalar::F64) => "uint64BitsToDouble",
+        let halves = Type::Vector(Scalar::U32, 2);
+        let f = match (lang, from, to) {
+            (Lang::Glsl, _, Type::Scalar(Scalar::F64)) if from == halves => "packDouble2x32",
+            (Lang::Glsl, _, Type::Scalar(Scalar::U64)) if from == halves => "packUint2x32",
+            (Lang::Glsl, Type::Scalar(Scalar::F64), _) if to == halves => "unpackDouble2x32",
+            (Lang::Glsl, Type::Scalar(Scalar::U64), _) if to == halves => "unpackUint2x32",
             _ => "",
         };
         if !f.is_empty() {
             return Expr::call(f, &[x]);
         }
-        let p = e.primary();
-        let t = match (lang, from, to) {
-            (Lang::Glsl, Type::Vector(Scalar::U32, 2), Type::Scalar(Scalar::F64)) => {
-                text!("packDouble2x32({x})")
-            }
-            (Lang::Glsl, Type::Scalar(Scalar::F64), Type::Vector(Scalar::U32, 2)) => {
-                text!("unpackDouble2x32({x})")
-            }
-            (Lang::Glsl, Type::Vector(Scalar::U32, 2), Type::Scalar(Scalar::U64)) => {
-                text!("packUint2x32({x})")
-            }
-            (Lang::Glsl, Type::Scalar(Scalar::U64), Type::Vector(Scalar::U32, 2)) => {
-                text!("unpackUint2x32({x})")
-            }
-            (Lang::Hlsl, Type::Vector(Scalar::U32, 2), Type::Scalar(Scalar::F64)) => {
-                text!("asdouble({p}.x, {p}.y)")
-            }
-            (Lang::Hlsl, Type::Vector(Scalar::U32, 2), Type::Scalar(Scalar::U64)) => {
-                text!("(uint64_t({p}.x) | (uint64_t({p}.y) << 32U))")
-            }
-            (Lang::Hlsl, Type::Scalar(Scalar::U64), Type::Vector(Scalar::U32, 2)) => {
-                text!("uint2(uint({p}), uint({p} >> 32U))")
-            }
-            (Lang::Hlsl, Type::Scalar(Scalar::F64), _) if b.is_int() => {
-                let f = self.helper("double_bits", |name| {
-                    text!(
-                        "uint2 {name}(double x)\n{{\n    uint low;\n    uint high;\n    asuint(x, low, high);\n    return uint2(low, high);\n}}\n"
-                    )
-                });
-                let bits = Expr::atom(text!("{f}({x})"));
-                return if let Type::Vector(Scalar::U32, 2) = to {
-                    bits
-                } else {
-                    let f = self.helper("wide_bits", |name| {
-                        text!(
-                            "uint64_t {name}(uint2 x)\n{{\n    return uint64_t(x.x) | (uint64_t(x.y) << 32U);\n}}\n"
-                        )
-                    });
-                    let e = Expr::call(&f, &[bits.text]);
-                    self.cast(&e, Type::Scalar(Scalar::U64), to)
-                };
-            }
-            (Lang::Hlsl, Type::Scalar(Scalar::U64 | Scalar::I64), Type::Scalar(Scalar::F64)) => {
-                text!("asdouble(uint({p}), uint({p} >> 32U))")
-            }
-            (Lang::Hlsl, Type::Scalar(Scalar::U32), Type::Vector(Scalar::F16, 2)) => {
-                text!("asfloat16(uint16_t2(uint16_t({p}), uint16_t({p} >> 16U)))")
-            }
-            (Lang::Hlsl, Type::Vector(Scalar::F16, 2), Type::Scalar(Scalar::U32)) => {
-                text!("(uint(asuint16({p}.x)) | (uint(asuint16({p}.y)) << 16U))")
-            }
-            _ => {
-                self.unsupported(format_args!(
-                    "reading the bits of {} as {} in {}",
-                    a.name(),
-                    b.name(),
-                    lang.name()
-                ));
-                "0".into()
-            }
+        // Unsigned integers are joined or split by shifts. The rest is a conversion between types of one size.
+        let part = |k: u32| match from {
+            Type::Vector(..) => e.member(lang, LETTERS[k as usize]),
+            _ => e.clone(),
         };
-        Expr::atom(t)
+        let (small, large) = (a.bits().min(b.bits()), a.bits().max(b.bits()));
+        let (narrow, wide) = (a.unsigned(), b.unsigned());
+        let name = self.shape_name(Type::Scalar(wide));
+        let mut parts: List<Expr> = List::new();
+        for k in 0..to.width().unwrap_or(1) {
+            let mut all: Option<Expr> = None;
+            let (first, n) = if a.bits() < b.bits() {
+                (k * (large / small), large / small)
+            } else {
+                (k / (large / small), 1)
+            };
+            for j in 0..n {
+                let bits =
+                    self.bitcast_each(&part(first + j), Type::Scalar(a), Type::Scalar(narrow));
+                let shift = |sign, e: &Expr, by: u32| match by {
+                    0 => e.clone(),
+                    n => {
+                        let n = literal::scalar(lang, Scalar::U32, n as u64);
+                        Expr::infix(lang, sign, Prec::Shift, e, &n)
+                    }
+                };
+                let bits = if n == 1 {
+                    let bits = shift(">>", &bits, k % (large / small) * small);
+                    Expr::call(&name, &[bits.text])
+                } else {
+                    shift("<<", &Expr::call(&name, &[bits.text]), j * small)
+                };
+                all = Some(match all {
+                    Some(all) => Expr::infix(lang, "|", Prec::BitOr, &all, &bits),
+                    None => bits,
+                });
+            }
+            let all = all.expect("a component has bits");
+            parts.push(self.bitcast_each(&all, Type::Scalar(wide), Type::Scalar(b)));
+        }
+        if let [one] = &parts[..] {
+            return one.clone();
+        }
+        let name = self.shape_name(to);
+        let parts: List<Text> = parts.into_iter().map(|p| p.text).collect();
+        Expr::call(&name, &parts)
+    }
+
+    /// The same for types whose components have the same size, in HLSL and GLSL.
+    fn bitcast_each(&mut self, e: &Expr, from: Type, to: Type) -> Expr {
+        let (Some(a), Some(b)) = (from.scalar(), to.scalar()) else {
+            return e.clone();
+        };
+        if a == b {
+            return e.clone();
+        }
+        let name = self.shape_name(to);
+        let lang = self.lang;
+        let x = e.arg(lang);
+        if a.is_int() && b.is_int() {
+            return Expr::call(&name, &[x]);
+        }
+        let f = match (lang, a, b) {
+            (Lang::Hlsl, _, Scalar::F32) => "asfloat",
+            (Lang::Hlsl, _, Scalar::I32) => "asint",
+            (Lang::Hlsl, _, Scalar::U32) => "asuint",
+            (Lang::Hlsl, _, Scalar::F16) => "asfloat16",
+            (Lang::Hlsl, _, Scalar::I16) => "asint16",
+            (Lang::Hlsl, _, Scalar::U16) => "asuint16",
+            (Lang::Hlsl, ..) => return self.bitcast_double(e, from, to),
+            (_, Scalar::F32, Scalar::I32) => "floatBitsToInt",
+            (_, Scalar::F32, _) => "floatBitsToUint",
+            (_, Scalar::I32, _) => "intBitsToFloat",
+            (_, Scalar::U32, _) => "uintBitsToFloat",
+            (_, Scalar::F16, Scalar::I16) => "float16BitsToInt16",
+            (_, Scalar::F16, _) => "float16BitsToUint16",
+            (_, Scalar::I16, _) => "int16BitsToFloat16",
+            (_, Scalar::U16, _) => "uint16BitsToFloat16",
+            (_, Scalar::F64, Scalar::I64) => "doubleBitsToInt64",
+            (_, Scalar::F64, _) => "doubleBitsToUint64",
+            (_, Scalar::I64, _) => "int64BitsToDouble",
+            _ => "uint64BitsToDouble",
+        };
+        Expr::call(f, &[x])
+    }
+
+    /// HLSL gives the bits of a `double` only as two halves, and only for one number at a time.
+    fn bitcast_double(&mut self, e: &Expr, from: Type, to: Type) -> Expr {
+        let f = if from.scalar() == Some(Scalar::F64) {
+            self.helper("wide_bits", |name| {
+                text!(
+                    "uint64_t {name}(double x)\n{{\n    uint low;\n    uint high;\n    asuint(x, low, high);\n    return uint64_t(low) | (uint64_t(high) << 32U);\n}}\n"
+                )
+            })
+        } else {
+            self.helper("wide_double", |name| {
+                text!(
+                    "double {name}(uint64_t x)\n{{\n    return asdouble(uint(x), uint(x >> 32U));\n}}\n"
+                )
+            })
+        };
+        let one = |e: &Expr| Expr::call(&f, core::slice::from_ref(&e.text));
+        let Type::Vector(_, n) = from else {
+            let bits = one(e);
+            return match to.scalar() {
+                Some(Scalar::I64) => self.cast(&bits, Type::Scalar(Scalar::U64), to),
+                _ => bits,
+            };
+        };
+        let parts: List<Text> = LETTERS[..n as usize]
+            .iter()
+            .map(|c| one(&e.member(self.lang, c)).text)
+            .collect();
+        let name = self.shape_name(to);
+        Expr::call(&name, &parts)
     }
 
     /// Tests the bits of a float.

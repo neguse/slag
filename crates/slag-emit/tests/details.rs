@@ -119,3 +119,40 @@ entry compute \"cs\" f threads 1 1 1
         format!("n_0 = uint(any(or(a_0 < {zero}, a_0 > {zero})));")
     );
 }
+
+#[test]
+fn halves_of_hlsl_are_taken_from_words() {
+    // glslang does not know these functions for one number, so the text is compared.
+    let source = "static @w: uint2 in private
+fn f() -> void {
+  %0/a = load @w : uint2
+  %1/h = bitcast %0 : half4
+  %2 = bitcast %1 : uint2
+  store @w, %2
+  return
+}
+entry compute \"cs\" f threads 1 1 1
+";
+    let text = print(source, Lang::Hlsl).unwrap();
+    let lines: Vec<_> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.contains("16("))
+        .collect();
+    let half = |c: &str, by: &str| format!("asfloat16(uint16_t(a_0.{c}{by}))");
+    let word =
+        |a: &str, b: &str| format!("uint(asuint16(h_0.{a})) | uint(asuint16(h_0.{b})) << 16U");
+    assert_eq!(
+        lines,
+        [
+            format!(
+                "half4 h_0 = half4({}, {}, {}, {});",
+                half("x", ""),
+                half("x", " >> 16U"),
+                half("y", ""),
+                half("y", " >> 16U")
+            ),
+            format!("w_0 = uint2({}, {});", word("x", "y"), word("z", "w")),
+        ]
+    );
+}

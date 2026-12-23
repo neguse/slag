@@ -1,0 +1,113 @@
+// hlsl glsl
+// The bits of vectors whose components have another size. The first part has the lowest bits.
+param @out: structured<uint, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
+fn main() -> void {
+  %0 = load @out : structured<uint, rw, std430>
+  %1 = buf_ptr %0, int(0) : ptr<storage, uint>
+  %2 = buf_ptr %0, int(1) : ptr<storage, uint>
+  %3 = buf_ptr %0, int(2) : ptr<storage, uint>
+  %4 = buf_ptr %0, int(3) : ptr<storage, uint>
+  %5 = load %1 : uint
+  %6 = load %2 : uint
+  %7 = load %3 : uint
+  %8 = load %4 : uint
+  %9 = make %5, %6, %7, %8 : uint4
+  %10 = swizzle.x %9 : uint
+  %11 = bitcast %10 : uint16_t2
+  %12 = swizzle.y %11 : uint16_t
+  %13 = cast %12 : uint
+  %14 = buf_ptr %0, int(4) : ptr<storage, uint>
+  store %14, %13
+  %15 = swizzle.x %9 : uint
+  %16 = bitcast %15 : int16_t2
+  %17 = bitcast %16 : uint
+  %18 = buf_ptr %0, int(5) : ptr<storage, uint>
+  store %18, %17
+  %19 = swizzle.xy %9 : uint2
+  %20 = bitcast %19 : uint16_t4
+  %21 = swizzle.w %20 : uint16_t
+  %22 = cast %21 : uint
+  %23 = buf_ptr %0, int(6) : ptr<storage, uint>
+  store %23, %22
+  %24 = bitcast %9 : double2
+  %25 = swizzle.y %24 : double
+  %26 = bitcast %25 : uint64_t
+  %27 = shr %26, uint64_t(32) : uint64_t
+  %28 = cast %27 : uint
+  %29 = buf_ptr %0, int(7) : ptr<storage, uint>
+  store %29, %28
+  %30 = bitcast %9 : double2
+  %31 = bitcast %30 : uint4
+  %32 = swizzle.w %31 : uint
+  %33 = buf_ptr %0, int(8) : ptr<storage, uint>
+  store %33, %32
+  %34 = bitcast %9 : float4
+  %35 = bitcast %34 : double2
+  %36 = swizzle.y %35 : double
+  %37 = bitcast %36 : uint64_t
+  %38 = shr %37, uint64_t(32) : uint64_t
+  %39 = cast %38 : uint
+  %40 = buf_ptr %0, int(9) : ptr<storage, uint>
+  store %40, %39
+  %41 = swizzle.xy %9 : uint2
+  %42 = bitcast %41 : double
+  %43 = bitcast %42 : uint64_t
+  %44 = shr %43, uint64_t(32) : uint64_t
+  %45 = cast %44 : uint
+  %46 = buf_ptr %0, int(10) : ptr<storage, uint>
+  store %46, %45
+  %47 = swizzle.xy %9 : uint2
+  %48 = bitcast %47 : double
+  %49 = bitcast %48 : uint2
+  %50 = swizzle.y %49 : uint
+  %51 = buf_ptr %0, int(11) : ptr<storage, uint>
+  store %51, %50
+  %52 = swizzle.xy %9 : uint2
+  %53 = bitcast %52 : uint64_t
+  %54 = bitcast %53 : float2
+  %55 = swizzle.y %54 : float
+  %56 = bitcast %55 : uint
+  %57 = buf_ptr %0, int(12) : ptr<storage, uint>
+  store %57, %56
+  %58 = swizzle.xy %9 : uint2
+  %59 = bitcast %58 : float2
+  %60 = bitcast %59 : int64_t
+  %61 = bitcast %60 : uint64_t
+  %62 = shr %61, uint64_t(32) : uint64_t
+  %63 = cast %62 : uint
+  %64 = buf_ptr %0, int(13) : ptr<storage, uint>
+  store %64, %63
+  %65 = swizzle.xy %9 : uint2
+  %66 = bitcast %65 : uint64_t
+  %67 = bitcast %66 : uint16_t4
+  %68 = swizzle.w %67 : uint16_t
+  %69 = cast %68 : uint
+  %70 = buf_ptr %0, int(14) : ptr<storage, uint>
+  store %70, %69
+  %71 = bitcast %9 : uint64_t2
+  %72 = bitcast %71 : double2
+  %73 = swizzle.y %72 : double
+  %74 = bitcast %73 : uint64_t
+  %75 = shr %74, uint64_t(32) : uint64_t
+  %76 = cast %75 : uint
+  %77 = buf_ptr %0, int(15) : ptr<storage, uint>
+  store %77, %76
+  %78 = bitcast %9 : double2
+  %79 = bitcast %78 : int64_t2
+  %80 = swizzle.y %79 : int64_t
+  %81 = bitcast %80 : uint64_t
+  %82 = shr %81, uint64_t(32) : uint64_t
+  %83 = cast %82 : uint
+  %84 = buf_ptr %0, int(16) : ptr<storage, uint>
+  store %84, %83
+  %85 = swizzle.xy %9 : uint2
+  %86 = bitcast %85 : int64_t
+  %87 = bitcast %86 : double
+  %88 = bitcast %87 : uint64_t
+  %89 = shr %88, uint64_t(32) : uint64_t
+  %90 = cast %89 : uint
+  %91 = buf_ptr %0, int(17) : ptr<storage, uint>
+  store %91, %90
+  return
+}
+entry compute "main_cs" main threads 1 1 1
