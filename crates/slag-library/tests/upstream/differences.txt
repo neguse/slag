@@ -1,0 +1,216 @@
+# The checker reads these words itself, because they have a syntax or a meaning that no declaration can give them.
+missing: syntax *
+missing: attribute *
+missing: semantic *
+missing: _AttributeTargets*
+missing: SideEffectBehavior*
+
+# Pointers have 64 bits on every target, so these are other names of 64-bit integers.
+missing: intptr_t
+missing: uintptr_t
+missing: int64_t.size
+missing: uint64_t.size
+extra: intptr_t
+extra: uintptr_t
+
+# A later stage: derivatives, and what only their rules use.
+missing: func_extension *
+missing: IDifferentiable*
+missing: * : IDifferentiable
+missing: * : IDifferentiablePtrType
+missing: IForwardDifferentiable*
+missing: IBackwardDifferentiable*
+missing: IBwdCallable*
+missing: FwdDiffFuncType*
+missing: BwdCallableFuncType*
+missing: RematFuncType*
+missing: ApplyForBwdFuncType*
+missing: BwdDiffFuncType*
+missing: DifferentialPair*
+missing: DifferentialPtrPair*
+missing: NullDifferential*
+missing: diffPair*
+missing: updatePrimal*
+missing: updateDiff*
+missing: updatePair*
+missing: detach*
+missing: *.dzero()*
+missing: *.dadd(*
+missing: *.Differential*
+missing: __d_*
+missing: __mul_p_d*
+missing: *_impl<*
+missing: IDiffTensorWrapper*
+missing: AtomicAdd*
+missing: DiffTensorView*
+
+# A later stage: ray tracing.
+missing: RAY_FLAG*
+missing: RayDesc*
+missing: RayQuery*
+missing: RAYQUERY_FLAG*
+missing: RaytracingAccelerationStructure*
+missing: BuiltInTriangleIntersectionAttributes*
+missing: COMMITTED_*
+missing: CANDIDATE_*
+missing: HIT_KIND_*
+missing: TRAVERSABLE_TRANSFORM_TYPE*
+missing: HitObject*
+missing: CallShader*
+missing: Trace*
+missing: ReportHit*
+missing: IgnoreHit()
+missing: AcceptHitAndEndSearch()
+missing: DispatchRaysIndex()
+missing: DispatchRaysDimensions()
+missing: World*
+missing: Ray*()
+missing: Instance*()
+missing: PrimitiveIndex()
+missing: GeometryIndex()
+missing: ObjectRay*()
+missing: ObjectToWorld*()
+missing: HitKind()
+missing: HitTriangleVertexPosition(*
+missing: GetClusterID()
+missing: GetSpherePositionAndRadius()
+missing: GetLssPositionsAndRadii()
+missing: IsSphereHit()
+missing: IsLssHit()
+missing: Get*Traversable*
+missing: GetTransformList*
+missing: ReorderThread*
+missing: MaybeReorderThread*
+missing: __executeCallable*
+missing: __callablePayloadLocation*
+missing: __forceVarInto*
+missing: __trace*
+missing: __rayPayloadLocation*
+missing: __report*
+missing: __hitObjectAttributes*
+missing: __allocHitObjectAttributes*
+
+# A later stage: cooperative vectors and matrices, and tensors.
+missing: linalg::*
+missing: CoopMat*
+missing: CoopVec*
+missing: coopVec*
+missing: *CoopVec<*
+missing: * : ICoop*
+missing: __makeCoopVec*
+missing: __coopVec*
+missing: __componentPackingFactor*
+missing: __isPackedInputInterpretation*
+missing: __getCoopVecComponentScalarType*
+missing: IPhysicalBuffer*
+missing: IRWPhysicalBuffer*
+missing: *ByteAddressBuffer : I*PhysicalBuffer
+missing: *ByteAddressBuffer.GetBufferPointer()
+missing: *ByteAddressBuffer.*ByteOffset<*
+missing: TensorLayout*
+missing: TensorView*
+missing: TorchTensor*
+missing: syncTorchCudaStream*
+missing: saturated_cooperation*
+missing: __WaveMatchBuitin*
+missing: __WaveReadLaneAtBuiltin*
+
+# A later stage: functions as values, and operations on packs.
+missing: IFunc<*
+missing: IMutatingFunc<*
+missing: Tuple<*
+missing: concat<*
+
+# Only CUDA has these, and it is no target.
+missing: cudaThreadIdx()
+missing: cudaBlockIdx()
+missing: cudaBlockDim()
+missing: __cuda*
+
+# Upstream's own steps on the way to a function that is one instruction here, or that has another body here. No program uses them.
+missing: __isIdenticalByConformance*
+missing: __hashCodeByConformance*
+missing: __castIntToFloat*
+missing: __load<*
+missing: __store<*
+missing: __getElementPtr<*
+missing: __getOffsetPtr<*
+missing: __Addr*
+missing: __assign(*
+missing: __tuple*Kernel<*
+missing: __vectorEql<*
+missing: __internal_*
+missing: __makeVector<*
+missing: __neg(*
+missing: __pos(*
+missing: __logical*(*
+missing: __not(*
+missing: __add(*
+missing: __sub(*
+missing: __mul(*
+missing: __div(*
+missing: __irem(*
+missing: __frem(*
+missing: __and(*
+missing: __or(*
+missing: __xor(*
+missing: __eql(*
+missing: __neq(*
+missing: __greater(*
+missing: __less(*
+missing: __geq(*
+missing: __leq(*
+missing: __shl<*
+missing: __shr<*
+missing: __is*_impl<*
+missing: __builtin*
+missing: __structuredBufferGetDimensions*
+missing: __Shape*.flavor
+missing: __ITextureShape.flavor
+missing: __vectorReshape*
+missing: __targetHasImplicitDerivatives*
+missing: __glsl*
+missing: __metal_*
+missing: __wgsl_*
+missing: __spirv*
+missing: __llvm*
+missing: __hlsl_select*
+missing: __extract*
+missing: __makeArray*
+missing: __texture_gather*
+missing: __real_cast<*
+missing: __vectorDot*
+missing: __EvaluateAttribute*
+missing: __ResolveVaryingInputRef*
+missing: __GetPerVertexInputArray*
+missing: __GetAttributeAtVertex*
+missing: __subgroupBarrier*
+missing: __*Impl<*
+missing: __copyObject*
+missing: __int_to_float_cast<*
+missing: __float_to_int_cast<*
+missing: __asuint2(*
+missing: __asuint64(*
+missing: __byteAddressBuffer*
+missing: __getElement<*
+missing: __elemToByteOffset*
+missing: __byteToElemOffset*
+missing: __lsbAs*
+missing: __*pack*int2x16*
+missing: __requireGLSLShaderSubgroupTypeExtension*
+missing: __checkMetalShaderSubgroupType*
+missing: __shaderSubgroupPartitionedPreamble*
+missing: __WaveGetActiveMask*
+missing: __textureFootprintGet*
+missing: __TextureFootprintData*
+missing: __load*DescriptorFromHeap*
+missing: __makeCombinedTextureSamplerFromHandle*
+missing: __castDescriptorHandleToResource*
+missing: __getUntyped*HandleIndex*
+missing: copysign_*
+missing: _WaveCountBits*
+missing: shader_subgroup_preamble*
+missing: *._NvInterlockedAddFp16x2*
+
+# Upstream's checker makes these up for every enum. Here they are ordinary functions.
+extra: E.*
