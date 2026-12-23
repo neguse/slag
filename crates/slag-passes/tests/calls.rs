@@ -95,3 +95,72 @@ fn main(%0/i: uint) -> void {
         "#,
     );
 }
+
+/// The inner function gets the same address, so it has to vanish too.
+#[test]
+fn a_reference_that_is_passed_on_is_expanded_in_every_function() {
+    let (m, names) = read(
+        r#"
+param @buf: structured<uint, rw> in handle bind(descriptor 0 0)
+fn main(%0/i: uint) -> void {
+  %1 = load @buf : structured<uint, rw>
+  %2 = buf_ptr %1, %0 : ptr<storage, uint>
+  call outer(%2)
+  %3 = var : ptr<local, uint[2]>
+  %4 = elem_ptr %3, %0 : ptr<local, uint>
+  call keep(%4)
+  return
+}
+fn outer(%0/p: ref ptr<storage, uint>) -> void {
+  call inner(%0, uint(1))
+  %1 = var : ptr<local, uint>
+  call set(%1)
+  return
+}
+fn inner(%0/p: ref ptr<storage, uint>, %1/n: uint) -> void {
+  store %0, %1
+  return
+}
+fn keep(%0/p: ref ptr<local, uint>) -> void {
+  call set(%0)
+  return
+}
+fn set(%0/p: ref ptr<local, uint>) -> void {
+  store %0, uint(5)
+  return
+}
+"#,
+    );
+    expect(
+        &print(&inlined(&m, &names, |_, _| false), &names),
+        r#"
+        param @buf: structured<uint, rw, target> in handle bind(descriptor 0 0)
+        fn main(%0/i: uint) -> void {
+          %1 = load @buf : structured<uint, rw, target>
+          %2/p = buf_ptr %1, %0 : ptr<storage, uint>
+          store %2, uint(1)
+          %3 = var : ptr<local, uint>
+          call set(%3)
+          return
+        }
+        fn outer(%0/p: ref ptr<storage, uint>) -> void {
+          store %0, uint(1)
+          %1 = var : ptr<local, uint>
+          call set(%1)
+          return
+        }
+        fn inner(%0/p: ref ptr<storage, uint>, %1/n: uint) -> void {
+          store %0, %1
+          return
+        }
+        fn keep(%0/p: ref ptr<local, uint>) -> void {
+          store %0, uint(5)
+          return
+        }
+        fn set(%0/p: ref ptr<local, uint>) -> void {
+          store %0, uint(5)
+          return
+        }
+        "#,
+    );
+}

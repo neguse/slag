@@ -183,6 +183,47 @@ fn copy_arguments_in<P: Expanded>(
     );
 }
 
+/// Whether a parameter of this type leads to memory that a function cannot reach through a value.
+fn is_way(types: &Types, ty: TypeId) -> bool {
+    matches!(types.get(ty), Type::Ptr { space, .. } if space != Space::Device)
+}
+
+/// Whether an operand may be the address of something else than a whole variable, when some parameters may.
+fn is_part<P: Phase>(
+    b: &Body<P>,
+    defs: &Table<ValueId, Option<InstId>>,
+    partial: &List<bool>,
+    v: Val,
+) -> bool {
+    let mut params = b.params().iter().zip(partial.iter());
+    !is_whole(b, defs, v) || params.any(|(p, partial)| *partial && Val::value(p) == v)
+}
+
+/// The parameters of every function that some call gives the address of a part of a variable.
+///
+/// A function passes such an address on to those that it calls, so callers come before what they call.
+fn partial_arguments<P: Expanded>(m: &Module<P>, order: &[FuncId]) -> Table<FuncId, List<bool>> {
+    let none = |(_, f): (FuncId, &Func<P>)| f.body.params().iter().map(|_| false).collect();
+    let mut all: Table<FuncId, List<bool>> = m.funcs.iter().map(none).collect();
+    for &f in order.iter().rev() {
+        let b = &m.funcs[f].body;
+        let defs = b.definitions();
+        for &i in b.order.as_slice() {
+            if b.insts[i].op != Op::Call {
+                continue;
+            }
+            let g = FuncId(b.insts[i].data);
+            let params = &m.funcs[g].body;
+            for (k, (p, &a)) in params.params().iter().zip(b.args(i)).enumerate() {
+                if is_way(&m.types, params.values[p]) && is_part(b, &defs, &all[f], a) {
+                    all[g][k] = true;
+                }
+            }
+        }
+    }
+    all
+}
+
 /// Puts the bodies of functions in the place of their calls.
 ///
 /// `wanted` chooses functions. A call that passes an address other than that of a whole variable is always replaced,
@@ -194,6 +235,7 @@ pub fn inline<P: Expanded>(
     wanted: impl Fn(&Module<P>, FuncId) -> bool,
 ) -> Option<()> {
     let wanted: Table<FuncId, bool> = m.funcs.ids().map(|f| wanted(m, f)).collect();
+    let partial = partial_arguments(m, order);
     let mut size = 0;
     for &f in order {
         let b = &m.funcs[f].body;
@@ -208,16 +250,9 @@ pub fn inline<P: Expanded>(
             }
             let g = FuncId(b.insts[i].data);
             let params = &m.funcs[g].body;
-            let pointers = params.params().iter().zip(b.args(i)).any(|(p, &a)| {
-                let device = matches!(
-                    m.types.get(params.values[p]),
-                    Type::Ptr {
-                        space: Space::Device,
-                        ..
-                    }
-                );
-                let pointer = matches!(m.types.get(params.values[p]), Type::Ptr { .. });
-                pointer && !device && !is_whole(b, &defs, a)
+            let mut pointers = params.params().iter().zip(b.args(i));
+            let pointers = pointers.any(|(p, &a)| {
+                is_way(&m.types, params.values[p]) && is_part(b, &defs, &partial[f], a)
             });
             here[i] = wanted[g] || pointers;
             any |= here[i];
