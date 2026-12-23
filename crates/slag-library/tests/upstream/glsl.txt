@@ -14,6 +14,9 @@ missing: setupExtFor*
 missing: __vectorReshape2<*
 missing: __imageTexelPointer<*
 
+# Upstream keeps the place of a counter outside of the type.
+extra: atomic_uint.*
+
 # A later stage: ray tracing.
 missing: rayQuery*
 missing: accelerationStructure*

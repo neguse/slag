@@ -977,16 +977,23 @@ impl Preprocessor<'_, '_> {
             });
             return;
         };
-        let d = if old.glsl != glsl {
-            Diag::error(121, span, "one file cannot be both GLSL and Slang")
-                .help("keep only one of `#version` and `#lang`")
+        let (code, what, help) = if old.glsl != glsl {
+            (
+                121,
+                "one file cannot be both GLSL and Slang",
+                "keep only one of `#version` and `#lang`",
+            )
         } else if !glsl && old.version != version {
-            Diag::error(126, span, "the file names two versions of Slang")
-                .help("keep only one `#lang`")
+            (
+                126,
+                "the file names two versions of Slang",
+                "keep only one `#lang`",
+            )
         } else {
             return;
         };
-        self.report(d.note(old.span, "the language was chosen here"));
+        let d = Diag::error(code, span, what).help(help);
+        self.report(d.note_code(code, old.span, "the language was chosen here"));
     }
 }
 

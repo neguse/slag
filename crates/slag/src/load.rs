@@ -258,8 +258,11 @@ fn another_language(own: &slag_syntax::Language, expected: Language, asked: Aske
             let what = text!("{begin} it is a part of a module in {expected}");
             let help = "remove the line, or import the file as a module of its own";
             match chosen {
-                Some(at) => Diag::error(121, own.span, what)
-                    .note(at, "the language of the module was chosen here"),
+                Some(at) => Diag::error(121, own.span, what).note_code(
+                    121,
+                    at,
+                    "the language of the module was chosen here",
+                ),
                 None => Diag::error(123, own.span, what),
             }
             .help(help)
