@@ -531,7 +531,7 @@ impl<'a> Emitter<'a> {
             self.loc = g.span.start;
         }
         let slot = match g.kind {
-            GlobalKind::Param => self.param(id),
+            GlobalKind::Param | GlobalKind::Heap => self.param(id),
             GlobalKind::Static => self.variable(g, storage_class::Private),
             GlobalKind::Shared => self.variable(g, storage_class::Workgroup),
             GlobalKind::Const => match g.init {

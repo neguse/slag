@@ -112,6 +112,17 @@ fn atomics() {
 }
 
 #[test]
+fn descriptors() {
+    check("handles", &[("shade", Stage::Compute)]);
+    check("heaps", &[("gather", Stage::Compute)]);
+}
+
+#[test]
+fn textures_with_their_own_samplers() {
+    check("combined", &[("mix_both", Stage::Compute)]);
+}
+
+#[test]
 fn particles() {
     check("particles", &[("step_main", Stage::Compute)]);
 }

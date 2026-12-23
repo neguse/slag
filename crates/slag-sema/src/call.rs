@@ -143,7 +143,7 @@ impl Fx<'_> {
             }
             _ if self.w.is_function(node.ty) => self.invoke(f, given, span),
             _ => {
-                let base = self.auto_deref(f);
+                let base = self.auto_deref(f)?;
                 let base = self.open(base);
                 let ty = self.ty(base);
                 let cands = self.members(ty, Some(base), self.w.attrs.call)?;

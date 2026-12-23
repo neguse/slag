@@ -165,8 +165,6 @@ missing: __shr<*
 missing: __is*_impl<*
 missing: __builtin*
 missing: __structuredBufferGetDimensions*
-missing: __Shape*.flavor
-missing: __ITextureShape.flavor
 missing: __vectorReshape*
 missing: __targetHasImplicitDerivatives*
 missing: __glsl*

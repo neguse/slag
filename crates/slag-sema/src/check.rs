@@ -1696,8 +1696,8 @@ impl<'w> Fx<'w> {
 
     // Members.
 
-    /// Follows buffers, references and pointers to the value that has the members.
-    pub(crate) fn auto_deref(&mut self, n: NodeId) -> NodeId {
+    /// Follows buffers, references, pointers and names of resources to the value that has the members.
+    pub(crate) fn auto_deref(&mut self, n: NodeId) -> Res<NodeId> {
         let mut n = n;
         loop {
             let ty = self.ty(n);
@@ -1707,8 +1707,11 @@ impl<'w> Fx<'w> {
             } else if let Some(inner) = self.w.pointee(ty) {
                 // Upstream does not ask here whether the pointer is only for reading.
                 n = self.placed(NodeKind::Deref(n), inner, span, Place::Var);
+            } else if self.w.named_resource(ty).is_some() {
+                // The library has an operator that finds the resource, and a program can say how.
+                n = self.operator_call("*", &[n], span, flag::PREFIX)?;
             } else {
-                return n;
+                return Ok(n);
             }
         }
     }
@@ -1763,8 +1766,9 @@ impl<'w> Fx<'w> {
             return Ok(self.error_node(span));
         }
         // A `ConstantBuffer` is followed like a pointer.
-        let is_pointer = self.w.pointee(node.ty).or(self.w.buffer_content(node.ty));
-        if via == Via::Arrow && is_pointer.is_none() {
+        let points = self.w.pointee(node.ty).or(self.w.buffer_content(node.ty));
+        let points = points.or(self.w.named_resource(node.ty));
+        if via == Via::Arrow && points.is_none() {
             let t = self.show(node.ty);
             let gap = Span::new(node.span.end, span.end.max(node.span.end));
             let between = self.w.sources.text(gap);
@@ -1783,7 +1787,7 @@ impl<'w> Fx<'w> {
             );
             return Ok(self.error_node(span));
         }
-        let mut base = self.auto_deref(base);
+        let mut base = self.auto_deref(base)?;
         if let Term::Norm { ty, .. } = self.w.terms.get(self.ty(base)) {
             base = self.place_as(base, ty);
         }
@@ -2035,7 +2039,7 @@ impl<'w> Fx<'w> {
             // A pointer is indexed like an array.
             Some(_) => base,
             None => {
-                let base = self.auto_deref(base);
+                let base = self.auto_deref(base)?;
                 self.open(base)
             }
         };

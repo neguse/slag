@@ -7,6 +7,7 @@
 //! - A function that takes resources is copied for each combination of declarations that it is called with.
 //! - A struct that contains resources becomes a struct of its data.
 //! - A parameter of the module that was such a struct becomes one global for each resource, and an array of them one array for each.
+//! - A texture with a sampler of its own becomes a texture and a sampler where the target does not have such a thing, or where the program puts it together.
 //! - Parameters of the module that are plain data move into one constant buffer.
 //!
 //! Functions that return resources or change a variable that contains some have to be in the place of their calls before.
@@ -120,6 +121,8 @@ enum Step<I> {
     Index(I),
     /// From a constant buffer to what is in it.
     Contents,
+    /// From a texture with a sampler of its own to the texture alone, which is 0, or to the sampler, which is 1.
+    Separate(u32),
 }
 
 /// Where a value comes from, as far as it is known before the program runs.
@@ -212,7 +215,7 @@ impl Splitter<'_> {
         let mut loose: Map<Option<EntryId>, List<(GlobalId, TypeId)>> = Map::new();
         for &g in &old {
             let loose_constant = match m.globals[g].kind {
-                GlobalKind::Param => false,
+                GlobalKind::Param | GlobalKind::Heap => false,
                 GlobalKind::Specialization(_) if bindings.is_loose(g) => true,
                 _ => continue,
             };
@@ -231,6 +234,11 @@ impl Splitter<'_> {
             self.leaves(m, names, &mut walk, name, global.ty, &mut found, g);
             for leaf in found {
                 let place = match bindings.place(g, &leaf.path) {
+                    // Layout knows only what the source declares.
+                    Ok(_) if global.kind == GlobalKind::Heap => Place {
+                        bindings: global.bindings.clone(),
+                        strides: None,
+                    },
                     Ok(place) => place,
                     Err(what) => {
                         self.refuse(g, what);
@@ -242,7 +250,6 @@ impl Splitter<'_> {
                 if place.strides.is_none() {
                     name = without_arrays(&name);
                 }
-                let total = leaf.lengths.iter().try_fold(1u32, |n, &l| n.checked_mul(l));
                 if let Some(strides) = &place.strides {
                     if leaf.lengths.contains(&0) {
                         let what = "an array without a length in a parameter block on Metal";
@@ -256,18 +263,11 @@ impl Splitter<'_> {
                             _ => Type::Array { elem, len, stride },
                         });
                     }
-                } else if let [first, ..] = leaf.lengths[..] {
-                    ty = match (first, total) {
-                        (0, _) => m.types.add(Type::RuntimeArray {
-                            elem: ty,
-                            stride: 0,
-                        }),
-                        (_, Some(n)) => m.types.array(ty, n),
-                        (_, None) => {
-                            self.refuse(g, "an array of more than 4294967295 resources");
-                            continue;
-                        }
-                    };
+                } else if let Some(t) = array_of(m, ty, &leaf.lengths) {
+                    ty = t;
+                } else {
+                    self.refuse(g, "an array of more than 4294967295 resources");
+                    continue;
                 }
                 let new = m.globals.push(Global {
                     name: names.add(&name),
@@ -556,6 +556,30 @@ fn without_arrays(way: &str) -> Text {
     out
 }
 
+/// The type of an array of bindings, or of one resource if there are no lengths. An array of arrays becomes one long array.
+fn array_of(m: &mut Module<Mono>, elem: TypeId, lengths: &[u32]) -> Option<TypeId> {
+    Some(match lengths {
+        [] => elem,
+        [0, ..] => m.types.add(Type::RuntimeArray { elem, stride: 0 }),
+        _ => {
+            let total = lengths.iter().try_fold(1u32, |n, &l| n.checked_mul(l))?;
+            m.types.array(elem, total)
+        }
+    })
+}
+
+/// The types of a texture and of the sampler that it has with it.
+pub(crate) fn separated(types: &mut Types, t: Texture) -> [TypeId; 2] {
+    let texture = Texture {
+        combined: false,
+        ..t
+    };
+    [
+        types.add(Type::Texture(texture)),
+        types.add(Type::Sampler { compare: t.depth }),
+    ]
+}
+
 type T<'a, 'b> = &'a mut Tables<'b>;
 
 fn holds(t: T, ty: TypeId) -> bool {
@@ -575,8 +599,23 @@ fn parts_of(t: T, ty: TypeId) -> List<TypeId> {
     match t.types.get(ty) {
         Type::Struct(s) => t.structs[s].fields.iter().map(|f| f.ty).collect(),
         Type::Array { elem, len, .. } if len as usize <= LEAVES => (0..len).map(|_| elem).collect(),
+        Type::Texture(x) if x.combined => List::from(separated(t.types, x)),
         _ => List::new(),
     }
+}
+
+/// The step from a value of this type to one of its parts, if the number of the part says which one it is.
+fn step_to<I>(t: T, ty: TypeId, k: u32) -> Option<Step<I>> {
+    match t.types.get(ty) {
+        Type::Struct(_) => Some(Step::Field(k)),
+        Type::Texture(_) => Some(Step::Separate(k)),
+        _ => None,
+    }
+}
+
+/// Which part of a texture with its own sampler [`Op::TexPart`] gives.
+fn part_number(t: T, ty: TypeId) -> u32 {
+    matches!(t.types.get(ty), Type::Sampler { .. }) as u32
 }
 
 fn extended<I: Clone>(steps: &List<Step<I>>, step: Step<I>) -> List<Step<I>> {
@@ -588,7 +627,9 @@ fn extended<I: Clone>(steps: &List<Step<I>>, step: Step<I>) -> List<Step<I>> {
 /// The place that an operand names directly.
 fn global_of(t: T, v: Val) -> Option<GlobalId> {
     match t.consts.get(v.as_const()?) {
-        Const::Global(g) if t.globals[*g].kind == GlobalKind::Param => Some(*g),
+        Const::Global(g) if matches!(t.globals[*g].kind, GlobalKind::Param | GlobalKind::Heap) => {
+            Some(*g)
+        }
         _ => None,
     }
 }
@@ -697,7 +738,15 @@ impl Analysis<'_, '_, '_> {
                 Origin::Place(g, s) => Origin::Place(g, extended(&s, Step::Contents)),
                 o => o,
             },
-            Op::Make => Origin::Parts(args.iter().map(|a| self.of(*a)).collect()),
+            Op::Make | Op::TexCombine => Origin::Parts(args.iter().map(|a| self.of(*a)).collect()),
+            Op::TexPart => {
+                let k = part_number(self.t, ty);
+                match self.of(args[0]) {
+                    Origin::Place(g, s) => Origin::Place(g, extended(&s, Step::Separate(k))),
+                    Origin::Parts(p) => p[k as usize].clone(),
+                    o => o,
+                }
+            }
             Op::Splat => {
                 let one = self.of(args[0]);
                 let n = parts_of(self.t, ty).len();
@@ -810,16 +859,16 @@ fn spread(t: T, o: &Origin, ty: TypeId) -> Origin {
     if tys.is_empty() {
         return o.clone();
     }
-    let is_struct = matches!(t.types.get(ty), Type::Struct(_));
+    let whole = ty;
     let part = |(k, &ty): (usize, &TypeId)| {
         if !holds(t, ty) {
             return Origin::Data;
         }
         match o {
-            Origin::Place(g, s) if is_struct => {
-                Origin::Place(*g, extended(s, Step::Field(k as u32)))
+            Origin::Place(g, s) => {
+                let step = step_to(t, whole, k as u32);
+                Origin::Place(*g, extended(s, step.unwrap_or(Step::Index(()))))
             }
-            Origin::Place(g, s) => Origin::Place(*g, extended(s, Step::Index(()))),
             o => o.clone(),
         }
     };
@@ -870,6 +919,7 @@ fn rebuild(o: &Origin, given: &mut impl Iterator<Item = Val>) -> Part {
                 Step::Field(k) => Step::Field(*k),
                 Step::Index(()) => Step::Index(next()),
                 Step::Contents => Step::Contents,
+                Step::Separate(k) => Step::Separate(*k),
             };
             Part::Place(*g, s.iter().map(step).collect())
         }
@@ -986,14 +1036,16 @@ impl Rewrite<'_, '_, '_> {
         if tys.is_empty() {
             return p.clone();
         }
-        let is_struct = matches!(self.t.types.get(ty), Type::Struct(_));
+        let whole = ty;
         let mut parts = List::new();
         for (k, ty) in tys.into_iter().enumerate() {
-            let part = if is_struct {
-                self.field(p, k as u32)
-            } else {
-                let k = self.uint(k as u32);
-                self.elem(c, p, k, ty)
+            let part = match (p, step_to(self.t, whole, k as u32)) {
+                (Part::Place(g, s), Some(step)) => Part::Place(*g, extended(s, step)),
+                (_, Some(_)) => Part::Nothing,
+                (_, None) => {
+                    let k = self.uint(k as u32);
+                    self.elem(c, p, k, ty)
+                }
             };
             parts.push(match holds(self.t, ty) {
                 true => part,
@@ -1071,8 +1123,31 @@ impl Rewrite<'_, '_, '_> {
 
     // Addresses.
 
+    /// A part of a texture with its own sampler, which the target has only as a whole.
+    fn separate(&mut self, c: C, g: GlobalId, whole: Val, k: u32) -> Option<Val> {
+        // Nothing gives the sampler back, and GLSL does not give the texture either.
+        if k == 1 || self.s.platform.lang != Lang::Spirv {
+            if !self.failed {
+                let part = if k == 1 { "sampler" } else { "texture" };
+                let lang = self.s.platform.lang.name();
+                self.s.diags.push(Diag::unsupported(
+                    self.t.globals[g].span,
+                    text!("the {part} of a texture with its own sampler apart from it in {lang}"),
+                ));
+            }
+            self.failed = true;
+            return None;
+        }
+        let ty = Facts::<Mono>::ty_of(self.t, &c.out, whole);
+        let ty = parts_of(self.t, ty)[k as usize];
+        Some(c.out.val(Op::TexPart, 0, &[whole], ty))
+    }
     /// The global of a resource and the index in it.
     fn handle(&mut self, c: C, g: GlobalId, steps: &[Step<Val>]) -> Option<Val> {
+        if let [before @ .., Step::Separate(k)] = steps {
+            let whole = self.handle(c, g, before)?;
+            return self.separate(c, g, whole, *k);
+        }
         let fields: List<u32> = steps
             .iter()
             .filter_map(|s| match s {
@@ -1187,7 +1262,9 @@ impl Rewrite<'_, '_, '_> {
                     };
                     (Op::ElemPtr, 0, Some(i))
                 }
-                Step::Contents => unreachable!("the last buffer on the way is the first here"),
+                Step::Contents | Step::Separate(_) => {
+                    unreachable!("the last buffer on the way is the first here")
+                }
             };
             let ptr = self.t.types.ptr(at, Space::Uniform);
             let mut args = List::from([v]);
@@ -1338,6 +1415,13 @@ impl Rewrite<'_, '_, '_> {
     }
 }
 
+fn whole_type(t: T, b: &Body<Mono>, v: Val) -> TypeId {
+    match v.as_value() {
+        Some(v) => b.values[v],
+        None => Facts::<Mono>::const_ty(t, v),
+    }
+}
+
 fn same_steps(a: &[Step<Val>], b: &[Step<Val>]) -> bool {
     let same = |(a, b): (&Step<Val>, &Step<Val>)| match (a, b) {
         (Step::Index(_), Step::Index(_)) => true,
@@ -1435,10 +1519,26 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 Part::Place(g, s) => Part::Place(g, extended(&s, Step::Contents)),
                 p => p,
             },
-            Op::Make | Op::Splat if result.is_some() => {
+            Op::TexPart => {
+                let k = part_number(self.t, ty.expect("a part has a type"));
+                let from = whole_type(self.t, src, *first);
+                let is_there = parts_of(self.t, from);
+                if is_there.get(k as usize).copied() != ty {
+                    let what = "the ordinary sampler of a texture that compares";
+                    self.s
+                        .diags
+                        .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                    self.failed = true;
+                }
+                match &whole {
+                    Part::Place(g, s) => Part::Place(*g, extended(s, Step::Separate(k))),
+                    p => self.field(p, k),
+                }
+            }
+            Op::Make | Op::TexCombine | Op::Splat if result.is_some() => {
                 let ty = ty.expect("a struct has a type");
                 let n = match i.op {
-                    Op::Make => args.len(),
+                    Op::Make | Op::TexCombine => args.len(),
                     _ => parts_of(self.t, ty).len(),
                 };
                 if n == 0 && i.op == Op::Splat {
@@ -1523,8 +1623,27 @@ impl Rewrite<'_, '_, '_> {
         let src = c.src;
         let i = src.insts[id];
         let mut args = List::new();
+        let mut parts: List<(Val, Part)> = List::new();
         for &a in src.args(id) {
-            let v = match self.part(c, a) {
+            let part = self.part(c, a);
+            let ty = whole_type(self.t, src, a);
+            let is_whole = matches!(self.t.types.get(ty), Type::Texture(t) if t.combined);
+            if !is_whole || matches!(part, Part::Place(..)) {
+                parts.push((a, part));
+                continue;
+            }
+            // The instruction gets the texture and the sampler as if the source had them apart.
+            match self.spread(c, &part, ty) {
+                Part::Parts(both) => {
+                    let takes_sampler = matches!(i.op, Op::TexSample | Op::TexGather | Op::TexLod);
+                    let n = if takes_sampler { 2 } else { 1 };
+                    parts.extend(both.into_iter().take(n).map(|p| (a, p)));
+                }
+                p => parts.push((a, p)),
+            }
+        }
+        for (a, part) in parts {
+            let v = match part {
                 Part::Data(v) => Some(v),
                 Part::Place(g, s) if !self.is_address(src, a) => self.handle(c, g, &s),
                 Part::Nothing if !self.failed && !self.of_static(a) => {
@@ -1554,10 +1673,7 @@ impl Rewrite<'_, '_, '_> {
         }
     }
     fn is_address(&mut self, b: &Body<Mono>, v: Val) -> bool {
-        let ty = match v.as_value() {
-            Some(v) => b.values[v],
-            None => Facts::<Mono>::const_ty(self.t, v),
-        };
+        let ty = whole_type(self.t, b, v);
         matches!(self.t.types.get(ty), Type::Ptr { .. })
     }
 }

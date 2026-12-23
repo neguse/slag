@@ -34,6 +34,8 @@ pub struct Handle {
     pub global: GlobalId,
     pub path: List<u32>,
     pub nonuniform: bool,
+    /// Whether it is only the texture of a texture with its own sampler.
+    pub without_sampler: bool,
 }
 
 /// What an IR value has become.
@@ -615,6 +617,15 @@ impl<'a> Body<'_, 'a> {
             | Op::TexSamples
             | Op::TexLod
             | Op::TexAtomic => self.texture(i, args),
+            Op::TexPart => {
+                if let (Some(h), Some(r)) = (self.handle(args[0]), i.results.first()) {
+                    let without_sampler = true;
+                    self.values[r] = Value::Handle(Handle {
+                        without_sampler,
+                        ..h
+                    });
+                }
+            }
             Op::ConstPtr
             | Op::BufPtr
             | Op::BufLen
@@ -982,6 +993,7 @@ impl<'a> Body<'_, 'a> {
                     global,
                     path: List::new(),
                     nonuniform: false,
+                    without_sampler: false,
                 },
                 None => match self.handle(from) {
                     Some(h) => h,
@@ -1129,6 +1141,7 @@ impl<'a> Body<'_, 'a> {
                     global,
                     path: List::new(),
                     nonuniform: false,
+                    without_sampler: false,
                 }),
                 None => self.handle(args[0]),
             };

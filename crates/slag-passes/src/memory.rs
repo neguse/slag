@@ -128,7 +128,7 @@ impl Context<'_> {
     }
     fn globals(&mut self, m: &mut Module<Mono>) {
         for g in m.globals.ids() {
-            if m.globals[g].kind != GlobalKind::Param {
+            if !matches!(m.globals[g].kind, GlobalKind::Param | GlobalKind::Heap) {
                 continue;
             }
             let (ty, span) = (m.globals[g].ty, m.globals[g].span);
@@ -143,7 +143,15 @@ impl Context<'_> {
                 _ => continue,
             };
             // The parameters that were split are still there, but nothing uses them.
-            let Some(at) = self.content(m, g, elem) else {
+            let at = match m.globals[g].kind {
+                // No parameter declares it, so layout has not seen it.
+                GlobalKind::Heap => {
+                    let whole = self.layouts.of(m, inner, Rules::Target, self.diags);
+                    self.inside(whole)
+                }
+                _ => self.content(m, g, elem),
+            };
+            let Some(at) = at else {
                 continue;
             };
             if self.is_open(at) {
@@ -194,7 +202,11 @@ impl Context<'_> {
             return Some(scope.fields);
         }
         let (from, path) = self.shrunk.globals.get(&g)?;
-        let mut at = layout_at(&self.layouts, *from, path)?;
+        self.inside(layout_at(&self.layouts, *from, path)?)
+    }
+    /// The layout of what is in a buffer, or in each buffer of an array.
+    fn inside(&self, buffer: LayoutId) -> Option<LayoutId> {
+        let mut at = buffer;
         loop {
             at = match &self.layouts.types[at].shape {
                 layout::Shape::Array { elem, .. } => *elem,

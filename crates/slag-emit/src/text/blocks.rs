@@ -58,7 +58,7 @@ pub struct Block {
 }
 
 /// Stands in the text of a place for an index that comes later: `block_0->lights_0[$].map_0`.
-const HOLE: char = '$';
+pub const HOLE: char = '$';
 /// Stands for the index of an array with one element, which is not written.
 const ONLY: char = '%';
 

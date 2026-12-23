@@ -734,6 +734,39 @@ impl<P: Expanded> Verifier<'_, P> {
                     && args[2..].iter().all(|&a| a == t.elem)
                     && results == [t.elem]
             }
+            Op::TexCombine => match (ty(self, 0)?, ty(self, 1)?, self.m.ty(*results.first()?)) {
+                (Type::Texture(t), Type::Sampler { .. }, Type::Texture(whole)) => {
+                    let of_whole = Texture {
+                        combined: false,
+                        ..whole
+                    };
+                    one(2) && whole.combined && t == of_whole
+                }
+                _ => false,
+            },
+            Op::TexPart => match (ty(self, 0)?, self.m.ty(*results.first()?)) {
+                (Type::Texture(whole), Type::Texture(t)) => {
+                    one(1)
+                        && whole.combined
+                        && Texture {
+                            combined: true,
+                            ..t
+                        } == whole
+                }
+                (Type::Texture(whole), Type::Sampler { .. }) => one(1) && whole.combined,
+                _ => false,
+            },
+            Op::DescriptorHeap => match self.m.ty(*results.first()?) {
+                Type::RuntimeArray { elem, .. } => {
+                    one(1) && self.is_index(args[0]) && self.m.ty(elem).is_resource()
+                }
+                _ => false,
+            },
+            Op::Descriptor => {
+                one(1)
+                    && matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2))
+                    && self.m.ty(results[0]).is_resource()
+            }
             Op::ConstPtr => match (ty(self, 0)?, self.m.ty(*results.first()?)) {
                 (
                     Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. },

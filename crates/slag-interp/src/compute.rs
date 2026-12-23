@@ -157,6 +157,25 @@ impl Strand {
                 }
             }
             Op::NonUniform => self.copy(a, out, slots),
+            // The low half of a handle is the texture and the high half its sampler, like the two components of a descriptor's name.
+            Op::Descriptor | Op::TexCombine => {
+                let second = match i.op {
+                    Op::Descriptor => a + 1,
+                    _ => b,
+                };
+                each!(self, t, {
+                    let first = self.get(a, t) & u64::from(u32::MAX);
+                    self.set(out, t, first | self.get(second, t) << 32);
+                });
+            }
+            Op::TexPart => each!(self, t, {
+                let whole = self.get(a, t);
+                let part = match result {
+                    Type::Sampler { .. } => whole >> 32,
+                    _ => whole & u64::from(u32::MAX),
+                };
+                self.set(out, t, part);
+            }),
             Op::StringHash => each!(self, t, {
                 let text = Name(self.get(a, t) as u32);
                 let hash = string_hash(c.program.names.get(text));

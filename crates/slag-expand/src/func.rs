@@ -144,7 +144,7 @@ impl Replace<'_> {
     fn call(&mut self, c: &mut Copying<'_>, id: InstId, args: List<Val>) {
         let inst = c.src.insts[id];
         let func = self.fill(TermId(inst.data));
-        let Term::Ref { sym, .. } = self.w.terms.get(func) else {
+        let Term::Ref { sym, args: given } = self.w.terms.get(func) else {
             // Nobody knows which function this is, and that has been reported.
             if !func.is_error() && func != TermId::VOID {
                 let name = self.w.show(func);
@@ -153,6 +153,17 @@ impl Replace<'_> {
             }
             self.give_nothing(c, id);
             return;
+        };
+        let r = self.w.exported_for(sym);
+        let (sym, func) = match self.caught(r) {
+            Some(s) if s != sym => (
+                s,
+                self.w.terms.add(Term::Ref {
+                    sym: s,
+                    args: given,
+                }),
+            ),
+            _ => (sym, func),
         };
         if self.magic(sym) == "static_assert" {
             self.check_assertion(&args);
@@ -920,7 +931,8 @@ impl Expansion {
     fn inline_of(&self, w: &World, s: Sym) -> Inline {
         let ast = w.ast_of(s);
         let d = w.syms[s].decl;
-        if ast.attr(d, w.attrs.force_inline).is_some() {
+        // The value of a default argument is nearly always a constant, and the callee may need to know it.
+        if w.gives_default(s) || ast.attr(d, w.attrs.force_inline).is_some() {
             Inline::Always
         } else if ast.attr(d, w.attrs.noinline).is_some() {
             Inline::Never

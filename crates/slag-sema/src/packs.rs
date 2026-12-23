@@ -271,7 +271,7 @@ impl Fx<'_> {
             self.as_type(n)?
         } else {
             n = self.need_value(n)?;
-            n = self.auto_deref(n);
+            n = self.auto_deref(n)?;
             self.ty(n)
         };
         if of.is_error() {
@@ -457,7 +457,7 @@ impl Fx<'_> {
             self.as_type(n)?
         } else {
             let n = self.need_value(n)?;
-            let n = self.auto_deref(n);
+            let n = self.auto_deref(n)?;
             self.ty(n)
         };
         let token = self.token_of(span);

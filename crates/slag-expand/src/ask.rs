@@ -34,6 +34,15 @@ impl Replace<'_> {
                     .consts
                     .add(Const::Scalar(Scalar::Bool, yes as u64))
             }
+            "encodable" => {
+                let t = self.known_type(*types.first()?);
+                let t = self.x.module.types.get(t);
+                let yes = matches!(t, Type::Texture(_) | Type::Sampler { .. });
+                self.x
+                    .module
+                    .consts
+                    .add(Const::Scalar(Scalar::Bool, yes as u64))
+            }
             "same_type" => {
                 let (a, b) = (self.w.norm(*types.first()?), self.w.norm(*types.get(1)?));
                 let (a, b) = (self.caught(a)?, self.caught(b)?);

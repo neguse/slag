@@ -1,8 +1,8 @@
 //! The passes in their order.
 
 use crate::{
-    calls, clean, compact, constants, entry, literals, memory, ops, pairs, pointers, resources,
-    split, statics, strings, structure, tidy, values,
+    calls, clean, compact, constants, descriptors, entry, literals, memory, ops, pairs, pointers,
+    resources, split, statics, strings, structure, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -78,6 +78,10 @@ pub fn legalize(
     }
     strings::hash_texts(&mut m, &order, names, diags)?;
     literals::settle_orders(&mut m, &order, platform, diags)?;
+
+    let set = layouts.bindless_set;
+    descriptors::declare_heaps(&mut m, &order, platform, set, names, diags)?;
+    clean_all(&mut m, &order);
 
     let shrunk = resources::split_resources(&mut m, platform, names, diags, layouts)?;
     // The pass has left out what nobody calls.

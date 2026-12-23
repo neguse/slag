@@ -157,6 +157,9 @@ pub struct Binding {
 pub enum GlobalKind {
     /// Provided by the host.
     Param,
+    /// An array of descriptors from which shaders take what they choose by a number, without a declaration in the source.
+    /// D3D has such arrays by itself. Elsewhere the global has bindings like a parameter.
+    Heap,
     /// A `static` variable of each thread.
     Static,
     /// `groupshared` memory.

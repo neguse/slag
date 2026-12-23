@@ -114,7 +114,7 @@ impl Fx<'_> {
         })
     }
     /// The operator function with this name, for operands that are not plain numbers.
-    fn operator_call(
+    pub(crate) fn operator_call(
         &mut self,
         name: &str,
         args: &[NodeId],

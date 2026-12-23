@@ -8,6 +8,7 @@ pub mod calls;
 pub mod cases;
 pub mod compact;
 pub mod constants;
+pub mod descriptors;
 pub mod draft;
 pub mod entry;
 pub mod facts;

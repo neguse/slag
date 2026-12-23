@@ -244,6 +244,20 @@ impl Expansion {
                     None => Type::Void,
                 }
             }
+            "dynamic" => {
+                self.unsupported(w, "a descriptor whose type the program chooses");
+                Type::Void
+            }
+            // The host names a resource by two numbers. Only the library knows what they mean.
+            // Memory of Metal has the resource itself.
+            "descriptor" => {
+                self.uses_target = true;
+                if self.program.target.has.only_target() == Cap::find("metal") {
+                    let id = self.ty(w, arg(0))?;
+                    return Ok(self.module.types.get(id));
+                }
+                Type::Vector(Scalar::U32, 2)
+            }
             // The place matters, not the type: atomic operations take its address.
             "atomic" => {
                 let id = self.ty(w, arg(0))?;

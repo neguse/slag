@@ -1,6 +1,6 @@
 //! Textures and images.
 
-use super::func::Body;
+use super::func::{Body, Handle};
 use super::names::{capability, image_format, image_operands, memory_semantics, op, storage_class};
 use super::types::{like, vector};
 use slag_base::{List, text};
@@ -39,13 +39,28 @@ impl Body<'_, '_> {
     /// Loads what the host has bound for a texture or a sampler.
     fn bound(&mut self, v: Val) -> u32 {
         let Some(h) = self.handle(v) else { return 0 };
+        let whole = self.bound_whole(&h);
+        match self.type_of(v) {
+            Type::Texture(t) if h.without_sampler => self.image_in(whole, &t, h.nonuniform),
+            _ => whole,
+        }
+    }
+    fn image_in(&mut self, combined: u32, t: &Texture, nonuniform: bool) -> u32 {
+        let ty = self.e.image_type(t, None);
+        let id = self.op_as(op::Image, ty, &[combined]);
+        if nonuniform {
+            self.mark_nonuniform(id);
+        }
+        id
+    }
+    fn bound_whole(&mut self, h: &Handle) -> u32 {
         // The same variable gives the same value anywhere in a block.
         if h.path.is_empty()
             && let Some(l) = self.loaded.iter().find(|l| l.0 == h.global)
         {
             return l.1;
         }
-        let Some((p, ty)) = self.binding(v) else {
+        let Some((p, ty)) = self.binding(h) else {
             return 0;
         };
         let id = self.op_as(op::Load, ty, &[p]);
@@ -58,8 +73,7 @@ impl Body<'_, '_> {
         id
     }
     /// The pointer to the place where a texture or a sampler is bound, and the type of what is there.
-    fn binding(&mut self, v: Val) -> Option<(u32, u32)> {
-        let h = self.handle(v)?;
+    fn binding(&mut self, h: &Handle) -> Option<(u32, u32)> {
         let (id, class) = self.variable_of(h.global)?;
         let ty = self.e.bound_type(h.global);
         Some((self.chain(id, class, ty, &h.path, h.nonuniform), ty))
@@ -70,8 +84,8 @@ impl Body<'_, '_> {
         if !t.combined {
             return Some((id, t));
         }
-        let ty = self.e.image_type(&t, None);
-        Some((self.op_as(op::Image, ty, &[id]), t))
+        let differs = self.differs(v);
+        Some((self.image_in(id, &t, differs), t))
     }
     fn float32(&mut self, v: Val) -> u32 {
         let t = self.type_of(v);
@@ -401,7 +415,8 @@ impl Body<'_, '_> {
         self.convert(r, one, t)
     }
     fn texel_atomic(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
-        let Some((p, _)) = self.binding(args[0]) else {
+        let h = self.handle(args[0]);
+        let Some((p, _)) = h.and_then(|h| self.binding(&h)) else {
             return 0;
         };
         let differs = self.differs(args[0]);

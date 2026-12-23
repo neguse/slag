@@ -2,25 +2,27 @@
 
 [sealed] interface __ITextureShape
 {
+    static const int flavor;
     // Components of a coordinate, and of an offset in it.
     static const int dimensions;
     static const int planeDimensions;
 }
 [sealed] interface __ITextureShape1D2D3D : __ITextureShape {}
 
-#define SHAPE(NAME, MAGIC, BASE, COORDINATE, OFFSET) \
+#define SHAPE(NAME, MAGIC, BASE, FLAVOR, COORDINATE, OFFSET) \
     [__magic(MAGIC)] \
     struct NAME : BASE \
     { \
+        static const int flavor = FLAVOR; \
         static const int dimensions = COORDINATE; \
         static const int planeDimensions = OFFSET; \
     }
 
-SHAPE(__Shape1D, "shape 1d", __ITextureShape1D2D3D, 1, 1)
-SHAPE(__Shape2D, "shape 2d", __ITextureShape1D2D3D, 2, 2)
-SHAPE(__Shape3D, "shape 3d", __ITextureShape1D2D3D, 3, 3)
-SHAPE(__ShapeCube, "shape cube", __ITextureShape, 3, 2)
-[require(cpp_glsl_hlsl_metal_spirv)] SHAPE(__ShapeBuffer, "shape buffer", __ITextureShape, 1, 1)
+SHAPE(__Shape1D, "shape 1d", __ITextureShape1D2D3D, 1, 1, 1)
+SHAPE(__Shape2D, "shape 2d", __ITextureShape1D2D3D, 2, 2, 2)
+SHAPE(__Shape3D, "shape 3d", __ITextureShape1D2D3D, 3, 3, 3)
+SHAPE(__ShapeCube, "shape cube", __ITextureShape, 4, 3, 2)
+[require(cpp_glsl_hlsl_metal_spirv)] SHAPE(__ShapeBuffer, "shape buffer", __ITextureShape, 5, 1, 1)
 
 [sealed] interface ITexelElement
 {
@@ -430,3 +432,17 @@ SHADOW(2DMSArray, __Shape2D, 1, 1)
 SHADOW(3D, __Shape3D, 0, 0)
 SHADOW(Cube, __ShapeCube, 0, 0)
 SHADOW(CubeArray, __ShapeCube, 1, 0)
+
+// A texture with its own sampler and its two parts.
+extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isMS : int, let sampleCount : int, let isShadow : int, let format : int> _Texture<T, Shape, isArray, isMS, sampleCount, 0, isShadow, 1, format>
+{
+    [__op("tex_part")] _Texture<T, Shape, isArray, isMS, sampleCount, 0, isShadow, 0, format> __getTexture();
+    [__op("tex_part")] SamplerState __getSampler();
+    [__op("tex_part")] SamplerComparisonState __getComparisonSampler();
+}
+__generic<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isMS : int, let sampleCount : int, let access : int, let isShadow : int, let format : int, S>
+[__op("tex_combine")]
+_Texture<T, Shape, isArray, isMS, sampleCount, access, isShadow, 1, format> __makeCombinedTextureSampler(_Texture<T, Shape, isArray, isMS, sampleCount, access, isShadow, 0, format> texture, S sampler);
+__generic<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isMS : int, let sampleCount : int, let access : int, let isShadow : int, let isCombined : int, let format : int>
+[__op("tex_part")]
+_Texture<T, Shape, isArray, isMS, sampleCount, access, isShadow, 0, format> __extractImage(_Texture<T, Shape, isArray, isMS, sampleCount, access, isShadow, isCombined, format> combinedSampler);

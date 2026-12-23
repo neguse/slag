@@ -214,6 +214,16 @@ impl Checker<'_> {
                         text!("it is neither a resource nor an array of resources")
                     });
                 }
+                GlobalKind::Heap => {
+                    let elem = match self.m.ty(g.ty) {
+                        Type::RuntimeArray { elem, .. } => self.m.ty(elem),
+                        t => t,
+                    };
+                    let ok = elem.is_resource() && g.space == Space::Handle;
+                    self.check(ok, || text!("it is not an array of descriptors"));
+                    let placed = g.bindings.is_empty() == self.platform.lang.is_d3d();
+                    self.check(placed, || text!("only D3D has such an array by itself"));
+                }
                 GlobalKind::Input | GlobalKind::Output => {
                     self.check(varyings, || {
                         text!("varyings of this target are parameters and results")
@@ -377,6 +387,10 @@ impl Checker<'_> {
                         space: Space::Handle,
                         ..
                     } => i.op == Op::ElemPtr,
+                    // SPIR-V takes textures out of what it has loaded with a sampler.
+                    ty if ty.is_resource() && i.op == Op::TexPart => {
+                        self.platform.lang == Lang::Spirv && matches!(ty, Type::Texture(_))
+                    }
                     ty if ty.is_resource() => i.op == Op::Load && bound(self, b.args(id)[0]),
                     _ => !self.m.has_resource(t),
                 };

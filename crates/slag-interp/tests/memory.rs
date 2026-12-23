@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use slag_interp::*;
-use slag_ir::{Mono, Rules, Target};
+use slag_ir::{Format, Mono, Rules, Target, TexShape};
 
 /// Runs `body` in one thread with `out` as a raw buffer in `%0`.
 fn single(globals: &str, body: &str, size: usize, binds: &[(&str, Bind)]) -> Out {
@@ -390,6 +390,45 @@ param @many: bytes<ro>[3] in handle";
     expected.extend(bytes(&[2, 0]));
     assert_eq!(out.bytes("out"), expected);
     assert_eq!(events(&out), [(Event::MissingResource, 1)]);
+}
+
+#[test]
+fn numbers_name_resources() {
+    let globals = "param @name: uint2 in uniform
+param @tex: tex<2d, float> in handle
+param @s: sampler in handle";
+    let body = "  %1 = load @name : uint2
+  %2 = descriptor %1 : bytes<ro>
+  %3 = byte_load %2, uint(4) : uint
+  byte_store %0, uint(0), %3
+  %4 = load @tex : tex<2d, float>
+  %5 = load @s : sampler
+  %6 = tex_combine %4, %5 : tex<2d, float, combined>
+  %7 = tex_part %6 : tex<2d, float>
+  %8 = tex_part %6 : sampler
+  %9 = tex_sample.level %7, %8, zero<float2>, float(0.0) : float
+  byte_store %0, uint(4), %9
+  %10 = tex_sample.level %6, zero<float2>, float(0.0) : float
+  byte_store %0, uint(8), %10";
+    let mut gray = Image::new(
+        TexShape::D2,
+        Format::from_name("r32f").unwrap(),
+        [1; 3],
+        1,
+        1,
+        1,
+    )
+    .unwrap();
+    gray.texels = list(&floats(&[2.5]));
+    let binds = [
+        ("name", Bind::Handles(8, vec![(0, words(&[7, 8]))])),
+        ("tex", Bind::Image(gray)),
+        ("s", Bind::Sampler(Sampler::default())),
+    ];
+    let out = single(globals, body, 3, &binds);
+    let mut expected = bytes(&[8]);
+    expected.extend(floats(&[2.5, 2.5]));
+    assert_eq!(out.bytes("out"), expected);
 }
 
 #[test]

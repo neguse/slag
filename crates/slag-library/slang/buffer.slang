@@ -202,9 +202,11 @@ struct ParameterBlock<T> {}
         stride = __bufferStride(this); \
     }
 // `KIND` is the capability of the kind of buffer.
-#define LOADS(KIND) \
+#define LOAD(KIND) \
     [require(ALL, KIND)] T Load<TIndex : __BuiltinIntegerType>(TIndex location) { return this[location]; } \
-    [require(hlsl, KIND)] T Load<TIndex : __BuiltinIntegerType>(TIndex location, out uint status); \
+    [require(hlsl, KIND)] T Load<TIndex : __BuiltinIntegerType>(TIndex location, out uint status);
+#define LOADS(KIND) \
+    LOAD(KIND) \
     int getCount() { return __bufferLength(this); }
 
 [__magic("structured ro")]
@@ -214,6 +216,16 @@ struct StructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IArray<T
     LOADS(structuredbuffer)
     __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer)] [__op("buf_ptr")] get; }
 }
+
+// The same without a length, which some targets have to store beside the buffer.
+[__magic("structured ro")]
+struct __UnsizedStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
+{
+    __implicit_conversion(1) [__magic("same_value")] __init(StructuredBuffer<T, L> buffer);
+    LOAD(structuredbuffer)
+    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer)] [__op("buf_ptr")] get; }
+}
+typealias __SizedStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> = StructuredBuffer<T, L>;
 
 [__magic("structured rw")]
 [require(ALL, structuredbuffer_rw)]
@@ -225,6 +237,17 @@ struct RWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IRWArr
     [require(hlsl)] [__op("buf_count.1")] uint IncrementCounter();
     [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
 }
+
+[__magic("structured rw")]
+struct __UnsizedRWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
+{
+    __implicit_conversion(1) [__magic("same_value")] __init(RWStructuredBuffer<T, L> buffer);
+    LOAD(structuredbuffer_rw)
+    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer_rw)] [__op("buf_ptr")] [nonmutating] ref; }
+    [require(hlsl)] [__op("buf_count.1")] uint IncrementCounter();
+    [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
+}
+typealias __SizedRWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> = RWStructuredBuffer<T, L>;
 
 [__magic("structured ordered")]
 [require(ALL, structuredbuffer_rw)]
@@ -334,6 +357,14 @@ struct ByteAddressBuffer
     RAW_LOADS(byteaddressbuffer)
 }
 
+[__magic("bytes ro")] [require(ALL, byteaddressbuffer)]
+struct __UnsizedByteAddressBuffer
+{
+    __implicit_conversion(1) [__magic("same_value")] __init(ByteAddressBuffer buffer);
+    RAW_LOADS(byteaddressbuffer)
+}
+typealias __SizedByteAddressBuffer = ByteAddressBuffer;
+
 [__magic("bytes rw")] [require(byteaddressbuffer_rw)]
 struct RWByteAddressBuffer
 {
@@ -341,6 +372,15 @@ struct RWByteAddressBuffer
     RAW_LOADS(byteaddressbuffer_rw)
     RAW_STORES
 }
+
+[__magic("bytes rw")] [require(byteaddressbuffer_rw)]
+struct __UnsizedRWByteAddressBuffer
+{
+    __implicit_conversion(1) [__magic("same_value")] __init(RWByteAddressBuffer buffer);
+    RAW_LOADS(byteaddressbuffer_rw)
+    RAW_STORES
+}
+typealias __SizedRWByteAddressBuffer = RWByteAddressBuffer;
 
 [__magic("bytes ordered")] [require(byteaddressbuffer_rw)]
 struct RasterizerOrderedByteAddressBuffer
@@ -463,3 +503,13 @@ __prefix T operator++ <T : IBitAtomicable>(__ref Atomic<T> v) { return v.increme
 __postfix T operator++ <T : IBitAtomicable>(__ref Atomic<T> v) { return v.increment(); }
 __prefix T operator-- <T : IBitAtomicable>(__ref Atomic<T> v) { return v.decrement() - __cast<T>(1); }
 __postfix T operator-- <T : IBitAtomicable>(__ref Atomic<T> v) { return v.decrement(); }
+
+// Without a length, the elements are all that an index can ask for.
+extension<T, L : IBufferDataLayout> __UnsizedStructuredBuffer<T, L>
+{
+    __subscript(int index) -> T { get { return this.Load(index); } }
+}
+extension<T, L : IBufferDataLayout> __UnsizedRWStructuredBuffer<T, L>
+{
+    __subscript(int index) -> T { get { return this.Load(index); } }
+}

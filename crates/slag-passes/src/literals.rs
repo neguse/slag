@@ -8,6 +8,7 @@ fn literal_operands(i: &Inst, args: &[Val]) -> core::ops::Range<usize> {
     let last = args.len().saturating_sub(1)..args.len();
     let none = 0..0;
     match i.op {
+        Op::DescriptorHeap => last,
         Op::Atomic => Atomic::from_bits(i.data).operands()..args.len(),
         // A texel is a texture and a location.
         Op::TexAtomic => Atomic::from_bits(i.data).operands() + 1..args.len(),

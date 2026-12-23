@@ -22,7 +22,7 @@ pub const CORE: &[File] = files![
     "math.slang",
     "buffer.slang",
     "size.slang",
-    "texture.slang",
+    "texture.slang", "descriptor.slang",
     "wave.slang", "wave_sets.slang",
 ];
 

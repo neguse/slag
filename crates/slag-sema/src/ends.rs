@@ -355,7 +355,7 @@ impl Fx<'_> {
             self.as_type(n)?
         } else {
             n = self.need_value(n)?;
-            n = self.auto_deref(n);
+            n = self.auto_deref(n)?;
             self.ty(n)
         };
         if of.is_error() {

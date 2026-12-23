@@ -133,6 +133,9 @@ impl Emitter<'_> {
                 };
                 let single = user[v].filter(|&u| p.uses[v] == 1 && home[u].0 == r);
                 let place = single.map_or(At::Many, |u| at[u]);
+                if self.is_from_heap(body, &p.defs, i) {
+                    continue;
+                }
                 if self.is_address(body, i) {
                     p.inline[v] = true;
                     at[i] = place;
@@ -338,6 +341,19 @@ impl Emitter<'_> {
             }
             _ => false,
         }
+    }
+    /// Whether an instruction takes a resource out of a heap of D3D. The result becomes a variable, which gives the resource its type.
+    fn is_from_heap(
+        &self,
+        body: &Body<Target>,
+        defs: &Table<ValueId, Option<InstId>>,
+        i: InstId,
+    ) -> bool {
+        self.lang == Lang::Hlsl
+            && body.insts[i].op == Op::Load
+            && self
+                .resource_of(body, defs, body.args(i)[0])
+                .is_some_and(|g| self.m.globals[g].kind == GlobalKind::Heap)
     }
     /// Whether an instruction reads memory that nobody writes while the shader runs.
     fn is_constant_load(&self, body: &Body<Target>, i: InstId) -> bool {

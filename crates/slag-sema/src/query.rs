@@ -835,6 +835,10 @@ impl World {
     pub fn pointee(&self, t: TermId) -> Option<TermId> {
         self.first_arg(t, &[self.known.ptr])
     }
+    /// The resource that a `DescriptorHandle` names.
+    pub fn named_resource(&self, t: TermId) -> Option<TermId> {
+        self.first_arg(t, &[self.known.descriptor_handle])
+    }
     pub fn optional_content(&self, t: TermId) -> Option<TermId> {
         self.first_arg(t, &[self.known.optional])
     }

@@ -13,19 +13,22 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
     let platform = Platform::new(lang);
     let layouts = slag_layout::assign(&mut m, &platform, names, &mut diags);
     let order = calls::callees_first(&m, names, &mut diags).unwrap();
+    if !lang.is_khronos() {
+        pairs::separate(&mut m, names);
+    }
     calls::copy_arguments(&mut m);
     calls::inline(&mut m, &order, &mut diags, resources::needs_inlining).unwrap();
+    let set = layouts.bindless_set;
+    if descriptors::declare_heaps(&mut m, &order, &platform, set, names, &mut diags).is_none() {
+        return Err(errors(&diags));
+    }
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {
         clean(&mut f.body, &mut t);
     }
     let done = resources::split_resources(&mut m, &platform, names, &mut diags, &layouts);
     if done.is_none() {
-        return Err(diags
-            .iter()
-            .filter(|d| d.severity == slag_base::Severity::Error)
-            .map(|d| format!("{}: {}\n", d.code, d.message))
-            .collect());
+        return Err(errors(&diags));
     }
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {
@@ -37,6 +40,14 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
     assert!(problems.is_empty(), "{problems:#?}\n{}", print(&m, names));
     assert_named(&m, names);
     Ok(m)
+}
+
+fn errors(diags: &Diags) -> String {
+    diags
+        .iter()
+        .filter(|d| d.severity == slag_base::Severity::Error)
+        .map(|d| format!("{}: {}\n", d.code, d.message))
+        .collect()
 }
 
 /// Every resource comes from a global, or from an element of one.
@@ -445,4 +456,199 @@ fn main(%0: uint) -> bool {
 "#,
     );
     assert!(why.starts_with("E56004: "), "{why}");
+}
+
+const COMBINED: &str = r#"
+param @c: tex<2d, float, combined>[4] in handle
+param @t: tex<2d, float> in handle
+param @s: sampler in handle
+fn read(%0/x: tex<2d, float, combined>) -> float {
+  %1 = tex_sample.level %0, zero<float2>, float(0.0) : float
+  return %1
+}
+fn main(%0/i: uint) -> float {
+  %1 = load @c : tex<2d, float, combined>[4]
+  %2 = elem %1, %0 : tex<2d, float, combined>
+  %3 = call read(%2) : float
+  %4 = load @t : tex<2d, float>
+  %5 = load @s : sampler
+  %6 = tex_combine %4, %5 : tex<2d, float, combined>
+  %7 = call read(%6) : float
+  %8 = tex_part %2 : tex<2d, float>
+  %9 = tex_size %8 : uint2
+  %10 = add %3, %7 : float
+  return %10
+}
+"#;
+
+#[test]
+fn a_texture_with_its_own_sampler_is_two_parameters_where_nothing_is_both() {
+    check(
+        Lang::Hlsl,
+        COMBINED,
+        r#"
+        param @c.texture: tex<2d, float>[4] in handle bind(t 0 0)
+        param @c.sampler: sampler[4] in handle bind(s 0 0)
+        param @t: tex<2d, float> in handle bind(t 0 4)
+        param @s: sampler in handle bind(s 0 4)
+        fn read#0(%0: uint) -> float {
+          %1 = elem_ptr @c.texture, %0 : ptr<handle, tex<2d, float>>
+          %2 = load %1 : tex<2d, float>
+          %3 = elem_ptr @c.sampler, %0 : ptr<handle, sampler>
+          %4 = load %3 : sampler
+          %5 = tex_sample.level %2, %4, zero<float2>, float(0.0) : float
+          return %5
+        }
+        fn read#1() -> float {
+          %0 = load @t : tex<2d, float>
+          %1 = load @s : sampler
+          %2 = tex_sample.level %0, %1, zero<float2>, float(0.0) : float
+          return %2
+        }
+        fn main(%0/i: uint) -> float {
+          %1 = call read#0(%0) : float
+          %2 = call read#1() : float
+          %3 = add %1, %2 : float
+          return %3
+        }
+        "#,
+    );
+}
+
+#[test]
+fn a_texture_with_its_own_sampler_stays_one_parameter_in_spirv() {
+    check(
+        Lang::Spirv,
+        COMBINED,
+        r#"
+        param @c: tex<2d, float, combined>[4] in handle bind(descriptor 0 0)
+        param @t: tex<2d, float> in handle bind(descriptor 0 1)
+        param @s: sampler in handle bind(descriptor 0 2)
+        fn read#0(%0: uint) -> float {
+          %1 = elem_ptr @c, %0 : ptr<handle, tex<2d, float, combined>>
+          %2 = load %1 : tex<2d, float, combined>
+          %3 = tex_sample.level %2, zero<float2>, float(0.0) : float
+          return %3
+        }
+        fn read#1() -> float {
+          %0 = load @t : tex<2d, float>
+          %1 = load @s : sampler
+          %2 = tex_sample.level %0, %1, zero<float2>, float(0.0) : float
+          return %2
+        }
+        fn main(%0/i: uint) -> float {
+          %1 = call read#0(%0) : float
+          %2 = call read#1() : float
+          %3 = add %1, %2 : float
+          return %3
+        }
+        "#,
+    );
+}
+
+const HEAPS: &str = r#"
+param @h: uint2 in uniform
+fn main() -> uint {
+  %0 = load @h : uint2
+  %1 = nonuniform %0 : uint2
+  %2 = descriptor %1 : bytes<ro>
+  %3 = byte_load %2, uint(0) : uint
+  %4 = descriptor %1 : tex<2d, float, combined>
+  %5 = tex_sample.level %4, zero<float2>, float(0.0) : float
+  %6 = cast %5 : uint
+  %7 = add %3, %6 : uint
+  return %7
+}
+"#;
+
+#[test]
+fn numbers_name_elements_of_the_heaps_of_d3d() {
+    check(
+        Lang::Hlsl,
+        HEAPS,
+        r#"
+        struct GlobalParams { h: uint2 }
+        heap @__slang_resource_heap#0: bytes<ro>[] in handle
+        heap @__slang_resource_heap#1: tex<2d, float>[] in handle
+        heap @__slang_resource_heap#2: sampler[] in handle
+        param @globalParams: cbuffer<$GlobalParams, target> in handle bind(b 0 0)
+        fn main() -> uint {
+          %0 = load @globalParams : cbuffer<$GlobalParams, target>
+          %1 = const_ptr %0 : ptr<uniform, $GlobalParams>
+          %2 = field_ptr.0 %1 : ptr<uniform, uint2>
+          %3 = load %2 : uint2
+          %4 = swizzle.x %3 : uint
+          %5 = nonuniform %4 : uint
+          %6 = swizzle.y %3 : uint
+          %7 = nonuniform %6 : uint
+          %8 = elem_ptr @__slang_resource_heap#0, %5 : ptr<handle, bytes<ro>>
+          %9 = load %8 : bytes<ro>
+          %10 = byte_load %9, uint(0) : uint
+          %11 = elem_ptr @__slang_resource_heap#1, %5 : ptr<handle, tex<2d, float>>
+          %12 = load %11 : tex<2d, float>
+          %13 = elem_ptr @__slang_resource_heap#2, %7 : ptr<handle, sampler>
+          %14 = load %13 : sampler
+          %15 = tex_sample.level %12, %14, zero<float2>, float(0.0) : float
+          %16 = cast %15 : uint
+          %17 = add %10, %16 : uint
+          return %17
+        }
+        "#,
+    );
+}
+
+#[test]
+fn every_type_of_descriptor_has_an_array_of_its_own() {
+    let text = r#"
+param @h: uint2 in uniform
+fn main() -> uint {
+  %0 = load @h : uint2
+  %1 = swizzle.x %0 : uint
+  %2 = descriptor_heap uint(2) : bytes<ro>[]
+  %3 = elem %2, %1 : bytes<ro>
+  %4 = byte_load %3, uint(0) : uint
+  %5 = descriptor_heap uint(2) : tex<2d, float>[]
+  %6 = elem %5, %1 : tex<2d, float>
+  %7 = tex_load %6, zero<int2>, int(0) : float
+  %8 = descriptor_heap uint(2) : bytes<ro>[]
+  %9 = elem %8, uint(3) : bytes<ro>
+  %10 = byte_load %9, uint(4) : uint
+  %11 = cast %7 : uint
+  %12 = add %4, %11 : uint
+  %13 = add %12, %10 : uint
+  return %13
+}
+"#;
+    check(
+        Lang::Spirv,
+        text,
+        r#"
+        struct GlobalParams { h: uint2 }
+        heap @__slang_resource_heap#0: bytes<ro>[] in handle bind(descriptor 1 2)
+        heap @__slang_resource_heap#1: tex<2d, float>[] in handle bind(descriptor 1 2)
+        param @globalParams: cbuffer<$GlobalParams, target> in handle bind(descriptor 0 0)
+        fn main() -> uint {
+          %0 = load @globalParams : cbuffer<$GlobalParams, target>
+          %1 = const_ptr %0 : ptr<uniform, $GlobalParams>
+          %2 = field_ptr.0 %1 : ptr<uniform, uint2>
+          %3 = load %2 : uint2
+          %4 = swizzle.x %3 : uint
+          %5 = elem_ptr @__slang_resource_heap#0, %4 : ptr<handle, bytes<ro>>
+          %6 = load %5 : bytes<ro>
+          %7 = byte_load %6, uint(0) : uint
+          %8 = elem_ptr @__slang_resource_heap#1, %4 : ptr<handle, tex<2d, float>>
+          %9 = load %8 : tex<2d, float>
+          %10 = tex_load %9, zero<int2>, int(0) : float
+          %11 = elem_ptr @__slang_resource_heap#0, uint(3) : ptr<handle, bytes<ro>>
+          %12 = load %11 : bytes<ro>
+          %13 = byte_load %12, uint(4) : uint
+          %14 = cast %10 : uint
+          %15 = add %7, %14 : uint
+          %16 = add %15, %13 : uint
+          return %16
+        }
+        "#,
+    );
+    let why = "slag does not support resources that a pair of numbers names in metal yet";
+    assert!(refused(Lang::Metal, HEAPS).starts_with(&format!("S0001: {why}\n")));
 }

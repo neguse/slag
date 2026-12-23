@@ -73,6 +73,32 @@ struct Separate<'a, 'b> {
     parts: &'a Map<TypeId, [TypeId; 3]>,
 }
 
+/// Which field has this type.
+fn part_of(t: Type) -> u32 {
+    match t {
+        Type::Sampler { compare: true } => COMPARISON,
+        Type::Sampler { compare: false } => SAMPLER,
+        _ => TEXTURE,
+    }
+}
+
+impl Separate<'_, '_> {
+    /// Fills only the field for the sampler that there is, so that using the other one is a mistake that the pass for resources reports.
+    fn combine(&mut self, c: &mut Copier<'_, Mono, Mono>, args: &[Val], ty: TypeId) -> Val {
+        let given = Facts::<Mono>::ty_of(self.t, &c.out, args[1]);
+        let given = part_of(self.t.types.get(given));
+        let Some(types) = self.parts.get(&ty) else {
+            unreachable!("every type of a texture with its own sampler has parts");
+        };
+        let mut other = |k: u32| match k == given {
+            true => args[1],
+            false => Facts::<Mono>::undef(self.t, types[k as usize]),
+        };
+        let fields = [args[0], other(SAMPLER), other(COMPARISON)];
+        c.out.val(Op::Make, 0, &fields, ty)
+    }
+}
+
 impl Edit<Mono, Mono> for Separate<'_, '_> {
     fn ty(&mut self, ty: TypeId) -> TypeId {
         ty
@@ -85,6 +111,20 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
     }
     fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
         let i = c.src.insts[id];
+        if matches!(i.op, Op::TexCombine | Op::TexPart) {
+            let args = c.vals(c.src.args(id), self);
+            let result = i.results.at(0);
+            let ty = c.src.values[result];
+            let new = match i.op {
+                Op::TexCombine => self.combine(c, &args, ty),
+                _ => {
+                    let part = part_of(self.t.types.get(ty));
+                    c.out.val(Op::Field, part, &args, ty)
+                }
+            };
+            c.map(result, new);
+            return true;
+        }
         let second = match i.op {
             Op::TexSample | Op::TexGather => match Sample::from_bits(i.data).compare {
                 true => Some(COMPARISON),

@@ -78,13 +78,33 @@ impl World {
     }
     /// Whether two functions with one name in one scope cannot be told apart by a call.
     fn is_same_function(&mut self, old: Sym, new: Sym) -> Res<bool> {
+        if self.has(old, flag::EXTERN) && self.has(new, flag::EXPORT) {
+            return Ok(false);
+        }
+        self.has_same_parameters(old, new)
+    }
+    /// The function that a program puts in the place of one that the library marks with `extern`.
+    pub fn exported_for(&mut self, s: Sym) -> Res<Sym> {
+        if !self.has(s, flag::LIBRARY) || !self.has(s, flag::EXTERN) {
+            return Ok(s);
+        }
+        let name = self.syms[s].name;
+        for m in self.modules.ids() {
+            let root = self.modules[m].root;
+            for t in List::from(self.named_in(root, name)) {
+                if self.has(t, flag::EXPORT) && self.has_same_parameters(s, t)? {
+                    return Ok(t);
+                }
+            }
+        }
+        Ok(s)
+    }
+    fn has_same_parameters(&mut self, old: Sym, new: Sym) -> Res<bool> {
         if self.kind(old) != Kind::Func || self.kind(new) != Kind::Func {
             return Ok(false);
         }
         let fixity = flag::PREFIX | flag::POSTFIX;
-        if self.syms[old].flags & fixity != self.syms[new].flags & fixity
-            || self.has(old, flag::EXTERN) && self.has(new, flag::EXPORT)
-        {
+        if self.syms[old].flags & fixity != self.syms[new].flags & fixity {
             return Ok(false);
         }
         let (g, h) = (self.generics(old)?, self.generics(new)?);

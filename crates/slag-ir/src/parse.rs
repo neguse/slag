@@ -259,6 +259,7 @@ impl<P: Expanded> Parser<'_, P> {
             }
             "input" => self.global(GlobalKind::Input, Space::Input),
             "output" => self.global(GlobalKind::Output, Space::Output),
+            "heap" => self.global(GlobalKind::Heap, Space::Handle),
             "hashed" => {
                 let s = self.string()?;
                 let s = self.names.add(&s);

@@ -4,6 +4,7 @@
 //! The parameters for this are not in the IR. They are found here, and every function calls them by the same names.
 
 use super::Emitter;
+use super::blocks::HOLE;
 use super::expr::Expr;
 use super::memory::{Abi, Stored};
 use super::plan::all_insts;
@@ -399,7 +400,8 @@ impl Emitter<'_> {
         let span = core::mem::replace(&mut self.span, global.span);
         let e = match global.kind {
             GlobalKind::Input | GlobalKind::Output => self.varying(global),
-            GlobalKind::Param => self.param(g),
+            GlobalKind::Heap if self.lang == Lang::Hlsl => self.heap_hlsl(global.ty),
+            GlobalKind::Param | GlobalKind::Heap => self.param(g),
             _ => self.variable(g),
         };
         self.span = span;
@@ -571,6 +573,17 @@ impl Emitter<'_> {
                 b.set
             ));
         }
+    }
+
+    /// A heap of D3D, whose elements get their type where they are used. Nothing declares it.
+    fn heap_hlsl(&mut self, t: TypeId) -> Expr {
+        let (one, _) = self.resource_array(t);
+        let ty = self.resource_type(one, None);
+        let heap = match one {
+            Type::Sampler { .. } => "SamplerDescriptorHeap",
+            _ => "ResourceDescriptorHeap",
+        };
+        Expr::atom(text!("{ty}({heap}[{HOLE}])"))
     }
 
     fn param_hlsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
@@ -849,6 +862,10 @@ impl Emitter<'_> {
                     _ => "RWStructuredBuffer",
                 };
                 text!("{kind}<{ty}>")
+            }
+            (Lang::Hlsl, Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. }) => {
+                let how = self.target_stored(t, traits);
+                text!("ConstantBuffer<{}>", self.type_as(elem, how))
             }
             (Lang::Hlsl, Type::ByteBuffer { access }) => match access {
                 Access::Read => "ByteAddressBuffer".into(),

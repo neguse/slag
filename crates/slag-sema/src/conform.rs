@@ -15,6 +15,10 @@ const MAX_NESTED: usize = 64;
 const MAX_BASES: u32 = 128;
 
 impl World {
+    /// Whether a function was made to compute a default argument.
+    pub fn gives_default(&self, s: Sym) -> bool {
+        matches!(self.made.get(&s), Some(Made::Default(..)))
+    }
     /// Replaces parameters, and then everything that has become known by that.
     pub fn fill(&mut self, t: TermId, args: ListId) -> Res<TermId> {
         let t = self.terms.subst(t, args);

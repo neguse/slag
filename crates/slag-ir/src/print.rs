@@ -234,6 +234,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 GlobalKind::Specialization(n) => text!("spec {n}"),
                 GlobalKind::Input => text!("input"),
                 GlobalKind::Output => text!("output"),
+                GlobalKind::Heap => text!("heap"),
             };
             let name = self.global_names[id.index()].clone();
             self.put(format_args!("{kind} @{name}: "));

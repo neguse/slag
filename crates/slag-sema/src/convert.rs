@@ -47,16 +47,14 @@ impl World {
     pub(crate) fn implicit_cost(&self, ctor: Sym) -> Option<u32> {
         let d = &self.syms[ctor];
         let ast = &self.units[d.unit].ast;
-        ast.mods(d.decl).iter().find_map(|m| {
-            let is_implicit = match m.kind {
-                ModKind::Library => m.name == self.attrs.implicit,
-                ModKind::Word(w) => w == Word::ImplicitConversion,
-                _ => false,
-            };
-            is_implicit.then(|| match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
-                Some(Expr::Int(n, ..)) => n as u32,
-                _ => DOUBTFUL,
-            })
+        ast.mods(d.decl).iter().find_map(|m| match m.kind {
+            ModKind::Word(Word::ImplicitConversion) => {
+                match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
+                    Some(Expr::Int(n, ..)) => Some(n as u32),
+                    _ => Some(DOUBTFUL),
+                }
+            }
+            _ => None,
         })
     }
 }
