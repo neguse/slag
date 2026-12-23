@@ -665,6 +665,8 @@ impl<'a> Body<'_, 'a> {
                 // It ends the block like a jump.
                 self.block = 0;
             }
+            Op::RayQuery => self.ray_query(i, args),
+            Op::RayQueryGet => self.ray_query_get(i, args),
             Op::DebugBreak => self.debug_break(),
             Op::Abort => self.abort(args),
             Op::UniformLoad | Op::TargetSamples | Op::SamplePosition => {

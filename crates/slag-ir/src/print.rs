@@ -763,6 +763,11 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
         Op::Attribute => w.add(true, crate::Attribute::from_bits(d).name()),
         Op::Clock => w.add(true, Scope::from_bits(d).name()),
         Op::TessFactors => w.add(true, crate::TessFactors::from_bits(d).name()),
+        Op::RayQuery => w.add(true, crate::RayStep::from_bits(d).name()),
+        Op::RayQueryGet => {
+            w.add(true, crate::RayValue::from_bits(d).name());
+            w.add(d & crate::rays::COMMITTED != 0, "committed");
+        }
         Op::Interlock => w.add(true, if d == 0 { "begin" } else { "end" }),
         Op::SystemValue => w.add(true, System::ALL.get(d as usize).map_or("?", |s| s.name())),
         _ if d != 0 => w.add(true, &text!("{}", d as i32)),

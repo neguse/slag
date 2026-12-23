@@ -122,11 +122,13 @@ impl World {
             false => this.map(|pass| self.borrow(pass, ty)),
         }
     }
-    /// How a function receives a value that it only reads. One that cannot be copied stays where it is, and the function gets its address.
+    /// How a function receives a value of a type that may have no copies: by its address, because `inout` would copy it back and forth.
     pub(crate) fn borrow(&self, pass: Pass, ty: TermId) -> Pass {
         let head = self.head_read(ty).map(|(s, _)| s);
         match pass {
-            Pass::In if head.is_some_and(|s| self.has_attr(s, self.attrs.unique)) => Pass::ConstRef,
+            pass if !head.is_some_and(|s| self.has_attr(s, self.attrs.unique)) => pass,
+            Pass::In => Pass::ConstRef,
+            Pass::Out | Pass::InOut => Pass::Ref,
             pass => pass,
         }
     }

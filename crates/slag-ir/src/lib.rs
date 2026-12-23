@@ -13,6 +13,7 @@ pub mod note;
 pub mod op;
 pub mod parse;
 pub mod print;
+pub mod rays;
 pub mod setup;
 pub mod target;
 pub mod term;
@@ -30,6 +31,7 @@ pub use op::{
 };
 pub use parse::{parse, parse_ok};
 pub use print::print;
+pub use rays::{RayStep, RayValue};
 pub use setup::*;
 pub use target::{Lang, Platform};
 pub use term::{BadShape, Calc, ListId, Pass, Shape, Sym, Term, TermId, Terms};

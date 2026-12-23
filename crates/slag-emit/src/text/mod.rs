@@ -12,6 +12,7 @@
 //! | `body` | Statements |
 //! | `ops`, `spelling` | Instructions without effects, and the table of their names |
 //! | `texture`, `threads`, `buffers` | Instructions on resources and between threads |
+//! | `rays` | Queries and what a ray hits |
 //! | `globals`, `entry` | Declarations of resources, entry points and their inputs and outputs |
 
 mod blocks;
@@ -25,6 +26,7 @@ mod memory;
 mod names;
 mod ops;
 mod plan;
+mod rays;
 mod references;
 mod setup;
 mod spelling;
@@ -95,6 +97,8 @@ struct Emitter<'a> {
     namer: Namer,
     /// Lines that have to stand before everything else.
     heads: Set<Text>,
+    /// Whether something in the file exists only since version 4.60 of GLSL, whatever extensions a compiler has.
+    is_glsl_460: bool,
     mesh_blocks: setup::MeshBlocks,
     /// Types, resources, constants and helper functions, each after what it needs.
     decls: Text,
@@ -183,6 +187,7 @@ impl<'a> Emitter<'a> {
             depth: 0,
             namer: Namer::default(),
             heads: Set::new(),
+            is_glsl_460: false,
             mesh_blocks: Default::default(),
             decls: Text::new(),
             funcs: Text::new(),
@@ -282,6 +287,7 @@ impl<'a> Emitter<'a> {
             Lang::Metal => {
                 "#include <metal_stdlib>\n#include <metal_math>\n#include <metal_texture>\nusing namespace metal;\n"
             }
+            Lang::Glsl if self.is_glsl_460 => "#version 460\n",
             Lang::Glsl => "#version 450\n",
             _ => "",
         });

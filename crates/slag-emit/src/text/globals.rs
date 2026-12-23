@@ -966,7 +966,7 @@ impl Emitter<'_> {
             },
             (Lang::Hlsl, Type::AccelerationStructure) => "RaytracingAccelerationStructure".into(),
             (Lang::Glsl, Type::AccelerationStructure) => {
-                self.extension("GL_EXT_ray_query");
+                self.need_rays("GL_EXT_ray_query");
                 "accelerationStructureEXT".into()
             }
             (lang, t) => {

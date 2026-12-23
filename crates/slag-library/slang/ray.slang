@@ -141,67 +141,105 @@ static const RAYQUERY_FLAG RAYQUERY_FLAG_NONE = 0x00;
 static const RAYQUERY_FLAG RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS = 0x01;
 
 // Every value exists for the candidate that the query stopped at and for the closest hit that was committed.
-#define GET(TYPE, NAME, WHAT, NEEDED) [NonUniformReturn] NEEDED TYPE NAME();
+#define GET(TYPE, NAME, WHAT, NEEDED) [__op("ray_query_get." WHAT)] [NonUniformReturn] NEEDED TYPE NAME();
 #define GET_BOTH(TYPE, NAME, WHAT, NEEDED) \
     GET(TYPE, Candidate##NAME, WHAT, NEEDED) \
     GET(TYPE, Committed##NAME, WHAT ".committed", NEEDED)
+// The same value by another name or in another form.
+#define SAME(TYPE, NAME, VALUE, NEEDED) [ForceInline] [NonUniformReturn] NEEDED TYPE NAME() { return VALUE; }
+#define SAME_BOTH(TYPE, NAME, VALUE, NEEDED) \
+    SAME(TYPE, Candidate##NAME, Candidate##VALUE, NEEDED) \
+    SAME(TYPE, Committed##NAME, Committed##VALUE, NEEDED)
 #define NEEDS [require(FOUR, rayquery)]
+#define KHRONOS_NEEDS [require(glsl_spirv, rayquery)]
 
 [__magic("ray_query")] [__NonCopyableType]
 struct RayQuery<let rayFlagsGeneric : RAY_FLAG = RAY_FLAG_NONE>
 {
-    __init();
-    [mutating] NEEDS void TraceRayInline(RaytracingAccelerationStructure accelerationStructure, RAY_FLAG rayFlags, uint instanceInclusionMask, RayDesc ray);
-    [mutating] NEEDS bool Proceed();
-    [mutating] NEEDS void Abort();
-    [mutating] NEEDS void CommitNonOpaqueTriangleHit();
-    [mutating] NEEDS void CommitProceduralPrimitiveHit(float t);
+    __init() {}
+    [mutating] [ForceInline] NEEDS
+    void TraceRayInline(RaytracingAccelerationStructure accelerationStructure, RAY_FLAG rayFlags, uint instanceInclusionMask, RayDesc ray)
+    {
+        __trace(accelerationStructure, rayFlags | rayFlagsGeneric, instanceInclusionMask, ray.Origin, ray.TMin, ray.Direction, ray.TMax);
+    }
+    [__op("ray_query.trace")] [mutating] internal void __trace(RaytracingAccelerationStructure accelerationStructure, uint flags, uint mask, float3 origin, float tMin, float3 direction, float tMax);
+    [__op("ray_query.proceed")] [mutating] NEEDS bool Proceed();
+    [__op("ray_query.abort")] [mutating] NEEDS void Abort();
+    [__op("ray_query.commit_triangle")] [mutating] NEEDS void CommitNonOpaqueTriangleHit();
+    [__op("ray_query.commit_box")] [mutating] NEEDS void CommitProceduralPrimitiveHit(float t);
 
-    GET(CANDIDATE_TYPE, CandidateType, "type", NEEDS)
-    GET(COMMITTED_STATUS, CommittedStatus, "type.committed", NEEDS)
-    GET(bool, CandidateProceduralPrimitiveNonOpaque, "", NEEDS)
-    GET(float, CandidateTriangleRayT, "t", NEEDS)
-    GET(float, CommittedRayT, "t.committed", NEEDS)
+    GET(CANDIDATE_TYPE, CandidateType, "hit_type", NEEDS)
+    GET(COMMITTED_STATUS, CommittedStatus, "hit_type.committed", NEEDS)
+    GET(bool, CandidateProceduralPrimitiveNonOpaque, "non_opaque_box", NEEDS)
+    GET(float, CandidateTriangleRayT, "distance", NEEDS)
+    GET(float, CommittedRayT, "distance.committed", NEEDS)
     GET_BOTH(uint, InstanceIndex, "instance_index", NEEDS)
-    GET_BOTH(uint, InstanceID, "instance_custom_index", NEEDS)
+    GET_BOTH(uint, InstanceID, "instance_id", NEEDS)
     GET_BOTH(uint, PrimitiveIndex, "primitive_index", NEEDS)
     GET_BOTH(uint, GeometryIndex, "geometry_index", NEEDS)
     GET_BOTH(uint, InstanceContributionToHitGroupIndex, "record_offset", [require(glsl_hlsl_spirv, rayquery)])
     GET_BOTH(float2, TriangleBarycentrics, "barycentrics", NEEDS)
     GET_BOTH(bool, TriangleFrontFace, "front_face", NEEDS)
-    GET_BOTH(float3, ObjectRayOrigin, "object_ray_origin", NEEDS)
-    GET_BOTH(float3, ObjectRayDirection, "object_ray_direction", NEEDS)
+    GET_BOTH(float3, ObjectRayOrigin, "object_origin", NEEDS)
+    GET_BOTH(float3, ObjectRayDirection, "object_direction", NEEDS)
     GET_BOTH(float4x3, ObjectToWorld4x3, "object_to_world", NEEDS)
     GET_BOTH(float4x3, WorldToObject4x3, "world_to_object", NEEDS)
-    GET_BOTH(float3x4, ObjectToWorld3x4, "", NEEDS)
-    GET_BOTH(float3x4, WorldToObject3x4, "", NEEDS)
+    SAME(float3x4, CandidateObjectToWorld3x4, transpose(CandidateObjectToWorld4x3()), NEEDS)
+    SAME(float3x4, CommittedObjectToWorld3x4, transpose(CommittedObjectToWorld4x3()), NEEDS)
+    SAME(float3x4, CandidateWorldToObject3x4, transpose(CandidateWorldToObject4x3()), NEEDS)
+    SAME(float3x4, CommittedWorldToObject3x4, transpose(CommittedWorldToObject4x3()), NEEDS)
 
-    // The same values by the names that Vulkan gives them.
-    GET_BOTH(int, RayInstanceId, "instance_index", [require(THREE, rayquery)])
-    GET_BOTH(int, RayInstanceCustomIndex, "instance_custom_index", [require(THREE, rayquery)])
-    GET_BOTH(int, RayPrimitiveIndex, "primitive_index", [require(THREE, rayquery)])
-    GET_BOTH(int, RayGeometryIndex, "geometry_index", [require(THREE, rayquery)])
-    GET_BOTH(uint, RayInstanceShaderBindingTableRecordOffset, "record_offset", [require(glsl_spirv, rayquery)])
-    GET_BOTH(float2, RayBarycentrics, "barycentrics", [require(THREE, rayquery)])
-    GET_BOTH(bool, RayFrontFace, "front_face", [require(THREE, rayquery)])
-    GET_BOTH(float3, RayObjectRayOrigin, "object_ray_origin", [require(THREE, rayquery)])
-    GET_BOTH(float3, RayObjectRayDirection, "object_ray_direction", [require(THREE, rayquery)])
-    GET_BOTH(float4x3, RayObjectToWorld, "object_to_world", [require(THREE, rayquery)])
-    GET_BOTH(float4x3, RayWorldToObject, "world_to_object", [require(THREE, rayquery)])
+    // By the names that Vulkan gives them.
+#define NEEDED [require(THREE, rayquery)]
+    SAME_BOTH(int, RayInstanceId, InstanceIndex(), NEEDED)
+    SAME_BOTH(int, RayInstanceCustomIndex, InstanceID(), NEEDED)
+    SAME_BOTH(int, RayPrimitiveIndex, PrimitiveIndex(), NEEDED)
+    SAME_BOTH(int, RayGeometryIndex, GeometryIndex(), NEEDED)
+    SAME_BOTH(uint, RayInstanceShaderBindingTableRecordOffset, InstanceContributionToHitGroupIndex(), KHRONOS_NEEDS)
+    SAME_BOTH(float2, RayBarycentrics, TriangleBarycentrics(), NEEDED)
+    SAME_BOTH(bool, RayFrontFace, TriangleFrontFace(), NEEDED)
+    SAME_BOTH(float3, RayObjectRayOrigin, ObjectRayOrigin(), NEEDED)
+    SAME_BOTH(float3, RayObjectRayDirection, ObjectRayDirection(), NEEDED)
+    SAME_BOTH(float4x3, RayObjectToWorld, ObjectToWorld4x3(), NEEDED)
+    SAME_BOTH(float4x3, RayWorldToObject, WorldToObject4x3(), NEEDED)
+#undef NEEDED
     GET_BOTH(float3[3], GetIntersectionTriangleVertexPositions, "triangle_positions", [require(glsl, rayquery_position)] [require(spirv, rayquery_position)])
 
-    GET(uint, RayFlags, "ray_flags", NEEDS)
-    GET(float3, WorldRayOrigin, "world_ray_origin", NEEDS)
-    GET(float3, WorldRayDirection, "world_ray_direction", NEEDS)
-    GET(float, RayTMin, "ray_t_min", NEEDS)
+    GET(uint, RayFlags, "flags", NEEDS)
+    GET(float3, WorldRayOrigin, "world_origin", NEEDS)
+    GET(float3, WorldRayDirection, "world_direction", NEEDS)
+    GET(float, RayTMin, "min_distance", NEEDS)
 
-    GET_BOTH(int, ClusterID, "cluster_id", [require(glsl_hlsl_spirv, rayquery)])
-    GET_BOTH(float4, SphereObjectPositionAndRadiusNV, "", [require(glsl_hlsl_spirv, rayquery_sphere_nv)])
-    GET(bool, CandidateIsNonOpaqueSphereNV, "is_sphere", [require(glsl_hlsl_spirv, rayquery_sphere_nv)])
-    GET(bool, CommittedIsSphereNV, "is_sphere.committed", [require(glsl_hlsl_spirv, rayquery_sphere_nv)])
-    GET_BOTH(float2x4, LssObjectPositionsAndRadiiNV, "", [require(glsl_hlsl_spirv, rayquery_lss_nv)])
-    GET_BOTH(float, LssHitParameterNV, "lss_parameter", [require(glsl_hlsl_spirv, rayquery_lss_nv)])
-    GET(bool, CandidateIsNonOpaqueLssNV, "is_lss", [require(glsl_hlsl_spirv, rayquery_lss_nv)])
-    GET(bool, CommittedIsLssNV, "is_lss.committed", [require(glsl_hlsl_spirv, rayquery_lss_nv)])
+#define NEEDED [require(glsl_hlsl_spirv, rayquery)]
+    [__op("ray_query_get.cluster_id")] internal uint __candidateCluster();
+    [__op("ray_query_get.cluster_id.committed")] internal uint __committedCluster();
+    SAME(int, CandidateClusterID, __candidateCluster(), NEEDED)
+    SAME(int, CommittedClusterID, __committedCluster(), NEEDED)
+#undef NEEDED
+
+    // Geometry that only one vendor has: spheres, and spheres on their way from one point to another.
+#define NEEDED [require(glsl_hlsl_spirv, rayquery_sphere_nv)]
+    [__op("ray_query_get.sphere_position")] internal float3 __candidateSphere();
+    [__op("ray_query_get.sphere_position.committed")] internal float3 __committedSphere();
+    [__op("ray_query_get.sphere_radius")] internal float __candidateRadius();
+    [__op("ray_query_get.sphere_radius.committed")] internal float __committedRadius();
+    SAME(float4, CandidateSphereObjectPositionAndRadiusNV, float4(__candidateSphere(), __candidateRadius()), NEEDED)
+    SAME(float4, CommittedSphereObjectPositionAndRadiusNV, float4(__committedSphere(), __committedRadius()), NEEDED)
+    GET(bool, CandidateIsNonOpaqueSphereNV, "is_sphere", NEEDED)
+    GET(bool, CommittedIsSphereNV, "is_sphere.committed", NEEDED)
+#undef NEEDED
+#define NEEDED [require(glsl_hlsl_spirv, rayquery_lss_nv)]
+    [__op("ray_query_get.swept_positions")] internal float3[2] __candidateEnds();
+    [__op("ray_query_get.swept_positions.committed")] internal float3[2] __committedEnds();
+    [__op("ray_query_get.swept_radii")] internal float[2] __candidateRadii();
+    [__op("ray_query_get.swept_radii.committed")] internal float[2] __committedRadii();
+    SAME(float2x4, CandidateLssObjectPositionsAndRadiiNV, __swept(__candidateEnds(), __candidateRadii()), NEEDED)
+    SAME(float2x4, CommittedLssObjectPositionsAndRadiiNV, __swept(__committedEnds(), __committedRadii()), NEEDED)
+    GET_BOTH(float, LssHitParameterNV, "swept_parameter", NEEDED)
+    GET(bool, CandidateIsNonOpaqueLssNV, "is_swept", NEEDED)
+    GET(bool, CommittedIsLssNV, "is_swept.committed", NEEDED)
+#undef NEEDED
 }
 #undef NEEDS
+
+internal float2x4 __swept(float3[2] ends, float[2] radii) { return float2x4(float4(ends[0], radii[0]), float4(ends[1], radii[1])); }

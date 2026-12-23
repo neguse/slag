@@ -12,6 +12,7 @@ mod heap;
 mod memory;
 mod module;
 mod names;
+mod rays;
 mod read;
 mod special;
 mod stage;

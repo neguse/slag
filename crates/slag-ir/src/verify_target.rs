@@ -112,6 +112,10 @@ fn is_memory(space: Space) -> bool {
 }
 
 impl Checker<'_> {
+    /// Whether something in a value of the type is bound by the host. A ray query is not, although it cannot be a value either.
+    fn is_bound(&self, t: TypeId) -> bool {
+        contains(&self.m.types, &self.m.structs, t, Type::is_resource)
+    }
     fn check(&mut self, ok: bool, what: impl FnOnce() -> Text) {
         if !ok {
             self.problems.push(text!("{}: {}", self.place, what()));
@@ -246,7 +250,7 @@ impl Checker<'_> {
                     });
                 }
                 _ => {
-                    let ok = !self.m.has_resource(g.ty);
+                    let ok = !self.is_bound(g.ty);
                     self.check(ok, || text!("a variable contains a resource"));
                 }
             }
@@ -324,7 +328,7 @@ impl Checker<'_> {
             .collect();
         for &p in &params {
             let ok = match self.m.ty(p) {
-                Type::Ptr { to, .. } => !self.m.has_resource(to),
+                Type::Ptr { to, .. } => !self.is_bound(to),
                 _ => !self.m.has_resource(p),
             };
             self.check(ok, || text!("a resource is passed to it or returned"));
@@ -408,7 +412,7 @@ impl Checker<'_> {
                     Type::Ptr {
                         space: Space::Local,
                         to,
-                    } => !self.m.has_resource(to) || matches!(self.m.ty(to), Type::RayQuery { .. }),
+                    } => !self.is_bound(to),
                     Type::Ptr {
                         space: Space::Handle,
                         ..

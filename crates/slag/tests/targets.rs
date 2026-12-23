@@ -264,6 +264,19 @@ fn accesses_in_the_order_of_primitives() {
 }
 
 #[test]
+fn rays_that_a_shader_follows_itself() {
+    check(
+        "queries",
+        &[
+            ("nearest", Stage::Compute),
+            ("several", Stage::Compute),
+            ("shade", Stage::Fragment),
+        ],
+    );
+    check("query_extras", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn stages_that_make_vertices() {
     let (geometry, mesh) = (Stage::Geometry, Stage::Mesh);
     check("geometry", &[("layers", geometry), ("centers", geometry)]);

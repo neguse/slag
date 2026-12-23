@@ -1336,6 +1336,15 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
         Op::Attribute => crate::Attribute::from_name(first?)? as u32,
         Op::Clock => Scope::from_name(first?)? as u32,
         Op::TessFactors => crate::TessFactors::from_name(first?)? as u32,
+        Op::RayQuery => crate::RayStep::from_name(first?)? as u32,
+        Op::RayQueryGet => {
+            let of = match words.get(1).map(|w| &**w) {
+                None => 0,
+                Some("committed") => crate::rays::COMMITTED,
+                _ => return None,
+            };
+            crate::RayValue::from_name(first?)? as u32 | of
+        }
         Op::Interlock => match first? {
             "begin" => 0,
             "end" => 1,

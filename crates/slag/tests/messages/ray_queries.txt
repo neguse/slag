@@ -1,0 +1,16 @@
+error[S0001]: slag does not support ray queries in 'static' structs and in arrays of structs yet
+ --> ray_queries.slang:7:15
+  |
+7 | static Search shared;
+  |               ^^^^^^
+  |
+help: declare the query as a variable of its own
+
+error[S0001]: slag does not support copies of a ray query yet
+  --> ray_queries.slang:17:38
+   |
+17 |     RayQuery<RAY_FLAG_NONE> second = first;
+   |                                      ^
+   |
+help: use one variable, and pass it to functions as 'inout'
+

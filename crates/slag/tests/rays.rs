@@ -57,3 +57,32 @@ void run() { let ray = make_ray(1, 2); results[0] = ray.Direction.y * ray.TMax; 
         assert_eq!(answer.messages.len(), 0, "{}", pages(&answer));
     }
 }
+
+#[test]
+fn a_target_without_an_answer_about_a_ray_says_so() {
+    let source = |asked: &str| {
+        format!(
+            "RaytracingAccelerationStructure scene;
+RWStructuredBuffer<float> results;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void run()
+{{
+    RayDesc ray = {{ float3(0), 0, float3(1), 1 }};
+    RayQuery<RAY_FLAG_NONE> query;
+    query.TraceRayInline(scene, RAY_FLAG_NONE, 0xff, ray);
+    query.Proceed();
+    results[0] = query.{asked};
+}}"
+        )
+    };
+    let record = "CommittedInstanceContributionToHitGroupIndex()";
+    for (lang, asked, code, what) in [
+        (Lang::Hlsl, "CommittedClusterID()", "S0001", "NVAPI"),
+        (Lang::Metal, record, "E36107", record.trim_end_matches("()")),
+        (Lang::Wgsl, "CommittedRayT()", "E36107", "TraceRayInline"),
+    ] {
+        let answer = compile(lang, Stage::Compute, &source(asked));
+        let said = pages(&answer);
+        assert_eq!(answer.status, Status::Failed, "{said}");
+        assert!(said.contains(code) && said.contains(what), "{said}");
+    }
+}

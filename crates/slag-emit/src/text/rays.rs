@@ -1,0 +1,404 @@
+//! Rays that a shader follows by itself.
+
+use super::expr::{Expr, Prec};
+use super::*;
+use slag_ir::rays::COMMITTED;
+
+/// The names of an answer: in HLSL for the candidate and for the committed hit, in GLSL between `rayQueryGet` and `EXT`, and in MSL.
+/// `@` in the last stands for the hit that is meant. An empty name means that the language has no answer.
+type Names = ([&'static str; 2], &'static str, &'static str);
+
+fn names(v: RayValue) -> Names {
+    use RayValue::*;
+    match v {
+        // These two are numbers of an enumeration in MSL.
+        HitType => (
+            ["CandidateType", "CommittedStatus"],
+            "IntersectionType",
+            "get_@_intersection_type",
+        ),
+        Distance => (
+            ["CandidateTriangleRayT", "CommittedRayT"],
+            "IntersectionT",
+            "",
+        ),
+        Flags => (["RayFlags"; 2], "RayFlags", "get_intersection_params"),
+        MinDistance => (["RayTMin"; 2], "RayTMin", "get_ray_min_distance"),
+        WorldOrigin => (
+            ["WorldRayOrigin"; 2],
+            "WorldRayOrigin",
+            "get_world_space_ray_origin",
+        ),
+        WorldDirection => (
+            ["WorldRayDirection"; 2],
+            "WorldRayDirection",
+            "get_world_space_ray_direction",
+        ),
+        ObjectOrigin => (
+            ["CandidateObjectRayOrigin", "CommittedObjectRayOrigin"],
+            "IntersectionObjectRayOrigin",
+            "get_@_ray_origin",
+        ),
+        ObjectDirection => (
+            ["CandidateObjectRayDirection", "CommittedObjectRayDirection"],
+            "IntersectionObjectRayDirection",
+            "get_@_ray_direction",
+        ),
+        ObjectToWorld => (
+            ["CandidateObjectToWorld4x3", "CommittedObjectToWorld4x3"],
+            "IntersectionObjectToWorld",
+            "get_@_object_to_world_transform",
+        ),
+        WorldToObject => (
+            ["CandidateWorldToObject4x3", "CommittedWorldToObject4x3"],
+            "IntersectionWorldToObject",
+            "get_@_world_to_object_transform",
+        ),
+        InstanceIndex => (
+            ["CandidateInstanceIndex", "CommittedInstanceIndex"],
+            "IntersectionInstanceId",
+            "get_@_instance_id",
+        ),
+        InstanceId => (
+            ["CandidateInstanceID", "CommittedInstanceID"],
+            "IntersectionInstanceCustomIndex",
+            "get_@_user_instance_id",
+        ),
+        PrimitiveIndex => (
+            ["CandidatePrimitiveIndex", "CommittedPrimitiveIndex"],
+            "IntersectionPrimitiveIndex",
+            "get_@_primitive_id",
+        ),
+        GeometryIndex => (
+            ["CandidateGeometryIndex", "CommittedGeometryIndex"],
+            "IntersectionGeometryIndex",
+            "get_@_geometry_id",
+        ),
+        RecordOffset => (
+            [
+                "CandidateInstanceContributionToHitGroupIndex",
+                "CommittedInstanceContributionToHitGroupIndex",
+            ],
+            "IntersectionInstanceShaderBindingTableRecordOffset",
+            "",
+        ),
+        Barycentrics => (
+            [
+                "CandidateTriangleBarycentrics",
+                "CommittedTriangleBarycentrics",
+            ],
+            "IntersectionBarycentrics",
+            "get_@_triangle_barycentric_coord",
+        ),
+        FrontFace => (
+            ["CandidateTriangleFrontFace", "CommittedTriangleFrontFace"],
+            "IntersectionFrontFace",
+            "is_@_triangle_front_facing",
+        ),
+        NonOpaqueBox => (
+            ["CandidateProceduralPrimitiveNonOpaque"; 2],
+            "IntersectionCandidateAABBOpaque",
+            "is_candidate_non_opaque_bounding_box",
+        ),
+        TrianglePositions => (["", ""], "IntersectionTriangleVertexPositions", ""),
+        ClusterId => (["", ""], "IntersectionClusterId", ""),
+        SpherePosition => (["", ""], "IntersectionSpherePosition", ""),
+        SphereRadius => (["", ""], "IntersectionSphereRadius", ""),
+        SweptPositions => (["", ""], "IntersectionLSSPositions", ""),
+        SweptRadii => (["", ""], "IntersectionLSSRadii", ""),
+        SweptParameter => (["", ""], "IntersectionLSSHitValue", ""),
+        IsSphere => (["", ""], "SphereHit", ""),
+        IsSwept => (["", ""], "LSSHit", ""),
+    }
+}
+
+/// The type of a query. The part about curves and motion is left out, because nothing here asks for it.
+const METAL_QUERY: &str =
+    "raytracing::intersection_query<raytracing::triangle_data, raytracing::instancing>";
+
+/// The flags of a ray and what MSL has for them: the parameter with its setter, its getter and its value.
+const METAL_FLAGS: &[(u32, &str, &str, &str)] = &[
+    (
+        0x1,
+        "force_opacity",
+        "get_forced_opacity",
+        "forced_opacity::opaque",
+    ),
+    (
+        0x2,
+        "force_opacity",
+        "get_forced_opacity",
+        "forced_opacity::non_opaque",
+    ),
+    (
+        0x4,
+        "accept_any_intersection",
+        "should_accept_any_intersection",
+        "",
+    ),
+    (
+        0x10,
+        "set_triangle_cull_mode",
+        "get_triangle_cull_mode",
+        "triangle_cull_mode::back",
+    ),
+    (
+        0x20,
+        "set_triangle_cull_mode",
+        "get_triangle_cull_mode",
+        "triangle_cull_mode::front",
+    ),
+    (
+        0x40,
+        "set_opacity_cull_mode",
+        "get_opacity_cull_mode",
+        "opacity_cull_mode::opaque",
+    ),
+    (
+        0x80,
+        "set_opacity_cull_mode",
+        "get_opacity_cull_mode",
+        "opacity_cull_mode::non_opaque",
+    ),
+    (
+        0x100,
+        "set_geometry_cull_mode",
+        "get_geometry_cull_mode",
+        "geometry_cull_mode::triangle",
+    ),
+    (
+        0x200,
+        "set_geometry_cull_mode",
+        "get_geometry_cull_mode",
+        "geometry_cull_mode::bounding_box",
+    ),
+];
+
+impl Expr {
+    /// The call of a function of the object at this place.
+    fn method(&self, lang: Lang, name: &str, args: &[Text]) -> Expr {
+        let call = self.member(lang, &Expr::call(name, args).text);
+        Expr::atom(call.text)
+    }
+}
+
+impl Emitter<'_> {
+    /// Says at the top of a file of GLSL that it uses rays, which only a later version of the language knows.
+    pub fn need_rays(&mut self, extension: &str) {
+        self.is_glsl_460 = true;
+        self.extension(extension);
+    }
+    pub fn query_type(&mut self, flags: u32) -> Text {
+        match self.lang {
+            Lang::Glsl => {
+                self.need_rays("GL_EXT_ray_query");
+                "rayQueryEXT".into()
+            }
+            Lang::Metal => METAL_QUERY.into(),
+            _ => text!("RayQuery<{flags}U>"),
+        }
+    }
+    /// The type of an array of queries in MSL, where `array` cannot hold them, because it is a struct.
+    pub fn query_array(&mut self, len: u32) -> Text {
+        let name = self.helper("queries", |name| {
+            text!("template<int N> using {name} = {METAL_QUERY}[N];\n")
+        });
+        text!("{name}<{len}>")
+    }
+    /// One step of a search, or a question to it.
+    pub fn ray_query(&mut self, i: &Inst, args: &[Expr], result: Type) -> Expr {
+        let texts: List<Text> = args.iter().map(|a| a.arg(self.lang)).collect();
+        let e = match (i.op, self.lang) {
+            (_, Lang::Wgsl) => None,
+            (Op::RayQueryGet, _) => self.answer(
+                RayValue::from_bits(i.data),
+                i.data & COMMITTED != 0,
+                args,
+                result,
+            ),
+            (_, Lang::Glsl) => {
+                self.need_rays("GL_EXT_ray_query");
+                let name = match RayStep::from_bits(i.data) {
+                    RayStep::Trace => "rayQueryInitializeEXT",
+                    RayStep::Proceed => "rayQueryProceedEXT",
+                    RayStep::Abort => "rayQueryTerminateEXT",
+                    RayStep::CommitTriangle => "rayQueryConfirmIntersectionEXT",
+                    RayStep::CommitBox => "rayQueryGenerateIntersectionEXT",
+                };
+                Some(Expr::call(name, &texts))
+            }
+            (_, Lang::Metal) => {
+                let (name, texts) = match RayStep::from_bits(i.data) {
+                    RayStep::Trace => {
+                        let ray = [4, 6, 5, 7].map(|k| texts[k].clone());
+                        let ray = Expr::call("raytracing::ray", &ray).text;
+                        let flags = self.metal_flags(&texts[2]);
+                        (
+                            "reset",
+                            List::from([ray, texts[1].clone(), texts[3].clone(), flags]),
+                        )
+                    }
+                    RayStep::Proceed => ("next", List::new()),
+                    RayStep::Abort => ("abort", List::new()),
+                    RayStep::CommitTriangle => ("commit_triangle_intersection", List::new()),
+                    RayStep::CommitBox => {
+                        ("commit_bounding_box_intersection", List::from(&texts[1..]))
+                    }
+                };
+                Some(args[0].method(self.lang, name, &texts))
+            }
+            (_, _) => {
+                let (name, texts) = match RayStep::from_bits(i.data) {
+                    RayStep::Trace => {
+                        let ray = self.namer.temp();
+                        let parts = [4, 5, 6, 7].map(|k| texts[k].clone());
+                        let [origin, min, direction, max] = parts;
+                        self.put(text!(
+                            "RayDesc {ray} = {{ {origin}, {min}, {direction}, {max} }};"
+                        ));
+                        let all = [texts[1].clone(), texts[2].clone(), texts[3].clone(), ray];
+                        ("TraceRayInline", List::from(all))
+                    }
+                    RayStep::Proceed => ("Proceed", List::new()),
+                    RayStep::Abort => ("Abort", List::new()),
+                    RayStep::CommitTriangle => ("CommitNonOpaqueTriangleHit", List::new()),
+                    RayStep::CommitBox => ("CommitProceduralPrimitiveHit", List::from(&texts[1..])),
+                };
+                Some(args[0].method(self.lang, name, &texts))
+            }
+        };
+        e.unwrap_or_else(|| {
+            self.lacks_operation(i.op.name());
+            Expr::atom("0")
+        })
+    }
+    fn answer(&mut self, v: RayValue, committed: bool, args: &[Expr], t: Type) -> Option<Expr> {
+        let (hlsl, glsl, metal) = names(v);
+        let query = &args[0];
+        match self.lang {
+            Lang::Glsl => Some(self.answer_glsl(v, glsl, committed, query.arg(self.lang), t)),
+            Lang::Hlsl if hlsl[0].is_empty() => {
+                self.unsupported("what only NVAPI can answer about a ray in HLSL");
+                Some(Expr::atom("0"))
+            }
+            Lang::Hlsl => Some(query.method(self.lang, hlsl[committed as usize], &[])),
+            _ => {
+                let hit = if committed { "committed" } else { "candidate" };
+                let name = match v {
+                    RayValue::Distance if committed => "get_committed_distance",
+                    RayValue::Distance => "get_candidate_triangle_distance",
+                    _ => metal,
+                };
+                if name.is_empty() {
+                    return None;
+                }
+                let e = query.method(self.lang, &name.replace('@', hit), &[]);
+                Some(match v {
+                    RayValue::HitType => {
+                        let number = Expr::call("uint", &[e.text]);
+                        match committed {
+                            true => number,
+                            // The first of the numbers is for no hit, which a candidate always is.
+                            false => {
+                                let one = Expr::atom("1U");
+                                Expr::infix(self.lang, "-", Prec::Additive, &number, &one)
+                            }
+                        }
+                    }
+                    RayValue::Flags => self.flags_of_metal(&e.text),
+                    _ => e,
+                })
+            }
+        }
+    }
+    fn answer_glsl(
+        &mut self,
+        v: RayValue,
+        name: &str,
+        committed: bool,
+        query: Text,
+        t: Type,
+    ) -> Expr {
+        use RayValue::*;
+        self.need_rays("GL_EXT_ray_query");
+        let vendor = match v {
+            ClusterId => Some("GL_NV_cluster_acceleration_structure"),
+            SpherePosition | SphereRadius | SweptPositions | SweptRadii | SweptParameter
+            | IsSphere | IsSwept => Some("GL_NV_linear_swept_spheres"),
+            _ => None,
+        };
+        if let Some(extension) = vendor {
+            self.extension(extension);
+        }
+        let word = match v {
+            IsSphere | IsSwept => "Is",
+            _ => "Get",
+        };
+        let ending = if vendor.is_some() { "NV" } else { "EXT" };
+        let name = text!("rayQuery{word}{name}{ending}");
+        let mut all = List::from([query]);
+        if !v.is_of_ray() && v != NonOpaqueBox {
+            all.push(text!("{committed}"));
+        }
+        match v {
+            // The functions fill an array.
+            TrianglePositions | SweptPositions | SweptRadii => {
+                if v == TrianglePositions {
+                    self.extension("GL_EXT_ray_tracing_position_fetch");
+                }
+                let (elem, len) = match v {
+                    TrianglePositions => ("vec3", 3),
+                    SweptPositions => ("vec3", 2),
+                    _ => ("float", 2),
+                };
+                let list = self.namer.temp();
+                self.put(text!("{elem} {list}[{len}];"));
+                all.push(list.clone());
+                let call = Expr::call(&name, &all).text;
+                self.put(text!("{call};"));
+                Expr::atom(list)
+            }
+            NonOpaqueBox => Expr::new(text!("!{}", Expr::call(&name, &all).text), Prec::Prefix),
+            // Some of these numbers have a sign there.
+            _ if t.scalar() == Some(Scalar::U32) => {
+                Expr::call("uint", &[Expr::call(&name, &all).text])
+            }
+            _ => Expr::call(&name, &all),
+        }
+    }
+    /// The parameters of MSL for the flags of a ray.
+    fn metal_flags(&mut self, flags: &str) -> Text {
+        let name = self.helper("rayParameters", |name| {
+            let mut t = text!(
+                "raytracing::intersection_params {name}(uint flags)\n{{\n    raytracing::intersection_params p;\n"
+            );
+            for (flag, set, _, value) in METAL_FLAGS {
+                let value = match *value {
+                    "" => "true".into(),
+                    value => text!("raytracing::{value}"),
+                };
+                t.push_str(&text!("    if((flags & {flag}U) != 0U)\n        p.{set}({value});\n"));
+            }
+            t.push_str("    return p;\n}\n");
+            t
+        });
+        Expr::call(&name, &[flags.into()]).text
+    }
+    /// The other way round.
+    fn flags_of_metal(&mut self, params: &str) -> Expr {
+        let name = self.helper("rayFlags", |name| {
+            let mut t =
+                text!("uint {name}(raytracing::intersection_params p)\n{{\n    uint flags = 0U;\n");
+            for (flag, _, get, value) in METAL_FLAGS {
+                let is = match *value {
+                    "" => Text::new(),
+                    value => text!(" == raytracing::{value}"),
+                };
+                t.push_str(&text!("    if(p.{get}(){is})\n        flags |= {flag}U;\n"));
+            }
+            t.push_str("    return flags;\n}\n");
+            t
+        });
+        Expr::call(&name, &[params.into()])
+    }
+}

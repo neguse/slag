@@ -403,6 +403,11 @@ ops! {
     DispatchMesh "dispatch_mesh" Writes;
     /// Rounds the factors of tessellation as the hardware does. `data` is a [`TessFactors`].
     TessFactors "tess_factors" Pure;
+    /// One step of a search for what a ray hits. `data` is a [`crate::RayStep`].
+    /// The state is in a variable whose type is the query, and only these two instructions use what is in it.
+    RayQuery "ray_query" Writes;
+    /// `[address of the query] -> value`. `data` is a [`crate::RayValue`], with [`crate::rays::COMMITTED`] for the closest hit so far.
+    RayQueryGet "ray_query_get" Reads;
     /// `[address] -> value` that all threads of a group get at the same time. It waits for them like a barrier.
     UniformLoad "uniform_load" Cross;
 
@@ -935,6 +940,7 @@ impl Op {
                 | Transpose
                 | Determinant
                 | Inverse
+                | RayQueryGet
         ) || self.has_regions()
     }
     /// Whether an unused instruction can be dropped.

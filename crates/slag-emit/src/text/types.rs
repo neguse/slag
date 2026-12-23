@@ -231,6 +231,11 @@ impl Emitter<'_> {
             shape @ (Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. }) => {
                 self.shape_name(shape)
             }
+            Type::Array { elem, len, .. }
+                if self.lang == Lang::Metal && matches!(self.m.ty(elem), Type::RayQuery { .. }) =>
+            {
+                self.query_array(len)
+            }
             Type::Array { elem, len, stride } => {
                 let e = self.element(elem, stride, how);
                 match self.lang {
@@ -270,6 +275,7 @@ impl Emitter<'_> {
                 to,
                 space: Space::Device,
             } if self.lang == Lang::Glsl => self.reference_name(to),
+            Type::RayQuery { flags } if self.lang != Lang::Wgsl => self.query_type(flags),
             t if t.is_resource() => self.resource_type(t, None),
             t => {
                 self.unsupported(format_args!(

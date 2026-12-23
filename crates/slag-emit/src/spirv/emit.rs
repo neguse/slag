@@ -769,10 +769,7 @@ impl<'a> Emitter<'a> {
                 };
                 (class, ty)
             }
-            Type::AccelerationStructure => {
-                self.unsupported("ray tracing in SPIR-V");
-                return Slot::Constant(0);
-            }
+            Type::AccelerationStructure => (storage_class::UniformConstant, self.ty(t)),
             _ => {
                 let name = self.names.get(g.name);
                 let id = self.internal(text!("the parameter '{name}' is not a resource"));

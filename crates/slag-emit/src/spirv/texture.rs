@@ -36,8 +36,8 @@ impl Body<'_, '_> {
         };
         Some((self.bound(v), t))
     }
-    /// Loads what the host has bound for a texture or a sampler.
-    fn bound(&mut self, v: Val) -> u32 {
+    /// Loads what the host has bound for a texture, a sampler or an acceleration structure.
+    pub fn bound(&mut self, v: Val) -> u32 {
         let Some(h) = self.handle(v) else { return 0 };
         let whole = self.bound_whole(&h);
         match self.type_of(v) {

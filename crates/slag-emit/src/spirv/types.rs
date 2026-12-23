@@ -153,9 +153,12 @@ impl Emitter<'_> {
             Type::Texture(t) => self.texture_type(&t, None),
             Type::Outlet { .. } => self.internal(text!("a place for vertices is used as a value")),
             Type::Ptr { .. } => self.internal(text!("a pointer to a variable is used as a value")),
-            Type::AccelerationStructure | Type::RayQuery { .. } => {
-                self.unsupported("ray tracing in SPIR-V");
-                0
+            Type::AccelerationStructure => {
+                self.w.declare(op::TypeAccelerationStructureKHR, None, &[])
+            }
+            Type::RayQuery { .. } => {
+                self.capability(capability::RayQueryKHR);
+                self.w.declare(op::TypeRayQueryKHR, None, &[])
             }
             Type::StructuredBuffer { .. }
             | Type::ByteBuffer { .. }

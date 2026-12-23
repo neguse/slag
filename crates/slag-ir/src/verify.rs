@@ -6,6 +6,7 @@
 use crate::body::*;
 use crate::module::*;
 use crate::op::*;
+use crate::rays::{RayStep, RayValue};
 use crate::types::*;
 use slag_base::{Id, List, Names, Table, Text, text};
 
@@ -975,6 +976,17 @@ impl<P: Expanded> Verifier<'_, P> {
                 let float = |t: &TypeId| self.m.ty(*t).scalar() == Some(Scalar::F32);
                 args.len() == 2 && results.len() >= 2 && args.iter().chain(results).all(float)
             }
+            Op::RayQuery => {
+                let (operands, result) = RayStep::from_bits(i.data).signature(&mut self.m.types);
+                self.is_query(*args.first()?)
+                    && args[1..] == operands[..]
+                    && results.first() == result.as_ref()
+                    && results.len() <= 1
+            }
+            Op::RayQueryGet => {
+                let ty = RayValue::from_bits(i.data).ty(&mut self.m.types);
+                one(1) && self.is_query(args[0]) && self.is_alike(results[0], ty)
+            }
             Op::Interlock | Op::DebugBreak => args.is_empty() && results.is_empty(),
             Op::UniformLoad => {
                 one(1) && matches!(ty(self, 0)?, Type::Ptr { to, .. } if to == results[0])
@@ -1004,6 +1016,18 @@ impl<P: Expanded> Verifier<'_, P> {
                     && matches!(self.m.ty(results[0]), Type::Scalar(Scalar::I32))
             }
         })
+    }
+    /// Whether two types are the same for values, for which the order of a matrix in memory does not count.
+    fn is_alike(&self, a: TypeId, b: TypeId) -> bool {
+        let shapes = [a, b].map(|t| shape(self.m.ty(t)));
+        a == b || shapes[0].is_some() && shapes[0] == shapes[1]
+    }
+    /// Whether it is the address of a query.
+    fn is_query(&self, t: TypeId) -> bool {
+        match self.m.ty(t) {
+            Type::Ptr { to, .. } => matches!(self.m.ty(to), Type::RayQuery { .. }),
+            _ => false,
+        }
     }
     /// What an outlet holds, and the type of each part if it is not a stream.
     fn outlet(&self, t: TypeId, stream: bool) -> Option<(TypeId, Option<TypeId>)> {
