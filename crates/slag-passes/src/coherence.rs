@@ -106,7 +106,7 @@ pub fn has_coherent_part(m: &Module<Mono>, ty: TypeId) -> bool {
     let mut open = List::from([ty]);
     while let Some(ty) = open.pop() {
         match m.types.get(ty) {
-            Type::Array { elem, .. } => open.push(elem),
+            Type::Array { elem, .. } | Type::LateArray { elem, .. } => open.push(elem),
             Type::Struct(s) if seen.insert(s) => {
                 let fields = &m.structs[s].fields;
                 if fields.iter().any(|f| f.coherent) {

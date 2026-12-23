@@ -105,6 +105,13 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 0 => text!("{}[{len}]", list(elem)),
                 _ => text!("{}[{len} by {stride}]", list(elem)),
             },
+            Type::LateArray { elem, len, stride } => {
+                let len = self.const_text(len);
+                match stride {
+                    0 => text!("{}[{len}]", list(elem)),
+                    _ => text!("{}[{len} by {stride}]", list(elem)),
+                }
+            }
             Type::RuntimeArray { elem, stride } => match stride {
                 0 => text!("{}[]", list(elem)),
                 _ => text!("{}[by {stride}]", list(elem)),

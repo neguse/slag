@@ -65,7 +65,7 @@ fn contains_pointer(m: &Module<Mono>, t: TypeId) -> bool {
         match ty {
             // The address of a variable leads to what is in the variable.
             Type::Ptr { to, .. } => open.push(to),
-            Type::Array { elem, .. } => open.push(elem),
+            Type::Array { elem, .. } | Type::LateArray { elem, .. } => open.push(elem),
             Type::Struct(s) => open.extend(m.structs[s].fields.iter().map(|f| f.ty)),
             _ => {}
         }
@@ -502,7 +502,9 @@ impl Follow<'_, '_> {
                 }
                 (Step::Index, Type::Ptr { to, space }) => {
                     let elem = match types.get(to) {
-                        Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => elem,
+                        Type::Array { elem, .. }
+                        | Type::LateArray { elem, .. }
+                        | Type::RuntimeArray { elem, .. } => elem,
                         Type::Vector(s, _) => types.scalar(s),
                         Type::Matrix { scalar, cols, .. } => types.vector(scalar, cols as u32),
                         t => unreachable!("{t:?} has no elements"),

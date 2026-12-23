@@ -52,6 +52,8 @@ pub enum Marked {
     Wrapper(u32, Content, &'static str),
     /// The element, the length (0 for unknown) and the stride.
     Array(u32, u32, u32),
+    /// The same with the id of a length that the host decides.
+    LateArray(u32, u32, u32),
     /// A pointer to elements that follow each other in memory.
     Pointer(u32, u32),
     /// All descriptors of a type in a heap.
@@ -140,6 +142,10 @@ impl Emitter<'_> {
                 let elem = self.type_id(elem);
                 self.array(elem, len, stride)
             }
+            Type::LateArray { elem, len, stride } => {
+                let elem = self.type_id(elem);
+                self.late_array(elem, len, stride)
+            }
             Type::RuntimeArray { elem, stride } => {
                 let elem = self.type_id(elem);
                 self.array(elem, 0, stride)
@@ -181,6 +187,17 @@ impl Emitter<'_> {
         };
         self.marked(Marked::Array(elem, len, stride), |e| {
             let id = declare(e);
+            if stride != 0 {
+                e.w.decorate(id, decoration::ArrayStride, &[stride]);
+            }
+            id
+        })
+    }
+    /// An array whose length follows from specialization constants.
+    pub fn late_array(&mut self, elem: u32, len: ConstId, stride: u32) -> u32 {
+        let len = self.constant(len);
+        self.marked(Marked::LateArray(elem, len, stride), |e| {
+            let id = e.w.declare_new(op::TypeArray, None, &[elem, len]);
             if stride != 0 {
                 e.w.decorate(id, decoration::ArrayStride, &[stride]);
             }
@@ -325,7 +342,9 @@ impl Emitter<'_> {
     pub fn scalar_align(&self, t: TypeId) -> u32 {
         match self.m.ty(t) {
             Type::Struct(s) => self.m.structs[s].memory.map_or(1, |m| m.align),
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => self.scalar_align(elem),
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => self.scalar_align(elem),
             Type::Ptr { .. } => 8,
             t => t.scalar().map_or(4, |s| (s.bits() / 8).max(1)),
         }
@@ -546,7 +565,7 @@ impl Emitter<'_> {
     pub fn has_address(&self, t: TypeId) -> bool {
         match self.m.ty(t) {
             Type::Ptr { space, .. } => space == Space::Device,
-            Type::Array { elem, .. } => self.has_address(elem),
+            Type::Array { elem, .. } | Type::LateArray { elem, .. } => self.has_address(elem),
             Type::Struct(s) => {
                 let fields = &self.m.structs[s].fields;
                 fields.iter().any(|f| self.has_address(f.ty))

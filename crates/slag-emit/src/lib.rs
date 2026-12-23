@@ -13,6 +13,28 @@ mod pushed;
 
 use slag_ir::{ConstId, Type, Val, Wave};
 
+/// How many elements an array has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Length {
+    Known(u32),
+    /// The host sets it together with the specialization constants.
+    Late(ConstId),
+    /// As many as the host binds, or as its memory has room for.
+    Open,
+}
+
+impl Length {
+    /// The element and the length of an array.
+    pub fn of(t: Type) -> Option<(slag_ir::TypeId, Length)> {
+        Some(match t {
+            Type::Array { elem, len, .. } => (elem, Length::Known(len)),
+            Type::LateArray { elem, len, .. } => (elem, Length::Late(len)),
+            Type::RuntimeArray { elem, .. } => (elem, Length::Open),
+            _ => return None,
+        })
+    }
+}
+
 /// Whether the size of the clusters is a constant, as every language wants it, or there are no clusters.
 pub(crate) fn size_is_known(w: Wave, args: &[Val], second: Type) -> bool {
     let size = match w {

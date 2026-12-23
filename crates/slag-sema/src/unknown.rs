@@ -51,6 +51,30 @@ impl Fx<'_> {
         }
         self.report(d);
     }
+    /// Reports a length that would need the conversion of a floating-point number that the host sets.
+    pub(crate) fn is_rounded_by_host(&mut self, n: NodeId) -> bool {
+        let mut open = List::from([n]);
+        while let Some(n) = open.pop() {
+            if let NodeKind::Cast(a) = self.t.nodes[n].kind
+                && let NodeKind::Global(t) = self.t.nodes[a].kind
+                && let Term::Ref { sym, .. } = self.w.terms.get(t)
+                && !self.w.is_countable(self.ty(a))
+                && self.w.is_specialized(sym)
+            {
+                let name = text!("{}", self.w.sym_name(sym));
+                let d = Diag::error(
+                    38041,
+                    self.span(n),
+                    text!("'{name}' is not an integer, so no length can follow from it"),
+                );
+                let d = d.note(self.w.syms[sym].span, text!("'{name}' is declared here"));
+                self.report(d.help(text!("give '{name}' the type 'int' or 'uint'")));
+                return true;
+            }
+            open.extend(self.t.operands(n).rev());
+        }
+        false
+    }
     fn unknown_local(&mut self, l: LocalId) -> Option<Cause> {
         let v = self.t.locals[l];
         let name = self.w.name(v.name);

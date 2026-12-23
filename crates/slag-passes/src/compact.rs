@@ -166,6 +166,9 @@ impl<P: Expanded, Q: Expanded> Edit<P, Q> for Compactor<'_, P, Q> {
         if let Some(inner) = t.inner_mut() {
             *inner = self.ty(*inner);
         }
+        if let Type::LateArray { len, .. } = &mut t {
+            *len = self.moved(*len);
+        }
         if let Type::Struct(s) = &mut t {
             *s = match self.structs[*s] {
                 Some(new) => new,

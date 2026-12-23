@@ -36,6 +36,14 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
             v.check(ok, || text!("wrong operands: {}", op.name()));
         }
     }
+    v.place = text!("an array with a calculated length");
+    for (_, t) in m.types.iter() {
+        if let Type::LateArray { len, .. } = t {
+            let len = v.m.const_type(len);
+            let ok = matches!(v.m.ty(len), Type::Scalar(s) if s.is_int());
+            v.check(ok, || text!("the length is no integer"));
+        }
+    }
     for id in m.funcs.ids() {
         v.place = text!("function {}", names.get(m.funcs[id].name));
         v.func(&m.funcs[id]);

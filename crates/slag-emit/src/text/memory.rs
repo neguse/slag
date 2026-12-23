@@ -6,6 +6,7 @@
 
 use super::Emitter;
 use super::blocks::{Member, Shape};
+use crate::Length;
 use slag_base::{List, Text, text};
 use slag_ir::*;
 
@@ -140,6 +141,7 @@ impl Emitter<'_> {
         for (_, t) in m.types.iter() {
             match t {
                 Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
                 | Type::RuntimeArray { elem, .. }
                 | Type::StructuredBuffer { elem, .. } => add(elem),
                 Type::Ptr {
@@ -172,7 +174,7 @@ impl Emitter<'_> {
                     _ => (stride.saturating_mul(len), e.align),
                 }
             }
-            Type::RuntimeArray { elem, stride } => {
+            Type::LateArray { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
                 let e = self.element(elem, stride, how);
                 (0, e.align)
             }
@@ -395,7 +397,7 @@ impl Emitter<'_> {
             for (s, def) in m.structs.iter() {
                 let inside = def.fields.iter().enumerate().any(|(i, f)| {
                     let mut t = f.ty;
-                    while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = m.ty(t) {
+                    while let Some((elem, _)) = Length::of(m.ty(t)) {
                         t = elem;
                     }
                     self.atomic_fields.contains(&(s, i as u32))
@@ -432,7 +434,7 @@ impl Emitter<'_> {
     }
     fn is_raised(&self, t: TypeId, abi: Abi) -> bool {
         let mut t = t;
-        while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.m.ty(t) {
+        while let Some((elem, _)) = Length::of(self.m.ty(t)) {
             t = elem;
         }
         match self.m.ty(t) {
@@ -571,7 +573,7 @@ impl Emitter<'_> {
     /// Metal refuses a pointer straight to a pointer there. It accepts one to a struct with pointers.
     pub fn leads_to_pointers(&self, t: TypeId) -> bool {
         let mut t = t;
-        while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.m.ty(t) {
+        while let Some((elem, _)) = Length::of(self.m.ty(t)) {
             t = elem;
         }
         self.lang == Lang::Metal && matches!(self.m.ty(t), Type::Ptr { .. })

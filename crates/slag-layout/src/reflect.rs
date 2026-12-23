@@ -200,7 +200,9 @@ impl Reflection {
             loop {
                 let (elem, len) = match ty {
                     Type::Array { elem, len, .. } => (elem, Size::from(len)),
-                    Type::RuntimeArray { elem, .. } => (elem, Size::UNBOUNDED),
+                    Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
+                        (elem, Size::UNBOUNDED)
+                    }
                     _ => break,
                 };
                 count = count * len;
@@ -355,7 +357,9 @@ fn default_value(consts: &Consts, id: ConstId) -> AttrArg {
 fn format_of(types: &Types, mut ty: TypeId) -> Format {
     loop {
         match types.get(ty) {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => ty = elem,
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => ty = elem,
             Type::Texture(t) if t.format != Format::UNKNOWN => return t.format,
             Type::Texture(t) => {
                 let (scalar, n) = match types.get(t.elem) {

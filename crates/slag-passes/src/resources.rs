@@ -234,6 +234,7 @@ impl Splitter<'_> {
             let mut walk = Walk {
                 path: List::new(),
                 lengths: List::new(),
+                late: None,
                 named: 0,
                 format: global.format,
                 coherent: global.coherent,
@@ -272,7 +273,7 @@ impl Splitter<'_> {
                             _ => Type::Array { elem, len, stride },
                         });
                     }
-                } else if let Some(t) = array_of(m, ty, &leaf.lengths) {
+                } else if let Some(t) = array_of(m, ty, &leaf.lengths, leaf.late) {
                     ty = t;
                 } else {
                     self.refuse(g, "an array of more than 4294967295 resources");
@@ -375,14 +376,19 @@ impl Splitter<'_> {
                 self.leaves(m, names, w, name, elem, out, g);
                 w.lengths.pop();
             }
-            Type::RuntimeArray { elem, .. } => {
+            Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 if !w.lengths.is_empty() {
-                    self.refuse(g, "an array without a length inside another array");
+                    self.refuse(g, "an array without a known length inside another array");
                     return;
                 }
+                w.late = match m.types.get(ty) {
+                    Type::LateArray { len, .. } => Some(len),
+                    _ => None,
+                };
                 w.lengths.push(0);
                 self.leaves(m, names, w, name, elem, out, g);
                 w.lengths.pop();
+                w.late = None;
             }
             Type::Struct(s) => {
                 let named = core::mem::replace(&mut w.named, w.lengths.len());
@@ -409,6 +415,7 @@ impl Splitter<'_> {
                     name: name.clone(),
                     path: w.path.clone(),
                     lengths: w.lengths.clone(),
+                    late: w.late,
                     ty,
                     format: w.format,
                     coherent,
@@ -435,7 +442,10 @@ impl Splitter<'_> {
                     }
                 };
                 let mut content = m.types.get(elem);
-                while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = content {
+                while let Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
+                | Type::RuntimeArray { elem, .. } = content
+                {
                     content = m.types.get(elem);
                 }
                 if content.is_resource() {
@@ -465,6 +475,9 @@ impl Splitter<'_> {
             Type::Array { elem, len, stride } => self
                 .without_resources(m, elem)
                 .map(|elem| m.types.add(Type::Array { elem, len, stride })),
+            Type::LateArray { elem, len, stride } => self
+                .without_resources(m, elem)
+                .map(|elem| m.types.add(Type::LateArray { elem, len, stride })),
             Type::RuntimeArray { elem, stride } => self
                 .without_resources(m, elem)
                 .map(|elem| m.types.add(Type::RuntimeArray { elem, stride })),
@@ -557,6 +570,8 @@ struct Walk {
     path: List<u32>,
     /// The lengths of the arrays around the place, outermost first. An array without a length has 0.
     lengths: List<u32>,
+    /// The length of the outermost array when the host decides it. It has 0 in the list.
+    late: Option<ConstId>,
     /// How many of these arrays are around a struct on the way.
     named: usize,
     /// What the innermost member that names a format says.
@@ -572,6 +587,7 @@ struct Leaf {
     name: Text,
     path: List<u32>,
     lengths: List<u32>,
+    late: Option<ConstId>,
     ty: TypeId,
     format: Format,
     coherent: bool,
@@ -605,9 +621,30 @@ fn without_arrays(way: &str) -> Text {
 }
 
 /// The type of an array of bindings, or of one resource if there are no lengths. An array of arrays becomes one long array.
-fn array_of(m: &mut Module<Mono>, elem: TypeId, lengths: &[u32]) -> Option<TypeId> {
+///
+/// `late` is the length of the outermost one when the host decides it.
+fn array_of(
+    m: &mut Module<Mono>,
+    elem: TypeId,
+    lengths: &[u32],
+    late: Option<ConstId>,
+) -> Option<TypeId> {
     Some(match lengths {
         [] => elem,
+        [_, rest @ ..] if let Some(len) = late => {
+            let each = rest.iter().try_fold(1u32, |n, &l| n.checked_mul(l))?;
+            let int = m.types.scalar(Scalar::I32);
+            let each = m.consts.add(Const::Scalar(Scalar::I32, each as u64));
+            let len = match rest {
+                [] => len,
+                _ => fold::calculation(&mut split(m).0, Op::Mul, 0, &[each, len], int)?,
+            };
+            m.types.add(Type::LateArray {
+                elem,
+                len,
+                stride: 0,
+            })
+        }
         [0, ..] => m.types.add(Type::RuntimeArray { elem, stride: 0 }),
         _ => {
             let total = lengths.iter().try_fold(1u32, |n, &l| n.checked_mul(l))?;
@@ -1230,7 +1267,9 @@ impl Rewrite<'_, '_, '_> {
         let mut at = Val::constant(self.t.consts.add(Const::Global(new.global)));
         let mut ty = self.t.globals[new.global].ty;
         let element = |t: &Tables, ty| match t.types.get(ty) {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => Some(elem),
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => Some(elem),
             _ => None,
         };
         let Some(lengths) = new.lengths else {
@@ -1313,7 +1352,7 @@ impl Rewrite<'_, '_, '_> {
                 }
                 Step::Index(i) => {
                     at = match (self.t.types.get(at), Facts::<Mono>::shape(self.t, at)) {
-                        (Type::RuntimeArray { elem, .. }, _) => elem,
+                        (Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. }, _) => elem,
                         (_, Shape::Array(e, _) | Shape::Vector(e, _) | Shape::Matrix(e, _)) => e,
                         (t, _) => unreachable!("{t:?} has no elements"),
                     };

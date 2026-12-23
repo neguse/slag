@@ -7,6 +7,7 @@
 use super::Emitter;
 use super::expr::{Expr, Prec};
 use super::memory::{Abi, Stored, round_up};
+use crate::Length;
 use slag_base::{List, Set, Text, text};
 use slag_ir::*;
 
@@ -117,7 +118,9 @@ impl Emitter<'_> {
         let mut todo = List::from([t]);
         while let Some(t) = todo.pop() {
             match self.m.ty(t) {
-                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => todo.push(elem),
+                Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
+                | Type::RuntimeArray { elem, .. } => todo.push(elem),
                 Type::Struct(s) if !seen.contains(&s) => {
                     seen.insert(s);
                     if self
@@ -146,7 +149,7 @@ impl Emitter<'_> {
                 let (size, align) = self.standard_size(elem)?;
                 (round_up(size, align) == stride).then(|| (stride.saturating_mul(len), align))?
             }
-            Type::RuntimeArray { elem, stride } => {
+            Type::LateArray { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
                 let (size, align) = self.standard_size(elem)?;
                 (round_up(size, align) == stride).then_some((0, align))?
             }
@@ -183,7 +186,7 @@ impl Emitter<'_> {
     /// The alignment of the largest number in a type.
     fn scalar_align(&self, t: TypeId) -> u32 {
         let mut t = t;
-        while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.m.ty(t) {
+        while let Some((elem, _)) = Length::of(self.m.ty(t)) {
             t = elem;
         }
         match self.m.ty(t) {

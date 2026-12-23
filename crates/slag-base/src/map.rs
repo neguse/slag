@@ -279,6 +279,20 @@ impl<K: Hash + Eq> Set<K> {
     pub fn intern(&mut self, key: K) -> usize {
         self.0.intern_with(key, || ())
     }
+    /// Adds the key at the end even if it is there already. Searches find the first one.
+    pub fn push(&mut self, key: K)
+    where
+        K: Clone,
+    {
+        if self.insert(key.clone()) {
+            return;
+        }
+        // The search needs a free slot to end, also when all entries get one.
+        if (self.0.entries.len() + 1) * 4 > self.0.slots.len() * 3 {
+            self.0.grow();
+        }
+        self.0.entries.push((key, ()));
+    }
     pub fn contains<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> bool
     where
         K: Borrow<Q>,
@@ -330,6 +344,18 @@ mod tests {
         assert_eq!(m.len(), 1000);
         assert_eq!(m.get(&5u32.wrapping_mul(0x9E37_79B1)), Some(&5));
         assert_eq!(m.get(&12345), None);
+    }
+
+    #[test]
+    fn a_key_can_have_two_positions() {
+        let mut s = Set::new();
+        for k in 0..100u32 {
+            s.push(k % 7);
+        }
+        assert!(s.iter().copied().eq((0..100).map(|k| k % 7)));
+        assert_eq!(s.index_of(&6), Some(6));
+        assert_eq!(s.intern(7), 100);
+        assert_eq!(s.intern(3), 3);
     }
 
     #[test]

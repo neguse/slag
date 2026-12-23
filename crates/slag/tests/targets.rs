@@ -137,6 +137,12 @@ fn blocks_of_glsl() {
 }
 
 #[test]
+fn lengths_that_the_host_sets() {
+    check("late_lengths", &[("main", Stage::Compute)]);
+    check("late_lengths_shared", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn waves() {
     check("waves", &[("sets", Stage::Compute)]);
     check("clusters", &[("clusters", Stage::Compute)]);

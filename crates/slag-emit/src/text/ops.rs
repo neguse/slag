@@ -329,12 +329,19 @@ impl Emitter<'_> {
             }
             return e.stored(base.stored);
         }
-        let i = self.index_text(index, v);
+        let i = match (ty, known) {
+            (Type::LateArray { len, .. }, Some(n)) if self.lang == Lang::Glsl => {
+                self.late_index(len, n)
+            }
+            _ => self.index_text(index, v),
+        };
         if let Some(e) = Self::fill_hole(base, &i) {
             return e;
         }
         let mut e = base.index(&i);
-        if let Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } = ty
+        if let Type::Array { elem, stride, .. }
+        | Type::LateArray { elem, stride, .. }
+        | Type::RuntimeArray { elem, stride } = ty
             && !self.m.ty(elem).is_resource()
         {
             let member = self.element(elem, stride, base.stored).member;
@@ -469,7 +476,8 @@ impl Emitter<'_> {
                 )
             }
             Type::Array { .. } if self.lists_zeros(t) => self.written_zero(t),
-            Type::Array { .. } | Type::Struct(_) => {
+            _ if self.lang == Lang::Glsl && self.is_late(t) => self.late_zero(t),
+            Type::Array { .. } | Type::LateArray { .. } | Type::Struct(_) => {
                 let name = self.type_name(t);
                 match self.lang {
                     Lang::Metal => Expr::atom(text!("{name}{{}}")),

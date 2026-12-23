@@ -179,7 +179,9 @@ impl Checker<'_> {
                 self.check(false, || text!("memory contains a bool"));
             }
             Type::Matrix { .. } => self.check(false, || text!("memory contains a matrix")),
-            Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
+            Type::Array { elem, stride, .. }
+            | Type::LateArray { elem, stride, .. }
+            | Type::RuntimeArray { elem, stride } => {
                 self.check(stride > 0, || text!("an array in memory has no stride"));
                 self.memory(elem);
             }
@@ -216,6 +218,7 @@ impl Checker<'_> {
                         self.check(ok, || text!("the way into its argument buffer has a gap"));
                         let mut all = self.m.ty(g.ty);
                         while let Type::Array { elem, stride, .. }
+                        | Type::LateArray { elem, stride, .. }
                         | Type::RuntimeArray { elem, stride } = all
                         {
                             self.check(stride > 0, || {
@@ -268,7 +271,9 @@ impl Checker<'_> {
     }
     fn array_element(&self, t: TypeId) -> Type {
         match self.m.ty(t) {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => self.m.ty(elem),
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => self.m.ty(elem),
             t => t,
         }
     }
@@ -473,7 +478,10 @@ impl Checker<'_> {
                 Op::Select => {
                     let large = matches!(
                         self.m.ty(args[1]),
-                        Type::Array { .. } | Type::Struct(_) | Type::Matrix { .. }
+                        Type::Array { .. }
+                            | Type::LateArray { .. }
+                            | Type::Struct(_)
+                            | Type::Matrix { .. }
                     );
                     self.check(!large, || text!("select chooses between large values"));
                 }

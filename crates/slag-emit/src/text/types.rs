@@ -31,7 +31,7 @@ pub fn kind_name(t: Type) -> &'static str {
             ..
         } => "pointers to device memory",
         Type::Ptr { .. } => "pointers to variables",
-        Type::Array { .. } => "arrays of arrays of resources",
+        Type::Array { .. } | Type::LateArray { .. } => "arrays of arrays of resources",
         Type::RuntimeArray { .. } => "arrays of resources without a length",
         Type::StructuredBuffer { .. } => "structured buffers",
         Type::ByteBuffer { .. } => "raw buffers",
@@ -103,6 +103,8 @@ pub struct Extent {
     levels: u32,
     /// How many vectors, matrices, numbers and structs there are, or the largest number if they are too many to count.
     pub parts: u32,
+    /// Whether specialization constants give the length of an array in it.
+    pub is_late: bool,
 }
 
 impl Emitter<'_> {
@@ -117,23 +119,31 @@ impl Emitter<'_> {
         for _ in 0..=super::MAX_DEPTH {
             let mut changed = false;
             for (id, t) in m.types.iter() {
+                let mut is_late = matches!(t, Type::LateArray { .. });
                 let (levels, parts) = match t {
                     Type::Array { elem, len, .. } => {
                         let e = self.extents[elem];
+                        is_late = e.is_late;
                         (e.levels, e.parts.saturating_mul(len))
                     }
+                    Type::LateArray { elem, .. } => (self.extents[elem].levels, u32::MAX),
                     Type::RuntimeArray { elem, .. }
                     | Type::StructuredBuffer { elem, .. }
                     | Type::ConstantBuffer { elem, .. }
                     | Type::ParameterBlock { elem, .. } => (self.extents[elem].levels, 1),
                     Type::Struct(s) => m.structs[s].fields.iter().fold((0, 1), |(l, p), f| {
                         let e = self.extents[f.ty];
+                        is_late |= e.is_late;
                         (e.levels.max(l), e.parts.saturating_add(p))
                     }),
                     _ => (0, 1),
                 };
                 let levels = levels.saturating_add(1);
-                let new = Extent { levels, parts };
+                let new = Extent {
+                    levels,
+                    parts,
+                    is_late,
+                };
                 changed |= self.extents[id] != new;
                 self.extents[id] = new;
             }
@@ -247,6 +257,18 @@ impl Emitter<'_> {
                         let at = e.name.find('[').unwrap_or(e.name.len());
                         let (base, dims) = e.name.split_at(at);
                         text!("{base}[{}]{dims}", self.array_len(len))
+                    }
+                }
+            }
+            Type::LateArray { elem, len, stride } => {
+                let e = self.element(elem, stride, how);
+                let len = self.late_length(len);
+                match self.lang {
+                    Lang::Wgsl => text!("array<{}, {len}>", e.name),
+                    _ => {
+                        let at = e.name.find('[').unwrap_or(e.name.len());
+                        let (base, dims) = e.name.split_at(at);
+                        text!("{base}[{len}]{dims}")
                     }
                 }
             }

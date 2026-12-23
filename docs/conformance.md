@@ -294,6 +294,9 @@ python3 tools/device.py serve cases.bundle
 | GLSLの `callableDataInEXT` で受け取った値を使う | 送る側の変数として扱うので、呼び出し元の値が届かない | GLSLの仕様 | 受け取る変数にする |
 | GLSLの `rayPayloadInEXT`、`callableDataInEXT`、`hitAttributeEXT` の変数を、HLSLに出力する | `static` 変数にするので、値が届かず、書いた値も戻らない | GLSLの仕様 | エントリポイントの引数にする |
 | GLSLで `rayQueryGetIntersectionCandidateAABBOpaqueEXT` を呼ぶ | 不透明なら `false` を返す | GLSLの仕様では、不透明なら `true` を返す | 上流に合わせる |
+| `[SpecializationConstant] const int N` を使って `float a[N]` と書き、SPIR-V以外に出力する | 内部エラーになるか、終わらない | 食い違いはないが、GLSLとWGSLにも同じ配列がある | GLSLではSPIR-Vと同じ場所で使え、WGSLでは `groupshared` の変数で使える。ほかは診断にする |
+| 特殊化定数で長さが決まる配列があるプログラムの、リフレクションを求める | 内部エラーになる | 食い違いはないが、ホストが読めない | 長さの分からない配列と同じ答えにする |
+| 特殊化定数で長さが決まる配列を最後に持つ構造体を、`StructuredBuffer` の要素にする | 要素の間隔を書かないので、検証器がコードを拒否する | SPIR-Vの仕様は間隔を求める | 診断にする |
 | 組み込みの属性に、`[numthreads(1, 2, 3, 4)]` のように余分な引数を書く | 黙って無視する。引数を取らない属性では拒否する | 上流自身 | 無視するが、警告を出す |
 | `float3x2` のように正方形でない行列を段の間で渡す | GLSLでは行ごとにlocationを使うコードを書き、後ろの値の番号は並べ方に従って数えるので、場所が重なるか空く。MetalとWGSLには、その言語にない書き方を出力する | 上流のSPIR-Vとリフレクション | どの出力先でも、並べ方に従って1行か1列ずつ渡す |
 | 描画先に `SV_Target3` だけを使う | SPIR-VとGLSLでは番号を使わず、並んでいる順に0から数える。Metal、WGSL、HLSLでは3番になる | 上流自身 | どの出力先でも、書いてある番号にする |

@@ -213,7 +213,8 @@ impl World {
                 if !self.is_countable(ty) {
                     return Ok(found);
                 }
-                let Some(v) = self.written_value(by)? else {
+                let v = self.written_value(by)?;
+                let Some(v) = v.filter(|&v| !self.terms.is_specialized(v)) else {
                     self.report_unknown(by);
                     return Ok(TermId::ERROR);
                 };

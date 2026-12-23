@@ -497,7 +497,7 @@ impl Replace<'_> {
                     self.instead(c, id, v);
                     return true;
                 }
-                if let Type::Array { .. } = self.x.module.types.get(to) {
+                if let Type::Array { .. } | Type::LateArray { .. } = self.x.module.types.get(to) {
                     let v = self.cast_array(c, args[0], to);
                     self.instead(c, id, v);
                     return true;

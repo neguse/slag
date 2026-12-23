@@ -330,7 +330,7 @@ impl<'a> Emitter<'a> {
         let d = self.declare(ty, &name, how);
         let var = if self.lang == Lang::Wgsl { "var " } else { "" };
         let precise = if precise { "precise " } else { "" };
-        self.put(text!("{var}{precise}{d} = {init};"));
+        self.put_value(Some(ty), Some(&text!("{var}{precise}{d}")), &name, &init);
         let e = self.held(Expr::atom(name).stored(how), ty);
         self.frame.values.insert(v, e);
     }
@@ -443,15 +443,15 @@ impl<'a> Emitter<'a> {
         };
         let d = self.declare(to, &name, Stored::default());
         let var = if self.lang == Lang::Wgsl { "var " } else { "" };
-        self.put(match init {
-            Some(init) => text!("{var}{d} = {init};"),
-            None => text!("{var}{d};"),
-        });
+        match init {
+            Some(init) => self.put_value(Some(to), Some(&text!("{var}{d}")), &name, &init),
+            None => self.put(text!("{var}{d};")),
+        }
         self.frame.values.insert(v, Expr::atom(name));
     }
     /// Reports a copy between two declarations of what is one type in the IR.
     fn checked(&mut self, e: &Expr, ty: TypeId) {
-        if matches!(self.m.ty(ty), Type::Array { stride, .. } if stride != 0)
+        if matches!(self.m.ty(ty), Type::Array { stride, .. } | Type::LateArray { stride, .. } if stride != 0)
             && !matches!(e.stored.abi, Abi::Value | Abi::Shared)
         {
             self.unsupported("copying a whole array out of a buffer");
@@ -529,7 +529,18 @@ impl<'a> Emitter<'a> {
             Type::Ptr { .. } => self.address(value),
             _ => value.text.clone(),
         };
-        self.put(text!("{} = {value};", place.text));
+        let ty = self.type_id_of(body, v);
+        self.put_value(ty, None, &place.text, &value);
+    }
+    /// The number of the type of an operand, which scalar constants do not have.
+    fn type_id_of(&self, body: &Body<Target>, v: Val) -> Option<TypeId> {
+        match v.operand::<ConstId>() {
+            Operand::Value(v) => Some(body.values[v]),
+            Operand::Const(c) => match self.m.consts.get(c) {
+                Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => Some(*t),
+                _ => None,
+            },
+        }
     }
     /// Copies between a place that WGSL reaches only through atomic functions and a value of the same shape.
     fn copy_atomics(&mut self, place: &Expr, value: &Expr, t: Type, loads: bool) {
@@ -672,7 +683,7 @@ impl<'a> Emitter<'a> {
     /// Gives several variables their values as if at the same time.
     fn assign(&mut self, names: &[Text], values: &[Val]) {
         let body = self.body();
-        let mut moves: List<(Text, Text)> = List::new();
+        let mut moves: List<(Text, Text, Option<TypeId>)> = List::new();
         for (name, &v) in names.iter().zip(values) {
             let undefined = v
                 .as_const::<ConstId>()
@@ -685,7 +696,7 @@ impl<'a> Emitter<'a> {
             if name.is_empty() || undefined || *name == text {
                 continue;
             }
-            moves.push((name.clone(), text));
+            moves.push((name.clone(), text, self.type_id_of(body, v)));
         }
         // An assignment may destroy what a later one reads. One that nobody waits for goes first.
         // When all wait for each other, a copy breaks the circle.
@@ -694,7 +705,7 @@ impl<'a> Emitter<'a> {
                 moves
                     .iter()
                     .enumerate()
-                    .all(|(j, (_, text))| j == k || !super::expr::mentions(text, &moves[k].0))
+                    .all(|(j, (_, text, _))| j == k || !super::expr::mentions(text, &moves[k].0))
             });
             let k = match free {
                 Some(k) => k,
@@ -707,15 +718,15 @@ impl<'a> Emitter<'a> {
                         None => text!("{copy}"),
                     };
                     let var = if self.lang == Lang::Wgsl { "var " } else { "" };
-                    self.put(text!("{var}{d} = {name};"));
-                    for (_, text) in moves.iter_mut() {
+                    self.put_value(moves[0].2, Some(&text!("{var}{d}")), &copy, &name);
+                    for (_, text, _) in moves.iter_mut() {
                         *text = replace_word(text, &name, &copy);
                     }
                     0
                 }
             };
-            let (name, text) = moves.remove(k);
-            self.put(text!("{name} = {text};"));
+            let (name, text, ty) = moves.remove(k);
+            self.put_value(ty, None, &name, &text);
         }
     }
 

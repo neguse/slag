@@ -12,6 +12,7 @@ use super::rays::class_of;
 use super::read;
 use super::texture::{atomic_format, has_word};
 use super::types::{Content, Marked};
+use crate::Length;
 use crate::formats::{named_format, unusual_format};
 use crate::hits::{Vendor, location};
 use slag_base::*;
@@ -628,22 +629,16 @@ impl<'a> Emitter<'a> {
 
     // Globals.
 
-    /// What a global binds, and the lengths of the arrays around it, the outermost first. 0 stands for an unknown length.
-    pub fn resource(&self, t: TypeId) -> (Type, List<u32>) {
+    /// What a global binds, and the lengths of the arrays around it, the outermost first.
+    pub fn resource(&self, t: TypeId) -> (Type, List<Length>) {
         let mut lengths = List::new();
         let mut t = self.m.ty(t);
         loop {
-            t = match t {
-                Type::Array { elem, len, .. } => {
-                    lengths.push(len);
-                    self.m.ty(elem)
-                }
-                Type::RuntimeArray { elem, .. } => {
-                    lengths.push(0);
-                    self.m.ty(elem)
-                }
-                t => return (t, lengths),
-            }
+            let Some((elem, len)) = Length::of(t) else {
+                return (t, lengths);
+            };
+            lengths.push(len);
+            t = self.m.ty(elem);
         }
     }
     /// The global in the module. Its variable is declared when it is first asked for.
@@ -913,15 +908,19 @@ impl<'a> Emitter<'a> {
         g: &Global,
         class: u32,
         mut ty: u32,
-        lengths: &[u32],
+        lengths: &[Length],
         number: usize,
         name: &str,
     ) -> u32 {
         for &len in lengths.iter().rev() {
-            if len == 0 {
-                self.capability(capability::RuntimeDescriptorArray);
-            }
-            ty = self.array(ty, len, 0);
+            ty = match len {
+                Length::Known(len) => self.array(ty, len, 0),
+                Length::Late(len) => self.late_array(ty, len, 0),
+                Length::Open => {
+                    self.capability(capability::RuntimeDescriptorArray);
+                    self.array(ty, 0, 0)
+                }
+            };
         }
         let id = self.new_variable(class, ty, None, name);
         if class == storage_class::PushConstant || class == storage_class::ShaderRecordBufferKHR {
@@ -1010,7 +1009,9 @@ impl<'a> Emitter<'a> {
                 continue;
             }
             match self.m.ty(t) {
-                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => open.push(elem),
+                Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
+                | Type::RuntimeArray { elem, .. } => open.push(elem),
                 Type::Struct(s) => open.extend(self.m.structs[s].fields.iter().map(|f| f.ty)),
                 t => {
                     has8 |= t.scalar().is_some_and(|s| s.bits() == 8);

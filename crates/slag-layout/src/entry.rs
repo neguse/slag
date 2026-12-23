@@ -607,7 +607,9 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                 Some(layout)
             }
             Type::Array { elem, len, .. } => self.array(ty, elem, len, origin, state, out),
-            Type::RuntimeArray { elem, .. } => self.array(ty, elem, 0, origin, state, out),
+            Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
+                self.array(ty, elem, 0, origin, state, out)
+            }
             Type::Struct(id) => Some(self.structure(ty, id, state)),
             _ => None,
         }

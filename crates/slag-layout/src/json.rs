@@ -795,7 +795,7 @@ impl Writer<'_> {
             Type::Scalar(s) => s.name(),
             Type::Vector(..) => "vector",
             Type::Matrix { .. } => "matrix",
-            Type::Array { .. } | Type::RuntimeArray { .. } => "Array",
+            Type::Array { .. } | Type::LateArray { .. } | Type::RuntimeArray { .. } => "Array",
             Type::Ptr { .. } => "Ptr",
             Type::Texture(t) if t.shape == TexShape::Buffer => "Buffer",
             Type::Texture(_) => "_Texture",
@@ -902,7 +902,9 @@ impl Writer<'_> {
                 write!(self, "\"columnCount\": {cols}")?;
                 self.elements(scalar)
             }
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => {
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => {
                 self.kind("array")?;
                 self.comma()?;
                 let len = match r.types.get(ty) {

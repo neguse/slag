@@ -1104,20 +1104,36 @@ impl<'w> Fx<'w> {
         self.constant_of(n, ty)
     }
     pub(crate) fn constant_of(&mut self, n: NodeId, ty: TermId) -> Res<TermId> {
+        let v = self.late_constant_of(n, ty)?;
+        if self.w.terms.is_specialized(v) {
+            self.not_constant(n);
+            return Ok(TermId::ERROR);
+        }
+        Ok(v)
+    }
+    /// The same for a place where the value can depend on specialization constants.
+    fn late_constant_of(&mut self, n: NodeId, ty: TermId) -> Res<TermId> {
         let n = self.convert(n, ty, crate::convert::Site::Implicit)?;
         if self.is_error(n) {
             return Ok(TermId::ERROR);
         }
-        match self.fold(n)? {
+        match self.fold_late(n)? {
             Some(v) => Ok(v),
             None => {
-                self.not_constant(n);
+                if !self.is_rounded_by_host(n) {
+                    self.not_constant(n);
+                }
                 Ok(TermId::ERROR)
             }
         }
     }
     /// The value of an initial value, if it is a number, or an array of numbers, that is known while compiling.
     pub fn try_constant(&mut self, e: ExprId, ty: TermId) -> Res<Option<TermId>> {
+        let v = self.try_late_constant(e, ty)?;
+        Ok(v.filter(|&t| !self.w.terms.is_specialized(t)))
+    }
+    /// The same, and values that depend on specialization constants.
+    pub(crate) fn try_late_constant(&mut self, e: ExprId, ty: TermId) -> Res<Option<TermId>> {
         if !self.w.is_countable(self.w.innermost(ty)) && ty.as_scalar().is_none() {
             return Ok(None);
         }
@@ -1128,7 +1144,7 @@ impl<'w> Fx<'w> {
         if self.is_error(n) {
             return Ok(None);
         }
-        self.fold(n)
+        self.fold_late(n)
     }
     /// The type of a variable that is declared without one.
     pub fn type_of_init(&mut self, e: ExprId) -> Res<TermId> {
@@ -2162,7 +2178,7 @@ impl<'w> Fx<'w> {
             TermId::scalar(Scalar::I32)
         };
         let int = TermId::scalar(Scalar::I32);
-        let mut len = self.constant_of(n, ty)?;
+        let mut len = self.late_constant_of(n, ty)?;
         if ty != int {
             len = self.w.terms.calc(Calc::Cast, int, &[len]);
         }

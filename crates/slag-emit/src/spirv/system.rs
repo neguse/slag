@@ -117,7 +117,9 @@ impl Emitter<'_> {
         let mut open = List::from([t]);
         while let Some(t) = open.pop() {
             match self.m.ty(t) {
-                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => open.push(elem),
+                Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
+                | Type::RuntimeArray { elem, .. } => open.push(elem),
                 Type::Struct(s) => open.extend(self.m.structs[s].fields.iter().map(|f| f.ty)),
                 t if t.scalar().is_some_and(&test) => return true,
                 _ => {}

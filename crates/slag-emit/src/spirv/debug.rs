@@ -270,7 +270,7 @@ impl<'a> Emitter<'a> {
                 let id = self.describe(debug::DebugTypeArray, &words);
                 (id, stride.max(size).saturating_mul(len), align)
             }
-            Type::RuntimeArray { elem, .. } => {
+            Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 let (of, _, align) = self.described(elem);
                 let words = [of, self.uint(0)];
                 (self.describe(debug::DebugTypeArray, &words), 0, align)

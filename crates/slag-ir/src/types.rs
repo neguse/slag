@@ -555,6 +555,15 @@ pub enum Type {
         len: u32,
         stride: u32,
     },
+    /// An array whose length follows from specialization constants, so the host decides it when it makes a pipeline.
+    ///
+    /// It can be a value, and two of them have the same type when the calculations of their lengths are the same.
+    /// Nothing can be done for each of its elements, because their number is not known here.
+    LateArray {
+        elem: TypeId,
+        len: ConstId,
+        stride: u32,
+    },
     /// An array whose length only the host knows. It exists only behind pointers and as an array of bindings.
     RuntimeArray {
         elem: TypeId,
@@ -609,6 +618,7 @@ impl Type {
     pub fn inner_mut(&mut self) -> Option<&mut TypeId> {
         match self {
             Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
             | Type::RuntimeArray { elem, .. }
             | Type::Ptr { to: elem, .. }
             | Type::StructuredBuffer { elem, .. }
@@ -906,7 +916,7 @@ impl Types {
     }
     /// Gives other meanings to some numbers. Every type that contains one of them changes with it.
     ///
-    /// No other number may have one of the new types, because a type has only one number.
+    /// If a new type has a number already, the two numbers stay apart, although only one of them is found.
     pub fn replace(&mut self, new: &[(TypeId, Type)]) {
         let mut all: List<Type> = self.0.iter().copied().collect();
         for (id, t) in new {
@@ -914,7 +924,7 @@ impl Types {
         }
         self.0 = Set::new();
         for t in all {
-            self.0.intern(t);
+            self.0.push(t);
         }
     }
     pub fn find(&self, t: &Type) -> Option<TypeId> {

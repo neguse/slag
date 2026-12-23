@@ -9,6 +9,7 @@ use super::expr::Expr;
 use super::memory::{Abi, Stored};
 use super::plan::all_insts;
 use super::types::kind_name;
+use crate::Length;
 use crate::formats::named_format;
 use slag_base::{List, Set, Table, Text, text};
 use slag_ir::*;
@@ -425,7 +426,11 @@ impl Emitter<'_> {
         if self.is_hidden(g) {
             return e;
         }
-        let init = global.init.map(|c| self.constant(c));
+        let is_late = self.lang == Lang::Glsl && self.is_late(global.ty);
+        let init = match global.init {
+            Some(c) if is_late => self.late_init(c),
+            init => init.map(|c| self.constant(c)),
+        };
         let traits = self.traits.get(&g).copied().unwrap_or_default();
         let how = Stored {
             abi: if global.kind == GlobalKind::Shared && self.lang == Lang::Wgsl {
@@ -436,7 +441,8 @@ impl Emitter<'_> {
             atomic: traits.atomic,
             ..Stored::default()
         };
-        if let (GlobalKind::Const, Some(init)) = (global.kind, &init) {
+        // Compilers of GLSL crash on a constant struct whose array has a length that the host sets.
+        if let (GlobalKind::Const, Some(init), false) = (global.kind, &init, is_late) {
             self.declare_constant(global.ty, &name, init);
             return e;
         }
@@ -516,11 +522,11 @@ impl Emitter<'_> {
     }
 
     /// A resource, and the length if it is an array of resources, which is declared like one resource.
-    fn resource_array(&self, t: TypeId) -> (Type, Option<Option<u32>>) {
-        match self.m.ty(t) {
-            Type::Array { elem, len, .. } => (self.m.ty(elem), Some(Some(len))),
-            Type::RuntimeArray { elem, .. } => (self.m.ty(elem), Some(None)),
-            t => (t, None),
+    fn resource_array(&self, t: TypeId) -> (Type, Option<Length>) {
+        let t = self.m.ty(t);
+        match Length::of(t) {
+            Some((elem, len)) => (self.m.ty(elem), Some(len)),
+            None => (t, None),
         }
     }
 
@@ -537,7 +543,7 @@ impl Emitter<'_> {
         how
     }
 
-    fn param_wgsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
+    fn param_wgsl(&mut self, g: GlobalId, t: Type, len: Option<Length>, name: &str) {
         let traits = self.traits.get(&g).copied().unwrap_or_default();
         let how = self.target_stored(t, traits);
         let (space, ty) = match t {
@@ -567,13 +573,17 @@ impl Emitter<'_> {
         let ty = match (t, len) {
             (_, None) => ty,
             // An array takes one binding, so the host gives one buffer in which the blocks follow each other.
-            (Type::ConstantBuffer { elem, .. }, Some(Some(n))) if self.starts_rows(elem) => {
+            (Type::ConstantBuffer { elem, .. }, Some(Length::Known(n)))
+                if self.starts_rows(elem) =>
+            {
                 text!("array<{ty}, i32({n})>")
             }
-            (Type::Texture(_) | Type::Sampler { .. }, Some(Some(n))) => {
+            (Type::Texture(_) | Type::Sampler { .. }, Some(Length::Known(n))) => {
                 text!("binding_array<{ty}, i32({n})>")
             }
-            (Type::Texture(_) | Type::Sampler { .. }, Some(None)) => text!("binding_array<{ty}>"),
+            (Type::Texture(_) | Type::Sampler { .. }, Some(Length::Open)) => {
+                text!("binding_array<{ty}>")
+            }
             _ => {
                 let message = "array of resource types not supported in WGSL";
                 let help = "use one buffer, and choose a part of it by an index";
@@ -636,11 +646,12 @@ impl Emitter<'_> {
         name
     }
 
-    fn param_hlsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
+    fn param_hlsl(&mut self, g: GlobalId, t: Type, len: Option<Length>, name: &str) {
         let dims = match len {
             None => Text::new(),
-            Some(Some(n)) => text!("[{}]", self.array_len(n)),
-            Some(None) => "[]".into(),
+            Some(Length::Known(n)) => text!("[{}]", self.array_len(n)),
+            Some(Length::Late(n)) => text!("[{}]", self.late_length(n)),
+            Some(Length::Open) => "[]".into(),
         };
         // Both kinds of buffer have one type in the IR, and only the numbers of a texture buffer are those of textures.
         let is_texture_buffer = m_has(self.m, g, BindClass::ResourceRegister);
@@ -729,7 +740,7 @@ impl Emitter<'_> {
         &mut self,
         g: GlobalId,
         access: Access,
-        len: Option<Option<u32>>,
+        len: Option<Length>,
         elem: &str,
         name: &str,
     ) {
@@ -741,7 +752,7 @@ impl Emitter<'_> {
         ));
     }
     /// The counter of an append or consume buffer is a buffer at the binding after it.
-    fn counter_glsl(&mut self, g: GlobalId, len: Option<Option<u32>>, name: &str) {
+    fn counter_glsl(&mut self, g: GlobalId, len: Option<Length>, name: &str) {
         let (place, dims) = self.place_glsl(g, len, 1);
         let block = self.namer.fresh("Counter");
         self.decls.push_str(&text!(
@@ -755,11 +766,12 @@ impl Emitter<'_> {
             .map(|b| b.index)
     }
     /// Where a resource is bound, or something that belongs to it and is bound `behind` it, and how many of them there are.
-    fn place_glsl(&mut self, g: GlobalId, len: Option<Option<u32>>, behind: u32) -> (Text, Text) {
+    fn place_glsl(&mut self, g: GlobalId, len: Option<Length>, behind: u32) -> (Text, Text) {
         let dims = match len {
             None => Text::new(),
-            Some(Some(n)) => text!("[{n}]"),
-            Some(None) => {
+            Some(Length::Known(n)) => text!("[{n}]"),
+            Some(Length::Late(n)) => text!("[{}]", self.late_length(n)),
+            Some(Length::Open) => {
                 self.extension("GL_EXT_nonuniform_qualifier");
                 "[]".into()
             }
@@ -780,7 +792,7 @@ impl Emitter<'_> {
         };
         (place, dims)
     }
-    fn param_glsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
+    fn param_glsl(&mut self, g: GlobalId, t: Type, len: Option<Length>, name: &str) {
         if let Type::ByteBuffer { access } = t {
             self.raw_glsl(g, access, len, "uint", name);
             return;

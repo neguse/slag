@@ -247,7 +247,12 @@ impl<'a> Body<'_, 'a> {
             Some(v) => m.ty(self.b.values[v]),
             None => match v.as_const().map(|c| m.consts.get(c)) {
                 Some(Const::Scalar(s, _)) => Type::Scalar(*s),
-                Some(Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t)) => m.ty(*t),
+                Some(
+                    Const::Composite(t, _)
+                    | Const::Zero(t)
+                    | Const::Undef(t)
+                    | Const::Calc { ty: t, .. },
+                ) => m.ty(*t),
                 Some(Const::Global(g)) => Type::Ptr {
                     to: m.globals[*g].ty,
                     space: m.globals[*g].space,

@@ -208,6 +208,28 @@ fn the_verifier_finds_what_the_host_cannot_decide() {
     assert!(threads.contains("a number of threads"), "{threads}");
 }
 
+/// The length of an array can be such a value too, and two lengths are the same only when they are the same calculation.
+#[test]
+fn lengths_that_the_host_decides_come_back() {
+    const LENGTHS: &str = "
+struct Items [std140 size 16 align 16] { n: int @0, all: float3[calc<int>{load @count} by 16] @16 }
+spec 1 @count: int in private = int(4)
+param @items: cbuffer<$Items, target> in handle
+shared @sums: float[calc<int>{mul calc<int>{load @count}, int(2)}][3] in shared
+fn main(%0/a: float[calc<int>{load @count}]) -> void {
+  return
+}
+";
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(LENGTHS, &mut names).unwrap();
+    let problems = verify(&m, &names);
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert_eq!(print(&m, &names).trim(), LENGTHS.trim());
+
+    let problems = problems_of(&LENGTHS.replace("float[calc<int>{load @count}]", "float[true]"));
+    assert!(problems.contains("length"), "{problems}");
+}
+
 fn problems_of(source: &str) -> String {
     let mut names = Names::new();
     let m: Module<Mono> = parse(source, &mut names).unwrap();

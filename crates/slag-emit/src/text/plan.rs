@@ -381,7 +381,10 @@ impl Emitter<'_> {
             return false;
         }
         let ty = body.result(i).map(|v| self.m.ty(body.values[v]));
-        let aggregate = matches!(ty, Some(Type::Array { .. } | Type::Struct(_)));
+        let aggregate = matches!(
+            ty,
+            Some(Type::Array { .. } | Type::LateArray { .. } | Type::Struct(_))
+        );
         if self.lang == Lang::Hlsl && aggregate && matches!(body.insts[i].op, Op::Make | Op::Splat)
         {
             // HLSL has no constructor for these. A list in braces stands only in a declaration.

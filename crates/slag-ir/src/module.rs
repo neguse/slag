@@ -341,7 +341,9 @@ pub fn contains(
             return true;
         }
         match ty {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => {
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => {
                 t = elem;
                 continue;
             }
@@ -431,7 +433,9 @@ impl<P: Expanded> Module<P> {
         match self.types.get(t) {
             Type::Vector(s, _) => Some(self.types.scalar(s)),
             Type::Matrix { scalar, cols, .. } => Some(self.types.vector(scalar, cols as u32)),
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => Some(elem),
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => Some(elem),
             _ => None,
         }
     }

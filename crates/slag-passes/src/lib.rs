@@ -18,6 +18,7 @@ pub mod entry;
 pub mod exchange;
 pub mod facts;
 pub mod interlock;
+pub mod late;
 mod legalize;
 pub mod literals;
 pub mod memory;

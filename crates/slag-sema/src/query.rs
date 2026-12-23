@@ -1306,12 +1306,17 @@ impl World {
     ///
     /// Another module can give an `extern` constant another value than the one that stands at its declaration.
     pub fn value_of(&mut self, s: Sym) -> Res<Option<TermId>> {
+        let v = self.late_value(s)?;
+        Ok(v.filter(|&t| !self.terms.is_specialized(t)))
+    }
+    /// The same, and values that depend on specialization constants.
+    pub(crate) fn late_value(&mut self, s: Sym) -> Res<Option<TermId>> {
         match self.kind(s) == Kind::Global && self.terms.is_decided_later(s) {
             true => Ok(None),
             false => self.written_value(s),
         }
     }
-    /// The value that a declaration gives.
+    /// The value that a declaration gives. It can depend on specialization constants.
     pub(crate) fn written_value(&mut self, s: Sym) -> Res<Option<TermId>> {
         self.once(
             |w| &mut w.values,
@@ -1337,7 +1342,7 @@ impl World {
                 match (w.is_constant(s), w.decl(s).init) {
                     (true, Some(e)) if !w.terms.is_decided_later(s) => {
                         let ty = w.type_of(s)?;
-                        Fx::for_decl(w, s)?.try_constant(e, ty)
+                        Fx::for_decl(w, s)?.try_late_constant(e, ty)
                     }
                     _ => Ok(None),
                 }
@@ -1385,7 +1390,7 @@ impl World {
                 let ty = self.type_of(s)?;
                 match decl.init {
                     Some(e) if self.as_array(ty).is_none() => {
-                        Fx::for_decl(self, s)?.try_constant(e, ty)
+                        Fx::for_decl(self, s)?.try_late_constant(e, ty)
                     }
                     _ => Ok(None),
                 }

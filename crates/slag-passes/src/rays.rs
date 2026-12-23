@@ -157,6 +157,7 @@ fn is_empty(m: &Module<Mono>, t: TypeId) -> bool {
     match m.types.get(t) {
         Type::Struct(s) => m.structs[s].fields.iter().all(|f| is_empty(m, f.ty)),
         Type::Array { elem, len, .. } => len == 0 || is_empty(m, elem),
+        Type::LateArray { elem, .. } => is_empty(m, elem),
         _ => false,
     }
 }

@@ -5,7 +5,7 @@ use slag_base::{List, Table};
 use slag_ir::fold::{self, split};
 use slag_ir::*;
 
-/// The module without calculations and numbers of threads that wait for specialization constants, or `None` when it has none.
+/// The module without calculations, lengths and numbers of threads that wait for specialization constants, or `None` when it has none.
 ///
 /// A calculation without a result, such as a division by zero, gives an undefined value.
 pub fn specialize<P: Expanded>(m: &Module<P>, host: &Host) -> Option<Module<P>> {
@@ -30,6 +30,30 @@ pub fn specialize<P: Expanded>(m: &Module<P>, host: &Host) -> Option<Module<P>> 
         }
         if !has_changed {
             break;
+        }
+    }
+    let late = m.types.iter().filter_map(|(id, t)| match t {
+        Type::LateArray { elem, len, stride } => {
+            // The host promises a length above zero. Without it, the array has nothing that could be used.
+            let len = match known[len].map(|c| m.consts.get(c)) {
+                Some(Const::Scalar(_, bits)) => (*bits as i64).max(0),
+                _ => 0,
+            };
+            let len = u32::try_from(len).unwrap_or(u32::MAX);
+            Some((id, Type::Array { elem, len, stride }))
+        }
+        _ => None,
+    });
+    let late: List<(TypeId, Type)> = late.collect();
+    if !late.is_empty() {
+        m.types.replace(&late);
+    }
+    // The length of such an array can also be a number in the code.
+    for (_, f) in m.funcs.iter_mut() {
+        for (_, v) in f.body.args.iter_mut() {
+            if let Some(c) = v.as_const::<ConstId>().and_then(|c| known[c]) {
+                *v = Val::constant(c);
+            }
         }
     }
     for (_, g) in m.globals.iter_mut() {

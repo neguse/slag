@@ -213,7 +213,7 @@ impl Collector<'_> {
                 true => self.word("__getAddress", "cpp_cuda_metal_spirv_llvm", span),
                 false => self.word("&", "cpp_cuda_spirv_llvm", span),
             },
-            NodeKind::Zero | NodeKind::Make(_) => self.made(ty, span),
+            NodeKind::Zero | NodeKind::Make(_) | NodeKind::Fill(_) => self.made(ty, span),
             _ => {}
         }
     }

@@ -414,7 +414,7 @@ fn forget(m: &Module<Mono>, b: &Body<Mono>) -> Body<Mono> {
 
 /// Whether a value of the type holds such a value next to others.
 fn is_mixed(m: &Module<Mono>, mut t: TypeId) -> bool {
-    while let Type::Array { elem, .. } = m.types.get(t) {
+    while let Type::Array { elem, .. } | Type::LateArray { elem, .. } = m.types.get(t) {
         t = elem;
     }
     matches!(m.types.get(t), Type::Struct(_)) && holds_object(m, t)

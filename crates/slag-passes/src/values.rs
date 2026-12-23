@@ -121,6 +121,9 @@ impl Context<'_> {
                 .convert(m, elem)
                 .filter(|_| len > 0)
                 .map(|elem| m.types.add(Type::Array { elem, len, stride })),
+            Type::LateArray { elem, len, stride } if stride == 0 => self
+                .convert(m, elem)
+                .map(|elem| m.types.add(Type::LateArray { elem, len, stride })),
             Type::Ptr { to, space } if !is_memory(space) => {
                 self.convert(m, to).map(|to| m.types.ptr(to, space))
             }
@@ -632,7 +635,7 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
             {
                 let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
                 let wanted = match t.types.get(ty) {
-                    Type::Array { .. } => true,
+                    Type::Array { .. } | Type::LateArray { .. } => true,
                     Type::Matrix { .. } => strict,
                     _ => false,
                 };
@@ -685,7 +688,11 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
                 any = true;
                 if let (Op::Elem, Some(v)) = (i.op, b.args(id)[0].as_value()) {
                     let ty = t.types.get(b.values[v]);
-                    indexed[v] = strict && matches!(ty, Type::Array { .. } | Type::Matrix { .. });
+                    indexed[v] = strict
+                        && matches!(
+                            ty,
+                            Type::Array { .. } | Type::LateArray { .. } | Type::Matrix { .. }
+                        );
                 }
             }
         }
@@ -882,6 +889,7 @@ fn unknown_text<P: Expanded>(m: &Module<P>) -> Option<Span> {
     let inside = |t: Type| match t {
         Type::Ptr { to, .. } => is(to),
         Type::Array { elem, .. }
+        | Type::LateArray { elem, .. }
         | Type::RuntimeArray { elem, .. }
         | Type::ConstantBuffer { elem, .. }
         | Type::ParameterBlock { elem, .. }

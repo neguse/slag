@@ -16,6 +16,7 @@ mod entry;
 mod func;
 mod functions;
 mod known;
+mod late;
 mod packs;
 mod pointers;
 mod setup;
@@ -121,6 +122,8 @@ pub struct Expansion {
     refused: Set<Sym>,
     absent: Option<StructId>,
     globals: Map<TermId, GlobalId>,
+    /// Calculations with specialization constants. A calculation can use the same part so often that each use must not begin anew.
+    late: Map<TermId, Option<ConstId>>,
     bodies: Bodies,
     diff: diff::Diff,
     instances: Map<Instance, FuncId>,
@@ -172,6 +175,7 @@ impl Expansion {
             refused: Set::new(),
             absent: None,
             globals: Map::new(),
+            late: Map::new(),
             bodies,
             diff: diff::Diff::default(),
             instances: Map::new(),

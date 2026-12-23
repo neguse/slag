@@ -29,6 +29,11 @@ impl Emitter<'_> {
             (Op::Cast, _) => return self.special_cast(ids[0], from, to),
             (Op::Select, _) => return self.special(op::Select, to, &ids),
             (Op::Shl | Op::Shr, Some(shift)) => {
+                let is_small =
+                    |c: &Const| matches!(c, Const::Scalar(_, n) if *n < from.bits() as u64);
+                if is_small(m.consts.get(args[1])) {
+                    return self.special(shift, to, &ids);
+                }
                 // SPIR-V leaves counts of the width and more undefined.
                 let mask = self.number(from, from.bits() as u64 - 1);
                 let by = self.special(op::BitwiseAnd, Type::Scalar(from), &[ids[1], mask]);
@@ -69,10 +74,12 @@ impl Emitter<'_> {
         if !self.need((1, 4), "changing the width of a specialization constant") {
             return 0;
         }
-        if from.is_signed() {
-            return self.special(op::SConvert, to, &[x]);
-        }
-        let x = self.special(op::UConvert, Type::Scalar(s.unsigned()), &[x]);
-        self.special_cast(x, s.unsigned(), to)
+        // The instructions extend by the sign of their own result.
+        let (convert, wide) = match from.is_signed() {
+            true => (op::SConvert, s.signed()),
+            false => (op::UConvert, s.unsigned()),
+        };
+        let x = self.special(convert, Type::Scalar(wide), &[x]);
+        self.special_cast(x, wide, to)
     }
 }

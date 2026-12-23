@@ -71,6 +71,10 @@ impl Expansion {
         Ok(match known {
             Some(n) => n,
             None => {
+                if let Some(t) = t.filter(|&t| w.terms.is_specialized(t)) {
+                    self.report_late(w, t);
+                    return Ok(1);
+                }
                 let calc = t.filter(|&t| {
                     matches!(w.terms.get(t), Term::Calc { .. }) && !w.terms.has_params(t)
                 });
@@ -199,6 +203,13 @@ impl Expansion {
                 let elem = self.ty(w, arg(0))?;
                 if arg(1) == TermId::UNSIZED {
                     return Ok(Type::RuntimeArray { elem, stride: 0 });
+                }
+                if w.terms.is_specialized(arg(1)) {
+                    return Ok(Type::LateArray {
+                        elem,
+                        len: self.late_length(w, arg(1))?,
+                        stride: 0,
+                    });
                 }
                 let len = self.number(w, a.get(1).copied())?;
                 Type::Array {
@@ -645,6 +656,7 @@ impl Expansion {
                 let n = self.choose(w, op, args);
                 self.module.consts.add(Const::Scalar(Scalar::I32, n as u64))
             }
+            Term::Calc { .. } if w.terms.is_specialized(t) => return self.late_constant(w, t),
             Term::Calc { .. } => match self.measured(w, t, 0)? {
                 Some(t) => return self.constant(w, t),
                 None => return Ok(None),

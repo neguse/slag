@@ -675,6 +675,13 @@ impl Fx<'_> {
             return Ok(self.node(NodeKind::Zero, ty, span));
         }
         let parts = self.parts(ty)?;
+        if let (Parts::None, Some((elem, _))) = (&parts, self.w.as_array(ty)) {
+            let each = self.empty_part(elem, rest, span)?;
+            return Ok(match self.is_error(each) {
+                true => each,
+                false => self.node(NodeKind::Fill(each), ty, span),
+            });
+        }
         self.read_parts(ty, parts, rest, span)
     }
     /// What `T()` gives for a struct without constructors. `None` when it has some.
@@ -729,7 +736,12 @@ impl Fx<'_> {
         Ok(found)
     }
     fn find_defaults(&mut self, ty: TermId) -> Res<bool> {
-        Ok(match self.parts(ty)? {
+        let parts = match (self.parts(ty)?, self.w.as_array(ty)) {
+            // The number of the elements does not matter here.
+            (Parts::None, Some((e, n))) if n != TermId::UNSIZED => Parts::Same(e, 1),
+            (parts, _) => parts,
+        };
+        Ok(match parts {
             Parts::Items(_) | Parts::None => false,
             Parts::Same(e, _) => {
                 if self.w.shape(e).is_some() {

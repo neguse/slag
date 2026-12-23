@@ -116,9 +116,15 @@ impl Fx<'_> {
         }
     }
     /// The value of an expression as a term, if it is known or only depends on generic arguments.
-    ///
-    /// Each part of a long condition asks for the value of everything to its left, so the answers are kept.
     pub(crate) fn fold(&mut self, n: NodeId) -> Res<Option<TermId>> {
+        let v = self.fold_late(n)?;
+        Ok(v.filter(|&t| !self.w.terms.is_specialized(t)))
+    }
+    /// The same, and values that also depend on specialization constants.
+    ///
+    /// Only the length of an array can be such a value. Everywhere else the program has to know the number itself.
+    /// Each part of a long condition asks for the value of everything to its left, so the answers are kept.
+    pub(crate) fn fold_late(&mut self, n: NodeId) -> Res<Option<TermId>> {
         if let NodeKind::Const(t) = self.t.nodes[n].kind {
             return Ok(Some(t));
         }
@@ -167,15 +173,15 @@ impl Fx<'_> {
         match node.kind {
             NodeKind::Expand(a) => {
                 let over = self.w.terms.pack(&[ty]);
-                let v = self.fold(a)?;
+                let v = self.fold_late(a)?;
                 return Ok(v.map(|v| self.w.terms.expand(v, over)));
             }
             NodeKind::Each(a) if self.w.terms.is_pack_type(self.ty(a)) => {
-                let v = self.fold(a)?;
+                let v = self.fold_late(a)?;
                 return Ok(v.map(|v| self.w.terms.each(v, 0)));
             }
             NodeKind::Take(take, a) => {
-                let v = self.fold(a)?;
+                let v = self.fold_late(a)?;
                 return Ok(v.map(|v| match take {
                     Take::First => self.w.terms.end(v, false),
                     Take::Last => self.w.terms.end(v, true),
@@ -187,7 +193,7 @@ impl Fx<'_> {
                 let mut items = List::new();
                 for n in List::from(self.t.args(parts)) {
                     let is_pack = self.w.terms.is_pack_type(self.ty(n));
-                    match self.fold(n)? {
+                    match self.fold_late(n)? {
                         Some(v) if is_pack => items.extend(self.w.terms.entries(v)),
                         Some(v) => items.push(v),
                         None => return Ok(None),
@@ -202,11 +208,11 @@ impl Fx<'_> {
         }
         Ok(match node.kind {
             NodeKind::Index { base, index } if self.w.as_array(self.ty(base)).is_some() => {
-                let index = self.fold(index)?.and_then(|i| self.w.terms.as_int(i));
+                let index = self.fold_late(index)?.and_then(|i| self.w.terms.as_int(i));
                 let Some(index) = index.and_then(|i| usize::try_from(i).ok()) else {
                     return Ok(None);
                 };
-                match self.fold(base)?.map(|t| self.w.terms.get(t)) {
+                match self.fold_late(base)?.map(|t| self.w.terms.get(t)) {
                     Some(Term::Composite { items, .. }) => {
                         self.w.terms.list(items).get(index).copied()
                     }
@@ -214,12 +220,21 @@ impl Fx<'_> {
                 }
             }
             NodeKind::Local(l) => match self.t.locals[l].init {
-                Some(n) => return self.fold(n),
+                Some(n) => return self.fold_late(n),
                 None => None,
             },
             NodeKind::Global(t) => match self.w.terms.get(t) {
-                Term::Ref { sym, args } if self.w.as_array(ty).is_some() => {
-                    match self.w.elements_of(sym)? {
+                Term::Ref { sym, .. } if self.w.is_specialized(sym) => {
+                    Some(self.w.terms.calc(Calc::Specialized, ty, &[t]))
+                }
+                Term::Ref { sym, args } => {
+                    let v = match self.w.as_array(ty) {
+                        Some(_) => self.w.elements_of(sym)?,
+                        // A constant with a number is that number already, and this one depends on the host.
+                        None if self.w.is_constant(sym) => self.w.late_value(sym)?,
+                        None => None,
+                    };
+                    match v {
                         Some(v) => Some(self.w.fill(v, args)?),
                         None => None,
                     }
@@ -229,7 +244,7 @@ impl Fx<'_> {
             NodeKind::Make(parts) if self.w.as_array(ty).is_some() => {
                 let mut items = List::new();
                 for n in List::from(self.t.args(parts)) {
-                    match self.fold(n)? {
+                    match self.fold_late(n)? {
                         Some(v) => items.push(v),
                         None => return Ok(None),
                     }
@@ -239,7 +254,7 @@ impl Fx<'_> {
             }
             NodeKind::Zero if self.w.is_countable(ty) => Some(self.w.terms.value(ty, 0)),
             NodeKind::Cast(a) | NodeKind::Retype(a) if self.w.is_countable(self.ty(a)) => {
-                let Some(v) = self.fold(a)? else {
+                let Some(v) = self.fold_late(a)? else {
                     return Ok(None);
                 };
                 Some(match self.w.terms.as_int(v) {
@@ -262,7 +277,7 @@ impl Fx<'_> {
                 };
                 let mut values = List::new();
                 for a in List::from(self.t.args(args)) {
-                    match self.fold(a)? {
+                    match self.fold_late(a)? {
                         Some(v) if self.w.is_countable(self.ty(a)) => values.push(v),
                         _ => return Ok(None),
                     }
@@ -282,18 +297,18 @@ impl Fx<'_> {
                     NodeKind::And(..) => Calc::LogicAnd,
                     _ => Calc::LogicOr,
                 };
-                match (self.fold(a)?, self.fold(b)?) {
+                match (self.fold_late(a)?, self.fold_late(b)?) {
                     (Some(a), Some(b)) => Some(self.w.terms.calc(op, ty, &[a, b])),
                     _ => None,
                 }
             }
             NodeKind::Select { cond, yes, no } => {
-                let Some(c) = self.fold(cond)? else {
+                let Some(c) = self.fold_late(cond)? else {
                     return Ok(None);
                 };
                 match self.w.terms.as_int(c) {
-                    Some(c) => return self.fold(if c != 0 { yes } else { no }),
-                    None => match (self.fold(yes)?, self.fold(no)?) {
+                    Some(c) => return self.fold_late(if c != 0 { yes } else { no }),
+                    None => match (self.fold_late(yes)?, self.fold_late(no)?) {
                         (Some(a), Some(b)) => Some(self.w.terms.calc(Calc::Select, ty, &[c, a, b])),
                         _ => None,
                     },

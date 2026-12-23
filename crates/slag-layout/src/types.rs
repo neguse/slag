@@ -435,7 +435,10 @@ impl<P: Expanded> Builder<'_, P> {
                 made
             }
             Type::Array { elem, len, .. } => self.array_type(ty, elem, Some(len), origin, set),
-            Type::RuntimeArray { elem, .. } => self.array_type(ty, elem, None, origin, set),
+            // The host chooses the length after the layout is made.
+            Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
+                self.array_type(ty, elem, None, origin, set)
+            }
             Type::Struct(s) => self.structure(ty, s, set),
             Type::Ptr { to, .. } => {
                 let info = self.pointer(set);
@@ -664,7 +667,10 @@ impl<P: Expanded> Builder<'_, P> {
         let e = self.make(elem, origin, set);
         // The rules of the C language give such an element no size at all.
         let is_open = e.info.class == Class::Bytes
-            && matches!(self.module.types.get(elem), Type::RuntimeArray { .. });
+            && matches!(
+                self.module.types.get(elem),
+                Type::LateArray { .. } | Type::RuntimeArray { .. }
+            );
         if e.info.size == Size::UNBOUNDED || is_open {
             return self.unsupported("an array whose elements have no length");
         }

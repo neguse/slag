@@ -73,13 +73,16 @@ pub fn run(a: &Answer) -> String {
         .program
         .as_ref()
         .expect("a program was asked for");
+    let mut host = slag::interp::Host::new();
+    let special = p.specialize(&host);
+    let p = special.as_ref().unwrap_or(p);
     let program = slag::interp::Program::new(&p.module, &p.names)
         .unwrap_or_else(|f| panic!("{:?}", p.explain(&f)));
     let report = slag::interp::dispatch(
         &program,
         slag::ir::EntryId(0),
         [1, 1, 1],
-        &mut slag::interp::Host::new(),
+        &mut host,
         &slag::interp::Options::default(),
         &mut Meter::unlimited(),
     )

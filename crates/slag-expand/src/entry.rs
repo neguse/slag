@@ -444,7 +444,9 @@ impl Expansion {
     /// Whether a parameter of this type is always bound by the host.
     fn is_bound(&self, ty: TypeId) -> bool {
         match self.module.types.get(ty) {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => self.is_bound(elem),
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => self.is_bound(elem),
             Type::Ptr { .. } => true,
             t => t.is_resource(),
         }

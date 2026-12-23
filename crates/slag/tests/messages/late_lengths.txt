@@ -1,0 +1,170 @@
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:14:12
+   |
+14 |     number<COUNT>();
+   |            ^^^^^
+   |
+note: the host sets 'COUNT' when it makes a pipeline, which is later
+ --> late_lengths.slang:3:36
+  |
+3 | [SpecializationConstant] const int COUNT = 4;
+  |                                    -----
+  |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:15:10
+   |
+15 |     List<COUNT> list;
+   |          ^^^^^
+   |
+note: the host sets 'COUNT' when it makes a pipeline, which is later
+ --> late_lengths.slang:3:36
+  |
+3 | [SpecializationConstant] const int COUNT = 4;
+  |                                    -----
+  |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:16:19
+   |
+16 |     vector<float, COUNT> v;
+   |                   ^^^^^
+   |
+note: the host sets 'COUNT' when it makes a pipeline, which is later
+ --> late_lengths.slang:3:36
+  |
+3 | [SpecializationConstant] const int COUNT = 4;
+  |                                    -----
+  |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:17:18
+   |
+17 |     Array<float, COUNT> a;
+   |                  ^^^^^
+   |
+note: the host sets 'COUNT' when it makes a pipeline, which is later
+ --> late_lengths.slang:3:36
+  |
+3 | [SpecializationConstant] const int COUNT = 4;
+  |                                    -----
+  |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:19:23
+   |
+19 | enum Choice { First = COUNT }
+   |                       ^^^^^
+   |
+note: the host sets 'COUNT' when it makes a pipeline, which is later
+ --> late_lengths.slang:3:36
+  |
+3 | [SpecializationConstant] const int COUNT = 4;
+  |                                    -----
+  |
+help: a 'static const' variable has a value that is known
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:22:23
+   |
+22 |     switch (i) { case COUNT: break; }
+   |                       ^^^^^
+   |
+note: the host sets 'COUNT' when it makes a pipeline, which is later
+ --> late_lengths.slang:3:36
+  |
+3 | [SpecializationConstant] const int COUNT = 4;
+  |                                    -----
+  |
+help: a 'static const' variable has a value that is known
+
+error[E41402]: this condition is not known when the program is compiled
+  --> late_lengths.slang:26:19
+   |
+26 |     static_assert(COUNT > 2, "too few");
+   |                   ^^^^^^^^^
+   |
+help: use only constants, types and generic parameters in it
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:33:25
+   |
+33 |     float from_variable[changes];
+   |                         ^^^^^^^
+   |
+note: 'changes' can change while the function runs
+  --> late_lengths.slang:32:9
+   |
+32 |     int changes = COUNT;
+   |         -------
+   |
+help: declare 'changes' with 'const' if it never changes
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:34:25
+   |
+34 |     float from_function[next(COUNT)];
+   |                         ^^^^^^^^^^^
+   |
+note: functions are not called while compiling
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:35:24
+   |
+35 |     float from_library[max(COUNT, 3)];
+   |                        ^^^^^^^^^^^^^
+   |
+note: functions are not called while compiling
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> late_lengths.slang:36:23
+   |
+36 |     float from_member[PAIR.x];
+   |                       ^^^^^^
+   |
+note: the value of 'PAIR' is calculated when the shader runs
+ --> late_lengths.slang:8:19
+  |
+8 | static const Pair PAIR = { 3 };
+  |                   ----
+  |
+
+error[E38041]: 'SCALE' is not an integer, so no length can follow from it
+  --> late_lengths.slang:37:22
+   |
+37 |     float from_float[int(SCALE)];
+   |                      ^^^^^^^^^^
+   |
+note: 'SCALE' is declared here
+ --> late_lengths.slang:4:38
+  |
+4 | [SpecializationConstant] const float SCALE = 2;
+  |                                      -----
+  |
+help: give 'SCALE' the type 'int' or 'uint'
+
+error[E30523]: a list cannot fill 'float[COUNT]', because it is not known here how many values it takes
+  --> late_lengths.slang:43:22
+   |
+43 |     float a[COUNT] = { 1, 2, 3 };
+   |                      ^^^^^^^^^^^
+   |
+
+error[E30019]: a value of type 'float[COUNT + 1]' is needed here, but this is 'float[COUNT]'
+  --> late_lengths.slang:44:26
+   |
+44 |     float b[COUNT + 1] = a;
+   |                          ^
+   |
+
+error[E30019]: a value of type 'float[4]' is needed here, but this is 'float[COUNT]'
+  --> late_lengths.slang:45:18
+   |
+45 |     float c[4] = a;
+   |                  ^
+   |
+

@@ -230,7 +230,9 @@ impl Maker<'_> {
             Type::Scalar(_) => SLAG_TYPE_SCALAR,
             Type::Vector(..) => SLAG_TYPE_VECTOR,
             Type::Matrix { .. } => SLAG_TYPE_MATRIX,
-            Type::Array { .. } | Type::RuntimeArray { .. } => SLAG_TYPE_ARRAY,
+            Type::Array { .. } | Type::LateArray { .. } | Type::RuntimeArray { .. } => {
+                SLAG_TYPE_ARRAY
+            }
             Type::Struct(_) => SLAG_TYPE_STRUCT,
             Type::Ptr { .. } => SLAG_TYPE_POINTER,
             Type::Texture(t) if t.combined => SLAG_TYPE_TEXTURE_AND_SAMPLER,
@@ -263,7 +265,7 @@ impl Maker<'_> {
                 };
             }
             Type::Array { len, .. } => out.count = len as u64,
-            Type::RuntimeArray { .. } => out.count = SLAG_UNBOUNDED,
+            Type::LateArray { .. } | Type::RuntimeArray { .. } => out.count = SLAG_UNBOUNDED,
             Type::Struct(s) => {
                 let s = &self.r.structs[s];
                 out.name = self.optional(s.name);

@@ -2,8 +2,8 @@
 
 use crate::{
     atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry, exchange,
-    interlock, literals, memory, neighbours, objects, ops, pairs, pieces, pointers, precise, rays,
-    resources, sampling, split, statics, strings, structure, subpass, tidy, values,
+    interlock, late, literals, memory, neighbours, objects, ops, pairs, pieces, pointers, precise,
+    rays, resources, sampling, split, statics, strings, structure, subpass, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -41,6 +41,7 @@ pub fn legalize(
     let clean_all = |m: &mut Module<Mono>, order: &[FuncId]| clean_all(m, order, calls);
     let before = diags.errors();
     check_types(&m, diags)?;
+    late::check(&m, platform, names, diags)?;
     check_threads(&m, platform, diags);
     if platform.lang != Lang::Interp {
         exchange::settle(&mut m, platform, names, diags)?;
@@ -220,6 +221,7 @@ fn check_types(m: &Module<Mono>, diags: &mut Diags) -> Option<()> {
         for (id, t) in m.types.iter() {
             let inner = match t {
                 Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
                 | Type::RuntimeArray { elem, .. }
                 | Type::ConstantBuffer { elem, .. }
                 | Type::ParameterBlock { elem, .. }

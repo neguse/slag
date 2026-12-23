@@ -239,10 +239,26 @@ impl<P: Expanded> Parser<'_, P> {
                     let id = FuncId::new(self.funcs.len());
                     self.funcs.insert(word(i + 1), id);
                 }
+                // A type can name a constant whose value is the length of an array, and types come first.
+                Tok::P('@') if depth == 0 && self.is_item(i) => {
+                    let id = GlobalId::new(self.globals.len());
+                    self.globals.insert(word(i + 1), id);
+                }
                 _ => {}
             }
         }
         Ok(())
+    }
+    /// Whether the `@` at this place starts the name of a new global.
+    fn is_item(&self, at: usize) -> bool {
+        const KINDS: [&str; 7] = [
+            "param", "static", "shared", "const", "input", "output", "heap",
+        ];
+        let word = |back: usize| match at.checked_sub(back).map(|k| &self.toks[k].0) {
+            Some(Tok::Word(w)) => &**w,
+            _ => "",
+        };
+        KINDS.contains(&word(1)) || word(2) == "spec"
     }
     fn item(&mut self) -> R<()> {
         let w = self.word()?;
@@ -572,8 +588,7 @@ impl<P: Expanded> Parser<'_, P> {
             g.entry = Some(EntryId(self.num()?));
         }
         g.note = self.note()?;
-        let id = self.m.globals.push(g);
-        self.globals.insert(w, id);
+        self.m.globals.push(g);
         Ok(())
     }
     fn space(&mut self) -> R<Space> {
@@ -726,19 +741,28 @@ impl<P: Expanded> Parser<'_, P> {
             },
         };
         while self.eat('[') {
-            let len = match self.is(']') || self.is_word("by") {
+            let late = match self.is_const() {
+                true => Some(self.constant()?),
+                false => None,
+            };
+            let len = match late.is_some() || self.is(']') || self.is_word("by") {
                 true => None,
                 false => Some(self.num()?),
             };
             let stride = if self.eat_word("by") { self.num()? } else { 0 };
             self.expect(']')?;
-            t = self.m.types.add(match len {
-                Some(len) => Type::Array {
+            t = self.m.types.add(match (len, late) {
+                (Some(len), _) => Type::Array {
                     elem: t,
                     len,
                     stride,
                 },
-                None => Type::RuntimeArray { elem: t, stride },
+                (None, Some(len)) => Type::LateArray {
+                    elem: t,
+                    len,
+                    stride,
+                },
+                (None, None) => Type::RuntimeArray { elem: t, stride },
             });
         }
         Ok(t)

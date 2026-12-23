@@ -950,6 +950,72 @@ fn main() -> float {
     );
 }
 
+/// The number of rounds is what the host decides, so the elements cannot be named one by one.
+#[test]
+fn an_array_whose_length_the_host_decides_is_loaded_in_a_loop() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Items { on: bool, all: float3[calc<int>{load @count}] }
+spec 1 @count: int in private = int(4)
+param @items: cbuffer<$Items, target> in handle
+fn main(%0/i: uint) -> float3 {
+  %1 = load @items : cbuffer<$Items, target>
+  %2 = const_ptr %1 : ptr<uniform, $Items>
+  %3 = load %2 : $Items
+  %4 = field.1 %3 : float3[calc<int>{load @count}]
+  %5 = elem %4, %0 : float3
+  return %5
+}
+fn whole() -> float3[calc<int>{load @count}] {
+  %0 = load @items : cbuffer<$Items, target>
+  %1 = const_ptr %0 : ptr<uniform, $Items>
+  %2 = field_ptr.1 %1 : ptr<uniform, float3[calc<int>{load @count}]>
+  %3 = load %2 : float3[calc<int>{load @count}]
+  return %3
+}
+"#,
+        r#"
+        struct Items [std140 size 16 align 16] { on: uint @0, all: float3[calc<int>{load @count} by 16] @16 }
+        spec 1 @count: int in private = int(4)
+        param @items: cbuffer<$Items, std140> in handle bind(descriptor 0 0)
+        fn main(%0/i: uint) -> float3 {
+          %1 = load @items : cbuffer<$Items, std140>
+          %2 = const_ptr %1 : ptr<uniform, $Items>
+          %3 = field_ptr.1 %2 : ptr<uniform, float3[calc<int>{load @count} by 16]>
+          %4 = elem_ptr %3, %0 : ptr<uniform, float3>
+          %5 = load %4 : float3
+          return %5
+        }
+        fn whole() -> float3[calc<int>{load @count}] {
+          %0 = load @items : cbuffer<$Items, std140>
+          %1 = const_ptr %0 : ptr<uniform, $Items>
+          %2 = field_ptr.1 %1 : ptr<uniform, float3[calc<int>{load @count} by 16]>
+          %3 = cast calc<int>{load @count} : uint
+          %4 = var : ptr<local, float3[calc<int>{load @count}]>
+          loop^5 (%5: uint = uint(0)) {
+            %6 = lt %5, %3 : bool
+            if^7 %6 {
+              break^7
+            } else {
+              break^5
+            }
+            %7 = elem_ptr %2, %5 : ptr<uniform, float3>
+            %8 = load %7 : float3
+            %9 = elem_ptr %4, %5 : ptr<local, float3>
+            store %9, %8
+            continue^5
+          } step () {
+            %10 = add %5, uint(1) : uint
+            next^5 %10
+          }
+          %11 = load %4 : float3[calc<int>{load @count}]
+          return %11
+        }
+        "#,
+    );
+}
+
 /// A part has the alignment of the whole only when it starts at a multiple of it. What an access says about threads holds for all parts.
 #[test]
 fn the_parts_of_an_access_say_what_is_true_for_them() {

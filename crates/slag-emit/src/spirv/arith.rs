@@ -472,6 +472,8 @@ impl Body<'_, '_> {
             Type::Vector(_, n) => n as u64,
             Type::Matrix { rows, .. } => rows as u64,
             Type::Array { len, .. } => len as u64,
+            // Only the host can say that there is no such element.
+            Type::LateArray { .. } => u64::MAX,
             _ => 0,
         }
     }

@@ -160,6 +160,8 @@ pub enum NodeKind {
     NoDiff(NodeId),
     /// One scalar for every element of a vector or matrix.
     Splat(NodeId),
+    /// An array whose length is a parameter or set by the host. The value is computed once for each element.
+    Fill(NodeId),
     /// The fields, elements, rows or components in order. A pack stands for all of its elements.
     Make(Range<RefId>),
     /// Zero in every part.
@@ -412,6 +414,7 @@ impl Tree {
             | NodeKind::Take(_, a)
             | NodeKind::NoDiff(a)
             | NodeKind::Splat(a)
+            | NodeKind::Fill(a)
             | NodeKind::Deref(a)
             | NodeKind::Let(_, a)
             | NodeKind::AddressOf { of: a, .. }

@@ -326,7 +326,7 @@ impl Emitter<'_> {
                 let one = self.dense(elem)?;
                 (stride == 0 || stride == one).then(|| one.saturating_mul(len))
             }
-            Type::RuntimeArray { .. } => None,
+            Type::LateArray { .. } | Type::RuntimeArray { .. } => None,
             _ => Some(HANDLE),
         }
     }

@@ -66,6 +66,8 @@ enum End {
     Pointed,
     /// It is a block of GLSL, which has the buffer for itself.
     Block,
+    /// It is what a constant buffer holds. The host sets a length there, or there has to be one.
+    Constant,
 }
 
 struct Context<'a> {
@@ -147,7 +149,9 @@ impl Context<'_> {
             }
             let (ty, span) = (m.globals[g].ty, m.globals[g].span);
             let inner = match m.types.get(ty) {
-                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => elem,
+                Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
+                | Type::RuntimeArray { elem, .. } => elem,
                 _ => ty,
             };
             let elem = match m.types.get(inner) {
@@ -168,18 +172,20 @@ impl Context<'_> {
             let Some(at) = at else {
                 continue;
             };
-            let single = matches!(
-                m.types.get(inner),
-                Type::StructuredBuffer { single: true, .. }
-            );
+            // One without elements has room for whatever is at its end.
+            let end = match m.types.get(inner) {
+                Type::StructuredBuffer { single: true, .. } => End::Block,
+                Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => End::Constant,
+                _ => End::Closed,
+            };
             let before = self.diags.errors();
             let new = match m.types.get(elem) {
                 // Such a block is the only content of its buffer, so its last member may go on to the end of it.
-                Type::Struct(s) if single => match self.stored.get(&(elem, at)) {
+                Type::Struct(s) if end != End::Closed => match self.stored.get(&(elem, at)) {
                     Some(&t) => t,
-                    None => self.stored_struct(m, elem, s, at, End::Block),
+                    None => self.stored_struct(m, elem, s, at, end),
                 },
-                _ if self.is_open(at) => self.open(span),
+                _ if self.is_open(at) => self.open(m, elem, span),
                 _ => self.stored(m, elem, at, span),
             };
             let Some(new) = new else {
@@ -207,6 +213,9 @@ impl Context<'_> {
             let elem = m.types.add(buffer);
             m.globals[g].ty = match m.types.get(ty) {
                 Type::Array { len, stride, .. } => m.types.add(Type::Array { elem, len, stride }),
+                Type::LateArray { len, stride, .. } => {
+                    m.types.add(Type::LateArray { elem, len, stride })
+                }
                 Type::RuntimeArray { stride, .. } => {
                     m.types.add(Type::RuntimeArray { elem, stride })
                 }
@@ -348,12 +357,17 @@ impl Context<'_> {
                 elem.filter(|_| len > 0)
                     .map(|elem| m.types.add(Type::Array { elem, len, stride }))
             }
-            Type::RuntimeArray { elem, .. } => {
+            Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 let Some((inner, stride)) = self.element(at) else {
                     return self.misplaced(span);
                 };
                 let elem = self.stored(m, elem, inner, span);
-                elem.map(|elem| m.types.add(Type::RuntimeArray { elem, stride }))
+                elem.map(|elem| {
+                    m.types.add(match m.types.get(ty) {
+                        Type::LateArray { len, .. } => Type::LateArray { elem, len, stride },
+                        _ => Type::RuntimeArray { elem, stride },
+                    })
+                })
             }
             Type::Struct(s) => return self.stored_struct(m, ty, s, at, End::Closed),
             Type::Ptr {
@@ -376,20 +390,25 @@ impl Context<'_> {
         let def = m.structs[s].clone();
         let t = &self.layouts.types[at];
         let (rules, align) = (t.rules, t.align);
+        let last = def.fields.iter().last().map(|f| m.types.get(f.ty));
+        let has_no_length = matches!(last, Some(Type::RuntimeArray { .. }));
         let size = match t.size() {
             // The size that C gives a struct with such an array at its end. No target can say this of what is in a buffer.
-            Size::UNBOUNDED if end != End::Closed => {
+            Size::UNBOUNDED if end != End::Closed && !(end == End::Constant && has_no_length) => {
                 let last = def.fields.len().checked_sub(1);
                 last.and_then(|k| self.start(s, k as u32 + 1, k as u32, at))
                     .and_then(|n| u32::try_from(n).ok())
             }
             Size::UNBOUNDED => {
                 let open = |(_, f): &(usize, &Field)| {
-                    matches!(m.types.get(f.ty), Type::RuntimeArray { .. })
+                    matches!(
+                        m.types.get(f.ty),
+                        Type::LateArray { .. } | Type::RuntimeArray { .. }
+                    )
                 };
                 let field = def.fields.iter().enumerate().find(open);
                 let span = self.place_of(m, s, field.map_or(0, |f| f.0));
-                return self.open(span);
+                return self.open(m, ty, span);
             }
             size => size.small(),
         };
@@ -431,8 +450,11 @@ impl Context<'_> {
             if end == End::Pointed && self.hides_open() && self.is_open(inner) {
                 continue;
             }
-            if self.is_open(inner) && matches!(m.types.get(f.ty), Type::Struct(_)) {
-                self.open(def.span);
+            // The checker lets nothing stand behind an array without any length, but it does behind this one.
+            let is_followed =
+                matches!(m.types.get(f.ty), Type::LateArray { .. }) && k + 1 < def.fields.len();
+            if is_followed || self.is_open(inner) && matches!(m.types.get(f.ty), Type::Struct(_)) {
+                self.open(m, ty, def.span);
                 continue;
             }
             if let Some(ty) = self.stored(m, f.ty, inner, def.span) {
@@ -472,8 +494,17 @@ impl Context<'_> {
     fn is_open(&self, at: LayoutId) -> bool {
         self.layouts.types[at].size() == Size::UNBOUNDED
     }
-    fn open(&mut self, span: Span) -> Option<TypeId> {
-        let what = "an array without a length among other data, unless it is at the end of what a pointer points to,";
+    /// Reports a type with an array that would need another place.
+    fn open(&mut self, m: &Module<Mono>, ty: TypeId, span: Span) -> Option<TypeId> {
+        let is_late = |t| matches!(t, Type::LateArray { .. });
+        let what = match contains(&m.types, &m.structs, ty, is_late) {
+            true => {
+                "an array whose length the host sets among other data, unless it is at the end of a buffer,"
+            }
+            false => {
+                "an array without a length among other data, unless it is at the end of what a pointer points to,"
+            }
+        };
         self.diags.push(Diag::unsupported(span, what));
         None
     }
@@ -561,6 +592,10 @@ impl Context<'_> {
             Type::Array { elem, len, stride } => {
                 let elem = self.value(m, elem);
                 m.types.add(Type::Array { elem, len, stride })
+            }
+            Type::LateArray { elem, len, stride } => {
+                let elem = self.value(m, elem);
+                m.types.add(Type::LateArray { elem, len, stride })
             }
             Type::Struct(s) if m.structs[s].memory.is_none() => {
                 let mut def = m.structs[s].clone();
@@ -823,9 +858,9 @@ impl Rewrite<'_, '_, '_> {
     }
     fn step(&mut self, c: C, p: Place, index: Val) -> Place {
         let (inner, stride) = match self.t.types.get(p.stored) {
-            Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride, .. } => {
-                (elem, stride.max(1))
-            }
+            Type::Array { elem, stride, .. }
+            | Type::LateArray { elem, stride, .. }
+            | Type::RuntimeArray { elem, stride, .. } => (elem, stride.max(1)),
             Type::Vector(s, _) => (self.t.types.scalar(s), s.bits() / 8),
             t => unreachable!("{t:?} has no elements"),
         };
@@ -869,7 +904,12 @@ impl Rewrite<'_, '_, '_> {
                     ..p
                 },
             },
-            (Type::Array { elem, .. } | Type::RuntimeArray { elem, .. }, _) => {
+            (
+                Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
+                | Type::RuntimeArray { elem, .. },
+                _,
+            ) => {
                 let layout = self.c.element(p.layout).map_or(p.layout, |e| e.0);
                 Place {
                     ty: elem,
@@ -1055,6 +1095,7 @@ impl Rewrite<'_, '_, '_> {
                 let ty = self.ty(p.ty);
                 let single = !need.whole && need.parts.len() <= UNROLLED as usize;
                 if n > UNROLLED && !single {
+                    let n = self.uint(n);
                     return self.load_long(c, p, elem, n);
                 }
                 let mut parts = List::new();
@@ -1081,6 +1122,10 @@ impl Rewrite<'_, '_, '_> {
                 }
                 self.emit(c, Op::Make, 0, &parts, ty)
             }
+            _ if let Type::LateArray { elem, len, .. } = self.t.types.get(p.ty) => {
+                let n = self.late_length(c, len);
+                self.load_long(c, p, elem, n)
+            }
             _ if self.has_no_length(c, p.ty) => self.undef(p.ty),
             _ => {
                 let v = c.out.val(Op::Load, p.told.to_bits(), &[p.ptr], p.stored);
@@ -1088,11 +1133,16 @@ impl Rewrite<'_, '_, '_> {
             }
         }
     }
-    /// Runs code for each number below `n`.
-    fn repeat(&mut self, c: C, n: u32, body: &mut dyn FnMut(&mut Self, C, Val)) {
+    /// The length of an array that the host decides, as an index.
+    fn late_length(&mut self, c: C, len: ConstId) -> Val {
+        let uint = Facts::<Mono>::uint_ty(self.t);
+        self.emit(c, Op::Cast, 0, &[Val::constant(len)], uint)
+    }
+    /// Runs code for each number below `end`.
+    fn repeat(&mut self, c: C, end: Val, body: &mut dyn FnMut(&mut Self, C, Val)) {
         let uint = Facts::<Mono>::uint_ty(self.t);
         let bool_ = Facts::<Mono>::bool_ty(self.t);
-        let (zero, one, end) = (self.uint(0), self.uint(1), self.uint(n));
+        let (zero, one) = (self.uint(0), self.uint(1));
         let l = c.out.begin(Op::Loop, 0, &[zero], 2, &[]);
         let k = Val::value(c.out.open(l, 0, &[uint]).at(0));
         let more = c.out.val(Op::Lt, 0, &[k, end], bool_);
@@ -1158,7 +1208,7 @@ impl Rewrite<'_, '_, '_> {
         let ptr = Facts::<Mono>::local(self.t, ty);
         c.out.val(Op::Var, 0, &[], ptr)
     }
-    fn load_long(&mut self, c: C, p: Place, elem: TypeId, n: u32) -> Val {
+    fn load_long(&mut self, c: C, p: Place, elem: TypeId, n: Val) -> Val {
         let ty = self.ty(p.ty);
         let var = self.variable(c, ty);
         let to = self.ty(elem);
@@ -1172,6 +1222,19 @@ impl Rewrite<'_, '_, '_> {
         c.out.val(Op::Load, 0, &[var], ty)
     }
 
+    fn store_long(&mut self, c: C, p: Place, v: Val, elem: TypeId, n: Val) {
+        let ty = self.ty(p.ty);
+        let var = self.variable(c, ty);
+        c.out.emit(Op::Store, 0, &[var, v], &[]);
+        let elem = self.ty(elem);
+        let from = Facts::<Mono>::local(self.t, elem);
+        self.repeat(c, n, &mut |s, c, k| {
+            let part = c.out.val(Op::ElemPtr, 0, &[var, k], from);
+            let x = c.out.val(Op::Load, 0, &[part], elem);
+            let at = s.elem(c, p, k);
+            s.store(c, at, x);
+        });
+    }
     fn store(&mut self, c: C, p: Place, v: Val) {
         if let Some(row) = p.row {
             let Shape::Vector(scalar, n) = self.shape(p.ty) else {
@@ -1214,17 +1277,8 @@ impl Rewrite<'_, '_, '_> {
                 }
             }
             Shape::Array(elem, n) if n > UNROLLED => {
-                let ty = self.ty(p.ty);
-                let var = self.variable(c, ty);
-                c.out.emit(Op::Store, 0, &[var, v], &[]);
-                let elem = self.ty(elem);
-                let from = Facts::<Mono>::local(self.t, elem);
-                self.repeat(c, n, &mut |s, c, k| {
-                    let part = c.out.val(Op::ElemPtr, 0, &[var, k], from);
-                    let x = c.out.val(Op::Load, 0, &[part], elem);
-                    let at = s.elem(c, p, k);
-                    s.store(c, at, x);
-                });
+                let n = self.uint(n);
+                self.store_long(c, p, v, elem, n);
             }
             Shape::Array(elem, n) => {
                 let elem = self.ty(elem);
@@ -1234,6 +1288,10 @@ impl Rewrite<'_, '_, '_> {
                     let at = self.elem(c, p, k);
                     self.store(c, at, x);
                 }
+            }
+            _ if let Type::LateArray { elem, len, .. } = self.t.types.get(p.ty) => {
+                let n = self.late_length(c, len);
+                self.store_long(c, p, v, elem, n);
             }
             _ if self.has_no_length(c, p.ty) => {}
             _ => {
@@ -1436,6 +1494,12 @@ impl Rewrite<'_, '_, '_> {
                     true => self.matrix(c, &parts, ty),
                     false => parts[0],
                 };
+            }
+            _ if matches!(self.t.types.get(ty), Type::LateArray { .. }) => {
+                let what = "an array whose length the host sets as a value of a raw buffer";
+                let span = Span::at(c.out.loc, 1);
+                self.c.diags.push(Diag::unsupported(span, what));
+                return self.undef(ty);
             }
             _ if self.has_no_length(c, ty) => return self.undef(ty),
             _ => return self.bytes_of_one(c, raw, offset, ty, value),
@@ -1692,8 +1756,9 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let from = Facts::<Mono>::ty_of(self.t, &c.out, args[0]);
                 let mut ty = Facts::<Mono>::pointee(self.t, from);
                 if i.op == Op::ElemPtr {
-                    let (Type::Array { elem, .. } | Type::RuntimeArray { elem, .. }) =
-                        self.t.types.get(ty)
+                    let (Type::Array { elem, .. }
+                    | Type::LateArray { elem, .. }
+                    | Type::RuntimeArray { elem, .. }) = self.t.types.get(ty)
                     else {
                         unreachable!("only arrays of resources have elements");
                     };

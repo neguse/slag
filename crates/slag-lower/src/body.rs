@@ -9,8 +9,8 @@ use crate::references::{Exit, Outline, Told, check_references};
 use errors::Tried;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Set, Span, Table, text};
 use slag_ir::{
-    Atomic, Body, Builder, Calc, Generic, InstId, ListId, Op, Pass, Swizzle, Sym, Term, TermId,
-    Val, flags,
+    Atomic, Body, Builder, Calc, Generic, InstId, ListId, Op, Pass, Scalar, Swizzle, Sym, Term,
+    TermId, Val, ValueId, flags,
 };
 use slag_sema::{
     Bits, Checked, GenericsId, JumpId, Kind, Level, LocalId, NodeId, NodeKind, ParamKind, Picks,
@@ -638,6 +638,7 @@ impl Lower<'_> {
                 let v = self.value(a)?;
                 self.b.val(Op::Splat, 0, &[v], ty)
             }
+            NodeKind::Fill(a) => self.filled(a, ty)?,
             NodeKind::Make(items) if self.w.is_class(ty) => {
                 let object = self.b.val(Op::Alloc, 0, &[], ty);
                 for (i, v) in self.args(items)?.into_iter().enumerate() {
@@ -1629,9 +1630,13 @@ impl Lower<'_> {
     // Statements.
 
     fn open(&mut self, i: InstId, region: usize) {
-        self.b.open(i, region, &[]);
+        self.open_with(i, region, &[]);
+    }
+    /// Opens a region with parameters, and gives them.
+    fn open_with(&mut self, i: InstId, region: usize, params: &[TermId]) -> Range<ValueId> {
         self.regions.push(self.region_count);
         self.region_count += 1;
+        self.b.open(i, region, params)
     }
     fn close(&mut self) {
         self.b.close();
@@ -1775,6 +1780,38 @@ impl Lower<'_> {
             NodeKind::Const(t) => self.w.terms.as_int(t).map(|v| v != 0),
             _ => None,
         }
+    }
+    /// An array of a length that is not known yet, whose elements an expression gives one after the other.
+    fn filled(&mut self, elem: NodeId, ty: TermId) -> Res<Val> {
+        let Some((_, len)) = self.w.as_array(ty) else {
+            return Ok(self.zero(ty));
+        };
+        let int = TermId::scalar(Scalar::I32);
+        let [zero, one] = [0, 1].map(|n| Val::constant(self.w.terms.int(n)));
+        let all = self.variable(Name::NONE, ty);
+        let l = self.b.begin(Op::Loop, 0, &[zero], 2, &[]);
+        let k = Val::value(self.open_with(l, 0, &[int]).at(0));
+        let more = self
+            .b
+            .val(Op::Lt, 0, &[k, Val::constant(len)], TermId::BOOL);
+        let i = self.b.begin(Op::If, 0, &[more], 2, &[]);
+        self.open(i, 0);
+        self.break_out(i);
+        self.close();
+        self.open(i, 1);
+        self.break_out(l);
+        self.close();
+        let v = self.value(elem)?;
+        let to = self.address_type(self.ty(elem));
+        let to = self.b.val(Op::ElemPtr, 0, &[all, k], to);
+        self.b.emit(Op::Store, 0, &[to, v], &[]);
+        self.b.jump(Op::Continue, l, &[]);
+        self.close();
+        self.open(l, 1);
+        let next = self.b.val(Op::Add, 0, &[k, one], int);
+        self.b.jump(Op::Next, l, &[next]);
+        self.close();
+        Ok(self.b.val(Op::Load, 0, &[all], ty))
     }
     /// Leaves a loop when the condition is false.
     fn test(&mut self, l: InstId, cond: NodeId) -> Res<()> {

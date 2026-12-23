@@ -176,6 +176,11 @@ impl Replace<'_> {
         let (Type::Array { elem, len, .. }, Type::Array { elem: old, .. }) =
             (types.get(to), types.get(from))
         else {
+            if matches!(types.get(to), Type::LateArray { .. }) {
+                let what = "the conversion of an array whose length the host decides";
+                self.x.unsupported(self.w, what);
+                return Val::constant(self.x.module.consts.add(Const::Undef(to)));
+            }
             return c.out.val(Op::Cast, 0, &[v], to);
         };
         if len as usize > MAX_LEAVES {
@@ -511,6 +516,8 @@ impl Expansion {
                     }
                 }
             }
+            // Nobody knows how many there are, which is as bad as too many.
+            Type::LateArray { .. } => out.resize(MAX_LEAVES + 1, t),
             Type::Struct(s) => {
                 for f in &self.module.structs[s].fields {
                     self.handles_in(f.ty, out);

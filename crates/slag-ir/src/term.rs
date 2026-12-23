@@ -155,6 +155,8 @@ pub enum Calc {
     Stage,
     /// Always [`crate::Cap::DEFAULT`]. The arguments are capabilities that the target has to have where this is reached.
     Demand,
+    /// The value of the variable that is the argument. The host sets it when it makes a pipeline, so not even the finished program knows it.
+    Specialized,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -335,6 +337,8 @@ struct Info {
     opened: bool,
     /// There is a declaration that means something else in the finished program.
     late: bool,
+    /// There is a [`Calc::Specialized`].
+    specialized: bool,
     /// There is a [`Term::Shape`].
     shape: bool,
     /// How many expansions have to lie around the term, so that each [`Term::Each`] in it has its own.
@@ -438,6 +442,13 @@ impl Terms {
             error: t == Term::Error,
             opened: matches!(t, Term::Opened { .. }),
             late: matches!(t, Term::Ref { sym, .. } if self.late.contains(&sym)),
+            specialized: matches!(
+                t,
+                Term::Calc {
+                    op: Calc::Specialized,
+                    ..
+                }
+            ),
             proj: matches!(
                 t,
                 Term::Proj { .. }
@@ -460,6 +471,7 @@ impl Terms {
             i.proj |= x.proj;
             i.opened |= x.opened;
             i.late |= x.late;
+            i.specialized |= x.specialized;
             i.shape |= x.shape;
             i.each = i.each.max(x.each);
             i.height = i.height.max(x.height + 1);
@@ -590,6 +602,10 @@ impl Terms {
     /// Whether the term names one.
     pub fn is_late(&self, t: TermId) -> bool {
         self.info(t).late
+    }
+    /// Whether the term needs a number that only the host knows.
+    pub fn is_specialized(&self, t: TermId) -> bool {
+        self.info(t).specialized
     }
     pub fn has_error(&self, t: TermId) -> bool {
         self.info(t).error
@@ -820,7 +836,8 @@ fn calculate(op: Calc, of: TermId, n: &[i64]) -> Option<i64> {
         | Calc::Same
         | Calc::Target
         | Calc::Stage
-        | Calc::Demand => return None,
+        | Calc::Demand
+        | Calc::Specialized => return None,
     })
 }
 
