@@ -76,12 +76,14 @@ fn lex(s: &str) -> Result<List<(Tok, u32)>, Text> {
                 let start = i;
                 i += 1;
                 let number = c.is_ascii_digit() || c == b'-';
+                // The name of a global may be a path, such as `@input.color`.
+                let path = start > 0 && b[start - 1] == b'@';
                 while i < b.len() {
                     let c = b[i];
                     // Numbers such as 1.5e-7 are one word, but `field.1` is three.
                     let more = word(c)
                         || (c == b'#' && b.get(i + 1).is_some_and(u8::is_ascii_digit))
-                        || (number && c == b'.')
+                        || ((number || path) && c == b'.')
                         || (number && c == b'-' && matches!(b[i - 1], b'e' | b'E'));
                     if !more {
                         break;

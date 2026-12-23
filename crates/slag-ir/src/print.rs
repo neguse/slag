@@ -41,8 +41,8 @@ pub fn print<P: Expanded>(module: &Module<P>, names: &Names) -> Text {
     p.out
 }
 
-/// Gives every item a name that no other item of its kind has.
-fn unique(names: &Names, items: impl Iterator<Item = Name>) -> List<Text> {
+/// Gives every item a name that no other item of its kind has. `also` is a character that names may contain besides letters.
+fn unique(names: &Names, also: char, items: impl Iterator<Item = Name>) -> List<Text> {
     let items: List<Name> = items.collect();
     let mut count: Map<Name, u32> = Map::new();
     for &n in &items {
@@ -55,7 +55,7 @@ fn unique(names: &Names, items: impl Iterator<Item = Name>) -> List<Text> {
             let s = names.get(*n);
             let plain = s
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == also);
             let s = if s.is_empty() || !plain { "_" } else { s };
             if count[n] > 1 || s == "_" {
                 text!("{s}#{i}")
@@ -74,9 +74,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
             out: Text::new(),
             numbers: Table::new(),
             next: 0,
-            struct_names: unique(names, module.structs.iter().map(|(_, s)| s.name)),
-            func_names: unique(names, module.funcs.iter().map(|(_, f)| f.name)),
-            global_names: unique(names, module.globals.iter().map(|(_, g)| g.name)),
+            struct_names: unique(names, '_', module.structs.iter().map(|(_, s)| s.name)),
+            func_names: unique(names, '_', module.funcs.iter().map(|(_, f)| f.name)),
+            global_names: unique(names, '.', module.globals.iter().map(|(_, g)| g.name)),
         }
     }
     fn put(&mut self, x: impl Display) {
