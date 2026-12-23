@@ -63,6 +63,17 @@ export type MatrixOrder =
 	| "column_major";
 
 /**
+ * How neighbouring fields of some bits, such as `uint a : 3;`, share an integer.
+ * - `dense`: The first field has the lowest bits, and fields with types of different sizes may share.
+ * - `msvc`: The first field has the lowest bits, and a type of another size starts a new integer.
+ * - `msvc_from_top`: As `msvc`, but the first field has the highest bits.
+ */
+export type BitPacking =
+	| "dense"
+	| "msvc"
+	| "msvc_from_top";
+
+/**
  * How data lies in a buffer.
  * - `default`: Those that are usual for the target.
  * - `scalar`: Every number is aligned to its own size.
@@ -369,6 +380,7 @@ export interface Request {
 	ignoresCapabilities?: boolean;
 	/** `&&` and `||` compute the second operand also when the first one decides the result. */
 	evaluatesBothOperands?: boolean;
+	bitPacking?: BitPacking;
 }
 
 /**

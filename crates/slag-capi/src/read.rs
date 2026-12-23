@@ -6,8 +6,8 @@ use slag::base::{List, Text};
 use slag::interp::{self, Address, Compare, Filter};
 use slag::ir::{BindClass, Cap, Lang, Major, Platform, Rules, Stage, TexShape};
 use slag::{
-    CodeTarget, ConformanceRequest, EntryRequest, Language, Limits, Lines, ModuleRequest, Profile,
-    Request, Target, WarningRules,
+    CodeTarget, ConformanceRequest, EntryRequest, Language, Limits, Lines, ModuleRequest, Packing,
+    Profile, Request, Target, WarningRules,
 };
 
 /// What the host did wrong.
@@ -153,6 +153,12 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             r.evaluates_both_operands,
             "request->evaluates_both_operands",
         )?,
+        packing: match r.bit_packing {
+            SLAG_PACKING_DENSE => Packing::Dense,
+            SLAG_PACKING_MSVC => Packing::Msvc,
+            SLAG_PACKING_MSVC_FROM_TOP => Packing::MsvcFromTop,
+            n => return unknown("request->bit_packing", n.0),
+        },
         ..Request::default()
     };
     if r.language_version != 0 {

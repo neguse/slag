@@ -69,6 +69,15 @@ constants! {
         SLAG_ROW_MAJOR = 0,
         SLAG_COLUMN_MAJOR = 1,
     }
+    /// How neighbouring fields of some bits, such as `uint a : 3;`, share an integer.
+    slag_bit_packing: u32 {
+        /// The first field has the lowest bits, and fields with types of different sizes may share.
+        SLAG_PACKING_DENSE = 0,
+        /// The first field has the lowest bits, and a type of another size starts a new integer.
+        SLAG_PACKING_MSVC = 1,
+        /// As `SLAG_PACKING_MSVC`, but the first field has the highest bits.
+        SLAG_PACKING_MSVC_FROM_TOP = 2,
+    }
     /// How data lies in a buffer.
     slag_rules: u32 {
         /// Those that are usual for the target.
@@ -383,6 +392,7 @@ records! {
         ignores_capabilities: slag_bool,
         /// `&&` and `||` compute the second operand also when the first one decides the result.
         evaluates_both_operands: slag_bool,
+        bit_packing: slag_bit_packing,
     }
     /// A source that the host has to look for.
     /// Provide the first candidate that exists, and say of those before it that they are absent.

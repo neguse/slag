@@ -63,7 +63,6 @@ impl<P: Expanded> Program<'_, P> {
 }
 
 impl<P: Expanded> World<'_, P> {
-    /// What it means that an access found nothing where a pointer points.
     /// Memory for an object. It is never given back, so a program that makes objects without end reaches the limit.
     fn allocate(&mut self, size: u64, loc: Loc) -> Result<Pointer, Fault> {
         let at = self.regions.heap.len() as u64;
@@ -83,6 +82,7 @@ impl<P: Expanded> World<'_, P> {
         Ok(regions::in_heap(at))
     }
 
+    /// What it means that an access found nothing where a pointer points.
     fn outside(&self, p: Pointer, event: Event) -> Event {
         let missing = match p.tag {
             Tag::Buffer => self.host.buffer(Handle(p.index as u64)).is_none(),

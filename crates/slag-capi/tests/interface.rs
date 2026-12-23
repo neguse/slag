@@ -532,6 +532,31 @@ fn a_target_has_what_the_host_says() {
     assert_eq!(session.compile(&request).status(), SLAG_OK);
 }
 
+/// Fields of some bits lie in memory as the program that fills the buffer has them.
+#[test]
+fn a_host_says_how_bits_are_packed() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "struct S { uint8_t a : 3; uint b : 5; };
+        RWStructuredBuffer<S> s;
+        [shader(\"compute\")] [numthreads(1, 1, 1)]
+        void main() { s[0].b = 1; }",
+    );
+    let asked = Asked::new("main.slang", &[SLAG_SPIRV]);
+    let mut request = asked.request();
+    let mut strides = Vec::new();
+    for packing in [SLAG_PACKING_DENSE, SLAG_PACKING_MSVC] {
+        request.bit_packing = packing;
+        let result = session.compile(&request);
+        assert_eq!(result.status(), SLAG_OK, "{}", result.first_text());
+        let r = unsafe { &*slag_result_reflection(result.0, 0) };
+        let params = list(r.scope.parameters, r.scope.parameter_count);
+        strides.push(unsafe { (*(*params[0]).r#type).stride });
+    }
+    assert_eq!(strides, [4, 8]);
+}
+
 /// Every wrong value is reported by the name that it has in the header.
 #[test]
 fn mistakes_of_the_host_are_named() {
