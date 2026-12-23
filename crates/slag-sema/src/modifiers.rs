@@ -52,10 +52,9 @@ impl World {
         if decl.kind != DeclKind::Func || decl.body.is_some() || self.has(s, flag::LIBRARY) {
             return None;
         }
-        let mods = ast.mods(self.syms[s].decl).iter();
-        let m = mods
-            .filter(|m| m.kind == ModKind::Library && self.names.get(m.name) == INSTRUCTION)
-            .last()?;
+        let mut mods = ast.mods(self.syms[s].decl).iter();
+        let m =
+            mods.rfind(|m| m.kind == ModKind::Library && self.names.get(m.name) == INSTRUCTION)?;
         let [name] = ast.args(m.args) else {
             return None;
         };
