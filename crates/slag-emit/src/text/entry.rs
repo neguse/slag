@@ -999,9 +999,13 @@ impl Emitter<'_> {
                 let n = self.location(io);
                 return text!(" [[attribute({n})]]");
             }
-            let name = self.names.get(io.semantic);
-            let index = if io.index > 0 {
-                text!("_{}", io.index)
+            // A value without a semantic is known by its place, which is the same in both stages.
+            let (name, index) = match self.names.get(io.semantic) {
+                "" => ("_SLANG_ATTR", self.location(io)),
+                name => (name, io.index),
+            };
+            let index = if index > 0 {
+                text!("_{index}")
             } else {
                 Text::new()
             };

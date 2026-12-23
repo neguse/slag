@@ -332,6 +332,28 @@ RWStructuredBuffer<float4> result;
     );
 }
 
+/// The host passes such a variable apart from the others, whether its type says that it is a buffer or not.
+#[test]
+fn push_constants_are_apart_from_other_variables() {
+    let source = "struct P { float4 color; int count; }
+[[vk::push_constant]] P params;
+float scale;
+int twice() { return params.count * 2; }
+[shader(\"fragment\")] float4 main() : SV_Target { return params.color * twice() * scale; }";
+    let entries = [("main", Stage::Fragment)];
+    let langs = [Lang::Glsl, Lang::Metal];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &entries, &langs));
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let glsl = code_of(&a, 0);
+    assert!(glsl.contains("layout(std430, push_constant)"), "{glsl}");
+    let metal = code_of(&a, 1);
+    assert_eq!(metal.matches("[[buffer(").count(), 2, "{metal}");
+    let r = a.outputs[0].reflection.as_ref().unwrap();
+    let params = r.reflection.params[0];
+    let place = r.reflection.layouts.binding(params, &[])[0].class;
+    assert_eq!(format!("{place:?}"), "PushConstant");
+}
+
 #[test]
 fn values_of_interfaces_hold_resources_only_where_variables_can() {
     let source = "interface IColor { float4 get(); }

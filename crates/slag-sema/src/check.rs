@@ -859,6 +859,10 @@ impl<'w> Fx<'w> {
                 {
                     return Ok(self.constant_node(t, ty, span));
                 }
+                if let Some(buffer) = self.w.pushed_buffer(c.sym)? {
+                    let g = self.placed(NodeKind::Global(t), buffer, span, Place::Fixed);
+                    return Ok(self.placed(NodeKind::Deref(g), ty, span, Place::Fixed));
+                }
                 let place = if changes { Place::Var } else { Place::Fixed };
                 Ok(self.placed(NodeKind::Global(t), ty, span, place))
             }

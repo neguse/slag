@@ -199,3 +199,20 @@ void run() { color = twice().xyxy; }";
     assert!(code.contains("layout(location = 0) out vec4 "), "{code}");
     assert!(!code.contains("uniform"), "{code}");
 }
+
+/// Metal connects values by name, and the place of a value that has none is the same in both stages.
+#[test]
+fn values_without_a_semantic_meet_in_metal() {
+    let source = "struct V { float4 place : SV_Position; float2 a; float3 b; }
+[shader(\"vertex\")] V first(float2 a : A) { return { float4(0), a, a.xyx }; }
+[shader(\"fragment\")] float4 second(V v) : SV_Target { return float4(v.a, v.b.xy); }";
+    let mut r = request("m.slang");
+    r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(Lang::Metal)))]);
+    let answer = session(&[("m.slang", source)]).compile(&r);
+    let slag::Code::Text(code) = &answer.outputs[0].code[0] else {
+        panic!("{}", pages(&answer))
+    };
+    for name in ["[[user(_SLANG_ATTR)]]", "[[user(_SLANG_ATTR_1)]]"] {
+        assert_eq!(code.matches(name).count(), 2, "{code}");
+    }
+}

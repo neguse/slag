@@ -909,6 +909,23 @@ impl World {
         let d = &self.syms[s];
         self.name(self.units[d.unit].ast.decls[d.decl].name)
     }
+    /// The buffer around a variable outside of functions that the host passes as push constants, when its type is that of the content.
+    pub fn pushed_buffer(&mut self, s: Sym) -> Res<Option<TermId>> {
+        let (ast, a) = (self.ast_of(s), self.attrs);
+        let is_pushed = ast.mods(self.syms[s].decl).iter().any(|m| match m.kind {
+            ModKind::Attribute => m.name == a.push_constant,
+            ModKind::Layout => m.name == a.glsl_push_constant,
+            _ => false,
+        });
+        if !is_pushed || self.has(s, flag::STATIC | flag::SHARED) || self.owner(s).is_some() {
+            return Ok(None);
+        }
+        let content = self.type_of(s)?;
+        if content.is_error() || self.holds_resources(content)? {
+            return Ok(None);
+        }
+        self.constant_buffer(content).map(Some)
+    }
     pub fn pointer(&mut self, to: TermId) -> Res<TermId> {
         let ptr = self.library_type("ptr", |k| k.ptr);
         self.with_defaults(ptr, to)
