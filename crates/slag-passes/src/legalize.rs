@@ -1,9 +1,9 @@
 //! The passes in their order.
 
 use crate::{
-    attributes, calls, clean, compact, constants, descriptors, entry, interlock, literals, memory,
-    neighbours, ops, pairs, pieces, pointers, precise, resources, sampling, split, statics,
-    strings, structure, subpass, tidy, values,
+    attributes, calls, clean, coherence, compact, constants, descriptors, entry, interlock,
+    literals, memory, neighbours, ops, pairs, pieces, pointers, precise, resources, sampling,
+    split, statics, strings, structure, subpass, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -111,6 +111,7 @@ pub fn legalize(
     ops::legalize_ops(&mut m, platform);
     clean_all(&mut m, &order);
     values::index_memory(&mut m, platform, names);
+    coherence::mark(&mut m, platform, diags);
 
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {

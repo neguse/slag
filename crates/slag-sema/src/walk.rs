@@ -74,6 +74,7 @@ impl World {
         self.check_modifiers(unit, &ast, d);
         self.check_numbers(s, &ast, d)?;
         self.check_parameter_modifiers(unit, &ast, d);
+        self.check_memory_words(unit, &ast, d, false);
         self.generics(s)?;
         self.check_lanes(s)?;
         self.check_param_names(s);
@@ -97,6 +98,7 @@ impl World {
             Kind::Interface => self.check_interface(s)?,
             Kind::Field => {
                 self.check_field_modifiers(s);
+                self.check_memory_of_field(s);
                 let t = self.type_of(s)?;
                 self.check_coherent(s, t);
                 self.check_elements(s, t)?;
@@ -104,6 +106,7 @@ impl World {
             }
             Kind::Global => {
                 self.check_constant(s);
+                self.check_memory_of_global(s);
                 let t = self.type_of(s)?;
                 self.check_specialized(s, t);
                 self.check_coherent(s, t);
@@ -112,7 +115,8 @@ impl World {
                 self.check_reference(s, t)?;
             }
             Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property | Kind::Get | Kind::Set => {
-                self.sig(s)?;
+                let sig = self.sig(s)?;
+                self.check_memory_of_params(s, sig);
                 self.check_threads(s, &ast, d)?;
                 self.check_customs(s)?;
             }

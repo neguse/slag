@@ -729,6 +729,8 @@ pub struct Field {
     pub offset: Option<u32>,
     /// The format that a storage image is declared with.
     pub format: Format,
+    /// Other threads see what the shader writes there, or to the resource, while it still runs.
+    pub coherent: bool,
     pub note: Option<NoteId>,
 }
 
@@ -740,6 +742,7 @@ impl Field {
             io: None,
             offset: None,
             format: Format::UNKNOWN,
+            coherent: false,
             note: None,
         }
     }

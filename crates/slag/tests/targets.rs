@@ -124,6 +124,50 @@ fn atomics() {
 }
 
 #[test]
+fn coherent_memory() {
+    check("coherent", &[("sweep", Stage::Compute)]);
+}
+
+/// A later version of Metal has a word for it, and in the memory model of Vulkan every access says it.
+#[test]
+fn coherent_memory_in_other_models() {
+    let source = "globallycoherent RWStructuredBuffer<uint> b;
+globallycoherent RWTexture2D<uint> t; RWTexture2D<uint> plain;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void run(uint3 i : SV_DispatchThreadID)
+{ b[i.x] = b[i.y] + t[i.xy]; t[i.yx] = 1; plain[i.xy] = 2; }";
+    let mut r = request_for(
+        "m.slang",
+        &[("run", Stage::Compute)],
+        &[Lang::Metal, Lang::Spirv],
+    );
+    for t in &mut r.targets {
+        let Target::Code(t) = t else { unreachable!() };
+        match t.layout.platform.lang {
+            Lang::Metal => t.layout.platform.version = (3, 2),
+            _ => t.capabilities.push(Cap::find("vk_mem_model").unwrap()),
+        }
+    }
+    let a = session(&[("m.slang", source)]).compile(&r);
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let metal = code_of(&a, 0);
+    assert!(metal.contains("uint coherent(device) device* b"), "{metal}");
+    let texture = "texture2d<uint, access::read_write, memory_coherence_device> t";
+    assert!(metal.contains(texture), "{metal}");
+    let spirv = code_of(&a, 1);
+    assert!(spirv.contains("OpMemoryModel Logical Vulkan"), "{spirv}");
+    assert!(!spirv.contains(" Coherent"), "{spirv}");
+    for (words, count) in [
+        ("MakePointerVisible|NonPrivatePointer", 1),
+        ("MakePointerAvailable|NonPrivatePointer", 1),
+        ("MakeTexelVisible|NonPrivateTexel", 1),
+        ("MakeTexelAvailable|NonPrivateTexel", 1),
+        ("NonPrivateTexel", 3),
+    ] {
+        assert_eq!(spirv.matches(words).count(), count, "{words}: {spirv}");
+    }
+}
+
+#[test]
 fn subpasses() {
     check("attachments", &[("resolve", Stage::Fragment)]);
     check("samples", &[("resolve", Stage::Fragment)]);

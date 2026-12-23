@@ -7,6 +7,7 @@
 pub mod attributes;
 pub mod calls;
 pub mod cases;
+pub mod coherence;
 pub mod compact;
 pub mod constants;
 pub mod descriptors;

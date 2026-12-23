@@ -313,7 +313,7 @@ error[E20018]: 'const' is no part of a type
    |
 help: remove it, or write 'Ptr<T, Access.Read>' for a pointer that is only for reading
 
-error[E31201]: a variable or parameter of a function cannot be coherent
+error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, which a variable of a function is not
   --> pointers.slang:81:5
    |
 81 |     globallycoherent int x = 0;

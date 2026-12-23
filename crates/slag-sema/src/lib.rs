@@ -42,6 +42,7 @@ mod ops;
 mod packs;
 mod pointers;
 mod promise;
+mod qualifiers;
 mod query;
 mod repeat;
 mod results;

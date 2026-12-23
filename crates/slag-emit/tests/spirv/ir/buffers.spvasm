@@ -80,6 +80,7 @@
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %rw Binding 1
                OpDecorate %rw DescriptorSet 0
+               OpDecorate %rw Coherent
                OpDecorate %_runtimearr_uint ArrayStride 4
                OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
                OpDecorate %RWStructuredBuffer_0 Block

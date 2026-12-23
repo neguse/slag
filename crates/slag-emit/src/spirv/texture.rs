@@ -137,16 +137,6 @@ impl Body<'_, '_> {
     }
 
     pub fn texture(&mut self, i: &Inst, args: &[Val]) {
-        if i.flags & flags::COHERENT != 0
-            && let Some(h) = self.handle(args[0])
-            && let Some((id, _)) = self.variable_of(h.global)
-        {
-            if self.e.has_vulkan_memory {
-                self.e
-                    .unsupported("coherent textures next to coherent loads and stores in SPIR-V");
-            }
-            self.make_coherent(id);
-        }
         let t = i
             .results
             .first()
@@ -156,7 +146,7 @@ impl Body<'_, '_> {
             Op::TexGather => self.gather(i, args, t),
             Op::TexLoad => self.texel(i, args, t),
             Op::TexStore => {
-                self.write_texel(args);
+                self.write_texel(i, args);
                 return;
             }
             Op::TexSize => self.size(args, t),
@@ -360,6 +350,9 @@ impl Body<'_, '_> {
             };
             x.add(bit, &[self.id(l)]);
         }
+        if storage {
+            self.shared_texel(i, &mut x, true);
+        }
         let mut words = List::from([image, at]);
         x.append_to(&mut words);
         let scalar = self.e.texel_scalar(tex.elem);
@@ -373,6 +366,21 @@ impl Body<'_, '_> {
         };
         let r = self.read(i, plain, sparse, vector(scalar, 4), &words, false);
         self.texel_as(r, scalar, 4, t)
+    }
+    /// Says in the memory model of Vulkan that other threads use the texels, which barriers would ignore otherwise.
+    fn shared_texel(&mut self, i: &Inst, x: &mut Extras, is_load: bool) {
+        if !self.e.has_vulkan_memory {
+            return;
+        }
+        if i.flags & flags::COHERENT != 0 {
+            let seen = match is_load {
+                true => image_operands::MakeTexelVisible,
+                false => image_operands::MakeTexelAvailable,
+            };
+            let scope = self.e.scope(Scope::QueueFamily);
+            x.add(seen, &[scope]);
+        }
+        x.add(image_operands::NonPrivateTexel, &[]);
     }
     /// Asks which texels a sample would read.
     fn footprint(&mut self, i: &Inst, args: &[Val]) {
@@ -436,7 +444,7 @@ impl Body<'_, '_> {
     fn has_format(&mut self, v: Val, t: &Texture) -> bool {
         has_word(self.e.m, t) || self.handle(v).is_some_and(|h| self.e.has_format(h.global))
     }
-    fn write_texel(&mut self, args: &[Val]) {
+    fn write_texel(&mut self, i: &Inst, args: &[Val]) {
         let Some((image, tex)) = self.image(args[0]) else {
             return;
         };
@@ -456,7 +464,11 @@ impl Body<'_, '_> {
         let v = self.convert(v, from, like(from, scalar));
         // The texel must not have fewer components than the format, which the host may choose.
         let v = self.resize(v, like(from, scalar), 4);
-        self.stmt(op::ImageWrite, &[image, at, v]);
+        let mut words = List::from([image, at, v]);
+        let mut x = Extras::default();
+        self.shared_texel(i, &mut x, false);
+        x.append_to(&mut words);
+        self.stmt(op::ImageWrite, &words);
     }
     fn size(&mut self, args: &[Val], t: Type) -> u32 {
         self.e.capability(capability::ImageQuery);

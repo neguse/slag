@@ -24,6 +24,8 @@ pub struct Options<'a> {
     /// The host has promised `SPV_EXT_demote_to_helper_invocation`, so `discard` lets the pixel go on as a helper even before version 1.6.
     pub can_demote: bool,
     pub heap_strides: HeapStrides,
+    /// The host has promised the memory model of Vulkan, which is then used even if nothing needs it.
+    pub has_vulkan_memory: bool,
 }
 
 /// How a global appears in the module.
@@ -94,7 +96,6 @@ pub struct Emitter<'a> {
     tables: Map<u32, u32>,
     /// Storage images without a format that atomic instructions use.
     atomic_images: Set<GlobalId>,
-    pub coherent: Set<u32>,
     /// The module has the memory model of Vulkan.
     pub has_vulkan_memory: bool,
     /// There is one entry point, so what holds for the module holds for it.
@@ -137,7 +138,6 @@ pub fn emit(
         heaps: Heaps::default(),
         tables: Map::new(),
         atomic_images: Set::new(),
-        coherent: Set::new(),
         has_vulkan_memory: false,
         is_alone: entries.len() == 1,
         told: Descriptions::default(),
@@ -768,7 +768,15 @@ impl<'a> Emitter<'a> {
         if let Some(access) = access {
             self.limit_access(id, access);
         }
+        self.share(g, id);
         Slot::Variable { id, class }
+    }
+    /// Says that all threads see what is written to the variable of a coherent resource.
+    fn share(&mut self, g: &Global, id: u32) {
+        // In the model of Vulkan every access says this by itself.
+        if g.coherent && !self.has_vulkan_memory {
+            self.w.decorate(id, decoration::Coherent, &[]);
+        }
     }
     /// Says that the shader only reads or only writes.
     pub fn limit_access(&mut self, id: u32, access: Access) {
@@ -877,6 +885,7 @@ impl<'a> Emitter<'a> {
         let ty = self.elements_type(id, elem);
         let var = self.bound_variable(g, class, ty, &lengths, number, &name);
         if let View::Elements(_) = view {
+            self.share(g, var);
             // Both variables change the same memory, which compilers may otherwise assume not to happen.
             if let Slot::Variable { id: first, .. } = self.slot(id, 0)
                 && !self

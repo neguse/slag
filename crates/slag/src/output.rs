@@ -191,10 +191,11 @@ pub(crate) fn write(
                     Lines::Lines => spirv::Debug::Lines(sources),
                     Lines::Full => spirv::Debug::Full(sources),
                 };
-                let demote = Cap::find("SPV_EXT_demote_to_helper_invocation");
+                let has = |name| Cap::find(name).is_some_and(|c| target.offers().mentions(c));
                 let options = spirv::Options {
                     debug,
-                    can_demote: demote.is_some_and(|c| target.offers().mentions(c)),
+                    can_demote: has("SPV_EXT_demote_to_helper_invocation"),
+                    has_vulkan_memory: has("spvVulkanMemoryModelDeviceScopeKHR"),
                     heap_strides: target.heap_strides,
                 };
                 let words = spirv::emit(&module, platform, entries, &options, names, diags)?;

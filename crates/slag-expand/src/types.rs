@@ -588,6 +588,7 @@ impl Expansion {
             out.push(Field {
                 io: crate::entry::io_of(w, f),
                 format: crate::entry::format_of_member(w, f),
+                coherent: crate::entry::is_coherent_member(w, f),
                 note,
                 ..Field::new(name, ty)
             });

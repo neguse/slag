@@ -227,6 +227,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 }
                 self.io(f.io);
                 self.format(f.format);
+                self.put(if f.coherent { " coherent" } else { "" });
                 self.note(f.note);
             }
             self.put(" }\n");
@@ -260,6 +261,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             }
             self.io(g.io);
             self.format(g.format);
+            self.put(if g.coherent { " coherent" } else { "" });
             if let Some(e) = g.entry {
                 self.put(format_args!(" entry {}", e.0));
             }

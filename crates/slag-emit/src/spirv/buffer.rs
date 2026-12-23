@@ -226,7 +226,6 @@ impl Body<'_, '_> {
             ));
             return 0;
         };
-        self.coherent_buffer(i, h);
         let uint = Type::Scalar(Scalar::U32);
         let one = Type::Scalar(s);
         let mut parts = List::new();
@@ -280,7 +279,6 @@ impl Body<'_, '_> {
             ));
             return;
         };
-        self.coherent_buffer(i, h);
         let uint = Type::Scalar(Scalar::U32);
         let one = Type::Scalar(s);
         let v = self.id(value);
@@ -340,13 +338,6 @@ impl Body<'_, '_> {
         let mut words = List::from([p, value]);
         words.append(&mut self.shared_access(storage_class::StorageBuffer, coherent, None, false));
         self.stmt(op::Store, &words);
-    }
-    fn coherent_buffer(&mut self, i: &Inst, h: &Handle) {
-        if i.flags & flags::COHERENT != 0
-            && let Some((id, _)) = self.variable_of(h.global)
-        {
-            self.make_coherent(id);
-        }
     }
 
     // Threads.

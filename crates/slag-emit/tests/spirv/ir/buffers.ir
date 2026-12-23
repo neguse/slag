@@ -2,7 +2,7 @@
 struct Item [scalar size 28 align 4] { a: float3 @0, b: uint @12, c: float[3 by 4] @16 }
 struct Small [scalar size 12 align 4] { h: half2 @0, i: int16_t @4, j: uint8_t @6, k: int8_t @7, l: uint @8 }
 param @ro: structured<$Item, ro, scalar> in handle bind(descriptor 0 0)
-param @rw: structured<$Item, rw, scalar> in handle bind(descriptor 0 1) bind(descriptor 0 2)
+param @rw: structured<$Item, rw, scalar> in handle bind(descriptor 0 1) bind(descriptor 0 2) coherent
 param @app: structured<float2, append, std430> in handle bind(descriptor 0 3) bind(descriptor 0 4)
 param @con: structured<float2, consume, std430> in handle bind(descriptor 0 5)
 param @v3: structured<float3, rw, std430> in handle bind(descriptor 0 7)

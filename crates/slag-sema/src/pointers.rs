@@ -5,9 +5,9 @@ use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Range, Span, text};
-use slag_ir::{Scalar, Sym, Term, TermId};
+use slag_ir::{Scalar, Term, TermId};
 use slag_syntax::{
-    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, Kind as Token, ModId, ModKind, Modifier, Word,
+    Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, Kind as Token, ModId, ModKind, Word,
 };
 
 /// The number of `AddressSpace.GroupShared` in the library.
@@ -86,30 +86,8 @@ impl World {
                 self.check_attribute(unit, ast, p, m);
             }
             self.check_pointer_modifiers(ast, p);
-            self.refuse_coherent(ast, p);
+            self.check_memory_words(unit, ast, p, false);
             self.check_shared_parameter(ast, p);
-        }
-    }
-    /// Reports that a pointer is declared as coherent, which only loads and stores can be.
-    pub(crate) fn check_coherent(&mut self, s: Sym, ty: TermId) {
-        if self.pointee(ty).is_none() {
-            return;
-        }
-        let (ast, d) = (self.ast_of(s), self.syms[s].decl);
-        if ast.mods(d).iter().any(is_coherent) {
-            let at = self.syms[s].span;
-            let d = Diag::error(30078, at, "a pointer cannot be coherent");
-            self.diags.push(d.help(
-                "remove the modifier, and use 'loadCoherent' and 'storeCoherent' where it matters",
-            ));
-        }
-    }
-    /// Reports the same word at a variable or parameter of a function, which no other thread sees.
-    pub(crate) fn refuse_coherent(&mut self, ast: &Ast, d: DeclId) {
-        for m in ast.mods(d).iter().filter(|m| is_coherent(m)) {
-            let what = "a variable or parameter of a function cannot be coherent";
-            self.diags
-                .push(Diag::error(31201, m.span, what).help("remove the modifier"));
         }
     }
     /// The type of a pointer with the access, memory and layout of another one.
@@ -140,13 +118,6 @@ impl World {
         }
         Ok(self.terms.reference(sym, &args))
     }
-}
-
-fn is_coherent(m: &Modifier) -> bool {
-    matches!(
-        m.kind,
-        ModKind::Word(Word::Coherent | Word::GloballyCoherent)
-    )
 }
 
 impl Fx<'_> {

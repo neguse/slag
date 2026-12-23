@@ -121,6 +121,7 @@ impl Declare<'_, '_> {
         let g = GlobalId(self.first + self.new.len() as u32);
         self.new.push(Global {
             format: Format::UNKNOWN,
+            coherent: false,
             name: self.names.add("__slang_resource_heap"),
             ty,
             kind: GlobalKind::Heap,

@@ -58,8 +58,8 @@
 %_ptr_UniformConstant_32 = OpTypePointer UniformConstant %32
           %c = OpVariable %_ptr_UniformConstant_32 UniformConstant
      %v4uint = OpTypeVector %uint 4
-          %d = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
      %uint_2 = OpConstant %uint 2
+          %d = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
      %uint_3 = OpConstant %uint 3
      %v2uint = OpTypeVector %uint 2
      %uint_4 = OpConstant %uint 4

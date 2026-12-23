@@ -23,6 +23,19 @@ pub(crate) struct Open {
 pub(crate) fn format_of_member(w: &World, s: Sym) -> Format {
     format_of(w, &w.ast_of(s), w.syms[s].decl)
 }
+/// Whether the words before a member say that all threads see what is written there.
+pub(crate) fn is_coherent_member(w: &World, s: Sym) -> bool {
+    is_coherent(&w.ast_of(s), w.syms[s].decl)
+}
+fn is_coherent(ast: &Ast, d: DeclId) -> bool {
+    ast.mods(d).iter().any(|m| {
+        matches!(
+            m.kind,
+            ModKind::Word(Word::Coherent | Word::GloballyCoherent)
+        )
+    })
+}
+
 /// The format that a declaration of an image names. The checker has reported a name that is no format.
 fn format_of(w: &World, ast: &Ast, d: DeclId) -> Format {
     let mut names = ast.mods(d).iter().filter_map(|m| match m.kind {
@@ -310,6 +323,7 @@ impl Expansion {
         let is_special = matches!(kind, GlobalKind::Specialization(_));
         let global = Global {
             format: format_of(w, &ast, data.decl),
+            coherent: is_coherent(&ast, data.decl),
             name: data.name,
             ty: id,
             kind,
@@ -456,6 +470,7 @@ impl Expansion {
             }
             let g = self.module.globals.push(Global {
                 format: p.decl.map_or(Format::UNKNOWN, |d| format_of(w, &ast, d)),
+                coherent: p.decl.is_some_and(|d| is_coherent(&ast, d)),
                 name: p.name,
                 ty,
                 kind: GlobalKind::Param,

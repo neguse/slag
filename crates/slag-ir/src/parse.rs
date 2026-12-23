@@ -302,6 +302,7 @@ impl<P: Expanded> Parser<'_, P> {
             }
             f.io = self.io()?;
             f.format = self.format()?;
+            f.coherent = self.eat_word("coherent");
             f.note = self.note()?;
             fields.push(f);
             self.eat(',');
@@ -498,6 +499,7 @@ impl<P: Expanded> Parser<'_, P> {
         let ty = self.ty()?;
         let mut g = Global {
             format: Format::UNKNOWN,
+            coherent: false,
             name: self.plain(&w),
             ty,
             kind,
@@ -530,6 +532,7 @@ impl<P: Expanded> Parser<'_, P> {
         }
         g.io = self.io()?;
         g.format = self.format()?;
+        g.coherent = self.eat_word("coherent");
         if self.eat_word("entry") {
             g.entry = Some(EntryId(self.num()?));
         }

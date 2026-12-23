@@ -195,6 +195,8 @@ pub struct Global {
     ///
     /// It belongs to the declaration and not to the type, so that functions take images of any format.
     pub format: Format,
+    /// Other threads see what the shader writes there while it still runs, even those of other groups.
+    pub coherent: bool,
     /// Set when only one entry point has this parameter.
     pub entry: Option<EntryId>,
     pub note: Option<NoteId>,

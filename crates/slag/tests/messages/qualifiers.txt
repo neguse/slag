@@ -1,0 +1,72 @@
+error[E31201]: 'volatile' is not allowed at a member
+ --> qualifiers.slang:7:5
+  |
+7 |     volatile uint count;
+  |     ^^^^^^^^
+  |
+help: write it at a resource outside of the type
+
+error[E31201]: 'restrict' is not allowed at a member
+ --> qualifiers.slang:8:12
+  |
+8 |     static restrict uint other;
+  |            ^^^^^^^^
+  |
+help: write it at a resource outside of the type
+
+error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, which this declaration has none of
+ --> qualifiers.slang:9:5
+  |
+9 |     globallycoherent uint get() { return seen; }
+  |     ^^^^^^^^^^^^^^^^
+  |
+help: remove the modifier
+
+error[S0001]: slag does not support 'volatile' at what the host provides yet
+  --> qualifiers.slang:12:1
+   |
+12 | volatile RWStructuredBuffer<uint> changing;
+   | ^^^^^^^^
+   |
+help: write 'globallycoherent', or use atomic instructions
+
+error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, which this declaration has none of
+  --> qualifiers.slang:14:1
+   |
+14 | globallycoherent typedef uint Number;
+   | ^^^^^^^^^^^^^^^^
+   |
+help: remove the modifier
+
+error[E31201]: 'globallycoherent' is not allowed at a parameter of a function
+  --> qualifiers.slang:16:10
+   |
+16 | uint use(globallycoherent RWTexture2D<uint> a, readonly RWTexture2D<uint> b, restrict uint c)
+   |          ^^^^^^^^^^^^^^^^
+   |
+help: write it at the declaration of the resource that is passed
+
+error[E31206]: 'restrict' is allowed only at parameters that are images
+  --> qualifiers.slang:16:78
+   |
+16 | uint use(globallycoherent RWTexture2D<uint> a, readonly RWTexture2D<uint> b, restrict uint c)
+   |                                                                              ^^^^^^^^
+   |
+help: remove the modifier
+
+error[E31201]: 'globallycoherent' is about memory that other threads see at the same time, which a variable of a function is not
+  --> qualifiers.slang:18:5
+   |
+18 |     globallycoherent uint x = c;
+   |     ^^^^^^^^^^^^^^^^
+   |
+help: remove the modifier
+
+error[E31201]: 'volatile' is about memory that other threads see at the same time, which a variable of a function is not
+  --> qualifiers.slang:19:12
+   |
+19 |     static volatile uint y;
+   |            ^^^^^^^^
+   |
+help: remove the modifier
+

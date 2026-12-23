@@ -166,6 +166,14 @@ impl Platform {
             _ => true,
         }
     }
+    /// Whether a declaration or an access can say that threads of other groups see what is written, while the shader still runs.
+    pub fn has_coherent_memory(&self) -> bool {
+        match self.lang {
+            Lang::Metal => self.version >= (3, 2),
+            Lang::Wgsl => false,
+            _ => true,
+        }
+    }
     /// Whether matrices of the scalar type exist. Others become arrays of their rows.
     pub fn has_matrix(&self, s: Scalar, rows: u8, cols: u8) -> bool {
         match self.lang {

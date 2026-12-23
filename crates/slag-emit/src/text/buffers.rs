@@ -119,7 +119,7 @@ impl Emitter<'_> {
                             return buffer.clone();
                         };
                         let name = self.type_name(to);
-                        self.raw_metal(&name, buffer, &args[1], types[0])
+                        self.raw_metal(global, &name, buffer, &args[1], types[0])
                     }
                     // Atomic instructions on raw buffers are methods of the buffer. `threads` writes them.
                     Lang::Hlsl => buffer.clone(),
@@ -157,7 +157,14 @@ impl Emitter<'_> {
     }
 
     /// The place of a value in a raw buffer in MSL.
-    fn raw_metal(&mut self, ty: &str, buffer: &Expr, offset: &Expr, t: Type) -> Expr {
+    fn raw_metal(
+        &mut self,
+        global: Option<GlobalId>,
+        ty: &str,
+        buffer: &Expr,
+        offset: &Expr,
+        t: Type,
+    ) -> Expr {
         let read = matches!(
             t,
             Type::ByteBuffer {
@@ -165,9 +172,11 @@ impl Emitter<'_> {
             }
         );
         let c = if read { "const " } else { "" };
+        // The compiler looks at the type of the pointer that is used in the end.
+        let seen = self.coherent_metal(global);
         Expr::new(
             text!(
-                "*({c}{ty} device*)(({c}uchar device*){} + {})",
+                "*({c}{ty} {seen}device*)(({c}uchar {seen}device*){} + {})",
                 buffer.primary(),
                 offset.at(Prec::Multiplicative)
             ),
@@ -227,10 +236,10 @@ impl Emitter<'_> {
         match lang {
             Lang::Metal => {
                 if n == 1 {
-                    return self.raw_metal(&name, buffer, offset, from);
+                    return self.raw_metal(global, &name, buffer, offset, from);
                 }
                 // A packed vector needs only the alignment of its components.
-                let place = self.raw_metal(&text!("packed_{name}"), buffer, offset, from);
+                let place = self.raw_metal(global, &text!("packed_{name}"), buffer, offset, from);
                 Expr::call(&name, &[place.text])
             }
             Lang::Hlsl => {
@@ -357,7 +366,7 @@ impl Emitter<'_> {
         match lang {
             Lang::Metal => {
                 let ty = if n == 1 { name } else { text!("packed_{name}") };
-                let place = self.raw_metal(&ty, buffer, offset, types[0]);
+                let place = self.raw_metal(global, &ty, buffer, offset, types[0]);
                 Expr::new(text!("{} = {}", place.text, value.text), Prec::Braces)
             }
             Lang::Hlsl => {

@@ -651,6 +651,7 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
         let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
         let g = m.globals.push(Global {
             format: Format::UNKNOWN,
+            coherent: false,
             name: names.add("table"),
             ty,
             kind: GlobalKind::Const,

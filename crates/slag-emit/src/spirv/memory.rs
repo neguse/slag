@@ -7,7 +7,7 @@
 
 use super::emit::Emitter;
 use super::func::{Body, Place};
-use super::names::{capability, decoration, memory_access, memory_semantics, storage_class};
+use super::names::{capability, memory_access, memory_semantics, storage_class};
 use slag_base::*;
 use slag_ir::*;
 
@@ -36,7 +36,7 @@ impl Access {
 }
 
 impl Emitter<'_> {
-    /// Chooses the model of Vulkan when some access names the threads that see it.
+    /// Chooses the model of Vulkan when some access names the threads that see it, or when the host wants it.
     pub fn choose_memory_model(&mut self) {
         let m = self.m;
         let names_threads = |i: &Inst| {
@@ -53,7 +53,7 @@ impl Emitter<'_> {
                     .iter()
                     .any(|&i| names_threads(&b.insts[i]))
             });
-        if used {
+        if used || self.options.has_vulkan_memory {
             self.has_vulkan_memory = true;
             self.capability(capability::VulkanMemoryModel);
             // Without it, no access or atomic instruction may concern all threads of the device.
@@ -73,9 +73,6 @@ impl Body<'_, '_> {
     /// What a load or store says about the memory, after its operands.
     pub fn access(&mut self, p: &Place, a: Access, is_load: bool) -> List<u32> {
         let coherent = a.flags & flags::COHERENT != 0;
-        if coherent && p.class != storage_class::Function {
-            self.make_coherent(p.base);
-        }
         let mut words = self.shared_access(p.class, coherent, a.told.scope, is_load);
         let align = match p.class {
             storage_class::PhysicalStorageBuffer => {
@@ -123,17 +120,5 @@ impl Body<'_, '_> {
             false => memory_access::MakePointerAvailable,
         };
         List::from([private | seen, scope])
-    }
-    /// Other threads see what is written through the variable.
-    pub fn make_coherent(&mut self, id: u32) {
-        // In the model of Vulkan every access says this by itself.
-        if self.e.has_vulkan_memory {
-            return;
-        }
-        // Only variables can be marked, and an id of a function is not one.
-        let of_module = self.e.funcs[self.f].variables.iter().any(|v| v.0 == id);
-        if of_module && self.e.coherent.insert(id) {
-            self.e.w.decorate(id, decoration::Coherent, &[]);
-        }
     }
 }

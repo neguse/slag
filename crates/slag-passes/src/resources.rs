@@ -12,6 +12,7 @@
 //!
 //! Functions that return resources or change a variable that contains some have to be in the place of their calls before.
 
+use crate::coherence::has_coherent_part;
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
 use crate::reduce;
 use slag_base::{Diag, Diags, List, Loc, Map, Names, Span, Table, Text, text};
@@ -232,6 +233,7 @@ impl Splitter<'_> {
                 lengths: List::new(),
                 named: 0,
                 format: global.format,
+                coherent: global.coherent,
             };
             let name: Text = names.get(global.name).into();
             self.leaves(m, names, &mut walk, name, global.ty, &mut found, g);
@@ -274,6 +276,7 @@ impl Splitter<'_> {
                 }
                 let new = m.globals.push(Global {
                     format: leaf.format,
+                    coherent: leaf.coherent,
                     name: names.add(&name),
                     ty,
                     space: Space::Handle,
@@ -319,6 +322,7 @@ impl Splitter<'_> {
             });
             let new = m.globals.push(Global {
                 format: Format::UNKNOWN,
+                coherent: false,
                 name: names.add(var),
                 ty,
                 kind: GlobalKind::Param,
@@ -380,21 +384,26 @@ impl Splitter<'_> {
                     let f = &m.structs[s].fields[k];
                     let (own, ty) = (names.get(f.name), f.ty);
                     let around = core::mem::replace(&mut w.format, f.format);
+                    let is_around = w.coherent;
+                    w.coherent |= f.coherent;
                     w.path.push(k as u32);
                     let name = text!("{name}{:.<points$}{own}", "");
                     self.leaves(m, names, w, name, ty, out, g);
                     w.path.pop();
                     w.format = around;
+                    w.coherent = is_around;
                 }
                 w.named = named;
             }
             t => {
+                let coherent = writes(t) && (w.coherent || elements_are_coherent(m, t));
                 let leaf = |ty| Leaf {
                     name: name.clone(),
                     path: w.path.clone(),
                     lengths: w.lengths.clone(),
                     ty,
                     format: w.format,
+                    coherent,
                 };
                 let (elem, rules) = match t {
                     Type::ConstantBuffer { elem, rules } => (elem, rules),
@@ -543,6 +552,8 @@ struct Walk {
     named: usize,
     /// What the innermost member that names a format says.
     format: Format,
+    /// Whether this or something around it is coherent.
+    coherent: bool,
 }
 
 /// A resource inside a parameter of the module.
@@ -553,6 +564,21 @@ struct Leaf {
     lengths: List<u32>,
     ty: TypeId,
     format: Format,
+    coherent: bool,
+}
+
+/// Whether a shader can write through the resource. Nobody has to see anything of the others.
+fn writes(t: Type) -> bool {
+    match t {
+        Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => access.writes(),
+        Type::Texture(t) => t.is_storage(),
+        _ => false,
+    }
+}
+
+/// Whether the elements of a buffer have a coherent member. No language can say this of a part, but all can say it of the buffer.
+fn elements_are_coherent(m: &Module<Mono>, t: Type) -> bool {
+    matches!(t, Type::StructuredBuffer { elem, .. } if has_coherent_part(m, elem))
 }
 
 /// The way to a resource whose arrays are taken apart, so that nobody asks which part of the way is one.

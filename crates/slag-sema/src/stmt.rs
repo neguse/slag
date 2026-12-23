@@ -1330,7 +1330,7 @@ impl Fx<'_> {
         let ast = self.ast.clone();
         self.w.check_modifiers(self.unit, &ast, d);
         self.w.refuse_bits(&ast, d);
-        self.w.refuse_coherent(&ast, d);
+        self.w.check_memory_words(self.unit, &ast, d, true);
         let written = decl.ty.filter(|&e| ast.exprs[e] != Expr::InferredType);
         let mut ty = match written {
             Some(e) => {

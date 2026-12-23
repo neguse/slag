@@ -653,7 +653,11 @@ impl Emitter<'_> {
                     Some(n) => text!("[[vk::input_attachment_index({n})]]\n"),
                     None => Text::new(),
                 };
-                text!("{attachment}{ty} {name}{dims}{register};")
+                let seen = match self.m.globals[g].coherent {
+                    true => "globallycoherent ",
+                    false => "",
+                };
+                text!("{attachment}{seen}{ty} {name}{dims}{register};")
             }
         };
         self.decls.push_str(&text!("{line}\n\n"));
@@ -688,9 +692,9 @@ impl Emitter<'_> {
     ) {
         let (place, dims) = self.place_glsl(g, len, 0);
         let block = self.namer.fresh("ByteAddressBuffer");
-        let q = self.access_glsl(access);
+        let (seen, q) = (self.coherent_glsl(g), self.access_glsl(access));
         self.decls.push_str(&text!(
-            "layout(std430, {place}) {q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
+            "layout(std430, {place}) {seen}{q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
         ));
     }
     /// The counter of an append or consume buffer is a buffer at the binding after it.
@@ -770,8 +774,10 @@ impl Emitter<'_> {
                     Some(at) => text!("{}[]{}", &d[..at], &d[at..]),
                     None => text!("{d}[]"),
                 };
-                let q = self.access_glsl(access);
-                text!("layout({rules}, {place}) {q}buffer {block}\n{{\n    {d};\n}} {name}{dims};")
+                let (seen, q) = (self.coherent_glsl(g), self.access_glsl(access));
+                text!(
+                    "layout({rules}, {place}) {seen}{q}buffer {block}\n{{\n    {d};\n}} {name}{dims};"
+                )
             }
             Type::Texture(tex) if tex.is_storage() => {
                 let ty = self.resource_type(t, Some(g));
@@ -786,7 +792,8 @@ impl Emitter<'_> {
                     Some(f) => text!("{f}, "),
                     None => Text::new(),
                 };
-                text!("layout({format}{place}) uniform {q}{ty} {name}{dims};")
+                let seen = self.coherent_glsl(g);
+                text!("layout({format}{place}) uniform {seen}{q}{ty} {name}{dims};")
             }
             t => {
                 let ty = self.resource_type(t, Some(g));
@@ -798,6 +805,12 @@ impl Emitter<'_> {
             }
         };
         self.decls.push_str(&text!("{line}\n\n"));
+    }
+    fn coherent_glsl(&self, g: GlobalId) -> &'static str {
+        match self.m.globals[g].coherent {
+            true => "coherent ",
+            false => "",
+        }
     }
     fn access_glsl(&self, access: Access) -> &'static str {
         match access {
@@ -847,7 +860,14 @@ impl Emitter<'_> {
             (Lang::Hlsl, Type::Sampler { compare: true }) => "SamplerComparisonState".into(),
             (_, Type::Sampler { compare: false }) => "sampler".into(),
             (_, Type::Sampler { compare: true }) => "samplerShadow".into(),
-            (_, Type::Texture(tex)) => self.texture_type(&tex, traits),
+            (_, Type::Texture(tex)) => {
+                let ty = self.texture_type(&tex, traits);
+                match self.coherent_metal(g) {
+                    word if word.is_empty() || self.lang != Lang::Metal => ty,
+                    // It is another argument of the template.
+                    _ => text!("{}, memory_coherence_device>", ty.trim_end_matches('>')),
+                }
+            }
             (
                 Lang::Metal,
                 Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. },
@@ -863,11 +883,13 @@ impl Emitter<'_> {
                 let how = self.target_stored(t, traits);
                 let ty = self.type_as(elem, how);
                 let read = if access == Access::Read { "const " } else { "" };
-                text!("{read}{ty} device*")
+                let seen = self.coherent_metal(g);
+                text!("{read}{ty} {seen}device*")
             }
             (Lang::Metal, Type::ByteBuffer { access }) => {
                 let read = if access == Access::Read { "const " } else { "" };
-                text!("{read}uint device*")
+                let seen = self.coherent_metal(g);
+                text!("{read}uint {seen}device*")
             }
             (Lang::Metal, Type::AccelerationStructure) => {
                 "raytracing::instance_acceleration_structure".into()
@@ -909,6 +931,15 @@ impl Emitter<'_> {
                 self.unsupported(format_args!("{} in {}", kind_name(t), lang.name()));
                 "int".into()
             }
+        }
+    }
+
+    /// The word before `device` for memory that threads of other groups see at once.
+    pub fn coherent_metal(&self, g: Option<GlobalId>) -> &'static str {
+        let is_coherent = g.is_some_and(|g| self.m.globals[g].coherent);
+        match is_coherent && self.platform.has_coherent_memory() {
+            true => "coherent(device) ",
+            false => "",
         }
     }
 
