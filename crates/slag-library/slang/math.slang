@@ -201,7 +201,7 @@ T copysign SCALARS(FLOAT)(T x, T y)
     return copysign(vector<T, 1>(x), vector<T, 1>(y)).x;
 }
 [require(ALL)]
-[Differentiable]
+[Differentiable] [ForwardDerivative(__copysign_forward)] [BackwardDerivative(__copysign_backward)]
 VECTOR copysign VECTORS(FLOAT)(VECTOR x, VECTOR y)
 {
     BITS size = BITS(__cast<T.__Bits>(-1)) >> 1;
@@ -338,7 +338,7 @@ NEEDS MATRIX_ frexp<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMod
 
 // Geometry.
 
-NEEDS [Differentiable] [__op("dot")] T dot SCALARS(FLOAT)(T x, T y);
+NEEDS [__op("dot")] T dot SCALARS(FLOAT)(T x, T y);
 NEEDS [Differentiable] [__op("dot")] T dot VECTORS(FLOAT)(VECTOR x, VECTOR y);
 NEEDS [__op("dot")] T dot VECTORS(INT)(VECTOR x, VECTOR y);
 NEEDS [OverloadRank(-1)] [__op("dot")] T dot VECTORS(NUMBER)(VECTOR x, VECTOR y);
@@ -353,10 +353,11 @@ NEEDS [__op("length")] T length SCALARS(FLOAT)(T x);
 NEEDS [Differentiable] [__op("length")] T length VECTORS(FLOAT)(VECTOR x);
 NEEDS [__op("distance")] T distance SCALARS(FLOAT)(T x, T y);
 NEEDS [Differentiable] [__op("distance")] T distance VECTORS(FLOAT)(VECTOR x, VECTOR y);
-[__op("normalize")] T normalize SCALARS(FLOAT)(T x);
-[Differentiable] [__op("normalize")] VECTOR normalize VECTORS(FLOAT)(VECTOR x);
-BINARY2(SMOOTH, reflect, "reflect", FLOAT, i, n)
-NEEDS [Differentiable] [__op("refract")] T refract SCALARS(FLOAT)(T i, T n, T eta);
+NEEDS [__op("normalize")] T normalize SCALARS(FLOAT)(T x);
+NEEDS [Differentiable] [__op("normalize")] VECTOR normalize VECTORS(FLOAT)(VECTOR x);
+NEEDS [__op("reflect")] T reflect SCALARS(FLOAT)(T i, T n);
+NEEDS [Differentiable] [__op("reflect")] VECTOR reflect VECTORS(FLOAT)(VECTOR i, VECTOR n);
+NEEDS [__op("refract")] T refract SCALARS(FLOAT)(T i, T n, T eta);
 NEEDS [Differentiable] [__op("refract")] VECTOR refract VECTORS(FLOAT)(VECTOR i, VECTOR n, T eta);
 NEEDS [__op("faceforward")] VECTOR faceforward VECTORS(FLOAT)(VECTOR n, VECTOR i, VECTOR ng);
 

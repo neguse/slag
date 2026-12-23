@@ -786,9 +786,13 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         };
         let mut out: List<Cand> = List::new();
-        let (mut bound, mut without) = (None, None);
+        let (mut bound, mut without): (_, List<Cand>) = (None, List::new());
         let at = self.w.sources.first_word(span);
         for c in List::from(self.t.cands(set)) {
+            // What announces a function again is not another function.
+            if self.w.first_of(c.sym)? != c.sym {
+                continue;
+            }
             let kind = self.w.kind(c.sym);
             if !matches!(kind, Kind::Func | Kind::Ctor) && !kind.is_accessor() {
                 continue;
@@ -808,7 +812,7 @@ impl Fx<'_> {
                 return Ok(self.error_node(span));
             }
             if !self.w.has_mode(c.sym, how != Derived::Forward)? {
-                without = Some(c.sym);
+                without.push(c);
                 continue;
             }
             // The declaration of such a function has the message, and no call of the derivative can be right.
@@ -824,18 +828,8 @@ impl Fx<'_> {
             });
         }
         if out.is_empty() {
-            let d = match (without, bound) {
-                (Some(s), _) => {
-                    let name = text!("{}", self.w.sym_name(s));
-                    let (way, mark) = match how {
-                        Derived::Forward => ("forward", "ForwardDifferentiable"),
-                        _ => ("backward", "Differentiable"),
-                    };
-                    let place = self.w.syms[s].span;
-                    Diag::error(30027, at, text!("'{name}' has no {way} derivative"))
-                        .note(place, text!("'{name}' is declared here"))
-                        .help(text!("write '[{mark}]' in front of '{name}'"))
-                }
+            let d = match (without.last(), bound) {
+                (Some(c), _) => self.lacks_derivative(how, c.sym, at),
                 (None, Some(s)) => {
                     let name = text!("{}", self.w.sym_name(s));
                     Diag::error(
@@ -850,9 +844,41 @@ impl Fx<'_> {
             self.report(d);
             return Ok(self.error_node(span));
         }
+        // The arguments may mean one of those without a derivative, which a call has to say.
+        for c in without {
+            let sym = self.w.derived(how, c.sym)?;
+            out.push(Cand {
+                sym,
+                this: None,
+                ..c
+            });
+        }
         let range = self.t.cands.extend(out);
         let set = self.t.sets.push(range);
         Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span))
+    }
+    fn lacks_derivative(&self, how: Derived, f: Sym, at: Span) -> Diag {
+        let name = text!("{}", self.w.sym_name(f));
+        let (way, mark) = match how {
+            Derived::Forward => ("forward", "ForwardDifferentiable"),
+            _ => ("backward", "Differentiable"),
+        };
+        let place = self.w.syms[f].span;
+        Diag::error(30027, at, text!("'{name}' has no {way} derivative"))
+            .note(place, text!("'{name}' is declared here"))
+            .help(text!("write '[{mark}]' in front of '{name}'"))
+    }
+    /// Reports a call of the derivative of a function that has none. `name` is the expression that names the derivative.
+    pub(crate) fn check_derived(&mut self, f: Sym, name: Span) -> Res<bool> {
+        let Some((how, of)) = self.w.origin(f) else {
+            return Ok(true);
+        };
+        if self.w.has_mode(of, how != Derived::Forward)? {
+            return Ok(true);
+        }
+        let at = self.w.sources.first_word(name);
+        self.report(self.lacks_derivative(how, of, at));
+        Ok(false)
     }
 
     /// `no_diff value`

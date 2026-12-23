@@ -70,3 +70,13 @@ fn the_image_holds_what_the_source_says() {
     assert_eq!(only(&found, &wanted), None);
     assert_eq!(found.len(), wanted.len());
 }
+
+/// The declarations of the library are read by name, so nobody would notice what one of them says about another.
+#[test]
+fn functions_name_their_derivatives_themselves() {
+    for f in CORE {
+        for word in ["DerivativeOf(", "SubstituteOf(", "__func_extension"] {
+            assert!(!f.text.contains(word), "{} in {}", word, f.name);
+        }
+    }
+}

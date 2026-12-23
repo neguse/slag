@@ -420,6 +420,9 @@ impl Fx<'_> {
         match self.best(&mut tried)? {
             Some(i) if tried[i].stage == Stage::Fits => {
                 let a = tried[i].clone();
+                if is_derived && !self.check_derived(a.cand.sym, name)? {
+                    return Ok(self.error_node(span));
+                }
                 self.finish(&a, args, span)
             }
             Some(i)
