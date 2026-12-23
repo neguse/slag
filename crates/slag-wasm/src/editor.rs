@@ -34,8 +34,9 @@ impl Host for Pages {
     fn list(&mut self, folder: &str) -> Vec<(String, bool)> {
         let mut out: BTreeSet<(String, bool)> = BTreeSet::new();
         for (path, text) in &self.files {
-            let rest = path.strip_prefix(folder);
-            let rest = rest.map(|p| p.strip_prefix('/').unwrap_or(p));
+            // `/work` is not the start of `/workshop/a.slang`.
+            let rest = path.strip_prefix(folder.trim_end_matches('/'));
+            let rest = rest.and_then(|p| p.strip_prefix('/'));
             if let (Some(rest), Some(_)) = (rest, text) {
                 let (name, is_folder) = match rest.split_once('/') {
                     Some((name, _)) => (name, true),
