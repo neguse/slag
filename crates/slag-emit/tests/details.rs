@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::accepts;
+use common::{accepts, print};
 use slag_base::{Diags, Names, Sources, Text};
 use slag_emit::text::{Options, emit};
 use slag_ir::*;
@@ -92,4 +92,30 @@ fn an_entry_point_with_a_reserved_name_gets_another() {
         let source = SOURCE.replace("NAME", new);
         accepts(lang, name, &source, &text).unwrap();
     }
+}
+
+#[test]
+fn logic_on_matrices_of_hlsl_uses_functions() {
+    // The compilers that check the other texts do not know these functions for matrices.
+    let source = "static @m: float2x3 in private
+static @n: uint in private
+fn f() -> void {
+  %0/a = load @m : float2x3
+  %1 = lt %0, zero<float2x3> : bool2x3
+  %2 = gt %0, zero<float2x3> : bool2x3
+  %3 = or %1, %2 : bool2x3
+  %4 = any %3 : bool
+  %5 = cast %4 : uint
+  store @n, %5
+  return
+}
+entry compute \"cs\" f threads 1 1 1
+";
+    let text = print(source, Lang::Hlsl).unwrap();
+    let line = text.lines().find(|l| l.contains("n_0 = ")).unwrap();
+    let zero = "(float2x3)0.0f";
+    assert_eq!(
+        line.trim(),
+        format!("n_0 = uint(any(or(a_0 < {zero}, a_0 > {zero})));")
+    );
 }

@@ -131,6 +131,14 @@ pub fn with_scalar(t: Type, to: Scalar) -> Type {
     match t {
         Type::Scalar(_) => Type::Scalar(to),
         Type::Vector(_, n) => Type::Vector(to, n),
+        Type::Matrix {
+            rows, cols, major, ..
+        } => Type::Matrix {
+            scalar: to,
+            rows,
+            cols,
+            major,
+        },
         t => t,
     }
 }
@@ -755,7 +763,7 @@ impl Emitter<'_> {
                     ),
                 }
             }
-            Op::Any | Op::All if !vector => args[0].clone(),
+            Op::Any | Op::All if matches!(first, Type::Scalar(_)) => args[0].clone(),
             Op::Any => Expr::call("any", &[args[0].arg(lang)]),
             Op::All => Expr::call("all", &[args[0].arg(lang)]),
             Op::Not if lang == Lang::Glsl && vector => Expr::call("not", &[args[0].text.clone()]),
@@ -781,7 +789,8 @@ impl Emitter<'_> {
                 let e = Expr::new(text!("{sign}{}", args[0].primary()), Prec::Prefix);
                 self.narrow(e, op, types[0])
             }
-            Op::And | Op::Or if vector && lang == Lang::Hlsl => {
+            // The operators are only for scalars there.
+            Op::And | Op::Or if lang == Lang::Hlsl && !matches!(first, Type::Scalar(_)) => {
                 let f = if op == Op::And { "and" } else { "or" };
                 Expr::call(f, &[args[0].text.clone(), args[1].text.clone()])
             }

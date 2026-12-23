@@ -210,6 +210,39 @@ fn is_unknown_to_glslang(op: &str, kind: &str, shape: &str) -> bool {
     kind == "double" && op == "saturate"
         || kind != "float" && shape.contains('x')
         || op == "mul" && shape.contains('x')
+        || shape == EVERYWHERE
+}
+
+/// A matrix that is tried with everything that works element by element, which only D3D gets. glslang knows few of these functions.
+const EVERYWHERE: &str = "2x3";
+
+/// The shapes to try.
+fn shapes(lang: Lang, r: &Row) -> Vec<&'static str> {
+    // Slang has these only for vectors.
+    let vectors = [
+        "dot",
+        "length",
+        "distance",
+        "normalize",
+        "reflect",
+        "refract",
+        "faceforward",
+        "mul_wide",
+        "bitcast",
+        "countbits",
+        "reversebits",
+        "firstbithigh",
+        "firstbitlow",
+        "bitfield_extract",
+        "bitfield_insert",
+        "f32tof16",
+        "f16tof32",
+    ];
+    let mut shapes = r.shapes.to_vec();
+    if lang == Lang::Hlsl && shapes == ANY && !vectors.contains(&r.op) {
+        shapes.push(EVERYWHERE);
+    }
+    shapes
 }
 
 /// Writes instructions one after another and gives each result a place in a buffer.
@@ -354,7 +387,7 @@ fn every_operation_is_written_or_reported() {
                 if !r.kinds.iter().any(|k| k.contains(&kind)) {
                     continue;
                 }
-                for shape in r.shapes {
+                for shape in shapes(lang, r) {
                     let mut one = Writer::start();
                     one.row(r, kind, shape);
                     let source = one.module();
