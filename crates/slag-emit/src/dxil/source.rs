@@ -1,6 +1,6 @@
 //! What the module tells about its source: files, lines, and what the source calls its variables.
 //!
-//! All functions are one in DXIL, so there is one subprogram, and every place is in it.
+//! An entry point has all the functions that it calls inside of it, so there is one subprogram for each, and every place is in it.
 
 use super::build::stored;
 use super::debug;
@@ -37,6 +37,17 @@ pub struct Told {
     taken: Set<Text>,
     /// Values whose variables are not described yet, because a phi may still follow.
     waiting: List<ValueId>,
+}
+
+impl Told {
+    /// Forgets what holds only inside of one function.
+    pub fn leave_function(&mut self) {
+        *self = Told {
+            files: core::mem::take(&mut self.files),
+            types: core::mem::take(&mut self.types),
+            ..Told::default()
+        };
+    }
 }
 
 /// A reference in a field that can be empty.
@@ -96,8 +107,8 @@ impl Emitter<'_> {
         };
         Some((self.file(path, text), line, place.column))
     }
-    /// The description of the only function.
-    fn program(&mut self) -> MdId {
+    /// The description of the function.
+    pub fn program(&mut self) -> MdId {
         if let Some(id) = self.told.program {
             return id;
         }
@@ -410,20 +421,19 @@ impl Emitter<'_> {
 
     // The end.
 
-    /// Ties everything together, when the function has its place in the module.
-    pub fn finish_debug(&mut self, f: FnId) {
-        if self.options.lines.is_none() {
-            return;
-        }
-        let program = self.program();
-        let ptr = self.out.funcs[f].ptr;
-        let function = self.out.md_value(ptr, Value::Func(f));
-        if let Md::Debug { fields, .. } = &mut self.out.metadata[program] {
-            fields[15] = some(function);
+    /// Ties everything together, when the functions have their places in the module.
+    pub fn finish_debug(&mut self, programs: &[(MdId, FnId)]) {
+        for &(program, f) in programs {
+            let ptr = self.out.funcs[f].ptr;
+            let function = self.out.md_value(ptr, Value::Func(f));
+            if let Md::Debug { fields, .. } = &mut self.out.metadata[program] {
+                fields[15] = some(function);
+            }
         }
         let file = self.main_file();
         let by = self.text_of("slag");
-        let programs = self.out.md_node(list![Some(program)]);
+        let programs = programs.iter().map(|p| Some(p.0)).collect();
+        let programs = self.out.md_node(programs);
         let none = self.out.md_node(List::new());
         let mut fields = [0; 15];
         // A unit is never the same as another one.

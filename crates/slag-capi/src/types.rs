@@ -360,6 +360,8 @@ records! {
         /// Features of the device, such as `SPV_KHR_ray_query`. With any of them, what they lack is a mistake to use.
         capabilities: *const slag_str,
         capability_count: usize,
+        /// To get a library of Direct3D even for a single entry point. One code of DXIL for several of them always is one.
+        library: slag_bool,
     }
     /// One program, and what the host wants to have of it.
     slag_request {

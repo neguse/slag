@@ -360,6 +360,8 @@ export interface TargetDesc {
 	bindlessSet?: number;
 	/** Features of the device, such as `SPV_KHR_ray_query`. With any of them, what they lack is a mistake to use. */
 	capabilities?: string[];
+	/** To get a library of Direct3D even for a single entry point. One code of DXIL for several of them always is one. */
+	library?: boolean;
 }
 
 /** One program, and what the host wants to have of it. */

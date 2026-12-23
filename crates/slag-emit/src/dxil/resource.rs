@@ -1,7 +1,7 @@
 //! What the host binds: its records in the metadata, and the handles through which code uses it.
 
 use super::emit::Emitter;
-use super::ir::{Const as LlConst, Function, InstId as LlInst, MdId, Ty, TyId, Value};
+use super::ir::{Cast, Const as LlConst, Function, InstId as LlInst, MdId, Ty, TyId, Value, VarId};
 use super::table::op;
 use slag_base::{List, Loc, Map, Text, list, text};
 use slag_ir::*;
@@ -110,6 +110,8 @@ pub struct Record {
     pub wide_atomics: bool,
     /// The type that the metadata names.
     pub ty: TyId,
+    /// The variable that stands for it in a library.
+    pub var: Option<VarId>,
 }
 
 /// A resource in the code.
@@ -125,7 +127,7 @@ pub struct Bound {
     pub records: List<Record>,
     found: Map<GlobalId, u32>,
     /// Handles that the prologue makes, by record and index.
-    ready: Map<(u32, u32), Value>,
+    pub ready: Map<(u32, u32), Value>,
     /// The instructions that give handles, with the places in `records`.
     pub made: Map<LlInst, u32>,
     /// The names of the types that the metadata uses, which have to be different.
@@ -239,7 +241,8 @@ impl Emitter<'_> {
             }
         }
         for (g, global) in self.m.globals.iter() {
-            if used.contains(&g) && one_of(self.m, global.ty).0.is_resource() {
+            let is_new = !self.bound.found.contains_key(&g);
+            if is_new && used.contains(&g) && one_of(self.m, global.ty).0.is_resource() {
                 self.loc = global.span.start;
                 self.add_record(g);
             }
@@ -265,6 +268,7 @@ impl Emitter<'_> {
             ordered: false,
             wide_atomics: false,
             ty: self.t.int,
+            var: None,
         };
         let access = match t {
             Type::Texture(t) => t.access,
@@ -472,6 +476,9 @@ impl Emitter<'_> {
             let handle = self.dx_call(op::CREATE_HANDLE_FROM_HEAP, self.t.void, &args);
             return self.annotate(record, handle);
         }
+        if self.options.library {
+            return self.make_library_handle(record, index, nonuniform);
+        }
         let (class, id, first, last, space) = (r.class, r.id, r.first, r.last(), r.space);
         let first_value = self.int(first);
         let index = self.bin(super::ir::Binary::Add, index, first_value);
@@ -494,7 +501,7 @@ impl Emitter<'_> {
         self.annotate(record, handle)
     }
     /// Tells what the resource behind a handle is.
-    fn annotate(&mut self, record: u32, handle: Value) -> Value {
+    pub fn annotate(&mut self, record: u32, handle: Value) -> Value {
         let properties = self.properties(record);
         let args = [handle, properties];
         let v = self.dx_call(op::ANNOTATE_HANDLE, self.t.void, &args);
@@ -533,23 +540,28 @@ impl Emitter<'_> {
                 handles.push(i);
             }
         }
-        // The others of a class move up, and before shader model 6.6 each handle names the number.
-        let mut next: Map<Class, u32> = Map::new();
         for (k, r) in self.bound.records.iter_mut().enumerate() {
             r.is_used = used.contains(&(k as u32));
-            if r.is_used && !r.in_heap {
-                let n = next.get_or_insert_with(r.class, || 0);
-                r.id = *n;
-                *n += 1;
-            }
         }
-        if self.minor < 6 {
+        self.count_resources();
+        // Before shader model 6.6 each handle names the number.
+        if self.minor < 6 && !self.options.library {
             for i in handles {
                 let r = &self.bound.records[self.bound.made[&i] as usize];
                 if !r.in_heap {
                     f.args[f.insts[i].args.0 as usize + 2] = self.int(r.id);
                 }
             }
+        }
+    }
+    /// Numbers the resources of each class that are in use.
+    pub fn count_resources(&mut self) {
+        let mut next: Map<Class, u32> = Map::new();
+        let bound = self.bound.records.iter_mut();
+        for r in bound.filter(|r| r.is_used && !r.in_heap) {
+            let n = next.get_or_insert_with(r.class, || 0);
+            r.id = *n;
+            *n += 1;
         }
     }
     pub fn record(&self, h: &Handle) -> &Record {
@@ -579,18 +591,29 @@ impl Emitter<'_> {
         }
         Some(self.out.md_node(lists))
     }
+    /// The type of as many resources as a global has.
+    pub fn all_of(&mut self, count: u32, one: TyId) -> TyId {
+        match count {
+            1 => one,
+            u32::MAX => self.out.add_type(Ty::Array(0, one)),
+            n => self.out.add_type(Ty::Array(n as u64, one)),
+        }
+    }
     fn record_node(&mut self, r: &Record) -> MdId {
-        let ty = match r.count {
-            1 => r.ty,
-            u32::MAX => self.out.add_type(Ty::Array(0, r.ty)),
-            n => self.out.add_type(Ty::Array(n as u64, r.ty)),
-        };
+        let ty = self.all_of(r.count, r.ty);
         let ptr = self.out.ptr(ty, 0);
-        let undef = self.undef(ptr);
+        let symbol = match r.var {
+            Some(v) if self.out.vars[v].ptr == ptr => Value::Var(v),
+            Some(v) => {
+                let cast = LlConst::Cast(ptr, Cast::Bitcast, Value::Var(v));
+                self.out.add_const(cast)
+            }
+            None => self.undef(ptr),
+        };
         let name = self.name_of(self.m.globals[r.global].name);
         let mut items = list![
             Some(self.out.md_int(32, r.id)),
-            Some(self.out.md_value(ptr, undef)),
+            Some(self.out.md_value(ptr, symbol)),
             Some(self.out.md_text(&name)),
             Some(self.out.md_int(32, r.space)),
             Some(self.out.md_int(32, r.first)),

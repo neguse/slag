@@ -558,6 +558,13 @@ fn a_container_for_direct3d_has_the_oldest_shader_model_that_is_enough() {
         asked.targets[0].version_minor,
     ) = (6, 8);
     assert_eq!(model(&session.compile(&asked.request())), (6, 8));
+    // A library has the digest and the runtime data, but no signature of an input.
+    let holds = |r: &Result, part: &[u8; 4]| r.code(0, 0).windows(4).any(|w| w == part);
+    assert!(!holds(&session.compile(&asked.request()), b"RDAT"));
+    asked.targets[0].library = SLAG_TRUE;
+    let library = session.compile(&asked.request());
+    assert!(holds(&library, b"RDAT") && !holds(&library, b"ISG1"));
+    asked.targets[0].library = SLAG_FALSE;
     (
         asked.targets[0].version_major,
         asked.targets[0].version_minor,

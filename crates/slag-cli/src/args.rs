@@ -67,7 +67,6 @@ const IGNORED: &[(&str, usize)] = &[
     ("-minimum-slang-optimization", 0),
     ("-loop-inversion", 0),
     ("-skip-spirv-validation", 0),
-    ("-whole-program", 0),
 ];
 
 /// The number of the module of an entry point before the file of one was given.

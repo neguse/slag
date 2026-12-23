@@ -319,6 +319,7 @@ unsafe fn target(t: &slag_target_desc, name: &str) -> Result<Target> {
         }
     }
     out.separate = flag(t.separate, &format!("{name}.separate"))?;
+    out.library = flag(t.library, &format!("{name}.library"))?;
     out.only_layout = flag(t.only_reflection, &format!("{name}.only_reflection"))?;
     out.lines = match t.lines {
         SLAG_LINES_NONE => Lines::None,

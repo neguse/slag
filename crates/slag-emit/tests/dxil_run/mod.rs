@@ -69,8 +69,11 @@ enum Next {
 struct Machine<'a> {
     m: &'a Module,
     f: &'a Function,
+    entry: Option<MdId>,
     buffers: &'a mut Buffers,
     shapes: BTreeMap<(u8, u32), Shape>,
+    /// The resources that the variables of a library stand for: the class, the first register and the number.
+    bound: BTreeMap<usize, (u8, u32, u32, Shape)>,
     /// The memory of the shader: for each variable its numbers.
     memory: Vec<Vec<u64>>,
     vars: Vec<usize>,
@@ -111,15 +114,24 @@ fn bits_of(bits: u32, x: f64) -> u64 {
     }
 }
 
-/// Runs the only function of a module for groups of threads.
+/// Runs the last entry point of a module for groups of threads.
 pub fn run(m: &Module, groups: [u32; 3], buffers: &mut Buffers) -> R<()> {
-    let mut defined = m.funcs.iter().filter(|(_, f)| !f.blocks.is_empty());
-    let (_, f) = defined.next().ok_or("there is no function")?;
+    let mut entries = m.named.iter().filter(|n| n.0.as_str() == "dx.entryPoints");
+    let entry = entries.next().and_then(|n| n.1.last()).copied();
+    let function = match entry.map(|e| &m.metadata[e]) {
+        Some(Md::Node { items, .. }) => items[0].map(|f| &m.metadata[f]),
+        _ => None,
+    };
+    let Some(&Md::Value(_, Value::Func(f))) = function else {
+        return Err("there is no entry point".into());
+    };
     let mut machine = Machine {
         m,
-        f,
+        f: &m.funcs[f],
+        entry,
         buffers,
         shapes: BTreeMap::new(),
+        bound: BTreeMap::new(),
         memory: Vec::new(),
         vars: Vec::new(),
         group: [0; 3],
@@ -178,7 +190,7 @@ impl<'a> Machine<'a> {
         const THREADS: u64 = 4;
         const STRIDE: u64 = 1;
         const TYPED: u64 = 10;
-        let entry = self.node(self.named("dx.entryPoints"))?;
+        let entry = self.node(self.entry)?;
         for pair in self.node(entry[4])?.chunks(2) {
             if self.int(pair[0])? == THREADS {
                 for (k, &n) in self.node(pair[1])?.iter().enumerate() {
@@ -216,9 +228,44 @@ impl<'a> Machine<'a> {
                 }
                 let id = self.int(r[0])? as u32;
                 self.shapes.insert((class as u8, id), shape);
+                if let Some(v) = self.symbol(r[1]) {
+                    let (first, count) = (self.int(r[4])? as u32, self.int(r[5])? as u32);
+                    let resource = (class as u8, first, count, shape);
+                    self.bound.insert(v.index(), resource);
+                }
             }
         }
         Ok(())
+    }
+    /// The variable that stands for a resource, by what its record names.
+    fn symbol(&self, id: Option<MdId>) -> Option<VarId> {
+        let Some(&Md::Value(_, mut v)) = id.map(|i| &self.m.metadata[i]) else {
+            return None;
+        };
+        if let Value::Const(c) = v
+            && let Const::Cast(_, _, inside) = self.m.constant(c)
+        {
+            v = *inside;
+        }
+        match v {
+            Value::Var(v) => Some(v),
+            _ => None,
+        }
+    }
+    /// The handle that a variable of a library holds. From shader model 6.6 on it does not know what it is for.
+    fn resource(&self, t: &Thread, v: Value, ty: TyId) -> R<V> {
+        let V::Place(memory, at) = self.value(t, v)? else {
+            return Err("an address is wanted".into());
+        };
+        let var = self.vars.iter().position(|&v| v == memory);
+        let resource = var.and_then(|v| self.bound.get(&v));
+        let &(class, first, count, shape) = resource.ok_or("a variable is no resource")?;
+        let at = u32::try_from(at).ok().filter(|&at| at < count);
+        let at = at.ok_or("an index is outside of an array of resources")?;
+        let is_plain =
+            matches!(self.m.ty(ty), Ty::Struct { name, .. } if name.as_str() == "dx.types.Handle");
+        let shape_known = (!is_plain).then_some(shape);
+        Ok(V::Handle(class, shape.space, first + at, shape_known))
     }
     /// The bits and the number of the components of a typed buffer, by the type in its record.
     fn element(&self, id: Option<MdId>) -> R<(u32, usize)> {
@@ -422,6 +469,9 @@ impl<'a> Machine<'a> {
             Op::Ret => return Ok(Some(Next::Stop(Stop::Done))),
             Op::Alloca => V::Place(self.reserve(inst.inner.ok_or("no type")?), 0),
             Op::Gep => self.address(t, args)?,
+            Op::Load if matches!(self.m.ty(inst.ty), Ty::Struct { .. }) => {
+                self.resource(t, args[0], inst.ty)?
+            }
             Op::Load => V::Bits(wrap(self.bits(inst.ty)?, *self.cell(t, args[0])?)),
             Op::Store => {
                 let n = self.num(t, args[1])?;
@@ -537,6 +587,7 @@ impl<'a> Machine<'a> {
                 let shape = *shape.ok_or("a handle names no resource")?;
                 V::Handle(class, shape.space, self.num(t, a[2])? as u32, Some(shape))
             }
+            160 => self.value(t, a[0])?,
             217 => {
                 let V::Many(bind) = self.value(t, a[0])? else {
                     return Err("a binding is wanted".into());

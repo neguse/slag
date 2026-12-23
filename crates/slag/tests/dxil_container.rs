@@ -20,6 +20,13 @@ fn compile_with(source: &str, stage: Stage, minor: Option<u8>, lines: Lines) -> 
         stage: Some(stage),
         arguments: Default::default(),
     });
+    let mut target = target(minor);
+    target.lines = lines;
+    request.targets = [Target::Code(target)].into();
+    common::session(&[("main.slang", source)]).compile(&request)
+}
+
+fn target(minor: Option<u8>) -> CodeTarget {
     let mut platform = Platform::new(Lang::Dxil);
     let mut profile = None;
     if let Some(minor) = minor {
@@ -28,9 +35,7 @@ fn compile_with(source: &str, stage: Stage, minor: Option<u8>, lines: Lines) -> 
     }
     let mut target = CodeTarget::new(platform);
     target.profile = profile;
-    target.lines = lines;
-    request.targets = [Target::Code(target)].into();
-    common::session(&[("main.slang", source)]).compile(&request)
+    target
 }
 
 /// The module as text, and the features of the hardware that the container asks for.
@@ -47,7 +52,8 @@ fn accepted(source: &str, stage: Stage, minor: Option<u8>) -> (String, u64) {
 }
 
 fn model(assembly: &str) -> &str {
-    let line = assembly.lines().find(|l| l.contains("s\", i32 6, i32 "));
+    let is_model = |l: &&str| l.contains("s\", i32 6, i32 ") || l.contains("lib\", i32 6, i32 ");
+    let line = assembly.lines().find(is_model);
     line.unwrap().split(" = ").nth(1).unwrap()
 }
 
@@ -342,4 +348,166 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     assert!(told.contains("call void @llvm.dbg.declare(metadata [4 x float]* %weights"));
     assert!(told.contains("!DIBasicType(name: \"float\", size: 32"));
+}
+
+const LIBRARY: &str = "
+cbuffer Settings : register(b2, space1) { float4 tint; };
+Texture2D<float4> maps[4] : register(t3);
+SamplerState smooth;
+globallycoherent RWStructuredBuffer<uint> counts;
+RWStructuredBuffer<uint> unused;
+groupshared uint sums[4];
+static const uint weights[4] = { 3, 1, 4, 1 };
+
+[shader(\"compute\")]
+[numthreads(4, 1, 1)]
+void sum(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex)
+{
+    sums[lane] = weights[id.x & 3];
+    GroupMemoryBarrierWithGroupSync();
+    counts[id.x] = sums[id.y & 3];
+}
+[shader(\"compute\")]
+[numthreads(8, 2, 1)]
+void clear(uint3 id : SV_DispatchThreadID)
+{
+    counts[id.x] = weights[id.y & 3] * WaveGetLaneCount();
+}
+[shader(\"fragment\")]
+float4 shade(float4 at : SV_Position, nointerpolation uint map : MAP) : SV_Target
+{
+    return maps[NonUniformResourceIndex(map)].Sample(smooth, at.xy) * tint;
+}
+";
+
+/// The name of a resource, and its numbers.
+type Resource = (String, Vec<u32>);
+/// The name of a function, the names of its resources, and its numbers.
+type Function = (String, Vec<String>, Vec<u32>);
+
+/// What the runtime data says: the tables of resources and functions, with texts and lists instead of their places.
+fn runtime_data(part: &[u8]) -> (Vec<Resource>, Vec<Function>) {
+    let word = |b: &[u8], n: usize| u32::from_le_bytes(b[n * 4..n * 4 + 4].try_into().unwrap());
+    let mut parts = std::collections::BTreeMap::new();
+    for k in 0..word(part, 1) as usize {
+        let part = &part[word(part, 2 + k) as usize..];
+        let size = word(part, 1) as usize;
+        parts.insert(word(part, 0), &part[8..8 + size]);
+    }
+    let texts = parts[&1];
+    let text = |at: u32| {
+        let text = texts[at as usize..].split(|&b| b == 0).next().unwrap();
+        String::from_utf8(text.to_vec()).unwrap()
+    };
+    let rows = |table: &[u8]| -> Vec<Vec<u32>> {
+        let words = word(table, 1) as usize / 4;
+        let row = |k| (0..words).map(|n| word(table, 2 + k * words + n)).collect();
+        (0..word(table, 0) as usize).map(row).collect()
+    };
+    let resources = rows(parts[&3]).into_iter().map(|r| {
+        let name = text(r[6]);
+        (name, [&r[..6], &r[7..]].concat())
+    });
+    let resources: Vec<_> = resources.collect();
+    let functions = rows(parts[&4]).into_iter().map(|r| {
+        assert_eq!(r[0], r[1]);
+        let at = r[2] as usize;
+        let count = word(parts[&2], at) as usize;
+        let used = (at + 1..=at + count).map(|n| word(parts[&2], n) as usize);
+        let used = used.map(|n| resources[n].0.clone()).collect();
+        (text(r[0]), used, r[3..].to_vec())
+    });
+    let functions = functions.collect();
+    (resources, functions)
+}
+
+#[test]
+fn a_library_has_all_entry_points_in_one_program() {
+    let compile = |minor, separate| {
+        let mut request = common::request("main.slang");
+        let mut target = target(minor);
+        target.separate = separate;
+        request.targets = [Target::Code(target)].into();
+        common::session(&[("main.slang", LIBRARY)]).compile(&request)
+    };
+    let answer = compile(None, false);
+    let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
+        panic!("{}", common::pages(&answer));
+    };
+    let module = dxil::read(dxil::container::bitcode(container).unwrap()).unwrap();
+    let text = dxil::print(&module).to_string();
+    assert_eq!(model(&text), "!{!\"lib\", i32 6, i32 3}");
+    for name in ["sum", "clear", "shade"] {
+        assert!(text.contains(&format!("define void @{name}()")), "{text}");
+    }
+    // Both functions read the same table, and nobody needs the buffer that no function uses.
+    assert_eq!(text.matches("constant [4 x i32]").count(), 1);
+    assert!(!text.contains("unused"));
+
+    // A library has no signatures, because its entry points do not have to fit to each other.
+    let parts = dxil::container::unpack(container).unwrap();
+    let names: Vec<_> = parts.iter().map(|p| p.0).collect();
+    assert_eq!(names, [*b"SFI0", *b"RDAT", *b"HASH", *b"DXIL"]);
+    let (resources, functions) = runtime_data(parts[1].1);
+    // The class, the kind, the number in its class, the space, the first and the last register, and the flags.
+    const COHERENT: u32 = 1;
+    let known = |name: &str| resources.iter().find(|r| r.0 == name).unwrap().1.clone();
+    assert_eq!(resources.len(), 4);
+    assert_eq!(known("Settings"), [2, 13, 0, 1, 2, 2, 0]);
+    assert_eq!(known("maps"), [0, 2, 0, 0, 3, 6, 0]);
+    assert_eq!(known("counts")[..3], [1, 12, 0]);
+    assert_eq!(known("counts")[6], COHERENT);
+
+    const WAVES: u32 = 0x4000;
+    const COMPARES: u32 = 0x100;
+    const IN_GROUP: u32 = 0x200;
+    let facts: Vec<_> = functions
+        .iter()
+        .map(|(name, used, words)| {
+            // The features of the hardware, those that only functions have, and the lowest shader model.
+            (
+                name.as_str(),
+                used.join(" "),
+                [words[4], words[5], words[7]],
+            )
+        })
+        .collect();
+    let expected = [
+        ("sum", "counts", [0, IN_GROUP, 0x5_0060]),
+        ("clear", "counts", [WAVES, 0, 0x5_0060]),
+        ("shade", "Settings smooth maps", [0, COMPARES, 0x60]),
+    ];
+    let expected = expected.map(|(name, used, words)| (name, used.to_string(), words));
+    assert_eq!(facts, expected);
+
+    // Libraries came with shader model 6.3, and a program for one entry point works with all.
+    let old = compile(Some(1), false);
+    let page = common::pages(&old);
+    assert!(page.contains("error[E41013]"), "{page}");
+    assert!(page.contains("needs shader model 6.3"), "{page}");
+    let separate = compile(Some(1), true);
+    assert_eq!(separate.outputs[0].code.len(), 3);
+}
+
+#[test]
+fn the_entry_points_of_a_library_have_different_names() {
+    let source = "
+namespace a { [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {} }
+namespace b { [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {} }
+";
+    let mut request = common::request("main.slang");
+    request.targets = [Target::Code(target(None))].into();
+    let page = common::pages(&common::session(&[("main.slang", source)]).compile(&request));
+    assert!(page.contains("error[E55204]"), "{page}");
+    assert!(page.contains("have the name `main`"), "{page}");
+}
+
+#[test]
+fn a_program_without_an_entry_point_is_reported() {
+    let mut request = common::request("main.slang");
+    request.targets = [Target::Code(target(None))].into();
+    let source = "float half(float x) { return x / 2; }";
+    let page = common::pages(&common::session(&[("main.slang", source)]).compile(&request));
+    assert!(page.contains("error[E55204]"), "{page}");
+    assert!(page.contains("without an entry point"), "{page}");
 }

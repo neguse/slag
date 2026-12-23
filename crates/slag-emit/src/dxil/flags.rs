@@ -58,6 +58,12 @@ flags! {
 
 const NATIVE_LOW_PRECISION: u64 = 0x4_0000;
 
+/// The features of the hardware that flags stand for.
+pub fn feature_bits(flags: u64) -> u64 {
+    let low = flags & flag::LOW_PRECISION != 0;
+    features(flags) | if low { NATIVE_LOW_PRECISION } else { 0 }
+}
+
 /// The most resources that every hardware lets a shader write to.
 const FEW_UNORDERED: u32 = 8;
 
@@ -70,7 +76,7 @@ pub struct Needs {
 }
 
 impl Emitter<'_> {
-    fn is_constant(&self, v: Value) -> bool {
+    pub fn is_constant(&self, v: Value) -> bool {
         matches!(v, Value::Const(_))
     }
     /// Whether a constant has no value or is zero.
@@ -84,8 +90,8 @@ impl Emitter<'_> {
         };
         self.bound.records.get(*self.bound.made.get(i)? as usize)
     }
-    /// Collects what the finished function needs.
-    pub fn needs(&self, f: &Function) -> Needs {
+    /// The flags that the code of a finished function and its inputs and outputs ask for.
+    pub fn function_needs(&self, f: &Function) -> u64 {
         let mut flags = 0;
         for (_, block) in f.blocks.iter() {
             for &i in block {
@@ -117,12 +123,9 @@ impl Emitter<'_> {
         if self.entry.early_depth {
             flags |= flag::EARLY_DEPTH;
         }
-        if self.uses_native_16() {
-            flags |= flag::NATIVE_16;
-        }
-        let mut unordered = 0u32;
         for r in self.bound.records.iter().filter(|r| r.is_used && r.in_heap) {
-            if r.class == Class::Unordered && self.stage() == Stage::Vertex {
+            if r.class == Class::Unordered && self.stage() == Stage::Vertex && !self.options.library
+            {
                 flags |= flag::UNORDERED_AT_EVERY_STAGE;
             }
             flags |= match r.class {
@@ -130,6 +133,14 @@ impl Emitter<'_> {
                 _ => flag::RESOURCE_HEAP,
             };
         }
+        flags
+    }
+    /// Adds what the resources in use ask for.
+    pub fn needs(&self, mut flags: u64) -> Needs {
+        if self.uses_native_16() {
+            flags |= flag::NATIVE_16;
+        }
+        let mut unordered = 0u32;
         for r in self.bound.declared() {
             if matches!(r.detail, Detail::Raw | Detail::Structured { .. }) {
                 flags |= flag::RAW_BUFFERS;
@@ -144,16 +155,23 @@ impl Emitter<'_> {
         if unordered > FEW_UNORDERED {
             flags |= flag::MANY_UNORDERED;
         }
-        if unordered > 0 && self.stage() == Stage::Vertex {
+        if unordered > 0 && self.stage() == Stage::Vertex && !self.options.library {
             flags |= flag::UNORDERED_AT_EVERY_STAGE;
         }
-        let low = flags & flag::LOW_PRECISION != 0;
-        let features = features(flags) | if low { NATIVE_LOW_PRECISION } else { 0 };
-        Needs { flags, features }
+        Needs {
+            flags,
+            features: feature_bits(flags),
+        }
     }
     /// Whether numbers of 16 bits have exactly that size, which is the only way in which they are written here.
     pub fn uses_native_16(&self) -> bool {
         self.native_16
+    }
+    /// Whether the validator cannot tell which resource a handle stands for. It wants exactly the flags that it finds itself.
+    ///
+    /// In a library it follows a handle only to a variable, and not to an element of one.
+    fn is_unseen(&self, r: &Record) -> bool {
+        self.options.library && r.count != 1
     }
     fn add_types(&self, f: &Function, i: InstId, flags: &mut u64) {
         let inst = &f.insts[i];
@@ -213,6 +231,7 @@ impl Emitter<'_> {
                 if let Some(r) = self.target(args)
                     && r.class == Class::Unordered
                     && matches!(r.detail, Detail::Typed { count, .. } if count > 1)
+                    && (self.minor >= 6 || !self.is_unseen(r))
                 {
                     *flags |= flag::WIDE_TYPED_LOADS;
                 }
@@ -250,7 +269,7 @@ impl Emitter<'_> {
                     if matches!(r.detail, Detail::Typed { .. }) {
                         *flags |= flag::TYPED_ATOMICS_64;
                     }
-                    if r.in_heap {
+                    if r.in_heap || self.is_unseen(r) {
                         *flags |= flag::HEAP_ATOMICS_64;
                     }
                 }

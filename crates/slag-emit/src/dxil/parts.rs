@@ -118,6 +118,9 @@ pub fn signature(s: &Signature, output: bool) -> List<u8> {
 }
 
 /// The kind of shader as the header of the program has it.
+/// The number of the kind that is no stage: a library.
+pub const LIBRARY: u32 = 6;
+
 pub fn shader_kind(s: Stage) -> u32 {
     match s {
         Stage::Vertex => 1,

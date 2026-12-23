@@ -4,6 +4,7 @@ use super::emit::Emitter;
 use super::ir::{SHARED, Ty};
 use super::resource::{Detail, Record};
 use super::signature::{Element, Placing, meaning, mode};
+use super::tidy::used_variables;
 use slag_base::{Diag, List, Loc, Span, Text, text};
 use slag_ir::*;
 
@@ -99,21 +100,6 @@ impl Emitter<'_> {
                 self.exceeds(what, "use the type that starts with `RW` instead");
                 continue;
             }
-            let meets = |o: &&Record| {
-                let same = o.class == r.class && o.space == r.space && !o.in_heap;
-                same && o.is_used && o.first <= r.last() && r.first <= o.last()
-            };
-            let other = self.bound.records[..k].iter().find(meets);
-            if let Some(o) = other.filter(|_| !r.in_heap) {
-                let globals = [r, o].map(|r| &self.m.globals[r.global]);
-                let [name, other] = globals.map(|g| self.names.get(g.name));
-                let what = text!(
-                    "the registers of `{name}` and `{other}` overlap, which Direct3D does not allow"
-                );
-                self.loc = globals[0].span.start;
-                self.exceeds(what, "give one of them another register or another space");
-                continue;
-            }
             let detail = r.detail;
             let g = &self.m.globals[r.global];
             let name = self.names.get(g.name);
@@ -130,13 +116,16 @@ impl Emitter<'_> {
                 _ => {}
             }
         }
+        self.check_registers();
         self.loc = self.func.span.start;
         self.check_semantics();
         if self.stage() == Stage::Compute {
             self.check_threads();
         }
         let mut shared = 0u64;
-        for (_, v) in self.out.vars.iter().filter(|(_, v)| v.space == SHARED) {
+        let used = used_variables(&self.build.f, &self.out);
+        let vars = used.iter().map(|&v| &self.out.vars[v]);
+        for v in vars.filter(|v| v.space == SHARED) {
             let (len, elem) = match self.out.ty(v.ty) {
                 Ty::Array(n, t) => (*n, *t),
                 _ => (1, v.ty),
@@ -156,6 +145,29 @@ impl Emitter<'_> {
             );
         }
         self.loc = Loc::NONE;
+    }
+    /// Checks that no two resources in use have the same place.
+    pub fn check_registers(&mut self) {
+        for k in 0..self.bound.records.len() {
+            let r = &self.bound.records[k];
+            if !r.is_used || r.in_heap {
+                continue;
+            }
+            let meets = |o: &&Record| {
+                let same = o.class == r.class && o.space == r.space && !o.in_heap;
+                same && o.is_used && o.first <= r.last() && r.first <= o.last()
+            };
+            let Some(o) = self.bound.records[..k].iter().find(meets) else {
+                continue;
+            };
+            let globals = [r, o].map(|r| &self.m.globals[r.global]);
+            let [name, other] = globals.map(|g| self.names.get(g.name));
+            let what = text!(
+                "the registers of `{name}` and `{other}` overlap, which Direct3D does not allow"
+            );
+            self.loc = globals[0].span.start;
+            self.exceeds(what, "give one of them another register or another space");
+        }
     }
     fn check_threads(&mut self) {
         let size = self.group_size();

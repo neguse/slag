@@ -165,12 +165,19 @@ fn random_shaders_compute_the_same_in_dxil() {
             &mut names,
             &mut diags,
         );
-        let Some(new) = new else {
+        let Some(mut new) = new else {
             let why = errors(&diags);
             assert!(is_known(&why), "seed {seed}: {why}");
             refused += 1;
             continue;
         };
+        // The second entry point of a library shares what the first one has left in the module.
+        let library = seed % 5 == 0 && platform.version != (6, 2);
+        if library {
+            let mut entry = new.entries.iter().next().unwrap().1.clone();
+            entry.name = names.add("again");
+            new.entries.push(entry);
+        }
         let source = Source::new(&mut m, &mut names);
         let mut bound = source.bind_target(&new);
         let Some(report) = interpret(&new, source.names, &mut bound.host) else {
@@ -183,7 +190,10 @@ fn random_shaders_compute_the_same_in_dxil() {
         }
         let wanted = bound.written();
         let entries: Vec<EntryId> = new.entries.ids().collect();
-        let options = dxil::Options::default();
+        let options = dxil::Options {
+            library,
+            ..Default::default()
+        };
         let made = dxil::emit(
             &new,
             &platform,

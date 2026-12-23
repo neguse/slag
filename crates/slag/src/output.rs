@@ -36,6 +36,8 @@ pub struct CodeTarget {
     pub layout: slag_layout::Options,
     /// A code for each entry point, instead of one for all.
     pub separate: bool,
+    /// A library of Direct3D, even for a single entry point. One code for several entry points of DXIL always is one.
+    pub library: bool,
     /// Only the reflection is wanted.
     pub only_layout: bool,
     /// The compiler after this one may not fuse or reorder any arithmetic, as if all variables were `precise`.
@@ -57,6 +59,7 @@ impl CodeTarget {
         CodeTarget {
             layout: slag_layout::Options::new(platform),
             separate: false,
+            library: false,
             only_layout: false,
             is_exact: false,
             lines: Lines::None,
@@ -210,7 +213,8 @@ pub(crate) fn write(
             Lang::Dxil => {
                 // The tools for DXIL know only one form, which has everything.
                 let lines = (target.lines != Lines::None).then_some(sources);
-                let options = dxil::Options { lines };
+                let library = !target.separate && (target.library || entries.len() > 1);
+                let options = dxil::Options { library, lines };
                 let p = dxil::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Dxil(p.container)
             }

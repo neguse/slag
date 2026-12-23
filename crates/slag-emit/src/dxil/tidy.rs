@@ -17,8 +17,14 @@ pub fn tidy(f: &mut Function, m: &mut Module) {
     drop_unused(f, m);
     join_blocks(f);
     settle_notes(f, m);
-    drop_functions(f, m);
-    drop_variables(f, m);
+}
+
+/// Drops the declarations and the variables that none of the finished functions uses, which the validator refuses.
+///
+/// Gives the new numbers of the variables that are left.
+pub fn drop_globals(all: &mut [Function], m: &mut Module) -> Map<VarId, VarId> {
+    drop_functions(all, m);
+    drop_variables(all, m)
 }
 
 /// Puts values in the place of others, and takes the instructions that gave these out of their blocks.
@@ -190,14 +196,37 @@ fn read_variables(f: &Function) -> Set<InstId> {
     out
 }
 
-/// Drops variables of the module that no instruction uses any more, which the validator refuses.
-fn drop_variables(f: &mut Function, m: &mut Module) {
+/// What an operand is made of: the parts of a constant address, or the operand itself.
+fn inner<'a>(m: &'a Module, v: &'a Value) -> &'a [Value] {
+    match v {
+        Value::Const(c) => match m.constant(*c) {
+            Const::Gep { args, .. } => args,
+            _ => &[],
+        },
+        v => core::slice::from_ref(v),
+    }
+}
+
+/// The variables of the module that a function uses.
+pub fn used_variables(f: &Function, m: &Module) -> Set<VarId> {
     let mut used: Set<VarId> = Set::new();
     for (_, block) in f.blocks.iter() {
         for a in block.iter().flat_map(|&i| f.args(i)) {
-            if let Value::Var(v) = *a {
-                used.insert(v);
+            for v in inner(m, a) {
+                if let Value::Var(v) = *v {
+                    used.insert(v);
+                }
             }
+        }
+    }
+    used
+}
+
+fn drop_variables(all: &mut [Function], m: &mut Module) -> Map<VarId, VarId> {
+    let mut used: Set<VarId> = Set::new();
+    for f in all.iter() {
+        for &v in used_variables(f, m).iter() {
+            used.insert(v);
         }
     }
     let mut place: Map<VarId, VarId> = Map::new();
@@ -208,13 +237,26 @@ fn drop_variables(f: &mut Function, m: &mut Module) {
         }
     }
     m.vars = kept;
-    for a in f.args.iter_mut() {
-        if let Value::Var(v) = a
+    let rename = |v: &mut Value| {
+        if let Value::Var(v) = v
             && let Some(&new) = place.get(v)
         {
             *v = new;
         }
+    };
+    for a in all.iter_mut().flat_map(|f| f.args.iter_mut()) {
+        rename(a);
+        if let Value::Const(c) = *a
+            && let Const::Gep { .. } = m.constant(c)
+        {
+            let mut address = m.constant(c).clone();
+            if let Const::Gep { args, .. } = &mut address {
+                args.iter_mut().for_each(rename);
+            }
+            *a = m.add_const(address);
+        }
     }
+    place
 }
 
 /// Gives a value to what the source left open, because an instruction of DXIL must not read an undefined value.
@@ -241,11 +283,10 @@ fn fill_undefined(f: &mut Function, m: &mut Module) {
     }
 }
 
-/// Drops declarations that nobody calls any more, which the validator refuses.
-fn drop_functions(f: &mut Function, m: &mut Module) {
+fn drop_functions(all: &mut [Function], m: &mut Module) {
     let mut called: Set<FnId> = Set::new();
-    for (_, block) in f.blocks.iter() {
-        for &i in block {
+    for f in all.iter() {
+        for &i in f.blocks.iter().flat_map(|b| b.1) {
             if let Op::Call(callee) = f.insts[i].op {
                 called.insert(callee);
             }
@@ -259,7 +300,7 @@ fn drop_functions(f: &mut Function, m: &mut Module) {
         }
     }
     m.funcs = kept;
-    for i in f.insts.iter_mut() {
+    for i in all.iter_mut().flat_map(|f| f.insts.iter_mut()) {
         if let Op::Call(callee) = &mut i.1.op
             && let Some(&new) = place.get(callee)
         {

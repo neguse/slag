@@ -107,6 +107,7 @@ impl TargetArgs {
         let (name, more) = value.split_once('+').unwrap_or((value, ""));
         let profile = Profile::named(name).ok_or_else(|| unknown(name))?;
         self.options.profile = Some(profile);
+        self.options.library |= name.starts_with("lib_");
         self.version = version_of(name).or(self.version);
         self.add_capabilities(more)?;
         Ok(profile.stage)
@@ -221,6 +222,7 @@ impl TargetArgs {
                 };
             }
             "-capability" => self.add_capabilities(&value()?)?,
+            "-whole-program" => self.options.library = true,
             "-g0" => self.options.lines = Lines::None,
             "-g1" => self.options.lines = Lines::Lines,
             "-g" | "-g2" | "-g3" => self.options.lines = Lines::Full,
@@ -248,8 +250,13 @@ impl TargetArgs {
             Some((l, v)) if l == lang || l.is_d3d() && lang.is_d3d() => v,
             _ => newest(lang),
         };
-        // A GLSL file has one `main`.
-        t.separate = separate || lang == Lang::Glsl;
+        t.separate = match lang {
+            // A GLSL file has one `main`.
+            Lang::Glsl => true,
+            // Pipelines take shaders with one entry point, so a library is only made if somebody asks for it.
+            Lang::Dxil => !t.library && (separate || self.outputs.is_empty()),
+            _ => separate,
+        };
         if lang == Lang::Glsl || lang == Lang::Spirv && separate && !self.keep_names {
             t.entry_name = Some(Text::from("main"));
         }

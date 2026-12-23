@@ -6,11 +6,12 @@
 use super::build::{Build, Common};
 use super::ir::{self as ll, FnId, TyId, Value};
 use super::memory::{Object, Place};
+use super::module::Finished;
 use super::resource::{Bound, Handle};
 use super::signature::Signature;
 use super::source::Told;
 use super::table::stage;
-use super::{check, container, module, tidy};
+use super::{check, container, library, module, tidy};
 use slag_base::*;
 use slag_ir::*;
 
@@ -22,6 +23,8 @@ pub const NEWEST: u8 = 9;
 /// What the host asks for besides the platform.
 #[derive(Clone, Copy, Default)]
 pub struct Options<'a> {
+    /// One program with all entry points, which the host picks by their names, instead of a shader for one pipeline.
+    pub library: bool,
     /// The source that the program tells about: its files, and the places, names and types of what it computes.
     pub lines: Option<&'a Sources>,
 }
@@ -108,13 +111,20 @@ pub fn emit(
     names: &Names,
     diags: &mut Diags,
 ) -> Option<Program> {
-    let [entry] = *entries else {
-        diags.push(Diag::unsupported(
-            Span::NONE,
-            "several entry points in one program of DXIL",
+    if entries.is_empty() {
+        let what = "Direct3D has no programs without an entry point";
+        diags.push(Diag::error(55204, Span::NONE, what).help(
+            "mark a function with its stage, such as `[shader(\"compute\")]`, or name one with `-entry`",
         ));
         return None;
-    };
+    }
+    if entries.len() > 1 && !options.library {
+        diags.push(Diag::unsupported(
+            Span::NONE,
+            "several entry points in one program of DXIL that is not a library",
+        ));
+        return None;
+    }
     // Constants say only which scalar they are, and what follows looks their types up.
     let missing = missing_types(m);
     let mut whole = None;
@@ -128,26 +138,19 @@ pub fn emit(
     let (mut minor, limit) = models(platform);
     // Some things are written in another way in later shader models, so a program that needs one is written again.
     // The number only grows, so this ends.
-    let plain = Options::default();
+    let plain = Options {
+        lines: None,
+        ..*options
+    };
     let mut program = loop {
-        let mut e = Emitter::new(m, entry, minor, limit, &plain, names, &mut *diags);
-        e.run();
-        if e.failed {
-            return None;
+        match emit_for(m, entries, (minor, limit), &plain, names, diags)? {
+            Ok(program) => break program,
+            Err(more) => minor = more,
         }
-        if e.wants == minor {
-            break module::finish(e)?;
-        }
-        minor = e.wants;
     };
     if options.lines.is_some() {
         // What is told about the source must not change what runs, so it is in a second copy that only tools read.
-        let mut e = Emitter::new(m, entry, minor, limit, options, names, &mut *diags);
-        e.run();
-        if e.failed {
-            return None;
-        }
-        let told = module::finish(e)?;
+        let told = emit_for(m, entries, (minor, limit), options, names, diags)?.ok()?;
         let bitcode = told.parts.into_iter().find(|p| p.0 == container::CODE)?;
         program.parts.push((container::TOLD, bitcode.1));
         program.module = told.module;
@@ -156,6 +159,38 @@ pub fn emit(
         module: program.module,
         container: container::pack(&program.parts),
     })
+}
+
+/// Writes a module for one shader model, or tells which later one it needs.
+fn emit_for(
+    m: &Module<Target>,
+    entries: &[EntryId],
+    models: (u8, u8),
+    options: &Options,
+    names: &Names,
+    diags: &mut Diags,
+) -> Option<Result<Finished, u8>> {
+    let (&first, others) = entries.split_first()?;
+    let mut others = others.iter();
+    let mut made = List::new();
+    let mut e = Emitter::new(m, first, models, options, names, diags);
+    loop {
+        e.run();
+        if e.failed {
+            return None;
+        }
+        if e.wants != models.0 {
+            return Some(Err(e.wants));
+        }
+        if !options.library {
+            return module::finish(e).map(Ok);
+        }
+        made.push(e.finish_function()?);
+        match others.next() {
+            Some(&entry) => e = e.next(entry),
+            None => return library::finish(e, made).map(Ok),
+        }
+    }
 }
 
 /// The first and the last shader model that the program may have, as 6.x.
@@ -189,8 +224,7 @@ impl<'a> Emitter<'a> {
     fn new(
         m: &'a Module<Target>,
         entry: EntryId,
-        minor: u8,
-        limit: u8,
+        (minor, limit): (u8, u8),
         options: &'a Options<'a>,
         names: &'a Names,
         diags: &'a mut Diags,
@@ -203,13 +237,7 @@ impl<'a> Emitter<'a> {
         let t = Common::new(&mut out);
         let entry = &m.entries[entry];
         let func = &m.funcs[entry.func];
-        let ty = out.add_type(ll::Ty::Func {
-            ret: t.void,
-            params: List::new(),
-            varargs: false,
-        });
-        let ptr = out.ptr(ty, 0);
-        let f = ll::Function::new(names.get(entry.name).into(), ty, ptr);
+        let f = new_function(&mut out, names.get(entry.name));
         Emitter {
             m,
             names,
@@ -250,7 +278,23 @@ impl<'a> Emitter<'a> {
             failed: false,
         }
     }
+    /// Goes on with the next function of the same module.
+    fn next(mut self, entry: EntryId) -> Emitter<'a> {
+        let models = (self.minor, self.limit);
+        let shared = self.leave_function();
+        let mut e = Emitter::new(self.m, entry, models, self.options, self.names, self.diags);
+        e.build = Build::new(new_function(&mut self.out, self.names.get(e.entry.name)));
+        (e.out, e.t, e.ops, e.repeatable) = (self.out, self.t, self.ops, self.repeatable);
+        (e.objects, e.globals, e.tables) = shared;
+        (e.bound, e.told) = (self.bound, self.told);
+        (e.native_16, e.reported) = (self.native_16, self.reported);
+        e
+    }
     fn run(&mut self) {
+        if self.options.library {
+            self.loc = self.func.span.start;
+            self.need(3, "a program with several entry points");
+        }
         if !matches!(
             self.entry.stage,
             Stage::Vertex | Stage::Fragment | Stage::Compute
@@ -291,7 +335,7 @@ impl<'a> Emitter<'a> {
             self.check_limits();
         }
     }
-    fn empty_function(&self) -> ll::Function {
+    pub fn empty_function(&self) -> ll::Function {
         ll::Function::new(Text::new(), self.t.void, self.t.void)
     }
 
@@ -556,6 +600,18 @@ impl<'a> Emitter<'a> {
         let f = core::mem::replace(&mut self.build.f, empty);
         Some(self.out.funcs.push(f))
     }
+}
+
+/// A function that takes nothing and gives nothing, as all entry points of DXIL.
+fn new_function(m: &mut ll::Module, name: &str) -> ll::Function {
+    let ret = m.add_type(ll::Ty::Void);
+    let ty = m.add_type(ll::Ty::Func {
+        ret,
+        params: List::new(),
+        varargs: false,
+    });
+    let ptr = m.ptr(ty, 0);
+    ll::Function::new(name.into(), ty, ptr)
 }
 
 /// The scalars of a scalar, vector or matrix. Other types have none.

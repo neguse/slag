@@ -466,6 +466,8 @@ struct slag_target_desc {
 	/* Features of the device, such as 'SPV_KHR_ray_query'. With any of them, what they lack is a mistake to use. */
 	const slag_str* capabilities;
 	size_t capability_count;
+	/* To get a library of Direct3D even for a single entry point. One code of DXIL for several of them always is one. */
+	slag_bool library;
 };
 
 /* One program, and what the host wants to have of it. */
