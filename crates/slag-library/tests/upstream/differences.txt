@@ -57,52 +57,6 @@ missing: prefix *<T, access, addrSpace, L>(Ptr<*
 # A later stage: the names of GLSL.
 missing: GLSLShaderStorageBuffer<*
 
-# A later stage: ray tracing.
-missing: RAY_FLAG*
-missing: RayDesc*
-missing: RayQuery*
-missing: RAYQUERY_FLAG*
-missing: RaytracingAccelerationStructure*
-missing: BuiltInTriangleIntersectionAttributes*
-missing: COMMITTED_*
-missing: CANDIDATE_*
-missing: HIT_KIND_*
-missing: TRAVERSABLE_TRANSFORM_TYPE*
-missing: HitObject*
-missing: CallShader*
-missing: Trace*
-missing: ReportHit*
-missing: IgnoreHit()
-missing: AcceptHitAndEndSearch()
-missing: DispatchRaysIndex()
-missing: DispatchRaysDimensions()
-missing: World*
-missing: Ray*()
-missing: Instance*()
-missing: PrimitiveIndex()
-missing: GeometryIndex()
-missing: ObjectRay*()
-missing: ObjectToWorld*()
-missing: HitKind()
-missing: HitTriangleVertexPosition(*
-missing: GetClusterID()
-missing: GetSpherePositionAndRadius()
-missing: GetLssPositionsAndRadii()
-missing: IsSphereHit()
-missing: IsLssHit()
-missing: Get*Traversable*
-missing: GetTransformList*
-missing: ReorderThread*
-missing: MaybeReorderThread*
-missing: __executeCallable*
-missing: __callablePayloadLocation*
-missing: __forceVarInto*
-missing: __trace*
-missing: __rayPayloadLocation*
-missing: __report*
-missing: __hitObjectAttributes*
-missing: __allocHitObjectAttributes*
-
 # A later stage: cooperative vectors and matrices, and tensors.
 missing: linalg::*
 missing: CoopMat*
@@ -191,6 +145,16 @@ missing: __real_cast<*
 missing: __vectorDot*
 missing: __EvaluateAttribute*
 missing: __ResolveVaryingInputRef*
+missing: __executeCallable(*
+missing: __callablePayloadLocation<*
+missing: __forceVarInto*
+missing: __trace*
+missing: __rayPayloadLocation<*
+missing: __report*
+missing: RayQuery<*.__*
+missing: __hitObjectAttributes*
+missing: __allocHitObjectAttributes<*
+missing: HitObject.__*
 missing: __GetPerVertexInputArray*
 missing: __GetAttributeAtVertex*
 missing: __subgroupBarrier*

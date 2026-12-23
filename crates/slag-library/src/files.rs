@@ -23,7 +23,7 @@ pub const CORE: &[File] = files![
     "math.slang",
     "buffer.slang", "address.slang",
     "size.slang",
-    "texture.slang", "descriptor.slang", "feedback.slang",
+    "texture.slang", "descriptor.slang", "feedback.slang", "ray.slang", "hit_object.slang",
     "wave.slang", "wave_sets.slang", "stage.slang", "pieces.slang", "semantic.slang",
 ];
 

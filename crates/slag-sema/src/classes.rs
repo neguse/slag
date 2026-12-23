@@ -118,7 +118,15 @@ impl World {
     pub(crate) fn object_pass(&self, this: Option<Pass>, ty: TermId) -> Option<Pass> {
         match self.is_class(ty) {
             true => this.map(|_| Pass::In),
-            false => this,
+            false => this.map(|pass| self.borrow(pass, ty)),
+        }
+    }
+    /// How a function receives a value that it only reads. One that cannot be copied stays where it is, and the function gets its address.
+    pub(crate) fn borrow(&self, pass: Pass, ty: TermId) -> Pass {
+        let head = self.head_read(ty).map(|(s, _)| s);
+        match pass {
+            Pass::In if head.is_some_and(|s| self.has_attr(s, self.attrs.unique)) => Pass::ConstRef,
+            pass => pass,
         }
     }
     /// Reports a word about `this` where a function has none, and in classes, which give every function the reference to the object.

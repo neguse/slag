@@ -1216,7 +1216,7 @@ impl World {
             // The place is there from the start. Only what is put there comes out.
             let pass = match pass {
                 Pass::Out | Pass::In if self.is_outlet(ty) => Pass::InOut,
-                pass => pass,
+                pass => self.borrow(pass, ty),
             };
             sig.params.push(Param {
                 name: d.name,
