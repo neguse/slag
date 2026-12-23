@@ -84,6 +84,10 @@ pub struct Emitter<'a> {
     pub bound: Bound,
     pub inputs: Signature,
     pub outputs: Signature,
+    /// What loads from buffers give, with their status, while somebody asks for it.
+    pub rows: Option<List<Value>>,
+    /// For each number of the result its output, and the row and the column there.
+    pub sent: List<(u32, u32, u32)>,
     /// Some number has 16 bits.
     pub native_16: bool,
     /// Indices that the program marks as different between threads.
@@ -208,6 +212,8 @@ impl<'a> Emitter<'a> {
             bound: Bound::default(),
             inputs: Signature::default(),
             outputs: Signature::default(),
+            rows: None,
+            sent: List::new(),
             native_16: false,
             nonuniform: Set::new(),
             reported: Set::new(),
@@ -243,6 +249,7 @@ impl<'a> Emitter<'a> {
             let mut f = f.finish();
             self.finish_properties(&mut f);
             tidy::tidy(&mut f, &mut self.out);
+            self.drop_resources(&mut f);
             if let Some(op) = check::check(&self.out, &f) {
                 self.internal(text!("`{op}` in DXIL has operands of other types"));
             }

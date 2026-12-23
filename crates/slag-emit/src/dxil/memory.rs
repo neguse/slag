@@ -508,7 +508,7 @@ impl Emitter<'_> {
         }
         (v, p.scalar)
     }
-    fn load_scalar(&mut self, object: u32, part: u32, at: Index) -> Value {
+    pub fn load_scalar(&mut self, object: u32, part: u32, at: Index) -> Value {
         let (ptr, s) = self.address(object, part, at);
         let ty = self.t.scalar(stored(s));
         let align = natural_alignment(self.out.ty(ty));
@@ -516,7 +516,7 @@ impl Emitter<'_> {
         self.build.f.insts[i].align = align;
         self.narrow(s, Value::Inst(i))
     }
-    fn store_scalar(&mut self, object: u32, part: u32, at: Index, v: Value) {
+    pub fn store_scalar(&mut self, object: u32, part: u32, at: Index, v: Value) {
         let (ptr, s) = self.address(object, part, at);
         let v = self.widen(s, v);
         let ty = self.t.scalar(stored(s));
@@ -632,6 +632,10 @@ impl Emitter<'_> {
                 _ => self.internal(text!("a store to something that is only read")),
             }
         }
+    }
+    /// Whether other threads see the memory.
+    pub fn is_shared(&self, object: u32) -> bool {
+        self.objects[object as usize].space == ll::SHARED
     }
     /// The address of a scalar in memory that threads share, for an atomic instruction.
     pub fn shared_address(&mut self, p: &Place) -> Option<Value> {

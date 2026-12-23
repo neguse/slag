@@ -25,8 +25,14 @@ const LAYOUT_16: &str =
     "e-m:e-p:32:32-i1:32-i8:8-i16:16-i32:32-i64:64-f16:16-f32:32-f64:64-n8:16:32:64";
 
 pub fn finish(mut e: Emitter) -> Option<Program> {
-    if !e.inputs.place(e.stage() == Stage::Vertex) || !e.outputs.place(false) {
-        e.unsupported("more values between two stages than 32 registers can hold in DXIL");
+    let from_buffers = e.stage() == Stage::Vertex;
+    let placed = e.inputs.place(from_buffers);
+    if let Err(what) = placed.and_then(|()| e.outputs.place(false)) {
+        e.loc = e.func.span.start;
+        e.exceeds(
+            what.into(),
+            "pass fewer values, or put several numbers into one vector",
+        );
         return None;
     }
     e.count_used();
@@ -138,7 +144,12 @@ impl Emitter<'_> {
                 };
                 if !matches!(
                     op,
-                    op::LOAD_INPUT | op::ATTRIBUTE_AT_VERTEX | op::STORE_OUTPUT
+                    op::LOAD_INPUT
+                        | op::ATTRIBUTE_AT_VERTEX
+                        | op::EVAL_CENTROID
+                        | op::EVAL_SAMPLE_INDEX
+                        | op::EVAL_SNAPPED
+                        | op::STORE_OUTPUT
                 ) {
                     continue;
                 }

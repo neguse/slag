@@ -2,8 +2,9 @@
 
 use super::emit::Emitter;
 use super::ir::{SHARED, Ty};
-use super::resource::Detail;
-use slag_base::{Diag, Loc, Span, Text, text};
+use super::resource::{Detail, Record};
+use super::signature::{Element, Placing, meaning, mode};
+use slag_base::{Diag, List, Loc, Span, Text, text};
 use slag_ir::*;
 
 /// Bytes of one element of a structured buffer.
@@ -15,15 +16,104 @@ const SHARED_MEMORY: u64 = 1 << 15;
 /// Threads of a group in each direction, and all together.
 const THREADS: [u32; 3] = [1024, 1024, 64];
 const ALL_THREADS: u64 = 1024;
+/// Characters of a semantic.
+const SEMANTIC: usize = 64;
+/// Textures that a fragment shader can write its results to.
+const TARGETS: u32 = 8;
 
 impl Emitter<'_> {
-    fn exceeds(&mut self, what: Text, help: &str) {
+    pub fn exceeds(&mut self, what: Text, help: &str) {
         self.report(Diag::error(55204, self.span(), what).help(help));
+    }
+    /// Direct3D connects stages, buffers and render targets by semantics, so each has to be there once.
+    fn check_semantics(&mut self) {
+        let same = |a: &Element, b: &Element| {
+            let end = |e: &Element| e.index as u64 + e.rows as u64;
+            let meets = (a.index as u64) < end(b) && (b.index as u64) < end(a);
+            meets && a.name.as_str().eq_ignore_ascii_case(b.name.as_str())
+        };
+        let to_targets = self.stage() == Stage::Fragment;
+        let mut found: List<(Text, &str)> = List::new();
+        for (what, s) in [("inputs", &self.inputs), ("outputs", &self.outputs)] {
+            for (k, e) in s.elements.iter().enumerate() {
+                let name = text!("{}{}", e.name, e.index);
+                if e.name.len() > SEMANTIC {
+                    found.push((
+                        text!("the semantic `{name}` has more than {SEMANTIC} characters"),
+                        "choose a shorter name",
+                    ));
+                }
+                if e.placing == Placing::Target && e.index >= TARGETS {
+                    found.push((
+                        text!("the output `{name}` needs a render target that does not exist, because Direct3D has {TARGETS}"),
+                        "count the targets from 0 to 7",
+                    ));
+                }
+                if to_targets && what == "outputs" && e.kind == 0 {
+                    found.push((
+                        text!("the output `{name}` of a fragment shader goes nowhere in Direct3D"),
+                        "give it a semantic such as `SV_Target`",
+                    ));
+                }
+                if s.elements[..k].iter().any(|o| same(o, e)) {
+                    found.push((
+                        text!("two {what} have the semantic `{name}`, and Direct3D knows them only by it"),
+                        "give each of them a number of its own, as in `UV0` and `UV1`",
+                    ));
+                }
+            }
+        }
+        let is_central =
+            |e: &Element| e.kind == meaning::POSITION && e.mode == mode::NO_PERSPECTIVE;
+        if to_targets
+            && self
+                .outputs
+                .has(&[meaning::DEPTH_LESS_EQUAL, meaning::DEPTH_GREATER_EQUAL])
+            && !self.inputs.runs_by_sample()
+            && self.inputs.elements.iter().any(is_central)
+        {
+            found.push((
+                text!("a fragment shader that promises on which side of the triangle its depth is needs its position at the centroid in Direct3D"),
+                "write `centroid` before the input with `SV_Position`",
+            ));
+        }
+        for (what, help) in found {
+            self.exceeds(what, help);
+        }
     }
     /// Checks the finished program.
     pub fn check_limits(&mut self) {
         for k in 0..self.bound.records.len() {
             let r = &self.bound.records[k];
+            if !r.is_used {
+                continue;
+            }
+            if r.ordered && self.stage() != Stage::Fragment {
+                let g = &self.m.globals[r.global];
+                let what = text!(
+                    "`{}` orders the accesses of pixels, and a {} shader has none",
+                    self.names.get(g.name),
+                    self.stage().name()
+                );
+                self.loc = g.span.start;
+                self.exceeds(what, "use the type that starts with `RW` instead");
+                continue;
+            }
+            let meets = |o: &&Record| {
+                let same = o.class == r.class && o.space == r.space && !o.in_heap;
+                same && o.is_used && o.first <= r.last() && r.first <= o.last()
+            };
+            let other = self.bound.records[..k].iter().find(meets);
+            if let Some(o) = other.filter(|_| !r.in_heap) {
+                let globals = [r, o].map(|r| &self.m.globals[r.global]);
+                let [name, other] = globals.map(|g| self.names.get(g.name));
+                let what = text!(
+                    "the registers of `{name}` and `{other}` overlap, which Direct3D does not allow"
+                );
+                self.loc = globals[0].span.start;
+                self.exceeds(what, "give one of them another register or another space");
+                continue;
+            }
             let detail = r.detail;
             let g = &self.m.globals[r.global];
             let name = self.names.get(g.name);
@@ -41,6 +131,7 @@ impl Emitter<'_> {
             }
         }
         self.loc = self.func.span.start;
+        self.check_semantics();
         if self.stage() == Stage::Compute {
             self.check_threads();
         }

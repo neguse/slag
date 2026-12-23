@@ -38,7 +38,7 @@ impl Dependencies {
 fn count(elements: &[Element]) -> u32 {
     let ends = elements
         .iter()
-        .filter_map(|e| Some(e.row? * 4 + e.col as u32 + e.cols as u32));
+        .filter_map(|e| Some((e.row? + e.rows - 1) * 4 + e.col as u32 + e.cols as u32));
     ends.max().unwrap_or(0)
 }
 
@@ -187,7 +187,8 @@ impl Emitter<'_> {
     /// The place of a component among all that go through a call of `loadInput` or `storeOutput`.
     fn component_of(&self, elements: &[Element], args: &[Value]) -> Option<u32> {
         let e = elements.get(self.out.as_int(args[0])? as usize)?;
-        Some(e.row? * 4 + e.col as u32 + self.out.as_int(args[2])? as u32)
+        let [row, col] = [args[1], args[2]].map(|v| self.out.as_int(v));
+        Some((e.row? + row? as u32) * 4 + e.col as u32 + col? as u32)
     }
     /// Finds out what the outputs of the finished function depend on.
     pub fn dependencies(&self, f: &Function) -> Dependencies {
@@ -247,7 +248,14 @@ impl Emitter<'_> {
                     }
                 };
                 match self.operation(f, i) {
-                    Some((op::LOAD_INPUT | op::ATTRIBUTE_AT_VERTEX, args)) => {
+                    Some((
+                        op::LOAD_INPUT
+                        | op::ATTRIBUTE_AT_VERTEX
+                        | op::EVAL_CENTROID
+                        | op::EVAL_SAMPLE_INDEX
+                        | op::EVAL_SNAPPED,
+                        args,
+                    )) => {
                         if let Some(n) = self.component_of(&self.inputs.elements, args) {
                             out.on_inputs[n as usize][word] |= bit;
                         }

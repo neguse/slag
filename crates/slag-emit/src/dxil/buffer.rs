@@ -188,6 +188,9 @@ impl Emitter<'_> {
             let (mask, align) = (self.byte((1 << n) - 1), self.alignment(s, align));
             self.dx_call(op::RAW_BUFFER_LOAD, ty, &[buffer.value, a, b, mask, align])
         };
+        if let Some(rows) = &mut self.rows {
+            rows.push(row);
+        }
         (0..n).map(|k| self.extract(row, k)).collect()
     }
     /// Reads integers of 32 bits, of which one instruction gives four.
@@ -353,6 +356,20 @@ impl Emitter<'_> {
                     self.set_leaves(r, &v);
                 }
             }
+            Op::BufLoadStatus => {
+                let (index, at) = match self.ty(args[0]) {
+                    Type::StructuredBuffer { .. } => (Some(self.index(args[1])), Offset::default()),
+                    _ => (None, self.byte_offset(args[1])),
+                };
+                if let Some(r) = result {
+                    self.rows = Some(List::new());
+                    let t = self.b.values[r];
+                    let mut v = self.load_buffer(&h, index, &at, t, None);
+                    let rows = self.rows.take().unwrap_or_default();
+                    v.push(self.status_of(&rows));
+                    self.give(i, &v);
+                }
+            }
             Op::ByteLoad => {
                 let at = self.byte_offset(args[1]);
                 if let Some(r) = result {
@@ -393,11 +410,17 @@ impl Emitter<'_> {
 
     pub fn atomic(&mut self, i: &Inst, args: &[Val]) {
         let Some(p) = self.place(args[0]) else { return };
-        let s = self.scalar_of(args[1]).unwrap_or(Scalar::U32);
-        let value = self.leaf(args[1]);
-        let compare = args.get(2).map(|&v| self.leaf(v));
         let kind = Atomic::from_bits(i.data);
+        let (s, value) = self.atomic_operand(i, args.get(1));
+        let compare = args.get(2).map(|&v| self.leaf(v));
         let v = match &p {
+            Place::Memory { object, part, at } if !self.is_shared(*object) => {
+                // Nobody else sees the memory, and the instructions refuse it.
+                let old = self.load_scalar(*object, *part, *at);
+                let new = self.change(kind, s, old, value, compare);
+                self.store_scalar(*object, *part, *at, new);
+                old
+            }
             Place::Memory { .. } => {
                 let Some(ptr) = self.shared_address(&p) else {
                     return;
@@ -421,6 +444,45 @@ impl Emitter<'_> {
         };
         if !i.results.is_empty() {
             self.give(i, &[v]);
+        }
+    }
+    /// What an atomic instruction leaves in memory.
+    fn change(
+        &mut self,
+        kind: Atomic,
+        s: Scalar,
+        old: Value,
+        v: Value,
+        compare: Option<Value>,
+    ) -> Value {
+        match kind {
+            Atomic::Load => old,
+            Atomic::Store | Atomic::Exchange => v,
+            Atomic::CompareExchange => match compare {
+                Some(c) => {
+                    let same = self.compare(Op::Eq, s, old, c);
+                    self.select(same, v, old)
+                }
+                None => v,
+            },
+            Atomic::Add => self.bin(Binary::Add, old, v),
+            Atomic::Sub => self.bin(Binary::Sub, old, v),
+            Atomic::And => self.bin(Binary::And, old, v),
+            Atomic::Or => self.bin(Binary::Or, old, v),
+            Atomic::Xor => self.bin(Binary::Xor, old, v),
+            Atomic::Min => self.min_max(s, false, old, v),
+            Atomic::Max => self.min_max(s, true, old, v),
+        }
+    }
+    /// The number that an atomic instruction works with, and its type.
+    pub fn atomic_operand(&mut self, i: &Inst, v: Option<&Val>) -> (Scalar, Value) {
+        match v {
+            Some(&v) => (self.scalar_of(v).unwrap_or(Scalar::U32), self.leaf(v)),
+            None => {
+                // Nothing only loads. An operation that changes no bit does the same.
+                let s = self.result_scalar(i);
+                (s, self.scalar(s, 0))
+            }
         }
     }
     /// Atomic instructions know only integers. Gives the value as one, and its type.
@@ -475,11 +537,7 @@ impl Emitter<'_> {
                     0
                 }
                 Atomic::And => 1,
-                Atomic::Or => 2,
-                Atomic::Load => {
-                    value = self.scalar(int, 0);
-                    2
-                }
+                Atomic::Or | Atomic::Load => 2,
                 Atomic::Xor => 3,
                 Atomic::Min => 6 - 2 * signed as u32,
                 Atomic::Max => 7 - 2 * signed as u32,
@@ -534,11 +592,7 @@ impl Emitter<'_> {
                     Rmw::Add
                 }
                 Atomic::And => Rmw::And,
-                Atomic::Or => Rmw::Or,
-                Atomic::Load => {
-                    value = self.scalar(int, 0);
-                    Rmw::Or
-                }
+                Atomic::Or | Atomic::Load => Rmw::Or,
                 Atomic::Xor => Rmw::Xor,
                 Atomic::Min if signed => Rmw::Min,
                 Atomic::Min => Rmw::UMin,

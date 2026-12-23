@@ -6,24 +6,33 @@ use super::resource::component;
 use slag_base::{List, Text, list};
 use slag_ir::{Interp, Scalar, System};
 
+/// Some of the meanings, which code asks for.
+pub mod meaning {
+    pub const POSITION: u8 = 3;
+    pub const SAMPLE_INDEX: u8 = 12;
+    pub const DEPTH: u8 = 17;
+    pub const DEPTH_LESS_EQUAL: u8 = 18;
+    pub const DEPTH_GREATER_EQUAL: u8 = 19;
+}
+
 /// The numbers that DXIL has for the meanings of elements.
 pub fn kind(s: Option<System>) -> u8 {
     match s {
         Some(System::VertexId) => 1,
         Some(System::InstanceId) => 2,
-        Some(System::Position) => 3,
+        Some(System::Position) => meaning::POSITION,
         Some(System::RenderTargetArrayIndex) => 4,
         Some(System::ViewportArrayIndex) => 5,
         Some(System::ClipDistance) => 6,
         Some(System::CullDistance) => 7,
         Some(System::PrimitiveId) => 10,
-        Some(System::SampleIndex) => 12,
+        Some(System::SampleIndex) => meaning::SAMPLE_INDEX,
         Some(System::IsFrontFace) => 13,
         Some(System::Coverage) => 14,
         Some(System::Target) => 16,
-        Some(System::Depth) => 17,
-        Some(System::DepthLessEqual) => 18,
-        Some(System::DepthGreaterEqual) => 19,
+        Some(System::Depth) => meaning::DEPTH,
+        Some(System::DepthLessEqual) => meaning::DEPTH_LESS_EQUAL,
+        Some(System::DepthGreaterEqual) => meaning::DEPTH_GREATER_EQUAL,
         Some(System::StencilRef) => 20,
         Some(System::Barycentrics) => 28,
         Some(System::ShadingRate) => 29,
@@ -86,6 +95,8 @@ pub struct Element {
     pub placing: Placing,
     /// The numbers as the hardware has them.
     pub scalar: Scalar,
+    /// An array or a matrix takes one register after the other, all at the same components.
+    pub rows: u32,
     pub cols: u8,
     pub mode: u8,
     /// The first register and component, which are not known before all elements are.
@@ -164,73 +175,115 @@ impl Register {
     }
 }
 
+/// The registers that hold distances to planes. The hardware has two of them.
+#[derive(Default)]
+struct Distances {
+    inside: [Register; 2],
+    /// Which registers they are among all.
+    rows: [Option<u32>; 2],
+}
+
+impl Distances {
+    /// Finds a place for an element, and takes registers for it if those that there are have no room.
+    fn put(&mut self, e: &Element, registers: &mut [Register]) -> Option<(usize, usize)> {
+        let (at, col) = find(&self.inside, e)?;
+        let whole = |rows| Element {
+            rows,
+            cols: 4,
+            ..e.clone()
+        };
+        let mut take = |from: usize, to: usize, rows: u32| {
+            let e = whole(rows);
+            let (row, _) = find(&registers[from..to], &e)?;
+            put(registers, &e, from + row, 0);
+            Some((from + row) as u32)
+        };
+        if e.rows == 1 {
+            if self.rows[at].is_none() {
+                self.rows[at] = Some(take(0, ROWS, 1)?);
+            }
+        } else {
+            // The rows of one element follow each other, so the two registers have to.
+            match self.rows {
+                [None, _] => {
+                    let row = take(0, ROWS, 2)?;
+                    self.rows = [Some(row), Some(row + 1)];
+                }
+                [Some(a), None] => {
+                    let next = a as usize + 1;
+                    self.rows[1] = Some(take(next, (next + 1).min(ROWS), 1)?);
+                }
+                [Some(a), Some(b)] if a + 1 != b => return None,
+                _ => {}
+            }
+        }
+        put(&mut self.inside, e, at, col);
+        Some((self.rows[at]? as usize, col))
+    }
+}
+
 impl Signature {
-    /// Gives every element its place. Tells whether there was room.
+    pub fn has(&self, meanings: &[u8]) -> bool {
+        self.elements.iter().any(|e| meanings.contains(&e.kind))
+    }
+    /// Whether a fragment shader with these inputs runs for each sample of a pixel.
+    pub fn runs_by_sample(&self) -> bool {
+        let mut all = self.elements.iter();
+        self.has(&[meaning::SAMPLE_INDEX])
+            || all.any(|e| matches!(e.mode, mode::LINEAR_SAMPLE | mode::NO_PERSPECTIVE_SAMPLE))
+    }
+    /// Gives every element its place, or tells what there is too much of.
     ///
     /// A pixel shader may take only the first elements of what the vertex shader gives.
     /// So the elements are placed in their order, and none depends on what comes after it.
-    pub fn place(&mut self, is_assembled: bool) -> bool {
+    pub fn place(&mut self, is_assembled: bool) -> Result<(), &'static str> {
         let mut registers = [Register::default(); ROWS];
         // The distances are placed among themselves first, in up to two registers that are theirs alone.
-        let mut distances = [Register::default(); 2];
-        let mut own: [Option<u32>; 2] = [None; 2];
-        let mut fits = true;
+        let mut distances = Distances::default();
         for e in self.elements.iter_mut() {
             let place = match e.placing {
                 Placing::None => continue,
                 Placing::Target => Some((e.index as usize, 0)),
                 // What comes from vertex buffers has a register of its own.
                 _ if is_assembled => Some((self.rows as usize, 0)),
-                Placing::Distance => {
-                    let Some((n, col)) = find(&distances, e) else {
-                        fits = false;
-                        continue;
-                    };
-                    distances[n].put(e, col);
-                    let row = match own[n] {
-                        Some(r) => r as usize,
-                        None => {
-                            let whole = Element {
-                                cols: 4,
-                                ..e.clone()
-                            };
-                            let Some((r, _)) = find(&registers, &whole) else {
-                                fits = false;
-                                continue;
-                            };
-                            registers[r].put(&whole, 0);
-                            own[n] = Some(r as u32);
-                            r
-                        }
-                    };
-                    Some((row, col))
-                }
+                Placing::Distance => distances.put(e, &mut registers),
                 _ => {
                     let p = find(&registers, e);
                     if let Some((r, col)) = p {
-                        registers[r].put(e, col);
+                        put(&mut registers, e, r, col);
                     }
                     p
                 }
             };
-            let Some((row, col)) = place.filter(|p| p.0 < ROWS) else {
-                fits = false;
-                continue;
+            let end = |row: usize| row + e.rows as usize;
+            let Some((row, col)) = place.filter(|p| end(p.0) <= ROWS) else {
+                return Err(match e.placing {
+                    Placing::Distance => "more clip and cull distances than two registers can hold",
+                    _ => "more values between two stages than 32 registers can hold",
+                });
             };
             e.row = Some(row as u32);
             e.col = col as u8;
-            self.rows = self.rows.max(row as u32 + 1);
+            self.rows = self.rows.max(row as u32 + e.rows);
         }
-        fits
+        Ok(())
     }
 }
 
 /// The first place where an element can be.
 fn find(registers: &[Register], e: &Element) -> Option<(usize, usize)> {
-    registers.iter().enumerate().find_map(|(row, r)| {
-        let col = (0..=4 - e.cols as usize).find(|&c| r.takes(e, c))?;
+    let mut windows = registers.windows(e.rows as usize).enumerate();
+    windows.find_map(|(row, part)| {
+        let mut cols = 0..=4 - e.cols as usize;
+        let col = cols.find(|&c| part.iter().all(|r| r.takes(e, c)))?;
         Some((row, col))
     })
+}
+
+fn put(registers: &mut [Register], e: &Element, row: usize, col: usize) {
+    for r in registers.iter_mut().skip(row).take(e.rows as usize) {
+        r.put(e, col);
+    }
 }
 
 impl Emitter<'_> {
@@ -250,8 +303,10 @@ impl Emitter<'_> {
     }
     fn element_node(&mut self, id: u32, e: &Element) -> MdId {
         const USED: u32 = 3;
-        let index = self.out.md_int(32, e.index);
-        let indices = self.out.md_node(list![Some(index)]);
+        let indices = (0..e.rows)
+            .map(|k| Some(self.out.md_int(32, e.index.wrapping_add(k))))
+            .collect();
+        let indices = self.out.md_node(indices);
         // Without a register, both numbers are minus one.
         let (row, col) = match e.row {
             Some(r) => (r, e.col as u32),
@@ -273,7 +328,7 @@ impl Emitter<'_> {
             Some(self.out.md_int(8, e.kind as u32)),
             Some(indices),
             Some(self.out.md_int(8, e.mode as u32)),
-            Some(self.out.md_int(32, 1)),
+            Some(self.out.md_int(32, e.rows)),
             Some(self.out.md_int(8, e.cols as u32)),
             Some(self.out.md_int(32, row)),
             Some(self.out.md_int(8, col)),

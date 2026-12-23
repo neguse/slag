@@ -116,7 +116,7 @@ impl Emitter<'_> {
             flags |= flag::NATIVE_16;
         }
         let mut unordered = 0u32;
-        for r in self.bound.records.iter().filter(|r| r.in_heap) {
+        for r in self.bound.records.iter().filter(|r| r.is_used && r.in_heap) {
             if r.class == Class::Unordered && self.stage() == Stage::Vertex {
                 flags |= flag::UNORDERED_AT_EVERY_STAGE;
             }

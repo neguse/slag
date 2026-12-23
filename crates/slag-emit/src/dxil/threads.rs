@@ -37,6 +37,17 @@ impl Emitter<'_> {
                 let v = self.system_value(s, t);
                 self.give(i, &v);
             }
+            Op::TargetSamples => {
+                let n = self.dx_call(op::RENDER_TARGET_GET_SAMPLE_COUNT, self.t.void, &[]);
+                self.give(i, &[n]);
+            }
+            Op::SamplePosition => {
+                let sample = self.index(args[0]);
+                let void = self.t.void;
+                let p = self.dx_call(op::RENDER_TARGET_GET_SAMPLE_POSITION, void, &[sample]);
+                let p = [0, 1].map(|k| self.extract(p, k));
+                self.give(i, &p);
+            }
             _ => {}
         }
     }

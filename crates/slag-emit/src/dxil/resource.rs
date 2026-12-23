@@ -92,6 +92,8 @@ pub struct Record {
     /// The host does not bind it, and code takes it from the heap of all descriptors by a number.
     /// The container says nothing about such resources.
     pub in_heap: bool,
+    /// Some handle of it is left in the finished code.
+    pub is_used: bool,
     pub class: Class,
     /// Its number among the resources of its class.
     pub id: u32,
@@ -133,7 +135,7 @@ pub struct Bound {
 impl Bound {
     /// The resources that the host binds, which the container describes.
     pub fn declared(&self) -> impl Iterator<Item = &Record> {
-        self.records.iter().filter(|r| !r.in_heap)
+        self.records.iter().filter(|r| r.is_used && !r.in_heap)
     }
 }
 
@@ -250,6 +252,7 @@ impl Emitter<'_> {
         let mut r = Record {
             global: id,
             in_heap: g.kind == GlobalKind::Heap,
+            is_used: true,
             class: Class::Read,
             id: 0,
             kind: 0,
@@ -292,7 +295,6 @@ impl Emitter<'_> {
                 let stride = size.max(1).div_ceil(step).saturating_mul(step);
                 r.kind = kind::STRUCTURED_BUFFER;
                 r.detail = Detail::Structured { stride, align };
-                r.counter = matches!(access, Access::Append | Access::Consume);
                 let (name, inner) = self.element(elem);
                 r.ty = self.bound_type(&text!("class.{prefix}StructuredBuffer<{name}>"), inner);
             }
@@ -518,6 +520,35 @@ impl Emitter<'_> {
             let args = f.insts[i].args;
             if let Some(a) = f.args.get_mut(args.0 as usize + 2) {
                 *a = p;
+            }
+        }
+    }
+    /// Forgets the resources that no code uses any more, so that the host need not bind them.
+    pub fn drop_resources(&mut self, f: &mut Function) {
+        let mut used: slag_base::Set<u32> = slag_base::Set::new();
+        let mut handles: List<LlInst> = List::new();
+        for &i in f.blocks.iter().flat_map(|b| b.1) {
+            if let Some(&r) = self.bound.made.get(&i) {
+                used.insert(r);
+                handles.push(i);
+            }
+        }
+        // The others of a class move up, and before shader model 6.6 each handle names the number.
+        let mut next: Map<Class, u32> = Map::new();
+        for (k, r) in self.bound.records.iter_mut().enumerate() {
+            r.is_used = used.contains(&(k as u32));
+            if r.is_used && !r.in_heap {
+                let n = next.get_or_insert_with(r.class, || 0);
+                r.id = *n;
+                *n += 1;
+            }
+        }
+        if self.minor < 6 {
+            for i in handles {
+                let r = &self.bound.records[self.bound.made[&i] as usize];
+                if !r.in_heap {
+                    f.args[f.insts[i].args.0 as usize + 2] = self.int(r.id);
+                }
             }
         }
     }

@@ -1,7 +1,7 @@
 //! Sends each instruction to the code that writes it, and builds and takes apart values.
 
 use super::emit::{Emitter, Known};
-use super::ir::Value;
+use super::ir::{Pred, Value};
 use slag_base::{List, text};
 use slag_ir::*;
 
@@ -62,6 +62,7 @@ impl Emitter<'_> {
             | Op::BufCount
             | Op::BufAppend
             | Op::BufConsume
+            | Op::BufLoadStatus
             | Op::ByteLoad
             | Op::ByteStore => self.buffer_op(i, args),
             Op::TexSample
@@ -72,8 +73,22 @@ impl Emitter<'_> {
             | Op::TexLevels
             | Op::TexSamples
             | Op::TexLod
+            | Op::TexSamplePosition
             | Op::TexAtomic => self.texture_op(i, args),
-            Op::Barrier | Op::Wave | Op::SystemValue | Op::Discard => self.thread_op(i, args),
+            Op::Attribute => self.attribute(i, args),
+            Op::Resident => {
+                // `status_of` has explained the status already.
+                let status = self.leaf(args[0]);
+                let none = self.int(0);
+                let v = self.cmp(Pred::Ne, status, none);
+                self.give(i, &[v]);
+            }
+            Op::Barrier
+            | Op::Wave
+            | Op::SystemValue
+            | Op::Discard
+            | Op::TargetSamples
+            | Op::SamplePosition => self.thread_op(i, args),
             Op::Cast
             | Op::BitCast
             | Op::Neg
@@ -182,19 +197,13 @@ impl Emitter<'_> {
             | Op::PtrOffset
             | Op::Inverse
             | Op::BufStride
-            | Op::TexSamplePosition
             | Op::SubpassLoad
-            | Op::Resident
-            | Op::BufLoadStatus
             | Op::TexFeedback
             | Op::TexFootprint
             | Op::TexCombine
             | Op::TexPart
             | Op::Descriptor
             | Op::DescriptorHeap
-            | Op::Attribute
-            | Op::TargetSamples
-            | Op::SamplePosition
             | Op::Clock
             | Op::Interlock
             | Op::EmitVertex

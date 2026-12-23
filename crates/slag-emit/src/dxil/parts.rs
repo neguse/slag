@@ -3,7 +3,7 @@
 use super::depend::Dependencies;
 use super::emit::Emitter;
 use super::resource::{Class, Detail, Record};
-use super::signature::{Element, Signature};
+use super::signature::{Element, Signature, meaning};
 use slag_base::{List, Text, list};
 use slag_ir::{Scalar, Stage};
 
@@ -75,7 +75,7 @@ pub fn signature(s: &Signature, output: bool) -> List<u8> {
     const HEADER: u32 = 8;
     const ELEMENT: u32 = 32;
     let mut out = list![];
-    let count = s.elements.len() as u32;
+    let count = s.elements.iter().map(|e| e.rows).sum();
     word(&mut out, count);
     word(&mut out, HEADER);
     let mut texts = List::new();
@@ -88,16 +88,17 @@ pub fn signature(s: &Signature, output: bool) -> List<u8> {
         let used = e.used << col;
         // An output says what is never written, an input what is always read.
         let used = if output { !used & 0xf } else { used };
-        let row = e.row.unwrap_or(u32::MAX);
-        let fields = [
-            0,
-            name,
-            e.index,
-            system_value(e.kind),
-            number(e.scalar) as u32,
-            row,
-        ];
-        rows.push((fields, mask, used));
+        for k in 0..e.rows {
+            let fields = [
+                0,
+                name,
+                e.index.wrapping_add(k),
+                system_value(e.kind),
+                number(e.scalar) as u32,
+                e.row.map_or(u32::MAX, |r| r + k),
+            ];
+            rows.push((fields, mask, used));
+        }
     }
     rows.sort_by_key(|r| (r.0[0], r.0[5], r.0[1]));
     for (fields, mask, used) in &rows {
@@ -172,15 +173,14 @@ impl Emitter<'_> {
         // What only one kind of shader has.
         let mut own = [0u8; 16];
         match stage {
-            Stage::Vertex => own[0] = self.outputs.elements.iter().any(|e| e.kind == 3) as u8,
+            Stage::Vertex => own[0] = self.outputs.has(&[meaning::POSITION]) as u8,
             Stage::Fragment => {
-                own[0] = self
-                    .outputs
-                    .elements
-                    .iter()
-                    .any(|e| matches!(e.kind, 17..=19)) as u8;
-                let runs_by_sample = |e: &Element| e.kind == 12 || matches!(e.mode, 6 | 7);
-                own[1] = self.inputs.elements.iter().any(runs_by_sample) as u8;
+                own[0] = self.outputs.has(&[
+                    meaning::DEPTH,
+                    meaning::DEPTH_LESS_EQUAL,
+                    meaning::DEPTH_GREATER_EQUAL,
+                ]) as u8;
+                own[1] = self.inputs.runs_by_sample() as u8;
             }
             _ => {}
         }
@@ -259,18 +259,18 @@ fn describe(e: &Element, texts: &mut List<u8>, indices: &mut List<u32>, out: &mu
         0
     };
     word(out, name);
-    let index = indices
-        .iter()
-        .position(|&i| i == e.index)
-        .unwrap_or_else(|| {
-            indices.push(e.index);
-            indices.len() - 1
-        });
+    // The numbers of the rows stand one after the other, and elements with the same ones share them.
+    let own: List<u32> = (0..e.rows).map(|k| e.index.wrapping_add(k)).collect();
+    let known = indices.windows(own.len()).position(|w| w == &own[..]);
+    let index = known.unwrap_or_else(|| {
+        indices.extend_from_slice(&own);
+        indices.len() - own.len()
+    });
     word(out, index as u32);
     let (row, place) = match e.row {
         Some(r) => (r as u8, 0x40 | e.col << 4),
         None => (0, 0),
     };
-    out.extend_from_slice(&[1, row, e.cols | place, e.kind]);
+    out.extend_from_slice(&[e.rows as u8, row, e.cols | place, e.kind]);
     out.extend_from_slice(&[number(e.scalar), e.mode, 0, 0]);
 }

@@ -1,7 +1,7 @@
 //! Reading, sampling and writing textures.
 
 use super::emit::Emitter;
-use super::ir::Value;
+use super::ir::{Binary, Value};
 use super::resource::{Handle, kind};
 use super::table::op;
 use slag_base::{List, list, text};
@@ -73,22 +73,21 @@ impl Emitter<'_> {
             }
             Op::TexSize | Op::TexLevels | Op::TexSamples => self.dimensions(i, args, &t, &h),
             Op::TexLod => self.level_of_detail(i, args, &t, &h),
+            Op::TexSamplePosition => {
+                let sample = self.index(args[1]);
+                let args = [h.value, sample];
+                let p = self.dx_call(op::TEXTURE2DMS_GET_SAMPLE_POSITION, self.t.void, &args);
+                Some(list![self.extract(p, 0), self.extract(p, 1)])
+            }
             _ => {
                 let mut at = self.leaves(args[1]);
                 let none = self.undef(self.t.int);
                 at.resize(3, none);
-                let s = self.scalar_of(args[2]).unwrap_or(Scalar::U32);
-                let value = self.leaf(args[2]);
+                let kind = Atomic::from_bits(i.data);
+                let (s, value) = self.atomic_operand(i, args.get(2));
                 let compare = args.get(3).map(|&v| self.leaf(v));
-                let op = Atomic::from_bits(i.data);
-                Some(list![self.bound_atomic(
-                    op,
-                    s,
-                    &h,
-                    [at[0], at[1], at[2]],
-                    value,
-                    compare
-                )])
+                let at = [at[0], at[1], at[2]];
+                Some(list![self.bound_atomic(kind, s, &h, at, value, compare)])
             }
         };
         match out {
@@ -110,18 +109,21 @@ impl Emitter<'_> {
             })
             .collect();
         if status {
-            out.push(self.residency(i, row));
+            out.push(self.status_of(&[row]));
         }
         out
     }
-    fn residency(&mut self, i: &Inst, row: Value) -> Value {
-        let status = self.extract(row, STATUS);
-        let v = self.dx_call(op::CHECK_ACCESS_FULLY_MAPPED, self.t.int, &[status]);
-        let to = match i.results.len() {
-            2 => self.m.ty(self.b.values[i.results.at(1)]).scalar(),
-            _ => None,
-        };
-        self.convert(Scalar::Bool, to.unwrap_or(Scalar::Bool), v)
+    /// What code sees as the status of loads: one if all of the texels were there, else zero.
+    ///
+    /// The status of the hardware can go nowhere but into the operation that explains it, and code may keep it in a variable.
+    pub fn status_of(&mut self, rows: &[Value]) -> Value {
+        let mut all = self.bit(true);
+        for &row in rows {
+            let status = self.extract(row, STATUS);
+            let v = self.dx_call(op::CHECK_ACCESS_FULLY_MAPPED, self.t.int, &[status]);
+            all = self.bin(Binary::And, all, v);
+        }
+        self.convert(Scalar::Bool, Scalar::U32, all)
     }
     /// The scalars of an operand, filled up with undefined ones.
     fn padded(&mut self, v: &Val, n: usize, s: Scalar) -> List<Value> {
@@ -134,6 +136,13 @@ impl Emitter<'_> {
         let none = self.undef(self.t.scalar(s));
         l.resize(n, none);
         l
+    }
+    /// Whether every shader model can have the offset in an instruction.
+    fn is_small_offset(&self, v: Value) -> bool {
+        match self.out.as_int(v) {
+            Some(o) => OFFSETS.contains(&(o as u32 as i32)),
+            None => self.is_undef(v),
+        }
     }
     /// The three offsets of a sample. A texture that can have one gets zeros where the source gives none, as DXC does it.
     fn offsets(&mut self, t: &Texture, given: Option<&Val>, zeros: bool) -> List<Value> {
@@ -156,14 +165,8 @@ impl Emitter<'_> {
         };
         let none = self.undef(self.t.int);
         out.resize(3, none);
-        for &v in &out[..n] {
-            let fits = match self.out.as_int(v) {
-                Some(o) => OFFSETS.contains(&(o as u32 as i32)),
-                None => self.is_undef(v),
-            };
-            if !fits {
-                self.need(7, "an offset that is not a constant from -8 to 7");
-            }
+        if !out[..n].iter().all(|&v| self.is_small_offset(v)) {
+            self.need(7, "an offset that is not a constant from -8 to 7");
         }
         out
     }
@@ -311,7 +314,7 @@ impl Emitter<'_> {
             out.push(self.convert(from, to, v));
         }
         if s.status {
-            out.push(self.residency(i, rows[0]));
+            out.push(self.status_of(&rows));
         }
         Some(out)
     }
@@ -322,8 +325,19 @@ impl Emitter<'_> {
         let is_wide = from.bits() == 64;
         let through = if is_wide { Scalar::U32 } else { from };
         let ty = self.t.scalar(through);
-        let coord = self.padded(args.get(1)?, 3, Scalar::U32);
+        let mut coord = self.padded(args.get(1)?, 3, Scalar::U32);
         let none = self.undef(self.t.int);
+        let mut offset = args.last().filter(|_| s.offset);
+        if let Some(o) = offset {
+            let given = self.leaves(*o);
+            if !given.iter().all(|&v| self.is_small_offset(v)) {
+                // A texel has whole coordinates, so the sum names the same one. Every shader model can do this.
+                for (c, o) in coord.iter_mut().zip(given) {
+                    *c = self.bin(Binary::Add, *c, o);
+                }
+                offset = None;
+            }
+        }
         let row = if t.shape == TexShape::Buffer {
             self.dx_call(op::BUFFER_LOAD, ty, &[h.value, coord[0], none])
         } else {
@@ -336,7 +350,6 @@ impl Emitter<'_> {
             };
             let mut list = list![h.value, level];
             list.extend_from_slice(&coord);
-            let offset = if s.offset { args.last() } else { None };
             list.append(&mut self.offsets(t, offset, false));
             self.dx_call(op::TEXTURE_LOAD, ty, &list)
         };
@@ -344,7 +357,7 @@ impl Emitter<'_> {
             let (low, high) = (self.extract(row, 0), self.extract(row, 1));
             let mut out = list![self.join(from, low, high)];
             if s.status {
-                out.push(self.residency(i, row));
+                out.push(self.status_of(&[row]));
             }
             return Some(out);
         }
@@ -431,6 +444,9 @@ impl Emitter<'_> {
     ) -> Option<List<Value>> {
         let sampler = self.handle_of(args.get(1))?;
         self.need_neighbours("the level of a texture");
+        if let Type::Sampler { compare: true } = self.ty(args[1]) {
+            self.need(8, "the level of a texture for a sampler that compares");
+        }
         // The array index does not take part.
         let n = t.shape.coords() as usize;
         let mut coord = self.padded(args.get(2)?, 4, Scalar::F32);

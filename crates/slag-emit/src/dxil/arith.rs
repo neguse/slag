@@ -89,7 +89,7 @@ impl Emitter<'_> {
         let factor = self.real(s, factor);
         self.mul(a, factor)
     }
-    fn min_max(&mut self, s: Scalar, max: bool, a: Value, b: Value) -> Value {
+    pub fn min_max(&mut self, s: Scalar, max: bool, a: Value, b: Value) -> Value {
         let op = match (s.is_float(), s.is_signed(), max) {
             (true, _, false) => op::F_MIN,
             (true, _, true) => op::F_MAX,

@@ -76,3 +76,184 @@ fn descriptors_from_the_heaps_are_taken_by_their_numbers() {
     let answer = compile(HEAPS, Stage::Compute, Some(5));
     assert_eq!(common::codes(&answer), ["E41013"]);
 }
+
+/// The elements of a signature: the semantic with its number, the register, and the mask of the components.
+fn signature(source: &str, stage: Stage, output: bool) -> Vec<String> {
+    let answer = compile(source, stage, None);
+    let [Code::Dxil(container)] = &answer.outputs[0].code[..] else {
+        panic!("{}", common::pages(&answer));
+    };
+    let parts = dxil::container::unpack(container).unwrap();
+    let name = if output { b"OSG1" } else { b"ISG1" };
+    let part = parts.iter().find(|p| &p.0 == name).unwrap().1;
+    let word = |at: usize| u32::from_le_bytes(part[at..at + 4].try_into().unwrap());
+    let element = |k: u32| {
+        let at = 8 + 32 * k as usize;
+        let text = &part[word(at + 4) as usize..];
+        let text = &text[..text.iter().position(|&b| b == 0).unwrap()];
+        let text = std::str::from_utf8(text).unwrap();
+        let register = match word(at + 20) {
+            u32::MAX => "-".into(),
+            n => n.to_string(),
+        };
+        let mask = part[at + 24];
+        format!("{text}{} {register} {mask:x}", word(at + 8))
+    };
+    (0..word(0)).map(element).collect()
+}
+
+const VARYINGS: &str = "
+struct Varyings
+{
+    float4 position : SV_Position;
+    float2x3 frame : FRAME;
+    float2 pairs[3] : PAIRS;
+    float weight : WEIGHT;
+    nointerpolation bool is_lit : LIT;
+    float planes[2] : SV_ClipDistance;
+};
+";
+
+#[test]
+fn values_between_stages_share_registers_as_the_runtime_expects() {
+    let vertex = format!(
+        "{VARYINGS}
+Varyings main(float3 place : PLACE, float3x2 m[2] : M, uint id : SV_VertexID)
+{{
+    Varyings v;
+    v.position = float4(place, 1);
+    v.frame = transpose(m[1]);
+    v.pairs = {{ m[id & 1][0], 1, 2 }};
+    v.weight = 1;
+    v.is_lit = id > 3;
+    v.planes = {{ 1, 2 }};
+    return v;
+}}"
+    );
+    // Vertex buffers fill one register for each column of a matrix.
+    assert_eq!(
+        signature(&vertex, Stage::Vertex, false),
+        [
+            "PLACE0 0 7",
+            "M0 1 7",
+            "M1 2 7",
+            "M2 3 7",
+            "M3 4 7",
+            "SV_VertexID0 5 1"
+        ]
+    );
+    let passed = [
+        "SV_Position0 0 f",
+        "FRAME0 1 3",
+        "PAIRS0 1 c",
+        "FRAME1 2 3",
+        "PAIRS1 2 c",
+        "FRAME2 3 3",
+        "PAIRS2 3 c",
+        "WEIGHT0 4 1",
+        "LIT0 5 1",
+        "SV_ClipDistance0 6 1",
+        "SV_ClipDistance1 7 1",
+    ];
+    assert_eq!(signature(&vertex, Stage::Vertex, true), passed);
+    let fragment = format!(
+        "{VARYINGS}
+struct Result {{ float4 colors[2] : SV_Target1; float depth : SV_Depth; }};
+Result main(Varyings v, bool is_front : SV_IsFrontFace)
+{{
+    Result r;
+    r.colors = {{ float4(v.frame[1], v.weight), is_front && v.is_lit ? v.pairs[2].xyxy : 0 }};
+    r.depth = v.planes[1];
+    return r;
+}}"
+    );
+    let mut inputs = signature(&fragment, Stage::Fragment, false);
+    // What the stage makes itself only fills a gap, so the other registers stay as they are.
+    assert_eq!(inputs.remove(9), "SV_IsFrontFace0 5 2");
+    assert_eq!(inputs, passed);
+    assert_eq!(
+        signature(&fragment, Stage::Fragment, true),
+        ["SV_Target1 1 f", "SV_Target2 2 f", "SV_Depth0 - 1"]
+    );
+}
+
+#[test]
+fn inputs_are_evaluated_at_other_places() {
+    let source = "
+float4 main(float3 n : NORMAL, float2x3 frame : FRAME, nointerpolation float2 flat : FLAT,
+    nointerpolation int s : S) : SV_Target
+{
+    float3 v = EvaluateAttributeAtCentroid(n) + EvaluateAttributeSnapped(n, int2(3, -4));
+    v += EvaluateAttributeAtSample(frame, uint(s))[1];
+    return float4(v, GetAttributeAtVertex(flat, 2).y);
+}
+";
+    let (text, _) = accepted(source, Stage::Fragment, None);
+    // The values at a vertex came with shader model 6.1.
+    assert_eq!(model(&text), "!{!\"ps\", i32 6, i32 1}");
+    let has = |call: &str| {
+        text.lines()
+            .any(|l| l.contains("= call") && l.contains(call))
+    };
+    // The element, the row and the column, and then the place.
+    assert!(has("@dx.op.evalCentroid.f32(i32 89, i32 0, i32 0, i8 2)"));
+    assert!(has(
+        "@dx.op.evalSnapped.f32(i32 87, i32 0, i32 0, i8 2, i32 3, i32 -4)"
+    ));
+    // The second row of the matrix is the second component of its columns.
+    assert!(has(
+        "@dx.op.evalSampleIndex.f32(i32 88, i32 1, i32 2, i8 1, i32 "
+    ));
+    assert!(has(
+        "@dx.op.attributeAtVertex.f32(i32 137, i32 2, i32 0, i8 1, i8 2)"
+    ));
+}
+
+#[test]
+fn code_without_an_effect_asks_for_nothing() {
+    let source = "
+RWStructuredBuffer<uint> output;
+RWStructuredBuffer<uint64_t> wide;
+RWTexture2D<float4> image;
+static double kept;
+[numthreads(1, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    kept = double(wide[id.x]) * image[id.xy].x;
+    output[id.x] = 1;
+}
+";
+    let (text, features) = accepted(source, Stage::Compute, None);
+    assert_eq!(features, 0);
+    assert!(
+        text.contains("!\"output\"") && !text.contains("!\"wide\"") && !text.contains("!\"image\"")
+    );
+}
+
+#[test]
+fn what_direct3d_does_not_allow_is_reported() {
+    let refused = |source: &str, stage| {
+        let answer = compile(source, stage, None);
+        let messages = answer.messages.iter();
+        let mut messages = messages.map(|m| (m.code.to_string(), m.place.line, m.page.to_string()));
+        let (code, line, page) = messages.next().unwrap();
+        assert_eq!(messages.next(), None);
+        assert!(page.contains("help: "), "{page}");
+        (code, line)
+    };
+    let limit = |line| ("E55204".to_string(), line);
+    let twice =
+        "float4 main(float2 a : UV, float2 b : uv0) : SV_Target { return a.xyxy + b.xyxy; }";
+    assert_eq!(refused(twice, Stage::Fragment), limit(1));
+    let nowhere = "float4 main() { return 1; }";
+    assert_eq!(refused(nowhere, Stage::Fragment), limit(1));
+    let far = "float4 main() : SV_Target8 { return 1; }";
+    assert_eq!(refused(far, Stage::Fragment), limit(1));
+    let long = "float4 main(float4 a[33] : A) : SV_Target { return a[32]; }";
+    assert_eq!(refused(long, Stage::Fragment), limit(1));
+    let endless =
+        "RWBuffer<uint> b;\n[numthreads(1, 1, 1)] void main()\n{\n  for (;;)\n    b[0] = 1;\n}";
+    assert_eq!(refused(endless, Stage::Compute), limit(4));
+    let ordered = "RasterizerOrderedStructuredBuffer<uint> b;\n[numthreads(1, 1, 1)] void main() { b[0] = 1; }";
+    assert_eq!(refused(ordered, Stage::Compute), limit(1));
+}

@@ -40,6 +40,8 @@ pub struct Frame {
     steps: List<Exit>,
     /// What the second region of a loop gave to `next`.
     next: Option<Exit>,
+    /// Some jump goes from the inside to a construct further out.
+    is_left: bool,
 }
 
 impl<'a> Emitter<'a> {
@@ -52,6 +54,7 @@ impl<'a> Emitter<'a> {
             step: None,
             steps: List::new(),
             next: None,
+            is_left: false,
         });
     }
     /// Writes the body of the entry point and gives what it returns. Afterwards the current block is the end of the function.
@@ -145,6 +148,7 @@ impl<'a> Emitter<'a> {
                 let types = self.leaf_types(self.func.result);
                 let values = types.iter().map(|&t| self.undef(t)).collect();
                 if let Some(from) = self.build.block {
+                    self.frames.iter_mut().for_each(|f| f.is_left = true);
                     let end = self.frames[0].end;
                     self.frames[0].exits.push(Exit { from, values });
                     self.jump(end);
@@ -175,6 +179,9 @@ impl<'a> Emitter<'a> {
         }
         let Some(from) = self.build.block else { return };
         let exit = Exit { from, values };
+        for f in self.frames.iter_mut().skip(at + 1) {
+            f.is_left = true;
+        }
         let f = &mut self.frames[at];
         let to = match i.op {
             Op::Continue => {
@@ -334,6 +341,14 @@ impl<'a> Emitter<'a> {
                 let jump = self.inst(ll::Op::Br, self.t.void, &args, 0);
                 self.build.block = None;
                 self.repetition_hint(jump, i.flags);
+                let f = &self.frames[at];
+                if f.exits.is_empty() && !f.is_left {
+                    self.loc = i.loc;
+                    self.exceeds(
+                        text!("this loop never ends, which Direct3D does not allow"),
+                        "give the loop a condition or a `break`",
+                    );
+                }
             }
         }
         for (n, &phi) in phis.iter().enumerate() {

@@ -1,17 +1,143 @@
 //! Removes what nobody uses from a function that is finished.
 
 use super::ir::{
-    Attribute, BlockId, Const, FnId, Function, InstId, Module, Op, Value, VarId, attribute,
+    Attribute, Binary, BlockId, Const, FnId, Function, InstId, Module, Op, Value, VarId, attribute,
 };
 use slag_base::{List, Map, Set, Table};
 
-/// Replaces phis that always give one value, and drops instructions whose results are not used.
+/// Replaces what always gives one value, and drops instructions whose results are not used.
+///
+/// The container names what the hardware has to be able to do, so code without an effect would exclude some of it.
 pub fn tidy(f: &mut Function, m: &mut Module) {
     join_phis(f);
+    fill_undefined(f, m);
+    settle_divisions(f, m);
     drop_unused(f, m);
+    join_blocks(f);
     drop_functions(f, m);
     drop_variables(f, m);
-    fill_undefined(f, m);
+}
+
+/// Puts values in the place of others, and takes the instructions that gave these out of their blocks.
+fn replace(f: &mut Function, same: &Map<Value, Value>) {
+    for a in f.args.iter_mut() {
+        *a = last(same, *a);
+    }
+    for block in f.blocks.iter_mut() {
+        block.1.retain(|&i| !same.contains_key(&Value::Inst(i)));
+    }
+}
+
+/// What a value is after all replacements, of which one can lead to the next.
+fn last(same: &Map<Value, Value>, mut v: Value) -> Value {
+    while let Some(&to) = same.get(&v) {
+        v = to;
+    }
+    v
+}
+
+/// Computes divisions of integers by a constant zero, which the validator refuses.
+///
+/// The quotient is zero and the remainder is the dividend, as in the interpreter.
+fn settle_divisions(f: &mut Function, m: &mut Module) {
+    let mut same: Map<Value, Value> = Map::new();
+    for (_, block) in f.blocks.iter() {
+        for &i in block {
+            let Op::Binary(op) = f.insts[i].op else {
+                continue;
+            };
+            let (a, b) = (f.args(i)[0], f.args(i)[1]);
+            if m.as_int(b) != Some(0) {
+                continue;
+            }
+            let to = match op {
+                Binary::Div | Binary::UDiv => m.add_const(Const::Null(f.insts[i].ty)),
+                Binary::Rem | Binary::URem => a,
+                _ => continue,
+            };
+            same.insert(Value::Inst(i), to);
+        }
+    }
+    replace(f, &same);
+}
+
+/// Appends a block to the one before it if there is no other way to it.
+fn join_blocks(f: &mut Function) {
+    let mut ways: Table<BlockId, u32> = Table::new();
+    ways.resize(f.blocks.len(), 0);
+    let ids: List<BlockId> = f.blocks.ids().collect();
+    for &b in &ids {
+        for next in f.successors(b) {
+            ways[next] += 1;
+        }
+    }
+    // Where the instructions of a block went, for the phis that name it.
+    let mut place: Map<BlockId, BlockId> = Map::new();
+    for &b in &ids {
+        if place.contains_key(&b) {
+            continue;
+        }
+        while let Some(&end) = f.blocks[b].last()
+            && f.insts[end].op == Op::Br
+            && let [Value::Block(next)] = *f.args(end)
+            && ways[next] == 1
+            && next != b
+            && !f.blocks[next].iter().any(|&i| f.insts[i].op == Op::Phi)
+        {
+            f.blocks[b].pop();
+            f.attached.retain(|a| a.0 != end);
+            let mut more = core::mem::take(&mut f.blocks[next]);
+            f.blocks[b].append(&mut more);
+            place.insert(next, b);
+        }
+    }
+    let mut kept = Table::new();
+    let mut new: Map<BlockId, BlockId> = Map::new();
+    for &b in &ids {
+        if !place.contains_key(&b) {
+            new.insert(b, kept.push(core::mem::take(&mut f.blocks[b])));
+        }
+    }
+    f.blocks = kept;
+    for a in f.args.iter_mut() {
+        if let Value::Block(b) = a {
+            while let Some(&to) = place.get(b) {
+                *b = to;
+            }
+            if let Some(&to) = new.get(b) {
+                *b = to;
+            }
+        }
+    }
+}
+
+/// The variable of the thread behind an address.
+fn variable(f: &Function, mut v: Value) -> Option<InstId> {
+    loop {
+        let Value::Inst(i) = v else { return None };
+        match f.insts[i].op {
+            Op::Alloca => return Some(i),
+            Op::Gep | Op::Cast(_) => v = f.args(i)[0],
+            _ => return None,
+        }
+    }
+}
+
+/// The variables of which somebody reads something.
+fn read_variables(f: &Function) -> Set<InstId> {
+    let mut out: Set<InstId> = Set::new();
+    for (_, block) in f.blocks.iter() {
+        for &i in block {
+            // The first operand of these only says where something is.
+            let skipped = matches!(f.insts[i].op, Op::Store | Op::Gep | Op::Cast(_)) as usize;
+            for &a in f.args(i).iter().skip(skipped) {
+                if let Some(v) = variable(f, a) {
+                    out.insert(v);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Drops variables of the module that no instruction uses any more, which the validator refuses.
@@ -94,12 +220,6 @@ fn drop_functions(f: &mut Function, m: &mut Module) {
 
 fn join_phis(f: &mut Function) {
     let mut same: Map<Value, Value> = Map::new();
-    let find = |same: &Map<Value, Value>, mut v: Value| {
-        while let Some(&to) = same.get(&v) {
-            v = to;
-        }
-        v
-    };
     // Each round can only remove more phis, so this ends.
     loop {
         let mut found = false;
@@ -111,7 +231,7 @@ fn join_phis(f: &mut Function) {
             let mut only = None;
             let mut differs = false;
             for &a in f.args_of(i).iter().step_by(2) {
-                let a = find(&same, a);
+                let a = last(&same, a);
                 if a == v || only == Some(a) {
                     continue;
                 }
@@ -127,17 +247,13 @@ fn join_phis(f: &mut Function) {
             break;
         }
     }
-    for a in f.args.iter_mut() {
-        *a = find(&same, *a);
-    }
-    for block in f.blocks.iter_mut() {
-        block.1.retain(|&i| !same.contains_key(&Value::Inst(i)));
-    }
+    replace(f, &same);
 }
 
-/// Whether the instruction does more than give a value.
-fn acts(f: &Function, i: InstId, m: &Module) -> bool {
+/// Whether the instruction does more than give a value. `read` has the variables that matter.
+fn acts(f: &Function, i: InstId, m: &Module, read: &Set<InstId>) -> bool {
     match f.insts[i].op {
+        Op::Store if variable(f, f.args(i)[0]).is_some_and(|v| !read.contains(&v)) => false,
         Op::Store | Op::Rmw(_) | Op::CmpXchg | Op::Br | Op::Switch | Op::Ret | Op::Unreachable => {
             true
         }
@@ -159,12 +275,23 @@ fn acts(f: &Function, i: InstId, m: &Module) -> bool {
 }
 
 fn drop_unused(f: &mut Function, m: &Module) {
+    // What only wrote to a variable that is gone may have been the only one to read another one.
+    let mut before = usize::MAX;
+    let count = |f: &Function| f.blocks.iter().map(|b| b.1.len()).sum::<usize>();
+    while count(f) < before {
+        before = count(f);
+        drop_once(f, m);
+    }
+}
+
+fn drop_once(f: &mut Function, m: &Module) {
+    let read = read_variables(f);
     let mut used: Table<InstId, bool> = Table::new();
     used.resize(f.insts.len(), false);
     let mut todo: List<InstId> = List::new();
     for (_, block) in f.blocks.iter() {
         for &i in block {
-            if acts(f, i, m) {
+            if acts(f, i, m, &read) {
                 used[i] = true;
                 todo.push(i);
             }
