@@ -40,7 +40,7 @@ PROFILES = {"vertex": "vs", "hull": "hs", "domain": "ds", "geometry": "gs", "fra
 
 
 # What the files with shaders end in. The code for the targets lies beside them.
-SOURCES = (".slang", ".vert", ".frag", ".comp")
+SOURCES = (".slang", ".vert", ".frag", ".comp", ".rgen", ".rchit", ".rahit", ".rint", ".rmiss", ".rcall")
 # What stands before the name of an entry point: the stage, other attributes and the type of the result.
 ENTRY = re.compile(r'\[shader\("(\w+)"\)\](?:\s*\[[^\]]*\]+)*\s*[\w<>:,.]+\s+(\w+)\s*\(')
 

@@ -16,28 +16,3 @@ missing: __imageTexelPointer<*
 
 # Upstream keeps the place of a counter outside of the type.
 extra: atomic_uint.*
-
-# A later stage: ray tracing.
-missing: rayQuery*
-missing: accelerationStructure*
-missing: hitObject*
-missing: reorderThread*
-missing: traceRay*
-missing: reportIntersectionEXT(*
-missing: terminateRayEXT.get()
-missing: ignoreIntersectionEXT.get()
-missing: executeCallableEXT(*
-missing: gl_Launch*
-missing: gl_PrimitiveID.get()
-missing: gl_InstanceID.get()
-missing: gl_InstanceCustomIndexEXT.get()
-missing: gl_GeometryIndexEXT.get()
-missing: gl_WorldRay*
-missing: gl_ObjectRay*
-missing: gl_ObjectToWorld*
-missing: gl_WorldToObject*
-missing: gl_Ray*
-missing: gl_IncomingRayFlagsEXT.get()
-missing: gl_Hit*
-missing: gl_Cluster*
-missing: gl_CurrentRayTimeNV.get()

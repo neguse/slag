@@ -1,0 +1,20 @@
+// targets: spirv glsl hlsl
+#version 460
+#extension GL_EXT_ray_tracing : require
+// Direct3D has parameters in the place of these variables. The payload has to be complete when a function ends the shader.
+layout(location = 3) rayPayloadInEXT vec4 count;
+hitAttributeEXT vec2 place;
+
+void add(float some)
+{
+    count.x += some;
+    if (count.x > 3)
+        ignoreIntersectionEXT;
+}
+void main()
+{
+    add(place.x);
+    if (place.y > 0.25)
+        terminateRayEXT;
+    count.yz = place;
+}

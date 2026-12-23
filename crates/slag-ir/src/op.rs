@@ -426,6 +426,9 @@ ops! {
     TraceRay "trace_ray" Writes;
     /// `[number of the shader, address of the data]`. Runs a callable shader.
     CallShader "call_shader" Writes;
+    /// `[number] -> address` of the variable with this number among those that a source of GLSL exchanges with the other stages. `data` is a [`crate::Space`].
+    /// The type of the address says nothing about the variable. The passes replace all of these by the variables.
+    Exchanged "exchanged" Pure;
     /// `[distance, kind, attributes] -> bool`. An intersection shader has found a hit. Gives whether it counts, and then [`crate::RayValue::Distance`] is this one.
     /// Where attributes are a variable of their own, the target stores them there before and gives only the first two operands.
     ReportHit "report_hit" Writes;

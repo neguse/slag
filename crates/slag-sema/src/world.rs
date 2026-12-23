@@ -979,7 +979,8 @@ impl World {
         for m in ast.mods(d) {
             let word = match m.kind {
                 ModKind::Word(w) => match w {
-                    Word::Static => flag::STATIC,
+                    // The stages of ray tracing exchange such a variable, so no host provides it.
+                    Word::Static | Word::HitAttribute => flag::STATIC,
                     Word::Extern => flag::EXTERN,
                     Word::Export => flag::EXPORT,
                     Word::Private => flag::PRIVATE,
@@ -998,6 +999,12 @@ impl World {
                 ModKind::Attribute if m.name == self.attrs.nonmutating => flag::NONMUTATING,
                 ModKind::Attribute if m.name == self.attrs.constref => flag::CONST_REF,
                 ModKind::Attribute if m.name == self.attrs.by_ref => flag::BY_REF,
+                ModKind::Layout if m.args.is_empty() => {
+                    match crate::glsl::ray_space(self.names.get(m.name)) {
+                        Some(_) => flag::STATIC,
+                        None => 0,
+                    }
+                }
                 _ => 0,
             };
             // Of several words about `this` the first one counts. The others are reported.

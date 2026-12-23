@@ -143,7 +143,8 @@ impl Look<'_> {
         let Const::Global(g) = *self.consts.get(variable.as_const()?) else {
             return None;
         };
-        if self.globals[g].kind != GlobalKind::Static || self.globals[g].io.is_none() {
+        let g = &self.globals[g];
+        if g.kind != GlobalKind::Static || g.space != Space::Private || g.io.is_none() {
             return None;
         }
         let mut all = self.b.order.as_slice().iter();

@@ -286,7 +286,10 @@ impl Expansion {
                     match w.kind(s) {
                         // What a namespace contains comes after everything beside it.
                         Kind::Namespace => scopes.push(s),
-                        Kind::Global | Kind::Block if is_parameter(w, s) => {
+                        // A program can name these variables by their number alone.
+                        Kind::Global | Kind::Block
+                            if is_parameter(w, s) || w.ray_space(s).is_some() =>
+                        {
                             let t = w.terms.add(Term::Ref {
                                 sym: s,
                                 args: ListId::EMPTY,
@@ -351,10 +354,16 @@ impl Expansion {
             (GlobalKind::Static, Space::Private)
         } else if is_parameter(w, sym) {
             (GlobalKind::Param, self.param_space(id))
+        } else if let Some(space) = w.ray_space(sym) {
+            (GlobalKind::Static, space)
         } else {
             (GlobalKind::Static, Space::Private)
         };
         let is_special = matches!(kind, GlobalKind::Specialization(_));
+        let mut io = io_of_decl(w, &ast, data.decl);
+        if kind == GlobalKind::Static && space != Space::Private {
+            io.get_or_insert_default().location = Some(location_of(w, sym, &ast, data.decl)?);
+        }
         let global = Global {
             format: format_of(w, &ast, data.decl),
             coherent,
@@ -367,7 +376,7 @@ impl Expansion {
             // A specialization constant without a default value is zero on every target.
             init: is_special.then(|| self.module.consts.add(Const::Zero(id))),
             bindings: List::new(),
-            io: io_of_decl(w, &ast, data.decl),
+            io,
             entry: None,
             note,
             span: data.span,
@@ -414,7 +423,10 @@ impl Expansion {
             let value = self.default_value(w, s.global, f)?;
             self.module.globals[s.global].init = Some(value);
             self.starts.remove(at);
-        } else if let Some(c) = self.constant_result(w, f)? {
+        } else if let Some(c) = self.constant_result(w, f)?
+            // Memory that other shaders see does not start with a value.
+            && self.module.globals[s.global].space == Space::Private
+        {
             let g = &mut self.module.globals[s.global];
             g.init = Some(c);
             if w.is_constant(s.sym) {
@@ -958,6 +970,17 @@ fn exchange_of(w: &World, s: Sym, ast: &Ast, d: DeclId) -> Option<Mode> {
         (false, true) if is_exchanged => Some(Mode::Out),
         _ => None,
     }
+}
+
+/// The number that `layout(location = 1)` gives to a variable.
+fn location_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<u32> {
+    let mut found = 0;
+    for m in ast.mods(d) {
+        if m.kind == ModKind::Layout && w.name(m.name) == "location" {
+            found = w.numbers(s, ast, m)?.first().copied().unwrap_or(0);
+        }
+    }
+    Ok(found)
 }
 
 /// Whether the host provides a variable.

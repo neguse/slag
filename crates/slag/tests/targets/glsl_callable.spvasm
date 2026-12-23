@@ -1,0 +1,44 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 24
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint CallableKHR %main "main" %8 %data
+               OpSource Slang 1
+               OpName %get "get"
+               OpName %main "main"
+               OpName %data "data"
+               OpDecorate %8 BuiltIn LaunchIdKHR
+               OpDecorate %data Location 0
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+          %5 = OpTypeFunction %v3uint
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+          %8 = OpVariable %_ptr_Input_v3uint Input
+       %void = OpTypeVoid
+         %11 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_IncomingCallableDataKHR_v3float = OpTypePointer IncomingCallableDataKHR %v3float
+       %data = OpVariable %_ptr_IncomingCallableDataKHR_v3float IncomingCallableDataKHR
+    %float_2 = OpConstant %float 2
+         %19 = OpConstantComposite %v3float %float_2 %float_2 %float_2
+        %get = OpFunction %v3uint None %5
+          %6 = OpLabel
+          %9 = OpLoad %v3uint %8
+               OpReturnValue %9
+               OpFunctionEnd
+       %main = OpFunction %void None %11
+         %12 = OpLabel
+         %17 = OpLoad %v3float %data
+         %20 = OpFMul %v3float %17 %19
+         %21 = OpFunctionCall %v3uint %get
+         %22 = OpConvertUToF %v3float %21
+         %23 = OpFAdd %v3float %20 %22
+               OpStore %data %23
+               OpReturn
+               OpFunctionEnd

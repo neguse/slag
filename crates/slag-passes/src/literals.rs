@@ -32,6 +32,15 @@ fn literal_operands(i: &Inst, args: &[Val]) -> core::ops::Range<usize> {
 /// Finds the functions that hand a parameter on to such an operand, or whose result is one.
 /// Only in the place of their calls can the value be known.
 pub fn users(m: &Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
+    users_of(m, order, |b, i| literal_operands(&b.insts[i], b.args(i)))
+}
+
+/// The same for other operands, which `literal` names for each instruction except calls.
+pub fn users_of(
+    m: &Module<Mono>,
+    order: &[FuncId],
+    literal: impl Fn(&Body<Mono>, InstId) -> core::ops::Range<usize>,
+) -> Table<FuncId, bool> {
     let mut wanted: Table<FuncId, List<bool>> = m
         .funcs
         .iter()
@@ -48,7 +57,7 @@ pub fn users(m: &Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
                 let known = args.iter().zip(of.iter()).filter(|(_, w)| **w);
                 waiting.extend(known.filter_map(|(a, _)| a.as_value()));
             } else {
-                let known = args[literal_operands(inst, args)].iter();
+                let known = args[literal(b, i)].iter();
                 waiting.extend(known.filter_map(|a| a.as_value()));
             }
         }

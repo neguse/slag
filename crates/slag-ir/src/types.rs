@@ -228,6 +228,13 @@ impl Space {
         Space::HitAttribute,
         Space::HitObjectAttribute,
     ];
+    pub fn from_name(s: &str) -> Option<Space> {
+        Space::ALL.into_iter().find(|v| v.name() == s)
+    }
+    /// The space with this number, as an instruction has it in its `data`.
+    pub fn from_bits(b: u32) -> Space {
+        Space::ALL[(b as usize).min(Space::ALL.len() - 1)]
+    }
     pub fn name(self) -> &'static str {
         match self {
             Space::Local => "local",

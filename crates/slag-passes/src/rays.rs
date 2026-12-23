@@ -161,6 +161,17 @@ fn is_empty(m: &Module<Mono>, t: TypeId) -> bool {
     }
 }
 
+/// Whether an operand is a variable of the source that other shaders can work on.
+fn is_placed(m: &Module<Mono>, v: Val) -> bool {
+    match v.as_const().map(|c| m.consts.get(c)) {
+        Some(Const::Global(g)) => {
+            let g = &m.globals[*g];
+            crate::exchange::is_exchanged(g) && !is_empty(m, g.ty)
+        }
+        _ => false,
+    }
+}
+
 /// How a value of the source is passed.
 #[derive(Clone, Copy)]
 enum Form {
@@ -344,6 +355,9 @@ impl Places {
                 Type::Ptr { to, .. } if is_address => to,
                 _ => given,
             };
+            if self.khronos && is_placed(m, v) {
+                continue;
+            }
             let (place, form) = match self.khronos {
                 true => {
                     let (g, form) = self.outgoing(m, names, ty, role);

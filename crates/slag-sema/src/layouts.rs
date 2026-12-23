@@ -1,5 +1,6 @@
 //! The words in `layout(...)`, which GLSL has where Slang has attributes.
 
+use crate::glsl::ray_space;
 use crate::threads::ThreadCount;
 use crate::world::*;
 use slag_base::{Diag, Span, text};
@@ -54,10 +55,10 @@ impl World {
         let word = self.names.get(m.name);
         let at = Span::at(m.span.start, word.len());
         let is_number = WITH_NUMBER.contains(&word);
-        // A location can belong to one of these, which stand behind the parentheses.
-        let is_payload = word.contains("Payload") || word.contains("Data") || word.contains("hit");
         let found = if m.args.is_empty() {
-            if ALONE.contains(&word) || is_payload || Format::from_name(word).is_some() {
+            // Some words stand behind the parentheses.
+            let is_known = ALONE.contains(&word) || ray_space(word).is_some();
+            if is_known || Format::from_name(word).is_some() {
                 return;
             }
             match is_number {

@@ -796,6 +796,7 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
         Op::RayQuery => w.add(true, crate::RayStep::from_bits(d).name()),
         Op::HitObject => w.add(true, crate::HitStep::from_bits(d).name()),
         Op::EndHit => w.add(true, crate::HitEnd::from_bits(d).name()),
+        Op::Exchanged => w.add(true, crate::Space::from_bits(d).name()),
         Op::RayGet | Op::HitObjectGet => w.add(true, crate::RayValue::from_bits(d).name()),
         Op::RayQueryGet => {
             w.add(true, crate::RayValue::from_bits(d).name());

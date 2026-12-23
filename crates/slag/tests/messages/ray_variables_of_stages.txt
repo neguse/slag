@@ -1,0 +1,33 @@
+error[S0507]: 'received' holds the payload that a shader gets from its ray, which a raygeneration shader cannot use
+ --> ray_variables_of_stages.glsl:8:23
+  |
+5 | layout(location = 1) rayPayloadInEXT vec4 received;
+  |                                           -------- it is declared here
+  ...
+8 | void take() { value = received; }
+  |                       ^ 'received' is used here
+  |
+help: use it only in shaders of these stages: anyhit, closesthit, miss
+
+error[S0507]: a shader can have only one variable for the payload that a shader gets from its ray
+  --> ray_variables_of_stages.glsl:8:23
+   |
+ 8 | void take() { value = received; }
+   |                       ^ 'received' is used here
+   ...
+10 | [shader("miss")] void sky() { take(); value += other; }
+   |                                                - 'other' is used here
+   |
+help: put everything into one struct
+
+error[S0507]: 'near' holds the payload of a ray, which a compute shader cannot use
+  --> ray_variables_of_stages.glsl:11:41
+   |
+ 4 | layout(location = 0) rayPayloadEXT vec4 near;
+   |                                         ---- it is declared here
+   ...
+11 | [shader("compute")] void plain() { near = vec4(1); value = near; }
+   |                                         ^ 'near' is used here
+   |
+help: use it only in shaders of these stages: raygeneration, closesthit, miss
+

@@ -1067,6 +1067,10 @@ impl<P: Expanded> Verifier<'_, P> {
                     && ty(self, 0)? == index
                     && self.is_address(args[1])
             }
+            Op::Exchanged => {
+                let int = self.m.types.scalar(Scalar::I32);
+                *args == [int] && matches!(*results, [t] if self.is_address(t))
+            }
             Op::ReportHit => {
                 let [float, uint, bool_] =
                     [Scalar::F32, Scalar::U32, Scalar::Bool].map(|s| self.m.types.scalar(s));

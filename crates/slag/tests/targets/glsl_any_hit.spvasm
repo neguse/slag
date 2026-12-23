@@ -1,0 +1,75 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 46
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint AnyHitKHR %main "main" %count %place
+               OpSource Slang 1
+               OpName %add "add"
+               OpName %some "some"
+               OpName %count "count"
+               OpName %main "main"
+               OpName %place "place"
+               OpDecorate %count Location 3
+       %void = OpTypeVoid
+      %float = OpTypeFloat 32
+          %5 = OpTypeFunction %void %float
+    %v4float = OpTypeVector %float 4
+%_ptr_IncomingRayPayloadKHR_v4float = OpTypePointer IncomingRayPayloadKHR %v4float
+      %count = OpVariable %_ptr_IncomingRayPayloadKHR_v4float IncomingRayPayloadKHR
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_IncomingRayPayloadKHR_float = OpTypePointer IncomingRayPayloadKHR %float
+    %float_3 = OpConstant %float 3
+       %bool = OpTypeBool
+         %25 = OpTypeFunction %void
+    %v2float = OpTypeVector %float 2
+%_ptr_HitAttributeKHR_v2float = OpTypePointer HitAttributeKHR %v2float
+      %place = OpVariable %_ptr_HitAttributeKHR_v2float HitAttributeKHR
+ %float_0_25 = OpConstant %float 0.25
+      %int_1 = OpConstant %int 1
+      %int_2 = OpConstant %int 2
+        %add = OpFunction %void None %5
+       %some = OpFunctionParameter %float
+          %7 = OpLabel
+         %11 = OpLoad %v4float %count
+         %12 = OpCompositeExtract %float %11 0
+         %13 = OpFAdd %float %12 %some
+         %17 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %count %int_0
+               OpStore %17 %13
+         %18 = OpLoad %v4float %count
+         %19 = OpCompositeExtract %float %18 0
+         %22 = OpFOrdGreaterThan %bool %19 %float_3
+               OpSelectionMerge %23 None
+               OpBranchConditional %22 %24 %23
+         %24 = OpLabel
+               OpIgnoreIntersectionKHR
+         %23 = OpLabel
+               OpReturn
+               OpFunctionEnd
+       %main = OpFunction %void None %25
+         %26 = OpLabel
+         %30 = OpLoad %v2float %place
+         %31 = OpCompositeExtract %float %30 0
+         %32 = OpFunctionCall %void %add %31
+         %33 = OpLoad %v2float %place
+         %34 = OpCompositeExtract %float %33 1
+         %36 = OpFOrdGreaterThan %bool %34 %float_0_25
+               OpSelectionMerge %37 None
+               OpBranchConditional %36 %38 %37
+         %38 = OpLabel
+               OpTerminateRayKHR
+         %37 = OpLabel
+         %39 = OpLoad %v2float %place
+         %40 = OpCompositeExtract %float %39 0
+         %42 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %count %int_1
+               OpStore %42 %40
+         %43 = OpCompositeExtract %float %39 1
+         %45 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %count %int_2
+               OpStore %45 %43
+               OpReturn
+               OpFunctionEnd

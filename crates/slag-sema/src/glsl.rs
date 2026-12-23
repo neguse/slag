@@ -4,8 +4,8 @@ use crate::check::{Fx, int_type};
 use crate::tree::{NodeId, NodeKind};
 use crate::world::*;
 use slag_base::{Code, Diag, Severity, Span, text};
-use slag_ir::{Scalar, Sym, Term, TermId};
-use slag_syntax::{IntSuffix, Radix, Word};
+use slag_ir::{Scalar, Space, Sym, Term, TermId};
+use slag_syntax::{Ast, DeclId, IntSuffix, ModKind, Radix, Word};
 
 const NO_DIAGONAL: Code = Code::own(201);
 
@@ -20,10 +20,38 @@ pub(crate) fn int(n: u64, suffix: IntSuffix, radix: Radix) -> (TermId, u64) {
     }
 }
 
+/// The memory of the variables behind `layout(location = 0)` and one of these words, through which the stages of ray tracing give each other values.
+pub(crate) fn ray_space(word: &str) -> Option<Space> {
+    Some(match word {
+        "rayPayloadEXT" | "rayPayloadNV" => Space::RayPayload,
+        "rayPayloadInEXT" | "rayPayloadInNV" => Space::RayPayloadIn,
+        "callableDataEXT" => Space::CallableData,
+        "callableDataInEXT" => Space::CallableDataIn,
+        "hitObjectAttributeNV" => Space::HitObjectAttribute,
+        _ => return None,
+    })
+}
+
 // Variables outside of functions. In Slang the host provides each of them that is not `static`.
 // In GLSL only those are its own that say so, or whose type is that of a resource.
 
 impl World {
+    /// The memory that a variable is in when the stages of ray tracing exchange it.
+    pub fn ray_space(&self, s: Sym) -> Option<Space> {
+        // The words make each such variable `static`, because no host provides it.
+        if self.kind(s) != Kind::Global || !self.has(s, flag::STATIC) {
+            return None;
+        }
+        let data = &self.syms[s];
+        self.ray_space_of(&self.units[data.unit].ast, data.decl)
+    }
+    pub(crate) fn ray_space_of(&self, ast: &Ast, d: DeclId) -> Option<Space> {
+        ast.mods(d).iter().find_map(|m| match m.kind {
+            ModKind::Layout if m.args.is_empty() => ray_space(self.name(m.name)),
+            ModKind::Word(Word::HitAttribute) => Some(Space::HitAttribute),
+            _ => None,
+        })
+    }
     /// Makes sure that the flags of a variable are final. In GLSL they follow from its type.
     pub fn own_global(&mut self, s: Sym) -> Res<()> {
         if self.is_undecided(s) {

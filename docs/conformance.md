@@ -291,6 +291,9 @@ python3 tools/device.py serve cases.bundle
 | GLSLの `buffer` ブロックの最後にある長さのない配列に `.length()` を使う | ホストが置いた長さと関係のない、とても大きな定数になる。要素を順に読むループは終わらない | GLSLの仕様 | 実際の長さを返す |
 | 引数に `InterlockedAdd` を使う関数へ、関数の中の変数を `inout` で渡す | SPIR-Vだけ拒否する。ほかの出力先では、その言語のコンパイラが受け付けないコードを書く | 上流自身 | どの出力先でも拒否する |
 | GLSLの `in` と `out` の変数を、HLSLかMetalに出力する | それぞれの段で使う変数だけを数えて番号を付けるので、片方の段が使わない変数があると、別の変数の値を受け取る | GLSLの仕様 | ソースのlocationを番号にする。頂点の入力と描画先の番号は、リフレクションが答えるものにする |
+| GLSLの `callableDataInEXT` で受け取った値を使う | 送る側の変数として扱うので、呼び出し元の値が届かない | GLSLの仕様 | 受け取る変数にする |
+| GLSLの `rayPayloadInEXT`、`callableDataInEXT`、`hitAttributeEXT` の変数を、HLSLに出力する | `static` 変数にするので、値が届かず、書いた値も戻らない | GLSLの仕様 | エントリポイントの引数にする |
+| GLSLで `rayQueryGetIntersectionCandidateAABBOpaqueEXT` を呼ぶ | 不透明なら `false` を返す | GLSLの仕様では、不透明なら `true` を返す | 上流に合わせる |
 | 組み込みの属性に、`[numthreads(1, 2, 3, 4)]` のように余分な引数を書く | 黙って無視する。引数を取らない属性では拒否する | 上流自身 | 無視するが、警告を出す |
 | `float3x2` のように正方形でない行列を段の間で渡す | GLSLでは行ごとにlocationを使うコードを書き、後ろの値の番号は並べ方に従って数えるので、場所が重なるか空く。MetalとWGSLには、その言語にない書き方を出力する | 上流のSPIR-Vとリフレクション | どの出力先でも、並べ方に従って1行か1列ずつ渡す |
 | 描画先に `SV_Target3` だけを使う | SPIR-VとGLSLでは番号を使わず、並んでいる順に0から数える。Metal、WGSL、HLSLでは3番になる | 上流自身 | どの出力先でも、書いてある番号にする |

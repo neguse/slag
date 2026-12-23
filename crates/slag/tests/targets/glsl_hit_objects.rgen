@@ -1,0 +1,33 @@
+// targets: spirv glsl
+#version 460
+#extension GL_EXT_ray_tracing : require
+#extension GL_EXT_shader_invocation_reorder : require
+layout(binding = 0) uniform accelerationStructureEXT scene;
+layout(binding = 1) buffer B { vec4 o[]; };
+layout(location = 0) rayPayloadEXT vec4 near;
+layout(location = 1) rayPayloadEXT float far;
+void show(hitObjectEXT h, int at) {
+    if (hitObjectIsHitEXT(h)) o[at] = vec4(hitObjectGetObjectToWorldEXT(h) * vec4(1), hitObjectGetInstanceIdEXT(h));
+    if (hitObjectIsMissEXT(h)) o[at] = vec4(hitObjectGetWorldRayOriginEXT(h) + hitObjectGetWorldRayDirectionEXT(h) * hitObjectGetRayTMaxEXT(h), hitObjectGetRayTMinEXT(h));
+    if (hitObjectIsEmptyEXT(h)) o[at] = vec4(hitObjectGetHitKindEXT(h), hitObjectGetPrimitiveIndexEXT(h), hitObjectGetGeometryIndexEXT(h), hitObjectGetInstanceCustomIndexEXT(h));
+    o[at + 1] = vec4(hitObjectGetObjectRayOriginEXT(h) + hitObjectGetObjectRayDirectionEXT(h), 1) * hitObjectGetWorldToObjectEXT(h)[0].x + vec4(hitObjectGetShaderRecordBufferHandleEXT(h), hitObjectGetShaderBindingTableRecordIndexEXT(h), hitObjectGetRayFlagsEXT(h));
+}
+void main() {
+    hitObjectEXT h;
+    hitObjectTraceRayEXT(h, scene, gl_RayFlagsNoneEXT, 0xff, 0, 0, 0, vec3(0), 0.1, vec3(0, 0, 1), 10.0, 0);
+    vec2 at;
+    hitObjectGetAttributesEXT(h, at);
+    show(h, 0);
+    hitObjectSetShaderBindingTableRecordIndexEXT(h, 3);
+    reorderThreadEXT(h, 1, 2);
+    far = at.x;
+    hitObjectExecuteShaderEXT(h, 1);
+    hitObjectRecordMissEXT(h, 0, 1, vec3(0), 0.1, vec3(1), 2.0);
+    hitObjectReorderExecuteEXT(h, 0);
+    hitObjectRecordEmptyEXT(h);
+    reorderThreadEXT(h);
+    reorderThreadEXT(1, 2);
+    hitObjectTraceReorderExecuteEXT(h, scene, 0, 0xff, 0, 0, 0, vec3(0), 0.1, vec3(0, 0, 1), 10.0, 2, 3, 1);
+    show(h, 2);
+    o[4] = near * far;
+}

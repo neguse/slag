@@ -1,0 +1,59 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 34
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint IntersectionKHR %main "main" %8 %surface
+               OpSource Slang 1
+               OpName %get "get"
+               OpName %main "main"
+               OpName %Surface "Surface"
+               OpMemberName %Surface 0 "normal"
+               OpName %surface "surface"
+               OpDecorate %8 BuiltIn ObjectRayDirectionKHR
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+          %5 = OpTypeFunction %v3float
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+          %8 = OpVariable %_ptr_Input_v3float Input
+       %void = OpTypeVoid
+         %11 = OpTypeFunction %void
+    %Surface = OpTypeStruct %v3float
+%_ptr_HitAttributeKHR_Surface = OpTypePointer HitAttributeKHR %Surface
+    %surface = OpVariable %_ptr_HitAttributeKHR_Surface HitAttributeKHR
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_HitAttributeKHR_v3float = OpTypePointer HitAttributeKHR %v3float
+  %float_1_5 = OpConstant %float 1.5
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+       %bool = OpTypeBool
+    %float_2 = OpConstant %float 2
+         %29 = OpConstantComposite %v3float %float_2 %float_2 %float_2
+  %float_2_5 = OpConstant %float 2.5
+     %uint_4 = OpConstant %uint 4
+        %get = OpFunction %v3float None %5
+          %6 = OpLabel
+          %9 = OpLoad %v3float %8
+               OpReturnValue %9
+               OpFunctionEnd
+       %main = OpFunction %void None %11
+         %12 = OpLabel
+         %13 = OpFunctionCall %v3float %get
+         %20 = OpAccessChain %_ptr_HitAttributeKHR_v3float %surface %int_0
+               OpStore %20 %13
+         %25 = OpReportIntersectionKHR %bool %float_1_5 %uint_3
+               OpSelectionMerge %26 None
+               OpBranchConditional %25 %27 %26
+         %27 = OpLabel
+         %30 = OpAccessChain %_ptr_HitAttributeKHR_v3float %surface %int_0
+               OpStore %30 %29
+               OpBranch %26
+         %26 = OpLabel
+         %33 = OpReportIntersectionKHR %bool %float_2_5 %uint_4
+               OpReturn
+               OpFunctionEnd

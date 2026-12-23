@@ -1,7 +1,7 @@
 //! The passes in their order.
 
 use crate::{
-    atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
+    atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry, exchange,
     interlock, literals, memory, neighbours, objects, ops, pairs, pieces, pointers, precise, rays,
     resources, sampling, split, statics, strings, structure, subpass, tidy, values,
 };
@@ -43,6 +43,7 @@ pub fn legalize(
     check_types(&m, diags)?;
     check_threads(&m, platform, diags);
     if platform.lang != Lang::Interp {
+        exchange::settle(&mut m, platform, names, diags)?;
         precise::mark(&mut m, platform, diags);
         objects::settle(&mut m, names, diags)?;
         rays::legalize_stages(&mut m, platform, names, diags)?;

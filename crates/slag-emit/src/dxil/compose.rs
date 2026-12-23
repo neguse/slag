@@ -218,6 +218,7 @@ impl Emitter<'_> {
             | Op::ReportHit
             | Op::EndHit
             | Op::RayGet
+            | Op::Exchanged
             | Op::AccelAt
             | Op::HitObject
             | Op::HitObjectGet

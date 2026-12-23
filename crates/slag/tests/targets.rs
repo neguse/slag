@@ -75,7 +75,9 @@ fn check(name: &str, entries: &[(&str, Stage)]) {
 fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     // The ending of a GLSL file says its stage.
-    let endings = ["vert", "frag", "comp", "slang"];
+    let endings = [
+        "vert", "frag", "comp", "rgen", "rchit", "rahit", "rint", "rmiss", "rcall", "slang",
+    ];
     let mut sources = endings.iter().map(|e| folder.join(name).with_extension(e));
     let source = sources.find(|p| p.exists()).unwrap();
     let file = format!("main.{}", source.extension().unwrap().to_str().unwrap());
@@ -306,6 +308,22 @@ fn rays_that_a_shader_follows_itself() {
     check(
         "ray_flags",
         &[("ask", Stage::Compute), ("start", Stage::RayGeneration)],
+    );
+}
+
+#[test]
+fn rays_of_glsl() {
+    check("glsl_queries", &[("main", Stage::Compute)]);
+    check("glsl_rays", &[("main", Stage::RayGeneration)]);
+    check("glsl_hit", &[("main", Stage::ClosestHit)]);
+    check("glsl_any_hit", &[("main", Stage::AnyHit)]);
+    check("glsl_intersection", &[("main", Stage::Intersection)]);
+    check("glsl_miss", &[("main", Stage::Miss)]);
+    check("glsl_callable", &[("main", Stage::Callable)]);
+    check("glsl_hit_objects", &[("main", Stage::RayGeneration)]);
+    check(
+        "glsl_hit_objects_of_one_vendor",
+        &[("main", Stage::RayGeneration)],
     );
 }
 

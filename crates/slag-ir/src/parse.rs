@@ -578,7 +578,7 @@ impl<P: Expanded> Parser<'_, P> {
     }
     fn space(&mut self) -> R<Space> {
         let w = self.word()?;
-        match Space::ALL.into_iter().find(|s| s.name() == &*w) {
+        match Space::from_name(&w) {
             Some(s) => Ok(s),
             None => self.fail("an address space"),
         }
@@ -1388,6 +1388,7 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
         Op::RayQuery => crate::RayStep::from_name(first?)? as u32,
         Op::HitObject => crate::HitStep::from_name(first?)? as u32,
         Op::EndHit => crate::HitEnd::from_name(first?)? as u32,
+        Op::Exchanged => crate::Space::from_name(first?)? as u32,
         Op::RayGet | Op::HitObjectGet => crate::RayValue::from_name(first?)? as u32,
         Op::RayQueryGet => {
             let of = match words.get(1).map(|w| &**w) {

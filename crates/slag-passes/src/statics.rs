@@ -23,9 +23,18 @@ fn global_of(t: &Tables, v: Val) -> Option<GlobalId> {
 
 /// The functions that use such a variable themselves or through what they call. `order` has callees first.
 pub fn users(m: &mut Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
+    users_of(m, order, is_kept)
+}
+
+/// The same for the variables that `is_meant` chooses.
+pub fn users_of(
+    m: &mut Module<Mono>,
+    order: &[FuncId],
+    is_meant: impl Fn(&Tables, GlobalId) -> bool,
+) -> Table<FuncId, bool> {
     let (t, funcs) = split(m);
     let mut users: Table<FuncId, bool> = funcs.ids().map(|_| false).collect();
-    if !t.globals.ids().any(|g| is_kept(&t, g)) {
+    if !t.globals.ids().any(|g| is_meant(&t, g)) {
         return users;
     }
     for &f in order {
@@ -33,7 +42,7 @@ pub fn users(m: &mut Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
         users[f] = b.order.as_slice().iter().any(|&i| {
             let calls = b.insts[i].op == Op::Call && users[FuncId(b.insts[i].data)];
             let mut args = b.args(i).iter();
-            calls || args.any(|a| global_of(&t, *a).is_some_and(|g| is_kept(&t, g)))
+            calls || args.any(|a| global_of(&t, *a).is_some_and(|g| is_meant(&t, g)))
         });
     }
     users
@@ -59,7 +68,8 @@ pub fn make_local(m: &mut Module<Mono>, order: &[FuncId]) {
     }
     let is_local = |t: &Tables, g: GlobalId| {
         let own = &t.globals[g];
-        let is_exchanged = own.kind == GlobalKind::Static && own.io.is_some();
+        let is_own = own.kind == GlobalKind::Static && own.space == Space::Private;
+        let is_exchanged = is_own && own.io.is_some();
         is_kept(t, g) || is_exchanged && !elsewhere.contains(&g)
     };
     for f in entries {
@@ -83,11 +93,20 @@ pub fn make_local(m: &mut Module<Mono>, order: &[FuncId]) {
     }
 }
 
-struct Locals<'a, 'b> {
+/// Copies a function that uses other variables in the place of some global ones.
+pub struct Locals<'a, 'b> {
     t: &'a mut Tables<'b>,
     /// The variables that have not been made yet.
     kept: List<GlobalId>,
     vars: Map<GlobalId, Val>,
+}
+
+impl<'a, 'b> Locals<'a, 'b> {
+    /// The new variables exist already.
+    pub fn with(t: &'a mut Tables<'b>, vars: Map<GlobalId, Val>) -> Self {
+        let kept = List::new();
+        Locals { t, kept, vars }
+    }
 }
 
 impl Edit<Mono, Mono> for Locals<'_, '_> {
