@@ -8,15 +8,20 @@ use slag_ir::*;
 use slag_passes::*;
 
 fn legal(lang: Lang, text: &str) -> Result<(Module<Mono>, Names), String> {
+    legal_at(lang, text, |_, _, _| Box::new(entry::Given))
+}
+
+/// `places` says where the varyings are.
+fn legal_at(
+    lang: Lang,
+    text: &str,
+    places: fn(&mut Module<Mono>, &Platform, &mut Names) -> Box<dyn entry::Locations>,
+) -> Result<(Module<Mono>, Names), String> {
     let (mut m, mut names) = read(text);
     let mut diags = Diags::new();
-    let done = entry::legalize_entries(
-        &mut m,
-        &Platform::new(lang),
-        &mut names,
-        &mut diags,
-        &entry::Given,
-    );
+    let platform = Platform::new(lang);
+    let places = places(&mut m, &platform, &mut names);
+    let done = entry::legalize_entries(&mut m, &platform, &mut names, &mut diags, &*places);
     if done.is_none() {
         return Err(diags
             .iter()
@@ -360,5 +365,65 @@ fn values_that_a_target_does_not_have_are_reported() {
     assert_eq!(
         error(Lang::Metal, "bool sys(SV_InnerCoverage 0)", "%2"),
         None
+    );
+}
+
+/// The numbers of the layout, which reflection also shows to the host.
+#[test]
+fn parts_of_varyings_have_the_locations_of_the_layout() {
+    let (m, names) = legal_at(
+        Lang::Spirv,
+        r#"
+struct Light { colors: float3[2] io(COLOR 0), size: float io(SIZE 0) }
+struct In { uv: float2 io(TEXCOORD 0), turn: float3x3 io(TURN 0), light: $Light, last: int io(LAST 0) }
+fn main(%0/scale: float io(SCALE 0), %1/input: $In) -> float4 sys(SV_Target 1) {
+  %2 = field.1 %1 : float3x3
+  %3 = elem %2, uint(2) : float3
+  %4 = field.2 %1 : $Light
+  %5 = field.0 %4 : float3[2]
+  %6 = elem %5, uint(1) : float3
+  %7 = field.1 %4 : float
+  %8 = field.3 %1 : int
+  %9 = cast %8 : float
+  %10 = add %7, %9 : float
+  %11 = mul %10, %0 : float
+  %12 = mul %3, %6 : float3
+  %13 = make %12, %11 : float4
+  return %13
+}
+entry fragment "main" main
+"#,
+        |m, platform, names| {
+            let mut diags = Diags::new();
+            Box::new(slag_layout::assign(m, platform, names, &mut diags))
+        },
+    )
+    .unwrap();
+    expect(
+        &print(&m, &names),
+        r#"
+        input @scale: float in input io(SCALE 0 loc 0) entry 0
+        input @input.turn.2: float3 in input io(TURN 2 loc 4) entry 0
+        input @input.light.colors: float3[2] in input io(COLOR 0 loc 5) entry 0
+        input @input.light.size: float in input io(SIZE 0 loc 7) entry 0
+        input @input.last: int in input io(LAST 0 loc 8 flat) entry 0
+        output @entryPointParam_main: float4 in output sys(SV_Target 1 loc 1) entry 0
+        fn main() -> void {
+          %0/scale = load @scale : float
+          %1 = load @input.turn.2 : float3
+          %2 = load @input.light.colors : float3[2]
+          %3 = load @input.light.size : float
+          %4 = load @input.last : int
+          %5 = elem %2, uint(1) : float3
+          %6 = cast %4 : float
+          %7 = add %3, %6 : float
+          %8 = mul %7, %0 : float
+          %9 = mul %1, %5 : float3
+          %10 = make %9, %8 : float4
+          store @entryPointParam_main, %10
+          return
+        }
+        entry fragment "main" main
+        "#,
     );
 }

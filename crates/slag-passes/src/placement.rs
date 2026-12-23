@@ -4,7 +4,7 @@ use crate::entry::Locations;
 use crate::resources::Bindings;
 use slag_base::List;
 use slag_ir::*;
-use slag_layout::{Class, LayoutId, Layouts, Shape, Var};
+use slag_layout::{Class, LayoutId, Layouts, Offset, Shape, Var};
 
 impl Locations for Layouts {
     fn location(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<u32> {
@@ -65,12 +65,16 @@ impl Bindings for Layouts {
             };
             let base = scope.offsets.iter().find(|o| o.class == u.class);
             let inner = own.offset(u.class);
-            let index = |o: Option<u32>| o.unwrap_or(0);
+            let of = |o: Option<Offset>| {
+                let index = o.and_then(|o| o.index.small());
+                (o.map_or(0, |o| o.set), index.unwrap_or(0))
+            };
+            let (base, inner) = (of(base.copied()), of(inner));
             out.push(Binding {
                 class,
-                set: base.map_or(0, |o| o.set) + inner.map_or(0, |o| o.set),
-                index: index(base.and_then(|o| o.index.small()))
-                    + index(inner.and_then(|o| o.index.small())),
+                // The source may ask for the last number that there is.
+                set: base.0.saturating_add(inner.0),
+                index: base.1.saturating_add(inner.1),
             });
         }
         out
