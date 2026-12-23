@@ -57,10 +57,11 @@ pub struct Block {
     pub first: GlobalId,
 }
 
-/// Stands in the text of a place for an index that comes later: `block_0->lights_0[$].map_0`.
-pub const HOLE: char = '$';
+// Both are letters that no code contains, because the text around them can hold any operator.
+/// Stands in the text of a place for an index that comes later, such as that of the lights in `block_0->lights_0[…].map_0`.
+pub const HOLE: char = '\u{1}';
 /// Stands for the index of an array with one element, which is not written.
-const ONLY: char = '%';
+const ONLY: char = '\u{2}';
 
 /// The size of a resource and of a pointer in an argument buffer.
 const HANDLE: u32 = 8;
