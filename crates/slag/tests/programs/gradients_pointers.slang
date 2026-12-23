@@ -30,6 +30,12 @@ void load_bwd(DifferentialPtrPair<Buf> b, int i, float d) { b.d.add(i, d); }
 DifferentialPair<float> load_fwd(DifferentialPtrPair<Buf> b, int i) {
     return diffPair(b.p.get(i), b.d.get(i));
 }
+// Its body hides where the derivative of the new pointer is.
+[Differentiable] [ForwardDerivative(moved_fwd)] Buf moved(Buf b, int by) { Buf r = { int(b.which), b.offset + by }; return r; }
+DifferentialPtrPair<Buf> moved_fwd(DifferentialPtrPair<Buf> b, int by) {
+    return DifferentialPtrPair<Buf>(moved(b.p, by), moved(b.d, by));
+}
+[Differentiable] float behind(Buf b, float x) { return load(moved(b, 2), 1) * x; }
 [Differentiable] float two(Buf b, int i) { return load(b, i) * load(b, i + 1); }
 [Differentiable] float many(Buf b[2], float x) {
     float s = 0;
@@ -53,5 +59,5 @@ void main()
     bwd_diff(many)(DifferentialPtrPair<Buf[2]>(both, dboth), x, 1.0);
     printf("%f %f %f %f\n", grad[0], grad[1], grad[2], grad[3]);
     printf("%f %f %f %f %f\n", mgrad[0], mgrad[1], mgrad[2], mgrad[3], x.d);
+    x = diffPair(2.0); bwd_diff(behind)(pa, x, 1.0); printf("%f %f\n", grad[3], x.d);
 }
-

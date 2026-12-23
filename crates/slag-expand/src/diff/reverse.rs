@@ -75,6 +75,39 @@ struct Reverse<'a, 'b> {
     failed: bool,
 }
 
+/// The forward derivative that the program gives for a function that only makes a pointer from others.
+///
+/// It says where the derivative of the new pointer is, which the body may not show.
+fn given_pointers(
+    env: &mut Env<'_>,
+    func: TermId,
+    src: &GenericFunc,
+    shape: &Shape,
+) -> Res<Option<Shared<GenericFunc>>> {
+    if !shape.gives_pointer() || shape.has_values() {
+        return Ok(None);
+    }
+    let Some(by) = env.w.custom(Custom::Forward, func)? else {
+        return Ok(None);
+    };
+    let passes = |f: &GenericFunc| f.params.iter().map(|p| p.pass).collect::<List<_>>();
+    let Some(f) = env.source(by)? else {
+        return Ok(None);
+    };
+    // Both halves are called with the parameters of the function itself.
+    if passes(&f) != passes(src) {
+        return Ok(None);
+    }
+    // It has the derivatives of the pointers already, and usually calls the function itself for them.
+    let mut f = GenericFunc::clone(&f);
+    for id in f.body.walk() {
+        if f.body.insts[id].op == Op::Call {
+            f.body.insts[id].flags |= flags::NO_DIFF;
+        }
+    }
+    Ok(Some(Shared::new(f)))
+}
+
 /// Makes both halves. `None` when that is not possible, which has been reported.
 pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     let Some(src) = env.source(func)? else {
@@ -88,7 +121,10 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         has_pointers = has_pointers || env.is_pointer(ty)?;
     }
     if has_pointers {
-        src = Shared::new(with_pointers(env, &src, shape.clone())?);
+        src = match given_pointers(env, func, &src, &shape)? {
+            Some(f) => f,
+            None => Shared::new(with_pointers(env, &src, shape.clone())?),
+        };
     }
     shape = shape.of_values();
     let Some(f) = straighten(env, &src)? else {
