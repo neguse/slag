@@ -1,0 +1,133 @@
+//! What targets are, and what the IR of a target may contain.
+//!
+//! The passes turn a [`crate::Mono`] module into a [`crate::Target`] module for one [`Platform`].
+//! An emitter then only writes down what it finds. It never has to look for a way to express something.
+//!
+//! # What holds for every target
+//!
+//! - Functions are reachable from an entry point and do not call themselves.
+//! - Every mutable local variable is a `var`, and a pointer passed to a function is a whole `var` or a parameter, never a part of one.
+//! - A resource is used only as the result of a `load` from a global, or from an element of a global array: `@g`, `elem_ptr @g, i`.
+//!   Resources are not stored in variables, not passed to functions, not chosen by `select`, and not carried by loops or `if`.
+//!   Structs do not contain resources. A global that was such a struct has been split into one global for each resource.
+//! - Every global of kind `Param` has its bindings. It is a resource, an array of resources, or a constant buffer.
+//! - The type inside a buffer describes memory: its structs have offsets and its arrays have strides.
+//!   It contains no `bool` and no matrix. A `bool` is a `uint`, and a matrix is an array of its rows or columns, as its order says.
+//!   Loads and stores convert between such types and the types of values, one scalar or vector at a time.
+//! - Jumps have a form that every structured language can express:
+//!   `break` to a `block` or an `if` is the last instruction of a region of that very instruction.
+//!   `break` to a `loop` or `switch` and `continue` leave the innermost loop or `switch`, from inside any number of `if` and `block`.
+//!   `next` ends the second region of its loop. There is no `fallthrough`.
+//!
+//! # What depends on the target
+//!
+//! | | Varyings |
+//! |---|---|
+//! | SPIR-V, GLSL | Globals of kind `Input` and `Output`. An entry point has no parameters and no result |
+//! | MSL, WGSL, HLSL, DXIL | Parameters and the result of the entry point. Each is a scalar or a vector with an [`crate::Io`], or a struct whose fields all are |
+//!
+//! Types and instructions that a target lacks are replaced before the emitter runs, or reported.
+//! [`Platform::has_scalar`] and [`Platform::has_matrix`] say which types exist.
+
+use crate::types::{Rules, Scalar};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Lang {
+    Spirv,
+    Glsl,
+    Hlsl,
+    Dxil,
+    Metal,
+    Wgsl,
+    /// The interpreter. It runs a [`crate::Mono`] module without any of the restrictions above.
+    Interp,
+}
+
+impl Lang {
+    pub const ALL: [Lang; 7] = [
+        Lang::Spirv,
+        Lang::Glsl,
+        Lang::Hlsl,
+        Lang::Dxil,
+        Lang::Metal,
+        Lang::Wgsl,
+        Lang::Interp,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::Spirv => "spirv",
+            Lang::Glsl => "glsl",
+            Lang::Hlsl => "hlsl",
+            Lang::Dxil => "dxil",
+            Lang::Metal => "metal",
+            Lang::Wgsl => "wgsl",
+            Lang::Interp => "interp",
+        }
+    }
+    /// Whether varyings are globals, as opposed to parameters of the entry point.
+    pub fn has_global_varyings(self) -> bool {
+        matches!(self, Lang::Spirv | Lang::Glsl)
+    }
+    /// Whether bindings are pairs of a descriptor set and a number.
+    pub fn is_khronos(self) -> bool {
+        matches!(self, Lang::Spirv | Lang::Glsl)
+    }
+    pub fn is_d3d(self) -> bool {
+        matches!(self, Lang::Hlsl | Lang::Dxil)
+    }
+}
+
+/// One target of a request.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Platform {
+    pub lang: Lang,
+    /// The newest version the output may ask for: SPIR-V 1.0 to 1.6, MSL 2.0 and up, GLSL 450 as (4, 50), shader model 6.0 and up.
+    /// A shader that needs more is an error, because the host has said what its devices can do.
+    pub version: (u8, u8),
+    /// Layout rules that the host chose for constant buffers, instead of those of the target.
+    pub constant_rules: Option<Rules>,
+    /// The same for structured buffers.
+    pub storage_rules: Option<Rules>,
+}
+
+impl Platform {
+    pub fn new(lang: Lang) -> Platform {
+        let version = match lang {
+            Lang::Spirv => (1, 5),
+            Lang::Glsl => (4, 50),
+            Lang::Hlsl | Lang::Dxil => (6, 0),
+            Lang::Metal => (2, 4),
+            Lang::Wgsl | Lang::Interp => (1, 0),
+        };
+        Platform {
+            lang,
+            version,
+            constant_rules: None,
+            storage_rules: None,
+        }
+    }
+    /// Whether values of the scalar type exist. What is missing is reported, not imitated.
+    pub fn has_scalar(&self, s: Scalar) -> bool {
+        match self.lang {
+            Lang::Wgsl => matches!(
+                s,
+                Scalar::Bool | Scalar::I32 | Scalar::U32 | Scalar::F32 | Scalar::F16
+            ),
+            Lang::Metal => s != Scalar::F64,
+            Lang::Hlsl | Lang::Dxil => !matches!(s, Scalar::I8 | Scalar::U8),
+            _ => true,
+        }
+    }
+    /// Whether matrices of the scalar type exist. Others become arrays of their rows.
+    pub fn has_matrix(&self, s: Scalar, rows: u8, cols: u8) -> bool {
+        match self.lang {
+            Lang::Interp | Lang::Hlsl | Lang::Dxil => true,
+            Lang::Glsl | Lang::Spirv => {
+                matches!(s, Scalar::F16 | Scalar::F32 | Scalar::F64) && rows > 1 && cols > 1
+            }
+            Lang::Metal | Lang::Wgsl => {
+                matches!(s, Scalar::F16 | Scalar::F32) && rows > 1 && cols > 1
+            }
+        }
+    }
+}

@@ -403,13 +403,16 @@ pub enum Type {
         cols: u8,
         major: Major,
     },
+    /// `stride` is the distance between elements in bytes, in types that describe memory. It is 0 in types of values.
     Array {
         elem: TypeId,
         len: u32,
+        stride: u32,
     },
     /// An array whose length only the host knows. It exists only behind pointers and as an array of bindings.
     RuntimeArray {
         elem: TypeId,
+        stride: u32,
     },
     Struct(StructId),
     Ptr {
@@ -577,8 +580,6 @@ pub struct Field {
     pub io: Option<Io>,
     /// The byte offset, in structs that describe memory. `None` in structs that are only values.
     pub offset: Option<u32>,
-    /// The distance between the rows (or columns) of a matrix in memory, in structs that describe memory.
-    pub matrix_stride: u32,
 }
 
 impl Field {
@@ -588,7 +589,6 @@ impl Field {
             ty,
             io: None,
             offset: None,
-            matrix_stride: 0,
         }
     }
 }
@@ -644,8 +644,13 @@ impl Types {
             Type::Vector(s, n as u8)
         })
     }
+    /// An array of values, which has no stride.
     pub fn array(&mut self, elem: TypeId, len: u32) -> TypeId {
-        self.add(Type::Array { elem, len })
+        self.add(Type::Array {
+            elem,
+            len,
+            stride: 0,
+        })
     }
     pub fn ptr(&mut self, to: TypeId, space: Space) -> TypeId {
         self.add(Type::Ptr { to, space })

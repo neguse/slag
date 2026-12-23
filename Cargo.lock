@@ -11,10 +11,44 @@ name = "slag-conformance"
 version = "0.1.0"
 
 [[package]]
+name = "slag-emit"
+version = "0.1.0"
+dependencies = [
+ "slag-base",
+ "slag-ir",
+]
+
+[[package]]
+name = "slag-interp"
+version = "0.1.0"
+dependencies = [
+ "slag-base",
+ "slag-ir",
+ "slag-layout",
+]
+
+[[package]]
 name = "slag-ir"
 version = "0.1.0"
 dependencies = [
  "slag-base",
+]
+
+[[package]]
+name = "slag-layout"
+version = "0.1.0"
+dependencies = [
+ "slag-base",
+ "slag-ir",
+]
+
+[[package]]
+name = "slag-passes"
+version = "0.1.0"
+dependencies = [
+ "slag-base",
+ "slag-ir",
+ "slag-layout",
 ]
 
 [[package]]

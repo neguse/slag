@@ -11,6 +11,7 @@ id!(FuncId, EntryId);
 pub struct Mono;
 
 /// Only instructions, types and places that the target allows. Emitters write this form down.
+/// [`crate::target`] lists what holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Target;
 
@@ -281,14 +282,14 @@ impl<P: Expanded> Module<P> {
         match self.types.get(t) {
             Type::Vector(s, _) => Some(self.types.scalar(s)),
             Type::Matrix { scalar, cols, .. } => Some(self.types.vector(scalar, cols as u32)),
-            Type::Array { elem, .. } | Type::RuntimeArray { elem } => Some(elem),
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => Some(elem),
             _ => None,
         }
     }
     /// Whether a value of the type contains something that the host binds.
     pub fn has_resource(&self, t: TypeId) -> bool {
         match self.types.get(t) {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem } => self.has_resource(elem),
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => self.has_resource(elem),
             Type::Struct(s) => self.structs[s]
                 .fields
                 .iter()

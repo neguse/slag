@@ -4,7 +4,7 @@ use slag_base::{Names, Text};
 use slag_ir::*;
 
 const PROGRAM: &str = r#"
-struct Light [std430 size 32 align 16] { pos: float3 @0, power: float @12, m: float2x2c @16 stride 8 }
+struct Light [std430 size 48 align 16] { pos: float3 @0, power: float @12, m: float2[2 by 8] @16, rest: uint[by 4] @32 }
 struct Vary { pos: float4 sys(SV_Position 0), uv: float2 io(TEXCOORD 1 loc 0 noperspective) }
 param @lights: structured<$Light, ro, target> in handle bind(descriptor 0 1)
 param @tint: float4 in uniform bind(buffer 0 2) entry 0

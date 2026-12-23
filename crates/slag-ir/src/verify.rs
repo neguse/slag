@@ -322,7 +322,7 @@ impl<P: Expanded> Verifier<'_, P> {
                             self.m.structs[s].fields.iter().map(|f| f.ty).collect();
                         fields[..] == *args
                     }
-                    Type::Array { elem, len } => {
+                    Type::Array { elem, len, .. } => {
                         args.len() == len as usize && args.iter().all(|&a| a == elem)
                     }
                     Type::Vector(s, n) => {

@@ -96,8 +96,14 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 let m = if major == Major::Column { "c" } else { "" };
                 text!("{}{rows}x{cols}{m}", scalar.name())
             }
-            Type::Array { elem, len } => text!("{}[{len}]", list(elem)),
-            Type::RuntimeArray { elem } => text!("{}[]", list(elem)),
+            Type::Array { elem, len, stride } => match stride {
+                0 => text!("{}[{len}]", list(elem)),
+                _ => text!("{}[{len} by {stride}]", list(elem)),
+            },
+            Type::RuntimeArray { elem, stride } => match stride {
+                0 => text!("{}[]", list(elem)),
+                _ => text!("{}[by {stride}]", list(elem)),
+            },
             Type::Struct(s) => text!("${}", self.struct_names[s.index()]),
             Type::Ptr { to, space } => text!("ptr<{}, {}>", space.name(), list(to)),
             Type::Texture(t) => {
@@ -196,9 +202,6 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 self.ty(f.ty);
                 if let Some(o) = f.offset {
                     self.put(format_args!(" @{o}"));
-                }
-                if f.matrix_stride != 0 {
-                    self.put(format_args!(" stride {}", f.matrix_stride));
                 }
                 self.io(f.io);
             }

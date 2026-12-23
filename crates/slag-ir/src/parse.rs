@@ -286,9 +286,6 @@ impl<P: Expanded> Parser<'_, P> {
             if self.eat('@') {
                 f.offset = Some(self.num()?);
             }
-            if self.eat_word("stride") {
-                f.matrix_stride = self.num()?;
-            }
             f.io = self.io()?;
             fields.push(f);
             self.eat(',');
@@ -505,13 +502,20 @@ impl<P: Expanded> Parser<'_, P> {
             },
         };
         while self.eat('[') {
-            if self.eat(']') {
-                t = self.m.types.add(Type::RuntimeArray { elem: t });
-            } else {
-                let len = self.num()?;
-                self.expect(']')?;
-                t = self.m.types.array(t, len);
-            }
+            let len = match self.is(']') || self.is_word("by") {
+                true => None,
+                false => Some(self.num()?),
+            };
+            let stride = if self.eat_word("by") { self.num()? } else { 0 };
+            self.expect(']')?;
+            t = self.m.types.add(match len {
+                Some(len) => Type::Array {
+                    elem: t,
+                    len,
+                    stride,
+                },
+                None => Type::RuntimeArray { elem: t, stride },
+            });
         }
         Ok(t)
     }
