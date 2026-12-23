@@ -3,7 +3,7 @@
 //! Layout decides bindings and offsets from the places, and reflection repeats the rest to the host.
 //! A module without notes is complete. Passes copy them or drop them, but never read them.
 
-use crate::types::ConstId;
+use crate::types::{ConstId, TypeId};
 use slag_base::{List, Name, Span, id};
 
 id!(NoteId);
@@ -22,6 +22,8 @@ pub struct Note {
     pub shared: bool,
     /// Data at global scope without the word `uniform`. The author may have meant a `static` variable.
     pub implicit: bool,
+    /// The types that can be inside of a value of an interface, on the struct that stands for the interface.
+    pub choices: Option<List<Choice>>,
     /// The declaration, for messages about items that have no span of their own.
     pub span: Span,
 }
@@ -52,6 +54,15 @@ pub enum Origin {
     Indices,
     /// `SubpassInput<T>`, which is a texture here.
     Subpass,
+}
+
+/// A type that can be inside of a value of an interface.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Choice {
+    pub name: Name,
+    /// What the header of the value has for this type.
+    pub number: u32,
+    pub ty: TypeId,
 }
 
 /// Where the source puts a parameter or a member.

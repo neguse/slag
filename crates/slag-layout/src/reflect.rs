@@ -45,6 +45,8 @@ pub struct Struct {
     pub name: Option<Name>,
     pub fields: List<Declaration>,
     pub attrs: List<Attr>,
+    /// The types that can be inside, when this is the struct for values of an interface.
+    pub choices: Option<List<Choice>>,
 }
 
 #[derive(Clone, Debug)]
@@ -133,6 +135,7 @@ impl Reflection {
                     .map(|f| describe(f.name, f.ty, f.note, f.io.as_ref()))
                     .collect(),
                 attrs: attrs(s.note),
+                choices: s.note.and_then(|n| module.notes[n].choices.clone()),
             });
         }
         for g in module.globals.as_slice() {

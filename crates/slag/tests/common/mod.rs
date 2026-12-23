@@ -26,6 +26,7 @@ pub fn request_to_run(file: &str) -> Request {
         module: 0,
         name: text("main"),
         stage: Some(slag::ir::Stage::Compute),
+        arguments: List::new(),
     });
     r.targets = List::from([Target::Interpreter(Rules::Scalar)]);
     r

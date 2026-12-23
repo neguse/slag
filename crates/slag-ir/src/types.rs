@@ -191,10 +191,13 @@ pub enum Rules {
     Wgsl,
     /// The rules of a C compiler for a 64-bit machine. The interpreter uses them.
     C,
+    /// The rules by which expansion packs a value into one of an interface:
+    /// every number is at a multiple of its size, a `bool` has 4 bytes, and structs and arrays end at a multiple of their alignment.
+    Packed,
 }
 
 impl Rules {
-    pub const ALL: [Rules; 9] = [
+    pub const ALL: [Rules; 10] = [
         Rules::Target,
         Rules::Scalar,
         Rules::Std140,
@@ -204,6 +207,7 @@ impl Rules {
         Rules::Metal,
         Rules::Wgsl,
         Rules::C,
+        Rules::Packed,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -216,6 +220,7 @@ impl Rules {
             Rules::Metal => "metal",
             Rules::Wgsl => "wgsl",
             Rules::C => "c",
+            Rules::Packed => "packed",
         }
     }
 }

@@ -7,10 +7,11 @@
 //! So a function that chooses gets its body last. It may need more functions, and then everything is done again until nothing is new.
 
 use crate::Expansion;
+use crate::bits::Order;
 use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, Map, Name, Span, text};
 use slag_ir::*;
-use slag_sema::{GenericsId, Kind, Res, World};
+use slag_sema::{GenericsId, Kind, Res, World, flag};
 
 /// How many combinations of types one instruction may choose between.
 const MAX_CHOICES: usize = 1024;
@@ -24,6 +25,10 @@ struct Member {
     key: TermId,
     ty: TermId,
     proof: TermId,
+    /// The host may write this type. It keeps its place in the order of the request.
+    is_requested: bool,
+    /// The number that the request gives.
+    asked: Option<u32>,
     /// The number that the header has for this type.
     number: u32,
 }
@@ -35,7 +40,11 @@ struct Box {
     /// The struct inside for the bits of the value.
     bits: StructId,
     size: u64,
+    /// The size that the source gives.
+    fixed: Option<u64>,
     members: List<Member>,
+    /// How many of the exported types have been looked at.
+    seen: usize,
 }
 
 /// The bits of a value whose type depends on that of an opened one, such as an associated type.
@@ -88,8 +97,12 @@ pub(crate) struct Dynamic {
     boxes: Map<TermId, Box>,
     bits: Map<TermId, Bits>,
     works: Map<Work, Made>,
-    /// The interfaces about which something has been reported.
+    /// The types that the source marks with `export`, because parts of the program elsewhere may use them.
+    exported: List<TermId>,
+    /// The types about which something has been reported.
     reported: Map<TermId, ()>,
+    /// The interfaces whose values are used although no type is known for them so far, and where that happens.
+    missing: Map<TermId, Span>,
 }
 
 impl Dynamic {
@@ -104,11 +117,15 @@ impl Dynamic {
 
 impl Expansion {
     /// The type for values of an interface.
-    fn box_of(&mut self, w: &mut World, interface: TermId) -> usize {
+    fn box_of(&mut self, w: &mut World, interface: TermId) -> Res<usize> {
         let key = w.without_proofs(interface);
         if let Some(i) = self.dynamic.boxes.index_of(&key) {
-            return i;
+            return Ok(i);
         }
+        let fixed = match w.head(interface) {
+            Some((s, _)) => w.value_size(s)?,
+            None => None,
+        };
         let name = w.show(interface);
         let id = self.new_struct(w, &name);
         let bits = self.new_struct(w, &text!("{name}_bits"));
@@ -124,10 +141,12 @@ impl Expansion {
             id,
             bits,
             size: 0,
+            fixed,
             members: List::new(),
+            seen: 0,
         };
         self.dynamic.boxes.insert(key, new);
-        self.dynamic.boxes.len() - 1
+        Ok(self.dynamic.boxes.len() - 1)
     }
     fn new_struct(&mut self, w: &mut World, name: &str) -> StructId {
         self.module.structs.push(StructDef {
@@ -166,26 +185,101 @@ impl Expansion {
             );
             return Ok(Some(Type::Void));
         }
-        let i = self.box_of(w, interface);
+        let i = self.box_of(w, interface)?;
         Ok(Some(Type::Struct(self.dynamic.boxes.entry_at(i).1.id)))
     }
     /// Says that values of an interface can have this type.
-    fn add_member(&mut self, w: &mut World, interface: TermId, ty: TermId, proof: TermId) {
-        let i = self.box_of(w, interface);
+    fn add_member(
+        &mut self,
+        w: &mut World,
+        interface: TermId,
+        ty: TermId,
+        proof: TermId,
+    ) -> Res<&mut Member> {
+        let i = self.box_of(w, interface)?;
         let key = w.without_proofs(ty);
         let members = &mut self.dynamic.boxes.value_at_mut(i).members;
-        if !members.iter().any(|m| m.key == key) {
+        let at = members.iter().position(|m| m.key == key);
+        let at = at.unwrap_or_else(|| {
             members.push(Member {
                 key,
                 ty,
                 proof,
+                is_requested: false,
+                asked: None,
                 number: 0,
             });
-        }
+            members.len() - 1
+        });
+        Ok(&mut members[at])
     }
-    fn members_of(&mut self, w: &mut World, interface: TermId) -> List<Member> {
-        let i = self.box_of(w, interface);
-        self.dynamic.boxes.entry_at(i).1.members.clone()
+    /// Adds the types that the request names.
+    pub(crate) fn requested_members(&mut self, w: &mut World) -> Res<()> {
+        for c in self.program.conformances.clone() {
+            let Some(proof) = w.find_proof(GenericsId(0), c.ty, c.interface)? else {
+                continue;
+            };
+            let m = self.add_member(w, c.interface, c.ty, proof)?;
+            m.is_requested = true;
+            m.asked = c.number.or(m.asked);
+        }
+        for i in 0..self.dynamic.boxes.len() {
+            let b = self.dynamic.boxes.entry_at(i).1.clone();
+            for (k, m) in b.members.iter().enumerate() {
+                let Some(other) = b.members[..k]
+                    .iter()
+                    .find(|o| m.asked.is_some() && o.asked == m.asked)
+                else {
+                    continue;
+                };
+                let (a, c, n) = (w.show(other.ty), w.show(m.ty), m.asked.unwrap_or(0));
+                w.diags.push(Diag::error(
+                    50105,
+                    Span::NONE,
+                    text!("the request gives the number {n} to '{a}' and to '{c}', so values of '{}' could not tell them apart", w.show(b.interface)),
+                ));
+            }
+        }
+        let mut exported = List::new();
+        let mut scopes: List<Sym> = self.modules(w).iter().map(|&m| w.modules[m].root).collect();
+        let mut i = 0;
+        while i < scopes.len() {
+            for s in List::from(w.children_of(scopes[i])) {
+                let kind = w.kind(s);
+                let inside = matches!(kind, Kind::Namespace | Kind::Struct | Kind::Enum);
+                if !inside || w.syms[s].flags & flag::HAS_GENERICS != 0 {
+                    continue;
+                }
+                scopes.push(s);
+                if kind != Kind::Namespace && w.syms[s].flags & flag::EXPORT != 0 {
+                    exported.push(w.terms.add(Term::Ref {
+                        sym: s,
+                        args: ListId::EMPTY,
+                    }));
+                }
+            }
+            i += 1;
+        }
+        self.dynamic.exported = exported;
+        Ok(())
+    }
+    /// Adds the exported types that conform to the interfaces of the boxes.
+    fn exported_members(&mut self, w: &mut World) -> Res<()> {
+        for i in 0..self.dynamic.boxes.len() {
+            let b = self.dynamic.boxes.entry_at(i).1;
+            let (interface, seen) = (b.interface, b.seen);
+            for t in List::from(&self.dynamic.exported[seen..]) {
+                if let Some(proof) = w.find_proof(GenericsId(0), t, interface)? {
+                    self.add_member(w, interface, t, proof)?;
+                }
+            }
+            self.dynamic.boxes.value_at_mut(i).seen = self.dynamic.exported.len();
+        }
+        Ok(())
+    }
+    fn members_of(&mut self, w: &mut World, interface: TermId) -> Res<List<Member>> {
+        let i = self.box_of(w, interface)?;
+        Ok(self.dynamic.boxes.entry_at(i).1.members.clone())
     }
     /// All combinations of types for some opened values. The interface of one can depend on the type of an earlier one.
     fn choices(
@@ -198,7 +292,7 @@ impl Expansion {
             let mut next = List::new();
             for with in all {
                 let interface = chosen(w, i, &with)?;
-                for m in self.members_of(w, interface) {
+                for m in self.members_of(w, interface)? {
                     let mut with = with.clone();
                     with.push((m.ty, m.proof));
                     next.push(with);
@@ -271,7 +365,8 @@ impl Replace<'_> {
                     self.choose(c, id);
                 } else {
                     let proof = self.fill(TermId(i.data));
-                    self.x.add_member(self.w, interface, ty, proof);
+                    let added = self.x.add_member(self.w, interface, ty, proof).map(|_| ());
+                    self.caught(added);
                     self.work(c, id, Work::Make(interface, ty));
                 }
             }
@@ -556,6 +651,8 @@ impl Expansion {
             return Ok(false);
         }
         let before = self.dynamic.measure() + self.instances.len();
+        self.dynamic.missing.clear();
+        self.exported_members(w)?;
         self.number_members(w);
         self.measure_values(w)?;
         for i in 0..self.dynamic.works.len() {
@@ -567,14 +664,53 @@ impl Expansion {
         }
         Ok(self.dynamic.measure() + self.instances.len() != before)
     }
-    /// Types without a number from the request get the next ones in the order of their names, which does not depend on where they are used.
+    /// Gives each type its number.
+    ///
+    /// The host can only know those of the types that it names, so these come first.
+    /// The others follow in the order of their names, which does not depend on where they are used.
     fn number_members(&mut self, w: &World) {
         for b in self.dynamic.boxes.values_mut() {
-            b.members.sort_by_cached_key(|m| w.show(m.ty));
-            for (i, m) in b.members.iter_mut().enumerate() {
-                m.number = i as u32;
+            let own = b.members.iter().filter(|m| m.is_requested).count();
+            b.members[own..].sort_by_cached_key(|m| w.full_name(m.ty));
+            let taken: List<u32> = b.members.iter().filter_map(|m| m.asked).collect();
+            let mut free = (0..).filter(|n| !taken.contains(n));
+            for m in b.members.iter_mut() {
+                m.number = m.asked.or_else(|| free.next()).unwrap_or(0);
             }
         }
+    }
+    /// Says for hosts which types the values of an interface can have, and reports interfaces without any.
+    pub(crate) fn describe_boxes(&mut self, w: &mut World) -> Res<()> {
+        for (&t, &at) in self.dynamic.missing.iter() {
+            let name = w.show(t);
+            w.diags.push(
+                Diag::error(
+                    50100,
+                    at,
+                    text!("no type is known that a value of '{name}' could have"),
+                )
+                .help("name the types that the host puts into it with the request"),
+            );
+        }
+        self.dynamic.missing.clear();
+        for i in 0..self.dynamic.boxes.len() {
+            let b = self.dynamic.boxes.entry_at(i).1;
+            let (id, members) = (b.id, b.members.clone());
+            let mut choices = List::new();
+            for m in members {
+                let name = w.full_name(m.ty);
+                choices.push(note::Choice {
+                    name: w.names.add(&name),
+                    number: m.number,
+                    ty: self.ty(w, m.ty)?,
+                });
+            }
+            self.module.structs[id].note = Some(self.note(Note {
+                choices: Some(choices),
+                ..Note::default()
+            }));
+        }
+        Ok(())
     }
     /// Finds out how large the bits in each box have to be. A box can be inside of the value in another one.
     fn measure_values(&mut self, w: &mut World) -> Res<()> {
@@ -583,10 +719,14 @@ impl Expansion {
             let mut same = true;
             for i in 0..self.dynamic.boxes.len() {
                 let b = self.dynamic.boxes.entry_at(i).1;
-                let (id, old, members) = (b.bits, b.size, b.members.clone());
-                let mut size = DEFAULT_SIZE;
+                let (id, old, fixed, members) = (b.bits, b.size, b.fixed, b.members.clone());
+                let mut size = fixed.unwrap_or(DEFAULT_SIZE);
                 for m in &members {
-                    size = size.max(self.size_inside(w, m.ty)?);
+                    let own = self.size_inside(w, m.ty)?;
+                    match fixed {
+                        Some(n) if own > n => self.report_size(w, m.ty, own, n),
+                        _ => size = size.max(own),
+                    }
                 }
                 if size != old {
                     self.dynamic.boxes.value_at_mut(i).size = size;
@@ -621,7 +761,7 @@ impl Expansion {
         let t = self.dynamic.boxes.entry_at(0).1.interface;
         self.report_once(w, t, |name, at| {
             Diag::error(
-                41019,
+                41003,
                 at,
                 text!("a type that conforms to '{name}' contains a value of '{name}', which would need endless room"),
             )
@@ -647,9 +787,20 @@ impl Expansion {
                 at,
                 text!("a value of type '{name}' cannot be put into a value of an interface, because it contains something that has no bits"),
             )
-            .help("a resource, sampler or pointer inside of it can only be used where the type of the value is known")
+            .help("a resource or sampler inside of it can only be used where the type of the value is known")
         });
         Ok(0)
+    }
+    fn report_size(&mut self, w: &mut World, t: TermId, own: u64, given: u64) {
+        let at = w.head(t).map(|(s, _)| w.syms[s].span);
+        self.report_once(w, t, |name, used| {
+            Diag::error(
+                41019,
+                at.unwrap_or(used),
+                text!("'{name}' has {own} bytes, but the interface says that its values have at most {given}"),
+            )
+            .help("write a larger number into 'anyValueSize', or make the type smaller")
+        });
     }
     fn report_once(&mut self, w: &mut World, t: TermId, d: impl FnOnce(&str, Span) -> Diag) {
         if self.dynamic.reported.insert(t, ()).is_none() {
@@ -679,7 +830,7 @@ impl Expansion {
             Work::Take(_, ty) => Some(r.unpack(&mut c, v, ty, to)),
             Work::Test(interface, ty) => {
                 let key = r.w.without_proofs(ty);
-                let members = r.x.members_of(r.w, interface);
+                let members = r.x.members_of(r.w, interface)?;
                 Some(match members.iter().find(|m| m.key == key) {
                     Some(m) => {
                         let is = r.number_in(&mut c, v);
@@ -733,16 +884,10 @@ impl Replace<'_> {
         let interface = chosen(self.w, interface, with);
         let interface = self.caught(interface).unwrap_or(TermId::ERROR);
         let members = self.x.members_of(self.w, interface);
+        let members = self.caught(members).unwrap_or_default();
         let nothing = to.map(|t| Val::constant(self.x.zero(t)));
         if members.is_empty() {
-            self.x.report_once(self.w, interface, |name, at| {
-                Diag::error(
-                    50100,
-                    at,
-                    text!("no type is known that a value of '{name}' could have"),
-                )
-                .help("name the types that the host writes, such as with '-conformance Type:Interface'")
-            });
+            self.x.dynamic.missing.insert(interface, self.x.at);
             return (out, nothing);
         }
         if let &[m] = &members[..] {
@@ -862,16 +1007,16 @@ impl Replace<'_> {
         self.repack(c, v, ty, to, |r, c, v, ty, to| {
             let boxes = &r.x.dynamic.boxes;
             let Type::Struct(s) = r.x.module.types.get(to) else {
-                return r.bit_cast(c, v, to);
+                return r.bit_cast(c, v, to, Order::Memory);
             };
             let Some(b) = boxes.values().find(|b| b.id == s) else {
-                return r.bit_cast(c, v, to);
+                return r.bit_cast(c, v, to, Order::Memory);
             };
             let key = r.w.without_proofs(ty);
             let number = b.members.iter().find(|m| m.key == key);
             let (bits, number) = (b.bits, number.map_or(0, |m| m.number));
             let bits = r.x.module.types.add(Type::Struct(bits));
-            let bits = r.bit_cast(c, v, bits);
+            let bits = r.bit_cast(c, v, bits, Order::Memory);
             let pair = r.x.module.types.vector(Scalar::U32, 2);
             let (number, zero) = (r.x.number_constant(number), r.x.number_constant(0));
             let parts = [number, zero].iter().filter_map(|v| v.as_const()).collect();
@@ -897,7 +1042,7 @@ impl Replace<'_> {
                 }
                 None => v,
             };
-            r.bit_cast(c, v, to)
+            r.bit_cast(c, v, to, Order::Memory)
         })
     }
     /// Applies a function to each element of an array, or to the value when it is none.

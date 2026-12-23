@@ -335,6 +335,23 @@ impl<P: Expanded> Parser<'_, P> {
                     n.default = Some(self.constant()?);
                     continue;
                 }
+                "choices" => {
+                    self.expect('(')?;
+                    let mut choices = List::new();
+                    while !self.eat(')') {
+                        let number = self.num()?;
+                        let name = self.string()?;
+                        let ty = self.ty()?;
+                        choices.push(Choice {
+                            name: self.names.add(&name),
+                            number,
+                            ty,
+                        });
+                        self.eat(',');
+                    }
+                    n.choices = Some(choices);
+                    continue;
+                }
                 "shared" => {
                     n.shared = true;
                     continue;

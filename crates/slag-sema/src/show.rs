@@ -61,6 +61,24 @@ impl World {
     pub fn show(&self, t: TermId) -> Text {
         self.show_in(t, None)
     }
+    /// A type with the names of what is around it, by which a host can name it.
+    pub fn full_name(&self, t: TermId) -> Text {
+        let mut around = List::new();
+        let mut s = self.head(t).map_or(Sym::NONE, |(s, _)| self.syms[s].parent);
+        while !s.is_none() && self.kind(s) != Kind::Module {
+            if self.kind(s) == Kind::Namespace || self.kind(s).is_type() {
+                around.push(self.sym_name(s));
+            }
+            s = self.syms[s].parent;
+        }
+        let mut out = Text::new();
+        for name in around.iter().rev() {
+            out.push_str(name);
+            out.push_str("::");
+        }
+        out.push_str(&self.show(t));
+        out
+    }
     /// Writes a type the way a program would write it. Parameters get their names from `names`.
     pub fn show_in(&self, t: TermId, names: Option<&Generics>) -> Text {
         let mut out = Text::new();

@@ -23,6 +23,7 @@ pub struct Program {
     /// The modules that the request names. What they import is added.
     pub modules: List<ModuleId>,
     pub entries: List<Entry>,
+    pub conformances: List<Conformance>,
     /// The order in memory of matrices for which the source gives none.
     pub major: Major,
     /// What the target has. Only a program for which [`Expansion::uses_target`] holds depends on it.
@@ -36,6 +37,15 @@ pub struct Entry {
     pub stage: Stage,
     /// The name in the output.
     pub name: Name,
+}
+
+/// A type that the host may put into values of an interface.
+#[derive(Clone, Copy, Debug)]
+pub struct Conformance {
+    pub ty: TermId,
+    pub interface: TermId,
+    /// The number that the host writes for the type. Types without one get the numbers from 0 on that are left.
+    pub number: Option<u32>,
 }
 
 /// A function with its arguments, and the kinds of memory that its pointer parameters point into.
@@ -130,6 +140,7 @@ impl Expansion {
     }
     /// Does the work. After [`slag_base::Stop::Cut`] the same call goes on where it stopped.
     pub fn run(&mut self, w: &mut World) -> Res<()> {
+        w.settle(|w| self.requested_members(w))?;
         w.settle(|w| self.parameters(w))?;
         while let Some(&e) = self.program.entries.get(self.entries_done) {
             if self.stage != Some(e.stage) {
@@ -147,6 +158,7 @@ impl Expansion {
         }
         self.functions(w)?;
         w.settle(|w| self.finish_structs(w))?;
+        w.settle(|w| self.describe_boxes(w))?;
         self.compute_starts();
         self.check_demands(w);
         Ok(())

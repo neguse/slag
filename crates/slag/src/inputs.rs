@@ -10,6 +10,9 @@ use slag_ir::{EntryId, EntryParam, Format, GlobalId, Scalar, TexShape, Type, Typ
 use slag_layout::reflect::Reflection;
 use slag_layout::{LayoutId, Shape, Var, VarLayout};
 
+/// The bytes of a value of an interface before those of the value inside. The second half has the number of the type.
+const HEADER: u64 = 16;
+
 /// Why something cannot be given to a program.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Misfit {
@@ -90,6 +93,9 @@ pub struct Inputs<'a> {
     contents: Map<(Base, u64), Handle>,
     /// The resources at a place. A texture and its sampler can share one.
     bound: Map<(Base, u64), Handle>,
+    /// What is inside of the values of interfaces that have a type so far.
+    /// A struct starts where its first member does, so the layout belongs to the key.
+    inside: Map<(Base, u64, LayoutId), LayoutId>,
 }
 
 impl<'a> Inputs<'a> {
@@ -103,6 +109,7 @@ impl<'a> Inputs<'a> {
             host: Host::new(),
             contents: Map::new(),
             bound: Map::new(),
+            inside: Map::new(),
         })
     }
 
@@ -122,6 +129,44 @@ impl<'a> Inputs<'a> {
         let p = self.find(path)?;
         let p = self.enter(p);
         self.write(p, bytes);
+        Ok(())
+    }
+
+    /// Says which type the value of an interface has. Paths then lead to what is in a value of that type.
+    ///
+    /// A structured buffer without any memory gets some that grows with the elements that paths name.
+    pub fn object(&mut self, path: &str, ty: &str) -> Result<()> {
+        let p = self.find(path)?;
+        if let Shape::Buffer { .. } = self.shape(p) {
+            if !self.contents.contains_key(&p.key()) {
+                let handle = self.host.add_buffer(&[]);
+                self.bind(p, handle);
+                self.contents.insert(p.key(), handle);
+            }
+            return Ok(());
+        }
+        let p = self.contents(p);
+        let reflection = self.reflection();
+        let Some(Type::Struct(s)) = self.ty(p).map(|t| self.program.module.types.get(t)) else {
+            return Ok(());
+        };
+        let Some(choices) = &reflection.structs[s].choices else {
+            return Ok(());
+        };
+        let known = choices
+            .iter()
+            .find(|c| self.reflected.names.get(c.name) == ty);
+        let found = known.and_then(|c| Some((c.number, reflection.layouts.inside(c.ty)?)));
+        let Some((number, layout)) = found else {
+            return wrong(text!("a value of type '{ty}' cannot be at '{path}'"));
+        };
+        self.write(p, &[0; HEADER as usize]);
+        let at = Place {
+            offset: p.offset + HEADER / 2,
+            ..p
+        };
+        self.write(at, &number.to_le_bytes());
+        self.inside.insert((p.base, p.offset, p.layout), layout);
         Ok(())
     }
 
@@ -260,8 +305,19 @@ impl<'a> Inputs<'a> {
         self.write(p, &h.0.to_le_bytes());
     }
 
-    /// Goes from a constant buffer or parameter block to what is in it.
-    fn enter(&mut self, mut p: Place) -> Place {
+    /// Goes from a constant buffer, a parameter block or a value of an interface to what is in it.
+    fn enter(&mut self, p: Place) -> Place {
+        let p = self.contents(p);
+        match self.inside.get(&(p.base, p.offset, p.layout)) {
+            Some(&layout) => Place {
+                offset: p.offset + HEADER,
+                layout,
+                ..p
+            },
+            None => p,
+        }
+    }
+    fn contents(&mut self, mut p: Place) -> Place {
         while let Shape::Container { contents, .. } = self.shape(p) {
             let buffer = match self.contents.get(&p.key()) {
                 Some(&b) => b,
@@ -282,6 +338,23 @@ impl<'a> Inputs<'a> {
             };
         }
         p
+    }
+
+    /// An element of a structured buffer, which grows when it is too short.
+    fn element(&mut self, p: Place, elem: LayoutId, i: u64) -> Option<Place> {
+        let handle = *self.contents.get(&p.key())?;
+        let t = &self.reflection().layouts.types[elem];
+        let stride = t.size().finite()?.next_multiple_of(t.align as u64);
+        let end = (i < MAX_ELEMENTS).then_some(i + 1)?.checked_mul(stride)? as usize;
+        let buffer = self.host.buffer_mut(handle)?;
+        if buffer.bytes.len() < end {
+            buffer.bytes.resize(end, 0);
+        }
+        Some(Place {
+            base: Base::Buffer(handle),
+            offset: i * stride,
+            layout: elem,
+        })
     }
 
     /// The field with this name or position, also when a struct inherits it.
@@ -355,6 +428,12 @@ impl<'a> Inputs<'a> {
                     offset: p.offset + i as u64 * stride,
                     ..p
                 }),
+                (Step::Element(i), Shape::Vector { stride }) => Some(Place {
+                    offset: p.offset + i * stride,
+                    ..p
+                }),
+                (Step::Position(i), &Shape::Buffer { elem }) => self.element(p, elem, i as u64),
+                (Step::Element(i), &Shape::Buffer { elem }) => self.element(p, elem, i),
                 (step, _) => self.field(p, step),
             };
             p = match next {

@@ -448,6 +448,7 @@ attr_names! {
     enum_tag "__Tag",
     require "require",
     indexing_64 "Shader64BitIndexing",
+    value_size "anyValueSize",
 }
 
 impl Default for World {

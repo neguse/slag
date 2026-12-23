@@ -342,6 +342,17 @@ impl<'a, P: Expanded> Printer<'a, P> {
         if n.implicit {
             item(format_args!("implicit"));
         }
+        if let Some(choices) = &n.choices {
+            let gap = if self.out.len() == start { "" } else { " " };
+            self.put(format_args!("{gap}choices("));
+            for (i, c) in choices.iter().enumerate() {
+                let gap = if i == 0 { "" } else { ", " };
+                let name = names.get(c.name);
+                let ty = self.type_text(c.ty);
+                self.put(format_args!("{gap}{} {name:?} {ty}", c.number));
+            }
+            self.put(")");
+        }
         if let Some(c) = n.default {
             let c = self.const_text(c);
             self.put(if self.out.len() == start {

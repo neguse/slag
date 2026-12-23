@@ -45,6 +45,7 @@ impl World {
             self.check_bases(s)?;
         }
         match self.kind(s) {
+            Kind::Interface => self.check_value_size(s)?,
             Kind::Func
             | Kind::Ctor
             | Kind::Subscript

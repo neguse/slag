@@ -1,5 +1,6 @@
 //! Copies the generic body of a function for one set of arguments.
 
+use crate::bits::Order;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
@@ -425,7 +426,7 @@ impl Replace<'_> {
             Op::BitCast => {
                 let args = c.vals(src.args(id), self);
                 let to = self.result_type(c, id);
-                let v = self.bit_cast(c, args[0], to);
+                let v = self.bit_cast(c, args[0], to, Order::Rows);
                 self.instead(c, id, v);
             }
             Op::Make | Op::Splat => {

@@ -508,6 +508,10 @@ impl<P: Expanded> Builder<'_, P> {
     }
     fn structure(&mut self, ty: TypeId, id: StructId, set: RuleSet) -> Made {
         let def = &self.module.structs[id];
+        let choices = def.note.and_then(|n| self.module.notes[n].choices.as_ref());
+        for c in choices.into_iter().flatten() {
+            self.later((c.ty, Origin::Same, RuleSet::INSIDE));
+        }
         let mut fields = Fields::new(set.values);
         let place = |f: &Field| {
             f.note.and_then(|n| {

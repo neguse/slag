@@ -5,7 +5,7 @@ use crate::stmt::Around;
 use crate::tree::NodeKind;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, Text, text};
-use slag_ir::{Cap, Pass, Stage, Sym, Term, TermId};
+use slag_ir::{Cap, ListId, Pass, Stage, Sym, Term, TermId};
 use slag_syntax::{Expr, Operand, Options, Tokens};
 
 /// A function with its generic arguments, and the stage for which it runs.
@@ -14,6 +14,16 @@ pub struct EntryPoint {
     pub func: TermId,
     pub stage: Stage,
 }
+
+/// A type that the host puts into values of an interface.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Inside {
+    pub ty: TermId,
+    pub interface: TermId,
+}
+
+/// How deep the values of interfaces may be inside of a parameter.
+const MAX_DEPTH: u32 = 64;
 
 impl World {
     /// Reads an expression that comes from the host and not from a source, such as `ns::main<Material>`.
@@ -100,6 +110,177 @@ impl World {
         };
         Ok(chosen.map(|(sym, args)| self.terms.add(Term::Ref { sym, args })))
     }
+    /// How many generic arguments a caller of a function can write.
+    fn written_params(&mut self, s: Sym) -> Res<usize> {
+        let g = self.generics(s)?;
+        Ok(self.generics_table[g].own as usize)
+    }
+    /// The function that the host names, with the first of these arguments if its name does not contain any.
+    fn function_with(&mut self, m: ModuleId, code: &str, args: &[Text]) -> Res<Option<TermId>> {
+        let plain = self.function_named(m, code)?;
+        let Some((s, _)) = plain.and_then(|t| self.head(t)) else {
+            return Ok(plain);
+        };
+        let n = self.written_params(s)?.min(args.len());
+        if n == 0 || code.contains('<') {
+            return Ok(plain);
+        }
+        self.function_named(m, &text!("{code}<{}>", args[..n].join(", ")))
+    }
+    /// The interfaces whose values are somewhere inside of a parameter of this type.
+    fn open_places(&mut self, t: TermId, depth: u32, out: &mut List<TermId>) -> Res<()> {
+        if depth >= MAX_DEPTH {
+            return Ok(());
+        }
+        if let Term::Dyn(interface) = self.terms.get(t) {
+            out.push(interface);
+            return Ok(());
+        }
+        if let Some((elem, _)) = self.as_array(t) {
+            return self.open_places(elem, depth + 1, out);
+        }
+        let Some((s, args)) = self.head(t) else {
+            return Ok(());
+        };
+        if let Some(&magic) = self.magic.get(&s) {
+            let word = self.name(magic).split(' ').next().unwrap_or("");
+            // Upstream does not count what is in structured buffers, and hosts number the types like it does.
+            if matches!(word, "cbuffer" | "tbuffer" | "block")
+                && let Some(&elem) = self.terms.list(args).first()
+            {
+                self.open_places(elem, depth + 1, out)?;
+            }
+            return Ok(());
+        }
+        if self.kind(s) != Kind::Struct {
+            return Ok(());
+        }
+        for f in self.fields_of(s) {
+            let t = self.type_of(f)?;
+            let t = self.fill(t, args)?;
+            self.open_places(t, depth + 1, out)?;
+        }
+        Ok(())
+    }
+    /// Lets the host say one after another what the values of interfaces are.
+    fn put_inside(&mut self, m: ModuleId, open: &[TermId], given: &[Text]) -> Res<List<Inside>> {
+        let mut out = List::new();
+        if given.is_empty() {
+            return Ok(out);
+        }
+        if given.len() != open.len() {
+            self.error(
+                38025,
+                Span::NONE,
+                text!(
+                    "the request gives {} types for the parameters, but {} of them have an interface as their type",
+                    given.len(),
+                    open.len()
+                ),
+            );
+            return Ok(out);
+        }
+        for (&interface, name) in open.iter().zip(given) {
+            // The type is only known when the program runs.
+            if &**name == "__Dynamic" {
+                continue;
+            }
+            let Some(ty) = self.type_named(m, name)? else {
+                self.error(
+                    38005,
+                    Span::NONE,
+                    text!("the request gives '{name}' as the type of a parameter, but there is no such type"),
+                );
+                continue;
+            };
+            if self.find_proof(GenericsId(0), ty, interface)?.is_none() {
+                let interface = self.show(interface);
+                self.error(
+                    38021,
+                    Span::NONE,
+                    text!("the request gives '{name}' as the type of a parameter, but it does not conform to '{interface}'"),
+                );
+                continue;
+            }
+            out.push(Inside { ty, interface });
+        }
+        Ok(out)
+    }
+    /// The types that the host gives for the values of interfaces in the global parameters of a module, in their order.
+    pub fn parameter_types(&mut self, m: ModuleId, given: &[Text]) -> Res<List<Inside>> {
+        if given.is_empty() {
+            return Ok(List::new());
+        }
+        let mut open = List::new();
+        let mut scopes = List::from([self.modules[m].root]);
+        let mut i = 0;
+        while i < scopes.len() {
+            for s in List::from(self.children_of(scopes[i])) {
+                match self.kind(s) {
+                    Kind::Namespace => scopes.push(s),
+                    Kind::Global if !self.has(s, flag::STATIC | flag::SHARED) => {
+                        let t = self.type_of(s)?;
+                        self.open_places(t, 0, &mut open)?;
+                    }
+                    Kind::Block => {
+                        for f in self.fields_of(s) {
+                            let t = self.type_of(f)?;
+                            self.open_places(t, 0, &mut open)?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            i += 1;
+        }
+        self.put_inside(m, &open, given)
+    }
+    /// The type that the host names, seen from a module. `None` when there is none.
+    fn type_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
+        let Some((ast, e)) = self.read_text(m, code)? else {
+            return Ok(None);
+        };
+        let root = self.modules[m].root;
+        let unit = self.syms[root].unit;
+        let mut fx = Fx::for_scope(self, unit, root);
+        fx.ast = ast;
+        fx.quiet = true;
+        let t = fx.type_expr(e)?;
+        Ok((!self.terms.has_error(t)).then_some(t))
+    }
+    /// A type that the host may put into values of an interface, and the interface.
+    pub fn find_conformance(
+        &mut self,
+        m: ModuleId,
+        ty: &str,
+        interface: &str,
+    ) -> Res<Option<Inside>> {
+        let mut found = [TermId::ERROR; 2];
+        for (t, name) in found.iter_mut().zip([ty, interface]) {
+            match self.type_named(m, name)? {
+                Some(x) => *t = x,
+                None => {
+                    self.error(
+                        72,
+                        Span::NONE,
+                        text!("the request says that '{ty}' conforms to '{interface}', but there is no type '{name}'"),
+                    );
+                    return Ok(None);
+                }
+            }
+        }
+        let [ty, interface] = found;
+        if self.find_proof(GenericsId(0), ty, interface)?.is_none() {
+            let (ty, interface) = (self.show(ty), self.show(interface));
+            self.error(
+                73,
+                Span::NONE,
+                text!("the request says that '{ty}' conforms to '{interface}', which it does not"),
+            );
+            return Ok(None);
+        }
+        Ok(Some(Inside { ty, interface }))
+    }
     /// The stage that the attributes of a function name.
     pub(crate) fn stage_of(&self, s: Sym) -> Option<Stage> {
         let ast = self.ast_of(s);
@@ -136,9 +317,10 @@ impl World {
         &mut self,
         m: ModuleId,
         code: &str,
+        arguments: &[Text],
         stage: Option<Stage>,
-    ) -> Res<Option<EntryPoint>> {
-        let Some(func) = self.function_named(m, code)? else {
+    ) -> Res<Option<(EntryPoint, List<Inside>)>> {
+        let Some(func) = self.function_with(m, code, arguments)? else {
             let d = Diag::error(
                 38000,
                 Span::NONE,
@@ -183,7 +365,21 @@ impl World {
         };
         let e = EntryPoint { func, stage };
         self.check_entry(e)?;
-        Ok(Some(e))
+        let args = self.head(func).map_or(ListId::EMPTY, |(_, args)| args);
+        let mut open = List::new();
+        let sig = self.sig(sym)?;
+        for p in self.sig_table[sig].params.clone() {
+            let t = self.fill(p.ty, args)?;
+            self.open_places(t, 0, &mut open)?;
+        }
+        let used = match self.head(func) {
+            _ if code.contains('<') => 0,
+            Some((s, _)) => self.written_params(s)?,
+            None => 0,
+        };
+        let left = arguments.get(used..).unwrap_or(&[]);
+        let inside = self.put_inside(m, &open, left)?;
+        Ok(Some((e, inside)))
     }
     /// The entry points that the attributes of a module mark, in the order of the source.
     pub fn marked_entries(&mut self, m: ModuleId) -> Res<List<EntryPoint>> {

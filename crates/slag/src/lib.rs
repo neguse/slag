@@ -15,10 +15,10 @@ mod path;
 use load::{Modules, Reading, Store};
 use message::messages;
 use slag_base::{Diag, Diags, List, Loc, Names, Severity, Shared, Sources, Span, Stop, Text, text};
-use slag_expand::{Entry, Expansion, Program};
+use slag_expand::{Conformance, Entry, Expansion, Program};
 use slag_ir::{Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
-use slag_sema::{EntryPoint, ModuleId, World};
+use slag_sema::{EntryPoint, Inside, ModuleId, World};
 
 pub use inputs::{Bound, Inputs, Misfit};
 pub use message::{Fix, Label, Message, Place};
@@ -88,6 +88,9 @@ pub struct ModuleRequest {
     pub name: Text,
     pub files: List<Text>,
     pub language: Option<Language>,
+    /// The types of the values of interfaces in the global parameters, in the order of the source.
+    /// `__Dynamic` stands for one that is only known at run time. Empty when all are like that.
+    pub arguments: List<Text>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -98,6 +101,22 @@ pub struct EntryRequest {
     pub name: Text,
     /// Not needed when the function has a `[shader]` attribute.
     pub stage: Option<Stage>,
+    /// Generic arguments when `name` has none, then the types of the values of interfaces in its parameters.
+    pub arguments: List<Text>,
+}
+
+/// A type that the host puts into values of an interface.
+///
+/// The program may never do that itself, so nothing else says that the type is needed.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ConformanceRequest {
+    /// The number of the module in the request, from which the names are seen.
+    pub module: u32,
+    pub ty: Text,
+    pub interface: Text,
+    /// What the host writes into the header of a value for this type.
+    /// Without a number the types of an interface get those from 0 on that are left, in the order of the request.
+    pub number: Option<u32>,
 }
 
 /// One program and what the host wants to have of it.
@@ -106,6 +125,7 @@ pub struct Request {
     pub modules: List<ModuleRequest>,
     /// Without any, all functions with a `[shader]` attribute are entry points.
     pub entries: List<EntryRequest>,
+    pub conformances: List<ConformanceRequest>,
     pub targets: List<Target>,
     /// Folders in which to look for files after the one of the file that asks.
     pub search: List<Text>,
@@ -163,6 +183,7 @@ impl Default for Request {
         Request {
             modules: List::new(),
             entries: List::new(),
+            conformances: List::new(),
             targets: List::new(),
             search: List::new(),
             defines: List::new(),
@@ -265,6 +286,7 @@ struct Expanded {
 struct Job {
     request: Request,
     entries: Option<List<EntryPoint>>,
+    conformances: List<Conformance>,
     /// The results so far, in the order of the targets.
     outputs: List<Output>,
     /// The program, as long as it is not complete.
@@ -367,6 +389,7 @@ impl Session {
                 Job {
                     request: request.clone(),
                     entries: None,
+                    conformances: List::new(),
                     outputs: List::new(),
                     open: None,
                     programs: List::new(),
@@ -412,6 +435,14 @@ impl Session {
     }
 }
 
+fn unnumbered(i: Inside) -> Conformance {
+    Conformance {
+        ty: i.ty,
+        interface: i.interface,
+        number: None,
+    }
+}
+
 impl Front {
     /// The messages that have come up since the last time.
     fn new_messages(&mut self) -> Diags {
@@ -428,7 +459,11 @@ impl Front {
             return Ok(());
         }
         if job.entries.is_none() {
-            let entries = self.entries(&job.request);
+            let conformances = self.conformances(&job.request);
+            let entries = conformances.and_then(|c| {
+                job.conformances = c;
+                self.entries(&job.request, &mut job.conformances)
+            });
             job.messages.append(&mut self.new_messages());
             job.entries = Some(entries?);
         }
@@ -519,7 +554,11 @@ impl Front {
             }
         }
     }
-    fn entries(&mut self, request: &Request) -> Result<List<EntryPoint>, Stop> {
+    fn entries(
+        &mut self,
+        request: &Request,
+        conformances: &mut List<Conformance>,
+    ) -> Result<List<EntryPoint>, Stop> {
         let mut out = List::new();
         let main = self.main.clone();
         if request.entries.is_empty() {
@@ -529,8 +568,33 @@ impl Front {
         }
         for e in request.entries.iter() {
             if let Some(&m) = main.get(e.module as usize) {
-                out.extend(self.world.run(|w| w.find_entry(m, &e.name, e.stage))?);
+                let w = &mut self.world;
+                let found = w.run(|w| w.find_entry(m, &e.name, &e.arguments, e.stage))?;
+                if let Some((entry, inside)) = found {
+                    out.push(entry);
+                    conformances.extend(inside.into_iter().map(unnumbered));
+                }
             }
+        }
+        Ok(out)
+    }
+    fn conformances(&mut self, request: &Request) -> Result<List<Conformance>, Stop> {
+        let mut out = List::new();
+        for c in request.conformances.iter() {
+            let Some(&m) = self.main.get(c.module as usize) else {
+                continue;
+            };
+            let w = &mut self.world;
+            let found = w.run(|w| w.find_conformance(m, &c.ty, &c.interface))?;
+            out.extend(found.map(|i| Conformance {
+                number: c.number,
+                ..unnumbered(i)
+            }));
+        }
+        for (unit, &m) in request.modules.iter().zip(self.main.iter()) {
+            let w = &mut self.world;
+            let found = w.run(|w| w.parameter_types(m, &unit.arguments))?;
+            out.extend(found.into_iter().map(unnumbered));
         }
         Ok(out)
     }
@@ -576,6 +640,7 @@ impl Front {
                     },
                 })
                 .collect(),
+            conformances: job.conformances.clone(),
             major: job.request.major,
             target: target.clone(),
         };

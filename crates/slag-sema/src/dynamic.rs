@@ -7,7 +7,38 @@ use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, Span, text};
-use slag_ir::{Calc, Op, Term, TermId};
+use slag_ir::{Calc, Op, Scalar, Sym, Term, TermId};
+
+/// The largest number that `[anyValueSize]` takes.
+const MAX_SIZE: u64 = 0x7fff;
+
+impl World {
+    /// How many bytes an interface says that its values may have.
+    pub fn value_size(&mut self, interface: Sym) -> Res<Option<u64>> {
+        let ast = self.ast_of(interface);
+        let Some(m) = ast.attr(self.syms[interface].decl, self.attrs.value_size) else {
+            return Ok(None);
+        };
+        let &[size] = ast.args(m.args) else {
+            return Ok(None);
+        };
+        let int = TermId::scalar(Scalar::I32);
+        let v = Fx::for_decl(self, interface)?.constant(size, int)?;
+        Ok(self.terms.as_int(v).and_then(|n| u64::try_from(n).ok()))
+    }
+    pub(crate) fn check_value_size(&mut self, interface: Sym) -> Res<()> {
+        let size = self.value_size(interface)?;
+        if size.is_some_and(|n| n > MAX_SIZE) {
+            let at = self.syms[interface].span;
+            self.error(
+                31121,
+                at,
+                text!("'anyValueSize' cannot be larger than {MAX_SIZE}"),
+            );
+        }
+        Ok(())
+    }
+}
 
 impl Fx<'_> {
     /// The value inside when an expression has an interface as its type, otherwise the expression itself.

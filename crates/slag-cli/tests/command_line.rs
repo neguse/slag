@@ -223,6 +223,93 @@ fn a_job_fills_components_and_the_faces_of_a_cube() {
     assert_eq!(done.out, expected);
 }
 
+const SHAPES_SOURCE: &str = r#"
+[anyValueSize(12)] interface IShape { float area(); }
+struct Square : IShape { float side; float area() { return side * side; } }
+struct Box : IShape { bool flat; column_major float2x1 size; float area() { return flat ? 0 : size[0][0] * size[1][0]; } }
+namespace more { export struct Dot : IShape { float area() { return -1; } }; }
+interface IScale { float of(float x); }
+struct Twice : IScale { float of(float x) { return 2 * x; } }
+struct By : IScale { float n; float of(float x) { return n * x; } }
+struct Scene { float bias; IScale scale; }
+ConstantBuffer<Scene> scene;
+StructuredBuffer<IShape> shapes;
+RWStructuredBuffer<float> result;
+[shader("compute")] [numthreads(4, 1, 1)]
+void cs(uint3 id : SV_DispatchThreadID, uniform IScale last)
+{
+    result[id.x] = last.of(scene.scale.of(shapes[id.x].area()) + scene.bias);
+}
+"#;
+
+const SHAPES: &str = "\
+slag-job 1
+entry cs
+dispatch 1 1 1
+global-type By
+entry-type Twice
+conformance Square IShape 5
+conformance Box IShape -
+data scene.bias 3f800000
+object scene.scale By
+data scene.scale.n 40400000
+object last Twice
+object shapes StructuredBuffer<IShape>
+object shapes[0] Square
+data shapes[0].side 40000000
+object shapes[1] Box
+data shapes[1].size 40000000 40a00000
+object shapes[2] more::Dot
+object shapes[3] Square
+buffer result 4 4 - - out 0 0 0 0
+";
+
+#[test]
+fn a_job_puts_objects_into_values_of_interfaces() {
+    let files = [("a.slang", SHAPES_SOURCE), ("job.txt", SHAPES)];
+    let dir = folder("object-job", &files);
+    let args = [
+        "a.slang", "-entry", "cs", "-stage", "compute", "-run", "job.txt",
+    ];
+    let done = slagc(&dir, &args);
+    assert_eq!(done.code, 0, "{}", done.err);
+    // 2 * (3 * 4 + 1), 2 * (3 * 10 + 1), 2 * (3 * -1 + 1) and 2 * (3 * 0 + 1).
+    let expected = "output result float 41d00000 42780000 c0800000 40000000\n";
+    assert_eq!(done.out, expected);
+    let bytes = SHAPES.replace(
+        "object shapes StructuredBuffer<IShape>",
+        "buffer shapes 28 4 - - in 0 0 5 0 40400000 0 0 0 0 0 0 0 40000000 41000000 0 0 1 0 0 0 0 0 0 5 0 41200000 0 0",
+    );
+    let bytes: Vec<&str> = bytes.lines().filter(|l| !l.contains(" shapes[")).collect();
+    std::fs::write(dir.join("job.txt"), bytes.join("\n")).unwrap();
+    let done = slagc(&dir, &args);
+    // 2 * (3 * 9 + 1), 2 * (3 * 16 + 1), 2 * (3 * -1 + 1) and 2 * (3 * 100 + 1).
+    let expected = "output result float 42600000 42c40000 c0800000 44168000\n";
+    assert_eq!(done.out, expected, "{}", done.err);
+}
+
+#[test]
+fn types_that_the_command_line_names_have_to_fit() {
+    let dir = folder("inside", &[("a.slang", SHAPES_SOURCE)]);
+    let message = |more: &[&str]| {
+        let start = ["a.slang", "-target", "hlsl", "-entry", "cs"];
+        let done = slagc(&dir, &[&start[..], more].concat());
+        let codes = done.err.lines().filter(|l| l.starts_with("error["));
+        let codes: Vec<String> = codes.map(|l| l[6..12].into()).collect();
+        (done.code, codes.join(" "))
+    };
+    let both = ["-specialize", "By", "-conformance", "Square:IShape=1"];
+    assert_eq!(message(&both), (0, "".into()));
+    let found = |more: &[&str]| message(more).1;
+    assert_eq!(found(&["-specialize", "Square"]), "E38021");
+    assert_eq!(found(&["-specialize", "By", ",", "By"]), "E38025");
+    assert_eq!(found(&["-conformance", "Round:IShape"]), "E00072");
+    assert_eq!(found(&["-conformance", "By:IShape"]), "E00073");
+    let same = ["By:IScale", "Square:IShape=1", "Box:IShape=1"].map(|c| ["-conformance", c]);
+    assert_eq!(found(&same.concat()), "E50105");
+    assert_eq!(message(&["-conformance", "Square"]).0, 1);
+}
+
 /// Several attributes have a second spelling with the same meaning.
 #[test]
 fn attributes_are_known_by_all_their_names() {

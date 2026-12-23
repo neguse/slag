@@ -30,6 +30,7 @@ fn request_for(file: &str, entries: &[(&str, Stage)], langs: &[Lang]) -> Request
             module: 0,
             name: text(name),
             stage: Some(stage),
+            arguments: List::new(),
         });
     }
     r.targets = langs.iter().map(|&l| target(l)).collect();

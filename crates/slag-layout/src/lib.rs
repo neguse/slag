@@ -373,6 +373,11 @@ impl Layouts {
             .get(&(ty, origin, RuleSet::ARGUMENT_BYTES))
             .map(|m| m.id)
     }
+    /// The layout of a type inside of a value of an interface, counted from the end of the header.
+    pub fn inside(&self, ty: TypeId) -> Option<LayoutId> {
+        let key = (ty, Origin::Same, RuleSet::INSIDE);
+        self.cache.get(&key).map(|m| m.id)
+    }
     /// A field of a struct by its position in the definition. Arrays and buffers around the struct are looked through.
     pub fn field(&self, layout: LayoutId, field: u32) -> Option<&VarLayout> {
         match &self.types[layout].shape {

@@ -1,6 +1,7 @@
 //! `bit_cast` between types that are not just numbers or vectors of the same size.
 //!
-//! Both sides are laid out like upstream does it for this function: every number at a multiple of its size, a `bool` as 4 bytes, and matrices by rows.
+//! Both sides are laid out like upstream does it for this function: every number at a multiple of its size, and a `bool` as 4 bytes.
+//! [`Rules::Packed`] are the same rules for hosts.
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
@@ -16,6 +17,15 @@ struct Leaf {
     at: u64,
     scalar: Scalar,
     value: Val,
+}
+
+/// How the numbers of a matrix follow each other.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Order {
+    /// By rows, whatever the type says.
+    Rows,
+    /// The way in which memory has the matrix, because a host writes the bits.
+    Memory,
 }
 
 fn size_of(s: Scalar) -> u64 {
@@ -36,7 +46,13 @@ fn bits_type(s: Scalar) -> Scalar {
 }
 
 impl Replace<'_> {
-    pub(crate) fn bit_cast(&mut self, c: &mut Copying<'_>, v: Val, to: TypeId) -> Val {
+    pub(crate) fn bit_cast(
+        &mut self,
+        c: &mut Copying<'_>,
+        v: Val,
+        to: TypeId,
+        order: Order,
+    ) -> Val {
         let from = self.val_type(c, v);
         if from == to {
             return v;
@@ -77,8 +93,8 @@ impl Replace<'_> {
         }
         let mut leaves = List::new();
         let made = self
-            .spread(c, v, from, 0, &mut leaves)
-            .and_then(|_| self.gather(c, to, 0, &leaves));
+            .spread(c, v, from, 0, order, &mut leaves)
+            .and_then(|_| self.gather(c, to, 0, order, &leaves));
         match made {
             Some(v) => v,
             None => {
@@ -133,9 +149,6 @@ impl Replace<'_> {
     fn parts(&mut self, t: TypeId) -> Option<List<(TypeId, u64)>> {
         let (elem, n) = match self.x.module.types.get(t) {
             Type::Vector(s, n) => (self.x.module.types.scalar(s), n as u64),
-            Type::Matrix {
-                scalar, rows, cols, ..
-            } => (self.x.module.types.vector(scalar, cols as u32), rows as u64),
             Type::Array { elem, len, .. } => (elem, len as u64),
             Type::Struct(s) => {
                 let mut at = 0u64;
@@ -157,6 +170,30 @@ impl Replace<'_> {
         }
         Some((0..n).map(|i| (elem, i * stride)).collect())
     }
+    /// The places of the numbers of a matrix, row by row.
+    fn matrix_places(t: Type, order: Order) -> Option<(Scalar, List<List<u64>>)> {
+        let Type::Matrix {
+            scalar,
+            rows,
+            cols,
+            major,
+        } = t
+        else {
+            return None;
+        };
+        let by_rows = order == Order::Rows || major == Major::Row;
+        let place = |r: u64, c: u64| match by_rows {
+            true => (r * cols as u64 + c) * size_of(scalar),
+            false => (c * rows as u64 + r) * size_of(scalar),
+        };
+        let row = |r| (0..cols as u64).map(|c| place(r, c)).collect();
+        Some((scalar, (0..rows as u64).map(row).collect()))
+    }
+    fn element(&mut self, c: &mut Copying<'_>, v: Val, i: usize, ty: TypeId) -> Val {
+        let i = Const::Scalar(Scalar::U32, i as u64);
+        let i = Val::constant(self.x.module.consts.add(i));
+        c.out.val(Op::Elem, 0, &[v, i], ty)
+    }
     /// Takes a value apart into its numbers.
     fn spread(
         &mut self,
@@ -164,8 +201,30 @@ impl Replace<'_> {
         v: Val,
         t: TypeId,
         at: u64,
+        order: Order,
         out: &mut List<Leaf>,
     ) -> Option<()> {
+        if let Type::Ptr { .. } = self.x.module.types.get(t) {
+            let number = self.x.module.types.scalar(Scalar::U64);
+            let v = c.out.val(Op::PtrToInt, 0, &[v], number);
+            return self.spread(c, v, number, at, order, out);
+        }
+        if let Some((s, places)) = Self::matrix_places(self.x.module.types.get(t), order) {
+            let elem = self.x.module.types.scalar(s);
+            let line = self.x.module.types.vector(s, places[0].len() as u32);
+            for (i, row) in places.iter().enumerate() {
+                let v = self.element(c, v, i, line);
+                for (k, offset) in row.iter().enumerate() {
+                    // A row with a single number is this number.
+                    let v = match line == elem {
+                        true => v,
+                        false => self.element(c, v, k, elem),
+                    };
+                    self.spread(c, v, elem, at + offset, order, out)?;
+                }
+            }
+            return Some(());
+        }
         if let Type::Scalar(scalar) = self.x.module.types.get(t) {
             out.push(Leaf {
                 at,
@@ -179,25 +238,44 @@ impl Replace<'_> {
             let v = if is_struct {
                 c.out.val(Op::Field, i as u32, &[v], part)
             } else {
-                let k = self
-                    .x
-                    .module
-                    .consts
-                    .add(Const::Scalar(Scalar::U32, i as u64));
-                c.out.val(Op::Elem, 0, &[v, Val::constant(k)], part)
+                self.element(c, v, i, part)
             };
-            self.spread(c, v, part, at + offset, out)?;
+            self.spread(c, v, part, at + offset, order, out)?;
         }
         Some(())
     }
     /// Puts a value together from the numbers of another one.
-    fn gather(&mut self, c: &mut Copying<'_>, t: TypeId, at: u64, leaves: &[Leaf]) -> Option<Val> {
+    fn gather(
+        &mut self,
+        c: &mut Copying<'_>,
+        t: TypeId,
+        at: u64,
+        order: Order,
+        leaves: &[Leaf],
+    ) -> Option<Val> {
+        if let Type::Ptr { .. } = self.x.module.types.get(t) {
+            let v = self.gather_number(c, Scalar::U64, at, leaves);
+            return Some(c.out.val(Op::IntToPtr, 0, &[v], t));
+        }
+        if let Some((s, places)) = Self::matrix_places(self.x.module.types.get(t), order) {
+            let line = self.x.module.types.vector(s, places[0].len() as u32);
+            let mut rows = List::new();
+            for row in places {
+                let number = |offset| self.gather_number(c, s, at + offset, leaves);
+                let numbers: List<Val> = row.into_iter().map(number).collect();
+                rows.push(match &numbers[..] {
+                    &[one] => one,
+                    all => c.out.val(Op::Make, 0, all, line),
+                });
+            }
+            return Some(c.out.val(Op::Make, 0, &rows, t));
+        }
         if let Type::Scalar(s) = self.x.module.types.get(t) {
             return Some(self.gather_number(c, s, at, leaves));
         }
         let mut parts = List::new();
         for (part, offset) in self.parts(t)? {
-            parts.push(self.gather(c, part, at + offset, leaves)?);
+            parts.push(self.gather(c, part, at + offset, order, leaves)?);
             if parts.len() > MAX_LEAVES {
                 return None;
             }
@@ -273,6 +351,7 @@ impl Expansion {
                 (size_of(scalar), size_of(scalar)),
                 rows as u64 * cols as u64,
             ),
+            Type::Ptr { .. } => Some((8, 8)),
             Type::Array { elem, len, .. } => {
                 let e = self.extent(elem)?;
                 repeated(e, len as u64)

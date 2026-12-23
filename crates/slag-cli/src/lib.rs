@@ -80,8 +80,8 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         },
         _ => None,
     };
-    if let (Some(j), Some(e)) = (&job, args.request.entries.iter_mut().next()) {
-        e.name = j.entry().as_str().into();
+    if let Some(j) = &job {
+        j.complete(&mut args.request);
     }
     let args = &args;
     let mut session = Session::new();

@@ -3,7 +3,7 @@
 use crate::target::{TargetArgs, form_of};
 use slag::base::{List, Text};
 use slag::ir::{Major, Stage};
-use slag::{EntryRequest, Language, ModuleRequest, Request, Target};
+use slag::{ConformanceRequest, EntryRequest, Language, ModuleRequest, Request, Target};
 
 /// What to do after the program has been compiled.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +89,23 @@ fn word(items: &str) -> Text {
     Text::from(items)
 }
 
+/// Reads `Type:Interface=number`. The names can have `::` in them.
+fn conformance(text: &str) -> Option<ConformanceRequest> {
+    let (names, number) = match text.split_once('=') {
+        Some((names, n)) => (names, Some(n.trim().parse().ok()?)),
+        None => (text, None),
+    };
+    let is_single =
+        |&(i, _): &(usize, &str)| !names[..i].ends_with(':') && !names[i + 1..].starts_with(':');
+    let (at, _) = names.match_indices(':').find(is_single)?;
+    Some(ConformanceRequest {
+        module: 0,
+        ty: word(names[..at].trim()),
+        interface: word(names[at + 1..].trim()),
+        number,
+    })
+}
+
 pub fn parse(args: &[String]) -> Result<Args, Bad> {
     let mut out = Args {
         request: Request {
@@ -140,7 +157,23 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 module: 0,
                 name: word(&value()?),
                 stage,
+                arguments: List::new(),
             }),
+            "-specialize" => {
+                let mut names = List::from([word(&value()?)]);
+                while it.peek().is_some_and(|a| *a == ",") {
+                    it.next();
+                    names.push(word(&it.next().cloned().unwrap_or_default()));
+                }
+                let last = entries.last_mut().ok_or(Bad::Wrong(
+                    38025,
+                    format!(
+                        "'-specialize {}' stands before the '-entry' to which it belongs",
+                        names[0]
+                    ),
+                ))?;
+                last.arguments.append(&mut names);
+            }
             "-stage" => {
                 let name = value()?;
                 let s = Stage::from_name(&name)
@@ -163,6 +196,16 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-o" => {
                 let target = out.targets.last_mut().unwrap_or(&mut common);
                 target.outputs.push(value()?);
+            }
+            "-conformance" => {
+                let text = value()?;
+                let found = conformance(&text).ok_or(Bad::Wrong(
+                    71,
+                    format!(
+                        "'{text}' is not of the form 'Type:Interface' or 'Type:Interface=number'"
+                    ),
+                ))?;
+                out.request.conformances.push(found);
             }
             "-reflection-json" => out.reflection = Some(value()?),
             "-lang" => {
@@ -216,6 +259,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                             name: Text::new(),
                             files: List::from([word(file)]),
                             language: current,
+                            arguments: List::new(),
                         });
                     }
                 }
@@ -235,6 +279,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 module: 0,
                 name: word("main"),
                 stage,
+                arguments: List::new(),
             });
         }
     }

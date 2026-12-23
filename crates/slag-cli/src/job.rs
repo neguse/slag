@@ -5,7 +5,7 @@
 use slag::base::Meter;
 use slag::interp::{self, Image, Sampler, Texel};
 use slag::ir::{Format, Scalar, TexShape};
-use slag::{Bound, Inputs, Misfit, Output};
+use slag::{Bound, ConformanceRequest, Inputs, Misfit, Output, Request};
 use std::fmt::Write;
 
 /// Why a job did not come to its end.
@@ -47,6 +47,8 @@ enum Input {
         target: String,
     },
     Data(Vec<u32>),
+    /// The type of what follows for this place. It only matters for a value of an interface.
+    Object(String),
     Texture {
         shape: TexShape,
         layers: u32,
@@ -70,8 +72,11 @@ enum Input {
 pub struct Job {
     entry: String,
     groups: [u32; 3],
-    /// The generic arguments of the entry point.
+    /// The types of the values of interfaces in global parameters.
+    global_types: Vec<String>,
+    /// The generic arguments of the entry point, then the types of the values of interfaces in its parameters.
     types: Vec<String>,
+    conformances: Vec<ConformanceRequest>,
     inputs: Vec<(String, Input)>,
 }
 
@@ -98,12 +103,27 @@ impl Job {
                     job.groups = [parse(line, &first)?, words.number()?, words.number()?];
                     continue;
                 }
+                "global-type" => {
+                    job.global_types.push(first);
+                    continue;
+                }
                 "entry-type" => {
                     job.types.push(first);
                     continue;
                 }
-                // Everything that is known when the program is made is available anyway.
-                "conformance" | "object" => continue,
+                "conformance" => {
+                    job.conformances.push(ConformanceRequest {
+                        module: 0,
+                        ty: first.as_str().into(),
+                        interface: words.next()?.into(),
+                        number: match words.optional()? {
+                            Some(n) => Some(parse(line, n)?),
+                            None => None,
+                        },
+                    });
+                    continue;
+                }
+                "object" => Input::Object(words.rest.by_ref().collect::<Vec<_>>().join(" ")),
                 "buffer" => {
                     // The size follows from the words, and the stride from the type.
                     let (_stride, _count) = (words.next()?, words.next()?);
@@ -156,11 +176,18 @@ impl Job {
         Ok(job)
     }
 
-    /// The entry point as the request names it.
-    pub fn entry(&self) -> String {
-        match &self.types[..] {
-            [] => self.entry.clone(),
-            types => format!("{}<{}>", self.entry, types.join(",")),
+    /// Adds to the request what the job says about the program.
+    pub fn complete(&self, request: &mut Request) {
+        let texts = |types: &[String]| types.iter().map(|t| t.as_str().into()).collect();
+        request
+            .conformances
+            .extend(self.conformances.iter().cloned());
+        if let Some(m) = request.modules.iter_mut().next() {
+            m.arguments = texts(&self.global_types);
+        }
+        if let Some(e) = request.entries.iter_mut().next() {
+            e.name = self.entry.as_str().into();
+            e.arguments = texts(&self.types);
         }
     }
 
@@ -249,6 +276,7 @@ struct Printed {
 fn put(inputs: &mut Inputs, path: &str, input: &Input, outputs: &mut Vec<Printed>) -> Result<()> {
     match input {
         Input::Data(words) => inputs.set(path, &bytes_of(words))?,
+        Input::Object(name) => inputs.object(path, name)?,
         Input::Address { word, target } => inputs.point(path, *word as u64 * 4, target)?,
         Input::Buffer {
             counter,
