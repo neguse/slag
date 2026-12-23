@@ -45,7 +45,7 @@ impl World {
         let Some((path, found)) = self.walk_parts(t, false)? else {
             return Ok(false);
         };
-        self.report_endless(&path, found);
+        self.report_endless(&path, found)?;
         Ok(true)
     }
     /// Reports a struct that contains itself, also when nothing uses it.
@@ -59,7 +59,7 @@ impl World {
         if let Some((path, found)) = self.walk_parts(t, false)?
             && path.iter().all(|l| self.declares_plainly(l.ty))
         {
-            self.report_endless(&path, found);
+            self.report_endless(&path, found)?;
         }
         Ok(())
     }
@@ -169,7 +169,7 @@ impl World {
             let word = self.magic.get(&sym).map_or("", |&m| self.name(m));
             let args_of = List::from(self.terms.list(args));
             match word.split(' ').next().unwrap_or("") {
-                "" if self.kind(sym) == Kind::Struct => {
+                "" | "pair" if self.kind(sym) == Kind::Struct => {
                     let base = self.struct_base(sym)?;
                     for f in base.into_iter().chain(self.fields_of(sym)?) {
                         let t = self.type_of(f)?;
@@ -198,12 +198,12 @@ impl World {
         })
     }
     /// Reports what was found once for all types on the way there.
-    fn report_endless(&mut self, path: &[Level], found: Endless) {
+    fn report_endless(&mut self, path: &[Level], found: Endless) -> Res<()> {
         for l in path {
             self.nesting.insert(l.ty, None);
         }
         let last = match found {
-            Endless::Known => return,
+            Endless::Known => return Ok(()),
             Endless::Down(field) => field,
             Endless::Back(field, start) => {
                 // Upstream finds a cycle with generic structs later than others, and then it names the struct before the last one.
@@ -226,6 +226,14 @@ impl World {
             .filter(|f| !f.is_none())
             .find(|&f| !self.has(f, flag::LIBRARY))
             .unwrap_or(last);
+        let owner = self.syms[field].parent;
+        if self.has(owner, flag::MADE) {
+            // The differential type of such a struct has the same parts, and only the struct is written in the program.
+            let written = self.self_ref(self.syms[owner].parent)?;
+            if self.nesting.get(&written) == Some(&None) {
+                return Ok(());
+            }
+        }
         let place = &self.syms[field];
         let owner = &self.syms[place.parent];
         let (name, inside) = (self.name(place.name), self.name(owner.name));
@@ -256,5 +264,6 @@ impl World {
         };
         // A calculation that starts again forgets its messages, but this one is never made a second time.
         self.settled.push(d);
+        Ok(())
     }
 }

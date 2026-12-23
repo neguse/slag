@@ -430,7 +430,7 @@ impl World {
         let Some((_, differential)) = self.differential(cx, ty)? else {
             return Ok(());
         };
-        if self.terms.has_error(ty) {
+        if self.terms.has_error(ty) || self.is_endless(ty)? {
             return Ok(());
         }
         let is_written = !self.named_in(owner, self.attrs.differential).is_empty();

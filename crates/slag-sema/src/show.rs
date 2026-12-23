@@ -300,7 +300,15 @@ impl Show<'_> {
             Term::Scalar(s) => out.push_str(s.name()),
             Term::AddressNumber { is_signed: true } => out.push_str("intptr_t"),
             Term::AddressNumber { is_signed: false } => out.push_str("uintptr_t"),
-            Term::Ref { sym, args } => self.declared(sym, args, out),
+            Term::Ref { sym, args } => {
+                // The differential type that the compiler makes for a struct only means something together with that struct.
+                let is_made = w.has(sym, flag::MADE) && w.syms[sym].name == w.attrs.differential;
+                let sym = if is_made { w.syms[sym].parent } else { sym };
+                self.declared(sym, args, out);
+                if is_made {
+                    let _ = write!(out, ".{}", w.name(w.attrs.differential));
+                }
+            }
             Term::Param(i) => self.param(i, out),
             Term::Proj { witness, req, .. } => {
                 self.proven_type(witness, out);

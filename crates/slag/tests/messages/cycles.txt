@@ -1,0 +1,34 @@
+error[E41001]: a value of 'Alone' would contain another one of the same type, and so on without an end
+ --> cycles.slang:2:8
+  |
+2 | struct Alone { float a; Alone[2] b; }
+  |        ^^^^^
+  |                                  - this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E41001]: a value of 'Second' would contain another one of the same type, and so on without an end
+ --> cycles.slang:5:8
+  |
+5 | struct Second { Optional<First> c; }
+  |        ^^^^^^
+  |                                 - this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E41001]: a value of 'Smooth' would contain another one of the same type, and so on without an end
+ --> cycles.slang:9:8
+  |
+9 | struct Smooth : IDifferentiable { float a; DifferentialPair<Smooth> b; }
+  |        ^^^^^^
+  |                                                                     - this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E30019]: a value of type 'Smooth.Differential' is needed here, but this is 'Smooth'
+  --> cycles.slang:21:31
+   |
+21 |     fwd_diff(use)(diffPair(a, a), { });
+   |                               ^
+   |
+
