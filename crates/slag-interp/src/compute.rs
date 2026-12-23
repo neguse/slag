@@ -476,6 +476,7 @@ impl Strand {
             | Op::TexSize
             | Op::TexLevels
             | Op::TexSamples
+            | Op::TexSamplePosition
             | Op::SubpassLoad
             | Op::TexFeedback
             | Op::TexFootprint

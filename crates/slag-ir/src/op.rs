@@ -317,6 +317,8 @@ ops! {
     TexSize "tex_size" Pure;
     TexLevels "tex_levels" Pure;
     TexSamples "tex_samples" Pure;
+    /// `[texture, sample] -> float2`, the place of a sample seen from the middle of the pixel. Only Direct3D has it.
+    TexSamplePosition "tex_sample_position" Pure;
     /// `[subpass input, sample]`, where the sample is there only when each pixel has several.
     SubpassLoad "subpass_load" Pure;
     /// `[status]` of a load or sample: whether all of its texels were in memory.

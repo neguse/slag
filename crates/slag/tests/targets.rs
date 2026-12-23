@@ -355,6 +355,35 @@ int twice() { return params.count * 2; }
 }
 
 #[test]
+fn images_have_the_format_that_their_declaration_names() {
+    let source =
+        "struct Images { [format(\"rgba8\")] RWTexture2D<float4> a; RWTexture2D<float4> b; }
+ParameterBlock<Images> images;
+[vk::image_format(\"rgba16f\")] RWTexture2D<float4> c;
+[format(\"rgb10a2\")] RWTexture2D<float4> d[2];
+RWTexture2D<unorm float2> e;
+void clear(RWTexture2D<float4> t) { t[uint2(0)] = 0; }
+[numthreads(1, 1, 1)] void main([format(\"r16f\")] uniform RWTexture2D<float4> f)
+{ clear(images.a); clear(images.b); clear(c); clear(d[1]); clear(f); e[uint2(0)] = 0; }";
+    let main = [("main", Stage::Compute)];
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &[Lang::Glsl]));
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let glsl = code_of(&a, 0);
+    let formats: Vec<&str> = glsl
+        .lines()
+        .filter(|l| l.contains("image2D "))
+        .map(|l| &l["layout(".len()..l.find(',').unwrap()])
+        .collect();
+    let expected = ["rgba8", "rgba32f", "rgba16f", "rgb10_a2", "rg8", "r16f"];
+    assert_eq!(formats, expected, "{glsl}");
+
+    let source = "[format(\"rgba9\")] RWTexture2D<float4> t; [numthreads(1, 1, 1)] void main() {}";
+    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &[Lang::Glsl]));
+    let codes: Vec<&str> = a.messages.iter().map(|m| m.code.as_str()).collect();
+    assert_eq!(codes, ["E31101"]);
+}
+
+#[test]
 fn values_of_interfaces_hold_resources_only_where_variables_can() {
     let source = "interface IColor { float4 get(); }
 struct Image : IColor { Texture2D t; float4 get() { return t.Load(int3(0)); } }

@@ -16,6 +16,7 @@ param @a12: tex<2d, uint, rw> in handle bind(descriptor 0 12)
 param @a13: tex<2d, uint, rw, format r32ui> in handle bind(descriptor 0 13)
 param @a14: tex<2d, int, rw> in handle bind(descriptor 0 14)
 param @a15: tex<2d, int, rw, format r32i> in handle bind(descriptor 0 15)
+param @named: tex<2d, float4, rw> in handle bind(descriptor 0 16) format(rgba16f)
 fn main() -> void {
   %0 = load @id : uint3
   %1 = load @i0 : tex<1d, float4, rw, format rgba8>
@@ -142,6 +143,8 @@ fn main() -> void {
   %96 = tex_atomic.exchange.device %88, %57, int(3) : int
   %97 = tex_atomic.compare_exchange.device %88, %57, %96, int(4) : int
   tex_store %88, %57, %97
+  %900 = load @named : tex<2d, float4, rw>
+  tex_store %900, zero<uint2>, zero<float4>
   return
 }
 entry compute "main" main threads 8 8 1

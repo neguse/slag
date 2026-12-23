@@ -5,6 +5,8 @@
 pub mod spirv;
 pub mod text;
 
+mod formats;
+
 use slag_ir::{ConstId, Type, Val, Wave};
 
 /// Whether the size of the clusters is a constant, as every language wants it, or there are no clusters.

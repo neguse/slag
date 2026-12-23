@@ -1,0 +1,22 @@
+#version 450
+
+layout(rgba16f, binding = 0) uniform writeonly image2D named_0;
+
+layout(rgba8, binding = 1) uniform writeonly image2D many_0[2];
+
+layout(rgba32f, binding = 3) uniform writeonly image2D plain_0;
+
+layout(rgba8, binding = 4) uniform writeonly image2D positive_0;
+
+layout(rgba8_snorm, binding = 5) uniform writeonly image2D signed_0;
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+void main()
+{
+    uvec2 _S1 = gl_GlobalInvocationID.xy;
+    imageStore(named_0, ivec2(_S1), vec4(0.0));
+    imageStore(many_0[1], ivec2(_S1), vec4(0.0));
+    imageStore(plain_0, ivec2(_S1), vec4(0.0));
+    imageStore(positive_0, ivec2(_S1), vec4(0.0));
+    imageStore(signed_0, ivec2(_S1), vec4(0.0));
+}

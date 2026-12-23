@@ -252,6 +252,7 @@ impl Expansion {
                 access: Access::Read,
                 elem: self.ty(w, a.first().copied().unwrap_or(TermId::ERROR))?,
                 format: Format::UNKNOWN,
+                norm: None,
             }),
             "stored" => {
                 let named = |s: &Scalar| s.name() == detail;
@@ -363,6 +364,12 @@ impl Expansion {
                 }
             }
         };
+        let source = w.norm(arg(0).unwrap_or(TermId::ERROR))?;
+        let norm = match w.terms.get(source) {
+            Term::Norm { signed: false, .. } => Some(Norm::Unorm),
+            Term::Norm { signed: true, .. } => Some(Norm::Snorm),
+            _ => None,
+        };
         let elem = match access.is_feedback() {
             true => self.module.types.scalar(Scalar::F32),
             false => elem,
@@ -376,6 +383,7 @@ impl Expansion {
             access,
             elem,
             format: Format(self.number(w, arg(8))? as u8),
+            norm,
         })
     }
 
@@ -579,6 +587,7 @@ impl Expansion {
             let ty = self.ty(w, ty)?;
             out.push(Field {
                 io: crate::entry::io_of(w, f),
+                format: crate::entry::format_of_member(w, f),
                 note,
                 ..Field::new(name, ty)
             });

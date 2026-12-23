@@ -730,6 +730,12 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::TexLevels | Op::TexSamples => {
                 one(1) && matches!(ty(self, 0)?, Type::Texture(_)) && results[0] == uint
             }
+            Op::TexSamplePosition => {
+                one(2)
+                    && matches!(ty(self, 0)?, Type::Texture(_))
+                    && self.is_index(args[1])
+                    && results[0] == self.m.types.vector(Scalar::F32, 2)
+            }
             Op::Resident => one(1) && args[0] == uint && results[0] == bool_,
             Op::BufLoadStatus => {
                 let fits = match ty(self, 0)? {

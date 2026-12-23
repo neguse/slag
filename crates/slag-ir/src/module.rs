@@ -191,6 +191,10 @@ pub struct Global {
     /// Decided by layout. A resource that needs several numbers on a target has several.
     pub bindings: List<Binding>,
     pub io: Option<Io>,
+    /// The format that a storage image is declared with, or that all images in an array have.
+    ///
+    /// It belongs to the declaration and not to the type, so that functions take images of any format.
+    pub format: Format,
     /// Set when only one entry point has this parameter.
     pub entry: Option<EntryId>,
     pub note: Option<NoteId>,

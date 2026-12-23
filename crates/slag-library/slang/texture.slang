@@ -351,7 +351,7 @@ MULTISAMPLE_SIZES(1, uint3, OUT_XY_LAYERS, SET_XY_LAYERS)
 
 extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let sampleCount : int, let access : int, let isShadow : int, let isCombined : int, let format : int> _Texture<T, Shape, isArray, 1, sampleCount, access, isShadow, isCombined, format>
 {
-    [require(glsl_hlsl_spirv, texture_sm_4_1_vertex_fragment_geometry)] float2 GetSamplePosition(int s);
+    [require(glsl_hlsl_spirv, texture_sm_4_1_vertex_fragment_geometry)] [__op("tex_sample_position")] float2 GetSamplePosition(int s);
 }
 
 // Buffers whose elements the hardware converts.

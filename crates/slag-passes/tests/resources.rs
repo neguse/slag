@@ -652,3 +652,41 @@ fn main() -> uint {
     let why = "slag does not support resources that a pair of numbers names in metal yet";
     assert!(refused(Lang::Metal, HEAPS).starts_with(&format!("S0001: {why}\n")));
 }
+
+/// The format belongs to the member, not to the block around it.
+#[test]
+fn images_keep_the_format_of_their_member() {
+    check(
+        Lang::Spirv,
+        "struct S { a: tex<2d, float4, rw>[2] format(rgba8), b: tex<2d, float4, rw> }
+param @s: $S in handle
+param @t: tex<2d, float4, rw> in handle format(rgba16f)
+fn main(%0: uint, %1: uint2) -> void {
+  %2 = field_ptr.0 @s : ptr<handle, tex<2d, float4, rw>[2]>
+  %3 = elem_ptr %2, %0 : ptr<handle, tex<2d, float4, rw>>
+  %4 = load %3 : tex<2d, float4, rw>
+  tex_store %4, %1, zero<float4>
+  %5 = field_ptr.1 @s : ptr<handle, tex<2d, float4, rw>>
+  %6 = load %5 : tex<2d, float4, rw>
+  tex_store %6, %1, zero<float4>
+  %7 = load @t : tex<2d, float4, rw>
+  tex_store %7, %1, zero<float4>
+  return
+}
+",
+        "param @s.a: tex<2d, float4, rw>[2] in handle bind(descriptor 0 0) format(rgba8)
+param @s.b: tex<2d, float4, rw> in handle bind(descriptor 0 1)
+param @t: tex<2d, float4, rw> in handle bind(descriptor 0 2) format(rgba16f)
+fn main(%0: uint, %1: uint2) -> void {
+  %2 = elem_ptr @s.a, %0 : ptr<handle, tex<2d, float4, rw>>
+  %3 = load %2 : tex<2d, float4, rw>
+  tex_store %3, %1, zero<float4>
+  %4 = load @s.b : tex<2d, float4, rw>
+  tex_store %4, %1, zero<float4>
+  %5 = load @t : tex<2d, float4, rw>
+  tex_store %5, %1, zero<float4>
+  return
+}
+",
+    );
+}

@@ -9,6 +9,7 @@ use super::globals::Traits;
 use super::literal;
 use super::ops::{swizzle_text, with_scalar};
 use super::types::{scalar_name, vector_name};
+use crate::formats::unusual_format;
 use slag_base::{Diag, List, Text, text};
 use slag_ir::*;
 
@@ -101,6 +102,19 @@ impl Emitter<'_> {
                 };
                 if t.is_storage() {
                     let format = self.format_wgsl(t, elem);
+                    if traits.reads && traits.writes && !takes_both(&format) {
+                        let what = text!(
+                            "texture format '{format}' does not support 'read_write' access for storage textures in WGSL"
+                        );
+                        let d = match &*format {
+                            "rgba16float" => Diag::error(56106, self.span, what),
+                            // Slang takes the others, and WebGPU rejects them only when the host makes a pipeline.
+                            _ => Diag::warning(56106, self.span, what),
+                        };
+                        self.diags.push(d.help(
+                            "read from one texture and write to another, or use the format 'r32f'",
+                        ));
+                    }
                     let access = match (traits.reads, traits.writes) {
                         (true, true) => "read_write",
                         (true, false) => "read",
@@ -141,7 +155,11 @@ impl Emitter<'_> {
                     return text!("Feedback{shape}{array}<{kind}>");
                 }
                 let elem = self.type_name(t.elem);
-                text!("{access}{shape}{ms}{array}<{elem}>")
+                let norm = match t.norm {
+                    Some(n) => text!("{} ", n.name()),
+                    None => Text::new(),
+                };
+                text!("{access}{shape}{ms}{array}<{norm}{elem}>")
             }
             _ if t.shape == TexShape::Subpass => {
                 text!("{}{}", self.prefix_glsl(s), shape_glsl(t))
@@ -187,25 +205,19 @@ impl Emitter<'_> {
     }
     /// The word for the format of a storage image. Without one in the source, it has the components that the shader sees.
     pub fn format_glsl(&mut self, t: &Texture) -> Option<&'static str> {
-        let name = t.format.name();
-        if name == "bgra8" {
-            self.extension("GL_EXT_shader_image_load_formatted");
-            self.diags.push(
-                Diag::warning(
-                    31105,
-                    self.span,
-                    "GLSL has no word for the image format 'bgra8'",
-                )
-                .here("this image is declared without a format")
-                .help("make sure that the device can use images without a format"),
-            );
-            return None;
-        }
-        if t.format != Format::UNKNOWN {
-            return Some(name);
-        }
         let elem = self.m.ty(t.elem);
         let n = elem.width().unwrap_or(1);
+        let format = t.stored_format(n);
+        let name = format.name();
+        if name == "bgra8" {
+            self.extension("GL_EXT_shader_image_load_formatted");
+            let d = unusual_format(self.lang, format, self.span);
+            self.diags.push(d);
+            return None;
+        }
+        if format != Format::UNKNOWN {
+            return Some(name);
+        }
         Some(match elem.scalar() {
             Some(Scalar::F16) => ["r16f", "rg16f", "rgba16f"][(n as usize - 1).min(2)],
             Some(Scalar::U64) => "r64ui",
@@ -216,7 +228,8 @@ impl Emitter<'_> {
         })
     }
     fn format_wgsl(&mut self, t: &Texture, elem: Type) -> Text {
-        if t.format == Format::UNKNOWN {
+        let format = t.stored_format(elem.width().unwrap_or(1));
+        if format == Format::UNKNOWN {
             let n = [1, 2, 4][(elem.width().unwrap_or(1) as usize - 1).min(2)];
             let channels = &"rgba"[..n];
             let ty = match elem.scalar() {
@@ -227,7 +240,16 @@ impl Emitter<'_> {
             };
             return text!("{channels}{ty}");
         }
-        let name = t.format.name();
+        let name = format.name();
+        let is_common = match name.trim_start_matches(|c: char| c.is_ascii_alphabetic()) {
+            "8" | "8_snorm" => name.starts_with("rgba") || name == "bgra8",
+            "8i" | "8ui" | "16f" | "16i" | "16ui" => name.starts_with("rgba"),
+            digits => digits.starts_with("32"),
+        };
+        if !is_common {
+            let d = unusual_format(self.lang, format, self.span);
+            self.diags.push(d);
+        }
         match name {
             "r11f_g11f_b10f" => return "rg11b10ufloat".into(),
             "rgb10_a2" => return "rgb10a2unorm".into(),
@@ -383,6 +405,13 @@ impl Emitter<'_> {
                     Expr::atom(text!("uint(textureSamples({x}))"))
                 }
             },
+            Op::TexSamplePosition => {
+                if self.lang != Lang::Hlsl {
+                    let lang = self.lang.name();
+                    self.unsupported(format_args!("the place of a sample in {lang}"));
+                }
+                method(&args[0], "GetSamplePosition", &[args[1].text.clone()])
+            }
             Op::TexLod => {
                 let clamped = inst.data == 0;
                 let sampler = (!t.combined).then(|| &args[1]);
@@ -1407,4 +1436,15 @@ fn joined(c: &Expr, last: &Expr, other: impl FnOnce(&str, &str) -> Text) -> Text
         return text!("{a}.{whole}");
     }
     other(&c.text, &last.text)
+}
+
+/// Whether a shader of WebGPU can both read and write images of a format, at least with a feature of the device.
+fn takes_both(format: &str) -> bool {
+    let (letters, bits) = format.split_at(format.find(|c: char| c.is_ascii_digit()).unwrap_or(0));
+    match bits {
+        "32float" | "32sint" | "32uint" | "8unorm" | "8sint" | "8uint" | "16sint" | "16uint" => {
+            matches!(letters, "r" | "rgba")
+        }
+        _ => format == "r16float",
+    }
 }

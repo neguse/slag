@@ -8,8 +8,9 @@ use super::names::{
     built_in, capability, decoration, execution_mode, execution_model, op, scope, storage_class,
 };
 use super::read;
-use super::texture::atomic_format;
+use super::texture::{atomic_format, has_word};
 use super::types::{Content, Marked};
+use crate::formats::{named_format, unusual_format};
 use slag_base::*;
 use slag_ir::*;
 
@@ -673,6 +674,11 @@ impl<'a> Emitter<'a> {
         let pushed = |b: &Binding| b.class == BindClass::PushConstant;
         let (class, ty) = match t {
             Type::Texture(t) => {
+                let t = named_format(self.m, id, t);
+                if !has_word(self.m, &t) && t.format != Format::UNKNOWN {
+                    let d = unusual_format(Lang::Spirv, t.format, g.span);
+                    self.diags.push(d);
+                }
                 let format = self.atomic_format_of(id, &t);
                 (
                     storage_class::UniformConstant,
@@ -750,9 +756,12 @@ impl<'a> Emitter<'a> {
         self.m.ty(t.elem).scalar().and_then(atomic_format)
     }
     /// Whether the module names a format for the image although the source does not.
-    pub fn has_atomic_format(&self, g: GlobalId) -> bool {
+    pub fn has_format(&self, g: GlobalId) -> bool {
         match self.resource(self.m.globals[g].ty).0 {
-            Type::Texture(t) => self.atomic_format_of(g, &t).is_some(),
+            Type::Texture(t) => {
+                let t = named_format(self.m, g, t);
+                has_word(self.m, &t) || self.atomic_format_of(g, &t).is_some()
+            }
             _ => false,
         }
     }

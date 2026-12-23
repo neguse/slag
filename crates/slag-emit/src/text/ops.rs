@@ -735,6 +735,7 @@ impl Emitter<'_> {
             | Op::TexSize
             | Op::TexLevels
             | Op::TexSamples
+            | Op::TexSamplePosition
             | Op::SubpassLoad
             | Op::TexFeedback
             | Op::TexLod

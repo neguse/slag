@@ -186,7 +186,8 @@ impl Strand {
                         Some(measure(&u, image, level))
                     }
                     Op::TexLevels => Some([u.number(image.levels); 4]),
-                    _ => Some([u.number(image.samples); 4]),
+                    Op::TexSamples => Some([u.number(image.samples); 4]),
+                    _ => return Err(unsupported(i, "this instruction on a texture")),
                 },
             };
             if found.is_none() {

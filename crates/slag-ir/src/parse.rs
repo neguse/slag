@@ -301,6 +301,7 @@ impl<P: Expanded> Parser<'_, P> {
                 f.offset = Some(self.num()?);
             }
             f.io = self.io()?;
+            f.format = self.format()?;
             f.note = self.note()?;
             fields.push(f);
             self.eat(',');
@@ -478,12 +479,22 @@ impl<P: Expanded> Parser<'_, P> {
         }
         Ok(Some(io))
     }
+    fn format(&mut self) -> R<Format> {
+        if !self.eat_word("format") {
+            return Ok(Format::UNKNOWN);
+        }
+        self.expect('(')?;
+        let f = self.word()?;
+        self.expect(')')?;
+        Ok(Format::from_name(&f).ok_or("unknown image format")?)
+    }
     fn global(&mut self, kind: GlobalKind, space: Space) -> R<()> {
         self.expect('@')?;
         let w = self.word()?;
         self.expect(':')?;
         let ty = self.ty()?;
         let mut g = Global {
+            format: Format::UNKNOWN,
             name: self.plain(&w),
             ty,
             kind,
@@ -515,6 +526,7 @@ impl<P: Expanded> Parser<'_, P> {
             g.bindings.push(Binding { class, set, index });
         }
         g.io = self.io()?;
+        g.format = self.format()?;
         if self.eat_word("entry") {
             g.entry = Some(EntryId(self.num()?));
         }
@@ -631,6 +643,7 @@ impl<P: Expanded> Parser<'_, P> {
                     access: Access::Read,
                     elem: self.ty()?,
                     format: Format::UNKNOWN,
+                    norm: None,
                 };
                 while self.eat(',') {
                     if let Some(a) = self.access() {
@@ -638,6 +651,10 @@ impl<P: Expanded> Parser<'_, P> {
                         continue;
                     }
                     let w = self.word()?;
+                    if let Some(n) = Norm::ALL.into_iter().find(|n| n.name() == &*w) {
+                        t.norm = Some(n);
+                        continue;
+                    }
                     match &*w {
                         "array" => t.array = true,
                         "ms" => t.multisample = true,

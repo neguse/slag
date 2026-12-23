@@ -1,0 +1,24 @@
+// glsl wgsl hlsl metal
+// Images whose format comes from the declaration, from the type of their elements, or from nothing.
+param @named: tex<2d, float4, wo> in handle bind(descriptor 0 0) bind(u 0 0) bind(texture 0 0) format(rgba16f)
+param @many: tex<2d, float4, wo>[2] in handle bind(descriptor 0 1) bind(u 0 1) bind(texture 0 1) format(rgba8)
+param @plain: tex<2d, float4, wo> in handle bind(descriptor 0 3) bind(u 0 3) bind(texture 0 3)
+param @positive: tex<2d, float4, wo, unorm> in handle bind(descriptor 0 4) bind(u 0 4) bind(texture 0 4)
+param @signed: tex<2d, float4, wo, snorm> in handle bind(descriptor 0 5) bind(u 0 5) bind(texture 0 5)
+fn main() -> void {
+  %0 = system_value.SV_DispatchThreadID  : uint3
+  %1 = swizzle.xy %0 : uint2
+  %2 = load @named : tex<2d, float4, wo>
+  tex_store %2, %1, zero<float4>
+  %3 = elem_ptr @many, int(1) : ptr<handle, tex<2d, float4, wo>>
+  %4 = load %3 : tex<2d, float4, wo>
+  tex_store %4, %1, zero<float4>
+  %5 = load @plain : tex<2d, float4, wo>
+  tex_store %5, %1, zero<float4>
+  %6 = load @positive : tex<2d, float4, wo, unorm>
+  tex_store %6, %1, zero<float4>
+  %7 = load @signed : tex<2d, float4, wo, snorm>
+  tex_store %7, %1, zero<float4>
+  return
+}
+entry compute "main_cs" main threads 1 1 1

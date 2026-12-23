@@ -362,7 +362,8 @@ impl Emitter<'_> {
                 self.capability(capability::ImageMSArray);
             }
         }
-        let format = match (storage, t.format) {
+        let components = self.m.ty(t.elem).width().unwrap_or(1);
+        let format = match (storage, t.stored_format(components)) {
             (false, _) => image_format::Unknown,
             (true, Format::UNKNOWN) => format.unwrap_or(image_format::Unknown),
             (true, f) => self.format(f),

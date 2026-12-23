@@ -20,6 +20,26 @@ pub(crate) struct Open {
     result: Option<NoteId>,
 }
 
+pub(crate) fn format_of_member(w: &World, s: Sym) -> Format {
+    format_of(w, &w.ast_of(s), w.syms[s].decl)
+}
+/// The format that a declaration of an image names. The checker has reported a name that is no format.
+fn format_of(w: &World, ast: &Ast, d: DeclId) -> Format {
+    let mut names = ast.mods(d).iter().filter_map(|m| match m.kind {
+        ModKind::Attribute if w.name(m.name) == "vk::image_format" => {
+            match ast.exprs[*ast.args(m.args).first()?] {
+                Expr::Str(n) => Some(n),
+                _ => None,
+            }
+        }
+        ModKind::Layout => Some(m.name),
+        _ => None,
+    });
+    names
+        .find_map(|n| Format::from_name(w.name(n)))
+        .unwrap_or(Format::UNKNOWN)
+}
+
 /// What the words after the colon and before the type say about a value that is exchanged between stages.
 fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
     let mut io = Io::default();
@@ -284,6 +304,7 @@ impl Expansion {
         };
         let is_special = matches!(kind, GlobalKind::Specialization(_));
         let global = Global {
+            format: format_of(w, &ast, data.decl),
             name: data.name,
             ty: id,
             kind,
@@ -429,6 +450,7 @@ impl Expansion {
                 continue;
             }
             let g = self.module.globals.push(Global {
+                format: p.decl.map_or(Format::UNKNOWN, |d| format_of(w, &ast, d)),
                 name: p.name,
                 ty,
                 kind: GlobalKind::Param,

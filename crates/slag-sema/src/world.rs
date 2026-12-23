@@ -614,6 +614,7 @@ attr_names! {
     noinline "noinline",
     early_depth "earlydepthstencil",
     push_constant "vk::push_constant",
+    format "vk::image_format",
     glsl_push_constant "push_constant",
     differential "Differential",
     dzero "dzero",

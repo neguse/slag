@@ -423,11 +423,13 @@ impl Format {
     pub fn name(self) -> &'static str {
         FORMATS.get(self.0 as usize).copied().unwrap_or("unknown")
     }
-    pub fn from_name(s: &str) -> Option<Format> {
-        FORMATS
-            .iter()
-            .position(|f| *f == s)
-            .map(|i| Format(i as u8))
+    pub fn from_name(name: &str) -> Option<Format> {
+        // The compiler of Direct3D leaves the bars out, and so do shaders that were written for it.
+        let is = |f: &str| match f {
+            "r11f_g11f_b10f" => name == f || name == "r11g11b10f",
+            _ => name == f || f.chars().filter(|c| *c != '_').eq(name.chars()),
+        };
+        FORMATS.iter().position(|f| is(f)).map(|i| Format(i as u8))
     }
 }
 
@@ -444,9 +446,42 @@ pub struct Texture {
     /// What a read gives: a scalar or a vector.
     pub elem: TypeId,
     pub format: Format,
+    pub norm: Option<Norm>,
+}
+
+/// How a texture stores numbers from 0 to 1 or from -1 to 1: as integers that are fractions of the largest one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Norm {
+    Unorm,
+    Snorm,
+}
+
+impl Norm {
+    pub const ALL: [Norm; 2] = [Norm::Unorm, Norm::Snorm];
+    pub fn name(self) -> &'static str {
+        match self {
+            Norm::Unorm => "unorm",
+            Norm::Snorm => "snorm",
+        }
+    }
 }
 
 impl Texture {
+    /// The format of a storage image whose texels have so many components. It is unknown when the source says nothing about it.
+    ///
+    /// Without a format of its own, a normalized type stands for components of 8 bits.
+    pub fn stored_format(&self, components: u32) -> Format {
+        let k = (components.clamp(1, 3) - 1) as usize;
+        let name = match self.norm {
+            Some(Norm::Unorm) => ["r8", "rg8", "rgba8"][k],
+            Some(Norm::Snorm) => ["r8_snorm", "rg8_snorm", "rgba8_snorm"][k],
+            None => return self.format,
+        };
+        if self.format != Format::UNKNOWN {
+            return self.format;
+        }
+        Format::from_name(name).unwrap_or(Format::UNKNOWN)
+    }
     pub fn is_storage(&self) -> bool {
         self.access.writes()
     }
@@ -672,6 +707,8 @@ pub struct Field {
     pub io: Option<Io>,
     /// The byte offset, in structs that describe memory. `None` in structs that are only values.
     pub offset: Option<u32>,
+    /// The format that a storage image is declared with.
+    pub format: Format,
     pub note: Option<NoteId>,
 }
 
@@ -682,6 +719,7 @@ impl Field {
             ty,
             io: None,
             offset: None,
+            format: Format::UNKNOWN,
             note: None,
         }
     }

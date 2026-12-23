@@ -180,6 +180,10 @@ impl Body<'_, '_> {
                 self.footprint(i, args);
                 return;
             }
+            Op::TexSamplePosition => {
+                self.e.unsupported("the place of a sample in SPIR-V");
+                return;
+            }
             _ => self.texel_atomic(i, args, t),
         };
         self.set(i, 0, id);
@@ -357,7 +361,7 @@ impl Body<'_, '_> {
         x.append_to(&mut words);
         let scalar = self.e.texel_scalar(tex.elem);
         let (plain, sparse) = if storage {
-            if tex.format == Format::UNKNOWN && !self.has_format(args[0]) {
+            if !self.has_format(args[0], &tex) {
                 self.e.capability(capability::StorageImageReadWithoutFormat);
             }
             (op::ImageRead, op::ImageSparseRead)
@@ -426,9 +430,8 @@ impl Body<'_, '_> {
         self.texel_as(r, scalar, 4, t)
     }
     /// Whether the module names a format for the image although the source does not.
-    fn has_format(&mut self, v: Val) -> bool {
-        self.handle(v)
-            .is_some_and(|h| self.e.has_atomic_format(h.global))
+    fn has_format(&mut self, v: Val, t: &Texture) -> bool {
+        has_word(self.e.m, t) || self.handle(v).is_some_and(|h| self.e.has_format(h.global))
     }
     fn write_texel(&mut self, args: &[Val]) {
         let Some((image, tex)) = self.image(args[0]) else {
@@ -439,7 +442,7 @@ impl Body<'_, '_> {
                 .unsupported("writes to multisampled textures in SPIR-V");
             return;
         }
-        if tex.format == Format::UNKNOWN && !self.has_format(args[0]) {
+        if !self.has_format(args[0], &tex) {
             self.e
                 .capability(capability::StorageImageWriteWithoutFormat);
         }
@@ -504,6 +507,12 @@ impl Body<'_, '_> {
         let values = self.ids(&args[2..]);
         self.atomic_op(i, texel, t, memory_semantics::ImageMemory, &values)
     }
+}
+
+/// Whether SPIR-V has a word for the format that the source gives an image.
+pub fn has_word(m: &Module<Target>, t: &Texture) -> bool {
+    let components = m.ty(t.elem).width().unwrap_or(1);
+    !matches!(t.stored_format(components).name(), "unknown" | "bgra8")
 }
 
 /// The format that an image needs for atomic instructions on texels of the scalar.

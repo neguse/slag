@@ -606,6 +606,7 @@ impl<'a> Body<'_, 'a> {
             | Op::TexSize
             | Op::TexLevels
             | Op::TexSamples
+            | Op::TexSamplePosition
             | Op::SubpassLoad
             | Op::Resident
             | Op::TexFootprint

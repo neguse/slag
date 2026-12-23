@@ -80,7 +80,7 @@ pub struct Hashed {
 impl Reflection {
     /// Describes a module whose parameters have been laid out. The module must not have changed since then.
     pub fn new<P: Expanded>(module: &Module<P>, layouts: Layouts, names: &Names) -> Reflection {
-        let describe = |name, ty, note: Option<NoteId>, io: Option<&Io>| {
+        let describe = |name, ty, note: Option<NoteId>, io: Option<&Io>, format| {
             let note = note.map(|n| &module.notes[n]);
             let name = note.and_then(|n| n.name).unwrap_or(name);
             Declaration {
@@ -92,7 +92,10 @@ impl Reflection {
                     .and_then(|n| n.default)
                     .map(|c| default_value(&module.consts, c)),
                 shared: note.is_some_and(|n| n.shared),
-                format: format_of(&module.types, ty),
+                format: match format {
+                    Format::UNKNOWN => format_of(&module.types, ty),
+                    f => f,
+                },
                 system: io.and_then(|io| io.system),
             }
         };
@@ -124,7 +127,7 @@ impl Reflection {
                 fields: s
                     .fields
                     .iter()
-                    .map(|f| describe(f.name, f.ty, f.note, f.io.as_ref()))
+                    .map(|f| describe(f.name, f.ty, f.note, f.io.as_ref(), f.format))
                     .collect(),
                 attrs: attrs(s.note),
                 choices: s.note.and_then(|n| module.notes[n].choices.clone()),
@@ -132,7 +135,7 @@ impl Reflection {
         }
         for g in module.globals.as_slice() {
             out.globals
-                .push(describe(g.name, g.ty, g.note, g.io.as_ref()));
+                .push(describe(g.name, g.ty, g.note, g.io.as_ref(), g.format));
         }
         for e in module.entries.as_slice() {
             let func = &module.funcs[e.func];
@@ -147,7 +150,7 @@ impl Reflection {
                     .enumerate()
                     .map(|(i, p)| {
                         let ty = varying_type(module, func, i);
-                        describe(p.name, ty, p.note, p.io.as_ref())
+                        describe(p.name, ty, p.note, p.io.as_ref(), Format::UNKNOWN)
                     })
                     .collect(),
                 attrs: attrs(e.note),

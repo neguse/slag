@@ -231,6 +231,7 @@ impl Splitter<'_> {
                 path: List::new(),
                 lengths: List::new(),
                 named: 0,
+                format: global.format,
             };
             let name: Text = names.get(global.name).into();
             self.leaves(m, names, &mut walk, name, global.ty, &mut found, g);
@@ -272,6 +273,7 @@ impl Splitter<'_> {
                     continue;
                 }
                 let new = m.globals.push(Global {
+                    format: leaf.format,
                     name: names.add(&name),
                     ty,
                     space: Space::Handle,
@@ -316,6 +318,7 @@ impl Splitter<'_> {
                 rules: Rules::Target,
             });
             let new = m.globals.push(Global {
+                format: Format::UNKNOWN,
                 name: names.add(var),
                 ty,
                 kind: GlobalKind::Param,
@@ -376,10 +379,12 @@ impl Splitter<'_> {
                 for k in 0..m.structs[s].fields.len() {
                     let f = &m.structs[s].fields[k];
                     let (own, ty) = (names.get(f.name), f.ty);
+                    let around = core::mem::replace(&mut w.format, f.format);
                     w.path.push(k as u32);
                     let name = text!("{name}{:.<points$}{own}", "");
                     self.leaves(m, names, w, name, ty, out, g);
                     w.path.pop();
+                    w.format = around;
                 }
                 w.named = named;
             }
@@ -389,6 +394,7 @@ impl Splitter<'_> {
                     path: w.path.clone(),
                     lengths: w.lengths.clone(),
                     ty,
+                    format: w.format,
                 };
                 let (elem, rules) = match t {
                     Type::ConstantBuffer { elem, rules } => (elem, rules),
@@ -535,6 +541,8 @@ struct Walk {
     lengths: List<u32>,
     /// How many of these arrays are around a struct on the way.
     named: usize,
+    /// What the innermost member that names a format says.
+    format: Format,
 }
 
 /// A resource inside a parameter of the module.
@@ -544,6 +552,7 @@ struct Leaf {
     path: List<u32>,
     lengths: List<u32>,
     ty: TypeId,
+    format: Format,
 }
 
 /// The way to a resource whose arrays are taken apart, so that nobody asks which part of the way is one.

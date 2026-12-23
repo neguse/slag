@@ -178,6 +178,26 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "E56105",
     ),
     (
+        "the place of a sample",
+        "param @t: tex<2d, float4, ms> in handle bind(descriptor 0 0) bind(t 0 0) bind(texture 0 0)",
+        "%0 = load @t : tex<2d, float4, ms>
+         %1 = tex_sample_position %0, int(1) : float2
+         %2 = elem %1, uint(0) : float
+         %3 = cast %2 : uint
+         store @sink, %3",
+        "metal wgsl glsl",
+        "S0001",
+    ),
+    (
+        "reading and writing an image of a format that no device takes for both",
+        "param @t: tex<2d, float4, rw> in handle bind(descriptor 0 0) bind(u 0 0) bind(texture 0 0) format(rgba16f)",
+        "%0 = load @t : tex<2d, float4, rw>
+         %1 = tex_load %0, zero<uint2> : float4
+         tex_store %0, zero<uint2>, %1",
+        "wgsl",
+        "E56106",
+    ),
+    (
         "waves over integers of 64 bits",
         "static @wide: int64_t in private",
         "%0 = load @wide : int64_t

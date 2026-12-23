@@ -109,6 +109,7 @@ impl Declare<'_, '_> {
         let ty = self.t.types.add(Type::RuntimeArray { elem, stride: 0 });
         let g = GlobalId(self.first + self.new.len() as u32);
         self.new.push(Global {
+            format: Format::UNKNOWN,
             name: self.names.add("__slang_resource_heap"),
             ty,
             kind: GlobalKind::Heap,

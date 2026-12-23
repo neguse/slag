@@ -9,6 +9,7 @@ use super::expr::Expr;
 use super::memory::{Abi, Stored};
 use super::plan::all_insts;
 use super::types::kind_name;
+use crate::formats::named_format;
 use slag_base::{List, Set, Table, Text, text};
 use slag_ir::*;
 
@@ -774,7 +775,7 @@ impl Emitter<'_> {
             }
             Type::Texture(tex) if tex.is_storage() => {
                 let ty = self.resource_type(t, Some(g));
-                let format = self.format_glsl(&tex);
+                let format = self.format_glsl(&named_format(self.m, g, tex));
                 let traits = self.traits.get(&g).copied().unwrap_or_default();
                 let q = match (traits.reads, traits.writes) {
                     (false, true) => "writeonly ",
@@ -831,6 +832,10 @@ impl Emitter<'_> {
 
     /// The type of a resource itself. What the global is used for decides between some types.
     pub fn resource_type(&mut self, t: Type, g: Option<GlobalId>) -> Text {
+        let t = match (t, g) {
+            (Type::Texture(t), Some(g)) => Type::Texture(named_format(self.m, g, t)),
+            _ => t,
+        };
         let traits = g
             .and_then(|g| self.traits.get(&g).copied())
             .unwrap_or_default();

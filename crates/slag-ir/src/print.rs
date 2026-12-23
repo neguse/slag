@@ -125,6 +125,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 if t.access != Access::Read {
                     let _ = write!(s, ", {}", t.access.name());
                 }
+                if let Some(n) = t.norm {
+                    let _ = write!(s, ", {}", n.name());
+                }
                 if t.format != Format::UNKNOWN {
                     let _ = write!(s, ", format {}", t.format.name());
                 }
@@ -223,6 +226,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                     self.put(format_args!(" @{o}"));
                 }
                 self.io(f.io);
+                self.format(f.format);
                 self.note(f.note);
             }
             self.put(" }\n");
@@ -255,6 +259,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 ));
             }
             self.io(g.io);
+            self.format(g.format);
             if let Some(e) = g.entry {
                 self.put(format_args!(" entry {}", e.0));
             }
@@ -343,6 +348,11 @@ impl<'a, P: Expanded> Printer<'a, P> {
             self.put(p);
         }
         self.put(")");
+    }
+    fn format(&mut self, f: crate::Format) {
+        if f != crate::Format::UNKNOWN {
+            self.put(format_args!(" format({})", f.name()));
+        }
     }
     fn note(&mut self, id: Option<NoteId>) {
         let Some(id) = id else { return };

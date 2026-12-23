@@ -292,6 +292,7 @@ impl Context<'_> {
     fn global(&mut self, name: &str, ty: TypeId, kind: GlobalKind, io: Option<Io>) -> GlobalId {
         let name = self.names.add(name);
         self.m.globals.push(Global {
+            format: Format::UNKNOWN,
             name,
             ty,
             kind,
@@ -609,6 +610,7 @@ impl Context<'_> {
     }
     fn payload_global(&mut self, name: Name, ty: TypeId) -> GlobalId {
         self.m.globals.push(Global {
+            format: Format::UNKNOWN,
             name,
             ty,
             kind: GlobalKind::Shared,

@@ -2,7 +2,7 @@
 
 use crate::world::*;
 use slag_base::{Diag, Name, Span, Text, text};
-use slag_ir::{Cap, Need, Op, Sym};
+use slag_ir::{Cap, Format, Need, Op, Sym};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Word};
 
 /// Words with which upstream's core library says that the compiler knows what a declaration means.
@@ -182,6 +182,8 @@ impl World {
                         self.check_require(ast, m);
                     } else if m.name == self.attrs.shader {
                         self.check_stage(ast, m);
+                    } else if m.name == self.attrs.format {
+                        self.check_format(ast, m);
                     }
                     continue;
                 }
@@ -292,6 +294,25 @@ impl World {
             d = d.help(text!("write '{public}'"));
         }
         self.diags.push(d);
+    }
+    /// Reads the name in `[format("...")]`.
+    fn check_format(&mut self, ast: &Ast, m: &Modifier) {
+        let Some(&e) = ast.args(m.args).first() else {
+            return;
+        };
+        let Expr::Str(name) = ast.exprs[e] else {
+            return;
+        };
+        let name = Text::from(self.name(name));
+        if Format::from_name(&name).is_none() {
+            let d = Diag::error(
+                31101,
+                ast.expr_spans[e],
+                text!("unknown image format '{name}'"),
+            );
+            self.diags
+                .push(d.help("the name lists the components, their bits and the kind of number, such as 'rgba8', 'r32f' or 'rg16ui'"));
+        }
     }
     /// Reads the stage in `[shader("...")]`.
     fn check_stage(&mut self, ast: &Ast, m: &Modifier) {

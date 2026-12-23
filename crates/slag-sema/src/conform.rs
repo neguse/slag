@@ -1296,6 +1296,8 @@ impl World {
                 let proof = self.find_proof(cx, pack, interface)?;
                 return Ok(proof.map(|p| self.terms.trim(p, last)));
             }
+            // The word only says how a texture stores the values. They can do what those of the type can.
+            Term::Norm { ty, .. } => return self.find_proof(cx, ty, interface),
             _ => {}
         }
         let facets = self.facets(cx, ty)?;
