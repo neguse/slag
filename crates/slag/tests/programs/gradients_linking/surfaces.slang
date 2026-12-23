@@ -43,3 +43,4 @@ export public struct Knob : IKnob = Dial;
 
 export public static const int count = 3;
 export public [Differentiable] float curve(float x) { return x * x * x; }
+export public float steep(float x) { return x * 2; }

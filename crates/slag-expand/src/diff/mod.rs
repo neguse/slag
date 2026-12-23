@@ -202,7 +202,7 @@ impl<'a> Env<'a> {
         self.d.open.push(key);
         let f = self.stored(|env| match env.w.original(sym, args)? {
             None => close::closed(env.again(), sym, args),
-            Some((how, f)) => env.made(how, f),
+            Some((how, f)) => env.made_here(how, f),
         });
         self.d.open.pop();
         let f = f?;
@@ -266,6 +266,31 @@ impl<'a> Env<'a> {
             f.body.insts[id].data = new.0;
         }
         Ok(Some(Shared::new(f)))
+    }
+    /// The derivative of a function that a module names. In the program, another module can have its body.
+    fn made_here(&mut self, how: Derived, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
+        let meant = self.w.norm(func)?;
+        if meant.is_error() {
+            self.d.has_failed = true;
+            return Ok(None);
+        }
+        if meant != func && !self.has_same_types(how, func, meant)? {
+            let name = self.w.show(func);
+            self.unsupported(text!(
+                "a derivative by name of '{name}', whose body has 'no_diff' at other places"
+            ));
+            return Ok(None);
+        }
+        self.made(how, meant)
+    }
+    /// Whether the derivatives of two functions can be called in the same way.
+    fn has_same_types(&mut self, how: Derived, f: TermId, g: TermId) -> Res<bool> {
+        let (f, g) = (self.w.derived_at(how, f)?, self.w.derived_at(how, g)?);
+        let mut both = f.params.iter().zip(&g.params);
+        let is_same = |a, b| self.w.same_type(a, b);
+        Ok(f.params.len() == g.params.len()
+            && is_same(f.result, g.result)
+            && both.all(|(p, q)| p.pass == q.pass && is_same(p.ty, q.ty)))
     }
     fn made(&mut self, how: Derived, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
         let func = self.primal(func)?;

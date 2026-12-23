@@ -4,9 +4,10 @@
 //! The checker reads one module after the other. There such a name stays what it is: a type of which only the interfaces are known, or a number without a value.
 //! Only the finished program knows all modules. [`World::in_program`] answers questions as it sees them, and then [`World::norm`] puts what a name means in its place.
 
+use crate::custom::Custom;
 use crate::world::*;
 use core::cmp::Reverse;
-use slag_base::{Code, Diag, List, Map, Severity, Shared, Text, text};
+use slag_base::{Code, Diag, List, Map, Severity, Shared, Text, list, text};
 use slag_ir::{Calc, ListId, Sym, Term, TermId};
 
 /// Several modules export the same name.
@@ -47,7 +48,9 @@ impl World {
             return links;
         }
         for (s, d) in self.syms.iter() {
-            let is_shared = d.flags & (flag::EXTERN | flag::EXPORT) != 0;
+            // A derivative has the words of its function, but only the function belongs to other modules.
+            let is_shared =
+                d.flags & (flag::EXTERN | flag::EXPORT) != 0 && d.flags & flag::MADE == 0;
             if !is_shared || !all.contains(&self.units[d.unit].module) {
                 continue;
             }
@@ -268,6 +271,7 @@ impl World {
                     continue;
                 }
                 if let Some(args) = self.fitted(s, m, args)? {
+                    self.check_given_by_member(s)?;
                     return Ok(self.terms.add(Term::Ref { sym: m, args }));
                 }
                 near = Some(m);
@@ -275,6 +279,19 @@ impl World {
         }
         self.report_unresolved(s, near);
         Ok(TermId::ERROR)
+    }
+
+    /// Reports a derivative that a member names whose body is in another type. Nobody would find it from there.
+    fn check_given_by_member(&mut self, s: Sym) -> Res<()> {
+        for kind in Custom::ALL {
+            if self.kind(s) == Kind::Func && self.any_custom_of(kind, s)?.is_some() {
+                let name = self.sym_name(s);
+                let what = text!("a derivative of '{name}' that only the 'extern' struct names");
+                self.diags.push(Diag::unsupported(self.syms[s].span, what));
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// The declaration that says for the whole program what an `extern` one means.
@@ -307,10 +324,68 @@ impl World {
                 Some(_) => break,
             }
         }
-        if found.is_none() {
-            self.report_unresolved(s, near);
+        match found {
+            Some((by, _)) if by != s && is_function => self.check_given_twice(s)?,
+            Some(_) => {}
+            None => self.report_unresolved(s, near),
         }
         Ok(found.map_or(TermId::ERROR, |(_, t)| t))
+    }
+    /// A function and the declarations of other modules that leave their body to it. All of them can name derivatives for it.
+    pub(crate) fn declarations_of(&mut self, f: Sym) -> Res<List<Sym>> {
+        let mut out = list![f];
+        if !self.is_linked || !self.has(f, flag::EXPORT) || self.kind(f) != Kind::Func {
+            return Ok(out);
+        }
+        let name = self.shared_name(f).unwrap_or_default();
+        for s in self.links.shared.get(&name).cloned().unwrap_or_default() {
+            // A declaration that does not fit may be unused, and then nobody has to know that it has no meaning.
+            if s != f && self.has(s, flag::EXTERN) && self.fitted(s, f, ListId::EMPTY)?.is_some() {
+                let t = self.meaning(s)?;
+                if matches!(self.terms.get(t), Term::Ref { sym, .. } if sym == f) {
+                    out.push(s);
+                }
+            }
+        }
+        Ok(out)
+    }
+    /// Reports declarations of one function that name different derivatives for it, because a call does not say which of them it means.
+    fn check_given_twice(&mut self, s: Sym) -> Res<()> {
+        let name = self.shared_name(s).unwrap_or_default();
+        let all = self.links.shared.get(&name).cloned().unwrap_or_default();
+        for kind in Custom::ALL {
+            let Some(own) = self.any_custom_of(kind, s)? else {
+                continue;
+            };
+            for &t in all.iter().filter(|&&t| t != s) {
+                if self.fitted(s, t, ListId::EMPTY)?.is_some()
+                    && let Some(other) = self.any_custom_of(kind, t)?
+                    && other != own
+                {
+                    let what = text!("another derivative of '{name}' in another module");
+                    self.diags.push(
+                        Diag::unsupported(self.syms[s].span, what)
+                            .note(self.syms[t].span, "this one names it"),
+                    );
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Whether two functions say the same about their derivatives. A module that uses one of them relies on what it says.
+    fn has_same_marks(&self, a: Sym, b: Sym) -> bool {
+        let n = &self.attrs;
+        let marks = |s: Sym| {
+            let (ast, d) = (self.ast_of(s), self.syms[s].decl);
+            let has = |name| ast.attr(d, name).is_some();
+            [
+                has(n.forward_differentiable),
+                has(n.differentiable) || has(n.backward_differentiable),
+                has(n.no_diff_this),
+            ]
+        };
+        marks(a) == marks(b)
     }
     /// Whether a declaration says what it declares.
     fn is_defined(&mut self, s: Sym) -> Res<bool> {
@@ -367,7 +442,9 @@ impl World {
                     let (a, b) = (w.sig(s)?, w.sig(wanted)?);
                     let (a, b) = (w.fill_sig(a, args)?, w.fill_sig(b, own)?);
                     let cx = w.generics(wanted)?;
-                    w.same_shape(cx, &a, &b)
+                    Ok(w.has_same_marks(wanted, s)
+                        && a.no_diff_result == b.no_diff_result
+                        && w.same_shape(cx, &a, &b)?)
                 }
             }
         })?;
@@ -419,6 +496,9 @@ impl World {
                 "give both the same generic parameters and the same fields in the same order, or leave out the braces here"
             ),
             Kind::Global if near.is_some() => text!("give both the same type"),
+            Kind::Func if near.is_some_and(|t| !self.has_same_marks(s, t)) => text!(
+                "write '[Differentiable]' or '[ForwardDifferentiable]' in front of both, or of none"
+            ),
             Kind::Struct => text!(
                 "add a module with 'export struct {name}', or name the type to use without one, as in 'extern struct {name} = ...;'"
             ),
@@ -450,6 +530,9 @@ impl World {
                 k if k != self.kind(s) => "but it is something else",
                 Kind::Global => "but it has another type",
                 Kind::Struct => "but it has other fields or generic parameters",
+                Kind::Func if !self.has_same_marks(s, t) => {
+                    "but it says something else about its derivatives"
+                }
                 _ => "but its parameters or its result differ",
             };
             d = d.note(self.syms[t].span, text!("there is '{name}' here, {how}"));

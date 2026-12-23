@@ -16,6 +16,8 @@ public extern struct Many<T : IShade, let N : int> : IShade;
 public extern struct Knob : IKnob;
 public extern static const int count;
 public extern [Differentiable] float curve(float x);
+/// Nobody uses or supplies this one.
+public extern [Differentiable] float curve(float2 x);
 
 public struct Holder : IDifferentiable
 {
@@ -47,3 +49,21 @@ public float power(float x)
         y = y * x;
     return y;
 }
+/// Only the declaration is known here.
+public float slope(float x) { return fwd_diff(curve)(diffPair(x, 1.0)).d; }
+public float slopeBack(float x)
+{
+    var p = diffPair(x);
+    bwd_diff(curve)(p, 1.0);
+    return p.d;
+}
+
+/// The derivative is known, and the body is left to another module.
+[ForwardDerivative(steepForward)]
+public extern float steep(float x);
+public DifferentialPair<float> steepForward(DifferentialPair<float> x)
+{
+    return diffPair(x.p * 2, 7.0 * x.d);
+}
+[ForwardDifferentiable]
+public float hill(float x) { return steep(x) * x; }

@@ -39,4 +39,7 @@ void main()
     var pn = diffPair(n);
     bwd_diff(all)(pn, x, 1.0);
     printf("%f %f\n", fwd_diff(all)(diffPair(n), one).d, x.d);
+
+    printf("%f %f\n", slope(1.5), slopeBack(1.5));
+    printf("%f\n", fwd_diff(hill)(one).d);
 }

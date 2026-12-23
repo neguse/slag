@@ -309,6 +309,15 @@ impl World {
     }
     /// The function that the program gives for some generic arguments of `f`. `f` itself when that has been found to be wrong.
     pub(crate) fn any_custom(&mut self, kind: Custom, f: Sym) -> Res<Option<Sym>> {
+        for f in self.declarations_of(f)? {
+            if let Some(by) = self.any_custom_of(kind, f)? {
+                return Ok(Some(by));
+            }
+        }
+        Ok(None)
+    }
+    /// The same for a single declaration, whatever other modules say about the function.
+    pub(crate) fn any_custom_of(&mut self, kind: Custom, f: Sym) -> Res<Option<Sym>> {
         if let Some(t) = self.named_custom(kind, f)? {
             return Ok(Some(t.head(self).unwrap_or(f)));
         }
@@ -324,6 +333,14 @@ impl World {
         let Term::Ref { sym, args } = self.terms.get(func) else {
             return Ok(None);
         };
+        for f in self.declarations_of(sym)? {
+            if let Some(t) = self.custom_of(kind, f, args)? {
+                return Ok(Some(t));
+            }
+        }
+        Ok(None)
+    }
+    fn custom_of(&mut self, kind: Custom, sym: Sym, args: ListId) -> Res<Option<TermId>> {
         if let Some(t) = self.named_custom(kind, sym)? {
             return self.fill(t, args).map(Some);
         }
