@@ -16,7 +16,7 @@
                OpExtension "SPV_KHR_fragment_shader_barycentric"
                OpExtension "SPV_KHR_fragment_shading_rate"
                OpMemoryModel Logical GLSL450
-               OpEntryPoint Fragment %main "main" %8 %10 %gl_PointCoord %18 %23 %25 %gl_ViewportIndex %gl_CullDistance %corner %color %gl_FragDepth %60
+               OpEntryPoint Fragment %main "main" %8 %10 %gl_PointCoord %18 %22 %24 %gl_ViewportIndex %gl_CullDistance %corner %color %gl_FragDepth %60
                OpExecutionMode %main OriginUpperLeft
                OpExecutionMode %main DepthReplacing
                OpExecutionMode %main DepthGreater
@@ -29,10 +29,10 @@
                OpDecorate %10 BuiltIn BaryCoordNoPerspKHR
                OpDecorate %gl_PointCoord BuiltIn PointCoord
                OpDecorate %18 BuiltIn FullyCoveredEXT
-               OpDecorate %23 BuiltIn ShadingRateKHR
-               OpDecorate %23 Flat
-               OpDecorate %25 BuiltIn ViewIndex
-               OpDecorate %25 Flat
+               OpDecorate %22 BuiltIn ShadingRateKHR
+               OpDecorate %22 Flat
+               OpDecorate %24 BuiltIn ViewIndex
+               OpDecorate %24 Flat
                OpDecorate %gl_ViewportIndex BuiltIn ViewportIndex
                OpDecorate %gl_ViewportIndex Flat
                OpDecorate %gl_CullDistance BuiltIn CullDistance
@@ -54,12 +54,12 @@
        %bool = OpTypeBool
 %_ptr_Input_bool = OpTypePointer Input %bool
          %18 = OpVariable %_ptr_Input_bool Input
-        %int = OpTypeInt 32 1
        %uint = OpTypeInt 32 0
 %_ptr_Input_uint = OpTypePointer Input %uint
-         %23 = OpVariable %_ptr_Input_uint Input
-         %25 = OpVariable %_ptr_Input_uint Input
+         %22 = OpVariable %_ptr_Input_uint Input
+         %24 = OpVariable %_ptr_Input_uint Input
 %gl_ViewportIndex = OpVariable %_ptr_Input_uint Input
+        %int = OpTypeInt 32 1
       %int_1 = OpConstant %int 1
 %_arr_float_int_1 = OpTypeArray %float %int_1
 %_ptr_Input__arr_float_int_1 = OpTypePointer Input %_arr_float_int_1
@@ -86,9 +86,9 @@
          %11 = OpLoad %v3float %10
          %15 = OpLoad %v2float %gl_PointCoord
          %19 = OpLoad %bool %18
-         %24 = OpLoad %uint %23
-         %26 = OpLoad %uint %25
-         %28 = OpLoad %uint %gl_ViewportIndex
+         %23 = OpLoad %uint %22
+         %25 = OpLoad %uint %24
+         %27 = OpLoad %uint %gl_ViewportIndex
          %35 = OpAccessChain %_ptr_Input_float %gl_CullDistance %int_0
          %36 = OpLoad %float %35
          %43 = OpAccessChain %_ptr_Input_v4float %corner %int_1
@@ -100,8 +100,8 @@
          %50 = OpFAdd %v4float %49 %44
                OpStore %color %50
                OpStore %gl_FragDepth %36
-         %55 = OpIAdd %uint %24 %26
-         %56 = OpIAdd %uint %55 %28
+         %55 = OpIAdd %uint %23 %25
+         %56 = OpIAdd %uint %55 %27
          %58 = OpSelect %uint %19 %56 %uint_0
                OpStore %60 %58
                OpReturn

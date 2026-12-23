@@ -1,5 +1,6 @@
 //! Function bodies: values, pointers and control flow.
 
+use super::debug::Scope;
 use super::emit::{Emitter, Slot};
 use super::names::{
     capability, decoration, function_control, loop_control, memory_access, op, selection_control,
@@ -73,7 +74,7 @@ pub struct Body<'e, 'a> {
     /// All variables of a function have to stand at its beginning.
     vars: List<u32>,
     code: List<u32>,
-    values: Table<ValueId, Value>,
+    pub values: Table<ValueId, Value>,
     uses: Table<ValueId, u32>,
     frames: List<Frame>,
     /// The label of the current block. 0 after a jump, when nothing more can run.
@@ -87,8 +88,7 @@ pub struct Body<'e, 'a> {
     pub nonuniform: Set<u32>,
     /// Resources loaded in the current block.
     pub loaded: List<(GlobalId, u32)>,
-    /// The file, line and column that the module has told last.
-    line: (u32, u32, u32),
+    pub scope: Scope,
     interlock: bool,
 }
 
@@ -128,7 +128,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         precise: false,
         nonuniform: Set::new(),
         loaded: List::new(),
-        line: (0, 0, 0),
+        scope: Scope::default(),
         interlock,
     };
     let mut head = List::new();
@@ -160,6 +160,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
     let first = body.e.w.id();
     body.e.w.put_in(&mut head, op::Label, &[first]);
     body.block = first;
+    body.introduce();
     if body.interlock {
         body.stmt(op::BeginInvocationInterlockEXT, &[]);
     }
@@ -230,6 +231,7 @@ impl<'a> Body<'_, 'a> {
         self.stmt(op::Label, &[id]);
         self.block = id;
         self.loaded.clear();
+        self.leave_scope();
     }
     fn jump(&mut self, to: u32) {
         self.stmt(op::Branch, &[to]);
@@ -506,6 +508,7 @@ impl<'a> Body<'_, 'a> {
                     nonuniform: false,
                     spread: None,
                 });
+                self.describe_variable(v, Name(i.data), 0);
             }
             Op::Load => self.load_value(i, args[0]),
             Op::Store => {
@@ -556,6 +559,7 @@ impl<'a> Body<'_, 'a> {
                 self.e.w.name(r, self.e.names.get(n));
             }
         }
+        self.describe_values(i.results);
     }
     /// Instructions without regions, jumps and pointers.
     fn compute(&mut self, id: InstId) {
@@ -619,21 +623,6 @@ impl<'a> Body<'_, 'a> {
             p.path.clear();
         }
         self.values[v] = Value::Place(p);
-    }
-    fn tell_line(&mut self) {
-        let Some(sources) = self.e.options.debug else {
-            return;
-        };
-        let loc = sources.visible(Span::at(self.e.loc, 1)).start;
-        let Some(place) = sources.place(loc) else {
-            return;
-        };
-        let (path, line) = sources.shown(&place);
-        let file = self.e.w.string(path);
-        if self.line != (file, line, place.column) {
-            self.line = (file, line, place.column);
-            self.stmt(op::Line, &[file, line, place.column]);
-        }
     }
 
     // Control flow.
@@ -894,6 +883,7 @@ impl<'a> Body<'_, 'a> {
             holes.push(self.code.len() - 2);
             self.values[v] = Value::Id(phi);
         }
+        self.describe_values(params);
         let control = if i.flags & (flags::UNROLL | flags::FORCE_UNROLL) != 0 {
             loop_control::Unroll
         } else if i.flags & flags::KEEP_LOOP != 0 {

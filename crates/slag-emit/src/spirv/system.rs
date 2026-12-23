@@ -217,8 +217,12 @@ impl Emitter<'_> {
             Scalar::I32
         };
         let t = vector(other, n);
-        let key = (number, storage_class::Input, self.ty(t));
-        if self.built_ins.contains_key(&key) {
+        // Asking must not declare the other type, because the module may have no use for it.
+        let key = self
+            .types
+            .get(&t)
+            .map(|&t| (number, storage_class::Input, t));
+        if key.is_some_and(|k| self.built_ins.contains_key(&k)) {
             t
         } else {
             vector(s, n)

@@ -465,16 +465,8 @@ impl Body<'_, '_> {
             return;
         };
         let format = self.e.w.string(self.e.names.get(*format));
-        if self.e.w.allows((1, 6)) {
-            self.e.need((1, 6), "`printf`");
-        } else {
-            self.e.w.extension("SPV_KHR_non_semantic_info");
-        }
-        let mut words = List::from([
-            self.e.w.set("NonSemantic.DebugPrintf"),
-            DEBUG_PRINTF,
-            format,
-        ]);
+        let set = self.e.nonsemantic("NonSemantic.DebugPrintf");
+        let mut words = List::from([set, DEBUG_PRINTF, format]);
         for &a in &args[1..] {
             words.push(self.id(a));
         }

@@ -26,8 +26,6 @@
                OpDecorate %gl_LocalInvocationID BuiltIn LocalInvocationId
        %void = OpTypeVoid
           %3 = OpTypeFunction %void
-        %int = OpTypeInt 32 1
-      %v3int = OpTypeVector %int 3
        %uint = OpTypeInt 32 0
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
@@ -35,37 +33,39 @@
      %v2uint = OpTypeVector %uint 2
       %float = OpTypeFloat 32
     %v2float = OpTypeVector %float 2
-         %17 = OpTypeImage %float 2D 2 0 0 1 Unknown
-%_ptr_UniformConstant_17 = OpTypePointer UniformConstant %17
-          %t = OpVariable %_ptr_UniformConstant_17 UniformConstant
-         %21 = OpTypeSampler
-%_ptr_UniformConstant_21 = OpTypePointer UniformConstant %21
-          %s = OpVariable %_ptr_UniformConstant_21 UniformConstant
-         %25 = OpTypeSampledImage %17
+         %15 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_15 = OpTypePointer UniformConstant %15
+          %t = OpVariable %_ptr_UniformConstant_15 UniformConstant
+         %19 = OpTypeSampler
+%_ptr_UniformConstant_19 = OpTypePointer UniformConstant %19
+          %s = OpVariable %_ptr_UniformConstant_19 UniformConstant
+         %23 = OpTypeSampledImage %15
     %v4float = OpTypeVector %float 4
-         %30 = OpTypeImage %float 2D 2 0 0 2 Rgba8
-%_ptr_UniformConstant_30 = OpTypePointer UniformConstant %30
-        %dst = OpVariable %_ptr_UniformConstant_30 UniformConstant
+         %28 = OpTypeImage %float 2D 2 0 0 2 Rgba8
+%_ptr_UniformConstant_28 = OpTypePointer UniformConstant %28
+        %dst = OpVariable %_ptr_UniformConstant_28 UniformConstant
+        %int = OpTypeInt 32 1
+      %v3int = OpTypeVector %int 3
 %_ptr_Input_v3int = OpTypePointer Input %v3int
 %gl_WorkGroupID = OpVariable %_ptr_Input_v3int Input
 %gl_LocalInvocationID = OpVariable %_ptr_Input_v3uint Input
        %main = OpFunction %void None %3
           %4 = OpLabel
-         %11 = OpLoad %v3uint %gl_GlobalInvocationID
-         %13 = OpVectorShuffle %v2uint %11 %11 0 1
-         %16 = OpConvertUToF %v2float %13
-         %20 = OpLoad %17 %t
-         %24 = OpLoad %21 %s
-         %26 = OpSampledImage %25 %20 %24
-         %28 = OpImageSampleImplicitLod %v4float %26 %16
-         %29 = OpDPdx %v4float %28
-         %33 = OpLoad %30 %dst
-               OpImageWrite %33 %13 %29
+          %9 = OpLoad %v3uint %gl_GlobalInvocationID
+         %11 = OpVectorShuffle %v2uint %9 %9 0 1
+         %14 = OpConvertUToF %v2float %11
+         %18 = OpLoad %15 %t
+         %22 = OpLoad %19 %s
+         %24 = OpSampledImage %23 %18 %22
+         %26 = OpImageSampleImplicitLod %v4float %24 %14
+         %27 = OpDPdx %v4float %26
+         %31 = OpLoad %28 %dst
+               OpImageWrite %31 %11 %27
          %36 = OpLoad %v3int %gl_WorkGroupID
          %38 = OpLoad %v3uint %gl_LocalInvocationID
          %39 = OpBitcast %v3uint %36
          %40 = OpIAdd %v3uint %38 %39
          %41 = OpVectorShuffle %v2uint %40 %40 0 1
-               OpImageWrite %33 %41 %29
+               OpImageWrite %31 %41 %27
                OpReturn
                OpFunctionEnd

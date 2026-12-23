@@ -6,7 +6,7 @@
                OpCapability Shader
                OpCapability DrawParameters
                OpMemoryModel Logical GLSL450
-               OpEntryPoint Vertex %vs_main "main" %gl_VertexIndex %9 %gl_Position %color
+               OpEntryPoint Vertex %vs_main "main" %gl_VertexIndex %8 %gl_Position %color
                OpSource Slang 1
                OpName %vs_main "vs_main"
                OpName %V "V"
@@ -23,7 +23,7 @@
                OpName %mvp "mvp"
                OpName %color "color"
                OpDecorate %gl_VertexIndex BuiltIn VertexIndex
-               OpDecorate %9 BuiltIn BaseVertex
+               OpDecorate %8 BuiltIn BaseVertex
                OpMemberDecorate %V 0 Offset 0
                OpMemberDecorate %V 1 Offset 12
                OpMemberDecorate %V 2 Offset 16
@@ -42,11 +42,11 @@
                OpDecorate %color Location 0
        %void = OpTypeVoid
           %3 = OpTypeFunction %void
-        %int = OpTypeInt 32 1
        %uint = OpTypeInt 32 0
 %_ptr_Input_uint = OpTypePointer Input %uint
 %gl_VertexIndex = OpVariable %_ptr_Input_uint Input
-          %9 = OpVariable %_ptr_Input_uint Input
+          %8 = OpVariable %_ptr_Input_uint Input
+        %int = OpTypeInt 32 1
       %int_0 = OpConstant %int 0
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3
@@ -76,10 +76,10 @@
       %color = OpVariable %_ptr_Output_v4float Output
     %vs_main = OpFunction %void None %3
           %4 = OpLabel
-         %10 = OpLoad %uint %gl_VertexIndex
-         %11 = OpLoad %uint %9
-         %12 = OpISub %uint %10 %11
-         %23 = OpAccessChain %_ptr_StorageBuffer_V %verts %int_0 %12
+          %9 = OpLoad %uint %gl_VertexIndex
+         %10 = OpLoad %uint %8
+         %11 = OpISub %uint %9 %10
+         %23 = OpAccessChain %_ptr_StorageBuffer_V %verts %int_0 %11
          %25 = OpAccessChain %_ptr_StorageBuffer_v3float %23 %int_0
         %pos = OpLoad %v3float %25
          %33 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %u %int_0

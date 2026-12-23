@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 233
+; Bound: 232
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -72,7 +72,6 @@
      %ushort = OpTypeInt 16 0
       %short = OpTypeInt 16 1
         %205 = OpTypeFunction %void
-      %v3int = OpTypeVector %int 3
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
@@ -384,25 +383,25 @@
                OpFunctionEnd
        %main = OpFunction %void None %205
         %206 = OpLabel
-        %211 = OpLoad %v3uint %gl_GlobalInvocationID
-        %212 = OpCompositeExtract %uint %211 0
-        %213 = OpFunctionCall %uint %collatz %212
-        %214 = OpFunctionCall %void %put %uint_0 %213
-        %215 = OpFunctionCall %uint %do_while %212
-        %216 = OpFunctionCall %void %put %uint_1 %215
-        %217 = OpFunctionCall %uint %do_while_plain %212
-        %218 = OpFunctionCall %void %put %uint_2 %217
-        %219 = OpFunctionCall %uint %early %212
-        %220 = OpFunctionCall %void %put %uint_3 %219
-        %221 = OpFunctionCall %uint %forever %212
-        %222 = OpFunctionCall %void %put %uint_4 %221
-        %223 = OpFunctionCall %uint %choose %212
-        %224 = OpFunctionCall %void %put %uint_5 %223
-        %225 = OpFunctionCall %uint %nested %212
-        %227 = OpFunctionCall %void %put %uint_6 %225
-        %228 = OpFunctionCall %uint %wide %212
-        %229 = OpFunctionCall %void %put %uint_7 %228
-        %230 = OpFunctionCall %uint %step %212
-        %232 = OpFunctionCall %void %put %uint_8 %230
+        %210 = OpLoad %v3uint %gl_GlobalInvocationID
+        %211 = OpCompositeExtract %uint %210 0
+        %212 = OpFunctionCall %uint %collatz %211
+        %213 = OpFunctionCall %void %put %uint_0 %212
+        %214 = OpFunctionCall %uint %do_while %211
+        %215 = OpFunctionCall %void %put %uint_1 %214
+        %216 = OpFunctionCall %uint %do_while_plain %211
+        %217 = OpFunctionCall %void %put %uint_2 %216
+        %218 = OpFunctionCall %uint %early %211
+        %219 = OpFunctionCall %void %put %uint_3 %218
+        %220 = OpFunctionCall %uint %forever %211
+        %221 = OpFunctionCall %void %put %uint_4 %220
+        %222 = OpFunctionCall %uint %choose %211
+        %223 = OpFunctionCall %void %put %uint_5 %222
+        %224 = OpFunctionCall %uint %nested %211
+        %226 = OpFunctionCall %void %put %uint_6 %224
+        %227 = OpFunctionCall %uint %wide %211
+        %228 = OpFunctionCall %void %put %uint_7 %227
+        %229 = OpFunctionCall %uint %step %211
+        %231 = OpFunctionCall %void %put %uint_8 %229
                OpReturn
                OpFunctionEnd

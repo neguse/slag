@@ -1,5 +1,6 @@
 //! Writes a module of target IR as SPIR-V.
 
+use super::debug::{Debug, Descriptions};
 use super::func;
 use super::grammar::kind;
 use super::module::{Lacking, Writer};
@@ -15,8 +16,7 @@ use slag_ir::*;
 /// What the host asks for besides the platform.
 #[derive(Clone, Copy, Default)]
 pub struct Options<'a> {
-    /// The texts of the shader. When they are given, the module says from which line each instruction comes.
-    pub debug: Option<&'a Sources>,
+    pub debug: Debug<'a>,
 }
 
 /// How a global appears in the module.
@@ -84,6 +84,7 @@ pub struct Emitter<'a> {
     /// Storage images without a format that atomic instructions use.
     atomic_images: Set<GlobalId>,
     pub coherent: Set<u32>,
+    pub told: Descriptions,
     reported: Set<Text>,
     failed: bool,
 }
@@ -121,6 +122,7 @@ pub fn emit(
         tables: Map::new(),
         atomic_images: Set::new(),
         coherent: Set::new(),
+        told: Descriptions::default(),
         reported: Set::new(),
         failed: false,
     };
@@ -320,6 +322,7 @@ impl<'a> Emitter<'a> {
         variables.dedup();
         words.extend_from_slice(&variables);
         self.w.put(|s| &mut s.entries, op::EntryPoint, &words);
+        self.describe_entry(e.func);
     }
     fn model(&mut self, stage: Stage) -> Option<u32> {
         Some(match stage {
@@ -478,6 +481,9 @@ impl<'a> Emitter<'a> {
             GlobalKind::Specialization(n) => Slot::Constant(self.specialization(g, n)),
             GlobalKind::Input | GlobalKind::Output => self.varying(id, stages),
         };
+        if let Slot::Variable { id: variable, .. } = slot {
+            self.describe_global(id, variable);
+        }
         self.loc = loc;
         self.slots.insert(id, slot);
         slot
@@ -768,7 +774,7 @@ impl<'a> Emitter<'a> {
     }
 }
 
-fn buffer_name(access: Access) -> &'static str {
+pub fn buffer_name(access: Access) -> &'static str {
     match access {
         Access::Read => "StructuredBuffer",
         _ => "RWStructuredBuffer",

@@ -3,9 +3,10 @@
 //! `SLAG_SPIRV_VAL` names the program `spirv-val`, which then checks every module.
 //! `SLAG_UPDATE` writes the expected texts anew.
 
-use slag_base::{Diags, Names};
-use slag_emit::spirv::{Options, TextOptions, assemble, disassemble, emit};
-use slag_ir::{EntryId, Lang, Module, Platform, Target, parse, verify};
+use slag_base::{Diags, Loc, Names, Sources, Span, Text};
+use slag_emit::spirv::{Debug, Options, TextOptions, assemble, disassemble, emit};
+use slag_ir::{EntryId, Lang, Module, Op, Platform, Target, parse, verify};
+use std::ffi::OsStr;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -59,18 +60,38 @@ fn first_version(source: &str) -> (u8, u8) {
         .map_or((1, 0), |(a, b)| (a.parse().unwrap(), b.parse().unwrap()))
 }
 
-/// The binary, or the diagnostics as text.
-fn compile(source: &str, version: (u8, u8)) -> Result<Vec<u32>, String> {
+fn read(source: &str) -> (Module<Target>, Names) {
     let mut names = Names::new();
     let m: Module<Target> = parse(source, &mut names).unwrap();
     let problems = verify(&m, &names);
     assert!(problems.is_empty(), "{problems:#?}");
+    (m, names)
+}
+
+/// The binary, or the diagnostics as text.
+fn compile(source: &str, version: (u8, u8)) -> Result<Vec<u32>, String> {
+    let (m, names) = read(source);
+    write(&m, &names, version, Debug::None)
+}
+
+fn write(
+    m: &Module<Target>,
+    names: &Names,
+    version: (u8, u8),
+    debug: Debug,
+) -> Result<Vec<u32>, String> {
     let mut platform = Platform::new(Lang::Spirv);
     platform.version = version;
     let entries: Vec<EntryId> = m.entries.ids().collect();
     let mut diags = Diags::new();
-    let options = Options::default();
-    match emit(&m, &platform, &entries, &options, &names, &mut diags) {
+    match emit(
+        m,
+        &platform,
+        &entries,
+        &Options { debug },
+        names,
+        &mut diags,
+    ) {
         Some(words) => Ok(words.to_vec()),
         None => Err(diags
             .iter()
@@ -237,6 +258,136 @@ fn what_cannot_be_written_is_an_error() {
     }
 }
 
+const SHADER: &str = "RWByteAddressBuffer dst;
+struct P { float a; int2 b; };
+float twice(float x, inout P p) {
+  float y = x * 2;
+  if (y > 3) p.a = y;
+  return y;
+}
+[numthreads(1, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID) { P p; dst.Store(0, twice(id.x, p)); }
+";
+
+/// What the front end makes of [`SHADER`], with the place in the source of each kind of instruction.
+fn placed(sources: &mut Sources, text: &str) -> (Module<Target>, Names) {
+    let (mut m, names) = read(
+        "struct P { a: float, b: int2 }
+        param @dst: bytes<rw> in handle bind(descriptor 0 0)
+        input @id: uint3 in input sys(SV_DispatchThreadID 0)
+        fn twice(%0/x: float, %1/p: inout ptr<local, $P>) -> float {
+          %2/y = mul %0, float(2) : float
+          %3 = gt %2, float(3) : bool
+          if^1 %3 { %4 = field_ptr.0 %1 : ptr<local, float> store %4, %2 break^1 } else { break^1 }
+          return %2
+        }
+        fn main() -> void {
+          %0 = var \"p\" : ptr<local, $P>
+          %1 = load @id : uint3
+          %2 = swizzle.x %1 : uint
+          %3 = cast %2 : float
+          %4 = call twice(%3, %0) : float
+          %5 = load @dst : bytes<rw>
+          byte_store.0 %5, uint(0), %4
+          return
+        }
+        entry compute \"main\" main threads 1 1 1",
+    );
+    let file = sources.add_file("shader.slang", Text::from(text));
+    let start = sources.start_of(file);
+    let at = |what: &str| start.offset(text.find(what).unwrap());
+    for (_, f) in m.funcs.iter_mut() {
+        let name = names.get(f.name);
+        f.span = Span::at(at(&format!("{name}(")), name.len());
+        for (_, i) in f.body.insts.iter_mut() {
+            i.loc = match i.op {
+                Op::Mul => at("y = x * 2"),
+                Op::Gt | Op::If => at("if"),
+                Op::FieldPtr | Op::Store => at("p.a = y"),
+                Op::Return if name == "twice" => at("return y"),
+                Op::Var => at("p; dst"),
+                Op::Call | Op::Swizzle | Op::Cast => at("twice(id.x"),
+                Op::ByteStore => at("dst.Store"),
+                _ => Loc::NONE,
+            };
+        }
+    }
+    for (_, g) in m.globals.iter_mut() {
+        let name = names.get(g.name);
+        g.span = Span::at(at(name), name.len());
+    }
+    for (_, s) in m.structs.iter_mut() {
+        s.span = Span::at(at("P {"), 1);
+    }
+    (m, names)
+}
+
+#[test]
+fn lines_of_the_source_are_told() {
+    let mut sources = Sources::new();
+    let (m, names) = placed(&mut sources, SHADER);
+    let words = write(&m, &names, (1, 5), Debug::Lines(&sources)).unwrap();
+    assert_eq!(
+        lines_with(&words, "OpString"),
+        ["%12 = OpString \"shader.slang\""]
+    );
+    // The place is told again after each jump, because it holds only up to the end of a block.
+    let told = [
+        "OpLine %12 4 9",
+        "OpLine %12 5 3",
+        "OpLine %12 5 14",
+        "OpLine %12 6 3",
+        "OpLine %12 9 47",
+        "OpLine %12 9 63",
+        "OpLine %12 9 50",
+    ];
+    assert_eq!(lines_with(&words, "OpLine"), told);
+}
+
+#[test]
+fn a_line_directive_changes_what_is_told() {
+    let mut sources = Sources::new();
+    let (m, names) = placed(&mut sources, SHADER);
+    let second = m.funcs.iter().next().unwrap().1.span.start;
+    sources.set_line(second, 100, Some(Text::from("other.slang")));
+    let words = write(&m, &names, (1, 5), Debug::Lines(&sources)).unwrap();
+    let first = &lines_with(&words, "OpLine")[0];
+    assert!(first.ends_with(" 100 9"), "{first}");
+    assert_eq!(lines_with(&words, "OpString \"other.slang\"").len(), 1);
+
+    let words = write(&m, &names, (1, 5), Debug::Full(&sources)).unwrap();
+    // The text of the file belongs to its own path only.
+    let files = lines_with(&words, " DebugSource ");
+    let operands = |l: &str| l.split(" DebugSource ").nth(1).unwrap().split(' ').count();
+    let counts: Vec<usize> = files.iter().map(|l| operands(l)).collect();
+    assert_eq!(counts, [2, 1], "{files:?}");
+}
+
+#[test]
+fn debug_information_has_the_expected_text() {
+    let mut sources = Sources::new();
+    let (m, names) = placed(&mut sources, SHADER);
+    let words = write(&m, &names, (1, 5), Debug::Full(&sources)).unwrap();
+    let got = text(&words);
+    let path = folder().join("../debug.spvasm");
+    if std::env::var_os("SLAG_UPDATE").is_some() {
+        std::fs::write(&path, &got).unwrap();
+    }
+    assert_eq!(got, std::fs::read_to_string(&path).unwrap());
+}
+
+#[test]
+fn a_long_source_is_told_in_parts() {
+    // A character of two bytes begins at the last byte that would fit.
+    let long = format!("{SHADER}//{}\n", "é".repeat(200_000));
+    let mut sources = Sources::new();
+    let (m, names) = placed(&mut sources, &long);
+    let words = write(&m, &names, (1, 5), Debug::Full(&sources)).unwrap();
+    assert_eq!(lines_with(&words, " DebugSourceContinued ").len(), 1);
+    let written = text(&words);
+    assert_eq!(written.matches('é').count(), 200_000);
+}
+
 #[test]
 fn spirv_val_accepts_every_module() {
     let Some(program) = std::env::var_os("SLAG_SPIRV_VAL") else {
@@ -245,26 +396,61 @@ fn spirv_val_accepts_every_module() {
     };
     let mut bad = String::new();
     for (name, source) in sources() {
+        let (mut m, names) = read(&source);
+        let sources = place_everything(&mut m, &source);
         for (version, environment) in VERSIONS {
             if version < first_version(&source) {
                 continue;
             }
-            let words = compile(&source, version).unwrap();
-            let mut child = Command::new(&program)
-                .args(["--scalar-block-layout", "--target-env", environment, "-"])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-            child.stdin.take().unwrap().write_all(&bytes).unwrap();
-            let out = child.wait_with_output().unwrap();
-            if !out.status.success() {
-                let why = String::from_utf8_lossy(&out.stderr);
-                bad += &format!("{name} for {environment}: {why}");
+            for debug in [Debug::None, Debug::Lines(&sources), Debug::Full(&sources)] {
+                let words = write(&m, &names, version, debug).unwrap();
+                if let Err(why) = validate(&program, &words, environment) {
+                    bad += &format!("{name} for {environment}: {why}");
+                }
             }
         }
     }
     assert!(bad.is_empty(), "{bad}");
+}
+
+/// Gives every instruction and every declaration some place in the text, a different one for most of them.
+fn place_everything(m: &mut Module<Target>, text: &str) -> Sources {
+    let mut sources = Sources::new();
+    let file = sources.add_file("module.ir", Text::from(text));
+    let start = sources.start_of(file);
+    let mut offset = 0;
+    let mut next = || {
+        offset = (offset + 7) % text.len();
+        start.offset(offset)
+    };
+    for (_, s) in m.structs.iter_mut() {
+        s.span = Span::at(next(), 1);
+    }
+    for (_, g) in m.globals.iter_mut() {
+        g.span = Span::at(next(), 1);
+    }
+    for (_, f) in m.funcs.iter_mut() {
+        f.span = Span::at(next(), 1);
+        for (_, i) in f.body.insts.iter_mut() {
+            i.loc = next();
+        }
+    }
+    sources
+}
+
+fn validate(program: &OsStr, words: &[u32], environment: &str) -> Result<(), String> {
+    let mut child = Command::new(program)
+        .args(["--scalar-block-layout", "--target-env", environment, "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    child.stdin.take().unwrap().write_all(&bytes).unwrap();
+    let out = child.wait_with_output().unwrap();
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8_lossy(&out.stderr).into_owned())
 }

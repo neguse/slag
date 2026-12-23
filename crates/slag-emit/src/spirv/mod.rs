@@ -3,6 +3,7 @@
 mod arith;
 mod asm;
 mod buffer;
+mod debug;
 mod dis;
 mod emit;
 mod func;
@@ -16,6 +17,7 @@ mod types;
 mod wave;
 
 pub use asm::assemble;
+pub use debug::Debug;
 pub use dis::{TextOptions, disassemble};
 pub use emit::{Options, emit};
 
