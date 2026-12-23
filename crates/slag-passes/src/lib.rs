@@ -21,6 +21,7 @@ mod legalize;
 pub mod literals;
 pub mod memory;
 pub mod neighbours;
+mod numbers;
 pub mod objects;
 pub mod ops;
 pub mod pairs;

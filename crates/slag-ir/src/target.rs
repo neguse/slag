@@ -51,7 +51,9 @@
 //! - `byte_load` and `byte_store` move one scalar or vector that is not a `bool`, and no struct, array or matrix.
 //! - A specialization constant is one scalar and is only loaded. D3D has none, so there they are members of a constant buffer.
 //!   A [`crate::Const::Calc`] is only found in the default value of such a constant, and only on MSL and WGSL.
-//! - The clip distances of an entry point share one array. Those with a lower semantic index come first. The same holds for the cull distances.
+//! - Apart from D3D, all clip distances that come into an entry point are one array of floats, and all that leave it are another.
+//!   It holds those that the code never uses too, because the stages before and after count on the same places.
+//!   The same holds for the cull distances.
 //! - A global with [`crate::System::VertexId`] or [`crate::System::InstanceId`] counts from zero in each draw call, on every target.
 //!   The Vulkan values count from the first vertex or instance of the call.
 //!

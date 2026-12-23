@@ -631,6 +631,11 @@ fn too_many_clip_distances_are_reported() {
     assert_eq!(refused("4", "4294967295"), why);
     assert_eq!(refused("4294967295", "4294967295"), why);
     assert_eq!(refused("4000][4000][4000", "4"), why);
+    let text = CLIP_TWO.replace("LEN_A", "4").replace("LEN_B", "16");
+    assert_eq!(
+        legal(Lang::Spirv, &text).err().unwrap_or_default(),
+        "S0001: slag does not support more than 64 numbers in SV_ClipDistance yet\n"
+    );
 }
 
 #[test]
@@ -655,8 +660,67 @@ fn clip_distances_in_nested_arrays_are_counted_one_by_one() {
     );
 }
 
+/// The stage before has written all of them, so those that are read keep their places.
+#[test]
+fn distances_that_nobody_reads_have_their_places() {
+    check(
+        Lang::Spirv,
+        r#"
+fn main(%0/last: float sys(SV_ClipDistance 2), %1/first: float[2] sys(SV_ClipDistance 0)) -> float4 sys(SV_Target 0) {
+  %2 = splat %0 : float4
+  return %2
+}
+entry fragment "main" main
+"#,
+        r#"
+        input @SV_ClipDistance: float[3] in input sys(SV_ClipDistance 0) entry 0
+        output @entryPointParam_main: float4 in output sys(SV_Target 0 loc 0) entry 0
+        fn main() -> void {
+          %0 = elem_ptr @SV_ClipDistance, int(2) : ptr<input, float>
+          %1/last = load %0 : float
+          %2 = splat %1 : float4
+          store @entryPointParam_main, %2
+          return
+        }
+        entry fragment "main" main
+        "#,
+    );
+}
+
+/// What lies together in memory is one value for the hardware.
+#[test]
+fn column_major_matrices_are_passed_by_columns() {
+    check(
+        Lang::Spirv,
+        r#"
+fn main(%0/m: float2x3c io(M 0)) -> float2x3c sys(SV_Target 0) {
+  return %0
+}
+entry fragment "main" main
+"#,
+        r#"
+        input @m.0: float2 in input io(M 0 loc 0) entry 0
+        input @m.1: float2 in input io(M 1 loc 1) entry 0
+        input @m.2: float2 in input io(M 2 loc 2) entry 0
+        output @entryPointParam_main.0: float2 in output sys(SV_Target 0 loc 0) entry 0
+        output @entryPointParam_main.1: float2 in output sys(SV_Target 1 loc 1) entry 0
+        output @entryPointParam_main.2: float2 in output sys(SV_Target 2 loc 2) entry 0
+        fn main() -> void {
+          %0 = load @m.0 : float2
+          %1 = load @m.1 : float2
+          %2 = load @m.2 : float2
+          store @entryPointParam_main.0, %0
+          store @entryPointParam_main.1, %1
+          store @entryPointParam_main.2, %2
+          return
+        }
+        entry fragment "main" main
+        "#,
+    );
+}
+
 const CLIP_TWO: &str = r#"
-fn main(%0/a: out ptr<local, float[LEN_A]> sys(SV_ClipDistance 0), %1/b: out ptr<local, float4[LEN_B]> sys(SV_ClipDistance 1)) -> float4 sys(SV_Position 0) {
+fn main(%0/a: out ptr<local, float[LEN_A]> sys(SV_ClipDistance 0), %1/b: out ptr<local, float4[LEN_B]> sys(SV_ClipDistance 4)) -> float4 sys(SV_Position 0) {
   return zero<float4>
 }
 entry vertex "main" main

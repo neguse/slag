@@ -43,8 +43,6 @@ pub struct Stored {
     pub native: Option<Scalar>,
     /// What has to follow the next index: GLSL has the built-in values of vertices as members of an array of blocks.
     pub each: Option<&'static str>,
-    /// A vector or array of GLSL whose components are elements of a larger array of floats, from this one on.
-    pub spread: Option<u32>,
 }
 
 impl Stored {

@@ -8,6 +8,12 @@ use crate::facts::{Facts, Tables, split};
 use slag_base::{Diag, Diags, List, Loc, Set, Span, Table, text};
 use slag_ir::*;
 
+/// How many values may stand for one that is made of inputs, and through how many steps.
+///
+/// Each step can use the value before it several times, so the first number alone grows too fast.
+const PIECES: usize = 1 << 12;
+const STEPS: usize = 32;
+
 /// The functions that compute an input anew, themselves or through what they call. `order` has callees first.
 ///
 /// Only the entry point has the inputs, so these have to be put in the place of their calls.
@@ -63,6 +69,7 @@ pub fn name_inputs(
             platform,
             diags: &mut *diags,
             vertices: &mut vertices,
+            left: 0,
         };
         let mut new = Copier::run(&funcs[f].body, &mut edit);
         // The loads of whole inputs go, unless something else needs them.
@@ -226,6 +233,8 @@ struct Name<'a, 'b> {
     platform: &'a Platform,
     diags: &'a mut Diags,
     vertices: &'a mut Set<GlobalId>,
+    /// How many more values can become part of the present one.
+    left: usize,
 }
 
 impl Name<'_, '_> {
@@ -270,7 +279,8 @@ impl Edit<Mono, Mono> for Name<'_, '_> {
         let old = i.results.at(0);
         let args = c.src.args(id);
         let place = args.get(1).map(|p| c.val(*p, self));
-        let v = self.compute(c, i, what, args[0], place);
+        self.left = PIECES;
+        let v = self.compute(c, i, what, args[0], place, STEPS);
         let v = v.unwrap_or_else(|is_input| {
             self.report(i.loc, what, is_input, args[0].as_value().is_none());
             Facts::<Mono>::undef(self.t, c.src.values[old])
@@ -289,24 +299,11 @@ impl Name<'_, '_> {
         what: Attribute,
         value: Val,
         place: Option<Val>,
+        steps: usize,
     ) -> Result<Val, bool> {
-        // The rows of a matrix are inputs of their own on some targets.
-        let made = value.as_value().and_then(|v| self.defs[v]);
-        if let Some(made) = made.filter(|m| c.src.insts[*m].op == Op::Make) {
-            let ty = c.src.values[c.src.insts[made].results.at(0)];
-            let is_matrix = matches!(
-                self.t.types.get(ty),
-                Type::Matrix { .. } | Type::Array { .. }
-            );
-            if is_matrix {
-                let rows: Result<List<Val>, bool> = c
-                    .src
-                    .args(made)
-                    .iter()
-                    .map(|row| self.compute(c, i, what, *row, place))
-                    .collect();
-                return Ok(c.out.val(Op::Make, 0, &rows?, ty));
-            }
+        self.left = self.left.saturating_sub(1);
+        if self.left == 0 {
+            return Err(false);
         }
         let look = Look {
             types: self.t.types,
@@ -317,7 +314,24 @@ impl Name<'_, '_> {
             b: c.src,
             defs: &self.defs,
         };
-        let found = look.input(value).ok_or(false)?;
+        let Some(found) = look.input(value) else {
+            // The lines of a matrix are inputs of their own on some targets.
+            let from = value.as_value().and_then(|v| self.defs[v]).ok_or(false)?;
+            let part = c.src.insts[from];
+            let made = self
+                .pieces(c.src, from)
+                .filter(|_| steps > 0)
+                .ok_or(false)?;
+            let mut args = List::new();
+            for (k, a) in c.src.args(from).iter().enumerate() {
+                args.push(match k < made {
+                    true => self.compute(c, i, what, *a, place, steps - 1)?,
+                    false => c.val(*a, self),
+                });
+            }
+            let ty = c.src.values[part.results.at(0)];
+            return Ok(c.out.val(part.op, part.data, &args, ty));
+        };
         if what == Attribute::Vertex && !found.interp.flat && !found.interp.per_vertex {
             return Err(true);
         }
@@ -364,6 +378,25 @@ impl Name<'_, '_> {
             v = c.out.val(op, part.data, &args, ty);
         }
         Ok(v)
+    }
+    /// How many of the operands are taken apart or put together by an instruction that does nothing else.
+    fn pieces(&self, b: &Body<Mono>, id: InstId) -> Option<usize> {
+        let types = &self.t.types;
+        let ty = |v: ValueId| types.get(b.values[v]);
+        let args = b.args(id);
+        let result = ty(b.insts[id].results.at(0));
+        match b.insts[id].op {
+            Op::Make if !matches!(result, Type::Struct(_)) => Some(args.len()),
+            Op::Elem | Op::Swizzle | Op::Transpose => Some(1),
+            // The same matrix, with another order in memory.
+            Op::Cast => match (ty(args[0].as_value()?), result) {
+                (Type::Matrix { scalar: a, .. }, Type::Matrix { scalar: b, .. }) if a == b => {
+                    Some(1)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
     }
     /// The place in the form of the targets with inputs in globals.
     fn converted(&mut self, c: &mut Copier<'_, Mono, Mono>, what: Attribute, place: Val) -> Val {

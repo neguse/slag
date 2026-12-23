@@ -310,6 +310,40 @@ fn f(%0/x: float) -> float2 {
 }
 
 /// The code of the chosen case goes on in the next one, so the switch cannot become that case alone.
+/// The order in memory is part of the type, and it does not change what a row is.
+#[test]
+fn a_matrix_that_is_turned_twice_is_the_same() {
+    let text = clean_text(
+        r#"
+fn f(%0/a: float2, %1/b: float2, %2/c: float2, %3/m: float3x2) -> float3 {
+  %4 = make %0, %1, %2 : float3x2c
+  %5 = transpose %4 : float2x3
+  %6 = elem %5, int(1) : float3
+  %7 = transpose %3 : float2x3c
+  %8 = transpose %7 : float3x2
+  %9 = elem %8, int(2) : float2
+  %10 = swizzle.xxy %9 : float3
+  %11 = add %6, %10 : float3
+  return %11
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+fn f(%0/a: float2, %1/b: float2, %2/c: float2, %3/m: float3x2) -> float3 {
+  %4 = make %0, %1, %2 : float3x2c
+  %5 = transpose %4 : float2x3
+  %6 = elem %5, int(1) : float3
+  %7 = elem %3, int(2) : float2
+  %8 = swizzle.xxy %7 : float3
+  %9 = add %6, %8 : float3
+  return %9
+}
+"#,
+    );
+}
+
 #[test]
 fn a_known_case_that_falls_through_keeps_the_next_one() {
     let text = clean_text(

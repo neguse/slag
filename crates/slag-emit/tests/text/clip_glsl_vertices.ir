@@ -1,0 +1,19 @@
+// glsl
+// With them GLSL also has to be told what each vertex has.
+input @clip: float[3][3] in input sys(SV_ClipDistance 0)
+input @pos: float4[3] in input sys(SV_Position 0)
+output @out: float4 in output sys(SV_Position 0)
+output @far: float[3] in output sys(SV_ClipDistance 0)
+fn main() -> void {
+  %0 = elem_ptr @pos, int(1) : ptr<input, float4>
+  %1 = load %0 : float4
+  store @out, %1
+  %2 = elem_ptr @clip, int(2) : ptr<input, float[3]>
+  %3 = elem_ptr %2, int(1) : ptr<input, float>
+  %4 = load %3 : float
+  %5 = elem_ptr @far, int(0) : ptr<output, float>
+  store %5, %4
+  emit_vertex
+  return
+}
+entry geometry "main" main setup(takes triangle, gives triangle, vertices 1, instances 1)

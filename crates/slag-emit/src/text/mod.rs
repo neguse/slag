@@ -107,7 +107,8 @@ struct Emitter<'a> {
     is_glsl_460: bool,
     /// Where the file has its hit objects from, once it needs them.
     hits_of: Option<Vendor>,
-    mesh_blocks: setup::MeshBlocks,
+    /// The blocks of GLSL with the built-in values of vertices and primitives.
+    vertices: List<setup::Vertices>,
     /// Types, resources, constants and helper functions, each after what it needs.
     decls: Text,
     /// The functions that are complete.
@@ -198,7 +199,7 @@ impl<'a> Emitter<'a> {
             skips_primitives: false,
             is_glsl_460: false,
             hits_of: None,
-            mesh_blocks: Default::default(),
+            vertices: List::new(),
             decls: Text::new(),
             funcs: Text::new(),
             out: Text::new(),
@@ -311,7 +312,7 @@ impl<'a> Emitter<'a> {
         if !t.is_empty() {
             t.push('\n');
         }
-        t.push_str(&self.mesh_blocks());
+        t.push_str(&self.vertex_blocks());
         t.push_str(&self.decls);
         t.push_str(&self.funcs);
         let end = t.trim_end().len();

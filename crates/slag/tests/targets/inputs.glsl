@@ -29,11 +29,16 @@ layout(location = 2) in vec3 i_normal_0;
 
 layout(location = 4) in vec3 i_frame_1_0;
 
-layout(location = 5) flat in int i_lod_0;
+layout(location = 5) in vec3 i_turn_0_0;
+
+layout(location = 6) in vec3 i_turn_1_0;
+
+layout(location = 7) flat in int i_lod_0;
 
 layout(location = 0) out vec4 entryPointParam_places_0;
 
 void main()
 {
-    entryPointParam_places_0 = vec4(normalize(interpolateAtCentroid(i_normal_0)) + interpolateAtOffset(i_normal_0, vec2(0.1875, -0.25)) + interpolateAtSample(i_frame_1_0, int(uint(i_lod_0))), interpolateAtCentroid(i_normal_0).y);
+    mat3x2 _S1 = transpose(mat2x3(interpolateAtCentroid(i_turn_0_0), interpolateAtCentroid(i_turn_1_0)));
+    entryPointParam_places_0 = vec4(normalize(interpolateAtCentroid(i_normal_0)) + interpolateAtOffset(i_normal_0, vec2(0.1875, -0.25)) + interpolateAtSample(i_frame_1_0, int(uint(i_lod_0))) + _S1[2].xyx, interpolateAtCentroid(i_normal_0).y);
 }

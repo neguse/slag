@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 116
+; Bound: 105
 ; Schema: 0
                OpCapability Shader
                OpCapability Geometry
@@ -80,14 +80,12 @@
 %gl_SampleMask = OpVariable %_ptr_Input__arr_uint_int_1 Input
       %int_0 = OpConstant %int 0
    %gl_Layer = OpVariable %_ptr_Input_uint Input
+      %int_3 = OpConstant %int 3
       %int_5 = OpConstant %int 5
 %_arr_float_int_5 = OpTypeArray %float %int_5
 %_ptr_Input__arr_float_int_5 = OpTypePointer Input %_arr_float_int_5
 %gl_ClipDistance = OpVariable %_ptr_Input__arr_float_int_5 Input
-      %int_3 = OpConstant %int 3
       %int_4 = OpConstant %int 4
-     %uint_3 = OpConstant %uint 3
-      %int_2 = OpConstant %int 2
        %half = OpTypeFloat 16
 %_ptr_Output_v4float = OpTypePointer Output %v4float
       %color = OpVariable %_ptr_Output_v4float Output
@@ -120,57 +118,48 @@
          %55 = OpAccessChain %_ptr_Input_float %gl_ClipDistance %int_4
          %56 = OpLoad %float %55
          %57 = OpCompositeConstruct %v2float %53 %56
-         %59 = OpIAdd %uint %35 %uint_3
-         %60 = OpAccessChain %_ptr_Input_float %gl_ClipDistance %59
-         %61 = OpLoad %float %60
-         %62 = OpAccessChain %_ptr_Input_float %gl_ClipDistance %int_0
-         %63 = OpLoad %float %62
-         %64 = OpAccessChain %_ptr_Input_float %gl_ClipDistance %int_1
-         %65 = OpLoad %float %64
-         %67 = OpAccessChain %_ptr_Input_float %gl_ClipDistance %int_2
-         %68 = OpLoad %float %67
-         %69 = OpCompositeConstruct %v3float %63 %65 %68
-         %70 = OpCompositeConstruct %v4float %13 %20 %61
-         %71 = OpCompositeConstruct %v4float %17 %20
-         %72 = OpCompositeConstruct %v4float %57 %13
-         %73 = OpDPdx %v4float %70
-         %74 = OpDPdyFine %v4float %71
-         %75 = OpFwidthCoarse %v4float %72
-         %77 = OpFConvert %half %20
-         %78 = OpFConvert %float %77
-         %79 = OpDPdxFine %float %78
-         %80 = OpFConvert %half %79
-         %81 = OpFConvert %float %80
-         %82 = OpCompositeConstruct %v4float %81 %81 %81 %81
-         %83 = OpFAdd %v4float %73 %74
-         %84 = OpFAdd %v4float %83 %75
-         %85 = OpFAdd %v4float %84 %82
-         %86 = OpFAdd %v4float %85 %22
-         %87 = OpFAdd %v4float %86 %9
-               OpSelectionMerge %88 None
-               OpBranchConditional %31 %89 %88
-         %89 = OpLabel
+         %58 = OpAccessChain %_ptr_Input_float %gl_ClipDistance %35
+         %59 = OpLoad %float %58
+         %60 = OpCompositeConstruct %v4float %13 %20 %59
+         %61 = OpCompositeConstruct %v4float %17 %20
+         %62 = OpCompositeConstruct %v4float %57 %13
+         %63 = OpDPdx %v4float %60
+         %64 = OpDPdyFine %v4float %61
+         %65 = OpFwidthCoarse %v4float %62
+         %67 = OpFConvert %half %20
+         %68 = OpFConvert %float %67
+         %69 = OpDPdxFine %float %68
+         %70 = OpFConvert %half %69
+         %71 = OpFConvert %float %70
+         %72 = OpCompositeConstruct %v4float %71 %71 %71 %71
+         %73 = OpFAdd %v4float %63 %64
+         %74 = OpFAdd %v4float %73 %65
+         %75 = OpFAdd %v4float %74 %72
+         %76 = OpFAdd %v4float %75 %22
+         %77 = OpFAdd %v4float %76 %9
+               OpSelectionMerge %78 None
+               OpBranchConditional %31 %79 %78
+         %79 = OpLabel
                OpKill
-         %88 = OpLabel
-               OpStore %color %87
-         %92 = OpVectorShuffle %v2float %69 %69 0 1
-         %93 = OpCompositeExtract %float %92 0
-         %95 = OpAccessChain %_ptr_Output_float %color %int_3
-               OpStore %95 %93
-         %96 = OpCompositeExtract %float %92 1
-         %97 = OpAccessChain %_ptr_Output_float %color %int_1
-               OpStore %97 %96
-         %99 = OpBitcast %v2uint %27
-        %100 = OpCompositeConstruct %v2uint %35 %37
-        %101 = OpIAdd %v2uint %99 %100
-               OpStore %second %101
+         %78 = OpLabel
+               OpStore %color %77
+         %82 = OpCompositeExtract %float %57 0
+         %84 = OpAccessChain %_ptr_Output_float %color %int_3
+               OpStore %84 %82
+         %85 = OpCompositeExtract %float %57 1
+         %86 = OpAccessChain %_ptr_Output_float %color %int_1
+               OpStore %86 %85
+         %88 = OpBitcast %v2uint %27
+         %89 = OpCompositeConstruct %v2uint %35 %37
+         %90 = OpIAdd %v2uint %88 %89
+               OpStore %second %90
                OpStore %gl_FragDepth %20
-        %106 = OpBitwiseAnd %uint %44 %uint_1
-        %107 = OpLoad %bool %gl_FrontFacing
-        %109 = OpSelect %uint %107 %uint_1 %uint_0
-        %110 = OpBitwiseOr %uint %106 %109
-        %111 = OpIAdd %uint %110 %46
-        %115 = OpAccessChain %_ptr_Output_uint %gl_SampleMask_0 %int_0
-               OpStore %115 %111
+         %95 = OpBitwiseAnd %uint %44 %uint_1
+         %96 = OpLoad %bool %gl_FrontFacing
+         %98 = OpSelect %uint %96 %uint_1 %uint_0
+         %99 = OpBitwiseOr %uint %95 %98
+        %100 = OpIAdd %uint %99 %46
+        %104 = OpAccessChain %_ptr_Output_uint %gl_SampleMask_0 %int_0
+               OpStore %104 %100
                OpReturn
                OpFunctionEnd

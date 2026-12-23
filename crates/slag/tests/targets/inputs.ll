@@ -11,12 +11,12 @@ declare float @dx.op.attributeAtVertex.f32(i32, i32, i32, i8, i8) #0
 declare void @dx.op.storeOutput.f32(i32, i32, i32, i8, float) #1
 
 define void @vertices() {
-  %1 = call float @dx.op.loadInput.f32(i32 4, i32 5, i32 0, i8 0, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
-  %2 = call float @dx.op.loadInput.f32(i32 4, i32 5, i32 0, i8 1, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
-  %3 = call float @dx.op.loadInput.f32(i32 4, i32 5, i32 0, i8 2, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
-  %4 = call float @dx.op.loadInput.f32(i32 4, i32 6, i32 0, i8 0, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
-  %5 = call float @dx.op.loadInput.f32(i32 4, i32 6, i32 0, i8 1, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
-  %6 = call float @dx.op.loadInput.f32(i32 4, i32 6, i32 0, i8 2, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
+  %1 = call float @dx.op.loadInput.f32(i32 4, i32 6, i32 0, i8 0, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
+  %2 = call float @dx.op.loadInput.f32(i32 4, i32 6, i32 0, i8 1, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
+  %3 = call float @dx.op.loadInput.f32(i32 4, i32 6, i32 0, i8 2, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
+  %4 = call float @dx.op.loadInput.f32(i32 4, i32 7, i32 0, i8 0, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
+  %5 = call float @dx.op.loadInput.f32(i32 4, i32 7, i32 0, i8 1, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
+  %6 = call float @dx.op.loadInput.f32(i32 4, i32 7, i32 0, i8 2, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
   br label %7
 
 ; <label>:7                                       ; preds = %18, %0
@@ -83,10 +83,10 @@ attributes #1 = { nounwind }
 !1 = !{i32 1, i32 1}
 !2 = !{i32 1, i32 8}
 !3 = !{!"ps", i32 6, i32 1}
-!4 = !{[28 x i32] [i32 26, i32 4, i32 0, i32 0, i32 0, i32 0, i32 1, i32 2, i32 4, i32 0, i32 0, i32 8, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0]}
-!5 = !{void ()* @vertices, !"vertices", !6, null, !24}
-!6 = !{!7, !21, null}
-!7 = !{!8, !10, !12, !14, !15, !17, !18, !20}
+!4 = !{[33 x i32] [i32 31, i32 4, i32 0, i32 0, i32 0, i32 0, i32 1, i32 2, i32 4, i32 0, i32 0, i32 8, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0]}
+!5 = !{void ()* @vertices, !"vertices", !6, null, !25}
+!6 = !{!7, !22, null}
+!7 = !{!8, !10, !12, !14, !15, !17, !18, !19, !21}
 !8 = !{i32 0, !"SV_Position", i8 9, i8 3, !9, i8 4, i32 1, i8 4, i32 0, i8 0, null}
 !9 = !{i32 0}
 !10 = !{i32 1, !"COLOR", i8 9, i8 0, !9, i8 1, i32 1, i8 3, i32 1, i8 0, !11}
@@ -94,16 +94,17 @@ attributes #1 = { nounwind }
 !12 = !{i32 2, !"CORNER", i8 9, i8 0, !9, i8 1, i32 1, i8 2, i32 2, i8 0, !13}
 !13 = !{i32 3, i32 2}
 !14 = !{i32 3, !"NORMAL", i8 9, i8 0, !9, i8 2, i32 1, i8 3, i32 3, i8 0, null}
-!15 = !{i32 4, !"FRAME", i8 9, i8 0, !16, i8 2, i32 3, i8 2, i32 4, i8 0, null}
-!16 = !{i32 0, i32 1, i32 2}
-!17 = !{i32 5, !"SV_Barycentrics", i8 9, i8 28, !9, i8 2, i32 1, i8 3, i32 -1, i8 -1, !11}
-!18 = !{i32 6, !"SV_Barycentrics", i8 9, i8 28, !19, i8 4, i32 1, i8 3, i32 -1, i8 -1, !11}
-!19 = !{i32 1}
-!20 = !{i32 7, !"LOD", i8 4, i8 0, !9, i8 1, i32 1, i8 1, i32 1, i8 3, null}
-!21 = !{!22}
-!22 = !{i32 0, !"SV_Target", i8 9, i8 16, !9, i8 0, i32 1, i8 4, i32 0, i8 0, !23}
-!23 = !{i32 3, i32 15}
-!24 = !{i32 0, i64 4194304}
+!15 = !{i32 4, !"FRAME", i8 9, i8 0, !16, i8 2, i32 2, i8 3, i32 4, i8 0, null}
+!16 = !{i32 0, i32 1}
+!17 = !{i32 5, !"TURN", i8 9, i8 0, !16, i8 2, i32 2, i8 3, i32 6, i8 0, null}
+!18 = !{i32 6, !"SV_Barycentrics", i8 9, i8 28, !9, i8 2, i32 1, i8 3, i32 -1, i8 -1, !11}
+!19 = !{i32 7, !"SV_Barycentrics", i8 9, i8 28, !20, i8 4, i32 1, i8 3, i32 -1, i8 -1, !11}
+!20 = !{i32 1}
+!21 = !{i32 8, !"LOD", i8 4, i8 0, !9, i8 1, i32 1, i8 1, i32 1, i8 3, null}
+!22 = !{!23}
+!23 = !{i32 0, !"SV_Target", i8 9, i8 16, !9, i8 0, i32 1, i8 4, i32 0, i8 0, !24}
+!24 = !{i32 3, i32 15}
+!25 = !{i32 0, i64 4194304}
 
 target datalayout = "e-m:e-p:32:32-i1:32-i8:32-i16:32-i32:32-i64:64-f16:32-f32:32-f64:64-n8:16:32:64"
 target triple = "dxil-ms-dx"
@@ -130,7 +131,7 @@ declare float @dx.op.evalSampleIndex.f32(i32, i32, i32, i8, i32) #0
 declare void @dx.op.storeOutput.f32(i32, i32, i32, i8, float) #1
 
 define void @places() {
-  %1 = call i32 @dx.op.loadInput.i32(i32 4, i32 7, i32 0, i8 0, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
+  %1 = call i32 @dx.op.loadInput.i32(i32 4, i32 8, i32 0, i8 0, i32 undef)  ; LoadInput(inputSigId,rowIndex,colIndex,gsVertexAxis)
   %2 = call float @dx.op.evalCentroid.f32(i32 89, i32 3, i32 0, i8 0)  ; EvalCentroid(inputSigId,inputRowIndex,inputColIndex)
   %3 = call float @dx.op.evalCentroid.f32(i32 89, i32 3, i32 0, i8 1)  ; EvalCentroid(inputSigId,inputRowIndex,inputColIndex)
   %4 = call float @dx.op.evalCentroid.f32(i32 89, i32 3, i32 0, i8 2)  ; EvalCentroid(inputSigId,inputRowIndex,inputColIndex)
@@ -145,15 +146,20 @@ define void @places() {
   %13 = fadd fast float %7, %10
   %14 = fadd fast float %8, %11
   %15 = fadd fast float %9, %12
-  %16 = call float @dx.op.evalSampleIndex.f32(i32 88, i32 4, i32 0, i8 1, i32 %1)  ; EvalSampleIndex(inputSigId,inputRowIndex,inputColIndex,sampleIndex)
+  %16 = call float @dx.op.evalSampleIndex.f32(i32 88, i32 4, i32 1, i8 0, i32 %1)  ; EvalSampleIndex(inputSigId,inputRowIndex,inputColIndex,sampleIndex)
   %17 = call float @dx.op.evalSampleIndex.f32(i32 88, i32 4, i32 1, i8 1, i32 %1)  ; EvalSampleIndex(inputSigId,inputRowIndex,inputColIndex,sampleIndex)
-  %18 = call float @dx.op.evalSampleIndex.f32(i32 88, i32 4, i32 2, i8 1, i32 %1)  ; EvalSampleIndex(inputSigId,inputRowIndex,inputColIndex,sampleIndex)
-  %19 = fadd fast float %13, %16
-  %20 = fadd fast float %14, %17
-  %21 = fadd fast float %15, %18
-  call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 0, float %19)  ; StoreOutput(outputSigId,rowIndex,colIndex,value)
-  call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %20)  ; StoreOutput(outputSigId,rowIndex,colIndex,value)
-  call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 2, float %21)  ; StoreOutput(outputSigId,rowIndex,colIndex,value)
+  %18 = call float @dx.op.evalSampleIndex.f32(i32 88, i32 4, i32 1, i8 2, i32 %1)  ; EvalSampleIndex(inputSigId,inputRowIndex,inputColIndex,sampleIndex)
+  %19 = call float @dx.op.evalCentroid.f32(i32 89, i32 5, i32 0, i8 2)  ; EvalCentroid(inputSigId,inputRowIndex,inputColIndex)
+  %20 = call float @dx.op.evalCentroid.f32(i32 89, i32 5, i32 1, i8 2)  ; EvalCentroid(inputSigId,inputRowIndex,inputColIndex)
+  %21 = fadd fast float %13, %16
+  %22 = fadd fast float %14, %17
+  %23 = fadd fast float %15, %18
+  %24 = fadd fast float %21, %19
+  %25 = fadd fast float %22, %20
+  %26 = fadd fast float %23, %19
+  call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 0, float %24)  ; StoreOutput(outputSigId,rowIndex,colIndex,value)
+  call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 1, float %25)  ; StoreOutput(outputSigId,rowIndex,colIndex,value)
+  call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 2, float %26)  ; StoreOutput(outputSigId,rowIndex,colIndex,value)
   call void @dx.op.storeOutput.f32(i32 5, i32 0, i32 0, i8 3, float %3)  ; StoreOutput(outputSigId,rowIndex,colIndex,value)
   ret void
 }
@@ -172,25 +178,26 @@ attributes #1 = { nounwind }
 !1 = !{i32 1, i32 1}
 !2 = !{i32 1, i32 8}
 !3 = !{!"ps", i32 6, i32 1}
-!4 = !{[28 x i32] [i32 26, i32 4, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 7, i32 0, i32 0, i32 0, i32 0, i32 7, i32 15, i32 7, i32 0, i32 0, i32 1, i32 0, i32 0, i32 0, i32 2, i32 0, i32 0, i32 0, i32 4]}
-!5 = !{void ()* @places, !"places", !6, null, !25}
-!6 = !{!7, !22, null}
-!7 = !{!8, !10, !11, !12, !14, !17, !18, !20}
+!4 = !{[33 x i32] [i32 31, i32 4, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 7, i32 0, i32 0, i32 0, i32 0, i32 7, i32 15, i32 7, i32 0, i32 0, i32 0, i32 0, i32 0, i32 1, i32 2, i32 4, i32 0, i32 0, i32 0, i32 5, i32 0, i32 0, i32 0, i32 2]}
+!5 = !{void ()* @places, !"places", !6, null, !26}
+!6 = !{!7, !23, null}
+!7 = !{!8, !10, !11, !12, !14, !16, !18, !19, !21}
 !8 = !{i32 0, !"SV_Position", i8 9, i8 3, !9, i8 4, i32 1, i8 4, i32 0, i8 0, null}
 !9 = !{i32 0}
 !10 = !{i32 1, !"COLOR", i8 9, i8 0, !9, i8 1, i32 1, i8 3, i32 1, i8 0, null}
 !11 = !{i32 2, !"CORNER", i8 9, i8 0, !9, i8 1, i32 1, i8 2, i32 2, i8 0, null}
 !12 = !{i32 3, !"NORMAL", i8 9, i8 0, !9, i8 2, i32 1, i8 3, i32 3, i8 0, !13}
 !13 = !{i32 3, i32 7}
-!14 = !{i32 4, !"FRAME", i8 9, i8 0, !15, i8 2, i32 3, i8 2, i32 4, i8 0, !16}
-!15 = !{i32 0, i32 1, i32 2}
-!16 = !{i32 3, i32 2}
-!17 = !{i32 5, !"SV_Barycentrics", i8 9, i8 28, !9, i8 2, i32 1, i8 3, i32 -1, i8 -1, null}
-!18 = !{i32 6, !"SV_Barycentrics", i8 9, i8 28, !19, i8 4, i32 1, i8 3, i32 -1, i8 -1, null}
-!19 = !{i32 1}
-!20 = !{i32 7, !"LOD", i8 4, i8 0, !9, i8 1, i32 1, i8 1, i32 1, i8 3, !21}
-!21 = !{i32 3, i32 1}
-!22 = !{!23}
-!23 = !{i32 0, !"SV_Target", i8 9, i8 16, !9, i8 0, i32 1, i8 4, i32 0, i8 0, !24}
-!24 = !{i32 3, i32 15}
-!25 = !{i32 0, i64 4194304}
+!14 = !{i32 4, !"FRAME", i8 9, i8 0, !15, i8 2, i32 2, i8 3, i32 4, i8 0, !13}
+!15 = !{i32 0, i32 1}
+!16 = !{i32 5, !"TURN", i8 9, i8 0, !15, i8 2, i32 2, i8 3, i32 6, i8 0, !17}
+!17 = !{i32 3, i32 4}
+!18 = !{i32 6, !"SV_Barycentrics", i8 9, i8 28, !9, i8 2, i32 1, i8 3, i32 -1, i8 -1, null}
+!19 = !{i32 7, !"SV_Barycentrics", i8 9, i8 28, !20, i8 4, i32 1, i8 3, i32 -1, i8 -1, null}
+!20 = !{i32 1}
+!21 = !{i32 8, !"LOD", i8 4, i8 0, !9, i8 1, i32 1, i8 1, i32 1, i8 3, !22}
+!22 = !{i32 3, i32 1}
+!23 = !{!24}
+!24 = !{i32 0, !"SV_Target", i8 9, i8 16, !9, i8 0, i32 1, i8 4, i32 0, i8 0, !25}
+!25 = !{i32 3, i32 15}
+!26 = !{i32 0, i64 4194304}

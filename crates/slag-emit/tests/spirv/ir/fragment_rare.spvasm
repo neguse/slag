@@ -60,11 +60,11 @@
          %24 = OpVariable %_ptr_Input_uint Input
 %gl_ViewportIndex = OpVariable %_ptr_Input_uint Input
         %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
       %int_1 = OpConstant %int 1
 %_arr_float_int_1 = OpTypeArray %float %int_1
 %_ptr_Input__arr_float_int_1 = OpTypePointer Input %_arr_float_int_1
 %gl_CullDistance = OpVariable %_ptr_Input__arr_float_int_1 Input
-      %int_0 = OpConstant %int 0
 %_ptr_Input_float = OpTypePointer Input %float
     %v4float = OpTypeVector %float 4
       %int_3 = OpConstant %int 3

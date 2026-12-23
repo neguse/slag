@@ -22,11 +22,24 @@ fn member(s: System) -> Option<(&'static str, Scalar)> {
     })
 }
 
-/// The built-in values of a mesh that a shader of GLSL gives, first those of vertices and then those of primitives.
-#[derive(Default)]
-pub struct MeshBlocks {
-    members: [List<Text>; 2],
-    lengths: [u32; 2],
+/// The built-in values that exist once for each vertex or primitive. In GLSL they are members of an array of blocks.
+pub struct Vertices {
+    head: &'static str,
+    name: &'static str,
+    /// How many there are, where the language does not know it.
+    len: Option<u32>,
+    members: List<Text>,
+    /// Whether the block has to be in the text. Otherwise the language has declared it already.
+    is_own: bool,
+}
+
+fn built_in_type(s: System, native: Scalar) -> &'static str {
+    match (s, native) {
+        (System::Position, _) => "vec4",
+        (_, Scalar::F32) => "float",
+        (_, Scalar::Bool) => "bool",
+        _ => "int",
+    }
 }
 
 /// Whether the shader runs in groups of threads.
@@ -280,8 +293,9 @@ impl Emitter<'_> {
             Type::Array { .. } if stage == Stage::Geometry => {
                 let semantic = semantic(self);
                 let takes = setup.takes.map_or("triangle", Primitive::name);
+                let words = self.varying_hlsl(&Interp::default(), ty);
                 let d = self.declare(ty, name, Stored::default());
-                Some(text!("{takes} {d}{semantic}"))
+                Some(text!("{takes} {words}{d}{semantic}"))
             }
             Type::Array { elem, len, .. }
                 if matches!(stage, Stage::Hull | Stage::Domain) && p.io.is_none() =>
@@ -307,9 +321,13 @@ impl Emitter<'_> {
         self.hidden_inputs(f, &mut params);
         let result = self.type_name(func.result);
         let semantic = func.result_io.as_ref().map(|io| self.semantic(io));
+        let words = self.varying_hlsl(&Interp::default(), func.result);
         let list = Expr::call(&name, &params).text;
         self.statements(f);
-        self.end(text!("{result} {list}{}\n{{", semantic.unwrap_or_default()));
+        self.end(text!(
+            "{words}{result} {list}{}\n{{",
+            semantic.unwrap_or_default()
+        ));
         name
     }
 
@@ -405,11 +423,14 @@ impl Emitter<'_> {
     pub fn vertices_glsl(&mut self, global: &Global, io: &Io) -> Option<Expr> {
         let s = io.system?;
         let is_input = global.kind == GlobalKind::Input;
-        let block = match (self.stage?, is_input) {
-            (Stage::Geometry | Stage::Hull | Stage::Domain, true) => "gl_in",
-            (Stage::Hull, false) => "gl_out",
-            (Stage::Mesh, false) if io.interp.per_primitive => "gl_MeshPrimitivesEXT",
-            (Stage::Mesh, false) => "gl_MeshVerticesEXT",
+        let (head, block) = match (self.stage?, is_input) {
+            (Stage::Geometry | Stage::Hull | Stage::Domain, true) => ("in gl_PerVertex", "gl_in"),
+            (Stage::Hull, false) => ("out gl_PerVertex", "gl_out"),
+            (Stage::Mesh, false) if io.interp.per_primitive => (
+                "perprimitiveEXT out gl_MeshPerPrimitiveEXT",
+                "gl_MeshPrimitivesEXT",
+            ),
+            (Stage::Mesh, false) => ("out gl_MeshPerVertexEXT", "gl_MeshVerticesEXT"),
             _ => return None,
         };
         let Type::Array { elem, len, .. } = self.m.ty(global.ty) else {
@@ -436,59 +457,43 @@ impl Emitter<'_> {
             each: Some(name),
             ..Stored::default()
         };
-        let mut length = None;
-        if matches!(s, System::ClipDistance | System::CullDistance) {
-            let (first, all) = self.distances(global, s, true);
-            length = Some(all);
+        let mut line = text!("{} {name}", built_in_type(s, native));
+        let is_mesh = self.stage == Some(Stage::Mesh);
+        let is_distance = matches!(s, System::ClipDistance | System::CullDistance);
+        if is_distance {
             how.native = None;
-            how.spread = match t {
-                Type::Array { len, .. } if len == all => None,
-                _ => Some(first),
-            };
+            let n = self.count_distances(name, elem);
+            line.push_str(&text!("[{n}]"));
         }
-        if self.stage == Some(Stage::Mesh) {
-            let mut line = text!("{} {name}", self.mesh_member(s, native));
-            if let Some(n) = length {
-                line.push_str(&text!("[{n}]"));
-            }
-            let (blocks, k) = (&mut self.mesh_blocks, io.interp.per_primitive as usize);
-            blocks.lengths[k] = len;
-            let members = &mut blocks.members[k];
-            if !members.contains(&line) {
-                members.push(line);
-            }
+        let k = self.vertices.iter().position(|b| b.name == block);
+        let k = k.unwrap_or_else(|| {
+            self.vertices.push(Vertices {
+                head,
+                name: block,
+                len: is_mesh.then_some(len),
+                members: List::new(),
+                is_own: false,
+            });
+            self.vertices.len() - 1
+        });
+        let own = &mut self.vertices[k];
+        // Without its own block a mesh shader keeps room for all built-in values that exist, and arrays have no length.
+        own.is_own |= is_mesh || is_distance;
+        if !own.members.contains(&line) {
+            own.members.push(line);
         }
         Some(Expr::atom(block).stored(how))
     }
-    fn mesh_member(&self, s: System, native: Scalar) -> &'static str {
-        match (s, native) {
-            (System::Position, _) => "vec4",
-            (_, Scalar::F32) => "float",
-            (_, Scalar::Bool) => "bool",
-            _ => "int",
-        }
-    }
-    /// The blocks with the built-in values of a mesh, which hold no more than the shader gives.
-    /// Without them a driver has to keep room for all that exist.
-    pub fn mesh_blocks(&self) -> Text {
+    /// The blocks with built-in values, which hold no more than the shader uses.
+    pub fn vertex_blocks(&self) -> Text {
         let mut t = Text::new();
-        let blocks = [
-            ("out gl_MeshPerVertexEXT", "gl_MeshVerticesEXT"),
-            (
-                "perprimitiveEXT out gl_MeshPerPrimitiveEXT",
-                "gl_MeshPrimitivesEXT",
-            ),
-        ];
-        let MeshBlocks { members, lengths } = &self.mesh_blocks;
-        for ((members, n), (head, name)) in members.iter().zip(lengths).zip(blocks) {
-            if members.is_empty() {
-                continue;
-            }
-            t.push_str(&text!("{head}\n{{\n"));
-            for m in members {
+        for b in self.vertices.iter().filter(|b| b.is_own) {
+            t.push_str(&text!("{}\n{{\n", b.head));
+            for m in &b.members {
                 t.push_str(&text!("    {m};\n"));
             }
-            t.push_str(&text!("}} {name}[{n}];\n\n"));
+            let n = b.len.map_or(Text::new(), |n| text!("{n}"));
+            t.push_str(&text!("}} {}[{n}];\n\n", b.name));
         }
         t
     }

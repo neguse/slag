@@ -471,13 +471,6 @@ impl<'a> Emitter<'a> {
         {
             self.unsupported("copying a struct with fields that are used atomically");
         }
-        if let Some(first) = how.spread {
-            let (name, n) = self.spread_type(t);
-            let parts: List<Text> = (first..first + n)
-                .map(|k| place.index(&text!("{k}")).text)
-                .collect();
-            return Expr::call(&name, &parts);
-        }
         if how.address && matches!(t, Type::Ptr { .. }) {
             let name = self.type_name(ty);
             let e = Expr::new(text!("({name}){}", place.at(Prec::Prefix)), Prec::Prefix);
@@ -507,13 +500,6 @@ impl<'a> Emitter<'a> {
         }
         self.held(place.clone(), ty)
     }
-    /// The name of a type whose components are spread over an array, and their number.
-    fn spread_type(&mut self, t: Type) -> (Text, u32) {
-        match t {
-            Type::Array { elem, len, .. } => (text!("{}[{len}]", self.type_name(elem)), len),
-            t => (self.shape_name(t), t.width().unwrap_or(1)),
-        }
-    }
     fn store(&mut self, place: &Expr, value: &Expr, v: Val) {
         let body = self.body();
         let how = place.stored;
@@ -527,22 +513,6 @@ impl<'a> Emitter<'a> {
                 value = Expr::atom(copy);
             }
             self.copy_atomics(place, &value, ty, false);
-            return;
-        }
-        if let Some(first) = how.spread {
-            let (name, n) = self.spread_type(ty);
-            let mut value = value.clone();
-            if !value.is_word() {
-                let copy = self.namer.temp();
-                let d = self.declare_text(&name, &copy);
-                self.put(text!("{d} = {};", value.text));
-                value = Expr::atom(copy);
-            }
-            for k in 0..n {
-                let to = place.index(&text!("{}", first + k));
-                let from = value.index(&text!("{k}"));
-                self.put(text!("{} = {};", to.text, from.text));
-            }
             return;
         }
         if let Some(native) = how.native
@@ -585,17 +555,6 @@ impl<'a> Emitter<'a> {
         });
     }
     fn store_swizzle(&mut self, place: &Expr, s: Swizzle, v: &Expr) {
-        if let Some(first) = place.stored.spread {
-            for (k, c) in s.iter().enumerate() {
-                let to = place.index(&text!("{}", first + c));
-                let from = match s.len() {
-                    1 => v.text.clone(),
-                    _ => text!("{}.{}", v.primary(), super::ops::LETTERS[k]),
-                };
-                self.put(text!("{} = {from};", to.text));
-            }
-            return;
-        }
         if self.lang != Lang::Wgsl || s.len() == 1 {
             let e = Expr::new(
                 text!("{}.{}", place.primary(), super::ops::swizzle_text(s)),

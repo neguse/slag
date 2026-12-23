@@ -120,7 +120,7 @@ const VARYINGS: &str = "
 struct Varyings
 {
     float4 position : SV_Position;
-    float2x3 frame : FRAME;
+    column_major float2x3 frame : FRAME;
     float2 pairs[3] : PAIRS;
     float weight : WEIGHT;
     nointerpolation bool is_lit : LIT;
@@ -132,19 +132,20 @@ struct Varyings
 fn values_between_stages_share_registers_as_the_runtime_expects() {
     let vertex = format!(
         "{VARYINGS}
-Varyings main(float3 place : PLACE, float3x2 m[2] : M, uint id : SV_VertexID)
+Varyings main(float3 place : PLACE, column_major float3x2 m[2] : M, row_major float3x2 r : R,
+    uint id : SV_VertexID)
 {{
     Varyings v;
     v.position = float4(place, 1);
     v.frame = transpose(m[1]);
     v.pairs = {{ m[id & 1][0], 1, 2 }};
-    v.weight = 1;
+    v.weight = r[2].y;
     v.is_lit = id > 3;
     v.planes = {{ 1, 2 }};
     return v;
 }}"
     );
-    // Vertex buffers fill one register for each column of a matrix.
+    // Vertex buffers fill one register for each column of a matrix, or for each row.
     assert_eq!(
         signature(&vertex, Stage::Vertex, false),
         [
@@ -153,7 +154,10 @@ Varyings main(float3 place : PLACE, float3x2 m[2] : M, uint id : SV_VertexID)
             "M1 2 7",
             "M2 3 7",
             "M3 4 7",
-            "SV_VertexID0 5 1"
+            "R0 5 3",
+            "R1 6 3",
+            "R2 7 3",
+            "SV_VertexID0 8 1"
         ]
     );
     let passed = [
@@ -234,7 +238,7 @@ void main(uint3 id : SV_DispatchThreadID) { many[id.y][0] = 1; alone[0] = 2; }";
 #[test]
 fn inputs_are_evaluated_at_other_places() {
     let source = "
-float4 main(float3 n : NORMAL, float2x3 frame : FRAME, nointerpolation float2 flat : FLAT,
+float4 main(float3 n : NORMAL, column_major float2x3 frame : FRAME, nointerpolation float2 flat : FLAT,
     nointerpolation int s : S) : SV_Target
 {
     float3 v = EvaluateAttributeAtCentroid(n) + EvaluateAttributeSnapped(n, int2(3, -4));
@@ -313,7 +317,7 @@ const FACTORS: &str = "float edges[4] : SV_TessFactor; float inside[2] : SV_Insi
 
 #[test]
 fn factors_of_tessellation_stand_in_the_last_column() {
-    let more = "float3 a[2] : A; float2 b : B; float2 c : C; float4x2 d : D;";
+    let more = "float3 a[2] : A; float2 b : B; float2 c : C; column_major float4x2 d : D;";
     let source = hull(&format!("{FACTORS} {more}"), 4);
     // Values beside an array of factors must not go on in a register where the array does not.
     let expected = [

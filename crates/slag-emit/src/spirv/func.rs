@@ -24,8 +24,6 @@ pub struct Place {
     pub path: List<u32>,
     /// The host may give a different resource to each thread.
     pub nonuniform: bool,
-    /// The components are elements of an array, beginning with this one.
-    pub spread: Option<u32>,
 }
 
 /// A resource, which has no value of its own: it is the variable that the host fills, or an element of it.
@@ -147,7 +145,6 @@ pub fn function(e: &mut Emitter, f: FuncId) {
                 to,
                 path: List::new(),
                 nonuniform: false,
-                spread: None,
             }),
             Type::Ptr { .. } => {
                 body.e.w.decorate(id, decoration::Aliased, &[]);
@@ -347,7 +344,7 @@ impl<'a> Body<'_, 'a> {
     }
     fn touch_slot(&mut self, s: Slot) {
         match s {
-            Slot::Variable { id, class } | Slot::Spread { id, class, .. } => self.touch(id, class),
+            Slot::Variable { id, class } | Slot::First { id, class } => self.touch(id, class),
             Slot::Convert { id, .. } | Slot::LowBits { id, .. } => {
                 self.touch(id, storage_class::Input);
             }
@@ -378,17 +375,13 @@ impl<'a> Body<'_, 'a> {
             to,
             path: List::new(),
             nonuniform: false,
-            spread: None,
         };
         if let Some(g) = self.global(v) {
             match self.slot(g) {
                 Slot::Variable { id, class } => (place.base, place.class) = (id, class),
-                Slot::Spread { id, class, first } => {
+                Slot::First { id, class } => {
                     (place.base, place.class) = (id, class);
-                    match self.e.m.ty(to) {
-                        Type::Scalar(_) => place.path.push(self.e.int(first as i32)),
-                        _ => place.spread = Some(first),
-                    }
+                    place.path.push(self.e.int(0));
                 }
                 Slot::Constant(c) => {
                     // Only memory can be indexed by a value, so the constant gets a place.
@@ -539,7 +532,6 @@ impl<'a> Body<'_, 'a> {
                     to,
                     path: List::new(),
                     nonuniform: false,
-                    spread: None,
                 });
                 self.describe_variable(v, Name(i.data), 0);
             }
@@ -718,7 +710,7 @@ impl<'a> Body<'_, 'a> {
     /// Whether a place is used several times and is not a pointer yet.
     pub fn is_kept(&self, i: &Inst, p: &Place) -> bool {
         let uses = i.results.first().map_or(0, |v| self.uses[v]);
-        uses > 1 && p.spread.is_none() && !p.path.is_empty()
+        uses > 1 && !p.path.is_empty()
     }
     /// Sets a result that is a pointer. One that is used several times gets its pointer now, so that the way to it is written once.
     pub fn set_place(&mut self, i: &Inst, mut p: Place) {
@@ -1078,7 +1070,7 @@ impl<'a> Body<'_, 'a> {
     /// The value of a system value that has no global.
     pub fn built_in(&mut self, s: System, t: Type) -> u32 {
         let stages = self.e.funcs[self.f].stages;
-        let slot = self.e.system(s, t, None, false, Interp::default(), stages);
+        let slot = self.e.system(s, t, false, Interp::default(), stages);
         self.touch_slot(slot);
         self.load_slot(slot, t)
     }
@@ -1091,12 +1083,10 @@ impl<'a> Body<'_, 'a> {
                 let words = self.e.volatile_load(id);
                 self.op(op::Load, t, &words)
             }
-            Slot::Spread { id, class, first } => {
-                let n = match t {
-                    Type::Array { len, .. } => len,
-                    t => t.width().unwrap_or(1),
-                };
-                self.load_spread(id, class, &[], first, t, n)
+            Slot::First { id, class } => {
+                let (to, first) = (self.e.ty(t), self.e.int(0));
+                let p = self.chain(id, class, to, &[first], false);
+                self.op(op::Load, t, &[p])
             }
             Slot::Convert { id, ty } => {
                 let words = self.e.volatile_load(id);
@@ -1125,69 +1115,16 @@ impl<'a> Body<'_, 'a> {
         let v = self.resize(v, from, n);
         self.convert(v, vector(s, n), to)
     }
-    /// Loads `n` elements of an array of scalars as one value of the type `t`.
-    fn load_spread(
-        &mut self,
-        base: u32,
-        class: u32,
-        path: &[u32],
-        first: u32,
-        t: Type,
-        n: u32,
-    ) -> u32 {
-        let scalar = match t {
-            Type::Array { elem, .. } => self.e.m.ty(elem),
-            t => Type::Scalar(t.scalar().unwrap_or(Scalar::F32)),
-        };
-        let to = self.e.ty(scalar);
-        let mut parts = List::new();
-        for k in 0..n {
-            let mut path = List::from(path);
-            path.push(self.e.int((first + k) as i32));
-            let p = self.chain(base, class, to, &path, false);
-            parts.push(self.op(op::Load, scalar, &[p]));
-        }
-        if n == 1 && !matches!(t, Type::Array { .. }) {
-            return parts[0];
-        }
-        self.op(op::CompositeConstruct, t, &parts)
-    }
     pub fn load(&mut self, p: &Place, a: Access) -> u32 {
         let t = self.e.m.ty(p.to);
-        if let Some(first) = p.spread {
-            let n = match t {
-                Type::Array { len, .. } => len,
-                t => t.width().unwrap_or(1),
-            };
-            return self.load_spread(p.base, p.class, &p.path, first, t, n);
-        }
         let mut words = List::from([self.pointer(p)]);
         words.append(&mut self.access(p, a, true));
         self.op(op::Load, t, &words)
     }
     pub fn store(&mut self, p: &Place, value: u32, a: Access) {
-        let Some(first) = p.spread else {
-            let mut words = List::from([self.pointer(p), value]);
-            words.append(&mut self.access(p, a, false));
-            self.stmt(op::Store, &words);
-            return;
-        };
-        let t = self.e.m.ty(p.to);
-        let (scalar, n) = match t {
-            Type::Array { elem, len, .. } => (self.e.m.ty(elem), len),
-            t => (
-                Type::Scalar(t.scalar().unwrap_or(Scalar::F32)),
-                t.width().unwrap_or(1),
-            ),
-        };
-        let to = self.e.ty(scalar);
-        for k in 0..n {
-            let part = self.op(op::CompositeExtract, scalar, &[value, k]);
-            let mut path = p.path.clone();
-            path.push(self.e.int((first + k) as i32));
-            let ptr = self.chain(p.base, p.class, to, &path, false);
-            self.stmt(op::Store, &[ptr, part]);
-        }
+        let mut words = List::from([self.pointer(p), value]);
+        words.append(&mut self.access(p, a, false));
+        self.stmt(op::Store, &words);
     }
     fn elem_ptr(&mut self, i: &Inst, args: &[Val]) {
         let index = self.id(args[1]);
@@ -1220,17 +1157,6 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let mut p = self.place(args[0]);
-        let index = match p.spread.take() {
-            Some(0) | None => index,
-            Some(first) => match self.const_int(args[1]) {
-                Some(n) => self.e.int(first.wrapping_add(n as u32) as i32),
-                None => {
-                    let t = self.type_of(args[1]);
-                    let first = self.e.repeat(t, first as u64);
-                    self.op(op::IAdd, t, &[index, first])
-                }
-            },
-        };
         p.path.push(index);
         self.set_place(i, p);
     }
@@ -1293,14 +1219,10 @@ impl<'a> Body<'_, 'a> {
                 _ => self.op(op::CompositeExtract, scalar, &[value, k as u32]),
             };
             let mut path = p.path.clone();
-            path.push(self.e.int((p.spread.unwrap_or(0) + c) as i32));
+            path.push(self.e.int(c as i32));
             let ptr = self.chain(p.base, p.class, to, &path, p.nonuniform);
             let mut words = List::from([ptr, v]);
-            let whole = Place {
-                spread: None,
-                ..p.clone()
-            };
-            words.append(&mut self.access(&whole, Access::flags(i.flags), false));
+            words.append(&mut self.access(&p, Access::flags(i.flags), false));
             self.stmt(op::Store, &words);
         }
     }

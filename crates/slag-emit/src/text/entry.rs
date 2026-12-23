@@ -396,7 +396,10 @@ impl Emitter<'_> {
                 let result = if result.is_empty() {
                     "void".into()
                 } else {
-                    result
+                    text!(
+                        "{}{result}",
+                        self.varying_hlsl(&Interp::default(), func.result)
+                    )
                 };
                 t.push_str(&text!(
                     "{result} {}{semantic}",
@@ -473,7 +476,10 @@ impl Emitter<'_> {
                 }
                 let (d, e) = self.parameter(p.mode, func.body.values[v], &name, true);
                 let (before, after) = match &p.io {
-                    Some(io) => (interpolation_hlsl(&io.interp), self.semantic(io)),
+                    Some(io) => {
+                        let ty = func.body.values[v];
+                        (self.varying_hlsl(&io.interp, ty), self.semantic(io))
+                    }
                     None => Default::default(),
                 };
                 params.push(text!("{before}{d}{after}"));
@@ -931,18 +937,21 @@ impl Emitter<'_> {
 
     /// What stands before and after the field of a struct because of its semantic.
     pub fn field_io(&mut self, s: StructId, field: u32, io: &Io) -> (Text, Text) {
+        let ty = self.m.structs[s].fields[field as usize].ty;
         match self.lang {
             Lang::Hlsl if self.returned.get(&s) == Some(&Stage::Fragment) => {
                 let io = self.render_target(io);
-                (Text::new(), self.semantic(&io))
+                (
+                    self.varying_hlsl(&Interp::default(), ty),
+                    self.semantic(&io),
+                )
             }
-            Lang::Hlsl => (interpolation_hlsl(&io.interp), self.semantic(io)),
+            Lang::Hlsl => (self.varying_hlsl(&io.interp, ty), self.semantic(io)),
             Lang::Metal | Lang::Wgsl => {
                 let Some(&stage) = self.returned.get(&s) else {
                     return Default::default();
                 };
-                let t = self.m.ty(self.m.structs[s].fields[field as usize].ty);
-                let a = self.varying_attribute(stage, false, io, t);
+                let a = self.varying_attribute(stage, false, io, self.m.ty(ty));
                 if self.lang == Lang::Metal {
                     (Text::new(), a)
                 } else {
@@ -951,6 +960,32 @@ impl Emitter<'_> {
             }
             _ => Default::default(),
         }
+    }
+    /// The words of HLSL before the type of a value that goes from one stage to the next.
+    ///
+    /// The orientation of a matrix decides which of its numbers share a register, and without a word an option of the compiler does.
+    pub fn varying_hlsl(&self, i: &Interp, mut ty: TypeId) -> Text {
+        while let Type::Array { elem, .. } = self.m.ty(ty) {
+            ty = elem;
+        }
+        let major = match self.m.ty(ty) {
+            Type::Matrix { major, .. } => Some(major),
+            _ => None,
+        };
+        let mut t = Text::new();
+        for (wanted, word) in [
+            (i.flat || i.per_vertex, "nointerpolation "),
+            (i.centroid, "centroid "),
+            (i.no_perspective, "noperspective "),
+            (i.sample, "sample "),
+            (major == Some(Major::Row), "row_major "),
+            (major == Some(Major::Column), "column_major "),
+        ] {
+            if wanted {
+                t.push_str(word);
+            }
+        }
+        t
     }
     /// An output of a fragment shader. One with a semantic of its own goes to the render target of its location, because nothing else receives it.
     fn render_target(&mut self, io: &Io) -> Io {
@@ -1155,6 +1190,9 @@ impl Emitter<'_> {
                 && !(is_input && self.stage == Some(Stage::Vertex) && s == System::Position)
         });
         if let Some(s) = system {
+            if matches!(s, System::ClipDistance | System::CullDistance) {
+                return self.distances(global, s);
+            }
             if is_input {
                 if s == System::Barycentrics && io.interp.no_perspective {
                     self.extension("GL_EXT_fragment_shader_barycentric");
@@ -1165,33 +1203,6 @@ impl Emitter<'_> {
             let (name, native) = match s {
                 System::Position => ("gl_Position", Scalar::F32),
                 System::PointSize => ("gl_PointSize", Scalar::F32),
-                System::ClipDistance | System::CullDistance => {
-                    let name = if s == System::ClipDistance {
-                        "gl_ClipDistance"
-                    } else {
-                        "gl_CullDistance"
-                    };
-                    let (first, all) = self.distances(global, s, false);
-                    if all > MAX_DISTANCES {
-                        self.unsupported(format_args!(
-                            "more than {MAX_DISTANCES} numbers in {name}"
-                        ));
-                        return Expr::atom(name);
-                    }
-                    let line = text!("out float {name}[{all}];\n\n");
-                    if !self.decls.contains(&*line) {
-                        self.decls.push_str(&line);
-                    }
-                    let e = Expr::atom(name);
-                    return match t {
-                        Type::Array { len, .. } if len == all => e,
-                        Type::Scalar(_) => e.index(&text!("{first}")),
-                        _ => e.stored(Stored {
-                            spread: Some(first),
-                            ..Stored::default()
-                        }),
-                    };
-                }
                 System::TessFactor => ("gl_TessLevelOuter", Scalar::F32),
                 System::InsideTessFactor => ("gl_TessLevelInner", Scalar::F32),
                 System::PrimitiveId => ("gl_PrimitiveID", Scalar::I32),
@@ -1288,36 +1299,30 @@ impl Emitter<'_> {
         ));
         Expr::atom(name)
     }
-    /// Where the values of an output are in the array that all clip distances share, and how long that array is.
-    ///
-    /// `each` says that there is such an array for each vertex.
-    pub fn distances(&self, global: &Global, s: System, each: bool) -> (u32, u32) {
-        let m = self.m;
-        let key = |g: &Global| g.io.map_or(0, |io| io.index);
-        let (mut first, mut all) = (0, 0);
-        for (id, g) in m.globals.iter() {
-            // What another entry point writes is not in this file.
-            let ours = m.entries.len() == 1 || self.used.contains(&id);
-            let same = g.io.is_some_and(|io| io.system == Some(s));
-            if g.kind != global.kind || !same || !ours {
-                continue;
-            }
-            let mut t = m.ty(g.ty);
-            if let Type::Array { elem, .. } = t
-                && each
-            {
-                t = m.ty(elem);
-            }
-            let n = match t {
-                Type::Array { len, .. } => len,
-                t => t.width().unwrap_or(1),
-            };
-            all = u32::saturating_add(all, n);
-            if key(g) < key(global) {
-                first = u32::saturating_add(first, n);
-            }
+    /// The array with the distances of one kind. GLSL knows its name, but not its length.
+    fn distances(&mut self, global: &Global, s: System) -> Expr {
+        let name = match s {
+            System::ClipDistance => "gl_ClipDistance",
+            _ => "gl_CullDistance",
+        };
+        let len = self.count_distances(name, global.ty);
+        let way = match global.kind {
+            GlobalKind::Input => "in",
+            _ => "out",
+        };
+        self.decls
+            .push_str(&text!("{way} float {name}[{len}];\n\n"));
+        Expr::atom(name)
+    }
+    pub fn count_distances(&mut self, name: &str, ty: TypeId) -> u32 {
+        let len = match self.m.ty(ty) {
+            Type::Array { len, .. } => len,
+            _ => 1,
+        };
+        if len > MAX_DISTANCES {
+            self.unsupported(format_args!("more than {MAX_DISTANCES} numbers in {name}"));
         }
-        (first, all)
+        len
     }
     /// The variable of GLSL with a system value.
     pub fn system_glsl(&mut self, s: System) -> Expr {
@@ -1436,21 +1441,6 @@ impl Emitter<'_> {
             ..Stored::default()
         })
     }
-}
-
-fn interpolation_hlsl(i: &Interp) -> Text {
-    let mut t = Text::new();
-    for (wanted, word) in [
-        (i.flat || i.per_vertex, "nointerpolation "),
-        (i.centroid, "centroid "),
-        (i.no_perspective, "noperspective "),
-        (i.sample, "sample "),
-    ] {
-        if wanted {
-            t.push_str(word);
-        }
-    }
-    t
 }
 
 /// Whether the function only reads fields of a struct that it got as a parameter.

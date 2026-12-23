@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 101
+; Bound: 82
 ; Schema: 0
                OpCapability Shader
                OpCapability ClipDistance
@@ -71,15 +71,10 @@
     %float_2 = OpConstant %float 2
       %int_2 = OpConstant %int 2
 %_arr_float_int_2 = OpTypeArray %float %int_2
-      %int_6 = OpConstant %int 6
-%_arr_float_int_6 = OpTypeArray %float %int_6
-%_ptr_Output__arr_float_int_6 = OpTypePointer Output %_arr_float_int_6
-%gl_ClipDistance = OpVariable %_ptr_Output__arr_float_int_6 Output
-      %int_1 = OpConstant %int 1
-      %int_5 = OpConstant %int 5
-    %float_3 = OpConstant %float 3
-     %uint_2 = OpConstant %uint 2
+%_ptr_Output__arr_float_int_2 = OpTypePointer Output %_arr_float_int_2
+%gl_ClipDistance = OpVariable %_ptr_Output__arr_float_int_2 Output
     %float_5 = OpConstant %float 5
+      %int_1 = OpConstant %int 1
 %_arr_float_int_1 = OpTypeArray %float %int_1
 %_ptr_Output__arr_float_int_1 = OpTypePointer Output %_arr_float_int_1
 %gl_CullDistance = OpVariable %_ptr_Output__arr_float_int_1 Output
@@ -123,31 +118,11 @@
                OpStore %flat %60
                OpStore %gl_PointSize %float_4
          %69 = OpCompositeConstruct %_arr_float_int_2 %float_1 %float_2
-         %74 = OpCompositeExtract %float %69 0
-         %75 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_0
-               OpStore %75 %74
-         %76 = OpCompositeExtract %float %69 1
-         %78 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_1
-               OpStore %78 %76
-         %79 = OpCompositeExtract %float %26 0
-         %80 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_2
-               OpStore %80 %79
-         %81 = OpCompositeExtract %float %26 1
-         %82 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_3
-               OpStore %82 %81
-         %83 = OpCompositeExtract %float %26 2
-         %84 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_4
-               OpStore %84 %83
-         %85 = OpCompositeExtract %float %26 3
-         %87 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_5
-               OpStore %87 %85
-         %89 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_3
-               OpStore %89 %float_3
-         %91 = OpIAdd %uint %36 %uint_2
-         %93 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %91
-               OpStore %93 %float_5
-         %98 = OpAccessChain %_ptr_Output_float %gl_CullDistance %int_0
-               OpStore %98 %float_6
+               OpStore %gl_ClipDistance %69
+         %73 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %36
+               OpStore %73 %float_5
+         %79 = OpAccessChain %_ptr_Output_float %gl_CullDistance %int_0
+               OpStore %79 %float_6
                OpStore %gl_Layer %36
                OpStore %gl_ViewportIndex %36
                OpReturn

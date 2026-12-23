@@ -4,6 +4,7 @@
 
 mod common;
 
+use slag::ir::{Lang, Platform};
 use std::path::Path;
 
 fn check(name: &str) {
@@ -17,10 +18,15 @@ fn check(name: &str) {
         true if text.contains(" main(") => common::request_to_run(file),
         _ => common::request(file),
     };
-    // Without a function `main` all entry points are compiled, for a target that has every stage.
+    // Without a function `main` all entry points are compiled, for a target that has every stage or for those that the first line names.
     if text.contains("[shader(") && request.entries.is_empty() {
-        let target = slag::CodeTarget::new(slag::ir::Platform::new(slag::ir::Lang::Spirv));
-        request.targets = [slag::Target::Code(target)].into_iter().collect();
+        let first = text.lines().next().unwrap();
+        let langs = first.strip_prefix("// targets: ").unwrap_or("spirv");
+        let targets = langs.split(' ').map(|name| {
+            let lang = Lang::ALL.into_iter().find(|l| l.name() == name).unwrap();
+            slag::Target::Code(slag::CodeTarget::new(Platform::new(lang)))
+        });
+        request.targets = targets.collect();
     }
     request.complete = true;
     request.experimental = ["__func_extension", "import slang.raytracing."]
@@ -52,7 +58,7 @@ macro_rules! messages {
     };
 }
 
-messages! { accesses atomics attributes bitfields buffers calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constraint_types constraints core_words cycles derivative_bodies derivative_links derivative_losses derivative_repetitions derivative_types derivatives dyn_rules endless errors from_zero functions_as_values glsl_counters glsl_images glsl_layouts glsl_memory glsl_values hit_objects hit_vendors host_circles host_constants host_defaults indices instructions interface_contents interface_values interfaces lambdas language_lines late_constants library_modules link_time linking lists literals meanings members_of_members modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs pointers push_constants qualifiers ray_attributes ray_parameters ray_payloads ray_programs ray_queries receivers repeats results semantics shared_parameters sizes statements uniform_results unknown_functions values warnings }
+messages! { accesses atomics attributes bitfields buffers calls capabilities capabilities_of_values circles class_references class_stand_ins classes com constraint_types constraints core_words cycles derivative_bodies derivative_links derivative_losses derivative_repetitions derivative_types derivatives dyn_rules endless errors from_zero functions_as_values glsl_counters glsl_images glsl_layouts glsl_memory glsl_values hit_objects hit_vendors host_circles host_constants host_defaults indices instructions interface_contents interface_values interfaces lambdas language_lines late_constants library_modules link_time linking lists literals meanings members_of_members modules names numbers objects pack_copies pack_ends pack_lengths pack_limits pack_shapes packs pointers push_constants qualifiers ray_attributes ray_parameters ray_payloads ray_programs ray_queries receivers repeats results semantics shared_parameters shared_semantics sizes statements uniform_results unknown_functions values warnings }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

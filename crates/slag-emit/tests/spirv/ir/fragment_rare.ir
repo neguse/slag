@@ -6,7 +6,7 @@ input @inner: bool in input sys(SV_InnerCoverage 0)
 input @rate: uint in input sys(SV_ShadingRate 0)
 input @view: uint in input sys(SV_ViewID 0)
 input @port: uint in input sys(SV_ViewportArrayIndex 0)
-input @cull: float in input sys(SV_CullDistance 0)
+input @cull: float[1] in input sys(SV_CullDistance 0)
 input @corner: float4[3] in input io(COLOR 0 loc 0 pervertex)
 output @color: float4 in output sys(SV_Target 0 loc 0)
 output @depth: float in output sys(SV_DepthGreaterEqual 0)
@@ -19,7 +19,8 @@ fn main() -> void {
   %4 = load @rate : uint
   %5 = load @view : uint
   %6 = load @port : uint
-  %7 = load @cull : float
+  %18 = elem_ptr @cull, int(0) : ptr<input, float>
+  %7 = load %18 : float
   %8 = elem_ptr @corner, int(1) : ptr<input, float4>
   %9 = load %8 : float4
   %10 = add %0, %1 : float3

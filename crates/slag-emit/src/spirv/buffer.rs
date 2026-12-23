@@ -28,7 +28,6 @@ impl Body<'_, '_> {
                 to,
                 path: List::from(path),
                 nonuniform: false,
-                spread: None,
             };
         }
         let (base, class) = match view {
@@ -47,7 +46,6 @@ impl Body<'_, '_> {
             to,
             path: all,
             nonuniform: h.nonuniform,
-            spread: None,
         }
     }
     pub fn buffer(&mut self, i: &Inst, args: &[Val]) {

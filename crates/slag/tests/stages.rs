@@ -111,6 +111,26 @@ void run(out vertices V v[3], out indices uint3 n[1])
     assert_eq!(said(Stage::Mesh, Lang::Spirv, &source), [""; 0]);
 }
 
+/// The compiler of DirectX crashes when a shader writes a part of a matrix.
+#[test]
+fn some_parts_of_a_vertex_cannot_be_written() {
+    let source = "struct V { float4 place : SV_Position; row_major float3x2 m : M; }
+[outputtopology(\"triangle\")]
+[numthreads(3, 1, 1)]
+void run(uint i : SV_GroupIndex, out vertices V v[3], out indices uint3 n[1])
+{
+    v[i].m[1] = 1;
+    v[i].m[1].y = 1;
+}";
+    assert_eq!(
+        said(Stage::Mesh, Lang::Hlsl, source),
+        ["S0001 6", "S0001 7"]
+    );
+    assert_eq!(said(Stage::Mesh, Lang::Spirv, source), [""; 0]);
+    let chosen = source.replace("m[1]", "m[i]");
+    assert_eq!(said(Stage::Mesh, Lang::Glsl, &chosen), ["S0001 4"]);
+}
+
 #[test]
 fn a_geometry_shader_says_where_its_vertices_go() {
     let check = |head: &str, params: &str, lang: Lang, expected: &[&str]| {
@@ -155,6 +175,19 @@ V run(InputPatch<V, 3> v, uint i : SV_OutputControlPointID) {{ return v[i]; }}"
     check("tri", "half", "triangle_cw", 3, &["E57003 5"]);
     check("tri", "integer", "square", 3, &["E50061 6"]);
     check("tri", "integer", "triangle_cw", 5, &["E30024 9"]);
+}
+
+/// Direct3D passes on such values like others, and Vulkan has them only for vertices.
+#[test]
+fn a_patch_has_no_position() {
+    let source = "struct V { float4 place : SV_Position; }
+struct F { float e[3] : SV_TessFactor; float i : SV_InsideTessFactor; float far : SV_ClipDistance; }
+F divide() { F f = {}; return f; }
+[domain(\"tri\")] [partitioning(\"integer\")] [outputtopology(\"triangle_cw\")] [outputcontrolpoints(3)]
+[patchconstantfunc(\"divide\")]
+V run(InputPatch<V, 3> v, uint i : SV_OutputControlPointID) { return v[i]; }";
+    assert_eq!(said(Stage::Hull, Lang::Spirv, source), ["E55202 6"]);
+    assert_eq!(said(Stage::Hull, Lang::Hlsl, source), [""; 0]);
 }
 
 #[test]

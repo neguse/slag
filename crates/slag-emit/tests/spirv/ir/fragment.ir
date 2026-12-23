@@ -11,8 +11,7 @@ input @prim: uint in input sys(SV_PrimitiveID 0)
 input @sample: uint in input sys(SV_SampleIndex 0)
 input @cover: uint in input sys(SV_Coverage 0)
 input @layer: uint in input sys(SV_RenderTargetArrayIndex 0)
-input @clip: float2 in input sys(SV_ClipDistance 1)
-input @clip0: float3 in input sys(SV_ClipDistance 0)
+input @clip: float[5] in input sys(SV_ClipDistance 0)
 output @color: float4 in output sys(SV_Target 0 loc 0)
 output @second: uint2 in output sys(SV_Target 3)
 output @depth: float in output sys(SV_DepthLessEqual 0)
@@ -29,10 +28,13 @@ fn main() -> void {
   %8 = load @sample : uint
   %9 = load @cover : uint
   %10 = load @layer : uint
-  %11 = load @clip : float2
+  %38 = elem_ptr @clip, int(3) : ptr<input, float>
+  %39 = load %38 : float
+  %40 = elem_ptr @clip, int(4) : ptr<input, float>
+  %41 = load %40 : float
+  %11 = make %39, %41 : float2
   %12 = elem_ptr @clip, %7 : ptr<input, float>
   %13 = load %12 : float
-  %14 = load @clip0 : float3
   %15 = make %1, %3, %13 : float4
   %16 = make %2, %3 : float4
   %17 = make %11, %1 : float4
@@ -55,8 +57,7 @@ fn main() -> void {
     break^1
   }
   store @color, %29
-  %30 = swizzle.xy %14 : float2
-  store_swizzle.wy @color, %30
+  store_swizzle.wy @color, %11
   %31 = cast %5 : uint2
   %32 = make %7, %8 : uint2
   %33 = add %31, %32 : uint2

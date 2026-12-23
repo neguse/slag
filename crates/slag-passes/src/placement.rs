@@ -64,7 +64,7 @@ fn walk(all: &Layouts, var: &VarLayout, path: &[u32]) -> Option<Found> {
                 at = at.checked_add(each.checked_mul(step)?)?;
                 layout = *elem;
             }
-            // Each row has a location of its own.
+            // Each row or column has a location of its own.
             Shape::Matrix { .. } => at = at.checked_add(step)?,
             _ => return None,
         }

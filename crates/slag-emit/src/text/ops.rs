@@ -319,13 +319,6 @@ impl Emitter<'_> {
                 ..base.stored
             });
         }
-        if let Some(first) = base.stored.spread {
-            let i = match known {
-                Some(n) => text!("{}", first as u64 + n),
-                None => text!("{first} + int({})", index.text),
-            };
-            return base.index(&i);
-        }
         if matches!(ty, Type::Vector(..))
             && let Some(letter) = known.and_then(|n| LETTERS.get(n as usize))
         {

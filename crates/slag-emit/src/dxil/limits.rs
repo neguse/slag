@@ -28,24 +28,10 @@ impl Emitter<'_> {
     pub fn exceeds(&mut self, what: Text, help: &str) {
         self.report(Diag::error(55204, self.span(), what).help(help));
     }
-    /// Direct3D connects stages, buffers and render targets by semantics, so each has to be there once.
     fn check_semantics(&mut self) {
-        let same = |a: &Element, b: &Element| {
-            let end = |e: &Element| e.index as u64 + e.rows as u64;
-            let meets = (a.index as u64) < end(b) && (b.index as u64) < end(a);
-            meets && a.stream == b.stream && a.name.as_str().eq_ignore_ascii_case(b.name.as_str())
-        };
-        let of_patch = match self.stage() {
-            Stage::Mesh => "values of a primitive",
-            _ => "values of a patch",
-        };
         let mut found: List<(Text, &str)> = List::new();
-        for (what, s) in [
-            ("inputs", &self.inputs),
-            ("outputs", &self.outputs),
-            (of_patch, &self.patch),
-        ] {
-            for (k, e) in s.elements.iter().enumerate() {
+        for s in [&self.inputs, &self.outputs, &self.patch] {
+            for e in &s.elements {
                 let name = text!("{}{}", e.name, e.index);
                 if e.name.len() > SEMANTIC {
                     found.push((
@@ -57,12 +43,6 @@ impl Emitter<'_> {
                     found.push((
                         text!("the output `{name}` needs a render target that does not exist, because Direct3D has {TARGETS}"),
                         "count the targets from 0 to 7",
-                    ));
-                }
-                if s.elements[..k].iter().any(|o| same(o, e)) {
-                    found.push((
-                        text!("two {what} have the semantic `{name}`, and Direct3D knows them only by it"),
-                        "give each of them a number of its own, as in `UV0` and `UV1`",
                     ));
                 }
             }

@@ -1028,6 +1028,64 @@ void give(out float r, float a) { r = a * a; }
     assert_eq!(code_of(&a, 0).matches(" NoContraction").count(), 2);
 }
 
+#[test]
+fn matrices_between_stages() {
+    check(
+        "turned",
+        &[("turn", Stage::Vertex), ("show", Stage::Fragment)],
+    );
+}
+
+/// The array of all distances has them in the order of their numbers, for each vertex where there are several.
+#[test]
+fn distances() {
+    check(
+        "distances",
+        &[
+            ("clip", Stage::Vertex),
+            ("widen", Stage::Geometry),
+            ("build", Stage::Mesh),
+            ("fade", Stage::Fragment),
+        ],
+    );
+}
+
+#[test]
+fn vertices_of_a_mesh_written_in_parts() {
+    check("mesh_parts", &[("build", Stage::Mesh)]);
+}
+
+/// What the source writes keeps its number, and what follows from a semantic around it moves.
+#[test]
+fn values_with_one_semantic_get_numbers_of_their_own() {
+    let source = "struct Material { float4 color; float4 glow; }
+struct Painted { Material material : SV_Target0; float4 debug : SV_Target1; }
+struct Shown { Material material : MATERIAL; float4 debug : material1; float4 place : SV_Position; float4 last : SV_Position; }
+[shader(\"vertex\")] Shown show(float4 a : A, float4 b : B) { return { { a, b }, a + b, a - b, a * b }; }
+[shader(\"fragment\")] Painted paint(Shown s) { return { s.material, s.debug }; }";
+    let (vertex, pixel) = (("show", Stage::Vertex), ("paint", Stage::Fragment));
+    let expected = [
+        (vertex, Lang::Metal, "material_color_0 [[user(MATERIAL)]]"),
+        (vertex, Lang::Metal, "debug_0 [[user(MATERIAL_1)]]"),
+        (vertex, Lang::Metal, "material_glow_0 [[user(MATERIAL_2)]]"),
+        (vertex, Lang::Metal, ", _S1.a_0 * _S1.b_0 };"),
+        (vertex, Lang::Wgsl, ", _S1.a_0 * _S1.b_0);"),
+        (vertex, Lang::Glsl, "vec4 _S2 = a_0 * b_0;"),
+        (pixel, Lang::Metal, "material_glow_0 [[user(MATERIAL_2)]]"),
+        (pixel, Lang::Metal, "material_color_1 [[color(0)]]"),
+        (pixel, Lang::Metal, "debug_1 [[color(1)]]"),
+        (pixel, Lang::Metal, "material_glow_1 [[color(2)]]"),
+        (pixel, Lang::Wgsl, "@location(2) material_glow_1"),
+        (pixel, Lang::Glsl, "layout(location = 2) out vec4"),
+    ];
+    for (main, lang, says) in expected {
+        let request = request_for("m.slang", &[main], &[lang]);
+        let a = session(&[("m.slang", source)]).compile(&request);
+        let code = code_of(&a, 0);
+        assert!(code.contains(says), "{says} is not in\n{code}");
+    }
+}
+
 /// Vulkan has these numbers, and the other targets go by the semantics.
 #[test]
 fn the_source_can_choose_the_places_of_outputs() {
@@ -1123,7 +1181,7 @@ fn a_vertex_shader_can_pass_the_number_of_its_instance_on() {
         (Lang::Spirv, "OpDecorate %v_id Location 0"),
         (Lang::Glsl, "layout(location = 0) flat in uint v_id_0;"),
         (Lang::Hlsl, "nointerpolation uint id_2 : SV_InstanceID;"),
-        (Lang::Metal, "[[user(SV_InstanceID)]] [[flat]];"),
+        (Lang::Metal, "[[user(SV_INSTANCEID)]] [[flat]];"),
         (Lang::Wgsl, "@location(0) @interpolate(flat)"),
     ];
     for (lang, says) in expected {

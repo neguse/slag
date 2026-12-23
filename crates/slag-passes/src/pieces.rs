@@ -5,8 +5,8 @@
 //! So a function of the source is changed before the entry point runs it: each access finds the parts of its vertex.
 
 use crate::calls;
-use crate::entry::{Arg, At, Inner, Part, Payload, Pile, Piles, Slot, Tree};
-use crate::facts::{Facts, split};
+use crate::entry::{Arg, At, Inner, Part, Payload, Pile, Piles, Slot, Tree, convert};
+use crate::facts::{Facts, Tables, split};
 use slag_base::{Diag, Diags, List, Map, Names, Set, Span};
 use slag_ir::*;
 
@@ -91,11 +91,29 @@ fn check_reads(m: &Module<Mono>, diags: &mut Diags) -> Option<()> {
 struct Place<'a> {
     pile: &'a Pile,
     tree: &'a Tree,
-    /// The first of its slots.
+    /// The number of its first value among those of the whole.
     first: usize,
     index: Val,
+    /// Only this row of a matrix that is passed by columns.
+    row: Option<Val>,
     /// Whether the address leads into something that the target has in one piece, so that only an error can come of it.
     inside: bool,
+}
+
+/// Whether the target cannot write a part of a value of a vertex.
+fn is_in_one_piece(t: &Tables<'_>, lang: Lang, ty: TypeId) -> bool {
+    match lang {
+        Lang::Metal => true,
+        // The language allows it, but the compiler of DirectX crashes.
+        Lang::Hlsl => {
+            let mut ty = t.types.get(ty);
+            while let Type::Array { elem, .. } = ty {
+                ty = t.types.get(elem);
+            }
+            matches!(ty, Type::Matrix { .. })
+        }
+        _ => false,
+    }
 }
 
 /// Changes how a function reads vertices and gives them.
@@ -225,8 +243,13 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
         let (ty, k) = pile.param?;
         Some((ty, c.out.param(self.inner.first + k)))
     }
-    /// The address of one slot of a vertex.
-    fn address(&mut self, c: &mut C<'_>, p: Place<'a>, slot: usize) -> Val {
+    /// What passes a value of a vertex.
+    fn slot(p: Place<'a>, value: usize) -> Option<&'a Slot> {
+        p.pile.slots.get(*p.pile.places.get(value)?)
+    }
+    /// The address of a value of a vertex. Those that are numbers among others have none.
+    fn address(&mut self, c: &mut C<'_>, p: Place<'a>, value: usize) -> Val {
+        let slot = p.pile.places[value];
         let o = &p.pile.slots[slot];
         let ty = self.inner.t.types.ptr(o.ty, Space::Output);
         if let At::Global(g) = o.at {
@@ -249,14 +272,22 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
     /// Notes where an address leads. The address of something that the target has in one piece exists there too.
     fn lead(&mut self, c: &mut C<'_>, old: ValueId, p: Place<'a>) {
         if let Tree::Leaf(l) = p.tree
-            && p.pile.slots.get(p.first).is_some_and(|o| o.ty == l.ty)
-            && self.inner.platform.lang != Lang::Metal
+            && Self::slot(p, p.first).is_some_and(|o| o.ty == l.ty && !matches!(o.at, At::Part(..)))
+            && !is_in_one_piece(self.inner.t, self.inner.platform.lang, l.ty)
         {
             let new = self.address(c, p, p.first);
             c.map(old, new);
             return;
         }
         self.places.insert(old, p);
+    }
+    /// Stores one number of a row, whose numbers are in different columns.
+    fn write_in_row(&mut self, c: &mut C<'_>, p: Place<'a>, row: Val, column: usize, v: Val) {
+        let to = self.address(c, p, p.first + column);
+        let ty = Facts::<Mono>::ty_of(self.inner.t, &c.out, v);
+        let ptr = self.inner.t.types.ptr(ty, Space::Output);
+        let to = c.out.val(Op::ElemPtr, 0, &[to, row], ptr);
+        c.out.emit(Op::Store, 0, &[to, v], &[]);
     }
     /// The vertex for the target, made of one of the source.
     fn made(&mut self, c: &mut C<'_>, tree: &Tree, slots: &[Slot], v: Val) -> List<Val> {
@@ -284,15 +315,42 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             .help("collect all members in a variable and assign that"),
         );
     }
+    /// Reports a write to something in which the target cannot write.
+    fn refuse_inside(&mut self, c: &C<'_>) {
+        match self.inner.platform.lang {
+            Lang::Metal => self.only_whole(c.out.loc),
+            Lang::Hlsl => {
+                let what = "a write to a part of a matrix in a vertex of a mesh for HLSL";
+                let d = Diag::unsupported(Span::at(c.out.loc, 1), what).help(
+                    "assign the whole matrix, because the compiler of DirectX crashes otherwise",
+                );
+                self.piles.diags.push(d);
+            }
+            // The step that led inside has been reported.
+            _ => {}
+        }
+    }
     fn write(&mut self, c: &mut C<'_>, p: Place<'a>, v: Val) {
-        let slots = &p.pile.slots[p.first..p.first + p.tree.count()];
         let whole = Self::is_whole(p);
-        if self.inner.platform.lang == Lang::Metal && !whole {
-            self.only_whole(c.out.loc);
+        if p.inside || self.inner.platform.lang == Lang::Metal && !whole {
+            self.refuse_inside(c);
             return;
         }
-        let vals = self.made(c, p.tree, slots, v);
+        if let Some(row) = p.row {
+            for k in 0..p.tree.count() {
+                let ty = Facts::<Mono>::ty_of(self.inner.t, &c.out, v);
+                let Some(scalar) = self.inner.t.types.get(ty).scalar() else {
+                    return;
+                };
+                let scalar = self.inner.t.types.scalar(scalar);
+                let x = Swizzle::new(&[k as u32]).0;
+                let one = c.out.val(Op::Swizzle, x, &[v], scalar);
+                self.write_in_row(c, p, row, k, one);
+            }
+            return;
+        }
         if whole && let Some((ty, handle)) = self.handle(c, p.pile) {
+            let vals = self.made(c, p.tree, &p.pile.slots, v);
             let v = self.joined(c, ty, &vals);
             if self.inner.platform.lang == Lang::Metal {
                 c.out.emit(Op::OutletSet, 0, &[handle, p.index, v], &[]);
@@ -303,7 +361,21 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             c.out.emit(Op::Store, 0, &[to, v], &[]);
             return;
         }
-        for (k, &v) in vals.iter().enumerate() {
+        let mut given = List::new();
+        self.with(c, |b| b.take(p.tree, v, &mut given));
+        for (k, &(_, v)) in given.iter().enumerate() {
+            let Some(o) = Self::slot(p, p.first + k) else {
+                return;
+            };
+            if matches!(o.at, At::Global(_) | At::Part(..)) {
+                self.with(c, |b| {
+                    b.piece = Some(p.index);
+                    b.put(o, v);
+                    b.piece = None;
+                });
+                continue;
+            }
+            let v = self.with(c, |b| convert(b.t, &mut b.out, v, o.ty));
             let to = self.address(c, p, p.first + k);
             c.out.emit(Op::Store, 0, &[to, v], &[]);
         }
@@ -311,15 +383,46 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
     /// Follows an address to a field or an element.
     fn step(&mut self, c: &mut C<'_>, id: InstId, p: Place<'a>) {
         let i = c.src.insts[id];
-        let Tree::Parts(_, parts) = p.tree else {
-            if self.inner.platform.lang == Lang::Metal {
-                // Whoever writes there gets a better answer.
-                self.places
-                    .insert(i.results.at(0), Place { inside: true, ..p });
+        let old = i.results.at(0);
+        // Whoever writes there gets an answer, unless this has given one.
+        let inside = Place { inside: true, ..p };
+        let lang = self.inner.platform.lang;
+        let ty = match p.tree {
+            Tree::Leaf(l) => Some(l.ty),
+            Tree::Columns(ty, ..) => Some(*ty),
+            Tree::Parts(..) => None,
+        };
+        if p.inside || ty.is_some_and(|ty| is_in_one_piece(self.inner.t, lang, ty)) {
+            self.places.insert(old, inside);
+            return;
+        }
+        let parts = match p.tree {
+            Tree::Parts(_, parts) => parts,
+            Tree::Columns(..) if p.row.is_none() => {
+                let row = Some(c.val(c.src.args(id)[1], self));
+                self.places.insert(old, Place { row, ..p });
                 return;
             }
-            self.refuse("the address of a part of a value that the target has in another type");
-            return;
+            Tree::Columns(_, _, parts) => parts,
+            Tree::Leaf(_) => {
+                let Some(At::Part(g, first)) = Self::slot(p, p.first).map(|o| o.at) else {
+                    self.refuse(
+                        "the address of a part of a value that the target has in another type",
+                    );
+                    self.places.insert(old, inside);
+                    return;
+                };
+                let k = c.val(c.src.args(id)[1], self);
+                let new = self.with(c, |b| {
+                    b.piece = Some(p.index);
+                    let k = b.behind(first, k);
+                    let to = b.number_at(g, k);
+                    b.piece = None;
+                    to
+                });
+                c.map(old, new);
+                return;
+            }
         };
         let k = match i.op {
             Op::FieldPtr => Some(i.data as usize),
@@ -330,10 +433,18 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
         };
         let Some((k, tree)) = k.and_then(|k| parts.get(k).map(|t| (k, t))) else {
             self.refuse("an element of an array in a vertex that is chosen while the shader runs");
+            self.places.insert(old, inside);
             return;
         };
         let first = p.first + parts[..k].iter().map(Tree::count).sum::<usize>();
-        self.lead(c, i.results.at(0), Place { tree, first, ..p });
+        if let Some(row) = p.row {
+            let to = self.address(c, p, first);
+            let ty = c.src.values[old];
+            let new = c.out.val(Op::ElemPtr, 0, &[to, row], ty);
+            c.map(old, new);
+            return;
+        }
+        self.lead(c, old, Place { tree, first, ..p });
     }
     /// Starts mesh shaders, which ends the program.
     fn dispatch(&mut self, c: &mut C<'_>, args: List<Val>) {
@@ -433,6 +544,7 @@ impl Edit<Mono, Mono> for Pieces<'_, '_, '_, '_> {
                     tree: &pile.tree,
                     first: 0,
                     index: c.val(args[1], self),
+                    row: None,
                     inside: false,
                 };
                 match i.results.first() {
@@ -464,8 +576,25 @@ impl Edit<Mono, Mono> for Pieces<'_, '_, '_, '_> {
                         let v = c.val(args[1], self);
                         self.write(c, place, v);
                     }
-                    Op::StoreSwizzle if self.inner.platform.lang == Lang::Metal => {
-                        self.only_whole(c.out.loc);
+                    Op::StoreSwizzle if place.inside || self.inner.platform.lang == Lang::Metal => {
+                        self.refuse_inside(c);
+                    }
+                    Op::StoreSwizzle if let Some(row) = place.row => {
+                        let v = c.val(args[1], self);
+                        let mask = Swizzle(i.data);
+                        let ty = Facts::<Mono>::ty_of(self.inner.t, &c.out, v);
+                        let scalar = self.inner.t.types.get(ty).scalar();
+                        let Some(scalar) = scalar.filter(|_| mask.len() > 1) else {
+                            let column = mask.iter().next().unwrap_or(0);
+                            self.write_in_row(c, place, row, column as usize, v);
+                            return true;
+                        };
+                        let scalar = self.inner.t.types.scalar(scalar);
+                        for (k, column) in mask.iter().enumerate() {
+                            let x = Swizzle::new(&[k as u32]).0;
+                            let one = c.out.val(Op::Swizzle, x, &[v], scalar);
+                            self.write_in_row(c, place, row, column as usize, one);
+                        }
                     }
                     _ => self.refuse("an address in a vertex that is a value"),
                 }

@@ -272,12 +272,6 @@ fn what_cannot_be_written_is_an_error() {
             "comparing and exchanging floats in one instruction in SPIR-V",
         ),
         (
-            "output @far: float[1000000000] in output sys(SV_ClipDistance 0)
-            fn main() -> void { store @far, zero<float[1000000000]> return } entry vertex \"main\" main"
-                .to_string(),
-            "more than 64 numbers in SV_ClipDistance in SPIR-V",
-        ),
-        (
             compute(
                 "",
                 "%2 = splat %1 : uint[4000000000] %3 = elem %2, uint(1) : uint byte_store.0 %0, uint(0), %3",

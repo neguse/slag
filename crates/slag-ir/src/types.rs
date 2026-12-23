@@ -675,6 +675,21 @@ pub struct Interp {
     pub per_primitive: bool,
 }
 
+impl Interp {
+    /// What holds for a member with these words, in a struct with others.
+    pub fn below(self, outer: Interp) -> Interp {
+        Interp {
+            flat: self.flat || outer.flat,
+            no_perspective: self.no_perspective || outer.no_perspective,
+            centroid: self.centroid || outer.centroid,
+            sample: self.sample || outer.sample,
+            per_vertex: self.per_vertex || outer.per_vertex,
+            per_patch: self.per_patch || outer.per_patch,
+            per_primitive: self.per_primitive || outer.per_primitive,
+        }
+    }
+}
+
 macro_rules! system_values {
     ($($(#[$m:meta])* $id:ident $name:literal),* $(,)?) => {
         /// The values that the hardware defines, named by their HLSL semantic.

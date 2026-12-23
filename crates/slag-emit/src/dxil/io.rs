@@ -282,15 +282,25 @@ impl Emitter<'_> {
                     ..one
                 }
             }
-            // A register holds a column, because this is what HLSL does if nobody says anything else.
+            // A register holds a row or a column.
             Type::Matrix {
-                scalar, rows, cols, ..
+                scalar,
+                rows,
+                cols,
+                major,
             } => {
-                let row = |r| (0..cols as u32).map(move |c| (c, r));
+                let is_by_row = major == Major::Row;
+                let place = |r, c| if is_by_row { (r, c) } else { (c, r) };
+                let row = |r| (0..cols as u32).map(move |c| place(r, c));
+                let (lines, width) = if is_by_row {
+                    (rows, cols)
+                } else {
+                    (cols, rows)
+                };
                 Shape {
                     scalar,
-                    rows: cols as u32,
-                    cols: rows,
+                    rows: lines as u32,
+                    cols: width,
                     places: (0..rows as u32).flat_map(row).collect(),
                 }
             }
@@ -449,18 +459,6 @@ impl Emitter<'_> {
             Some(s) => s.name().into(),
             None => self.name_of(io.semantic),
         };
-        let own = self.side(side);
-        let mut index = io.index;
-        if io.system == Some(System::Barycentrics) {
-            // With and without perspective they are two inputs, which the source need not number.
-            let taken = |n| {
-                let mut all = own.elements.iter();
-                all.any(|e| e.kind == kind(io.system) && e.index == n)
-            };
-            while taken(index) {
-                index = index.wrapping_add(1);
-            }
-        }
         let mode = match (self.stage(), side) {
             // Nothing is between these and the memory, the patch or the program that reads them.
             (Stage::Vertex, Side::Input)
@@ -478,7 +476,7 @@ impl Emitter<'_> {
         };
         let e = Element {
             name,
-            index,
+            index: io.index,
             kind: kind(system),
             placing,
             scalar,

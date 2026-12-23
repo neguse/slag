@@ -15,8 +15,7 @@ output @c: float4 in output io(COLOR 0 loc 0)
 output @flat: uint in output io(ID 0 loc 1 flat)
 output @size: float in output sys(SV_PointSize 0)
 output @clips: float[2] in output sys(SV_ClipDistance 0)
-output @clip4: float4 in output sys(SV_ClipDistance 1)
-output @cull: float in output sys(SV_CullDistance 0)
+output @cull: float[1] in output sys(SV_CullDistance 0)
 output @layer: uint in output sys(SV_RenderTargetArrayIndex 0)
 output @port: uint in output sys(SV_ViewportArrayIndex 0)
 fn main() -> void {
@@ -50,11 +49,10 @@ fn main() -> void {
   store @size, float(4)
   %24 = make float(1), float(2) : float[2]
   store @clips, %24
-  store @clip4, %7
-  store_swizzle.y @clip4, float(3)
-  %25 = elem_ptr @clip4, %8 : ptr<output, float>
+  %25 = elem_ptr @clips, %8 : ptr<output, float>
   store %25, float(5)
-  store @cull, float(6)
+  %26 = elem_ptr @cull, int(0) : ptr<output, float>
+  store %26, float(6)
   store @layer, %8
   store @port, %8
   return

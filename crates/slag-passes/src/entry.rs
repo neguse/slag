@@ -6,6 +6,7 @@
 
 use crate::calls::expand;
 use crate::facts::{Facts, Shape, Tables, split};
+use crate::numbers::{Clash, Numbers, common};
 use crate::pieces::Pieces;
 use crate::reduce;
 use crate::systems::{Source, has_stage, has_system, source_of, system_type};
@@ -24,9 +25,17 @@ const NAMELESS: &str = "_SLANG_ATTR";
 const VARIABLE: &str = "COLOR";
 const VERTEX_VARIABLE: &str = "VERTEX_IN_";
 
+/// What stands before the name of an entry point in the names of its results.
+const RESULT: &str = "entryPointParam_";
+
+/// More distances than any device takes. Each is loaded and stored on its own, so there has to be a limit.
+const MOST_DISTANCES: u32 = 64;
+
 const NO_POSITION: Code = Code::own(500);
 /// Upstream writes both values at one place, and Vulkan refuses the shader.
 const SHARED_PLACE: Code = Code::own(502);
+/// Upstream gives one of the values another number and does not tell.
+const SHARED_SEMANTIC: Code = Code::own(505);
 
 /// Where values between stages go, as layout decided it.
 pub trait Locations {
@@ -129,6 +138,8 @@ pub enum Tree {
     Leaf(Leaf),
     /// A struct, array or matrix with its parts.
     Parts(TypeId, List<Tree>),
+    /// A matrix with its columns, and the type of the matrix that has them as rows.
+    Columns(TypeId, TypeId, List<Tree>),
 }
 
 /// What the target passes in one piece.
@@ -147,19 +158,23 @@ impl Tree {
     pub fn ty(&self) -> TypeId {
         match self {
             Tree::Leaf(l) => l.ty,
-            Tree::Parts(ty, _) => *ty,
+            Tree::Parts(ty, _) | Tree::Columns(ty, ..) => *ty,
         }
     }
     pub fn count(&self) -> usize {
         match self {
             Tree::Leaf(_) => 1,
-            Tree::Parts(_, parts) => parts.iter().map(Tree::count).sum(),
+            Tree::Parts(_, parts) | Tree::Columns(_, _, parts) => {
+                parts.iter().map(Tree::count).sum()
+            }
         }
     }
     fn leaves<'a>(&'a self, out: &mut List<&'a Leaf>) {
         match self {
             Tree::Leaf(l) => out.push(l),
-            Tree::Parts(_, parts) => parts.iter().for_each(|p| p.leaves(out)),
+            Tree::Parts(_, parts) | Tree::Columns(_, _, parts) => {
+                parts.iter().for_each(|p| p.leaves(out));
+            }
         }
     }
 }
@@ -190,6 +205,14 @@ impl Slot {
                 false => self.name == l.name && self.io == l.io,
             }
     }
+    /// Whether another output is this one, because the hardware takes only one of its kind.
+    fn is_same_system(&self, io: &Io, each: u32) -> bool {
+        let is_single = self.io.system.is_some_and(|x| !has_number(x));
+        is_single
+            && self.io.system == io.system
+            && self.io.interp.per_patch == io.interp.per_patch
+            && self.each == each
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -197,12 +220,14 @@ pub enum At {
     /// Not decided yet.
     Open,
     Global(GlobalId),
+    /// Numbers in an array that several values share, from this one on.
+    Part(GlobalId, u32),
     Param(usize),
     Field(usize, u32),
 }
 
-/// What a system value is asked for by: whether the perspective is left out, and whether each vertex has its own.
-type Key = (System, bool, bool);
+/// What a system value is asked for by: its number, whether the perspective is left out, and whether each vertex has its own.
+type Key = (System, u32, bool, bool);
 
 /// The locations of a value.
 struct Taken {
@@ -223,6 +248,8 @@ pub struct Shell {
     next: [u32; 2],
     /// Where the inputs and outputs are.
     taken: [List<Taken>; 2],
+    /// The semantics of the present function, for inputs or outputs that go one way.
+    numbers: Map<(bool, usize), Numbers>,
     inputs: List<Slot>,
     outputs: List<Slot>,
     /// The inputs that are values of the hardware, by [`key`]. None of them can be asked for twice.
@@ -278,6 +305,8 @@ pub struct Pile {
     pub kind: Outlet,
     pub tree: Tree,
     pub slots: List<Slot>,
+    /// For each value of the tree, which of the slots passes it.
+    pub places: List<usize>,
     /// The type of one of them for the target, and the parameter that stands for all, unless they are globals.
     pub param: Option<(TypeId, usize)>,
 }
@@ -286,6 +315,8 @@ pub struct Pile {
 #[derive(Clone, Copy, Default)]
 struct How {
     output: bool,
+    /// Which other values go the same way. Two of them cannot have one semantic.
+    way: usize,
     param: Option<u32>,
     /// Whether layout has given them places.
     known: bool,
@@ -408,6 +439,7 @@ impl Context<'_> {
             name: self.names.get(e.name).into(),
             next: [0; 2],
             taken: Default::default(),
+            numbers: Map::new(),
             inputs: List::new(),
             outputs: List::new(),
             systems: Map::new(),
@@ -475,10 +507,35 @@ impl Context<'_> {
             true => self.m.entries[s.id].setup.vertices,
             false => 0,
         };
+        // Both functions of a hull shader give something, and the names tell which.
+        let own: Text = match once {
+            true => self.names.get(self.m.funcs[func].name).into(),
+            false => s.name.clone(),
+        };
+        let result_name = text!("{RESULT}{own}");
+        s.numbers = Map::new();
+        for (k, p) in params.iter().enumerate() {
+            let way = self.way_of(k, p, tys[k]);
+            let (ty, comes, goes) = match self.m.types.get(tys[k]) {
+                Type::Outlet { of, .. } => (of, false, true),
+                _ => {
+                    let goes = matches!(p.mode, Mode::Out | Mode::InOut);
+                    (tys[k], p.mode != Mode::Out, goes)
+                }
+            };
+            for (output, is_so) in [(false, comes), (true, goes)] {
+                if is_so {
+                    let name = self.names.get(p.name).into();
+                    self.note_written(s, (output, way), name, ty, p.io);
+                }
+            }
+        }
+        self.note_written(s, (true, 0), result_name.clone(), result, result_io);
         let mut args = List::new();
         for (k, p) in params.iter().enumerate() {
             let name: Text = self.names.get(p.name).into();
             let how = How {
+                way: self.way_of(k, p, tys[k]),
                 param: Some(k as u32),
                 known: !once,
                 per_patch: s.stage == Stage::Domain,
@@ -537,14 +594,8 @@ impl Context<'_> {
             }
         }
         if !matches!(self.m.types.get(result), Type::Void) {
-            // Both functions of a hull shader give something, and the names tell which.
-            let own: Text = match once {
-                true => self.names.get(self.m.funcs[func].name).into(),
-                false => s.name.clone(),
-            };
-            let name = text!("entryPointParam_{own}");
             let io = self.meaning_of_result(s.stage, result, result_io);
-            let tree = self.tree(s, how, name, result, io);
+            let tree = self.tree(s, how, result_name, result, io);
             outputs.push((None, tree));
         }
         for (_, tree) in &outputs {
@@ -559,6 +610,28 @@ impl Context<'_> {
             result,
             outputs_so_far: s.outputs.len(),
         }
+    }
+    /// Which of the ways through a stage a parameter goes.
+    ///
+    /// The vertices of a patch have a way of their own, and so has each list that the stage fills.
+    fn way_of(&self, k: usize, p: &Param, ty: TypeId) -> usize {
+        let origin = p.note.map(|n| self.m.notes[n].origin);
+        let is_patch = matches!(origin, Some(Origin::InputPatch | Origin::OutputPatch));
+        match is_patch || matches!(self.m.types.get(ty), Type::Outlet { .. }) {
+            true => k + 1,
+            false => 0,
+        }
+    }
+    fn note_written(
+        &mut self,
+        s: &mut Shell,
+        way: (bool, usize),
+        name: Text,
+        ty: TypeId,
+        io: Option<Io>,
+    ) {
+        let numbers = s.numbers.get_or_insert_with(way, Numbers::default);
+        numbers.note_written(self.m, self.names, name, ty, io);
     }
     /// The vertices of a patch or primitive.
     fn vertices(
@@ -621,13 +694,14 @@ impl Context<'_> {
         let tree = self.tree(s, how, name, elem, io);
         // They have a list of their own, because they do not leave with the result.
         let others = core::mem::take(&mut s.outputs);
-        self.add_outputs(s, &tree);
+        let places = self.add_outputs(s, &tree);
         let slots = core::mem::replace(&mut s.outputs, others);
         Arg::Outlet(Pile {
             ty,
             kind,
             tree,
             slots,
+            places,
             param: None,
         })
     }
@@ -719,7 +793,7 @@ impl Context<'_> {
             b.out.emit(Op::Store, 0, &[to, size], &[]);
         }
         for (x, g) in statics {
-            let v = b.input(s.systems[&(x, false, false)]);
+            let v = b.input(s.systems[&(x, 0, false, false)]);
             let to = Val::constant(b.t.consts.add(Const::Global(g)));
             b.out.emit(Op::Store, 0, &[to, v], &[]);
         }
@@ -732,13 +806,15 @@ impl Context<'_> {
         let (first, second) = s.outputs.split_at(main.outputs_so_far);
         match &patch {
             None => {
-                let own = s.systems.get(&(System::OutputControlPointId, false, false));
+                let own = s
+                    .systems
+                    .get(&key(System::OutputControlPointId, &Io::default(), 0));
                 let own = own.filter(|_| s.stage == Stage::Hull && new_params.is_empty());
                 let vertex = own.map(|&k| b.input(k));
                 b.leave(&given, new_result, vertex);
             }
             Some(patch) => {
-                let id = b.input(s.systems[&(System::OutputControlPointId, false, false)]);
+                let id = b.input(s.systems[&key(System::OutputControlPointId, &Io::default(), 0)]);
                 let vals = b.vals(first, &given);
                 b.store(first, &vals, Some(id));
                 let mut wait = Barrier::from_bits(0);
@@ -782,6 +858,8 @@ impl Context<'_> {
         let mut walk = Walk {
             how,
             inherited: None,
+            is_written: true,
+            words: Io::default(),
             path: List::new(),
         };
         if how.in_array {
@@ -808,6 +886,7 @@ impl Context<'_> {
                     | System::InsideTessFactor
             )
         );
+        let mut turned = None;
         let parts: List<(Text, TypeId, Option<Io>)> = match self.m.types.get(ty) {
             Type::Struct(d) => {
                 let fields = self.m.structs[d].fields.clone();
@@ -821,12 +900,28 @@ impl Context<'_> {
                 // The number of values is limited below, so more parts than that need not be listed.
                 (0..len.min(MAX_VALUES as u32 + 1)).map(part).collect()
             }
+            // What is next to each other in memory is in one place here, too.
             Type::Matrix {
-                scalar, rows, cols, ..
+                scalar,
+                rows,
+                cols,
+                major,
             } if !hlsl => {
-                let row = self.m.types.vector(scalar, cols as u32);
-                let part = |k| (text!("{name}.{k}"), row, None);
-                (0..rows as u32).map(part).collect()
+                let (lines, width) = match major {
+                    Major::Row => (rows, cols),
+                    Major::Column => (cols, rows),
+                };
+                if major == Major::Column {
+                    turned = Some(self.m.types.add(Type::Matrix {
+                        scalar,
+                        rows: lines,
+                        cols: width,
+                        major: Major::Row,
+                    }));
+                }
+                let line = self.m.types.vector(scalar, width as u32);
+                let part = |k| (text!("{name}.{k}"), line, None);
+                (0..lines as u32).map(part).collect()
             }
             _ => return Tree::Leaf(self.leaf(s, w, name, ty, io)),
         };
@@ -834,11 +929,17 @@ impl Context<'_> {
             // It passes nothing, but arrays of it have to end, too.
             self.count(s, 1);
         }
-        // The outermost semantic counts, and its index goes up with every value.
-        let outermost = w.inherited.is_none();
+        // The outermost semantic counts, and its number goes up with every value.
+        let named = io.filter(|io| {
+            let is_silent = self.names.get(io.semantic).is_empty();
+            io.system.is_some() || io.location.is_some() || !is_silent
+        });
+        let outermost = w.inherited.is_none() && named.is_some();
         if outermost {
-            w.inherited = io;
+            (w.inherited, w.is_written) = (named, true);
         }
+        let words = w.words;
+        w.words = below(&io.unwrap_or_default(), &words);
         let mut trees = List::new();
         for (k, (name, ty, io)) in parts.into_iter().enumerate() {
             if s.values > MAX_VALUES {
@@ -848,10 +949,14 @@ impl Context<'_> {
             trees.push(self.walk(s, w, name, ty, io));
             w.path.pop();
         }
+        w.words = words;
         if outermost {
-            w.inherited = None;
+            (w.inherited, w.is_written) = (None, true);
         }
-        Tree::Parts(ty, trees)
+        match turned {
+            Some(turned) => Tree::Columns(ty, turned, trees),
+            None => Tree::Parts(ty, trees),
+        }
     }
     /// Whether an array of such elements is passed in one piece.
     fn is_whole_array(&self, elem: TypeId, system: bool) -> bool {
@@ -871,17 +976,28 @@ impl Context<'_> {
         ty: TypeId,
         io: Option<Io>,
     ) -> Leaf {
-        let mut io = w.inherited.or(io).unwrap_or_default();
-        self.count(
-            s,
-            match io.system {
-                Some(System::ClipDistance | System::CullDistance) => distances(&self.m.types, ty),
-                _ => 1,
-            },
-        );
+        let own = io.unwrap_or_default();
+        let mut io = w.inherited.unwrap_or(own);
+        let outer = match io.system {
+            None => w.words,
+            // The hardware knows how it makes its values, unless the source speaks of just this one.
+            Some(_) => w.inherited.unwrap_or_default(),
+        };
+        let words = below(&own, &outer);
+        (io.interp, io.invariant) = (words.interp, words.invariant);
+        let is_distance = matches!(io.system, Some(System::ClipDistance | System::CullDistance));
+        let distances = if is_distance {
+            distances(&self.m.types, ty)
+        } else {
+            1
+        };
+        self.count(s, distances);
+        let is_written = w.is_written;
+        let size = self.registers(ty);
         if let Some(next) = &mut w.inherited {
-            next.index += 1;
-            next.location = next.location.map(|l| l.saturating_add(1));
+            next.index = next.index.saturating_add(size);
+            next.location = next.location.map(|l| l.saturating_add(size));
+            w.is_written = false;
         }
         let how = w.how;
         if io.system == Some(System::InstanceId) && (how.output || s.stage != Stage::Vertex) {
@@ -902,12 +1018,18 @@ impl Context<'_> {
             .then(|| self.locations.target(s.id, how.param, &w.path))
             .flatten();
         let is_chosen = chosen.is_some();
+        let chosen = chosen.filter(|_| self.platform.lang.is_khronos());
+        if chosen.is_none() && self.goes_by_number(s.stage, how.output, &io) {
+            io.index = self.number(s, &how, &name, &io, size, is_written);
+        }
         if io.system == Some(System::Target) {
-            let chosen = chosen.filter(|_| self.platform.lang.is_khronos());
             io.second = chosen.is_some_and(|c| c.1 == 1);
             let chosen = chosen.map(|c| c.0).or(io.location);
             io.location = Some(chosen.unwrap_or(io.index));
         } else if io.system.is_none() {
+            if self.platform.lang == Lang::Metal {
+                io.semantic = common(self.names, io.semantic);
+            }
             let decided = how
                 .known
                 .then(|| self.locations.location(s.id, how.param, &w.path))
@@ -929,7 +1051,6 @@ impl Context<'_> {
                 io.semantic = self.names.add(name);
                 io.index = index;
             }
-            let size = self.locations_of(ty);
             let next = &mut s.next[how.output as usize];
             *next = (*next).max(at.saturating_add(size));
             // The hardware interpolates floats only.
@@ -947,7 +1068,7 @@ impl Context<'_> {
         if let Some(from) = io.location
             && matches!(s.stage, Stage::Vertex | Stage::Fragment)
         {
-            let to = from.saturating_add(self.locations_of(ty));
+            let to = from.saturating_add(size);
             self.take(
                 s,
                 how.output,
@@ -963,12 +1084,87 @@ impl Context<'_> {
         let each = how.each;
         Leaf { ty, name, io, each }
     }
-    fn locations_of(&self, ty: TypeId) -> u32 {
+    /// How many registers or locations a value takes that is passed in one piece. Its semantic has as many numbers.
+    fn registers(&self, ty: TypeId) -> u32 {
         match self.m.types.get(ty) {
-            Type::Array { len, .. } => len,
-            Type::Matrix { rows, .. } => rows as u32,
+            Type::Array { elem, len, .. } => len.saturating_mul(self.registers(elem)),
+            Type::Matrix {
+                rows, cols, major, ..
+            } => match major {
+                Major::Row => rows as u32,
+                Major::Column => cols as u32,
+            },
             _ => 1,
         }
+    }
+    /// Whether the number in the semantic of a value says which one it is.
+    fn goes_by_number(&self, stage: Stage, output: bool, io: &Io) -> bool {
+        match io.system {
+            Some(x) => has_number(x),
+            None if self.names.get(io.semantic).is_empty() => false,
+            // Metal finds what comes from vertex buffers by its location.
+            None if self.platform.lang == Lang::Metal => output || stage != Stage::Vertex,
+            None => self.pairs_by_name(),
+        }
+    }
+    /// The number of a value among those with its semantic. No other value on its way has the same one.
+    fn number(
+        &mut self,
+        s: &mut Shell,
+        how: &How,
+        name: &Text,
+        io: &Io,
+        count: u32,
+        is_written: bool,
+    ) -> u32 {
+        let semantic = common(self.names, io.semantic);
+        let numbers = s
+            .numbers
+            .get_or_insert_with((how.output, how.way), Numbers::default);
+        let (at, clash) = numbers.take(semantic, io.index, count, is_written, name);
+        // Among too many values there is no order any more.
+        let clash = clash.filter(|_| s.values <= MAX_VALUES);
+        let Some(Clash {
+            number,
+            other,
+            range,
+        }) = clash
+        else {
+            return at;
+        };
+        let own = called(name);
+        let shown = |n: u32| text!("{}{n}", self.names.get(io.semantic));
+        let both = shared_semantic(&other, name, &shown(number));
+        let (who, (from, many)) = match count > 1 {
+            true => (own.clone(), (io.index, count)),
+            false => (called(&other), range),
+        };
+        let help = if many > 1 {
+            text!(
+                "{who} takes {many} numbers from '{}' on, so let the next semantic start behind them",
+                shown(from)
+            )
+        } else if is_written {
+            text!(
+                "give each value a number of its own, as in '{}' and '{}'",
+                shown(io.index),
+                shown(io.index.saturating_add(1))
+            )
+        } else {
+            "a semantic at a struct, array or matrix gives a number to each part, so let the next semantic start behind them".into()
+        };
+        let d = match self.platform.lang.is_d3d() {
+            true => Diag::error(
+                55204,
+                s.span,
+                text!("{both}, and Direct3D knows them only by it"),
+            )
+            .here("this entry point passes both"),
+            false => Diag::new(Severity::Warning, SHARED_SEMANTIC, s.span, both)
+                .here(text!("{own} becomes '{}'", shown(at))),
+        };
+        self.diags.push(d.help(help));
+        at
     }
     /// Notes the locations of a value, and reports another one that is there because the source says so.
     fn take(&mut self, s: &mut Shell, output: bool, new: Taken) {
@@ -978,12 +1174,10 @@ impl Context<'_> {
             meets && (t.is_chosen || new.is_chosen)
         });
         if let Some(other) = other {
-            // Before the last point stands what the result is called in the output.
-            let last = |name: &Text| Text::from(name.rsplit('.').next().unwrap_or(name));
             let what = text!(
-                "'{}' and '{}' are both at location {}",
-                last(&other.name),
-                last(&new.name),
+                "{} and {} are both at location {}",
+                called(&other.name),
+                called(&new.name),
                 new.from.max(other.from)
             );
             let d = Diag::new(Severity::Error, SHARED_PLACE, s.span, what);
@@ -1026,12 +1220,11 @@ impl Context<'_> {
             self.add_input(s, l, param);
         }
     }
-    fn add_outputs(&mut self, s: &mut Shell, tree: &Tree) {
+    /// Gives the number of the output for each value.
+    fn add_outputs(&mut self, s: &mut Shell, tree: &Tree) -> List<usize> {
         let mut leaves = List::new();
         tree.leaves(&mut leaves);
-        for l in leaves {
-            self.add_output(s, l);
-        }
+        leaves.into_iter().map(|l| self.add_output(s, l)).collect()
     }
     fn add_input(&mut self, s: &mut Shell, l: &Leaf, param: Option<usize>) {
         let hlsl = self.platform.lang.is_d3d();
@@ -1075,7 +1268,7 @@ impl Context<'_> {
         group: Option<usize>,
         each: u32,
     ) {
-        let key = declared.map_or((x, false, false), |d| key(x, &d.0.io, each));
+        let key = key(x, &declared.map_or(Io::default(), |d| d.0.io), each);
         if s.systems.contains_key(&key) {
             return;
         }
@@ -1094,6 +1287,19 @@ impl Context<'_> {
         };
         let mut io = declared.map_or_else(|| system_io(self.names, x), |d| d.0.io);
         io.system = Some(x);
+        if x == System::Barycentrics && self.platform.lang.is_d3d() {
+            // With and without perspective they are two inputs, which the source need not number.
+            let of_same = |i: &&Slot| i.io.system == Some(x);
+            let others: List<u32> = s
+                .inputs
+                .iter()
+                .filter(of_same)
+                .map(|i| i.io.index)
+                .collect();
+            while others.contains(&io.index) {
+                io.index = io.index.wrapping_add(1);
+            }
+        }
         s.systems.insert(key, s.inputs.len());
         s.inputs.push(Slot {
             ty,
@@ -1161,12 +1367,26 @@ impl Context<'_> {
             );
         }
     }
-    fn add_output(&mut self, s: &mut Shell, l: &Leaf) {
+    /// Gives the number of the output that passes the value.
+    fn add_output(&mut self, s: &mut Shell, l: &Leaf) -> usize {
         let mut ty = self.passed(l.ty);
         if let Some(x) = l.io.system {
             if !has_system(self.platform, x, s.stage, true) {
                 self.no_system(s, x, true);
-                return;
+                return 0;
+            }
+            let of_patch = s.stage == Stage::Hull && l.each == 0;
+            if self.is_global() && of_patch && factors(self.platform, x).is_none() {
+                // Direct3D passes it on like a value of the program, but here only vertices have it.
+                let (name, lang) = (x.name(), self.platform.lang.name());
+                let what =
+                    text!("`{name}` is not supported as a value of a whole patch for {lang}");
+                self.diags.push(
+                    Diag::error(55202, s.span, what)
+                        .here("this entry point uses it")
+                        .help("give it a semantic of its own, without 'SV_'"),
+                );
+                return 0;
             }
             if let Some(n) = factors(self.platform, x) {
                 self.check_factors(s, x, l.ty, n);
@@ -1179,8 +1399,19 @@ impl Context<'_> {
                 ty = self.m.types.add(have);
             }
             if x == System::ClipDistance && self.merges_distances() {
-                self.add_distances(s, l);
-                return;
+                return self.add_distances(s, l);
+            }
+            let is_same = |o: &Slot| o.is_same_system(&l.io, l.each);
+            if let Some(same) = s.outputs.iter().position(is_same) {
+                let what = shared_semantic(&s.outputs[same].name, &l.name, x.name());
+                let d = Diag::new(Severity::Warning, SHARED_SEMANTIC, s.span, what)
+                    .here(text!(
+                        "only {} counts, because it is written last",
+                        called(&l.name)
+                    ))
+                    .help("remove the other one");
+                self.diags.push(d);
+                return same;
             }
         }
         s.outputs.push(Slot {
@@ -1191,6 +1422,7 @@ impl Context<'_> {
             group: None,
             at: At::Open,
         });
+        s.outputs.len() - 1
     }
     /// What the result of an entry point is, also when the program does not say it.
     ///
@@ -1236,22 +1468,22 @@ impl Context<'_> {
         .help("add an output with the semantic `SV_Position`");
         self.diags.push(d);
     }
+    /// Whether the distances are one member of a struct. Other targets with an array for all have it as a variable.
     fn merges_distances(&self) -> bool {
         matches!(self.platform.lang, Lang::Metal | Lang::Wgsl)
     }
-    /// Makes room for more distances in the one array that holds them all.
-    fn add_distances(&mut self, s: &mut Shell, l: &Leaf) {
+    /// Makes room for more distances in the one array that holds them all, and gives its number.
+    fn add_distances(&mut self, s: &mut Shell, l: &Leaf) -> usize {
         let more = distances(&self.m.types, l.ty);
         let float = self.m.types.scalar(Scalar::F32);
-        let have = s
-            .outputs
-            .iter_mut()
-            .find(|o| o.io.system == Some(System::ClipDistance));
-        match have {
-            Some(o) => {
+        let is_same = |o: &Slot| o.io.system == Some(System::ClipDistance);
+        match s.outputs.iter().position(is_same) {
+            Some(k) => {
+                let o = &mut s.outputs[k];
                 if let Type::Array { len, .. } = self.m.types.get(o.ty) {
                     o.ty = self.m.types.array(float, len.saturating_add(more));
                 }
+                k
             }
             None => {
                 let ty = self.m.types.array(float, more);
@@ -1263,6 +1495,45 @@ impl Context<'_> {
                     group: None,
                     at: At::Open,
                 });
+                s.outputs.len() - 1
+            }
+        }
+    }
+    /// Puts the distances of a kind into one variable, in the order of their numbers.
+    ///
+    /// The stages may declare them in different orders and use only some.
+    /// So this looks at all of them, before those that nothing uses disappear.
+    fn place_distances(&mut self, s: &Shell, kind: GlobalKind, slots: &mut [Slot]) {
+        for x in [System::ClipDistance, System::CullDistance] {
+            let is_kind = |k: &usize| slots[*k].io.system == Some(x);
+            let mut own: List<usize> = (0..slots.len()).filter(is_kind).collect();
+            own.sort_by_key(|k| slots[*k].io.index);
+            let Some(&first) = own.first() else { continue };
+            let mut len = 0;
+            let mut parts = List::new();
+            for k in own {
+                parts.push((k, len));
+                len = u32::saturating_add(len, distances(&self.m.types, slots[k].ty));
+            }
+            if len > MOST_DISTANCES {
+                let what = text!("more than {MOST_DISTANCES} numbers in {}", x.name());
+                self.diags.push(Diag::unsupported(s.span, what));
+                return;
+            }
+            let float = self.m.types.scalar(Scalar::F32);
+            let all = self.m.types.array(float, len);
+            let ty = self.each(all, slots[first].each);
+            let io = Io {
+                index: 0,
+                ..slots[first].io
+            };
+            let g = self.global(x.name(), ty, kind, Some(io));
+            self.m.globals[g].entry = Some(s.id);
+            for (k, at) in parts {
+                slots[k].at = match slots[k].ty == all {
+                    true => At::Global(g),
+                    false => At::Part(g, at),
+                };
             }
         }
     }
@@ -1272,8 +1543,14 @@ impl Context<'_> {
         let params = &part.params;
         let (mut out, mut tys) = (List::new(), List::new());
         if self.is_global() {
+            let mut inputs = core::mem::take(&mut s.inputs);
+            self.place_distances(s, GlobalKind::Input, &mut inputs);
+            s.inputs = inputs;
             for k in 0..s.inputs.len() {
                 let i = &s.inputs[k];
+                if !matches!(i.at, At::Open) {
+                    continue;
+                }
                 let (name, ty, io) = (i.name.clone(), i.ty, i.io);
                 let ty = self.each(ty, i.each);
                 let shared = io.system.filter(|_| i.each == 0);
@@ -1426,9 +1703,9 @@ impl Context<'_> {
     fn place_outputs(&mut self, s: &mut Shell, of: Option<TypeId>) -> (TypeId, Option<Io>) {
         let void = self.m.types.add(Type::Void);
         if self.is_global() {
-            for k in 0..s.outputs.len() {
-                s.outputs[k].at = self.output_global(s.id, &s.outputs[k]);
-            }
+            let mut outputs = core::mem::take(&mut s.outputs);
+            self.place_output_globals(s, &mut outputs);
+            s.outputs = outputs;
             return (void, None);
         }
         match &s.outputs[..] {
@@ -1444,11 +1721,16 @@ impl Context<'_> {
             }
         }
     }
-    fn output_global(&mut self, entry: EntryId, o: &Slot) -> At {
-        let ty = self.each(o.ty, o.each);
-        let g = self.global(&o.name, ty, GlobalKind::Output, Some(o.io));
-        self.m.globals[g].entry = Some(entry);
-        At::Global(g)
+    fn place_output_globals(&mut self, s: &Shell, slots: &mut [Slot]) {
+        self.place_distances(s, GlobalKind::Output, slots);
+        for o in slots {
+            if matches!(o.at, At::Open) {
+                let ty = self.each(o.ty, o.each);
+                let g = self.global(&o.name, ty, GlobalKind::Output, Some(o.io));
+                self.m.globals[g].entry = Some(s.id);
+                o.at = At::Global(g);
+            }
+        }
     }
     /// Decides where the vertices and primitives go that the stage makes.
     fn place_piles(
@@ -1468,9 +1750,7 @@ impl Context<'_> {
         for (k, a) in part.args.iter_mut().enumerate() {
             let Arg::Outlet(pile) = a else { continue };
             if self.is_global() {
-                for o in pile.slots.iter_mut() {
-                    o.at = self.output_global(s.id, o);
-                }
+                self.place_output_globals(s, &mut pile.slots);
                 continue;
             }
             let one = match (&pile.tree, &pile.slots[..]) {
@@ -1618,13 +1898,65 @@ struct Walk {
     how: How,
     /// The semantic of something around the present place, for its next value.
     inherited: Option<Io>,
+    /// Whether the source writes the number of the next value, and it does not follow from another one.
+    is_written: bool,
+    /// What the declarations around the present place say about all values in them.
+    words: Io,
     path: List<u32>,
+}
+
+/// What the declaration of a value and those around it say together.
+fn below(own: &Io, outer: &Io) -> Io {
+    Io {
+        interp: own.interp.below(outer.interp),
+        invariant: own.invariant || outer.invariant,
+        ..Io::default()
+    }
+}
+
+/// Whether there can be several values of this kind, with different numbers.
+fn has_number(x: System) -> bool {
+    matches!(
+        x,
+        System::Target | System::ClipDistance | System::CullDistance
+    )
+}
+
+/// What the program calls the value of a leaf, for messages.
+fn called(name: &Text) -> Text {
+    let own = match name.strip_prefix(RESULT) {
+        // Behind it stands the name of the entry point.
+        Some(rest) => rest.split_once('.').map_or("", |r| r.1),
+        None => name,
+    };
+    if own.is_empty() {
+        return "the result".into();
+    }
+    let mut out = Text::from("'");
+    for (k, part) in own.split('.').enumerate() {
+        match part.parse::<u32>() {
+            Ok(n) => out.push_str(&text!("[{n}]")),
+            Err(_) if k > 0 => out.push_str(&text!(".{part}")),
+            Err(_) => out.push_str(part),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+fn shared_semantic(a: &Text, b: &Text, semantic: &str) -> Text {
+    text!(
+        "{} and {} both have the semantic '{semantic}'",
+        called(a),
+        called(b)
+    )
 }
 
 /// Barycentric coordinates are two values of the hardware, of which the declaration names one.
 fn key(x: System, io: &Io, each: u32) -> Key {
     let linear = x == System::Barycentrics && io.interp.no_perspective;
-    (x, linear, each != 0)
+    let number = if has_number(x) { io.index } else { 0 };
+    (x, number, linear, each != 0)
 }
 
 /// The length of the array in which the target has factors of tessellation, whatever the domain needs.
@@ -1715,6 +2047,10 @@ fn group_size(t: &mut Tables<'_>, out: &mut Builder<Mono>, threads: [Count; 3]) 
     });
     let ty = t.types.vector(Scalar::U32, 3);
     out.val(Op::Make, 0, &size, ty)
+}
+
+fn int(t: &mut Tables<'_>, n: u32) -> Val {
+    Val::constant(t.consts.add(Const::Scalar(Scalar::I32, n as u64)))
 }
 
 /// Computes a system value from those that the hardware gives, in the type that the program wants.
@@ -1858,6 +2194,48 @@ impl Inner<'_, '_> {
             None => from,
         }
     }
+    /// The address of one number in an array that several values share.
+    pub fn number_at(&mut self, g: GlobalId, k: Val) -> Val {
+        let g_ref = &self.t.globals[g];
+        let (space, mut all) = (g_ref.space, g_ref.ty);
+        if let Type::Array { elem, .. } = self.t.types.get(all)
+            && self.piece.is_some()
+        {
+            all = elem;
+        }
+        let from = self.place(g, all);
+        let float = self.t.types.scalar(Scalar::F32);
+        let ptr = self.t.types.ptr(float, space);
+        self.out.val(Op::ElemPtr, 0, &[from, k], ptr)
+    }
+    /// The number that comes so many after another one.
+    pub fn behind(&mut self, first: u32, k: Val) -> Val {
+        if let Some(n) = Facts::<Mono>::number(self.t, k) {
+            return int(self.t, first.wrapping_add(n as u32));
+        }
+        let ty = self.t.types.scalar(Scalar::I32);
+        let k = convert(self.t, &mut self.out, k, ty);
+        match first {
+            0 => k,
+            _ => {
+                let first = int(self.t, first);
+                self.out.val(Op::Add, 0, &[k, first], ty)
+            }
+        }
+    }
+    /// Reads a value whose numbers follow each other in such an array.
+    fn gather(&mut self, g: GlobalId, next: &mut u32, ty: TypeId) -> Val {
+        if let Shape::Array(e, n) | Shape::Vector(e, n) = Facts::<Mono>::shape(self.t, ty) {
+            let parts: List<Val> = (0..n).map(|_| self.gather(g, next, e)).collect();
+            return self.out.val(Op::Make, 0, &parts, ty);
+        }
+        let k = int(self.t, *next);
+        *next += 1;
+        let from = self.number_at(g, k);
+        let float = self.t.types.scalar(Scalar::F32);
+        let v = self.out.val(Op::Load, 0, &[from], float);
+        convert(self.t, &mut self.out, v, ty)
+    }
     /// Reads a whole parameter or global.
     fn read(&mut self, at: At, ty: TypeId) -> Val {
         let from = match at {
@@ -1893,6 +2271,7 @@ impl Inner<'_, '_> {
                 let from = self.place(g, i.ty);
                 self.out.val(Op::Load, 0, &[from], i.ty)
             }
+            At::Part(g, first) => self.gather(g, &mut { first }, i.ty),
             At::Param(k) => self.param(k),
             At::Field(p, f) => {
                 let p = self.param(p);
@@ -1914,6 +2293,11 @@ impl Inner<'_, '_> {
             Tree::Parts(ty, parts) => {
                 let args: List<Val> = parts.iter().map(|p| self.join(p)).collect();
                 self.out.val(Op::Make, 0, &args, *ty)
+            }
+            Tree::Columns(ty, turned, parts) => {
+                let args: List<Val> = parts.iter().map(|p| self.join(p)).collect();
+                let v = self.out.val(Op::Make, 0, &args, *turned);
+                self.out.val(Op::Transpose, 0, &[v], *ty)
             }
             Tree::Leaf(l) if self.back => {
                 let s = self.s;
@@ -1972,23 +2356,28 @@ impl Inner<'_, '_> {
     pub fn take(&mut self, tree: &Tree, v: Val, given: &mut List<(Io, Val)>) {
         match tree {
             Tree::Leaf(l) => given.push((l.io, v)),
-            Tree::Parts(ty, parts) => {
-                let tys: List<TypeId> = match Facts::<Mono>::shape(self.t, *ty) {
-                    Shape::Struct(fields) => fields,
-                    Shape::Array(e, _) | Shape::Matrix(e, _) => parts.iter().map(|_| e).collect(),
-                    s => unreachable!("{s:?} has no parts"),
-                };
-                let is_struct = matches!(self.t.types.get(*ty), Type::Struct(_));
-                for (k, p) in parts.iter().enumerate() {
-                    let part = if is_struct {
-                        reduce::val(self.t, &mut self.out, Op::Field, k as u32, &[v], tys[k])
-                    } else {
-                        let k = Facts::<Mono>::uint(self.t, k as u32);
-                        reduce::val(self.t, &mut self.out, Op::Elem, 0, &[v, k], tys[0])
-                    };
-                    self.take(p, part, given);
-                }
+            Tree::Parts(ty, parts) => self.take_parts(*ty, parts, v, given),
+            Tree::Columns(_, turned, parts) => {
+                let v = self.out.val(Op::Transpose, 0, &[v], *turned);
+                self.take_parts(*turned, parts, v, given);
             }
+        }
+    }
+    fn take_parts(&mut self, ty: TypeId, parts: &[Tree], v: Val, given: &mut List<(Io, Val)>) {
+        let tys: List<TypeId> = match Facts::<Mono>::shape(self.t, ty) {
+            Shape::Struct(fields) => fields,
+            Shape::Array(e, _) | Shape::Matrix(e, _) => parts.iter().map(|_| e).collect(),
+            s => unreachable!("{s:?} has no parts"),
+        };
+        let is_struct = matches!(self.t.types.get(ty), Type::Struct(_));
+        for (k, p) in parts.iter().enumerate() {
+            let part = if is_struct {
+                reduce::val(self.t, &mut self.out, Op::Field, k as u32, &[v], tys[k])
+            } else {
+                let k = Facts::<Mono>::uint(self.t, k as u32);
+                reduce::val(self.t, &mut self.out, Op::Elem, 0, &[v, k], tys[0])
+            };
+            self.take(p, part, given);
         }
     }
     /// What each of the outputs gets, in its type.
@@ -2003,9 +2392,14 @@ impl Inner<'_, '_> {
                 given.retain(|g| g.0.system != Some(System::ClipDistance));
                 continue;
             }
-            // The outputs have the order of the values.
-            let at = given.iter().position(|g| g.0 == o.io);
-            let v = given.remove(at.expect("every output has a value")).1;
+            // The outputs have the order of the values, and of several values for one output the last counts.
+            let is_same = |g: &(Io, Val)| g.0 == o.io || o.is_same_system(&g.0, o.each);
+            let at = match o.is_same_system(&o.io, o.each) {
+                true => given.iter().rposition(is_same),
+                false => given.iter().position(is_same),
+            };
+            let v = given[at.expect("every output has a value")].1;
+            given.retain(|g| !is_same(g));
             vals.push(convert(self.t, &mut self.out, v, o.ty));
         }
         vals
@@ -2014,27 +2408,42 @@ impl Inner<'_, '_> {
     pub fn store(&mut self, slots: &[Slot], vals: &[Val], vertex: Option<Val>) {
         self.piece = vertex;
         for (o, &v) in slots.iter().zip(vals) {
-            let At::Global(g) = o.at else { continue };
-            let to = self.place(g, o.ty);
-            let by_element = self.platform.lang == Lang::Glsl
-                && o.io
-                    .system
-                    .is_some_and(|x| factors(self.platform, x).is_some());
-            if by_element && let Shape::Array(elem, n) = Facts::<Mono>::shape(self.t, o.ty) {
-                // Some compilers of GLSL take these arrays only element by element.
-                let ptr = self.t.types.ptr(elem, Space::Output);
-                for k in 0..n {
-                    let k = self.t.consts.add(Const::Scalar(Scalar::I32, k as u64));
-                    let k = Val::constant(k);
-                    let v = reduce::val(self.t, &mut self.out, Op::Elem, 0, &[v, k], elem);
-                    let to = self.out.val(Op::ElemPtr, 0, &[to, k], ptr);
-                    self.out.emit(Op::Store, 0, &[to, v], &[]);
-                }
-                continue;
-            }
-            self.out.emit(Op::Store, 0, &[to, v], &[]);
+            self.put(o, v);
         }
         self.piece = None;
+    }
+    /// Writes an output that is a global, or numbers of one.
+    pub fn put(&mut self, o: &Slot, v: Val) {
+        let v = convert(self.t, &mut self.out, v, o.ty);
+        let g = match o.at {
+            At::Global(g) => g,
+            At::Part(g, first) => {
+                for (k, v) in self.numbers(v).into_iter().enumerate() {
+                    let k = int(self.t, first + k as u32);
+                    let to = self.number_at(g, k);
+                    self.out.emit(Op::Store, 0, &[to, v], &[]);
+                }
+                return;
+            }
+            _ => return,
+        };
+        let to = self.place(g, o.ty);
+        let by_element = self.platform.lang == Lang::Glsl
+            && o.io
+                .system
+                .is_some_and(|x| factors(self.platform, x).is_some());
+        if by_element && let Shape::Array(elem, n) = Facts::<Mono>::shape(self.t, o.ty) {
+            // Some compilers of GLSL take these arrays only element by element.
+            let ptr = self.t.types.ptr(elem, Space::Output);
+            for k in 0..n {
+                let k = int(self.t, k);
+                let v = reduce::val(self.t, &mut self.out, Op::Elem, 0, &[v, k], elem);
+                let to = self.out.val(Op::ElemPtr, 0, &[to, k], ptr);
+                self.out.emit(Op::Store, 0, &[to, v], &[]);
+            }
+            return;
+        }
+        self.out.emit(Op::Store, 0, &[to, v], &[]);
     }
     /// Ends the function with the values for the next stage.
     ///
@@ -2061,9 +2470,17 @@ impl Inner<'_, '_> {
             .map(|g| (g.0.index, g.1))
             .collect();
         all.sort_by_key(|a| a.0);
+        let mut parts = List::new();
+        for (_, v) in all {
+            parts.append(&mut self.numbers(v));
+        }
+        self.out.val(Op::Make, 0, &parts, ty)
+    }
+    /// The numbers that a value consists of, as floats.
+    fn numbers(&mut self, v: Val) -> List<Val> {
         let float = self.t.types.scalar(Scalar::F32);
         let mut parts = List::new();
-        let mut open: List<Val> = all.into_iter().rev().map(|a| a.1).collect();
+        let mut open = List::from([v]);
         while let Some(v) = open.pop() {
             let have = Facts::<Mono>::ty_of(self.t, &self.out, v);
             match Facts::<Mono>::shape(self.t, have) {
@@ -2079,7 +2496,7 @@ impl Inner<'_, '_> {
                 _ => parts.push(convert(self.t, &mut self.out, v, float)),
             }
         }
-        self.out.val(Op::Make, 0, &parts, ty)
+        parts
     }
 }
 

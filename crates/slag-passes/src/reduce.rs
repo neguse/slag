@@ -91,6 +91,12 @@ pub fn reduce<P: Phase, F: Facts<P>>(
             }
         }
         Op::Cast => (f.ty_of(out, args[0]) == ty).then_some(args[0]),
+        Op::Transpose => {
+            // What has been turned twice can only have another order in memory.
+            let d = made_by(out, args[0], op)?;
+            let x = out.body().args(d)[0];
+            Some(val(f, out, Op::Cast, 0, &[x], ty))
+        }
         Op::BitCast => {
             if f.ty_of(out, args[0]) == ty {
                 return Some(args[0]);
@@ -267,6 +273,16 @@ fn elem<P: Phase, F: Facts<P>>(
                 Some(_) => from = args[0],
                 None => break,
             },
+            // Another order in memory changes no row.
+            Op::Cast if matches!(shape, Shape::Matrix(..)) => {
+                let have = f.ty_of(out, args[0]);
+                match (f.shape(have), &shape) {
+                    (Shape::Matrix(a, _), Shape::Matrix(b, _)) if a == *b => {
+                        from = out.body().args(d)[0];
+                    }
+                    _ => break,
+                }
+            }
             Op::Load => return part_of_table(f, out, args[0], i, ty),
             _ => break,
         }

@@ -16,7 +16,7 @@ enum Form {
     Bool,
     /// An array of 32-bit numbers with a length that Vulkan prescribes.
     Array(Scalar, u32),
-    /// An array of floats with as many elements as the shader uses.
+    /// An array of floats that is as long as the shader has it.
     Distances,
 }
 
@@ -25,9 +25,6 @@ struct BuiltIn {
     form: Form,
     needs: Option<u32>,
 }
-
-/// More distances than any device takes. Each is loaded and stored on its own, so there has to be a limit.
-const MOST_DISTANCES: u32 = 64;
 
 impl Emitter<'_> {
     /// Whether one of the stages, given as bits, is this one.
@@ -46,7 +43,7 @@ impl Emitter<'_> {
         let io = g.io.unwrap_or_default();
         let name = self.names.get(g.name);
         if let Some(s) = io.system.filter(|&s| s != System::Target) {
-            let slot = self.system(s, self.m.ty(g.ty), Some(id), output, io.interp, stages);
+            let slot = self.system(s, self.m.ty(g.ty), output, io.interp, stages);
             if let Slot::Variable { id, .. } = slot
                 && io.invariant
                 && output
@@ -141,7 +138,6 @@ impl Emitter<'_> {
         &mut self,
         s: System,
         t: Type,
-        global: Option<GlobalId>,
         output: bool,
         interp: Interp,
         stages: u32,
@@ -191,32 +187,38 @@ impl Emitter<'_> {
                 self.unsupported(format_args!("an array for {} in SPIR-V", s.name()));
                 return Slot::Constant(0);
             }
-            Form::Array(s, len) => {
-                let s = if s.is_int() { int } else { s };
-                let slot = self.spread(&b, class, s, len, 0, stages);
-                let Slot::Spread { id, .. } = slot else {
-                    return slot;
-                };
+            Form::Array(e, len) => {
+                let e = if e.is_int() { int } else { e };
+                let elem = self.scalar(e);
+                let ty = self.array(elem, len, 0);
+                let flat = e.is_int() && !output && Self::is_in(stages, Stage::Fragment);
+                let id = self.built_in_variable(b.number, class, ty, flat);
                 self.rate(id, interp);
                 return match t {
-                    // Nothing has to be converted when the shader has the same array.
-                    Type::Array { elem, len: n, .. } if n == len => match self.m.ty(elem) {
-                        Type::Scalar(e) if e == s => Slot::Variable { id, class },
-                        _ => slot,
-                    },
-                    _ => slot,
+                    Type::Array { elem, len: n, .. }
+                        if n == len && self.m.ty(elem) == Type::Scalar(e) =>
+                    {
+                        Slot::Variable { id, class }
+                    }
+                    Type::Scalar(have) if have == e => Slot::First { id, class },
+                    _ => {
+                        let what = text!("{} has a type that Vulkan does not allow", s.name());
+                        Slot::Constant(self.internal(what))
+                    }
                 };
             }
             Form::Distances => {
-                let (first, len) = self.distances(s, t, global);
-                if len > MOST_DISTANCES {
-                    self.unsupported(format_args!(
-                        "more than {MOST_DISTANCES} numbers in {} in SPIR-V",
-                        s.name()
-                    ));
-                    return Slot::Constant(0);
+                let mut one = t;
+                while let Type::Array { elem, .. } = one {
+                    one = self.m.ty(elem);
                 }
-                return self.spread(&b, class, Scalar::F32, len, first, stages);
+                if one != Type::Scalar(Scalar::F32) || one == t {
+                    let what = text!("{} is not an array of floats", s.name());
+                    return Slot::Constant(self.internal(what));
+                }
+                let ty = self.ty(t);
+                let id = self.built_in_variable(b.number, class, ty, false);
+                return Slot::Variable { id, class };
             }
         };
         let ty = self.ty(want);
@@ -246,22 +248,6 @@ impl Emitter<'_> {
             ),
             _ => Slot::Convert { id, ty: want },
         }
-    }
-    fn spread(
-        &mut self,
-        b: &BuiltIn,
-        class: u32,
-        s: Scalar,
-        len: u32,
-        first: u32,
-        stages: u32,
-    ) -> Slot {
-        let elem = self.scalar(s);
-        let ty = self.array(elem, len.max(1), 0);
-        let flat =
-            s.is_int() && class == storage_class::Input && Self::is_in(stages, Stage::Fragment);
-        let id = self.built_in_variable(b.number, class, ty, flat);
-        Slot::Spread { id, class, first }
     }
     /// The type of an integer built-in: the wanted one, unless its variable has the other sign already.
     ///
@@ -297,31 +283,6 @@ impl Emitter<'_> {
         }
         self.built_ins.insert((number, class, ty), id);
         id
-    }
-    /// Where the distances of a global start in the array that all distances of one kind share, and the length of the array.
-    fn distances(&self, s: System, t: Type, global: Option<GlobalId>) -> (u32, u32) {
-        let count = |t: Type| match t {
-            Type::Array { elem, len, .. } => {
-                len.saturating_mul(self.m.ty(elem).width().unwrap_or(1))
-            }
-            t => t.width().unwrap_or(1),
-        };
-        let Some(me) = global.map(|g| &self.m.globals[g]) else {
-            return (0, count(t));
-        };
-        let index = |g: &Global| g.io.map_or(0, |io| io.index);
-        let (mut first, mut len) = (0, 0);
-        for (_, g) in self.m.globals.iter() {
-            let same = g.io.and_then(|io| io.system) == Some(s);
-            if same && g.kind == me.kind && g.entry == me.entry {
-                let n = count(self.m.ty(g.ty));
-                len = n.saturating_add(len);
-                if index(g) < index(me) {
-                    first = n.saturating_add(first);
-                }
-            }
-        }
-        (first, len)
     }
     fn built_in(&mut self, s: System, stages: u32, output: bool, interp: Interp) -> BuiltIn {
         use Form::*;

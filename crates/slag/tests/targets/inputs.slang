@@ -8,6 +8,7 @@ struct Input
     pervertex float2 corner : CORNER;
     float3 normal : NORMAL;
     float2x3 frame : FRAME;
+    column_major float3x2 turn : TURN;
     float3 near : SV_Barycentrics;
     noperspective float3 flat : SV_Barycentrics;
     int lod : LOD;
@@ -29,5 +30,6 @@ float4 places(Input i) : SV_Target
 {
     float3 n = at_centroid(i.normal) + EvaluateAttributeSnapped(i.normal, int2(3, -4));
     float2x3 m = EvaluateAttributeAtSample(i.frame, uint(i.lod));
-    return float4(n + m[1], EvaluateAttributeAtCentroid(i.normal.y));
+    float3x2 t = EvaluateAttributeAtCentroid(i.turn);
+    return float4(n + m[1] + t[2].xyx, EvaluateAttributeAtCentroid(i.normal.y));
 }

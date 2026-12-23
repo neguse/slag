@@ -39,8 +39,8 @@ pub enum Slot {
     Variable { id: u32, class: u32 },
     /// A constant. It has no address.
     Constant(u32),
-    /// The components of the global are elements of an array, beginning with the one with the number `first`.
-    Spread { id: u32, class: u32, first: u32 },
+    /// An array whose first element is the global.
+    First { id: u32, class: u32 },
     /// A variable of another type, whose first components are converted by each load.
     Convert { id: u32, ty: Type },
     /// What the hardware counts from another start: the difference of two variables.
