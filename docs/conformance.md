@@ -203,7 +203,19 @@ slagの側で番号を付け、規則とテストを結び付ける。
 ## 実機での検証
 
 テストを1つのファイルに束ね、同じ束をデスクトップ、WASM、iOS実機、Android実機で動かす。
-束には、ソース、入力、期待する結果、デスクトップでの出力のハッシュを入れる。
+束の1件は、`slagc` の1回の呼び出しである。
+コマンドライン、読んだファイル、デスクトップで出たもののハッシュが入る。
+出たものとは、終了コード、メッセージ、標準出力、書き出したファイルである。
+`slagc` を呼ぶスクリプトなら、どれからでも束を作れるので、テストの実行器をそのまま使う。
+
+```sh
+python3 tools/device.py record cases.bundle -- cargo run --release -p slag-conformance -- run --kind console
+python3 tools/device.py run cases.bundle --on node --on ios-simulator
+python3 tools/device.py serve cases.bundle
+```
+
+最後のコマンドは、同じネットワークの電話やパソコンがブラウザで開くアドレスを表示する。
+開いた機種での結果は、その画面と、コマンドを動かした端末の両方に出る。
 
 | 確かめること | 方法 |
 |---|---|

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>slag on this device</title>
+<style>
+	body { font: 16px/1.5 system-ui, sans-serif; margin: 1rem; }
+	pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+	progress { width: 100%; }
+</style>
+<h1>slag on this device</h1>
+<progress id="progress" value="0"></progress>
+<pre id="result">Loading.</pre>
+<pre id="different"></pre>
+<script type="module">
+	import { run, summary } from "./device.js";
+
+	const element = (id) => document.getElementById(id);
+	const load = async (path) => {
+		const answer = await fetch(path);
+		if (!answer.ok) throw new Error(`${path}: ${answer.status}`);
+		return new Uint8Array(await answer.arrayBuffer());
+	};
+	const results = [];
+	let shown = performance.now();
+	try {
+		const [module, bundle] = await Promise.all([load("slag_device.wasm"), load("cases.bundle")]);
+		await run(module, bundle, async (r) => {
+			results.push(r);
+			if (r.difference) element("different").append(`${r.index}: ${r.difference}: ${r.name}\n`);
+			// The page is drawn only while no script runs.
+			if (performance.now() - shown > 100) {
+				element("progress").max = r.count;
+				element("progress").value = r.index + 1;
+				element("result").textContent = `${r.index + 1} of ${r.count}`;
+				await new Promise((done) => setTimeout(done));
+				shown = performance.now();
+			}
+		});
+		element("progress").max = element("progress").value = results.length;
+		element("result").textContent = summary(results);
+	} catch (error) {
+		element("result").textContent = `It does not work here: ${error.message}`;
+	}
+	// The server prints it, so that nobody has to read it from the screen of a phone.
+	const text = `${navigator.userAgent}\n${element("result").textContent}\n${element("different").textContent}`;
+	fetch("result", { method: "POST", body: text }).catch(() => {});
+</script>
+</html>
