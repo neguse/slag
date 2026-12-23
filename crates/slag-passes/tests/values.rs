@@ -614,7 +614,7 @@ fn what_no_target_can_express_is_reported() {
                 "  %1 = load @texts : ptr<device, string>\n  %2 = load %1 : string\n  printf \"%s\", %2\n",
             )
         ),
-        "slag does not support a text that only the host knows yet"
+        "slag does not support a text that is known only when the shader runs yet"
     );
     // The host puts a pointer and a count there, and not the elements.
     let tail = "struct Tail { n: uint, rest: float[] }

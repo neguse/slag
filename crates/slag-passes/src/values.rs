@@ -807,7 +807,10 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         diags.push(Diag::unsupported(place, what));
     }
     if let Some(place) = unknown_text(m) {
-        diags.push(Diag::unsupported(place, "a text that only the host knows"));
+        diags.push(Diag::unsupported(
+            place,
+            "a text that is known only when the shader runs",
+        ));
     }
     let mut seen: Set<Scalar> = Set::new();
     for (id, t) in m.types.iter() {
