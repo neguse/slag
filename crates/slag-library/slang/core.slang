@@ -434,6 +434,8 @@ matrix<T, R, C, L> __cut<T, let R : int, let C : int, let L : MatrixLayoutMode, 
 }
 
 #define MATRIX(R, C, ...) extension<T, let L : MatrixLayoutMode> matrix<T, R, C, L> { __VA_ARGS__ }
+// Only HLSL has matrices with a single row or column.
+#define THIN_MATRIX(R, C, ...) [require(hlsl)] MATRIX(R, C, __VA_ARGS__)
 
 #define FROM_ROWS1(C) [__op("make")] __init(vector<T, C> row0);
 #define FROM_ROWS2(C) [__op("make")] __init(vector<T, C> row0, vector<T, C> row1);
@@ -449,19 +451,19 @@ matrix<T, R, C, L> __cut<T, let R : int, let C : int, let L : MatrixLayoutMode, 
 #define ADD_ROW3(C) __init(matrix<T, 2, C, L> value, vector<T, C> row2) { this = { value[0], value[1], row2 }; }
 #define ADD_ROW4(C) __init(matrix<T, 3, C, L> value, vector<T, C> row3) { this = { value[0], value[1], value[2], row3 }; }
 
-MATRIX(1, 1, CUT(1,1,1,2) CUT(1,1,1,3) CUT(1,1,1,4) CUT(1,1,2,1) CUT(1,1,2,2) CUT(1,1,2,3) CUT(1,1,2,4) CUT(1,1,3,1) CUT(1,1,3,2) CUT(1,1,3,3) CUT(1,1,3,4) CUT(1,1,4,1) CUT(1,1,4,2) CUT(1,1,4,3) CUT(1,1,4,4))
-MATRIX(1, 2, FROM_ALL1(2) FROM_ROWS1(2) CUT(1,2,1,3) CUT(1,2,1,4) CUT(1,2,2,2) CUT(1,2,2,3) CUT(1,2,2,4) CUT(1,2,3,2) CUT(1,2,3,3) CUT(1,2,3,4) CUT(1,2,4,2) CUT(1,2,4,3) CUT(1,2,4,4))
-MATRIX(1, 3, FROM_ALL1(3) FROM_ROWS1(3) CUT(1,3,1,4) CUT(1,3,2,3) CUT(1,3,2,4) CUT(1,3,3,3) CUT(1,3,3,4) CUT(1,3,4,3) CUT(1,3,4,4))
-MATRIX(1, 4, FROM_ALL1(4) FROM_ROWS1(4) CUT(1,4,2,4) CUT(1,4,3,4) CUT(1,4,4,4))
-MATRIX(2, 1, FROM_ALL2(1) FROM_ROWS2(1) CUT(2,1,2,2) CUT(2,1,2,3) CUT(2,1,2,4) CUT(2,1,3,1) CUT(2,1,3,2) CUT(2,1,3,3) CUT(2,1,3,4) CUT(2,1,4,1) CUT(2,1,4,2) CUT(2,1,4,3) CUT(2,1,4,4))
+THIN_MATRIX(1, 1, CUT(1,1,1,2) CUT(1,1,1,3) CUT(1,1,1,4) CUT(1,1,2,1) CUT(1,1,2,2) CUT(1,1,2,3) CUT(1,1,2,4) CUT(1,1,3,1) CUT(1,1,3,2) CUT(1,1,3,3) CUT(1,1,3,4) CUT(1,1,4,1) CUT(1,1,4,2) CUT(1,1,4,3) CUT(1,1,4,4))
+THIN_MATRIX(1, 2, FROM_ALL1(2) FROM_ROWS1(2) CUT(1,2,1,3) CUT(1,2,1,4) CUT(1,2,2,2) CUT(1,2,2,3) CUT(1,2,2,4) CUT(1,2,3,2) CUT(1,2,3,3) CUT(1,2,3,4) CUT(1,2,4,2) CUT(1,2,4,3) CUT(1,2,4,4))
+THIN_MATRIX(1, 3, FROM_ALL1(3) FROM_ROWS1(3) CUT(1,3,1,4) CUT(1,3,2,3) CUT(1,3,2,4) CUT(1,3,3,3) CUT(1,3,3,4) CUT(1,3,4,3) CUT(1,3,4,4))
+THIN_MATRIX(1, 4, FROM_ALL1(4) FROM_ROWS1(4) CUT(1,4,2,4) CUT(1,4,3,4) CUT(1,4,4,4))
+THIN_MATRIX(2, 1, FROM_ALL2(1) FROM_ROWS2(1) CUT(2,1,2,2) CUT(2,1,2,3) CUT(2,1,2,4) CUT(2,1,3,1) CUT(2,1,3,2) CUT(2,1,3,3) CUT(2,1,3,4) CUT(2,1,4,1) CUT(2,1,4,2) CUT(2,1,4,3) CUT(2,1,4,4))
 MATRIX(2, 2, FROM_ALL2(2) FROM_ROWS2(2) ADD_ROW2(2) CUT(2,2,2,3) CUT(2,2,2,4) CUT(2,2,3,2) CUT(2,2,3,3) CUT(2,2,3,4) CUT(2,2,4,2) CUT(2,2,4,3) CUT(2,2,4,4) __init(vector<T, 4> value) { this = { value.xy, value.zw }; })
 MATRIX(2, 3, FROM_ALL2(3) FROM_ROWS2(3) ADD_ROW2(3) CUT(2,3,2,4) CUT(2,3,3,3) CUT(2,3,3,4) CUT(2,3,4,3) CUT(2,3,4,4))
 MATRIX(2, 4, FROM_ALL2(4) FROM_ROWS2(4) ADD_ROW2(4) CUT(2,4,3,4) CUT(2,4,4,4))
-MATRIX(3, 1, FROM_ALL3(1) FROM_ROWS3(1) CUT(3,1,3,2) CUT(3,1,3,3) CUT(3,1,3,4) CUT(3,1,4,1) CUT(3,1,4,2) CUT(3,1,4,3) CUT(3,1,4,4))
+THIN_MATRIX(3, 1, FROM_ALL3(1) FROM_ROWS3(1) CUT(3,1,3,2) CUT(3,1,3,3) CUT(3,1,3,4) CUT(3,1,4,1) CUT(3,1,4,2) CUT(3,1,4,3) CUT(3,1,4,4))
 MATRIX(3, 2, FROM_ALL3(2) FROM_ROWS3(2) ADD_ROW3(2) CUT(3,2,3,3) CUT(3,2,3,4) CUT(3,2,4,2) CUT(3,2,4,3) CUT(3,2,4,4))
 MATRIX(3, 3, FROM_ALL3(3) FROM_ROWS3(3) ADD_ROW3(3) CUT(3,3,3,4) CUT(3,3,4,3) CUT(3,3,4,4))
 MATRIX(3, 4, FROM_ALL3(4) FROM_ROWS3(4) ADD_ROW3(4) CUT(3,4,4,4))
-MATRIX(4, 1, FROM_ALL4(1) FROM_ROWS4(1) CUT(4,1,4,2) CUT(4,1,4,3) CUT(4,1,4,4))
+THIN_MATRIX(4, 1, FROM_ALL4(1) FROM_ROWS4(1) CUT(4,1,4,2) CUT(4,1,4,3) CUT(4,1,4,4))
 MATRIX(4, 2, FROM_ALL4(2) FROM_ROWS4(2) ADD_ROW4(2) CUT(4,2,4,3) CUT(4,2,4,4))
 MATRIX(4, 3, FROM_ALL4(3) FROM_ROWS4(3) ADD_ROW4(3) CUT(4,3,4,4))
 MATRIX(4, 4, FROM_ALL4(4) FROM_ROWS4(4) ADD_ROW4(4))
@@ -618,6 +620,6 @@ void unused<T>(inout T value) {}
 /// Says that it is intended that nothing writes to a variable.
 void unmodified<T>(inout T value) {}
 
-[__op("printf")] void printf<each T>(NativeString format, expand each T args);
+[require(cpp_cuda_glsl_hlsl_metal_spirv_llvm, printf)] [require(slangvm)] [__op("printf")] void printf<each T>(NativeString format, expand each T args);
 
 [__op("bitcast")] T __bitCast<T, U>(U value);

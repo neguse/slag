@@ -650,6 +650,7 @@ impl Front {
 mod tests {
     extern crate std;
     use super::*;
+    use slag_ir::Lack;
     use std::println;
 
     /// Checks everything in the core library, also what no test uses.
@@ -676,5 +677,27 @@ mod tests {
             println!("{}", m.page);
         }
         assert_eq!((found.len(), stops), (0, 0));
+    }
+
+    /// Nobody looks into the functions of the library, so a body that runs in fewer places than declared would go unnoticed.
+    ///
+    /// The versions are left out, because upstream has other bodies.
+    #[test]
+    fn the_core_library_runs_where_it_says() {
+        let mut w = load::library();
+        let mut wrong = 0;
+        for m in w.modules.ids().collect::<List<_>>() {
+            w.read_all(m);
+            for s in w.run(|w| load::functions(w, m)).unwrap() {
+                let used = w.run(|w| w.need_of_body(s)).unwrap();
+                let declared = w.run(|w| w.need_of(s)).unwrap();
+                let lack = w.need(declared).allows(&used, false);
+                if let Err(Lack::Target(_) | Lack::Stage { .. }) = lack {
+                    println!("{} runs only for {}", w.name(w.decl(s).name), used.places());
+                    wrong += 1;
+                }
+            }
+        }
+        assert_eq!(wrong, 0);
     }
 }

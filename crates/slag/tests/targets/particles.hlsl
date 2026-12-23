@@ -30,20 +30,15 @@ StructuredBuffer<Particle_0> before_0 : register(t0);
 
 RWStructuredBuffer<Particle_0> after_0 : register(u0);
 
-RWByteAddressBuffer log_0 : register(u1);
+RWStructuredBuffer<uint> total_0 : register(u1);
+
+RWByteAddressBuffer log_0 : register(u2);
 
 struct Spring_1
 {
     float3 center_1;
     float stiffness_1;
 };
-
-void InterlockedAdd_0(uint dest_0, uint value_0, out uint original_value_0)
-{
-    uint _S1;
-    log_0.InterlockedAdd(dest_0, value_0, _S1);
-    original_value_0 = _S1;
-}
 
 float3 at_0(float3 position_1)
 {
@@ -71,7 +66,8 @@ void step_main(uint3 id_0 : SV_DispatchThreadID, uint index_0 : SV_GroupIndex)
 {
     if(index_0 == 0U)
     {
-        alive_0 = 0U;
+        uint _S1;
+        InterlockedExchange(alive_0, 0U, _S1);
     }
     GroupMemoryBarrierWithGroupSync();
     if(id_0.x < settings_0.count_0)
@@ -121,8 +117,10 @@ void step_main(uint3 id_0 : SV_DispatchThreadID, uint index_0 : SV_GroupIndex)
     GroupMemoryBarrierWithGroupSync();
     if(index_0 == 0U)
     {
+        uint count_1;
+        InterlockedOr(alive_0, 0U, count_1);
         uint earlier_0;
-        InterlockedAdd_0(0U, alive_0, earlier_0);
-        log_0.Store3(16U, uint3(earlier_0, alive_0, asuint(settings_0.step_0)));
+        InterlockedAdd(total_0[int(0)], count_1, earlier_0);
+        log_0.Store3(16U, uint3(earlier_0, count_1, asuint(settings_0.step_0)));
     }
 }

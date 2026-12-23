@@ -382,6 +382,29 @@ fn an_entry_point_runs_only_where_its_code_does() {
 }
 
 #[test]
+fn a_function_of_the_library_runs_only_where_it_is_declared_to() {
+    let source = "RWStructuredBuffer<float> b;
+        groupshared uint n;
+        [numthreads(1, 1, 1)] void cuts() { clip(b[0]); }
+        float4 picture() : SV_Target { clip(b[0]); return 1; }
+        [numthreads(1, 1, 1)] void counts() { InterlockedAdd(n, 1); b[0] = n; }";
+    let pages_of = |entry, stage, lang| {
+        let a = needs(source, (entry, stage), lang, |_| {});
+        assert_eq!(a.messages.is_empty(), a.status == Status::Ok);
+        pages(&a)
+    };
+    let page = pages_of("cuts", Stage::Compute, Lang::Spirv);
+    assert!(page.starts_with("error[E36107]"), "{page}");
+    assert!(page.contains("'clip' is used here"), "{page}");
+    assert_eq!(pages_of("picture", Stage::Fragment, Lang::Spirv), "");
+    for (lang, _) in LANGS {
+        let page = pages_of("counts", Stage::Compute, lang);
+        let is_refused = page.starts_with("error[E36107]");
+        assert_eq!(is_refused, lang == Lang::Wgsl, "{lang:?}: {page}");
+    }
+}
+
+#[test]
 fn a_profile_is_a_limit() {
     let source = "RWStructuredBuffer<int> b;
         [require(hlsl, sm_6_6)] [require(spirv, spvGroupNonUniformVote)] int late() { return 1; }

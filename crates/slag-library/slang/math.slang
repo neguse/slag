@@ -11,44 +11,60 @@
 #define VECTORS(BOUND) <T : BOUND, let N : int>
 #define MATRICES(BOUND) <T : BOUND, let N : int, let M : int>
 
+// The targets of most functions.
+#define ALL cpp_cuda_glsl_hlsl_metal_spirv_wgsl_llvm
+#define NOT_WGSL cpp_cuda_glsl_hlsl_metal_spirv_llvm
+
+// Everything that is declared with `NEEDS` needs what it stands for at that place of the file.
+#define NEEDS
+
 // Each of these declares one instruction for scalars and vectors, or for matrices too.
 
 #define UNARY2(NAME, OP, BOUND) \
-    [__op(OP)] T NAME SCALARS(BOUND)(T x); \
-    [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x);
+    NEEDS [__op(OP)] T NAME SCALARS(BOUND)(T x); \
+    NEEDS [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x);
+#define UNARY_MATRIX(NAME, OP, BOUND) \
+    NEEDS [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x);
 #define UNARY(NAME, OP, BOUND) \
     UNARY2(NAME, OP, BOUND) \
-    [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x);
+    UNARY_MATRIX(NAME, OP, BOUND)
 #define TEST(NAME, OP, BOUND) \
-    [__op(OP)] bool NAME SCALARS(BOUND)(T x); \
-    [__op(OP)] vector<bool, N> NAME VECTORS(BOUND)(VECTOR x); \
-    [__op(OP)] matrix<bool, N, M> NAME MATRICES(BOUND)(MATRIX_ x);
+    NEEDS [__op(OP)] bool NAME SCALARS(BOUND)(T x); \
+    NEEDS [__op(OP)] vector<bool, N> NAME VECTORS(BOUND)(VECTOR x); \
+    NEEDS [__op(OP)] matrix<bool, N, M> NAME MATRICES(BOUND)(MATRIX_ x);
 #define BINARY2(NAME, OP, BOUND, x, y) \
-    [__op(OP)] T NAME SCALARS(BOUND)(T x, T y); \
-    [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y);
+    NEEDS [__op(OP)] T NAME SCALARS(BOUND)(T x, T y); \
+    NEEDS [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y);
 #define BINARY(NAME, OP, BOUND, x, y) \
     BINARY2(NAME, OP, BOUND, x, y) \
-    [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x, MATRIX_ y);
+    NEEDS [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x, MATRIX_ y);
+#define TERNARY2(NAME, OP, BOUND, x, y, z) \
+    NEEDS [__op(OP)] T NAME SCALARS(BOUND)(T x, T y, T z); \
+    NEEDS [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y, VECTOR z);
+#define TERNARY_MATRIX(NAME, OP, BOUND, x, y, z) \
+    NEEDS [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x, MATRIX_ y, MATRIX_ z);
 #define TERNARY(NAME, OP, BOUND, x, y, z) \
-    [__op(OP)] T NAME SCALARS(BOUND)(T x, T y, T z); \
-    [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y, VECTOR z); \
-    [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x, MATRIX_ y, MATRIX_ z);
+    TERNARY2(NAME, OP, BOUND, x, y, z) \
+    TERNARY_MATRIX(NAME, OP, BOUND, x, y, z)
 
 // The same for functions that are computed from others.
 
 #define UNARY2_AS(NAME, BOUND, ...) \
-    T NAME SCALARS(BOUND)(T x) { return __VA_ARGS__; } \
-    VECTOR NAME VECTORS(BOUND)(VECTOR x) { return __VA_ARGS__; }
+    NEEDS T NAME SCALARS(BOUND)(T x) { return __VA_ARGS__; } \
+    NEEDS VECTOR NAME VECTORS(BOUND)(VECTOR x) { return __VA_ARGS__; }
 #define BINARY2_AS(NAME, BOUND, ...) \
-    T NAME SCALARS(BOUND)(T x, T y) { return __VA_ARGS__; } \
-    VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y) { return __VA_ARGS__; }
+    NEEDS T NAME SCALARS(BOUND)(T x, T y) { return __VA_ARGS__; } \
+    NEEDS VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y) { return __VA_ARGS__; }
 #define TERNARY2_AS(NAME, BOUND, ...) \
-    T NAME SCALARS(BOUND)(T x, T y, T z) { return __VA_ARGS__; } \
-    VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y, VECTOR z) { return __VA_ARGS__; }
+    NEEDS T NAME SCALARS(BOUND)(T x, T y, T z) { return __VA_ARGS__; } \
+    NEEDS VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y, VECTOR z) { return __VA_ARGS__; }
 
 #define PI 3.14159265358979323846L
 
 // Elementwise functions.
+
+#undef NEEDS
+#define NEEDS [require(ALL, sm_4_0_version)]
 
 UNARY(abs, "abs", FLOAT)
 UNARY(abs, "abs", INT)
@@ -61,14 +77,13 @@ UNARY(atanh, "atanh", FLOAT)
 UNARY(ceil, "ceil", FLOAT)
 UNARY(cos, "cos", FLOAT)
 UNARY(cosh, "cosh", FLOAT)
-UNARY(degrees, "degrees", FLOAT)
 UNARY(exp, "exp", FLOAT)
 UNARY(exp2, "exp2", FLOAT)
 UNARY(exp10, "exp10", FLOAT)
 UNARY(floor, "floor", FLOAT)
-UNARY(frac, "frac", FLOAT)
+UNARY2(frac, "frac", FLOAT)
 UNARY(log, "log", FLOAT)
-UNARY(log10, "log10", FLOAT)
+UNARY2(log10, "log10", FLOAT)
 UNARY(log2, "log2", FLOAT)
 UNARY(radians, "radians", FLOAT)
 UNARY(rcp, "rcp", FLOAT)
@@ -83,7 +98,6 @@ UNARY(tanh, "tanh", FLOAT)
 UNARY(trunc, "trunc", FLOAT)
 UNARY2(fabs, "abs", FLOAT)
 UNARY2(fract, "frac", FLOAT)
-UNARY2(rint, "round", FLOAT)
 UNARY2_AS(cospi, FLOAT, cos(x * __cast<T>(PI)))
 UNARY2_AS(sinpi, FLOAT, sin(x * __cast<T>(PI)))
 UNARY2_AS(tanpi, FLOAT, tan(x * __cast<T>(PI)))
@@ -97,21 +111,22 @@ BINARY(fmod, "rem", FLOAT, x, y)
 BINARY(pow, "pow", FLOAT, x, y)
 BINARY(step, "step", FLOAT, y, x)
 BINARY(ldexp, "ldexp", FLOAT, x, exp)
-[__op("ldexp")] T ldexp<T : FLOAT, E : INT>(T x, E exp);
-[__op("ldexp")] VECTOR ldexp<T : FLOAT, E : INT, let N : int>(VECTOR x, vector<E, N> exp);
+NEEDS [__op("ldexp")] T ldexp<T : FLOAT, E : INT>(T x, E exp);
+NEEDS [__op("ldexp")] VECTOR ldexp<T : FLOAT, E : INT, let N : int>(VECTOR x, vector<E, N> exp);
 BINARY2(powr, "pow", FLOAT, x, y)
-BINARY2(divide, "div", FLOAT, x, y)
-BINARY2(fmax, "max", FLOAT, x, y)
-BINARY2(fmin, "min", FLOAT, x, y)
-BINARY2_AS(fdim, FLOAT, max(x - y, __cast<T>(0)))
 
 TERNARY(clamp, "clamp", FLOAT, x, minBound, maxBound)
 TERNARY(clamp, "clamp", INT, x, minBound, maxBound)
-TERNARY(fma, "fma", FLOAT, a, b, c)
-TERNARY(lerp, "lerp", FLOAT, x, y, s)
-TERNARY(mad, "mad", FLOAT, mvalue, avalue, bvalue)
-TERNARY(mad, "mad", INT, mvalue, avalue, bvalue)
 TERNARY(smoothstep, "smoothstep", FLOAT, min, max, x)
+
+#undef NEEDS
+#define NEEDS [require(NOT_WGSL, sm_4_0_version)]
+
+UNARY2(rint, "round", FLOAT)
+UNARY_MATRIX(log10, "log10", FLOAT)
+BINARY2(fmax, "max", FLOAT, x, y)
+BINARY2(fmin, "min", FLOAT, x, y)
+BINARY2_AS(fdim, FLOAT, max(x - y, __cast<T>(0)))
 TERNARY2_AS(max3, FLOAT, max(x, max(y, z)))
 TERNARY2_AS(min3, FLOAT, min(x, min(y, z)))
 TERNARY2_AS(fmax3, FLOAT, max(x, max(y, z)))
@@ -119,40 +134,71 @@ TERNARY2_AS(fmin3, FLOAT, min(x, min(y, z)))
 TERNARY2_AS(median3, FLOAT, max(min(x, y), min(max(x, y), z)))
 TERNARY2_AS(fmedian3, FLOAT, max(min(x, y), min(max(x, y), z)))
 
+#undef NEEDS
+#define NEEDS [require(ALL, shader5_sm_5_0)]
+
+TERNARY(fma, "fma", FLOAT, a, b, c)
+TERNARY2(mad, "mad", FLOAT, mvalue, avalue, bvalue)
+TERNARY2(mad, "mad", INT, mvalue, avalue, bvalue)
+
+#undef NEEDS
+#define NEEDS [require(NOT_WGSL, shader5_sm_5_0)]
+
+TERNARY_MATRIX(mad, "mad", FLOAT, mvalue, avalue, bvalue)
+TERNARY_MATRIX(mad, "mad", INT, mvalue, avalue, bvalue)
+
+#undef NEEDS
+#define NEEDS [require(ALL)]
+
+UNARY(degrees, "degrees", FLOAT)
+BINARY2(divide, "div", FLOAT, x, y)
+
+#undef NEEDS
+#define NEEDS
+
+UNARY_MATRIX(frac, "frac", FLOAT)
+TERNARY(lerp, "lerp", FLOAT, x, y, s)
+
+#undef NEEDS
+#define NEEDS [require(ALL, sm_4_0_version)]
+
 // The versions with a lower rank take the types that the others leave out.
 #define EXTREMUM(NAME, OP, METHOD) \
     BINARY2(NAME, OP, FLOAT, x, y) \
     BINARY2(NAME, OP, INT, x, y) \
-    [__op(OP)] matrix<T, N, M, L> NAME<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
-    [__op(OP)] matrix<T, N, M, L> NAME<T : INT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
-    [OverloadRank(-1)] [__op(OP)] VECTOR NAME VECTORS(NUMBER)(VECTOR x, VECTOR y); \
-    [OverloadRank(-1)] [__op(OP)] matrix<T, N, M, L> NAME<T : NUMBER, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
-    [OverloadRank(-11)] T NAME<T : IFloat>(T x, T y) { return x.METHOD(y); } \
-    [OverloadRank(-12)] T NAME<T : IInteger>(T x, T y) { return x.METHOD(y); }
+    NEEDS [__op(OP)] matrix<T, N, M, L> NAME<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
+    NEEDS [__op(OP)] matrix<T, N, M, L> NAME<T : INT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
+    NEEDS [OverloadRank(-1)] [__op(OP)] VECTOR NAME VECTORS(NUMBER)(VECTOR x, VECTOR y); \
+    NEEDS [OverloadRank(-1)] [__op(OP)] matrix<T, N, M, L> NAME<T : NUMBER, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
+    NEEDS [OverloadRank(-11)] T NAME<T : IFloat>(T x, T y) { return x.METHOD(y); } \
+    NEEDS [OverloadRank(-12)] T NAME<T : IInteger>(T x, T y) { return x.METHOD(y); }
 
 EXTREMUM(max, "max", __max)
 EXTREMUM(min, "min", __min)
-[OverloadRank(-13)] T max<T : IComparable>(T x, T y) { return x.lessThan(y) ? y : x; }
-[OverloadRank(-13)] T min<T : IComparable>(T x, T y) { return x.lessThan(y) ? x : y; }
+NEEDS [OverloadRank(-13)] T max<T : IComparable>(T x, T y) { return x.lessThan(y) ? y : x; }
+NEEDS [OverloadRank(-13)] T min<T : IComparable>(T x, T y) { return x.lessThan(y) ? x : y; }
 
 [__op("sign")] T __sign<T>(T x);
 int sign SCALARS(__BuiltinSignedArithmeticType)(T x) { return __cast<int>(__sign(x)); }
 vector<int, N> sign VECTORS(__BuiltinSignedArithmeticType)(VECTOR x) { return __cast<vector<int, N>>(__sign(x)); }
-matrix<int, N, M> sign MATRICES(__BuiltinSignedArithmeticType)(MATRIX_ x) { return __cast<matrix<int, N, M>>(__sign(x)); }
+NEEDS matrix<int, N, M> sign MATRICES(__BuiltinSignedArithmeticType)(MATRIX_ x) { return __cast<matrix<int, N, M>>(__sign(x)); }
 
 // The bits of a float, for the two functions that look at them.
 #define BITS vector<T.__Bits, N>
 
+[require(ALL)]
 T copysign SCALARS(FLOAT)(T x, T y)
 {
     return copysign(vector<T, 1>(x), vector<T, 1>(y)).x;
 }
+[require(ALL)]
 VECTOR copysign VECTORS(FLOAT)(VECTOR x, VECTOR y)
 {
     BITS size = BITS(__cast<T.__Bits>(-1)) >> 1;
     return __bitCast<VECTOR>(__bitCast<BITS>(x) & size | __bitCast<BITS>(y) & ~size);
 }
 
+[require(NOT_WGSL, shader5_sm_4_0)]
 T nextafter SCALARS(FLOAT)(T x, T y)
 {
     if (x == y)
@@ -165,6 +211,7 @@ T nextafter SCALARS(FLOAT)(T x, T y)
     bool grows = (x < y) == (x > __cast<T>(0));
     return __bitCast<T>(__bitCast<T.__Bits>(x) + __cast<T.__Bits>(grows ? 1 : -1));
 }
+[require(NOT_WGSL, shader5_sm_4_0)]
 VECTOR nextafter VECTORS(FLOAT)(VECTOR x, VECTOR y)
 {
     VECTOR result;
@@ -173,47 +220,47 @@ VECTOR nextafter VECTORS(FLOAT)(VECTOR x, VECTOR y)
     return result;
 }
 
-void sincos SCALARS(FLOAT)(T x, out T s, out T c)
+NEEDS void sincos SCALARS(FLOAT)(T x, out T s, out T c)
 {
     s = sin(x);
     c = cos(x);
 }
-void sincos VECTORS(FLOAT)(VECTOR x, out VECTOR s, out VECTOR c)
+NEEDS void sincos VECTORS(FLOAT)(VECTOR x, out VECTOR s, out VECTOR c)
 {
     s = sin(x);
     c = cos(x);
 }
-void sincos<T : FLOAT, let N : int, let M : int, let L1 : MatrixLayoutMode, let L2 : MatrixLayoutMode>(MATRIX_ x, out matrix<T, N, M, L1> s, out matrix<T, N, M, L2> c)
+NEEDS void sincos<T : FLOAT, let N : int, let M : int, let L1 : MatrixLayoutMode, let L2 : MatrixLayoutMode>(MATRIX_ x, out matrix<T, N, M, L1> s, out matrix<T, N, M, L2> c)
 {
     s = sin(x);
     c = cos(x);
 }
 
 [__op("modf")] T __modf<T>(T x, out T whole);
-[__op("modf")] T modf SCALARS(FLOAT)(T x, out T ip);
-[__op("modf")] VECTOR modf VECTORS(FLOAT)(VECTOR x, out VECTOR ip);
-MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<T, N, M, L> ip)
+NEEDS [__op("modf")] T modf SCALARS(FLOAT)(T x, out T ip);
+NEEDS [__op("modf")] VECTOR modf VECTORS(FLOAT)(VECTOR x, out VECTOR ip);
+NEEDS MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<T, N, M, L> ip)
 {
     MATRIX_ whole;
     MATRIX_ fraction = __modf(x, whole);
     ip = whole;
     return fraction;
 }
-T modf SCALARS(FLOAT)(T x, out int ip)
+NEEDS T modf SCALARS(FLOAT)(T x, out int ip)
 {
     T whole;
     T fraction = __modf(x, whole);
     ip = __cast<int>(whole);
     return fraction;
 }
-VECTOR modf VECTORS(FLOAT)(VECTOR x, out vector<int, N> ip)
+NEEDS VECTOR modf VECTORS(FLOAT)(VECTOR x, out vector<int, N> ip)
 {
     VECTOR whole;
     VECTOR fraction = __modf(x, whole);
     ip = __cast<vector<int, N>>(whole);
     return fraction;
 }
-MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<int, N, M, L> ip)
+NEEDS MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<int, N, M, L> ip)
 {
     MATRIX_ whole;
     MATRIX_ fraction = __modf(x, whole);
@@ -221,9 +268,9 @@ MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATR
     return fraction;
 }
 
-[__op("frexp")] T frexp SCALARS(FLOAT)(T x, out int exp);
-[__op("frexp")] VECTOR frexp VECTORS(FLOAT)(VECTOR x, out vector<int, N> exp);
-MATRIX_ frexp<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<int, N, M, L> exp)
+NEEDS [__op("frexp")] T frexp SCALARS(FLOAT)(T x, out int exp);
+NEEDS [__op("frexp")] VECTOR frexp VECTORS(FLOAT)(VECTOR x, out vector<int, N> exp);
+NEEDS MATRIX_ frexp<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<int, N, M, L> exp)
 {
     MATRIX_ mantissa;
     for (int i = 0; i < N; i++)
@@ -240,9 +287,9 @@ MATRIX_ frexp<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MAT
 [__op("any")] bool __any<let N : int>(vector<bool, N> x);
 [__op("all")] bool __all<let N : int>(vector<bool, N> x);
 
-[__op("cast")] bool any SCALARS(__BuiltinType)(T x);
-bool any VECTORS(__BuiltinType)(VECTOR x) { return __any(__cast<vector<bool, N>>(x)); }
-bool any MATRICES(__BuiltinType)(MATRIX_ x)
+[require(ALL)] [__op("cast")] bool any SCALARS(__BuiltinType)(T x);
+[require(ALL)] bool any VECTORS(__BuiltinType)(VECTOR x) { return __any(__cast<vector<bool, N>>(x)); }
+[require(ALL)] bool any MATRICES(__BuiltinType)(MATRIX_ x)
 {
     bool result = false;
     for (int i = 0; i < N; i++)
@@ -250,9 +297,9 @@ bool any MATRICES(__BuiltinType)(MATRIX_ x)
     return result;
 }
 
-[__op("cast")] bool all SCALARS(__BuiltinType)(T x);
-bool all VECTORS(__BuiltinType)(VECTOR x) { return __all(__cast<vector<bool, N>>(x)); }
-bool all MATRICES(__BuiltinType)(MATRIX_ x)
+[require(ALL)] [__op("cast")] bool all SCALARS(__BuiltinType)(T x);
+[require(ALL)] bool all VECTORS(__BuiltinType)(VECTOR x) { return __all(__cast<vector<bool, N>>(x)); }
+[require(ALL)] bool all MATRICES(__BuiltinType)(MATRIX_ x)
 {
     bool result = true;
     for (int i = 0; i < N; i++)
@@ -260,17 +307,17 @@ bool all MATRICES(__BuiltinType)(MATRIX_ x)
     return result;
 }
 
-void clip SCALARS(FLOAT)(T x)
+[require(cpp_cuda_glsl_hlsl_spirv_wgsl, fragment)] void clip SCALARS(FLOAT)(T x)
 {
     if (x < __cast<T>(0))
         discard;
 }
-void clip VECTORS(FLOAT)(VECTOR x)
+[require(cpp_cuda_glsl_hlsl_spirv_wgsl, fragment)] void clip VECTORS(FLOAT)(VECTOR x)
 {
     if (any(x < __cast<T>(0)))
         discard;
 }
-void clip MATRICES(FLOAT)(MATRIX_ x)
+[require(cpp_cuda_glsl_hlsl_spirv_wgsl, fragment)] void clip MATRICES(FLOAT)(MATRIX_ x)
 {
     if (any(x < __cast<T>(0)))
         discard;
@@ -278,32 +325,33 @@ void clip MATRICES(FLOAT)(MATRIX_ x)
 
 // Geometry.
 
-[__op("dot")] T dot SCALARS(FLOAT)(T x, T y);
-[__op("dot")] T dot VECTORS(FLOAT)(VECTOR x, VECTOR y);
-[__op("dot")] T dot VECTORS(INT)(VECTOR x, VECTOR y);
-[OverloadRank(-1)] [__op("dot")] T dot VECTORS(NUMBER)(VECTOR x, VECTOR y);
+NEEDS [__op("dot")] T dot SCALARS(FLOAT)(T x, T y);
+NEEDS [__op("dot")] T dot VECTORS(FLOAT)(VECTOR x, VECTOR y);
+NEEDS [__op("dot")] T dot VECTORS(INT)(VECTOR x, VECTOR y);
+NEEDS [OverloadRank(-1)] [__op("dot")] T dot VECTORS(NUMBER)(VECTOR x, VECTOR y);
 
-[__op("cross")] vector<T, 3> cross SCALARS(FLOAT)(vector<T, 3> left, vector<T, 3> right);
-vector<T, 3> cross SCALARS(INT)(vector<T, 3> left, vector<T, 3> right)
+NEEDS [__op("cross")] vector<T, 3> cross SCALARS(FLOAT)(vector<T, 3> left, vector<T, 3> right);
+NEEDS vector<T, 3> cross SCALARS(INT)(vector<T, 3> left, vector<T, 3> right)
 {
     return left.yzx * right.zxy - left.zxy * right.yzx;
 }
 
-[__op("length")] T length SCALARS(FLOAT)(T x);
-[__op("length")] T length VECTORS(FLOAT)(VECTOR x);
-[__op("distance")] T distance SCALARS(FLOAT)(T x, T y);
-[__op("distance")] T distance VECTORS(FLOAT)(VECTOR x, VECTOR y);
+NEEDS [__op("length")] T length SCALARS(FLOAT)(T x);
+NEEDS [__op("length")] T length VECTORS(FLOAT)(VECTOR x);
+NEEDS [__op("distance")] T distance SCALARS(FLOAT)(T x, T y);
+NEEDS [__op("distance")] T distance VECTORS(FLOAT)(VECTOR x, VECTOR y);
 UNARY2(normalize, "normalize", FLOAT)
 BINARY2(reflect, "reflect", FLOAT, i, n)
-[__op("refract")] T refract SCALARS(FLOAT)(T i, T n, T eta);
-[__op("refract")] VECTOR refract VECTORS(FLOAT)(VECTOR i, VECTOR n, T eta);
-[__op("faceforward")] VECTOR faceforward VECTORS(FLOAT)(VECTOR n, VECTOR i, VECTOR ng);
+NEEDS [__op("refract")] T refract SCALARS(FLOAT)(T i, T n, T eta);
+NEEDS [__op("refract")] VECTOR refract VECTORS(FLOAT)(VECTOR i, VECTOR n, T eta);
+NEEDS [__op("faceforward")] VECTOR faceforward VECTORS(FLOAT)(VECTOR n, VECTOR i, VECTOR ng);
 
-[__op("transpose")] matrix<T, M, N> transpose MATRICES(FLOAT)(MATRIX_ x);
-[__op("transpose")] matrix<T, M, N> transpose MATRICES(INT)(MATRIX_ x);
-[OverloadRank(-1)] [__op("transpose")] matrix<T, M, N> transpose MATRICES(LOGICAL)(MATRIX_ x);
+NEEDS [__op("transpose")] matrix<T, M, N> transpose MATRICES(FLOAT)(MATRIX_ x);
+NEEDS [__op("transpose")] matrix<T, M, N> transpose MATRICES(INT)(MATRIX_ x);
+NEEDS [OverloadRank(-1)] [__op("transpose")] matrix<T, M, N> transpose MATRICES(LOGICAL)(MATRIX_ x);
 
-[__op("determinant")] T determinant VECTORS(FLOAT)(matrix<T, N, N> m);
+[require(ALL)] [__op("determinant")] T determinant VECTORS(FLOAT)(matrix<T, N, N> m);
+[require(ALL)]
 T determinant VECTORS(INT)(matrix<T, N, N> m)
 {
     // Element `set` is the determinant of the first rows with the columns in that set.
@@ -331,23 +379,23 @@ T determinant VECTORS(INT)(matrix<T, N, N> m)
 
 [__op("mul")] T __product<T>(T x, T y);
 
-[__op("mul")] T mul SCALARS(NUMBER)(T x, T y);
-VECTOR mul VECTORS(NUMBER)(VECTOR x, T y) { return __product(x, VECTOR(y)); }
-VECTOR mul VECTORS(NUMBER)(T x, VECTOR y) { return __product(VECTOR(x), y); }
-MATRIX_ mul MATRICES(NUMBER)(MATRIX_ x, T y) { return __product(x, MATRIX_(y)); }
-MATRIX_ mul MATRICES(NUMBER)(T x, MATRIX_ y) { return __product(MATRIX_(x), y); }
-[__op("dot")] T mul VECTORS(FLOAT)(VECTOR x, VECTOR y);
-[__op("dot")] T mul VECTORS(INT)(VECTOR x, VECTOR y);
-[__op("matmul")] vector<T, M> mul MATRICES(FLOAT)(VECTOR left, MATRIX_ right);
-[__op("matmul")] vector<T, M> mul MATRICES(INT)(VECTOR left, MATRIX_ right);
-[__op("matmul")] VECTOR mul MATRICES(FLOAT)(MATRIX_ left, vector<T, M> right);
-[__op("matmul")] VECTOR mul MATRICES(INT)(MATRIX_ left, vector<T, M> right);
-[__op("matmul")] matrix<T, R, C> mul<T : FLOAT, let R : int, let N : int, let C : int>(matrix<T, R, N> left, matrix<T, N, C> right);
-[__op("matmul")] matrix<T, R, C> mul<T : INT, let R : int, let N : int, let C : int>(matrix<T, R, N> left, matrix<T, N, C> right);
+[require(NOT_WGSL, sm_4_0_version)] [__op("mul")] T mul SCALARS(NUMBER)(T x, T y);
+[require(NOT_WGSL, sm_4_0_version)] VECTOR mul VECTORS(NUMBER)(VECTOR x, T y) { return __product(x, VECTOR(y)); }
+[require(NOT_WGSL, sm_4_0_version)] VECTOR mul VECTORS(NUMBER)(T x, VECTOR y) { return __product(VECTOR(x), y); }
+[require(NOT_WGSL, sm_4_0_version)] MATRIX_ mul MATRICES(NUMBER)(MATRIX_ x, T y) { return __product(x, MATRIX_(y)); }
+[require(NOT_WGSL, sm_4_0_version)] MATRIX_ mul MATRICES(NUMBER)(T x, MATRIX_ y) { return __product(MATRIX_(x), y); }
+NEEDS [__op("dot")] T mul VECTORS(FLOAT)(VECTOR x, VECTOR y);
+NEEDS [__op("dot")] T mul VECTORS(INT)(VECTOR x, VECTOR y);
+NEEDS [__op("matmul")] vector<T, M> mul MATRICES(FLOAT)(VECTOR left, MATRIX_ right);
+NEEDS [__op("matmul")] vector<T, M> mul MATRICES(INT)(VECTOR left, MATRIX_ right);
+NEEDS [__op("matmul")] VECTOR mul MATRICES(FLOAT)(MATRIX_ left, vector<T, M> right);
+NEEDS [__op("matmul")] VECTOR mul MATRICES(INT)(MATRIX_ left, vector<T, M> right);
+NEEDS [__op("matmul")] matrix<T, R, C> mul<T : FLOAT, let R : int, let N : int, let C : int>(matrix<T, R, N> left, matrix<T, N, C> right);
+NEEDS [__op("matmul")] matrix<T, R, C> mul<T : INT, let R : int, let N : int, let C : int>(matrix<T, R, N> left, matrix<T, N, C> right);
 
 // For `bool`, a sum of products is an `or` of `and`s.
 
-[OverloadRank(-1)]
+NEEDS [OverloadRank(-1)]
 vector<T, M> mul MATRICES(LOGICAL)(VECTOR left, MATRIX_ right)
 {
     vector<T, M> result;
@@ -360,7 +408,7 @@ vector<T, M> mul MATRICES(LOGICAL)(VECTOR left, MATRIX_ right)
     }
     return result;
 }
-[OverloadRank(-1)]
+NEEDS [OverloadRank(-1)]
 VECTOR mul MATRICES(LOGICAL)(MATRIX_ left, vector<T, M> right)
 {
     VECTOR result;
@@ -373,7 +421,7 @@ VECTOR mul MATRICES(LOGICAL)(MATRIX_ left, vector<T, M> right)
     }
     return result;
 }
-[OverloadRank(-1)]
+NEEDS [OverloadRank(-1)]
 matrix<T, R, C> mul<T : LOGICAL, let R : int, let N : int, let C : int>(matrix<T, R, N> left, matrix<T, N, C> right)
 {
     matrix<T, R, C> result;
@@ -384,45 +432,84 @@ matrix<T, R, C> mul<T : LOGICAL, let R : int, let N : int, let C : int>(matrix<T
 
 // The same bits as another type.
 
-#define SAME_BITS(NAME, TO, FROM) \
-    [__op("bitcast")] TO NAME(FROM x); \
-    [__op("bitcast")] vector<TO, N> NAME<let N : int>(vector<FROM, N> x); \
-    matrix<TO, N, M> NAME<let N : int, let M : int>(matrix<FROM, N, M> x) \
+#define SAME_BITS2(NAME, TO, FROM) \
+    NEEDS [__op("bitcast")] TO NAME(FROM x); \
+    NEEDS [__op("bitcast")] vector<TO, N> NAME<let N : int>(vector<FROM, N> x);
+#define SAME_BITS_MATRIX(NAME, TO, FROM) \
+    NEEDS matrix<TO, N, M> NAME<let N : int, let M : int>(matrix<FROM, N, M> x) \
     { \
         matrix<TO, N, M> result; \
         for (int i = 0; i < N; i++) \
             result[i] = NAME(x[i]); \
         return result; \
     }
+#define SAME_BITS(NAME, TO, FROM) \
+    SAME_BITS2(NAME, TO, FROM) \
+    SAME_BITS_MATRIX(NAME, TO, FROM)
 #define UNCHANGED(NAME, TYPE) \
     TYPE NAME(TYPE x) { return x; } \
     vector<TYPE, N> NAME<let N : int>(vector<TYPE, N> x) { return x; } \
     matrix<TYPE, N, M> NAME<let N : int, let M : int>(matrix<TYPE, N, M> x) { return x; }
 
-SAME_BITS(asfloat, float, int)
-SAME_BITS(asfloat, float, uint)
 UNCHANGED(asfloat, float)
-SAME_BITS(asint, int, float)
-SAME_BITS(asint, int, uint)
 UNCHANGED(asint, int)
-SAME_BITS(asuint, uint, float)
-SAME_BITS(asuint, uint, int)
 UNCHANGED(asuint, uint)
-SAME_BITS(asfloat16, half, uint16_t)
-SAME_BITS(asfloat16, half, int16_t)
 UNCHANGED(asfloat16, half)
-SAME_BITS(asint16, int16_t, uint16_t)
-SAME_BITS(asint16, int16_t, half)
 UNCHANGED(asint16, int16_t)
-SAME_BITS(asuint16, uint16_t, int16_t)
-SAME_BITS(asuint16, uint16_t, half)
 UNCHANGED(asuint16, uint16_t)
 
-double asdouble(uint lowbits, uint highbits) { return __bitCast<double>(uint2(lowbits, highbits)); }
-double2 asdouble(uint2 lowbits, uint2 highbits)
+#undef NEEDS
+#define NEEDS [require(ALL, shader5_sm_4_0)]
+
+SAME_BITS2(asfloat, float, int)
+SAME_BITS2(asfloat, float, uint)
+SAME_BITS2(asint, int, float)
+SAME_BITS2(asint, int, uint)
+SAME_BITS2(asuint, uint, float)
+SAME_BITS2(asuint, uint, int)
+
+#undef NEEDS
+#define NEEDS [require(NOT_WGSL, shader5_sm_4_0)]
+
+SAME_BITS_MATRIX(asint, int, float)
+SAME_BITS_MATRIX(asint, int, uint)
+SAME_BITS_MATRIX(asuint, uint, float)
+SAME_BITS_MATRIX(asuint, uint, int)
+
+#undef NEEDS
+#define NEEDS [require(NOT_WGSL, shader5_sm_5_0)]
+
+SAME_BITS_MATRIX(asfloat, float, int)
+SAME_BITS_MATRIX(asfloat, float, uint)
+
+#undef NEEDS
+#define NEEDS
+
+SAME_BITS_MATRIX(asfloat16, half, uint16_t)
+SAME_BITS(asfloat16, half, int16_t)
+SAME_BITS(asint16, int16_t, uint16_t)
+SAME_BITS(asint16, int16_t, half)
+SAME_BITS(asuint16, uint16_t, int16_t)
+
+#undef NEEDS
+#define NEEDS [require(cpp_cuda_glsl_hlsl_spirv_llvm, shader5_sm_5_0)]
+
+[__op("bitcast")] vector<half, N> asfloat16<let N : int>(vector<uint16_t, N> x);
+NEEDS [__op("bitcast")] half asfloat16(uint16_t x);
+SAME_BITS2(asuint16, uint16_t, half)
+
+NEEDS double asdouble(uint lowbits, uint highbits) { return __bitCast<double>(uint2(lowbits, highbits)); }
+NEEDS double2 asdouble(uint2 lowbits, uint2 highbits)
 {
     return double2(asdouble(lowbits.x, highbits.x), asdouble(lowbits.y, highbits.y));
 }
+
+#undef NEEDS
+#define NEEDS [require(cpp_cuda_glsl_hlsl_spirv, shader5_sm_5_0)]
+
+SAME_BITS_MATRIX(asuint16, uint16_t, half)
+
+[require(cpp_cuda_glsl_hlsl_spirv_llvm, shader5_sm_4_0)]
 void asuint(double value, out uint lowbits, out uint highbits)
 {
     uint2 bits = __bitCast<uint2>(value);
@@ -430,20 +517,23 @@ void asuint(double value, out uint lowbits, out uint highbits)
     highbits = bits.y;
 }
 
-[__op("f16tof32")] float f16tof32(uint value);
-[__op("f16tof32")] vector<float, N> f16tof32<let N : int>(vector<uint, N> value);
-[__op("cast")] float f16tof32(float16_t value);
-[__op("cast")] vector<float, N> f16tof32<let N : int>(vector<float16_t, N> value);
-[__op("f32tof16")] uint f32tof16(float value);
-[__op("f32tof16")] vector<uint, N> f32tof16<let N : int>(vector<float, N> value);
-[__op("cast")] float16_t f32tof16_(float value);
-[__op("cast")] vector<float16_t, N> f32tof16_<let N : int>(vector<float, N> value);
+#undef NEEDS
+#define NEEDS [require(ALL, shader5_sm_5_0)]
+
+NEEDS [__op("f16tof32")] float f16tof32(uint value);
+NEEDS [__op("f16tof32")] vector<float, N> f16tof32<let N : int>(vector<uint, N> value);
+NEEDS [__op("cast")] float f16tof32(float16_t value);
+NEEDS [__op("cast")] vector<float, N> f16tof32<let N : int>(vector<float16_t, N> value);
+NEEDS [__op("f32tof16")] uint f32tof16(float value);
+NEEDS [__op("f32tof16")] vector<uint, N> f32tof16<let N : int>(vector<float, N> value);
+[require(cuda_glsl_metal_spirv_wgsl_llvm, shader5_sm_5_0)] [__op("cast")] float16_t f32tof16_(float value);
+[require(cuda_glsl_metal_spirv_wgsl_llvm, shader5_sm_5_0)] [__op("cast")] vector<float16_t, N> f32tof16_<let N : int>(vector<float, N> value);
 
 // Bits.
 
 #define COUNT(NAME, OP) \
-    [__op(OP)] uint NAME SCALARS(INT)(T value); \
-    [__op(OP)] vector<uint, N> NAME VECTORS(INT)(VECTOR value);
+    NEEDS [__op(OP)] uint NAME SCALARS(INT)(T value); \
+    NEEDS [__op(OP)] vector<uint, N> NAME VECTORS(INT)(VECTOR value);
 
 COUNT(countbits, "countbits")
 COUNT(firstbithigh, "firstbithigh")
@@ -455,49 +545,52 @@ UNARY2(reversebits, "reversebits", INT)
 
 // Packing.
 
-[__op("pack.unorm4x8")] uint packUnorm4x8(float4 unpackedValue);
-[__op("pack.snorm4x8")] uint packSnorm4x8(float4 unpackedValue);
-[__op("pack.unorm2x16")] uint packUnorm2x16(float2 unpackedValue);
-[__op("pack.snorm2x16")] uint packSnorm2x16(float2 unpackedValue);
-[__op("pack.half2x16")] uint packHalf2x16(float2 unpackedValue);
-[__op("pack.uint4x8")] uint packUint4x8(uint4 unpackedValue);
-[__op("pack.int4x8")] uint packInt4x8(int4 unpackedValue);
-[__op("pack.clamp_u8")] uint packUint4x8Clamp(int4 unpackedValue);
-[__op("pack.clamp_s8")] uint packInt4x8Clamp(int4 unpackedValue);
-[__op("unpack.unorm4x8")] float4 unpackUnorm4x8ToFloat(uint packedValue);
-[__op("unpack.snorm4x8")] float4 unpackSnorm4x8ToFloat(uint packedValue);
-[__op("unpack.unorm2x16")] float2 unpackUnorm2x16ToFloat(uint packedValue);
-[__op("unpack.snorm2x16")] float2 unpackSnorm2x16ToFloat(uint packedValue);
-[__op("unpack.half2x16")] float2 unpackHalf2x16ToFloat(uint packedValue);
-[__op("unpack.uint4x8")] uint4 unpackUint4x8ToUint32(uint packedValue);
-[__op("unpack.int4x8")] int4 unpackInt4x8ToInt32(uint packedValue);
+#undef NEEDS
+#define NEEDS [require(ALL, pack_vector)]
 
-uint packUnorm4x8(half4 unpackedValue) { return packUnorm4x8(__cast<float4>(unpackedValue)); }
-uint packSnorm4x8(half4 unpackedValue) { return packSnorm4x8(__cast<float4>(unpackedValue)); }
-uint packUnorm2x16(half2 unpackedValue) { return packUnorm2x16(__cast<float2>(unpackedValue)); }
-uint packSnorm2x16(half2 unpackedValue) { return packSnorm2x16(__cast<float2>(unpackedValue)); }
-uint packHalf2x16(half2 unpackedValue) { return packHalf2x16(__cast<float2>(unpackedValue)); }
-uint packUint4x8(uint16_t4 unpackedValue) { return packUint4x8(__cast<uint4>(unpackedValue)); }
-uint packInt4x8(int16_t4 unpackedValue) { return packInt4x8(__cast<int4>(unpackedValue)); }
-uint packUint4x8Clamp(int16_t4 unpackedValue) { return packUint4x8Clamp(__cast<int4>(unpackedValue)); }
-uint packInt4x8Clamp(int16_t4 unpackedValue) { return packInt4x8Clamp(__cast<int4>(unpackedValue)); }
-half4 unpackUnorm4x8ToHalf(uint packedValue) { return __cast<half4>(unpackUnorm4x8ToFloat(packedValue)); }
-half4 unpackSnorm4x8ToHalf(uint packedValue) { return __cast<half4>(unpackSnorm4x8ToFloat(packedValue)); }
-half2 unpackUnorm2x16ToHalf(uint packedValue) { return __cast<half2>(unpackUnorm2x16ToFloat(packedValue)); }
-half2 unpackSnorm2x16ToHalf(uint packedValue) { return __cast<half2>(unpackSnorm2x16ToFloat(packedValue)); }
-half2 unpackHalf2x16ToHalf(uint packedValue) { return __cast<half2>(unpackHalf2x16ToFloat(packedValue)); }
-uint16_t4 unpackUint4x8ToUint16(uint packedValue) { return __cast<uint16_t4>(unpackUint4x8ToUint32(packedValue)); }
-int16_t4 unpackInt4x8ToInt16(uint packedValue) { return __cast<int16_t4>(unpackInt4x8ToInt32(packedValue)); }
+NEEDS [__op("pack.unorm4x8")] uint packUnorm4x8(float4 unpackedValue);
+NEEDS [__op("pack.snorm4x8")] uint packSnorm4x8(float4 unpackedValue);
+NEEDS [__op("pack.unorm2x16")] uint packUnorm2x16(float2 unpackedValue);
+NEEDS [__op("pack.snorm2x16")] uint packSnorm2x16(float2 unpackedValue);
+NEEDS [__op("pack.half2x16")] uint packHalf2x16(float2 unpackedValue);
+NEEDS [__op("pack.uint4x8")] uint packUint4x8(uint4 unpackedValue);
+NEEDS [__op("pack.int4x8")] uint packInt4x8(int4 unpackedValue);
+NEEDS [__op("pack.clamp_u8")] uint packUint4x8Clamp(int4 unpackedValue);
+NEEDS [__op("pack.clamp_s8")] uint packInt4x8Clamp(int4 unpackedValue);
+NEEDS [__op("unpack.unorm4x8")] float4 unpackUnorm4x8ToFloat(uint packedValue);
+NEEDS [__op("unpack.snorm4x8")] float4 unpackSnorm4x8ToFloat(uint packedValue);
+NEEDS [__op("unpack.unorm2x16")] float2 unpackUnorm2x16ToFloat(uint packedValue);
+NEEDS [__op("unpack.snorm2x16")] float2 unpackSnorm2x16ToFloat(uint packedValue);
+NEEDS [__op("unpack.half2x16")] float2 unpackHalf2x16ToFloat(uint packedValue);
+NEEDS [__op("unpack.uint4x8")] uint4 unpackUint4x8ToUint32(uint packedValue);
+NEEDS [__op("unpack.int4x8")] int4 unpackInt4x8ToInt32(uint packedValue);
 
-uint dot4add_u8packed(uint x, uint y, uint acc)
+NEEDS uint packUnorm4x8(half4 unpackedValue) { return packUnorm4x8(__cast<float4>(unpackedValue)); }
+NEEDS uint packSnorm4x8(half4 unpackedValue) { return packSnorm4x8(__cast<float4>(unpackedValue)); }
+NEEDS uint packUnorm2x16(half2 unpackedValue) { return packUnorm2x16(__cast<float2>(unpackedValue)); }
+NEEDS uint packSnorm2x16(half2 unpackedValue) { return packSnorm2x16(__cast<float2>(unpackedValue)); }
+NEEDS uint packHalf2x16(half2 unpackedValue) { return packHalf2x16(__cast<float2>(unpackedValue)); }
+NEEDS uint packUint4x8(uint16_t4 unpackedValue) { return packUint4x8(__cast<uint4>(unpackedValue)); }
+NEEDS uint packInt4x8(int16_t4 unpackedValue) { return packInt4x8(__cast<int4>(unpackedValue)); }
+NEEDS uint packUint4x8Clamp(int16_t4 unpackedValue) { return packUint4x8Clamp(__cast<int4>(unpackedValue)); }
+NEEDS uint packInt4x8Clamp(int16_t4 unpackedValue) { return packInt4x8Clamp(__cast<int4>(unpackedValue)); }
+NEEDS half4 unpackUnorm4x8ToHalf(uint packedValue) { return __cast<half4>(unpackUnorm4x8ToFloat(packedValue)); }
+NEEDS half4 unpackSnorm4x8ToHalf(uint packedValue) { return __cast<half4>(unpackSnorm4x8ToFloat(packedValue)); }
+NEEDS half2 unpackUnorm2x16ToHalf(uint packedValue) { return __cast<half2>(unpackUnorm2x16ToFloat(packedValue)); }
+NEEDS half2 unpackSnorm2x16ToHalf(uint packedValue) { return __cast<half2>(unpackSnorm2x16ToFloat(packedValue)); }
+NEEDS half2 unpackHalf2x16ToHalf(uint packedValue) { return __cast<half2>(unpackHalf2x16ToFloat(packedValue)); }
+NEEDS uint16_t4 unpackUint4x8ToUint16(uint packedValue) { return __cast<uint16_t4>(unpackUint4x8ToUint32(packedValue)); }
+NEEDS int16_t4 unpackInt4x8ToInt16(uint packedValue) { return __cast<int16_t4>(unpackInt4x8ToInt32(packedValue)); }
+
+[require(ALL, sm_6_4)] uint dot4add_u8packed(uint x, uint y, uint acc)
 {
     return dot(unpackUint4x8ToUint32(x), unpackUint4x8ToUint32(y)) + acc;
 }
-int dot4add_i8packed(uint x, uint y, int acc)
+[require(ALL, sm_6_4)] int dot4add_i8packed(uint x, uint y, int acc)
 {
     return dot(unpackInt4x8ToInt32(x), unpackInt4x8ToInt32(y)) + acc;
 }
-float dot2add(half2 x, half2 y, float acc) { return dot(x, y) + acc; }
+[require(ALL, sm_6_4)] float dot2add(half2 x, half2 y, float acc) { return dot(x, y) + acc; }
 
 // Small functions from earlier versions of HLSL.
 
@@ -505,17 +598,17 @@ vector<T, 4> dst SCALARS(FLOAT)(vector<T, 4> x, vector<T, 4> y)
 {
     return vector<T, 4>(__cast<T>(1), x.y * y.y, x.z, y.w);
 }
-float4 lit(float n_dot_l, float n_dot_h, float m)
+[require(NOT_WGSL, sm_4_0_version)] float4 lit(float n_dot_l, float n_dot_h, float m)
 {
     bool dark = n_dot_l < 0 || n_dot_h < 0;
     return float4(1, max(n_dot_l, 0.0f), dark ? 0.0f : pow(n_dot_h, m), 1);
 }
-int4 D3DCOLORtoUBYTE4(float4 color)
+[require(ALL, sm_4_0_version)] int4 D3DCOLORtoUBYTE4(float4 color)
 {
     // The factor lies slightly above 255, so that a full channel does not become 254 by rounding down.
     return __cast<int4>(color.zyxw * 255.001999f);
 }
-uint4 msad4(uint reference, uint2 source, uint4 accum)
+[require(cpp_cuda_glsl_hlsl_spirv_llvm, sm_4_0_version)] uint4 msad4(uint reference, uint2 source, uint4 accum)
 {
     uint4 result = accum;
     for (int lane = 0; lane < 4; lane++)
@@ -535,24 +628,38 @@ uint4 msad4(uint reference, uint2 source, uint4 accum)
 
 // Differences between neighbouring pixels.
 
+#undef NEEDS
+#define NEEDS [require(cpp_cuda_glsl_hlsl_metal_spirv_wgsl, fragmentprocessing)]
+
 UNARY(ddx, "ddx", FLOAT)
+UNARY(ddy, "ddy", FLOAT)
+
+#undef NEEDS
+#define NEEDS [require(glsl_hlsl_metal_spirv_wgsl, fragmentprocessing)]
+
+UNARY(fwidth, "fwidth", FLOAT)
+
+#undef NEEDS
+#define NEEDS [require(glsl_hlsl_spirv_wgsl, fragmentprocessing_derivativecontrol)]
+
 UNARY(ddx_coarse, "ddx.coarse", FLOAT)
 UNARY(ddx_fine, "ddx.fine", FLOAT)
-UNARY(ddy, "ddy", FLOAT)
 UNARY(ddy_coarse, "ddy.coarse", FLOAT)
 UNARY(ddy_fine, "ddy.fine", FLOAT)
-UNARY(fwidth, "fwidth", FLOAT)
 UNARY(fwidth_coarse, "fwidth.coarse", FLOAT)
 UNARY(fwidth_fine, "fwidth.fine", FLOAT)
 
 // Threads.
 
-[__op("barrier.shared.buffers.images.device")] void AllMemoryBarrier();
-[__op("barrier.sync.shared.buffers.images.device")] void AllMemoryBarrierWithGroupSync();
-[__op("barrier.buffers.images.device")] void DeviceMemoryBarrier();
-[__op("barrier.sync.buffers.images.device")] void DeviceMemoryBarrierWithGroupSync();
-[__op("barrier.shared")] void GroupMemoryBarrier();
-[__op("barrier.sync.shared")] void GroupMemoryBarrierWithGroupSync();
+#undef NEEDS
+#define NEEDS [require(cuda_glsl_hlsl_metal_spirv_wgsl, memorybarrier)]
+
+NEEDS [__op("barrier.shared.buffers.images.device")] void AllMemoryBarrier();
+NEEDS [__op("barrier.sync.shared.buffers.images.device")] void AllMemoryBarrierWithGroupSync();
+NEEDS [__op("barrier.buffers.images.device")] void DeviceMemoryBarrier();
+NEEDS [__op("barrier.sync.buffers.images.device")] void DeviceMemoryBarrierWithGroupSync();
+NEEDS [__op("barrier.shared")] void GroupMemoryBarrier();
+NEEDS [__op("barrier.sync.shared")] void GroupMemoryBarrierWithGroupSync();
 
 [__op("nonuniform")] T NonUniformResourceIndex SCALARS(NUMBER)(T index);
 T NonUniformResourceIndex<T>(T value) { return value; }

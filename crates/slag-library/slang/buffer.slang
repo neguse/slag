@@ -1,13 +1,16 @@
 // Memory: how it is laid out, pointers, buffers, and atomic operations.
 
+#define ALL cpp_cuda_glsl_hlsl_metal_spirv_wgsl_llvm
+#define NOT_METAL cpp_cuda_glsl_hlsl_spirv_wgsl_llvm
+
 interface IBufferDataLayout {}
 
 [__magic("rules target")] struct DefaultDataLayout : IBufferDataLayout {}
 [__magic("rules target")] struct DefaultPushConstantDataLayout : IBufferDataLayout {}
-[__magic("rules std140")] struct Std140DataLayout : IBufferDataLayout {}
-[__magic("rules std430")] struct Std430DataLayout : IBufferDataLayout {}
+[require(spirv)] [require(glsl)] [__magic("rules std140")] struct Std140DataLayout : IBufferDataLayout {}
+[require(spirv)] [require(glsl)] [require(llvm)] [__magic("rules std430")] struct Std430DataLayout : IBufferDataLayout {}
 [__magic("rules scalar")] struct ScalarDataLayout : IBufferDataLayout {}
-[__magic("rules c")] struct CDataLayout : IBufferDataLayout {}
+[require(spirv)] [require(llvm)] [require(cpp)] [require(cuda)] [__magic("rules c")] struct CDataLayout : IBufferDataLayout {}
 
 // Pointers.
 
@@ -133,47 +136,52 @@ struct ParameterBlock<T> {}
         numStructs = __bufferLength(this); \
         stride = __bufferStride(this); \
     }
-#define LOADS \
-    T Load<TIndex : __BuiltinIntegerType>(TIndex location) { return this[location]; } \
-    T Load<TIndex : __BuiltinIntegerType>(TIndex location, out uint status); \
+// `KIND` is the capability of the kind of buffer.
+#define LOADS(KIND) \
+    [require(ALL, KIND)] T Load<TIndex : __BuiltinIntegerType>(TIndex location) { return this[location]; } \
+    [require(hlsl, KIND)] T Load<TIndex : __BuiltinIntegerType>(TIndex location, out uint status); \
     int getCount() { return __bufferLength(this); }
 
 [__magic("structured ro")]
 struct StructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IArray<T>
 {
-    DIMENSIONS_AND_COUNT
-    LOADS
-    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [__op("buf_ptr")] get; }
+    [require(NOT_METAL, structuredbuffer)] DIMENSIONS_AND_COUNT
+    LOADS(structuredbuffer)
+    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer)] [__op("buf_ptr")] get; }
 }
 
 [__magic("structured rw")]
+[require(ALL, structuredbuffer_rw)]
 struct RWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IRWArray<T>
 {
-    DIMENSIONS_AND_COUNT
-    LOADS
-    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [__op("buf_ptr")] ref; }
-    [__op("buf_count.1")] uint IncrementCounter();
-    [__op("buf_count.-1")] uint DecrementCounter();
+    [require(NOT_METAL, structuredbuffer_rw)] DIMENSIONS_AND_COUNT
+    LOADS(structuredbuffer_rw)
+    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer_rw)] [__op("buf_ptr")] ref; }
+    [require(hlsl)] [__op("buf_count.1")] uint IncrementCounter();
+    [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
 }
 
 [__magic("structured ordered")]
+[require(ALL, structuredbuffer_rw)]
 struct RasterizerOrderedStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IRWArray<T>
 {
-    DIMENSIONS_AND_COUNT
-    LOADS
-    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [__op("buf_ptr")] ref; }
-    [__op("buf_count.1")] uint IncrementCounter();
-    [__op("buf_count.-1")] uint DecrementCounter();
+    [require(NOT_METAL, structuredbuffer_rw)] DIMENSIONS_AND_COUNT
+    LOADS(structuredbuffer_rw)
+    __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer_rw)] [__op("buf_ptr")] ref; }
+    [require(hlsl)] [__op("buf_count.1")] uint IncrementCounter();
+    [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
 }
 
 [__magic("structured append")]
+[require(ALL, appendstructuredbuffer)]
 struct AppendStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 {
-    DIMENSIONS_AND_COUNT
+    [require(NOT_METAL, appendstructuredbuffer)] DIMENSIONS_AND_COUNT
     [__op("buf_append")] void Append(T value);
 }
 
 [__magic("structured consume")]
+[require(cpp_cuda_glsl_hlsl_spirv_llvm, consumestructuredbuffer)]
 struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 {
     DIMENSIONS_AND_COUNT
@@ -182,45 +190,48 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 
 // Raw buffers.
 
-#define RAW_LOAD(NAME, TYPE) \
-    [__op("byte_load")] TYPE NAME(uint location); \
-    TYPE NAME(uint location, out uint status); \
-    [__op("byte_load")] TYPE NAME##Aligned(uint location); \
-    TYPE NAME##Aligned(uint location, uint alignment) { return NAME(location); }
+#define RAW_LOAD(NAME, TYPE, KIND) \
+    [require(ALL, KIND)] [__op("byte_load")] TYPE NAME(uint location); \
+    [require(hlsl, KIND)] TYPE NAME(uint location, out uint status); \
+    [require(ALL, KIND)] [__op("byte_load")] TYPE NAME##Aligned(uint location); \
+    [require(ALL, KIND)] TYPE NAME##Aligned(uint location, uint alignment) { return NAME(location); }
 
-#define RAW_LOADS \
-    void GetDimensions(out uint dim) { dim = __bufferLength(this); } \
-    [__op("byte_load")] uint Load(int location); \
-    uint Load(int location, out uint status); \
-    RAW_LOAD(Load2, uint2) \
-    RAW_LOAD(Load3, uint3) \
-    RAW_LOAD(Load4, uint4) \
-    [__op("byte_load")] T Load<T>(uint location); \
-    [__op("byte_load")] T LoadAligned<T>(uint location); \
-    T LoadAligned<T>(uint location, uint alignment) { return Load<T>(location); }
+#define RAW_LOADS(KIND) \
+    [require(ALL, KIND)] [__op("byte_load")] uint Load(int location); \
+    [require(hlsl, KIND)] uint Load(int location, out uint status); \
+    RAW_LOAD(Load2, uint2, KIND) \
+    RAW_LOAD(Load3, uint3, KIND) \
+    RAW_LOAD(Load4, uint4, KIND) \
+    [require(ALL, KIND)] [__op("byte_load")] T Load<T>(uint location); \
+    [require(ALL, KIND)] [__op("byte_load")] T LoadAligned<T>(uint location); \
+    [require(ALL, KIND)] T LoadAligned<T>(uint location, uint alignment) { return Load<T>(location); }
+
+// What atomic operations need on a word, and on two words together.
+#define WORDS cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_cuda_metal
+#define TWO_WORDS cuda_glsl_hlsl_spirv, atomic_glsl_hlsl_cuda9_int64
 
 #define RAW_STORE(NAME, TYPE) \
-    [__op("byte_store")] void NAME(uint address, TYPE value); \
-    void NAME(uint address, TYPE value, uint alignment) { NAME(address, value); } \
-    [__op("byte_store")] void NAME##Aligned(uint address, TYPE value);
+    [require(ALL)] [__op("byte_store")] void NAME(uint address, TYPE value); \
+    [require(ALL)] void NAME(uint address, TYPE value, uint alignment) { NAME(address, value); } \
+    [require(ALL)] [__op("byte_store")] void NAME##Aligned(uint address, TYPE value);
 
 // An atomic operation on a word, or on two words together where the name ends in 64.
 #define RAW_ATOMIC(NAME, OP) \
-    void NAME(uint dest, uint value, out uint original_value) { original_value = OP(__at<uint>(dest), value); } \
-    void NAME(uint dest, uint value) { OP(__at<uint>(dest), value); } \
-    void NAME##64(uint byteAddress, int64_t value) { OP(__at<int64_t>(byteAddress), value); } \
-    void NAME##64<T : __BuiltinInt64Type>(uint byteAddress, T value, out T outOriginalValue) { outOriginalValue = OP(__at<T>(byteAddress), value); } \
-    uint64_t NAME##U64(uint byteAddress, uint64_t value) { return OP(__at<uint64_t>(byteAddress), value); }
+    [require(WORDS)] void NAME(uint dest, uint value, out uint original_value) { original_value = OP(__at<uint>(dest), value); } \
+    [require(WORDS)] void NAME(uint dest, uint value) { OP(__at<uint>(dest), value); } \
+    [require(TWO_WORDS)] void NAME##64(uint byteAddress, int64_t value) { OP(__at<int64_t>(byteAddress), value); } \
+    [require(TWO_WORDS)] void NAME##64<T : __BuiltinInt64Type>(uint byteAddress, T value, out T outOriginalValue) { outOriginalValue = OP(__at<T>(byteAddress), value); } \
+    [require(TWO_WORDS)] uint64_t NAME##U64(uint byteAddress, uint64_t value) { return OP(__at<uint64_t>(byteAddress), value); }
 
 #define RAW_STORES \
     [__op("byte_ptr")] T __at<T>(uint address); \
-    [__op("byte_store")] void Store(uint address, uint value); \
+    [require(ALL)] [__op("byte_store")] void Store(uint address, uint value); \
     RAW_STORE(Store2, uint2) \
     RAW_STORE(Store3, uint3) \
     RAW_STORE(Store4, uint4) \
-    [__op("byte_store")] void Store<T>(uint address, T value); \
-    void Store<T>(uint address, T value, uint alignment) { Store<T>(address, value); } \
-    [__op("byte_store")] void StoreAligned<T>(uint address, T value); \
+    [require(ALL)] [__op("byte_store")] void Store<T>(uint address, T value); \
+    [require(ALL)] void Store<T>(uint address, T value, uint alignment) { Store<T>(address, value); } \
+    [require(ALL)] [__op("byte_store")] void StoreAligned<T>(uint address, T value); \
     RAW_ATOMIC(InterlockedAdd, __atomicAdd) \
     RAW_ATOMIC(InterlockedAnd, __atomicAnd) \
     RAW_ATOMIC(InterlockedOr, __atomicOr) \
@@ -228,35 +239,38 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     RAW_ATOMIC(InterlockedMin, __atomicMin) \
     RAW_ATOMIC(InterlockedMax, __atomicMax) \
     RAW_ATOMIC(InterlockedExchange, __atomicExchange) \
-    void InterlockedAddF32(uint byteAddress, float valueToAdd, out float originalValue) { originalValue = __atomicAdd(__at<float>(byteAddress), valueToAdd); } \
-    void InterlockedAddF32(uint byteAddress, float valueToAdd) { __atomicAdd(__at<float>(byteAddress), valueToAdd); } \
-    void InterlockedAddF64(uint byteAddress, double valueToAdd, out double originalValue) { originalValue = __atomicAdd(__at<double>(byteAddress), valueToAdd); } \
-    void InterlockedAddI64(uint byteAddress, int64_t valueToAdd, out int64_t originalValue) { originalValue = __atomicAdd(__at<int64_t>(byteAddress), valueToAdd); } \
-    void InterlockedAddI64(uint byteAddress, int64_t valueToAdd) { __atomicAdd(__at<int64_t>(byteAddress), valueToAdd); } \
-    void InterlockedCompareExchange(uint dest, uint compare_value, uint value, out uint original_value) { original_value = __atomicCompareExchange(__at<uint>(dest), compare_value, value); } \
-    void InterlockedCompareStore(uint dest, uint compare_value, uint value) { __atomicCompareExchange(__at<uint>(dest), compare_value, value); } \
-    void InterlockedCompareExchange64<T : __BuiltinInt64Type>(uint byteAddress, T compareValue, T value, out T outOriginalValue) { outOriginalValue = __atomicCompareExchange(__at<T>(byteAddress), compareValue, value); } \
-    uint64_t InterlockedCompareExchangeU64(uint byteAddress, uint64_t compareValue, uint64_t value) { return __atomicCompareExchange(__at<uint64_t>(byteAddress), compareValue, value); } \
-    void InterlockedCompareExchangeFloatBitwise(uint byteAddress, float compareValue, float value, out float outOriginalValue) { outOriginalValue = asfloat(__atomicCompareExchange(__at<uint>(byteAddress), asuint(compareValue), asuint(value))); } \
-    void InterlockedCompareStoreFloatBitwise(uint byteAddress, float compareValue, float value) { __atomicCompareExchange(__at<uint>(byteAddress), asuint(compareValue), asuint(value)); }
+    [require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)] void InterlockedAddF32(uint byteAddress, float valueToAdd, out float originalValue) { originalValue = __atomicAdd(__at<float>(byteAddress), valueToAdd); } \
+    [require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_nvapi_cuda_metal_float1)] void InterlockedAddF32(uint byteAddress, float valueToAdd) { __atomicAdd(__at<float>(byteAddress), valueToAdd); } \
+    [require(cuda, cuda_sm_6_0)] [require(spirv, spvAtomicFloat64AddEXT)] void InterlockedAddF64(uint byteAddress, double valueToAdd, out double originalValue) { originalValue = __atomicAdd(__at<double>(byteAddress), valueToAdd); } \
+    [require(TWO_WORDS)] void InterlockedAddI64(uint byteAddress, int64_t valueToAdd, out int64_t originalValue) { originalValue = __atomicAdd(__at<int64_t>(byteAddress), valueToAdd); } \
+    [require(TWO_WORDS)] void InterlockedAddI64(uint byteAddress, int64_t valueToAdd) { __atomicAdd(__at<int64_t>(byteAddress), valueToAdd); } \
+    [require(WORDS)] void InterlockedCompareExchange(uint dest, uint compare_value, uint value, out uint original_value) { original_value = __atomicCompareExchange(__at<uint>(dest), compare_value, value); } \
+    [require(WORDS)] void InterlockedCompareStore(uint dest, uint compare_value, uint value) { __atomicCompareExchange(__at<uint>(dest), compare_value, value); } \
+    [require(TWO_WORDS)] void InterlockedCompareExchange64<T : __BuiltinInt64Type>(uint byteAddress, T compareValue, T value, out T outOriginalValue) { outOriginalValue = __atomicCompareExchange(__at<T>(byteAddress), compareValue, value); } \
+    [require(TWO_WORDS)] uint64_t InterlockedCompareExchangeU64(uint byteAddress, uint64_t compareValue, uint64_t value) { return __atomicCompareExchange(__at<uint64_t>(byteAddress), compareValue, value); } \
+    [require(TWO_WORDS)] void InterlockedCompareExchangeFloatBitwise(uint byteAddress, float compareValue, float value, out float outOriginalValue) { outOriginalValue = asfloat(__atomicCompareExchange(__at<uint>(byteAddress), asuint(compareValue), asuint(value))); } \
+    [require(TWO_WORDS)] void InterlockedCompareStoreFloatBitwise(uint byteAddress, float compareValue, float value) { __atomicCompareExchange(__at<uint>(byteAddress), asuint(compareValue), asuint(value)); }
 
-[__magic("bytes ro")]
+[__magic("bytes ro")] [require(ALL, byteaddressbuffer)]
 struct ByteAddressBuffer
 {
-    RAW_LOADS
+    [require(NOT_METAL, structuredbuffer)] void GetDimensions(out uint dim) { dim = __bufferLength(this); }
+    RAW_LOADS(byteaddressbuffer)
 }
 
-[__magic("bytes rw")]
+[__magic("bytes rw")] [require(byteaddressbuffer_rw)]
 struct RWByteAddressBuffer
 {
-    RAW_LOADS
+    [require(NOT_METAL)] void GetDimensions(out uint dim) { dim = __bufferLength(this); }
+    RAW_LOADS(byteaddressbuffer_rw)
     RAW_STORES
 }
 
-[__magic("bytes ordered")]
+[__magic("bytes ordered")] [require(byteaddressbuffer_rw)]
 struct RasterizerOrderedByteAddressBuffer
 {
-    RAW_LOADS
+    [require(NOT_METAL)] void GetDimensions(out uint dim) { dim = __bufferLength(this); }
+    RAW_LOADS(byteaddressbuffer_rw)
     RAW_STORES
 }
 
@@ -268,9 +282,9 @@ interface IBitAtomicable : IArithmeticAtomicable, IInteger {}
 
 #define ATOMIC(NAME, FUNCTION, OP, BOUND) \
     [__op(OP)] T FUNCTION<T>(__ref T dest, T value); \
-    [__op(OP)] void NAME<T : BOUND>(__ref T dest, T value); \
-    [__op(OP)] void NAME<T : BOUND>(__ref T dest, T value, out T original_value); \
-    void NAME(__ref uint dest, int value) { FUNCTION(dest, __cast<uint>(value)); }
+    [require(WORDS)] [__op(OP)] void NAME<T : BOUND>(__ref T dest, T value); \
+    [require(WORDS)] [__op(OP)] void NAME<T : BOUND>(__ref T dest, T value, out T original_value); \
+    [require(WORDS)] void NAME(__ref uint dest, int value) { FUNCTION(dest, __cast<uint>(value)); }
 
 ATOMIC(InterlockedAdd, __atomicAdd, "atomic.add", IArithmeticAtomicable)
 ATOMIC(InterlockedAnd, __atomicAnd, "atomic.and", IArithmeticAtomicable)
@@ -284,8 +298,8 @@ ATOMIC(InterlockedExchange, __atomicExchange, "atomic.exchange", IAtomicable)
 [__op("atomic.load")] T __atomicLoad<T>(__ref T dest);
 [__op("atomic.store")] void __atomicStore<T>(__ref T dest, T value);
 [__op("atomic.compare_exchange")] T __atomicCompareExchange<T>(__ref T dest, T compare_value, T value);
-[__op("atomic.compare_exchange")] void InterlockedCompareExchange<T : IAtomicable>(__ref T dest, T compare_value, T value, out T original_value);
-[__op("atomic.compare_exchange")] void InterlockedCompareStore<T : IAtomicable>(__ref T dest, T compare_value, T value);
+[require(WORDS)] [__op("atomic.compare_exchange")] void InterlockedCompareExchange<T : IAtomicable>(__ref T dest, T compare_value, T value, out T original_value);
+[require(WORDS)] [__op("atomic.compare_exchange")] void InterlockedCompareStore<T : IAtomicable>(__ref T dest, T compare_value, T value);
 void InterlockedCompareExchangeFloatBitwise(__ref float dest, float compare_value, float value, out float original_value);
 void InterlockedCompareExchangeFloatBitwise(__ref float dest, float compare_value, float value);
 void InterlockedCompareStoreFloatBitwise<T : IAtomicable>(__ref T dest, T compare_value, T value);
@@ -296,10 +310,10 @@ void InterlockedCompareStoreFloatBitwise<T : IAtomicable>(__ref T dest, T compar
     [__op(OP)] [__ref] T NAME(T value); \
     [__ref] T NAME(T value, MemoryOrder order);
 #define ATOMIC_REDUCE(NAME, METHOD) \
-    [__ref] void NAME(T value) { this.METHOD(value); } \
-    [__ref] void NAME(T value, MemoryOrder order);
+    [require(atomic_reduce)] [__ref] void NAME(T value) { this.METHOD(value); } \
+    [require(atomic_reduce)] [__ref] void NAME(T value, MemoryOrder order);
 
-[__magic("atomic")]
+[__magic("atomic")] [require(cuda_glsl_hlsl_metal_spirv_wgsl)]
 struct Atomic<T : IAtomicable>
 {
     [__op("atomic.load")] [constref] T load();
@@ -335,10 +349,10 @@ extension<T : IBitAtomicable> Atomic<T>
     [__ref] T increment(MemoryOrder order);
     [__ref] T decrement() { return this.sub(__cast<T>(1)); }
     [__ref] T decrement(MemoryOrder order);
-    [__ref] void reduceInc() { this.increment(); }
-    [__ref] void reduceInc(MemoryOrder order);
-    [__ref] void reduceDec() { this.decrement(); }
-    [__ref] void reduceDec(MemoryOrder order);
+    [require(atomic_reduce)] [__ref] void reduceInc() { this.increment(); }
+    [require(atomic_reduce)] [__ref] void reduceInc(MemoryOrder order);
+    [require(atomic_reduce)] [__ref] void reduceDec() { this.decrement(); }
+    [require(atomic_reduce)] [__ref] void reduceDec(MemoryOrder order);
 }
 
 T operator+= <T : IArithmeticAtomicable>(__ref Atomic<T> v, T value) { return v.add(value) + value; }

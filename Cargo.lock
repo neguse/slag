@@ -106,6 +106,7 @@ version = "0.1.0"
 dependencies = [
  "slag-base",
  "slag-image",
+ "slag-ir",
  "slag-syntax",
 ]
 

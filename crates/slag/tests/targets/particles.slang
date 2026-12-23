@@ -35,9 +35,10 @@ struct Settings
 ConstantBuffer<Settings> settings;
 StructuredBuffer<Particle> before;
 RWStructuredBuffer<Particle> after;
+RWStructuredBuffer<Atomic<uint>> total;
 RWByteAddressBuffer log;
 
-groupshared uint alive;
+groupshared Atomic<uint> alive;
 
 float3 pull<F : IForce>(F force, float3 position)
 {
@@ -49,7 +50,7 @@ float3 pull<F : IForce>(F force, float3 position)
 void step_main(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
 {
     if (index == 0)
-        alive = 0;
+        alive.store(0);
     GroupMemoryBarrierWithGroupSync();
     if (id.x < settings.count)
     {
@@ -71,13 +72,13 @@ void step_main(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
             break;
         }
         after[id.x] = p;
-        InterlockedAdd(alive, 1);
+        alive.add(1);
     }
     GroupMemoryBarrierWithGroupSync();
     if (index == 0)
     {
-        uint earlier;
-        log.InterlockedAdd(0, alive, earlier);
-        log.Store3(16, uint3(earlier, alive, asuint(settings.step)));
+        uint count = alive.load();
+        uint earlier = total[0].add(count);
+        log.Store3(16, uint3(earlier, count, asuint(settings.step)));
     }
 }
