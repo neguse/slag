@@ -108,6 +108,8 @@ struct Emitter<'a> {
     hidden: Map<FuncId, List<Hidden>>,
     effects: Map<FuncId, Effect>,
     traits: Map<GlobalId, Traits>,
+    /// The names under which GLSL has a raw buffer once more, with elements of another type.
+    views: Map<(GlobalId, Scalar), Text>,
     /// The globals that the entry points reach.
     used: Set<GlobalId>,
     atomic_fields: Set<(StructId, u32)>,
@@ -168,6 +170,7 @@ impl<'a> Emitter<'a> {
             hidden: Map::new(),
             effects: Map::new(),
             traits: Map::new(),
+            views: Map::new(),
             used: Set::new(),
             atomic_fields: Set::new(),
             repeated: Set::new(),

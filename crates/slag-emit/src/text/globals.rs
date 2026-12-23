@@ -442,14 +442,8 @@ impl Emitter<'_> {
     /// A parameter that the host provides. In MSL this only finds its name.
     fn param(&mut self, g: GlobalId) -> Expr {
         let m = self.m;
-        let ty = m.globals[g].ty;
         let name = self.name_of(g);
-        // An array of resources is declared like one resource, with a length.
-        let (one, len) = match m.ty(ty) {
-            Type::Array { elem, len, .. } => (m.ty(elem), Some(Some(len))),
-            Type::RuntimeArray { elem, .. } => (m.ty(elem), Some(None)),
-            t => (t, None),
-        };
+        let (one, len) = self.resource_array(m.globals[g].ty);
         if !one.is_resource() {
             self.unsupported("a parameter that is neither a resource nor in a buffer");
             return Expr::atom(name);
@@ -462,6 +456,15 @@ impl Emitter<'_> {
             _ => self.param_glsl(g, one, len, &name),
         }
         e
+    }
+
+    /// A resource, and the length if it is an array of resources, which is declared like one resource.
+    fn resource_array(&self, t: TypeId) -> (Type, Option<Option<u32>>) {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => (self.m.ty(elem), Some(Some(len))),
+            Type::RuntimeArray { elem, .. } => (self.m.ty(elem), Some(None)),
+            t => (t, None),
+        }
     }
 
     /// How the target of a buffer is stored.
@@ -578,7 +581,41 @@ impl Emitter<'_> {
         self.decls.push_str(&text!("{line}\n\n"));
     }
 
-    fn param_glsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
+    /// A raw buffer of GLSL as an array of some scalar.
+    ///
+    /// GLSL has no casts of memory. The buffer is declared once more, at the same place and with other elements.
+    pub fn view_glsl(&mut self, g: GlobalId, buffer: &Expr, s: Scalar) -> Expr {
+        let own = self.global(g).text;
+        if !self.views.contains_key(&(g, s)) {
+            let global = &self.m.globals[g];
+            let name = self.namer.fresh(self.names.get(global.name));
+            self.views.insert((g, s), name.clone());
+            let (t, len) = self.resource_array(global.ty);
+            let elem = self.shape_name(Type::Scalar(s));
+            if let Type::ByteBuffer { access } = t {
+                self.raw_glsl(g, access, len, &elem, &name);
+            }
+        }
+        let index = buffer.text.strip_prefix(&*own).unwrap_or_default();
+        Expr::new(text!("{}{index}", self.views[&(g, s)]), buffer.prec)
+    }
+    fn raw_glsl(
+        &mut self,
+        g: GlobalId,
+        access: Access,
+        len: Option<Option<u32>>,
+        elem: &str,
+        name: &str,
+    ) {
+        let (place, dims) = self.place_glsl(g, len);
+        let block = self.namer.fresh("ByteAddressBuffer");
+        let q = self.access_glsl(access);
+        self.decls.push_str(&text!(
+            "layout(std430, {place}) {q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
+        ));
+    }
+    /// Where a resource is bound, and how many of them there are.
+    fn place_glsl(&mut self, g: GlobalId, len: Option<Option<u32>>) -> (Text, Text) {
         let dims = match len {
             None => Text::new(),
             Some(Some(n)) => text!("[{n}]"),
@@ -596,6 +633,14 @@ impl Emitter<'_> {
                 None => Text::new(),
             }
         };
+        (place, dims)
+    }
+    fn param_glsl(&mut self, g: GlobalId, t: Type, len: Option<Option<u32>>, name: &str) {
+        if let Type::ByteBuffer { access } = t {
+            self.raw_glsl(g, access, len, "uint", name);
+            return;
+        }
+        let (place, dims) = self.place_glsl(g, len);
         let how = self.target_stored(t, Traits::default());
         let rules = match how.abi {
             Abi::Std140 => "std140",
@@ -632,13 +677,6 @@ impl Emitter<'_> {
                 };
                 let q = self.access_glsl(access);
                 text!("layout({rules}, {place}) {q}buffer {block}\n{{\n    {d};\n}} {name}{dims};")
-            }
-            Type::ByteBuffer { access } => {
-                let block = self.namer.fresh("ByteAddressBuffer");
-                let q = self.access_glsl(access);
-                text!(
-                    "layout(std430, {place}) {q}buffer {block}\n{{\n    uint _data[];\n}} {name}{dims};"
-                )
             }
             Type::Texture(tex) if tex.is_storage() => {
                 let ty = self.resource_type(t, Some(g));

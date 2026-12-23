@@ -27,6 +27,14 @@ impl Emitter<'_> {
         let lang = self.lang;
         let traits = self.traits_of(body, body.args(i)[0]);
         let buffer = &args[0];
+        let global = self.resource_of(body, &self.frame.plan.defs, body.args(i)[0]);
+        // WGSL does not divide an `i32` by a `u32`.
+        let raw = matches!(inst.op, Op::ByteLoad | Op::ByteStore | Op::BytePtr);
+        let mut args: List<Expr> = args.iter().cloned().collect();
+        if raw && lang == Lang::Wgsl {
+            args[1] = self.cast(&args[1], types[1], Type::Scalar(Scalar::U32));
+        }
+        let args = &args[..];
         match inst.op {
             Op::ConstPtr => {
                 let how = self.target_stored(types[0], traits);
@@ -102,20 +110,26 @@ impl Emitter<'_> {
                     // Atomic instructions on raw buffers are methods of the buffer. `threads` writes them.
                     Lang::Hlsl => buffer.clone(),
                     _ => {
-                        if let Type::Ptr { to, .. } = t
-                            && self.m.ty(to) != Type::Scalar(Scalar::U32)
-                        {
-                            self.unsupported(format_args!(
-                                "atomic instructions on a raw buffer that are not on uint in {}",
-                                lang.name()
-                            ));
+                        let s = match t {
+                            Type::Ptr { to, .. } => self.m.ty(to).scalar(),
+                            _ => None,
+                        };
+                        if s == Some(Scalar::U32) {
+                            return self.word(buffer, &args[1], 0).stored(how);
                         }
-                        self.word(buffer, &args[1], 0).stored(how)
+                        if let (Lang::Glsl, Some(s), Some(g)) = (lang, s, global) {
+                            return self.viewed(g, buffer, s, &args[1], 0);
+                        }
+                        self.unsupported(format_args!(
+                            "atomic instructions on a raw buffer that are not on uint in {}",
+                            lang.name()
+                        ));
+                        Expr::atom("0")
                     }
                 }
             }
-            Op::ByteLoad => self.byte_load(buffer, &args[1], types[0], t),
-            _ => self.byte_store(buffer, args, types),
+            Op::ByteLoad => self.byte_load(global, buffer, &args[1], types[0], t),
+            _ => self.byte_store(global, buffer, args, types),
         }
     }
 
@@ -149,32 +163,44 @@ impl Emitter<'_> {
 
     /// The 32-bit word of a raw buffer that contains the byte `offset + 4 * k`.
     fn word(&mut self, buffer: &Expr, offset: &Expr, k: u32) -> Expr {
-        let lang = self.lang;
-        let base = if lang == Lang::Glsl {
-            buffer.member(lang, "_data")
+        let base = if self.lang == Lang::Glsl {
+            buffer.member(self.lang, "_data")
         } else {
             buffer.clone()
         };
-        // Offsets are often constants, and then the index is one too.
-        let digits = offset
-            .text
-            .trim_start_matches("u32(")
-            .trim_end_matches([')', 'U']);
-        if let Ok(n) = digits.parse::<u32>() {
-            let e = super::literal::scalar(lang, Scalar::U32, (n / 4 + k) as u64);
-            return base.index(&e.text);
+        base.index(&self.element_at(offset, 4, k))
+    }
+    /// An element of a raw buffer of GLSL that is seen as an array of another type.
+    fn viewed(&mut self, g: GlobalId, buffer: &Expr, s: Scalar, offset: &Expr, k: u32) -> Expr {
+        let view = self.view_glsl(g, buffer, s).member(self.lang, "_data");
+        view.index(&self.element_at(offset, s.bits() / 8, k))
+    }
+    /// The index of the element of some size that is `k` elements behind an offset.
+    fn element_at(&mut self, offset: &Expr, bytes: u32, k: u32) -> Text {
+        let lang = self.lang;
+        if let Some(n) = literal_offset(offset) {
+            return super::literal::scalar(lang, Scalar::U32, (n / bytes + k) as u64).text;
         }
         let number = |n: u32| super::literal::scalar(lang, Scalar::U32, n as u64);
-        let index = Expr::infix(lang, "/", Prec::Multiplicative, offset, &number(4));
-        let index = if k == 0 {
-            index
-        } else {
-            Expr::infix(lang, "+", Prec::Additive, &index, &number(k))
+        let index = match bytes {
+            1 => offset.clone(),
+            n => Expr::infix(lang, "/", Prec::Multiplicative, offset, &number(n)),
         };
-        base.index(&index.text)
+        if k == 0 {
+            index.text
+        } else {
+            Expr::infix(lang, "+", Prec::Additive, &index, &number(k)).text
+        }
     }
 
-    fn byte_load(&mut self, buffer: &Expr, offset: &Expr, from: Type, t: Type) -> Expr {
+    fn byte_load(
+        &mut self,
+        global: Option<GlobalId>,
+        buffer: &Expr,
+        offset: &Expr,
+        from: Type,
+        t: Type,
+    ) -> Expr {
         let lang = self.lang;
         let n = t.width().unwrap_or(1);
         let Some(s) = t.scalar() else {
@@ -208,12 +234,12 @@ impl Emitter<'_> {
             _ => {
                 let mut parts: List<Text> = List::new();
                 for k in 0..n {
-                    let part = match s.bits() {
-                        32 => {
+                    let part = match (s.bits(), global) {
+                        (32, _) => {
                             let w = self.read_word(buffer, offset, k, from);
                             self.word_as(&w, s)
                         }
-                        64 if lang == Lang::Glsl => {
+                        (64, _) if lang == Lang::Glsl => {
                             let [a, b] =
                                 [0, 1].map(|j| self.read_word(buffer, offset, 2 * k + j, from));
                             let pair = text!("packUint2x32(uvec2({}, {}))", a.text, b.text);
@@ -222,6 +248,12 @@ impl Emitter<'_> {
                                 Scalar::I64 => text!("int64_t({pair})"),
                                 _ => text!("uint64BitsToDouble({pair})"),
                             }
+                        }
+                        (16, _) if lang == Lang::Wgsl && s == Scalar::F16 => {
+                            self.half_wgsl(buffer, offset, 2 * k, from)
+                        }
+                        (8 | 16, Some(g)) if lang == Lang::Glsl => {
+                            self.viewed(g, buffer, s, offset, k).text
                         }
                         _ => {
                             self.unsupported(format_args!(
@@ -241,6 +273,26 @@ impl Emitter<'_> {
                 }
             }
         }
+    }
+    /// A 16-bit float of a raw buffer in WGSL, which has only 32-bit words, `more` bytes behind an offset.
+    fn half_wgsl(&mut self, buffer: &Expr, offset: &Expr, more: u32, from: Type) -> Text {
+        let lang = self.lang;
+        let number = |n: u32| super::literal::scalar(lang, Scalar::U32, n as u64);
+        let at = match (literal_offset(offset), more) {
+            (Some(n), _) => number(n + more),
+            (None, 0) => offset.clone(),
+            (None, n) => Expr::infix(lang, "+", Prec::Additive, offset, &number(n)),
+        };
+        let w = self.read_word(buffer, &at, 0, from);
+        let which = match literal_offset(&at) {
+            Some(n) => text!(".{}", LETTERS[(n / 2 % 2) as usize]),
+            None => {
+                let half = Expr::infix(lang, "/", Prec::Multiplicative, &at, &number(2));
+                let odd = Expr::infix(lang, "%", Prec::Multiplicative, &half, &number(2));
+                text!("[{}]", odd.text)
+            }
+        };
+        text!("f16(unpack2x16float({}){which})", w.text)
     }
     fn read_word(&mut self, buffer: &Expr, offset: &Expr, k: u32, from: Type) -> Expr {
         let w = self.word(buffer, offset, k);
@@ -271,7 +323,13 @@ impl Emitter<'_> {
         }
     }
 
-    fn byte_store(&mut self, buffer: &Expr, args: &[Expr], types: &[Type]) -> Expr {
+    fn byte_store(
+        &mut self,
+        global: Option<GlobalId>,
+        buffer: &Expr,
+        args: &[Expr],
+        types: &[Type],
+    ) -> Expr {
         let lang = self.lang;
         let (offset, value, t) = (&args[1], &args[2], types[2]);
         let n = t.width().unwrap_or(1);
@@ -308,6 +366,11 @@ impl Emitter<'_> {
                     } else {
                         value.member(lang, LETTERS[k as usize])
                     };
+                    if let (Lang::Glsl, 8 | 16, Some(g)) = (lang, s.bits(), global) {
+                        let place = self.viewed(g, buffer, s, offset, k);
+                        lines.push(text!("{} = {}", place.text, part.text));
+                        continue;
+                    }
                     let words: List<Text> = match (s, s.bits()) {
                         (Scalar::U32, _) => List::from([part.text]),
                         (_, 32) if lang == Lang::Wgsl => {
@@ -378,4 +441,10 @@ impl Emitter<'_> {
         self.dimensions_hlsl(i);
         true
     }
+}
+
+/// The number, if an offset is one. Offsets are often constants, and then the index is one too.
+fn literal_offset(offset: &Expr) -> Option<u32> {
+    let digits = offset.text.trim_start_matches("u32(");
+    digits.trim_end_matches([')', 'U']).parse().ok()
 }

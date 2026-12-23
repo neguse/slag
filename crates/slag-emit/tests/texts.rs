@@ -128,8 +128,8 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "%0 = load @b : bytes<rw>
          %1 = byte_load %0, uint(2) : half
          byte_store %0, uint(4), %1",
-        "wgsl glsl",
-        "S0001",
+        "wgsl",
+        "E56112",
     ),
     (
         "copies of structs with atomic fields",
@@ -155,14 +155,6 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          store %2, %3",
         "metal wgsl hlsl glsl",
         "S0001",
-    ),
-    (
-        "small numbers in a raw buffer",
-        "param @b: bytes<rw> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
-        "%0 = load @b : bytes<rw>
-         byte_store %0, uint(4), half(1)",
-        "wgsl glsl",
-        "E56112 S0001",
     ),
     (
         "arrays of buffers",

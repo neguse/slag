@@ -289,6 +289,9 @@ impl Emitter<'_> {
             _ => {
                 if s.is_float() {
                     self.extension("GL_EXT_shader_atomic_float");
+                    if op == Atomic::CompareExchange {
+                        self.unsupported("compareExchange on floats in glsl");
+                    }
                     if matches!(op, Atomic::Min | Atomic::Max) {
                         self.extension("GL_EXT_shader_atomic_float2");
                     }

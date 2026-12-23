@@ -985,6 +985,16 @@ impl Emitter<'_> {
         }
         let name = self.shape_name(to);
         let wide = from.scalar().is_some_and(|s| s.bits() == 64);
+        if self.lang == Lang::Wgsl
+            && to == Type::Scalar(Scalar::U32)
+            && let Some(digits) = e
+                .text
+                .strip_prefix("i32(")
+                .and_then(|t| t.strip_suffix(')'))
+            && let Ok(n) = digits.parse::<u32>()
+        {
+            return self.number(Scalar::U32, n as u64);
+        }
         if self.lang == Lang::Metal && matches!(to, Type::Vector(Scalar::Bool, _)) && wide {
             // The conversion looks only at half of the bits.
             let from = self.shape_name(from);
