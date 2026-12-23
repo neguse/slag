@@ -21,7 +21,7 @@ use slag_ir::*;
 const MOVES: usize = 8;
 
 pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F) {
-    if is_structured(body) {
+    if unstructured_jump(body).is_none() {
         return;
     }
     let mut d = Draft::new(body);
@@ -49,63 +49,6 @@ pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F) {
     s.merge_tails();
     s.region(s.d.root);
     *body = s.d.finish(facts);
-}
-
-/// Whether all jumps already have the right form.
-pub fn is_structured<P: Phase>(b: &Body<P>) -> bool {
-    find_other_form(b).is_none()
-}
-
-/// A jump that does not have the right form.
-pub fn find_other_form<P: Phase>(b: &Body<P>) -> Option<InstId> {
-    /// What is around a region: the construct itself, the innermost loop or switch, and the innermost loop.
-    #[derive(Clone, Copy, Default)]
-    struct Around {
-        owner: Option<InstId>,
-        breakable: Option<InstId>,
-        repeated: Option<InstId>,
-        /// The region is in the second region of a loop.
-        step: bool,
-    }
-    let mut open = List::from([(b.root, Around::default())]);
-    while let Some((r, around)) = open.pop() {
-        let Around {
-            owner,
-            breakable,
-            repeated,
-            step,
-        } = around;
-        for &id in b.insts_of(r) {
-            let i = &b.insts[id];
-            let to = Some(InstId(i.data));
-            let ok = match i.op {
-                Op::Break if matches!(b.insts[InstId(i.data)].op, Op::Block | Op::If) => {
-                    to == owner
-                }
-                Op::Break => to == breakable && !(step && breakable == repeated),
-                Op::Continue => to == repeated && !step,
-                Op::Return => !step,
-                Op::Fallthrough => false,
-                _ => true,
-            };
-            if !ok {
-                return Some(id);
-            }
-            for (k, r) in i.regions.iter().enumerate() {
-                let mut inner = around;
-                inner.owner = Some(id);
-                if matches!(i.op, Op::Loop | Op::Switch) {
-                    inner.breakable = Some(id);
-                }
-                if i.op == Op::Loop {
-                    inner.repeated = Some(id);
-                    inner.step |= k == 1;
-                }
-                open.push((r, inner));
-            }
-        }
-    }
-    None
 }
 
 /// Moves the second region of a loop to the end of the first, if it does more than lead to the next round.

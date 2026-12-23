@@ -17,14 +17,14 @@ fn structured(m: &Module<Mono>, names: &Names, first: bool) -> Module<Mono> {
             cases::join_cases(&mut f.body, &mut t);
         }
         structure::structure(&mut f.body, &mut t);
-        if let Some(i) = structure::find_other_form(&f.body) {
+        if let Some(i) = unstructured_jump(&f.body) {
             let mut one = m.clone();
             let i = i.0;
             one.funcs[id].body = f.body.clone();
             panic!("jump {i}\n{}", print(&one, names));
         }
         tidy::tidy(&mut f.body, &mut t, true);
-        assert!(structure::is_structured(&f.body), "after tidying");
+        assert_eq!(unstructured_jump(&f.body), None, "after tidying");
     }
     new
 }
