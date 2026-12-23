@@ -7,12 +7,13 @@ use slag_ir::{Scalar, Sym, TermId};
 use slag_syntax::{Ast, DeclId, Expr, ExprId, ModKind, Modifier};
 
 /// The words that give the host a number. An attribute has them behind `vk::`, and `layout(...)` as they are.
-const NUMBERED: [&str; 6] = [
+const NUMBERED: [&str; 7] = [
     "binding",
     "constant_id",
     "index",
     "input_attachment_index",
     "location",
+    "offset",
     "set",
 ];
 

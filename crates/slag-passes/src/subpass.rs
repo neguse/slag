@@ -152,8 +152,7 @@ fn take_inputs(m: &mut Module<Mono>, f: FuncId, vars: &Map<GlobalId, GlobalId>) 
             semantic: g.name,
             index: at.map_or(0, |b| b.index),
             system: Some(System::Target),
-            location: None,
-            interp: Interp::default(),
+            ..Io::default()
         };
         types.push(m.globals[var].ty);
         let param = Param {

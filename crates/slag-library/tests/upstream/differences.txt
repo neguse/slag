@@ -11,6 +11,10 @@ extra: attribute [require]*
 extra: attribute [OverloadRank]*
 extra: attribute [DllImport]*
 
+# Only fields have an offset. Upstream has a rule of its own for that next to the declaration.
+missing: attribute [vk::offset]*
+extra: attribute [vk::offset]*
+
 # Upstream does not say what these can stand at.
 missing: attribute [vk::aliased_pointer]*
 missing: attribute [vk::restrict_pointer]*

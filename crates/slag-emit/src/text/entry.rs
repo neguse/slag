@@ -998,8 +998,11 @@ impl Emitter<'_> {
             if known == "clip_distances" {
                 self.head("enable clip_distances;");
             }
+            let is_same = io.invariant && s == System::Position;
             return match self.lang {
+                Lang::Metal if is_same => text!(" [[{known}, invariant]]"),
                 Lang::Metal => text!(" [[{known}]]"),
+                _ if is_same => text!("@builtin({known}) @invariant"),
                 _ => text!("@builtin({known})"),
             };
         }
@@ -1226,6 +1229,9 @@ impl Emitter<'_> {
                     ("gl_Position", Scalar::F32)
                 }
             };
+            if io.invariant {
+                self.decls.push_str(&text!("invariant {name};\n\n"));
+            }
             return Expr::atom(name).stored(Stored {
                 native: (!is_factor(s)).then_some(native),
                 ..Stored::default()
@@ -1260,11 +1266,14 @@ impl Emitter<'_> {
                 }
             }
         }
-        let n = if io.system == Some(System::Target) {
-            io.index
-        } else {
-            self.location(io)
+        let n = match io.system {
+            Some(System::Target) => io.location.unwrap_or(io.index),
+            _ => self.location(io),
         };
+        let second = if io.second { ", index = 1" } else { "" };
+        if io.invariant && !is_input {
+            words.push_str("invariant ");
+        }
         let way = if is_input { "in" } else { "out" };
         let mut d = self.declare(global.ty, &name, Stored::default());
         if is_input
@@ -1276,8 +1285,9 @@ impl Emitter<'_> {
             let end = d[at..].find(']').map_or(d.len(), |k| at + k);
             d = text!("{}{}", &d[..at + 1], &d[end..]);
         }
-        self.decls
-            .push_str(&text!("layout(location = {n}) {words}{way} {d};\n\n"));
+        self.decls.push_str(&text!(
+            "layout(location = {n}{second}) {words}{way} {d};\n\n"
+        ));
         Expr::atom(name)
     }
     /// Where the values of an output are in the array that all clip distances share, and how long that array is.

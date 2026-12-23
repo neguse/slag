@@ -93,6 +93,8 @@ pub struct VarLayout {
     /// Relative to the parent. For a global these are its bindings.
     pub offsets: List<Offset>,
     pub semantic: Option<Semantic>,
+    /// The source says which location this has. The set of the offset is its second number.
+    pub is_placed: bool,
 }
 
 impl VarLayout {
@@ -102,6 +104,7 @@ impl VarLayout {
             layout,
             offsets,
             semantic: None,
+            is_placed: false,
         }
     }
     pub fn offset(&self, class: Class) -> Option<Offset> {

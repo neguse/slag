@@ -21,11 +21,17 @@ const MAX_VALUES: usize = 1 << 12;
 const NAMELESS: &str = "_SLANG_ATTR";
 
 const NO_POSITION: Code = Code::own(500);
+/// Upstream writes both values at one place, and Vulkan refuses the shader.
+const SHARED_PLACE: Code = Code::own(502);
 
 /// Where values between stages go, as layout decided it.
 pub trait Locations {
     /// The location of the value that is reached through these fields, elements and rows, from a parameter or from the result.
     fn location(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<u32>;
+    /// The location and the second number that the source gives to an output of a fragment shader, instead of the number in its semantic.
+    fn target(&self, _: EntryId, _: Option<u32>, _: &[u32]) -> Option<(u32, u32)> {
+        None
+    }
 }
 
 /// The locations that the module already names. Values without one count up from the last.
@@ -190,6 +196,15 @@ pub enum At {
 /// What a system value is asked for by: whether the perspective is left out, and whether each vertex has its own.
 type Key = (System, bool, bool);
 
+/// The locations of a value.
+struct Taken {
+    name: Text,
+    from: u32,
+    to: u32,
+    second: bool,
+    is_chosen: bool,
+}
+
 /// The entry point under construction.
 pub struct Shell {
     id: EntryId,
@@ -198,6 +213,8 @@ pub struct Shell {
     name: Text,
     /// The next free location of inputs and outputs.
     next: [u32; 2],
+    /// Where the inputs and outputs are.
+    taken: [List<Taken>; 2],
     inputs: List<Slot>,
     outputs: List<Slot>,
     /// The inputs that are values of the hardware, by [`key`]. None of them can be asked for twice.
@@ -375,6 +392,7 @@ impl Context<'_> {
             span,
             name: self.names.get(e.name).into(),
             next: [0; 2],
+            taken: Default::default(),
             inputs: List::new(),
             outputs: List::new(),
             systems: Map::new(),
@@ -861,25 +879,30 @@ impl Context<'_> {
         );
         io.interp.per_patch = how.per_patch && (io.system.is_none() || factor);
         io.interp.per_primitive = how.per_primitive;
-        let next = &mut s.next[how.output as usize];
+        let chosen = how
+            .known
+            .then(|| self.locations.target(s.id, how.param, &w.path))
+            .flatten();
+        let is_chosen = chosen.is_some();
         if io.system == Some(System::Target) {
-            io.location = Some(io.location.unwrap_or(io.index));
+            let chosen = chosen.filter(|_| self.platform.lang.is_khronos());
+            io.second = chosen.is_some_and(|c| c.1 == 1);
+            let chosen = chosen.map(|c| c.0).or(io.location);
+            io.location = Some(chosen.unwrap_or(io.index));
         } else if io.system.is_none() {
             let decided = how
                 .known
                 .then(|| self.locations.location(s.id, how.param, &w.path))
                 .flatten();
-            let at = decided.or(io.location).unwrap_or(*next);
+            let next = s.next[how.output as usize];
+            let at = decided.or(io.location).unwrap_or(next);
             io.location = Some(at);
             if self.names.get(io.semantic).is_empty() && self.pairs_by_name() {
                 io.semantic = self.names.add(NAMELESS);
                 io.index = at;
             }
-            let size = match self.m.types.get(ty) {
-                Type::Array { len, .. } => len,
-                Type::Matrix { rows, .. } => rows as u32,
-                _ => 1,
-            };
+            let size = self.locations_of(ty);
+            let next = &mut s.next[how.output as usize];
             *next = (*next).max(at.saturating_add(size));
             // The hardware interpolates floats only.
             let ends = matches!(
@@ -893,8 +916,58 @@ impl Context<'_> {
             }
             io.interp.flat |= !ends && number.is_some_and(|n| !n.is_float() || n == Scalar::F64);
         }
+        if let Some(from) = io.location
+            && matches!(s.stage, Stage::Vertex | Stage::Fragment)
+        {
+            let to = from.saturating_add(self.locations_of(ty));
+            self.take(
+                s,
+                how.output,
+                Taken {
+                    name: name.clone(),
+                    from,
+                    to,
+                    second: io.second,
+                    is_chosen,
+                },
+            );
+        }
         let each = how.each;
         Leaf { ty, name, io, each }
+    }
+    fn locations_of(&self, ty: TypeId) -> u32 {
+        match self.m.types.get(ty) {
+            Type::Array { len, .. } => len,
+            Type::Matrix { rows, .. } => rows as u32,
+            _ => 1,
+        }
+    }
+    /// Notes the locations of a value, and reports another one that is there because the source says so.
+    fn take(&mut self, s: &mut Shell, output: bool, new: Taken) {
+        let taken = &mut s.taken[output as usize];
+        let other = taken.iter().find(|t| {
+            let meets = t.from < new.to && new.from < t.to && t.second == new.second;
+            meets && (t.is_chosen || new.is_chosen)
+        });
+        if let Some(other) = other {
+            // Before the last point stands what the result is called in the output.
+            let last = |name: &Text| Text::from(name.rsplit('.').next().unwrap_or(name));
+            let what = text!(
+                "'{}' and '{}' are both at location {}",
+                last(&other.name),
+                last(&new.name),
+                new.from.max(other.from)
+            );
+            let d = Diag::new(Severity::Error, SHARED_PLACE, s.span, what);
+            let help = match output && s.stage == Stage::Fragment {
+                true => {
+                    "choose another '[[vk::location(...)]]', or give one of them '[[vk::index(1)]]' to blend with both"
+                }
+                false => "choose another '[[vk::location(...)]]'",
+            };
+            self.diags.push(d.help(help));
+        }
+        taken.push(new);
     }
     /// Whether the target finds the value of the stage before by its name, and not by its location.
     fn pairs_by_name(&self) -> bool {

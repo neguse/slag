@@ -518,6 +518,55 @@ fn main() -> void {
     );
 }
 
+/// SPIR-V writes the place of each field, and the other targets need the fields in the order of their places.
+#[test]
+fn the_source_can_put_a_later_field_first() {
+    let text = r#"
+struct Item { a: float note(offset(8)), b: bool note(offset(0)), c: float }
+param @from: structured<$Item, consume> in handle
+param @to: structured<$Item, append> in handle
+param @list: structured<$Item, ro> in handle
+fn main(%0: uint) -> void {
+  %1 = load @from : structured<$Item, consume>
+  %2 = buf_consume %1 : $Item
+  %3 = load @list : structured<$Item, ro>
+  %4 = buf_ptr %3, %0 : ptr<storage, $Item>
+  %5 = load %4 : $Item
+  %6 = field.0 %5 : float
+  %7 = with_field.2 %2, %6 : $Item
+  %8 = load @to : structured<$Item, append>
+  buf_append %8, %7
+  return
+}
+"#;
+    check(
+        Lang::Hlsl,
+        text,
+        r#"
+        struct Item [d3dsb size 16 align 4] { b: uint @0, a: float @8, c: float @12 }
+        param @from: structured<$Item, consume, d3dsb> in handle bind(u 0 0)
+        param @to: structured<$Item, append, d3dsb> in handle bind(u 0 1)
+        param @list: structured<$Item, ro, d3dsb> in handle bind(t 0 0)
+        fn main(%0: uint) -> void {
+          %1 = load @from : structured<$Item, consume, d3dsb>
+          %2 = buf_consume %1 : $Item
+          %3 = field.1 %2 : float
+          %4 = field.0 %2 : uint
+          %5 = cast %4 : bool
+          %6 = load @list : structured<$Item, ro, d3dsb>
+          %7 = buf_ptr %6, %0 : ptr<storage, $Item>
+          %8 = field_ptr.1 %7 : ptr<storage, float>
+          %9 = load %8 : float
+          %10 = load @to : structured<$Item, append, d3dsb>
+          %11 = cast %5 : uint
+          %12 = make %11, %3, %9 : $Item
+          buf_append %10, %12
+          return
+        }
+        "#,
+    );
+}
+
 /// A constant struct with a pointer in it changes its type together with the variables of that type.
 #[test]
 fn constants_with_device_pointers_get_the_new_types() {

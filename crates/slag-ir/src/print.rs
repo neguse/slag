@@ -397,6 +397,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 At::Location(n) => item(format_args!("location({n})")),
                 At::Index(n) => item(format_args!("index({n})")),
                 At::Offset(n) => item(format_args!("offset({n})")),
+                At::Byte(n) => item(format_args!("byte({n})")),
                 At::PushConstant => item(format_args!("push")),
                 At::ShaderRecord => item(format_args!("record")),
             }
@@ -458,6 +459,8 @@ impl<'a, P: Expanded> Printer<'a, P> {
         }
         let i = io.interp;
         let flags = [
+            (io.second, "second"),
+            (io.invariant, "invariant"),
             (i.flat, "flat"),
             (i.no_perspective, "noperspective"),
             (i.centroid, "centroid"),

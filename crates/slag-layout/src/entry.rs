@@ -10,13 +10,15 @@ use crate::types::{Fields, MAX_DEPTH, add_use, count_of, offset_mut};
 use crate::{
     Class, EntryLayout, LayoutId, Offset, Scope, Semantic, Shape, TypeLayout, Var, VarLayout,
 };
-use slag_base::{Diag, List, Map, Name, Span, text};
+use slag_base::{Code, Diag, List, Map, Name, Severity, Span, text};
 use slag_ir::*;
 
 /// How many values one entry point may exchange.
 ///
 /// Structs that contain the same struct twice double the values at each level, so a short program can have too many.
 const MAX_VALUES: u32 = 1 << 16;
+/// `[[vk::index]]` says what no hardware has. Upstream writes it out, and Vulkan refuses the shader.
+const BAD_INDEX: Code = Code::own(701);
 
 /// What is known on the way from a parameter to the values in it.
 #[derive(Clone, Copy)]
@@ -120,6 +122,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
                     layout: made.id,
                     offsets,
                     semantic: None,
+                    is_placed: false,
                 });
             }
             EntryParam::Varying(i) => {
@@ -346,6 +349,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             layout: self.b.types.out.scope.fields,
             offsets: List::new(),
             semantic: None,
+            is_placed: false,
         };
         let layout = self.value(ty, origin, &mut state, Some(&mut v.semantic));
         if outer.semantic.is_some() {
@@ -354,11 +358,12 @@ impl<P: Expanded> Exchange<'_, '_, P> {
         v.layout = layout?;
         let options = self.b.types.options;
         if options.has_descriptors() || options.platform.lang == Lang::Metal {
-            self.chosen_location(&mut v, note);
+            let is_color = state.output && state.stage == Stage::Fragment;
+            self.chosen_location(&mut v, note, is_color);
         }
         Some(v)
     }
-    fn chosen_location(&mut self, v: &mut VarLayout, note: Option<NoteId>) {
+    fn chosen_location(&mut self, v: &mut VarLayout, note: Option<NoteId>, is_color: bool) {
         let Some(note) = note.map(|n| &self.b.types.module.notes[n]) else {
             return;
         };
@@ -370,8 +375,26 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             At::Index(n) => Some(n),
             _ => None,
         });
+        if let Some((n, span)) = index.filter(|&(n, _)| n > 1) {
+            let d = Diag::new(
+                Severity::Error,
+                BAD_INDEX,
+                span,
+                text!(
+                    "there is no output {n} at a location, because the hardware blends with two colors at most"
+                ),
+            );
+            let help =
+                "write '[[vk::index(0)]]' for the color and '[[vk::index(1)]]' for its factor";
+            self.b.types.diags.push(d.help(help));
+        } else if let Some((_, span)) = index.filter(|_| !is_color) {
+            let what = "'[[vk::index]]' is only for the outputs of a fragment shader";
+            let d = Diag::new(Severity::Error, BAD_INDEX, span, what);
+            self.b.types.diags.push(d.help("remove it"));
+        }
         match (location, index) {
             (Some((at, _)), index) => {
+                v.is_placed = true;
                 for u in &self.b.types.out.types[v.layout].uses {
                     if matches!(u.class, Class::Input | Class::Output) {
                         let o = offset_mut(&mut v.offsets, u.class);
@@ -653,6 +676,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                     layout,
                     offsets: List::new(),
                     semantic: None,
+                    is_placed: false,
                 });
                 continue;
             };

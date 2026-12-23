@@ -379,7 +379,7 @@ impl<P: Expanded> Parser<'_, P> {
                         space: self.names.add(&space),
                     }
                 }
-                "binding" | "attachment" | "location" | "index" | "offset" => {
+                "binding" | "attachment" | "location" | "index" | "offset" | "byte" => {
                     self.expect('(')?;
                     let index = self.num()?;
                     let at = match &*w {
@@ -390,6 +390,7 @@ impl<P: Expanded> Parser<'_, P> {
                         "attachment" => At::InputAttachment(index),
                         "location" => At::Location(index),
                         "index" => At::Index(index),
+                        "byte" => At::Byte(index),
                         _ => At::Offset(index),
                     };
                     self.expect(')')?;
@@ -467,6 +468,8 @@ impl<P: Expanded> Parser<'_, P> {
             let w = self.word()?;
             match &*w {
                 "loc" => io.location = Some(self.num()?),
+                "second" => io.second = true,
+                "invariant" => io.invariant = true,
                 "flat" => io.interp.flat = true,
                 "noperspective" => io.interp.no_perspective = true,
                 "centroid" => io.interp.centroid = true,

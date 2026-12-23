@@ -214,3 +214,27 @@ warning[E31000]: there is no attribute 'twice', so it is ignored
    |
 help: remove it, or declare it as '[__AttributeUsage(...)] struct twiceAttribute'
 
+error[E31002]: '[vk::offset]' has no meaning here
+  --> attributes.slang:40:3
+   |
+40 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
+   |   ^^^^^^^^^^
+   |
+help: write it before a field of a struct, or remove it
+
+error[E31002]: '[vk::offset]' has no meaning here
+  --> attributes.slang:40:34
+   |
+40 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
+   |                                  ^^^^^^^^^^
+   |
+help: write it before a field of a struct, or remove it
+
+error[E31002]: '[vk::offset]' has no meaning here
+  --> attributes.slang:40:63
+   |
+40 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
+   |                                                               ^^^^^^^^^^
+   |
+help: write it before a field of a struct, or remove it
+

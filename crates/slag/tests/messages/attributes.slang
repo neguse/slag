@@ -35,3 +35,6 @@ interface IShape { [unroll] float area(); [NoDiscard] property float size { get;
     [twice] do { sum++; } while (sum < 3);
     return sum;
 }
+
+struct Placed { [[vk::offset(16)]] float a; }
+[[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }

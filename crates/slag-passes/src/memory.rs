@@ -427,8 +427,18 @@ impl Context<'_> {
             self.stored.insert((ty, at), None);
             return None;
         }
+        if self.sorts_fields() {
+            fields.sort_by_key(|f| f.offset);
+        }
         m.structs[new].fields = fields;
         Some(new_ty)
+    }
+    /// Whether the fields of a struct in memory follow their offsets.
+    ///
+    /// The source can put a later field before an earlier one.
+    /// Only SPIR-V writes the offset of each field, and there the numbers of the fields stay those of the source.
+    fn sorts_fields(&self) -> bool {
+        self.layouts.options.platform.lang != Lang::Spirv
     }
     /// Whether an array without a length is left out of what a pointer points to.
     ///
@@ -1223,15 +1233,19 @@ impl Rewrite<'_, '_, '_> {
                 };
                 let mut parts = List::new();
                 for (k, f) in fields.into_iter().enumerate() {
-                    let Some((inner, _)) = self.c.field(s, k as u32, at) else {
+                    let Some((inner, offset)) = self.c.field(s, k as u32, at) else {
                         continue;
                     };
                     if self.stored(f, inner).is_some() {
                         let to = self.ty(f);
                         let x = self.emit(c, Op::Field, k as u32, &[v], to);
-                        parts.push(self.pack(c, x, f, inner));
+                        parts.push((offset, self.pack(c, x, f, inner)));
                     }
                 }
+                if self.c.sorts_fields() {
+                    parts.sort_by_key(|p| p.0);
+                }
+                let parts: List<Val> = parts.iter().map(|p| p.1).collect();
                 c.out.val(Op::Make, 0, &parts, stored)
             }
             Shape::Matrix(..) => {
@@ -1271,15 +1285,25 @@ impl Rewrite<'_, '_, '_> {
                 let Type::Struct(s) = self.t.types.get(ty) else {
                     unreachable!("the shape is that of a struct");
                 };
+                let mut kept = List::new();
+                for (k, &f) in fields.iter().enumerate() {
+                    if let Some((inner, offset)) = self.c.field(s, k as u32, at)
+                        && self.stored(f, inner).is_some()
+                    {
+                        kept.push((offset, k));
+                    }
+                }
+                if self.c.sorts_fields() {
+                    kept.sort_by_key(|p| p.0);
+                }
                 let mut parts = List::new();
-                let mut next = 0;
                 for (k, f) in fields.into_iter().enumerate() {
                     let inner = self.c.field(s, k as u32, at).map(|f| f.0);
                     let found = inner.and_then(|at| Some((at, self.stored(f, at)?)));
-                    parts.push(match found {
-                        Some((inner, t)) => {
-                            let x = c.out.val(Op::Field, next, &[v], t);
-                            next += 1;
+                    let place = kept.iter().position(|p| p.1 == k);
+                    parts.push(match found.zip(place) {
+                        Some(((inner, t), place)) => {
+                            let x = c.out.val(Op::Field, place as u32, &[v], t);
                             self.unpack(c, x, f, inner)
                         }
                         None => self.undef(f),

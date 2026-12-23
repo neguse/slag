@@ -197,6 +197,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                 layout: self.types.out.scope.fields,
                 offsets: List::new(),
                 semantic: None,
+                is_placed: false,
             });
             if matches!(g.kind, GlobalKind::Input | GlobalKind::Output) {
                 self.types.diags.push(Diag::unsupported(
@@ -322,6 +323,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                 layout: p.layout,
                 offsets,
                 semantic: None,
+                is_placed: false,
             };
             self.types.out.globals[p.global] = var.clone();
             fields.push(var);

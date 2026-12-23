@@ -69,6 +69,10 @@ fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
                 *flag = true;
                 found = true;
             }
+            ModKind::Attribute if w.name(m.name) == "vk::invariant" => {
+                io.invariant = true;
+                found = true;
+            }
             _ => {}
         }
     }
@@ -129,6 +133,7 @@ fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
                     },
                     "vk::location" => At::Location(first),
                     "vk::index" => At::Index(first),
+                    "vk::offset" => At::Byte(first),
                     "vk::input_attachment_index" => At::InputAttachment(first),
                     "vk::push_constant" => At::PushConstant,
                     "vk::shader_record" => At::ShaderRecord,

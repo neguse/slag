@@ -3,13 +3,16 @@
 use crate::rules::*;
 use crate::size::Size;
 use crate::{Class, LayoutId, Layouts, Offset, Options, Shape, TypeLayout, Use, Var, VarLayout};
-use slag_base::{Code, Diag, Diags, List, Map, Severity, Span};
+use slag_base::{Code, Diag, Diags, List, Map, Severity, Span, text};
 use slag_ir::*;
 
 /// How deep types may contain each other. Deeper ones are reported, so that a request cannot exhaust the stack.
 pub const MAX_DEPTH: u32 = 128;
 /// The reflection lists each value of an interface, and structs that contain others twice can have any number of them.
 const MAX_OBJECTS: u64 = 1 << 16;
+
+/// The source puts a field where it cannot be. Upstream says nothing, and the compilers of the targets refuse the output.
+const BAD_PLACE: Code = Code::own(700);
 
 /// What the layout of a type is asked for with.
 pub type Key = (TypeId, Origin, RuleSet);
@@ -152,6 +155,7 @@ impl Fields {
             layout: made.id,
             offsets,
             semantic: None,
+            is_placed: false,
         })
     }
     /// Adds a field at a place that the source chose.
@@ -168,6 +172,7 @@ impl Fields {
             layout: made.id,
             offsets,
             semantic: None,
+            is_placed: false,
         })
     }
     pub fn push(&mut self, v: VarLayout) -> &mut VarLayout {
@@ -518,20 +523,24 @@ impl<P: Expanded> Builder<'_, P> {
             self.later((c.ty, Origin::Same, RuleSet::INSIDE));
         }
         let mut fields = Fields::new(set.values);
-        let place = |f: &Field| {
-            f.note.and_then(|n| {
-                self.module.notes[n].place(|at| match at {
-                    At::Offset(n) => Some(n),
-                    _ => None,
-                })
-            })
+        let place = |f: &Field, pick: fn(At) -> Option<u32>| {
+            f.note.and_then(|n| self.module.notes[n].place(pick))
         };
         // Fields with a place of their own come first, and the others follow the last of them.
         let chosen: List<Option<u32>> = def
             .fields
             .iter()
-            .map(|f| place(f).map(|(at, _)| at))
+            .map(|f| {
+                let of = |at| match at {
+                    At::Offset(n) => Some(n),
+                    _ => None,
+                };
+                place(f, of).map(|(at, _)| at)
+            })
             .collect();
+        // The other targets have no word for such a place, and upstream leaves it out there too.
+        let can_jump = self.options.platform.lang.is_khronos();
+        let mut whole = Size::ZERO;
         for wanted in [true, false] {
             for (i, f) in def.fields.iter().enumerate() {
                 if chosen[i].is_some() != wanted {
@@ -540,6 +549,26 @@ impl<P: Expanded> Builder<'_, P> {
                 let origin = f.note.map_or(Origin::Same, |n| self.module.notes[n].origin);
                 let made = self.make(f.ty, origin, set);
                 let var = Var::Field(id, i as u32);
+                let of = |at| match at {
+                    At::Byte(n) => Some(n),
+                    _ => None,
+                };
+                if let Some((at, span)) = place(f, of).filter(|_| can_jump) {
+                    let align = made.info.data().align.max(1);
+                    if !at.is_multiple_of(align) {
+                        self.diags.push(
+                            Diag::new(
+                                Severity::Error,
+                                BAD_PLACE,
+                                span,
+                                text!("this field cannot start at {at}, because its type needs a multiple of {align}"),
+                            )
+                            .help("choose another number for '[[vk::offset(...)]]'"),
+                        );
+                    }
+                    whole = whole.max(fields.size);
+                    fields.size = Size::from(at);
+                }
                 match chosen[i] {
                     Some(at) => fields.add_at(self.out, var, made, at),
                     None => {
@@ -554,6 +583,8 @@ impl<P: Expanded> Builder<'_, P> {
                 };
             }
         }
+        fields.size = fields.size.max(whole);
+        self.check_overlaps(id, &fields.vars);
         let (mut t, info) = fields.finish(Some(ty), Origin::Same, set);
         let objects = count_of(&t.uses, Class::ObjectType);
         if objects.finite().is_none_or(|n| n > MAX_OBJECTS) {
@@ -565,6 +596,47 @@ impl<P: Expanded> Builder<'_, P> {
             add_use(&mut t.uses, Class::Object, Size::ONE);
         }
         self.add(t, info)
+    }
+    /// Reports fields that the source puts at the same place.
+    fn check_overlaps(&mut self, id: StructId, vars: &[VarLayout]) {
+        let fields = &self.module.structs[id].fields;
+        let chosen = |v: &VarLayout| {
+            let Var::Field(_, i) = v.var else {
+                return None;
+            };
+            let note = &self.module.notes[fields[i as usize].note?];
+            let found = note.place(|at| matches!(at, At::Offset(_) | At::Byte(_)).then_some(()));
+            found.map(|(_, span)| span)
+        };
+        if !vars.iter().any(|v| chosen(v).is_some()) {
+            return;
+        }
+        let mut all: List<(Size, Size, &VarLayout)> = vars
+            .iter()
+            .filter_map(|v| {
+                let at = v.offset(Class::Bytes)?.index;
+                let size = self.out.types[v.layout].size();
+                (!size.is_zero()).then_some((at, at + size, v))
+            })
+            .collect();
+        all.sort_by_key(|&(at, _, _)| at);
+        for two in all.windows(2) {
+            let [(_, end, a), (at, _, b)] = two else {
+                continue;
+            };
+            let Some(span) = chosen(b).or(chosen(a)).filter(|_| at < end) else {
+                continue;
+            };
+            self.diags.push(
+                Diag::new(
+                    Severity::Error,
+                    BAD_PLACE,
+                    span,
+                    text!("a field cannot start at {at}, because the one before it ends at {end}"),
+                )
+                .help("choose other places, so that no two fields share a byte"),
+            );
+        }
     }
     /// What the host can fill in through a buffer for values of interfaces.
     fn objects_in(&self, elem: LayoutId) -> List<Use> {

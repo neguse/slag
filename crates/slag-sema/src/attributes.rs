@@ -26,9 +26,10 @@ const ANY: u16 = 1 << 8;
 const LOOP: u16 = 1 << 9;
 const IF: u16 = 1 << 10;
 const SWITCH: u16 = 1 << 11;
+const FIELD: u16 = 1 << 12;
 
 /// The names of the places, as in a sentence.
-const PLACES: [(u16, &str); 12] = [
+const PLACES: [(u16, &str); 13] = [
     (FUNCTION, "a function"),
     (CALLABLE, "a function, a constructor or an accessor"),
     (VARIABLE, "a variable, a field or a parameter"),
@@ -41,6 +42,7 @@ const PLACES: [(u16, &str); 12] = [
     (LOOP, "a loop"),
     (IF, "'if'"),
     (SWITCH, "'switch'"),
+    (FIELD, "a field of a struct"),
 ];
 
 /// The name, the fewest and the most arguments, and the places. The names are sorted.
@@ -154,7 +156,7 @@ const RULES: &[Rule] = &[
     ("vk::input_attachment_index", 1, 1, VARIABLE),
     ("vk::invariant", 0, 0, VARIABLE),
     ("vk::location", 1, 1, VARIABLE),
-    ("vk::offset", 1, 1, VARIABLE),
+    ("vk::offset", 1, 1, FIELD),
     ("vk::push_constant", 0, 0, VARIABLE),
     ("vk::restrict_pointer", 0, 0, VARIABLE),
     ("vk::shader_record", 0, 0, VARIABLE),
@@ -224,7 +226,17 @@ fn show_places(at: u16) -> Text {
 impl World {
     /// Reports an attribute that nobody knows, that cannot stand here, or that lacks arguments.
     pub(crate) fn check_attribute(&mut self, unit: UnitId, ast: &Ast, d: DeclId, m: &Modifier) {
-        self.check_attribute_at(unit, ast, places_of(ast.decls[d].kind), Some(d), m);
+        let mut here = places_of(ast.decls[d].kind);
+        let around = ast.decls[d].parent.map(|p| ast.decls[p].kind);
+        if here & VARIABLE != 0
+            && matches!(
+                around,
+                Some(DeclKind::Struct | DeclKind::CBuffer | DeclKind::TBuffer)
+            )
+        {
+            here |= FIELD;
+        }
+        self.check_attribute_at(unit, ast, here, Some(d), m);
     }
     fn check_attribute_at(
         &mut self,

@@ -605,6 +605,10 @@ pub struct Io {
     pub system: Option<System>,
     /// The attribute location, after layout has decided it.
     pub location: Option<u32>,
+    /// The second color that the hardware blends with, at the location of the first one.
+    pub second: bool,
+    /// The same code gives the same value in every shader that has it.
+    pub invariant: bool,
     pub interp: Interp,
 }
 

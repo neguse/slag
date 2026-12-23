@@ -539,6 +539,87 @@ fn attributes_say_how_threads_work_together() {
     assert!(!code.contains("earlydepthstencil"), "{code}");
 }
 
+/// Vulkan has these numbers, and the other targets go by the semantics.
+#[test]
+fn the_source_can_choose_the_places_of_outputs() {
+    let run = |source: &str, main: (&str, Stage), lang: Lang| {
+        let request = request_for("m.slang", &[main], &[lang]);
+        let a = session(&[("m.slang", source)]).compile(&request);
+        let codes: Vec<String> = a.messages.iter().map(|m| m.code.to_string()).collect();
+        match a.status {
+            Status::Ok => code_of(&a, 0),
+            _ => codes.join(" "),
+        }
+    };
+    let blend = |first: &str, second: &str| {
+        format!(
+            "struct Colors {{ [[{first}]] float4 color : SV_Target0; [[{second}]] float4 factor : SV_Target1; }}
+[shader(\"pixel\")] Colors main(float4 v : V) {{ return {{ v, v * 2 }}; }}"
+        )
+    };
+    let main = ("main", Stage::Fragment);
+    let two = blend("vk::location(2)", "vk::location(2), vk::index(1)");
+    let expected = [
+        (Lang::Spirv, "_color Location 2"),
+        (Lang::Spirv, "_factor Location 2"),
+        (Lang::Spirv, "_factor Index 1"),
+        (Lang::Glsl, "layout(location = 2) out vec4"),
+        (Lang::Glsl, "layout(location = 2, index = 1) out vec4"),
+        (Lang::Hlsl, "factor_0 : SV_Target1;"),
+        (Lang::Metal, "factor_0 [[color(1)]];"),
+        (Lang::Wgsl, "@location(1) factor_0"),
+    ];
+    for (lang, says) in expected {
+        let code = run(&two, main, lang);
+        assert!(code.contains(says), "{code}");
+    }
+    let same = blend("vk::location(1)", "vk::location(1)");
+    assert_eq!(run(&same, main, Lang::Spirv), "S0502");
+    let third = blend("vk::location(1)", "vk::location(1), vk::index(2)");
+    assert_eq!(run(&third, main, Lang::Spirv), "S0701");
+
+    let vertex = "struct Out { [[vk::invariant]] float4 place : SV_Position; [[vk::invariant]] float3 light : LIGHT; }
+[shader(\"vertex\")] Out main(float3 at : AT) { return { float4(at * 2, 1), at }; }";
+    let main = ("main", Stage::Vertex);
+    let expected = [
+        (Lang::Spirv, "OpDecorate %gl_Position Invariant"),
+        (Lang::Spirv, "_light Invariant"),
+        (Lang::Glsl, "invariant gl_Position;"),
+        (Lang::Glsl, "invariant out vec3"),
+        (Lang::Metal, "[[position, invariant]]"),
+        (Lang::Wgsl, "@builtin(position) @invariant"),
+    ];
+    for (lang, says) in expected {
+        let code = run(vertex, main, lang);
+        assert!(code.contains(says), "{code}");
+    }
+    let index = vertex.replace(
+        "vk::invariant]] float3",
+        "vk::location(1), vk::index(1)]] float3",
+    );
+    assert!(run(&index, main, Lang::Spirv).starts_with("S0701"));
+
+    let offsets = "static const int far = 8;
+struct Item { [[vk::offset(far * 2)]] float a; [[vk::offset(0)]] float b; float c; }
+RWStructuredBuffer<Item> items;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { items[0].a = items[1].b; }";
+    let main = ("main", Stage::Compute);
+    let expected = [
+        (Lang::Spirv, "OpMemberDecorate %Item 0 Offset 16"),
+        (Lang::Spirv, "OpMemberDecorate %Item 1 Offset 0"),
+        (Lang::Spirv, "OpMemberDecorate %Item 2 Offset 4"),
+        (
+            Lang::Glsl,
+            "float b_0;\n    float c_0;\n    uint pad_0;\n    uint pad_1;\n    float a_0;",
+        ),
+        (Lang::Hlsl, "float a_0;\n    float b_0;\n    float c_0;"),
+    ];
+    for (lang, says) in expected {
+        let code = run(offsets, main, lang);
+        assert!(code.contains(says), "{code}");
+    }
+}
+
 /// Only the vertex shader has the number from the hardware.
 #[test]
 fn a_vertex_shader_can_pass_the_number_of_its_instance_on() {

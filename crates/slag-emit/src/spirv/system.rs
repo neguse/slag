@@ -46,7 +46,14 @@ impl Emitter<'_> {
         let io = g.io.unwrap_or_default();
         let name = self.names.get(g.name);
         if let Some(s) = io.system.filter(|&s| s != System::Target) {
-            return self.system(s, self.m.ty(g.ty), Some(id), output, io.interp, stages);
+            let slot = self.system(s, self.m.ty(g.ty), Some(id), output, io.interp, stages);
+            if let Slot::Variable { id, .. } = slot
+                && io.invariant
+                && output
+            {
+                self.w.decorate(id, decoration::Invariant, &[]);
+            }
+            return slot;
         }
         let location = match (io.location, io.system) {
             (Some(l), _) => l,
@@ -64,6 +71,12 @@ impl Emitter<'_> {
         let ty = self.type_id(g.ty);
         let id = self.new_variable(class, ty, None, name);
         self.w.decorate(id, decoration::Location, &[location]);
+        if io.second {
+            self.w.decorate(id, decoration::Index, &[1]);
+        }
+        if io.invariant && output {
+            self.w.decorate(id, decoration::Invariant, &[]);
+        }
         self.rate(id, io.interp);
         // The hardware interpolates only between the vertices and the pixels.
         let fragment = Self::is_in(stages, Stage::Fragment);

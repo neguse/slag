@@ -84,6 +84,8 @@ pub enum At {
     Index(u32),
     /// `packoffset(c1.y)`, in bytes.
     Offset(u32),
+    /// `[[vk::offset(n)]]`, in bytes. The fields after it follow it.
+    Byte(u32),
     /// `[[vk::push_constant]]`
     PushConstant,
     /// `[[vk::shader_record]]`

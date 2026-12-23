@@ -48,7 +48,8 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
             if let Some((what, help)) = mistake(&t, elem, i.op, s, platform.lang) {
                 let place = Span::at(i.loc, 1);
                 // Metal has no type for such a depth texture at all.
-                let is_absent = platform.lang == Lang::Metal && s.compare;
+                let is_absent =
+                    platform.lang == Lang::Metal && t.shape == TexShape::D3 && s.compare;
                 let code = if is_absent { 55204 } else { 41400 };
                 diags.push(Diag::error(code, place, what).help(help));
             }

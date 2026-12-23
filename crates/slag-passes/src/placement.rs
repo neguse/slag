@@ -9,40 +9,57 @@ use slag_layout::{Class, LayoutId, Layouts, Offset, Shape, Size, Var, VarLayout}
 
 impl Locations for Layouts {
     fn location(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<u32> {
-        let e = self.entries.get(entry)?;
-        let var = match param {
-            Some(k) => e.params.iter().find(|p| p.var == Var::Param(entry, k))?,
-            None => e.result.as_ref()?,
-        };
-        let mut at = var.location()?;
-        let class = [Class::Input, Class::Output]
-            .into_iter()
-            .find(|c| var.offset(*c).is_some())?;
-        let mut layout = var.layout;
-        for &step in path {
-            // Each vertex of a stream has the same places.
-            while let Shape::Stream { vertex } = self.types[layout].shape {
-                layout = vertex;
-            }
-            let t = &self.types[layout];
-            match &t.shape {
-                Shape::Struct(_) => {
-                    let f = self.field(layout, step)?;
-                    at = at.checked_add(f.offset(class)?.index.small()?)?;
-                    layout = f.layout;
-                }
-                Shape::Array { elem, .. } => {
-                    let each = self.types[*elem].count(class).small()?;
-                    at = at.checked_add(each.checked_mul(step)?)?;
-                    layout = *elem;
-                }
-                // Each row has a location of its own.
-                Shape::Matrix { .. } => at = at.checked_add(step)?,
-                _ => return None,
-            }
-        }
-        Some(at)
+        find(self, entry, param, path).map(|f| f.at)
     }
+    fn target(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<(u32, u32)> {
+        let found = find(self, entry, param, path)?;
+        Some((found.at, found.placed?))
+    }
+}
+
+struct Found {
+    at: u32,
+    /// The second number of the location, if the source says where this is.
+    placed: Option<u32>,
+}
+
+fn find(all: &Layouts, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<Found> {
+    let e = all.entries.get(entry)?;
+    let var = match param {
+        Some(k) => e.params.iter().find(|p| p.var == Var::Param(entry, k))?,
+        None => e.result.as_ref()?,
+    };
+    let mut at = var.location()?;
+    let class = [Class::Input, Class::Output]
+        .into_iter()
+        .find(|c| var.offset(*c).is_some())?;
+    let second = |v: &VarLayout| v.is_placed.then(|| v.offset(class).map_or(0, |o| o.set));
+    let mut placed = second(var);
+    let mut layout = var.layout;
+    for &step in path {
+        // Each vertex of a stream has the same places.
+        while let Shape::Stream { vertex } = all.types[layout].shape {
+            layout = vertex;
+        }
+        let t = &all.types[layout];
+        match &t.shape {
+            Shape::Struct(_) => {
+                let f = all.field(layout, step)?;
+                at = at.checked_add(f.offset(class)?.index.small()?)?;
+                placed = second(f).or(placed);
+                layout = f.layout;
+            }
+            Shape::Array { elem, .. } => {
+                let each = all.types[*elem].count(class).small()?;
+                at = at.checked_add(each.checked_mul(step)?)?;
+                layout = *elem;
+            }
+            // Each row has a location of its own.
+            Shape::Matrix { .. } => at = at.checked_add(step)?,
+            _ => return None,
+        }
+    }
+    Some(Found { at, placed })
 }
 
 impl Bindings for Layouts {

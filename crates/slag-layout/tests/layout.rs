@@ -314,6 +314,34 @@ param @e: sampler in handle{MAIN}"
 }
 
 #[test]
+fn fields_start_where_the_source_puts_them() {
+    let source = "
+struct S { a: float note(byte(16)), b: float, c: float2 note(byte(0)), d: float }";
+    for (lang, want) in [
+        (Lang::Spirv, "16 20 0 8 size 24 align 8"),
+        (Lang::Glsl, "16 20 0 8 size 24 align 8"),
+        // The other targets have no word for it.
+        (Lang::Hlsl, "0 4 8 16 size 24 align 8"),
+    ] {
+        let mut m = make(target(lang), source);
+        assert_eq!(offsets(&mut m, Rules::Std430), want, "{lang:?}");
+        assert!(m.diags.is_empty());
+    }
+    let codes = |fields: &str, lang| {
+        let mut m = make(target(lang), &format!("struct S {{ {fields} }}"));
+        offsets(&mut m, Rules::Std430);
+        assert!(m.diags.iter().all(|d| !d.help.is_empty()));
+        m.codes()
+    };
+    let crooked = "a: float, b: float3 note(byte(20))";
+    assert_eq!(codes(crooked, Lang::Spirv), ["S0700"]);
+    let shared = "a: float2, b: float note(byte(4))";
+    assert_eq!(codes(shared, Lang::Spirv), ["S0700"]);
+    let shared = "a: float2 note(offset(0)), b: float note(offset(4))";
+    assert_eq!(codes(shared, Lang::Hlsl), ["S0700"]);
+}
+
+#[test]
 fn hosts_can_move_registers_and_the_buffer_of_loose_data() {
     let source = format!(
         "
