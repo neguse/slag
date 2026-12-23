@@ -127,6 +127,19 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
     let [a, k] = outer;
     let outer_ty = define("Outer", &[a, Field::new(nested, inner_ty), k]);
     let trace_ty = m.types.array(uint, 8);
+    let mut pool = vec![
+        int, uint, float, bool_, float3, int2, uint4, m23, ints, inner_ty, outer_ty,
+    ];
+    if !o.shader && seed % 2 == 1 {
+        // Not every target has these.
+        pool.extend([
+            m.types.scalar(Scalar::F16),
+            m.types.scalar(Scalar::F64),
+            m.types.scalar(Scalar::I8),
+            m.types.scalar(Scalar::U64),
+            m.types.vector(Scalar::I16, 2),
+        ]);
+    }
     let out = m.globals.push(Global {
         name: names.add("out"),
         ty: trace_ty,
@@ -144,9 +157,7 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
         m,
         names,
         o,
-        pool: vec![
-            int, uint, float, bool_, float3, int2, uint4, m23, ints, inner_ty, outer_ty,
-        ],
+        pool,
         b: Builder::new(&[]),
         vals: Vec::new(),
         vars: Vec::new(),
@@ -1456,8 +1467,13 @@ impl Gen<'_> {
             .filter(|v| matches!(self.m.ty(v.1), Type::Vector(k, _) if k == s))
             .collect();
         if from.is_empty() || self.r.chance(40) {
-            let other = [Scalar::I32, Scalar::U32, Scalar::F32, Scalar::Bool][self.r.below(4)];
-            let other = self.m.types.scalar(other);
+            let all: Vec<TypeId> = self
+                .pool
+                .iter()
+                .copied()
+                .filter(|t| matches!(self.m.ty(*t), Type::Scalar(_)))
+                .collect();
+            let other = all[self.r.below(all.len())];
             let x = self.value(other, depth - 1);
             let from = self.m.ty(other).scalar().expect("a number");
             let same = s.bits() == from.bits() && s != Scalar::Bool && from != Scalar::Bool;

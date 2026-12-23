@@ -580,3 +580,46 @@ fn main(%0/i: uint) -> float2 {
         "#,
     );
 }
+
+/// The host sets them in the buffer for loose data then, as layout tells it.
+#[test]
+fn specialization_constants_are_loose_data_where_the_target_has_none() {
+    check(
+        Lang::Hlsl,
+        r#"
+spec 7 @size: int in private = int(5)
+spec 8 @fast: bool in private = false
+param @scale: float in uniform
+fn main() -> float {
+  %0 = load @size : int
+  %1 = load @fast : bool
+  %2 = load @scale : float
+  %3 = cast %0 : float
+  %4 = select %1, %2, %3 : float
+  return %4
+}
+"#,
+        r#"
+        struct GlobalParams [d3dcb size 12 align 1] { size: int @0, fast: uint @4, scale: float @8 }
+        param @globalParams: cbuffer<$GlobalParams, d3dcb> in handle bind(b 0 0)
+        fn main() -> float {
+          %0 = load @globalParams : cbuffer<$GlobalParams, d3dcb>
+          %1 = const_ptr %0 : ptr<uniform, $GlobalParams>
+          %2 = field_ptr.0 %1 : ptr<uniform, int>
+          %3 = load %2 : int
+          %4 = load @globalParams : cbuffer<$GlobalParams, d3dcb>
+          %5 = const_ptr %4 : ptr<uniform, $GlobalParams>
+          %6 = field_ptr.1 %5 : ptr<uniform, uint>
+          %7 = load %6 : uint
+          %8 = cast %7 : bool
+          %9 = load @globalParams : cbuffer<$GlobalParams, d3dcb>
+          %10 = const_ptr %9 : ptr<uniform, $GlobalParams>
+          %11 = field_ptr.2 %10 : ptr<uniform, float>
+          %12 = load %11 : float
+          %13 = cast %3 : float
+          %14 = select %8, %12, %13 : float
+          return %14
+        }
+        "#,
+    );
+}
