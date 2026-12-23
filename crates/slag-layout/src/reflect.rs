@@ -1,0 +1,332 @@
+//! What a host can ask about a compiled module.
+//!
+//! [`Layouts`] has the numbers. The records here add what the source says: names, attributes, formats, defaults.
+//! They are a copy, because later passes split structs and remove parameters, and the host wants to see them all.
+
+use crate::entry::varying_type;
+use crate::{Class, Layouts, Size, Var};
+use slag_base::{List, Name, Names, Set, Table};
+use slag_ir::*;
+
+#[derive(Clone, Debug)]
+pub struct Reflection {
+    pub layouts: Layouts,
+    /// The parameters of the module, in the order of the source.
+    pub params: List<GlobalId>,
+    pub entries: Table<EntryId, Entry>,
+    /// The types that the layouts refer to.
+    pub types: Types,
+    pub structs: Table<StructId, Struct>,
+    pub globals: Table<GlobalId, Declaration>,
+    /// Texts of which the program knows only the hash.
+    pub hashed: List<Hashed>,
+}
+
+/// A parameter or a member as the source declares it.
+#[derive(Clone, Debug)]
+pub struct Declaration {
+    /// `None` for a member without a name. The part that a struct inherits is called `$base`.
+    pub name: Option<Name>,
+    pub ty: TypeId,
+    pub origin: Origin,
+    pub attrs: List<Attr>,
+    /// The value that the source gives, when it is a single number.
+    pub default: Option<AttrArg>,
+    pub shared: bool,
+    /// How the texels of a writable or integer texture are stored.
+    pub format: Format,
+    /// Which value of the hardware this is.
+    pub system: Option<System>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Struct {
+    /// `None` for the unnamed struct of a `cbuffer`.
+    pub name: Option<Name>,
+    pub fields: List<Declaration>,
+    pub attrs: List<Attr>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub name: Name,
+    pub stage: Stage,
+    /// Threads in a group, for the stages that have groups.
+    pub threads: Option<[u32; 3]>,
+    /// The parameters that are passed between stages. [`EntryLayout::params`](crate::EntryLayout::params) says which.
+    pub varyings: List<Declaration>,
+    pub attrs: List<Attr>,
+    /// What the compiled code uses. `None` until [`Reflection::record_uses`] has seen it.
+    pub used: Option<List<Used>>,
+}
+
+/// Numbers of one class that an entry point uses.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Used {
+    pub class: Class,
+    pub set: u32,
+    pub index: u32,
+    pub count: Size,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Hashed {
+    pub text: Name,
+    pub hash: u32,
+}
+
+/// The number that `getStringHash` gives for a text.
+pub fn string_hash(text: &str) -> u32 {
+    text.bytes().fold(0u32, |h, b| {
+        // Upstream reads the bytes as signed numbers.
+        (b as i8 as u32).wrapping_add(h.wrapping_mul(65599))
+    })
+}
+
+impl Reflection {
+    /// Describes a module whose parameters have been laid out. The module must not have changed since then.
+    pub fn new<P: Expanded>(module: &Module<P>, layouts: Layouts, names: &Names) -> Reflection {
+        let describe = |name, ty, note: Option<NoteId>, io: Option<&Io>| {
+            let note = note.map(|n| &module.notes[n]);
+            let name = note.and_then(|n| n.name).unwrap_or(name);
+            Declaration {
+                name: (!names.get(name).is_empty()).then_some(name),
+                ty,
+                origin: note.map_or(Origin::Same, |n| n.origin),
+                attrs: note.map(|n| n.attrs.clone()).unwrap_or_default(),
+                default: note
+                    .and_then(|n| n.default)
+                    .map(|c| default_value(&module.consts, c)),
+                shared: note.is_some_and(|n| n.shared),
+                format: format_of(&module.types, ty),
+                system: io.and_then(|io| io.system),
+            }
+        };
+        let is_param = |g: &Global| {
+            matches!(g.kind, GlobalKind::Param | GlobalKind::Specialization(_)) && g.entry.is_none()
+        };
+        let attrs = |note: Option<NoteId>| {
+            note.map(|n| module.notes[n].attrs.clone())
+                .unwrap_or_default()
+        };
+        let mut out = Reflection {
+            layouts,
+            params: module
+                .globals
+                .iter()
+                .filter(|(_, g)| is_param(g))
+                .map(|(id, _)| id)
+                .collect(),
+            entries: Table::new(),
+            types: module.types.clone(),
+            structs: Table::new(),
+            globals: Table::new(),
+            hashed: List::new(),
+        };
+        for s in module.structs.as_slice() {
+            let name = s.note.and_then(|n| module.notes[n].name).unwrap_or(s.name);
+            out.structs.push(Struct {
+                name: (!names.get(name).is_empty()).then_some(name),
+                fields: s
+                    .fields
+                    .iter()
+                    .map(|f| describe(f.name, f.ty, f.note, f.io.as_ref()))
+                    .collect(),
+                attrs: attrs(s.note),
+            });
+        }
+        for g in module.globals.as_slice() {
+            out.globals
+                .push(describe(g.name, g.ty, g.note, g.io.as_ref()));
+        }
+        for e in module.entries.as_slice() {
+            let func = &module.funcs[e.func];
+            let has_groups = matches!(e.stage, Stage::Compute | Stage::Mesh | Stage::Amplification);
+            out.entries.push(Entry {
+                name: e.name,
+                stage: e.stage,
+                threads: has_groups.then_some(e.threads),
+                varyings: func
+                    .params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        let ty = varying_type(module, func, i);
+                        describe(p.name, ty, p.note, p.io.as_ref())
+                    })
+                    .collect(),
+                attrs: attrs(e.note),
+                used: None,
+            });
+        }
+        let mut seen = Set::new();
+        for &text in &module.hashed {
+            if seen.insert(text) {
+                out.hashed.push(Hashed {
+                    text,
+                    hash: string_hash(names.get(text)),
+                });
+            }
+        }
+        out
+    }
+    /// What the source says about something that has a layout. Results and buffers have no declaration of their own.
+    pub fn declaration(&self, var: Var) -> Option<&Declaration> {
+        match var {
+            Var::None | Var::Result(_) => None,
+            Var::Field(s, i) => self.structs.get(s)?.fields.get(i as usize),
+            Var::Global(g) => self.globals.get(g),
+            Var::Param(entry, i) => self.entries.get(entry)?.varyings.get(i as usize),
+        }
+    }
+    /// Notes which bindings the final code of an entry point uses.
+    ///
+    /// `code` may have other globals than the module that was described, but they have to keep their bindings.
+    /// `entry` is the number of the entry point here, and `func` its function in `code`.
+    pub fn record_uses<P: Expanded>(&mut self, entry: EntryId, code: &Module<P>, func: FuncId) {
+        let mut used = List::new();
+        for g in reachable_globals(code, func) {
+            let g = &code.globals[g];
+            if let GlobalKind::Specialization(index) = g.kind {
+                used.push(Used {
+                    class: Class::Specialization,
+                    set: 0,
+                    index,
+                    count: Size::ONE,
+                });
+            }
+            let mut count = Size::ONE;
+            let mut ty = code.types.get(g.ty);
+            loop {
+                let (elem, len) = match ty {
+                    Type::Array { elem, len, .. } => (elem, Size::from(len)),
+                    Type::RuntimeArray { elem, .. } => (elem, Size::UNBOUNDED),
+                    _ => break,
+                };
+                count = count * len;
+                ty = code.types.get(elem);
+            }
+            for b in &g.bindings {
+                used.push(Used {
+                    class: Class::Bind(b.class),
+                    set: b.set,
+                    index: b.index,
+                    // A descriptor is an array by itself.
+                    count: match b.class {
+                        BindClass::Descriptor => Size::ONE,
+                        _ => count,
+                    },
+                });
+            }
+        }
+        used.sort_by_key(|u| (u.class, u.set, u.index));
+        self.entries[entry].used = Some(used);
+    }
+}
+
+impl Entry {
+    /// Whether the code uses the binding with this number, or anything in a whole set. `None` when nobody looked.
+    pub fn uses(&self, class: Class, set: u32, index: u32) -> Option<bool> {
+        let used = self.used.as_ref()?;
+        Some(used.iter().any(|u| match class {
+            Class::Set => matches!(u.class, Class::Bind(_)) && u.set == index,
+            _ => {
+                let end = Size::from(u.index) + u.count;
+                u.class == class && u.set == set && u.index <= index && Size::from(index) < end
+            }
+        }))
+    }
+}
+
+/// The globals that a function and all that it calls mention, in the order of their numbers.
+fn reachable_globals<P: Expanded>(code: &Module<P>, func: FuncId) -> List<GlobalId> {
+    let mut funcs: Set<FuncId> = Set::new();
+    let mut found: Set<GlobalId> = Set::new();
+    let mut consts: Set<ConstId> = Set::new();
+    funcs.insert(func);
+    let mut next = 0;
+    while next < funcs.len() {
+        let body = &code.funcs[*funcs.at(next)].body;
+        next += 1;
+        for &i in body.order.as_slice() {
+            let inst = &body.insts[i];
+            if inst.op == Op::Call {
+                funcs.insert(FuncId(inst.data));
+            }
+            for c in body.args(i).iter().filter_map(|a| a.as_const()) {
+                consts.insert(c);
+            }
+        }
+    }
+    let mut next = 0;
+    while next < consts.len() {
+        match code.consts.get(*consts.at(next)) {
+            Const::Global(g) => {
+                found.insert(*g);
+            }
+            Const::Composite(_, parts) => {
+                for &p in parts {
+                    consts.insert(p);
+                }
+            }
+            _ => {}
+        }
+        next += 1;
+    }
+    let mut out: List<GlobalId> = found.iter().copied().collect();
+    out.sort();
+    out
+}
+
+fn default_value(consts: &Consts, id: ConstId) -> AttrArg {
+    match *consts.get(id) {
+        Const::Scalar(s, bits) => match s {
+            Scalar::F64 => AttrArg::Float(f64::from_bits(bits)),
+            Scalar::F32 => AttrArg::Float(f32::from_bits(bits as u32) as f64),
+            Scalar::F16 => AttrArg::Float(slag_base::float::from_f16_bits(bits as u16) as f64),
+            _ => AttrArg::Int(bits as i64),
+        },
+        Const::String(text) => AttrArg::String(text),
+        _ => AttrArg::Other,
+    }
+}
+
+/// The storage format of a texture, or of the textures in an array.
+///
+/// Integer and 16-bit texels have one even where the source names none, because only one format fits them.
+fn format_of(types: &Types, mut ty: TypeId) -> Format {
+    loop {
+        match types.get(ty) {
+            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => ty = elem,
+            Type::Texture(t) if t.format != Format::UNKNOWN => return t.format,
+            Type::Texture(t) => {
+                let (scalar, n) = match types.get(t.elem) {
+                    Type::Scalar(s) => (s, 1),
+                    Type::Vector(s, n) => (s, n),
+                    _ => return Format::UNKNOWN,
+                };
+                let channels = match n {
+                    1 => "r",
+                    2 => "rg",
+                    4 => "rgba",
+                    _ => return Format::UNKNOWN,
+                };
+                let bits = match scalar {
+                    Scalar::I8 => "8i",
+                    Scalar::I16 => "16i",
+                    Scalar::I32 => "32i",
+                    Scalar::I64 => "64i",
+                    Scalar::U8 => "8ui",
+                    Scalar::U16 => "16ui",
+                    Scalar::U32 => "32ui",
+                    Scalar::U64 => "64ui",
+                    Scalar::F16 => "16f",
+                    _ => return Format::UNKNOWN,
+                };
+                return Format::from_name(&slag_base::text!("{channels}{bits}"))
+                    .unwrap_or(Format::UNKNOWN);
+            }
+            _ => return Format::UNKNOWN,
+        }
+    }
+}
