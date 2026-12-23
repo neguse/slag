@@ -171,7 +171,10 @@ fn types_have_members() {
             "(enum E : uint {(case A) (case B = 3) (case C)})",
         ),
         ("enum class E { A }", "(enum E [enum class] {(case A)})"),
-        ("enum { A, B }", "(enum {(case A) (case B)})"),
+        (
+            "enum { A, B } x;",
+            "(enum SLANG_anonymous_0 [(@ UnscopedEnum)] {(case A) (case B)})\n(var x SLANG_anonymous_0)",
+        ),
         (
             "extension S : I { __init(int x) { } }",
             "(extension : I S {(init ((param x int)) {})})",

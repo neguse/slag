@@ -435,10 +435,11 @@ pub enum DeclKind {
     Scope,
     Namespace,
     /// `body` is empty for a declaration that ends without braces. `ty` is the type in `struct A = B;`.
+    /// Without a name in the source, it gets one that nobody else uses in the same tree.
     Struct,
     Class,
     Interface,
-    /// Without a name, the cases belong to the scope around it.
+    /// Without a name in the source, it gets a name of its own and the attribute `UnscopedEnum`, so that its cases are visible around it.
     Enum,
     /// `init` is the value.
     EnumCase,

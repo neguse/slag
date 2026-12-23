@@ -8,6 +8,9 @@ use crate::ast::*;
 use crate::token::{Kind, TokenRange};
 use slag_base::{Diag, List, Name, Range, Span, text};
 
+/// The attribute of an enumeration whose cases are visible around it.
+pub(super) const UNSCOPED: &str = "UnscopedEnum";
+
 impl Parser<'_, '_> {
     /// Reads `struct`, `class` or `enum` where a type is needed. The modifiers from `mods` on belong to it, among others.
     pub(super) fn type_declaration(&mut self, mods: usize) -> (DeclId, ExprId) {
@@ -59,8 +62,10 @@ impl Parser<'_, '_> {
         if self.stopped.is_some() {
             kind = DeclKind::Error;
         }
-        // An enumeration without a name puts its cases into the scope around it.
-        if name.is_none() && kind == DeclKind::Struct {
+        if name.is_none() {
+            if word == Key::Enum {
+                self.unscoped(span);
+            }
             let text = text!("SLANG_anonymous_{}", self.unnamed);
             self.unnamed += 1;
             name = self.cx.names.add(&text);
@@ -90,11 +95,19 @@ impl Parser<'_, '_> {
         d.span = whole;
         self.members.push(id);
         self.check_place(id, head.generic.is_some());
-        let ty = match name.is_none() {
-            true => self.add(Expr::Error, span),
-            false => self.add(Expr::Name(name), span),
-        };
-        (id, ty)
+        (id, self.add(Expr::Name(name), span))
+    }
+
+    /// Adds the attribute that puts the cases of an enumeration into the scope around it.
+    fn unscoped(&mut self, span: Span) {
+        let name = self.cx.names.add(UNSCOPED);
+        self.mods.push(Modifier {
+            kind: ModKind::Attribute,
+            name,
+            data: 0,
+            args: Range::EMPTY,
+            span,
+        });
     }
 
     /// `struct [attribute] S`

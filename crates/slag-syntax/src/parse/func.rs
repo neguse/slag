@@ -418,7 +418,7 @@ impl Parser<'_, '_> {
 
     /// Reports `uniform Name { ... }` and `buffer Name { ... }` in other languages than GLSL.
     fn block_of_glsl(&mut self, head: Head) {
-        let words = [head.start, self.place.at - 2];
+        let words = [head.start, self.place.at.saturating_sub(2)];
         let is_block = words.iter().any(|&at| {
             let word = self
                 .tokens

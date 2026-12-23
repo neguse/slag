@@ -1,5 +1,6 @@
 //! Declarations.
 
+use super::container::UNSCOPED;
 use super::modifier::Owner;
 use super::words::{Key, Start, Term};
 use super::{NameClass, Parser, Until};
@@ -116,7 +117,8 @@ impl Parser<'_, '_> {
             }
             _ => return,
         };
-        if d.kind == DeclKind::Enum && d.name.is_none() {
+        let unscoped = self.cx.names.lookup(UNSCOPED);
+        if d.kind == DeclKind::Enum && unscoped.is_some_and(|n| self.ast.attr(id, n).is_some()) {
             for m in d.members.iter() {
                 let case = self.ast.decls[self.ast.members[m]].name;
                 self.declare(case, NameClass::default());
