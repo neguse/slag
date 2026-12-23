@@ -10,7 +10,7 @@ use crate::facts::{Facts, Shape, Tables, split};
 use crate::placement::{contents_in_bytes, layout_at};
 use crate::reduce;
 use crate::resources::Shrunk;
-use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table, text};
+use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table, list, text};
 use slag_ir::*;
 use slag_layout::{self as layout, LayoutId, Layouts, rules::Style};
 
@@ -38,6 +38,8 @@ pub fn legalize_memory(
         raw: Map::new(),
         values: Map::new(),
         elements: Map::new(),
+        starts: Map::new(),
+        alignments: Map::new(),
     };
     c.without_a_global(m);
     c.globals(m);
@@ -66,6 +68,10 @@ struct Context<'a> {
     values: Map<TypeId, TypeId>,
     /// What is in the buffer that a global names, or in each buffer of an array: the old type and its layout.
     elements: Map<GlobalId, (TypeId, LayoutId)>,
+    /// Where the fields of a struct begin, also those without data.
+    starts: Map<(StructId, LayoutId), List<u64>>,
+    /// The alignments of types without data and of what is in them.
+    alignments: Map<LayoutId, u32>,
 }
 
 impl Context<'_> {
@@ -207,6 +213,45 @@ impl Context<'_> {
         };
         Some((var.layout, var.bytes().small()?))
     }
+    /// Where a field without data begins, which its layout does not say because no byte is there.
+    ///
+    /// This is the place that C gives an array without elements at the end of a struct.
+    fn start(&mut self, s: StructId, fields: usize, k: u32, at: LayoutId) -> Option<u64> {
+        if !self.starts.contains_key(&(s, at)) {
+            let mut end = 0;
+            let mut all = List::new();
+            for k in 0..fields {
+                let (inner, offset) = self.field(s, k as u32, at)?;
+                let size = self.layouts.types[inner].size().finite()?;
+                let start = match size {
+                    0 => u64::next_multiple_of(end, self.alignment(inner).max(1) as u64),
+                    _ => offset as u64,
+                };
+                all.push(start);
+                end = end.max(start + size);
+            }
+            self.starts.insert((s, at), all);
+        }
+        self.starts[&(s, at)].get(k as usize).copied()
+    }
+    /// The alignment of a type without data. A layout does not count that of fields without data.
+    fn alignment(&mut self, at: LayoutId) -> u32 {
+        if let Some(&a) = self.alignments.get(&at) {
+            return a;
+        }
+        let t = &self.layouts.types[at];
+        let mut align = t.align;
+        let inner: List<LayoutId> = match &t.shape {
+            layout::Shape::Array { elem, .. } => list![*elem],
+            layout::Shape::Struct(fields) => fields.iter().map(|f| f.layout).collect(),
+            _ => List::new(),
+        };
+        for at in inner.iter() {
+            align = align.max(self.alignment(*at));
+        }
+        self.alignments.insert(at, align);
+        align
+    }
     /// The layout of the elements of an array.
     fn element(&self, at: LayoutId) -> Option<(LayoutId, u32)> {
         match self.layouts.types[at].shape {
@@ -328,9 +373,13 @@ impl Context<'_> {
         None
     }
     /// The type of a device pointer.
+    ///
+    /// The address of something without data can still be converted to one of data that follows it.
+    /// A type without data has no form in memory, so such a pointer counts numbers.
     fn pointer(&mut self, m: &mut Module<Mono>, to: TypeId, span: Span) -> TypeId {
         let at = self.pointees[&to];
-        let to = self.stored(m, to, at, span).unwrap_or(to);
+        let to = self.stored(m, to, at, span);
+        let to = to.unwrap_or_else(|| m.types.scalar(Scalar::U32));
         m.types.ptr(to, Space::Device)
     }
 
@@ -1231,6 +1280,78 @@ impl Rewrite<'_, '_, '_> {
             row: None,
         })
     }
+    /// Whether an operand is a device pointer to something without data.
+    fn is_empty(&mut self, c: C, v: Val) -> bool {
+        let ty = type_of(self.t, c.src, v);
+        let Type::Ptr {
+            to,
+            space: Space::Device,
+        } = self.t.types.get(ty)
+        else {
+            return false;
+        };
+        self.stored(to, self.c.pointees[&to]).is_none()
+    }
+    /// Rewrites an instruction on such a pointer. Everything in it is at its address, because nothing in it has a size.
+    fn nothing(&mut self, c: C, i: &Inst, args: &[Val]) -> bool {
+        let result = i.results.first();
+        let new = match (i.op, result) {
+            (Op::Store | Op::StoreSwizzle, _) => return true,
+            (Op::Load, Some(v)) => {
+                let ty = self.ty(c.src.values[v]);
+                self.undef(ty)
+            }
+            (Op::PtrOffset, _) => c.val(args[0], self),
+            (Op::FieldPtr | Op::ElemPtr, Some(v)) => {
+                let base = c.val(args[0], self);
+                let at = self.converted(c, base, c.src.values[v]);
+                match i.op {
+                    // What follows such an array can be reached through it.
+                    Op::ElemPtr if !self.is_empty(c, Val::value(v)) => {
+                        let k = c.val(args[1], self);
+                        let ty = self.ty(c.src.values[v]);
+                        self.emit(c, Op::PtrOffset, 0, &[at, k], ty)
+                    }
+                    _ => at,
+                }
+            }
+            _ => return false,
+        };
+        c.map(result.expect("only a store has no result"), new);
+        true
+    }
+    /// A device pointer with another type. `ty` is the type in the source.
+    fn converted(&mut self, c: C, v: Val, ty: TypeId) -> Val {
+        let to = self.ty(ty);
+        match Facts::<Mono>::ty_of(self.t, &c.out, v) == to {
+            true => v,
+            false => self.emit(c, Op::PtrCast, 0, &[v], to),
+        }
+    }
+    /// The address of a field without data in memory of the device.
+    fn empty_field(&mut self, c: C, p: Place, k: u32, ty: TypeId, loc: Loc) -> Option<Val> {
+        let Type::Struct(s) = self.t.types.get(p.ty) else {
+            return None;
+        };
+        let fields = self.t.structs[s].fields.len();
+        let offset = self.c.start(s, fields, k, p.layout)?;
+        if offset == 0 {
+            return Some(self.converted(c, p.ptr, ty));
+        }
+        let words = u32::try_from(offset / 4).ok()?;
+        if offset % 4 != 0 {
+            let what = "the address of a field without data that is not at a multiple of 4 bytes";
+            let span = Span::at(loc, 1);
+            self.c.diags.push(Diag::unsupported(span, what));
+            return None;
+        }
+        let uint = self.t.types.scalar(Scalar::U32);
+        let uints = self.t.types.ptr(uint, Space::Device);
+        let start = self.emit(c, Op::PtrCast, 0, &[p.ptr], uints);
+        let k = self.uint(words);
+        let at = self.emit(c, Op::PtrOffset, 0, &[start, k], uints);
+        Some(self.converted(c, at, ty))
+    }
     fn set(&mut self, c: C, v: ValueId, p: Place) {
         self.places[v] = Some(p);
         let ptr = match p.row {
@@ -1291,6 +1412,9 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         let i = src.insts[id];
         let args = src.args(id);
         let result = i.results.first();
+        if args.first().is_some_and(|p| self.is_empty(c, *p)) && self.nothing(c, &i, args) {
+            return true;
+        }
         match i.op {
             Op::Load | Op::ElemPtr if self.handle(args[0]).is_some_and(|g| self.is_handle(g)) => {
                 let g = self.handle(args[0]).expect("the guard has found it");
@@ -1350,9 +1474,15 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 match new {
                     Some(p) => self.set(c, v, p),
                     None => {
-                        // The field has no data, so nothing is there to be read or written.
-                        let none = self.undef(src.values[v]);
-                        c.map(v, none);
+                        let ty = src.values[v];
+                        let new = match p.space {
+                            Space::Device => self.empty_field(c, p, i.data, ty, i.loc),
+                            // The field has no data, so nothing is there to be read or written.
+                            _ => None,
+                        };
+                        let ty = self.ty(ty);
+                        let new = new.unwrap_or_else(|| self.undef(ty));
+                        c.map(v, new);
                     }
                 }
             }

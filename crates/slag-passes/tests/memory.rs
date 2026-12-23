@@ -562,6 +562,75 @@ fn main() -> float {
     );
 }
 
+/// There is nothing to read, but the address says where something else begins.
+#[test]
+fn a_device_pointer_can_point_to_nothing() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Empty { }
+struct Rows { a: int[0][2], e: $Empty }
+struct Head { count: uint, rest: float2[0], more: $Rows }
+param @nothing: ptr<device, $Rows> in uniform
+param @head: ptr<device, $Head> in uniform
+fn main(%0: uint) -> float {
+  %1 = load @nothing : ptr<device, $Rows>
+  %2 = ptr_offset %1, %0 : ptr<device, $Rows>
+  %3 = load %2 : $Rows
+  store %1, %3
+  %4 = field_ptr.0 %2 : ptr<device, int[0][2]>
+  %5 = elem_ptr %4, uint(1) : ptr<device, int[0]>
+  %6 = elem_ptr %5, %0 : ptr<device, int>
+  store %6, int(1)
+  %7 = field_ptr.1 %2 : ptr<device, $Empty>
+  %8 = ptr_cast %7 : ptr<device, float>
+  %9 = load %8 : float
+  %10 = load @head : ptr<device, $Head>
+  %11 = field_ptr.1 %10 : ptr<device, float2[0]>
+  %12 = elem_ptr %11, %0 : ptr<device, float2>
+  %13 = elem_ptr %12, uint(1) : ptr<device, float>
+  store %13, %9
+  %14 = field_ptr.2 %10 : ptr<device, $Rows>
+  %15 = field_ptr.1 %14 : ptr<device, $Empty>
+  %16 = ptr_cast %15 : ptr<device, float>
+  %17 = load %16 : float
+  return %17
+}
+"#,
+        r#"
+        struct GlobalParams [std140 size 16 align 1] { nothing: ptr<device, uint> @0, head: ptr<device, $Head> @8 }
+        struct Head [scalar size 4 align 4] { count: uint @0 }
+        param @globalParams: cbuffer<$GlobalParams, std140> in handle bind(descriptor 0 0)
+        fn main(%0: uint) -> float {
+          %1 = load @globalParams : cbuffer<$GlobalParams, std140>
+          %2 = const_ptr %1 : ptr<uniform, $GlobalParams>
+          %3 = field_ptr.0 %2 : ptr<uniform, ptr<device, uint>>
+          %4 = load %3 : ptr<device, uint>
+          %5 = ptr_cast %4 : ptr<device, int>
+          %6 = ptr_offset %5, %0 : ptr<device, int>
+          store %6, int(1)
+          %7 = ptr_cast %4 : ptr<device, float>
+          %8 = load %7 : float
+          %9 = load @globalParams : cbuffer<$GlobalParams, std140>
+          %10 = const_ptr %9 : ptr<uniform, $GlobalParams>
+          %11 = field_ptr.1 %10 : ptr<uniform, ptr<device, $Head>>
+          %12 = load %11 : ptr<device, $Head>
+          %13 = ptr_cast %12 : ptr<device, uint>
+          %14 = ptr_offset %13, uint(1) : ptr<device, uint>
+          %15 = ptr_cast %14 : ptr<device, float2>
+          %16 = ptr_offset %15, %0 : ptr<device, float2>
+          %17 = elem_ptr %16, uint(1) : ptr<device, float>
+          store %17, %8
+          %18 = ptr_cast %12 : ptr<device, uint>
+          %19 = ptr_offset %18, uint(1) : ptr<device, uint>
+          %20 = ptr_cast %19 : ptr<device, float>
+          %21 = load %20 : float
+          return %21
+        }
+        "#,
+    );
+}
+
 #[test]
 fn buffers_in_an_array_without_a_length_have_their_types_too() {
     check(
