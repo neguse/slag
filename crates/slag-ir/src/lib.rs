@@ -1,0 +1,23 @@
+//! The intermediate representation of slag.
+//!
+//! See `docs/architecture.md` for why control flow is nested and why there are three phases.
+#![no_std]
+#![forbid(unsafe_code)]
+
+pub mod body;
+pub mod module;
+pub mod op;
+pub mod parse;
+pub mod print;
+pub mod types;
+pub mod verify;
+
+pub use body::*;
+pub use module::*;
+pub use op::{
+    Atomic, Barrier, Effect, Level, Op, Packing, Precision, Sample, Scope, Swizzle, Wave,
+};
+pub use parse::{parse, parse_ok};
+pub use print::print;
+pub use types::*;
+pub use verify::{assert_valid, verify};

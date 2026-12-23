@@ -1,0 +1,344 @@
+//! A program after expansion: the functions, globals and structs that one set of entry points needs.
+
+use crate::body::{Body, Phase, Val};
+use crate::types::*;
+use slag_base::{List, Name, Span, Table, id};
+
+id!(FuncId, EntryId);
+
+/// Expanded, but not yet changed for a target. The interpreter runs this form.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mono;
+
+/// Only instructions, types and places that the target allows. Emitters write this form down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Target;
+
+/// The two forms that have types and functions of their own.
+pub trait Expanded: Phase<Ty = TypeId, Const = ConstId, Callee = FuncId> {}
+
+impl Phase for Mono {
+    type Ty = TypeId;
+    type Const = ConstId;
+    type Callee = FuncId;
+    const NAME: &'static str = "mono";
+}
+impl Phase for Target {
+    type Ty = TypeId;
+    type Const = ConstId;
+    type Callee = FuncId;
+    const NAME: &'static str = "target";
+}
+impl Expanded for Mono {}
+impl Expanded for Target {}
+
+macro_rules! stages {
+    ($($id:ident $name:literal),* $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u8)]
+        pub enum Stage { $($id),* }
+        impl Stage {
+            pub const ALL: &'static [Stage] = &[$(Stage::$id),*];
+            pub fn name(self) -> &'static str {
+                match self { $(Stage::$id => $name),* }
+            }
+        }
+    };
+}
+
+stages! {
+    Vertex "vertex",
+    Hull "hull",
+    Domain "domain",
+    Geometry "geometry",
+    Fragment "fragment",
+    Compute "compute",
+    RayGeneration "raygeneration",
+    Intersection "intersection",
+    AnyHit "anyhit",
+    ClosestHit "closesthit",
+    Miss "miss",
+    Callable "callable",
+    Mesh "mesh",
+    Amplification "amplification",
+}
+
+impl Stage {
+    pub fn from_name(s: &str) -> Option<Stage> {
+        let s = match s {
+            "pixel" => "fragment",
+            "raygen" => "raygeneration",
+            "task" => "amplification",
+            "tesscontrol" => "hull",
+            "tesseval" => "domain",
+            s => s,
+        };
+        Stage::ALL.iter().copied().find(|v| v.name() == s)
+    }
+}
+
+/// The kinds of numbers with which hosts name a binding. Which ones are used depends on the target.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum BindClass {
+    /// Vulkan and WebGPU: `set` and `index` are the descriptor set or bind group and the binding.
+    Descriptor,
+    /// D3D registers `b`, `t`, `u` and `s`; `set` is the register space.
+    ConstantRegister,
+    ResourceRegister,
+    UnorderedRegister,
+    SamplerRegister,
+    /// Metal argument indices.
+    MetalBuffer,
+    MetalTexture,
+    MetalSampler,
+    /// Push constants have no number.
+    PushConstant,
+}
+
+impl BindClass {
+    pub const ALL: [BindClass; 9] = [
+        BindClass::Descriptor,
+        BindClass::ConstantRegister,
+        BindClass::ResourceRegister,
+        BindClass::UnorderedRegister,
+        BindClass::SamplerRegister,
+        BindClass::MetalBuffer,
+        BindClass::MetalTexture,
+        BindClass::MetalSampler,
+        BindClass::PushConstant,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            BindClass::Descriptor => "descriptor",
+            BindClass::ConstantRegister => "b",
+            BindClass::ResourceRegister => "t",
+            BindClass::UnorderedRegister => "u",
+            BindClass::SamplerRegister => "s",
+            BindClass::MetalBuffer => "buffer",
+            BindClass::MetalTexture => "texture",
+            BindClass::MetalSampler => "sampler",
+            BindClass::PushConstant => "push",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Binding {
+    pub class: BindClass,
+    pub set: u32,
+    pub index: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum GlobalKind {
+    /// Provided by the host.
+    Param,
+    /// A `static` variable of each thread.
+    Static,
+    /// `groupshared` memory.
+    Shared,
+    /// A constant that is too large to repeat at every use.
+    Const,
+    /// A constant that the host may replace when it creates a pipeline, with its number.
+    Specialization(u32),
+    /// A value the stage receives. Only target IR has these.
+    Input,
+    /// A value the stage produces. Only target IR has these.
+    Output,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Global {
+    pub name: Name,
+    /// The type of what is stored. The constant that refers to the global is a pointer to it.
+    pub ty: TypeId,
+    pub kind: GlobalKind,
+    pub space: Space,
+    pub init: Option<ConstId>,
+    /// Decided by layout. A resource that needs several numbers on a target has several.
+    pub bindings: List<Binding>,
+    pub io: Option<Io>,
+    /// Set when only one entry point has this parameter.
+    pub entry: Option<EntryId>,
+    pub span: Span,
+}
+
+/// How an argument is passed.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Mode {
+    /// By value.
+    #[default]
+    In,
+    /// The parameter is a pointer to a variable of the caller. `Out` starts undefined.
+    Out,
+    InOut,
+    /// A pointer that may alias other memory.
+    Ref,
+}
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Param {
+    pub name: Name,
+    pub mode: Mode,
+    pub io: Option<Io>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Func<P: Phase> {
+    pub name: Name,
+    /// The types are those of the parameters of the body.
+    pub params: List<Param>,
+    pub result: P::Ty,
+    pub result_io: Option<Io>,
+    pub body: Body<P>,
+    pub inline: Inline,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Inline {
+    #[default]
+    Free,
+    /// Asked for by `[noinline]`.
+    Never,
+    /// Asked for by `[ForceInline]`, or needed because the function cannot exist on its own.
+    Always,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct EntryPoint {
+    pub func: FuncId,
+    pub stage: Stage,
+    pub name: Name,
+    /// Threads in a group, for the stages that have groups.
+    pub threads: [u32; 3],
+    /// Requires depth and stencil tests before the shader runs.
+    pub early_depth: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Module<P: Expanded> {
+    pub types: Types,
+    pub consts: Consts,
+    pub structs: Structs,
+    pub globals: Table<GlobalId, Global>,
+    pub funcs: Table<FuncId, Func<P>>,
+    pub entries: Table<EntryId, EntryPoint>,
+}
+
+impl<P: Expanded> Default for Module<P> {
+    fn default() -> Self {
+        Module {
+            types: Types::default(),
+            consts: Consts::default(),
+            structs: Table::new(),
+            globals: Table::new(),
+            funcs: Table::new(),
+            entries: Table::new(),
+        }
+    }
+}
+
+impl<P: Expanded> Module<P> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn ty(&self, id: TypeId) -> Type {
+        self.types.get(id)
+    }
+    pub fn const_type(&mut self, id: ConstId) -> TypeId {
+        match *self.consts.get(id) {
+            Const::Scalar(s, _) => self.types.scalar(s),
+            Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => t,
+            Const::Global(g) => {
+                let g = &self.globals[g];
+                self.types.ptr(g.ty, g.space)
+            }
+            Const::String(_) => self.types.add(Type::String),
+        }
+    }
+    /// The type of an operand of `body`, which has to be a body of this module.
+    pub fn val_type(&mut self, body: &Body<P>, v: Val) -> TypeId {
+        match v.as_value() {
+            Some(v) => body.values[v],
+            None => self.const_type(v.as_const().expect("an operand is a value or a constant")),
+        }
+    }
+    pub fn scalar_const(&mut self, s: Scalar, bits: u64) -> Val {
+        Val::constant(self.consts.add(Const::Scalar(s, bits)))
+    }
+    pub fn int(&mut self, n: i64) -> Val {
+        self.scalar_const(Scalar::I32, n as u64)
+    }
+    pub fn uint(&mut self, n: u32) -> Val {
+        self.scalar_const(Scalar::U32, n as u64)
+    }
+    pub fn global_addr(&mut self, g: GlobalId) -> Val {
+        Val::constant(self.consts.add(Const::Global(g)))
+    }
+    /// The type of an element, component or row.
+    pub fn elem_type(&mut self, t: TypeId) -> Option<TypeId> {
+        match self.types.get(t) {
+            Type::Vector(s, _) => Some(self.types.scalar(s)),
+            Type::Matrix { scalar, cols, .. } => Some(self.types.vector(scalar, cols as u32)),
+            Type::Array { elem, .. } | Type::RuntimeArray { elem } => Some(elem),
+            _ => None,
+        }
+    }
+    /// Whether a value of the type contains something that the host binds.
+    pub fn has_resource(&self, t: TypeId) -> bool {
+        match self.types.get(t) {
+            Type::Array { elem, .. } | Type::RuntimeArray { elem } => self.has_resource(elem),
+            Type::Struct(s) => self.structs[s]
+                .fields
+                .iter()
+                .any(|f| self.has_resource(f.ty)),
+            Type::RayQuery { .. } => true,
+            t => t.is_resource(),
+        }
+    }
+    pub fn bytes(&self) -> usize {
+        self.types.bytes()
+            + self.consts.bytes()
+            + self.structs.bytes()
+            + self.globals.bytes()
+            + self.funcs.bytes()
+            + self
+                .funcs
+                .iter()
+                .map(|(_, f)| f.body.bytes())
+                .sum::<usize>()
+    }
+    /// Declares that a module meets the conditions of another phase. The verifier checks the claim.
+    pub fn into_phase<Q: Expanded>(self) -> Module<Q> {
+        let funcs = self.funcs;
+        Module {
+            types: self.types,
+            consts: self.consts,
+            structs: self.structs,
+            globals: self.globals,
+            funcs: funcs
+                .iter()
+                .map(|(_, f)| Func {
+                    name: f.name,
+                    params: f.params.clone(),
+                    result: f.result,
+                    result_io: f.result_io,
+                    body: Body {
+                        values: f.body.values.clone(),
+                        insts: f.body.insts.clone(),
+                        regions: f.body.regions.clone(),
+                        order: f.body.order.clone(),
+                        args: f.body.args.clone(),
+                        cases: f.body.cases.clone(),
+                        names: f.body.names.clone(),
+                        root: f.body.root,
+                    },
+                    inline: f.inline,
+                    span: f.span,
+                })
+                .collect(),
+            entries: self.entries,
+        }
+    }
+}

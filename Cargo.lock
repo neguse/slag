@@ -3,5 +3,16 @@
 version = 4
 
 [[package]]
+name = "slag-base"
+version = "0.1.0"
+
+[[package]]
 name = "slag-conformance"
 version = "0.1.0"
+
+[[package]]
+name = "slag-ir"
+version = "0.1.0"
+dependencies = [
+ "slag-base",
+]

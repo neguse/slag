@@ -1,0 +1,720 @@
+//! Types and constants after generics have been expanded.
+//!
+//! There are no type parameters, no enums, no optionals and no tuples here: expansion turns them into scalars and structs.
+//! Vectors have 2 to 4 components, because a one-component vector becomes a scalar.
+
+use slag_base::{Id, List, Name, Set, Span, Table, id};
+
+id!(
+    /// A type of one module. Equal types have equal ids.
+    TypeId,
+    /// A constant of one module. Equal constants have equal ids.
+    ConstId,
+    StructId,
+    GlobalId
+);
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Scalar {
+    Bool,
+    I8,
+    I16,
+    I32,
+    I64,
+    U8,
+    U16,
+    U32,
+    U64,
+    F16,
+    F32,
+    F64,
+}
+
+impl Scalar {
+    pub const ALL: [Scalar; 12] = [
+        Scalar::Bool,
+        Scalar::I8,
+        Scalar::I16,
+        Scalar::I32,
+        Scalar::I64,
+        Scalar::U8,
+        Scalar::U16,
+        Scalar::U32,
+        Scalar::U64,
+        Scalar::F16,
+        Scalar::F32,
+        Scalar::F64,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Scalar::Bool => "bool",
+            Scalar::I8 => "int8_t",
+            Scalar::I16 => "int16_t",
+            Scalar::I32 => "int",
+            Scalar::I64 => "int64_t",
+            Scalar::U8 => "uint8_t",
+            Scalar::U16 => "uint16_t",
+            Scalar::U32 => "uint",
+            Scalar::U64 => "uint64_t",
+            Scalar::F16 => "half",
+            Scalar::F32 => "float",
+            Scalar::F64 => "double",
+        }
+    }
+    /// Width of a value. A `bool` has no width of its own; in memory it takes the space its layout gives it.
+    pub fn bits(self) -> u32 {
+        match self {
+            Scalar::Bool => 1,
+            Scalar::I8 | Scalar::U8 => 8,
+            Scalar::I16 | Scalar::U16 | Scalar::F16 => 16,
+            Scalar::I32 | Scalar::U32 | Scalar::F32 => 32,
+            Scalar::I64 | Scalar::U64 | Scalar::F64 => 64,
+        }
+    }
+    pub fn is_float(self) -> bool {
+        matches!(self, Scalar::F16 | Scalar::F32 | Scalar::F64)
+    }
+    pub fn is_signed(self) -> bool {
+        matches!(self, Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64)
+    }
+    pub fn is_unsigned(self) -> bool {
+        matches!(self, Scalar::U8 | Scalar::U16 | Scalar::U32 | Scalar::U64)
+    }
+    pub fn is_int(self) -> bool {
+        self.is_signed() || self.is_unsigned()
+    }
+    /// The unsigned integer of the same width.
+    pub fn unsigned(self) -> Scalar {
+        match self.bits() {
+            8 => Scalar::U8,
+            16 => Scalar::U16,
+            64 => Scalar::U64,
+            _ => Scalar::U32,
+        }
+    }
+    /// Cuts or sign-extends the bits of an integer so that each value has one representation in a constant.
+    pub fn wrap(self, bits: u64) -> u64 {
+        match self {
+            Scalar::Bool => (bits != 0) as u64,
+            Scalar::I8 => bits as i8 as i64 as u64,
+            Scalar::I16 => bits as i16 as i64 as u64,
+            Scalar::I32 => bits as i32 as i64 as u64,
+            Scalar::U8 => bits as u8 as u64,
+            Scalar::U16 | Scalar::F16 => bits as u16 as u64,
+            Scalar::U32 | Scalar::F32 => bits as u32 as u64,
+            Scalar::I64 | Scalar::U64 | Scalar::F64 => bits,
+        }
+    }
+}
+
+/// How the elements of a matrix follow each other in memory.
+///
+/// Values do not have an order. It matters only where the matrix is stored in memory that the host sees.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Major {
+    /// The elements of a row are neighbours.
+    Row,
+    /// The elements of a column are neighbours.
+    Column,
+}
+
+/// The memory a pointer points into.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Space {
+    /// A variable of one function call.
+    Local,
+    /// A `static` variable, one per thread.
+    Private,
+    /// `groupshared` memory, one per thread group.
+    Shared,
+    /// Constant data that the host provides.
+    Uniform,
+    /// The elements of structured and raw buffers.
+    Storage,
+    /// Constant data that is part of the command, not of a buffer.
+    Push,
+    /// Values that a stage receives. Only target IR has these.
+    Input,
+    /// Values that a stage produces. Only target IR has these.
+    Output,
+    /// The place where a texture, sampler or buffer itself is bound, as opposed to its contents.
+    Handle,
+    /// Memory behind a 64-bit address, reached through `Ptr<T>`.
+    Device,
+}
+
+impl Space {
+    pub const ALL: [Space; 10] = [
+        Space::Local,
+        Space::Private,
+        Space::Shared,
+        Space::Uniform,
+        Space::Storage,
+        Space::Push,
+        Space::Input,
+        Space::Output,
+        Space::Handle,
+        Space::Device,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Space::Local => "local",
+            Space::Private => "private",
+            Space::Shared => "shared",
+            Space::Uniform => "uniform",
+            Space::Storage => "storage",
+            Space::Push => "push",
+            Space::Input => "input",
+            Space::Output => "output",
+            Space::Handle => "handle",
+            Space::Device => "device",
+        }
+    }
+}
+
+/// The rules that turn a type into offsets.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub enum Rules {
+    /// The rules that the target uses when the source does not name any.
+    #[default]
+    Target,
+    /// Every element is aligned to its own size and nothing more.
+    Scalar,
+    Std140,
+    Std430,
+    /// The rules of a D3D constant buffer: a value does not cross a 16-byte boundary.
+    D3dConstant,
+    /// The rules of a D3D structured buffer.
+    D3dStructured,
+    Metal,
+    Wgsl,
+    /// The rules of a C compiler for a 64-bit machine. The interpreter uses them.
+    C,
+}
+
+impl Rules {
+    pub const ALL: [Rules; 9] = [
+        Rules::Target,
+        Rules::Scalar,
+        Rules::Std140,
+        Rules::Std430,
+        Rules::D3dConstant,
+        Rules::D3dStructured,
+        Rules::Metal,
+        Rules::Wgsl,
+        Rules::C,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Rules::Target => "target",
+            Rules::Scalar => "scalar",
+            Rules::Std140 => "std140",
+            Rules::Std430 => "std430",
+            Rules::D3dConstant => "d3dcb",
+            Rules::D3dStructured => "d3dsb",
+            Rules::Metal => "metal",
+            Rules::Wgsl => "wgsl",
+            Rules::C => "c",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Access {
+    Read,
+    ReadWrite,
+    Write,
+    /// Read and write in the order of the primitives.
+    Ordered,
+    Append,
+    Consume,
+}
+
+impl Access {
+    pub const ALL: [Access; 6] = [
+        Access::Read,
+        Access::ReadWrite,
+        Access::Write,
+        Access::Ordered,
+        Access::Append,
+        Access::Consume,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Access::Read => "ro",
+            Access::ReadWrite => "rw",
+            Access::Write => "wo",
+            Access::Ordered => "ordered",
+            Access::Append => "append",
+            Access::Consume => "consume",
+        }
+    }
+    pub fn writes(self) -> bool {
+        self != Access::Read
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum TexShape {
+    D1,
+    D2,
+    D3,
+    Cube,
+    /// A typed buffer, which has no filtering and no mip levels.
+    Buffer,
+}
+
+impl TexShape {
+    pub const ALL: [TexShape; 5] = [
+        TexShape::D1,
+        TexShape::D2,
+        TexShape::D3,
+        TexShape::Cube,
+        TexShape::Buffer,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            TexShape::D1 => "1d",
+            TexShape::D2 => "2d",
+            TexShape::D3 => "3d",
+            TexShape::Cube => "cube",
+            TexShape::Buffer => "buffer",
+        }
+    }
+    /// Components of a sampling coordinate, without the array index.
+    pub fn coords(self) -> u32 {
+        match self {
+            TexShape::D1 | TexShape::Buffer => 1,
+            TexShape::D2 => 2,
+            TexShape::D3 | TexShape::Cube => 3,
+        }
+    }
+    /// Components of a size or an integer texel coordinate, without the array index.
+    pub fn texel_coords(self) -> u32 {
+        if self == TexShape::Cube {
+            2
+        } else {
+            self.coords()
+        }
+    }
+}
+
+/// The storage format of an image that the shader writes to.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Format(pub u8);
+
+/// Format names, in the order of the numbers of [`Format`]. These are the names the source language uses.
+const FORMATS: [&str; 42] = [
+    "unknown",
+    "rgba32f",
+    "rgba16f",
+    "rg32f",
+    "rg16f",
+    "r11f_g11f_b10f",
+    "r32f",
+    "r16f",
+    "rgba16",
+    "rgb10_a2",
+    "rgba8",
+    "rg16",
+    "rg8",
+    "r16",
+    "r8",
+    "rgba16_snorm",
+    "rgba8_snorm",
+    "rg16_snorm",
+    "rg8_snorm",
+    "r16_snorm",
+    "r8_snorm",
+    "rgba32i",
+    "rgba16i",
+    "rgba8i",
+    "rg32i",
+    "rg16i",
+    "rg8i",
+    "r32i",
+    "r16i",
+    "r8i",
+    "rgba32ui",
+    "rgba16ui",
+    "rgb10_a2ui",
+    "rgba8ui",
+    "rg32ui",
+    "rg16ui",
+    "rg8ui",
+    "r32ui",
+    "r16ui",
+    "r8ui",
+    "r64ui",
+    "r64i",
+];
+
+impl Format {
+    pub const UNKNOWN: Format = Format(0);
+    pub fn name(self) -> &'static str {
+        FORMATS.get(self.0 as usize).copied().unwrap_or("unknown")
+    }
+    pub fn from_name(s: &str) -> Option<Format> {
+        FORMATS
+            .iter()
+            .position(|f| *f == s)
+            .map(|i| Format(i as u8))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Texture {
+    pub shape: TexShape,
+    pub array: bool,
+    pub multisample: bool,
+    /// Compared against a reference value when sampled.
+    pub depth: bool,
+    /// Carries its own sampler.
+    pub combined: bool,
+    pub access: Access,
+    /// What a read gives: a scalar or a vector.
+    pub elem: TypeId,
+    pub format: Format,
+}
+
+impl Texture {
+    pub fn is_storage(&self) -> bool {
+        self.access.writes()
+    }
+    /// Components of a sampling coordinate, with the array index.
+    pub fn coords(&self) -> u32 {
+        self.shape.coords() + self.array as u32
+    }
+    pub fn texel_coords(&self) -> u32 {
+        self.shape.texel_coords() + self.array as u32
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Type {
+    Void,
+    Scalar(Scalar),
+    /// 2 to 4 components.
+    Vector(Scalar, u8),
+    /// `rows` rows of `cols` components, both 1 to 4. Indexing gives a row, as in the source language.
+    Matrix {
+        scalar: Scalar,
+        rows: u8,
+        cols: u8,
+        major: Major,
+    },
+    Array {
+        elem: TypeId,
+        len: u32,
+    },
+    /// An array whose length only the host knows. It exists only behind pointers and as an array of bindings.
+    RuntimeArray {
+        elem: TypeId,
+    },
+    Struct(StructId),
+    Ptr {
+        to: TypeId,
+        space: Space,
+    },
+    Texture(Texture),
+    Sampler {
+        compare: bool,
+    },
+    StructuredBuffer {
+        elem: TypeId,
+        access: Access,
+        rules: Rules,
+    },
+    ByteBuffer {
+        access: Access,
+    },
+    ConstantBuffer {
+        elem: TypeId,
+        rules: Rules,
+    },
+    /// Like a constant buffer, but its resources are bound together with it.
+    ParameterBlock {
+        elem: TypeId,
+        rules: Rules,
+    },
+    AccelerationStructure,
+    RayQuery {
+        flags: u32,
+    },
+    String,
+}
+
+impl Type {
+    /// Whether the type is something the host binds, not data.
+    pub fn is_resource(self) -> bool {
+        matches!(
+            self,
+            Type::Texture(_)
+                | Type::Sampler { .. }
+                | Type::StructuredBuffer { .. }
+                | Type::ByteBuffer { .. }
+                | Type::ConstantBuffer { .. }
+                | Type::ParameterBlock { .. }
+                | Type::AccelerationStructure
+        )
+    }
+    pub fn scalar(self) -> Option<Scalar> {
+        match self {
+            Type::Scalar(s) | Type::Vector(s, _) | Type::Matrix { scalar: s, .. } => Some(s),
+            _ => None,
+        }
+    }
+    /// Components of a scalar (1) or a vector.
+    pub fn width(self) -> Option<u32> {
+        match self {
+            Type::Scalar(_) => Some(1),
+            Type::Vector(_, n) => Some(n as u32),
+            _ => None,
+        }
+    }
+    pub fn is_float(self) -> bool {
+        self.scalar().is_some_and(Scalar::is_float)
+    }
+}
+
+/// A value the stage exchanges with its neighbours or with the hardware.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Io {
+    /// The semantic as written, without its index: `TEXCOORD`, `SV_Position`.
+    pub semantic: Name,
+    pub index: u32,
+    /// Set when the semantic names something the hardware defines.
+    pub system: Option<System>,
+    /// The attribute location, after layout has decided it.
+    pub location: Option<u32>,
+    pub interp: Interp,
+}
+
+/// How a value is computed between the vertices of a primitive.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Interp {
+    pub flat: bool,
+    pub no_perspective: bool,
+    pub centroid: bool,
+    pub sample: bool,
+    pub per_vertex: bool,
+}
+
+macro_rules! system_values {
+    ($($(#[$m:meta])* $id:ident $name:literal),* $(,)?) => {
+        /// The values that the hardware defines, named by their HLSL semantic.
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        #[repr(u8)]
+        pub enum System { $($(#[$m])* $id),* }
+        impl System {
+            pub const ALL: &'static [System] = &[$(System::$id),*];
+            pub fn name(self) -> &'static str {
+                match self { $(System::$id => $name),* }
+            }
+        }
+    };
+}
+
+system_values! {
+    Position "SV_Position",
+    Target "SV_Target",
+    Depth "SV_Depth",
+    DepthGreaterEqual "SV_DepthGreaterEqual",
+    DepthLessEqual "SV_DepthLessEqual",
+    Coverage "SV_Coverage",
+    InnerCoverage "SV_InnerCoverage",
+    StencilRef "SV_StencilRef",
+    IsFrontFace "SV_IsFrontFace",
+    SampleIndex "SV_SampleIndex",
+    VertexId "SV_VertexID",
+    InstanceId "SV_InstanceID",
+    StartVertex "SV_StartVertexLocation",
+    StartInstance "SV_StartInstanceLocation",
+    /// The vertex number including the base vertex, as Vulkan counts it.
+    VulkanVertexId "SV_VulkanVertexID",
+    /// The instance number including the base instance, as Vulkan counts it.
+    VulkanInstanceId "SV_VulkanInstanceID",
+    DrawIndex "SV_DrawIndex",
+    PrimitiveId "SV_PrimitiveID",
+    Barycentrics "SV_Barycentrics",
+    ViewId "SV_ViewID",
+    ViewportArrayIndex "SV_ViewportArrayIndex",
+    RenderTargetArrayIndex "SV_RenderTargetArrayIndex",
+    ClipDistance "SV_ClipDistance",
+    CullDistance "SV_CullDistance",
+    PointSize "SV_PointSize",
+    PointCoord "SV_PointCoord",
+    ShadingRate "SV_ShadingRate",
+    DispatchThreadId "SV_DispatchThreadID",
+    GroupId "SV_GroupID",
+    GroupThreadId "SV_GroupThreadID",
+    GroupIndex "SV_GroupIndex",
+    GsInstanceId "SV_GSInstanceID",
+    OutputControlPointId "SV_OutputControlPointID",
+    TessFactor "SV_TessFactor",
+    InsideTessFactor "SV_InsideTessFactor",
+    DomainLocation "SV_DomainLocation",
+    CullPrimitive "SV_CullPrimitive",
+    WaveLaneCount "SV_WaveLaneCount",
+    WaveLaneIndex "SV_WaveLaneIndex",
+    QuadLaneIndex "SV_QuadLaneIndex",
+}
+
+impl System {
+    /// Finds a system value. Semantics do not distinguish upper and lower case.
+    pub fn from_name(s: &str) -> Option<System> {
+        System::ALL
+            .iter()
+            .copied()
+            .find(|v| v.name().eq_ignore_ascii_case(s))
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Field {
+    pub name: Name,
+    pub ty: TypeId,
+    pub io: Option<Io>,
+    /// The byte offset, in structs that describe memory. `None` in structs that are only values.
+    pub offset: Option<u32>,
+    /// The distance between the rows (or columns) of a matrix in memory, in structs that describe memory.
+    pub matrix_stride: u32,
+}
+
+impl Field {
+    pub fn new(name: Name, ty: TypeId) -> Field {
+        Field {
+            name,
+            ty,
+            io: None,
+            offset: None,
+            matrix_stride: 0,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct StructDef {
+    pub name: Name,
+    pub fields: List<Field>,
+    /// Set when the struct describes memory: the rules its offsets follow, its size and its alignment.
+    pub memory: Option<Memory>,
+    /// Where the struct is declared, for messages.
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Memory {
+    pub rules: Rules,
+    pub size: u32,
+    pub align: u32,
+}
+
+/// The interned types of a module.
+#[derive(Clone, Default, Debug)]
+pub struct Types(Set<Type>);
+
+impl Types {
+    pub fn add(&mut self, t: Type) -> TypeId {
+        TypeId(self.0.intern(t) as u32)
+    }
+    pub fn get(&self, id: TypeId) -> Type {
+        *self.0.at(id.index())
+    }
+    pub fn find(&self, t: &Type) -> Option<TypeId> {
+        self.0.index_of(t).map(TypeId::new)
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (TypeId, Type)> {
+        self.0.iter().enumerate().map(|(i, t)| (TypeId::new(i), *t))
+    }
+    pub fn scalar(&mut self, s: Scalar) -> TypeId {
+        self.add(Type::Scalar(s))
+    }
+    /// A scalar for one component, a vector for more.
+    pub fn vector(&mut self, s: Scalar, n: u32) -> TypeId {
+        self.add(if n == 1 {
+            Type::Scalar(s)
+        } else {
+            Type::Vector(s, n as u8)
+        })
+    }
+    pub fn array(&mut self, elem: TypeId, len: u32) -> TypeId {
+        self.add(Type::Array { elem, len })
+    }
+    pub fn ptr(&mut self, to: TypeId, space: Space) -> TypeId {
+        self.add(Type::Ptr { to, space })
+    }
+    /// The type with the same shape and another scalar.
+    pub fn with_scalar(&mut self, t: TypeId, s: Scalar) -> TypeId {
+        let t = match self.get(t) {
+            Type::Vector(_, n) => Type::Vector(s, n),
+            Type::Matrix {
+                rows, cols, major, ..
+            } => Type::Matrix {
+                scalar: s,
+                rows,
+                cols,
+                major,
+            },
+            _ => Type::Scalar(s),
+        };
+        self.add(t)
+    }
+    pub fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum Const {
+    /// A scalar. The bits are those of [`Scalar::wrap`]; floats keep their IEEE bits in the low end.
+    Scalar(Scalar, u64),
+    /// Components, elements or fields. A matrix lists its rows.
+    Composite(TypeId, List<ConstId>),
+    /// All bits zero.
+    Zero(TypeId),
+    /// Any value. Reading it is not an error, but the result may differ between targets.
+    Undef(TypeId),
+    /// The address of a global. For a resource this is the place where it is bound.
+    Global(GlobalId),
+    /// Text for `printf`.
+    String(Name),
+}
+
+/// The interned constants of a module.
+#[derive(Clone, Default, Debug)]
+pub struct Consts(Set<Const>);
+
+impl Consts {
+    pub fn add(&mut self, c: Const) -> ConstId {
+        let c = match c {
+            Const::Scalar(s, bits) => Const::Scalar(s, s.wrap(bits)),
+            c => c,
+        };
+        ConstId(self.0.intern(c) as u32)
+    }
+    pub fn get(&self, id: ConstId) -> &Const {
+        self.0.at(id.index())
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (ConstId, &Const)> {
+        self.0.iter().enumerate().map(|(i, c)| (ConstId::new(i), c))
+    }
+    pub fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
+}
+
+/// Structs of a module.
+pub type Structs = Table<StructId, StructDef>;

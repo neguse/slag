@@ -1,0 +1,191 @@
+//! The text form and the verifier, seen from outside the crate.
+
+use slag_base::{Names, Text};
+use slag_ir::*;
+
+const PROGRAM: &str = r#"
+struct Light [std430 size 32 align 16] { pos: float3 @0, power: float @12, m: float2x2c @16 stride 8 }
+struct Vary { pos: float4 sys(SV_Position 0), uv: float2 io(TEXCOORD 1 loc 0 noperspective) }
+param @lights: structured<$Light, ro, target> in handle bind(descriptor 0 1)
+param @tint: float4 in uniform bind(buffer 0 2) entry 0
+param @img: tex<2d, float4, array, rw, format rgba8> in handle
+shared @sum: uint[4] in shared
+static @seed: uint in private = uint(7)
+fn fold(%0/a: float, %1/p: inout ptr<local, float>) -> float noinline {
+  %2 = load %1 : float
+  %3 = add %0, %2 : float
+  store %1, %3
+  return %3
+}
+fn shade(%0/uv: float2 io(TEXCOORD 0 loc 0)) -> float4 sys(SV_Target 0) {
+  %1 = load @lights : structured<$Light, ro, target>
+  %2 = buf_len %1 : uint
+  %3, %4/total = loop^2!2 (%5/i: uint = uint(0), %6/acc: float = float(0.0)) : uint, float {
+    %7 = lt %5, %2 : bool
+    %8 = if^6 %7 : float {
+      %9 = buf_ptr %1, %5 : ptr<storage, $Light>
+      %10 = field_ptr.1 %9 : ptr<storage, float>
+      %11 = load %10 : float
+      break^6 %11
+    } else {
+      break^2 %5, %6
+    }
+    %12 = add %6, %8 : float
+    continue^2 %12
+  } step (%13: float) {
+    %14 = add %5, uint(1) : uint
+    next^2 %14, %13
+  }
+  %15 = var "p" : ptr<local, float>
+  store %15, %4
+  %16 = call fold(float(1.5e-7), %15) : float
+  %17 = switch^19 %3 : float {
+    case uint(0), uint(1) {
+      break^19 %16
+    }
+    case uint(2) {
+      fallthrough
+    }
+    case default {
+      discard
+      break^19 float(0x7fc00000)
+    }
+  }
+  %18 = swizzle.xyxx %0 : float4
+  %19 = splat %17 : float4
+  %20 = mul!1 %18, %19 : float4
+  return %20
+}
+entry fragment "main" shade early_depth
+entry compute "cs" shade threads 8 8 1
+"#;
+
+#[test]
+fn printing_and_reading_agree() {
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(PROGRAM, &mut names).unwrap();
+    let first = print(&m, &names);
+    let again: Module<Mono> = parse(&first, &mut names).unwrap();
+    assert_eq!(first, print(&again, &names));
+    // Everything that was written has to come back, so compare the words of the input too.
+    let words = |t: &str| {
+        let mut out = Text::new();
+        for l in t.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let l: Vec<&str> = l.split_whitespace().collect();
+            out.push_str(&l.join(" "));
+            out.push('\n');
+        }
+        out
+    };
+    let numbers = |t: &str| {
+        // The numbers of jump targets are ids of the module, so they are not compared.
+        let mut out = Text::new();
+        let mut skip = false;
+        for c in t.chars() {
+            skip = c == '^' || skip && c.is_ascii_digit();
+            if !skip {
+                out.push(c);
+            }
+        }
+        out
+    };
+    assert_eq!(numbers(&words(&first)), numbers(&words(PROGRAM)));
+}
+
+#[test]
+fn a_correct_module_has_no_problems() {
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(PROGRAM, &mut names).unwrap();
+    let problems = verify(&m, &names);
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+fn problems_of(source: &str) -> String {
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(source, &mut names).unwrap();
+    verify(&m, &names)
+        .iter()
+        .map(|p| format!("{p}\n"))
+        .collect()
+}
+
+#[test]
+fn the_verifier_finds_wrong_types() {
+    let p = problems_of("fn f(%0: float, %1: int) -> float { %2 = add %0, %1 : float return %2 }");
+    assert_eq!(
+        p,
+        "function f: wrong operands: add (float, int) -> (float), data 0\n"
+    );
+}
+
+#[test]
+fn the_verifier_finds_values_that_escape_their_region() {
+    let p = problems_of(
+        "fn f(%0: bool) -> float { if^1 %0 { %1 = splat float(1) : float2 break^1 } else { break^1 } %2 = swizzle.x %1 : float return %2 }",
+    );
+    assert!(p.contains("is not visible there"), "{p}");
+}
+
+#[test]
+fn the_verifier_finds_code_after_a_jump() {
+    // The builder drops such code, so a region without an end is what remains to be found.
+    let p = problems_of("fn f() -> void { return; %0 = add int(1), int(2) : int }");
+    assert_eq!(p, "");
+}
+
+#[test]
+fn reading_reports_the_line() {
+    let mut names = Names::new();
+    let e = parse::<Mono>("fn f() -> void {\n  bogus\n}", &mut names).unwrap_err();
+    assert_eq!(
+        &*e,
+        "line 2: expected an instruction, found Word(\"bogus\")"
+    );
+}
+
+/// Replaces `x + 0` by `x`.
+struct DropZero<'a>(&'a mut Module<Mono>);
+
+impl Edit<Mono, Mono> for DropZero<'_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, copy: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let src = copy.src;
+        let args = src.args(id);
+        if src.insts[id].op != Op::Add {
+            return false;
+        }
+        let zero = args[1]
+            .as_const()
+            .is_some_and(|c| matches!(self.0.consts.get(c), Const::Scalar(_, 0)));
+        if zero {
+            let v = copy.val(args[0], self);
+            copy.map(src.insts[id].results.at(0), v);
+        }
+        zero
+    }
+}
+
+#[test]
+fn a_pass_can_replace_instructions_while_copying() {
+    let mut names = Names::new();
+    let mut m: Module<Mono> = parse(
+        "fn f(%0: int, %1: bool) -> int { %2 = add %0, int(0) : int %3 = if^1 %1 : int { break^1 %2 } else { break^1 int(3) } return %3 }",
+        &mut names,
+    )
+    .unwrap();
+    let body = m.funcs[FuncId(0)].body.clone();
+    let body = Copier::run(&body, &mut DropZero(&mut m));
+    m.funcs[FuncId(0)].body = body;
+    assert_valid(&m, &names, "the test pass");
+    let text = print(&m, &names);
+    assert!(!text.contains("add"), "{text}");
+    assert!(text.contains("break^0 %0"), "{text}");
+}

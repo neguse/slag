@@ -1,0 +1,1035 @@
+//! Reads the text form that [`crate::print`] writes.
+//!
+//! Tests of passes, emitters and the interpreter start from this form, so they need neither the front end nor the core library.
+
+use crate::body::*;
+use crate::module::*;
+use crate::op::*;
+use crate::types::*;
+use slag_base::{Id, List, Loc, Map, Name, Names, Span, Table, Text, text};
+
+#[derive(Clone, PartialEq, Debug)]
+enum Tok {
+    Word(Text),
+    Str(Text),
+    /// Punctuation. `->` is stored as `>` after a `-` has been consumed.
+    P(char),
+    Arrow,
+    End,
+}
+
+fn lex(s: &str) -> Result<List<(Tok, u32)>, Text> {
+    let mut out = List::new();
+    let mut line = 1;
+    let b = s.as_bytes();
+    let mut i = 0;
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$' || c >= 0x80;
+    while i < b.len() {
+        let c = b[i];
+        match c {
+            b'\n' => {
+                line += 1;
+                i += 1;
+            }
+            b' ' | b'\t' | b'\r' => i += 1,
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'"' => {
+                let mut t = Text::new();
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    let c = s[i..].chars().next().unwrap_or(' ');
+                    i += c.len_utf8();
+                    if c != '\\' {
+                        t.push(c);
+                        continue;
+                    }
+                    let e = s[i..].chars().next().unwrap_or(' ');
+                    i += e.len_utf8();
+                    match e {
+                        'n' => t.push('\n'),
+                        't' => t.push('\t'),
+                        'r' => t.push('\r'),
+                        '0' => t.push('\0'),
+                        'u' => {
+                            let end = s[i..].find('}').ok_or("bad escape")? + i;
+                            let n = u32::from_str_radix(&s[i + 1..end], 16)
+                                .map_err(|_| "bad escape")?;
+                            t.push(char::from_u32(n).unwrap_or(' '));
+                            i = end + 1;
+                        }
+                        e => t.push(e),
+                    }
+                }
+                i += 1;
+                out.push((Tok::Str(t), line));
+            }
+            b'-' if b.get(i + 1) == Some(&b'>') => {
+                out.push((Tok::Arrow, line));
+                i += 2;
+            }
+            c if word(c) || (c == b'-' && b.get(i + 1).is_some_and(u8::is_ascii_digit)) => {
+                let start = i;
+                i += 1;
+                let number = c.is_ascii_digit() || c == b'-';
+                while i < b.len() {
+                    let c = b[i];
+                    // Numbers such as 1.5e-7 are one word, but `field.1` is three.
+                    let more = word(c)
+                        || (c == b'#' && b.get(i + 1).is_some_and(u8::is_ascii_digit))
+                        || (number && c == b'.')
+                        || (number && c == b'-' && matches!(b[i - 1], b'e' | b'E'));
+                    if !more {
+                        break;
+                    }
+                    i += 1;
+                }
+                out.push((Tok::Word(Text::from(&s[start..i])), line));
+            }
+            _ => {
+                out.push((Tok::P(c as char), line));
+                i += 1;
+            }
+        }
+    }
+    out.push((Tok::End, line));
+    Ok(out)
+}
+
+type R<T> = Result<T, Text>;
+
+struct Parser<'a, P: Expanded> {
+    toks: List<(Tok, u32)>,
+    at: usize,
+    names: &'a mut Names,
+    m: Module<P>,
+    structs: Map<Text, StructId>,
+    funcs: Map<Text, FuncId>,
+    globals: Map<Text, GlobalId>,
+    results: List<TypeId>,
+    values: Map<Text, Val>,
+    targets: Map<Text, InstId>,
+}
+
+/// Reads a module. The error names the line and what was expected there.
+pub fn parse<P: Expanded>(source: &str, names: &mut Names) -> R<Module<P>> {
+    let mut p = Parser {
+        toks: lex(source)?,
+        at: 0,
+        names,
+        m: Module::new(),
+        structs: Map::new(),
+        funcs: Map::new(),
+        globals: Map::new(),
+        results: List::new(),
+        values: Map::new(),
+        targets: Map::new(),
+    };
+    p.declare()?;
+    while p.peek() != &Tok::End {
+        p.item()?;
+    }
+    Ok(p.m)
+}
+
+impl<P: Expanded> Parser<'_, P> {
+    fn peek(&self) -> &Tok {
+        &self.toks[self.at].0
+    }
+    fn next(&mut self) -> Tok {
+        let t = self.toks[self.at].0.clone();
+        if self.at + 1 < self.toks.len() {
+            self.at += 1;
+        }
+        t
+    }
+    fn fail<T>(&self, want: &str) -> R<T> {
+        let (t, line) = &self.toks[self.at];
+        Err(text!("line {line}: expected {want}, found {t:?}"))
+    }
+    fn is(&self, c: char) -> bool {
+        self.peek() == &Tok::P(c)
+    }
+    fn eat(&mut self, c: char) -> bool {
+        let y = self.is(c);
+        if y {
+            self.next();
+        }
+        y
+    }
+    fn expect(&mut self, c: char) -> R<()> {
+        if self.eat(c) {
+            Ok(())
+        } else {
+            self.fail(&text!("'{c}'"))
+        }
+    }
+    fn is_word(&self, w: &str) -> bool {
+        matches!(self.peek(), Tok::Word(t) if &**t == w)
+    }
+    fn eat_word(&mut self, w: &str) -> bool {
+        let y = self.is_word(w);
+        if y {
+            self.next();
+        }
+        y
+    }
+    fn word(&mut self) -> R<Text> {
+        match self.peek().clone() {
+            Tok::Word(w) => {
+                self.next();
+                Ok(w)
+            }
+            _ => self.fail("a word"),
+        }
+    }
+    fn num(&mut self) -> R<u32> {
+        let w = self.word()?;
+        match w.parse::<i64>() {
+            Ok(n) => Ok(n as u32),
+            Err(_) => {
+                self.at -= 1;
+                self.fail("a number")
+            }
+        }
+    }
+    fn string(&mut self) -> R<Text> {
+        match self.next() {
+            Tok::Str(s) => Ok(s),
+            _ => self.fail("a string"),
+        }
+    }
+    /// The name without the number that made it unique.
+    fn plain(&mut self, w: &str) -> Name {
+        let w = w.split('#').next().unwrap_or("");
+        self.names.add(if w == "_" { "" } else { w })
+    }
+    /// Gives ids to all items first, because they may refer to later ones.
+    fn declare(&mut self) -> R<()> {
+        let mut depth = 0;
+        for i in 0..self.toks.len() {
+            let word = |k: usize| match self.toks.get(k) {
+                Some((Tok::Word(w), _)) => w.clone(),
+                _ => Text::new(),
+            };
+            match &self.toks[i].0 {
+                Tok::P('{') => depth += 1,
+                Tok::P('}') => depth -= 1,
+                Tok::Word(w) if depth == 0 && &**w == "struct" => {
+                    let name = word(i + 1);
+                    let n = self.plain(&name);
+                    let id = self.m.structs.push(StructDef {
+                        name: n,
+                        fields: List::new(),
+                        memory: None,
+                        span: Span::NONE,
+                    });
+                    self.structs.insert(name, id);
+                }
+                Tok::Word(w) if depth == 0 && &**w == "fn" => {
+                    let id = FuncId::new(self.funcs.len());
+                    self.funcs.insert(word(i + 1), id);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    fn item(&mut self) -> R<()> {
+        let w = self.word()?;
+        match &*w {
+            "struct" => self.struct_item(),
+            "fn" => self.func(),
+            "entry" => self.entry(),
+            "param" => self.global(GlobalKind::Param, Space::Handle),
+            "static" => self.global(GlobalKind::Static, Space::Private),
+            "shared" => self.global(GlobalKind::Shared, Space::Shared),
+            "const" => self.global(GlobalKind::Const, Space::Private),
+            "spec" => {
+                let n = self.num()?;
+                self.global(GlobalKind::Specialization(n), Space::Private)
+            }
+            "input" => self.global(GlobalKind::Input, Space::Input),
+            "output" => self.global(GlobalKind::Output, Space::Output),
+            _ => {
+                self.at -= 1;
+                self.fail("an item")
+            }
+        }
+    }
+    fn struct_item(&mut self) -> R<()> {
+        let name = self.word()?;
+        let id = self.structs[&name];
+        let mut memory = None;
+        if self.eat('[') {
+            let r = self.word()?;
+            let Some(rules) = Rules::ALL.into_iter().find(|x| x.name() == &*r) else {
+                return self.fail("layout rules");
+            };
+            self.word()?;
+            let size = self.num()?;
+            self.word()?;
+            let align = self.num()?;
+            self.expect(']')?;
+            memory = Some(Memory { rules, size, align });
+        }
+        self.expect('{')?;
+        let mut fields = List::new();
+        while !self.eat('}') {
+            let n = self.word()?;
+            let name = self.plain(&n);
+            self.expect(':')?;
+            let mut f = Field::new(name, self.ty()?);
+            if self.eat('@') {
+                f.offset = Some(self.num()?);
+            }
+            if self.eat_word("stride") {
+                f.matrix_stride = self.num()?;
+            }
+            f.io = self.io()?;
+            fields.push(f);
+            self.eat(',');
+        }
+        self.m.structs[id].fields = fields;
+        self.m.structs[id].memory = memory;
+        Ok(())
+    }
+    fn io(&mut self) -> R<Option<Io>> {
+        let system = self.is_word("sys");
+        if !system && !self.is_word("io") {
+            return Ok(None);
+        }
+        self.next();
+        self.expect('(')?;
+        let n = self.word()?;
+        let mut io = Io {
+            semantic: self.names.add(&n),
+            index: self.num()?,
+            ..Io::default()
+        };
+        if system {
+            io.system = System::from_name(&n);
+            if io.system.is_none() {
+                return self.fail("a system value");
+            }
+        }
+        while !self.eat(')') {
+            let w = self.word()?;
+            match &*w {
+                "loc" => io.location = Some(self.num()?),
+                "flat" => io.interp.flat = true,
+                "noperspective" => io.interp.no_perspective = true,
+                "centroid" => io.interp.centroid = true,
+                "sample" => io.interp.sample = true,
+                "pervertex" => io.interp.per_vertex = true,
+                _ => return self.fail("an interpolation mode"),
+            }
+        }
+        Ok(Some(io))
+    }
+    fn global(&mut self, kind: GlobalKind, space: Space) -> R<()> {
+        self.expect('@')?;
+        let w = self.word()?;
+        self.expect(':')?;
+        let ty = self.ty()?;
+        let mut g = Global {
+            name: self.plain(&w),
+            ty,
+            kind,
+            space,
+            init: None,
+            bindings: List::new(),
+            io: None,
+            entry: None,
+            span: Span::NONE,
+        };
+        if kind == GlobalKind::Param && !self.m.has_resource(ty) {
+            g.space = Space::Uniform;
+        }
+        if self.eat_word("in") {
+            g.space = self.space()?;
+        }
+        if self.eat('=') {
+            g.init = Some(self.constant()?);
+        }
+        while self.eat_word("bind") {
+            self.expect('(')?;
+            let c = self.word()?;
+            let Some(class) = BindClass::ALL.into_iter().find(|x| x.name() == &*c) else {
+                return self.fail("a binding class");
+            };
+            let (set, index) = (self.num()?, self.num()?);
+            self.expect(')')?;
+            g.bindings.push(Binding { class, set, index });
+        }
+        g.io = self.io()?;
+        if self.eat_word("entry") {
+            g.entry = Some(EntryId(self.num()?));
+        }
+        let id = self.m.globals.push(g);
+        self.globals.insert(w, id);
+        Ok(())
+    }
+    fn space(&mut self) -> R<Space> {
+        let w = self.word()?;
+        match Space::ALL.into_iter().find(|s| s.name() == &*w) {
+            Some(s) => Ok(s),
+            None => self.fail("an address space"),
+        }
+    }
+    fn access(&mut self) -> Option<Access> {
+        let a = Access::ALL.into_iter().find(|a| self.is_word(a.name()));
+        if a.is_some() {
+            self.next();
+        }
+        a
+    }
+    fn rules(&mut self) -> R<Rules> {
+        if !self.eat(',') {
+            return Ok(Rules::Target);
+        }
+        let w = self.word()?;
+        match Rules::ALL.into_iter().find(|r| r.name() == &*w) {
+            Some(r) => Ok(r),
+            None => self.fail("layout rules"),
+        }
+    }
+    fn ty(&mut self) -> R<TypeId> {
+        let w = self.word()?;
+        let mut t = match &*w {
+            "void" => self.m.types.add(Type::Void),
+            "string" => self.m.types.add(Type::String),
+            "sampler" => self.m.types.add(Type::Sampler { compare: false }),
+            "sampler_cmp" => self.m.types.add(Type::Sampler { compare: true }),
+            "accel" => self.m.types.add(Type::AccelerationStructure),
+            "ptr" => {
+                self.expect('<')?;
+                let space = self.space()?;
+                self.expect(',')?;
+                let to = self.ty()?;
+                self.expect('>')?;
+                self.m.types.ptr(to, space)
+            }
+            "structured" => {
+                self.expect('<')?;
+                let elem = self.ty()?;
+                let mut access = Access::Read;
+                if self.eat(',') {
+                    match self.access() {
+                        Some(a) => access = a,
+                        None => return self.fail("an access"),
+                    }
+                }
+                let rules = self.rules()?;
+                self.expect('>')?;
+                self.m.types.add(Type::StructuredBuffer {
+                    elem,
+                    access,
+                    rules,
+                })
+            }
+            "bytes" => {
+                self.expect('<')?;
+                let access = self.access().unwrap_or(Access::Read);
+                self.expect('>')?;
+                self.m.types.add(Type::ByteBuffer { access })
+            }
+            "cbuffer" | "block" => {
+                self.expect('<')?;
+                let elem = self.ty()?;
+                let rules = self.rules()?;
+                self.expect('>')?;
+                self.m.types.add(if &*w == "block" {
+                    Type::ParameterBlock { elem, rules }
+                } else {
+                    Type::ConstantBuffer { elem, rules }
+                })
+            }
+            "rayquery" => {
+                self.expect('<')?;
+                let flags = self.num()?;
+                self.expect('>')?;
+                self.m.types.add(Type::RayQuery { flags })
+            }
+            "tex" => {
+                self.expect('<')?;
+                let s = self.word()?;
+                let Some(shape) = TexShape::ALL.into_iter().find(|x| x.name() == &*s) else {
+                    return self.fail("a texture shape");
+                };
+                self.expect(',')?;
+                let mut t = Texture {
+                    shape,
+                    array: false,
+                    multisample: false,
+                    depth: false,
+                    combined: false,
+                    access: Access::Read,
+                    elem: self.ty()?,
+                    format: Format::UNKNOWN,
+                };
+                while self.eat(',') {
+                    if let Some(a) = self.access() {
+                        t.access = a;
+                        continue;
+                    }
+                    let w = self.word()?;
+                    match &*w {
+                        "array" => t.array = true,
+                        "ms" => t.multisample = true,
+                        "depth" => t.depth = true,
+                        "combined" => t.combined = true,
+                        "format" => {
+                            let f = self.word()?;
+                            t.format = Format::from_name(&f).ok_or("unknown image format")?;
+                        }
+                        _ => return self.fail("a texture property"),
+                    }
+                }
+                self.expect('>')?;
+                self.m.types.add(Type::Texture(t))
+            }
+            s if s.starts_with('$') => match self.structs.get(&s[1..]) {
+                Some(&id) => self.m.types.add(Type::Struct(id)),
+                None => return Err(text!("unknown struct {s}")),
+            },
+            s => match numeric(s) {
+                Some(t) => self.m.types.add(t),
+                None => {
+                    self.at -= 1;
+                    return self.fail("a type");
+                }
+            },
+        };
+        while self.eat('[') {
+            if self.eat(']') {
+                t = self.m.types.add(Type::RuntimeArray { elem: t });
+            } else {
+                let len = self.num()?;
+                self.expect(']')?;
+                t = self.m.types.array(t, len);
+            }
+        }
+        Ok(t)
+    }
+    fn is_const(&self) -> bool {
+        match self.peek() {
+            Tok::P('@') | Tok::Str(_) => true,
+            Tok::Word(w) => {
+                matches!(&**w, "true" | "false" | "zero" | "undef" | "const")
+                    || matches!(numeric(w), Some(Type::Scalar(_)))
+            }
+            _ => false,
+        }
+    }
+    fn constant(&mut self) -> R<ConstId> {
+        let c = match self.next() {
+            Tok::P('@') => {
+                let w = self.word()?;
+                match self.globals.get(&w) {
+                    Some(&g) => Const::Global(g),
+                    None => return Err(text!("unknown global @{w}")),
+                }
+            }
+            Tok::Str(s) => Const::String(self.names.add(&s)),
+            Tok::Word(w) => match &*w {
+                "true" => Const::Scalar(Scalar::Bool, 1),
+                "false" => Const::Scalar(Scalar::Bool, 0),
+                "zero" | "undef" | "const" => {
+                    self.expect('<')?;
+                    let t = self.ty()?;
+                    self.expect('>')?;
+                    match &*w {
+                        "zero" => Const::Zero(t),
+                        "undef" => Const::Undef(t),
+                        _ => {
+                            self.expect('{')?;
+                            let mut items = List::new();
+                            while !self.eat('}') {
+                                items.push(self.constant()?);
+                                self.eat(',');
+                            }
+                            Const::Composite(t, items)
+                        }
+                    }
+                }
+                w => {
+                    let Some(Type::Scalar(s)) = numeric(w) else {
+                        return self.fail("a constant");
+                    };
+                    self.expect('(')?;
+                    let n = self.word()?;
+                    self.expect(')')?;
+                    match scalar_bits(s, &n) {
+                        Some(bits) => Const::Scalar(s, bits),
+                        None => return Err(text!("bad {w} constant {n}")),
+                    }
+                }
+            },
+            _ => {
+                self.at -= 1;
+                return self.fail("a constant");
+            }
+        };
+        Ok(self.m.consts.add(c))
+    }
+    fn val(&mut self) -> R<Val> {
+        if self.is_const() {
+            return Ok(Val::constant(self.constant()?));
+        }
+        self.expect('%')?;
+        let w = self.word()?;
+        match self.values.get(&w) {
+            Some(&v) => Ok(v),
+            None => Err(text!("unknown value %{w}")),
+        }
+    }
+    /// Operands start on the line of the instruction. A `%` on the next line defines something else.
+    fn vals(&mut self) -> R<List<Val>> {
+        let mut out = List::new();
+        if self.toks[self.at].1 != self.toks[self.at - 1].1 {
+            return Ok(out);
+        }
+        while self.is('%') || self.is_const() {
+            out.push(self.val()?);
+            if !self.eat(',') {
+                break;
+            }
+        }
+        Ok(out)
+    }
+    /// The place where a value is defined: its number and perhaps its name.
+    fn define(&mut self) -> R<(Text, Name)> {
+        self.expect('%')?;
+        let w = self.word()?;
+        let name = if self.eat('/') {
+            let n = self.word()?;
+            self.names.add(&n)
+        } else {
+            Name::NONE
+        };
+        Ok((w, name))
+    }
+    fn bind(&mut self, b: &mut Builder<P>, (w, name): (Text, Name), v: Val) {
+        b.name(v, name);
+        self.values.insert(w, v);
+    }
+    fn func(&mut self) -> R<()> {
+        let w = self.word()?;
+        let name = self.plain(&w);
+        self.expect('(')?;
+        let (mut defs, mut tys, mut params) = (List::new(), List::new(), List::new());
+        while !self.eat(')') {
+            let d = self.define()?;
+            self.expect(':')?;
+            let mode = if self.eat_word("out") {
+                Mode::Out
+            } else if self.eat_word("inout") {
+                Mode::InOut
+            } else if self.eat_word("ref") {
+                Mode::Ref
+            } else {
+                Mode::In
+            };
+            tys.push(self.ty()?);
+            params.push(Param {
+                name: d.1,
+                mode,
+                io: self.io()?,
+            });
+            defs.push(d);
+            self.eat(',');
+        }
+        if self.next() != Tok::Arrow {
+            return self.fail("'->'");
+        }
+        let result = self.ty()?;
+        let result_io = self.io()?;
+        let inline = if self.eat_word("inline") {
+            Inline::Always
+        } else if self.eat_word("noinline") {
+            Inline::Never
+        } else {
+            Inline::Free
+        };
+        self.values.clear();
+        self.targets.clear();
+        let mut b = Builder::new(&tys);
+        for (i, d) in defs.into_iter().enumerate() {
+            let v = b.param(i);
+            self.bind(&mut b, d, v);
+        }
+        self.expect('{')?;
+        self.insts(&mut b)?;
+        self.m.funcs.push(Func {
+            name,
+            params,
+            result,
+            result_io,
+            body: b.finish(),
+            inline,
+            span: Span::NONE,
+        });
+        Ok(())
+    }
+    /// Reads instructions up to the closing brace.
+    fn insts(&mut self, b: &mut Builder<P>) -> R<()> {
+        while !self.eat('}') {
+            b.loc = Loc::NONE;
+            self.inst(b)?;
+            self.eat(';');
+        }
+        Ok(())
+    }
+    fn result_types(&mut self) -> R<List<TypeId>> {
+        let mut out = List::new();
+        if self.eat(':') {
+            loop {
+                out.push(self.ty()?);
+                if !self.eat(',') {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
+    fn data_words(&mut self) -> R<List<Text>> {
+        let mut out = List::new();
+        while self.eat('.') {
+            out.push(self.word()?);
+        }
+        Ok(out)
+    }
+    fn flags(&mut self) -> R<u16> {
+        Ok(if self.eat('!') { self.num()? as u16 } else { 0 })
+    }
+    fn inst(&mut self, b: &mut Builder<P>) -> R<()> {
+        let mut defs = List::new();
+        while self.is('%') {
+            defs.push(self.define()?);
+            if !self.eat(',') {
+                self.expect('=')?;
+            }
+        }
+        let w = self.word()?;
+        let Some(op) = Op::from_name(&w) else {
+            self.at -= 1;
+            return self.fail("an instruction");
+        };
+        let id = if op.has_regions() {
+            self.structured(b, op)?
+        } else {
+            let mut data = 0;
+            match op {
+                Op::Break | Op::Continue | Op::Next => {
+                    self.expect('^')?;
+                    let t = self.word()?;
+                    match self.targets.get(&t) {
+                        Some(t) => data = t.0,
+                        None => return Err(text!("unknown target ^{t}")),
+                    }
+                }
+                Op::Call => {
+                    let f = self.word()?;
+                    match self.funcs.get(&f) {
+                        Some(f) => data = f.0,
+                        None => return Err(text!("unknown function {f}")),
+                    }
+                }
+                Op::Var => {
+                    if let Tok::Str(s) = self.peek().clone() {
+                        self.next();
+                        data = self.names.add(&s).0;
+                    }
+                }
+                _ => {
+                    let words = self.data_words()?;
+                    match data_bits(op, &words) {
+                        Some(d) => data = d,
+                        None => return Err(text!("bad data {words:?} for {w}")),
+                    }
+                }
+            }
+            let flags = self.flags()?;
+            let args = if op == Op::Call {
+                self.expect('(')?;
+                let a = self.vals()?;
+                self.expect(')')?;
+                a
+            } else {
+                self.vals()?
+            };
+            let tys = self.result_types()?;
+            b.flags = flags;
+            let id = b.emit(op, data, &args, &tys);
+            b.flags = 0;
+            id
+        };
+        if defs.len() != b.results(id).len() {
+            return self.fail(&text!("{} results", defs.len()));
+        }
+        for (i, d) in defs.into_iter().enumerate() {
+            let v = b.result(id, i);
+            self.bind(b, d, v);
+        }
+        Ok(())
+    }
+    fn structured(&mut self, b: &mut Builder<P>, op: Op) -> R<InstId> {
+        self.expect('^')?;
+        let target = self.word()?;
+        let flags = self.flags()?;
+        let data = match self.data_words()?.first() {
+            Some(w) => w.parse().map_err(|_| "bad number")?,
+            None => 0,
+        };
+        let mut params = List::new();
+        let mut args = List::new();
+        if op == Op::Loop {
+            self.expect('(')?;
+            while !self.eat(')') {
+                let d = self.define()?;
+                self.expect(':')?;
+                let t = self.ty()?;
+                self.expect('=')?;
+                args.push(self.val()?);
+                params.push((d, t));
+                self.eat(',');
+            }
+        } else {
+            args = self.vals()?;
+        }
+        let tys = self.result_types()?;
+        self.expect('{')?;
+        let id;
+        if op == Op::Switch {
+            // The cases have to be known before the first region starts, so look ahead for them.
+            let start = self.at;
+            let mut cases = List::new();
+            while !self.eat('}') {
+                if !self.eat_word("case") {
+                    return self.fail("a case");
+                }
+                let values = self.vals()?;
+                let default = self.eat_word("default");
+                cases.push((values, default));
+                self.expect('{')?;
+                let mut depth = 1;
+                while depth > 0 {
+                    match self.next() {
+                        Tok::P('{') => depth += 1,
+                        Tok::P('}') => depth -= 1,
+                        Tok::End => return self.fail("'}'"),
+                        _ => {}
+                    }
+                }
+            }
+            self.at = start;
+            let refs: List<(&[Val], bool)> = cases.iter().map(|(v, d)| (&v[..], *d)).collect();
+            id = b.begin_switch(args[0], &refs, &tys);
+            self.targets.insert(target, id);
+            for i in 0..cases.len() {
+                while !self.eat('{') {
+                    self.next();
+                }
+                b.open(id, i, &[]);
+                self.insts(b)?;
+                b.close();
+            }
+            self.expect('}')?;
+        } else {
+            let regions = if matches!(op, Op::If | Op::Loop) {
+                2
+            } else {
+                1
+            };
+            id = b.begin(op, data, &args, regions, &tys);
+            self.targets.insert(target, id);
+            let ptys: List<TypeId> = params.iter().map(|(_, t)| *t).collect();
+            let vs = b.open(id, 0, &ptys);
+            for ((d, _), v) in params.into_iter().zip(vs.iter()) {
+                self.bind(b, d, Val::value(v));
+            }
+            self.insts(b)?;
+            b.close();
+            if op == Op::If {
+                if !self.eat_word("else") {
+                    return self.fail("else");
+                }
+                self.expect('{')?;
+                b.open(id, 1, &[]);
+                self.insts(b)?;
+                b.close();
+            }
+            if op == Op::Loop {
+                if !self.eat_word("step") {
+                    return self.fail("step");
+                }
+                self.expect('(')?;
+                let (mut defs, mut tys) = (List::new(), List::new());
+                while !self.eat(')') {
+                    defs.push(self.define()?);
+                    self.expect(':')?;
+                    tys.push(self.ty()?);
+                    self.eat(',');
+                }
+                self.expect('{')?;
+                let vs = b.open(id, 1, &tys);
+                for (d, v) in defs.into_iter().zip(vs.iter()) {
+                    self.bind(b, d, Val::value(v));
+                }
+                self.insts(b)?;
+                b.close();
+            }
+        }
+        b.set_flags(id, flags);
+        Ok(id)
+    }
+    fn entry(&mut self) -> R<()> {
+        let s = self.word()?;
+        let Some(stage) = Stage::from_name(&s) else {
+            return self.fail("a stage");
+        };
+        let name = self.string()?;
+        let name = self.names.add(&name);
+        let f = self.word()?;
+        let Some(&func) = self.funcs.get(&f) else {
+            return Err(text!("unknown function {f}"));
+        };
+        let mut threads = [0; 3];
+        if self.eat_word("threads") {
+            for t in &mut threads {
+                *t = self.num()?;
+            }
+        }
+        let early_depth = self.eat_word("early_depth");
+        self.m.entries.push(EntryPoint {
+            func,
+            stage,
+            name,
+            threads,
+            early_depth,
+        });
+        self.results.clear();
+        Ok(())
+    }
+}
+
+/// Reads `float`, `float3`, `float3x4` and `float3x4c`.
+fn numeric(w: &str) -> Option<Type> {
+    let s = Scalar::ALL
+        .into_iter()
+        .filter(|s| w.starts_with(s.name()))
+        .max_by_key(|s| s.name().len())?;
+    let rest = &w[s.name().len()..];
+    let digit = |i: usize| {
+        let c = rest.as_bytes().get(i).copied()?;
+        (b'1'..=b'4').contains(&c).then(|| c - b'0')
+    };
+    match rest.len() {
+        0 => Some(Type::Scalar(s)),
+        1 => Some(Type::Vector(s, digit(0)?)),
+        3 | 4 if rest.as_bytes()[1] == b'x' => Some(Type::Matrix {
+            scalar: s,
+            rows: digit(0)?,
+            cols: digit(2)?,
+            major: match rest.as_bytes().get(3) {
+                None => Major::Row,
+                Some(b'c') => Major::Column,
+                _ => return None,
+            },
+        }),
+        _ => None,
+    }
+}
+
+fn scalar_bits(s: Scalar, n: &str) -> Option<u64> {
+    if let Some(h) = n.strip_prefix("0x") {
+        return u64::from_str_radix(h, 16).ok();
+    }
+    Some(match s {
+        Scalar::F64 => n.parse::<f64>().ok()?.to_bits(),
+        Scalar::F32 => n.parse::<f32>().ok()?.to_bits() as u64,
+        Scalar::F16 => slag_base::float::to_f16_bits(n.parse::<f64>().ok()?) as u64,
+        Scalar::U64 => n.parse::<u64>().ok()?,
+        _ => n.parse::<i64>().ok()? as u64,
+    })
+}
+
+fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
+    let first = words.first().map(|w| &**w);
+    Some(match op {
+        Op::Swizzle | Op::StoreSwizzle | Op::WithSwizzle => {
+            let c: Option<List<u32>> = first?
+                .chars()
+                .map(|c| "xyzw".find(c).map(|i| i as u32))
+                .collect();
+            Swizzle::new(&c?).0
+        }
+        Op::Ddx | Op::Ddy | Op::Fwidth => match first {
+            None => 0,
+            Some("coarse") => 1,
+            Some("fine") => 2,
+            _ => return None,
+        },
+        Op::TexSample | Op::TexGather | Op::TexLoad => {
+            let mut s = Sample::PLAIN;
+            for w in words {
+                match &**w {
+                    "bias" => s.level = Level::Bias,
+                    "level" => s.level = Level::Explicit,
+                    "grad" => s.level = Level::Gradient,
+                    "zero" => s.level = Level::Zero,
+                    "compare" => s.compare = true,
+                    "offset" => s.offset = true,
+                    "offsets" => s.offsets = true,
+                    "min" => s.min_level = true,
+                    "status" => s.status = true,
+                    "red" => s.component = 0,
+                    "green" => s.component = 1,
+                    "blue" => s.component = 2,
+                    "alpha" => s.component = 3,
+                    _ => return None,
+                }
+            }
+            s.to_bits()
+        }
+        Op::Atomic | Op::TexAtomic => {
+            let scope = words
+                .get(1)
+                .map_or(Some(Scope::Device), |w| Scope::from_name(w))?;
+            crate::Atomic::from_name(first?)? as u32 | (scope as u32) << 8
+        }
+        Op::Barrier => {
+            let has = |n: &str| words.iter().any(|w| &**w == n);
+            Barrier {
+                sync: has("sync"),
+                shared: has("shared"),
+                buffers: has("buffers"),
+                images: has("images"),
+                device: has("device"),
+            }
+            .to_bits()
+        }
+        Op::Wave => Wave::from_name(first?)? as u32,
+        Op::Pack | Op::Unpack => Packing::from_name(first?)? as u32,
+        Op::SystemValue => System::from_name(first?)? as u32,
+        _ => match first {
+            None => 0,
+            Some(w) => w.parse::<i32>().ok()? as u32,
+        },
+    })
+}
+
+/// Reads a module and gives up with the message when it is wrong. For tests.
+pub fn parse_ok<P: Expanded>(source: &str, names: &mut Names) -> Module<P> {
+    match parse(source, names) {
+        Ok(m) => m,
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// Where a type table is needed without a module.
+pub type TypeNames = Table<TypeId, Text>;

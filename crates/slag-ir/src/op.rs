@@ -1,0 +1,645 @@
+//! The instructions.
+//!
+//! The comment of an instruction is its definition. Emitters, the interpreter and the passes all follow it.
+//! "Elementwise" means that scalars, vectors and matrices of one shape are allowed, and that all operands have the shape of the result.
+//! Lowering repeats a scalar with `splat` where the source mixes a scalar with a vector.
+
+/// What an instruction does besides computing its results.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Effect {
+    /// Nothing. It can be removed when unused, repeated and moved.
+    Pure,
+    /// Reads memory. It can be removed when unused, but not moved across a write.
+    Reads,
+    /// Writes memory or is visible in another way. It has to stay where it is.
+    Writes,
+    /// Depends on neighbouring threads, so it cannot move into or out of a branch.
+    Cross,
+    /// Contains regions or ends one.
+    Control,
+}
+
+macro_rules! ops {
+    ($($(#[$m:meta])* $id:ident $name:literal $effect:ident;)*) => {
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u16)]
+        pub enum Op { $($(#[$m])* $id),* }
+        impl Op {
+            pub const ALL: &'static [Op] = &[$(Op::$id),*];
+            pub fn name(self) -> &'static str {
+                match self { $(Op::$id => $name),* }
+            }
+            pub fn effect(self) -> Effect {
+                match self { $(Op::$id => Effect::$effect),* }
+            }
+            pub fn from_name(name: &str) -> Option<Op> {
+                match name { $($name => Some(Op::$id),)* _ => None }
+            }
+        }
+    };
+}
+
+ops! {
+    // Control. `data` of the four jumps is the instruction they leave or repeat.
+
+    /// Runs its region once. `break` leaves it early and gives the results.
+    Block "block" Control;
+    /// Region 0 is the body, region 1 the part that runs before every repetition.
+    /// The arguments are the first values of the parameters of region 0.
+    /// `continue` goes to region 1 and gives its parameters. `next`, at the end of region 1, repeats with new parameters of region 0.
+    /// Region 1 also sees the parameters of region 0, but nothing else from it.
+    /// `break` in either region ends the loop and gives the results.
+    Loop "loop" Control;
+    /// Argument: a scalar `bool`. Region 0 runs when it is true, region 1 otherwise. `break` gives the results.
+    If "if" Control;
+    /// Argument: a scalar integer. `data` is the first entry in [`crate::Body::cases`]; there is one entry for each region.
+    Switch "switch" Control;
+    /// Leaves the block, loop, `if` or `switch` named by `data`. The arguments become its results.
+    Break "break" Control;
+    Continue "continue" Control;
+    Next "next" Control;
+    /// Ends a case and goes on with the next region of the same `switch`.
+    Fallthrough "fallthrough" Control;
+    /// Argument: the result of the function, if it has one.
+    Return "return" Control;
+    /// The end of a region that execution never reaches.
+    Unreachable "unreachable" Control;
+    /// Fragment shaders only. The pixel is not written, and later writes to memory do nothing. Execution goes on for derivatives.
+    Discard "discard" Writes;
+
+    // Memory. The type of a pointer names its space.
+
+    /// A variable with undefined content. Result: `ptr<local, T>`. `data` is the name of the source variable.
+    Var "var" Writes;
+    /// `[ptr] -> T`
+    Load "load" Reads;
+    /// `[ptr, value]`
+    Store "store" Writes;
+    /// `[ptr to struct] -> ptr to field`. `data` is the field.
+    FieldPtr "field_ptr" Pure;
+    /// `[ptr to array, vector or matrix, index] -> ptr to element, component or row`
+    ElemPtr "elem_ptr" Pure;
+    /// `[ptr to vector, value]`. Writes only the components of the mask in `data`, in its order.
+    StoreSwizzle "store_swizzle" Writes;
+
+    // Building and taking apart.
+
+    /// Struct: the fields. Array: the elements. Matrix: the rows.
+    /// Vector: scalars and vectors whose components, in order, fill the result.
+    Make "make" Pure;
+    /// `[scalar] -> vector or matrix`, or `[element] -> array`. Every element of the result is the operand.
+    Splat "splat" Pure;
+    /// `[struct] -> field`. `data` is the field.
+    Field "field" Pure;
+    /// `[array, vector or matrix, index] -> element, component or row`. The index may be any integer value.
+    /// An index out of range gives an undefined value.
+    Elem "elem" Pure;
+    /// `[struct, value] -> struct` with field `data` replaced.
+    WithField "with_field" Pure;
+    /// `[array, vector or matrix, index, value] -> same type` with one element replaced.
+    WithElem "with_elem" Pure;
+    /// `[vector or scalar] -> vector or scalar`. `data` is a [`Swizzle`].
+    Swizzle "swizzle" Pure;
+    /// `[vector, value] -> vector` with the components of the mask in `data` replaced.
+    WithSwizzle "with_swizzle" Pure;
+
+    // Conversions.
+
+    /// Converts numbers, elementwise. Integers are cut, or extended by the sign of the source type.
+    /// Floats become integers by dropping the fraction. A number becomes `bool` by comparing with zero, and `bool` becomes 0 or 1.
+    /// Between matrices that differ only in their order in memory it does nothing.
+    Cast "cast" Pure;
+    /// The same bits as another type of equal total size: scalars and vectors only.
+    BitCast "bitcast" Pure;
+    /// `[device ptr] -> uint64_t`
+    PtrToInt "ptr_to_int" Pure;
+    /// `[uint64_t] -> device ptr`
+    IntToPtr "int_to_ptr" Pure;
+    /// `[device ptr] -> device ptr` to another type.
+    PtrCast "ptr_cast" Pure;
+    /// `[device ptr, integer] -> device ptr` moved by that many elements.
+    PtrOffset "ptr_offset" Pure;
+
+    // Arithmetic, elementwise. Integers wrap around.
+
+    Neg "neg" Pure;
+    Add "add" Pure;
+    Sub "sub" Pure;
+    Mul "mul" Pure;
+    /// Integer division rounds towards zero. Division by zero is undefined for integers and follows IEEE 754 for floats.
+    Div "div" Pure;
+    /// The remainder with the sign of the first operand, for integers and floats.
+    Rem "rem" Pure;
+    BitNot "bitnot" Pure;
+    BitAnd "bitand" Pure;
+    BitOr "bitor" Pure;
+    BitXor "bitxor" Pure;
+    /// The second operand counts modulo the width.
+    Shl "shl" Pure;
+    /// Copies the sign for signed types and shifts in zeros for unsigned types.
+    Shr "shr" Pure;
+    /// Logical operations on `bool`, elementwise. Both operands are already computed.
+    Not "not" Pure;
+    And "and" Pure;
+    Or "or" Pure;
+    /// Comparisons give `bool` in the shape of the operands. A comparison with NaN is false, except `ne`.
+    Eq "eq" Pure;
+    Ne "ne" Pure;
+    Lt "lt" Pure;
+    Le "le" Pure;
+    Gt "gt" Pure;
+    Ge "ge" Pure;
+    /// `[bool, a, b] -> a or b`. The condition is a scalar for any type, or a `bool` vector for vectors of its size.
+    Select "select" Pure;
+    /// `[bool vector] -> bool`
+    Any "any" Pure;
+    All "all" Pure;
+
+    // Mathematics, elementwise on floats unless stated.
+
+    /// Floats and signed integers.
+    Abs "abs" Pure;
+    /// Floats and signed integers. Gives -1, 0 or 1 in the type of the operand.
+    Sign "sign" Pure;
+    Floor "floor" Pure;
+    Ceil "ceil" Pure;
+    /// Halfway cases go to the even neighbour.
+    Round "round" Pure;
+    Trunc "trunc" Pure;
+    /// `x - floor(x)`
+    Frac "frac" Pure;
+    Sqrt "sqrt" Pure;
+    RSqrt "rsqrt" Pure;
+    Rcp "rcp" Pure;
+    Exp "exp" Pure;
+    Exp2 "exp2" Pure;
+    Exp10 "exp10" Pure;
+    Log "log" Pure;
+    Log2 "log2" Pure;
+    Log10 "log10" Pure;
+    Sin "sin" Pure;
+    Cos "cos" Pure;
+    Tan "tan" Pure;
+    Asin "asin" Pure;
+    Acos "acos" Pure;
+    Atan "atan" Pure;
+    Sinh "sinh" Pure;
+    Cosh "cosh" Pure;
+    Tanh "tanh" Pure;
+    Asinh "asinh" Pure;
+    Acosh "acosh" Pure;
+    Atanh "atanh" Pure;
+    Degrees "degrees" Pure;
+    Radians "radians" Pure;
+    /// Clamps to 0 and 1.
+    Saturate "saturate" Pure;
+    IsNan "isnan" Pure;
+    IsInf "isinf" Pure;
+    IsFinite "isfinite" Pure;
+    Pow "pow" Pure;
+    Atan2 "atan2" Pure;
+    /// Floats and integers.
+    Min "min" Pure;
+    Max "max" Pure;
+    /// `[edge, x]`: 0 when `x < edge`, otherwise 1.
+    Step "step" Pure;
+    /// `[x, e] -> x * 2^e`. The exponent is a float or an integer of the same shape.
+    Ldexp "ldexp" Pure;
+    /// `[x, low, high]`. Floats and integers.
+    Clamp "clamp" Pure;
+    /// `[a, b, c] -> a * b + c`, rounded once or twice as the target prefers. Floats and integers.
+    Mad "mad" Pure;
+    /// `[a, b, c] -> a * b + c`, rounded once.
+    Fma "fma" Pure;
+    /// `[a, b, t] -> a + (b - a) * t`
+    Lerp "lerp" Pure;
+    /// `[low, high, x]`
+    SmoothStep "smoothstep" Pure;
+    /// `[x] -> fraction, whole part`, both with the sign of `x`. Two results.
+    Modf "modf" Pure;
+    /// `[x] -> mantissa in [0.5, 1), exponent`. Two results, the second a signed 32-bit integer in the same shape.
+    Frexp "frexp" Pure;
+
+    // Geometry. Vectors of floats; a scalar counts as a vector of one component.
+
+    /// Floats and integers. `[a, b] -> scalar`
+    Dot "dot" Pure;
+    Cross "cross" Pure;
+    Length "length" Pure;
+    Distance "distance" Pure;
+    Normalize "normalize" Pure;
+    /// `[incident, normal]`
+    Reflect "reflect" Pure;
+    /// `[incident, normal, eta]`, eta a scalar.
+    Refract "refract" Pure;
+    /// `[n, i, ng]`
+    FaceForward "faceforward" Pure;
+    /// Products of matrices and vectors as the source language defines them.
+    /// `[matrix R x C, vector C] -> vector R`, `[vector R, matrix R x C] -> vector C`, `[matrix R x K, matrix K x C] -> matrix R x C`.
+    MatMul "matmul" Pure;
+    /// `[matrix R x C] -> matrix C x R`
+    Transpose "transpose" Pure;
+    Determinant "determinant" Pure;
+    Inverse "inverse" Pure;
+
+    // Bits, elementwise on integers.
+
+    CountBits "countbits" Pure;
+    ReverseBits "reversebits" Pure;
+    /// Position of the highest set bit, or for negative signed values of the highest clear bit, counted from the lowest. All ones if there is none.
+    FirstBitHigh "firstbithigh" Pure;
+    /// Position of the lowest set bit. All ones if there is none.
+    FirstBitLow "firstbitlow" Pure;
+    /// `[value, offset, count]`. Signed types extend the sign.
+    BitFieldExtract "bitfield_extract" Pure;
+    /// `[base, insert, offset, count]`
+    BitFieldInsert "bitfield_insert" Pure;
+    /// `[float] -> uint` holding a 16-bit float in the low half.
+    F32ToF16 "f32tof16" Pure;
+    F16ToF32 "f16tof32" Pure;
+    /// `[a, b] -> low half, high half` of the product. Two results.
+    MulWide "mul_wide" Pure;
+    /// Packing of small vectors into one integer. `data` is a [`Packing`].
+    Pack "pack" Pure;
+    Unpack "unpack" Pure;
+
+    // Differences between neighbouring pixels, elementwise. `data` is a [`Precision`].
+
+    Ddx "ddx" Cross;
+    Ddy "ddy" Cross;
+    Fwidth "fwidth" Cross;
+
+    // Textures. A coordinate is a scalar or a vector and ends with the array index, as a float, when the texture is an array.
+
+    /// `[texture, sampler, coordinate, reference, bias | level | dx, dy, offset, min level]` in this order, each only when present.
+    /// A combined texture has no sampler. `data` is a [`Sample`]. With `status` there is a second result.
+    TexSample "tex_sample" Cross;
+    /// `[texture, sampler, coordinate, reference, offset]`, each only when present, or four offsets. `data` is a [`Sample`]. Gives four components.
+    TexGather "tex_gather" Reads;
+    /// `[texture, integer coordinate, level or sample, offset]`. `data` is a [`Sample`].
+    /// The level is present for textures with mip levels, the sample for multisampled ones, neither for storage images and buffers.
+    TexLoad "tex_load" Reads;
+    /// `[storage texture, integer coordinate, value]`
+    TexStore "tex_store" Writes;
+    /// `[texture, level] -> uint size, one component for each dimension, then the number of layers`. The level is optional.
+    TexSize "tex_size" Pure;
+    TexLevels "tex_levels" Pure;
+    TexSamples "tex_samples" Pure;
+    /// `[texture, sampler, coordinate] -> float`. `data` 0 clamps the level to those that exist, 1 does not.
+    TexLod "tex_lod" Cross;
+    /// `[storage texture, integer coordinate, value, compare] -> old value`. `data` is an [`Atomic`].
+    TexAtomic "tex_atomic" Writes;
+
+    // Buffers.
+
+    /// `[constant buffer or parameter block] -> ptr<uniform, T>`
+    ConstPtr "const_ptr" Pure;
+    /// `[structured buffer, index] -> ptr<storage, T>`
+    BufPtr "buf_ptr" Pure;
+    /// `[structured buffer] -> uint` number of elements, `[raw buffer] -> uint` number of bytes.
+    BufLen "buf_len" Pure;
+    /// `[structured buffer] -> uint`. Adds `data`, as a signed number, to the hidden counter.
+    /// Gives the value before an increment and the value after a decrement.
+    BufCount "buf_count" Writes;
+    /// `[append buffer, value]`
+    BufAppend "buf_append" Writes;
+    /// `[consume buffer] -> value`
+    BufConsume "buf_consume" Writes;
+    /// `[raw buffer, byte offset] -> T`. `data` is the alignment that the source promises, or 0.
+    ByteLoad "byte_load" Reads;
+    /// `[raw buffer, byte offset, value]`
+    ByteStore "byte_store" Writes;
+    /// `[raw buffer, byte offset] -> ptr<storage, T>` for atomics on raw buffers. T is a 32- or 64-bit scalar.
+    BytePtr "byte_ptr" Pure;
+
+    // Threads.
+
+    /// `[ptr, value, compare] -> old value`. `data` is an [`Atomic`]. The compare value is present only for compare-exchange.
+    Atomic "atomic" Writes;
+    /// `data` is a [`Barrier`].
+    Barrier "barrier" Writes;
+    /// Operations over the threads of a wave or a quad. `data` is a [`Wave`].
+    Wave "wave" Cross;
+    /// A value that the hardware defines and that is not a parameter of the entry point. `data` is a [`crate::System`].
+    SystemValue "system_value" Pure;
+
+    // Others.
+
+    /// `data` is the [`Callee`](crate::Phase::Callee).
+    Call "call" Writes;
+    /// `[format string, values]`
+    Printf "printf" Writes;
+    /// The host is told that a value it chose is not uniform across threads: `[index] -> index`.
+    NonUniform "nonuniform" Pure;
+}
+
+/// Up to four component numbers, in order.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Swizzle(pub u32);
+
+impl Swizzle {
+    pub fn new(components: &[u32]) -> Swizzle {
+        let mut bits = (components.len() as u32) << 8;
+        for (i, c) in components.iter().enumerate() {
+            bits |= (c & 3) << (2 * i);
+        }
+        Swizzle(bits)
+    }
+    pub fn len(self) -> usize {
+        (self.0 >> 8) as usize
+    }
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+    pub fn get(self, i: usize) -> u32 {
+        self.0 >> (2 * i) & 3
+    }
+    pub fn iter(self) -> impl Iterator<Item = u32> {
+        (0..self.len()).map(move |i| self.get(i))
+    }
+    /// Whether no component appears twice, which a mask for writing has to guarantee.
+    pub fn is_distinct(self) -> bool {
+        let mut seen = 0u32;
+        self.iter().all(|c| {
+            let new = seen & (1 << c) == 0;
+            seen |= 1 << c;
+            new
+        })
+    }
+}
+
+/// How finely differences between pixels are computed.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(u32)]
+pub enum Precision {
+    Any = 0,
+    Coarse = 1,
+    Fine = 2,
+}
+
+impl Precision {
+    pub fn from_bits(b: u32) -> Precision {
+        match b {
+            1 => Precision::Coarse,
+            2 => Precision::Fine,
+            _ => Precision::Any,
+        }
+    }
+}
+
+/// Which level a sample comes from.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(u32)]
+pub enum Level {
+    /// Computed from the neighbouring pixels.
+    Implicit = 0,
+    /// Computed, plus a bias operand.
+    Bias = 1,
+    /// Given by an operand.
+    Explicit = 2,
+    /// Computed from two operands with the derivatives of the coordinate.
+    Gradient = 3,
+    /// Level zero, without an operand.
+    Zero = 4,
+}
+
+/// The operands that a texture instruction has.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Sample {
+    pub level: Level,
+    /// There is a reference value, and the result is the outcome of comparing with it.
+    pub compare: bool,
+    pub offset: bool,
+    /// There is a smallest level to use.
+    pub min_level: bool,
+    /// The second result says whether all texels were resident.
+    pub status: bool,
+    /// The component a gather reads.
+    pub component: u8,
+    /// A gather has four separate offsets.
+    pub offsets: bool,
+}
+
+impl Sample {
+    pub const PLAIN: Sample = Sample {
+        level: Level::Implicit,
+        compare: false,
+        offset: false,
+        min_level: false,
+        status: false,
+        component: 0,
+        offsets: false,
+    };
+    pub fn to_bits(self) -> u32 {
+        self.level as u32
+            | (self.compare as u32) << 3
+            | (self.offset as u32) << 4
+            | (self.min_level as u32) << 5
+            | (self.status as u32) << 6
+            | (self.component as u32 & 3) << 7
+            | (self.offsets as u32) << 9
+    }
+    pub fn from_bits(b: u32) -> Sample {
+        Sample {
+            level: match b & 7 {
+                1 => Level::Bias,
+                2 => Level::Explicit,
+                3 => Level::Gradient,
+                4 => Level::Zero,
+                _ => Level::Implicit,
+            },
+            compare: b >> 3 & 1 != 0,
+            offset: b >> 4 & 1 != 0,
+            min_level: b >> 5 & 1 != 0,
+            status: b >> 6 & 1 != 0,
+            component: (b >> 7 & 3) as u8,
+            offsets: b >> 9 & 1 != 0,
+        }
+    }
+}
+
+macro_rules! names {
+    ($(#[$m:meta])* $ty:ident { $($(#[$im:meta])* $id:ident $name:literal),* $(,)? }) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        #[repr(u8)]
+        pub enum $ty { $($(#[$im])* $id),* }
+        impl $ty {
+            pub const ALL: &'static [$ty] = &[$($ty::$id),*];
+            pub fn name(self) -> &'static str {
+                match self { $($ty::$id => $name),* }
+            }
+            pub fn from_name(s: &str) -> Option<$ty> {
+                match s { $($name => Some($ty::$id),)* _ => None }
+            }
+            pub fn from_bits(b: u32) -> $ty {
+                $ty::ALL[(b as usize & 0xff).min($ty::ALL.len() - 1)]
+            }
+        }
+    };
+}
+
+names! {
+    /// What an atomic instruction does. Bits 8 and up of `data` hold a [`Scope`].
+    Atomic {
+        Load "load",
+        Store "store",
+        Exchange "exchange",
+        CompareExchange "compare_exchange",
+        Add "add",
+        Sub "sub",
+        And "and",
+        Or "or",
+        Xor "xor",
+        Min "min",
+        Max "max",
+    }
+}
+
+names! {
+    /// The threads that an operation concerns.
+    Scope {
+        Device "device",
+        QueueFamily "queue_family",
+        Workgroup "workgroup",
+        Subgroup "subgroup",
+        Invocation "invocation",
+    }
+}
+
+names! {
+    /// How several numbers are stored in one integer. The names are those of the core library.
+    Packing {
+        Unorm4x8 "unorm4x8",
+        Snorm4x8 "snorm4x8",
+        Unorm2x16 "unorm2x16",
+        Snorm2x16 "snorm2x16",
+        Half2x16 "half2x16",
+        Uint4x8 "uint4x8",
+        Int4x8 "int4x8",
+        ClampU8 "clamp_u8",
+        ClampS8 "clamp_s8",
+    }
+}
+
+names! {
+    Wave {
+        IsFirstLane "is_first_lane",
+        LaneCount "lane_count",
+        LaneIndex "lane_index",
+        AnyTrue "any_true",
+        AllTrue "all_true",
+        AllEqual "all_equal",
+        Ballot "ballot",
+        CountTrue "count_true",
+        Sum "sum",
+        Product "product",
+        Min "min",
+        Max "max",
+        And "and",
+        Or "or",
+        Xor "xor",
+        PrefixSum "prefix_sum",
+        PrefixProduct "prefix_product",
+        PrefixCountTrue "prefix_count_true",
+        PrefixMin "prefix_min",
+        PrefixMax "prefix_max",
+        PrefixAnd "prefix_and",
+        PrefixOr "prefix_or",
+        PrefixXor "prefix_xor",
+        /// `[value] -> value` of the first thread.
+        ReadFirst "read_first",
+        /// `[value, lane] -> value` of that thread.
+        ReadLane "read_lane",
+        Shuffle "shuffle",
+        Match "match",
+        QuadReadX "quad_read_x",
+        QuadReadY "quad_read_y",
+        QuadReadDiagonal "quad_read_diagonal",
+        QuadReadLane "quad_read_lane",
+        QuadAny "quad_any",
+        QuadAll "quad_all",
+    }
+}
+
+/// What a barrier waits for and which memory it orders.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Barrier {
+    /// Threads wait until all threads of the group have arrived.
+    pub sync: bool,
+    pub shared: bool,
+    pub buffers: bool,
+    pub images: bool,
+    /// The scope of the ordering: the device, or only the group.
+    pub device: bool,
+}
+
+impl Barrier {
+    pub fn to_bits(self) -> u32 {
+        self.sync as u32
+            | (self.shared as u32) << 1
+            | (self.buffers as u32) << 2
+            | (self.images as u32) << 3
+            | (self.device as u32) << 4
+    }
+    pub fn from_bits(b: u32) -> Barrier {
+        Barrier {
+            sync: b & 1 != 0,
+            shared: b & 2 != 0,
+            buffers: b & 4 != 0,
+            images: b & 8 != 0,
+            device: b & 16 != 0,
+        }
+    }
+}
+
+impl Op {
+    /// Whether the instruction ends a region. A region has exactly one such instruction, and it is the last one.
+    pub fn is_terminator(self) -> bool {
+        matches!(
+            self,
+            Op::Break | Op::Continue | Op::Next | Op::Fallthrough | Op::Return | Op::Unreachable
+        )
+    }
+    pub fn has_regions(self) -> bool {
+        matches!(self, Op::Block | Op::Loop | Op::If | Op::Switch)
+    }
+    /// Whether an unused instruction can be dropped.
+    pub fn is_removable(self) -> bool {
+        matches!(self.effect(), Effect::Pure | Effect::Reads | Effect::Cross) || self == Op::Var
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_unique_and_found_again() {
+        for &op in Op::ALL {
+            assert_eq!(Op::from_name(op.name()), Some(op));
+        }
+    }
+
+    #[test]
+    fn swizzles_keep_their_order() {
+        let s = Swizzle::new(&[3, 0, 0]);
+        assert!(s.iter().eq([3, 0, 0]));
+        assert!(!s.is_distinct());
+        assert!(Swizzle::new(&[2, 1]).is_distinct());
+    }
+
+    #[test]
+    fn sample_flags_survive_packing() {
+        let s = Sample {
+            level: Level::Gradient,
+            compare: true,
+            offset: false,
+            min_level: true,
+            status: true,
+            component: 2,
+            offsets: false,
+        };
+        assert_eq!(Sample::from_bits(s.to_bits()), s);
+    }
+}
