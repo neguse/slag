@@ -456,7 +456,50 @@ entry compute "main" main threads 1 1 1
 "#;
     let why = "this copies a value of more than 16384 numbers and vectors at once";
     let error = ("E55204".to_string(), why.to_string());
-    assert_eq!(errors(Lang::Spirv, text), [error.clone(), error]);
+    assert_eq!(errors(Lang::Spirv, text), [error.clone(), error.clone()]);
+
+    // Instructions that move a whole element have no loop for a long array inside of it.
+    let inner = text.replace(
+        "all: float4x4[8][8][8][8][8]",
+        "n: uint, all: float[1000000]",
+    );
+    assert_eq!(errors(Lang::Spirv, &inner), [error.clone(), error.clone()]);
+    let moved = r#"
+struct Big { n: uint, all: float[1000000] }
+param @raw: bytes<rw> in handle
+param @from: structured<$Big, consume> in handle
+param @to: structured<$Big, append> in handle
+fn main() -> void {
+  %1 = load @from : structured<$Big, consume>
+  %2 = buf_consume %1 : $Big
+  %3 = field.0 %2 : uint
+  %4 = load @raw : bytes<rw>
+  byte_store.4 %4, uint(0), %3
+  %5 = load @to : structured<$Big, append>
+  buf_append %5, %2
+  return
+}
+entry compute "main" main threads 1 1 1
+"#;
+    assert_eq!(errors(Lang::Hlsl, moved), [error.clone(), error]);
+}
+
+/// No byte belongs to them, however many there are.
+#[test]
+fn an_array_without_data_is_not_moved() {
+    let text = r#"
+struct Empty { }
+struct All { n: uint, none: $Empty[4000000000] }
+param @raw: bytes<rw> in handle
+fn main() -> void {
+  %1 = load @raw : bytes<rw>
+  %2 = byte_load.4 %1, uint(0) : $All
+  byte_store.4 %1, uint(4), %2
+  return
+}
+entry compute "main" main threads 1 1 1
+"#;
+    assert_eq!(errors(Lang::Spirv, text), []);
 }
 
 /// Such a row is not in one piece, so only code that names it can write it.

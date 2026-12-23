@@ -756,20 +756,20 @@ impl Rewrite<'_, '_, '_> {
             _ => v,
         }
     }
-    /// The number of scalars and vectors that a value consists of. Long arrays count as one element, because they get a loop.
-    fn size(&mut self, ty: TypeId) -> usize {
+    /// The number of scalars and vectors that a value consists of. With `loops`, a long array counts as one element, because it gets a loop.
+    fn size(&mut self, ty: TypeId, loops: bool) -> usize {
         match self.shape(ty) {
             Shape::Struct(fields) => fields
                 .iter()
-                .fold(0usize, |n, f| n.saturating_add(self.size(*f))),
-            Shape::Array(e, n) if n > UNROLLED => self.size(e),
-            Shape::Array(e, n) => self.size(e).saturating_mul(n as usize),
+                .fold(0usize, |n, f| n.saturating_add(self.size(*f, loops))),
+            Shape::Array(e, n) if loops && n > UNROLLED => self.size(e, loops),
+            Shape::Array(e, n) => self.size(e, loops).saturating_mul(n as usize),
             Shape::Matrix(_, n) => n as usize,
             _ => 1,
         }
     }
-    fn is_small(&mut self, ty: TypeId, loc: Loc) -> bool {
-        let ok = self.size(ty) <= PARTS;
+    fn is_small(&mut self, ty: TypeId, loops: bool, loc: Loc) -> bool {
+        let ok = self.size(ty, loops) <= PARTS;
         if !ok {
             self.c.diags.push(
                 Diag::error(
@@ -1133,6 +1133,8 @@ impl Rewrite<'_, '_, '_> {
                     parts.push(self.bytes(c, raw, offset + more, f, inner, v, &need));
                 }
             }
+            // Elements without data do not count in the size, so there can be too many of them to go through.
+            Shape::Array(elem, _) if self.size(elem, false) == 0 => return self.undef(ty),
             Shape::Array(elem, n) => {
                 let (inner, stride) = self.c.element(at).unwrap_or((at, 0));
                 for k in 0..n {
@@ -1363,7 +1365,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     self.kept[v] = Some(p);
                 }
                 let need = self.needs.of[v].clone();
-                if !self.is_small(p.ty, i.loc) {
+                if !self.is_small(p.ty, true, i.loc) {
                     let none = self.undef(p.ty);
                     c.map(v, none);
                     return true;
@@ -1398,7 +1400,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let Some(p) = self.place(c, args[0]) else {
                     return false;
                 };
-                if self.is_small(p.ty, i.loc) {
+                if self.is_small(p.ty, true, i.loc) {
                     let v = c.val(args[1], self);
                     self.store(c, p, v);
                 }
@@ -1456,7 +1458,12 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     }
                     return true;
                 };
-                if !self.is_small(ty, i.loc) {
+                // The whole element is one value here, so no loop can go over a part of it.
+                if !self.is_small(ty, false, i.loc) {
+                    if let Some(v) = result {
+                        let none = self.undef(ty);
+                        c.map(v, none);
+                    }
                     return true;
                 }
                 let buffer = c.val(args[0], self);
@@ -1480,11 +1487,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 };
                 let layout = self.c.raw[&ty];
                 // There is no loop here, because the address of a part is a number and not a place.
-                let long = match self.shape(ty) {
-                    Shape::Array(_, n) => n as usize > PARTS,
-                    _ => false,
-                };
-                if long || !self.is_small(ty, i.loc) {
+                if !self.is_small(ty, false, i.loc) {
                     if let Some(v) = result {
                         let none = self.undef(ty);
                         c.map(v, none);
