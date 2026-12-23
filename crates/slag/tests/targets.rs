@@ -181,6 +181,30 @@ fn texels_that_a_sample_reads() {
     check("footprints", &[("ask", Stage::Fragment)]);
 }
 
+#[test]
+fn printed_texts() {
+    let source =
+        "[shader(\"compute\")] [numthreads(1, 1, 1)] void run(uint3 i : SV_DispatchThreadID)
+{ printf(\"%u %s %s\", i.x, \"left\", i.x == i.y ? \"left\" : \"left\"); }";
+    let r = request_for("m.slang", &[("run", Stage::Compute)], &[Lang::Spirv]);
+    let a = session(&[("m.slang", source)]).compile(&r);
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let text = code_of(&a, 0);
+    let named = |s: &str| {
+        let end = text
+            .lines()
+            .find(|l| l.contains(&format!("OpString \"{s}\"")));
+        end.and_then(|l| l.split_whitespace().next())
+            .unwrap_or_else(|| panic!("{s}: {text}"))
+    };
+    let call = text.lines().find(|l| l.contains(" DebugPrintf ")).unwrap();
+    let last = format!(" {0} {0}", named("left"));
+    assert!(
+        call.contains(named("%u %s %s")) && call.ends_with(&last),
+        "{text}"
+    );
+}
+
 /// Text that the compiler of the target would refuse is not written.
 #[test]
 fn what_the_next_compiler_would_refuse() {
@@ -188,7 +212,9 @@ fn what_the_next_compiler_would_refuse() {
 [shader(\"fragment\")] float4 run() : SV_Target { uint w, h; f.GetDimensions(w, h); return w; }";
     let one_binding = "uniform Texture2D<float4>.Handle t; uniform SamplerState.Handle s;
 [shader(\"fragment\")] float4 run(float2 at : AT) : SV_Target { return t.Sample(s, at); }";
+    let texel = "Sampler2DShadow t; [shader(\"fragment\")] float4 run() : SV_Target { return t.Load(int3(0)); }";
     for (source, lang, what) in [
+        (texel, Lang::Glsl, "without a comparison in glsl"),
         (size, Lang::Hlsl, "the size of a feedback texture"),
         (one_binding, Lang::Wgsl, "at one binding in wgsl"),
     ] {

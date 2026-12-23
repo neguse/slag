@@ -1121,6 +1121,11 @@ impl Emitter<'_> {
                 }
                 if !t.combined {
                     self.extension("GL_EXT_samplerless_texture_functions");
+                } else if t.depth {
+                    // No function reads single texels of the types that compare.
+                    self.unsupported(
+                        "reading a depth texture with its own sampler without a comparison in glsl",
+                    );
                 }
                 if let Some(l) = level {
                     let signed = self.val_type(body, body.args(i)[2]) == Type::Scalar(Scalar::I32);

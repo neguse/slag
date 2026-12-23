@@ -508,7 +508,12 @@ impl Body<'_, '_> {
         let set = self.e.nonsemantic("NonSemantic.DebugPrintf");
         let mut words = List::from([set, DEBUG_PRINTF, format]);
         for &a in &args[1..] {
-            words.push(self.id(a));
+            // A text for `%s` is no value of the program, but one more string of the module.
+            let word = match self.const_of(a) {
+                Some(Const::String(text)) => self.e.w.string(self.e.names.get(*text)),
+                _ => self.id(a),
+            };
+            words.push(word);
         }
         let void = self.e.ty(Type::Void);
         self.op_as(op::ExtInst, void, &words);
