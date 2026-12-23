@@ -9,10 +9,10 @@ mod load;
 mod output;
 mod path;
 
-use load::{Modules, Rules, Store};
+use load::{Modules, Reading, Store};
 use slag_base::{Diag, Diags, List, Names, Severity, Shared, Sources, Stop, Text, text};
 use slag_expand::{Entry, Expansion, Program};
-use slag_ir::{Major, Module, Mono, Stage};
+use slag_ir::{Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
 use slag_sema::{EntryPoint, ModuleId, World};
 
@@ -190,10 +190,15 @@ pub enum Status {
 pub struct Runnable {
     pub module: Module<Mono>,
     pub names: Shared<Names>,
+    raw_rules: Rules,
     sources: Shared<Sources>,
 }
 
 impl Runnable {
+    /// Gets the program ready to run, any number of times.
+    pub fn prepare(&self) -> Result<interp::Program<'_, Mono>, interp::Fault> {
+        interp::Program::with_raw_rules(&self.module, &self.names, self.raw_rules)
+    }
     /// What a run that ended early has to say, with the lines of the source.
     pub fn explain(&self, fault: &interp::Fault) -> List<Message> {
         let mut diags = Diags::new();
@@ -234,7 +239,7 @@ pub struct Answer {
 
 /// Everything that depends on sources, and not on entry points and targets.
 struct Front {
-    rules: Rules,
+    reading: Reading,
     modules: List<ModuleRequest>,
     world: World,
     loaded: Modules,
@@ -306,20 +311,22 @@ impl Session {
     }
 
     pub fn compile(&mut self, request: &Request) -> Answer {
-        let rules = Rules {
+        let reading = Reading {
             search: request.search.clone(),
             defines: request.defines.clone(),
             version: request.version,
             complete: request.complete,
         };
         let usable = self.front.as_ref().is_some_and(|f| {
-            f.rules == rules && f.modules == request.modules && !f.loaded.is_outdated(&self.store)
+            f.reading == reading
+                && f.modules == request.modules
+                && !f.loaded.is_outdated(&self.store)
         });
         if !usable {
             // It is about sources that have changed.
             self.job = None;
             self.front = Some(Front {
-                rules,
+                reading,
                 modules: request.modules.clone(),
                 world: self.library.clone(),
                 loaded: Modules::default(),
@@ -441,7 +448,7 @@ impl Front {
             match self.loaded.main(
                 &mut self.world,
                 store,
-                &self.rules,
+                &self.reading,
                 &m.name,
                 &m.files,
                 m.language,
@@ -569,6 +576,10 @@ impl Front {
                 out.program = Some(Runnable {
                     module,
                     names: job.names.clone(),
+                    raw_rules: match target {
+                        Target::Interpreter(rules) => *rules,
+                        _ => Rules::Scalar,
+                    },
                     sources: job.sources.clone(),
                 });
                 return out;

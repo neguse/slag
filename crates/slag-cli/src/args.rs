@@ -202,14 +202,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 }
             }
             "-warnings-disable" => out.request.warnings.hidden.extend(numbers(&value()?)),
-            "-run-main" => {
-                out.action = Action::RunMain;
-                out.request.targets = List::from([Target::Interpreter]);
-            }
-            "-run" => {
-                out.action = Action::RunJob(value()?);
-                out.request.targets = List::from([Target::Interpreter]);
-            }
+            "-run-main" => out.action = Action::RunMain,
+            "-run" => out.action = Action::RunJob(value()?),
             _ if a.starts_with("-D") => define(&mut out.request, &a[2..]),
             _ if a.starts_with("-I") => out.request.search.push(word(&a[2..])),
             _ if a.starts_with("-Wno-") => out.request.warnings.hidden.extend(numbers(&a[5..])),
@@ -276,6 +270,9 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             target.only_layout = only_layout;
             out.request.targets.push(Target::Code(target));
         }
+    }
+    if matches!(out.action, Action::RunMain | Action::RunJob(_)) {
+        out.request.targets = List::from([Target::Interpreter(common.raw_rules())]);
     }
     out.request.entries = entries;
     Ok(out)

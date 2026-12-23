@@ -244,7 +244,7 @@ impl Strand {
         }
         // The result of the entry point lies between the constants and the first frame.
         self.result = program.const_data.len();
-        let result = program.types[program.module.funcs[func].result].slots;
+        let result = program.own.types[program.module.funcs[func].result].slots;
         self.grow_regs(w, result)?;
         self.state = State::Running;
         self.push_frame(w, func, self.result)
@@ -383,7 +383,7 @@ impl Strand {
         let slots = i
             .results
             .iter()
-            .map(|v| c.program.types[c.body.values[v]].slots as usize)
+            .map(|v| c.program.own.types[c.body.values[v]].slots as usize)
             .sum::<usize>();
         w.meter.work(self.active.len() * slots);
         match i.op {

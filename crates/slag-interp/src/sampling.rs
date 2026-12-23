@@ -155,7 +155,7 @@ impl Strand {
             to: result
                 .and_then(|r| types.get(r).scalar())
                 .unwrap_or(Scalar::U32),
-            count: result.map_or(0, |r| c.program.types[r].slots as usize),
+            count: result.map_or(0, |r| c.program.own.types[r].slots as usize),
             given: args.last().map_or(0, |&a| c.program.slots_of(c.body, a)),
         };
         let out = i.results.first().map_or(0, |v| self.value_slot(c, v));

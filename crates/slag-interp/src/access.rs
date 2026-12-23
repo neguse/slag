@@ -22,12 +22,12 @@ impl<P: Expanded> Program<'_, P> {
         };
         match t {
             Type::Struct(s) => {
-                let place = self.fields[s][index as usize];
+                let place = self.own.fields[s][index as usize];
                 p.moved(if slots { place.slot } else { place.offset })
             }
             Type::Array { len, .. } if index >= len as u64 => NULL,
             Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
-                let info = self.types[elem];
+                let info = self.own.types[elem];
                 far(match slots {
                     true => info.slots,
                     false => info.distance(stride),
@@ -245,7 +245,7 @@ impl Strand {
             }),
             Op::PtrCast => self.copy(a, out, 2),
             Op::PtrOffset => {
-                let size = pointee.map_or(1, |t| c.program.types[t].step());
+                let size = pointee.map_or(1, |t| c.program.own.types[t].step());
                 each!(self, t, {
                     let by = self.get(b, t).wrapping_mul(size);
                     let p = self.pointer(a, t).moved(by);
@@ -305,12 +305,15 @@ impl Strand {
                 let p = Pointer::new(Tag::Buffer, h as u32, new as u64 * stride);
                 self.load_into(w, p, made, t, i.loc, out);
             }),
-            Op::ByteLoad => each!(self, t, {
-                let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
-                self.load_into(w, p, made, t, i.loc, out);
-            }),
+            Op::ByteLoad => {
+                let made = result.map_or(&[][..], |t| c.program.raw_leaves(t));
+                each!(self, t, {
+                    let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
+                    self.load_into(w, p, made, t, i.loc, out);
+                });
+            }
             Op::ByteStore => {
-                let leaves = c.program.leaves_of(c.body, args[2]);
+                let leaves = c.program.raw_leaves_of(c.body, args[2]);
                 each!(self, t, {
                     let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
                     self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(d + k, t)));

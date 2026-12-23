@@ -131,6 +131,7 @@ impl Slots {
 fn width(kind: Kind) -> usize {
     match kind {
         Kind::Scalar(s) => s.bits().div_ceil(8) as usize,
+        Kind::WideBool => 4,
         Kind::PointerBase => 0,
         Kind::Handle | Kind::PointerOffset => 8,
     }
@@ -148,6 +149,7 @@ pub fn read(bytes: &[u8], at: u64, kind: Kind) -> Option<u64> {
     let bits = u64::from_le_bytes(word);
     Some(match kind {
         Kind::Scalar(s) => s.wrap(bits),
+        Kind::WideBool => (bits != 0) as u64,
         _ => bits,
     })
 }

@@ -261,7 +261,11 @@ pub fn table(lines: &str) {
     let bytes = out.bytes("out");
     let mut wrong = String::new();
     for (line, at, s, numbers) in expected {
-        let size = s.bits().div_ceil(8) as usize;
+        // A `bool` in a raw buffer is a word.
+        let size = match s {
+            Scalar::Bool => 4,
+            s => s.bits().div_ceil(8) as usize,
+        };
         // One more than expected, to notice results that are too long.
         let got: Vec<u64> = (0..numbers.len())
             .map(|k| {

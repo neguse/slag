@@ -87,7 +87,7 @@ impl<P: Expanded> Program<'_, P> {
                 Type::Void => {}
                 Type::Struct(s) => {
                     let fields = self.module.structs[s].fields.iter();
-                    for (f, p) in fields.zip(&self.fields[s]).rev() {
+                    for (f, p) in fields.zip(&self.own.fields[s]).rev() {
                         open.push((f.name, f.ty, f.io.or(io), shifted(p.slot)));
                     }
                 }
@@ -106,7 +106,7 @@ impl<P: Expanded> Program<'_, P> {
                         name,
                         io: io.unwrap_or_default(),
                         scalar,
-                        count: self.types[ty].slots as usize,
+                        count: self.own.types[ty].slots as usize,
                         home,
                     });
                 }
@@ -146,7 +146,7 @@ impl<P: Expanded> Program<'_, P> {
             };
             let slot = self.private.len() + i.extra as usize;
             i.pointers.push((reg, slot, to));
-            i.extra += self.types[to].slots;
+            i.extra += self.own.types[to].slots;
             if p.mode != Mode::Out {
                 self.varyings(p.name, to, p.io, Home::Memory(slot), &mut i.inputs)?;
             }

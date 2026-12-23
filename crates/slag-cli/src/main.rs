@@ -202,7 +202,7 @@ fn run_main(args: &Args, answer: &Answer) -> ExitCode {
         .map_or("main", |e| e.name.as_str());
     let mut host = interp::Host::new();
     give_arguments(args, name, &mut p, &mut host);
-    let program = match interp::Program::new(&p.module, &p.names) {
+    let program = match p.prepare() {
         Ok(p) => p,
         Err(f) => return stopped(&p, &f),
     };

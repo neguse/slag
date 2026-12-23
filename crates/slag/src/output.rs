@@ -3,7 +3,7 @@
 use crate::{Runnable, Status};
 use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{spirv, text};
-use slag_ir::{EntryId, Lang, Module, Mono, Platform, Target as Fit};
+use slag_ir::{EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
 use slag_layout::reflect::Reflection;
 
 /// What to make of the program.
@@ -11,8 +11,8 @@ use slag_layout::reflect::Reflection;
 pub enum Target {
     /// Nothing. The program is only checked.
     None,
-    /// The form that the interpreter runs.
-    Interpreter,
+    /// The form that the interpreter runs. The rules are those for types in raw buffers: [`Rules::Std430`], or [`Rules::Scalar`].
+    Interpreter(Rules),
     /// Code in the language of a platform.
     Code(CodeTarget),
 }
@@ -22,7 +22,7 @@ impl Target {
     pub fn name(&self) -> &'static str {
         match self {
             Target::None => "none",
-            Target::Interpreter => "interpreter",
+            Target::Interpreter(_) => "interpreter",
             Target::Code(t) => t.layout.platform.lang.name(),
         }
     }

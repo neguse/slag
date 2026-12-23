@@ -48,7 +48,7 @@ impl Strand {
         let slots = i
             .results
             .first()
-            .map_or(0, |v| c.program.types[c.body.values[v]].slots as usize);
+            .map_or(0, |v| c.program.own.types[c.body.values[v]].slots as usize);
         // The type of the first operand decides what most instructions do.
         let first = args
             .first()
@@ -448,7 +448,7 @@ impl Strand {
 
     fn field_slot<P: Expanded>(&self, c: Code<P>, t: Type, field: u32) -> usize {
         match t {
-            Type::Struct(s) => c.program.fields[s][field as usize].slot as usize,
+            Type::Struct(s) => c.program.own.fields[s][field as usize].slot as usize,
             _ => 0,
         }
     }

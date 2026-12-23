@@ -75,7 +75,7 @@ impl Strand {
         };
         let out = self.value_slot(c, result);
         let ty = c.program.module.types.get(c.body.values[result]);
-        let slots = c.program.types[c.body.values[result]].slots as usize;
+        let slots = c.program.own.types[c.body.values[result]].slots as usize;
         let to = ty.scalar().unwrap_or(Scalar::U32);
         let (a, n, s) = match args.first() {
             Some(&v) => {

@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use slag_interp::*;
-use slag_ir::{Mono, Target};
+use slag_ir::{Mono, Rules, Target};
 
 /// Runs `body` in one thread with `out` as a raw buffer in `%0`.
 fn single(globals: &str, body: &str, size: usize, binds: &[(&str, Bind)]) -> Out {
@@ -288,6 +288,48 @@ fn raw_buffers_take_any_offset_and_type() {
             0x4000_0000,
             45
         ]
+    );
+}
+
+/// The places are those that code for a target reads, where a `bool` in memory is a word.
+#[test]
+fn raw_buffers_follow_the_rules_that_the_host_chooses() {
+    let ir = "struct Item { on: bool, at: float3, m: float3x2, by: bool2 }
+param @out: bytes<rw> in handle
+fn main() -> void {
+  %0 = load @out : bytes<rw>
+  byte_store %0, uint(0), const<$Item>{bool(1), const<float3>{float(1.0), float(2.0), float(3.0)}, const<float3x2>{float(1.0), float(2.0), float(3.0), float(4.0), float(5.0), float(6.0)}, const<bool2>{bool(0), bool(1)}}
+  %1 = byte_load %0, uint(0) : $Item
+  %2 = field.3 %1 : bool2
+  %3 = cast %2 : uint2
+  byte_store %0, uint(64), %3
+  byte_store %0, uint(72), bool(1)
+  return
+}
+entry compute \"main\" main threads 1 1 1";
+    let mut names = slag_base::Names::new();
+    let module = slag_ir::parse_ok::<Mono>(ir, &mut names);
+    let written = |rules| -> Vec<u32> {
+        let program = Program::with_raw_rules(&module, &names, rules).unwrap();
+        let mut host = Host::new();
+        let buffer = host.add_buffer(&[0; 76]);
+        host.bind(program.param("out").unwrap(), 0, buffer);
+        let entry = program.entry("main").unwrap();
+        let (options, mut meter) = (Options::default(), slag_base::Meter::unlimited());
+        dispatch(&program, entry, [1; 3], &mut host, &options, &mut meter).unwrap();
+        let bytes = host.buffer(buffer).unwrap().bytes.chunks(4);
+        bytes
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect()
+    };
+    let [a, b, c, d, e, f] = [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0].map(f32::to_bits);
+    assert_eq!(
+        written(Rules::Scalar),
+        [1, a, b, c, a, b, c, d, e, f, 0, 1, 0, 0, 0, 0, 0, 1, 1]
+    );
+    assert_eq!(
+        written(Rules::Std430),
+        [1, 0, 0, 0, a, b, c, 0, a, b, c, d, e, f, 0, 1, 0, 1, 1]
     );
 }
 

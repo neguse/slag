@@ -158,6 +158,14 @@ impl TargetArgs {
         Ok(true)
     }
 
+    /// The rules for types in raw buffers when the interpreter runs the program.
+    pub fn raw_rules(&self) -> Rules {
+        match self.options.layout.platform.storage_rules {
+            Some(Rules::Std430) => Rules::Std430,
+            _ => Rules::Scalar,
+        }
+    }
+
     /// The target of the request. `separate` says whether the command line names the entry points.
     pub fn target(&self, separate: bool) -> CodeTarget {
         let mut t = self.options.clone();

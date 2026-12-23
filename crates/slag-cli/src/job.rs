@@ -116,12 +116,18 @@ impl Job {
                 "texture" => {
                     let shape = words.next()?;
                     let _access = words.next()?;
+                    let known = TexShape::ALL.into_iter().find(|s| s.name() == shape);
+                    let Some(shape) = known else {
+                        return wrong(format!("no shape '{shape}'"));
+                    };
+                    let layers = match words.optional()? {
+                        Some(n) => parse(line, n)?,
+                        None if shape == TexShape::Cube => 6,
+                        None => 1,
+                    };
                     Input::Texture {
-                        shape: TexShape::ALL
-                            .into_iter()
-                            .find(|s| s.name() == shape)
-                            .ok_or_else(|| Failure::Wrong(format!("no shape '{shape}'")))?,
-                        layers: words.optional()?.unwrap_or("1").parse().unwrap_or(1),
+                        shape,
+                        layers,
                         size: words.number()?,
                         levels: words.number()?,
                         samples: words.number()?,
@@ -163,8 +169,7 @@ impl Job {
             memory.put(path, input, &mut outputs)?;
         }
         let mut host = memory.host;
-        let ready =
-            interp::Program::new(&program.module, &program.names).map_err(Failure::Fault)?;
+        let ready = program.prepare().map_err(Failure::Fault)?;
         let Some((entry, _)) = program.module.entries.iter().next() else {
             return wrong("the program has no entry point");
         };
@@ -427,6 +432,11 @@ impl<'a> Memory<'a> {
                 (Step::Element(i), Shape::Array { elem, stride }) => Some(Place {
                     offset: p.offset + i * stride,
                     layout: *elem,
+                    ..p
+                }),
+                // Nothing asks for the layout of a component.
+                (Step::Position(i), Shape::Vector { stride }) => Some(Place {
+                    offset: p.offset + i as u64 * stride,
                     ..p
                 }),
                 (step, _) => self.field(p, step),

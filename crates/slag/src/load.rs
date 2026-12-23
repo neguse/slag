@@ -66,7 +66,7 @@ impl Store {
 
 /// How sources are looked for and read. Everything that was read depends on it.
 #[derive(Clone, PartialEq, Debug, Default)]
-pub(crate) struct Rules {
+pub(crate) struct Reading {
     pub search: List<Text>,
     pub defines: List<(Text, Text)>,
     /// The language version for sources that do not name one.
@@ -78,7 +78,7 @@ pub(crate) struct Rules {
 /// Looks for files among those that the host has given.
 struct Finder<'a> {
     store: &'a Store,
-    rules: &'a Rules,
+    reading: &'a Reading,
     found: &'a mut Found,
 }
 
@@ -134,7 +134,7 @@ impl Finder<'_> {
         for name in names {
             let mut places: List<Text> = List::from([path::join(path::folder(from), name)]);
             if !path::is_absolute(name) {
-                places.extend(self.rules.search.iter().map(|dir| path::join(dir, name)));
+                places.extend(self.reading.search.iter().map(|dir| path::join(dir, name)));
             }
             for p in places {
                 match self.store.files.get(p.as_str()) {
@@ -167,7 +167,7 @@ impl Finder<'_> {
                     }
                     Some((change, Given::Absent)) => _ = self.found.used.insert(p, *change),
                     // It may be given later, for another request.
-                    None if self.rules.complete => _ = self.found.used.insert(p, 0),
+                    None if self.reading.complete => _ = self.found.used.insert(p, 0),
                     None => {
                         if !unknown.contains(&p) {
                             unknown.push(p);
@@ -276,7 +276,7 @@ impl Modules {
         &mut self,
         w: &mut World,
         store: &Store,
-        rules: &Rules,
+        reading: &Reading,
         name: &str,
         files: &[Text],
         language: Option<Language>,
@@ -286,7 +286,7 @@ impl Modules {
         for f in files {
             let mut finder = Finder {
                 store,
-                rules,
+                reading,
                 found: &mut self.found,
             };
             match finder.find(f, core::slice::from_ref(f), "", Need::Main, &mut w.sources) {
@@ -320,7 +320,7 @@ impl Modules {
         let mut l = Loader {
             w,
             store,
-            rules,
+            reading,
             m: self,
             open: List::new(),
         };
@@ -331,7 +331,7 @@ impl Modules {
 struct Loader<'a> {
     w: &'a mut World,
     store: &'a Store,
-    rules: &'a Rules,
+    reading: &'a Reading,
     m: &'a mut Modules,
     /// The modules whose imports are being followed, from the outside in.
     open: List<u64>,
@@ -345,13 +345,13 @@ impl Loader<'_> {
         }
         let ext = Text::from(path::extension(&self.w.sources.get(id).path));
         let language = language.unwrap_or(Language::of_extension(&ext));
-        let (store, rules) = (self.store, self.rules);
+        let (store, reading) = (self.store, self.reading);
         let found = &mut self.m.found;
         // An earlier attempt may have stopped in the middle.
         found.includes.insert(id, List::new());
         let mut finder = Finder {
             store,
-            rules,
+            reading,
             found,
         };
         let (file, warnings) = self.w.settle(|w| {
@@ -362,14 +362,19 @@ impl Loader<'_> {
                 meter: &mut w.meter,
             };
             let mut defines: List<(&str, &str)> = List::from(language.defines());
-            defines.extend(rules.defines.iter().map(|(n, v)| (n.as_str(), v.as_str())));
+            defines.extend(
+                reading
+                    .defines
+                    .iter()
+                    .map(|(n, v)| (n.as_str(), v.as_str())),
+            );
             let unit = slag_syntax::preprocess(id, &defines, &mut finder, &mut cx)?;
             let own = unit.language;
             let glsl = own.map_or(language == Language::Glsl, |l| l.glsl);
             let options = Options {
                 version: match own {
                     Some(l) if !l.glsl => l.version,
-                    _ => rules.version,
+                    _ => reading.version,
                 },
                 glsl,
                 hlsl: language == Language::Hlsl && !glsl,
@@ -412,7 +417,7 @@ impl Loader<'_> {
         let from = self.w.sources.get(from).path.clone();
         let mut finder = Finder {
             store: self.store,
-            rules: self.rules,
+            reading: self.reading,
             found: &mut self.m.found,
         };
         finder.find(name, &names, &from, need, &mut self.w.sources)

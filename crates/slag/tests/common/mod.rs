@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 use slag::base::{List, Meter, Text};
+use slag::ir::Rules;
 use slag::{Answer, EntryRequest, ModuleRequest, Request, Session, Status, Target};
 
 pub fn text(s: &str) -> Text {
@@ -26,7 +27,7 @@ pub fn request_to_run(file: &str) -> Request {
         name: text("main"),
         stage: Some(slag::ir::Stage::Compute),
     });
-    r.targets = List::from([Target::Interpreter]);
+    r.targets = List::from([Target::Interpreter(Rules::Scalar)]);
     r
 }
 
