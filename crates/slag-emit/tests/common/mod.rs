@@ -32,7 +32,10 @@ pub fn print(source: &str, lang: Lang) -> Result<String, String> {
         &mut diags,
     ) {
         Some(t) => Ok(t.to_string()),
-        None => Err(diags.iter().map(|d| format!("{}\n", d.message)).collect()),
+        None => Err(diags
+            .iter()
+            .map(|d| format!("{}: {}\n", d.code, d.message))
+            .collect()),
     }
 }
 

@@ -56,8 +56,8 @@ fn modules_are_printed_as_expected() {
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// The body of a compute shader after its globals, and the languages that cannot express it.
-const CASES: &[(&str, &str, &str, &str)] = &[
+/// The body of a compute shader after its globals, the languages that cannot express it, and the numbers that the first error may have.
+const CASES: &[(&str, &str, &str, &str, &str)] = &[
     (
         "the length of a buffer",
         "param @b: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
@@ -65,6 +65,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
          %1 = buf_len %0 : uint
          store @sink, %1",
         "metal",
+        "S0001",
     ),
     (
         "counters",
@@ -72,6 +73,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
         "%0 = load @b : structured<float, rw, std430>
          %1 = buf_count.1 %0 : uint",
         "metal wgsl glsl",
+        "S0001",
     ),
     (
         "a counter that moves by two",
@@ -79,8 +81,15 @@ const CASES: &[(&str, &str, &str, &str)] = &[
         "%0 = load @b : structured<float, rw, std430>
          %1 = buf_count.2 %0 : uint",
         "metal wgsl hlsl glsl",
+        "S0001",
     ),
-    ("printf", "", "printf \"%d\", int(1)", "metal wgsl"),
+    (
+        "printf",
+        "",
+        "printf \"%d\", int(1)",
+        "metal wgsl",
+        "E55204",
+    ),
     (
         "matching waves",
         "",
@@ -89,6 +98,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
          %2 = swizzle.x %1 : uint
          store @sink, %2",
         "metal wgsl glsl",
+        "E55204",
     ),
     (
         "a system value of another stage",
@@ -97,6 +107,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
          %1 = cast %0 : uint
          store @sink, %1",
         "metal wgsl hlsl glsl",
+        "E55202",
     ),
     (
         "an address",
@@ -109,6 +120,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
          %4 = load %3 : uint
          store @sink, %4",
         "wgsl hlsl glsl",
+        "S0001",
     ),
     (
         "bytes that WGSL has only four at a time",
@@ -117,6 +129,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
          %1 = byte_load %0, uint(2) : half
          byte_store %0, uint(4), %1",
         "wgsl glsl",
+        "S0001",
     ),
     (
         "copies of structs with atomic fields",
@@ -129,6 +142,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
          %4 = load %1 : $C
          store %1, %4",
         "wgsl",
+        "S0001",
     ),
     (
         "a layout that no declaration has",
@@ -140,12 +154,66 @@ const CASES: &[(&str, &str, &str, &str)] = &[
          %3 = load %2 : float
          store %2, %3",
         "metal wgsl hlsl glsl",
+        "S0001",
+    ),
+    (
+        "small numbers in a raw buffer",
+        "param @b: bytes<rw> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
+        "%0 = load @b : bytes<rw>
+         byte_store %0, uint(4), half(1)",
+        "wgsl glsl",
+        "E56112 S0001",
+    ),
+    (
+        "arrays of buffers",
+        "param @b: bytes<ro>[2] in handle bind(descriptor 0 0) bind(t 0 0) bind(buffer 0 0)",
+        "%0 = elem_ptr @b, int(1) : ptr<handle, bytes<ro>>
+         %1 = load %0 : bytes<ro>
+         %2 = byte_load %1, uint(0) : uint
+         store @sink, %2",
+        "wgsl",
+        "E56105",
+    ),
+    (
+        "integers of 16 bits",
+        "static @a: int16_t in private",
+        "%0 = load @a : int16_t
+         %1 = cast %0 : uint
+         store @sink, %1",
+        "wgsl",
+        "E56103",
+    ),
+    (
+        "double",
+        "static @a: double in private",
+        "%0 = load @a : double
+         %1 = cast %0 : uint
+         store @sink, %1",
+        "metal wgsl",
+        "E55200",
+    ),
+    (
+        "more buffers than there are places",
+        "param @b: bytes<ro>[2] in handle bind(descriptor 0 0) bind(t 0 0) bind(buffer 0 30)",
+        "%0 = elem_ptr @b, int(1) : ptr<handle, bytes<ro>>
+         %1 = load %0 : bytes<ro>
+         %2 = byte_load %1, uint(0) : uint
+         store @sink, %2",
+        "metal wgsl",
+        "",
+    ),
+    (
+        "functions that call themselves",
+        "fn g() -> void {\ncall g()\nreturn\n}",
+        "call g()",
+        "metal wgsl hlsl glsl",
+        "E55201",
     ),
 ];
 
 #[test]
 fn what_a_language_lacks_is_reported() {
-    for (what, globals, body, missing) in CASES {
+    for (what, globals, body, missing, code) in CASES {
         let source = format!(
             "static @sink: uint in private\n{globals}\nfn f() -> void {{\n{body}\nreturn\n}}\nentry compute \"main_cs\" f threads 1 1 1\n"
         );
@@ -154,7 +222,8 @@ fn what_a_language_lacks_is_reported() {
             match print(&source, lang) {
                 Err(e) => {
                     assert!(is_missing, "{what} in {}: {e}", lang.name());
-                    assert!(e.contains("does not support"), "{e}");
+                    let known = code.split(' ').any(|c| e.starts_with(c));
+                    assert!(known, "{what} in {}: {e}", lang.name());
                 }
                 Ok(t) => assert!(!is_missing, "{what} in {}:\n{t}", lang.name()),
             }

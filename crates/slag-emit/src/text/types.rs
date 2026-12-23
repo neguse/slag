@@ -103,12 +103,17 @@ impl Emitter<'_> {
     pub fn shape_name(&mut self, t: Type) -> Text {
         if let Some(s) = t.scalar() {
             self.need_scalar(s);
-            if !self.platform.has_scalar(s) {
-                self.unsupported(format_args!(
-                    "the type {} in {}",
-                    s.name(),
-                    self.lang.name()
-                ));
+            // One report is enough, however often the type is used.
+            if !self.platform.has_scalar(s) && self.missing.insert(s) {
+                let short = self.lang == Lang::Wgsl && matches!(s, Scalar::I16 | Scalar::U16);
+                let (code, message) = if short {
+                    (56103, "16-bit integers not supported in WGSL".into())
+                } else {
+                    let name = s.name();
+                    let message = text!("'{name}' is not a supported builtin type for the target");
+                    (55200, message)
+                };
+                self.lacks(code, message, "use a type of 32 bits".into());
             }
         }
         match t {

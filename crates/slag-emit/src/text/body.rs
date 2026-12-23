@@ -5,7 +5,7 @@ use super::globals::Hidden;
 use super::memory::{Abi, Stored};
 use super::plan::Plan;
 use super::{Emitter, entry::Output};
-use slag_base::{Diag, List, Map, Span, Text, text};
+use slag_base::{Diag, List, Map, Set, Span, Text, text};
 use slag_ir::*;
 
 /// An expression longer than this gets a name even where it could stand in place.
@@ -22,6 +22,8 @@ pub struct Frame {
     pub values: Map<ValueId, Expr>,
     /// The fields of parameters that are not in one struct.
     pub pieces: Map<(ValueId, u32), Expr>,
+    /// Values whose text consists of constants only.
+    pub constant: Set<ValueId>,
     /// Places that this function reaches in another way than the rest of the file.
     pub hidden: Map<Hidden, Expr>,
     /// The regions around the current statement that jumps can name.
@@ -149,7 +151,10 @@ impl<'a> Emitter<'a> {
                     self.bind(i, e);
                     return;
                 }
-                let args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
+                let mut args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
+                if matches!(self.lang, Lang::Wgsl | Lang::Hlsl) {
+                    self.delay(i, &mut args);
+                }
                 if inst.results.len() == 2 && matches!(op, Op::Modf | Op::Frexp | Op::MulWide) {
                     self.pair(i, &args);
                     return;
@@ -158,6 +163,89 @@ impl<'a> Emitter<'a> {
                 self.bind(i, e);
             }
         }
+    }
+
+    /// Puts an operand into a variable if a compiler would refuse the instruction because of its constants.
+    ///
+    /// WGSL and HLSL do not allow an integer to be divided by a constant zero.
+    /// WGSL also refuses shifts by too many bits, and expressions of constants whose result is not finite.
+    /// While a shader runs, all of these have a result.
+    fn delay(&mut self, i: InstId, args: &mut [Expr]) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let vals = body.args(i);
+        let (Some(v), Some(&last)) = (body.result(i), vals.last()) else {
+            return;
+        };
+        let constant = |a: Val| match a.operand::<ConstId>() {
+            Operand::Const(c) => !matches!(self.m.consts.get(c), Const::Global(_)),
+            Operand::Value(v) => self.frame.constant.contains(&v),
+        };
+        let all = vals.iter().all(|&a| constant(a));
+        if matches!(
+            inst.op,
+            Op::Make | Op::Splat | Op::Swizzle | Op::Elem | Op::Field
+        ) {
+            if all && self.frame.plan.inline[v] {
+                self.frame.constant.insert(v);
+            }
+            return;
+        }
+        let number = self.m.ty(body.values[v]).scalar().is_some();
+        if !number || inst.op.effect() != Effect::Pure {
+            return;
+        }
+        let ty = self.val_type(body, last);
+        let refused = match inst.op {
+            Op::Div | Op::Rem => {
+                ty.scalar().is_some_and(Scalar::is_int) && self.has_constant(last, |n| n == 0)
+            }
+            Op::Shl | Op::Shr => {
+                let bits = self
+                    .val_type(body, vals[0])
+                    .scalar()
+                    .map_or(32, Scalar::bits);
+                self.has_constant(last, |n| n >= bits as u64)
+            }
+            _ => false,
+        };
+        let wgsl = self.lang == Lang::Wgsl;
+        let divides = matches!(inst.op, Op::Div | Op::Rem);
+        if wgsl && all || refused && (wgsl || divides) {
+            let name = self.namer.temp();
+            let ty = self.shape_name(ty);
+            let k = args.len() - 1;
+            let var = if wgsl { "var " } else { "" };
+            let d = self.declare_text(&ty, &name);
+            self.put(text!("{var}{d} = {};", args[k].text));
+            args[k] = Expr::atom(name);
+        }
+    }
+    /// Whether a value that stands in the text as constants, or is made from some, has a number with a property.
+    fn has_constant(&self, v: Val, property: impl Fn(u64) -> bool) -> bool {
+        let body = self.body();
+        let mut open = List::from([v]);
+        while let Some(v) = open.pop() {
+            let c = match v.operand::<ConstId>() {
+                Operand::Const(c) => self.m.consts.get(c),
+                Operand::Value(v) => {
+                    if self.frame.plan.inline[v]
+                        && let Some(d) = self.frame.plan.defs[v]
+                        && matches!(body.insts[d].op, Op::Make | Op::Splat)
+                    {
+                        open.extend(body.args(d).iter().copied());
+                    }
+                    continue;
+                }
+            };
+            match c {
+                Const::Scalar(_, n) if property(*n) => return true,
+                Const::Zero(_) if property(0) => return true,
+                Const::Composite(_, parts) => open.extend(parts.iter().map(|&c| Val::constant(c))),
+                _ => {}
+            }
+        }
+        false
     }
 
     fn is_unused(&self, i: InstId) -> bool {
@@ -604,6 +692,10 @@ impl<'a> Emitter<'a> {
         self.put(text!("switch({})", x.text));
         self.put("{");
         for (case, r) in body.cases_of(i).iter().zip(inst.regions.iter()) {
+            // Nothing leads to a region without a value.
+            if case.values.is_empty() && !case.default {
+                continue;
+            }
             let mut labels: List<Text> = List::new();
             for &v in body.args.slice(case.values) {
                 labels.push(self.val(v).text);

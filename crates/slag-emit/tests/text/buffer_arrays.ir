@@ -1,0 +1,31 @@
+// metal glsl
+// Arrays of buffers of every kind, also in a function. MSL gets them one by one.
+struct P [std140 size 32 align 16] { q: float4 @0, r: float @16 }
+param @raws: bytes<ro>[3] in handle bind(descriptor 0 0) bind(t 0 0) bind(buffer 0 0)
+param @cbs: cbuffer<$P, std140>[2] in handle bind(descriptor 0 3) bind(b 0 0) bind(buffer 0 3)
+param @outs: structured<float4, rw, std430>[2] in handle bind(descriptor 0 5) bind(u 0 0) bind(buffer 0 5)
+fn part(%0/i: uint) -> float {
+  %1 = elem_ptr @cbs, %0 : ptr<handle, cbuffer<$P, std140>>
+  %2 = load %1 : cbuffer<$P, std140>
+  %3 = const_ptr %2 : ptr<uniform, $P>
+  %4 = field_ptr.1 %3 : ptr<uniform, float>
+  %5 = load %4 : float
+  return %5
+}
+fn main() -> void {
+  %0 = system_value.SV_DispatchThreadID  : uint3
+  %1 = swizzle.x %0 : uint
+  %2 = bitand %1, uint(1) : uint
+  %3 = call part(%2) : float
+  %4 = elem_ptr @raws, %1 : ptr<handle, bytes<ro>>
+  %5 = load %4 : bytes<ro>
+  %6 = byte_load %5, uint(8) : float
+  %7 = add %3, %6 : float
+  %8 = splat %7 : float4
+  %9 = elem_ptr @outs, %2 : ptr<handle, structured<float4, rw, std430>>
+  %10 = load %9 : structured<float4, rw, std430>
+  %11 = buf_ptr %10, %1 : ptr<storage, float4>
+  store %11, %8
+  return
+}
+entry compute "main_cs" main threads 3 1 1

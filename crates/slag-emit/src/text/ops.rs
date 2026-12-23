@@ -274,7 +274,9 @@ impl Emitter<'_> {
         }
         let i = self.index_text(index, v);
         let mut e = base.index(&i);
-        if let Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } = ty {
+        if let Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } = ty
+            && !self.m.ty(elem).is_resource()
+        {
             let member = self.element(elem, stride, base.stored).member;
             e.text.push_str(&member);
         }
@@ -589,7 +591,7 @@ impl Emitter<'_> {
                     }
                     Lang::Hlsl => Expr::call("printf", &texts),
                     _ => {
-                        self.unsupported(format_args!("printf in {}", self.lang.name()));
+                        self.lacks_operation("printf");
                         Expr::atom("0")
                     }
                 }
@@ -920,7 +922,7 @@ impl Emitter<'_> {
                         self.narrow(e, op, types[0])
                     }
                     _ => {
-                        self.unsupported(format_args!("{} in {}", op.name(), lang.name()));
+                        self.lacks_operation(op.name());
                         args[0].clone()
                     }
                 }

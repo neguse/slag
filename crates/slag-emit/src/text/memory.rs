@@ -55,6 +55,8 @@ pub struct StructForm {
     pub gaps: List<(usize, u32)>,
     size: u32,
     align: u32,
+    /// Whether an attribute gives it more alignment than its fields have by themselves.
+    raised: bool,
 }
 
 /// How the elements of an array are declared.
@@ -308,6 +310,7 @@ impl Emitter<'_> {
             gaps: List::new(),
             size: 0,
             align: 1,
+            raised: false,
         };
         self.forms.insert((s, abi), form);
         if !self.enter("structs inside structs") {
@@ -363,6 +366,16 @@ impl Emitter<'_> {
         }
         body
     }
+    fn is_raised(&self, t: TypeId, abi: Abi) -> bool {
+        let mut t = t;
+        while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.m.ty(t) {
+            t = elem;
+        }
+        match self.m.ty(t) {
+            Type::Struct(s) => self.forms.get(&(s, abi)).is_some_and(|f| f.raised),
+            _ => false,
+        }
+    }
     fn memory_fields(&mut self, s: StructId, abi: Abi, memory: Memory) -> Text {
         let m = self.m;
         let fields = &m.structs[s].fields;
@@ -373,6 +386,7 @@ impl Emitter<'_> {
         // In WGSL the distance to the next field is part of a field, so a line is written when the next one is known.
         let mut line = Text::new();
         let mut start = 0;
+        let mut raised = false;
         for (i, f) in fields.iter().enumerate() {
             self.span = m.structs[s].span;
             let at = f.offset.unwrap_or(end);
@@ -403,12 +417,16 @@ impl Emitter<'_> {
                     body.push_str(&text!("    {size}{line},\n"));
                 }
                 // The first field also gives the struct its alignment.
-                line = if i == 0 && memory.align > own {
-                    text!("@align({}) {d}", memory.align)
+                // By the specification, a struct with such a field has that alignment wherever it is.
+                // Some compilers forget this, so fields of its type repeat it.
+                let wanted = if i == 0 { own.max(memory.align) } else { own };
+                line = if wanted > own || self.is_raised(f.ty, abi) {
+                    raised = true;
+                    text!("@align({wanted}) {d}")
                 } else {
                     d
                 };
-                align = align.max(own).max(if i == 0 { memory.align } else { 1 });
+                align = align.max(wanted);
                 (start, end) = (at, at + size);
                 continue;
             }
@@ -444,6 +462,7 @@ impl Emitter<'_> {
             form.packed = packed;
             form.gaps = gaps;
             form.align = align;
+            form.raised = raised;
             form.size = if abi == Abi::HlslConstant {
                 end
             } else {

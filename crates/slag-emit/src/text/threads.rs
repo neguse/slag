@@ -413,7 +413,7 @@ impl Emitter<'_> {
             _ => 3,
         };
         let Some((_, names, extension)) = WAVES.iter().find(|(x, ..)| *x == w) else {
-            self.unsupported(format_args!("{} in {}", w.name(), lang.name()));
+            self.lacks_operation(w.name());
             return Expr::atom("0");
         };
         if lang == Lang::Glsl && !extension.is_empty() {
@@ -534,7 +534,7 @@ impl Emitter<'_> {
         }
         let f = names[slot];
         if f.is_empty() {
-            self.unsupported(format_args!("wave {} in {}", w.name(), lang.name()));
+            self.lacks_operation(w.name());
             return args.first().cloned().unwrap_or(Expr::atom("0"));
         }
         if lang == Lang::Wgsl && matches!(w, Wave::And | Wave::Or | Wave::Xor) && boolean {

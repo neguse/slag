@@ -69,7 +69,9 @@ impl Emitter<'_> {
                         }
                         State::Open => {
                             self.span = m.funcs[next].span;
-                            self.unsupported("functions that call themselves");
+                            let name = self.names.get(m.funcs[next].name);
+                            let message = text!("recursion detected in call to '{name}'");
+                            self.lacks(55201, message, "use a loop instead".into());
                             return None;
                         }
                     },
@@ -487,6 +489,11 @@ impl Emitter<'_> {
             }
             t => ("", self.resource_type(t, Some(g))),
         };
+        if len.is_some() && !matches!(t, Type::Texture(_) | Type::Sampler { .. }) {
+            let message = "array of resource types not supported in WGSL";
+            let help = "use one buffer, and choose a part of it by an index";
+            self.lacks(56105, message.into(), help.into());
+        }
         let ty = match len {
             None => ty,
             Some(Some(n)) => text!("binding_array<{ty}, i32({n})>"),
@@ -592,6 +599,10 @@ impl Emitter<'_> {
         };
         let line = match t {
             Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                if rules == "std430" && !self.is_push(g) {
+                    // By itself, GLSL has these rules only for storage buffers and push constants.
+                    self.extension("GL_EXT_scalar_block_layout");
+                }
                 let block = self.block_name("block", elem);
                 let body = self.block_body(elem, how);
                 text!("layout({rules}, {place}) uniform {block}\n{{\n{body}}} {name}{dims};")
@@ -779,11 +790,7 @@ impl Emitter<'_> {
         let m = self.m;
         match m.ty(m.globals[g].ty) {
             Type::Array { elem, len, .. } => {
-                let one = m.ty(elem);
-                if !matches!(one, Type::Texture(_) | Type::Sampler { .. }) {
-                    self.unsupported("arrays of buffers in metal");
-                }
-                let t = self.resource_type(one, Some(g));
+                let t = self.resource_type(m.ty(elem), Some(g));
                 text!("array<{t}, int({len})>")
             }
             t => self.resource_type(t, Some(g)),
@@ -807,22 +814,46 @@ impl Emitter<'_> {
             _ => place.text,
         }
     }
-    /// The attribute that connects a parameter of an entry point in MSL with the host.
-    pub fn binding_metal(&mut self, g: GlobalId) -> Text {
+    /// Adds what the host provides to the parameters of an entry point in MSL.
+    pub fn host_param_metal(&mut self, g: GlobalId, name: &str, params: &mut List<Text>) {
         let m = self.m;
-        let one = match m.ty(m.globals[g].ty) {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => m.ty(elem),
-            t => t,
+        let (one, len) = match m.ty(m.globals[g].ty) {
+            Type::Array { elem, len, .. } => (m.ty(elem), len),
+            t => (t, 1),
         };
-        let class = match one {
-            Type::Texture(_) => BindClass::MetalTexture,
-            Type::Sampler { .. } => BindClass::MetalSampler,
-            _ => BindClass::MetalBuffer,
+        // The last numbers are those of the MSL specification.
+        let (class, last) = match one {
+            Type::Texture(_) => (BindClass::MetalTexture, 127),
+            Type::Sampler { .. } => (BindClass::MetalSampler, 15),
+            _ => (BindClass::MetalBuffer, 30),
         };
-        match self.binding(g, class) {
-            Some(b) => text!(" [[{}({})]]", class.name(), b.index),
-            None => Text::new(),
+        let Some(b) = self.binding(g, class) else {
+            return;
+        };
+        let class = class.name();
+        if b.index as u64 + len as u64 > last + 1 {
+            self.unsupported(format_args!(
+                "{class} number {} in metal, whose last one is {last},",
+                b.index as u64 + len as u64 - 1
+            ));
+            return;
         }
+        let t = self.param_type_metal(g);
+        let is_array = matches!(m.ty(m.globals[g].ty), Type::Array { .. });
+        if !is_array || class != "buffer" {
+            params.push(text!("{t} {name} [[{class}({})]]", b.index));
+            return;
+        }
+        // The host cannot provide an array of buffers, so it is put together here.
+        let one = self.resource_type(one, Some(g));
+        let mut all = Text::new();
+        for k in 0..len {
+            let part = self.namer.fresh(self.names.get(m.globals[g].name));
+            params.push(text!("{one} {part} [[buffer({})]]", b.index + k));
+            all.push_str(if k > 0 { ", " } else { "" });
+            all.push_str(&part);
+        }
+        self.put(text!("{t} {name} = {{ {all} }};"));
     }
 }
 

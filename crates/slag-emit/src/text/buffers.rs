@@ -326,6 +326,12 @@ impl Emitter<'_> {
                                 text!("unpackUint2x32({bits}).y"),
                             ])
                         }
+                        _ if lang == Lang::Wgsl && s.bits() < 32 => {
+                            let message = "byte-address buffer stores of 8- or 16-bit values are not supported in WGSL";
+                            let help = "write four bytes at once";
+                            self.lacks(56112, message.into(), help.into());
+                            List::new()
+                        }
                         _ => {
                             self.unsupported(format_args!(
                                 "writing {} to a raw buffer in {}",

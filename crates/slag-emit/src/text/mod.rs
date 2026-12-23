@@ -107,6 +107,8 @@ struct Emitter<'a> {
     atomic_fields: Set<(StructId, u32)>,
     /// The structs whose size decides where something else is, because they are elements of arrays or parts of structs.
     repeated: Set<StructId>,
+    /// Types that the language lacks and that have been reported.
+    missing: Set<Scalar>,
     /// The struct that an entry point returns, with the stage whose attributes it carries.
     returned: Map<StructId, Stage>,
     /// The names of the parameters for system values.
@@ -154,6 +156,7 @@ impl<'a> Emitter<'a> {
             traits: Map::new(),
             atomic_fields: Set::new(),
             repeated: Set::new(),
+            missing: Set::new(),
             returned: Map::new(),
             systems: Map::new(),
             stages: Map::new(),
@@ -227,6 +230,27 @@ impl<'a> Emitter<'a> {
     /// Reports something that cannot be written. The text goes on, so that all problems are found at once.
     fn unsupported(&mut self, what: impl fmt::Display) {
         self.diags.push(Diag::unsupported(self.span, what));
+    }
+    /// Reports something that the language does not have, and that upstream refuses as well.
+    fn lacks(&mut self, code: u32, message: Text, help: Text) {
+        self.diags
+            .push(Diag::error(code, self.span, message).help(help));
+    }
+    fn lacks_system(&mut self, s: System) {
+        let message = text!(
+            "system value semantic '{}' is not supported for the current target",
+            s.name()
+        );
+        let help = text!("leave it out when compiling for {}", self.lang.name());
+        self.lacks(55202, message, help);
+    }
+    fn lacks_operation(&mut self, name: &str) {
+        let message = text!("intrinsic operation '{name}' is not supported for the current target");
+        let help = text!(
+            "give {} other code with '__target_switch'",
+            self.lang.name()
+        );
+        self.lacks(55204, message, help);
     }
 
     /// Reports something that only a newer version than the host allows can express.

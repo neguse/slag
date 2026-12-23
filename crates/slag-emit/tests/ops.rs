@@ -366,7 +366,7 @@ fn every_operation_is_written_or_reported() {
                                 all.row(r, kind, shape);
                             }
                         }
-                        Err(e) if missing && e.contains("does not support") => {}
+                        Err(e) if missing && (e.starts_with("S0001") || e.starts_with("E5")) => {}
                         other => {
                             let what = other.map_or_else(|e| e, |_| "expected a message\n".into());
                             let lang = lang.name();

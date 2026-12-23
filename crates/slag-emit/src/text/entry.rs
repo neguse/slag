@@ -515,11 +515,7 @@ impl Emitter<'_> {
             _ => "",
         };
         if known.is_empty() {
-            self.unsupported(format_args!(
-                "{} as an input in {}",
-                s.name(),
-                self.lang.name()
-            ));
+            self.lacks_system(s);
         }
         if self.lang == Lang::Wgsl && matches!(s, System::WaveLaneCount | System::WaveLaneIndex) {
             self.head("enable subgroups;");
@@ -584,9 +580,7 @@ impl Emitter<'_> {
                             self.put(line);
                         }
                         _ => {
-                            let t = self.param_type_metal(g);
-                            let binding = self.binding_metal(g);
-                            params.push(text!("{t} {}{binding}", e.text));
+                            self.host_param_metal(g, &e.text, params);
                         }
                     }
                     self.frame.hidden.insert(h, e);
@@ -818,11 +812,7 @@ impl Emitter<'_> {
                 _ => "",
             };
             if known.is_empty() {
-                self.unsupported(format_args!(
-                    "{} as an output in {}",
-                    s.name(),
-                    self.lang.name()
-                ));
+                self.lacks_system(s);
             }
             if known == "clip_distances" {
                 self.head("enable clip_distances;");
@@ -926,7 +916,7 @@ impl Emitter<'_> {
                 | System::QuadLaneIndex
         );
         if missing {
-            self.unsupported(format_args!("{} in hlsl", s.name()));
+            self.lacks_system(s);
         }
     }
     fn semantic(&mut self, io: &Io) -> Text {
@@ -1013,7 +1003,7 @@ impl Emitter<'_> {
                     ("gl_FragStencilRefARB", Scalar::I32)
                 }
                 _ => {
-                    self.unsupported(format_args!("{} as an output in glsl", s.name()));
+                    self.lacks_system(s);
                     ("gl_Position", Scalar::F32)
                 }
             };
@@ -1121,7 +1111,7 @@ impl Emitter<'_> {
                 "GL_KHR_shader_subgroup_basic",
             ),
             _ => {
-                self.unsupported(format_args!("{} as an input in glsl", s.name()));
+                self.lacks_system(s);
                 ("0", Scalar::I32, "")
             }
         };
