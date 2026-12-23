@@ -681,6 +681,7 @@ impl Fx<'_> {
         self.check_params(&params, &have.params[skip.min(have.params.len())..], at)?;
         self.check_result(kind, by, wanted.result, have.result)?;
         self.check_level(kind, f, by, at);
+        self.check_roles(kind, f, by)?;
         self.w.check_reach(f, by, at);
         Ok(t)
     }
@@ -789,6 +790,7 @@ impl Fx<'_> {
             let own = self.w.plain_sig(o.by)?;
             self.check_result(o.kind, o.by, wanted.result, own.result)?;
             self.check_level(o.kind, original, o.by, at);
+            self.check_roles(o.kind, original, o.by)?;
             self.check_double(o.kind, original, at);
         }
         Ok(self.w.terms.add(Term::Ref {
@@ -1035,6 +1037,41 @@ impl Fx<'_> {
             )
             .help(text!("write '[Differentiable]' in front of '{name}', or '[TreatAsDifferentiable]' if the derivative is zero")),
         );
+    }
+    /// What takes the place of a function also has to have derivatives for the same values.
+    fn check_roles(&mut self, kind: Custom, f: Sym, by: Sym) -> Res<()> {
+        if kind != Custom::Primal {
+            return Ok(());
+        }
+        let (a, b) = (self.w.sig(f)?, self.w.sig(by)?);
+        let (a, b) = (&self.w.sig_table[a], &self.w.sig_table[b]);
+        let mut pairs: List<(TermId, bool)> = List::new();
+        for (p, q) in a.params.iter().zip(&b.params) {
+            pairs.push((p.ty, p.no_diff == q.no_diff));
+        }
+        pairs.push((a.result, a.no_diff_result == b.no_diff_result));
+        if a.this.is_some() {
+            pairs.push((a.this_type, a.no_diff_this == b.no_diff_this));
+        }
+        for (ty, is_same) in pairs {
+            if !is_same && self.w.role(self.cx, ty, false)? != Role::Plain {
+                let (f, name) = (
+                    text!("{}", self.w.sym_name(f)),
+                    text!("{}", self.w.sym_name(by)),
+                );
+                let at = self.w.syms[by].span;
+                self.report(
+                    Diag::error(
+                        38105,
+                        at,
+                        text!("'{name}' has derivatives for other values than '{f}', which it stands for"),
+                    )
+                    .help("write 'no_diff' and '[NoDiffThis]' for both or for none"),
+                );
+                return Ok(());
+            }
+        }
+        Ok(())
     }
     /// A function can only have one derivative of a kind that is written at the function itself.
     fn check_double(&mut self, kind: Custom, f: Sym, at: Span) {

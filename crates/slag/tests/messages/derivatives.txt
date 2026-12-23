@@ -114,45 +114,53 @@ error[E31001]: '[ForwardDerivative]' needs exactly one name
    |
 help: write '[ForwardDerivative(name)]'
 
-error[E39999]: this makes the derivative zero, but another attribute asks for one that follows the body
-  --> derivatives.slang:33:2
+error[E38105]: 'other_values' has derivatives for other values than 'sixth', which it stands for
+  --> derivatives.slang:33:24
    |
-33 | [TreatAsDifferentiable] [Differentiable] float zero_or_not(float x) { return x * x; }
+33 | [Differentiable] float other_values(float x, no_diff float y) { return x * y; }
+   |                        ^^^^^^^^^^^^
+   |
+help: write 'no_diff' and '[NoDiffThis]' for both or for none
+
+error[E39999]: this makes the derivative zero, but another attribute asks for one that follows the body
+  --> derivatives.slang:36:2
+   |
+36 | [TreatAsDifferentiable] [Differentiable] float zero_or_not(float x) { return x * x; }
    |  ^^^^^^^^^^^^^^^^^^^^^
    |
 help: keep only one of the two attributes
 
 error[S0001]: slag does not support a function whose forward derivative is zero, but whose reverse derivative follows the body yet
-  --> derivatives.slang:34:2
+  --> derivatives.slang:37:2
    |
-34 | [HasTrivialForwardDerivative] [Differentiable] float half_zero(float x) { return x * x; }
+37 | [HasTrivialForwardDerivative] [Differentiable] float half_zero(float x) { return x * x; }
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
 
 error[E38038]: 'by_reference' cannot be differentiated, because it receives 'x' by reference
-  --> derivatives.slang:37:49
+  --> derivatives.slang:40:49
    |
-37 | [Differentiable] float by_reference(__ref float x) { return x; }
+40 | [Differentiable] float by_reference(__ref float x) { return x; }
    |                                                 ^
    |
 note: this asks for a derivative
-  --> derivatives.slang:37:2
+  --> derivatives.slang:40:2
    |
-37 | [Differentiable] float by_reference(__ref float x) { return x; }
+40 | [Differentiable] float by_reference(__ref float x) { return x; }
    |  --------------
    |
 help: remove that attribute if nobody needs the derivative, or pass the parameter by value
 
 error[E38105]: 'grow' has no forward derivative, but the interface promises one
-  --> derivatives.slang:48:11
+  --> derivatives.slang:51:11
    |
-48 |     float grow(float r) { return r; }
+51 |     float grow(float r) { return r; }
    |           ^^^^
    |
 note: 'IShape' asks for it
-  --> derivatives.slang:43:28
+  --> derivatives.slang:46:28
    |
-43 |     [Differentiable] float grow(float r);
+46 |     [Differentiable] float grow(float r);
    |                            ----
    |
 help: write '[Differentiable]' in front of 'grow'

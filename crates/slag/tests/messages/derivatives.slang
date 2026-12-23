@@ -29,6 +29,9 @@ float third(float x) { return x; }
 [BackwardDerivative(missing)] float fourth(float x) { return x; }
 [ForwardDerivative] float fifth(float x) { return x; }
 
+[PrimalSubstitute(other_values)] float sixth(float x, float y) { return x * y; }
+[Differentiable] float other_values(float x, no_diff float y) { return x * y; }
+
 // What asks for two things at once.
 [TreatAsDifferentiable] [Differentiable] float zero_or_not(float x) { return x * x; }
 [HasTrivialForwardDerivative] [Differentiable] float half_zero(float x) { return x * x; }
