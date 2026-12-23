@@ -894,7 +894,8 @@ impl Parser<'_, '_> {
         let arrow = self.span();
         self.expect(Kind::FatArrow);
         let at = self.place.at;
-        let body = if self.kind == Kind::LBrace {
+        let is_block = self.kind == Kind::LBrace;
+        let body = if is_block {
             self.inside_brackets(|p| p.block())
         } else {
             let value = self.argument();
@@ -902,10 +903,16 @@ impl Parser<'_, '_> {
         };
         self.forget(scope);
         let params = self.take_members(from);
-        // The statements do not have heights of their own, so this is only a bound.
+        // Statements have no heights of their own, so those of a block are measured by the depth at which they were read.
         let tallest = self.heights.as_slice()[first..].iter().max();
-        let inside = self.deepest - self.depth + tallest.map_or(0, |&h| h as u32);
-        self.deepest = self.deepest.max(outer);
+        let statements = if is_block {
+            self.deepest - self.depth
+        } else {
+            0
+        };
+        let inside = statements + tallest.map_or(0, |&h| h as u32);
+        // The height of this lambda says it all. If a lambda around it counted the depth too, the sum would grow with the square of the nesting.
+        self.deepest = outer;
         let span = self.span_from(start);
         let name = self.cx.names.add("()");
         let call = self.ast.decls.push(Decl {

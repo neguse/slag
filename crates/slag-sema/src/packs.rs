@@ -9,7 +9,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Span, text};
 use slag_ir::{Calc, Pass, Scalar, Term, TermId};
-use slag_syntax::{Expr, ExprId, ModKind, Modifier, Special, Word};
+use slag_syntax::{ExprId, ModKind, Modifier, Word};
 
 impl World {
     /// Whether a term can be the argument for a pack parameter, as far as its form says.
@@ -448,16 +448,11 @@ impl Fx<'_> {
             let n = self.auto_deref(n);
             self.ty(n)
         };
+        let token = self.token_of(span);
         if t.is_error() {
-            // An element is no pack, whatever else is wrong with it.
-            if let Expr::Special {
-                what: Special::First | Special::Last,
-                ..
-            } = self.ast.exprs[e]
-            {
-                let at = self.ast.expr_spans[e];
-                self.error(30083, at, "'countof' needs a pack, but this is an element");
-            }
+            // Like upstream, this also says what would be right here.
+            let what = "'countof' needs a pack, a tuple or an array with a length";
+            self.report(Diag::error(30083, self.ast.expr_spans[e], what).token(token));
             return Ok(self.error_node(span));
         }
         let t = self.w.canon(self.cx, t)?;
@@ -472,11 +467,10 @@ impl Fx<'_> {
         };
         let Some(count) = count else {
             let what = self.show(t);
-            self.error(
-                30083,
-                self.ast.expr_spans[e],
-                text!("'countof' needs a pack, a tuple or an array with a length, but this is '{what}'"),
+            let what = text!(
+                "'countof' needs a pack, a tuple or an array with a length, but this is '{what}'"
             );
+            self.report(Diag::error(30083, self.ast.expr_spans[e], what).token(token));
             return Ok(self.error_node(span));
         };
         let count = self.w.norm(count)?;

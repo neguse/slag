@@ -26,4 +26,12 @@ void test()
     filled<>();
     sized<2>(1);
     let t = __packBranch(int, 1, 2);
+
+    // Nothing says what `N` and `T` are. A constraint speaks only of `N`.
+    sized(1);
+    free();
+
+    countof(1);
+    countof(nothing);
 }
+void free<T>() {}

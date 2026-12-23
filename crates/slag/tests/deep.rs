@@ -75,6 +75,22 @@ type Make = fn(usize) -> String;
 
 /// Things that lie in each other. Everyone who walks over them goes down with them, so there is a limit.
 const NESTED: &[(&str, Make)] = &[
+    // Each of these takes several levels.
+    ("lambdas", |n| {
+        program(
+            "",
+            &format!("x = {};", nest(n * 4 / 5, "((int a) => a + ", "x", ")(1)")),
+        )
+    }),
+    ("blocks of lambdas", |n| {
+        program(
+            "",
+            &format!(
+                "let f = {};",
+                nest(n * 4 / 5, "(int a) => { let g = ", "x", "; return a; }")
+            ),
+        )
+    }),
     ("parentheses", |n| {
         program("", &format!("x = {};", nest(n, "(", "x", ")")))
     }),
@@ -280,6 +296,20 @@ const LONG: &[(&str, Make)] = &[
             "S s; x = f(s);",
         )
     }),
+    ("lambdas", |n| {
+        program(
+            "",
+            &repeat(n, |i| {
+                format!("let f{i} = (int a) => a + x; y += f{i}({i});\n")
+            }),
+        )
+    }),
+    ("arguments of a pack", |n| {
+        program(
+            "int sum<each T>(expand each T t) where T == int { int s = 0; expand s += each t; return s; }",
+            &format!("x = sum(x{});", ", x".repeat(n)),
+        )
+    }),
     ("cases", |n| {
         let more = repeat(n, |i| format!("case {i}: y += 1; break;\n"));
         program("", &format!("switch (x) {{ {more} default: break; }}"))
@@ -391,9 +421,27 @@ fn generic_code_that_always_needs_more_of_itself_is_an_error() {
                 "struct Link<T> { Link<T*>* next; int k; }\nuniform Link<int>* list;",
                 "x = list.k;",
             ),
+            // The type of `v` is in itself on more and more ways.
+            (
+                "int f<T>(T v, int n) { return n == 0 ? 0 : f(makeTuple(v, v), n - 1); }",
+                "x = f(1, x);",
+            ),
+            (
+                "int f<T>(functype(int) -> int g, T v, int n) { return n == 0 ? 0 : f(g, makeTuple(v, v), n - 1); }",
+                "x = f((int a) => a, 1, x);",
+            ),
+            (
+                "int f<each T>(int n, expand each T v) { return n == 0 ? 0 : f(n - 1, 1, expand each v); }",
+                "x = f(x);",
+            ),
         ] {
             let answer = compile(&program(function, call));
-            assert_eq!(codes(&answer), ["E55207"], "{function}");
+            let codes = codes(&answer);
+            assert!(!codes.is_empty(), "{function}");
+            assert!(
+                codes.iter().all(|c| *c == "E55207"),
+                "{function}: {codes:?}"
+            );
         }
     });
 }

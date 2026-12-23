@@ -990,7 +990,7 @@ impl<'w> Fx<'w> {
             None => Ok(TermId::ERROR),
             Some(Ok(args)) => self.type_ref(c, args),
             Some(Err(e)) => {
-                let missing = matches!(e, crate::infer::Unsolved::Missing(_));
+                let missing = matches!(e, crate::infer::Unsolved::Missing { .. });
                 let name = text!("{}", self.w.sym_name(c.sym));
                 let d = if missing && given.is_empty() {
                     Diag::error(
@@ -1103,7 +1103,7 @@ impl<'w> Fx<'w> {
             text!("{}", s.w.name(n.unwrap_or(Name::NONE)))
         };
         match e {
-            Missing(i) => text!("nothing says what '{}' is", name(self, i)),
+            Missing { param: i, .. } => text!("nothing says what '{}' is", name(self, i)),
             Empty | MaybeEmpty | OtherCount { .. } | AnyCount => {
                 self.w.size_message(e).map_or(Text::new(), |(_, text)| text)
             }

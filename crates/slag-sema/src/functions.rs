@@ -31,15 +31,11 @@ impl World {
             }
             let takes_function = match ty.map(|e| ast.exprs[e]) {
                 Some(Expr::FuncType { .. }) => true,
-                Some(Expr::Name(n)) if data.flags & flag::LIBRARY == 0 => {
-                    let own = ast.members(decl.generics);
-                    !own.iter().any(|&g| ast.decls[g].name == n)
-                        && match self.alias_type(data.parent, n)? {
-                            Some(t) => self.is_function(t),
-                            None => false,
-                        }
-                }
-                _ => false,
+                Some(_) => match self.alias_type(s, ast, ty)? {
+                    Some(t) => self.is_function(t),
+                    None => false,
+                },
+                None => false,
             };
             if takes_function {
                 out.push(p);
@@ -204,6 +200,12 @@ impl Fx<'_> {
         // Like upstream, only the function that has the parameter can call it.
         let func = match kind {
             NodeKind::Func(f) if !matches!(self.w.terms.get(f), Term::Ref { .. }) => f,
+            // The parameter has a function, but its type did not show that when the parameters of its function were read.
+            NodeKind::Local(l) if self.t.locals[l].pass.is_some() => {
+                let what = "a call of a parameter whose function is not known here";
+                self.report(Diag::unsupported(at, what).token(token));
+                return Ok(self.error_node(span));
+            }
             _ => {
                 let what = self.describe(f);
                 self.report(

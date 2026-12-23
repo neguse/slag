@@ -31,4 +31,9 @@ void test(S s)
     // Which function `g` is depends on how often the loop runs.
     functype(int) -> int g = next;
     for (int i = 0; i < 3; i++) { apply(g, i); g = same<int>; }
+
+    // Nothing would tell a generic function which function it has.
+    kept(next);
+    makeTuple(next, 1);
 }
+int kept<T>(T x) { return 1; }

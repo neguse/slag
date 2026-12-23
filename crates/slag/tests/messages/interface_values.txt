@@ -14,7 +14,7 @@ error[E30019]: a value of type 'IShape' is needed here, but this is 'Plain'
    |                ^
    |
 
-error[E30439]: 'count' cannot be called with ()
+error[E39999]: 'count' cannot be called with ()
   --> interface_values.slang:16:13
    |
 16 |     int n = IShape.count();

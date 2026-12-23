@@ -34,8 +34,8 @@ pub struct Solved {
 /// Why the arguments could not be found.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Unsolved {
-    /// Nothing says what this parameter is.
-    Missing(u32),
+    /// Nothing says what this parameter is. `asked` is set when a constraint speaks of one that is not known, which has another number.
+    Missing { param: u32, asked: bool },
     /// Two uses of this parameter need different things.
     Conflict(u32, TermId, TermId),
     /// The type does not conform to the interface.
@@ -477,7 +477,10 @@ impl Infer {
                 if p.kind.is_proof() {
                     match self.prove(w, cx, i, last)? {
                         Ok(()) => progress |= self.found[i].is_some(),
-                        Err(e @ Unsolved::Missing(_)) => _ = missing.get_or_insert(e),
+                        Err(Unsolved::Missing { param, .. }) => {
+                            let (param, _) = missing.unwrap_or((param, true));
+                            missing = Some((param, true));
+                        }
                         Err(e) => return Ok(Err(e)),
                     }
                 } else if last {
@@ -486,7 +489,7 @@ impl Infer {
                     } else if let Some(d) = p.default.filter(|&d| self.ready(w, d)) {
                         self.filled(w, d)?
                     } else {
-                        missing.get_or_insert(Unsolved::Missing(i as u32));
+                        missing.get_or_insert((i as u32, false));
                         continue;
                     };
                     self.found[i] = Some(Found {
@@ -501,7 +504,7 @@ impl Infer {
             match missing {
                 _ if progress => {}
                 None if last => break,
-                Some(e) if last => return Ok(Err(e)),
+                Some((param, asked)) if last => return Ok(Err(Unsolved::Missing { param, asked })),
                 _ => last = true,
             }
         }
@@ -563,7 +566,7 @@ impl Infer {
         if !self.ready(w, p.subject) && !matches!(p.kind, ParamKind::Equal { .. }) {
             return Ok(match last {
                 false => Ok(()),
-                true => Err(Unsolved::Missing(self.first_missing(w, p.subject))),
+                true => Err(self.first_missing(w, p.subject)),
             });
         }
         match p.kind {
@@ -574,7 +577,7 @@ impl Infer {
                     if !self.ready(w, p.ty) {
                         return Ok(match last {
                             false => Ok(()),
-                            true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                            true => Err(self.first_missing(w, p.ty)),
                         });
                     }
                 }
@@ -641,7 +644,7 @@ impl Infer {
                 if !self.ready(w, p.subject) || !self.ready(w, p.ty) {
                     return Ok(match last {
                         false => Ok(()),
-                        true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                        true => Err(self.first_missing(w, p.ty)),
                     });
                 }
                 let (a, b) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
@@ -666,7 +669,7 @@ impl Infer {
                 if !self.ready(w, p.ty) {
                     return Ok(match last {
                         false => Ok(()),
-                        true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                        true => Err(self.first_missing(w, p.ty)),
                     });
                 }
                 let (pack, size) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
@@ -684,7 +687,7 @@ impl Infer {
                 if !self.ready(w, p.ty) {
                     return Ok(match last {
                         false => Ok(()),
-                        true => Err(Unsolved::Missing(self.first_missing(w, p.ty))),
+                        true => Err(self.first_missing(w, p.ty)),
                     });
                 }
                 let (to, from) = (self.filled(w, p.subject)?, self.filled(w, p.ty)?);
@@ -704,13 +707,16 @@ impl Infer {
             _ => Ok(Ok(())),
         }
     }
-    fn first_missing(&self, w: &World, t: TermId) -> u32 {
+    fn first_missing(&self, w: &World, t: TermId) -> Unsolved {
         let mut first = 0;
         w.terms.any_param(t, &mut |n| {
             first = n;
             self.found.get(n as usize).is_none_or(|f| f.is_none())
         });
-        first
+        Unsolved::Missing {
+            param: first,
+            asked: true,
+        }
     }
 }
 

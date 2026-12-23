@@ -876,6 +876,11 @@ impl Fx<'_> {
                     }
                 });
             }
+            let is_function = |n: &&NodeId| self.w.is_function(self.ty(**n));
+            if is_pack && let Some(&n) = entries.iter().find(is_function) {
+                let what = "a function as an element of a pack";
+                return Ok(self.unsupported(self.span(n), what));
+            }
             if is_pack && !entries.iter().any(|&n| self.is_error(n)) {
                 let ty = self.w.fill(p.ty, a.args)?;
                 all.push(self.make_pack(&entries, ty, span));
@@ -889,6 +894,9 @@ impl Fx<'_> {
                         _ => self.given_function(n),
                     };
                     functions.push((k, f));
+                } else if let Some(&n) = entries.iter().find(|&&n| self.w.is_function(self.ty(n))) {
+                    let what = "a function as the value of a generic type";
+                    return Ok(self.unsupported(self.span(n), what));
                 }
                 all.extend(entries);
             }
@@ -1054,7 +1062,8 @@ impl Fx<'_> {
                 match number {
                     30440 => {
                         let asked = g.params.iter().find(|p| p.kind == ParamKind::NonEmpty);
-                        d.note(asked.map_or(name, |p| p.span), "the constraint is here")
+                        let asked = asked.map_or(name, |p| p.span);
+                        d.note(self.w.sources.first_word(asked), "the constraint is here")
                     }
                     _ => d,
                 }
@@ -1102,7 +1111,7 @@ impl Fx<'_> {
                 let g = self.w.generics(s)?;
                 let why = self.explain(g, e);
                 let number = match e {
-                    Unsolved::Missing(_) => 30439,
+                    Unsolved::Missing { asked: false, .. } => 30439,
                     Unsolved::Conflict(..) => 30442,
                     _ => 39999,
                 };

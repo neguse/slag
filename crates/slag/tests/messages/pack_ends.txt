@@ -98,7 +98,7 @@ note: the constraint is here
  --> pack_ends.slang:8:44
   |
 8 | void filled<each T>(expand each T a) where nonempty(T) { let x = __first(a); }
-  |                                            -----------
+  |                                            --------
   |
 note: candidate: func filled<T>(expand each T) -> void
  --> pack_ends.slang:8:6
@@ -117,7 +117,7 @@ note: the constraint is here
  --> pack_ends.slang:8:44
   |
 8 | void filled<each T>(expand each T a) where nonempty(T) { let x = __first(a); }
-  |                                            -----------
+  |                                            --------
   |
 note: candidate: func filled<T>(expand each T) -> void
  --> pack_ends.slang:8:6
@@ -151,5 +151,52 @@ error[E20001]: expected a type, found `1`
    |
 28 |     let t = __packBranch(int, 1, 2);
    |                               ^
+   |
+
+error[E39999]: 'sized' cannot be called with (int)
+  --> pack_ends.slang:31:5
+   |
+31 |     sized(1);
+   |     ^^^^^ nothing says what 'N' is
+   |
+note: candidate: func sized<N, T>(expand each T) -> void
+ --> pack_ends.slang:9:6
+  |
+9 | void sized<let N : int, each T>(expand each T a) where countof(T) == N {}
+  |      -----
+  |
+
+error[E30439]: 'free' cannot be called with ()
+  --> pack_ends.slang:32:5
+   |
+32 |     free();
+   |     ^^^^ nothing says what 'T' is
+   |
+note: candidate: func free<T>() -> void
+  --> pack_ends.slang:37:6
+   |
+37 | void free<T>() {}
+   |      ----
+   |
+
+error[E30083]: 'countof' needs a pack, a tuple or an array with a length, but this is 'int'
+  --> pack_ends.slang:34:13
+   |
+34 |     countof(1);
+   |             ^
+   |
+
+error[E30015]: the name 'nothing' is not declared
+  --> pack_ends.slang:35:13
+   |
+35 |     countof(nothing);
+   |             ^^^^^^^
+   |
+
+error[E30083]: 'countof' needs a pack, a tuple or an array with a length
+  --> pack_ends.slang:35:13
+   |
+35 |     countof(nothing);
+   |             ^^^^^^^
    |
 

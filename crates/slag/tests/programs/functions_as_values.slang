@@ -2,6 +2,20 @@
 
 typealias Change = functype(int) -> int;
 
+// Whatever way a function type is named, the parameter takes a function.
+typealias Give<T> = functype(int) -> T;
+typealias GiveAny<T> = Give<T>;
+namespace Names { typealias Join = functype(int, int) -> int; }
+struct Holder { typealias Own = functype(int) -> int; }
+extension Holder { int hold(Own f) { return f(4); } }
+int first(Give<int> f) { return f(1); }
+int second(GiveAny<int> f) { return f(2); }
+int third(Names.Join f) { return f(3, 3); }
+int fourth(Holder.Own f) { return Holder().hold(f); }
+using namespace Names;
+int fifth(Join f) { return f(5, 5); }
+int join(int a, int b) { return a * 10 + b; }
+
 int next(int x) { return x + 1; }
 int square(int x) { return x * x; }
 float halve(float x) { return x / 2; }
@@ -76,4 +90,5 @@ void main()
     Add add = { 7 };
     Counter counter = { 1 };
     printf("%d %d %d\n", call(add, 1), callValue(add, 2), callTwice(counter));
+    printf("%d %d %d %d %d\n", first(next), second(next), third(join), fourth(next), fifth(join));
 }

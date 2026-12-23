@@ -1,6 +1,7 @@
 //! Questions about one declaration: its generic parameters, its type, its signature.
 
 use crate::check::Fx;
+use crate::tree::Cand;
 use crate::world::*;
 use slag_base::{Diag, List, Map, Name, Span, Stop, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId, Terms};
@@ -196,16 +197,11 @@ impl World {
         for &p in ast.members(decl.params) {
             let is_open = match ast.decls[p].ty.map(|e| ast.exprs[e]) {
                 Some(Expr::Index { args, .. }) => args.is_empty(),
-                // Another name for such a type. Those of the library say it directly.
-                Some(Expr::Name(n)) if data.flags & flag::LIBRARY == 0 => {
-                    let own = ast.members(decl.generics);
-                    !own.iter().any(|&g| ast.decls[g].name == n)
-                        && match self.alias_type(data.parent, n)? {
-                            Some(t) => self.is_unsized_array(t),
-                            None => false,
-                        }
-                }
-                _ => false,
+                Some(_) => match self.alias_type(s, ast, ast.decls[p].ty)? {
+                    Some(t) => self.is_unsized_array(t),
+                    None => false,
+                },
+                None => false,
             };
             if is_open {
                 out.push(p);
@@ -213,18 +209,74 @@ impl World {
         }
         Ok(out)
     }
-    /// The type for which a name stands in a scope, if it is another name for a type.
-    pub(crate) fn alias_type(&mut self, mut scope: Sym, name: Name) -> Res<Option<TermId>> {
-        while !scope.is_none() {
-            if let &[s] = self.declared(scope, name) {
-                return match self.kind(s) {
-                    Kind::Alias => self.type_of(s).map(Some),
-                    _ => Ok(None),
-                };
+    /// The type behind another name for a type, as in `Name`, `Name<int>` or `Space.Name`, before it gets its arguments.
+    ///
+    /// The parameters of the function `s` are still being read, so this can only follow names.
+    pub(crate) fn alias_type(
+        &mut self,
+        s: Sym,
+        ast: &Ast,
+        ty: Option<ExprId>,
+    ) -> Res<Option<TermId>> {
+        let data = self.syms[s];
+        // The library writes such types themselves.
+        if data.flags & flag::LIBRARY != 0 {
+            return Ok(None);
+        }
+        let mut at = ty;
+        let mut path: List<Name> = List::new();
+        while let Some(e) = at {
+            at = match ast.exprs[e] {
+                Expr::Generic { base, .. } if path.is_empty() => Some(base),
+                Expr::Member { base, name, .. } => {
+                    path.push(name);
+                    Some(base)
+                }
+                Expr::Name(n) => {
+                    path.push(n);
+                    None
+                }
+                _ => return Ok(None),
+            };
+        }
+        let Some(first) = path.pop() else {
+            return Ok(None);
+        };
+        let own = ast.members(ast.decls[data.decl].generics);
+        if own.iter().any(|&g| ast.decls[g].name == first) {
+            return Ok(None);
+        }
+        let mut found: List<Cand> = List::new();
+        let mut scope = data.parent;
+        while found.is_empty() && !scope.is_none() {
+            Fx::for_scope(self, data.unit, scope).named(scope, first, ListId::EMPTY, &mut found)?;
+            if self.kind(scope) == Kind::Extension {
+                let extended = self.type_of(scope)?;
+                if let Some((of, _)) = self.head_read(extended) {
+                    Fx::for_scope(self, data.unit, of).named(
+                        of,
+                        first,
+                        ListId::EMPTY,
+                        &mut found,
+                    )?;
+                }
             }
             scope = self.syms[scope].parent;
         }
-        Ok(None)
+        while let Some(name) = path.pop() {
+            for c in core::mem::take(&mut found) {
+                Fx::for_scope(self, data.unit, c.sym).named(
+                    c.sym,
+                    name,
+                    ListId::EMPTY,
+                    &mut found,
+                )?;
+            }
+        }
+        match found.first() {
+            Some(c) if self.kind(c.sym) == Kind::Alias => self.type_of(c.sym).map(Some),
+            _ => Ok(None),
+        }
     }
     fn read_generics(&mut self, s: Sym, outer: GenericsId, ast: &Ast) -> Res<GenericsId> {
         let decl = ast.decls[self.syms[s].decl];
