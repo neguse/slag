@@ -31,7 +31,7 @@ pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Sha
     let Env { w, bodies, d, at } = env.again();
     let f = if let Some(func) = w.requirement_of(sym)? {
         Shared::new(calling(w, sym, func)?)
-    } else if let Some(f) = bodies.get(w, sym)? {
+    } else if let Some(f) = bodies.copying(w, sym)? {
         f
     } else if w.ops.contains_key(&sym) {
         let func = own_ref(w, sym)?;

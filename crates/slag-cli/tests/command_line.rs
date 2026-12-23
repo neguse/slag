@@ -205,6 +205,51 @@ fn a_job_that_does_not_fit_the_shader_fails() {
     assert!(done.err.contains("block.of"), "{}", done.err);
 }
 
+const SHARING_SOURCE: &str = r#"
+groupshared int parts[4];
+groupshared int hits;
+RWStructuredBuffer<int> result;
+[noinline] void fill(inout int all[4], int i)
+{
+    all[i] = i + 1;
+    GroupMemoryBarrierWithGroupSync();
+}
+[noinline] void count(inout int n)
+{
+    InterlockedAdd(n, 1);
+    AllMemoryBarrierWithGroupSync();
+}
+[shader("compute")] [numthreads(4, 1, 1)]
+void cs(int i : SV_GroupIndex)
+{
+    if (i == 0) hits = 0;
+    fill(parts, i);
+    count(hits);
+    count(result[5]);
+    result[i] = parts[i];
+    if (i == 0) result[4] = hits;
+}
+"#;
+
+const SHARING: &str = "\
+slag-job 1
+entry cs
+dispatch 1 1 1
+buffer result 4 6 - - out 0 0 0 0 0 0
+";
+
+#[test]
+fn threads_see_what_others_change_through_a_parameter() {
+    let files = [("a.slang", SHARING_SOURCE), ("job.txt", SHARING)];
+    let dir = folder("sharing-job", &files);
+    let args = [
+        "a.slang", "-entry", "cs", "-stage", "compute", "-run", "job.txt",
+    ];
+    let done = slagc(&dir, &args);
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert_eq!(done.out, "output result int32_t 1 2 3 4 4 4\n");
+}
+
 const CONSTANTS_SOURCE: &str = r#"
 [[vk::constant_id(0)]] const int count = 2;
 [[vk::constant_id(1)]] const bool is_doubled = false;

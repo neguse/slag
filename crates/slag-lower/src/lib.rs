@@ -10,8 +10,8 @@ mod references;
 
 pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, lower_function, passes};
 
-use slag_base::{Map, Shared};
-use slag_ir::Sym;
+use slag_base::{Map, Name, Range, Shared};
+use slag_ir::{Op, Sym};
 use slag_sema::{Res, World};
 
 /// The generic forms of functions.
@@ -32,5 +32,24 @@ impl Bodies {
         self.known.insert(s, f.clone());
         w.meter.cut()?;
         Ok(f)
+    }
+    /// The same, but every place that a call borrows is copied into a variable.
+    ///
+    /// Whoever only asks what a function calculates has fewer forms to know then.
+    pub fn copying(&mut self, w: &mut World, s: Sym) -> Res<Option<Shared<GenericFunc>>> {
+        let Some(f) = self.get(w, s)? else {
+            return Ok(None);
+        };
+        let is_borrowed = |i: &slag_ir::Inst| i.op == Op::PtrCast && i.data == BORROWED;
+        if !f.body.insts.iter().any(|(_, i)| is_borrowed(i)) {
+            return Ok(Some(f));
+        }
+        let mut f = GenericFunc::clone(&f);
+        for (_, i) in f.body.insts.iter_mut() {
+            if is_borrowed(i) {
+                (i.op, i.data, i.args) = (Op::Var, Name::NONE.0, Range::EMPTY);
+            }
+        }
+        Ok(Some(Shared::new(f)))
     }
 }

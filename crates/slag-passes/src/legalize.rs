@@ -1,9 +1,9 @@
 //! The passes in their order.
 
 use crate::{
-    attributes, calls, clean, coherence, compact, constants, descriptors, entry, interlock,
-    literals, memory, neighbours, objects, ops, pairs, pieces, pointers, precise, rays, resources,
-    sampling, split, statics, strings, structure, subpass, tidy, values,
+    atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
+    interlock, literals, memory, neighbours, objects, ops, pairs, pieces, pointers, precise, rays,
+    resources, sampling, split, statics, strings, structure, subpass, tidy, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -92,6 +92,7 @@ pub fn legalize(
     neighbours::ask(&mut m, &order, platform, diags);
     strings::hash_texts(&mut m, &order, names, diags)?;
     literals::settle_orders(&mut m, &order, platform, diags)?;
+    atomics::check(&m, order.iter().copied(), diags);
     sampling::check(&mut m, &order, platform, diags);
 
     let set = layouts.bindless_set;

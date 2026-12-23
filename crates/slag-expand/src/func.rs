@@ -3,6 +3,7 @@
 use crate::bits::Order;
 use crate::known::Known;
 use crate::packs::Element;
+use crate::pointers::is_seen_by_others;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Span, Stop, Text, text};
 use slag_ir::*;
@@ -36,6 +37,8 @@ pub(crate) struct Replace<'a> {
     pub elements: List<Element>,
     /// How many copies the `expand` of this function have made.
     pub copies: u32,
+    /// Whether a borrowed place is passed itself, and what is read from such a place to be copied back.
+    pub lent: Map<ValueId, bool>,
 }
 
 impl<'a> Replace<'a> {
@@ -53,6 +56,7 @@ impl<'a> Replace<'a> {
             chosen: Map::new(),
             elements: List::new(),
             copies: 0,
+            lent: Map::new(),
         }
     }
 }
@@ -457,6 +461,7 @@ impl Replace<'_> {
             Op::PtrOffset => {
                 return self.step(c, id);
             }
+            Op::Load | Op::Store if self.copies_lent_place(c, id) => {}
             Op::Load if i.args.len() > 1 => self.access(c, id),
             Op::Store if i.args.len() > 2 => self.access(c, id),
             Op::Call => {
@@ -827,9 +832,10 @@ impl Expansion {
                 name: p.name,
                 mode: match p.pass {
                     Pass::In => Mode::In,
-                    Pass::Out => Mode::Out,
-                    Pass::InOut => Mode::InOut,
-                    Pass::Ref | Pass::ConstRef => Mode::Ref,
+                    Pass::Out if !is_seen_by_others(r.x.module.types.get(ty)) => Mode::Out,
+                    Pass::InOut if !is_seen_by_others(r.x.module.types.get(ty)) => Mode::InOut,
+                    // Nothing may copy a place in such memory.
+                    _ => Mode::Ref,
                 },
                 io: None,
                 note: None,

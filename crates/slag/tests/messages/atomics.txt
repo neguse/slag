@@ -1,0 +1,32 @@
+error[E41403]: an atomic operation needs memory that other threads can reach
+ --> atomics.slang:7:54
+  |
+7 | [noinline] void forward(inout int n) { InterlockedMax(n, 2); }
+  |                                                      ^ this changes a variable that only one thread has
+  |
+help: declare the variable 'groupshared', use an element of a buffer, or write the operation without atomics
+
+error[E41403]: an atomic operation needs memory that other threads can reach
+  --> atomics.slang:18:19
+   |
+18 |     InterlockedAdd(local, 1);
+   |                   ^ this changes a variable that only one thread has
+   |
+help: declare the variable 'groupshared', use an element of a buffer, or write the operation without atomics
+
+error[E41403]: an atomic operation needs memory that other threads can reach
+  --> atomics.slang:19:18
+   |
+19 |     InterlockedOr(list[at.x % 2], 1);
+   |                  ^ this changes a variable that only one thread has
+   |
+help: declare the variable 'groupshared', use an element of a buffer, or write the operation without atomics
+
+error[E41403]: an atomic operation needs memory that other threads can reach
+  --> atomics.slang:20:19
+   |
+20 |     InterlockedAdd(own, 1);
+   |                   ^ this changes a variable that only one thread has
+   |
+help: declare the variable 'groupshared', use an element of a buffer, or write the operation without atomics
+

@@ -746,6 +746,8 @@ impl Front {
                 let mut module = module.clone();
                 let mut found = Diags::new();
                 let reflection = output::describe(&mut module, &job.names, &mut found);
+                // A program that runs here has to run elsewhere too.
+                slag_passes::atomics::check(&module, module.funcs.ids(), &mut found);
                 let mut out = Output::empty(match found.has_errors() {
                     true => Status::Failed,
                     false => Status::Ok,

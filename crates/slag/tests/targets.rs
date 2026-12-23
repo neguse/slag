@@ -135,6 +135,12 @@ fn atomics() {
 }
 
 #[test]
+fn arguments_in_shared_memory() {
+    check("shared_counts", &[("tally", Stage::Compute)]);
+    check("shared_parts", &[("spread", Stage::Compute)]);
+}
+
+#[test]
 fn coherent_memory() {
     check("coherent", &[("sweep", Stage::Compute)]);
 }

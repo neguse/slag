@@ -70,7 +70,7 @@ pub fn check_derivatives(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<()
         )));
     }
     let level = w.marked_level(sym);
-    let Some(f) = bodies.get(w, sym)? else {
+    let Some(f) = bodies.copying(w, sym)? else {
         return Ok(());
     };
     let cx = w.generics(sym)?;

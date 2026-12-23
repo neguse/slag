@@ -11,6 +11,17 @@ use slag_ir::*;
 use slag_lower::{BORROWED, STRICT};
 use slag_sema::{Res, World};
 
+/// Whether an address leads to memory that others can read and write at the same time.
+pub(crate) fn is_seen_by_others(address: Type) -> bool {
+    matches!(
+        address,
+        Type::Ptr {
+            space: Space::Shared | Space::Storage | Space::Device,
+            ..
+        }
+    )
+}
+
 impl Expansion {
     /// Whether the program runs on a CPU, where the memory of a function has an address like any other.
     pub(crate) fn is_for_cpu(&mut self) -> bool {
@@ -198,7 +209,11 @@ impl Replace<'_> {
     }
 
     fn borrow(&mut self, c: &mut Copying<'_>, id: InstId, place: Val) {
-        if self.x.is_for_cpu() {
+        let from = self.val_type(c, place);
+        let is_lent = is_seen_by_others(self.x.module.types.get(from))
+            || self.w.takes_addresses() && self.x.is_for_cpu();
+        self.lent.insert(c.src.insts[id].results.at(0), is_lent);
+        if is_lent {
             self.instead(c, id, place);
             return;
         }
@@ -206,6 +221,18 @@ impl Replace<'_> {
         let ty = self.x.module.types.ptr(to, Space::Local);
         let v = c.out.val(Op::Var, Name::NONE.0, &[], ty);
         self.instead(c, id, v);
+    }
+
+    /// Whether a load or store only copies a place that is passed itself to or from a variable that does not exist.
+    pub(crate) fn copies_lent_place(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let mut args = c.src.args(id).iter().filter_map(|a| a.as_value());
+        if !args.any(|v| self.lent.get(&v) == Some(&true)) {
+            return false;
+        }
+        if let Some(v) = c.src.insts[id].results.first() {
+            self.lent.insert(v, true);
+        }
+        true
     }
 
     /// The type of the pointer in an optional that has nothing but a pointer.

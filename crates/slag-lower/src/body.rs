@@ -85,8 +85,10 @@ struct Copied {
 pub const STRICT: u32 = 1;
 /// `data` of a [`Op::PtrCast`] of a place that a function may change.
 ///
-/// Where every place has an address that can be passed, the result is the address itself, because the function may keep it.
-/// Elsewhere it is a new variable, which is copied back after the call. Copying a place to itself changes nothing.
+/// The result is the address itself where others see the memory, because a copy would undo what they write during the call.
+/// It is also the address where the function may keep it.
+/// Elsewhere it is a new variable.
+/// The place is copied into it before the call and back afterwards, and expansion drops these copies when nothing was copied.
 pub const BORROWED: u32 = 2;
 
 /// Something that can be read and perhaps written. Everything on the way to it has been computed once.
@@ -893,7 +895,15 @@ impl Lower<'_> {
                         continue;
                     }
                     let ty = self.ty(n);
-                    let temp = match self.w.takes_addresses().then(|| self.address(&p)).flatten() {
+                    let mut p = p;
+                    let is_lent = match p.root {
+                        Root::Address(a) => self.w.takes_addresses() || self.may_be_shared(a),
+                        _ => false,
+                    };
+                    if is_lent {
+                        self.name_component(&mut p, self.t.nodes[n].at);
+                    }
+                    let temp = match is_lent.then(|| self.address(&p)).flatten() {
                         Some(a) => {
                             let to = self.address_type(ty);
                             self.b.val(Op::PtrCast, BORROWED, &[a], to)
@@ -1069,6 +1079,19 @@ impl Lower<'_> {
             .filter(|&i| body.insts[i].op != Op::Load && body.args(i).contains(&v))
             .nth(1)
             .is_some()
+    }
+    /// Whether an address may lead to memory that others see. A parameter leads wherever the caller says.
+    fn may_be_shared(&self, a: Val) -> bool {
+        match a.as_const() {
+            Some(t) => match self.w.terms.get(t) {
+                Term::Ref { sym, .. } => self.w.has(sym, slag_sema::flag::SHARED),
+                _ => false,
+            },
+            None => {
+                let by = self.b.def(a);
+                by.is_none_or(|i| self.b.body().insts[i].op != Op::Var)
+            }
+        }
     }
     /// Whether an address is that of a variable of this function.
     fn is_variable(&self, a: Val) -> bool {

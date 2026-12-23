@@ -28,7 +28,7 @@ fn has_effects(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<bool> {
     let mut seen = Set::from_iter([sym]);
     let mut open = List::from([sym]);
     while let Some(s) = open.pop() {
-        let Some(f) = bodies.get(w, s)? else {
+        let Some(f) = bodies.copying(w, s)? else {
             continue;
         };
         w.meter.work(f.body.insts.len());
