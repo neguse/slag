@@ -4,7 +4,7 @@
 
 Without files it takes the shaders of `crates/slag/tests/targets`.
 The entry points are those with `[shader("...")]`.
-A first line `// targets: spirv glsl` names the targets that have what a shader uses.
+A first line `// targets: spirv glsl hlsl-6.10` names the targets that have what a shader uses, some with a shader model.
 A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
 A validator that this machine does not have is left out, which the summary says.
 Upstream's compiler, given with `--slangc`, can take the place of the one for GLSL.
@@ -91,6 +91,8 @@ def judged(command, out, entry="", stage=""):
     new = r"dx::|OPACITY_MICROMAPS|RWTexture2DMS|vector<\w+, (?:[5-9]|\d\d+)>"
     is_new = command[0] == "dxc" and re.search(new, out.read_text())
     version = "_6_9" if is_new else "_6_6"
+    if is_new and "dx/linalg.h" in out.read_text():
+        version = "_6_10"
     profile = PROFILES.get(stage, "lib") + version
     command = [w.format(entry=entry, stage=stage, out=out, profile=profile) for w in command]
     if command[0] == "dxc" and not profile.startswith("lib"):
@@ -127,19 +129,21 @@ def main():
 
     def targets(file):
         named = pathlib.Path(file).read_text().split("\n")[0].partition("// targets: ")[2].split()
-        return [t for t in TARGETS if not named or t in named]
+        return [t for t in TARGETS if not named or any(n.partition("-")[0] == t for n in named)]
 
-    def options(file):
+    def options(file, target):
         text = pathlib.Path(file).read_text()
         named = (text.split("\n") + [""])[1].partition("// capabilities: ")[2].split()
         experimental = ["-experimental-feature"] if "import slang." in text else []
-        return experimental + [word for name in named for word in ("-capability", name)]
+        model = re.match(rf"// targets:.* {target}-(\d+)\.(\d+)\b", text)
+        profile = ["-profile", "sm_{}_{}".format(*model.groups())] if model else []
+        return experimental + profile + [word for name in named for word in ("-capability", name)]
 
     def check(job):
         number, (file, target, (chosen, entries)) = job
         ending, _ = TARGETS[target]
         out = folder / f"{number}-{pathlib.Path(file).stem}.{ending}"
-        code, text = run([args.slagc, file, "-target", target, *chosen, *options(file), "-o", str(out)])
+        code, text = run([args.slagc, file, "-target", target, *chosen, *options(file, target), "-o", str(out)])
         if code != 0:
             return target, "not compiled", file, text
         if judges[target] is None:

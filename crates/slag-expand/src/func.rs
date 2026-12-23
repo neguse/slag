@@ -252,11 +252,10 @@ impl Replace<'_> {
             return Ok(Some(given));
         }
         let wanted = (first..).zip(&sig.params).filter(|(_, p)| p.is_constant);
-        let wanted: List<_> = wanted
-            .map(|(n, p)| (n, p.name, p.ty.as_scalar().is_some()))
-            .collect();
-        for (n, name, is_scalar) in wanted {
-            match args[n].as_const() {
+        let wanted: List<_> = wanted.map(|(n, p)| (n, p.name)).collect();
+        for (n, name) in wanted {
+            let is_scalar = matches!(self.type_at(c, args[n]), Type::Scalar(_));
+            match self.x.constant_of(self.w, &c.out, args[n])? {
                 Some(k) if matches!(self.x.module.consts.get(k), Const::Scalar(..)) => {
                     given.push((n as u32, k));
                 }

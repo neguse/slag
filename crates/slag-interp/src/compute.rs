@@ -491,6 +491,9 @@ impl Strand {
             | Op::TexAtomic => {
                 self.texture(w, c, id)?;
             }
+            Op::CoopLoad | Op::CoopStore | Op::CoopMul | Op::CoopOuter | Op::CoopSum => {
+                self.cooperate(w, c, id)?;
+            }
             _ => self.access(w, c, id)?,
         }
         Ok(())

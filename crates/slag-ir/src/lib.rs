@@ -24,7 +24,7 @@ pub mod verify_target;
 
 pub use body::*;
 pub use caps::{Cap, Lack, Need, Offer, Rule, listed};
-pub use coop::{Component, MatrixOrder};
+pub use coop::{Component, MatrixOrder, MatrixPlace};
 pub use module::*;
 pub use note::*;
 pub use op::{

@@ -1,0 +1,162 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 94
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability VulkanMemoryModel
+               OpCapability VulkanMemoryModelDeviceScope
+               OpCapability CooperativeVectorNV
+               OpCapability CooperativeVectorTrainingNV
+               OpExtension "SPV_NV_cooperative_vector"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %run "run" %weights %gl_GlobalInvocationID %gradients %results
+               OpExecutionMode %run LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %load "load"
+               OpName %byteOffset16ByteAligned "byteOffset16ByteAligned"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %weights "weights"
+               OpName %load_0 "load"
+               OpName %byteOffset16ByteAligned_0 "byteOffset16ByteAligned"
+               OpName %_ "+"
+               OpName %v0 "v0"
+               OpName %v1 "v1"
+               OpName %run "run"
+               OpName %id "id"
+               OpName %input "input"
+               OpName %hidden "hidden"
+               OpName %bytes "bytes"
+               OpName %packed "packed"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %gradients "gradients"
+               OpName %own "own"
+               OpName %sum "sum"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %results "results"
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %weights Binding 0
+               OpDecorate %weights DescriptorSet 0
+               OpDecorate %weights NonWritable
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %gradients Binding 1
+               OpDecorate %gradients DescriptorSet 0
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %results Binding 2
+               OpDecorate %results DescriptorSet 0
+       %half = OpTypeFloat 16
+       %uint = OpTypeInt 32 0
+     %uint_8 = OpConstant %uint 8
+          %8 = OpTypeVectorIdEXT %half %uint_8
+        %int = OpTypeInt 32 1
+         %10 = OpTypeFunction %8 %int
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%StructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+    %weights = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+%_ptr_StorageBuffer__runtimearr_uint = OpTypePointer StorageBuffer %_runtimearr_uint
+     %uint_2 = OpConstant %uint 2
+         %22 = OpTypeVectorIdEXT %uint %uint_2
+         %23 = OpTypeFunction %22 %int
+      %float = OpTypeFloat 32
+     %uint_6 = OpConstant %uint 6
+         %30 = OpTypeVectorIdEXT %float %uint_6
+         %31 = OpTypeFunction %30 %30 %30
+       %void = OpTypeVoid
+         %37 = OpTypeFunction %void
+%_ptr_Function_30 = OpTypePointer Function %30
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+      %int_8 = OpConstant %int 8
+      %int_2 = OpConstant %int 2
+    %int_128 = OpConstant %int 128
+      %int_1 = OpConstant %int 1
+   %int_1024 = OpConstant %int 1024
+       %bool = OpTypeBool
+      %false = OpConstantFalse %bool
+     %uint_0 = OpConstant %uint 0
+         %56 = OpTypeVectorIdEXT %half %uint_6
+     %int_16 = OpConstant %int 16
+%int_1000491000 = OpConstant %int 1000491000
+      %int_3 = OpConstant %int 3
+      %int_7 = OpConstant %int 7
+    %int_256 = OpConstant %int 256
+       %true = OpConstantTrue %bool
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+  %gradients = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+      %int_6 = OpConstant %int 6
+    %uint_24 = OpConstant %uint 24
+    %int_512 = OpConstant %int 512
+    %uint_16 = OpConstant %uint 16
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+    %results = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_Function_float = OpTypePointer Function %float
+      %int_5 = OpConstant %int 5
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+       %load = OpFunction %8 None %10
+%byteOffset16ByteAligned = OpFunctionParameter %int
+         %12 = OpLabel
+         %19 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+         %20 = OpCooperativeVectorLoadNV %8 %19 %byteOffset16ByteAligned NonPrivatePointer
+               OpReturnValue %20
+               OpFunctionEnd
+     %load_0 = OpFunction %22 None %23
+%byteOffset16ByteAligned_0 = OpFunctionParameter %int
+         %25 = OpLabel
+         %26 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+         %27 = OpCooperativeVectorLoadNV %22 %26 %byteOffset16ByteAligned_0 NonPrivatePointer
+               OpReturnValue %27
+               OpFunctionEnd
+          %_ = OpFunction %30 None %31
+         %v0 = OpFunctionParameter %30
+         %v1 = OpFunctionParameter %30
+         %34 = OpLabel
+         %35 = OpFAdd %30 %v0 %v1
+               OpReturnValue %35
+               OpFunctionEnd
+        %run = OpFunction %void None %37
+         %38 = OpLabel
+         %40 = OpVariable %_ptr_Function_30 Function
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+      %input = OpFunctionCall %8 %load %int_0
+         %46 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+         %50 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+     %hidden = OpCooperativeVectorMatrixMulAddNV %56 %input %int_0 %46 %int_128 %int_0 %50 %int_1024 %int_1 %uint_6 %int_8 %int_2 %false %uint_0
+      %bytes = OpFunctionCall %22 %load_0 %int_16
+         %60 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+     %packed = OpCooperativeVectorMatrixMulNV %30 %bytes %int_1000491000 %60 %int_256 %int_3 %uint_6 %int_7 %int_0 %true %uint_8
+         %70 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
+        %own = OpCooperativeVectorMatrixMulNV %30 %hidden %int_0 %70 %int_0 %int_1 %uint_6 %int_6 %int_1 %false %uint_24
+         %74 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
+               OpCooperativeVectorOuterProductAccumulateNV %74 %int_256 %hidden %input %int_3 %int_0 %uint_0
+         %75 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
+               OpCooperativeVectorOuterProductAccumulateNV %75 %int_512 %hidden %input %int_0 %int_0 %uint_16
+         %78 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
+               OpCooperativeVectorReduceSumAccumulateNV %78 %int_1024 %hidden
+        %sum = OpFunctionCall %30 %_ %packed %own
+               OpStore %40 %sum
+         %80 = OpCompositeExtract %uint %id 0
+         %85 = OpCompositeExtract %uint %id 0
+         %87 = OpAccessChain %_ptr_Function_float %40 %85
+         %88 = OpLoad %float %87
+         %90 = OpCompositeExtract %float %sum 5
+         %91 = OpFAdd %float %88 %90
+         %93 = OpAccessChain %_ptr_StorageBuffer_float %results %int_0 %80
+               OpStore %93 %91 NonPrivatePointer
+               OpReturn
+               OpFunctionEnd

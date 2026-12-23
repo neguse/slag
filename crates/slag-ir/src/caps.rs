@@ -582,6 +582,7 @@ impl fmt::Debug for Need {
 pub struct Offer {
     pub has: Need,
     pub rule: Rule,
+    pub platform: crate::Platform,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

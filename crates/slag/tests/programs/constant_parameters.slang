@@ -26,6 +26,19 @@ T sized<T : __BuiltinArithmeticType>(constexpr int bits, T x)
 }
 
 static const int KIND = 2;
+enum Unit { Meter, Mile }
+
+// The next call needs the number, too, wherever it came from.
+int scaled(int x, constexpr int kind = KIND - 1, constexpr Unit unit = Unit.Mile)
+{
+    static_assert(unit == Unit.Mile, "only miles");
+    return weigh(kind, x);
+}
+int next<let N : int>(int x)
+{
+    let kind = N + 1;
+    return scaled(x, kind);
+}
 
 void main()
 {
@@ -33,6 +46,7 @@ void main()
     printf("%d %d %d\n", outer(0, false, 4), outer(1, true, 4), outer(2, false, 4));
     printf("%d\n", inlined(7, 1));
     printf("%d %g\n", sized(32, 21), sized(32, 1.5));
+    printf("%d %d %d %d\n", scaled(5), scaled(5, 1 + 1), scaled(5, int(Unit.Meter)), next<1>(5));
     for (int i = 0; i < 2; i++)
         printf("%d\n", weigh(1, i));
 }

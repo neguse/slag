@@ -65,7 +65,7 @@ fn code_of(a: &Answer, target: usize) -> String {
 /// `SLAG_BLESS=1` writes them anew.
 /// `tools/validate.py` lets the validators of the platforms judge the code for the same shaders, so run it after that.
 ///
-/// A first line `// targets: spirv glsl` names the languages that have what the shader uses. Without it all have.
+/// A first line `// targets: spirv glsl hlsl-6.10` names the languages that have what the shader uses, some with a shader model. Without it all have.
 /// A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
 fn check(name: &str, entries: &[(&str, Stage)]) {
     check_for(&LANGS, &format!("targets/{name}"), entries);
@@ -84,10 +84,24 @@ fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
     let source = std::fs::read_to_string(source).unwrap();
     let named = source.lines().next().unwrap_or_default();
     let named = named.strip_prefix("// targets: ");
-    let is_named = |l: &&(Lang, &str)| named.is_none_or(|n| n.split(' ').any(|n| n == l.0.name()));
+    let words = named.map(|n| n.split(' ').map(|n| n.split_once('-').unwrap_or((n, ""))));
+    let words: Option<Vec<(&str, &str)>> = words.map(|w| w.collect());
+    let version = |l: Lang| match &words {
+        Some(all) => all.iter().find(|n| n.0 == l.name()).map(|n| n.1),
+        None => Some(""),
+    };
+    let is_named = |l: &&(Lang, &str)| version(l.0).is_some();
     let langs: Vec<(Lang, &str)> = langs.iter().filter(is_named).copied().collect();
     let targets: Vec<Lang> = langs.iter().map(|l| l.0).collect();
     let mut request = request_for(&file, entries, &targets);
+    for t in &mut request.targets {
+        let Target::Code(t) = t else { unreachable!() };
+        let platform = &mut t.layout.platform;
+        if let Some((major, minor)) = version(platform.lang).and_then(|v| v.split_once('.')) {
+            platform.version = (major.parse().unwrap(), minor.parse().unwrap());
+            t.profile = Profile::of_version(platform.lang, platform.version);
+        }
+    }
     let has = source
         .lines()
         .nth(1)
@@ -408,6 +422,8 @@ fn cooperative_vectors() {
     let entry = [("run", Stage::Compute)];
     check("coop_vectors", &entry);
     check("coop_vectors_at", &entry);
+    check("coop_products", &entry);
+    check("coop_products_at", &entry);
 }
 
 #[test]

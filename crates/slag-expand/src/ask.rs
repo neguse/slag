@@ -52,6 +52,15 @@ impl Replace<'_> {
                     .consts
                     .add(Const::Scalar(Scalar::Bool, same as u64))
             }
+            "coop_products" => {
+                self.x.uses_target = true;
+                let platform = self.x.program.target.platform;
+                let yes = platform.has_coop_products(MatrixPlace::from_name(detail)?);
+                self.x
+                    .module
+                    .consts
+                    .add(Const::Scalar(Scalar::Bool, yes as u64))
+            }
             // Without this the variable that an `out` parameter stands for would lose its value.
             "nothing" | "undefined" => return Some(self.undefined(to)),
             "zero" => {

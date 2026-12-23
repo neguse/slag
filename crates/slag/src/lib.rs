@@ -334,6 +334,21 @@ struct Job {
 }
 
 impl Job {
+    fn new(request: &Request) -> Job {
+        Job {
+            request: request.clone(),
+            entries: None,
+            has_wrong_entry: false,
+            conformances: List::new(),
+            outputs: List::new(),
+            open: None,
+            found: Diags::new(),
+            programs: List::new(),
+            names: Shared::default(),
+            sources: Shared::default(),
+            messages: Diags::new(),
+        }
+    }
     /// Adds what was found for the target whose output comes next.
     fn add_for_next(&mut self, found: Diags) {
         let (this, all) = (self.outputs.len() as u32, self.request.targets.iter());
@@ -456,19 +471,7 @@ impl Session {
                 }
                 let meter = &mut front.world.meter;
                 meter.begin_request(request.limits.work_per_request);
-                Job {
-                    request: request.clone(),
-                    entries: None,
-                    has_wrong_entry: false,
-                    conformances: List::new(),
-                    outputs: List::new(),
-                    open: None,
-                    found: Diags::new(),
-                    programs: List::new(),
-                    names: Shared::default(),
-                    sources: Shared::default(),
-                    messages: Diags::new(),
-                }
+                Job::new(request)
             }
         };
         front.world.meter.begin_call(request.limits.work_per_call);
@@ -858,6 +861,8 @@ impl Front {
     }
 }
 
+#[cfg(test)]
+mod loops;
 #[cfg(test)]
 mod tests {
     extern crate std;

@@ -56,6 +56,28 @@ fn functions_can_have_the_name_of_a_type() {
     assert_eq!(printed, "1.500000 0.750000 3.000000\n");
 }
 
+/// Upstream has these only for SPIR-V.
+#[test]
+fn cooperative_vectors_can_lie_in_shared_memory_of_other_types() {
+    let printed = common::run_source(
+        "groupshared uint words[16];
+        groupshared float2 pairs[8];
+        groupshared half small[16];
+        void main()
+        {
+            CoopVec<half, 6>(1.0h, 2.0h, 3.0h, 4.0h, 5.0h, -6.0h).storeAny(words, 4);
+            let v = CoopVec<half, 3>.loadAny(words, 10);
+            printf(\"%g %g %g %x %x\\n\", v[0], v[1], v[2], words[1], words[2]);
+            CoopVec<float, 3>(1.5, 2.5, 3.5).storeAny(pairs, 4);
+            printf(\"%g %g %g\\n\", pairs[0].y, pairs[1].x, pairs[1].y);
+            CoopVec<uint, 2>(0x3c004000, 0x40003c00).storeAny(small, 6);
+            printf(\"%g %g %g %g\\n\", small[3], small[4], small[5], small[6]);
+        }",
+    );
+    let expected = "4 5 -6 40003c00 44004200\n1.5 2.5 3.5\n2 1 1 2\n";
+    assert_eq!(printed, expected);
+}
+
 #[test]
 fn every_program_in_the_folder_has_a_test() {
     let mut found: Vec<String> = std::fs::read_dir(folder())

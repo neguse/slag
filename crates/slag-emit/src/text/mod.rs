@@ -12,6 +12,7 @@
 //! | `body` | Statements |
 //! | `ops`, `spelling` | Instructions without effects, and the table of their names |
 //! | `texture`, `threads`, `buffers` | Instructions on resources and between threads |
+//! | `coop` | Products of cooperative vectors with matrices in memory |
 //! | `rays` | Queries and what a ray hits |
 //! | `late` | Arrays whose length the host sets |
 //! | `globals`, `entry` | Declarations of resources, entry points and their inputs and outputs |
@@ -19,6 +20,7 @@
 mod blocks;
 mod body;
 mod buffers;
+mod coop;
 mod entry;
 mod expr;
 mod globals;

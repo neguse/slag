@@ -417,7 +417,7 @@ impl Strand {
         Ok(())
     }
 
-    fn load_into<P: Expanded>(
+    pub fn load_into<P: Expanded>(
         &mut self,
         w: &mut World<P>,
         p: Pointer,

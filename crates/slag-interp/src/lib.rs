@@ -16,6 +16,7 @@
 
 mod access;
 mod compute;
+mod coop;
 mod exposed;
 mod host;
 mod machine;

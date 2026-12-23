@@ -753,6 +753,7 @@ impl Emitter<'_> {
             Op::TraceRay | Op::CallShader | Op::ReportHit | Op::EndHit | Op::RayGet => {
                 self.ray_stage(inst, args, t)
             }
+            Op::CoopMul | Op::CoopOuter | Op::CoopSum => self.matrix_in_memory(i, args, &types, t),
             Op::Atomic | Op::Barrier | Op::Wave => self.thread_op(i, args, &types, t),
             op => self.compute(op, inst.data, args, &types, t),
         }

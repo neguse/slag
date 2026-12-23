@@ -166,7 +166,7 @@ extension RWByteAddressBuffer : IRWPhysicalBuffer
 // Memory.
 
 // A place is a buffer, an address, or a variable that the threads of a group share.
-// Where the target has no instruction, a loop does the same.
+// Where the target has no instruction for a buffer, a loop does the same.
 [__op("coop_load")] internal VECTOR __coopLoad<T : NUMBER, let N : int, P>(P place, int32_t offset);
 [__op("coop_load")] internal VECTOR __coopLoadShared<T : NUMBER, let N : int, P>(const groupshared P place, int32_t offset);
 [__op("coop_load")] internal VECTOR __coopLoadCoherent<T : NUMBER, let N : int>(T* place, int32_t offset, constexpr int alignment, constexpr MemoryScope scope);
@@ -222,53 +222,6 @@ internal static const int __kMaxUnrolledElements = 1024;
     for (int i = 0; i < N; ++i) \
         PLACE[ELEMENT(byteOffset16ByteAligned) + i] = this[i];
 
-// The bits of a number, whatever its type is.
-internal uint64_t __bitsOf<T>(T x)
-{
-    switch (sizeof(T))
-    {
-    case 1: return bit_cast<uint8_t>(x);
-    case 2: return bit_cast<uint16_t>(x);
-    case 4: return bit_cast<uint32_t>(x);
-    default: return bit_cast<uint64_t>(x);
-    }
-}
-internal T __ofBits<T>(uint64_t bits)
-{
-    switch (sizeof(T))
-    {
-    case 1: return bit_cast<T>(uint8_t(bits));
-    case 2: return bit_cast<T>(uint16_t(bits));
-    case 4: return bit_cast<T>(uint32_t(bits));
-    default: return bit_cast<T>(bits);
-    }
-}
-
-// The same for memory whose numbers are of another type. `AT_WORD` is the number with a given index in the memory.
-#define LOAD_ANY(AT_WORD) \
-    VECTOR result; \
-    for (int i = 0; i < N; ++i) \
-    { \
-        uint64_t bits = 0; \
-        for (uint done = 0; done < sizeof(T);) \
-        { \
-            uint at = uint(byteOffset16ByteAligned) + i * sizeof(T) + done; \
-            uint k = at / sizeof(U), inside = at % sizeof(U); \
-            bits |= __bitsOf<U>(AT_WORD) >> (8 * inside) << (8 * done); \
-            done += sizeof(U) - inside; \
-        } \
-        result[i] = __ofBits<T>(bits); \
-    } \
-    return result;
-#define STORE_ANY(AT_WORD) \
-    static_assert(sizeof(U) <= sizeof(T), "a store to larger numbers would have to keep the rest of them; use memory with smaller numbers"); \
-    for (int i = 0; i < N; ++i) \
-        for (uint part = 0; part < sizeof(T) / sizeof(U); part++) \
-        { \
-            uint k = uint(byteOffset16ByteAligned) / sizeof(U) + i * (sizeof(T) / sizeof(U)) + part; \
-            AT_WORD = __ofBits<U>(__bitsOf<T>(this[i]) >> (8 * sizeof(U) * part)); \
-        }
-
 #define FITS static_assert(N <= M, "The destination vector size is smaller than the input.");
 #define SCOPE , constexpr MemoryScope memoryScope = MemoryScope::Device
 #define OFFSET byteOffset16ByteAligned
@@ -286,10 +239,8 @@ extension<T : NUMBER, let N : int> VECTOR
     FROM_BYTES(RWByteAddressBuffer)
     FROM_LIST(StructuredBuffer)
     FROM_LIST(RWStructuredBuffer)
-    [ForceInline] [__NoSideEffect] POINTERS static VECTOR load(T* buffer AT)
-        LOAD_WITH(__coopLoad BOTH (buffer, OFFSET), LOAD_EACH(buffer))
-    COHERENT static VECTOR loadCoherent(T* buffer AT SCOPE)
-        LOAD_WITH(__coopLoadCoherent BOTH (buffer, OFFSET, 16, memoryScope), LOAD_EACH(buffer))
+    [ForceInline] [__NoSideEffect] POINTERS static VECTOR load(T* buffer AT) { return __coopLoad BOTH (buffer, OFFSET); }
+    COHERENT static VECTOR loadCoherent(T* buffer AT SCOPE) { return __coopLoadCoherent BOTH (buffer, OFFSET, 16, memoryScope); }
     [ForceInline] [__NoSideEffect] WITH_OPTIX static VECTOR load<let M : int>(const groupshared T[M] data AT)
     {
         FITS
@@ -298,19 +249,16 @@ extension<T : NUMBER, let N : int> VECTOR
     [ForceInline] [__NoSideEffect] POINTERS static VECTOR loadAny<U : NUMBER, let M : int>(const groupshared U[M] data AT)
     {
         FITS
-        LOAD_WITH(__coopLoadShared BOTH (data, OFFSET), LOAD_ANY(data[k]))
+        return __coopLoadShared BOTH (data, OFFSET);
     }
-    [ForceInline] [__NoSideEffect] POINTERS static VECTOR loadAny<U : NUMBER, let M : int, let L : int>(const groupshared vector<U, L>[M] data AT)
-        LOAD_WITH(__coopLoadShared BOTH (data, OFFSET), LOAD_ANY(data[k / L][k % L]))
+    [ForceInline] [__NoSideEffect] POINTERS static VECTOR loadAny<U : NUMBER, let M : int, let L : int>(const groupshared vector<U, L>[M] data AT) { return __coopLoadShared BOTH (data, OFFSET); }
 
     NEEDS void store(RWByteAddressBuffer buffer AT)
         STORE_WITH(__coopStore(buffer, OFFSET, this), buffer.Store<VECTOR>(OFFSET, this);)
     NEEDS void store<L : LAYOUT = DefaultDataLayout>(RWStructuredBuffer<T, L> buffer AT)
         STORE_WITH(__coopStore(buffer, OFFSET, this), STORE_EACH(buffer))
-    [ForceInline] POINTERS void store(T* buffer AT)
-        STORE_WITH(__coopStore(buffer, OFFSET, this), STORE_EACH(buffer))
-    COHERENT void storeCoherent(T* buffer AT SCOPE)
-        STORE_WITH(__coopStoreCoherent(buffer, OFFSET, this, 16, memoryScope), STORE_EACH(buffer))
+    [ForceInline] POINTERS void store(T* buffer AT) { __coopStore(buffer, OFFSET, this); }
+    COHERENT void storeCoherent(T* buffer AT SCOPE) { __coopStoreCoherent(buffer, OFFSET, this, 16, memoryScope); }
     [ForceInline] NEEDS void store<let M : int>(__ref groupshared T[M] data AT)
     {
         FITS
@@ -319,10 +267,9 @@ extension<T : NUMBER, let N : int> VECTOR
     [ForceInline] POINTERS void storeAny<U, let M : int>(__ref groupshared U[M] data AT)
     {
         FITS
-        STORE_WITH(__coopStoreShared(data, OFFSET, this), STORE_ANY(data[k]))
+        __coopStoreShared(data, OFFSET, this);
     }
-    [ForceInline] POINTERS void storeAny<U, let M : int, let L : int>(__ref groupshared vector<U, L>[M] data AT)
-        STORE_WITH(__coopStoreShared(data, OFFSET, this), STORE_ANY(data[k / L][k % L]))
+    [ForceInline] POINTERS void storeAny<U, let M : int, let L : int>(__ref groupshared vector<U, L>[M] data AT) { __coopStoreShared(data, OFFSET, this); }
 }
 
 [ForceInline] WITH_OPTIX VECTOR coopVecLoad<let N : int, T : NUMBER>(ByteAddressBuffer buffer AT) { return VECTOR.load(buffer, OFFSET); }

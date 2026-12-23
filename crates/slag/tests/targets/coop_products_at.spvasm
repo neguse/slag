@@ -1,0 +1,324 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 170
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability Int8
+               OpCapability StorageBuffer8BitAccess
+               OpCapability VulkanMemoryModel
+               OpCapability VulkanMemoryModelDeviceScope
+               OpCapability PhysicalStorageBufferAddresses
+               OpCapability CooperativeVectorNV
+               OpCapability CooperativeVectorTrainingNV
+               OpExtension "SPV_NV_cooperative_vector"
+               OpMemoryModel PhysicalStorageBuffer64 Vulkan
+               OpEntryPoint GLCompute %run "run" %sums %data %bytes %gradients
+               OpExecutionMode %run LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %_init "$init"
+               OpName %ptr "ptr"
+               OpName %this "this"
+               OpName %_init_0 "$init"
+               OpName %ptr_0 "ptr"
+               OpName %this_0 "this"
+               OpName %_init_1 "$init"
+               OpName %ptr_1 "ptr"
+               OpName %this_1 "this"
+               OpName %coopVecMatMulAddPacked "coopVecMatMulAddPacked"
+               OpName %input "input"
+               OpName %inputInterpretation "inputInterpretation"
+               OpName %k "k"
+               OpName %matrixPtr "matrixPtr"
+               OpName %matrixInterpretation "matrixInterpretation"
+               OpName %biasPtr "biasPtr"
+               OpName %biasInterpretation "biasInterpretation"
+               OpName %memoryLayout "memoryLayout"
+               OpName %transpose "transpose"
+               OpName %matrixStride "matrixStride"
+               OpName %coopVecMatMulAdd "coopVecMatMulAdd"
+               OpName %input_0 "input"
+               OpName %inputInterpretation_0 "inputInterpretation"
+               OpName %matrixPtr_0 "matrixPtr"
+               OpName %matrixInterpretation_0 "matrixInterpretation"
+               OpName %biasPtr_0 "biasPtr"
+               OpName %biasInterpretation_0 "biasInterpretation"
+               OpName %memoryLayout_0 "memoryLayout"
+               OpName %transpose_0 "transpose"
+               OpName %matrixStride_0 "matrixStride"
+               OpName %_init_2 "$init"
+               OpName %ptr_2 "ptr"
+               OpName %this_2 "this"
+               OpName %_init_3 "$init"
+               OpName %ptr_3 "ptr"
+               OpName %this_3 "this"
+               OpName %coopVecOuterProductAccumulate "coopVecOuterProductAccumulate"
+               OpName %a "a"
+               OpName %b "b"
+               OpName %matrixPtr_1 "matrixPtr"
+               OpName %matrixStride_1 "matrixStride"
+               OpName %memoryLayout_1 "memoryLayout"
+               OpName %matrixInterpretation_1 "matrixInterpretation"
+               OpName %coopVecOuterProductAccumulate_0 "coopVecOuterProductAccumulate"
+               OpName %a_0 "a"
+               OpName %b_0 "b"
+               OpName %matrixOffset "matrixOffset"
+               OpName %matrixStride_2 "matrixStride"
+               OpName %memoryLayout_2 "memoryLayout"
+               OpName %matrixInterpretation_2 "matrixInterpretation"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %sums "sums"
+               OpName %coopVecReduceSumAccumulate "coopVecReduceSumAccumulate"
+               OpName %v "v"
+               OpName %buffer "buffer"
+               OpName %coopVecReduceSumAccumulate_0 "coopVecReduceSumAccumulate"
+               OpName %v_0 "v"
+               OpName %offset "offset"
+               OpName %run "run"
+               OpName %Data "Data"
+               OpMemberName %Data 0 "matrix"
+               OpMemberName %Data 1 "bias"
+               OpMemberName %Data 2 "sums"
+               OpName %data "data"
+               OpName %buffer_0 "buffer"
+               OpName %input_1 "input"
+               OpName %first "first"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %bytes "bytes"
+               OpName %second "second"
+               OpName %sum "sum"
+               OpName %gradients "gradients"
+               OpDecorate %_ptr_PhysicalStorageBuffer_uint ArrayStride 4
+               OpDecorate %_ptr_PhysicalStorageBuffer_half ArrayStride 2
+               OpDecorate %ptr Aliased
+               OpDecorate %_ptr_PhysicalStorageBuffer_int ArrayStride 4
+               OpDecorate %ptr_0 Aliased
+               OpDecorate %ptr_1 Aliased
+               OpDecorate %matrixPtr Aliased
+               OpDecorate %biasPtr Aliased
+               OpDecorate %_runtimearr_int ArrayStride 4
+               OpDecorate %matrixPtr_0 Aliased
+               OpDecorate %biasPtr_0 Aliased
+               OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
+               OpDecorate %ptr_2 Aliased
+               OpDecorate %ptr_3 Aliased
+               OpDecorate %matrixPtr_1 Aliased
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %sums Binding 1
+               OpDecorate %sums DescriptorSet 0
+               OpDecorate %buffer Aliased
+               OpMemberDecorate %Data 0 Offset 0
+               OpMemberDecorate %Data 1 Offset 8
+               OpMemberDecorate %Data 2 Offset 16
+               OpDecorate %Data Block
+               OpDecorate %_runtimearr_half ArrayStride 2
+               OpDecorate %_runtimearr_char ArrayStride 1
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %bytes Binding 0
+               OpDecorate %bytes DescriptorSet 0
+               OpDecorate %bytes NonWritable
+       %uint = OpTypeInt 32 0
+%_ptr_PhysicalStorageBuffer_uint = OpTypePointer PhysicalStorageBuffer %uint
+       %half = OpTypeFloat 16
+%_ptr_PhysicalStorageBuffer_half = OpTypePointer PhysicalStorageBuffer %half
+         %17 = OpTypeFunction %_ptr_PhysicalStorageBuffer_uint %_ptr_PhysicalStorageBuffer_half
+        %int = OpTypeInt 32 1
+%_ptr_PhysicalStorageBuffer_int = OpTypePointer PhysicalStorageBuffer %int
+         %23 = OpTypeFunction %_ptr_PhysicalStorageBuffer_uint %_ptr_PhysicalStorageBuffer_int
+         %27 = OpTypeFunction %_ptr_PhysicalStorageBuffer_int %_ptr_PhysicalStorageBuffer_uint
+     %uint_4 = OpConstant %uint 4
+         %32 = OpTypeVectorIdEXT %int %uint_4
+         %33 = OpTypeVectorIdEXT %half %uint_4
+       %bool = OpTypeBool
+         %35 = OpTypeFunction %32 %33 %int %int %_ptr_PhysicalStorageBuffer_uint %int %_ptr_PhysicalStorageBuffer_uint %int %int %bool %uint
+%_runtimearr_int = OpTypeRuntimeArray %int
+%_ptr_PhysicalStorageBuffer__runtimearr_int = OpTypePointer PhysicalStorageBuffer %_runtimearr_int
+      %int_0 = OpConstant %int 0
+      %int_4 = OpConstant %int 4
+      %int_5 = OpConstant %int 5
+      %false = OpConstantFalse %bool
+     %uint_8 = OpConstant %uint 8
+         %59 = OpTypeFunction %32 %33 %int %_ptr_PhysicalStorageBuffer_uint %int %_ptr_PhysicalStorageBuffer_uint %int %int %bool %uint
+      %int_2 = OpConstant %int 2
+      %int_7 = OpConstant %int 7
+      %float = OpTypeFloat 32
+%_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
+         %75 = OpTypeFunction %_ptr_PhysicalStorageBuffer_uint %_ptr_PhysicalStorageBuffer_float
+         %79 = OpTypeFunction %_ptr_PhysicalStorageBuffer_float %_ptr_PhysicalStorageBuffer_uint
+       %void = OpTypeVoid
+         %84 = OpTypeVectorIdEXT %float %uint_4
+         %85 = OpTypeFunction %void %84 %84 %_ptr_PhysicalStorageBuffer_uint %uint %int %int
+%_runtimearr_float = OpTypeRuntimeArray %float
+%_ptr_PhysicalStorageBuffer__runtimearr_float = OpTypePointer PhysicalStorageBuffer %_runtimearr_float
+      %int_1 = OpConstant %int 1
+      %int_3 = OpConstant %int 3
+     %uint_0 = OpConstant %uint 0
+        %100 = OpTypeFunction %void %84 %84 %int %uint %int %int
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+       %sums = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer__runtimearr_float = OpTypePointer StorageBuffer %_runtimearr_float
+        %113 = OpTypeFunction %void %84 %_ptr_PhysicalStorageBuffer_uint
+        %119 = OpTypeFunction %void %84 %int
+        %124 = OpTypeFunction %void
+       %Data = OpTypeStruct %_ptr_PhysicalStorageBuffer_half %_ptr_PhysicalStorageBuffer_int %_ptr_PhysicalStorageBuffer_float
+%_ptr_PushConstant_Data = OpTypePointer PushConstant %Data
+       %data = OpVariable %_ptr_PushConstant_Data PushConstant
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer_half = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer_half
+%_runtimearr_half = OpTypeRuntimeArray %half
+%_ptr_PhysicalStorageBuffer__runtimearr_half = OpTypePointer PhysicalStorageBuffer %_runtimearr_half
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer_int = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer_int
+       %char = OpTypeInt 8 1
+%_runtimearr_char = OpTypeRuntimeArray %char
+%StructuredBuffer = OpTypeStruct %_runtimearr_char
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+      %bytes = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+%_ptr_StorageBuffer__runtimearr_char = OpTypePointer StorageBuffer %_runtimearr_char
+     %int_64 = OpConstant %int 64
+       %true = OpConstantTrue %bool
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer_float = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer_float
+    %int_256 = OpConstant %int 256
+%_arr_half_int_256 = OpTypeArray %half %int_256
+%_ptr_Workgroup__arr_half_int_256 = OpTypePointer Workgroup %_arr_half_int_256
+  %gradients = OpVariable %_ptr_Workgroup__arr_half_int_256 Workgroup
+      %_init = OpFunction %_ptr_PhysicalStorageBuffer_uint None %17
+        %ptr = OpFunctionParameter %_ptr_PhysicalStorageBuffer_half
+         %19 = OpLabel
+       %this = OpBitcast %_ptr_PhysicalStorageBuffer_uint %ptr
+               OpReturnValue %this
+               OpFunctionEnd
+    %_init_0 = OpFunction %_ptr_PhysicalStorageBuffer_uint None %23
+      %ptr_0 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_int
+         %25 = OpLabel
+     %this_0 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %ptr_0
+               OpReturnValue %this_0
+               OpFunctionEnd
+    %_init_1 = OpFunction %_ptr_PhysicalStorageBuffer_int None %27
+      %ptr_1 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+         %29 = OpLabel
+     %this_1 = OpBitcast %_ptr_PhysicalStorageBuffer_int %ptr_1
+               OpReturnValue %this_1
+               OpFunctionEnd
+%coopVecMatMulAddPacked = OpFunction %32 None %35
+      %input = OpFunctionParameter %33
+%inputInterpretation = OpFunctionParameter %int
+          %k = OpFunctionParameter %int
+  %matrixPtr = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+%matrixInterpretation = OpFunctionParameter %int
+    %biasPtr = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+%biasInterpretation = OpFunctionParameter %int
+%memoryLayout = OpFunctionParameter %int
+  %transpose = OpFunctionParameter %bool
+%matrixStride = OpFunctionParameter %uint
+         %46 = OpLabel
+         %47 = OpFunctionCall %_ptr_PhysicalStorageBuffer_int %_init_1 %matrixPtr
+         %48 = OpFunctionCall %_ptr_PhysicalStorageBuffer_int %_init_1 %biasPtr
+         %51 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_int %47
+         %54 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_int %48
+         %58 = OpCooperativeVectorMatrixMulAddNV %32 %input %int_0 %51 %int_0 %int_0 %54 %int_0 %int_5 %uint_4 %int_4 %int_0 %false %uint_8 MatrixResultSignedComponentsKHR
+               OpReturnValue %58
+               OpFunctionEnd
+%coopVecMatMulAdd = OpFunction %32 None %59
+    %input_0 = OpFunctionParameter %33
+%inputInterpretation_0 = OpFunctionParameter %int
+%matrixPtr_0 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+%matrixInterpretation_0 = OpFunctionParameter %int
+  %biasPtr_0 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+%biasInterpretation_0 = OpFunctionParameter %int
+%memoryLayout_0 = OpFunctionParameter %int
+%transpose_0 = OpFunctionParameter %bool
+%matrixStride_0 = OpFunctionParameter %uint
+         %69 = OpLabel
+         %72 = OpFunctionCall %32 %coopVecMatMulAddPacked %input_0 %int_2 %int_4 %matrixPtr_0 %int_2 %biasPtr_0 %int_7 %int_0 %false %uint_8
+               OpReturnValue %72
+               OpFunctionEnd
+    %_init_2 = OpFunction %_ptr_PhysicalStorageBuffer_uint None %75
+      %ptr_2 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_float
+         %77 = OpLabel
+     %this_2 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %ptr_2
+               OpReturnValue %this_2
+               OpFunctionEnd
+    %_init_3 = OpFunction %_ptr_PhysicalStorageBuffer_float None %79
+      %ptr_3 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+         %81 = OpLabel
+     %this_3 = OpBitcast %_ptr_PhysicalStorageBuffer_float %ptr_3
+               OpReturnValue %this_3
+               OpFunctionEnd
+%coopVecOuterProductAccumulate = OpFunction %void None %85
+          %a = OpFunctionParameter %84
+          %b = OpFunctionParameter %84
+%matrixPtr_1 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+%matrixStride_1 = OpFunctionParameter %uint
+%memoryLayout_1 = OpFunctionParameter %int
+%matrixInterpretation_1 = OpFunctionParameter %int
+         %92 = OpLabel
+         %93 = OpFunctionCall %_ptr_PhysicalStorageBuffer_float %_init_3 %matrixPtr_1
+         %96 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %93
+               OpCooperativeVectorOuterProductAccumulateNV %96 %int_0 %a %b %int_3 %int_1 %uint_0
+               OpReturn
+               OpFunctionEnd
+%coopVecOuterProductAccumulate_0 = OpFunction %void None %100
+        %a_0 = OpFunctionParameter %84
+        %b_0 = OpFunctionParameter %84
+%matrixOffset = OpFunctionParameter %int
+%matrixStride_2 = OpFunctionParameter %uint
+%memoryLayout_2 = OpFunctionParameter %int
+%matrixInterpretation_2 = OpFunctionParameter %int
+        %107 = OpLabel
+        %112 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
+               OpCooperativeVectorOuterProductAccumulateNV %112 %matrixOffset %a_0 %b_0 %int_3 %int_1 %uint_0
+               OpReturn
+               OpFunctionEnd
+%coopVecReduceSumAccumulate = OpFunction %void None %113
+          %v = OpFunctionParameter %84
+     %buffer = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+        %116 = OpLabel
+        %117 = OpFunctionCall %_ptr_PhysicalStorageBuffer_float %_init_3 %buffer
+        %118 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %117
+               OpCooperativeVectorReduceSumAccumulateNV %118 %int_0 %v
+               OpReturn
+               OpFunctionEnd
+%coopVecReduceSumAccumulate_0 = OpFunction %void None %119
+        %v_0 = OpFunctionParameter %84
+     %offset = OpFunctionParameter %int
+        %122 = OpLabel
+        %123 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
+               OpCooperativeVectorReduceSumAccumulateNV %123 %offset %v_0
+               OpReturn
+               OpFunctionEnd
+        %run = OpFunction %void None %124
+        %125 = OpLabel
+        %130 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_half %data %int_0
+   %buffer_0 = OpLoad %_ptr_PhysicalStorageBuffer_half %130
+        %134 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_half %buffer_0
+    %input_1 = OpCooperativeVectorLoadNV %33 %134 %int_0 Aligned|NonPrivatePointer 16
+        %136 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_half %data %int_0
+        %137 = OpLoad %_ptr_PhysicalStorageBuffer_half %136
+        %138 = OpFunctionCall %_ptr_PhysicalStorageBuffer_uint %_init %137
+        %140 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_int %data %int_1
+        %141 = OpLoad %_ptr_PhysicalStorageBuffer_int %140
+        %142 = OpFunctionCall %_ptr_PhysicalStorageBuffer_uint %_init_0 %141
+      %first = OpFunctionCall %32 %coopVecMatMulAdd %input_1 %int_2 %138 %int_2 %142 %int_7 %int_0 %false %uint_8
+        %150 = OpAccessChain %_ptr_StorageBuffer__runtimearr_char %bytes %int_0
+     %second = OpCooperativeVectorMatrixMulNV %32 %first %int_5 %150 %int_64 %int_3 %uint_4 %int_4 %int_1 %true %uint_4 MatrixBSignedComponentsKHR|MatrixResultSignedComponentsKHR
+        %sum = OpConvertSToF %84 %second
+        %156 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_float %data %int_2
+        %157 = OpLoad %_ptr_PhysicalStorageBuffer_float %156
+        %158 = OpFunctionCall %_ptr_PhysicalStorageBuffer_uint %_init_2 %157
+        %159 = OpFunctionCall %void %coopVecOuterProductAccumulate %sum %sum %158 %uint_0 %int_3 %int_3
+        %160 = OpFunctionCall %void %coopVecOuterProductAccumulate_0 %sum %sum %int_64 %uint_0 %int_3 %int_3
+               OpCooperativeVectorOuterProductAccumulateNV %gradients %int_64 %input_1 %input_1 %int_3 %int_0 %uint_0
+        %165 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_float %data %int_2
+        %166 = OpLoad %_ptr_PhysicalStorageBuffer_float %165
+        %167 = OpFunctionCall %_ptr_PhysicalStorageBuffer_uint %_init_2 %166
+        %168 = OpFunctionCall %void %coopVecReduceSumAccumulate %sum %167
+        %169 = OpFunctionCall %void %coopVecReduceSumAccumulate_0 %sum %int_256
+               OpCooperativeVectorReduceSumAccumulateNV %gradients %int_256 %input_1
+               OpReturn
+               OpFunctionEnd

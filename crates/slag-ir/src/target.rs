@@ -74,6 +74,7 @@
 //! - The name of a global is the way to it in the source, such as `material.layers..mask`.
 //!   Every array around a struct on the way adds one more point behind its name, so the structs can be named like those of the source.
 
+use crate::coop::MatrixPlace;
 use crate::op::Op;
 use crate::types::{Rules, Scalar};
 
@@ -188,6 +189,20 @@ impl Platform {
     /// Whether values can be cooperative vectors. Elsewhere they become arrays.
     pub fn has_coop_vec(&self) -> bool {
         matches!(self.lang, Lang::Spirv | Lang::Hlsl | Lang::Interp)
+    }
+    /// Whether products of cooperative vectors with such matrices in memory are instructions. The core library calculates the others with loops.
+    pub fn has_coop_products(&self, matrix: MatrixPlace) -> bool {
+        match self.lang {
+            Lang::Spirv | Lang::Interp => true,
+            Lang::Hlsl => match matrix {
+                MatrixPlace::ReadOnly => self.allows((6, 9)),
+                // Shader model 6.10 took these away again.
+                MatrixPlace::Writable => self.allows((6, 9)) && self.version < (6, 10),
+                MatrixPlace::Training => self.allows((6, 9)),
+                MatrixPlace::Ordered => false,
+            },
+            _ => false,
+        }
     }
     /// Whether an instruction exists for whole cooperative vectors. Others are done for each element.
     pub fn computes_coop_vec(&self, op: Op) -> bool {

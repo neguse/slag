@@ -67,6 +67,20 @@ names! {
     }
 }
 
+names! {
+    /// A matrix in memory, by what a target has to be able to do with it.
+    MatrixPlace {
+        /// It is multiplied and lies in a buffer that the shader does not write.
+        ReadOnly "read_only",
+        /// It is multiplied and lies in a buffer that the shader can write.
+        Writable "writable",
+        /// An outer product is added to it, and its numbers are in the order [`MatrixOrder::Training`].
+        Training "training",
+        /// The same with another order.
+        Ordered "ordered",
+    }
+}
+
 /// Where the operands of [`crate::Op::CoopMul`] are.
 pub mod mul {
     pub const INPUT: usize = 0;

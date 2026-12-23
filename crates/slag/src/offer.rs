@@ -2,7 +2,7 @@
 
 use crate::{CodeTarget, Request, Target};
 use slag_base::{Diag, Span, text};
-use slag_ir::{Cap, Lang, Need, Offer, Rule, Stage};
+use slag_ir::{Cap, Lang, Need, Offer, Platform, Rule, Stage};
 
 /// What a name such as `spirv_1_3`, `sm_6_0` or `cs_6_0` says about a target.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -123,11 +123,13 @@ impl Target {
                     true => Rule::Limit,
                     false => Rule::Open,
                 },
+                platform: t.layout.platform,
             },
             // The interpreter runs what is written for any target, except where the program itself chooses.
             _ => Offer {
                 has: Need::of_lang(Lang::Interp),
                 rule: Rule::Any,
+                platform: Platform::new(Lang::Interp),
             },
         }
     }

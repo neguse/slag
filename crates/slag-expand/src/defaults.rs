@@ -57,6 +57,64 @@ impl Expansion {
         let ty = self.module.globals[g].ty;
         Ok(self.module.consts.add(Const::Undef(ty)))
     }
+    /// The constant that a value of an unfinished function is, whatever calculates it. No branch is followed.
+    pub(crate) fn constant_of(
+        &mut self,
+        w: &mut World,
+        b: &Builder<Mono>,
+        v: Val,
+    ) -> Res<Option<ConstId>> {
+        self.constant_within(w, b, v, 0, &mut 0)
+    }
+    fn constant_within(
+        &mut self,
+        w: &mut World,
+        b: &Builder<Mono>,
+        v: Val,
+        depth: u32,
+        steps: &mut u32,
+    ) -> Res<Option<ConstId>> {
+        let value = match v.operand() {
+            Operand::Const(c) => return Ok(Some(c)),
+            Operand::Value(v) => v,
+        };
+        *steps += 1;
+        w.meter.work(1);
+        let Some(i) = b.def(v) else {
+            return Ok(None);
+        };
+        let inst = b.body().insts[i];
+        if *steps > MAX_STEPS || depth > MAX_CHAIN || !inst.regions.is_empty() {
+            return Ok(None);
+        }
+        let mut args = List::new();
+        for &a in b.body().args(i) {
+            match self.constant_within(w, b, a, depth + 1, steps)? {
+                Some(c) => args.push(c),
+                None => return Ok(None),
+            }
+        }
+        self.result_of(w, inst, &args, b.body().values[value], 0, steps)
+    }
+    /// What an instruction without regions gives for these operands, if it only calculates.
+    fn result_of(
+        &mut self,
+        w: &mut World,
+        inst: Inst,
+        args: &[ConstId],
+        ty: TypeId,
+        calls: u32,
+        steps: &mut u32,
+    ) -> Res<Option<ConstId>> {
+        match inst.op {
+            Op::Load => self.stored(w, args[0], ty, calls, steps),
+            Op::Call => self.follow(w, FuncId(inst.data), args, calls + 1, steps),
+            op => {
+                let (mut t, _) = split(&mut self.module);
+                Ok(fold::calculation(&mut t, op, inst.data, args, ty))
+            }
+        }
+    }
     /// What a function returns for these arguments, if it only calculates.
     fn follow(
         &mut self,
@@ -139,17 +197,7 @@ impl Expansion {
                         return Ok(None);
                     };
                     let ty = frame.body.values[result];
-                    let found = match inst.op {
-                        Op::Load => self.stored(w, args[0], ty, frame.calls, steps)?,
-                        Op::Call => {
-                            self.follow(w, FuncId(inst.data), &args, frame.calls + 1, steps)?
-                        }
-                        op => {
-                            let (mut t, _) = split(&mut self.module);
-                            fold::calculation(&mut t, op, inst.data, &args, ty)
-                        }
-                    };
-                    match found {
+                    match self.result_of(w, inst, &args, ty, frame.calls, steps)? {
                         Some(c) => frame.set(i, &[c]),
                         None => return Ok(None),
                     }
