@@ -136,7 +136,7 @@ impl Emitter<'_> {
     }
     /// Whether numbers of 16 bits have exactly that size, which is the only way in which they are written here.
     pub fn uses_native_16(&self) -> bool {
-        self.minor >= 2 && self.native_16
+        self.native_16
     }
     fn add_types(&self, f: &Function, i: InstId, flags: &mut u64) {
         let inst = &f.insts[i];

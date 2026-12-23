@@ -201,8 +201,16 @@ impl Emitter<'_> {
         self.build.seen.insert(key, (v, self.build.scope()));
         v
     }
+    /// Notes that the program has numbers of 16 bits. Before shader model 6.2 they could have more bits than that.
+    pub fn note_16(&mut self, t: TyId) {
+        if t == self.t.half || t == self.t.short {
+            self.need(2, "a type with 16 bits");
+            self.native_16 = true;
+        }
+    }
     /// Adds an instruction in any case.
     pub fn raw(&mut self, op: ll::Op, ty: TyId, args: &[Value], flags: u8) -> InstId {
+        self.note_16(ty);
         let start = self.build.f.args.len() as u32;
         self.build.f.args.extend_from_slice(args);
         let loc = self.place_of(self.loc);

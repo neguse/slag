@@ -155,6 +155,7 @@ impl Emitter<'_> {
             of
         };
         self.need(row.minor, row.name);
+        self.note_16(of);
         if row.stages != 0 && row.stages & self.stage_bit() == 0 {
             let stage = self.stage().name();
             self.unsupported(text!("'{}' of DXIL in a {stage} shader", row.name));

@@ -46,33 +46,19 @@ fn parts(s: Sample, args: &[Val]) -> Option<Parts<'_>> {
 }
 
 impl Emitter<'_> {
-    /// Handles the instructions on textures. Tells whether it was one.
-    pub fn texture_op(&mut self, i: &Inst, args: &[Val]) -> bool {
-        if !matches!(
-            i.op,
-            Op::TexSample
-                | Op::TexGather
-                | Op::TexLoad
-                | Op::TexStore
-                | Op::TexSize
-                | Op::TexLevels
-                | Op::TexSamples
-                | Op::TexLod
-                | Op::TexAtomic
-        ) {
-            return false;
-        }
+    /// Writes the instructions on textures.
+    pub fn texture_op(&mut self, i: &Inst, args: &[Val]) {
         let Some(h) = self.handle_of(args.first()) else {
-            return true;
+            return;
         };
         let Type::Texture(t) = self.ty(args[0]) else {
-            return true;
+            return;
         };
         if t.combined {
             self.internal(text!(
                 "a texture still has its sampler in a module for DXIL"
             ));
-            return true;
+            return;
         }
         if i.flags & flags::COHERENT != 0 {
             self.record_mut(&h).coherent = true;
@@ -83,7 +69,7 @@ impl Emitter<'_> {
             Op::TexLoad => self.fetch(i, args, &t, &h),
             Op::TexStore => {
                 self.write_texel(args, &t, &h);
-                return true;
+                return;
             }
             Op::TexSize | Op::TexLevels | Op::TexSamples => self.dimensions(i, args, &t, &h),
             Op::TexLod => self.level_of_detail(i, args, &t, &h),
@@ -110,7 +96,6 @@ impl Emitter<'_> {
             Some(_) => {}
             None => self.internal(text!("`{}` lacks an operand", i.op.name())),
         }
-        true
     }
     /// The first components of what an instruction gives, and whether all texels were there if somebody asks.
     fn texel(&mut self, i: &Inst, row: Value, from: Scalar, status: bool) -> List<Value> {

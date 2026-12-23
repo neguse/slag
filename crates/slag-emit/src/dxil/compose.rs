@@ -13,6 +13,7 @@ impl Emitter<'_> {
         let i = &self.b.insts[id];
         let args = self.b.args(id);
         self.build.precise = i.flags & flags::PRECISE != 0 && !i.op.gives_address();
+        // Every instruction stands here by name, so that a new one cannot be forgotten.
         match i.op {
             Op::Var => self.var(i),
             Op::Load => {
@@ -45,15 +46,203 @@ impl Emitter<'_> {
                 // Direct3D has nowhere to print to, and leaving it out would hide that from the user.
                 self.unsupported("printf in DXIL");
             }
-            _ => {
-                let done = self.compose(i, args)
-                    || self.buffer_op(i, args)
-                    || self.texture_op(i, args)
-                    || self.thread_op(i, args)
-                    || self.arithmetic(i, args);
-                if !done {
-                    self.unsupported(text!("`{}` in DXIL", i.op.name()));
+            Op::Make
+            | Op::Splat
+            | Op::Field
+            | Op::Elem
+            | Op::WithField
+            | Op::WithElem
+            | Op::Swizzle
+            | Op::WithSwizzle
+            | Op::Select => self.compose(i, args),
+            Op::ConstPtr
+            | Op::BufPtr
+            | Op::BytePtr
+            | Op::BufLen
+            | Op::BufCount
+            | Op::BufAppend
+            | Op::BufConsume
+            | Op::ByteLoad
+            | Op::ByteStore => self.buffer_op(i, args),
+            Op::TexSample
+            | Op::TexGather
+            | Op::TexLoad
+            | Op::TexStore
+            | Op::TexSize
+            | Op::TexLevels
+            | Op::TexSamples
+            | Op::TexLod
+            | Op::TexAtomic => self.texture_op(i, args),
+            Op::Barrier | Op::Wave | Op::SystemValue | Op::Discard => self.thread_op(i, args),
+            Op::Cast
+            | Op::BitCast
+            | Op::Neg
+            | Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::Rem
+            | Op::BitNot
+            | Op::BitAnd
+            | Op::BitOr
+            | Op::BitXor
+            | Op::Shl
+            | Op::Shr
+            | Op::Not
+            | Op::And
+            | Op::Or
+            | Op::Eq
+            | Op::Ne
+            | Op::Lt
+            | Op::Le
+            | Op::Gt
+            | Op::Ge
+            | Op::Any
+            | Op::All
+            | Op::Abs
+            | Op::Sign
+            | Op::Floor
+            | Op::Ceil
+            | Op::Round
+            | Op::Trunc
+            | Op::Frac
+            | Op::Sqrt
+            | Op::RSqrt
+            | Op::Rcp
+            | Op::Exp
+            | Op::Exp2
+            | Op::Exp10
+            | Op::Log
+            | Op::Log2
+            | Op::Log10
+            | Op::Sin
+            | Op::Cos
+            | Op::Tan
+            | Op::Asin
+            | Op::Acos
+            | Op::Atan
+            | Op::Sinh
+            | Op::Cosh
+            | Op::Tanh
+            | Op::Asinh
+            | Op::Acosh
+            | Op::Atanh
+            | Op::Degrees
+            | Op::Radians
+            | Op::Saturate
+            | Op::IsNan
+            | Op::IsInf
+            | Op::IsFinite
+            | Op::Pow
+            | Op::Atan2
+            | Op::Min
+            | Op::Max
+            | Op::Step
+            | Op::Ldexp
+            | Op::Clamp
+            | Op::Mad
+            | Op::Fma
+            | Op::Lerp
+            | Op::SmoothStep
+            | Op::Modf
+            | Op::Frexp
+            | Op::Dot
+            | Op::Cross
+            | Op::Length
+            | Op::Distance
+            | Op::Normalize
+            | Op::Reflect
+            | Op::Refract
+            | Op::FaceForward
+            | Op::MatMul
+            | Op::Transpose
+            | Op::Determinant
+            | Op::CountBits
+            | Op::ReverseBits
+            | Op::FirstBitHigh
+            | Op::FirstBitLow
+            | Op::BitFieldExtract
+            | Op::BitFieldInsert
+            | Op::F32ToF16
+            | Op::F16ToF32
+            | Op::MulWide
+            | Op::Pack
+            | Op::Unpack
+            | Op::Ddx
+            | Op::Ddy
+            | Op::Fwidth => {
+                if !self.arithmetic(i, args) {
+                    self.unsupported(text!("`{}` of these types in DXIL", i.op.name()));
                 }
+            }
+            Op::Alloc
+            | Op::PtrToInt
+            | Op::IntToPtr
+            | Op::PtrCast
+            | Op::PtrOffset
+            | Op::Inverse
+            | Op::BufStride
+            | Op::TexSamplePosition
+            | Op::SubpassLoad
+            | Op::Resident
+            | Op::BufLoadStatus
+            | Op::TexFeedback
+            | Op::TexFootprint
+            | Op::TexCombine
+            | Op::TexPart
+            | Op::Descriptor
+            | Op::DescriptorHeap
+            | Op::Attribute
+            | Op::TargetSamples
+            | Op::SamplePosition
+            | Op::Clock
+            | Op::Interlock
+            | Op::EmitVertex
+            | Op::EndStrip
+            | Op::OutletPtr
+            | Op::OutletSet
+            | Op::MeshCounts
+            | Op::DispatchMesh
+            | Op::TessFactors
+            | Op::RayQuery
+            | Op::RayQueryGet
+            | Op::TraceRay
+            | Op::CallShader
+            | Op::ReportHit
+            | Op::EndHit
+            | Op::RayGet
+            | Op::AccelAt
+            | Op::HitObject
+            | Op::HitObjectGet
+            | Op::ReorderThread
+            | Op::UniformLoad
+            | Op::Abort
+            | Op::DebugBreak
+            | Op::StringHash => self.unsupported(text!("`{}` in DXIL", i.op.name())),
+            // `control` has done the first ones, and expansion replaces the others.
+            Op::Block
+            | Op::Loop
+            | Op::If
+            | Op::Switch
+            | Op::Break
+            | Op::Continue
+            | Op::Next
+            | Op::Fallthrough
+            | Op::Return
+            | Op::Unreachable
+            | Op::MakeDyn
+            | Op::OpenDyn
+            | Op::IsDyn
+            | Op::AsType
+            | Op::CreateDyn
+            | Op::Reinterpret
+            | Op::Expand
+            | Op::Each
+            | Op::Take => {
+                self.internal(text!(
+                    "`{}` is in the code of a module for DXIL",
+                    i.op.name()
+                ));
             }
         }
         self.build.precise = false;
@@ -74,7 +263,7 @@ impl Emitter<'_> {
             self.record_mut(&buffer).coherent = true;
         }
     }
-    fn compose(&mut self, i: &Inst, args: &[Val]) -> bool {
+    fn compose(&mut self, i: &Inst, args: &[Val]) {
         let out = match i.op {
             Op::Make => {
                 let mut out = List::new();
@@ -91,7 +280,7 @@ impl Emitter<'_> {
                     .map_or(0, |r| self.leaf_count(self.b.values[r]));
                 if n > super::emit::MAX_LEAVES {
                     self.unsupported("values with so many numbers in DXIL");
-                    return true;
+                    return;
                 }
                 one.iter().copied().cycle().take(n as usize).collect()
             }
@@ -150,7 +339,7 @@ impl Emitter<'_> {
                 let conds = self.leaves(args[0]);
                 if self.leaf_count(self.type_id(args[1])) == 0 {
                     self.unsupported("a choice between addresses in DXIL");
-                    return true;
+                    return;
                 }
                 let (a, b) = (self.leaves(args[1]), self.leaves(args[2]));
                 let mut out = List::new();
@@ -160,10 +349,9 @@ impl Emitter<'_> {
                 }
                 out
             }
-            _ => return false,
+            _ => return,
         };
         self.give(i, &out);
-        true
     }
     /// Where the scalars of a field are among those of the struct.
     fn field_range(&self, v: Val, field: u32) -> (usize, usize) {

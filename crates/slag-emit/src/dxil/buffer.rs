@@ -3,7 +3,7 @@
 use super::emit::{Emitter, Known};
 use super::ir::{self as ll, Binary, Cast, Pred, Rmw, Value};
 use super::memory::{Offset, Place};
-use super::resource::Handle;
+use super::resource::{Handle, kind};
 use super::table::op;
 use slag_base::{List, list, text};
 use slag_ir::*;
@@ -31,7 +31,6 @@ impl Emitter<'_> {
         out
     }
     fn load_constant(&mut self, buffer: &Handle, at: &Offset, s: Scalar) -> Value {
-        let ty = self.t.scalar(s);
         let size = s.bits() / 8;
         let whole_rows = at.terms.iter().all(|&(_, stride)| stride % ROW == 0);
         if whole_rows {
@@ -40,17 +39,16 @@ impl Emitter<'_> {
                 add: at.add / ROW,
             };
             let row = self.bytes(&rows);
-            let row = self.dx_call(op::CBUFFER_LOAD_LEGACY, ty, &[buffer.value, row]);
-            return self.extract(row, at.add % ROW / size);
+            let parts = self.load_row(buffer, row, s);
+            return parts[(at.add % ROW / size) as usize];
         }
         // The position in the row is known only when the code runs.
         let at = self.bytes(at);
         let [four, rest, shift] = [4, ROW - 1, size.trailing_zeros()].map(|n| self.int(n));
         let row = self.bin(Binary::LShr, at, four);
-        let row = self.dx_call(op::CBUFFER_LOAD_LEGACY, ty, &[buffer.value, row]);
+        let parts = self.load_row(buffer, row, s);
         let k = self.bin(Binary::And, at, rest);
         let k = self.bin(Binary::LShr, k, shift);
-        let parts: List<Value> = (0..ROW / size).map(|n| self.extract(row, n)).collect();
         let mut v = parts[0];
         for (n, &p) in parts.iter().enumerate().skip(1) {
             let n = self.int(n as u32);
@@ -58,6 +56,37 @@ impl Emitter<'_> {
             v = self.select(hit, p, v);
         }
         v
+    }
+
+    /// All numbers of one type that a row holds.
+    fn load_row(&mut self, buffer: &Handle, row: Value, s: Scalar) -> List<Value> {
+        if self.record(buffer).kind != kind::TEXTURE_BUFFER {
+            let ty = self.t.scalar(s);
+            let row = self.dx_call(op::CBUFFER_LOAD_LEGACY, ty, &[buffer.value, row]);
+            return (0..ROW * 8 / s.bits())
+                .map(|n| self.extract(row, n))
+                .collect();
+        }
+        // The rows of a texture buffer are texels of four integers.
+        let int = self.t.int;
+        let nothing = self.undef(int);
+        let row = self.dx_call(op::BUFFER_LOAD, int, &[buffer.value, row, nothing]);
+        let words = [0, 1, 2, 3].map(|n| self.extract(row, n));
+        match s.bits() {
+            32 => {
+                let ty = self.t.scalar(s);
+                let cast = |v| self.cast(Cast::Bitcast, v, ty);
+                words.into_iter().map(cast).collect()
+            }
+            64 => list![
+                self.join(s, words[0], words[1]),
+                self.join(s, words[2], words[3])
+            ],
+            _ => {
+                self.unsupported("numbers with 16 bits in texture buffers in DXIL");
+                words.into()
+            }
+        }
     }
 
     // Structured and raw buffers.
@@ -251,25 +280,11 @@ impl Emitter<'_> {
 
     // Instructions of the IR.
 
-    /// Handles the instructions on buffers. Tells whether it was one.
-    pub fn buffer_op(&mut self, i: &Inst, args: &[Val]) -> bool {
-        if !matches!(
-            i.op,
-            Op::ConstPtr
-                | Op::BufPtr
-                | Op::BytePtr
-                | Op::BufLen
-                | Op::BufCount
-                | Op::BufAppend
-                | Op::BufConsume
-                | Op::ByteLoad
-                | Op::ByteStore
-        ) {
-            return false;
-        }
+    /// Writes the instructions on buffers.
+    pub fn buffer_op(&mut self, i: &Inst, args: &[Val]) {
         let Some(&Known::Handle(h)) = self.known(args[0]) else {
             self.internal(text!("`{}` has no buffer", i.op.name()));
-            return true;
+            return;
         };
         if i.flags & flags::COHERENT != 0 {
             self.record_mut(&h).coherent = true;
@@ -319,7 +334,7 @@ impl Emitter<'_> {
                         self.unsupported(text!(
                             "a step of {n} for the counter of a buffer in DXIL"
                         ));
-                        return true;
+                        return;
                     }
                 };
                 self.give(i, &[v]);
@@ -353,7 +368,6 @@ impl Emitter<'_> {
                 self.store_buffer(&h, None, &at, t, &values, promised(i.data));
             }
         }
-        true
     }
     fn byte_offset(&mut self, v: Val) -> Offset {
         let v = self.index(v);

@@ -42,6 +42,7 @@ pub mod kind {
     pub const STRUCTURED_BUFFER: u32 = 12;
     pub const CONSTANT_BUFFER: u32 = 13;
     pub const SAMPLER: u32 = 14;
+    pub const TEXTURE_BUFFER: u32 = 15;
 }
 
 /// The numbers of the types of components.
@@ -289,10 +290,14 @@ impl Emitter<'_> {
                 r.ty = self.bound_type(&text!("struct.{prefix}ByteAddressBuffer"), self.t.int);
             }
             Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
-                r.class = Class::Constant;
-                r.kind = kind::CONSTANT_BUFFER;
                 let size = size_of(self.m, elem);
                 r.detail = Detail::Constant { size };
+                // Only the numbers of the binding tell the two kinds of buffer apart.
+                let is_texture = |b: &Binding| b.class == BindClass::ResourceRegister;
+                (r.class, r.kind) = match g.bindings.iter().any(is_texture) {
+                    true => (Class::Read, kind::TEXTURE_BUFFER),
+                    false => (Class::Constant, kind::CONSTANT_BUFFER),
+                };
                 let words = Ty::Array(size.div_ceil(4) as u64, self.t.int);
                 let words = self.out.add_type(words);
                 let name = self.name_of(g.name);
@@ -576,6 +581,10 @@ impl Emitter<'_> {
             Detail::Structured { stride, .. } => {
                 let v = self.out.md_int(32, stride);
                 add(self, STRIDE, v);
+            }
+            Detail::Constant { .. } if r.class == Class::Read => {
+                let v = self.out.md_int(32, component(Scalar::U32));
+                add(self, ELEMENT_TYPE, v);
             }
             _ => {}
         }

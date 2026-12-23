@@ -15,8 +15,8 @@ mod mode {
 }
 
 impl Emitter<'_> {
-    /// Handles the instructions between threads. Tells whether it was one.
-    pub fn thread_op(&mut self, i: &Inst, args: &[Val]) -> bool {
+    /// Writes the instructions between threads.
+    pub fn thread_op(&mut self, i: &Inst, args: &[Val]) {
         match i.op {
             Op::Wave => {
                 if let Some(out) = self.wave(i, args) {
@@ -30,15 +30,15 @@ impl Emitter<'_> {
             }
             Op::SystemValue => {
                 let Some(&s) = System::ALL.get(i.data as usize) else {
-                    return false;
+                    self.internal(text!("a system value has the unknown number {}", i.data));
+                    return;
                 };
                 let t = self.result_type(i);
                 let v = self.system_value(s, t);
                 self.give(i, &v);
             }
-            _ => return false,
+            _ => {}
         }
-        true
     }
     fn barrier(&mut self, b: Barrier) {
         let mut bits = 0;
