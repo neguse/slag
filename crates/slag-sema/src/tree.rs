@@ -223,9 +223,12 @@ pub enum Step {
         body: StepId,
         /// The condition is tested after the body.
         after: bool,
-        unroll: bool,
+        /// `UNROLL` and `FORCE_UNROLL`.
+        unroll: u16,
         /// How often the loop runs at most, when its attributes say so.
         times: Option<TermId>,
+        /// The variable from which `times` was found. It only holds when the body leaves that alone.
+        counter: Option<LocalId>,
     },
     Switch {
         id: JumpId,

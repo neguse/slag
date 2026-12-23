@@ -13,8 +13,8 @@ use slag_ir::{
     Val, flags,
 };
 use slag_sema::{
-    Bits, Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, ParamKind, Picks, RefId,
-    Res, Step, StepId, Take, Tree, World,
+    Bits, Checked, GenericsId, JumpId, Kind, Level, LocalId, NodeId, NodeKind, ParamKind, Picks,
+    RefId, Res, Step, StepId, Take, Tree, World,
 };
 
 /// A function whose generic parameters are still open.
@@ -96,6 +96,7 @@ struct Place {
     ty: TermId,
     /// The steps from the root, each with the type that it leads to.
     parts: List<(Part, TermId)>,
+    loc: Loc,
 }
 
 impl Place {
@@ -953,6 +954,9 @@ impl Lower<'_> {
             Some((op, data)) => self.b.emit(op, data, &vals, &results),
             None => self.b.emit(Op::Call, func.0, &vals, &results),
         };
+        if op.is_some() && self.w.level(callee)? == Level::None {
+            self.b.add_flags(i, flags::FLAT);
+        }
         self.last_call = Some(i);
         for (k, (p, _)) in outs.iter().enumerate() {
             let v = self.b.result(i, first + k);
@@ -992,8 +996,11 @@ impl Lower<'_> {
     /// Writes what variables have now to the places that they stand for.
     fn copy_back(&mut self, all: &[Copied]) -> Res<()> {
         for c in all {
+            // A message about what a call wrote leads to the argument.
+            let around = core::mem::replace(&mut self.b.loc, c.place.loc);
             let v = self.b.val(Op::Load, 0, &[c.temp], c.ty);
             self.store(&c.place, v)?;
+            self.b.loc = around;
         }
         Ok(())
     }
@@ -1018,6 +1025,17 @@ impl Lower<'_> {
             .and_then(|a| self.w.ops.get(&a))
             .is_some_and(|(op, _)| *op == Op::TexStore)
     }
+    /// How often the code so far may have changed a variable, its first value included.
+    fn writes(&self, l: LocalId) -> usize {
+        let Some(Slot::Var(v)) = self.locals[l] else {
+            return 0;
+        };
+        let body = self.b.body();
+        body.insts
+            .iter()
+            .filter(|(i, inst)| inst.op != Op::Load && body.args(*i).contains(&v))
+            .count()
+    }
     /// Whether an address is that of a variable of this function.
     fn is_variable(&self, a: Val) -> bool {
         self.locals
@@ -1036,6 +1054,7 @@ impl Lower<'_> {
             root,
             ty,
             parts: List::new(),
+            loc: self.t.nodes[n].at,
         };
         let slot = |s: Option<Slot>| match s {
             Some(Slot::Value(v)) => Root::Value(v),
@@ -1071,6 +1090,7 @@ impl Lower<'_> {
                     }
                     None => p.parts.push((Part::Field(i), ty)),
                 }
+                p.loc = self.t.nodes[n].at;
                 p
             }
             NodeKind::Super(base) => {
@@ -1305,18 +1325,22 @@ impl Lower<'_> {
         }
     }
     /// Follows the steps of a place by address as far as addresses go. Gives the address, its type and the number of steps.
-    fn walk(&mut self, a: Val, ty: TermId, parts: &[(Part, TermId)]) -> (Val, TermId, usize) {
-        let (mut a, mut ty) = (a, ty);
-        for (i, &(part, t)) in parts.iter().enumerate() {
+    fn walk(&mut self, a: Val, p: &Place) -> (Val, TermId, usize) {
+        let around = core::mem::replace(&mut self.b.loc, p.loc);
+        let (mut a, mut ty) = (a, p.ty);
+        let mut done = 0;
+        for &(part, t) in &p.parts {
             let at = self.address_type(t);
             a = match part {
                 Part::Field(f) => self.b.val(Op::FieldPtr, f, &[a], at),
                 Part::Elem(e, loc) => self.element_at(loc, Op::ElemPtr, &[a, e], at),
-                _ => return (a, ty, i),
+                _ => break,
             };
             ty = t;
+            done += 1;
         }
-        (a, ty, parts.len())
+        self.b.loc = around;
+        (a, ty, done)
     }
     /// Makes the only component that a place names an element, which has an address.
     ///
@@ -1347,12 +1371,12 @@ impl Lower<'_> {
         let Root::Address(a) = p.root else {
             return None;
         };
-        p.has_address().then(|| self.walk(a, p.ty, &p.parts).0)
+        p.has_address().then(|| self.walk(a, p).0)
     }
     fn load(&mut self, p: &Place) -> Res<Val> {
         let (mut v, mut ty, done) = match &p.root {
             Root::Address(a) => {
-                let (a, ty, n) = self.walk(*a, p.ty, &p.parts);
+                let (a, ty, n) = self.walk(*a, p);
                 (self.b.val(Op::Load, 0, &[a], ty), ty, n)
             }
             Root::Value(v) => (*v, p.ty, 0),
@@ -1365,10 +1389,12 @@ impl Lower<'_> {
                 )
             }
         };
+        let around = core::mem::replace(&mut self.b.loc, p.loc);
         for &(part, t) in &p.parts[done..] {
             v = self.take(v, ty, part, t);
             ty = t;
         }
+        self.b.loc = around;
         Ok(v)
     }
     /// An instruction that uses an index. What is wrong with the index is reported where it stands, not where the place is read or written.
@@ -1438,7 +1464,7 @@ impl Lower<'_> {
     fn store(&mut self, p: &Place, v: Val) -> Res<()> {
         match &p.root {
             Root::Address(a) => {
-                let (a, ty, n) = self.walk(*a, p.ty, &p.parts);
+                let (a, ty, n) = self.walk(*a, p);
                 match p.parts[n..] {
                     [] => _ = self.b.emit(Op::Store, 0, &[a, v], &[]),
                     [(Part::Swizzle(m), _)] => {
@@ -1732,13 +1758,12 @@ impl Lower<'_> {
                 after,
                 unroll,
                 times,
+                counter,
             } => {
                 let l = self
                     .b
                     .begin(Op::Loop, times.map_or(0, |t| t.0), &[], 2, &[]);
-                if unroll {
-                    self.b.set_flags(l, flags::UNROLL);
-                }
+                self.b.set_flags(l, unroll);
                 self.jumps.insert(
                     id,
                     Target {
@@ -1755,6 +1780,10 @@ impl Lower<'_> {
                     self.b.jump(Op::Continue, l, &[]);
                 }
                 self.close();
+                if counter.is_some_and(|c| self.writes(c) > 1) {
+                    // The body moves the variable too, so the header does not say how often it runs.
+                    self.b.set_data(l, 0);
+                }
                 self.open(l, 1);
                 if let Some(s) = step {
                     self.effect(s)?;

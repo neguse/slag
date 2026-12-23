@@ -19,33 +19,37 @@
 #define NEEDS
 
 // Each of these declares one instruction for scalars and vectors, or for matrices too.
+// `SMOOTH` functions have derivatives. Through a `FLAT` one none goes, and expecting one is a mistake.
 
-#define UNARY2(NAME, OP, BOUND) \
-    NEEDS [__op(OP)] T NAME SCALARS(BOUND)(T x); \
-    NEEDS [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x);
-#define UNARY_MATRIX(NAME, OP, BOUND) \
-    NEEDS [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x);
-#define UNARY(NAME, OP, BOUND) \
-    UNARY2(NAME, OP, BOUND) \
-    UNARY_MATRIX(NAME, OP, BOUND)
+#define SMOOTH [Differentiable]
+#define FLAT
+
+#define UNARY2(MARK, NAME, OP, BOUND) \
+    NEEDS MARK [__op(OP)] T NAME SCALARS(BOUND)(T x); \
+    NEEDS MARK [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x);
+#define UNARY_MATRIX(MARK, NAME, OP, BOUND) \
+    NEEDS MARK [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x);
+#define UNARY(MARK, NAME, OP, BOUND) \
+    UNARY2(MARK, NAME, OP, BOUND) \
+    UNARY_MATRIX(MARK, NAME, OP, BOUND)
 #define TEST(NAME, OP, BOUND) \
     NEEDS [__op(OP)] bool NAME SCALARS(BOUND)(T x); \
     NEEDS [__op(OP)] vector<bool, N> NAME VECTORS(BOUND)(VECTOR x); \
     NEEDS [__op(OP)] matrix<bool, N, M> NAME MATRICES(BOUND)(MATRIX_ x);
-#define BINARY2(NAME, OP, BOUND, x, y) \
-    NEEDS [__op(OP)] T NAME SCALARS(BOUND)(T x, T y); \
-    NEEDS [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y);
-#define BINARY(NAME, OP, BOUND, x, y) \
-    BINARY2(NAME, OP, BOUND, x, y) \
-    NEEDS [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x, MATRIX_ y);
-#define TERNARY2(NAME, OP, BOUND, x, y, z) \
-    NEEDS [__op(OP)] T NAME SCALARS(BOUND)(T x, T y, T z); \
-    NEEDS [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y, VECTOR z);
-#define TERNARY_MATRIX(NAME, OP, BOUND, x, y, z) \
-    NEEDS [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x, MATRIX_ y, MATRIX_ z);
-#define TERNARY(NAME, OP, BOUND, x, y, z) \
-    TERNARY2(NAME, OP, BOUND, x, y, z) \
-    TERNARY_MATRIX(NAME, OP, BOUND, x, y, z)
+#define BINARY2(MARK, NAME, OP, BOUND, x, y) \
+    NEEDS MARK [__op(OP)] T NAME SCALARS(BOUND)(T x, T y); \
+    NEEDS MARK [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y);
+#define BINARY(MARK, NAME, OP, BOUND, x, y) \
+    BINARY2(MARK, NAME, OP, BOUND, x, y) \
+    NEEDS MARK [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x, MATRIX_ y);
+#define TERNARY2(MARK, NAME, OP, BOUND, x, y, z) \
+    NEEDS MARK [__op(OP)] T NAME SCALARS(BOUND)(T x, T y, T z); \
+    NEEDS MARK [__op(OP)] VECTOR NAME VECTORS(BOUND)(VECTOR x, VECTOR y, VECTOR z);
+#define TERNARY_MATRIX(MARK, NAME, OP, BOUND, x, y, z) \
+    NEEDS MARK [__op(OP)] MATRIX_ NAME MATRICES(BOUND)(MATRIX_ x, MATRIX_ y, MATRIX_ z);
+#define TERNARY(MARK, NAME, OP, BOUND, x, y, z) \
+    TERNARY2(MARK, NAME, OP, BOUND, x, y, z) \
+    TERNARY_MATRIX(MARK, NAME, OP, BOUND, x, y, z)
 
 // The same for functions that are computed from others.
 
@@ -66,39 +70,39 @@
 #undef NEEDS
 #define NEEDS [require(ALL, sm_4_0_version)]
 
-UNARY(abs, "abs", FLOAT)
-UNARY(abs, "abs", INT)
-UNARY(acos, "acos", FLOAT)
-UNARY(acosh, "acosh", FLOAT)
-UNARY(asin, "asin", FLOAT)
-UNARY(asinh, "asinh", FLOAT)
-UNARY(atan, "atan", FLOAT)
-UNARY(atanh, "atanh", FLOAT)
-UNARY(ceil, "ceil", FLOAT)
-UNARY(cos, "cos", FLOAT)
-UNARY(cosh, "cosh", FLOAT)
-UNARY(exp, "exp", FLOAT)
-UNARY(exp2, "exp2", FLOAT)
-UNARY(exp10, "exp10", FLOAT)
-UNARY(floor, "floor", FLOAT)
-UNARY2(frac, "frac", FLOAT)
-UNARY_MATRIX(frac, "frac", FLOAT)
-UNARY(log, "log", FLOAT)
-UNARY2(log10, "log10", FLOAT)
-UNARY(log2, "log2", FLOAT)
-UNARY(radians, "radians", FLOAT)
-UNARY(rcp, "rcp", FLOAT)
-UNARY(round, "round", FLOAT)
-UNARY(rsqrt, "rsqrt", FLOAT)
-UNARY(saturate, "saturate", FLOAT)
-UNARY(sin, "sin", FLOAT)
-UNARY(sinh, "sinh", FLOAT)
-UNARY(sqrt, "sqrt", FLOAT)
-UNARY(tan, "tan", FLOAT)
-UNARY(tanh, "tanh", FLOAT)
-UNARY(trunc, "trunc", FLOAT)
-UNARY2(fabs, "abs", FLOAT)
-UNARY2(fract, "frac", FLOAT)
+UNARY(SMOOTH, abs, "abs", FLOAT)
+UNARY(SMOOTH, abs, "abs", INT)
+UNARY(SMOOTH, acos, "acos", FLOAT)
+UNARY(SMOOTH, acosh, "acosh", FLOAT)
+UNARY(SMOOTH, asin, "asin", FLOAT)
+UNARY(SMOOTH, asinh, "asinh", FLOAT)
+UNARY(SMOOTH, atan, "atan", FLOAT)
+UNARY(SMOOTH, atanh, "atanh", FLOAT)
+UNARY(FLAT, ceil, "ceil", FLOAT)
+UNARY(SMOOTH, cos, "cos", FLOAT)
+UNARY(SMOOTH, cosh, "cosh", FLOAT)
+UNARY(SMOOTH, exp, "exp", FLOAT)
+UNARY(SMOOTH, exp2, "exp2", FLOAT)
+UNARY(SMOOTH, exp10, "exp10", FLOAT)
+UNARY(FLAT, floor, "floor", FLOAT)
+UNARY2(SMOOTH, frac, "frac", FLOAT)
+UNARY_MATRIX(SMOOTH, frac, "frac", FLOAT)
+UNARY(SMOOTH, log, "log", FLOAT)
+UNARY2(SMOOTH, log10, "log10", FLOAT)
+UNARY(SMOOTH, log2, "log2", FLOAT)
+UNARY(SMOOTH, radians, "radians", FLOAT)
+UNARY(SMOOTH, rcp, "rcp", FLOAT)
+UNARY(FLAT, round, "round", FLOAT)
+UNARY(SMOOTH, rsqrt, "rsqrt", FLOAT)
+UNARY(SMOOTH, saturate, "saturate", FLOAT)
+UNARY(SMOOTH, sin, "sin", FLOAT)
+UNARY(SMOOTH, sinh, "sinh", FLOAT)
+UNARY(SMOOTH, sqrt, "sqrt", FLOAT)
+UNARY(SMOOTH, tan, "tan", FLOAT)
+UNARY(SMOOTH, tanh, "tanh", FLOAT)
+UNARY(FLAT, trunc, "trunc", FLOAT)
+UNARY2(FLAT, fabs, "abs", FLOAT)
+UNARY2(FLAT, fract, "frac", FLOAT)
 UNARY2_AS(cospi, FLOAT, cos(x * __cast<T>(PI)))
 UNARY2_AS(sinpi, FLOAT, sin(x * __cast<T>(PI)))
 UNARY2_AS(tanpi, FLOAT, tan(x * __cast<T>(PI)))
@@ -107,26 +111,26 @@ TEST(isfinite, "isfinite", FLOAT)
 TEST(isinf, "isinf", FLOAT)
 TEST(isnan, "isnan", FLOAT)
 
-BINARY(atan2, "atan2", FLOAT, y, x)
-BINARY(fmod, "rem", FLOAT, x, y)
-BINARY(pow, "pow", FLOAT, x, y)
-BINARY(step, "step", FLOAT, y, x)
-BINARY(ldexp, "ldexp", FLOAT, x, exp)
+BINARY(SMOOTH, atan2, "atan2", FLOAT, y, x)
+BINARY(SMOOTH, fmod, "rem", FLOAT, x, y)
+BINARY(SMOOTH, pow, "pow", FLOAT, x, y)
+BINARY(FLAT, step, "step", FLOAT, y, x)
+BINARY(FLAT, ldexp, "ldexp", FLOAT, x, exp)
 NEEDS [__op("ldexp")] T ldexp<T : FLOAT, E : INT>(T x, E exp);
 NEEDS [__op("ldexp")] VECTOR ldexp<T : FLOAT, E : INT, let N : int>(VECTOR x, vector<E, N> exp);
-BINARY2(powr, "pow", FLOAT, x, y)
+BINARY2(FLAT, powr, "pow", FLOAT, x, y)
 
-TERNARY(clamp, "clamp", FLOAT, x, minBound, maxBound)
-TERNARY(clamp, "clamp", INT, x, minBound, maxBound)
-TERNARY(smoothstep, "smoothstep", FLOAT, min, max, x)
+TERNARY(SMOOTH, clamp, "clamp", FLOAT, x, minBound, maxBound)
+TERNARY(SMOOTH, clamp, "clamp", INT, x, minBound, maxBound)
+TERNARY(FLAT, smoothstep, "smoothstep", FLOAT, min, max, x)
 
 #undef NEEDS
 #define NEEDS [require(NOT_WGSL, sm_4_0_version)]
 
-UNARY2(rint, "round", FLOAT)
-UNARY_MATRIX(log10, "log10", FLOAT)
-BINARY2(fmax, "max", FLOAT, x, y)
-BINARY2(fmin, "min", FLOAT, x, y)
+UNARY2(FLAT, rint, "round", FLOAT)
+UNARY_MATRIX(SMOOTH, log10, "log10", FLOAT)
+BINARY2(FLAT, fmax, "max", FLOAT, x, y)
+BINARY2(FLAT, fmin, "min", FLOAT, x, y)
 BINARY2_AS(fdim, FLOAT, max(x - y, __cast<T>(0)))
 TERNARY2_AS(max3, FLOAT, max(x, max(y, z)))
 TERNARY2_AS(min3, FLOAT, min(x, min(y, z)))
@@ -138,39 +142,39 @@ TERNARY2_AS(fmedian3, FLOAT, max(min(x, y), min(max(x, y), z)))
 #undef NEEDS
 #define NEEDS [require(ALL, shader5_sm_5_0)]
 
-TERNARY(fma, "fma", FLOAT, a, b, c)
-TERNARY2(mad, "mad", FLOAT, mvalue, avalue, bvalue)
+TERNARY(SMOOTH, fma, "fma", FLOAT, a, b, c)
+TERNARY2(SMOOTH, mad, "mad", FLOAT, mvalue, avalue, bvalue)
 
 #undef NEEDS
 #define NEEDS [require(NOT_WGSL, shader5_sm_5_0)]
 
-TERNARY_MATRIX(mad, "mad", FLOAT, mvalue, avalue, bvalue)
+TERNARY_MATRIX(SMOOTH, mad, "mad", FLOAT, mvalue, avalue, bvalue)
 
 #undef NEEDS
 #define NEEDS [require(cpp_cuda_glsl_hlsl_spirv_llvm, shader5_sm_5_0)]
 
-TERNARY2(mad, "mad", INT, mvalue, avalue, bvalue)
-TERNARY_MATRIX(mad, "mad", INT, mvalue, avalue, bvalue)
+TERNARY2(SMOOTH, mad, "mad", INT, mvalue, avalue, bvalue)
+TERNARY_MATRIX(SMOOTH, mad, "mad", INT, mvalue, avalue, bvalue)
 
 #undef NEEDS
 #define NEEDS [require(ALL)]
 
-UNARY(degrees, "degrees", FLOAT)
-BINARY2(divide, "div", FLOAT, x, y)
+UNARY(SMOOTH, degrees, "degrees", FLOAT)
+BINARY2(FLAT, divide, "div", FLOAT, x, y)
 
 #undef NEEDS
 #define NEEDS
 
-TERNARY(lerp, "lerp", FLOAT, x, y, s)
+TERNARY(SMOOTH, lerp, "lerp", FLOAT, x, y, s)
 
 #undef NEEDS
 #define NEEDS [require(ALL, sm_4_0_version)]
 
 // The versions with a lower rank take the types that the others leave out.
 #define EXTREMUM(NAME, OP, METHOD) \
-    BINARY2(NAME, OP, FLOAT, x, y) \
-    BINARY2(NAME, OP, INT, x, y) \
-    NEEDS [__op(OP)] matrix<T, N, M, L> NAME<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
+    BINARY2(SMOOTH, NAME, OP, FLOAT, x, y) \
+    BINARY2(SMOOTH, NAME, OP, INT, x, y) \
+    NEEDS [Differentiable] [__op(OP)] matrix<T, N, M, L> NAME<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
     NEEDS [__op(OP)] matrix<T, N, M, L> NAME<T : INT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
     NEEDS [OverloadRank(-1)] [__op(OP)] VECTOR NAME VECTORS(NUMBER)(VECTOR x, VECTOR y); \
     NEEDS [OverloadRank(-1)] [__op(OP)] matrix<T, N, M, L> NAME<T : NUMBER, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
@@ -197,6 +201,7 @@ T copysign SCALARS(FLOAT)(T x, T y)
     return copysign(vector<T, 1>(x), vector<T, 1>(y)).x;
 }
 [require(ALL)]
+[Differentiable]
 VECTOR copysign VECTORS(FLOAT)(VECTOR x, VECTOR y)
 {
     BITS size = BITS(__cast<T.__Bits>(-1)) >> 1;
@@ -333,32 +338,33 @@ NEEDS MATRIX_ frexp<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMod
 
 // Geometry.
 
-NEEDS [__op("dot")] T dot SCALARS(FLOAT)(T x, T y);
-NEEDS [__op("dot")] T dot VECTORS(FLOAT)(VECTOR x, VECTOR y);
+NEEDS [Differentiable] [__op("dot")] T dot SCALARS(FLOAT)(T x, T y);
+NEEDS [Differentiable] [__op("dot")] T dot VECTORS(FLOAT)(VECTOR x, VECTOR y);
 NEEDS [__op("dot")] T dot VECTORS(INT)(VECTOR x, VECTOR y);
 NEEDS [OverloadRank(-1)] [__op("dot")] T dot VECTORS(NUMBER)(VECTOR x, VECTOR y);
 
-NEEDS [__op("cross")] vector<T, 3> cross SCALARS(FLOAT)(vector<T, 3> left, vector<T, 3> right);
+NEEDS [Differentiable] [__op("cross")] vector<T, 3> cross SCALARS(FLOAT)(vector<T, 3> left, vector<T, 3> right);
 NEEDS vector<T, 3> cross SCALARS(INT)(vector<T, 3> left, vector<T, 3> right)
 {
     return left.yzx * right.zxy - left.zxy * right.yzx;
 }
 
 NEEDS [__op("length")] T length SCALARS(FLOAT)(T x);
-NEEDS [__op("length")] T length VECTORS(FLOAT)(VECTOR x);
+NEEDS [Differentiable] [__op("length")] T length VECTORS(FLOAT)(VECTOR x);
 NEEDS [__op("distance")] T distance SCALARS(FLOAT)(T x, T y);
-NEEDS [__op("distance")] T distance VECTORS(FLOAT)(VECTOR x, VECTOR y);
-UNARY2(normalize, "normalize", FLOAT)
-BINARY2(reflect, "reflect", FLOAT, i, n)
-NEEDS [__op("refract")] T refract SCALARS(FLOAT)(T i, T n, T eta);
-NEEDS [__op("refract")] VECTOR refract VECTORS(FLOAT)(VECTOR i, VECTOR n, T eta);
+NEEDS [Differentiable] [__op("distance")] T distance VECTORS(FLOAT)(VECTOR x, VECTOR y);
+[__op("normalize")] T normalize SCALARS(FLOAT)(T x);
+[Differentiable] [__op("normalize")] VECTOR normalize VECTORS(FLOAT)(VECTOR x);
+BINARY2(SMOOTH, reflect, "reflect", FLOAT, i, n)
+NEEDS [Differentiable] [__op("refract")] T refract SCALARS(FLOAT)(T i, T n, T eta);
+NEEDS [Differentiable] [__op("refract")] VECTOR refract VECTORS(FLOAT)(VECTOR i, VECTOR n, T eta);
 NEEDS [__op("faceforward")] VECTOR faceforward VECTORS(FLOAT)(VECTOR n, VECTOR i, VECTOR ng);
 
-NEEDS [__op("transpose")] matrix<T, M, N> transpose MATRICES(FLOAT)(MATRIX_ x);
+NEEDS [Differentiable] [__op("transpose")] matrix<T, M, N> transpose MATRICES(FLOAT)(MATRIX_ x);
 NEEDS [__op("transpose")] matrix<T, M, N> transpose MATRICES(INT)(MATRIX_ x);
 NEEDS [OverloadRank(-1)] [__op("transpose")] matrix<T, M, N> transpose MATRICES(LOGICAL)(MATRIX_ x);
 
-[require(ALL)] [__op("determinant")] T determinant VECTORS(FLOAT)(matrix<T, N, N> m);
+[require(ALL)] [Differentiable] [__op("determinant")] T determinant VECTORS(FLOAT)(matrix<T, N, N> m);
 [require(ALL)]
 T determinant VECTORS(INT)(matrix<T, N, N> m)
 {
@@ -394,11 +400,11 @@ T determinant VECTORS(INT)(matrix<T, N, N> m)
 [require(NOT_WGSL, sm_4_0_version)] [Differentiable] MATRIX_ mul MATRICES(NUMBER)(T x, MATRIX_ y) { return __product(MATRIX_(x), y); }
 NEEDS [__op("dot")] T mul VECTORS(FLOAT)(VECTOR x, VECTOR y);
 NEEDS [__op("dot")] T mul VECTORS(INT)(VECTOR x, VECTOR y);
-NEEDS [__op("matmul")] vector<T, M> mul MATRICES(FLOAT)(VECTOR left, MATRIX_ right);
+NEEDS [Differentiable] [__op("matmul")] vector<T, M> mul MATRICES(FLOAT)(VECTOR left, MATRIX_ right);
 NEEDS [__op("matmul")] vector<T, M> mul MATRICES(INT)(VECTOR left, MATRIX_ right);
-NEEDS [__op("matmul")] VECTOR mul MATRICES(FLOAT)(MATRIX_ left, vector<T, M> right);
+NEEDS [Differentiable] [__op("matmul")] VECTOR mul MATRICES(FLOAT)(MATRIX_ left, vector<T, M> right);
 NEEDS [__op("matmul")] VECTOR mul MATRICES(INT)(MATRIX_ left, vector<T, M> right);
-NEEDS [__op("matmul")] matrix<T, R, C> mul<T : FLOAT, let R : int, let N : int, let C : int>(matrix<T, R, N> left, matrix<T, N, C> right);
+NEEDS [Differentiable] [__op("matmul")] matrix<T, R, C> mul<T : FLOAT, let R : int, let N : int, let C : int>(matrix<T, R, N> left, matrix<T, N, C> right);
 NEEDS [__op("matmul")] matrix<T, R, C> mul<T : INT, let R : int, let N : int, let C : int>(matrix<T, R, N> left, matrix<T, N, C> right);
 
 // For `bool`, a sum of products is an `or` of `and`s.
@@ -574,7 +580,7 @@ NEEDS [__op("f32tof16")] vector<uint, N> f32tof16<let N : int>(vector<float, N> 
 COUNT(countbits, "countbits")
 COUNT(firstbithigh, "firstbithigh")
 COUNT(firstbitlow, "firstbitlow")
-UNARY2(reversebits, "reversebits", INT)
+UNARY2(FLAT, reversebits, "reversebits", INT)
 
 [__op("bitfield_extract")] T bitfieldExtract<T>(T value, uint offset, uint bits);
 [__op("bitfield_insert")] T bitfieldInsert<T>(T base, T insert, uint offset, uint bits);
@@ -669,23 +675,23 @@ float4 lit(float n_dot_l, float n_dot_h, float m)
 #undef NEEDS
 #define NEEDS [require(cpp_cuda_glsl_hlsl_metal_spirv_wgsl, fragmentprocessing)]
 
-UNARY(ddx, "ddx", FLOAT)
-UNARY(ddy, "ddy", FLOAT)
+UNARY(FLAT, ddx, "ddx", FLOAT)
+UNARY(FLAT, ddy, "ddy", FLOAT)
 
 #undef NEEDS
 #define NEEDS [require(glsl_hlsl_metal_spirv_wgsl, fragmentprocessing)]
 
-UNARY(fwidth, "fwidth", FLOAT)
+UNARY(FLAT, fwidth, "fwidth", FLOAT)
 
 #undef NEEDS
 #define NEEDS [require(glsl_hlsl_spirv_wgsl, fragmentprocessing_derivativecontrol)]
 
-UNARY(ddx_coarse, "ddx.coarse", FLOAT)
-UNARY(ddx_fine, "ddx.fine", FLOAT)
-UNARY(ddy_coarse, "ddy.coarse", FLOAT)
-UNARY(ddy_fine, "ddy.fine", FLOAT)
-UNARY(fwidth_coarse, "fwidth.coarse", FLOAT)
-UNARY(fwidth_fine, "fwidth.fine", FLOAT)
+UNARY(FLAT, ddx_coarse, "ddx.coarse", FLOAT)
+UNARY(FLAT, ddx_fine, "ddx.fine", FLOAT)
+UNARY(FLAT, ddy_coarse, "ddy.coarse", FLOAT)
+UNARY(FLAT, ddy_fine, "ddy.fine", FLOAT)
+UNARY(FLAT, fwidth_coarse, "fwidth.coarse", FLOAT)
+UNARY(FLAT, fwidth_fine, "fwidth.fine", FLOAT)
 
 // Threads.
 

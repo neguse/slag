@@ -1,0 +1,787 @@
+//! Finds places in differentiable functions where a derivative silently gets lost, and reports them.
+//!
+//! This looks at the functions as they are written, with their generic parameters, so that a mistake is found even when nobody uses the function.
+//! Going backward, it finds the values from which a derivative is expected; a call without a derivative must not give one of them.
+//! Going forward, it finds the values that carry a derivative; one of them must not be stored where there is no room for it.
+
+use super::make::const_type;
+use slag_base::{Diag, List, Map, Span, Table, Text, text};
+use slag_ir::*;
+use slag_lower::Bodies;
+use slag_sema::{Derived, GenericsId, Kind, Level, Res, Role, World};
+
+/// Which of the variables that are only read and written as a whole have some property at one point of the program.
+type State = List<bool>;
+
+/// What a call means for derivatives.
+#[derive(Clone, Debug)]
+struct Callee {
+    level: Level,
+    /// How each argument is passed, and whether it can have a derivative.
+    params: List<(Pass, bool)>,
+    /// The program says that no derivative is wanted, or no argument could have one.
+    is_exempt: bool,
+    /// It gives an address together with the address of derivatives, which has no way back.
+    gives_pointer: bool,
+    is_library: bool,
+    /// It is `detach`: the derivative ends there, although one is expected from the argument.
+    detaches: bool,
+}
+
+struct Flow<'a> {
+    w: &'a mut World,
+    body: &'a Body<Generic>,
+    /// The constraints that say which types are differentiable.
+    cx: GenericsId,
+    level: Level,
+    /// The function gives a value with a derivative.
+    gives: bool,
+    can: Map<TermId, bool>,
+    defs: Table<ValueId, Option<InstId>>,
+    /// The number of each variable that is only read and written as a whole.
+    wholes: Map<ValueId, usize>,
+    /// The addresses of places that have room for a derivative.
+    rooms: Table<ValueId, bool>,
+    calls: Map<InstId, Callee>,
+    /// From which values a derivative is expected, or which values carry one.
+    on: Table<ValueId, bool>,
+    /// The states where regions start, and where constructs end.
+    starts: Map<RegionId, State>,
+    ends: Map<InstId, State>,
+    changed: bool,
+}
+
+/// Reports what is wrong with derivatives in a function that says that it is differentiable.
+pub fn check_derivatives(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<()> {
+    if !w.is_differentiable(sym)? {
+        return Ok(());
+    }
+    let level = w.marked_level(sym);
+    let Some(f) = bodies.get(w, sym)? else {
+        return Ok(());
+    };
+    let cx = w.generics(sym)?;
+    let sig = w.sig(sym)?;
+    let (result, no_diff) = {
+        let s = &w.sig_table[sig];
+        (s.result, s.no_diff_result)
+    };
+    let gives = w.role(cx, result, no_diff)? != Role::Plain;
+    let mut flow = Flow {
+        w,
+        body: &f.body,
+        cx,
+        level,
+        gives,
+        can: Map::new(),
+        defs: f.body.definitions(),
+        wholes: Map::new(),
+        rooms: Table::new(),
+        calls: Map::new(),
+        on: Table::new(),
+        starts: Map::new(),
+        ends: Map::new(),
+        changed: false,
+    };
+    let walk = f.body.walk();
+    let sig = &flow.w.sig_table[sig];
+    let (has_this, no_diff_this) = (sig.this.is_some(), sig.no_diff_this);
+    if has_this && !no_diff_this {
+        flow.members_of_this(&walk)?;
+    }
+    // A function that only has derivatives of its own is not looked into.
+    if level == Level::None || flow.goes_back_twice(&walk) {
+        return Ok(());
+    }
+    flow.loops(&walk);
+    flow.find_calls(&walk)?;
+    flow.find_wholes(&walk);
+    let given = w_params(flow.w, sym)?;
+    flow.find_rooms(&walk, &given)?;
+    flow.expected(&walk)?;
+    flow.carried(&walk, &given)?;
+    Ok(())
+}
+/// Whether each parameter says that it has no derivative.
+fn w_params(w: &mut World, sym: Sym) -> Res<List<bool>> {
+    Ok(w.params_with_this(sym)?.iter().map(|p| p.no_diff).collect())
+}
+
+fn join(into: &mut State, from: &State) -> bool {
+    let mut grew = false;
+    for (a, &b) in into.iter_mut().zip(from) {
+        grew |= b && !*a;
+        *a |= b;
+    }
+    grew
+}
+
+impl Flow<'_> {
+    fn report(&mut self, code: u32, loc: slag_base::Loc, message: Text, help: Text) {
+        let d = Diag::error(code, Span::at(loc, 1), message);
+        self.w.diags.push(d.help(help));
+    }
+    fn ty(&mut self, v: Val) -> Res<TermId> {
+        match v.as_value() {
+            Some(v) => Ok(self.body.values[v]),
+            None => const_type(self.w, v.as_const().unwrap_or(TermId::ERROR)),
+        }
+    }
+    /// Whether values of a type have derivatives. An address is asked about its content.
+    fn can(&mut self, ty: TermId) -> Res<bool> {
+        let ty = match self.w.terms.get(ty) {
+            Term::Mode { ty, .. } => ty,
+            _ => ty,
+        };
+        if let Some(&c) = self.can.get(&ty) {
+            return Ok(c);
+        }
+        let c = self.w.role(self.cx, ty, false)? != Role::Plain;
+        self.can.insert(ty, c);
+        Ok(c)
+    }
+    fn is_address(&self, ty: TermId) -> bool {
+        matches!(self.w.terms.get(ty), Term::Mode { .. })
+    }
+
+    // What the function consists of.
+
+    /// Warns about members with derivatives where the type around them has none.
+    fn members_of_this(&mut self, walk: &[InstId]) -> Res<()> {
+        let this = Val::value(self.body.params().at(0));
+        let ty = self.ty(this)?;
+        if self.can(ty)? {
+            return Ok(());
+        }
+        for &id in walk {
+            let i = self.body.insts[id];
+            let Some(&base) = self.body.args(id).first() else {
+                continue;
+            };
+            let loaded = base
+                .as_value()
+                .and_then(|v| self.defs[v])
+                .is_some_and(|d| self.body.insts[d].op == Op::Load && self.body.args(d)[0] == this);
+            if base != this && !loaded {
+                continue;
+            }
+            let member = match i.op {
+                Op::Field | Op::FieldPtr => self.field(base, i.data)?,
+                Op::Call => {
+                    let callee = slag_lower::callee_of(self.w, TermId(i.data));
+                    let around = self.w.syms[callee].parent;
+                    (self.w.kind(callee).is_accessor() && self.w.kind(around) == Kind::Property)
+                        .then_some(around)
+                }
+                _ => None,
+            };
+            let Some(member) = member else {
+                continue;
+            };
+            let ty = match (i.op, i.results.first()) {
+                (_, Some(r)) => self.body.values[r],
+                // What is written to a property.
+                _ => match self.body.args(id).last() {
+                    Some(&v) => self.ty(v)?,
+                    None => continue,
+                },
+            };
+            if self.can(ty)? {
+                let name = text!("{}", self.w.sym_name(member));
+                let d = Diag::warning(
+                    31159,
+                    Span::at(i.loc, 1),
+                    text!(
+                        "'{name}' has no derivative here, because the type around it is not differentiable"
+                    ),
+                );
+                self.w.diags.push(d.help(text!("make the type conform to 'IDifferentiable', or write '[NoDiffThis]' in front of the function if that is intended")));
+            }
+        }
+        Ok(())
+    }
+    /// Reports calls of functions that go back. Their result is no function of which there is a derivative.
+    fn goes_back_twice(&mut self, walk: &[InstId]) -> bool {
+        let mut found = false;
+        for &id in walk {
+            let i = self.body.insts[id];
+            if i.op != Op::Call {
+                continue;
+            }
+            let callee = slag_lower::callee_of(self.w, TermId(i.data));
+            if self.w.how_derived(callee) == Some(Derived::Backward) {
+                found = true;
+                self.report(
+                    38037,
+                    i.loc,
+                    text!("a function that calls a reverse derivative cannot be differentiated"),
+                    text!(
+                        "nest 'fwd_diff', or use 'bwd_diff' once on a function that uses 'fwd_diff'"
+                    ),
+                );
+            }
+        }
+        found
+    }
+    fn loops(&mut self, walk: &[InstId]) {
+        for &id in walk {
+            let i = self.body.insts[id];
+            if i.op != Op::Loop || i.data != 0 || i.flags & flags::FORCE_UNROLL != 0 {
+                continue;
+            }
+            let repeats = walk.iter().any(|&j| {
+                let j = self.body.insts[j];
+                j.op == Op::Continue && j.data == id.0
+            });
+            if repeats {
+                self.report(
+                    30510,
+                    i.loc,
+                    text!("a derivative has to know how often this loop runs at most"),
+                    text!("write '[MaxIters(n)]' or '[ForceUnroll]' in front of the loop"),
+                );
+            }
+        }
+    }
+    fn find_calls(&mut self, walk: &[InstId]) -> Res<()> {
+        for &id in walk {
+            let i = self.body.insts[id];
+            if i.op != Op::Call {
+                continue;
+            }
+            let sym = slag_lower::callee_of(self.w, TermId(i.data));
+            if sym.is_none() {
+                continue;
+            }
+            let args = self.body.args(id);
+            let mut params = List::new();
+            let mut is_exempt = true;
+            for (p, &a) in self.w.params_with_this(sym)?.iter().zip(args) {
+                let ty = self.ty(a)?;
+                let can = !p.no_diff && self.can(ty)?;
+                is_exempt &= !can || self.is_constant(a);
+                params.push((p.pass, can));
+            }
+            let mut gives_pointer = false;
+            for r in i.results.iter() {
+                let role = self.w.role(self.cx, self.body.values[r], false)?;
+                gives_pointer |= matches!(role, Role::Pointer { .. });
+            }
+            let is_library = self.w.is_library(sym);
+            let stands_for = self.w.ops.get(&sym).map(|&(op, _)| op);
+            let level = match stands_for {
+                // These are written as operators or conversions, and no function is called.
+                Some(op) if is_library && is_plain(op) => Level::Both,
+                _ => self.w.level(sym)?,
+            };
+            self.calls.insert(
+                id,
+                Callee {
+                    level,
+                    params,
+                    is_exempt: is_exempt || i.flags & flags::NO_DIFF != 0,
+                    gives_pointer,
+                    is_library,
+                    detaches: self.w.is_detach(sym),
+                },
+            );
+        }
+        Ok(())
+    }
+    /// Whether an instruction stands for a function without a derivative whose arguments could have one.
+    fn is_flat(&mut self, id: InstId) -> Res<bool> {
+        let i = self.body.insts[id];
+        if is_plain(i.op) && i.op != Op::Div
+            || i.flags & (flags::FLAT | flags::NO_DIFF) != flags::FLAT
+        {
+            return Ok(false);
+        }
+        for &a in self.body.args(id) {
+            let ty = self.ty(a)?;
+            if !self.is_address(ty) && self.can(ty)? && !self.is_constant(a) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Whether a value comes out of a call that wrote it for an argument without an address of its own.
+    fn is_written_back(&self, v: Val) -> bool {
+        let of = |v: Val| self.defs[v.as_value()?].map(|d| (self.body.insts[d], self.body.args(d)));
+        let Some((load, args)) = of(v) else {
+            return false;
+        };
+        // Such a place is the only variable without a name that a call writes.
+        load.op == Op::Load
+            && of(args[0]).is_some_and(|(var, _)| var.op == Op::Var && var.data == 0)
+            && self.whole(args[0]).is_none()
+    }
+    /// Whether a value is computed from constants alone.
+    fn is_constant(&self, v: Val) -> bool {
+        let mut open = List::from([v]);
+        // Long chains of constants are folded before, so more steps than this say that it is something else.
+        for _ in 0..64 {
+            let Some(v) = open.pop() else {
+                return true;
+            };
+            let Some(v) = v.as_value() else {
+                continue;
+            };
+            let Some(d) = self.defs[v] else {
+                return false;
+            };
+            let i = &self.body.insts[d];
+            if !is_plain(i.op) || i.args.is_empty() {
+                return false;
+            }
+            open.extend_from_slice(self.body.args(d));
+        }
+        false
+    }
+    fn find_wholes(&mut self, walk: &[InstId]) {
+        let mut parts: Table<ValueId, bool> = Table::new();
+        parts.resize(self.body.values.len(), false);
+        // An address that only leads to loads keeps the variable whole. Uses come after definitions, so going backward sees them first.
+        for &id in walk.iter().rev() {
+            let i = &self.body.insts[id];
+            for (n, a) in self.body.args(id).iter().enumerate() {
+                let Some(a) = a.as_value() else {
+                    continue;
+                };
+                let keeps = match i.op {
+                    Op::Load => true,
+                    Op::Store => {
+                        let is_var = self.defs[a].is_some_and(|d| self.body.insts[d].op == Op::Var);
+                        n == 0 && is_var
+                    }
+                    Op::FieldPtr | Op::ElemPtr => n == 0 && !parts[i.results.at(0)],
+                    _ => false,
+                };
+                parts[a] |= !keeps;
+            }
+        }
+        for &id in walk {
+            let i = &self.body.insts[id];
+            if i.op == Op::Var && !parts[i.results.at(0)] {
+                let n = self.wholes.len();
+                self.wholes.insert(i.results.at(0), n);
+            }
+        }
+    }
+    /// The variable that an address points into, if that is only written as a whole.
+    fn whole(&self, address: Val) -> Option<usize> {
+        let mut v = address.as_value()?;
+        loop {
+            if let Some(&n) = self.wholes.get(&v) {
+                return Some(n);
+            }
+            let d = self.defs[v]?;
+            if !matches!(self.body.insts[d].op, Op::FieldPtr | Op::ElemPtr) {
+                return None;
+            }
+            v = self.body.args(d)[0].as_value()?;
+        }
+    }
+    fn find_rooms(&mut self, walk: &[InstId], no_diff: &[bool]) -> Res<()> {
+        self.rooms.resize(self.body.values.len(), false);
+        for (v, &no_diff) in self.body.params().iter().zip(no_diff) {
+            self.rooms[v] = !no_diff && self.can(self.body.values[v])?;
+        }
+        for &id in walk {
+            let i = self.body.insts[id];
+            let Some(r) = i.results.first() else {
+                continue;
+            };
+            let base = self.body.args(id).first().copied();
+            let has_room = |f: &Self| {
+                base.and_then(Val::as_value)
+                    .is_some_and(|b: ValueId| f.rooms[b])
+            };
+            self.rooms[r] = match i.op {
+                Op::Var => self.can(self.body.values[r])?,
+                Op::ElemPtr => has_room(self),
+                Op::FieldPtr => has_room(self) && self.field_has_room(base, i.data)?,
+                _ => false,
+            };
+        }
+        Ok(())
+    }
+    /// The struct behind a value or an address.
+    fn struct_at(&mut self, base: Val) -> Res<Option<Sym>> {
+        let ty = self.ty(base)?;
+        let ty = match self.w.terms.get(ty) {
+            Term::Mode { ty, .. } => ty,
+            _ => ty,
+        };
+        Ok(self.w.head(ty).map(|(s, _)| s))
+    }
+    /// The declaration of a field. `None` for the base and for types that have no declared fields.
+    fn field(&mut self, base: Val, n: u32) -> Res<Option<Sym>> {
+        let Some(sym) = self.struct_at(base)? else {
+            return Ok(None);
+        };
+        let bases = self.w.struct_base(sym)?.is_some() as u32;
+        let own = self.w.fields_of(sym)?;
+        Ok(n.checked_sub(bases)
+            .and_then(|i| own.get(i as usize).copied()))
+    }
+    fn field_has_room(&mut self, base: Option<Val>, n: u32) -> Res<bool> {
+        let Some(base) = base else {
+            return Ok(false);
+        };
+        let Some(sym) = self.struct_at(base)? else {
+            return Ok(false);
+        };
+        let known = &self.w.known;
+        if [known.tuple, known.optional, known.pair, known.ptr_pair].contains(&sym) {
+            return Ok(true);
+        }
+        Ok(self
+            .field(base, n)?
+            .is_none_or(|f| self.w.has_derivative(f)))
+    }
+
+    // Both directions.
+
+    fn nothing(&self) -> State {
+        let mut s = State::new();
+        s.resize(self.wholes.len(), false);
+        s
+    }
+    fn set(&mut self, v: Val) -> Res<()> {
+        let ty = self.ty(v)?;
+        if let Some(v) = v.as_value()
+            && !self.on[v]
+            && !self.is_address(ty)
+            && self.can(ty)?
+        {
+            self.on[v] = true;
+            self.changed = true;
+        }
+        Ok(())
+    }
+    fn is_on(&self, v: Val) -> bool {
+        v.as_value().is_some_and(|v| self.on[v])
+    }
+    fn start(&self, r: RegionId) -> State {
+        self.starts
+            .get(&r)
+            .cloned()
+            .unwrap_or_else(|| self.nothing())
+    }
+    fn end(&self, i: InstId) -> State {
+        self.ends.get(&i).cloned().unwrap_or_else(|| self.nothing())
+    }
+    fn reach_start(&mut self, r: RegionId, s: &State) {
+        let mut have = self.start(r);
+        self.changed |= join(&mut have, s);
+        self.starts.insert(r, have);
+    }
+    fn reach_end(&mut self, i: InstId, s: &State) {
+        let mut have = self.end(i);
+        self.changed |= join(&mut have, s);
+        self.ends.insert(i, have);
+    }
+    fn reset(&mut self) {
+        self.on = Table::new();
+        self.on.resize(self.body.values.len(), false);
+        self.starts = Map::new();
+        self.ends = Map::new();
+    }
+    /// Whether a `switch` can go past all of its cases.
+    fn can_miss(&self, id: InstId) -> bool {
+        self.body.insts[id].op == Op::Switch && !self.body.cases_of(id).iter().any(|c| c.default)
+    }
+
+    // Backward: from which values is a derivative expected?
+
+    fn expected(&mut self, walk: &[InstId]) -> Res<()> {
+        self.reset();
+        loop {
+            self.changed = false;
+            let end = self.nothing();
+            self.up(self.body.root, None, end)?;
+            if !self.changed {
+                break;
+            }
+        }
+        for &id in walk {
+            let i = self.body.insts[id];
+            let is_wanted = i.results.first().is_some_and(|r| self.on[r]);
+            let Some(c) = self.calls.get(&id) else {
+                if is_wanted && self.is_flat(id)? {
+                    self.report(
+                        41022,
+                        i.loc,
+                        text!("the derivative gets lost here, because this function has none"),
+                        text!("write 'no_diff' in front of the call if no derivative is wanted"),
+                    );
+                }
+                continue;
+            };
+            let needed = if c.gives_pointer {
+                Level::Forward
+            } else {
+                self.level
+            };
+            if !is_wanted || c.is_exempt || c.level >= needed {
+                continue;
+            }
+            let sym = slag_lower::callee_of(self.w, TermId(i.data));
+            let name = text!("{}", self.w.sym_name(sym));
+            let which = match needed {
+                Level::Both => "reverse",
+                _ => "forward",
+            };
+            self.report(
+                41022,
+                i.loc,
+                text!("the derivative gets lost here, because '{name}' has no {which} derivative"),
+                text!("write 'no_diff' in front of the call if no derivative is wanted, or mark '{name}' with '[Differentiable]'"),
+            );
+        }
+        Ok(())
+    }
+    /// Follows a region from its end to its start. `next` is the case after this one.
+    fn up(&mut self, r: RegionId, next: Option<RegionId>, end: State) -> Res<()> {
+        let mut s = end;
+        for &id in self.body.insts_of(r).iter().rev() {
+            self.w.meter.work(1);
+            let i = self.body.insts[id];
+            let args = self.body.args(id);
+            match i.op {
+                Op::Return => {
+                    s = self.nothing();
+                    if self.gives {
+                        for &a in args {
+                            self.set(a)?;
+                        }
+                    }
+                }
+                Op::Unreachable => s = self.nothing(),
+                Op::Break => {
+                    let target = InstId(i.data);
+                    s = self.end(target);
+                    for (&a, r) in args.iter().zip(self.body.insts[target].results.iter()) {
+                        if self.on[r] {
+                            self.set(a)?;
+                        }
+                    }
+                }
+                Op::Continue => s = self.start(self.body.insts[InstId(i.data)].regions.at(1)),
+                Op::Next => s = self.start(self.body.insts[InstId(i.data)].regions.at(0)),
+                Op::Fallthrough => s = next.map_or_else(|| self.nothing(), |r| self.start(r)),
+                op if op.has_regions() => {
+                    self.reach_end(id, &s);
+                    let mut before = if self.can_miss(id) { s } else { self.nothing() };
+                    let mut next = None;
+                    for r in i.regions.iter().rev() {
+                        let none = self.nothing();
+                        self.up(r, next, none)?;
+                        next = Some(r);
+                        // The second region of a loop only runs after the first.
+                        if op != Op::Loop || r == i.regions.at(0) {
+                            join(&mut before, &self.start(r));
+                        }
+                    }
+                    s = before;
+                }
+                Op::Var => {
+                    if let Some(&n) = self.wholes.get(&i.results.at(0)) {
+                        s[n] = false;
+                    }
+                }
+                Op::Load => {
+                    if let Some(n) = self.whole(args[0]) {
+                        s[n] |= self.on[i.results.at(0)];
+                    }
+                }
+                Op::Store => {
+                    if let Some(n) = self.whole(args[0]) {
+                        if s[n] {
+                            self.set(args[1])?;
+                        }
+                        s[n] = false;
+                    }
+                }
+                Op::Call => {
+                    let Some(c) = self.calls.get(&id).cloned() else {
+                        continue;
+                    };
+                    let is_wanted = i.results.first().is_some_and(|r| self.on[r]);
+                    if i.flags & flags::NO_DIFF != 0 || c.level < self.level && !is_wanted {
+                        continue;
+                    }
+                    if c.level < self.level && c.is_exempt {
+                        continue;
+                    }
+                    for (&a, (_, can)) in args.iter().zip(c.params) {
+                        if can {
+                            self.set(a)?;
+                        }
+                    }
+                }
+                _ => {
+                    if i.results.iter().any(|r| self.on[r]) {
+                        for &a in args {
+                            self.set(a)?;
+                        }
+                    }
+                }
+            }
+        }
+        self.reach_start(r, &s);
+        Ok(())
+    }
+
+    // Forward: which values carry a derivative?
+
+    fn carried(&mut self, walk: &[InstId], no_diff: &[bool]) -> Res<()> {
+        self.reset();
+        for (v, &no_diff) in self.body.params().iter().zip(no_diff) {
+            if !no_diff {
+                self.set(Val::value(v))?;
+            }
+        }
+        loop {
+            self.changed = false;
+            self.down(self.body.root, None)?;
+            if !self.changed {
+                break;
+            }
+        }
+        for &id in walk {
+            let i = self.body.insts[id];
+            let args = self.body.args(id);
+            let has_room = |f: &Self, a: Val| a.as_value().is_some_and(|a| f.rooms[a]);
+            if matches!(i.op, Op::Store | Op::StoreSwizzle) {
+                let kept = self.whole(args[0]).is_some() || has_room(self, args[0]);
+                if self.is_on(args[1]) && !kept && self.is_written_back(args[1]) {
+                    self.report(41025, i.loc, text!("{WRITTEN}"), text!("{COPY}"));
+                } else if self.is_on(args[1]) && !kept {
+                    self.report(
+                        41031,
+                        i.loc,
+                        text!("the derivative gets lost, because there is no room for it where this value goes"),
+                        text!("write 'detach(...)' around the value if no derivative is wanted"),
+                    );
+                }
+            }
+            let Some(c) = self.calls.get(&id).cloned() else {
+                continue;
+            };
+            if c.level == Level::None || i.flags & flags::NO_DIFF != 0 {
+                continue;
+            }
+            for (&a, (pass, can)) in args.iter().zip(c.params) {
+                let writes = matches!(pass, Pass::Out | Pass::InOut | Pass::Ref);
+                if can && writes && !has_room(self, a) {
+                    self.report(41025, i.loc, text!("{WRITTEN}"), text!("{COPY}"));
+                }
+            }
+        }
+        Ok(())
+    }
+    fn down(&mut self, r: RegionId, next: Option<RegionId>) -> Res<()> {
+        let mut s = self.start(r);
+        for &id in self.body.insts_of(r) {
+            self.w.meter.work(1);
+            let i = self.body.insts[id];
+            let args = self.body.args(id);
+            match i.op {
+                Op::Break => {
+                    let target = InstId(i.data);
+                    self.reach_end(target, &s);
+                    for (&a, r) in args.iter().zip(self.body.insts[target].results.iter()) {
+                        if self.is_on(a) {
+                            self.set(Val::value(r))?;
+                        }
+                    }
+                }
+                Op::Continue => self.reach_start(self.body.insts[InstId(i.data)].regions.at(1), &s),
+                Op::Next => self.reach_start(self.body.insts[InstId(i.data)].regions.at(0), &s),
+                Op::Fallthrough => {
+                    if let Some(r) = next {
+                        self.reach_start(r, &s);
+                    }
+                }
+                op if op.has_regions() => {
+                    if self.can_miss(id) {
+                        self.reach_end(id, &s);
+                    }
+                    for (n, r) in i.regions.iter().enumerate() {
+                        if op != Op::Loop || n == 0 {
+                            self.reach_start(r, &s);
+                        }
+                        let next = (n + 1 < i.regions.len()).then(|| i.regions.at(n + 1));
+                        self.down(r, next)?;
+                    }
+                    s = self.end(id);
+                }
+                Op::Var => {
+                    if let Some(&n) = self.wholes.get(&i.results.at(0)) {
+                        s[n] = false;
+                    }
+                }
+                Op::Load => {
+                    let carries = match self.whole(args[0]) {
+                        Some(n) => s[n],
+                        None => args[0].as_value().is_some_and(|a| self.rooms[a]),
+                    };
+                    if carries && i.flags & flags::NO_DIFF == 0 {
+                        self.set(Val::value(i.results.at(0)))?;
+                    }
+                }
+                Op::Store => {
+                    if let Some(n) = self.whole(args[0]) {
+                        s[n] = self.is_on(args[1]);
+                    }
+                }
+                _ => {
+                    let mut carries = args.iter().any(|&a| self.is_on(a));
+                    if let Some(c) = self.calls.get(&id) {
+                        // A derivative that the program gives can come from somewhere else than the arguments.
+                        carries = !c.detaches
+                            && c.level >= self.level
+                            && (!c.is_library && !c.is_exempt
+                                || args
+                                    .iter()
+                                    .zip(&c.params)
+                                    .any(|(&a, &(p, can))| can && p != Pass::Out && self.is_on(a)));
+                    }
+                    if carries && i.flags & flags::NO_DIFF == 0 {
+                        for r in i.results.iter() {
+                            self.set(Val::value(r))?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+const WRITTEN: &str = "the derivative gets lost, because there is no room for it in the variable that this call writes";
+const COPY: &str = "pass a local variable, and copy it afterwards";
+
+/// Instructions that stand for operators, conversions and access to parts, not for functions.
+fn is_plain(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Make
+            | Op::Splat
+            | Op::Field
+            | Op::Elem
+            | Op::WithField
+            | Op::WithElem
+            | Op::Swizzle
+            | Op::WithSwizzle
+            | Op::Cast
+            | Op::Select
+            | Op::Neg
+            | Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::Rem
+    )
+}

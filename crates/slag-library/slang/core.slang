@@ -190,12 +190,12 @@ struct bool : __BuiltinLogicalType
     [__op("lt")] bool lessThan(This other); \
     [__op("le")] bool lessThanOrEquals(This other); \
     [__op("eq")] bool equals(This other); \
-    [__op("add")] This add(This other); \
-    [__op("sub")] This sub(This other); \
-    [__op("mul")] This mul(This other); \
-    [__op("div")] This div(This other); \
-    [__op("rem")] This mod(This other); \
-    [__op("neg")] This neg(); \
+    [__op("add")] [Differentiable] This add(This other); \
+    [__op("sub")] [Differentiable] This sub(This other); \
+    [__op("mul")] [Differentiable] This mul(This other); \
+    [__op("div")] [Differentiable] This div(This other); \
+    [__op("rem")] [Differentiable] This mod(This other); \
+    [__op("neg")] [Differentiable] This neg(); \
     [__op("min")] override This __min(This other); \
     [__op("max")] override This __max(This other); \
     [__op("cast")] __init(This value); \
@@ -367,12 +367,12 @@ extension<T : __BuiltinIntegerType, let N : int> vector<T, N> : IInteger
     bool lessThan(This other) { return this[0] < other[0]; }
     bool lessThanOrEquals(This other) { return this[0] <= other[0]; }
     bool equals(This other) { return all(this == other); }
-    [__op("add")] This add(This other);
-    [__op("sub")] This sub(This other);
-    [__op("mul")] This mul(This other);
-    [__op("div")] This div(This other);
-    [__op("rem")] This mod(This other);
-    [__op("neg")] This neg();
+    [__op("add")] [Differentiable] This add(This other);
+    [__op("sub")] [Differentiable] This sub(This other);
+    [__op("mul")] [Differentiable] This mul(This other);
+    [__op("div")] [Differentiable] This div(This other);
+    [__op("rem")] [Differentiable] This mod(This other);
+    [__op("neg")] [Differentiable] This neg();
     This shl(int value) { return this << value; }
     This shr(int value) { return this >> value; }
     [__op("bitand")] This bitAnd(This other);
@@ -398,12 +398,12 @@ extension<T : __BuiltinFloatingPointType, let N : int> vector<T, N> : IFloat
     bool lessThan(This other) { return this[0] < other[0]; }
     bool lessThanOrEquals(This other) { return this[0] <= other[0]; }
     bool equals(This other) { return all(this == other); }
-    [__op("add")] This add(This other);
-    [__op("sub")] This sub(This other);
-    [__op("mul")] This mul(This other);
-    [__op("div")] This div(This other);
-    [__op("rem")] This mod(This other);
-    [__op("neg")] This neg();
+    [__op("add")] [Differentiable] This add(This other);
+    [__op("sub")] [Differentiable] This sub(This other);
+    [__op("mul")] [Differentiable] This mul(This other);
+    [__op("div")] [Differentiable] This div(This other);
+    [__op("rem")] [Differentiable] This mod(This other);
+    [__op("neg")] [Differentiable] This neg();
     [Differentiable] This scale<U : __BuiltinFloatingPointType>(U s) { return this * __cast<T>(s); }
     [Differentiable] float toFloat() { return __cast<float>(this[0]); }
     [__op("min")] override This __min(This other);
@@ -418,12 +418,12 @@ extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : Matr
     bool lessThan(This other) { return this[0][0] < other[0][0]; }
     bool lessThanOrEquals(This other) { return this[0][0] <= other[0][0]; }
     bool equals(This other) { return this[0][0] == other[0][0]; }
-    [__op("add")] This add(This other);
-    [__op("sub")] This sub(This other);
-    [__op("mul")] This mul(This other);
-    [__op("div")] This div(This other);
-    [__op("rem")] This mod(This other);
-    [__op("neg")] This neg();
+    [__op("add")] [Differentiable] This add(This other);
+    [__op("sub")] [Differentiable] This sub(This other);
+    [__op("mul")] [Differentiable] This mul(This other);
+    [__op("div")] [Differentiable] This div(This other);
+    [__op("rem")] [Differentiable] This mod(This other);
+    [__op("neg")] [Differentiable] This neg();
     [Differentiable] This scale<U : __BuiltinFloatingPointType>(U s) { return this * __cast<T>(s); }
     [Differentiable] float toFloat() { return __cast<float>(this[0][0]); }
     [__op("min")] override This __min(This other);

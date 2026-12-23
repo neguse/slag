@@ -812,7 +812,7 @@ impl Expansion {
         }
         let mut body = c.out.finish();
         for (_, i) in body.insts.iter_mut() {
-            i.flags &= !flags::NO_DIFF;
+            i.flags &= !(flags::NO_DIFF | flags::FLAT);
             if i.op == Op::Loop {
                 // How often a loop runs at most only matters for derivatives.
                 i.data = 0;

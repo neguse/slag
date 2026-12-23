@@ -491,7 +491,15 @@ impl Straight<'_, '_> {
         let leaves = exits.escapes || exits.falls > test.is_some() as usize;
         let mut times = TermId(i.data);
         if i.data == 0 {
-            if let Some(n) = super::count::count(self.m.w, self.old.body, id, test) {
+            let repeats = self.old.body.walk().into_iter().any(|j| {
+                let j = &self.old.body.insts[j];
+                j.op == Op::Continue && j.data == id.0
+            });
+            if !repeats {
+                times = self.m.w.terms.int(1);
+            } else if i.flags & flags::FORCE_UNROLL != 0
+                && let Some(n) = super::count::count(self.m.w, self.old.body, id, test)
+            {
                 times = self.m.w.terms.int(n);
             }
         } else if test.is_none()

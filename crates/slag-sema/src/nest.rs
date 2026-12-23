@@ -100,7 +100,7 @@ impl World {
     /// Goes through all parts of a type. When they do not end, gives the way to where that was found.
     fn walk_parts(&mut self, t: TermId, into_buffers: bool) -> Res<Option<(List<Level>, Endless)>> {
         let reads = self.partial_reads;
-        let mut path = list![self.level(Sym::NONE, t, into_buffers)?];
+        let mut path = list![self.level_at(Sym::NONE, t, into_buffers)?];
         let mut heights: Map<TermId, usize> = Map::new();
         while let Some(top) = path.last_mut() {
             let Some(&(field, part)) = top.parts.get(top.next) else {
@@ -135,7 +135,7 @@ impl World {
             if let Some(start) = path.iter().position(|l| l.ty == part) {
                 return Ok(Some((path, Endless::Back(field, start))));
             }
-            let level = self.level(field, part, into_buffers)?;
+            let level = self.level_at(field, part, into_buffers)?;
             if level.parts.is_empty() {
                 continue;
             }
@@ -156,7 +156,7 @@ impl World {
         Ok(None)
     }
     /// The types of which a value of this type consists. `by` stands for the parts of a type that is no struct.
-    fn level(&mut self, by: Sym, ty: TermId, into_buffers: bool) -> Res<Level> {
+    fn level_at(&mut self, by: Sym, ty: TermId, into_buffers: bool) -> Res<Level> {
         let mut parts: List<(Sym, TermId)> = List::new();
         let mut too_large = None;
         if let Some((elem, _)) = self.as_array(ty) {

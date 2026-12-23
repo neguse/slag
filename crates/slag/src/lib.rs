@@ -554,12 +554,22 @@ impl Front {
         {
             let w = &mut self.world;
             w.run(|w| w.check_declarations(m))?;
-            for s in w.run(|w| load::functions(w, m))? {
+            let functions = w.run(|w| load::functions(w, m))?;
+            for &s in &functions {
                 w.run(|w| self.bodies.get(w, s).map(|_| ()))?;
             }
             self.world.run(|w| w.check_needs(m))?;
             let mut found = self.new_messages();
             self.messages.append(&mut found);
+            // Bodies with other mistakes have holes, and what gets lost there says nothing.
+            if !self.shown(job).has_errors() {
+                let (w, bodies) = (&mut self.world, &mut self.bodies);
+                for &s in &functions {
+                    w.run(|w| slag_expand::check_derivatives(w, bodies, s))?;
+                }
+                let mut found = self.new_messages();
+                self.messages.append(&mut found);
+            }
             if self.shown(job).has_errors() {
                 self.report_importers(m);
                 break;

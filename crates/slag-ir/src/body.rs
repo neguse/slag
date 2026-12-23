@@ -87,6 +87,8 @@ pub mod flags {
     pub const PRECISE: u16 = 1;
     /// Calls and reads: the result counts as constant when a derivative is taken.
     pub const NO_DIFF: u16 = 1 << 15;
+    /// Generic code: the instruction stands for a function of the library that has no derivative.
+    pub const FLAT: u16 = 1 << 14;
     /// Memory: other threads can see the access.
     pub const COHERENT: u16 = 1;
 }

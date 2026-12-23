@@ -45,6 +45,15 @@ pub(crate) fn is_no_diff(ast: &Ast, ty: Option<ExprId>) -> bool {
     mods.iter().any(|m| m.kind == ModKind::Word(Word::NoDiff))
 }
 
+/// Which derivatives there are of a function.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Level {
+    None,
+    Forward,
+    /// Forward and reverse.
+    Both,
+}
+
 /// A function as its derivatives see it: `this` is an ordinary parameter, in front of the others.
 #[derive(Clone, Debug)]
 pub struct View {
@@ -163,6 +172,57 @@ impl World {
         };
         says(f) || self.kind(f).is_accessor() && says(self.syms[f].parent)
     }
+    /// Which derivatives the marks of a function promise.
+    pub fn marked_level(&self, f: Sym) -> Level {
+        if self.is_made(f) || !self.is_marked(f) {
+            return Level::None;
+        }
+        let names = &self.attrs;
+        let ast = self.ast_of(f);
+        let says = |s: Sym, name| ast.attr(self.syms[s].decl, name).is_some();
+        let both = [
+            names.differentiable,
+            names.backward_differentiable,
+            names.maybe_differentiable,
+        ];
+        let around = self.kind(f).is_accessor().then(|| self.syms[f].parent);
+        let is_both = both
+            .iter()
+            .any(|&n| says(f, n) || around.is_some_and(|p| says(p, n)));
+        if is_both { Level::Both } else { Level::Forward }
+    }
+    /// Which derivatives a function has for its callers.
+    pub fn level(&mut self, f: Sym) -> Res<Level> {
+        match self.made.get(&f) {
+            // A derivative can be differentiated as often as the function that it was made from.
+            Some(&Made::Derived(Derived::Forward, f)) => return self.level(f),
+            Some(Made::Derived(..) | Made::Given(..)) => return Ok(Level::Forward),
+            Some(_) => return Ok(Level::Both),
+            None => {}
+        }
+        if self.is_trivial(f) {
+            return Ok(Level::Both);
+        }
+        let mut level = self.marked_level(f);
+        for (kind, has) in [
+            (Custom::Forward, Level::Forward),
+            (Custom::Backward, Level::Both),
+            (Custom::Apply, Level::Both),
+            (Custom::Primal, Level::Both),
+        ] {
+            if level < has && self.has_custom(kind, f)? {
+                level = has;
+            }
+        }
+        Ok(level)
+    }
+    /// Which derivative a declaration was made for, if it was.
+    pub fn how_derived(&self, s: Sym) -> Option<Derived> {
+        match self.made.get(&s) {
+            Some(&(Made::Derived(how, _) | Made::Given(how, _))) => Some(how),
+            _ => None,
+        }
+    }
     /// Whether a derivative goes through calls of a function.
     pub fn is_differentiable(&mut self, f: Sym) -> Res<bool> {
         match self.made.get(&f) {
@@ -170,12 +230,7 @@ impl World {
             Some(_) => return Ok(true),
             None => {}
         }
-        if self
-            .magic
-            .get(&f)
-            .is_some_and(|&m| self.name(m) == "detach")
-            || self.is_trivial(f)
-        {
+        if self.is_detach(f) || self.is_trivial(f) {
             return Ok(false);
         }
         if self.is_marked(f) {
@@ -205,6 +260,12 @@ impl World {
             }
         }
         Ok(false)
+    }
+    /// Whether this is the function of the library that gives its argument without a derivative.
+    pub fn is_detach(&self, f: Sym) -> bool {
+        self.magic
+            .get(&f)
+            .is_some_and(|&m| self.name(m) == "detach")
     }
     /// Whether a function says that all its derivatives are zero.
     pub fn is_trivial(&self, f: Sym) -> bool {
@@ -565,10 +626,9 @@ impl World {
         for f in self.fields_of(s)? {
             let t = self.type_of(f)?;
             let t = self.fill(t, args)?;
-            let d = if self.says(f, Word::NoDiff) {
-                None
-            } else {
-                self.differential(cx, t)?.map(|(_, d)| d)
+            let d = match self.has_derivative(f) {
+                true => self.differential(cx, t)?.map(|(_, d)| d),
+                false => None,
             };
             out.push((f, t, d));
         }
@@ -576,11 +636,9 @@ impl World {
     }
     /// Whether a field takes part in the derivative of its struct.
     pub fn has_derivative(&self, field: Sym) -> bool {
-        !self.says(field, Word::NoDiff)
-    }
-    fn says(&self, s: Sym, word: Word) -> bool {
-        let d = &self.syms[s];
-        self.units[d.unit].ast.has(d.decl, word)
+        let d = &self.syms[field];
+        let ast = &self.units[d.unit].ast;
+        !ast.has(d.decl, Word::NoDiff) && !is_no_diff(ast, ast.decls[d.decl].ty)
     }
     /// A struct with the derivatives of all fields that have one, or the struct itself when that would be the same.
     fn made_differential(&mut self, owner: Sym, cx: GenericsId, ty: TermId) -> Res<TermId> {

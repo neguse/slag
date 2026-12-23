@@ -12,12 +12,14 @@ mod close;
 mod count;
 mod forward;
 mod given;
+mod loss;
 mod make;
 mod reverse;
 mod rules;
 mod straight;
 mod walk;
 
+pub use loss::check_derivatives;
 use slag_base::{Diag, List, Map, Shared, Span, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};

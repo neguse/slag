@@ -1,4 +1,7 @@
-//! How often a loop runs, where that follows from constants.
+//! How often a loop with `[ForceUnroll]` runs.
+//!
+//! The checker finds the bound of other loops from their headers.
+//! But here the program promises that it can be known once the generic arguments are, so it is found from the values.
 
 use slag_ir::*;
 use slag_sema::World;

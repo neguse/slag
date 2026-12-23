@@ -6,7 +6,7 @@ use crate::repeat::{Repeat, conflict, infers_type};
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, text};
-use slag_ir::{Calc, Pass, Scalar, Sym, Term, TermId};
+use slag_ir::{Calc, Pass, Scalar, Sym, Term, TermId, flags};
 use slag_syntax::{
     Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, ItemId, ModKind, Modifier, NameClass, Oracle,
     Stmt, StmtId, Word,
@@ -629,11 +629,13 @@ impl Fx<'_> {
                 let names = self.names.len();
                 self.block_start = names;
                 self.starts_loop = true;
+                let header = (init, cond, step);
                 let init = match init {
                     Some(i) => Some(self.stmt(i)?),
                     None => None,
                 };
                 self.starts_loop = false;
+                let counted = self.repetitions(header.0, header.1, header.2)?;
                 let cond = match cond {
                     Some(c) => Some(self.condition(c)?),
                     None => None,
@@ -652,7 +654,10 @@ impl Fx<'_> {
                 if !self.is_hlsl() {
                     self.names.truncate(names);
                 }
-                let times = self.most_repetitions(mods)?;
+                let (mut times, mut counter) = (self.most_repetitions(mods)?, None);
+                if let (None, Some((n, l))) = (times, counted) {
+                    (times, counter) = (Some(n), Some(l));
+                }
                 let l = self.step(Step::Loop {
                     id,
                     cond,
@@ -661,6 +666,7 @@ impl Fx<'_> {
                     after: false,
                     unroll: self.asks_to_unroll(mods),
                     times,
+                    counter,
                 });
                 Ok(match init {
                     Some(i) => self.sequence(&[i, l]),
@@ -684,6 +690,7 @@ impl Fx<'_> {
                     after: false,
                     unroll,
                     times,
+                    counter: None,
                 }))
             }
             Stmt::DoWhile { body, cond } => {
@@ -701,6 +708,7 @@ impl Fx<'_> {
                     after: true,
                     unroll,
                     times,
+                    counter: None,
                 }))
             }
             Stmt::Switch { value, cases } => self.switch(value, cases, label),
@@ -744,6 +752,7 @@ impl Fx<'_> {
             Stmt::Attributed { mods: m, body } => {
                 let mut all = List::from(mods);
                 all.extend_from_slice(self.ast.mods.slice(m));
+                self.statement = self.ast.stmt_spans[body].start;
                 self.stmt_at(body, &all, label)
             }
             Stmt::CompileTimeFor {
@@ -854,11 +863,18 @@ impl Fx<'_> {
     fn is_hlsl(&self) -> bool {
         self.w.units[self.unit].options.hlsl
     }
-    fn asks_to_unroll(&self, mods: &[Modifier]) -> bool {
-        mods.iter().any(|m| {
-            m.kind == ModKind::Attribute
-                && (m.name == self.w.attrs.unroll || m.name == self.w.attrs.force_unroll)
-        })
+    fn asks_to_unroll(&self, mods: &[Modifier]) -> u16 {
+        let says = |name| {
+            mods.iter()
+                .any(|m| m.kind == ModKind::Attribute && m.name == name)
+        };
+        if says(self.w.attrs.force_unroll) {
+            flags::UNROLL | flags::FORCE_UNROLL
+        } else if says(self.w.attrs.unroll) {
+            flags::UNROLL
+        } else {
+            0
+        }
     }
     /// How often a loop runs at most, as its attributes say.
     fn most_repetitions(&mut self, mods: &[Modifier]) -> Res<Option<TermId>> {

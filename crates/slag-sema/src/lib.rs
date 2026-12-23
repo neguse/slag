@@ -9,6 +9,7 @@ mod access;
 mod bases;
 mod bits;
 mod both;
+mod bound;
 mod call;
 mod check;
 mod choice;
@@ -55,7 +56,7 @@ pub mod world;
 
 pub use check::{Fx, float_bits};
 pub use custom::Custom;
-pub use diff::{Derived, Role, View};
+pub use diff::{Derived, Level, Role, View};
 pub use entry::{EntryPoint, Inside};
 pub use link::Links;
 pub use need::{options_for, shortage};
