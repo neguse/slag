@@ -476,16 +476,20 @@ impl Fx<'_> {
         let count = self.w.norm(count)?;
         Ok(self.constant_node(count, int, span))
     }
-    /// The numbers in a tuple that is known while the program is compiled. As an argument for a pack of values it stands for them.
+    /// The numbers in a tuple. As an argument for a pack of values it stands for them, so they have to be known while the program is compiled.
+    ///
+    /// `None` for anything else than a tuple.
     pub(crate) fn known_numbers(&mut self, n: NodeId) -> Res<Option<List<NodeId>>> {
         if self.names_type(n) || self.w.tuple_pack(self.ty(n)).is_none() {
             return Ok(None);
         }
-        let Some(all) = self.fold(n)? else {
-            return Ok(None);
-        };
         let span = self.span(n);
         let mut out = List::new();
+        let Some(all) = self.fold(n)? else {
+            self.not_constant(n);
+            out.push(self.error_node(span));
+            return Ok(Some(out));
+        };
         // A tuple in a tuple adds its numbers in its place.
         let mut open = List::from([(all, self.ty(n))]);
         while let Some((t, ty)) = open.pop() {
@@ -496,7 +500,8 @@ impl Fx<'_> {
             let (values, types) = (self.w.terms.entries(t), self.w.terms.entries(types));
             // With an unknown pack in it, the types may not belong to the numbers one by one.
             if values.len() != types.len() {
-                return Ok(None);
+                let what = "this tuple as an argument for a pack of values";
+                return Ok(Some(List::from([self.unsupported(span, what)])));
             }
             open.extend(values.into_iter().zip(types).rev());
         }

@@ -129,3 +129,38 @@ error[E30105]: 'expand' repeats something for each element of a pack, but there 
    |
 help: write 'each' before the name of the pack
 
+error[E30624]: a generic value parameter cannot have the type 'float', only that of an integer, 'bool' or an enum
+  --> packs.slang:32:14
+   |
+32 | int real<let N : float>() { return 1; }
+   |              ^
+   |
+
+error[E30624]: a generic value parameter cannot have the type 'float', only that of an integer, 'bool' or an enum
+  --> packs.slang:33:23
+   |
+33 | struct Reals<let each N : float> { int x; }
+   |                       ^
+   |
+
+error[E30624]: a generic value parameter cannot have the type 'T', only that of an integer, 'bool' or an enum
+  --> packs.slang:34:20
+   |
+34 | int of_type<T, let N : T>() { return 1; }
+   |                    ^
+   |
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> packs.slang:38:37
+   |
+38 | int run_time(int n) { return digits<(1, n)>(); }
+   |                                     ^^^^^^
+   |
+
+error[E30019]: a value of type 'int' is needed here, but this is 'String'
+  --> packs.slang:39:41
+   |
+39 | int no_number() { return digits<(1, 2), "a">(); }
+   |                                         ^^^
+   |
+

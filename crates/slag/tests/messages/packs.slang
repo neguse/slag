@@ -27,3 +27,13 @@ void main()
     expand two(each u, each t);
     printf("%d\n", expand 1);
 }
+
+// The compiler calculates with values of these parameters, which it does with integers only.
+int real<let N : float>() { return 1; }
+struct Reals<let each N : float> { int x; }
+int of_type<T, let N : T>() { return 1; }
+
+// A tuple stands for its numbers here, so they have to be known.
+int digits<let each D : int>() { int all = 0; expand all = all * 10 + each D; return all; }
+int run_time(int n) { return digits<(1, n)>(); }
+int no_number() { return digits<(1, 2), "a">(); }

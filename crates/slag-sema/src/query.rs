@@ -433,7 +433,16 @@ impl World {
             let d = ast.decls[p];
             let at = start as usize + i;
             if let Some(t) = d.ty {
-                let ty = Fx::for_decl(self, s)?.value_type(t)?;
+                let mut ty = Fx::for_decl(self, s)?.value_type(t)?;
+                let is_value = matches!(d.kind, DeclKind::ValueParam | DeclKind::ValuePackParam);
+                if is_value && !ty.is_error() && !self.is_countable(ty) {
+                    let shown = self.show_in(ty, Some(&self.generics_table[id]));
+                    let what = text!(
+                        "a generic value parameter cannot have the type '{shown}', only that of an integer, 'bool' or an enum"
+                    );
+                    self.error(30624, d.name_span, what);
+                    ty = TermId::ERROR;
+                }
                 self.generics_table[id].params[at].ty = ty;
             } else if matches!(d.kind, DeclKind::ValueParam | DeclKind::ValuePackParam) {
                 self.error(30625, d.name_span, "a generic value parameter needs a type");
