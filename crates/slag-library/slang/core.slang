@@ -405,6 +405,8 @@ extension<T : __BuiltinIntegerType, let N : int> vector<T, N> : IInteger
     [__op("cast")] __init(This value);
     [OverloadRank(-1)] __init(int v) { this = vector<T, N>(__cast<T>(v)); }
     [OverloadRank(-1)] __init(int64_t v) { this = vector<T, N>(__cast<T>(v)); }
+    [OverloadRank(-1)] __implicit_conversion(500) [__op("cast")] __init<U : __BuiltinFloatingPointType>(vector<U, N> other);
+    [OverloadRank(-1)] [__op("cast")] __init<U : __BuiltinIntegerType>(vector<U, N> other);
 }
 
 extension<T : __BuiltinFloatingPointType, let N : int> vector<T, N> : IFloat
@@ -425,6 +427,7 @@ extension<T : __BuiltinFloatingPointType, let N : int> vector<T, N> : IFloat
     [__op("cast")] __init(This value);
     [OverloadRank(-1)] __init(int v) { this = vector<T, N>(__cast<T>(v)); }
     [OverloadRank(-1)] [Differentiable] __init(float v) { this = vector<T, N>(__cast<T>(v)); }
+    [OverloadRank(-1)] [__op("cast")] __init<U : __BuiltinIntegerType>(vector<U, N> other);
 }
 
 extension<T : __BuiltinFloatingPointType, let N : int, let M : int, let L : MatrixLayoutMode> matrix<T, N, M, L> : IFloat
