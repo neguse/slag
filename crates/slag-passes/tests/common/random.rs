@@ -311,6 +311,7 @@ impl Gen<'_> {
             ("threes", float3),
             ("flagged", bool3),
             ("grids", by_columns),
+            ("hollows", empty),
         ];
         for (name, elem) in buffers {
             let buffer = Type::StructuredBuffer {
@@ -326,7 +327,12 @@ impl Gen<'_> {
             rules: Rules::Target,
         };
         add(m, "fixed", fixed);
-        for (name, elem) in [("cbRich", rich), ("cbLong", long), ("cbGrid", numbers)] {
+        for (name, elem) in [
+            ("cbRich", rich),
+            ("cbLong", long),
+            ("cbGrid", numbers),
+            ("cbEmpty", empty),
+        ] {
             let buffer = Type::ConstantBuffer {
                 elem,
                 rules: Rules::Target,
@@ -353,7 +359,8 @@ impl Gen<'_> {
             all.find(|(_, x)| g.names.get(x.name) == n).unwrap().0
         };
         let mut all = vec![
-            "items", "longs", "threes", "flagged", "grids", "fixed", "cbRich", "cbLong", "cbGrid",
+            "items", "longs", "threes", "flagged", "grids", "hollows", "fixed", "cbRich", "cbLong",
+            "cbGrid", "cbEmpty",
         ];
         if self.o.pointers {
             all.extend(["cbRoot", "nodes"]);
