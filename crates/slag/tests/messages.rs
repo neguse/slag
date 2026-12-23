@@ -42,7 +42,7 @@ macro_rules! messages {
     };
 }
 
-messages! { bitfields calls capabilities capabilities_of_values circles com constraint_types constraints core_words dyn_rules endless errors indices instructions interface_contents interface_values interfaces link_time linking literals modules names numbers objects repeats sizes statements values }
+messages! { bitfields calls capabilities capabilities_of_values circles com constraint_types constraints core_words dyn_rules endless errors indices instructions interface_contents interface_values interfaces link_time linking literals modules names numbers objects pointers repeats sizes statements values }
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {

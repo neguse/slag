@@ -80,6 +80,13 @@ struct Copied {
     temp: Val,
     ty: TermId,
 }
+/// `data` of a [`Op::PtrCast`] that stands for `__getAddress`.
+pub const STRICT: u32 = 1;
+/// `data` of a [`Op::PtrCast`] of a place that a function may change.
+///
+/// Where every place has an address that can be passed, the result is the address itself, because the function may keep it.
+/// Elsewhere it is a new variable, which is copied back after the call. Copying a place to itself changes nothing.
+pub const BORROWED: u32 = 2;
 
 /// Something that can be read and perhaps written. Everything on the way to it has been computed once.
 #[derive(Clone, Debug)]
@@ -582,7 +589,10 @@ impl Lower<'_> {
                     }
                 }
                 match self.address(&place) {
-                    Some(a) => self.b.val(Op::PtrCast, strict as u32, &[a], ty),
+                    Some(a) => {
+                        let data = if strict { STRICT } else { 0 };
+                        self.b.val(Op::PtrCast, data, &[a], ty)
+                    }
                     None => self.unsupported(node.span, "the address of this value"),
                 }
             }
@@ -735,7 +745,13 @@ impl Lower<'_> {
                         continue;
                     }
                     let ty = self.ty(n);
-                    let temp = self.variable(Name::NONE, ty);
+                    let temp = match self.w.takes_addresses().then(|| self.address(&p)).flatten() {
+                        Some(a) => {
+                            let to = self.address_type(ty);
+                            self.b.val(Op::PtrCast, BORROWED, &[a], to)
+                        }
+                        None => self.variable(Name::NONE, ty),
+                    };
                     if pass == Pass::InOut {
                         let v = self.load(&p)?;
                         self.b.emit(Op::Store, 0, &[temp, v], &[]);

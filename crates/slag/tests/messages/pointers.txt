@@ -1,0 +1,251 @@
+error[E30079]: only something that can change has an address
+ --> pointers.slang:6:29
+  |
+6 |     void read() { int* a = &x; }
+  |                             ^
+  |
+help: store the value in a variable and point to that
+
+error[E30047]: '&' needs a variable
+ --> pointers.slang:6:29
+  |
+6 |     void read() { int* a = &x; }
+  |                             ^
+  |
+help: mark the function with [mutating] if it should change its value
+
+error[E31160]: '__getAddress' needs a variable, a field, or an element of an array, a pointer or an 'RWStructuredBuffer'
+ --> pointers.slang:7:39
+  |
+7 |     [mutating] void change() { S* a = __getAddress(this); }
+  |                                       ^^^^^^^^^^^^^^^^^^
+  |
+help: store the value in a variable first
+
+error[E30079]: only something that can change has an address
+  --> pointers.slang:21:16
+   |
+21 |     int* a0 = &c;
+   |                ^
+   |
+help: store the value in a variable and point to that
+
+error[E30047]: '&' needs a variable
+  --> pointers.slang:21:16
+   |
+21 |     int* a0 = &c;
+   |                ^
+   |
+
+error[E30079]: only something that can change has an address
+  --> pointers.slang:22:16
+   |
+22 |     int* a1 = &plain;
+   |                ^^^^^
+   |
+help: store the value in a variable and point to that
+
+error[E30047]: '&' needs a variable
+  --> pointers.slang:22:16
+   |
+22 |     int* a1 = &plain;
+   |                ^^^^^
+   |
+note: 'plain' is set by the host, and a shader can only read it
+  --> pointers.slang:10:13
+   |
+10 | uniform int plain;
+   |             -----
+   |
+
+error[E30079]: only something that can change has an address
+  --> pointers.slang:23:16
+   |
+23 |     int* a2 = &source[0];
+   |                ^^^^^^^^^
+   |
+help: store the value in a variable and point to that
+
+error[E30047]: '&' needs a variable
+  --> pointers.slang:23:16
+   |
+23 |     int* a2 = &source[0];
+   |                ^^^^^^^^^
+   |
+
+error[E30079]: only something that can change has an address
+  --> pointers.slang:24:16
+   |
+24 |     int* a3 = &setting;
+   |                ^^^^^^^
+   |
+help: store the value in a variable and point to that
+
+error[E30047]: '&' needs a variable
+  --> pointers.slang:24:16
+   |
+24 |     int* a3 = &setting;
+   |                ^^^^^^^
+   |
+note: 'Settings' is set by the host, and a shader can only read it
+ --> pointers.slang:9:9
+  |
+9 | cbuffer Settings { int setting; }
+  |         --------
+  |
+
+error[E30079]: only something that can change has an address
+  --> pointers.slang:26:16
+   |
+26 |     int* a5 = &call();
+   |                ^^^^^^
+   |
+help: store the value in a variable and point to that
+
+error[E30047]: '&' needs a variable
+  --> pointers.slang:26:16
+   |
+26 |     int* a5 = &call();
+   |                ^^^^^^
+   |
+
+error[E30079]: only something that can change has an address
+  --> pointers.slang:27:16
+   |
+27 |     int* a6 = &5;
+   |                ^
+   |
+help: store the value in a variable and point to that
+
+error[E30047]: '&' needs a variable
+  --> pointers.slang:27:16
+   |
+27 |     int* a6 = &5;
+   |                ^
+   |
+
+error[E31160]: '__getAddress' needs a variable, a field, or an element of an array, a pointer or an 'RWStructuredBuffer'
+  --> pointers.slang:28:16
+   |
+28 |     int2* b0 = __getAddress(s.v.xy);
+   |                ^^^^^^^^^^^^^^^^^^^^
+   |
+help: store the value in a variable first
+
+error[E31160]: '__getAddress' needs a variable, a field, or an element of an array, a pointer or an 'RWStructuredBuffer'
+  --> pointers.slang:29:15
+   |
+29 |     int* b1 = __getAddress(s.p);
+   |               ^^^^^^^^^^^^^^^^^
+   |
+help: store the value in a variable first
+
+error[E31160]: '__getAddress' needs a variable, a field, or an element of an array, a pointer or an 'RWStructuredBuffer'
+  --> pointers.slang:30:15
+   |
+30 |     int* b2 = __getAddress(source[0]);
+   |               ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: store the value in a variable first
+
+error[E31160]: '__getAddress' needs a variable, a field, or an element of an array, a pointer or an 'RWStructuredBuffer'
+  --> pointers.slang:32:15
+   |
+32 |     int* b4 = __getAddress(call());
+   |               ^^^^^^^^^^^^^^^^^^^^
+   |
+help: store the value in a variable first
+
+error[E31160]: '__getAddress' needs a variable, a field, or an element of an array, a pointer or an 'RWStructuredBuffer'
+  --> pointers.slang:33:15
+   |
+33 |     int* b5 = __getAddress(5);
+   |               ^^^^^^^^^^^^^^^
+   |
+help: store the value in a variable first
+
+error[S0001]: slag does not support a pointer to several components of a vector yet
+  --> pointers.slang:34:17
+   |
+34 |     int2* s0 = &s.v.xy;
+   |                 ^^^^^^
+   |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> pointers.slang:35:5
+   |
+35 |     fixed[0].x = 1;
+   |     ^^^^^^^^^^
+   |
+note: 'fixed' is set by the host, and a shader can only read it
+  --> pointers.slang:11:29
+   |
+11 | uniform Ptr<S, Access.Read> fixed;
+   |                             -----
+   |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> pointers.slang:36:5
+   |
+36 |     *fixed = s;
+   |     ^^^^^^
+   |
+note: 'fixed' is set by the host, and a shader can only read it
+  --> pointers.slang:11:29
+   |
+11 | uniform Ptr<S, Access.Read> fixed;
+   |                             -----
+   |
+
+error[E30047]: '++' needs a variable
+  --> pointers.slang:37:5
+   |
+37 |     fixed[0].v.x++;
+   |     ^^^^^^^^^^^^
+   |
+note: 'fixed' is set by the host, and a shader can only read it
+  --> pointers.slang:11:29
+   |
+11 | uniform Ptr<S, Access.Read> fixed;
+   |                             -----
+   |
+
+error[E30019]: a value of type 'int' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+  --> pointers.slang:38:14
+   |
+38 |     int d0 = a0;
+   |              ^^
+   |
+help: 'int(...)' converts it
+
+error[E30019]: a value of type 'int64_t' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+  --> pointers.slang:39:18
+   |
+39 |     int64_t d1 = a0;
+   |                  ^^
+   |
+help: 'int64_t(...)' converts it
+
+error[E30019]: a value of type 'Ptr<float, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+  --> pointers.slang:40:17
+   |
+40 |     float* d2 = a0;
+   |                 ^^
+   |
+help: 'Ptr<float, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>(...)' converts it
+
+error[E30019]: a value of type 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'int'
+  --> pointers.slang:41:15
+   |
+41 |     int* d3 = 5;
+   |               ^
+   |
+help: 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>(...)' converts it
+
+error[E39999]: '*' needs a pointer, but this is 'int'
+  --> pointers.slang:42:14
+   |
+42 |     int d4 = *c;
+   |              ^^
+   |
+

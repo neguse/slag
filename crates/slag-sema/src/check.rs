@@ -1498,8 +1498,9 @@ impl<'w> Fx<'w> {
             let span = self.span(n);
             if let Some(inner) = self.w.buffer_content(ty) {
                 n = self.placed(NodeKind::Deref(n), inner, span, Place::Fixed);
-            } else if let Some((inner, place)) = self.w.points_to(ty) {
-                n = self.placed(NodeKind::Deref(n), inner, span, place);
+            } else if let Some(inner) = self.w.pointee(ty) {
+                // Upstream does not ask here whether the pointer is only for reading.
+                n = self.placed(NodeKind::Deref(n), inner, span, Place::Var);
             } else {
                 return n;
             }
@@ -1546,10 +1547,15 @@ impl<'w> Fx<'w> {
         }
         if via == Via::Arrow && self.w.pointee(node.ty).is_none() {
             let t = self.show(node.ty);
+            let gap = Span::new(node.span.end, span.end.max(node.span.end));
+            let between = self.w.sources.text(gap);
+            let arrow = between
+                .find("->")
+                .map(|at| Span::at(Loc(gap.start.0 + at as u32), 2));
             self.report(
                 Diag::error(
                     30101,
-                    span,
+                    arrow.unwrap_or(span),
                     text!("'->' needs a pointer, but this is a value of type '{t}'"),
                 )
                 .help("use '.' to select a member of a value"),

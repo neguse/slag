@@ -332,6 +332,9 @@ impl Expansion {
             span,
         });
         self.structs.insert(key, id);
+        if w.optional_content(t).is_some() {
+            self.optionals.insert(id);
+        }
         let depth = self.struct_depth + 1;
         if depth == MAX_POINTED {
             w.diags.push(
@@ -388,6 +391,10 @@ impl Expansion {
                 let value = self.ty(w, value)?;
                 let has = self.module.types.scalar(Scalar::Bool);
                 out.push(Field::new(w.names.add("value"), value));
+                if matches!(self.module.types.get(value), Type::Ptr { .. }) {
+                    // A null pointer says that there is no value.
+                    return Ok(out);
+                }
                 out.push(Field::new(w.names.add("hasValue"), has));
                 return Ok(out);
             }

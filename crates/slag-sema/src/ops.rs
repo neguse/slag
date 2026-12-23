@@ -406,9 +406,13 @@ impl Fx<'_> {
             return self.address_of(n, span);
         }
         if op == UnaryOp::Deref {
-            let Some((t, place)) = self.w.points_to(self.ty(n)) else {
-                let t = self.show(self.ty(n));
-                self.error(30101, span, text!("'*' needs a pointer, but this is '{t}'"));
+            let ty = self.ty(n);
+            let Some((t, place)) = self.w.points_to(ty) else {
+                if self.w.shape(ty).is_none() {
+                    return self.operator_call(op.text(), &[n], span, flag::PREFIX);
+                }
+                let t = self.show(ty);
+                self.error(39999, span, text!("'*' needs a pointer, but this is '{t}'"));
                 return Ok(self.error_node(span));
             };
             return Ok(self.placed(NodeKind::Deref(n), t, span, place));

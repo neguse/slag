@@ -6,12 +6,41 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Span};
 use slag_ir::{Scalar, Term, TermId};
-use slag_syntax::{BinaryOp, Expr, ExprId};
+use slag_syntax::{BinaryOp, Expr, ExprId, Kind as Token};
 
 /// The number of `AddressSpace.GroupShared` in the library.
 const GROUP_SHARED: u64 = 3;
 
 impl World {
+    /// Whether the program may take the address of something anywhere.
+    ///
+    /// Then a function may keep the address of an argument that it can change.
+    /// The bodies of functions are parsed one by one, so only the tokens can say it at any time.
+    pub fn takes_addresses(&mut self) -> bool {
+        let (done, _) = self.searched;
+        for (_, u) in self.units.iter().skip(done) {
+            if self.searched.1 || u.options.library {
+                continue;
+            }
+            // `a & b` stands between two operands. Behind a parenthesis it may also stand after a cast.
+            let mut follows_operand = false;
+            for (_, t) in u.tokens.iter() {
+                let word = match t.kind {
+                    Token::Ident => self.names.get(t.text),
+                    _ => "",
+                };
+                self.searched.1 |=
+                    t.kind == Token::Amp && !follows_operand || word == "__getAddress";
+                follows_operand = match t.kind {
+                    Token::Ident => word != "return",
+                    Token::Int | Token::Float | Token::RBracket => true,
+                    _ => false,
+                };
+            }
+        }
+        self.searched.0 = self.units.len();
+        self.searched.1
+    }
     fn is_structured_buffer(&self, t: TermId) -> bool {
         self.head_read(t)
             .and_then(|(s, _)| self.magic.get(&s))

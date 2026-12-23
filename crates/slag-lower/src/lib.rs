@@ -6,7 +6,7 @@
 
 mod body;
 
-pub use body::{GenericFunc, GenericParam, callee_of, lower_function, passes};
+pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, lower_function, passes};
 
 use slag_base::{Map, Shared};
 use slag_ir::Sym;

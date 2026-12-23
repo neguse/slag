@@ -350,6 +350,8 @@ pub struct World {
     pub(crate) settled: Diags,
     pub meter: Meter,
     pub units: Table<UnitId, Unit>,
+    /// How many of them have been searched for `&` before a place, and whether there was one.
+    pub(crate) searched: (usize, bool),
     pub modules: Table<ModuleId, Module>,
     /// The parts of the image of the library that are in the tables.
     pub(crate) taken: Set<u32>,
@@ -547,6 +549,7 @@ impl World {
             settled: Diags::new(),
             meter: Meter::unlimited(),
             units: Table::new(),
+            searched: (0, false),
             modules: Table::new(),
             taken: Set::new(),
             syms,

@@ -148,6 +148,11 @@ impl World {
             return Ok(elem.zip(n).and_then(|(e, n)| e.times(n)));
         }
         if let Some(inner) = self.optional_content(t) {
+            let inner = self.norm(inner)?;
+            if self.pointee(inner).is_some() {
+                // A null pointer says that there is no value.
+                return self.size_of(inner, is_stored, depth, known);
+            }
             let inner = self.size_of(inner, is_stored, depth, known)?;
             // The two answers differ here as well.
             return Ok(inner.and_then(|i| match is_stored {

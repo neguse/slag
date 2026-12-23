@@ -98,6 +98,8 @@ pub struct Expansion {
     open_structs: List<types::OpenStruct>,
     /// That of the struct whose fields are being looked up, or 0.
     struct_depth: u32,
+    /// The structs that stand for optionals. One of a pointer has nothing but the pointer.
+    optionals: Set<StructId>,
     absent: Option<StructId>,
     globals: Map<TermId, GlobalId>,
     bodies: Bodies,
@@ -142,6 +144,7 @@ impl Expansion {
             structs: Map::new(),
             open_structs: List::new(),
             struct_depth: 0,
+            optionals: Set::new(),
             absent: None,
             globals: Map::new(),
             bodies,

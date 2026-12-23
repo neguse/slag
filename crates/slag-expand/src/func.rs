@@ -80,7 +80,7 @@ impl Replace<'_> {
         self.x.module.types.get(t)
     }
     /// The type behind an address.
-    fn pointee(&mut self, t: TermId) -> TypeId {
+    pub(crate) fn pointee(&mut self, t: TermId) -> TypeId {
         let t = self.fill(t);
         let t = match self.w.terms.get(t) {
             Term::Mode { ty, .. } => ty,
@@ -501,9 +501,23 @@ impl Replace<'_> {
                 let v = self.cast_bits(c, args[0], to, order);
                 self.instead(c, id, v);
             }
-            Op::Make | Op::Splat => {
+            Op::Field if i.data == 1 => {
                 let args = c.vals(src.args(id), self);
+                let from = self.val_type(c, args[0]);
+                let Some(content) = self.optional_pointer(from) else {
+                    return false;
+                };
+                let v = self.has_pointer(c, args[0], content);
+                self.instead(c, id, v);
+            }
+            Op::Make | Op::Splat => {
+                let mut args = c.vals(src.args(id), self);
                 let ty = self.result_type(c, id);
+                if args.len() == 2
+                    && let Some(content) = self.optional_pointer(ty)
+                {
+                    args = self.pointer_if(c, args[0], args[1], content);
+                }
                 if self.is_scalar(ty) {
                     self.instead(c, id, args[0]);
                     return true;

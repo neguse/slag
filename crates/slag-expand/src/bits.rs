@@ -106,6 +106,13 @@ impl Replace<'_> {
             // Nothing will come of this program, and the reason can be that a value is too large to be copied.
             return Val::constant(self.x.module.consts.add(Const::Undef(to)));
         }
+        let is_pointer = |t| {
+            let space = Space::Device;
+            matches!(self.x.module.types.get(t), Type::Ptr { space: s, .. } if s == space)
+        };
+        if is_pointer(from) && is_pointer(to) {
+            return c.out.val(Op::PtrCast, 0, &[v], to);
+        }
         if self.x.stored_whole(to) == Some(from) {
             return c.out.val(Op::Make, 0, &[v], to);
         }
