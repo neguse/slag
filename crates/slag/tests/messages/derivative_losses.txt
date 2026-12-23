@@ -70,3 +70,19 @@ error[E41022]: the derivative gets lost here, because 'plain' has no reverse der
    |
 help: write 'no_diff' in front of the call if no derivative is wanted, or mark 'plain' with '[Differentiable]'
 
+error[E41025]: the derivative of what 'add' changes gets lost when it is called through 'ICounter', which has none for it
+  --> derivative_losses.slang:51:39
+   |
+51 |     [Differentiable] [mutating] float add(float x) { sum += x; return sum; }
+   |                                       ^^^
+   |
+help: let 'ICounter' ask for 'IDifferentiable' for the type that is changed, or leave it out there
+
+error[E41025]: the derivative of what 'start' changes gets lost when it is called through 'ICounter', which has none for it
+  --> derivative_losses.slang:52:34
+   |
+52 |     [Differentiable] static void start(out Counter c, float x) { c.sum = x; }
+   |                                  ^^^^^
+   |
+help: let 'ICounter' ask for 'IDifferentiable' for the type that is changed, or leave it out there
+

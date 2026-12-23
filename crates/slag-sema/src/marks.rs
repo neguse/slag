@@ -357,7 +357,24 @@ impl World {
                 return self.report_mode(f, r, is_backward);
             }
         }
+        if level != Level::None && self.hides_change(f, r)? {
+            self.hidden_changes.insert(f, r);
+        }
         Ok(Kept::Yes)
+    }
+    /// Whether a function changes something together with its derivative, which callers of the requirement never see.
+    fn hides_change(&mut self, f: Sym, r: Sym) -> Res<bool> {
+        let (own, asked) = (self.passed_params(f)?, self.passed_params(r)?);
+        let (inside, outside) = (self.generics(f)?, self.generics(r)?);
+        for (p, q) in own.iter().zip(&asked) {
+            if p.pass.writes()
+                && self.role(inside, p.ty, p.no_diff)? != Role::Plain
+                && self.role(outside, q.ty, q.no_diff)? == Role::Plain
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     fn report_mode(&mut self, f: Sym, r: Sym, is_backward: bool) -> Res<Kept> {
         let sig = self.sig(f)?;
@@ -392,7 +409,7 @@ impl World {
     }
 
     /// The interface that a requirement belongs to. An accessor stands inside of another requirement.
-    fn interface_around(&self, r: Sym) -> Sym {
+    pub fn interface_around(&self, r: Sym) -> Sym {
         let mut at = r;
         while !matches!(self.kind(at), Kind::Interface | Kind::Module) {
             at = self.syms[at].parent;

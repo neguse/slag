@@ -56,6 +56,17 @@ pub fn check_derivatives(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<()
     if !w.is_differentiable(sym)? {
         return Ok(());
     }
+    if let Some(&r) = w.hidden_changes.get(&sym) {
+        let interface = text!("{}", w.sym_name(w.interface_around(r)));
+        let what = text!(
+            "the derivative of what '{}' changes gets lost when it is called through '{interface}', which has none for it",
+            w.sym_name(sym)
+        );
+        let d = Diag::error(41025, w.syms[sym].span, what);
+        w.diags.push(d.help(text!(
+            "let '{interface}' ask for 'IDifferentiable' for the type that is changed, or leave it out there"
+        )));
+    }
     let level = w.marked_level(sym);
     let Some(f) = bodies.get(w, sym)? else {
         return Ok(());

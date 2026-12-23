@@ -38,6 +38,21 @@ interface IPart : IDifferentiable { [Differentiable] float get(); }
     return sum;
 }
 
+// Who calls these through the interface does not know that what they change has a derivative.
+interface ICounter
+{
+    [Differentiable] [mutating] float add(float x);
+    [Differentiable] static void start(out This c, float x);
+    [Differentiable] static float with(This c, float x);
+}
+struct Counter : ICounter, IDifferentiable
+{
+    float sum;
+    [Differentiable] [mutating] float add(float x) { sum += x; return sum; }
+    [Differentiable] static void start(out Counter c, float x) { c.sum = x; }
+    [Differentiable] static float with(Counter c, float x) { return c.sum + x; }
+}
+
 // All of these say that they mean it.
 [Differentiable] float function_on_purpose(functype(float) -> float f, float x) { return no_diff f(x) * x; }
 [Differentiable] float on_purpose(float x) { buffer[0] = detach(x); return no_diff(plain(x)); }
