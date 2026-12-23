@@ -679,7 +679,9 @@ impl Fx<'_> {
                 let d = Diag::error(
                     30513,
                     span,
-                    text!("'(...)0' needs a type without constructors, but '{t}' has some"),
+                    text!(
+                        "'({t})0' gives every field its default, but '{t}' has constructors that make its values"
+                    ),
                 );
                 self.report(d.help(text!("write '{t}(...)' with what a constructor needs")));
                 return Ok(self.error_node(span));

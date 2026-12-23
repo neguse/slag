@@ -591,7 +591,7 @@ impl Strand {
                     let locals = f.locals * self.width;
                     self.locals.data.truncate(locals);
                     self.locals.defined.truncate(locals);
-                    // An address that is still somewhere must not find the variables of the next call.
+                    // The variables of the next call start without values, and an address that is still somewhere finds nothing until then.
                     w.regions.stacks[self.number as usize].resize(f.bytes);
                 }
                 return;

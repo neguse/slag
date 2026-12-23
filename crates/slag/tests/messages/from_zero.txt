@@ -1,4 +1,4 @@
-error[E30513]: '(...)0' needs a type without constructors, but 'Made' has some
+error[E30513]: '(Made)0' gives every field its default, but 'Made' has constructors that make its values
  --> from_zero.slang:8:14
   |
 8 |     Made a = (Made)0;

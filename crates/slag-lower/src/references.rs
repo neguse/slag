@@ -218,9 +218,8 @@ impl Check<'_> {
                 continue;
             }
             self.parts[id].first = self.count;
-            let fields = match self.w.is_class(ty) && id != root
-                || !is_object && id == root && self.w.is_class(ty)
-            {
+            let is_whole = self.w.is_class(ty) && !(is_object && id == root);
+            let fields = match is_whole {
                 true => None,
                 false => self.fields(ty)?,
             };

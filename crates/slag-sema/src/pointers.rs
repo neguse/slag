@@ -34,7 +34,7 @@ impl World {
                 self.searched.1 |=
                     t.kind == Token::Amp && !follows_operand || word == "__getAddress";
                 follows_operand = match t.kind {
-                    Token::Ident => word != "return",
+                    Token::Ident => !matches!(word, "return" | "throw"),
                     Token::Int | Token::Float | Token::RBracket => true,
                     _ => false,
                 };
