@@ -89,6 +89,10 @@ pub struct Diag {
     pub message: Text,
     /// The first label is the place to change. The others show what it conflicts with.
     pub labels: List<Label>,
+    /// The token that programs are led to when the first label covers more, such as the operator of an expression.
+    ///
+    /// Upstream names only this token, so its tests can compare the places.
+    pub token: Option<Span>,
     pub notes: List<Note>,
     pub help: List<Text>,
     pub fixes: List<Fix>,
@@ -106,6 +110,7 @@ impl Diag {
                 span,
                 text: Text::new(),
             }]),
+            token: None,
             notes: List::new(),
             help: List::new(),
             fixes: List::new(),
@@ -123,6 +128,10 @@ impl Diag {
         let mut message = Text::new();
         let _ = write!(message, "slag does not support {what} yet");
         Diag::new(Severity::Error, Code::UNSUPPORTED, span, message)
+    }
+    pub fn token(mut self, span: Span) -> Diag {
+        self.token = Some(span);
+        self
     }
     /// Describes what is wrong at the primary place.
     pub fn here(mut self, text: impl Into<Text>) -> Diag {
@@ -187,6 +196,12 @@ impl Diags {
         self.errors += other.errors;
         self.items.append(&mut other.items);
         other.errors = 0;
+    }
+    /// Forgets everything after the first `len` diagnostics.
+    pub fn truncate(&mut self, len: usize) {
+        self.items.truncate(len);
+        let errors = |d: &&Diag| d.severity == Severity::Error;
+        self.errors = self.items.iter().filter(errors).count();
     }
     pub fn has_errors(&self) -> bool {
         self.errors > 0
@@ -261,14 +276,16 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
         }
         out.push('\n');
     };
-    row(Some(d.code), d.severity.as_str(), d.span(), &d.message);
-    for l in &d.labels {
+    let first = d.token.unwrap_or(d.span());
+    row(Some(d.code), d.severity.as_str(), first, &d.message);
+    for (i, l) in d.labels.iter().enumerate() {
         let text = if l.text.is_empty() {
             &d.message
         } else {
             &l.text
         };
-        row(Some(d.code), "span", l.span, text);
+        let span = if i == 0 { first } else { l.span };
+        row(Some(d.code), "span", span, text);
     }
     for n in &d.notes {
         row(n.code, "note", n.span, &n.message);
@@ -303,7 +320,7 @@ pub fn render_page(d: &Diag, sources: &Sources, out: &mut Text) {
         let _ = writeln!(out, "note: {}", n.message);
         let mut blocks = List::new();
         add_mark(&mut blocks, sources, n.span, "", false);
-        for b in &blocks {
+        for b in blocks.iter().filter(|b| !sources.get(b.source).is_library) {
             draw(b, sources, out);
         }
     }

@@ -97,6 +97,8 @@ pub struct Source {
     pub path: Text,
     /// The text of a file or of a made token.
     pub text: Text,
+    /// The file belongs to the compiler. Notes do not quote it, because nobody can change it.
+    pub is_library: bool,
     lines: List<u32>,
     marks: List<LineMark>,
     /// Tells the contents of files apart. All zeros for macros and made tokens, which nobody looks up and which are too many to digest.
@@ -159,12 +161,18 @@ impl Sources {
             path,
             text,
             lines,
+            is_library: false,
             marks: List::new(),
             digest,
         })
     }
     pub fn add_file(&mut self, path: &str, text: Text) -> SourceId {
         self.push(SourceKind::File, text.len(), Text::from(path), text)
+    }
+    pub fn add_library(&mut self, path: &str, text: Text) -> SourceId {
+        let id = self.add_file(path, text);
+        self.items[id].is_library = true;
+        id
     }
     /// Reserves positions for the body of a macro, which is `len` bytes long at `body`.
     pub fn add_macro(&mut self, call: Span, body: Loc, len: usize) -> Loc {
@@ -314,6 +322,17 @@ impl Sources {
         }
         let (a, b) = (span.start.0 - s.base, span.end.0.wrapping_sub(s.base));
         s.text.get(a as usize..b as usize).unwrap_or("")
+    }
+    /// The first word of a span, or its first character when no word starts there.
+    pub fn first_word(&self, span: Span) -> Span {
+        let text = self.text(span);
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let len = match text.find(|c| !is_word(c)) {
+            Some(0) => text.chars().next().map_or(0, char::len_utf8),
+            Some(n) => n,
+            None => return span,
+        };
+        Span::at(span.start, len)
     }
     pub fn bytes(&self) -> usize {
         self.items.bytes()
