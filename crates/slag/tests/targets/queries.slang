@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl metal
+// targets: spirv glsl hlsl dxil metal
 // Rays that a shader follows by itself, with queries in every place where a program can have one.
 
 struct Scene

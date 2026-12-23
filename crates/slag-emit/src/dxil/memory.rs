@@ -7,7 +7,7 @@ use super::build::{natural_alignment, stored};
 use super::emit::{Emitter, Known};
 use super::ir::{self as ll, Binary, Cast, Const as LlConst, Pred, Ty, TyId, Value};
 use super::mesh::{Given, Packed};
-use super::resource::Handle;
+use super::resource::{Handle, one_of};
 use slag_base::{List, Map, Name, Text, text};
 use slag_ir::*;
 
@@ -123,6 +123,7 @@ impl Emitter<'_> {
                     self.parts_of(f.ty, count, out);
                 }
             }
+            Type::RayQuery { .. } => out.push((Scalar::U32, count)),
             ty => {
                 if let Some(s) = ty.scalar() {
                     out.push((s, count.saturating_mul(self.leaf_count(t))));
@@ -174,7 +175,52 @@ impl Emitter<'_> {
             });
         }
         self.objects.push(Object { parts, space: 0 });
-        self.objects.len() as u32 - 1
+        let object = self.objects.len() as u32 - 1;
+        if self.query_count(t) > super::emit::MAX_LEAVES {
+            self.unsupported("so many ray queries in one variable in DXIL");
+            return object;
+        }
+        let mut queries = List::new();
+        self.queries_in(t, 0, Index::START, &mut queries);
+        self.in_prologue(|e| {
+            for (part, at, flags) in queries {
+                let number = e.new_query(flags);
+                e.store_scalar(object, part, at, number);
+            }
+        });
+        object
+    }
+    /// Where each query of a type is, with the flags that belong to its type.
+    fn queries_in(&self, t: TypeId, part: u32, at: Index, out: &mut List<(u32, Index, u32)>) {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => {
+                // The type of most arrays has none, and it can be long.
+                if self.query_count(elem) > 0 {
+                    for n in 0..len {
+                        self.queries_in(elem, part, at.step(len, n), out);
+                    }
+                }
+            }
+            Type::Struct(s) => {
+                let mut part = part;
+                for f in &self.m.structs[s].fields {
+                    self.queries_in(f.ty, part, at, out);
+                    part += self.part_count(f.ty);
+                }
+            }
+            Type::RayQuery { flags } => out.push((part, at, flags)),
+            _ => {}
+        }
+    }
+    fn query_count(&self, t: TypeId) -> u64 {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => self.query_count(elem).saturating_mul(len as u64),
+            Type::Struct(s) => {
+                let fields = self.m.structs[s].fields.iter();
+                fields.fold(0, |n: u64, f| n.saturating_add(self.query_count(f.ty)))
+            }
+            t => matches!(t, Type::RayQuery { .. }) as u64,
+        }
     }
     /// The memory of a global that is not a resource.
     fn global_memory(&mut self, id: GlobalId) -> u32 {
@@ -331,7 +377,7 @@ impl Emitter<'_> {
     pub fn place(&mut self, v: Val) -> Option<Place> {
         if let Some(g) = self.global_of(v) {
             let global = &self.m.globals[g];
-            if self.m.has_resource(global.ty) {
+            if one_of(self.m, global.ty).0.is_resource() {
                 let index = self.int(0);
                 return Some(Place::Bound {
                     global: g,

@@ -26,6 +26,7 @@ mod ops;
 mod parts;
 mod primitives;
 mod print;
+mod rays;
 mod read;
 mod resource;
 mod runtime;

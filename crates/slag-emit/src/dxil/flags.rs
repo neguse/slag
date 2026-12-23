@@ -44,6 +44,7 @@ flags! {
     BARYCENTRICS = 22 0x2_0000,
     NATIVE_16 = 23 0,
     SHADING_RATE = 24 0x8_0000,
+    INLINE_RAYS = 25 0x10_0000,
     TYPED_ATOMICS_64 = 27 0x40_0000,
     SHARED_ATOMICS_64 = 28 0x80_0000,
     COMPARES_IN_MESH = 29 0x100_0000,
@@ -251,6 +252,9 @@ impl Emitter<'_> {
             op::CHECK_ACCESS_FULLY_MAPPED => *flags |= flag::TILED,
             op::INNER_COVERAGE => *flags |= flag::INNER_COVERAGE,
             op::VIEW_ID => *flags |= flag::VIEW_ID,
+            op::ALLOCATE_RAY_QUERY | op::ALLOCATE_RAY_QUERY2 | op::GEOMETRY_INDEX => {
+                *flags |= flag::INLINE_RAYS;
+            }
             op::ATTRIBUTE_AT_VERTEX => *flags |= flag::BARYCENTRICS,
             op::START_VERTEX_LOCATION | op::START_INSTANCE_LOCATION => *flags |= flag::COMMAND_INFO,
             op::TEXTURE_LOAD | op::BUFFER_LOAD => {

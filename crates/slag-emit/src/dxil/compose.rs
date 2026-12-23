@@ -191,6 +191,8 @@ impl Emitter<'_> {
                     self.unsupported(text!("`{}` of these types in DXIL", i.op.name()));
                 }
             }
+            Op::RayQuery => self.ray_query(id, i, args),
+            Op::RayQueryGet => self.ray_query_get(i, args),
             Op::OutletPtr | Op::OutletSet | Op::MeshCounts | Op::DispatchMesh => {
                 self.mesh_op(i, args);
             }
@@ -211,8 +213,6 @@ impl Emitter<'_> {
             | Op::Clock
             | Op::Interlock
             | Op::TessFactors
-            | Op::RayQuery
-            | Op::RayQueryGet
             | Op::TraceRay
             | Op::CallShader
             | Op::ReportHit

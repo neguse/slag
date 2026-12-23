@@ -1327,7 +1327,7 @@ fn hits_that_a_shader_keeps() {
 /// Direct3D wants the type of a query to say that it can meet micromaps, and only later versions of the type can.
 #[test]
 fn micromaps_belong_to_the_type_of_a_query() {
-    let compile = |of_type: &str, of_ray: &str, version: (u8, u8)| {
+    let compile_for = |lang: Lang, of_type: &str, of_ray: &str, version: (u8, u8)| {
         let source = format!(
             "RaytracingAccelerationStructure scene;
 [shader(\"fragment\")] float4 main() : SV_Target
@@ -1338,13 +1338,15 @@ fn micromaps_belong_to_the_type_of_a_query() {
     return query.CommittedRayT();
 }}"
         );
-        let mut r = request_for("m.slang", &[("main", Stage::Fragment)], &[Lang::Hlsl]);
+        let mut r = request_for("m.slang", &[("main", Stage::Fragment)], &[lang]);
         let Target::Code(t) = &mut r.targets[0] else {
             unreachable!()
         };
         t.layout.platform.version = version;
         session(&[("m.slang", source.as_str())]).compile(&r)
     };
+    let compile =
+        |of_type: &str, of_ray: &str, version| compile_for(Lang::Hlsl, of_type, of_ray, version);
     let flag = "RAY_FLAG_FORCE_OMM_2_STATE";
     let code = code_of(&compile(flag, "0", (6, 9)), 0);
     let ty = "RayQuery<1024U, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> query_0;";
@@ -1354,6 +1356,18 @@ fn micromaps_belong_to_the_type_of_a_query() {
     assert!(said.contains(what), "{said}");
     let said = pages(&compile("RAY_FLAG_NONE", flag, (6, 9)));
     let what = "for a query whose type does not have it";
+    assert!(said.contains(what), "{said}");
+
+    // DXIL has the numbers of both flags, and another operation where the second one is set.
+    let code = code_of(&compile_for(Lang::Dxil, flag, "0", (0, 0)), 0);
+    let query = "@dx.op.allocateRayQuery2(i32 258, i32 1024, i32 1)";
+    assert!(code.contains(query), "{code}");
+    assert!(code.contains(r#"!{!"ps", i32 6, i32 9}"#), "{code}");
+    let said = pages(&compile_for(Lang::Dxil, flag, "0", (6, 8)));
+    let what = "a ray query with opacity micromaps needs shader model 6.9";
+    assert!(said.contains(what), "{said}");
+    let said = pages(&compile_for(Lang::Dxil, "RAY_FLAG_NONE", flag, (6, 9)));
+    let what = "for a query whose type does not have it in DXIL";
     assert!(said.contains(what), "{said}");
 }
 

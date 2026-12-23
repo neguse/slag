@@ -43,6 +43,7 @@ pub mod kind {
     pub const CONSTANT_BUFFER: u32 = 13;
     pub const SAMPLER: u32 = 14;
     pub const TEXTURE_BUFFER: u32 = 15;
+    pub const SCENE: u32 = 16;
 }
 
 /// The numbers of the types of components.
@@ -77,6 +78,8 @@ pub enum Detail {
         align: u32,
     },
     Raw,
+    /// What rays can hit.
+    Scene,
     /// Bytes in the buffer.
     Constant {
         size: u32,
@@ -174,7 +177,7 @@ impl Record {
                 first |= align.trailing_zeros() << 8;
                 stride
             }
-            Detail::Raw => 0,
+            Detail::Raw | Detail::Scene => 0,
             Detail::Constant { size } => size,
             Detail::Sampler { compare } => {
                 if compare {
@@ -188,7 +191,7 @@ impl Record {
 }
 
 /// The type of one resource of a global, and how many the global has.
-fn one_of(m: &Module<Target>, t: TypeId) -> (Type, u32) {
+pub fn one_of(m: &Module<Target>, t: TypeId) -> (Type, u32) {
     match m.ty(t) {
         Type::Array { elem, len, .. } => (m.ty(elem), len),
         Type::RuntimeArray { elem, .. } => (m.ty(elem), u32::MAX),
@@ -335,7 +338,11 @@ impl Emitter<'_> {
                 };
                 r.ty = self.bound_type(name, self.t.int);
             }
-            _ => self.unsupported("acceleration structures in DXIL"),
+            _ => {
+                r.kind = kind::SCENE;
+                r.detail = Detail::Scene;
+                r.ty = self.bound_type("struct.RaytracingAccelerationStructure", self.t.int);
+            }
         }
         let class = match r.class {
             Class::Read => BindClass::ResourceRegister,
@@ -672,6 +679,10 @@ impl Emitter<'_> {
             }
             Detail::Constant { .. } if r.class == Class::Read => {
                 let v = self.out.md_int(32, component(Scalar::U32));
+                add(self, ELEMENT_TYPE, v);
+            }
+            Detail::Scene => {
+                let v = self.out.md_int(32, component(Scalar::I32));
                 add(self, ELEMENT_TYPE, v);
             }
             _ => {}

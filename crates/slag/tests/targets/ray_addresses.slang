@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl
+// targets: spirv glsl hlsl dxil
 // Vulkan names what rays can hit by an address, and Direct3D by a place in the heap.
 struct Node
 {

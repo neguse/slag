@@ -151,7 +151,7 @@ fn resource(out: &mut List<u8>, r: &Record) {
     let ty = match (r.class, r.detail) {
         (Class::Sampler, _) => 1,
         (Class::Constant, _) => 2,
-        (Class::Read, Detail::Raw) => 4,
+        (Class::Read, Detail::Raw | Detail::Scene) => 4,
         (Class::Read, Detail::Structured { .. }) => 5,
         (Class::Read, _) => 3,
         (Class::Unordered, Detail::Typed { .. }) => 6,
