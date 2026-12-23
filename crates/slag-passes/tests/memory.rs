@@ -7,10 +7,9 @@ use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::*;
 
-fn stored(lang: Lang, text: &str) -> String {
+fn stored(platform: Platform, text: &str) -> String {
     let (mut m, mut names) = read(text);
     let mut diags = Diags::new();
-    let platform = Platform::new(lang);
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
     let shrunk =
         resources::split_resources(&mut m, &platform, &mut names, &mut diags, &layouts).unwrap();
@@ -30,7 +29,7 @@ fn stored(lang: Lang, text: &str) -> String {
 }
 
 fn check(lang: Lang, text: &str, expected: &str) {
-    expect(&stored(lang, text), expected);
+    expect(&stored(Platform::new(lang), text), expected);
 }
 
 #[test]
@@ -65,16 +64,16 @@ fn main(%0/i: uint) -> float3 {
         struct Inner#1 [std430 size 80 align 16] { on: uint @0, m: float4[3 by 16] @16, v: float3 @64 }
         struct Item#2 [std140 size 352 align 16] { a: float @0, b: $Inner#3[4 by 80] @16, c: float2 @336 }
         struct Inner#3 [std140 size 80 align 16] { on: uint @0, m: float4[3 by 16] @16, v: float3 @64 }
-        param @list: structured<$Item#0, rw, target> in handle bind(descriptor 0 0)
-        param @k: cbuffer<$Item#2, target> in handle bind(descriptor 0 1)
+        param @list: structured<$Item#0, rw, std430> in handle bind(descriptor 0 0)
+        param @k: cbuffer<$Item#2, std140> in handle bind(descriptor 0 1)
         fn main(%0/i: uint) -> float3 {
-          %1 = load @list : structured<$Item#0, rw, target>
+          %1 = load @list : structured<$Item#0, rw, std430>
           %2 = buf_ptr %1, %0 : ptr<storage, $Item#0>
           %3 = field_ptr.1 %2 : ptr<storage, $Inner#1[4 by 80]>
           %4 = elem_ptr %3, uint(2) : ptr<storage, $Inner#1>
           %5 = field_ptr.2 %4 : ptr<storage, float3>
           %6 = load %5 : float3
-          %7 = load @k : cbuffer<$Item#2, target>
+          %7 = load @k : cbuffer<$Item#2, std140>
           %8 = const_ptr %7 : ptr<uniform, $Item#2>
           %9 = field_ptr.1 %8 : ptr<uniform, $Inner#3[4 by 80]>
           %10 = elem_ptr %9, %0 : ptr<uniform, $Inner#3>
@@ -114,9 +113,9 @@ fn main(%0/i: uint, %1/m: float2x3, %2/v: float3) -> void {
 "#,
         r#"
         struct Item [std430 size 64 align 16] { r: float3[2 by 16] @0, c: float2[3 by 8] @32 }
-        param @list: structured<$Item, rw, target> in handle bind(descriptor 0 0)
+        param @list: structured<$Item, rw, std430> in handle bind(descriptor 0 0)
         fn main(%0/i: uint, %1/m: float2x3, %2/v: float3) -> void {
-          %3 = load @list : structured<$Item, rw, target>
+          %3 = load @list : structured<$Item, rw, std430>
           %4 = buf_ptr %3, %0 : ptr<storage, $Item>
           %5 = field_ptr.0 %4 : ptr<storage, float3[2 by 16]>
           %6 = elem %1, uint(0) : float3
@@ -154,5 +153,74 @@ fn main(%0/i: uint, %1/m: float2x3, %2/v: float3) -> void {
           return
         }
         "#,
+    );
+}
+
+#[test]
+fn the_distance_between_elements_is_a_constant_of_the_target() {
+    let text = r#"
+struct Item { on: bool, v: float3 }
+param @items: structured<$Item, rw> in handle
+param @points: structured<float3, ro> in handle
+fn main() -> uint2 {
+  %1 = load @items : structured<$Item, rw>
+  %2 = buf_stride %1 : uint
+  %3 = load @points : structured<float3, ro>
+  %4 = buf_stride %3 : uint
+  %5 = make %2, %4 : uint2
+  return %5
+}
+"#;
+    let given = |lang, storage_rules| {
+        let platform = Platform {
+            storage_rules,
+            ..Platform::new(lang)
+        };
+        let text = stored(platform, text);
+        let at = text.find("return const<uint2>").expect("it is a constant");
+        text[at..].lines().next().unwrap().to_string()
+    };
+    let is =
+        |items: u32, points: u32| format!("return const<uint2>{{uint({items}), uint({points})}}");
+    assert_eq!(given(Lang::Spirv, None), is(32, 16));
+    assert_eq!(given(Lang::Wgsl, None), is(32, 16));
+    // Vectors are packed there.
+    assert_eq!(given(Lang::Metal, None), is(16, 12));
+    assert_eq!(given(Lang::Hlsl, None), is(16, 12));
+    assert_eq!(given(Lang::Spirv, Some(Rules::Scalar)), is(16, 12));
+}
+
+#[test]
+fn a_buffer_names_the_rules_of_its_layout() {
+    let text = r#"
+struct Item { a: uint, v: float3 }
+param @points: structured<float3, rw> in handle
+param @raw: bytes<rw> in handle
+fn main(%0/i: uint) -> void {
+  %1 = load @points : structured<float3, rw>
+  %2 = buf_ptr %1, %0 : ptr<storage, float3>
+  %3 = load %2 : float3
+  %4 = make %0, %3 : $Item
+  %5 = load @raw : bytes<rw>
+  byte_store %5, uint(0), %4
+  return
+}
+"#;
+    let given = |storage_rules| {
+        let platform = Platform {
+            storage_rules,
+            ..Platform::new(Lang::Spirv)
+        };
+        stored(platform, text)
+    };
+    let usual = given(None);
+    assert!(usual.contains("structured<float3, rw, std430>"), "{usual}");
+    assert!(usual.contains("uint(4), %3"), "{usual}");
+    let std430 = given(Some(Rules::Std430));
+    assert!(std430.contains("uint(16), %3"), "{std430}");
+    let scalar = given(Some(Rules::Scalar));
+    assert!(
+        scalar.contains("structured<float3, rw, scalar>"),
+        "{scalar}"
     );
 }
