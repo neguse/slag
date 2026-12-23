@@ -6,7 +6,7 @@
 use crate::check::Fx;
 use crate::world::*;
 use slag_base::{Diag, List, Text, text};
-use slag_ir::{Scalar, Sym, Term, TermId};
+use slag_ir::{Scalar, Sym, TermId};
 use slag_syntax::{Ast, DeclId, ModKind, Word};
 
 /// How neighbours share an integer.
@@ -136,7 +136,6 @@ impl World {
             Some(s) if s.is_float() => None,
             Some(s) => Some(s.bits()),
         };
-        let of = of.or_else(|| self.is_address_number(ty).then_some(64));
         if ty.is_error() {
             return Ok(None);
         }
@@ -229,20 +228,9 @@ impl World {
                 .push(what.help("only fields of a struct that are not 'static' can have one"));
         }
     }
-    /// Whether a type is one of the integers that can hold any address.
-    pub(crate) fn is_address_number(&self, t: TermId) -> bool {
-        matches!(self.terms.get(t), Term::Ref { sym, .. }
-            if !sym.is_none() && [self.known.int_ptr, self.known.uint_ptr].contains(&sym))
-    }
     /// Whether an integer type has negative numbers.
     pub fn is_signed(&self, t: TermId) -> bool {
-        match t.as_scalar() {
-            Some(s) => s.is_signed(),
-            None => {
-                self.is_address_number(t)
-                    && !matches!(self.terms.get(t), Term::Ref { sym, .. } if sym == self.known.uint_ptr)
-            }
-        }
+        t.as_scalar().is_some_and(Scalar::is_signed)
     }
     /// Reports what cannot be written at a field of some bits.
     pub(crate) fn check_bits(&mut self, s: Sym) -> Res<()> {

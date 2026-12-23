@@ -1268,8 +1268,7 @@ impl<'w> Fx<'w> {
                 self.entity(out, span)
             }
             Expr::Int(n, suffix, radix) => {
-                let s = int_type(n, suffix, radix);
-                let ty = TermId::scalar(s);
+                let ty = int_type(n, suffix, radix);
                 let v = self.w.terms.value(ty, n);
                 let n = self.constant_node(v, ty, span);
                 self.t.nodes[n].literal = true;
@@ -2056,9 +2055,11 @@ impl<'w> Fx<'w> {
 /// The type of an integer literal.
 ///
 /// One that does not fit a signed type gets the unsigned type of the same size only when it is written in another base than ten.
-fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> Scalar {
+fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> TermId {
     let other = radix == Radix::Other;
-    match suffix {
+    TermId::scalar(match suffix {
+        IntSuffix::Z if n <= i64::MAX as u64 || !other => return TermId::INT_PTR,
+        IntSuffix::Z | IntSuffix::UZ => return TermId::UINT_PTR,
         IntSuffix::None | IntSuffix::L => match n {
             _ if n <= i32::MAX as u64 => Scalar::I32,
             _ if n <= u32::MAX as u64 && other => Scalar::U32,
@@ -2066,9 +2067,9 @@ fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> Scalar {
             _ => Scalar::I64,
         },
         IntSuffix::U | IntSuffix::UL if n <= u32::MAX as u64 => Scalar::U32,
-        IntSuffix::LL | IntSuffix::Z if n <= i64::MAX as u64 || !other => Scalar::I64,
+        IntSuffix::LL if n <= i64::MAX as u64 || !other => Scalar::I64,
         _ => Scalar::U64,
-    }
+    })
 }
 
 /// The bits of a number in a type.

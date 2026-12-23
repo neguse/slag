@@ -84,3 +84,19 @@ error[E39999]: '<<' works on integers, but this is 'float'
    |             ^
    |
 
+warning[E30081]: this conversion from 'int64_t' to 'intptr_t' may lose something
+  --> numbers.slang:20:13
+   |
+20 |     return (address + wide) * (wide + address);
+   |             ^^^^^^^^^^^^^^
+   |
+help: write 'intptr_t(...)' if that is what you want
+
+warning[E30081]: this conversion from 'int64_t' to 'intptr_t' may lose something
+  --> numbers.slang:20:32
+   |
+20 |     return (address + wide) * (wide + address);
+   |                                ^^^^
+   |
+help: write 'intptr_t(...)' if that is what you want
+

@@ -76,6 +76,14 @@ extension uint64_t
 {
     __init<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, A, S, L> ptr) { return __addressOf(ptr); }
 }
+extension uintptr_t
+{
+    __init<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, A, S, L> ptr) { return __cast<uintptr_t>(__addressOf(ptr)); }
+}
+extension intptr_t
+{
+    __init<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, A, S, L> ptr) { return __cast<intptr_t>(__addressOf(ptr)); }
+}
 extension int64_t
 {
     __init<T, let A : Access, let S : AddressSpace, L : IBufferDataLayout>(Ptr<T, A, S, L> ptr) { return __cast<int64_t>(__addressOf(ptr)); }

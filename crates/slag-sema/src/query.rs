@@ -695,6 +695,12 @@ impl World {
     pub fn head(&mut self, t: TermId) -> Option<(Sym, ListId)> {
         match self.terms.get(t) {
             Term::Scalar(s) => _ = self.scalar_type(s),
+            Term::AddressNumber { is_signed: true } => {
+                _ = self.library_type("intptr_t", |k| k.int_ptr);
+            }
+            Term::AddressNumber { is_signed: false } => {
+                _ = self.library_type("uintptr_t", |k| k.uint_ptr);
+            }
             Term::String => _ = self.library_type("string", |k| k.string),
             _ => {}
         }
@@ -705,6 +711,8 @@ impl World {
         let sym = match self.terms.get(t) {
             Term::Ref { sym, args } => return Some((sym, args)),
             Term::Scalar(s) => self.known.scalar[s as usize],
+            Term::AddressNumber { is_signed: true } => self.known.int_ptr,
+            Term::AddressNumber { is_signed: false } => self.known.uint_ptr,
             Term::String => self.known.string,
             _ => Sym::NONE,
         };

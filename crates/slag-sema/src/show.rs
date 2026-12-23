@@ -294,6 +294,8 @@ impl Show<'_> {
             Term::Overload => out.push_str("function"),
             Term::String => out.push_str("String"),
             Term::Scalar(s) => out.push_str(s.name()),
+            Term::AddressNumber { is_signed: true } => out.push_str("intptr_t"),
+            Term::AddressNumber { is_signed: false } => out.push_str("uintptr_t"),
             Term::Ref { sym, args } => self.declared(sym, args, out),
             Term::Param(i) => self.param(i, out),
             Term::Proj { witness, req, .. } => {

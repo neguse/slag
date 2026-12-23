@@ -5,6 +5,7 @@
 
 use crate::check::Fx;
 use crate::convert::{Shape, Site};
+use crate::infer::number_cost;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, text};
@@ -65,31 +66,25 @@ fn is_comparison(op: BinaryOp) -> bool {
 }
 
 /// The number type in which two numbers are combined.
-fn common(a: Scalar, b: Scalar) -> Scalar {
-    match (a, b) {
-        _ if a == b => a,
+///
+/// It is one of the two, also where both have the same values, as `intptr_t` and `int64_t` do.
+fn common(a: TermId, b: TermId) -> Option<TermId> {
+    let (x, y) = (a.as_scalar()?, b.as_scalar()?);
+    Some(match (x, y) {
         (Scalar::Bool, _) => b,
         (_, Scalar::Bool) => a,
-        _ if a.is_float() && b.is_float() => {
-            if a.bits() >= b.bits() {
-                a
-            } else {
-                b
-            }
-        }
-        _ if a.is_float() => a,
-        _ if b.is_float() => b,
+        _ if x.is_float() != y.is_float() => match x.is_float() {
+            true => a,
+            false => b,
+        },
         // The wider one wins. Of two equally wide ones the unsigned one wins.
-        _ if a.bits() != b.bits() => {
-            if a.bits() > b.bits() {
-                a
-            } else {
-                b
-            }
-        }
-        _ if a.is_signed() => b,
+        _ if x.bits() != y.bits() => match x.bits() > y.bits() {
+            true => a,
+            false => b,
+        },
+        _ if x.is_signed() => b,
         _ => a,
-    }
+    })
 }
 
 impl Fx<'_> {
@@ -239,10 +234,10 @@ impl Fx<'_> {
             );
             return Ok(self.error_node(span));
         }
-        let mut elem = match (x.as_scalar(), y.as_scalar()) {
+        let mut elem = match common(x, y) {
             // The amount does not change the type of the result.
             _ if x == y || is_shift(op) => x,
-            (Some(p), Some(q)) => TermId::scalar(common(p, q)),
+            Some(t) => t,
             _ => return self.operator_call(op.text(), &[l, r], span, 0),
         };
         let family = self.family(elem)?;
@@ -282,6 +277,12 @@ impl Fx<'_> {
         let operand = self.w.with_element(shape, elem);
         self.warn_about_double(l, operand, Site::Argument);
         self.warn_about_double(r, operand, Site::Argument);
+        for (n, t) in [(l, x), (r, y)] {
+            // Numbers meet in a type that has all of their values, except where one is as wide as an address.
+            if !is_shift(op) && (t.is_address_number() || elem.is_address_number()) {
+                self.warn_about_loss(n, operand, number_cost(t, elem).unwrap_or(0))?;
+            }
+        }
         let (l, r) = (self.elements_as(l, elem), self.elements_as(r, elem));
         let (l, r) = (self.shaped_like(l, operand), self.shaped_like(r, operand));
         let ty = if is_comparison(op) {
@@ -770,11 +771,15 @@ mod tests {
     #[test]
     fn numbers_meet_in_a_common_type() {
         use Scalar::*;
-        assert_eq!(common(I32, F16), F16);
-        assert_eq!(common(I64, F32), F32);
-        assert_eq!(common(I32, U32), U32);
-        assert_eq!(common(I64, U32), I64);
-        assert_eq!(common(Bool, U8), U8);
-        assert_eq!(common(F16, F64), F64);
+        let of = |a, b| common(TermId::scalar(a), TermId::scalar(b)).and_then(TermId::as_scalar);
+        assert_eq!(of(I32, F16), Some(F16));
+        assert_eq!(of(I64, F32), Some(F32));
+        assert_eq!(of(I32, U32), Some(U32));
+        assert_eq!(of(I64, U32), Some(I64));
+        assert_eq!(of(Bool, U8), Some(U8));
+        assert_eq!(of(F16, F64), Some(F64));
+        let (int, address) = (TermId::scalar(I64), TermId::INT_PTR);
+        assert_eq!(common(int, address), Some(address));
+        assert_eq!(common(address, int), Some(int));
     }
 }

@@ -4,7 +4,7 @@
 //! Conversions do not follow each other on their own: a value either becomes the wanted type in one step or not at all.
 
 use crate::check::{Fx, float_bits};
-use crate::infer::scalar_cost;
+use crate::infer::number_cost;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, Span, text};
@@ -230,7 +230,7 @@ impl Fx<'_> {
         })
     }
     /// Warns when a conversion that nobody wrote may change the value.
-    fn warn_about_loss(&mut self, n: NodeId, to: TermId, cost: u32) -> Res<()> {
+    pub(crate) fn warn_about_loss(&mut self, n: NodeId, to: TermId, cost: u32) -> Res<()> {
         if self.w.units[self.unit].options.library {
             return Ok(());
         }
@@ -483,7 +483,7 @@ impl Fx<'_> {
         let explicit = site == Site::Explicit;
         let elem = match (a.as_scalar(), b.as_scalar()) {
             _ if self.w.same_type(a, b) => Some(0),
-            (Some(x), Some(y)) => Some(scalar_cost(x, y)),
+            (Some(_), Some(_)) => number_cost(a, b),
             _ => self.conversion_cost(a, b, !explicit)?,
         };
         let Some(elem) = elem else { return Ok(None) };

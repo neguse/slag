@@ -1030,6 +1030,8 @@ impl World {
                     "string" => Some(TermId::STRING),
                     "none" => Some(TermId::NONE),
                     "null" => Some(TermId::NULL),
+                    "intptr_t" => Some(TermId::INT_PTR),
+                    "uintptr_t" => Some(TermId::UINT_PTR),
                     n => Scalar::ALL
                         .into_iter()
                         .find(|s| s.name() == n)
@@ -1049,8 +1051,8 @@ impl World {
                     "result" => Some(&mut k.result),
                     "cbuffer" => Some(&mut k.constant_buffer),
                     "block" => Some(&mut k.parameter_block),
-                    "intptr" => Some(&mut k.int_ptr),
-                    "uintptr" => Some(&mut k.uint_ptr),
+                    "intptr_t" => Some(&mut k.int_ptr),
+                    "uintptr_t" => Some(&mut k.uint_ptr),
                     "enum" => Some(&mut k.enum_type),
                     "differentiable" => Some(&mut k.differentiable),
                     "matrix_layout" => Some(&mut k.matrix_layout),

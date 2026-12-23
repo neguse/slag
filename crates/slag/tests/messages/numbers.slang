@@ -14,3 +14,8 @@ void main()
     int m = f % 2;
     int s = f << 1;
 }
+
+int64_t addresses(int64_t wide, intptr_t address)
+{
+    return (address + wide) * (wide + address);
+}

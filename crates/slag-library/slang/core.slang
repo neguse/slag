@@ -214,6 +214,9 @@ INTEGER(uint8_t, 0, 255, __BuiltinType)
 INTEGER(uint16_t, 0, 65535, __BuiltinType)
 INTEGER(uint, 0, 4294967295U, __BuiltinInt32Type, IBitAtomicable)
 INTEGER(uint64_t, 0, 18446744073709551615ULL, __BuiltinInt64Type, IBitAtomicable)
+// The limits are the ones that hold where an address has 32 bits.
+INTEGER(intptr_t, 0x80000000z, 0x7FFFFFFFz, __BuiltinSignedArithmeticType, __BuiltinInt32Type, __BuiltinInt64Type)
+INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz, __BuiltinInt32Type, __BuiltinInt64Type)
 
 #define FLOATING(NAME, BITS, HIGH) \
     [__magic(#NAME)] \
@@ -235,8 +238,6 @@ FLOATING(half, uint16_t, half(65504.0))
 FLOATING(float, uint, 340282346638528859811704183484516925440.0f)
 FLOATING(double, uint64_t, 1.7976931348623157e308L)
 
-typealias intptr_t = int64_t;
-typealias uintptr_t = uint64_t;
 typealias int32_t = int;
 typealias uint32_t = uint;
 typealias float16_t = half;

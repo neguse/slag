@@ -103,6 +103,9 @@ impl Expansion {
         let ty = match w.terms.get(n) {
             Term::Void => Type::Void,
             Term::Scalar(s) => Type::Scalar(s),
+            // An address has 64 bits on every target.
+            Term::AddressNumber { is_signed: true } => Type::Scalar(Scalar::I64),
+            Term::AddressNumber { is_signed: false } => Type::Scalar(Scalar::U64),
             Term::String => Type::String,
             Term::NoneType | Term::NullType => Type::Struct(self.absent(w)),
             Term::Norm { ty, .. } => {

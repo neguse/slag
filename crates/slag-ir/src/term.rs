@@ -36,13 +36,25 @@ impl TermId {
     pub const OVERLOAD: TermId = TermId(8);
     pub const STRING: TermId = TermId(9);
     pub const SCALARS: u32 = 10;
+    /// `intptr_t` and `uintptr_t`, which are types of their own although their values are those of other integers.
+    pub const INT_PTR: TermId = TermId(TermId::SCALARS + Scalar::ALL.len() as u32);
+    pub const UINT_PTR: TermId = TermId(TermId::INT_PTR.0 + 1);
     pub fn scalar(s: Scalar) -> TermId {
         TermId(TermId::SCALARS + s as u32)
     }
+    /// The values of a number type. Only comparing terms tells whether two types are the same.
     pub fn as_scalar(self) -> Option<Scalar> {
-        Scalar::ALL
-            .get(self.0.wrapping_sub(TermId::SCALARS) as usize)
-            .copied()
+        match self {
+            TermId::INT_PTR => Some(Scalar::I64),
+            TermId::UINT_PTR => Some(Scalar::U64),
+            t => Scalar::ALL
+                .get(t.0.wrapping_sub(TermId::SCALARS) as usize)
+                .copied(),
+        }
+    }
+    /// Whether this is one of the integers that can hold any address.
+    pub fn is_address_number(self) -> bool {
+        matches!(self, TermId::INT_PTR | TermId::UINT_PTR)
     }
     pub const BOOL: TermId = TermId(TermId::SCALARS);
     pub fn is_error(self) -> bool {
@@ -159,6 +171,10 @@ pub enum Term {
     Overload,
     String,
     Scalar(Scalar),
+    /// `intptr_t` or `uintptr_t`.
+    AddressNumber {
+        is_signed: bool,
+    },
     /// A declaration with the arguments for all parameters that it sees.
     Ref {
         sym: Sym,
@@ -340,6 +356,9 @@ impl Terms {
         }
         for s in Scalar::ALL {
             t.add(Term::Scalar(s));
+        }
+        for is_signed in [true, false] {
+            t.add(Term::AddressNumber { is_signed });
         }
         t
     }

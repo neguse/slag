@@ -652,15 +652,14 @@ impl World {
         if a == b {
             return Some(a);
         }
-        if let (Some(x), Some(y)) = (a.as_scalar(), b.as_scalar()) {
-            let (to_a, to_b) = (scalar_cost(y, x), scalar_cost(x, y));
+        if let (Some(to_a), Some(to_b)) = (number_cost(b, a), number_cost(a, b)) {
             return if to_a > to_b {
                 Some(b)
             } else if to_b > to_a {
                 Some(a)
-            } else if x == Scalar::Bool {
+            } else if a == TermId::BOOL {
                 Some(b)
-            } else if y == Scalar::Bool {
+            } else if b == TermId::BOOL {
                 Some(a)
             } else {
                 None
@@ -724,6 +723,27 @@ fn steps_up(w: &World, mut proof: TermId) -> u32 {
         proof = witness;
     }
     steps
+}
+
+/// What an implicit conversion between two number types costs, if they are such types.
+///
+/// As upstream has it, an address has more than 32 bits and fewer than 64, so that no conversion counts as safe that is not safe everywhere.
+pub(crate) fn number_cost(from: TermId, to: TermId) -> Option<u32> {
+    let (f, t) = (from.as_scalar()?, to.as_scalar()?);
+    if from == to || !from.is_address_number() && !to.is_address_number() {
+        return Some(scalar_cost(f, t));
+    }
+    let size = |n: TermId, s: Scalar| match n.is_address_number() {
+        true => 48,
+        false => s.bits(),
+    };
+    let (small, large) = (size(from, f), size(to, t));
+    Some(match () {
+        _ if f.is_float() || t.is_float() => scalar_cost(f, t),
+        _ if f.is_signed() == t.is_signed() && large > small => 150,
+        _ if f.is_signed() && !t.is_signed() && large >= small => 250,
+        _ => 900,
+    })
 }
 
 /// What an implicit conversion between numbers costs. The amounts are those of upstream, because they decide between overloads.
