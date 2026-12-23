@@ -172,6 +172,20 @@ extension<T : IDifferentiable, let hasValue : bool> Conditional<T, hasValue> : I
     }
 }
 
+__generic<each T : IDifferentiable>
+extension Tuple<T> : IDifferentiable
+{
+    typealias Differential = Tuple<expand (each T).Differential>;
+    [Differentiable]
+    static Differential dzero()
+    {
+        return {};
+    }
+    // Derivatives add tuples item by item and never call this.
+    [Differentiable]
+    static Differential dadd(Differential a, Differential b);
+}
+
 // Derivatives of functions whose bodies look at bits.
 
 [Differentiable] [ForwardDerivativeOf(copysign)]

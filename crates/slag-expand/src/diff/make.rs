@@ -200,10 +200,28 @@ impl<'a> Make<'a> {
         if number && self.w.as_array(ty).is_none() {
             return Ok(self.add(a, b, ty));
         }
+        if self
+            .w
+            .head(ty)
+            .is_some_and(|(s, _)| s == self.w.known.tuple)
+        {
+            let mut parts = List::new();
+            for (i, t) in self.w.tuple_items(ty).into_iter().enumerate() {
+                let x = self.b.val(Op::Field, i as u32, &[a], t);
+                let y = self.b.val(Op::Field, i as u32, &[b], t);
+                parts.push(self.sum(x, y, t)?);
+            }
+            return Ok(self.op(Op::Make, &parts, ty));
+        }
         let dadd = self.w.attrs.dadd;
         match self.requirement(ty, dadd)? {
             Some(f) => Ok(self.b.val(Op::Call, f.0, &[a, b], ty)),
-            None => Ok(a),
+            None => {
+                let name = self.w.show(ty);
+                self.env()
+                    .unsupported(text!("adding two derivatives of the type '{name}'"));
+                Ok(a)
+            }
         }
     }
     /// The function that a type has for `dzero` or `dadd`.

@@ -55,7 +55,7 @@ pub mod world;
 
 pub use check::{Fx, float_bits};
 pub use custom::Custom;
-pub use diff::{Derived, Role};
+pub use diff::{Derived, Role, View};
 pub use entry::{EntryPoint, Inside};
 pub use link::Links;
 pub use need::{options_for, shortage};

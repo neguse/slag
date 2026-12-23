@@ -590,7 +590,7 @@ struct Tuple<each T>
     [__op("make")] __init(expand each T values);
 }
 
-[__op("make")] Tuple<expand each T> makeTuple<each T>(expand each T values);
+[__op("make")] [Differentiable] Tuple<expand each T> makeTuple<each T>(expand each T values);
 
 Tuple<expand each T, expand each U> concat<each T, each U>(Tuple<expand each T> t, Tuple<expand each U> u)
 {

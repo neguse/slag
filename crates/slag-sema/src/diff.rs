@@ -45,6 +45,33 @@ pub(crate) fn is_no_diff(ast: &Ast, ty: Option<ExprId>) -> bool {
     mods.iter().any(|m| m.kind == ModKind::Word(Word::NoDiff))
 }
 
+/// A function as its derivatives see it: `this` is an ordinary parameter, in front of the others.
+#[derive(Clone, Debug)]
+pub struct View {
+    /// The context whose constraints say which of the types are differentiable.
+    pub cx: GenericsId,
+    /// What to fill in for the parameters of that context afterwards.
+    pub args: ListId,
+    pub params: List<Param>,
+    pub result: TermId,
+    pub no_diff_result: bool,
+    pub has_this: bool,
+    throws: TermId,
+    variadic: bool,
+    span: Span,
+}
+
+impl View {
+    fn fill(&mut self, w: &mut World, args: ListId) -> Res<()> {
+        for p in self.params.iter_mut() {
+            p.ty = w.fill(p.ty, args)?;
+        }
+        self.result = w.fill(self.result, args)?;
+        self.throws = w.fill(self.throws, args)?;
+        Ok(())
+    }
+}
+
 impl World {
     /// What a derived declaration was made from.
     pub fn origin(&self, s: Sym) -> Option<(Derived, Sym)> {
@@ -320,36 +347,72 @@ impl World {
         out.extend(sig.params);
         Ok(out)
     }
-    /// Whether derivatives of a function go by the types that it has for its arguments.
+    /// A function as its derivatives see it, for the arguments that it has.
     ///
-    /// Otherwise its declaration decides: a parameter of a type `T` that need not be differentiable has no derivative, whatever `T` is.
-    /// Functions of the library stand for instructions, and a `__func_extension` is written for certain types.
-    fn goes_by_arguments(&mut self, func: TermId) -> Res<bool> {
-        let Term::Ref { sym, .. } = self.terms.get(func) else {
-            return Ok(false);
-        };
-        Ok(self.is_library(sym) || self.is_extended(func)?)
-    }
-    /// The context in which the types of a function say whether they are differentiable, and what is filled in before that.
-    pub fn view(&mut self, func: TermId) -> Res<(GenericsId, Option<ListId>)> {
+    /// Its declaration decides what is differentiable: a parameter of a type `T` that need not be has no derivative, whatever `T` is.
+    /// But functions of the library stand for instructions, and a `__func_extension` is written for certain types, so for these the real types count.
+    pub fn view(&mut self, func: TermId) -> Res<View> {
         let Term::Ref { sym, args } = self.terms.get(func) else {
-            return Ok((GenericsId(0), None));
+            // No function has been found, which has been reported.
+            return Ok(View {
+                cx: GenericsId(0),
+                args: ListId::EMPTY,
+                params: List::new(),
+                result: TermId::ERROR,
+                no_diff_result: true,
+                has_this: false,
+                throws: TermId::ERROR,
+                variadic: false,
+                span: Span::NONE,
+            });
         };
-        Ok(if self.goes_by_arguments(func)? {
-            (GenericsId(0), Some(args))
+        // What a derivative looks like is known for the arguments of the function that it was made from.
+        if let Some((how, inner)) = self.original(sym, args)? {
+            return self.derived_at(how, inner);
+        }
+        let cx = self.generics(sym)?;
+        let mut v = self.own_view(sym, cx)?;
+        if self.is_library(sym) || self.is_extended(func)? {
+            v.fill(self, args)?;
+            v.cx = GenericsId(0);
+            v.args = ListId::EMPTY;
         } else {
-            (self.generics(sym)?, None)
+            v.args = args;
+        }
+        Ok(v)
+    }
+    /// A function as its derivatives see it, with its own parameters.
+    fn own_view(&mut self, f: Sym, cx: GenericsId) -> Res<View> {
+        let params = self.params_with_this(f)?;
+        let sig = self.sig(f)?;
+        let sig = &self.sig_table[sig];
+        Ok(View {
+            cx,
+            args: ListId::EMPTY,
+            params,
+            result: sig.result,
+            no_diff_result: sig.no_diff_result,
+            has_this: sig.this.is_some(),
+            throws: sig.throws,
+            variadic: sig.variadic,
+            span: self.syms[f].span,
         })
     }
-    /// The signature of the derivative of a function with its arguments filled in.
-    pub fn derived_at(&mut self, how: Derived, func: TermId) -> Res<Sig> {
-        let Term::Ref { sym, args } = self.terms.get(func) else {
-            return self.derived_sig(how, Sym(0), GenericsId(0), None);
+    /// The derivative of a function for the arguments that it has.
+    pub fn derived_at(&mut self, how: Derived, func: TermId) -> Res<View> {
+        let v = self.view(func)?;
+        let sig = self.derived_from(how, &v)?;
+        let mut out = View {
+            cx: GenericsId(0),
+            params: sig.params,
+            result: sig.result,
+            no_diff_result: sig.no_diff_result,
+            has_this: false,
+            ..v
         };
-        let (cx, first) = self.view(func)?;
-        let sig = self.derived_sig(how, sym, cx, first)?;
-        let id = self.sig_table.push(sig);
-        self.fill_sig(id, args)
+        out.fill(self, v.args)?;
+        out.args = ListId::EMPTY;
+        Ok(out)
     }
     /// The signature of a derivative of `f`, whose types belong to `cx` when `args` are filled in.
     pub(crate) fn derived_sig(
@@ -359,28 +422,27 @@ impl World {
         cx: GenericsId,
         args: Option<ListId>,
     ) -> Res<Sig> {
-        let mut params = self.params_with_this(f)?;
-        let sig = self.sig(f)?;
-        let mut sig = self.sig_table[sig].clone();
+        let mut v = self.own_view(f, cx)?;
         if let Some(args) = args {
-            for p in params.iter_mut() {
-                p.ty = self.fill(p.ty, args)?;
-            }
-            sig.result = self.fill(sig.result, args)?;
+            v.fill(self, args)?;
         }
+        self.derived_from(how, &v)
+    }
+    fn derived_from(&mut self, how: Derived, f: &View) -> Res<Sig> {
+        let cx = f.cx;
         let mut out = Sig {
             params: List::new(),
             result: TermId::VOID,
-            throws: sig.throws,
+            throws: f.throws,
             this: None,
             this_type: TermId::ERROR,
-            variadic: sig.variadic,
+            variadic: f.variadic,
             no_diff_result: false,
             no_diff_this: false,
         };
         let back = how == Derived::Backward;
-        for (i, p) in params.iter().enumerate() {
-            let is_this = i == 0 && sig.this.is_some();
+        for (i, p) in f.params.iter().enumerate() {
+            let is_this = i == 0 && f.has_this;
             let role = self.role(cx, p.ty, p.no_diff)?;
             let pair = match p.pass {
                 Pass::Ref if !is_this => None,
@@ -415,7 +477,7 @@ impl World {
             }
             out.params.push(new);
         }
-        let role = self.role(cx, sig.result, sig.no_diff_result)?;
+        let role = self.role(cx, f.result, f.no_diff_result)?;
         if back {
             if let Role::Value { differential, .. } = role {
                 out.params.push(Param {
@@ -425,13 +487,13 @@ impl World {
                     is_shared: false,
                     has_default: false,
                     no_diff: false,
-                    span: self.syms[f].span,
+                    span: f.span,
                     decl: None,
                 });
             }
         } else {
-            let pair = self.pair_type(sig.result, role);
-            out.result = pair.unwrap_or(sig.result);
+            let pair = self.pair_type(f.result, role);
+            out.result = pair.unwrap_or(f.result);
             out.no_diff_result = pair.is_none();
         }
         Ok(out)

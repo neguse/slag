@@ -21,7 +21,7 @@ mod walk;
 use slag_base::{Diag, List, Map, Shared, Span, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};
-use slag_sema::{Custom, Derived, GenericsId, Res, Role, World};
+use slag_sema::{Custom, Derived, Res, Role, View, World};
 
 /// How many functions may call each other between a derivative and the function that is being looked at.
 /// Each of them takes room on the stack of the compiler.
@@ -206,41 +206,19 @@ impl<'a> Env<'a> {
     }
     /// How the parameters and the result of a function take part in its derivatives.
     pub fn shape(&mut self, func: TermId) -> Res<Shape> {
-        let Term::Ref { sym, args } = self.w.terms.get(func) else {
-            return Ok(Shape {
-                params: List::new(),
-                result: Part {
-                    pass: Pass::In,
-                    ty: TermId::ERROR,
-                    dual: None,
-                },
-                has_this: false,
-            });
-        };
-        let (cx, first) = self.w.view(func)?;
-        let sig = self.w.sig(sym)?;
-        let sig = self.w.sig_table[sig].clone();
+        let v = self.w.view(func)?;
         let mut params = List::new();
-        for p in self.w.params_with_this(sym)? {
-            params.push(self.part((cx, first), args, p.ty, p.pass, p.no_diff)?);
+        for p in v.params.iter() {
+            params.push(self.part(&v, p.ty, p.pass, p.no_diff)?);
         }
         Ok(Shape {
             params,
-            result: self.part((cx, first), args, sig.result, Pass::In, sig.no_diff_result)?,
-            has_this: sig.this.is_some(),
+            result: self.part(&v, v.result, Pass::In, v.no_diff_result)?,
+            has_this: v.has_this,
         })
     }
-    fn part(
-        &mut self,
-        (cx, first): (GenericsId, Option<ListId>),
-        args: ListId,
-        mut ty: TermId,
-        pass: Pass,
-        no_diff: bool,
-    ) -> Res<Part> {
-        if let Some(args) = first {
-            ty = self.w.fill(ty, args)?;
-        }
+    fn part(&mut self, v: &View, ty: TermId, pass: Pass, no_diff: bool) -> Res<Part> {
+        let (cx, args) = (v.cx, v.args);
         let role = self.w.role(cx, ty, no_diff)?;
         let pair = self.w.pair_type(ty, role);
         let dual = match (role, pair) {
