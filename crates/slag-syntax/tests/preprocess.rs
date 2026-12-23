@@ -160,6 +160,24 @@ fn line_and_file_tell_where_the_outermost_call_is() {
 }
 
 #[test]
+fn a_directive_can_follow_a_macro_that_expands_to_nothing() {
+    assert_eq!(
+        expand("#define BEGIN\nBEGIN\n#define A 1\nA\nBEGIN BEGIN\n#undef A\nA"),
+        "1 A"
+    );
+    assert_eq!(
+        expand(
+            "#define SKIP(x)\n#define TWICE(x) x x\nTWICE(SKIP(1))\n#ifdef NO\na\n#else\nb\n#endif\nSKIP(\n2)\n#if 1\nc\n#endif"
+        ),
+        "b c"
+    );
+    assert_eq!(
+        expand("#define CALL(x) [x]\nCALL\n#define A 1\n(A)"),
+        "CALL ( 1 )"
+    );
+}
+
+#[test]
 fn conditions_choose_one_branch() {
     let pick = |c: &str| {
         expand(&format!(

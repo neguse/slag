@@ -304,12 +304,25 @@ impl Preprocessor<'_, '_> {
             let Some(t) = self.read(s) else {
                 return Ok(None);
             };
-            match self.find(&t) {
-                Some(id) => self.call(s, t, id)?,
-                None => s.head = Some(t),
-            }
+            self.expand(s, t)?;
         }
         Ok(s.head)
+    }
+    /// Takes one token. The result is `None` when it was a macro, whose expansion comes next.
+    pub(crate) fn step(&mut self, s: &mut Stream) -> Result<Option<Token>, Stop> {
+        if s.head.is_none()
+            && let Some(t) = self.read(s)
+        {
+            self.expand(s, t)?;
+        }
+        Ok(s.head.take())
+    }
+    fn expand(&mut self, s: &mut Stream, t: Token) -> Result<(), Stop> {
+        match self.find(&t) {
+            Some(id) => self.call(s, t, id)?,
+            None => s.head = Some(t),
+        }
+        Ok(())
     }
     /// The macro that a token calls.
     pub(crate) fn find(&self, t: &Token) -> Option<MacroId> {

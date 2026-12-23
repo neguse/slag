@@ -290,7 +290,8 @@ impl Preprocessor<'_, '_> {
                     continue;
                 }
             }
-            if let Some(t) = self.next(&mut s)? {
+            // An expansion can be empty, and what follows it in the file can be a directive, so this must not read on until there is a token.
+            if let Some(t) = self.step(&mut s)? {
                 out.push(t);
             }
         }
