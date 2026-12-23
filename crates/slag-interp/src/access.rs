@@ -245,7 +245,7 @@ impl Strand {
             }),
             Op::PtrCast => self.copy(a, out, 2),
             Op::PtrOffset => {
-                let size = pointee.map_or(1, |t| c.program.types[t].size);
+                let size = pointee.map_or(1, |t| c.program.types[t].step());
                 each!(self, t, {
                     let by = self.get(b, t).wrapping_mul(size);
                     let p = self.pointer(a, t).moved(by);

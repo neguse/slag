@@ -17,6 +17,10 @@ pub struct TypeInfo {
 }
 
 impl TypeInfo {
+    /// The bytes from one value of this type to the next in a buffer. The size of a struct with a layout may end before that.
+    pub fn step(&self) -> u64 {
+        round_up(self.size, self.align)
+    }
     /// The bytes from one element of this type to the next in an array with this stride. Without a stride it is 0.
     ///
     /// The stride of an array of resources counts the handles of the target, which have another size than those here.
@@ -561,7 +565,7 @@ impl<'a, P: Expanded> Program<'a, P> {
         match self.module.types.get(elem) {
             Type::Vector(_, 3) if wide => info.align * 4,
             Type::Scalar(_) | Type::Vector(..) if rules == Rules::Std140 => round_up(info.size, 16),
-            _ => info.size,
+            _ => info.step(),
         }
         .max(1)
     }

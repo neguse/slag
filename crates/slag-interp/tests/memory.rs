@@ -546,6 +546,49 @@ entry compute \"main\" main threads 1 1 1";
     assert!(report.events.is_empty());
 }
 
+/// The rules of a target may leave out the end of a struct from its size, but the next element is aligned all the same.
+#[test]
+fn elements_that_follow_each_other_are_aligned() {
+    let ir = "struct Node [scalar size 20 align 8] { value: uint @0, next: ptr<device, $Node> @8, last: uint @16 }
+param @out: structured<uint, rw, c> in handle
+param @first: ptr<device, $Node> in uniform
+param @all: structured<$Node, rw, scalar> in handle
+fn main() -> void {
+  %0 = load @first : ptr<device, $Node>
+  %1 = ptr_offset %0, uint(2) : ptr<device, $Node>
+  %2 = field_ptr.2 %1 : ptr<device, uint>
+  %3 = load %2 : uint
+  %4 = load @all : structured<$Node, rw, scalar>
+  %5 = buf_ptr %4, uint(1) : ptr<storage, $Node>
+  %6 = field_ptr.0 %5 : ptr<storage, uint>
+  %7 = load %6 : uint
+  %8 = load @out : structured<uint, rw, c>
+  %9 = buf_ptr %8, uint(0) : ptr<storage, uint>
+  %10 = add %3, %7 : uint
+  store %9, %10
+  return
+}
+entry compute \"main\" main threads 1 1 1";
+    let mut names = slag_base::Names::new();
+    let module = slag_ir::parse_ok::<Mono>(ir, &mut names);
+    let program = Program::new(&module, &names).unwrap();
+    let mut host = Host::new();
+    let mut bytes = [0; 72];
+    (bytes[24], bytes[2 * 24 + 16]) = (5, 7);
+    let nodes = host.add_buffer(&bytes);
+    let out = host.add_buffer(&[0; 4]);
+    let address = host.address(nodes);
+    host.set(program.param("first").unwrap(), 0, &address.to_le_bytes());
+    host.bind(program.param("all").unwrap(), 0, nodes);
+    host.bind(program.param("out").unwrap(), 0, out);
+    let entry = program.entry("main").unwrap();
+    let mut meter = slag_base::Meter::unlimited();
+    let options = Options::default();
+    let report = dispatch(&program, entry, [1; 3], &mut host, &options, &mut meter).unwrap();
+    assert_eq!(host.buffer(out).unwrap().bytes[..], [12, 0, 0, 0]);
+    assert!(report.events.is_empty());
+}
+
 #[test]
 fn a_target_module_states_its_offsets_and_strides() {
     let ir = "struct Light [std430 size 48 align 16] { pos: float3 @0, power: float @12, m: float2[2 by 8] @16, rest: uint[2 by 4] @32 }
