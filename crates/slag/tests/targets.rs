@@ -178,6 +178,40 @@ RWStructuredBuffer<float> b;
     assert!(pages(&chosen).contains("'Box, Disc'"), "{}", pages(&chosen));
 }
 
+/// Each of these programs asks for more types without an end.
+#[test]
+fn types_that_lead_to_new_ones_through_interfaces_are_reported() {
+    let sources = [
+        "struct S<T> : IFoo { T t; IFoo next() { return S<S<T> >(); } }",
+        "struct S<let N : int> : IFoo { int t; IFoo next() { return S<N + 1>(); } }",
+    ];
+    for (source, first) in sources.iter().zip(["S<int>", "S<1>"]) {
+        let source = format!(
+            "interface IFoo {{ IFoo next(); }}
+{source}
+[numthreads(1, 1, 1)] void main() {{ IFoo f = {first}(); f = f.next(); }}"
+        );
+        let request = request_for("m.slang", &[("main", Stage::Compute)], &[Lang::Metal]);
+        let answer = session(&[("m.slang", &source)]).compile(&request);
+        let codes: Vec<&str> = answer.messages.iter().map(|m| m.code.as_str()).collect();
+        assert_eq!(codes, ["E55207"], "{}", pages(&answer));
+    }
+}
+
+/// Counting every path to a type inside of the last one would take longer than anybody waits.
+#[test]
+fn a_type_that_is_inside_of_another_very_often_is_looked_at_once() {
+    let mut source = String::from("#language slang 2026\nstruct S0 { Texture2D t; }\n");
+    for i in 1..60 {
+        source += &format!("struct S{i} {{ S{0} a; S{0} b; }}\n", i - 1);
+    }
+    source += "dyn interface IFoo { int get(); }
+struct Last : IFoo { S59 s; int get() { return 1; } }";
+    let answer = session(&[("m.slang", &source)]).compile(&request("m.slang"));
+    let codes: Vec<&str> = answer.messages.iter().map(|m| m.code.as_str()).collect();
+    assert_eq!(codes, ["E33080"], "{}", pages(&answer));
+}
+
 const DOUBLE: &str = "RWStructuredBuffer<double> b;\n[numthreads(1, 1, 1)] void main() { b[0] *= 2; }\n[numthreads(1, 1, 1)] void other() { b[1] = 0; }";
 
 #[test]

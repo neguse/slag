@@ -15,6 +15,9 @@ use slag_sema::{GenericsId, Kind, Res, World, flag};
 
 /// How many combinations of types one instruction may choose between.
 const MAX_CHOICES: usize = 1024;
+/// How many times in a row the functions that choose may bring up something new.
+/// A type that makes values of the same type with other arguments would do so forever.
+const MAX_ROUNDS: u32 = 128;
 /// The bytes for the value when neither the interface nor a type needs more. Hosts write buffers with this size.
 const DEFAULT_SIZE: u64 = 16;
 
@@ -124,6 +127,10 @@ pub(crate) struct Dynamic {
     pub is_lost: bool,
     /// The interfaces whose values are used although no type is known for them so far, and where that happens.
     missing: Map<TermId, Span>,
+    /// How many times in a row choosing brought up something new. More than [`MAX_ROUNDS`] once this has been reported.
+    rounds: u32,
+    /// The type that was found last, its interface, and the function that has such values.
+    newest: Option<(TermId, TermId, Span)>,
 }
 
 impl Dynamic {
@@ -235,6 +242,7 @@ impl Expansion {
         let members = &mut self.dynamic.boxes.value_at_mut(i).members;
         let at = members.iter().position(|m| m.key == key);
         let at = at.unwrap_or_else(|| {
+            self.dynamic.newest = Some((ty, interface, self.at));
             members.push(Member {
                 key,
                 ty,
@@ -768,7 +776,8 @@ impl Expansion {
     /// Writes the bodies of all functions that depend on which types there are.
     /// Gives `true` when that needed something new, after which it has to be done again.
     pub(crate) fn finish_dynamic(&mut self, w: &mut World) -> Res<bool> {
-        if self.dynamic.works.is_empty() && self.dynamic.boxes.is_empty() {
+        let is_unused = self.dynamic.works.is_empty() && self.dynamic.boxes.is_empty();
+        if is_unused || self.dynamic.rounds > MAX_ROUNDS {
             return Ok(false);
         }
         let before = self.dynamic.measure() + self.instances.len();
@@ -783,7 +792,34 @@ impl Expansion {
             let body = self.work_body(w, &work, made)?;
             self.module.funcs[made.func].body = body;
         }
-        Ok(self.dynamic.measure() + self.instances.len() != before)
+        if self.dynamic.measure() + self.instances.len() == before {
+            self.dynamic.rounds = 0;
+            return Ok(false);
+        }
+        self.dynamic.rounds += 1;
+        if self.dynamic.rounds > MAX_ROUNDS {
+            self.report_growth(w);
+        }
+        Ok(true)
+    }
+    /// Reports that calls through interfaces lead to new types without an end.
+    fn report_growth(&mut self, w: &mut World) {
+        let Some((ty, interface, at)) = self.dynamic.newest else {
+            return;
+        };
+        let name = match w.head(ty) {
+            Some((s, _)) => text!("{}", w.sym_name(s)),
+            None => w.show(ty),
+        };
+        let i = w.show(interface);
+        w.diags.push(
+            Diag::error(
+                55207,
+                at,
+                text!("calls through interfaces lead to new types again and again, at last to '{name}' for a value of '{i}'"),
+            )
+            .help(text!("they may do so {MAX_ROUNDS} times in a row, which a method that puts its own type with other arguments into an interface always exceeds")),
+        );
     }
     /// Gives each type its number.
     ///

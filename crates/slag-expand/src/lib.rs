@@ -188,8 +188,7 @@ impl Expansion {
     pub fn uses_target(&self) -> bool {
         self.uses_target
     }
-    /// The finished program, which only makes sense when no error has been reported.
-    /// The program, and what is wrong with it for all targets on which only parameters can be resources.
+    /// The finished program, which only makes sense when no error has been reported, and what is wrong with it for all targets on which only parameters can be resources.
     pub fn finish(mut self) -> (Module<Mono>, Bodies, Diags) {
         let mut refused = Diags::new();
         for (_, d) in core::mem::take(&mut self.dynamic.refused).iter() {
