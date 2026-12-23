@@ -1,0 +1,784 @@
+//! The layout of types. One calculation serves every target.
+
+use crate::rules::*;
+use crate::size::Size;
+use crate::{Class, LayoutId, Layouts, Offset, Options, Shape, TypeLayout, Use, Var, VarLayout};
+use slag_base::{Diag, Diags, List, Map, Span};
+use slag_ir::*;
+
+/// How deep types may contain each other. Deeper ones are reported, so that a request cannot exhaust the stack.
+pub const MAX_DEPTH: u32 = 128;
+
+/// What the layout of a type is asked for with.
+pub type Key = (TypeId, Origin, RuleSet);
+
+/// A layout, and what an array or struct around it sees.
+#[derive(Clone, Copy, Debug)]
+pub struct Made {
+    pub id: LayoutId,
+    pub info: Info,
+}
+
+pub fn add_use(uses: &mut List<Use>, class: Class, count: Size) {
+    if count.is_zero() {
+        return;
+    }
+    match uses.iter_mut().find(|u| u.class == class) {
+        Some(u) => u.count += count,
+        None => uses.push(Use { class, count }),
+    }
+}
+
+pub fn count_of(uses: &[Use], class: Class) -> Size {
+    uses.iter()
+        .find(|u| u.class == class)
+        .map_or(Size::ZERO, |u| u.count)
+}
+
+/// The place for a class, added when it is missing.
+pub fn offset_mut(offsets: &mut List<Offset>, class: Class) -> &mut Offset {
+    let at = match offsets.iter().position(|o| o.class == class) {
+        Some(at) => at,
+        None => {
+            offsets.push(Offset {
+                class,
+                index: Size::ZERO,
+                set: 0,
+            });
+            offsets.len() - 1
+        }
+    };
+    &mut offsets[at]
+}
+
+/// Registers of D3D and Metal, whose numbers in an array of structs run over the array first.
+fn is_register(class: Class) -> bool {
+    use BindClass::*;
+    matches!(
+        class,
+        Class::Bind(
+            ConstantRegister
+                | ResourceRegister
+                | UnorderedRegister
+                | SamplerRegister
+                | MetalBuffer
+                | MetalTexture
+                | MetalSampler
+        )
+    )
+}
+
+/// Collects the fields of a struct.
+pub struct Fields {
+    style: Option<Style>,
+    pub size: Size,
+    pub align: u32,
+    pub uses: List<Use>,
+    pub vars: List<VarLayout>,
+}
+
+impl Fields {
+    pub fn new(values: Values) -> Fields {
+        let style = match values {
+            Values::Bytes(r) => Some(Style::of(r)),
+            _ => None,
+        };
+        Fields {
+            style,
+            size: Size::ZERO,
+            align: style.map_or(1, |s| s.struct_align as u32),
+            uses: List::new(),
+            vars: List::new(),
+        }
+    }
+    /// Reserves bytes and says where they start.
+    pub fn place(&mut self, info: Info) -> Size {
+        if info.size.is_zero() {
+            return self.size;
+        }
+        self.align = self.align.max(info.align);
+        let mut at = self.size.round_up(info.align as u64);
+        if self.style.is_some_and(|s| s.rows) {
+            let last = at + info.size;
+            let same_row = match (at.finite(), last.finite()) {
+                (Some(a), Some(b)) => a / 16 == (b - 1) / 16,
+                _ => false,
+            };
+            if !same_row {
+                at = at.round_up(16);
+            }
+        }
+        self.size = at + info.size;
+        at
+    }
+    /// Adds a field after the others.
+    pub fn add(&mut self, layouts: &Layouts, var: Var, made: Made) -> &mut VarLayout {
+        let mut t = &layouts.types[made.id];
+        // An argument buffer inside another takes up a member there, although its type takes up nothing by itself.
+        if let Shape::Container { own, .. } = &t.shape
+            && t.uses.is_empty()
+        {
+            let own = &layouts.types[own.layout];
+            if count_of(&own.uses, Class::Set).is_zero() {
+                t = own;
+            }
+        }
+        let at = self.place(made.info.data());
+        let mut offsets = List::new();
+        if t.uses.iter().any(|u| u.class == Class::Bytes) {
+            offset_mut(&mut offsets, Class::Bytes).index = at;
+        }
+        let whole_sets = t.takes_whole_sets();
+        for u in t.uses.iter().filter(|u| u.class != Class::Bytes) {
+            if u.count == Size::UNBOUNDED {
+                // Nothing can come after an array without a length, so it gets a set for itself.
+                offset_mut(&mut offsets, u.class);
+                let set = count_of(&self.uses, Class::Set);
+                add_use(&mut self.uses, Class::Set, Size::ONE);
+                offset_mut(&mut offsets, Class::SetBase).index = set;
+                continue;
+            }
+            let at = count_of(&self.uses, u.class);
+            offset_mut(&mut offsets, u.class).index = at;
+            add_use(&mut self.uses, u.class, u.count);
+            if u.class == Class::Set && whole_sets {
+                offset_mut(&mut offsets, Class::SetBase).index = at;
+            }
+        }
+        self.push(VarLayout {
+            var,
+            layout: made.id,
+            offsets,
+            semantic: None,
+        })
+    }
+    /// Adds a field at a place that the source chose.
+    pub fn add_at(&mut self, layouts: &Layouts, var: Var, made: Made, at: u32) -> &mut VarLayout {
+        let bytes = count_of(&layouts.types[made.id].uses, Class::Bytes);
+        let mut offsets = List::new();
+        if !bytes.is_zero() {
+            offset_mut(&mut offsets, Class::Bytes).index = Size::from(at);
+        }
+        self.align = self.align.max(made.info.data().align);
+        self.size = self.size.max(Size::from(at) + bytes);
+        self.push(VarLayout {
+            var,
+            layout: made.id,
+            offsets,
+            semantic: None,
+        })
+    }
+    pub fn push(&mut self, v: VarLayout) -> &mut VarLayout {
+        self.vars.push(v);
+        let last = self.vars.len() - 1;
+        &mut self.vars[last]
+    }
+    /// The struct, and what it is to a struct around it.
+    pub fn finish(
+        mut self,
+        ty: Option<TypeId>,
+        origin: Origin,
+        set: RuleSet,
+    ) -> (TypeLayout, Info) {
+        if self.style.is_some_and(|s| s.pad_structs) {
+            self.size = self.size.round_up(self.align as u64);
+        }
+        add_use(&mut self.uses, Class::Bytes, self.size);
+        let layout = TypeLayout {
+            ty,
+            origin,
+            rules: set.rules(),
+            uses: self.uses,
+            align: self.align,
+            shape: Shape::Struct(self.vars),
+        };
+        (layout, Info::bytes(self.size, self.align))
+    }
+}
+
+pub struct Builder<'a, P: Expanded> {
+    pub module: &'a Module<P>,
+    pub options: &'a Options,
+    pub out: &'a mut Layouts,
+    pub diags: &'a mut Diags,
+    /// The declaration that is being laid out, for messages.
+    pub span: Span,
+    pub depth: u32,
+}
+
+impl<P: Expanded> Builder<'_, P> {
+    pub fn family(&self) -> Family {
+        Family::of(self.options.platform.lang)
+    }
+    /// The layout of a type, and of all that its pointers lead to.
+    pub fn layout(&mut self, ty: TypeId, origin: Origin, set: RuleSet) -> Made {
+        let made = self.make(ty, origin, set);
+        // Types that point to themselves would never end if a pointer had to know its target first.
+        while let Some((ty, origin, set)) = self.out.later.pop() {
+            self.make(ty, origin, set);
+        }
+        made
+    }
+    fn make(&mut self, ty: TypeId, origin: Origin, set: RuleSet) -> Made {
+        let key = (ty, origin, set);
+        if let Some(made) = self.out.cache.get(&key) {
+            return *made;
+        }
+        if self.depth >= MAX_DEPTH {
+            self.diags.push(
+                Diag::new(
+                    slag_base::Severity::Error,
+                    slag_base::Code::upstream(39997),
+                    self.span,
+                    "the type contains other types too deeply to be laid out",
+                )
+                .help(slag_base::text!(
+                    "types may be nested {MAX_DEPTH} levels deep"
+                )),
+            );
+            return self.leaf(ty, origin, set, Info::bytes(Size::UNKNOWN, 1), None);
+        }
+        if set.values == Values::Slots(Class::Slot) {
+            // Hosts may write argument buffers themselves, so they need the bytes too.
+            self.later((ty, origin, RuleSet::ARGUMENT_BYTES));
+        }
+        self.depth += 1;
+        let made = self.compute(ty, origin, set);
+        self.depth -= 1;
+        self.out.cache.insert(key, made);
+        made
+    }
+    /// Asks for a layout that nothing here depends on.
+    fn later(&mut self, key: Key) {
+        if !self.out.cache.contains_key(&key) {
+            self.out.later.push(key);
+        }
+    }
+    fn unsupported(&mut self, what: &str) -> Made {
+        self.diags.push(Diag::unsupported(self.span, what));
+        let t = TypeLayout {
+            ty: None,
+            origin: Origin::Same,
+            rules: Rules::Scalar,
+            uses: List::new(),
+            align: 1,
+            shape: Shape::Leaf,
+        };
+        Made {
+            id: self.out.types.push(t),
+            info: Info::NONE,
+        }
+    }
+    fn add(&mut self, t: TypeLayout, info: Info) -> Made {
+        Made {
+            id: self.out.types.push(t),
+            info,
+        }
+    }
+    fn leaf(
+        &mut self,
+        ty: TypeId,
+        origin: Origin,
+        set: RuleSet,
+        first: Info,
+        second: Option<Info>,
+    ) -> Made {
+        let mut uses = List::new();
+        for i in [Some(first), second].into_iter().flatten() {
+            add_use(&mut uses, i.class, i.size);
+        }
+        let t = TypeLayout {
+            ty: Some(ty),
+            origin,
+            rules: set.rules(),
+            uses,
+            align: first.align,
+            shape: Shape::Leaf,
+        };
+        self.add(t, first)
+    }
+    fn scalar(&self, s: Scalar, set: RuleSet) -> Info {
+        match set.values {
+            Values::Bytes(r) => {
+                let n = Style::of(r).scalar(s);
+                Info::bytes(n, n)
+            }
+            Values::Slots(c) | Values::Components(c) => Info::new(c, 1),
+        }
+    }
+    fn vector(&self, s: Scalar, n: u32, set: RuleSet) -> Info {
+        let one = self.scalar(s, set);
+        match set.values {
+            Values::Slots(c) => Info::new(c, 1),
+            Values::Components(c) => Info::new(c, n),
+            Values::Bytes(r) => {
+                let size = n * one.align;
+                match Style::of(r).vectors {
+                    Vectors::Packed => Info::bytes(size, one.align),
+                    Vectors::Aligned => Info::bytes(size, size.next_power_of_two()),
+                    Vectors::Padded => {
+                        let size = size.next_power_of_two();
+                        Info::bytes(size, size)
+                    }
+                }
+            }
+        }
+    }
+    fn pointer(&self, set: RuleSet) -> Info {
+        match set.values {
+            Values::Bytes(r) if !Style::of(r).pointers => Info::NONE,
+            Values::Slots(c) if c != Class::Slot => Info::new(c, 1),
+            Values::Components(c) => Info::new(c, 1),
+            _ => Info::bytes(8u32, 8),
+        }
+    }
+    /// An array of data, and how far apart its elements are. `None` stands for a length that only the host knows.
+    fn array(&self, elem: Info, len: Option<u32>, set: RuleSet) -> (Info, u64) {
+        let style = Style::of(set.rules());
+        let mut align = elem.align;
+        if elem.class == Class::Bytes && matches!(set.values, Values::Bytes(_)) {
+            align = align.max(style.array_align as u32);
+        }
+        let stride = elem.size.round_up(align as u64);
+        let fat = style.fat_arrays && matches!(set.values, Values::Bytes(_));
+        let size = match len {
+            Some(0) => Size::ZERO,
+            Some(n) => stride * Size::from(n - 1) + elem.size,
+            None if fat => {
+                align = 8;
+                Size::new(16)
+            }
+            // Any number of elements that hold nothing holds nothing.
+            None => stride * Size::UNBOUNDED,
+        };
+        let pad = style.pad_arrays && matches!(set.values, Values::Bytes(_));
+        let info = Info {
+            class: elem.class,
+            size: if pad {
+                size.round_up(align as u64)
+            } else {
+                size
+            },
+            align,
+        };
+        (info, stride.finite().unwrap_or(0))
+    }
+    fn compute(&mut self, ty: TypeId, origin: Origin, set: RuleSet) -> Made {
+        let resource = |b: &mut Self, r: Resource| {
+            let (first, second) = set.resources.uses(r, b.options);
+            b.leaf(ty, origin, set, first, second)
+        };
+        match self.module.types.get(ty) {
+            Type::Void | Type::String | Type::RayQuery { .. } => {
+                self.leaf(ty, origin, set, Info::NONE, None)
+            }
+            Type::Scalar(s) => {
+                let info = self.scalar(s, set);
+                let mut made = self.leaf(ty, origin, set, info, None);
+                if origin == Origin::Vector1 {
+                    // A scalar and a vector of one component differ only in what reflection says about them.
+                    made.info = self.vector(s, 1, set);
+                    let t = &mut self.out.types[made.id];
+                    t.align = made.info.align;
+                    t.shape = Shape::Vector {
+                        stride: info.data().size.finite().unwrap_or(0),
+                    };
+                }
+                made
+            }
+            Type::Vector(s, n) => {
+                let info = self.vector(s, n as u32, set);
+                let made = self.leaf(ty, origin, set, info, None);
+                let stride = self.scalar(s, set).data().size.finite().unwrap_or(0);
+                self.out.types[made.id].shape = Shape::Vector { stride };
+                made
+            }
+            Type::Matrix {
+                scalar,
+                rows,
+                cols,
+                major,
+            } => {
+                let (outer, inner) = match major {
+                    Major::Row => (rows, cols),
+                    Major::Column => (cols, rows),
+                };
+                let line = self.vector(scalar, inner as u32, set);
+                let (info, stride) = self.array(line, Some(outer as u32), set);
+                let made = self.leaf(ty, origin, set, info, None);
+                self.out.types[made.id].shape = Shape::Matrix { stride };
+                made
+            }
+            Type::Array { elem, len, .. } => self.array_type(ty, elem, Some(len), origin, set),
+            Type::RuntimeArray { elem, .. } => self.array_type(ty, elem, None, origin, set),
+            Type::Struct(s) => self.structure(ty, s, set),
+            Type::Ptr { to, .. } => {
+                let info = self.pointer(set);
+                let made = self.leaf(ty, origin, set, info, None);
+                self.out.types[made.id].shape = Shape::Pointer(to);
+                self.later((to, origin, RuleSet::POINTEE));
+                made
+            }
+            Type::Texture(t) => {
+                let read = t.access == Access::Read;
+                if origin == Origin::Subpass {
+                    let (first, _) = set.resources.uses(Resource::Texture, self.options);
+                    let (second, _) = set.resources.uses(Resource::Subpass, self.options);
+                    return self.leaf(ty, origin, set, first, Some(second));
+                }
+                resource(
+                    self,
+                    match (t.combined, read) {
+                        (false, true) => Resource::Texture,
+                        (false, false) => Resource::RwTexture,
+                        (true, true) => Resource::Combined,
+                        (true, false) => Resource::RwCombined,
+                    },
+                )
+            }
+            Type::Sampler { .. } => resource(self, Resource::Sampler),
+            Type::ByteBuffer { access } => resource(
+                self,
+                match access {
+                    Access::Read => Resource::ByteBuffer,
+                    _ => Resource::RwByteBuffer,
+                },
+            ),
+            Type::AccelerationStructure => resource(self, Resource::AccelerationStructure),
+            Type::StructuredBuffer { elem, access, .. } => {
+                let kind = match access {
+                    Access::Read => Resource::StructuredBuffer,
+                    Access::Append | Access::Consume => Resource::CountedBuffer,
+                    _ => Resource::RwStructuredBuffer,
+                };
+                let inner = set.family.structured(self.options);
+                let elem = self.make(elem, origin, inner);
+                let made = resource(self, kind);
+                self.out.types[made.id].shape = Shape::Buffer { elem: elem.id };
+                if kind == Resource::CountedBuffer && set.family.has_counter_buffer() {
+                    let (counter, _) = inner
+                        .resources
+                        .uses(Resource::RwStructuredBuffer, self.options);
+                    add_use(
+                        &mut self.out.types[made.id].uses,
+                        counter.class,
+                        counter.size,
+                    );
+                }
+                made
+            }
+            Type::ConstantBuffer { elem, rules } => {
+                if origin == Origin::TextureBuffer {
+                    let inner = set.family.texture_buffer(self.options);
+                    return self.group(ty, elem, origin, set, inner, Resource::TextureBuffer);
+                }
+                let push = set.resources == Resources::Push && rules == Rules::Target;
+                let written = match self.options.platform.constant_rules {
+                    None if push => Rules::Std430,
+                    _ => rules,
+                };
+                let inner = set.family.constant(written, self.options);
+                self.group(ty, elem, origin, set, inner, Resource::ConstantBuffer)
+            }
+            Type::ParameterBlock { elem, .. } => {
+                let inner = set.family.block(self.options);
+                self.group(ty, elem, origin, set, inner, Resource::Block)
+            }
+        }
+    }
+    fn structure(&mut self, ty: TypeId, id: StructId, set: RuleSet) -> Made {
+        let def = &self.module.structs[id];
+        let mut fields = Fields::new(set.values);
+        let place = |f: &Field| {
+            f.note.and_then(|n| {
+                self.module.notes[n].place(|at| match at {
+                    At::Offset(n) => Some(n),
+                    _ => None,
+                })
+            })
+        };
+        // Fields with a place of their own come first, and the others follow the last of them.
+        let chosen: List<Option<u32>> = def
+            .fields
+            .iter()
+            .map(|f| place(f).map(|(at, _)| at))
+            .collect();
+        for wanted in [true, false] {
+            for (i, f) in def.fields.iter().enumerate() {
+                if chosen[i].is_some() != wanted {
+                    continue;
+                }
+                let origin = f.note.map_or(Origin::Same, |n| self.module.notes[n].origin);
+                let made = self.make(f.ty, origin, set);
+                let var = Var::Field(id, i as u32);
+                match chosen[i] {
+                    Some(at) => fields.add_at(self.out, var, made, at),
+                    None => {
+                        if fields.size == Size::UNBOUNDED && !made.info.data().size.is_zero() {
+                            self.diags.push(Diag::unsupported(
+                                self.span,
+                                "a member after an array without a length",
+                            ));
+                        }
+                        fields.add(self.out, var, made)
+                    }
+                };
+            }
+        }
+        let (t, info) = fields.finish(Some(ty), Origin::Same, set);
+        self.add(t, info)
+    }
+    fn array_type(
+        &mut self,
+        ty: TypeId,
+        elem: TypeId,
+        len: Option<u32>,
+        origin: Origin,
+        set: RuleSet,
+    ) -> Made {
+        let e = self.make(elem, origin, set);
+        if e.info.size == Size::UNBOUNDED {
+            return self.unsupported("an array whose elements have no length");
+        }
+        let (info, stride) = self.array(e.info, len, set);
+        let info = info.data();
+        let stride = match e.info.class {
+            Class::Bytes => stride,
+            _ => 0,
+        };
+        let mut uses = List::new();
+        add_use(&mut uses, Class::Bytes, info.size);
+        let count = len.map_or(Size::UNBOUNDED, Size::from);
+        let Some((shifted, sets)) = self.spread(e.id, count, &mut Map::new()) else {
+            return self.unsupported("an array of constant buffers that contain resources");
+        };
+        let elem_uses = self.out.types[e.id].uses.clone();
+        for u in elem_uses.iter().filter(|u| u.class != Class::Bytes) {
+            let is_descriptor = match u.class {
+                Class::Bind(BindClass::Descriptor) => true,
+                Class::Bind(c) => self.options.has_shift(c),
+                _ => false,
+            };
+            // A descriptor is an array by itself, and an array without a length has moved to its own set.
+            let n = if is_descriptor {
+                u.count
+            } else if len.is_none() && shifted != e.id && is_register(u.class) {
+                Size::ZERO
+            } else {
+                u.count * count
+            };
+            add_use(&mut uses, u.class, n);
+        }
+        if shifted != e.id {
+            add_use(&mut uses, Class::Set, sets);
+        }
+        let t = TypeLayout {
+            ty: Some(ty),
+            origin,
+            rules: set.rules(),
+            uses,
+            align: info.align,
+            shape: Shape::Array {
+                elem: shifted,
+                stride,
+            },
+        };
+        self.add(t, info)
+    }
+    /// The layout of an array element whose registers run over the array.
+    ///
+    /// D3D has no arrays of structs with resources, so each member becomes an array.
+    /// In `struct S { Texture2D a, b; } s[3]`, `a` has the registers 0 to 2 and `b` starts at 3.
+    /// Also returns how many register spaces this adds. `None` when the element cannot be laid out this way.
+    /// `done` keeps structs that contain others twice at every level from taking exponential time.
+    fn spread(
+        &mut self,
+        id: LayoutId,
+        count: Size,
+        done: &mut Map<LayoutId, Option<(LayoutId, Size)>>,
+    ) -> Option<(LayoutId, Size)> {
+        if !self.out.types[id].uses.iter().any(|u| is_register(u.class)) {
+            return Some((id, Size::ZERO));
+        }
+        if let Some(known) = done.get(&id) {
+            return *known;
+        }
+        let made = self.spread_new(id, count, done);
+        done.insert(id, made);
+        made
+    }
+    fn spread_new(
+        &mut self,
+        id: LayoutId,
+        count: Size,
+        done: &mut Map<LayoutId, Option<(LayoutId, Size)>>,
+    ) -> Option<(LayoutId, Size)> {
+        let mut t = self.out.types[id].clone();
+        let mut sets = Size::ZERO;
+        match &mut t.shape {
+            Shape::Array { elem, .. } => {
+                let old = *elem;
+                (*elem, sets) = self.spread(old, count, done)?;
+                if *elem == old {
+                    return Some((id, sets));
+                }
+            }
+            Shape::Container { contents, .. } => {
+                let old = contents.layout;
+                return (self.spread(old, count, done)?.0 == old).then_some((id, sets));
+            }
+            Shape::Struct(fields) => {
+                if fields.is_empty() {
+                    return Some((id, sets));
+                }
+                let mut next = Size::ZERO;
+                for f in fields.iter_mut() {
+                    let old = count_of(&self.out.types[f.layout].uses, Class::Set);
+                    let more;
+                    (f.layout, more) = self.spread(f.layout, count, done)?;
+                    let base = next;
+                    next += old + more;
+                    sets += more;
+                    let mut moved = false;
+                    for o in f.offsets.iter_mut().filter(|o| is_register(o.class)) {
+                        if count == Size::UNBOUNDED {
+                            moved = true;
+                            o.index = Size::ZERO;
+                            o.set = 0;
+                        } else {
+                            o.index = o.index * count;
+                        }
+                    }
+                    if moved {
+                        offset_mut(&mut f.offsets, Class::SetBase).index = base;
+                    }
+                }
+            }
+            _ => {
+                if count == Size::UNBOUNDED {
+                    sets = Size::ONE;
+                }
+                return Some((id, sets));
+            }
+        }
+        Some((self.out.types.push(t), sets))
+    }
+    fn group(
+        &mut self,
+        ty: TypeId,
+        elem: TypeId,
+        origin: Origin,
+        set: RuleSet,
+        inner: RuleSet,
+        kind: Resource,
+    ) -> Made {
+        let origin_inside = match origin {
+            Origin::TextureBuffer => Origin::Same,
+            o => o,
+        };
+        let e = self.make(elem, origin_inside, inner);
+        let (mut info, _) = set.resources.uses(kind, self.options);
+        if info.class == Class::Set {
+            info.size = Size::ZERO;
+        }
+        let mut t = self.wrap(Some(ty), e.id, set, kind);
+        t.origin = origin;
+        t.align = info.align;
+        self.add(t, info)
+    }
+    /// Puts a constant buffer or a block around contents that have been laid out.
+    pub fn wrap(
+        &mut self,
+        ty: Option<TypeId>,
+        contents: LayoutId,
+        set: RuleSet,
+        kind: Resource,
+    ) -> TypeLayout {
+        let inside = self.out.types[contents].uses.clone();
+        let is_block = kind == Resource::Block;
+        let has_data = !count_of(&inside, Class::Bytes).is_zero();
+        let mut own_uses = List::new();
+        let mut own = List::new();
+        if has_data || matches!(self.options.platform.lang, Lang::Metal | Lang::Interp) {
+            let buffer = match kind {
+                Resource::TextureBuffer => Resource::TextureBuffer,
+                _ => Resource::ConstantBuffer,
+            };
+            let (a, b) = set.resources.uses(buffer, self.options);
+            for i in [Some(a), b].into_iter().flatten() {
+                add_use(&mut own_uses, i.class, i.size);
+            }
+        }
+        let has_set =
+            is_block && self.options.has_sets() && inside.iter().any(|u| u.class != Class::Set);
+        if has_set {
+            add_use(&mut own_uses, Class::Set, Size::ONE);
+            offset_mut(&mut own, Class::SetBase);
+        }
+        let mut offsets = List::new();
+        for u in &inside {
+            if !matches!(u.class, Class::Bytes | Class::Slot) {
+                offset_mut(&mut offsets, u.class).index += count_of(&own_uses, u.class);
+            }
+        }
+        let mut uses = List::new();
+        for (from, is_inside) in [(&own_uses, false), (&inside, true)] {
+            for u in from {
+                let visible = match u.class {
+                    Class::Bytes => !is_inside,
+                    Class::Slot => false,
+                    Class::Set => true,
+                    _ => !has_set,
+                };
+                if visible {
+                    add_use(&mut uses, u.class, u.count);
+                }
+            }
+        }
+        for u in &own_uses {
+            offset_mut(&mut own, u.class);
+        }
+        let own_layout = self.out.types.push(TypeLayout {
+            ty: None,
+            origin: Origin::Same,
+            rules: set.rules(),
+            uses: own_uses,
+            align: 1,
+            shape: Shape::Leaf,
+        });
+        let shifted = self.shift(contents, &offsets);
+        TypeLayout {
+            ty,
+            origin: Origin::Same,
+            rules: set.rules(),
+            uses,
+            align: 1,
+            shape: Shape::Container {
+                block: is_block,
+                own: VarLayout::anonymous(own_layout, own),
+                contents: VarLayout::anonymous(contents, offsets),
+                shifted,
+            },
+        }
+    }
+    /// The same struct with its fields counted from the start of the buffer that contains it.
+    fn shift(&mut self, id: LayoutId, by: &[Offset]) -> LayoutId {
+        if !self.out.types[id]
+            .uses
+            .iter()
+            .any(|u| by.iter().any(|o| o.class == u.class))
+        {
+            return id;
+        }
+        let mut t = self.out.types[id].clone();
+        let Shape::Struct(fields) = &mut t.shape else {
+            return id;
+        };
+        for o in fields.iter_mut().flat_map(|f| f.offsets.iter_mut()) {
+            if let Some(b) = by.iter().find(|b| b.class == o.class) {
+                o.index += b.index;
+            }
+        }
+        self.out.types.push(t)
+    }
+}
