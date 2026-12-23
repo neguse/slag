@@ -17,10 +17,6 @@
 [__magic("same_type")] bool __type_equals<T, U>();
 [__magic("same_type")] bool __type_equals<T, U>(T t, U u);
 
-// The distance between two values of a type that stand next to each other, and the alignment that this distance promises.
-[__magic("stride")] int __naturalStrideOf<T>();
-[__magic("stride promise")] int __naturalAlignmentOf<T>();
-
 /// A value of which only the type matters.
 [__magic("undefined")] T __declVal<T>();
 /// The value whose parts are all zero.

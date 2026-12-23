@@ -16,18 +16,18 @@ namespace vk
 }
 extension uint64_t
 {
-    __init<T, let alignment : int>(vk::BufferPointer<T, alignment> ptr) { this = bit_cast<uint64_t>(ptr._ptr); }
+    __init<T, let alignment : int>(vk::BufferPointer<T, alignment> ptr) { return __addressOf(ptr._ptr); }
 }
 
 /// The address of values that nobody changes.
 struct ConstBufferPointer<T, let alignment : int = 16>
 {
     T* _ptr;
-    T get() { return *_ptr; }
+    T get() { return loadAligned<alignment>(_ptr); }
     __subscript(int index) -> T { get { return _ptr[index]; } }
     T* getPtr() { return _ptr; }
     static ConstBufferPointer<T> fromUInt(uint64_t val) { return ConstBufferPointer<T>(val); }
-    uint64_t toUInt() { return bit_cast<uint64_t>(_ptr); }
+    uint64_t toUInt() { return (uint64_t)_ptr; }
     bool isValid() { return _ptr != nullptr; }
     __init(T* val) { _ptr = val; }
     __init(uint64_t val) { _ptr = (T*)val; }

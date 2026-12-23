@@ -4,7 +4,7 @@
 //! keeps only the side that makes sense for the types.
 
 use crate::func::{Copying, Replace};
-use slag_base::{List, text};
+use slag_base::List;
 use slag_ir::*;
 use slag_sema::Kind;
 
@@ -51,21 +51,6 @@ impl Replace<'_> {
                     .module
                     .consts
                     .add(Const::Scalar(Scalar::Bool, same as u64))
-            }
-            "stride" => {
-                let t = self.known_type(*types.first()?);
-                let Some((size, align)) = self.extent(t) else {
-                    let what = text!("the size of '{}'", self.w.show(types[0]));
-                    self.x.unsupported(self.w, what);
-                    return Some(self.undefined(to));
-                };
-                let stride = size.next_multiple_of(align).max(1);
-                let n = match detail {
-                    // The most that every multiple of the stride promises.
-                    "promise" => 1 << stride.trailing_zeros(),
-                    _ => stride,
-                };
-                self.x.module.consts.add(Const::Scalar(Scalar::I32, n))
             }
             // Without this the variable that an `out` parameter stands for would lose its value.
             "nothing" | "undefined" => return Some(self.undefined(to)),

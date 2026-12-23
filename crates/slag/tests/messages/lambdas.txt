@@ -27,7 +27,7 @@ error[E30050]: 'add' changes the value it is called on, but this value cannot be
 26 |     let atomic = () => { lock.count.add(1); };
    |                          ^^^^^^^^^^
    |
-note: candidate: func add(int) -> int
+note: candidate: func add(int, MemoryOrder) -> int
 
 error[E30111]: this gives a 'float', but an earlier 'return' of the lambda gives a 'int'
   --> lambdas.slang:29:51

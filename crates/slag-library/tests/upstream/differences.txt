@@ -5,13 +5,9 @@ missing: semantic *
 missing: _AttributeTargets*
 missing: SideEffectBehavior*
 
-# Pointers have 64 bits on every target, so these are other names of 64-bit integers.
-missing: intptr_t
-missing: uintptr_t
+# Pointers have 64 bits on every target, so the numbers for them need no size of their own.
 missing: int64_t.size
 missing: uint64_t.size
-extra: intptr_t
-extra: uintptr_t
 
 # A later stage: derivatives, and what only their rules use.
 missing: func_extension *
@@ -52,22 +48,10 @@ rank: prefix *<T>(T) where T : IDifferentiableArithmetic
 # A later stage: values of interface types that a program makes itself.
 missing: __Dynamic
 
-# A later stage: what is done with addresses, and the sizes of types.
-missing: LayoutPtr<*
+# The checker itself follows pointers, and makes one without a type from any other when the program asks for it.
 missing: Ptr<*.operator[].ref<*
-missing: Ptr<void*(NativeRef<T>)
-missing: NativeRef<*
-missing: *.$init<T, access, addrSpace, L>(Ptr<T, access, addrSpace, L>)*
-missing: loadAligned<*
-missing: storeAligned<*
-missing: loadCoherent<*
-missing: storeCoherent<*
+missing: Ptr<void*.$init<T, access, addrSpace, L>(Ptr<*
 missing: prefix *<T, access, addrSpace, L>(Ptr<*
-missing: __sizeOf<*
-missing: __alignOf<*
-missing: __offsetOf<*
-cost: Ptr<void*
-extra: Ptr<*.$init<*
 
 # A later stage: the names of GLSL.
 missing: GLSLShaderStorageBuffer<*
@@ -145,12 +129,6 @@ needs: *(CoopVec<*
 missing: __WaveMatchBuitin*
 missing: __WaveReadLaneAtBuiltin*
 
-# A later stage: functions as values, and operations on packs.
-missing: IFunc<*
-missing: IMutatingFunc<*
-missing: Tuple<*
-missing: concat<*
-
 # Only CUDA has these, and it is no target.
 missing: cudaThreadIdx()
 missing: cudaBlockIdx()
@@ -223,8 +201,6 @@ missing: __asuint2(*
 missing: __asuint64(*
 missing: __byteAddressBuffer*
 missing: __getElement<*
-missing: __elemToByteOffset*
-missing: __byteToElemOffset*
 missing: __lsbAs*
 missing: __*pack*int2x16*
 missing: __requireGLSLShaderSubgroupTypeExtension*
@@ -272,6 +248,10 @@ ValueTypeOnly: __IHashable
 # Upstream takes these needs from the body of the function. Bodies of the library are not read for that here, so the function says them.
 needs of the body: *
 
+# Only programs on the host in C++ refer to objects without counting how many do.
+missing: NativeRef<*
+missing: Ptr<void*(NativeRef<T>)
+
 # All texts have one type here, because only programs on the host free the memory of a text.
 missing: NativeString*
 missing: String.$init(NativeString)
@@ -315,12 +295,13 @@ missing: _Texture<T, __Shape3D, isArray, 1*
 missing: _Texture<T, __ShapeCube, isArray, 1*
 missing: _Texture<T, __ShapeBuffer, isArray, 1*
 
+# The distance is that of two variables, and a copy of an argument would be somewhere else.
+passing: __offsetOf<*
+
 # A texel has no address. Atomic operations take the texture and the place instead.
 missing: _Texture<*>.operator[].ref(*
 
 # The same number, written in another way, or with all of its 64 bits, where upstream keeps the last 32.
-value: int64_t.m*Value
-value: uint64_t.maxValue
 value: double.m*Value
 value: _Texture<*.kind *
 parameters: __DynamicResource<kind>

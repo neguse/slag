@@ -2,7 +2,6 @@
 
 use super::emit::{Slot, View};
 use super::func::{Body, Handle, Place};
-use super::memory::Access;
 use super::names::{capability, memory_semantics, op, scope, storage_class};
 use super::types::vector;
 use slag_base::{List, text};

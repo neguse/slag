@@ -179,7 +179,7 @@ impl Replace<'_> {
                 self.instead(c, id, v);
             }
             // A pack stands for all of its elements.
-            Op::Make | Op::Printf => {
+            Op::Make | Op::Printf | Op::Abort => {
                 let args = src.args(id);
                 let result = i.results.first().map(|r| self.term_of(c, Val::value(r)));
                 // A field of a declared struct has the pack as a whole. Lambdas take packs with them like this.
@@ -206,10 +206,10 @@ impl Replace<'_> {
                 if !any && !is_struct {
                     return false;
                 }
-                if i.op == Op::Printf {
+                if i.op != Op::Make {
                     let results: List<TypeId> =
                         i.results.iter().map(|r| self.ty(src.values[r])).collect();
-                    let new = c.out.emit(Op::Printf, i.data, &parts, &results);
+                    let new = c.out.emit(i.op, i.data, &parts, &results);
                     for (o, n) in i.results.iter().zip(c.out.results(new).iter()) {
                         c.map(o, Val::value(n));
                     }

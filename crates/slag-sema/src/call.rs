@@ -1044,13 +1044,6 @@ impl Fx<'_> {
             let throws = self.w.fill(throws, a.args)?;
             self.uncovered.push((whole, throws));
         }
-        // What such a library function gives stands for the target of the pointer that it returns.
-        if self.w.has(c.sym, flag::GIVES_PLACE)
-            && self.w.has(c.sym, flag::LIBRARY)
-            && let Some((t, place)) = self.w.points_to(result)
-        {
-            return Ok(self.placed(NodeKind::Deref(whole), t, span, place));
-        }
         Ok(whole)
     }
     /// A place that a function writes to under the type of its parameter.
