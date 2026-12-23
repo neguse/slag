@@ -311,6 +311,8 @@ pub struct Known {
     pub ptr: Sym,
     pub optional: Sym,
     pub tuple: Sym,
+    /// What a function returns that can throw.
+    pub result: Sym,
     pub constant_buffer: Sym,
     pub parameter_block: Sym,
     pub int_ptr: Sym,
@@ -1018,6 +1020,7 @@ impl World {
                     "ptr" => Some(&mut k.ptr),
                     "optional" => Some(&mut k.optional),
                     "tuple" => Some(&mut k.tuple),
+                    "result" => Some(&mut k.result),
                     "cbuffer" => Some(&mut k.constant_buffer),
                     "block" => Some(&mut k.parameter_block),
                     "intptr" => Some(&mut k.int_ptr),

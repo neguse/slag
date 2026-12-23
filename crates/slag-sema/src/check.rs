@@ -31,6 +31,16 @@ pub(crate) struct Jump {
     pub is_switch: bool,
     /// The jump would leave a `defer`.
     pub blocked: bool,
+    /// Which errors go there.
+    pub catches: Catches,
+}
+
+/// Which errors a handler takes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Catches {
+    Nothing,
+    Type(TermId),
+    Everything,
 }
 
 /// Checks the expressions and statements of one declaration.
@@ -48,6 +58,10 @@ pub struct Fx<'w> {
     pub(crate) this: Option<(Sym, Place)>,
     /// The result type of the function around the code.
     pub(crate) result: TermId,
+    /// The type of the errors that may leave the function around the code. `void` when it does not throw.
+    pub(crate) throws: TermId,
+    /// Calls that can throw and to which no `try` belongs so far, with the types of their errors.
+    pub(crate) uncovered: List<(NodeId, TermId)>,
     pub(crate) jumps: List<Jump>,
     /// Set while candidates are only tried. Nothing is reported then.
     pub(crate) quiet: bool,
@@ -83,6 +97,8 @@ impl<'w> Fx<'w> {
             names: List::new(),
             this: None,
             result: TermId::VOID,
+            throws: TermId::VOID,
+            uncovered: List::new(),
             jumps: List::new(),
             quiet: false,
             statement: Loc::NONE,
@@ -116,6 +132,8 @@ impl<'w> Fx<'w> {
             names: List::new(),
             this: None,
             result: TermId::VOID,
+            throws: TermId::VOID,
+            uncovered: List::new(),
             jumps: List::new(),
             quiet: true,
             statement: Loc::NONE,
@@ -903,10 +921,10 @@ impl<'w> Fx<'w> {
         if !self.w.is_countable(self.w.innermost(ty)) && ty.as_scalar().is_none() {
             return Ok(None);
         }
-        let quiet = core::mem::replace(&mut self.quiet, true);
-        let n = self.value(e)?;
-        let n = self.convert(n, ty, crate::convert::Site::Implicit)?;
-        self.quiet = quiet;
+        let n = self.aside(|fx| {
+            let n = fx.value(e)?;
+            fx.convert(n, ty, crate::convert::Site::Implicit)
+        })?;
         if self.is_error(n) {
             return Ok(None);
         }
@@ -1109,9 +1127,7 @@ impl<'w> Fx<'w> {
             Expr::PtrType(_) => Some(self.w.library_type("ptr", |k| k.ptr)),
             Expr::Tuple { .. } => Some(self.w.library_type("tuple", |k| k.tuple)),
             Expr::Member { .. } => {
-                let quiet = core::mem::replace(&mut self.quiet, true);
-                let n = self.expr(e)?;
-                self.quiet = quiet;
+                let n = self.aside(|fx| fx.expr(e))?;
                 match self.t.nodes[n].kind {
                     NodeKind::Type(t) => return Ok(self.w.head(t).map(|(s, _)| s)),
                     NodeKind::Overload(set) => Some(self.t.cands(set)[0].sym),
@@ -1328,7 +1344,7 @@ impl<'w> Fx<'w> {
                 let t = self.type_expr(ty)?;
                 self.value_as(v, t, span)
             }
-            Expr::Try(_) => Ok(self.unsupported(span, "'try'")),
+            Expr::Try(e) => self.try_call(e, span),
             Expr::NoDiff(e) => self.expr(e),
             Expr::Expand(e) => {
                 let n = self.expr(e)?;

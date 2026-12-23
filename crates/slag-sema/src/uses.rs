@@ -211,7 +211,8 @@ impl Collector<'_> {
             | NodeKind::Open(a)
             | NodeKind::Splat(a)
             | NodeKind::Deref(a)
-            | NodeKind::Let(_, a) => later(&[a]),
+            | NodeKind::Let(_, a)
+            | NodeKind::Try { call: a, .. } => later(&[a]),
             NodeKind::Index { base: a, index: b }
             | NodeKind::And(a, b)
             | NodeKind::Or(a, b)
@@ -233,7 +234,7 @@ impl Collector<'_> {
     fn step(&mut self, s: StepId) {
         let t = self.t;
         match t.steps[s] {
-            Step::Expr(n) | Step::Return(Some(n)) => self.node(n),
+            Step::Expr(n) | Step::Return(Some(n)) | Step::Throw { value: n, .. } => self.node(n),
             Step::Var { local, init } => {
                 let v = t.locals[local];
                 self.term(v.ty, v.span);
@@ -288,6 +289,10 @@ impl Collector<'_> {
                 self.add(What::Choice(Shared::new(cases)), c.span);
             }
             Step::Labeled { body, .. } | Step::Defer(body) => self.step(body),
+            Step::Catch { body, handler, .. } => {
+                self.step(body);
+                self.step(handler);
+            }
             Step::Discard => {
                 let word = "discard";
                 let at = Span::at(t.step_locs[s], word.len());

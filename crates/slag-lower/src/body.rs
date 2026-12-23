@@ -2,6 +2,9 @@
 //!
 //! Variables become memory, and control flow becomes regions. Nothing here depends on the target.
 
+mod errors;
+
+use errors::Tried;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Set, Span, Table, text};
 use slag_ir::{
     Atomic, Body, Builder, Calc, Generic, InstId, ListId, Op, Pass, Swizzle, Sym, Term, TermId,
@@ -84,6 +87,25 @@ struct Place {
     parts: List<(Part, TermId)>,
 }
 
+impl Place {
+    fn has_address(&self) -> bool {
+        matches!(self.root, Root::Address(_))
+            && self
+                .parts
+                .iter()
+                .all(|(part, _)| matches!(part, Part::Field(_) | Part::Elem(..)))
+    }
+    /// The same, or it is one component of a vector with an address.
+    fn is_in_memory(&self) -> bool {
+        matches!(self.root, Root::Address(_))
+            && self.parts.iter().all(|(part, _)| match part {
+                Part::Field(_) | Part::Elem(..) => true,
+                Part::Swizzle(m) => m.len() == 1,
+                _ => false,
+            })
+    }
+}
+
 /// What a jump leaves or repeats.
 #[derive(Clone, Copy, Debug)]
 struct Target {
@@ -108,6 +130,8 @@ struct Lower<'a> {
     /// The type that a constructor makes.
     makes: Option<TermId>,
     result: TermId,
+    /// The type of the errors that the function throws. `void` when it does not.
+    throws: TermId,
     /// `return` gives the address of a place, not its value.
     returns_place: bool,
     /// The place that is being found is only read.
@@ -237,6 +261,7 @@ fn lower_checked(
         defers: List::new(),
         makes: ctor.then_some(sig.this_type),
         result: if ctor { sig.this_type } else { sig.result },
+        throws: sig.throws,
         returns_place,
         reads: false,
         ready: List::new(),
@@ -301,7 +326,7 @@ fn lower_checked(
     let result = match ctor {
         true => sig.this_type,
         false if returns_place => l.address_type(sig.result),
-        false => sig.result,
+        false => l.w.returned(sig.result, sig.throws),
     };
     Ok(Some(GenericFunc {
         params: list,
@@ -516,7 +541,8 @@ impl Lower<'_> {
                 let p = self.place(n)?;
                 self.load(&p)?
             }
-            NodeKind::Call { func, args } => self.call(func, args, ty)?,
+            NodeKind::Call { func, args } => self.call(func, args, ty, None)?,
+            NodeKind::Try { call, throws, to } => self.try_call(call, Tried { throws, to })?,
             NodeKind::DefaultArg { func, index } => self.default_arg(func, index, ty)?,
             NodeKind::AddressOf(p) => {
                 let place = self.place(p)?;
@@ -637,7 +663,13 @@ impl Lower<'_> {
 
     // Calls.
 
-    fn call(&mut self, func: TermId, args: Range<RefId>, ty: TermId) -> Res<Val> {
+    fn call(
+        &mut self,
+        func: TermId,
+        args: Range<RefId>,
+        ty: TermId,
+        tried: Option<Tried>,
+    ) -> Res<Val> {
         let callee = callee_of(self.w, func);
         let nodes = List::from(self.t.args(args));
         let passes = passes(self.w, callee, nodes.len())?;
@@ -709,9 +741,13 @@ impl Lower<'_> {
                 }
             }
         }
+        let returned = match tried {
+            Some(t) => self.w.returned(ty, t.throws),
+            None => ty,
+        };
         let mut results: List<TermId> = List::new();
-        if ty != TermId::VOID {
-            results.push(ty);
+        if returned != TermId::VOID {
+            results.push(returned);
         }
         let first = results.len();
         results.extend(outs.iter().map(|(_, t)| *t));
@@ -735,12 +771,20 @@ impl Lower<'_> {
             let v = self.b.result(i, first + k);
             self.store(p, v)?;
         }
+        let mut value = match first {
+            1 => self.b.result(i, 0),
+            _ => Val::constant(TermId::VOID),
+        };
+        if let Some(t) = tried {
+            // A function writes to a place with an address right away, so the change stays when it throws afterwards.
+            let (direct, others): (List<_>, List<_>) =
+                back.into_iter().partition(|c| c.place.is_in_memory());
+            self.copy_back(&direct)?;
+            value = self.unpack(value, ty, t)?;
+            back = others;
+        }
         self.copy_back(&back)?;
-        Ok(if first == 1 {
-            self.b.result(i, 0)
-        } else {
-            Val::constant(TermId::VOID)
-        })
+        Ok(value)
     }
     /// Writes what variables have now to the places that they stand for.
     fn copy_back(&mut self, all: &[Copied]) -> Res<()> {
@@ -1059,11 +1103,7 @@ impl Lower<'_> {
         let Root::Address(a) = p.root else {
             return None;
         };
-        let whole = p
-            .parts
-            .iter()
-            .all(|(part, _)| matches!(part, Part::Field(_) | Part::Elem(..)));
-        whole.then(|| self.walk(a, p.ty, &p.parts).0)
+        p.has_address().then(|| self.walk(a, p.ty, &p.parts).0)
     }
     fn load(&mut self, p: &Place) -> Res<Val> {
         let (mut v, mut ty, done) = match &p.root {
@@ -1328,6 +1368,10 @@ impl Lower<'_> {
     }
     fn leave_function(&mut self, value: Option<Val>) -> Res<()> {
         self.run_defers(0)?;
+        if self.throws != TermId::VOID {
+            self.return_value(value);
+            return Ok(());
+        }
         let value = match (self.makes, self.this) {
             (Some(ty), Some(Slot::Var(a))) => Some(self.b.val(Op::Load, 0, &[a], ty)),
             _ => value,
@@ -1534,6 +1578,16 @@ impl Lower<'_> {
             }
             Step::Discard => _ = self.b.emit(Op::Discard, 0, &[], &[]),
             Step::Defer(s) => self.defers.push(s),
+            Step::Throw { value, to } => {
+                let v = self.value(value)?;
+                self.throw(v, to)?;
+            }
+            Step::Catch {
+                id,
+                param,
+                body,
+                handler,
+            } => self.catch(id, param, body, handler)?,
         }
         Ok(())
     }

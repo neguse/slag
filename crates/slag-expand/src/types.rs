@@ -299,7 +299,13 @@ impl Expansion {
         }
         // This can stop, so nothing may have been stored before.
         let is_endless = w.is_endless(t)?;
-        let name = w.show(t);
+        let is_result = matches!(w.terms.get(t), Term::Ref { sym, .. }
+            if w.magic.get(&sym).is_some_and(|&m| w.name(m) == "result"));
+        let name = match is_result {
+            // No program can write this type, so its code has a name that says what it is.
+            true => Text::from("ResultType"),
+            false => w.show(t),
+        };
         let name = w.names.add(&name);
         let (plain, span) = match w.terms.get(t) {
             Term::Ref { sym, .. } => (Text::from(w.sym_name(sym)), w.syms[sym].span),
@@ -356,6 +362,20 @@ impl Expansion {
                 let has = self.module.types.scalar(Scalar::Bool);
                 out.push(Field::new(w.names.add("value"), value));
                 out.push(Field::new(w.names.add("hasValue"), has));
+                return Ok(out);
+            }
+            // Its fields have these places whatever the types are, because functions are lowered before the types are known.
+            "result" => {
+                let [value, error] = [0, 1].map(|i| w.terms.list(args)[i]);
+                let failed = self.module.types.scalar(Scalar::Bool);
+                let value = match w.norm(value)? {
+                    TermId::VOID => TermId::NONE,
+                    t => t,
+                };
+                let (value, error) = (self.ty(w, value)?, self.ty(w, error)?);
+                out.push(Field::new(w.names.add("tag"), failed));
+                out.push(Field::new(w.names.add("value"), value));
+                out.push(Field::new(w.names.add("error"), error));
                 return Ok(out);
             }
             "tuple" => {

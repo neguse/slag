@@ -571,6 +571,10 @@ struct Tuple<each T> {}
 
 [__op("make")] Tuple<expand each T> makeTuple<each T>(expand each T values);
 
+/// What a function returns that can throw. Programs do not see it, because `try` takes it apart.
+[__magic("result")]
+struct __Result<T, E> {}
+
 // Operators for types that are no numbers. Those for numbers are part of the checker.
 
 [OverloadRank(-10)] bool operator< <T : IComparable>(T v0, T v1) { return v0.lessThan(v1); }

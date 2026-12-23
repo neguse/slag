@@ -1,0 +1,122 @@
+error[E30094]: 'f' can throw an error of type 'Err', which needs a 'try'
+ --> errors.slang:6:37
+  |
+6 | int uncovered() throws Err { return f(1); }
+  |                                     ^^^^
+  |
+help: write 'try' before the call
+
+error[E30093]: nothing catches an error of type 'Err' from this call, and the code around does not say that it throws
+ --> errors.slang:7:25
+  |
+7 | int uncaught() { return try f(1); }
+  |                         ^^^^^^^^
+  |
+help: put it into 'do { ... } catch (e : Err) { ... }', or declare the function with 'throws Err'
+
+error[E30115]: nothing catches this error, and the function does not say that it throws
+ --> errors.slang:8:16
+  |
+8 | int thrown() { throw Err.Bad; }
+  |                ^^^^^^^^^^^^^^
+  |
+help: put it into 'do { ... } catch (e : Err) { ... }', or declare the function with 'throws Err'
+
+error[E30095]: 'f' throws 'Err', but the function around throws 'Other'
+ --> errors.slang:9:35
+  |
+9 | int other() throws Other { return try f(1); }
+  |                                   ^^^^^^^^
+  |
+help: catch the error with 'catch (e : Err)'
+
+error[E30116]: this is an error of type 'Err', but the function throws 'Other'
+  --> errors.slang:10:34
+   |
+10 | int mixed() throws Other { throw Err.Bad; }
+   |                                  ^^^^^^^
+   |
+help: throw a value of exactly the type 'Other', because errors are not converted
+
+error[E30091]: 'plain' cannot throw, so there is nothing to 'try'
+  --> errors.slang:11:35
+   |
+11 | int nothing() throws Err { return try plain(1); }
+   |                                   ^^^^^^^^^^^^
+   |
+help: remove 'try'
+
+error[E30090]: 'try' needs a call right behind it
+  --> errors.slang:12:39
+   |
+12 | int member(Box b) throws Err { return try b.half; }
+   |                                       ^^^^^^^^^^
+   |
+help: write it before the call that can throw, as in 'try f()'
+
+error[E30090]: 'try' needs a call right behind it
+  --> errors.slang:13:34
+   |
+13 | int around() throws Err { return try (f(1)); }
+   |                                  ^^^^^^^^^^
+   |
+help: write it before the call that can throw, as in 'try f()'
+
+error[E30114]: an error of this call would leave a 'defer'
+  --> errors.slang:14:34
+   |
+14 | void late() throws Err { defer { try f(1); } defer { throw Err.Bad; } }
+   |                                  ^^^^^^^^
+   |
+help: catch it with 'do' and 'catch' inside of the 'defer'
+
+error[E30113]: this error would leave a 'defer'
+  --> errors.slang:14:54
+   |
+14 | void late() throws Err { defer { try f(1); } defer { throw Err.Bad; } }
+   |                                                      ^^^^^^^^^^^^^^
+   |
+help: catch it with 'do' and 'catch' inside of the 'defer'
+
+error[E30093]: nothing catches an error of type 'Err' from this call, and the code around does not say that it throws
+  --> errors.slang:15:28
+   |
+15 | int unused() { do { return try f(1); } catch (e : Other) { return 1; } }
+   |                            ^^^^^^^^
+   |
+help: put it into 'do { ... } catch (e : Err) { ... }', or declare the function with 'throws Err'
+
+error[E38105]: 'step' throws 'Other' instead of 'Err'
+  --> errors.slang:17:27
+   |
+17 | struct Loud : IStep { int step() throws Other { return 1; } int stay() throws Err { return 1; } }
+   |                           ^^^^
+   |
+note: 'IStep' asks for 'func step() -> int throws Err'
+  --> errors.slang:16:23
+   |
+16 | interface IStep { int step() throws Err; int stay(); }
+   |                       ----
+   |
+
+error[E38105]: 'stay' throws 'Err', but the interface promises that it does not
+  --> errors.slang:17:65
+   |
+17 | struct Loud : IStep { int step() throws Other { return 1; } int stay() throws Err { return 1; } }
+   |                                                                 ^^^^
+   |
+note: 'IStep' asks for 'func stay() -> int'
+  --> errors.slang:16:46
+   |
+16 | interface IStep { int step() throws Err; int stay(); }
+   |                                              ----
+   |
+
+error[E30094]: 'f' can throw an error of type 'Err', which needs a 'try'
+  --> errors.slang:18:23
+   |
+18 | void main() { let a = f(1); }
+   |                       ^^^^
+   |
+help: write 'try' before the call
+

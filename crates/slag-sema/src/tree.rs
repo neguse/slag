@@ -170,6 +170,12 @@ pub enum NodeKind {
     Let(LocalId, NodeId),
     /// Computes the first value once, under the name of the variable, and then the second one.
     Bind(LocalId, NodeId, NodeId),
+    /// A call that can throw. An error goes to the handler, or out of the function when there is none.
+    Try {
+        call: NodeId,
+        throws: TermId,
+        to: Option<JumpId>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -209,6 +215,18 @@ pub enum Step {
     Return(Option<NodeId>),
     Discard,
     Defer(StepId),
+    /// Sends an error to the handler, or out of the function when there is none.
+    Throw {
+        value: NodeId,
+        to: Option<JumpId>,
+    },
+    /// Runs `handler` with the error when one comes out of `body`.
+    Catch {
+        id: JumpId,
+        param: Option<LocalId>,
+        body: StepId,
+        handler: StepId,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

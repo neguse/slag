@@ -628,6 +628,7 @@ impl World {
             || a.this.is_some() != b.this.is_some()
             || writes(a) && !writes(b)
             || !self.equal(cx, a.result, b.result)?
+            || !self.equal(cx, a.throws, b.throws)?
         {
             return Ok(false);
         }

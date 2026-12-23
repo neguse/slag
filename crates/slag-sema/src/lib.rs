@@ -18,6 +18,7 @@ mod dyn_rules;
 mod dynamic;
 mod entry;
 mod equal;
+mod errors;
 mod fold;
 mod infer;
 mod init;

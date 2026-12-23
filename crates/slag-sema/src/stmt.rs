@@ -1,6 +1,6 @@
 //! Statements, and the bodies of functions.
 
-use crate::check::{Entry, Fx, Jump};
+use crate::check::{Catches, Entry, Fx, Jump};
 use crate::convert::Site;
 use crate::repeat::{Repeat, conflict, infers_type};
 use crate::tree::*;
@@ -208,6 +208,7 @@ impl World {
         let params = fx.enter_function(s)?;
         fx.ast = Shared::new(ast);
         let root = fx.stmt(root)?;
+        fx.report_uncovered();
         let tree = core::mem::take(&mut fx.t);
         if let Some(&inside) = self.inside.get(&(s, self.reading)) {
             self.check_inside(inside)?;
@@ -268,6 +269,7 @@ impl World {
         let mut fx = Fx::for_decl(self, s)?;
         let n = fx.value(e)?;
         let n = fx.convert(n, ty, Site::Implicit)?;
+        fx.report_uncovered();
         Ok(Checked {
             value: Some(n),
             tree: core::mem::take(&mut fx.t),
@@ -347,7 +349,11 @@ impl World {
         if fx.is_error(value) {
             return Ok(false);
         }
-        if let NodeKind::Call { func, .. } = fx.t.nodes[value].kind
+        let called = match fx.t.nodes[value].kind {
+            NodeKind::Try { call, .. } => call,
+            _ => value,
+        };
+        if let NodeKind::Call { func, .. } = fx.t.nodes[called].kind
             && let slag_ir::Term::Ref { sym, .. } = fx.w.terms.get(func)
         {
             let has = fx.w.sig(sym)?;
@@ -432,6 +438,7 @@ impl Fx<'_> {
             }
         }
         let place = self.resolve(cands, args, span, span)?;
+        let place = self.pass_on(place)?;
         let Some(v) = stored else {
             return Ok(place);
         };
@@ -460,6 +467,7 @@ impl Fx<'_> {
             self.this = Some((owner, place));
         }
         self.result = if ctor { TermId::VOID } else { sig.result };
+        self.throws = sig.throws;
         Ok(slag_base::Range::new(start, self.t.locals.len() as u32))
     }
     pub(crate) fn step(&mut self, s: Step) -> StepId {
@@ -477,7 +485,7 @@ impl Fx<'_> {
         let r = self.t.step_refs.extend(steps.iter().copied());
         self.step(Step::Block(r))
     }
-    fn nothing(&mut self) -> StepId {
+    pub(crate) fn nothing(&mut self) -> StepId {
         self.step(Step::Block(slag_base::Range::EMPTY))
     }
 
@@ -507,7 +515,7 @@ impl Fx<'_> {
         Ok(self.sequence(&out))
     }
     /// Checks a statement in a scope of its own.
-    fn scoped(&mut self, s: StmtId) -> Res<StepId> {
+    pub(crate) fn scoped(&mut self, s: StmtId) -> Res<StepId> {
         let names = self.names.len();
         self.block_start = names;
         let r = self.stmt(s)?;
@@ -682,14 +690,12 @@ impl Fx<'_> {
                 last,
                 body,
             } => self.repeat(name, first, last, body, span),
-            Stmt::Throw(_) => {
-                self.unsupported(span, "'throw'");
-                Ok(self.nothing())
-            }
-            Stmt::Catch { .. } => {
-                self.unsupported(span, "'catch'");
-                Ok(self.nothing())
-            }
+            Stmt::Throw(e) => self.throw(e, span),
+            Stmt::Catch {
+                body,
+                param,
+                handler,
+            } => self.catch(body, param, handler),
             Stmt::TargetSwitch(cases) => self.choice(cases, false, span),
             Stmt::StageSwitch(cases) => self.choice(cases, true, span),
             Stmt::ForIn { .. } => {
@@ -795,6 +801,7 @@ impl Fx<'_> {
             is_loop,
             is_switch,
             blocked: false,
+            catches: Catches::Nothing,
         });
         id
     }

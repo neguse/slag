@@ -625,18 +625,14 @@ impl Fx<'_> {
         };
         let n = match self.ast.exprs[e] {
             Expr::List { .. } => {
-                let quiet = core::mem::replace(&mut self.quiet, true);
-                let n = self.expr(e)?;
-                self.quiet = quiet;
+                let n = self.aside(|fx| fx.expr(e))?;
                 match self.t.nodes[n].kind {
                     NodeKind::List(items) => self.count_elements(elem, items)?,
                     _ => return Ok(ty),
                 }
             }
             _ => {
-                let quiet = core::mem::replace(&mut self.quiet, true);
-                let n = self.value(e)?;
-                self.quiet = quiet;
+                let n = self.aside(|fx| fx.value(e))?;
                 return Ok(match self.w.as_array(self.ty(n)) {
                     Some((_, len)) => self.w.array(elem, len),
                     None => ty,

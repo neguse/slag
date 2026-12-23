@@ -56,6 +56,10 @@ impl World {
             t.push_str(" -> ");
             t.push_str(&self.show_in(sig.result, Some(names)));
         }
+        if sig.throws != TermId::VOID {
+            t.push_str(" throws ");
+            t.push_str(&self.show_in(sig.throws, Some(names)));
+        }
         Ok(t)
     }
     pub fn show(&self, t: TermId) -> Text {

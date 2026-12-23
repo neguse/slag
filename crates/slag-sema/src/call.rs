@@ -812,9 +812,6 @@ impl Fx<'_> {
         if let Some(t) = self.unbound_argument(c.sym, a.args)? {
             self.not_static(c.sym, t, span);
         }
-        if throws != TermId::VOID {
-            return Ok(self.unsupported(span, "calling a function that can throw"));
-        }
         self.check_use(c.sym, span);
         let mut all = List::new();
         if this.is_some()
@@ -883,13 +880,18 @@ impl Fx<'_> {
             _ => Place::Value,
         };
         let call = self.placed(NodeKind::Call { func, args }, result, span, place);
-        Ok(match c.this {
+        let whole = match c.this {
             // Which function this is depends on the value, even though the function does not get it.
             Some(n) if this.is_none() && matches!(self.t.nodes[n].kind, NodeKind::Open(_)) => {
                 self.placed(NodeKind::Comma(n, call), result, span, place)
             }
             _ => call,
-        })
+        };
+        if throws != TermId::VOID {
+            let throws = self.w.fill(throws, a.args)?;
+            self.uncovered.push((whole, throws));
+        }
+        Ok(whole)
     }
     /// A place that a function writes to under the type of its parameter.
     pub(crate) fn place_as(&mut self, n: NodeId, ty: TermId) -> NodeId {
@@ -907,7 +909,12 @@ impl Fx<'_> {
         to: TermId,
         span: Span,
     ) -> Res<Option<(NodeId, u32)>> {
-        let Term::Func { params, result, .. } = self.w.terms.get(to) else {
+        let Term::Func {
+            params,
+            result,
+            throws,
+        } = self.w.terms.get(to)
+        else {
             return Ok(None);
         };
         let wanted = List::from(self.w.terms.list(params));
@@ -920,6 +927,7 @@ impl Fx<'_> {
             let same =
                 sig.params.len() == wanted.len()
                     && sig.result == result
+                    && sig.throws == throws
                     && sig.params.iter().zip(wanted.iter()).all(|(p, &w)| {
                         match self.w.terms.get(w) {
                             Term::Mode { pass, ty } => p.pass == pass && p.ty == ty,

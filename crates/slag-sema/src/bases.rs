@@ -487,6 +487,15 @@ impl World {
                 ));
             }
         }
+        if has.throws != TermId::VOID && !self.equal(cx, has.throws, wanted.throws)? {
+            let (a, b) = (self.show(has.throws), self.show(wanted.throws));
+            return Ok(other(match wanted.throws {
+                TermId::VOID => {
+                    text!("'{name}' throws '{a}', but the interface promises that it does not")
+                }
+                _ => text!("'{name}' throws '{a}' instead of '{b}'"),
+            }));
+        }
         let (a, b) = (self.show(has.result), self.show(wanted.result));
         Ok(Diag::error(
             38106,

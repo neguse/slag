@@ -139,6 +139,10 @@ impl Replace<'_> {
             self.check_assertion(&args);
             return;
         }
+        let r = self.this_as_wanted(c, TermId(inst.data), sym, args);
+        let Some(args) = self.caught(r) else {
+            return;
+        };
         let results: List<TypeId> = inst
             .results
             .iter()
@@ -178,6 +182,30 @@ impl Replace<'_> {
     fn gives_box(&mut self, c: &Copying<'_>, v: ValueId) -> bool {
         let t = self.term_of(c, Val::value(v));
         matches!(self.w.terms.get(t), Term::Dyn(_))
+    }
+    /// Reads `this` for a method that does not change it, although the requirement that it fulfils may. The call passes an address then.
+    fn this_as_wanted(
+        &mut self,
+        c: &mut Copying<'_>,
+        asked: TermId,
+        found: Sym,
+        mut args: List<Val>,
+    ) -> Res<List<Val>> {
+        let asked = slag_lower::callee_of(self.w, asked);
+        if asked == found || args.is_empty() {
+            return Ok(args);
+        }
+        let mut this = |s: Sym| -> Res<Option<Pass>> {
+            let sig = self.w.sig(s)?;
+            Ok(self.w.sig_table[sig].this)
+        };
+        if this(asked)?.is_some_and(Pass::writes)
+            && this(found)? == Some(Pass::In)
+            && let Type::Ptr { to, .. } = self.type_at(c, args[0])
+        {
+            args[0] = c.out.val(Op::Load, 0, &[args[0]], to);
+        }
+        Ok(args)
     }
     fn magic(&self, s: Sym) -> &str {
         self.w.magic.get(&s).map_or("", |&m| self.w.name(m))
