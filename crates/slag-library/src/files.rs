@@ -28,4 +28,11 @@ pub const CORE: &[File] = files![
 ];
 
 /// The modules that a program has to import, each with its files.
-pub const MODULES: &[(&str, &[File])] = &[("slang/functional", files!["functional.slang"])];
+pub const MODULES: &[(&str, &[File])] = &[
+    ("slang/functional", files!["functional.slang"]),
+    ("slang/numerics", files!["numerics/functions.slang"]),
+    (
+        "slang/numerics/__types",
+        files!["numerics/interfaces.slang", "numerics/types.slang"],
+    ),
+];

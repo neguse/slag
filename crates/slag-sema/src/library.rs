@@ -7,7 +7,7 @@ use crate::world::*;
 use slag_base::{List, Meter, Name, Names, Span, Text};
 use slag_image::{Image, Table};
 use slag_ir::{Scalar, Sym};
-use slag_syntax::{Ast, Decl, DeclId, DeclKind, NameClass, Tokens};
+use slag_syntax::{Ast, Decl, DeclId, DeclKind, NameClass, Tokens, Word};
 
 /// The name under which the library has a semantic. Programs can write it in small and large letters.
 pub(crate) fn semantic_key(name: &str) -> Text {
@@ -68,6 +68,25 @@ impl World {
         self.modules[m].image = Some((image, number));
         // What the module imports and opens decides what its names mean.
         self.read(m, Table::Declared, Name::NONE);
+        let mut imports: List<(Name, bool)> = List::new();
+        for (_, u) in self.units.iter().filter(|(_, u)| u.module == m) {
+            for (d, decl) in u.ast.decls.iter() {
+                if decl.kind == DeclKind::Import {
+                    imports.push((decl.name, u.ast.has(d, Word::Exported)));
+                }
+            }
+        }
+        for (name, is_exported) in imports {
+            let name = Text::from(self.names.get(name));
+            // A module of the library imports only others of the library.
+            let Some(other) = self.library_module(&name) else {
+                continue;
+            };
+            self.modules[m].imports.push(other);
+            if is_exported {
+                self.modules[m].exports.push(other);
+            }
+        }
         m
     }
     /// What a scope declares under a name.

@@ -357,6 +357,14 @@ impl World {
             proof = witness;
         }
         for &c in claims.iter().rev() {
+            let parent = self.syms[c].parent;
+            if self.kind(c) == Kind::Base {
+                // Where it stands says what it is about, so it need not have been read.
+                if self.kind(parent) == Kind::Assoc {
+                    way.push(Step::Member(parent, ListId::EMPTY));
+                }
+                continue;
+            }
             match self.claims.get(&c) {
                 Some(Fact::Done(claim)) => match self.terms.get(claim.subject) {
                     // What an interface says about all types that conform to it.

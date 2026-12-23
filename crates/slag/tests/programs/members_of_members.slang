@@ -16,6 +16,11 @@ bool near<T : INumber & IOrdered>(T a, T b, T by) { return every(a.minus(b).less
 T.Mask compared<T : INumber & IOrdered>(T a, T b) { return a.less(b); }
 Optional<T.Mask> perhaps<T : IOrdered & INumber>(T a, T b) { return compared(a, b); }
 
+// The same with interfaces that inherit it.
+interface ILast : INumber, IOrdered {}
+extension float : ILast {}
+T.Mask compared_last<T : ILast>(T a, T b) { return a.less(b); }
+
 // `T.Scalar` and `T.Whole.Scalar` are made in different ways.
 interface IFromInt { __init(int n, bool inner); }
 interface IFromFloat { __init(float x, int outer); }
@@ -35,5 +40,6 @@ void main()
 {
     printf("%d %d\n", near(1.5, 1.0, 1.0), near(3.5, 1.0, 1.0));
     printf("%d %d\n", compared(1.0, 2.0), perhaps(2.0, 1.0).value);
+    printf("%d %d\n", compared_last(1.0, 2.0), compared_last(2.0, 1.0));
     printf("%g %d\n", outer<Both>(2.5).x, inner<Both>(7).n);
 }
