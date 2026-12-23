@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Writes down what names mean while they are checked, for editors.
+editor = []
+
 [dependencies]
 slag-base = { path = "../slag-base" }
 slag-image = { path = "../slag-image" }

@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Answers what an editor asks about a source. The compiler alone is smaller without it.
+editor = ["slag-sema/editor"]
+
 [dependencies]
 slag-base = { path = "../slag-base" }
 slag-syntax = { path = "../slag-syntax" }

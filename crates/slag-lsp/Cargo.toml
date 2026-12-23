@@ -15,7 +15,7 @@ name = "slagd"
 path = "src/main.rs"
 
 [dependencies]
-slag = { path = "../slag" }
+slag = { path = "../slag", features = ["editor"] }
 
 [lints]
 workspace = true

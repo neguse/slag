@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "editor")]
 pub mod editor;
 mod inputs;
 mod load;
@@ -347,6 +348,9 @@ pub struct Session {
     front: Option<Front>,
     /// The last request, as long as it is unfinished.
     job: Option<Job>,
+    /// A look at a file that waits for others.
+    #[cfg(feature = "editor")]
+    look: Option<editor::Look>,
 }
 
 impl Default for Session {
@@ -362,6 +366,8 @@ impl Session {
             library: load::library(),
             front: None,
             job: None,
+            #[cfg(feature = "editor")]
+            look: None,
         }
     }
     /// Gives a source, or replaces the one with the same path.

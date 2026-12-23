@@ -170,7 +170,10 @@ impl Fx<'_> {
     /// Whether what is being checked belongs into the notes. What is only tried does not.
     #[inline]
     pub(crate) fn notes(&self) -> bool {
-        self.w.notes.is_some() && !self.quiet && !self.w.units[self.unit].options.library
+        cfg!(feature = "editor")
+            && self.w.notes.is_some()
+            && !self.quiet
+            && !self.w.units[self.unit].options.library
     }
     fn write(&mut self, at: Span, what: Meant) {
         let cx = self.cx;
@@ -183,11 +186,36 @@ impl Fx<'_> {
         self.w.sources.word_at(self.start_in(whole))
     }
 
-    pub(crate) fn note_decl(&mut self, cands: &[Cand], span: Span) {
+    pub(crate) fn note_decl(&mut self, cands: &[Cand], span: Span) -> Res<()> {
+        let cands = self.distinct(cands)?;
         if let Some(c) = cands.first() {
             let at = self.name_in(span);
             self.write(at, Meant::Decl(Used::of(c), cands.len() - 1));
         }
+        Ok(())
+    }
+    /// The candidates without what an interface asks for when the type has it. For whoever reads the program, both are the same function.
+    fn distinct(&mut self, cands: &[Cand]) -> Res<List<Cand>> {
+        let mut own: List<usize> = List::new();
+        if cands.iter().any(|c| c.proof.is_some()) {
+            for c in cands.iter().filter(|c| c.proof.is_none()) {
+                own.push(self.count_of_params(c.sym)?);
+            }
+        }
+        let mut out = List::new();
+        for c in cands {
+            if own.is_empty() || c.proof.is_none() || !own.contains(&self.count_of_params(c.sym)?) {
+                out.push(*c);
+            }
+        }
+        Ok(out)
+    }
+    fn count_of_params(&mut self, s: Sym) -> Res<usize> {
+        if !matches!(self.w.kind(s), Kind::Func | Kind::Ctor | Kind::Subscript) {
+            return Ok(usize::MAX);
+        }
+        let sig = self.w.sig(s)?;
+        Ok(self.w.sig_table[sig].params.len())
     }
     /// The variable with this place among the names, which can belong to the code around a lambda.
     fn variable_at(&self, at: usize) -> Option<Variable> {
@@ -373,6 +401,7 @@ impl Fx<'_> {
     }
     /// The candidates, and which of them the arguments so far fit best.
     fn ranked(&mut self, cands: &[Cand], given: &[NodeId]) -> Res<Callee> {
+        let cands = self.distinct(cands)?;
         let mut best = (0, (usize::MAX, 0, 0, 0));
         for (i, c) in cands.iter().enumerate() {
             let sig = self.w.sig(c.sym)?;
@@ -413,16 +442,19 @@ impl Fx<'_> {
         b: NodeId,
         args: Range<ArgId>,
         whole: Span,
-    ) {
+    ) -> Res<()> {
         let NodeKind::Overload(set) = self.t.nodes[b].kind else {
-            return;
+            return Ok(());
         };
-        let cands = self.t.cands(set).iter().map(Used::of).collect();
+        let cands = List::from(self.t.cands(set));
+        let cands = self.distinct(&cands)?;
+        let cands = cands.iter().map(Used::of).collect();
         let given = self.ast.args(args).iter();
         let given = given.map(|&a| self.ast.expr_spans[a]).collect();
         // Messages point to the name, so nothing says where the bracket behind it is.
         let open = self.ast.expr_spans[base].end;
         self.write_call(base, open, whole, Callee::Any(cands, 0), given);
+        Ok(())
     }
 
     // What could stand at the cursor.
@@ -454,6 +486,9 @@ impl Fx<'_> {
     /// Remembers what the next expression is converted to. Gives what was known before, for afterwards.
     #[inline]
     pub(crate) fn expect(&mut self, ty: Option<TermId>) -> Option<TermId> {
+        if !cfg!(feature = "editor") {
+            return None;
+        }
         let notes = self.w.notes.as_mut()?;
         core::mem::replace(&mut notes.expected, ty)
     }

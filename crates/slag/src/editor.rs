@@ -16,8 +16,8 @@ pub use colors::{Color, Colored};
 pub use outline::{Shape, Symbol};
 pub use suggest::{Files, Suggestion, Suggestions, file_place};
 
-use crate::load::{self, Modules, Reading, Typed};
-use crate::{Missing, Request, Session, Status, path};
+use crate::load::{self, Modules, Reading, Store, Typed};
+use crate::{Missing, ModuleRequest, Request, Session, Status, path};
 use slag_base::{Diag, Diags, List, Loc, Map, Names, Severity, SourceId, Span, Stop, Text, text};
 use slag_ir::Sym;
 use slag_sema::describe::Brackets;
@@ -176,38 +176,30 @@ impl Session {
         };
         let cursor = typed.as_ref().map(|t| t.start);
         let reading = reading_of(request, typed);
-        let mut world = self.library.clone();
-        world.notes = Some(Notes::default());
-        world.meter.begin_request(Some(MAX_WORK));
-        let (w, store) = (&mut world, &self.store);
-        let mut loaded = Modules::default();
-        let files = match loaded.read(w, store, &reading, &m.files, m.language) {
-            Err(Stop::NeedSource) => return Err(loaded.take_missing()),
-            Err(_) => return Ok(None),
-            Ok(files) => files,
-        };
-        let Some(&file) = files.first() else {
-            return Ok(None);
-        };
-        let mut main = None;
-        let mut starts = List::new();
-        match loaded.owner(w, store, &reading, file) {
-            Err(Stop::NeedSource) => return Err(loaded.take_missing()),
-            Ok(Some(owner)) if owner != file => starts.push(List::from([owner])),
-            _ => {}
-        }
-        starts.push(files);
-        for files in starts {
-            // The module may not know of the file yet. Then the file is all that there is.
-            if loaded.has_taken(file) {
-                break;
+        let waiting = self.look.take().filter(|l| {
+            l.reading == reading && l.module == *m && !l.loaded.is_outdated(&self.store)
+        });
+        let mut look = waiting.unwrap_or_else(|| Look {
+            reading,
+            module: m.clone(),
+            world: self.library.clone(),
+            loaded: Modules::default(),
+        });
+        look.world.notes = Some(Notes::default());
+        look.world.meter.begin_request(Some(MAX_WORK));
+        let (file, main) = match look.read(&self.store) {
+            Err(Stop::NeedSource) => {
+                let missing = look.loaded.take_missing();
+                self.look = Some(look);
+                return Err(missing);
             }
-            match loaded.main(w, store, &reading, &m.name, files, m.language) {
-                Err(Stop::NeedSource) => return Err(loaded.take_missing()),
-                Err(_) => return Ok(None),
-                Ok(found) => main = found,
-            }
-        }
+            Err(_) | Ok(None) => return Ok(None),
+            Ok(Some(found)) => found,
+        };
+        let Look {
+            mut world, loaded, ..
+        } = look;
+        let w = &mut world;
         let mut names = Names::new();
         let tokens = lex::lex(
             file,
@@ -232,6 +224,42 @@ impl Session {
         };
         view.check(part);
         Ok(Some(view))
+    }
+}
+
+/// The files that a look at one of them needs. It is kept while some are missing, because each of them can ask for more.
+pub(crate) struct Look {
+    reading: Reading,
+    module: ModuleRequest,
+    world: World,
+    loaded: Modules,
+}
+
+impl Look {
+    /// Reads everything. Gives the file that was asked for, and its module.
+    fn read(&mut self, store: &Store) -> Result<Option<(SourceId, Option<ModuleId>)>, Stop> {
+        let (w, loaded, reading) = (&mut self.world, &mut self.loaded, &self.reading);
+        let m = &self.module;
+        let files = loaded.read(w, store, reading, &m.files, m.language)?;
+        let Some(&file) = files.first() else {
+            return Ok(None);
+        };
+        let mut main = None;
+        let mut starts = List::new();
+        match loaded.owner(w, store, reading, file) {
+            Err(Stop::NeedSource) => return Err(Stop::NeedSource),
+            Ok(Some(owner)) if owner != file => starts.push(List::from([owner])),
+            _ => {}
+        }
+        starts.push(files);
+        for files in starts {
+            // The module may not know of the file yet. Then the file is all that there is.
+            if loaded.has_taken(file) {
+                break;
+            }
+            main = loaded.main(w, store, reading, &m.name, files, m.language)?;
+        }
+        Ok(Some((file, main)))
     }
 }
 

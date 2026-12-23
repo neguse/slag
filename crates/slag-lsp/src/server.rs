@@ -216,8 +216,7 @@ impl Server {
                     identity: host.identity(&path),
                 };
                 self.files.open.insert(path.clone(), open);
-                self.change_disk();
-                self.diagnostics.change(&path);
+                self.change_file(&path, host);
             }
             "textDocument/didChange" => {
                 let Some(open) = self.files.open.get_mut(&path) else {
@@ -229,28 +228,40 @@ impl Server {
                 }
                 let version = params.at(&["textDocument", "version"]).cloned();
                 open.version = version.unwrap_or(Json::Null);
-                self.session.forget();
-                self.diagnostics.change(&path);
+                self.change_file(&path, host);
             }
             "textDocument/didClose" => {
                 let texts = Texts::default();
                 let all = self.diagnostics.close(&path, &self.files, &texts);
                 self.publish(all);
                 self.files.open.remove(&path);
-                self.change_disk();
-                self.diagnostics.change(&path);
+                self.change_file(&path, host);
                 self.diagnostics.outdated.remove(&path);
             }
-            "textDocument/didSave" => self.change_disk(),
+            "textDocument/didSave" => {
+                // Nobody else says that files have changed.
+                if !self.can_watch {
+                    self.change_disk();
+                    self.all_outdated();
+                }
+            }
             "workspace/didChangeWatchedFiles" => {
-                self.change_disk();
-                self.all_outdated();
+                for change in params.get("changes").map_or(&[][..], Json::list) {
+                    if let Some(path) = path_in(change) {
+                        self.change_file(&path, host);
+                    }
+                    // A new file can be what another one was missing.
+                    if change.get("type").and_then(Json::number) != Some(2) {
+                        self.files.refresh();
+                        self.all_outdated();
+                    }
+                }
             }
             "workspace/didChangeWorkspaceFolders" => {
                 let changed = |key| params.at(&["event", key]).map_or(&[][..], Json::list);
-                let gone: Vec<String> = changed("removed").iter().filter_map(folder).collect();
+                let gone: Vec<String> = changed("removed").iter().filter_map(path_in).collect();
                 self.files.roots.retain(|r| !gone.contains(r));
-                let new = changed("added").iter().filter_map(folder);
+                let new = changed("added").iter().filter_map(path_in);
                 self.files.roots.extend(new);
                 self.change_disk();
                 self.all_outdated();
@@ -306,7 +317,7 @@ impl Server {
     fn initialize(&mut self, params: &Json) -> Json {
         self.life = Life::Running;
         let folders = params.get("workspaceFolders").map_or(&[][..], Json::list);
-        self.files.roots = folders.iter().filter_map(folder).collect();
+        self.files.roots = folders.iter().filter_map(path_in).collect();
         if self.files.roots.is_empty() {
             let uri = params.text_at(&["rootUri"]).map(path_of);
             let root = uri.or_else(|| params.text_at(&["rootPath"]).map(str::to_string));
@@ -417,7 +428,12 @@ impl Server {
 
     // Files.
 
-    /// Files that are not open can be others than before.
+    /// The text of a file is another one than before.
+    fn change_file(&mut self, path: &str, host: &mut dyn Host) {
+        self.files.update(path, &mut self.session, host);
+        self.diagnostics.change(path);
+    }
+    /// All files that are not open can be others than before.
     fn change_disk(&mut self) {
         self.session.forget();
         self.files.refresh();
@@ -814,7 +830,8 @@ fn failure(id: &Json, code: i32, text: &str) -> String {
     object! { "jsonrpc": "2.0", "id": id.clone(), "error": error }.to_string()
 }
 
-fn folder(json: &Json) -> Option<String> {
+/// The path that something in a message is about.
+fn path_in(json: &Json) -> Option<String> {
     Some(normal(&path_of(json.text_at(&["uri"])?)))
 }
 

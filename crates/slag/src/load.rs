@@ -64,6 +64,7 @@ impl Store {
     pub(crate) fn forget(&mut self) {
         self.files = Map::new();
     }
+    #[cfg(feature = "editor")]
     pub(crate) fn content(&self, path: &str) -> Option<&str> {
         match self.files.get(path::normal(path).as_str()) {
             Some((_, Given::Source { content, .. })) => Some(content),
@@ -395,6 +396,7 @@ impl Modules {
     }
 }
 
+#[cfg(feature = "editor")]
 impl Modules {
     /// The first file of the module that a file says it belongs to, with `implementing`.
     pub(crate) fn owner(

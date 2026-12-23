@@ -810,7 +810,7 @@ impl<'w> Fx<'w> {
             return Ok(self.error_node(span));
         };
         if self.notes() {
-            self.note_decl(&cands, span);
+            self.note_decl(&cands, span)?;
         }
         let kind = self.w.kind(c.sym);
         let generic = matches!(
@@ -1671,7 +1671,7 @@ impl<'w> Fx<'w> {
     ) -> Res<NodeId> {
         let b = self.expr_as(base, Wanted::Generic)?;
         if self.notes() {
-            self.note_generic(base, b, args, span);
+            self.note_generic(base, b, args, span)?;
         }
         let node = self.t.nodes[b];
         if let Expr::Member { .. } = self.ast.exprs[base]

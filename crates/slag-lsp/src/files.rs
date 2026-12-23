@@ -4,7 +4,7 @@ use crate::Host;
 use crate::document::Document;
 use crate::json::Json;
 use slag::{Missing, Session};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// More folders than this are not searched, because every import looks into each of them.
 const MOST_FOLDERS: usize = 5_000;
@@ -33,23 +33,49 @@ pub struct Files {
     pub roots: Vec<String>,
     /// The folders with sources in them, once they are known.
     folders: Option<Vec<String>>,
+    /// The paths under which the compiler has got each file.
+    given: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Files {
-    /// The files on the disk can be others than before.
+    /// There can be other folders than before.
     pub fn refresh(&mut self) {
         self.folders = None;
     }
+    /// Gives the compiler a file as it is now, under every path that it knows for it.
+    pub fn update(&mut self, path: &str, session: &mut Session, host: &mut dyn Host) {
+        let identity = match self.open.get(path) {
+            Some(open) => open.identity.clone(),
+            None => host.identity(path),
+        };
+        let has_path = |paths: &&BTreeSet<String>| paths.contains(path);
+        let known = self.given.get(&identity).filter(|_| !identity.is_empty());
+        // What is gone has no name on the machine any more.
+        let known = known.or_else(|| self.given.values().find(has_path));
+        let mut paths = known.cloned().unwrap_or_default();
+        paths.insert(path.to_string());
+        for path in paths {
+            self.give(&path, session, host);
+        }
+    }
+    /// Gives the compiler one file. Says whether it exists.
+    fn give(&mut self, path: &str, session: &mut Session, host: &mut dyn Host) -> bool {
+        let Some((text, identity)) = self.read(path, host) else {
+            session.provide_absent(path);
+            return false;
+        };
+        session.provide(path, &identity, &text);
+        self.given
+            .entry(identity)
+            .or_default()
+            .insert(path.to_string());
+        true
+    }
     /// Gives the first of the files that exists for each name that is missing.
-    pub fn fetch(&self, session: &mut Session, missing: &[Missing], host: &mut dyn Host) {
+    pub fn fetch(&mut self, session: &mut Session, missing: &[Missing], host: &mut dyn Host) {
         for m in missing {
-            for c in m.candidates.iter() {
-                if let Some((text, identity)) = self.read(c, host) {
-                    session.provide(c, &identity, &text);
-                    break;
-                }
-                session.provide_absent(c);
-            }
+            let mut all = m.candidates.iter();
+            all.any(|c| self.give(c, session, host));
         }
     }
     /// The text of a file with the name that all paths to it share.

@@ -47,6 +47,9 @@ impl Session {
         };
         let content = self.store.content(file).unwrap_or_default();
         let before = content.get(..at as usize).unwrap_or_default();
+        if !has_open_bracket(before) {
+            return Ok(None);
+        }
         // An argument that is not there yet can hide the call from the parser, and it says how many there will be.
         let is_open = before.trim_end().ends_with([',', '(', '<']);
         let words: &[&str] = match is_open {
@@ -68,6 +71,25 @@ impl Session {
         }
         Ok(None)
     }
+}
+
+/// Whether a text ends inside of `(...)` or `<...>`. This is only a guess, but a quick one: a comparison looks the same.
+fn has_open_bracket(text: &str) -> bool {
+    let mut depth = 0;
+    for b in text.bytes().rev() {
+        match b {
+            b')' | b'>' | b']' | b'}' => depth += 1,
+            b'(' | b'<' if depth == 0 => return true,
+            b'(' | b'<' | b'[' | b'{' => depth -= 1,
+            // Neither of them stands in an argument, but in a lambda or in a comment.
+            b';' if depth == 0 => return false,
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    false
 }
 
 impl View {
