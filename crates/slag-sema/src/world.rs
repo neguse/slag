@@ -450,6 +450,7 @@ attr_names! {
     indexing_64 "Shader64BitIndexing",
     value_size "anyValueSize",
     com "COM",
+    specialize "Specialize",
     // The parser gives `[Differentiable]` this longer name.
     differentiable "BackwardDifferentiable",
     unique "__NonCopyableType",

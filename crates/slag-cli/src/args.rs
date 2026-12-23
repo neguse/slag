@@ -40,6 +40,7 @@ pub enum Bad {
 /// Options that change nothing about what is correct, each with the number of its values.
 const IGNORED: &[(&str, usize)] = &[
     ("-O", 0),
+    ("-gnone", 0),
     ("-O0", 0),
     ("-O1", 0),
     ("-O2", 0),
@@ -209,6 +210,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 ))?;
                 out.request.conformances.push(found);
             }
+            "-report-dynamic-dispatch-sites" => out.request.report_sites = true,
             "-reflection-json" => out.reflection = Some(value()?),
             "-lang" => {
                 let name = value()?;

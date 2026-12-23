@@ -21,6 +21,8 @@ pub(crate) struct Replace<'a> {
     pub opens: bool,
     /// The value that was opened under each number.
     pub opened: Map<u32, Val>,
+    /// Those of them that come from a variable that never gets a value.
+    pub unset: Map<u32, ()>,
     /// What the constants of the instruction are that depend on the type of an opened value.
     pub chosen: Map<TermId, Val>,
 }
@@ -35,6 +37,7 @@ impl<'a> Replace<'a> {
             outside: None,
             opens: false,
             opened: Map::new(),
+            unset: Map::new(),
             chosen: Map::new(),
         }
     }
@@ -162,6 +165,10 @@ impl Replace<'_> {
         for (o, n) in inst.results.iter().zip(c.out.results(new).iter()) {
             c.map(o, Val::value(n));
         }
+    }
+    fn gives_box(&mut self, c: &Copying<'_>, v: ValueId) -> bool {
+        let t = self.term_of(c, Val::value(v));
+        matches!(self.w.terms.get(t), Term::Dyn(_))
     }
     fn magic(&self, s: Sym) -> &str {
         self.w.magic.get(&s).map_or("", |&m| self.w.name(m))
@@ -423,6 +430,20 @@ impl Replace<'_> {
                 let v = c.out.val(op, i.data, &args, ty);
                 self.instead(c, id, v);
             }
+            Op::BitCast if self.gives_box(c, i.results.at(0)) => {
+                self.w.diags.push(
+                    Diag::error(
+                        41204,
+                        self.x.at,
+                        "'bit_cast' cannot make a value of an interface, because its bits do not say which type it has",
+                    )
+                    .help("use 'createDynamicObject' with the number of the type"),
+                );
+                self.x.dynamic.is_lost = true;
+                let to = self.result_type(c, id);
+                let none = Val::constant(self.x.module.consts.add(Const::Undef(to)));
+                self.instead(c, id, none);
+            }
             Op::BitCast | Op::Reinterpret => {
                 let args = c.vals(src.args(id), self);
                 let to = self.result_type(c, id);
@@ -602,6 +623,7 @@ impl Expansion {
             }
             return Ok(None);
         };
+        self.check_references(w, sym, args)?;
         let mut r = Replace::new(self, w, args);
         r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();

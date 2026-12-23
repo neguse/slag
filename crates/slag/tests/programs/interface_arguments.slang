@@ -64,7 +64,7 @@ int as_one<T : IThing>(T a) { return (a as One).hasValue ? 1 : 0; }
 void test(One one, IThing i)
 {
     printf("%d %d\n", base(one), base(i));
-    printf("%d %d\n", any(one), any(i));
+    printf("%d %d\n", any(one), any(Two(1)));
     printf("%d %d\n", thing(one), thing(i));
     printf("%d %d\n", derived(one), derived(i));
     printf("%d\n", both(one, i));

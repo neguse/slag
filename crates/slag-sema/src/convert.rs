@@ -172,6 +172,18 @@ impl Fx<'_> {
         if self.ty(n) != TermId::OVERLOAD {
             d = self.say_how_to_fit(n, to, d)?;
         }
+        if let (Term::Opened { interface: a, .. }, Term::Opened { interface: b, .. }) =
+            (self.w.terms.get(self.ty(n)), self.w.terms.get(to))
+            && a == b
+        {
+            let i = self.show(a);
+            let why = text!(
+                "two values of the interface '{i}' can have different types, so nothing says that these are equal"
+            );
+            d = d.note_code(30021, Span::NONE, why).help(text!(
+                "write a generic function with the constraint '{i}', in which both values have the same type"
+            ));
+        }
         self.report(d);
         Ok(())
     }
@@ -409,17 +421,19 @@ impl Fx<'_> {
         if let Some(n) = self.make_dyn(n, to)? {
             return Ok(Some((n, 50)));
         }
-        if self.w.head(to).is_some() && self.w.head(from).is_some() && from.as_scalar().is_none() {
-            if let Some(up) = self.base_steps(from, to)? {
-                let mut r = n;
-                for _ in 0..up {
-                    let Some(t) = self.base_struct(self.ty(r))? else {
-                        return Ok(None);
-                    };
-                    r = self.placed(NodeKind::Super(r), t, span, node.place);
-                }
-                return Ok(Some((r, 50)));
+        if self.w.head(to).is_some()
+            && self.w.head(from).is_some()
+            && from.as_scalar().is_none()
+            && let Some(up) = self.base_steps(from, to)?
+        {
+            let mut r = n;
+            for _ in 0..up {
+                let Some(t) = self.base_struct(self.ty(r))? else {
+                    return Ok(None);
+                };
+                r = self.placed(NodeKind::Super(r), t, span, node.place);
             }
+            return Ok(Some((r, 50)));
         }
         if let Some(inner) = self.w.buffer_content(from) {
             let inner = self.placed(NodeKind::Deref(n), inner, span, Place::Fixed);

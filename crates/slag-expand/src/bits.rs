@@ -344,6 +344,9 @@ impl Replace<'_> {
 impl Expansion {
     /// Reports uses of `bit_cast` between types of different sizes.
     pub(crate) fn report_uneven(&mut self, w: &mut World) {
+        if self.dynamic.is_lost {
+            self.uneven.clear();
+        }
         for &Uneven { from, to, at } in self.uneven.values().flatten() {
             let d = Diag::error(
                 41202,

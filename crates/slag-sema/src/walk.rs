@@ -45,18 +45,13 @@ impl World {
             self.check_bases(s)?;
         }
         match self.kind(s) {
+            Kind::RefGet => self.check_place_accessor(s)?,
             Kind::Interface => self.check_interface(s)?,
             Kind::Field => {
                 self.check_field_modifiers(s);
                 self.type_of(s)?;
             }
-            Kind::Func
-            | Kind::Ctor
-            | Kind::Subscript
-            | Kind::Property
-            | Kind::Get
-            | Kind::Set
-            | Kind::RefGet => {
+            Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property | Kind::Get | Kind::Set => {
                 self.sig(s)?;
             }
             Kind::Extension | Kind::Alias | Kind::Base | Kind::Global => {

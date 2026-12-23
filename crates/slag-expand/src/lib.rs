@@ -10,6 +10,7 @@ mod choice;
 mod dynamic;
 mod entry;
 mod func;
+mod sites;
 mod types;
 
 use slag_base::{List, Map, Name, Set, Span};
@@ -28,6 +29,8 @@ pub struct Program {
     pub major: Major,
     /// What the target has. Only a program for which [`Expansion::uses_target`] holds depends on it.
     pub target: Offer,
+    /// Say for each call whether it has to choose between several types.
+    pub report_sites: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -104,6 +107,7 @@ pub struct Expansion {
     uses_target: bool,
     demands: List<choice::Demand>,
     dynamic: dynamic::Dynamic,
+    sites: sites::Sites,
     /// The types between which `bit_cast` was used. A use is a mistake when their sizes differ.
     uneven: Map<(TypeId, TypeId), Option<bits::Uneven>>,
     /// The next entry point, whose variables exist and whose function has not been copied.
@@ -137,6 +141,7 @@ impl Expansion {
             uses_target: false,
             demands: List::new(),
             dynamic: dynamic::Dynamic::default(),
+            sites: sites::Sites::default(),
             uneven: Map::new(),
             open_entry: None,
         }
@@ -162,6 +167,7 @@ impl Expansion {
         self.functions(w)?;
         w.settle(|w| self.finish_structs(w))?;
         w.settle(|w| self.describe_boxes(w))?;
+        w.settle(|w| self.report_sites(w))?;
         self.report_uneven(w);
         self.compute_starts();
         self.check_demands(w);

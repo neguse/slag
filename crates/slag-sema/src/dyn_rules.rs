@@ -156,6 +156,79 @@ impl World {
         }
         Ok(())
     }
+    /// Whether an interface asks that the types of its values are known wherever they are used.
+    pub fn is_only_for_known_types(&self, interface: Sym) -> bool {
+        self.has_attr(interface, self.attrs.specialize)
+    }
+    /// Whether a value of an interface is somewhere in a type.
+    pub fn holds_interface(&mut self, t: TermId) -> Res<bool> {
+        self.interface_inside(t, 0)
+    }
+    fn interface_inside(&mut self, t: TermId, depth: u32) -> Res<bool> {
+        self.meter.work(1);
+        if depth > MAX_NESTED {
+            return Ok(false);
+        }
+        if let Some((elem, _)) = self.as_array(t) {
+            return self.interface_inside(elem, depth + 1);
+        }
+        if let Some(inner) = self.optional_content(t) {
+            return self.interface_inside(inner, depth + 1);
+        }
+        let (sym, args) = match self.terms.get(t) {
+            Term::Dyn(i) => {
+                // The value of a COM interface is a pointer.
+                let com = self.attrs.com;
+                return Ok(!self.interface_of(i).is_some_and(|s| self.has_attr(s, com)));
+            }
+            Term::Ref { sym, args } => (sym, args),
+            _ => return Ok(false),
+        };
+        let mut parts = List::new();
+        if sym == self.known.tuple {
+            if let Some(&Term::Pack(items)) = self
+                .terms
+                .list(args)
+                .first()
+                .map(|&t| self.terms.get(t))
+                .as_ref()
+            {
+                parts.extend_from_slice(self.terms.list(items));
+            }
+        } else if self.kind(sym) == Kind::Struct && !self.magic.contains_key(&sym) {
+            for f in self.fields_of(sym) {
+                let ty = self.type_of(f)?;
+                parts.push(self.fill(ty, args)?);
+            }
+        }
+        for p in parts {
+            if self.interface_inside(p, depth + 1)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Checks an accessor that gives the place of a value.
+    pub(crate) fn check_place_accessor(&mut self, s: Sym) -> Res<()> {
+        let sig = self.sig(s)?;
+        let t = self.sig_table[sig].result;
+        let t = match self.terms.get(t) {
+            Term::Mode { ty, .. } => ty,
+            _ => t,
+        };
+        if !self.has(s, flag::LIBRARY) && self.holds_interface(t)? {
+            let (at, t) = (self.syms[s].span, self.show(t));
+            self.diags.push(
+                Diag::error(
+                    52012,
+                    at,
+                    text!("a 'ref' accessor cannot give a value of type '{t}', because it has a value of an interface in it"),
+                )
+                .help("write 'get' and 'set' instead"),
+            );
+        }
+        Ok(())
+    }
     /// An interface with a size for its values is for values whose type is not known.
     fn is_dyn(&self, interface: Sym) -> bool {
         let ast = self.ast_of(interface);

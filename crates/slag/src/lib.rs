@@ -134,6 +134,8 @@ pub struct Request {
     pub version: u32,
     /// The order in memory of matrices for which the source gives none.
     pub major: Major,
+    /// Add a note for each call that has to choose between several types while the program runs.
+    pub report_sites: bool,
     /// The host has given everything that there is, so nothing is missing: it does not exist.
     pub complete: bool,
     pub warnings: WarningRules,
@@ -189,6 +191,7 @@ impl Default for Request {
             defines: List::new(),
             version: 2018,
             major: Major::Row,
+            report_sites: false,
             complete: false,
             warnings: WarningRules::default(),
             ignore_capabilities: false,
@@ -643,6 +646,7 @@ impl Front {
             conformances: job.conformances.clone(),
             major: job.request.major,
             target: target.clone(),
+            report_sites: job.request.report_sites,
         };
         let x = job
             .open

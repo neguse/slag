@@ -37,12 +37,17 @@ impl World {
     pub(crate) fn check_value_size(&mut self, interface: Sym) -> Res<()> {
         let size = self.value_size(interface)?;
         if size.is_some_and(|n| n > MAX_SIZE) {
-            let at = self.syms[interface].span;
-            self.error(
+            let ast = self.ast_of(interface);
+            let Some(m) = ast.attr(self.syms[interface].decl, self.attrs.value_size) else {
+                return Ok(());
+            };
+            let d = Diag::error(
                 31121,
-                at,
+                m.span,
                 text!("'anyValueSize' cannot be larger than {MAX_SIZE}"),
             );
+            let name = Span::at(m.span.start, self.name(m.name).len());
+            self.diags.push(d.token(name));
         }
         Ok(())
     }

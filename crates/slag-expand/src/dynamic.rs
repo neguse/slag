@@ -76,17 +76,17 @@ enum Input {
 /// An instruction that means something else for each type.
 /// The types that it depends on have the numbers from 0 on, so that equal instructions of different functions are one.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-struct Choice {
+pub(crate) struct Choice {
     op: Op,
     data: u32,
     inputs: List<Input>,
     result: Option<TermId>,
-    interfaces: List<TermId>,
+    pub interfaces: List<TermId>,
 }
 
 /// What a function does whose body has to wait until all types are known.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-enum Work {
+pub(crate) enum Work {
     /// Puts a value of this type into a box of this interface.
     Make(TermId, TermId),
     /// Takes the value out again.
@@ -117,11 +117,18 @@ pub(crate) struct Dynamic {
     pub whole: Map<TypeId, ()>,
     /// The types about which something has been reported.
     reported: Map<TermId, ()>,
+    /// Some value of an interface comes from a mistake, so messages about types that are missing and about sizes would mislead.
+    pub is_lost: bool,
     /// The interfaces whose values are used although no type is known for them so far, and where that happens.
     missing: Map<TermId, Span>,
 }
 
 impl Dynamic {
+    /// What a function does that has been waiting for all types.
+    pub(crate) fn work_of(&self, f: FuncId) -> Option<&Work> {
+        let mut all = self.works.iter();
+        all.find(|(_, made)| made.func == f).map(|(w, _)| w)
+    }
     /// Grows whenever something new has appeared.
     fn measure(&self) -> usize {
         let members: usize = self.boxes.values().map(|b| b.members.len()).sum();
@@ -306,7 +313,7 @@ impl Expansion {
         Ok(self.dynamic.boxes.entry_at(i).1.members.clone())
     }
     /// All combinations of types for some opened values. The interface of one can depend on the type of an earlier one.
-    fn choices(
+    pub(crate) fn choices(
         &mut self,
         w: &mut World,
         interfaces: &[TermId],
@@ -399,6 +406,9 @@ impl Replace<'_> {
                 let to = self.term_of(c, Val::value(i.results.at(0)));
                 if let Term::Opened { id, .. } = self.w.terms.get(to) {
                     self.opened.insert(id, v);
+                    if crate::sites::is_never_written(c, args[0]) {
+                        self.unset.insert(id, ());
+                    }
                 }
                 self.instead(c, id, v);
             }
@@ -458,7 +468,7 @@ impl Replace<'_> {
         true
     }
     /// The type of an operand as a term.
-    fn term_of(&mut self, c: &Copying<'_>, v: Val) -> TermId {
+    pub(crate) fn term_of(&mut self, c: &Copying<'_>, v: Val) -> TermId {
         match v.operand::<TermId>() {
             Operand::Value(v) => self.fill(c.src.values[v]),
             Operand::Const(t) => {
@@ -590,6 +600,17 @@ impl Replace<'_> {
             None => None,
         };
         let mut all = List::new();
+        if op == Op::Call && numbers.ids.iter().any(|id| self.unset.contains_key(id)) {
+            self.w.diags.push(
+                Diag::error(
+                    50101,
+                    self.x.at,
+                    "nothing has given the variable of an interface a value, so there is no function to call",
+                )
+                .help("give the variable a value of a type that conforms to the interface first"),
+            );
+            return None;
+        }
         for id in &numbers.ids {
             let Some(&b) = self.opened.get(id) else {
                 self.x.unsupported(
@@ -616,6 +637,9 @@ impl Replace<'_> {
         let f = self
             .x
             .work_function(work, &params, results.first().copied(), name);
+        if op == Op::Call {
+            self.x.sites.add(self.x.at, f);
+        }
         let new = c.out.emit(Op::Call, f.0, &all, &results);
         Some(match results.is_empty() {
             true => Val::constant(ConstId(0)),
@@ -748,6 +772,9 @@ impl Expansion {
     }
     /// Says for hosts which types the values of an interface can have, and reports interfaces without any.
     pub(crate) fn describe_boxes(&mut self, w: &mut World) -> Res<()> {
+        if self.dynamic.is_lost {
+            self.dynamic.missing.clear();
+        }
         for (&t, &at) in self.dynamic.missing.iter() {
             let name = w.show(t);
             w.diags.push(
@@ -942,10 +969,16 @@ impl Expansion {
             Diag::error(
                 41019,
                 at.unwrap_or(used),
-                text!("'{name}' has {own} bytes, but the interface says that its values have at most {given}"),
+                text!("'{name}' is too large for the values of the interface"),
             )
+            .note(at.unwrap_or(used), text!("it has {own} bytes, but the interface says that its values have at most {given}"))
             .help("write a larger number into 'anyValueSize', or make the type smaller")
         });
+    }
+    /// Remembers the first place where an interface is used for whose values no type is known yet.
+    fn no_member(&mut self, interface: TermId) {
+        let at = self.at;
+        self.dynamic.missing.get_or_insert_with(interface, || at);
     }
     fn report_once(&mut self, w: &mut World, t: TermId, d: impl FnOnce(&str, Span) -> Diag) {
         if self.dynamic.reported.insert(t, ()).is_none() {
@@ -977,6 +1010,9 @@ impl Expansion {
             Work::Create(interface, _) => {
                 let bits = c.out.param(1);
                 let i = r.x.box_of(r.w, interface)?;
+                if r.x.members_of(r.w, interface)?.is_empty() {
+                    r.x.no_member(interface);
+                }
                 Some(r.fill_box(&mut c, i, v, bits))
             }
             Work::Test(interface, ty) => {
@@ -1038,7 +1074,7 @@ impl Replace<'_> {
         let members = self.caught(members).unwrap_or_default();
         let nothing = to.map(|t| Val::constant(self.x.zero(t)));
         if members.is_empty() {
-            self.x.dynamic.missing.insert(interface, self.x.at);
+            self.x.no_member(interface);
             return (out, nothing);
         }
         if let &[m] = &members[..] {
