@@ -3,7 +3,7 @@
 use super::modifier::Owner;
 use super::types::{Declarator, Wrap};
 use super::words::{Key, Start};
-use super::{Guess, NameClass, Parser, Place, Until};
+use super::{Guess, NameClass, Nesting, Parser, Place, Until};
 use crate::ast::*;
 use crate::token::Kind;
 use slag_base::{Diag, List, Name, Range, Text, text};
@@ -46,12 +46,12 @@ impl Parser<'_, '_> {
     }
 
     fn statement(&mut self) -> StmtId {
-        if !self.enter() {
+        if !self.enter(Nesting::Statement) {
             let start = self.here().at;
             return self.add_stmt(start, Stmt::Error);
         }
         let s = self.statement_inside();
-        self.leave();
+        self.leave(Nesting::Statement);
         s
     }
 

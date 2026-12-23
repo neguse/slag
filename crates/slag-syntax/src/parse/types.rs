@@ -2,7 +2,7 @@
 
 use super::modifier::Owner;
 use super::words::{Key, Term};
-use super::{Guess, Parser};
+use super::{Guess, Nesting, Parser};
 use crate::ast::*;
 use crate::token::Kind;
 use slag_base::{Diag, List, Name, Range, Span, text};
@@ -28,13 +28,13 @@ impl Parser<'_, '_> {
 
     /// A type. `struct S { ... }` is one only where `typedef` allows it.
     pub(super) fn type_or_struct(&mut self, may_declare: bool) -> ExprId {
-        if !self.enter() {
+        if !self.enter(Nesting::Expression) {
             return self.error_expr();
         }
         let start = self.place.at;
         let ty = self.type_with_suffix(may_declare);
         let ty = self.and_types(start, ty);
-        self.leave();
+        self.leave(Nesting::Expression);
         ty
     }
 
@@ -309,12 +309,12 @@ impl Parser<'_, '_> {
         match self.kind {
             Kind::Ident => found = self.declared_name(),
             Kind::LParen => {
-                if self.enter() {
+                if self.enter(Nesting::Expression) {
                     let open = self.place.at;
                     self.advance();
                     found = self.declarator(wraps, may_be_empty);
                     self.close(open);
-                    self.leave();
+                    self.leave(Nesting::Expression);
                 }
             }
             _ if may_be_empty => {}

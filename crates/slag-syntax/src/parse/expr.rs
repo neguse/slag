@@ -3,7 +3,7 @@
 use super::decl::SUBSCRIPT;
 use super::modifier::Owner;
 use super::words::{Key, Start, Term};
-use super::{Guess, NameClass, Parser, closer_of};
+use super::{Guess, NameClass, Nesting, Parser, closer_of};
 use crate::ast::*;
 use crate::literal::{self, FloatProblem};
 use crate::token::{Kind, TokenRange, flags};
@@ -105,7 +105,8 @@ impl Parser<'_, '_> {
     /// Reads all operators that bind at least as tightly as `level`, with what follows them.
     fn infix(&mut self, mut left: ExprId, level: Level) -> ExprId {
         // Assignments nest to the right, so every one of them is a call of this function inside of another.
-        if self.infix_operator().is_none_or(|(l, _)| l < level) || !self.enter() {
+        if self.infix_operator().is_none_or(|(l, _)| l < level) || !self.enter(Nesting::Expression)
+        {
             return left;
         }
         while let Some((own, operator)) = self.infix_operator()
@@ -145,7 +146,7 @@ impl Parser<'_, '_> {
             let span = self.span_of(left).to(self.previous());
             left = self.add(e, span);
         }
-        self.leave();
+        self.leave(Nesting::Expression);
         left
     }
 
@@ -161,11 +162,11 @@ impl Parser<'_, '_> {
 
     /// Everything that binds more tightly than an operator between two values.
     pub(super) fn prefix(&mut self) -> ExprId {
-        if !self.enter() {
+        if !self.enter(Nesting::Expression) {
             return self.error_expr();
         }
         let e = self.prefix_inside();
-        self.leave();
+        self.leave(Nesting::Expression);
         e
     }
 

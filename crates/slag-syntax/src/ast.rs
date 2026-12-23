@@ -592,6 +592,7 @@ pub struct Where {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ModKind {
+    /// Only `__implicit_conversion(cost, kind)` has arguments.
     Word(Word),
     /// `[name(args)]`. A name with a scope is stored as `scope::name`.
     Attribute,

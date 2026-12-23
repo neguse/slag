@@ -122,10 +122,18 @@ pub fn parse_operand(
         .map(|(ast, end)| (ast, e, TokenId(end.at as u32)))
 }
 
-/// How deeply expressions, types, statements and declarations may contain each other.
+/// How much nesting is allowed, where a level counts as much as its [`Nesting`] says.
 ///
-/// Every level takes a few stack frames, and hosts run the compiler on threads with half a megabyte of stack.
-const MAX_DEPTH: u32 = 250;
+/// The compiler runs on threads with half a megabyte of stack, and the parser must leave half of that to the others.
+const MAX_DEPTH: u32 = 200;
+
+/// The share of the stack that a level of nesting takes, compared with a level of an expression.
+#[derive(Clone, Copy)]
+enum Nesting {
+    Expression = 1,
+    Statement = 2,
+    Declaration = 4,
+}
 
 /// After this many errors, more of them do not help.
 const MAX_ERRORS: u32 = 100;
@@ -312,7 +320,7 @@ impl<'a, 'b> Parser<'a, 'b> {
         match self.halted {
             Some(Halt::Stop(stop)) => return Err(stop),
             Some(Halt::TooDeep(span)) => {
-                let message = text!("the code is nested more than {MAX_DEPTH} levels deep here");
+                let message = "the code is nested too deeply here";
                 self.cx.diags.push(
                     Diag::new(Severity::Error, codes::TOO_DEEP, span, message)
                         .help("move the inner part into a variable or a function of its own"),
@@ -950,20 +958,20 @@ impl<'a, 'b> Parser<'a, 'b> {
     ///
     /// At the limit everything ends, even in an attempt, because another reading would be as deep.
     /// Trying all readings on every level would never come to an end.
-    fn enter(&mut self) -> bool {
-        if self.depth == MAX_DEPTH {
+    fn enter(&mut self, level: Nesting) -> bool {
+        if self.depth + level as u32 > MAX_DEPTH {
             if self.halted.is_none() && self.stopped.is_none() {
                 self.halted = Some(Halt::TooDeep(self.span()));
                 self.stop();
             }
             return false;
         }
-        self.depth += 1;
+        self.depth += level as u32;
         true
     }
 
-    fn leave(&mut self) {
-        self.depth -= 1;
+    fn leave(&mut self, level: Nesting) {
+        self.depth -= level as u32;
     }
 
     /// Reads something in which `>` is an operator again, because brackets surround it.

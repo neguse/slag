@@ -3,7 +3,7 @@
 use super::container::UNSCOPED;
 use super::modifier::Owner;
 use super::words::{Key, Start, Term};
-use super::{NameClass, Parser, Until};
+use super::{NameClass, Nesting, Parser, Until};
 use crate::ast::*;
 use crate::token::Kind;
 use slag_base::{Diag, List, Name, Span, Text, text};
@@ -48,11 +48,11 @@ impl Parser<'_, '_> {
                 self.advance();
                 self.advance();
                 self.expect(Kind::Semi);
-            } else if self.enter() {
+            } else if self.enter(Nesting::Declaration) {
                 let mods = self.mods.len();
                 self.modifiers(Owner::Other);
                 self.declaration_with(start.at, mods, None);
-                self.leave();
+                self.leave(Nesting::Declaration);
             }
             if self.stopped.is_some() {
                 self.resume(start.at, Until::End);

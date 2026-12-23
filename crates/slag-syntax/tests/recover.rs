@@ -257,8 +257,18 @@ fn a_repair_makes_the_source_correct() {
     }
 }
 
+/// Runs a test with as little stack as the smallest threads of the hosts have.
+fn on_a_small_stack(test: fn()) {
+    let thread = std::thread::Builder::new().stack_size(512 << 10);
+    thread.spawn(test).unwrap().join().unwrap();
+}
+
 #[test]
 fn deep_nesting_is_an_error_and_no_crash() {
+    on_a_small_stack(deep_nesting);
+}
+
+fn deep_nesting() {
     let deep = |open: &str, close: &str| {
         let n = 100_000;
         format!("{}a{};", open.repeat(n), close.repeat(n))
@@ -285,6 +295,7 @@ fn deep_nesting_is_an_error_and_no_crash() {
         deep("struct S { ", "}"),
         deep("namespace n { ", "}"),
         deep("functype (", ") -> int"),
+        deep("f<", ">"),
         format!("int {}", deep("(", ")")),
     ] {
         let (_, problems) = module_as(&source, SLANG);
