@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use slag_base::Diags;
+use slag_base::{Diag, Diags, Span};
 use slag_ir::*;
 use slag_passes::*;
 
@@ -391,6 +391,24 @@ fn types_with_too_many_members_are_reported() {
         );
         assert_eq!(errors(lang, &doubled(8)), []);
     }
+}
+
+/// The caller may show the errors of several entry points together.
+#[test]
+fn errors_from_before_do_not_change_the_result() {
+    let text = compute("  byte_store %1, uint(0), %2\n");
+    let result = |earlier: bool| {
+        let (mut m, mut names) = read(&text);
+        let platform = Platform::new(Lang::Spirv);
+        let mut diags = Diags::new();
+        let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
+        if earlier {
+            diags.push(Diag::unsupported(Span::NONE, "something else"));
+        }
+        let m = legalize(m, &layouts, &platform, &mut names, &mut diags).expect("no new error");
+        print(&m, &names).to_string()
+    };
+    assert_eq!(result(true), result(false));
 }
 
 #[test]

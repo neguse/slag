@@ -49,6 +49,7 @@ pub fn legalize_entries(
         diags,
         locations,
         shared: Map::new(),
+        before,
     };
     c.replace_system_values(&asked);
     let entries: List<EntryId> = c.m.entries.ids().collect();
@@ -157,6 +158,8 @@ struct Context<'a> {
     locations: &'a dyn Locations,
     /// The globals that hold a value of the hardware for all functions.
     shared: Map<System, GlobalId>,
+    /// The errors that were there before this pass.
+    before: usize,
 }
 
 impl Context<'_> {
@@ -303,7 +306,7 @@ impl Context<'_> {
                 self.add_output(&mut s, l);
             }
         }
-        if self.diags.has_errors() {
+        if self.diags.errors() > self.before {
             return;
         }
         let name = |c: &Self, k: usize| match c.m.types.get(tys[k]) {
