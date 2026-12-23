@@ -6,6 +6,7 @@
 
 pub mod body;
 pub mod module;
+pub mod note;
 pub mod op;
 pub mod parse;
 pub mod print;
@@ -16,6 +17,7 @@ pub mod verify;
 
 pub use body::*;
 pub use module::*;
+pub use note::*;
 pub use op::{
     Atomic, Barrier, Effect, Level, Op, Packing, Precision, Sample, Scope, Swizzle, Wave,
 };

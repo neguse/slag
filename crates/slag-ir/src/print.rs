@@ -16,6 +16,7 @@
 
 use crate::body::*;
 use crate::module::*;
+use crate::note::*;
 use crate::op::*;
 use crate::types::*;
 use core::fmt::{self, Display, Write};
@@ -185,6 +186,10 @@ impl<'a, P: Expanded> Printer<'a, P> {
         for (id, s) in m.structs.iter() {
             let name = self.struct_names[id.index()].clone();
             self.put(format_args!("struct {name} "));
+            if s.note.is_some() {
+                self.note(s.note);
+                self.put(" ");
+            }
             if let Some(m) = s.memory {
                 self.put(format_args!(
                     "[{} size {} align {}] ",
@@ -204,6 +209,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                     self.put(format_args!(" @{o}"));
                 }
                 self.io(f.io);
+                self.note(f.note);
             }
             self.put(" }\n");
         }
@@ -237,6 +243,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             if let Some(e) = g.entry {
                 self.put(format_args!(" entry {}", e.0));
             }
+            self.note(g.note);
             self.put("\n");
         }
         for (id, f) in m.funcs.iter() {
@@ -253,8 +260,95 @@ impl<'a, P: Expanded> Printer<'a, P> {
             if e.early_depth {
                 self.put(" early_depth");
             }
+            if !e.params.is_empty() {
+                self.put(" params(");
+                for (i, p) in e.params.iter().enumerate() {
+                    self.put(if i == 0 { "" } else { ", " });
+                    match p {
+                        EntryParam::Varying(n) => self.put(n),
+                        EntryParam::Uniform(g) => {
+                            let g = self.global_names[g.index()].clone();
+                            self.put(format_args!("@{g}"));
+                        }
+                    }
+                }
+                self.put(")");
+            }
+            self.note(e.note);
             self.put("\n");
         }
+        for h in &m.hashed {
+            let h = self.names.get(*h);
+            self.put(format_args!("hashed {h:?}\n"));
+        }
+    }
+    fn note(&mut self, id: Option<NoteId>) {
+        let Some(id) = id else { return };
+        let (module, names) = (self.module, self.names);
+        let n = &module.notes[id];
+        self.put(if self.out.ends_with(' ') { "" } else { " " });
+        self.put("note(");
+        let start = self.out.len();
+        let mut item = |x: fmt::Arguments| {
+            let gap = if self.out.len() == start { "" } else { " " };
+            let _ = write!(self.out, "{gap}{x}");
+        };
+        if let Some(name) = n.name {
+            item(format_args!("name {:?}", names.get(name)));
+        }
+        match n.origin {
+            Origin::Same => {}
+            Origin::Enum(e) => item(format_args!("enum {:?}", names.get(e))),
+            o => item(format_args!("{}", o.word())),
+        }
+        for p in &n.places {
+            match p.at {
+                At::Register { word, space } if space.is_none() => {
+                    item(format_args!("register({:?})", names.get(word)))
+                }
+                At::Register { word, space } => item(format_args!(
+                    "register({:?} {:?})",
+                    names.get(word),
+                    names.get(space)
+                )),
+                At::Binding { index, set } => item(format_args!("binding({index} {set})")),
+                At::InputAttachment(n) => item(format_args!("attachment({n})")),
+                At::Location(n) => item(format_args!("location({n})")),
+                At::Index(n) => item(format_args!("index({n})")),
+                At::Offset(n) => item(format_args!("offset({n})")),
+                At::PushConstant => item(format_args!("push")),
+                At::ShaderRecord => item(format_args!("record")),
+            }
+        }
+        for a in &n.attrs {
+            let mut args = Text::new();
+            for (i, x) in a.args.iter().enumerate() {
+                let gap = if i == 0 { "" } else { ", " };
+                let _ = match x {
+                    AttrArg::Int(n) => write!(args, "{gap}int {n}"),
+                    AttrArg::Float(x) => write!(args, "{gap}float {x:?}"),
+                    AttrArg::String(s) => write!(args, "{gap}{:?}", names.get(*s)),
+                    AttrArg::Other => write!(args, "{gap}other"),
+                };
+            }
+            item(format_args!("attr {:?}({args})", names.get(a.name)));
+        }
+        if n.shared {
+            item(format_args!("shared"));
+        }
+        if n.implicit {
+            item(format_args!("implicit"));
+        }
+        if let Some(c) = n.default {
+            let c = self.const_text(c);
+            self.put(if self.out.len() == start {
+                "default "
+            } else {
+                " default "
+            });
+            self.put(c);
+        }
+        self.put(")");
     }
     fn io(&mut self, io: Option<Io>) {
         let Some(io) = io else { return };
@@ -301,6 +395,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             });
             self.ty(f.body.values[v]);
             self.io(p.io);
+            self.note(p.note);
         }
         self.put(") -> ");
         self.ty(f.result);

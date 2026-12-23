@@ -4,6 +4,7 @@
 
 use crate::body::*;
 use crate::module::*;
+use crate::note::*;
 use crate::op::*;
 use crate::types::*;
 use slag_base::{Id, List, Loc, Map, Name, Names, Span, Table, Text, text};
@@ -225,6 +226,7 @@ impl<P: Expanded> Parser<'_, P> {
                         name: n,
                         fields: List::new(),
                         memory: None,
+                        note: None,
                         span: Span::NONE,
                     });
                     self.structs.insert(name, id);
@@ -254,6 +256,12 @@ impl<P: Expanded> Parser<'_, P> {
             }
             "input" => self.global(GlobalKind::Input, Space::Input),
             "output" => self.global(GlobalKind::Output, Space::Output),
+            "hashed" => {
+                let s = self.string()?;
+                let s = self.names.add(&s);
+                self.m.hashed.push(s);
+                Ok(())
+            }
             _ => {
                 self.at -= 1;
                 self.fail("an item")
@@ -263,6 +271,7 @@ impl<P: Expanded> Parser<'_, P> {
     fn struct_item(&mut self) -> R<()> {
         let name = self.word()?;
         let id = self.structs[&name];
+        let note = self.note()?;
         let mut memory = None;
         if self.eat('[') {
             let r = self.word()?;
@@ -287,12 +296,130 @@ impl<P: Expanded> Parser<'_, P> {
                 f.offset = Some(self.num()?);
             }
             f.io = self.io()?;
+            f.note = self.note()?;
             fields.push(f);
             self.eat(',');
         }
         self.m.structs[id].fields = fields;
         self.m.structs[id].memory = memory;
+        self.m.structs[id].note = note;
         Ok(())
+    }
+    fn note(&mut self) -> R<Option<NoteId>> {
+        if !self.eat_word("note") {
+            return Ok(None);
+        }
+        self.expect('(')?;
+        let mut n = Note::default();
+        while !self.eat(')') {
+            let w = self.word()?;
+            let at = match &*w {
+                "name" => {
+                    let s = self.string()?;
+                    n.name = Some(self.names.add(&s));
+                    continue;
+                }
+                "enum" => {
+                    let s = self.string()?;
+                    n.origin = Origin::Enum(self.names.add(&s));
+                    continue;
+                }
+                "attr" => {
+                    let a = self.attr()?;
+                    n.attrs.push(a);
+                    continue;
+                }
+                "default" => {
+                    n.default = Some(self.constant()?);
+                    continue;
+                }
+                "shared" => {
+                    n.shared = true;
+                    continue;
+                }
+                "implicit" => {
+                    n.implicit = true;
+                    continue;
+                }
+                "push" => At::PushConstant,
+                "record" => At::ShaderRecord,
+                "register" => {
+                    self.expect('(')?;
+                    let word = self.string()?;
+                    let space = match self.is(')') {
+                        true => Text::new(),
+                        false => self.string()?,
+                    };
+                    self.expect(')')?;
+                    At::Register {
+                        word: self.names.add(&word),
+                        space: self.names.add(&space),
+                    }
+                }
+                "binding" | "attachment" | "location" | "index" | "offset" => {
+                    self.expect('(')?;
+                    let index = self.num()?;
+                    let at = match &*w {
+                        "binding" => At::Binding {
+                            index,
+                            set: self.num()?,
+                        },
+                        "attachment" => At::InputAttachment(index),
+                        "location" => At::Location(index),
+                        "index" => At::Index(index),
+                        _ => At::Offset(index),
+                    };
+                    self.expect(')')?;
+                    at
+                }
+                w => match Origin::WORDS.iter().find(|o| o.0 == w) {
+                    Some(o) => {
+                        n.origin = o.1;
+                        continue;
+                    }
+                    None => {
+                        self.at -= 1;
+                        return self.fail("a remark");
+                    }
+                },
+            };
+            n.places.push(Place {
+                at,
+                span: Span::NONE,
+            });
+        }
+        Ok(Some(self.m.notes.push(n)))
+    }
+    fn attr(&mut self) -> R<Attr> {
+        let name = self.string()?;
+        let mut args = List::new();
+        self.expect('(')?;
+        while !self.eat(')') {
+            args.push(match self.next() {
+                Tok::Str(s) => AttrArg::String(self.names.add(&s)),
+                Tok::Word(w) if &*w == "other" => AttrArg::Other,
+                Tok::Word(w) if matches!(&*w, "int" | "float") => {
+                    let n = self.word()?;
+                    let arg = match &*w {
+                        "int" => n.parse().ok().map(AttrArg::Int),
+                        _ => n.parse().ok().map(AttrArg::Float),
+                    };
+                    match arg {
+                        Some(a) => a,
+                        None => return Err(text!("bad attribute argument {n}")),
+                    }
+                }
+                _ => {
+                    self.at -= 1;
+                    return self.fail("an attribute argument");
+                }
+            });
+            self.eat(',');
+        }
+        Ok(Attr {
+            name: self.names.add(&name),
+            args,
+        })
     }
     fn io(&mut self) -> R<Option<Io>> {
         let system = self.is_word("sys");
@@ -341,6 +468,7 @@ impl<P: Expanded> Parser<'_, P> {
             bindings: List::new(),
             io: None,
             entry: None,
+            note: None,
             span: Span::NONE,
         };
         if kind == GlobalKind::Param && !self.m.has_resource(ty) {
@@ -366,6 +494,7 @@ impl<P: Expanded> Parser<'_, P> {
         if self.eat_word("entry") {
             g.entry = Some(EntryId(self.num()?));
         }
+        g.note = self.note()?;
         let id = self.m.globals.push(g);
         self.globals.insert(w, id);
         Ok(())
@@ -643,6 +772,7 @@ impl<P: Expanded> Parser<'_, P> {
                 name: d.1,
                 mode,
                 io: self.io()?,
+                note: self.note()?,
             });
             defs.push(d);
             self.eat(',');
@@ -909,12 +1039,31 @@ impl<P: Expanded> Parser<'_, P> {
             }
         }
         let early_depth = self.eat_word("early_depth");
+        let mut params = List::new();
+        if self.eat_word("params") {
+            self.expect('(')?;
+            while !self.eat(')') {
+                params.push(if self.eat('@') {
+                    let g = self.word()?;
+                    match self.globals.get(&g) {
+                        Some(&g) => EntryParam::Uniform(g),
+                        None => return Err(text!("unknown global @{g}")),
+                    }
+                } else {
+                    EntryParam::Varying(self.num()?)
+                });
+                self.eat(',');
+            }
+        }
+        let note = self.note()?;
         self.m.entries.push(EntryPoint {
             func,
             stage,
             name,
             threads,
             early_depth,
+            params,
+            note,
         });
         self.results.clear();
         Ok(())

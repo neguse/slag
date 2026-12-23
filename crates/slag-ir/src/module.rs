@@ -1,6 +1,7 @@
 //! A program after expansion: the functions, globals and structs that one set of entry points needs.
 
 use crate::body::{Body, Phase, Val};
+use crate::note::{Note, NoteId};
 use crate::types::*;
 use slag_base::{List, Name, Span, Table, id};
 
@@ -108,10 +109,14 @@ pub enum BindClass {
     MetalSampler,
     /// Push constants have no number.
     PushConstant,
+    /// The data of a shader record has no number either.
+    ShaderRecord,
+    /// Which attachment of the render pass an input attachment reads. It comes in addition to a descriptor.
+    InputAttachment,
 }
 
 impl BindClass {
-    pub const ALL: [BindClass; 9] = [
+    pub const ALL: [BindClass; 11] = [
         BindClass::Descriptor,
         BindClass::ConstantRegister,
         BindClass::ResourceRegister,
@@ -121,6 +126,8 @@ impl BindClass {
         BindClass::MetalTexture,
         BindClass::MetalSampler,
         BindClass::PushConstant,
+        BindClass::ShaderRecord,
+        BindClass::InputAttachment,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -133,6 +140,8 @@ impl BindClass {
             BindClass::MetalTexture => "texture",
             BindClass::MetalSampler => "sampler",
             BindClass::PushConstant => "push",
+            BindClass::ShaderRecord => "record",
+            BindClass::InputAttachment => "attachment",
         }
     }
 }
@@ -162,6 +171,11 @@ pub enum GlobalKind {
     Output,
 }
 
+impl GlobalKind {
+    /// The number of a specialization constant for which the source gives none. Layout chooses one.
+    pub const UNNUMBERED: u32 = u32::MAX;
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Global {
     pub name: Name,
@@ -175,6 +189,7 @@ pub struct Global {
     pub io: Option<Io>,
     /// Set when only one entry point has this parameter.
     pub entry: Option<EntryId>,
+    pub note: Option<NoteId>,
     pub span: Span,
 }
 
@@ -196,6 +211,7 @@ pub struct Param {
     pub name: Name,
     pub mode: Mode,
     pub io: Option<Io>,
+    pub note: Option<NoteId>,
 }
 
 #[derive(Clone, Debug)]
@@ -229,6 +245,20 @@ pub struct EntryPoint {
     pub threads: [u32; 3],
     /// Requires depth and stencil tests before the shader runs.
     pub early_depth: bool,
+    /// The parameters in the order of the source, which decides their numbers and the order in reflection.
+    /// Empty when nobody asked: then come those of the function, followed by the globals of the entry point.
+    pub params: List<EntryParam>,
+    /// Describes the function and its result.
+    pub note: Option<NoteId>,
+}
+
+/// Where a parameter of an entry point went.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum EntryParam {
+    /// A value exchanged with another stage or the hardware is a parameter of the function, with this number.
+    Varying(u32),
+    /// A `uniform` parameter is a global whose `entry` is set.
+    Uniform(GlobalId),
 }
 
 #[derive(Clone, Debug)]
@@ -239,6 +269,9 @@ pub struct Module<P: Expanded> {
     pub globals: Table<GlobalId, Global>,
     pub funcs: Table<FuncId, Func<P>>,
     pub entries: Table<EntryId, EntryPoint>,
+    pub notes: Table<NoteId, Note>,
+    /// Texts that the program knows only by their hash. The host needs them to turn a hash back into text.
+    pub hashed: List<Name>,
 }
 
 impl<P: Expanded> Default for Module<P> {
@@ -250,6 +283,8 @@ impl<P: Expanded> Default for Module<P> {
             globals: Table::new(),
             funcs: Table::new(),
             entries: Table::new(),
+            notes: Table::new(),
+            hashed: List::new(),
         }
     }
 }
@@ -318,6 +353,7 @@ impl<P: Expanded> Module<P> {
             + self.structs.bytes()
             + self.globals.bytes()
             + self.funcs.bytes()
+            + self.notes.bytes()
             + self
                 .funcs
                 .iter()
@@ -354,6 +390,8 @@ impl<P: Expanded> Module<P> {
                 })
                 .collect(),
             entries: self.entries,
+            notes: self.notes,
+            hashed: self.hashed,
         }
     }
 }

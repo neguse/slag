@@ -189,3 +189,42 @@ fn a_pass_can_replace_instructions_while_copying() {
     assert!(!text.contains("add"), "{text}");
     assert!(text.contains("break^0 %0"), "{text}");
 }
+
+#[test]
+fn notes_come_back() {
+    let source = r#"
+struct Base note(attr "Tag"()) { a: float }
+struct Pair note(name "Tuple") { base: $Base note(name "$base"), x: float4 @16 note(name "" offset(16)), t: tex<2d, float4> note(vector1) }
+param @lights: structured<$Base, ro, target> in handle entry 0 note(enum "Color" register("t3" "space1") binding(4 2) attr "Range"(int -3, float 0.5, "a\"b", other) shared implicit default uint(7))
+param @set: cbuffer<$Pair, target> in handle note(register("b0") push record attachment(1) location(2) index(3))
+fn main(%0/uv: float2 io(TEXCOORD 0) note(attr "Hot"())) -> float4 {
+  return zero<float4>
+}
+entry fragment "main" main params(@lights, 0) note(attr "Slow"(int 1))
+hashed "hello\n"
+"#;
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(source, &mut names).unwrap();
+    let first = print(&m, &names);
+    let again: Module<Mono> = parse(&first, &mut names).unwrap();
+    assert_eq!(first, print(&again, &names));
+    let lines = |t: &str| {
+        t.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(source), lines(&first));
+    let note = |id: Option<NoteId>| &m.notes[id.unwrap()];
+    let lights = &m.globals[GlobalId(0)];
+    assert_eq!(
+        note(lights.note).place(|at| match at {
+            At::Binding { index, set } => Some((index, set)),
+            _ => None,
+        }),
+        Some(((4, 2), slag_base::Span::NONE))
+    );
+    assert_eq!(note(lights.note).attrs[0].args[0], AttrArg::Int(-3));
+    assert_eq!(m.entries[EntryId(0)].params.len(), 2);
+}

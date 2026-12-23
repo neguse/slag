@@ -3,6 +3,7 @@
 //! There are no type parameters, no enums, no optionals and no tuples here: expansion turns them into scalars and structs.
 //! Vectors have 2 to 4 components, because a one-component vector becomes a scalar.
 
+use crate::note::NoteId;
 use slag_base::{Id, List, Name, Set, Span, Table, id};
 
 id!(
@@ -304,7 +305,7 @@ impl TexShape {
 pub struct Format(pub u8);
 
 /// Format names, in the order of the numbers of [`Format`]. These are the names the source language uses.
-const FORMATS: [&str; 42] = [
+const FORMATS: [&str; 43] = [
     "unknown",
     "rgba32f",
     "rgba16f",
@@ -347,6 +348,7 @@ const FORMATS: [&str; 42] = [
     "r8ui",
     "r64ui",
     "r64i",
+    "bgra8",
 ];
 
 impl Format {
@@ -580,6 +582,7 @@ pub struct Field {
     pub io: Option<Io>,
     /// The byte offset, in structs that describe memory. `None` in structs that are only values.
     pub offset: Option<u32>,
+    pub note: Option<NoteId>,
 }
 
 impl Field {
@@ -589,6 +592,7 @@ impl Field {
             ty,
             io: None,
             offset: None,
+            note: None,
         }
     }
 }
@@ -599,6 +603,7 @@ pub struct StructDef {
     pub fields: List<Field>,
     /// Set when the struct describes memory: the rules its offsets follow, its size and its alignment.
     pub memory: Option<Memory>,
+    pub note: Option<NoteId>,
     /// Where the struct is declared, for messages.
     pub span: Span,
 }
