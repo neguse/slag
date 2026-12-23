@@ -510,6 +510,58 @@ fn main(%0/i: uint) -> float3 {
     );
 }
 
+/// The pointer is a number that is loaded from the parameters, and not a way into them.
+#[test]
+fn device_pointers_can_be_parameters() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Node { value: float, next: ptr<device, $Node>, on: bool }
+struct Roots { first: ptr<device, $Node>, scale: float }
+param @loose: ptr<device, $Node> in uniform
+param @roots: cbuffer<$Roots> in handle
+fn main() -> float {
+  %0 = load @loose : ptr<device, $Node>
+  %1 = field_ptr.1 %0 : ptr<device, ptr<device, $Node>>
+  %2 = load %1 : ptr<device, $Node>
+  %3 = field_ptr.0 %2 : ptr<device, float>
+  %4 = load %3 : float
+  %5 = load @roots : cbuffer<$Roots>
+  %6 = const_ptr %5 : ptr<uniform, $Roots>
+  %7 = load %6 : $Roots
+  %8 = field.0 %7 : ptr<device, $Node>
+  %9 = field_ptr.0 %8 : ptr<device, float>
+  store %9, %4
+  return %4
+}
+"#,
+        r#"
+        struct Roots [std140 size 16 align 16] { first: ptr<device, $Node> @0, scale: float @8 }
+        struct Node [scalar size 20 align 8] { value: float @0, next: ptr<device, $Node> @8, on: uint @16 }
+        struct GlobalParams [std140 size 16 align 1] { loose: ptr<device, $Node> @0 }
+        param @roots: cbuffer<$Roots, std140> in handle bind(descriptor 0 1)
+        param @globalParams: cbuffer<$GlobalParams, std140> in handle bind(descriptor 0 0)
+        fn main() -> float {
+          %0 = load @globalParams : cbuffer<$GlobalParams, std140>
+          %1 = const_ptr %0 : ptr<uniform, $GlobalParams>
+          %2 = field_ptr.0 %1 : ptr<uniform, ptr<device, $Node>>
+          %3 = load %2 : ptr<device, $Node>
+          %4 = field_ptr.1 %3 : ptr<device, ptr<device, $Node>>
+          %5 = load %4 : ptr<device, $Node>
+          %6 = field_ptr.0 %5 : ptr<device, float>
+          %7 = load %6 : float
+          %8 = load @roots : cbuffer<$Roots, std140>
+          %9 = const_ptr %8 : ptr<uniform, $Roots>
+          %10 = field_ptr.0 %9 : ptr<uniform, ptr<device, $Node>>
+          %11 = load %10 : ptr<device, $Node>
+          %12 = field_ptr.0 %11 : ptr<device, float>
+          store %12, %7
+          return %7
+        }
+        "#,
+    );
+}
+
 #[test]
 fn buffers_in_an_array_without_a_length_have_their_types_too() {
     check(
