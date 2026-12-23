@@ -91,9 +91,12 @@ interface IFloat : IArithmetic, IDifferentiable, __IMinMax
     This scale<T : __BuiltinFloatingPointType>(T scale);
 }
 
+[__magic("builtin")]
 interface __BuiltinType {}
 interface __BuiltinScalarType : __BuiltinType {}
+[__magic("arithmetic")]
 interface __BuiltinArithmeticType : __BuiltinScalarType, IArithmetic {}
+[__magic("logical")]
 interface __BuiltinLogicalType : __BuiltinScalarType, ILogical {}
 interface __BuiltinSignedArithmeticType : __BuiltinArithmeticType {}
 [__magic("integer")]

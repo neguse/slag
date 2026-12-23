@@ -227,7 +227,10 @@ fn a_namespace_goes_on_in_the_modules_that_are_imported() {
             "m.slang",
             "import part;\nnamespace a.b { int f() { return g() * 10; } }\nusing a.b;\nvoid main() { printf(\"%d %d %d\\n\", f(), g(), a.b.g()); }",
         ),
-        ("part.slang", "namespace a.b { public int g() { return 4; } }"),
+        (
+            "part.slang",
+            "namespace a.b { public int g() { return 4; } }",
+        ),
     ]);
     assert_eq!(run(&s.compile(&request_to_run("m.slang"))), "40 4 4\n");
 }

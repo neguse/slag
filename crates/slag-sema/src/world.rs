@@ -294,6 +294,9 @@ pub struct Known {
     /// The interfaces that only built-in number types fulfil, so that operators on them need no overload resolution.
     pub integer: Sym,
     pub float: Sym,
+    pub arithmetic: Sym,
+    pub logical: Sym,
+    pub builtin: Sym,
     pub scalar: [Sym; Scalar::ALL.len()],
 }
 
@@ -919,6 +922,9 @@ impl World {
                     "string" => Some(&mut k.string),
                     "integer" => Some(&mut k.integer),
                     "floating" => Some(&mut k.float),
+                    "arithmetic" => Some(&mut k.arithmetic),
+                    "logical" => Some(&mut k.logical),
+                    "builtin" => Some(&mut k.builtin),
                     n => Scalar::ALL
                         .iter()
                         .position(|s| s.name() == n)

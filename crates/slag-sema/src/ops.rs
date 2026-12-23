@@ -11,12 +11,20 @@ use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::{Op, Scalar, Term, TermId};
 use slag_syntax::{BinaryOp, ExprId, UnaryOp};
 
-/// What kind of numbers an element type stands for.
+/// What is known about the numbers that an element type stands for.
+///
+/// The constraints of a generic parameter may leave open which of the first three it is.
 #[derive(Clone, Copy, Default, Debug)]
 struct Family {
     int: bool,
     float: bool,
     bool: bool,
+    /// An integer or a floating-point number.
+    arithmetic: bool,
+    /// An integer or a `bool`.
+    logical: bool,
+    /// Anything that can be compared.
+    builtin: bool,
 }
 
 fn instruction(op: BinaryOp) -> Option<Op> {
@@ -91,6 +99,9 @@ impl Fx<'_> {
                 int: s.is_int(),
                 float: s.is_float(),
                 bool: s == Scalar::Bool,
+                arithmetic: s != Scalar::Bool,
+                logical: !s.is_float(),
+                builtin: true,
             });
         }
         if !matches!(self.w.terms.get(t), Term::Param(_) | Term::Proj { .. }) {
@@ -102,6 +113,9 @@ impl Fx<'_> {
             int: has(self.w.known.integer),
             float: has(self.w.known.float),
             bool: false,
+            arithmetic: has(self.w.known.arithmetic),
+            logical: has(self.w.known.logical),
+            builtin: has(self.w.known.builtin),
         })
     }
     /// The operator function with this name, for operands that are not plain numbers.
@@ -234,10 +248,11 @@ impl Fx<'_> {
             }
         }
         let known = match op {
-            BinaryOp::Eq | BinaryOp::Ne => family.int || family.float || family.bool,
-            _ if is_bitwise(op) => family.int || family.bool,
+            BinaryOp::Eq | BinaryOp::Ne => family.builtin,
+            BinaryOp::Rem => family.int || family.float || family.bool,
+            _ if is_bitwise(op) => family.int || family.logical,
             _ if is_shift(op) => true,
-            _ => family.int || family.float || family.bool,
+            _ => family.arithmetic || family.bool,
         };
         if !known {
             return self.operator_call(op.text(), &[l, r], span, 0);
@@ -267,7 +282,19 @@ impl Fx<'_> {
         } else {
             operand
         };
-        Ok(self.op(code, &[l, r], ty, span))
+        let result = self.op(code, &[l, r], ty, span);
+        let is_vector = |t| matches!(self.w.shape(t), Some((Shape::Vector(_), _)));
+        // Upstream compares whole vectors when it knows about their elements only that they are integers, or floating-point numbers.
+        if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
+            && self.is_abstract(elem)
+            && (family.int || family.float)
+            && is_vector(a)
+            && is_vector(b)
+        {
+            let whole = if op == BinaryOp::Eq { Op::All } else { Op::Any };
+            return Ok(self.op(whole, &[result], TermId::BOOL, span));
+        }
+        Ok(result)
     }
     /// The operands as numbers, when one is an enum and no operator for enums fits them.
     ///
@@ -396,7 +423,7 @@ impl Fx<'_> {
         if known {
             let int = TermId::scalar(Scalar::I32);
             match op {
-                UnaryOp::Plus if f.int || f.float => {
+                UnaryOp::Plus if f.arithmetic => {
                     return Ok(self.node(NodeKind::Retype(n), ty, span));
                 }
                 UnaryOp::Neg | UnaryOp::Plus if f.bool => {
@@ -407,7 +434,7 @@ impl Fx<'_> {
                         _ => n,
                     });
                 }
-                UnaryOp::Neg if f.int || f.float => return Ok(self.negate(n, span)),
+                UnaryOp::Neg if f.arithmetic => return Ok(self.negate(n, span)),
                 UnaryOp::Not if elem.as_scalar().is_some() => {
                     let n = self.elements_as(n, TermId::BOOL);
                     let ty = self.ty(n);
@@ -416,6 +443,7 @@ impl Fx<'_> {
                 UnaryOp::BitNot if f.int => return Ok(self.op(Op::BitNot, &[n], ty, span)),
                 // `~true` is `false`. As a number it would be -2, which is `true` again.
                 UnaryOp::BitNot if f.bool => return Ok(self.op(Op::Not, &[n], ty, span)),
+                UnaryOp::BitNot if f.logical => return Ok(self.op(Op::BitNot, &[n], ty, span)),
                 UnaryOp::BitNot if f.float => {
                     let t = self.show(ty);
                     self.error(

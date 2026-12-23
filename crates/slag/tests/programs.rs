@@ -35,7 +35,7 @@ macro_rules! programs {
     };
 }
 
-programs! { bits calls constraints control dialect enums extensions generics numbers optionals structs tuples vectors }
+programs! { bits calls constraints control dialect enums extensions generics numbers operators optionals structs tuples vectors }
 
 #[test]
 fn every_program_in_the_folder_has_a_test() {

@@ -369,6 +369,21 @@ impl Edit<Generic, Mono> for Replace<'_> {
                     _ => self.emit(c, id, &args, ty),
                 }
             }
+            // Generic code that works for integers and for `bool` has the instructions for integers.
+            Op::BitAnd | Op::BitOr | Op::BitXor | Op::BitNot => {
+                let args = c.vals(src.args(id), self);
+                let ty = self.result_type(c, id);
+                let is_bool = self.x.module.types.get(ty).scalar() == Some(Scalar::Bool);
+                let op = match i.op {
+                    op if !is_bool => op,
+                    Op::BitAnd => Op::And,
+                    Op::BitOr => Op::Or,
+                    Op::BitXor => Op::Ne,
+                    _ => Op::Not,
+                };
+                let v = c.out.val(op, i.data, &args, ty);
+                self.instead(c, id, v);
+            }
             Op::BitCast => {
                 let args = c.vals(src.args(id), self);
                 let to = self.result_type(c, id);
