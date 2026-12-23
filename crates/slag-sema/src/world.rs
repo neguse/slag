@@ -432,6 +432,8 @@ pub struct World {
     pub(crate) fulfilled: List<(Sym, Sym)>,
     /// Nothing is said about capabilities, as the host wants it.
     pub ignores_needs: bool,
+    /// `&&` and `||` in the sources of the host compute both operands.
+    pub evaluates_both: bool,
 }
 
 macro_rules! attr_names {
@@ -579,6 +581,7 @@ impl World {
             uses: Map::new(),
             fulfilled: List::new(),
             ignores_needs: false,
+            evaluates_both: false,
             extensions: Map::new(),
             new_extensions: List::new(),
             kept: Map::new(),

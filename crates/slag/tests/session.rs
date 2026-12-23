@@ -261,6 +261,23 @@ fn macros_of_the_request_are_known() {
 }
 
 #[test]
+fn the_host_decides_whether_both_operands_are_computed() {
+    let source = "static int calls = 0;
+        bool say(bool v) { calls++; return v; }
+        void main() {
+            bool a = say(false) && say(true);
+            bool b = say(true) || say(false);
+            bool c = say(true) ? say(false) : say(true);
+            printf(\"%d %d %d %d\", calls, a, b, c);
+        }";
+    let mut r = request_to_run("m.slang");
+    let mut s = session(&[("m.slang", source)]);
+    assert_eq!(run(&s.compile(&r)), "4 0 1 0");
+    r.evaluate_both = true;
+    assert_eq!(run(&s.compile(&r)), "6 0 1 0");
+}
+
+#[test]
 fn files_with_one_identity_are_one_file() {
     let mut s = session(&[(
         "m.slang",

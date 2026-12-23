@@ -74,6 +74,7 @@ pub(crate) struct Reading {
     /// The host has given everything that there is.
     pub complete: bool,
     pub ignore_capabilities: bool,
+    pub evaluate_both: bool,
 }
 
 /// Looks for files among those that the host has given.

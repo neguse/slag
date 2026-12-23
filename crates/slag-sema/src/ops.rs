@@ -374,11 +374,16 @@ impl Fx<'_> {
         }
         self.operator_call(op.text(), &[l, r], span, 0)
     }
-    /// `&&` and `||` that compute the second operand only when the first does not give the result.
+    /// `&&` and `||` that compute the second operand only when the first does not give the result, unless the host wants it always.
     fn first_decides(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
         let l = self.convert(l, TermId::BOOL, Site::Argument)?;
         let l = self.decided(l)?;
         let r = self.convert(r, TermId::BOOL, Site::Argument)?;
+        // The library is written for the usual meaning.
+        if self.w.evaluates_both && !self.w.units[self.unit].options.library {
+            let code = if op == BinaryOp::And { Op::And } else { Op::Or };
+            return Ok(self.op(code, &[l, r], TermId::BOOL, span));
+        }
         let kind = if op == BinaryOp::And {
             NodeKind::And(l, r)
         } else {

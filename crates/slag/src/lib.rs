@@ -143,6 +143,8 @@ pub struct Request {
     pub ignore_capabilities: bool,
     /// Lets a profile for one language also limit the targets of other languages.
     pub restrict_capabilities: bool,
+    /// Lets `&&` and `||` compute the second operand also when the first one decides the result.
+    pub evaluate_both: bool,
     pub limits: Limits,
 }
 
@@ -196,6 +198,7 @@ impl Default for Request {
             warnings: WarningRules::default(),
             ignore_capabilities: false,
             restrict_capabilities: false,
+            evaluate_both: false,
             limits: Limits::default(),
         }
     }
@@ -358,6 +361,7 @@ impl Session {
             version: request.version,
             complete: request.complete,
             ignore_capabilities: request.ignore_capabilities,
+            evaluate_both: request.evaluate_both,
         };
         let usable = self.front.as_ref().is_some_and(|f| {
             f.reading == reading
@@ -369,6 +373,7 @@ impl Session {
             self.job = None;
             let mut world = self.library.clone();
             world.ignores_needs = request.ignore_capabilities;
+            world.evaluates_both = request.evaluate_both;
             self.front = Some(Front {
                 reading,
                 modules: request.modules.clone(),

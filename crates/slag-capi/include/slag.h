@@ -486,6 +486,8 @@ struct slag_request {
 	slag_bool reports_choices;
 	/* Whatever the code can express may be used, and what the source says about capabilities does not count. */
 	slag_bool ignores_capabilities;
+	/* '&&' and '||' compute the second operand also when the first one decides the result. */
+	slag_bool evaluates_both_operands;
 };
 
 /* A source that the host has to look for.

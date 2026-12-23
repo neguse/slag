@@ -152,6 +152,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         match a.as_str() {
             "-target" => out.targets.push(common.with_name(&value()?)?),
             "-ignore-capabilities" => out.request.ignore_capabilities = true,
+            "-disable-short-circuit" => out.request.evaluate_both = true,
             "-restrictive-capability-check" => out.request.restrict_capabilities = true,
             "-no-codegen" => only_layout = true,
             "-entry" => entries.push(EntryRequest {

@@ -381,6 +381,8 @@ records! {
         reports_choices: slag_bool,
         /// Whatever the code can express may be used, and what the source says about capabilities does not count.
         ignores_capabilities: slag_bool,
+        /// `&&` and `||` compute the second operand also when the first one decides the result.
+        evaluates_both_operands: slag_bool,
     }
     /// A source that the host has to look for.
     /// Provide the first candidate that exists, and say of those before it that they are absent.

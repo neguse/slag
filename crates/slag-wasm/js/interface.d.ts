@@ -367,6 +367,8 @@ export interface Request {
 	reportsChoices?: boolean;
 	/** Whatever the code can express may be used, and what the source says about capabilities does not count. */
 	ignoresCapabilities?: boolean;
+	/** `&&` and `||` compute the second operand also when the first one decides the result. */
+	evaluatesBothOperands?: boolean;
 }
 
 /**

@@ -149,6 +149,10 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
         },
         report_sites: flag(r.reports_choices, "request->reports_choices")?,
         ignore_capabilities: flag(r.ignores_capabilities, "request->ignores_capabilities")?,
+        evaluate_both: flag(
+            r.evaluates_both_operands,
+            "request->evaluates_both_operands",
+        )?,
         ..Request::default()
     };
     if r.language_version != 0 {
