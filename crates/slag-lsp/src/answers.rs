@@ -3,6 +3,7 @@
 use crate::document::{Document, utf16_len};
 use crate::files::Files;
 use crate::json::{Json, object};
+use crate::library;
 use crate::settings::Commit;
 use slag::editor::{
     About, Color, Colored, Hint, Shape, Signatures, Spot, Suggestion, Suggestions, Symbol,
@@ -24,6 +25,10 @@ pub fn details(about: &About, files: &Files, line: impl Fn(&Spot) -> usize) -> S
         out += &format!("\n{}\n", about.docs);
     } else if about.code.starts_with("#define ") {
         out += "\n";
+    }
+    let known = about.library.as_deref().and_then(library::text);
+    if let Some(text) = known {
+        out += &format!("\n{}\n", slag::editor::markdown(text));
     }
     if !about.remark.is_empty() {
         out += &format!("\n{}\n\n", about.remark);

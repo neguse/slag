@@ -381,3 +381,34 @@ fn a_new_name_that_breaks_the_program_is_refused() {
         "{said}"
     );
 }
+
+#[test]
+fn functions_of_the_library_come_with_an_explanation() {
+    let mut e = Editor::new(&[]);
+    let text = e.hover("float f(float a) { return ¦lerp(a, 1, 0.5); }");
+    assert!(text.contains("Computes linear interpolation."), "{text}");
+    assert!(text.contains("- `s`: The interpolation factor."), "{text}");
+    let source = "Texture2D<float4> t; SamplerState s;\nfloat4 f(float2 p) { return t.¦SampleLevel(s, p, 0); }";
+    let text = e.hover(source);
+    let code = "func Texture2D<float4>.SampleLevel(SamplerState s, float2 location, float level) -> float4";
+    assert!(text.contains(code), "{text}");
+    assert!(
+        text.contains("Samples the texture at a mip level"),
+        "{text}"
+    );
+}
+
+#[test]
+fn every_explained_name_is_in_the_library() {
+    let texts = include_str!("../src/library.txt");
+    let mut e = Editor::new(&[]);
+    let names = e.names("void f() { ¦ }");
+    for line in texts.lines().filter(|l| l.starts_with("# ")) {
+        for name in line[2..].split(' ') {
+            // The library has one type for all textures, which programs do not name.
+            let head = name.split('.').next().unwrap();
+            let is_there = head == "_Texture" || names.iter().any(|n| n == head);
+            assert!(is_there, "the library has no '{name}'");
+        }
+    }
+}

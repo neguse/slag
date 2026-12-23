@@ -8,6 +8,7 @@ mod document;
 mod files;
 mod format;
 mod json;
+mod library;
 mod names;
 mod server;
 mod settings;

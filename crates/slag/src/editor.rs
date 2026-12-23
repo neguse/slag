@@ -13,6 +13,7 @@ mod vocabulary;
 
 pub use calls::{Hint, Signature, Signatures};
 pub use colors::{Color, Colored};
+pub use comments::markdown;
 pub use outline::{Shape, Symbol};
 pub use suggest::{Files, Suggestion, Suggestions, file_place};
 

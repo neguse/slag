@@ -15,6 +15,11 @@ pub(super) fn about(source: &str, start: usize, end: usize, is_short: bool) -> T
     }
 }
 
+/// The text of a comment as Markdown, without what stands in front of its lines.
+pub fn markdown(comment: &str) -> Text {
+    format(comment.lines())
+}
+
 fn before(source: &str, start: usize) -> Text {
     let Some(head) = source.get(..start) else {
         return Text::new();
@@ -149,6 +154,16 @@ fn format<'a>(lines: impl Iterator<Item = &'a str>) -> Text {
             }
             "brief" | "details" | "remarks" | "remark" | "note" => {
                 at = At::Text;
+                line = rest;
+            }
+            "see" | "sa" => {
+                at = At::Text;
+                text.push_str("\nSee ");
+                line = rest;
+            }
+            "example" => {
+                at = At::Text;
+                text.push_str("\n**Example**\n\n");
                 line = rest;
             }
             // They sort the pages of a manual.

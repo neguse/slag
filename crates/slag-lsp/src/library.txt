@@ -1,0 +1,3478 @@
+What the functions and types of the core library are for, by the names that `World::library_path` gives them.
+
+Most of it comes from the comments in the core library of Slang (https://github.com/shader-slang/slang), under the same license as slag.
+
+# IDefaultInitializable
+Represents types that can be initialized with a default constructor.
+
+# IComparable
+Represents types that can be compared.
+Implemented by all builtin integer and floating point scalar or vector types.
+
+# IComparable.equals
+Returns true if two values of the conforming type are equal.
+
+# IComparable.lessThan
+Returns true if `this` is less than `other`.
+
+# IComparable.lessThanOrEquals
+Returns true if `this` is less than or equal to `other`.
+
+# IRangedValue
+Represents types that has a defined range of values.
+Implemented by all builtin integer and floating point types.
+
+# IRangedValue.maxValue
+The maximum value that an instance of the type can hold.
+This is a constant value specific to the type.
+
+# IRangedValue.minValue
+The minimum value that an instance of the type can hold.
+This is a constant value specific to the type.
+
+# IArithmetic
+Represents types that provide arithmetic operations.
+
+# IArithmetic.add
+Adds two values of the conforming type.
+@param other The value to add to `this`.
+@return The sum of `this` and `other`.
+
+# IArithmetic.sub
+Subtracts one value of the conforming type from another.
+@param other The value to subtract from `this`.
+@return The difference of `this` and `other`.
+
+# IArithmetic.mul
+Multiplies two values of the conforming type.
+@param other The value to multiply with `this`.
+@return The product of `this` and `other`.
+
+# IArithmetic.div
+Divides one value of the conforming type by another.
+@param other The value by which to divide `this`.
+@return The quotient of `this` divided by `other`.
+
+# IArithmetic.mod
+Computes the remainder of division of one value of the conforming type by another.
+@param other The divisor used to divide `this`.
+@return The remainder of `this` divided by `other`.
+
+# IArithmetic.neg
+Negates a value of the conforming type.
+@return The negation of `this`.
+
+# IArithmetic.init
+Initialize from the same type.
+
+# ILogical
+Represents types that provide logical operations.
+
+# ILogical.shl
+Shifts the bits of this value to the left by the specified number of positions.
+
+# ILogical.shr
+Shifts the bits of this value to the right by the specified number of positions.
+
+# ILogical.bitAnd
+Performs a bitwise AND operation on this value with another value of the same type.
+
+# ILogical.bitOr
+Performs a bitwise OR operation on this value with another value of the same type.
+
+# ILogical.bitXor
+Performs a bitwise XOR operation on this value with another value of the same type.
+
+# ILogical.bitNot
+Performs a bitwise NOT operation on this value, flipping all bits.
+
+# ILogical.and
+Performs a logical AND operation on this value with another value of the same type.
+
+# ILogical.or
+Performs a logical OR operation on this value with another value of the same type.
+
+# ILogical.not
+Performs a logical NOT operation on this value, returning the logical negation.
+
+# IInteger
+Represents a type that can be used for integer arithmetic operations.
+
+Implemented by builtin scalar types: `int`, `uint`, `int64_t`, `uint64_t`, `int8_t`, `uint8_t`, `int16_t`, `uint16_t`.
+
+Also implemented by `vector<T, N>` where `T` is one of the above scalar types.
+
+@remarks This interface can be used to define generic functions that work with integer-like types. See example below.
+@example The following code defines a generic function that computes `a*b+1`, where `a`, `b` can be any integer scalar or vector types.
+```csharp
+T compute<T:IInteger>(T a, T b)
+{
+    return a * b + T(1);
+}
+
+RWStructuredBuffer<int> outputBuffer;
+
+[numthreads(1,1,1)]
+void test()
+{
+    int a = 2;
+    int b = 3;
+    outputBuffer[0] = compute(a, b); // result = 2*3 + 1 = 7
+
+    int16_t2 a2 = int16_t2(2, 3);
+    int16_t2 b2 = int16_t2(4, 5);
+    // result2 = int16_t2(2*4 + 1, 3*5 + 1) = int16_t2(9, 16)
+    int16_t2 result2 = compute<int16_t2>(a2, b2);
+    outputBuffer[1] = result2.x;
+}
+```
+
+# IInteger.toInt
+Converts the value of the current instance to an `int`.
+@return The converted `int` value.
+
+# IInteger.toInt64
+Converts the value of the current instance to an `int64_t`.
+@return The converted `int64_t` value.
+
+# IInteger.toUInt
+Converts the value of the current instance to an `uint`.
+@return The converted `uint` value.
+
+# IInteger.toUInt64
+Converts the value of the current instance to an `uint64_t`.
+@return The converted `uint64_t` value.
+
+# IFloat
+Represents a type that can be used for floating point arithmetic operations.
+
+Implemented by builtin scalar types: `float`, `half`, `double`.
+
+Also implemented by `vector<T, N>` where `T` is one of the above scalar types.
+
+@remarks This interface can be used to define generic functions that work with floating-point-like types. See example below.
+@example The following code defines a generic function that computes `a*b+1`, where `a`, `b` can be any floating point scalar or vector types.
+```csharp
+T compute<T:IFloat>(T a, T b)
+{
+    return a * b + T(1.0f);
+}
+
+RWStructuredBuffer<float> outputBuffer;
+
+[numthreads(1,1,1)]
+void test()
+{
+    float a = 2.0;
+    float b = 3.0;
+    outputBuffer[0] = compute(a, b); // result = 2.0*3.0 + 1.0 = 7.0
+
+    half2 a2 = half2(2.0h, 3.0h);
+    half2 b2 = half2(4.0h, 5.0h);
+    // result2 = half2(2*4 + 1, 3*5 + 1) = half2(9, 16)
+    half2 result2 = compute(a2, b2);
+    outputBuffer[1] = result2.x;
+}
+```
+
+# IFloat.init
+Initializes a value of the conforming type form a `float`.
+
+# IFloat.toFloat
+Converts a value of the conforming type into a `float`.
+
+# IFloat.add
+Computes the arithmetic sum of two values of the conforming type.
+
+# IFloat.sub
+Computes the arithmetic subtraction from values of the conforming type.
+
+# IFloat.mul
+Computes the arithmetic multiplication from values of the conforming type.
+
+# IFloat.div
+Computes the arithmetic division from values of the conforming type.
+
+# IFloat.mod
+Computes the arithmetic remainder from values of the conforming type.
+
+# IFloat.neg
+Computes the arithmetic negation of the conforming type.
+
+# IFloat.scale
+Multiplies a value of the conforming type by a floating point scale factor..
+
+# static_assert
+Perform a compile-time condition check and emit a compile-time error if the condition is false.
+@param condition The compile-time condition to check.
+@param errorMessage The error message to emit if the condition is false.
+
+# IDifferentiable
+Represents a 'value' type that is differentiable for the purposes of automatic differentiation.
+
+See the auto-diff user guide section for an introduction to
+differentiable value types (https://shader-slang.org/slang/user-guide/autodiff.html#differentiable-value-types)
+
+#### Builtin Differentiable Value Types
+The following built-in types are differentiable:
+- Scalars: `float`, `double` and `half`.
+- Vector/Matrix: `vector` and `matrix` of `float`, `double` and `half` types.
+- Arrays: `T[n]` is differentiable if `T` is differentiable.
+- Tuples: `Tuple<each T>` is differentiable if `T` is differentiable.
+
+The `IDifferentiable` interface requires the following definitions (which can be auto-generated by the compiler for most scenarios)
+```csharp
+interface IDifferentiable
+{
+    associatedtype Differential : IDifferentiable
+        where Differential.Differential == Differential;
+
+    [Differentiable] static Differential dzero();
+
+    [Differentiable] static Differential dadd(Differential, Differential);
+}
+```
+
+As defined by the `IDifferentiable` interface, a differentiable type must have a
+`Differential` associated type that stores the derivative of the value.
+A further requirement is that the type of the second-order derivative must be the same
+`Differential` type. In another words, given a type `T`, `T.Differential` can be different
+from `T`, but `T.Differential.Differential` must equal to `T.Differential`.
+
+In addition, a differentiable type must define the `zero` value of its derivative,
+and how to add two derivative values together. These function are used during reverse-mode
+auto-diff, to initialize and accumulate derivatives of the given type.
+
+#### Automatic Fulfillment of `IDifferentiable` Requirements
+Assume the user has defined the following type:
+
+```csharp
+struct MyRay
+{
+    float3 origin;
+    float3 dir;
+    int nonDifferentiablePayload;
+}
+```
+
+The type can be made differentiable by adding `IDifferentiable` conformance:
+```csharp
+struct MyRay : IDifferentiable
+{
+    float3 origin;
+    float3 dir;
+    int nonDifferentiablePayload;
+}
+```
+
+Note that this code does not provide any explicit implementation of the `IDifferentiable` requirements. In this case the compiler will automatically synthesize all the requirements. This should provide the desired behavior most of the time. The procedure for synthesizing the interface implementation is as follows:
+1. A new type is generated that stores the `Differential` of all differentiable fields. This new type itself will conform to the `IDifferentiable` interface, and it will be used to satisfy the `Differential` associated type requirement.
+2. Each differential field will be associated to its corresponding field in the newly synthesized `Differential` type.
+3. The `zero` value of the differential type is made from the `zero` value of each field in the differential type.
+4. The `dadd` method invokes the `dadd` operations for each field whose type conforms to `IDifferentiable`.
+5. If the synthesized `Differential` type contains exactly the same fields as the original type, and the type of each field is the same as the original field type, then the original type itself will be used as the `Differential` type instead of creating a new type to satisfy the `Differential` associated type requirement. This means that all the synthesized `Differential` type use itself to meet its own `IDifferentiable` requirements.
+
+#### Manual fulfilment of `IDifferentiable` requirements
+In rare cases where more control is desired, the user can manually provide the implementation.
+To do so, we will first define the `Differential` type for `MyRay`, and use it to fulfill
+the `Differential` requirement in `MyRay`:
+```csharp
+struct MyRayDifferential
+{
+    float3 d_origin;
+    float3 d_dir;
+}
+
+struct MyRay : IDifferentiable
+{
+    // Specify that `MyRay.Differential` is `MyRayDifferential`.
+    typealias Differential = MyRayDifferential;
+
+    // Specify that the derivative for `origin` will be stored in `MyRayDifferential.d_origin`.
+    [DerivativeMember(MyRayDifferential.d_origin)]
+    float3 origin;
+
+    // Specify that the derivative for `dir` will be stored in `MyRayDifferential.d_dir`.
+    [DerivativeMember(MyRayDifferential.d_dir)]
+    float3 dir;
+
+    // This is a non-differentiable field so we don't put any attributes on it.
+    int nonDifferentiablePayload;
+
+    // Define zero derivative.
+    [Differentiable]
+    static MyRayDifferential dzero()
+    {
+        return {float3(0.0), float3(0.0)};
+    }
+
+    // Define the add operation of two derivatives.
+    [Differentiable]
+    static MyRayDifferential dadd(MyRayDifferential v1, MyRayDifferential v2)
+    {
+        MyRayDifferential result;
+        result.d_origin = v1.d_origin + v2.d_origin;
+        result.d_dir = v1.d_dir + v2.d_dir;
+        return result;
+    }
+}
+```
+
+Note that for each struct field that is differentiable, we need to use the `[DerivativeMember]` attribute to associate it with the
+corresponding field in the `Differential` type, so the compiler knows how to access the derivative for the field.
+
+However, there is still a missing piece in the above code: we also need to make
+`MyRayDifferential` conform to `IDifferentiable` because it is required that
+the `Differential` of a type must itself be `IDifferentiable`, and that
+`Differential.Differential == Differential`. Again we can use automatic
+fulfillment by simply adding `IDifferentiable` conformance to `MyRayDifferential`:
+```csharp
+struct MyRayDifferential : IDifferentiable
+{
+    float3 d_origin;
+    float3 d_dir;
+}
+```
+In this case, since all fields in `MyRayDifferential` are differentiable, and the `Differential` of each field is the same as the original type of each field (i.e. `float3.Differential == float3` as defined in the core module), the compiler will automatically use the type itself as its own `Differential`, making `MyRayDifferential` suitable for use as `Differential` of `MyRay`.
+
+We can also choose to manually implement `IDifferentiable` interface for `MyRayDifferential` as in the following code:
+
+```csharp
+struct MyRayDifferential : IDifferentiable
+{
+    typealias Differential = MyRayDifferential;
+
+    [DerivativeMember(MyRayDifferential.d_origin)]
+    float3 d_origin;
+
+    [DerivativeMember(MyRayDifferential.d_dir)]
+    float3 d_dir;
+
+    [Differentiable]
+    static MyRayDifferential dzero()
+    {
+        return {float3(0.0), float3(0.0)};
+    }
+
+    [Differentiable]
+    static MyRayDifferential dadd(MyRayDifferential v1, MyRayDifferential v2)
+    {
+        MyRayDifferential result;
+        result.d_origin = v1.d_origin + v2.d_origin;
+        result.d_dir = v1.d_dir + v2.d_dir;
+        return result;
+    }
+}
+```
+In this specific case, the manually written `dzero` and `dadd` have the same
+value behavior as the automatically generated `IDifferentiable` implementation.
+When writing these requirements manually, include `[Differentiable]` as shown.
+
+# IDifferentiable.dzero
+Returns a zero-initialized value of the differential type.
+
+# IDifferentiable.dadd
+Adds two differential values and returns the result.
+
+# IDifferentiablePtrType
+The `IDifferentiablePtrType` interface requires the following definitions.
+
+```csharp
+interface IDifferentiablePtrType
+{
+    associatedtype Differential : IDifferentiablePtrType
+        where Differential.Differential == Differential;
+}
+```
+
+Types that conform to this interface can be used with `DifferentialPtrPair<T>`
+to pass the derivative components to calls to `fwd_diff(fn)` or `bwd_diff(fn)`
+
+See the auto-diff user guide for more details (https://shader-slang.org/slang/user-guide/autodiff.html#differentiable-ptr-types)
+
+@remarks Support for this interface is still experimental and subject to change.
+
+# DifferentialPair
+`DifferentialPair<T>` is a built-in type that carries both the original and derivative value of a term.
+It is defined as follows:
+```csharp
+struct DifferentialPair<T : IDifferentiable> : IDifferentiable
+{
+    typealias Differential = DifferentialPair<T.Differential>;
+    property T p {get;}
+    property T.Differential d {get;}
+    [Differentiable] static Differential dzero();
+    [Differentiable] static Differential dadd(Differential a, Differential b);
+}
+```
+
+Differential pairs can be created via constructor or through the `diffPair()` operation
+```csharp
+DifferentialPair<float> dpa = DifferentialPair<float>(1.0f, 2.0f);
+DifferentialPair<float> dpa = diffPair(1.0f, 2.0f);
+```
+Note that derivative pairs are used to pass derivatives into and out of auto-diff functions.
+See documentation on `fwd_diff` and `bwd_diff` operators for more information.
+
+# DifferentialPtrPair
+`DifferentialPtrPair<T>` is a built-in type that carries both the original and differential of a
+pointer-like object.
+`T` must conform to `IDifferentiablePtrType`
+
+It is defined as follows:
+```csharp
+struct DifferentialPtrPair<T : IDifferentiablePtrType> : IDifferentiablePtrType
+{
+    typealias Differential = DifferentialPtrPair<T.Differential>;
+    property T p {get;}
+    property T.Differential d {get;}
+}
+```
+@remarks
+Differential ptr pairs can be created via constructor.
+```csharp
+struct DPtrFloat : IDifferentialPtrType
+{
+    typealias Differential = DPtrFloat;
+    float* ptr;
+};
+
+DifferentialPtrPair<DPtrFloat> dpa =
+           DifferentialPtrPair<float>({&outputBuffer[0]}, {&outputBuffer[1]});
+```
+Note that derivative ptr pairs are used to pass derivatives into and out of auto-diff functions.
+See documentation on `fwd_diff` and `bwd_diff` operators for more information.
+
+# IArray
+Represents types that provide a subscript operator so that they can be used like an immutable
+array.
+@param T The element type returned by the subscript operator.
+@remarks This interface is implemented by `Array`, `vector`, `matrix`, `Buffer`,
+`StructuredBuffer`, and `RWStructuredBuffer` types.
+@example The following example shows how to define a generic function that computes the sum of
+all elements in an array-like type.
+```csharp
+T sum<T:IFloat, U:IArray<T>>(U array)
+{
+    T result = T(0);
+    for (int i = 0; i < array.getCount(); i++)
+    {
+        result = result + array[i];
+    }
+    return result;
+}
+
+RWStructuredBuffer<float> outputBuffer;
+
+[numthreads(1, 1, 1)]
+void computeMain(int3 dispatchThreadID : SV_DispatchThreadID)
+{
+    float arr[3] = { 1.0, 2.0, 3.0 };
+    float4 v = float4(1.0, 2.0, 3.0, 4.0);
+    float2x2 m = float2x2(1.0, 2.0, 3.0, 4.0);
+
+    outputBuffer[0] = sum(arr);  // 6.0
+
+    // treat `v` as array of `float`.
+    outputBuffer[1] = sum(v);    // 10.0
+
+    // treat `m` as array of `float2`.
+    float2 innerSum = sum(m);
+    outputBuffer[2] = sum(innerSum); // 10.0
+}
+```
+
+# IArray.getCount
+Returns the number of elements in the conforming type.
+
+# IArray.subscript
+The subscript operator to be provided by a conforming type.
+
+# IRWArray
+Represents types that provide a subscript operator so that they can be used like a mutable array.
+@param T The element type returned by the subscript operator.
+@remarks This interface is implemented by `Array`, `vector`, `matrix`, `StructuredBuffer` and `RWStructuredBuffer` types.
+@example The follow example shows how to define a generic function uses the `IRWArray` interface to mutate an array-like value.
+```csharp
+void writeToArray<U, T : IRWArray<U>>(inout T array, int index, U value) { array[index] = value; }
+void writeToBuffer<U, T : IRWArray<U>>(T array, int index, U value) { array[index] = value; }
+U readFromArray<U, T:IArray<U>>(T array, int index) { return array[index]; }
+
+//TEST_INPUT:ubuffer(data=[0 0 0 0], stride=4):out,name=outputBuffer
+RWStructuredBuffer<float> outputBuffer;
+
+[numthreads(1, 1, 1)]
+void computeMain(int3 dispatchThreadID: SV_DispatchThreadID)
+{
+    float arr[3] = { 1.0, 2.0, 3.0 };
+    float4 v = float4(1.0, 2.0, 3.0, 4.0);
+    float2x2 m = float2x2(1.0, 2.0, 3.0, 4.0);
+
+    // treat `outputBuffer` as a mutable array of `float`.
+    writeToBuffer(outputBuffer, 0, 1.0f);
+
+    // treat `arr` as a mutable array of `float`.
+    writeToArray(arr, 0, 4.0f);
+    outputBuffer[1] = readFromArray(arr, 0); // 4.0
+
+    // treat `v` as a mutable array of `float`.
+    writeToArray(v, 3, 3.0f);
+    outputBuffer[2] = readFromArray(v, 3);  // 3.0
+
+    // treat `m` as a mutable array of `float2`.
+    writeToArray(m, 1, float2(10.0f, 20.0f));
+    outputBuffer[3] = readFromArray(m, 1).x + readFromArray(m, 1).y; // 30.0
+
+    writeToBuffer(outputBuffer, 0, readFromArray(outputBuffer, 0));
+}
+```
+
+# IRWArray.subscript
+The subscript operator to be provided by a conforming type. Provides both a `get` and a `set` accessor.
+
+# IEnumerable
+Represents types whose elements a loop of the form `for (x in sequence)` can visit.
+@param T The type of the elements.
+@remarks This interface is implemented by `Array`.
+
+A sequence hands out its elements through a *cursor*, a value that records how far a
+traversal of the sequence has come. The sequence keeps the elements and a cursor keeps only
+a position, so a traversal does not copy the sequence.
+
+The loop `for (x in sequence) body`, which is part of Slang 202c, requires that the type of
+`sequence` conforms to this interface for one type `T`. The loop evaluates `sequence` once,
+calls `makeCursor()` once, and then calls `readAndMoveNext` before each iteration. The loop
+runs `body` with the returned element as `x`, which `body` cannot assign to, and ends when
+`readAndMoveNext` returns `none`.
+
+A cursor is valid for the value of the sequence that `makeCursor()` was called on, and for
+the copies of that value. A write to a sequence leaves a value that the cursor is not valid
+for, be it an assignment to the sequence or to one of its elements, or an operation that
+adds an element or removes one. `readAndMoveNext` has the precondition that its cursor is
+valid for the sequence that the method is called on.
+
+A loop reads its sequence until the loop ends, and nothing may write to the sequence
+meanwhile: the behavior of a program is undefined when the body of a loop assigns to the
+sequence that the loop visits or to one of its elements, or adds an element to it or
+removes one.
+@example The following example shows how to define a generic function that computes the sum
+of the elements of a sequence, and a type that such a function accepts.
+```csharp
+int sum<S : IEnumerable<int>>(S sequence)
+{
+    int result = 0;
+    for (x in sequence)
+        result += x;
+    return result;
+}
+
+// The integers from `first` up to, but not including, `end`.
+struct IntRange : IEnumerable<int>
+{
+    int first;
+    int end;
+
+    // A cursor is the next integer that the range hands out.
+    typealias Cursor = int;
+
+    Cursor makeCursor() { return first; }
+
+    Optional<int> readAndMoveNext(inout Cursor cursor)
+    {
+        if (cursor >= end)
+            return none;
+        cursor++;
+        return cursor - 1;
+    }
+}
+
+int sumOfExamples()
+{
+    int values[3] = { 1, 2, 3 };
+    return sum(values) + sum(IntRange(0, 4)); // 6 + 6
+}
+```
+
+# IEnumerable.Cursor
+The type of a cursor of the sequence.
+
+# IEnumerable.makeCursor
+Return a cursor at the first element of the sequence.
+
+# IEnumerable.readAndMoveNext
+Return the element at `cursor` and move `cursor` to the element after it, or return
+`none` when `cursor` is past the last element.
+
+Precondition: `cursor` is valid for this sequence.
+
+# Ptr
+Represents a pointer type.
+@param T The type of the value pointed to.
+@remarks `T* val` is equivalent to `Ptr<T> val`.
+
+# Ptr.subscript
+Subscript a pointer to get a reference to a value.
+
+The pointer must reference a memory location where
+N >= 0 values of type `T` are stored sequentially,
+in a layout consistent with an array `T[N]`;
+otherwise, this operation has undefined behavior.
+
+The `index` parameter must satisfy 0 <= `index` <= N;
+otherwise, this operation has undefined behavior.
+
+# loadAligned
+Load a value from a pointer with a known alignment.
+Aligned loads are more efficient than unaligned loads on some platforms.
+@param alignment The alignment of the load operation.
+@param ptr The pointer to load from.
+@return The value loaded from the pointer.
+@remarks When targeting SPIRV, this function maps to an `OpLoad` instruction with the `Aligned` memory operand.
+When targeting CUDA, device-pointer loads use aligned wrapper types and immutable
+device-pointer loads may use `__ldg`.
+The function maps to normal load operation on other targets.
+
+# storeAligned
+Store a value to a pointer with a known alignment.
+Aligned stores are more efficient than unaligned stores on some platforms.
+@param alignment The alignment of the store operation.
+@param ptr The pointer to store value to.
+@param value The value to store.
+@remarks When targeting SPIRV, this function maps to an `OpStore` instruction with the `Aligned` memory operand.
+When targeting CUDA, device-pointer stores use aligned wrapper types.
+The function maps to normal store operation on other targets.
+
+# storeCoherent
+Store a value coherently to a memoryscope.
+Tighter memory scopes may be faster to operate on.
+@param ptr The pointer to store value to.
+@param value The value to store.
+
+# loadCoherent
+Load a value coherently to a memoryscope.
+Tighter memory scopes may be faster to operate on.
+@param ptr The pointer to load from.
+
+# FloatE4M3
+Represent a 8-bit floating point value with 4 bits of exponent and 3 bits of mantissa.
+
+# FloatE5M2
+Represent a 8-bit floating point value with 5 bits of exponent and 2 bits of mantissa.
+
+# BFloat16
+Represent a 16-bit floating point value with 8 bits of exponent and 7 bits of mantissa.
+
+# Optional
+`Optional<T>` is a type with one extra value than `T`, this extra value is
+used to represent a "missing" or "invalid" `T`. This extra value is called
+`none`.
+
+`none` can be compared against with the operators `==` or `!=`.
+
+An `Optional<T>` value can also be implicitly or explicitly constructed from
+a value of type `T`
+
+`Optional<T>` values can be deconstructed with `if(let myT = myOptionalT) ...`
+where this branch will only be taken if `myOptionalT` contains a value
+of type `T` (to be put into scope as `myT`).
+
+# Optional.hasValue
+Return `true` iff this `Optional` contains a value of type `T`
+
+# Optional.value
+If this `Optional` contains a value of type `T` return that.
+
+# Tuple
+A variadic generic storing the product of several types.
+
+The member names of individual values are `_0`, `_1`, `_2`, ...
+
+New tuples can also be constructed by swizzling an existing tuple with the
+concatenation of these names, for example `x._2_1_0` will return the first
+three members of the tuple `x` in reverse order.
+
+When all tuple elements conform to `IComparable` tuples can themselves be
+compared according to a lexicographic ordering.
+
+The number of elements in a tuple is given by the `countof` function.
+
+# IMutatingFunc
+Represents an interface for a mutating function that can take multiple parameters.
+The function allows to modify the state of the object it belongs to.
+
+# IMutatingFunc.operator
+Defines a mutating function that takes multiple parameters and returns a result of type `TR`.
+This function can modify the state of the object it is called on.
+
+# IFunc
+Represents an interface for a function that can take multiple parameters.
+This interface inherits from `IMutatingFunc` but is used for non-mutating functions.
+
+# IFunc.operator
+Defines a non-mutating function that takes multiple parameters and returns a result of type `TR`.
+
+# IDifferentiableMutatingFunc
+Represents an interface for a mutating function that can take multiple differentiable parameters.
+The function allows to modify the state of the object it belongs to and supports differentiation.
+
+# IDifferentiableMutatingFunc.operator
+Defines a mutating function that takes multiple differentiable parameters and returns a differentiable result of type `TR`.
+This function can modify the state of the object it is called on and supports automatic differentiation.
+
+# IDifferentiableFunc
+Represents an interface for a function that can take multiple differentiable parameters and supports differentiation.
+This interface inherits from both `IFunc` and `IDifferentiableMutatingFunc` but is used for non-mutating differentiable functions.
+
+# IDifferentiableFunc.operator
+Defines a non-mutating function that takes multiple differentiable parameters and returns a differentiable result of type `TR`.
+This function supports automatic differentiation.
+
+# String
+Represents a string.
+A `String` value is available on host CPU targets (e.g. `-target host-cpp`),
+where it is a reference to a reference-counted array of bytes, and on the
+LLVM-backed CPU path (`-emit-cpu-via-llvm`). It is explicitly rejected when
+generating kernel C++/CUDA output (`-target cpp`, `-target cuda`, `-target ptx`);
+use `NativeString` (a null-terminated `const char*`) there instead. On other
+GPU/shader targets `String` is not a supported value type.
+
+# String.init
+Makes the empty string, which is also the value of a `String` variable
+that is declared without an initial value.
+
+# String.getLength String.length
+Returns the length of the string.
+
+# Array.Cursor
+The cursor of an array is the index of the element that `readAndMoveNext` returns, or
+`N` when no element is left.
+
+# Array.readAndMoveNext
+Return the element at the index `cursor` and add one to `cursor`, or return `none` when
+`cursor` is `N`.
+
+# vector
+An `N` component vector with elements of type `T`.
+
+# vector.Element
+The element type of the vector
+
+# vector.init
+Initialize a vector where all elements have the same scalar `value`.
+
+# matrix
+A matrix with `R` rows and `C` columns, with elements of type `T`.
+
+# matrix.init
+Initialize a matrix where all elements have the same scalar `value`.
+
+# SamplerState
+Sampling state for filtered texture fetches.
+
+# SamplerComparisonState
+Sampling state for filtered texture fetches that include a comparison operation before filtering.
+
+# bit_cast
+Bit cast between types. `T` and `U` must have the same size.
+They can be any scalar, vector, matrix, struct or array types.
+
+# reinterpret
+Reinterpret type `U` as type `T`. `T` and `U`
+can be any scalar, vector, matrix, struct or array types.
+
+# bitfieldInsert
+`bitfieldInsert` inserts the bits least significant bits of `insert` into base at `offset` offset.
+The returned value will have bits [offset, offset + bits + 1] taken from [0, bits - 1] of `insert`
+and all other bits taken directly from the corresponding bits of `base`.
+
+# bitfieldExtract
+`bitfieldExtract` extracts a subset of the bits of `value` and
+returns it in the least significant bits of the result. The range of bits extracted is [offset, offset + bits - 1].
+
+# unused
+Use an otherwise unused value
+This can be used to silence the warning about returning before initializing an out paramter.
+
+# getStringHash
+Given a string returns an integer hash of that string.
+
+# beginInvocationInterlock
+Mark beginning of "interlocked" operations in a fragment shader.
+
+# endInvocationInterlock
+Mark end of "interlocked" operations in a fragment shader.
+
+# IAtomicable
+Represents types that can be used in any atomic operations.
+Implemented by builtin scalar types: `int`, `uint`, `int64_t`, `uint64_t`, `int8_t`, `uint8_t`, `int16_t`, `uint16_t`, `float`, `double` and `half`.
+
+# IArithmeticAtomicable
+Represents types that can be used in atomic arithmetic operations.
+Implemented by builtin scalar types: `int`, `uint`, `int64_t`, `uint64_t`, `int8_t`, `uint8_t`, `int16_t`, `uint16_t`, `float`, `double` and `half`.
+
+# IBitAtomicable
+Represents types that can be used in atomic bit operations.
+Implemented by builtin scalar types: `int`, `uint`, `int64_t`, `uint64_t`, `int8_t`, `uint8_t`, `int16_t`, `uint16_t`.
+
+# Atomic
+A wrapper for `IAtomicable` types to introduce atomic load and store
+operations. Values of this type are to be stored in buffers or groupshared
+memory.
+
+All operations take a `MemoryOrder` parameter which influenced the
+semantics of the performed operation
+
+All operations take place at the device scope.
+
+Operators `+=`, `-=`, `&=`, `|=`, `^=`, `++`, `--` are overloaded to
+operate on `Atomic<T>`.
+
+# Atomic.load
+Atomically load the stored `T` value
+
+# Atomic.store
+Atomically store a new `T` value
+
+# Atomic.exchange
+Atomically replace the stored `T` value with a new `T` value and return
+replaced value
+
+# Atomic.compareExchange
+Atomically replace and return the stored `T` value with a new `T` value
+only if the stored value is equal to the specified comparison value.
+
+If the comparison value is equal to the stored value, then the
+`successOrder` `MemoryOrder` is used, otherwise the `failOrder`
+`MemoryOrder` is used.
+
+`successOrder` must be at least as strong as `failOrder`
+
+`failOrder` must not be `MemoryOrder.Release` or `MemoryOrder.AcquireRelease`
+
+# Atomic.add
+Atomically adds the given value to the stored value and returns the
+original stored value.
+
+# Atomic.sub
+Atomically subtracts the given value from the stored value and returns
+the original stored value.
+
+# Atomic.max
+Atomically computes the maximum of the stored value and the given
+value, storing the result and returning the original stored value.
+
+# Atomic.min
+Atomically computes the minimum of the stored value and the given
+value, storing the result and returning the original stored value.
+
+# Atomic.reduceAdd
+Atomically adds the given value to the stored value without returning
+the original value. On CUDA, maps to the PTX `red` instruction for
+potentially better performance than `add()`.
+
+# Atomic.reduceSub
+Atomically subtracts the given value from the stored value without
+returning the original value. On CUDA, maps to the PTX `red` instruction.
+
+# Atomic.reduceMax
+Atomically computes the maximum of the stored value and the given value
+without returning the original value. On CUDA, maps to the PTX `red` instruction.
+
+# Atomic.reduceMin
+Atomically computes the minimum of the stored value and the given value
+without returning the original value. On CUDA, maps to the PTX `red` instruction.
+
+# Atomic.and
+Atomically performs a bitwise AND operation between the stored value
+and the given value, storing the result and returning the original
+stored value.
+
+# Atomic.or
+Atomically performs a bitwise OR operation between the stored value and
+the given value, storing the result and returning the original stored
+value.
+
+# Atomic.xor
+Atomically performs a bitwise XOR operation between the stored value
+and the given value, storing the result and returning the original
+stored value.
+
+# Atomic.increment
+Atomically increments the stored value and returns the original stored
+value.
+
+# Atomic.decrement
+Atomically decrements the stored value and returns the original stored
+value.
+
+# Atomic.reduceAnd
+Atomically performs a bitwise AND without returning the original value.
+On CUDA, maps to the PTX `red` instruction.
+
+# Atomic.reduceOr
+Atomically performs a bitwise OR without returning the original value.
+On CUDA, maps to the PTX `red` instruction.
+
+# Atomic.reduceXor
+Atomically performs a bitwise XOR without returning the original value.
+On CUDA, maps to the PTX `red` instruction.
+
+# Atomic.reduceInc
+Atomically increments the stored value without returning the original value.
+On CUDA, maps to the PTX `red` instruction.
+
+# Atomic.reduceDec
+Atomically decrements the stored value without returning the original value.
+On CUDA, maps to the PTX `red` instruction.
+
+# _AttributeTargets
+Represents the applicable target for an attribute.
+
+# IBufferDataLayout
+Represents an interface for buffer data layout.
+This interface is used as a base for defining specific data layouts for buffers.
+
+# AppendStructuredBuffer.GetDimensions
+Get information about the number of elements and stride of the buffer.
+@param numStructs The number of elements in the buffer.
+@param stride The stride of the buffer.
+
+# ByteAddressBuffer.GetDimensions RWByteAddressBuffer.GetDimensions RasterizerOrderedByteAddressBuffer.GetDimensions
+Get the number of bytes in the buffer.
+@param[out] dim The number of bytes in the buffer.
+
+# ByteAddressBuffer.Load RWByteAddressBuffer.Load RasterizerOrderedByteAddressBuffer.Load
+Load a value with type `T` from the buffer at the specified location.
+@param T The type of the value to load from the buffer.
+@param location The input address in bytes, which must be a multiple of 4.
+@return The value loaded from the buffer.
+
+# ByteAddressBuffer.Load2 RWByteAddressBuffer.Load2 RasterizerOrderedByteAddressBuffer.Load2
+Load two 32-bit unsigned integers from the buffer at the specified location.
+@param location The input address in bytes, which must be a multiple of 4.
+@param[out] status The status of the operation.
+@return Two 32-bit unsigned integers loaded from the buffer.
+
+@remarks
+This function is only supported when targeting HLSL.
+You can't access the output parameter `status` directly; instead,
+pass the status to the `CheckAccessFullyMapped` intrinsic function.
+`CheckAccessFullyMapped` returns TRUE if all values from the corresponding Sample,
+Gather, or Load operation accessed mapped tiles in a tiled resource.
+If any values were taken from an unmapped tile, `CheckAccessFullyMapped` returns FALSE.
+
+# ByteAddressBuffer.Load3 RWByteAddressBuffer.Load3 RasterizerOrderedByteAddressBuffer.Load3
+Load three 32-bit unsigned integers from the buffer at the specified location.
+@param location The input address in bytes, which must be a multiple of 4.
+@param[out] status The status of the operation.
+@return Three 32-bit unsigned integers loaded from the buffer.
+
+@remarks
+This function is only supported when targeting HLSL.
+You can't access the output parameter `status` directly; instead,
+pass the status to the `CheckAccessFullyMapped` intrinsic function.
+`CheckAccessFullyMapped` returns TRUE if all values from the corresponding Sample,
+Gather, or Load operation accessed mapped tiles in a tiled resource.
+If any values were taken from an unmapped tile, `CheckAccessFullyMapped` returns FALSE.
+
+# ByteAddressBuffer.Load4 RWByteAddressBuffer.Load4 RasterizerOrderedByteAddressBuffer.Load4
+Load four 32-bit unsigned integers from the buffer at the specified location.
+@param location The input address in bytes, which must be a multiple of 4.
+@param[out] status The status of the operation.
+@return Four 32-bit unsigned integers loaded from the buffer.
+
+@remarks
+This function is only supported when targeting HLSL.
+You can't access the output parameter `status` directly; instead,
+pass the status to the `CheckAccessFullyMapped` intrinsic function.
+`CheckAccessFullyMapped` returns TRUE if all values from the corresponding Sample,
+Gather, or Load operation accessed mapped tiles in a tiled resource.
+If any values were taken from an unmapped tile, `CheckAccessFullyMapped` returns FALSE.
+
+# ByteAddressBuffer.LoadAligned RWByteAddressBuffer.LoadAligned RasterizerOrderedByteAddressBuffer.LoadAligned
+Load a value with type `T` from the buffer at the specified location with a known alignment.
+@param T The type of the value to load from the buffer.
+@param location The input address in bytes, which must be a multiple of `alignment`.
+@param alignment The known alignment of `location` in bytes; a compile-time constant.
+@return The value loaded from the buffer.
+
+# ITexelElement
+Represent types that can be used as texel element.
+
+# _Texture.Sample
+Samples the texture at a given location using implicit level of detail.
+
+@param s The `SamplerState` to use for the sampling operation. This parameter is omitted when `this` is a combined texture sampler type (`isCombined == 0`).
+@param location The location to sample the texture at.
+@param offset Texel offset to apply.
+@param clamp The maximum level of detail to use.
+@param[out] status The result status of the operation.
+This parameter is only used when targeting HLSL.
+                  For other targets, the result status is always 0.
+@return The sampled texture value.
+
+`location` is a vector of floats as follows:
+- For 1d/2d/3d-textures, the vector is a 1d/2d/3d-vector specifying the sample location. Usually, normalized coordinates are used
+  such that the coordinate range `[0, 1]` denotes the full span of the texture. Depending on the sampler state and the sampled texture type,
+  other conventions may also be used. For example, `GL_TEXTURE_RECTANGLE` uses non-normalized texel locations.
+- For cube textures, the location is a 3d-vector specifying the direction from the center of the cube at the sample. The direction
+  does not need to be normalized.
+- For texture arrays, the location vector is appended with the array index. The array
+  index (float) is first rounded to the nearest integer value and then clamped to `[0, d-1]` where `d` is the number of array elements.
+
+@remarks
+The `Sample` function is defined for all read-only texture types, including
+`Texture1D`, `Texture2D`, `Texture3D`, `TextureCube`,
+`Texture1DArray`, `Texture2DArray` and `TextureCubeArray`.
+
+This function requires the implicit sampling derivatives, which are always available in the fragment stage. In other stages, the derivatives
+are enabled on the target using the appropriate target extensions as necessary. It is an error to use this function when
+implicit derivatives cannot be enabled. See also capability `GL_NV_compute_shader_derivatives`.
+
+This function is not available for read-write and write-only texture types.
+
+For HLSL/D3D targets, the texture element type must be a scalar or vector of float or half types.
+
+@see `SampleBias`, `SampleLevel`, `SampleLevelZero`, `SampleGrad`, `SampleCmp`, `SampleCmpLevelZero`, `SampleCmpLevel`, `SampleCmpBias`, `SampleCmpGrad`.
+
+# _Texture.SampleLevelZero
+Samples the texture at a given location using MIP level 0.
+
+@param s The `SamplerState` to use for the sampling operation. This parameter is omitted when `this` is a combined texture sampler type (`isCombined == 0`).
+@param location The location to sample the texture at.
+@param offset Texel offset to apply.
+@param[out] status The result status of the operation.
+This parameter is only used when targeting HLSL.
+                  For other targets, the result status is always 0.
+@return The sampled texture value.
+
+See `Sample()` for the full specification.
+
+@remarks
+When targeting GLSL, depending on whether implicit derivatives are enabled, this function translates to `texture()` (derivatives disabled)
+or `textureLod()` (derivatives enabled). This allows the use of texture types in stages without implicit derivatives that would otherwise
+be unusable due to the missing `textureLod()` variants.
+
+@see `Sample`, `SampleBias`, `SampleLevel`, `SampleGrad`, `SampleCmp`, `SampleCmpLevelZero`, `SampleCmpLevel`, `GL_NV_compute_shader_derivatives`.
+
+# Texture2D
+Represents a handle to a read-only 2D texture.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# FeedbackTexture2D
+Represents a handle to a feedback 2D texture.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# Texture2DMS
+Represents a handle to a read-only, multisampled 2D texture.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# RWTexture2DMS
+Represents a handle to a read-write, multisampled 2D texture.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# Sampler2DMS
+Represents a handle to a read-only, multisampled 2D combined texture-sampler.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# RWSampler2DMS
+Represents a handle to a read-write, multisampled 2D combined texture-sampler.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# Texture2DArray
+Represents a handle to a read-only 2D texture array.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# FeedbackTexture2DArray
+Represents a handle to a feedback 2D texture array.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# Texture2DMSArray
+Represents a handle to a read-only, multisampled 2D texture array.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# RWTexture2DMSArray
+Represents a handle to a read-write, multisampled 2D texture array.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# Sampler2DMSArray
+Represents a handle to a read-only, multisampled 2D combined texture-sampler array.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# RWSampler2DMSArray
+Represents a handle to a read-write, multisampled 2D combined texture-sampler array.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# TextureCube
+Represents a handle to a read-only Cube texture.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# SamplerCube
+Represents a handle to a read-only Cube combined texture-sampler.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# TextureCubeArray
+Represents a handle to a read-only Cube texture array.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# SamplerCubeArray
+Represents a handle to a read-only Cube combined texture-sampler array.
+@param T The texel type of the texture.
+@param sampleCount The number of samples in the texture, when the texture is multisampled.
+@param format The storage format of the texture.
+@see Please refer to `_Texture` for more information about texture types.
+
+# StructuredBuffer.GetDimensions RWStructuredBuffer.GetDimensions RasterizerOrderedStructuredBuffer.GetDimensions
+Get the dimensions of the buffer.
+@param numStructs The number of structures in the buffer.
+@param stride The stride, in bytes, of each structure element.
+
+# StructuredBuffer.Load RWStructuredBuffer.Load RasterizerOrderedStructuredBuffer.Load
+Load an element from the buffer at the specified location.
+@param TIndex Type of the index.
+@param location The index of buffer.
+@param[out] status The status of the operation.
+@return The element at the specified index.
+
+@remarks
+This function is only supported when targeting HLSL.
+You can't access the output parameter `status` directly; instead,
+pass the status to the `CheckAccessFullyMapped` intrinsic function.
+`CheckAccessFullyMapped` returns TRUE if all values from the corresponding Sample,
+Gather, or Load operation accessed mapped tiles in a tiled resource.
+If any values were taken from an unmapped tile, `CheckAccessFullyMapped` returns FALSE.
+
+# StructuredBuffer.subscript RWStructuredBuffer.subscript RasterizerOrderedStructuredBuffer.subscript
+Load an element from the buffer at the specified location.
+@param TIndex Type of the index.
+@param index The index of buffer.
+@return The element at the specified index.
+
+# ConsumeStructuredBuffer.Consume
+Reading the element at the end of the buffer indicated by the associated atomic counter
+and decrement the builtin atomic counter by 1.
+@return The element read from the buffer, it can be a structure.
+
+# ConsumeStructuredBuffer.GetDimensions
+Gets the dimensions of the resource.
+@param[out] numStructs The number of structures in the buffer.
+@param[out] stride The stride, in bytes, of each element
+
+# RWByteAddressBuffer.InterlockedAddF32
+Perform a 32-bit floating point atomic add operation at `byteAddress`.
+@param byteAddress The address at which to perform the atomic add operation.
+@param valueToAdd The value to add to the value at `byteAddress`.
+@param originalValue The original value at `byteAddress` before the add operation.
+@remarks For SPIR-V, this function maps to `OpAtomicFAdd`. For HLSL, this function translates to an NVAPI call
+due to lack of native HLSL intrinsic for floating point atomic add. For CUDA, this function
+maps to `atomicAdd`.
+
+# RWByteAddressBuffer.InterlockedAddF16
+Perform a 16-bit floating point atomic add operation at `byteAddress`.
+@param byteAddress The address at which to perform the atomic add operation.
+@param value The value to add to the value at `byteAddress`.
+@param originalValue The original value at `byteAddress` before the add operation.
+@remarks For SPIR-V, this function maps to `OpAtomicFAdd` and requires `SPV_EXT_shader_atomic_float16_add` extension.
+
+For HLSL, this function translates to an NVAPI call
+due to lack of native HLSL intrinsic for floating point atomic add. For CUDA, this function
+maps to `atomicAdd`.
+
+# RWByteAddressBuffer.InterlockedAddF16Emulated
+Perform a 16-bit floating point atomic add operation at `byteAddress` through emulation using `half2` atomics.
+@param byteAddress The address at which to perform the atomic add operation.
+@param value The value to add to the value at `byteAddress`.
+@param originalValue The original value at `byteAddress` before the add operation.
+@remarks For SPIR-V, this function maps to `OpAtomicFAdd` on a `half2` vector with the correct part set to `value`
+and the remaining part set to 0. This requires the `AtomicFloat16VectorNV` capability introduced by the `SPV_NV_shader_atomic_fp16_vector`
+extension.
+
+For HLSL, this function translates to an equivalent NVAPI call
+due to lack of native HLSL intrinsic for floating point atomic add. For CUDA, this function
+maps to `atomicAdd`.
+
+# RWByteAddressBuffer.InterlockedAddI64
+Perform a 64-bit integer atomic add operation at `byteAddress`.
+@param byteAddress The address at which to perform the atomic add operation.
+@param valueToAdd The value to add to the value at `byteAddress`.
+@param originalValue The original value at `byteAddress` before the add operation.
+@remarks For SPIR-V, this function maps to `OpAtomicAdd`. For HLSL, this function
+translates to `InterlockedAdd64` and requires shader model 6.6.
+For CUDA, this function maps to `atomicAdd`.
+
+# RWByteAddressBuffer.InterlockedCompareExchangeU64 RWByteAddressBuffer.InterlockedCompareExchange64
+Perform a 64-bit integer atomic compare-and-exchange operation at `byteAddress`.
+@param byteAddress The address at which to perform the atomic compare-and-exchange operation.
+@param compareValue The value to compare to the value at `byteAddress`.
+@param value The value to store at `byteAddress` if the comparison is successful.
+@param outOriginalValue The original value at `byteAddress` before the add operation.
+@remarks For SPIR-V, this function maps to `OpAtomicCompareExchange`. For HLSL, this function
+translates to `InterlockedCompareExchange64` and requires shader model 6.6.
+For CUDA, this function maps to `atomicCAS`.
+
+# RWByteAddressBuffer.InterlockedCompareExchangeFloatBitwise
+Perform a floating-point atomic bitwise compare-and-exchange operation at `byteAddress`.
+@param byteAddress The address at which to perform the atomic exchange operation.
+@param compareValue The value to compare to the value at `byteAddress`.
+@param value The value to store at `byteAddress`.
+@param [out] outOriginalValue The original value at `byteAddress` before the exchange operation.
+@remarks For SPIR-V, this function maps to `OpAtomicCompareExchange`. For HLSL, this function
+translates to `InterlockedCompareExchangeFloatBitwise` and requires shader model 6.6.
+For CUDA, this function maps to `atomicCAS`.
+
+# RWByteAddressBuffer.InterlockedExchangeFloat
+Perform a floating-point atomic bitwise exchange operation at `byteAddress`.
+@param byteAddress The address at which to perform the atomic exchange operation.
+@param value The value to store at `byteAddress`.
+@param [out] outOriginalValue The original value at `byteAddress` before the exchange operation.
+@remarks For SPIR-V, this function maps to `OpAtomicExchange`. For HLSL, this function
+translates to `InterlockedExchangeFloat` and requires shader model 6.6.
+For CUDA, this function maps to `atomicExch`.
+
+# RWByteAddressBuffer.InterlockedCompareStore64
+Perform a 64-bit integer atomic compare-and-store operation at `byteAddress`.
+@param byteAddress The address at which to perform the atomic store operation.
+@param compareValue The value to compare to the value at `byteAddress`.
+@param value The value to store at `byteAddress` if the the value at address is equal to `compareValue`.
+@param [out] outOriginalValue The original value at `byteAddress` before the store operation.
+@remarks For SPIR-V, this function maps to `OpAtomicCompareExchange`. For HLSL, this function
+translates to `InterlockedCompareStore64` and requires shader model 6.6.
+For CUDA, this function maps to `atomicCAS`.
+
+# RWByteAddressBuffer.InterlockedCompareStoreFloatBitwise
+Perform a floating-point atomic bitwise compare-and-store operation at `byteAddress`.
+@param byteAddress The address at which to perform the atomic compare-and-exchange  operation.
+@param compareValue The value to perform bitwise comparison to the value at `byteAddress`.
+@param value The value to store at `byteAddress` if the comparison is successful.
+@param [out] outOriginalValue The original value at `byteAddress` before the compare-and-exchange operation.
+@remarks For SPIR-V, this function maps to `OpAtomicCompareExchange`. For HLSL, this function
+translates to `InterlockedCompareStoreFloatBitwise` and requires shader model 6.6.
+For CUDA, this function maps to `atomicCAS`.
+
+# RWByteAddressBuffer.InterlockedMax RasterizerOrderedByteAddressBuffer.InterlockedMax
+Perform an atomic max operation at the specified byte
+location of the byte address buffer.
+@param dest The byte address at which to perform the atomic max operation.
+@param value The operand of the atomic operation.
+@param original_value The original value at `dest` before the max operation.
+
+# RWByteAddressBuffer.InterlockedMin RasterizerOrderedByteAddressBuffer.InterlockedMin
+Perform an atomic min operation at the specified byte
+location of the byte address buffer.
+@param dest The byte address at which to perform the atomic min operation.
+@param value The operand of the atomic operation.
+@param original_value The original value at `dest` before the min operation.
+
+# RWByteAddressBuffer.InterlockedAdd RasterizerOrderedByteAddressBuffer.InterlockedAdd
+Perform an atomic add operation at the specified byte
+location of the byte address buffer.
+@param dest The byte address at which to perform the atomic add operation.
+@param value The operand of the atomic operation.
+@param original_value The original value at `dest` before the add operation.
+
+# RWByteAddressBuffer.InterlockedAnd RasterizerOrderedByteAddressBuffer.InterlockedAnd
+Perform an atomic and operation at the specified byte
+location of the byte address buffer.
+@param dest The byte address at which to perform the atomic and operation.
+@param value The operand of the atomic operation.
+@param original_value The original value at `dest` before the and operation.
+
+# RWByteAddressBuffer.InterlockedOr RasterizerOrderedByteAddressBuffer.InterlockedOr
+Perform an atomic or operation at the specified byte
+location of the byte address buffer.
+@param dest The byte address at which to perform the atomic or operation.
+@param value The operand of the atomic operation.
+@param original_value The original value at `dest` before the or operation.
+
+# RWByteAddressBuffer.InterlockedXor RasterizerOrderedByteAddressBuffer.InterlockedXor
+Perform an atomic xor operation at the specified byte
+location of the byte address buffer.
+@param dest The byte address at which to perform the atomic xor operation.
+@param value The operand of the atomic operation.
+@param original_value The original value at `dest` before the xor operation.
+
+# RWByteAddressBuffer.InterlockedExchange RasterizerOrderedByteAddressBuffer.InterlockedExchange
+Perform an atomic exchange operation at the specified byte
+location of the byte address buffer.
+@param dest The byte address at which to perform the atomic exchange operation.
+@param value The operand of the atomic operation.
+@param original_value The original value at `dest` before the exchange operation.
+
+# RWByteAddressBuffer.InterlockedCompareExchange RasterizerOrderedByteAddressBuffer.InterlockedCompareExchange
+Perform a 32-bit integer atomic compare-and-exchange operation at
+the specified byte address within the `RWByteAddressBuffer`.
+@param dest The address at which to perform the atomic compare-and-exchange operation.
+@param compare_value The value to perform bitwise comparison to the value at `byteAddress`.
+@param value The value to store at `byteAddress` if the comparison is successful.
+@param original_value The original value at `byteAddress` before the compare-and-exchange operation.
+@remarks For SPIR-V, this function maps to `OpAtomicCompareExchange`. For HLSL, this function
+translates to `InterlockedCompareExchange`.
+For CUDA, this function maps to `atomicCAS`.
+
+# RWByteAddressBuffer.InterlockedCompareStore RasterizerOrderedByteAddressBuffer.InterlockedCompareStore
+Perform a 32-bit integer atomic compare-and-store operation at
+the specified byte address within the `RWByteAddressBuffer`.
+@param dest The address at which to perform the atomic add operation.
+@param compare_value The value to perform comparison to the value at `byteAddress`.
+@param value The value to store at `byteAddress` if the comparison is successful.
+@remarks For SPIR-V, this function maps to `OpAtomicCompareExchange`. For HLSL, this function
+translates to `InterlockedCompareStore`.
+For CUDA, this function maps to `atomicCAS`.
+
+# RWByteAddressBuffer.Store RasterizerOrderedByteAddressBuffer.Store
+Store a value with type `T` to the buffer at the specified location with a known alignment.
+@param T The type of the value to store.
+@param address The output address in bytes, which must be a multiple of `alignment`.
+@param value The value to store.
+@param alignment The known alignment of `address` in bytes; a compile-time constant.
+@remarks
+`alignment` selects the access width as for `LoadAligned<T>(location, alignment)`.
+
+# RWByteAddressBuffer.Store2 RasterizerOrderedByteAddressBuffer.Store2
+Set two values to the buffer at the specified location.
+@param address The input address in bytes, which must be a multiple of 4.
+@param value Two input values.
+@param alignment Specifies the alignment of the location, which must be a multiple of 4.
+
+# RWByteAddressBuffer.Store3 RasterizerOrderedByteAddressBuffer.Store3
+Set three values to the buffer at the specified location.
+@param address The input address in bytes, which must be a multiple of 4.
+@param value Three input values.
+@param alignment Specifies the alignment of the location, which must be a multiple of 4.
+
+# RWByteAddressBuffer.Store4 RasterizerOrderedByteAddressBuffer.Store4
+Set four values to the buffer at the specified location.
+@param address The input address in bytes, which must be a multiple of 4.
+@param value Four input values.
+@param alignment Specifies the alignment of the location, which must be a multiple of 4.
+
+# RWByteAddressBuffer.StoreAligned RasterizerOrderedByteAddressBuffer.StoreAligned
+Set four values to the buffer at the specified location, the address will be aligned
+to the alignment of `T`.
+@param T The type of the input value.
+@param address The input address in bytes, which must be a multiple of size of `T`.
+@param value The input value.
+
+# RWStructuredBuffer.DecrementCounter RasterizerOrderedStructuredBuffer.DecrementCounter
+Decrements the object's hidden counter.
+@return The post-decremented counter value.
+@remarks
+This function is not implemented when targeting non-HLSL.
+
+# RWStructuredBuffer.IncrementCounter RasterizerOrderedStructuredBuffer.IncrementCounter
+Increment the object's hidden counter.
+@return The pre-incremented counter value.
+@remarks
+This function is not implemented when targeting non-HLSL.
+
+# abort
+Abort shader execution with a debug message (VK_KHR_shader_abort).
+@param T The variadic type pack parameter for the arguments to be included in the message.
+@param format The format string. Must be a string literal.
+@param args (optional) Scalar and vector basic-type arguments to include in the message.
+@remarks The function maps to `abortEXT` for GLSL targets and emits `OpAbortKHR` for SPIR-V
+targets. When executed, shader execution terminates and the message is surfaced to the host
+through the retrieval mechanism defined by the VK_KHR_shader_abort extension (for example,
+the Vulkan device fault mechanism). Struct, matrix, array, pointer, resource, cooperative
+vector, and cooperative matrix arguments are rejected with diagnostic E55211.
+@example
+```cpp
+void test(uint val)
+{
+    abort("Unexpected value: %u", val);
+}
+```
+
+# abs
+The abs function returns the absolute value of x. For an unsigned x, the result is x.
+@param x The input value.
+@return The absolute value of x.
+
+# fabs
+Float-point absolute value.
+@param x The input value.
+@return The absolute value of `x`.
+@remarks For metal targets, this function is equivalent to the `fabs` metal intrinsic.
+         For other targets, this function is equivalent to the `abs` slang function.
+
+# acos
+Arc cosine. Returns the angle whose cosine is the specified number.
+@param x The cosine value.
+@return The angle in radians, in the range of [0, pi].
+
+# acosh
+Arc hyperbolic cosine. Returns the arc hyperbolic cosine of the specified value.
+@param x The value.
+@return The arc hyperbolic cosine of the specified value.
+
+# AllMemoryBarrier
+Barrier for writes to all memory spaces.
+
+# AllMemoryBarrierWithGroupSync
+Thread-group sync and barrier for writes to all memory spaces.
+
+# asdouble
+Reinterpret bits as a double.
+
+# asfloat
+Reinterpret bits as a float.
+
+# asin
+Arc sine. Returns the angle whose sine is the specified number.
+@param x The sine value.
+@return The angle in radians, in the range of [-pi/2, pi/2].
+
+# asinh
+Arc hyperbolic sine. Returns the arc hyperbolic sine of the specified value.
+@param x The hyperbolic sine value.
+@return The arc hyperbolic sine of the specified value.
+
+# asint
+Reinterpret bits as an int.
+
+# asuint
+Reinterpret bits of double as a uint.
+
+# asfloat16
+Reinterpret bits as a float16 (HLSL SM 6.2).
+
+# asint16
+Reinterpret bits as a int16_t (HLSL SM 6.2).
+
+# asuint16
+Reinterpret bits as a uint16_t (HLSL SM 6.2).
+
+# atan
+Arc tangent. Returns the angle whose tangent is the specified number.
+@param x The tangent value.
+@return The angle in radians, in the range of [-pi/2, pi/2].
+
+# atan2
+Arc tangent of y/x. Returns the angle whose tangent is the quotient of two specified numbers.
+@param y The numerator.
+@param x The denominator.
+@return The angle in radians, in the range of [-pi, pi].
+
+# atanh
+Hyperbolic arc tangent. Returns the hyperbolic arc tangent of the specified value.
+@param x The value.
+@return The hyperbolic arc tangent of the specified value.
+
+# ceil
+Ceiling. Returns the smallest integer that is greater than or equal to the specified value.
+@param x The value.
+@return The smallest integer that is greater than or equal to the specified value.
+
+# copysign
+Copy-sign. Returns a value whose magnitude is from one operand and whose sign is from another operand.
+@param x The value to use as the magnitude.
+@param y The value to use as the sign.
+@return A value whose magnitude is from x and whose sign is from y.
+
+# clamp
+Clamp. Returns the specified value clamped to the specified minimum and maximum bounds.
+@param x The value to clamp.
+@param minBound The minimum bound.
+@param maxBound The maximum bound.
+@return The clamped value.
+
+# clip
+Clip (discard) fragment conditionally
+
+# cos
+Cosine. Returns the cosine of the specified angle.
+@param x The angle in radians.
+@return The cosine of the specified angle.
+
+# cosh
+Hyperbolic cosine. Returns the hyperbolic cosine of the specified value.
+@param x The specified value.
+@return The hyperbolic cosine of the specified value.
+
+# cospi
+Compute the cosine of pi times the input.
+@param x The input value.
+@return The cosine of pi times the input.
+@remarks This function is equivalent to `cos(PI * x)`. On Metal, this function is implemented using the `cospi` intrinsic.
+
+# countbits
+Population count.
+Counts the number of set bits in the binary representation of a value.
+@param value The value to count bits in.
+@return The number of bits in the binary representation of `value` that are set to one.
+@remarks For SPIR-V, this function maps to `OpBitCount`.
+
+# cross
+Cross product. Returns the cross product of two 3D vectors.
+@param left The first vector.
+@param right The second vector.
+@return The cross product of `left` and `right`.
+
+# ddx
+Take the partial derivative of `p` with respect to x in screen space.
+@param p The value to take partial derivative for.
+@return The partial derivative of `p`.
+@remarks For SPIR-V, this function maps to `OpDPdx`.
+
+# ddx_coarse
+Take the coarse partial derivative of `p` with respect to x in screen space.
+@param p The value to take partial derivative for.
+@return The partial derivative of `p`.
+@remarks For SPIR-V, this function maps to `OpDPdxCoarse`.
+
+# ddx_fine
+Take the fine partial derivative of `p` with respect to x in screen space.
+@param p The value to take partial derivative for.
+@return The partial derivative of `p`.
+@remarks For SPIR-V, this function maps to `OpDPdxFine`.
+
+# ddy
+Take the partial derivative of `p` with respect to y in screen space.
+@param p The value to take partial derivative for.
+@return The partial derivative of `p`.
+@remarks For SPIR-V, this function maps to `OpDPdy`.
+
+# ddy_coarse
+Take the coarse partial derivative of `p` with respect to y in screen space.
+@param p The value to take partial derivative for.
+@return The partial derivative of `p`.
+@remarks For SPIR-V, this function maps to `OpDPdyCoarse`.
+
+# ddy_fine
+Take the fine partial derivative of `p` with respect to y in screen space.
+@param p The value to take partial derivative for.
+@return The partial derivative of `p`.
+@remarks For SPIR-V, this function maps to `OpDPdyFine`.
+
+# degrees
+Convert radians to degrees.
+@param x The angle in radians.
+@return The angle in degrees.
+
+# determinant
+Compute matrix determinant.
+@param m The matrix.
+@return The determinant of the matrix.
+
+# DeviceMemoryBarrier
+Barrier for device memory.
+
+# DeviceMemoryBarrierWithGroupSync
+Barrier for device memory with group synchronization.
+
+# distance
+Vector distance. Returns the distance between two points.
+@param x The first point.
+@param y The second point.
+@return The distance between `x` and `y`.
+@remarks This function is equivalent to `length(x - y)`. When `x` and `y` are scalars, this function is equivalent to `abs(x - y)`.
+
+# fdim
+Computes `max(0, x-y)`.
+@param x The first value.
+@param y The second value.
+@return The result of `max(0, x-y)`.
+
+# divide
+Divide values.
+@param x The dividend.
+@param y The divisor.
+@return The result of dividing `x` by `y`, element-wise for vector types.
+
+# dot
+Vector dot product. Returns the dot product of two vectors.
+@param x The first vector.
+@param y The second vector.
+@return The dot product of `x` and `y`.
+@remarks When `x` and `y` are scalars, this function is equivalent to `x * y`.
+
+# dst
+Helper for computing distance terms for lighting (obsolete).
+Use the subtraction operator '-' instead.
+
+# EvaluateAttributeAtCentroid
+Interpolates vertex attribute at centroid position.
+@param x The vertex attribute to interpolate.
+@return The interpolated attribute value.
+@remarks `x` must be a direct reference to a fragment shader varying input.
+
+# EvaluateAttributeAtSample
+Interpolates vertex attribute at the current fragment sample position.
+@param x The vertex attribute to interpolate.
+@return The interpolated attribute value.
+@remarks `x` must be a direct reference to a fragment shader varying input.
+
+# EvaluateAttributeSnapped
+Interpolates vertex attribute at the specified subpixel offset.
+@param x The vertex attribute to interpolate.
+@param offset The subpixel offset. Each component is a 4-bit signed integer in range [-8, 7].
+@return The interpolated attribute value.
+@remarks `x` must be a direct reference to a fragment shader varying input.
+
+The valid values of each component of `offset` are:
+
+- 1000 = -0.5f (-8 / 16)
+- 1001 = -0.4375f (-7 / 16)
+- 1010 = -0.375f (-6 / 16)
+- 1011 = -0.3125f (-5 / 16)
+- 1100 = -0.25f (-4 / 16)
+- 1101 = -0.1875f (-3 / 16)
+- 1110 = -0.125f (-2 / 16)
+- 1111 = -0.0625f (-1 / 16)
+- 0000 = 0.0f ( 0 / 16)
+- 0001 = 0.0625f ( 1 / 16)
+- 0010 = 0.125f ( 2 / 16)
+- 0011 = 0.1875f ( 3 / 16)
+- 0100 = 0.25f ( 4 / 16)
+- 0101 = 0.3125f ( 5 / 16)
+- 0110 = 0.375f ( 6 / 16)
+- 0111 = 0.4375f ( 7 / 16)
+
+# exp
+Computes base-e exponent.
+@param x The input value.
+@return The base-e exponent of `x`.
+
+# exp2
+Computes base-2 exponent.
+@param x The input value.
+@return The base-2 exponent of `x`.
+
+# exp10
+Computes base-10 exponent.
+@param x The input value.
+@return The base-10 exponent of `x`.
+
+# f16tof32
+Convert 16-bit float stored in low bits of integer
+
+# f32tof16
+Convert to 16-bit float stored in low bits of integer.
+
+# faceforward
+Flip vector to face forward, if needed.
+@param n The vector to orient.
+@param i The incident vector.
+@param ng The geometric normal vector.
+@return `n` if the dot product of `ng` and `i` is less than 0, otherwise `-n`.
+
+# firstbithigh
+Find first set bit starting at high bit and working down.
+@param value The value to find set bits in.
+@return The bit index number of the most significant bit,
+        or returns -1 if `value` is either 0 if `value is
+        a signed type and equal to -1.
+@remarks If `value` is unsigned, or signed with positive value, the bit index returned is the highest 1-bit.
+         If `value` is signed with negative value, the bit index returned is the highest 0-bit.
+         For SPIR-V, this function maps to GLSL extended instruction `FindSMsb` if `value` is signed,
+         or `FindUMsb` if `value` is unsigned.
+
+# firstbitlow
+Find first set bit starting at low bit and working up.
+@param value The value to find set bits in.
+@return The bit index number of the least significant set bit,
+        or all ones (-1 when interpretted as signed) if `value` is 0.
+@remarks For SPIR-V, this function maps to GLSL extended instruction `FindILsb`.
+
+# floor
+Floor. Returns the largest integer value not greater than `x`.
+@param x The input value.
+@return The largest integer value not greater than `x`.
+
+# fma
+Fused multiply-add.
+@param a The first value to multiply.
+@param b The second value to multiply.
+@param c The value to add to the product of `a` and `b`.
+@return The result of `a * b + c`.
+
+# fmod
+Floating point remainder of x/y.
+The floating-point remainder is calculated such that x = i * y + f,
+where i is an integer, f has the same sign as x, and the absolute value
+of f is less than the absolute value of y.
+@param x The dividend.
+@param y The divisor.
+@return The floating-point remainder of x/y.
+
+# frac fract
+Extract the fractional part of a floating-point number.
+@param x The input value.
+@return The fractional part of `x`.
+
+# frexp
+Split float into mantissa and exponent.
+@param x The input value.
+@param[out] exp The output exponent.
+@return The mantissa of `x`.
+
+# fwidth
+Texture filter width.
+Calculates the sum abs(ddx(`p`)) + abs(ddy(`p`)).
+@param p The value to sum x and y partial derivative magnitudes for.
+@return The sum of abs(ddx(`p`)) and abs(ddy(`p`)).
+@remarks For SPIR-V, this function maps to `OpFwidth`.
+
+# fwidth_coarse
+Texture filter width (coarse).
+Calculates the sum abs(ddx_coarse(`p`)) + abs(ddy_coarse(`p`)).
+@param p The value to sum x and y partial derivative magnitudes for.
+@return The sum of abs(ddx_coarse(`p`)) and abs(ddy_coarse(`p`)).
+@remarks For SPIR-V, this function maps to `OpFwidthCoarse`.
+
+# fwidth_fine
+Texture filter width (fine).
+Calculates the sum abs(ddx_fine(`p`)) + abs(ddy_fine(`p`)).
+@param p The value to sum x and y partial derivative magnitudes for.
+@return The sum of abs(ddx_fine(`p`)) and abs(ddy_fine(`p`)).
+@remarks For SPIR-V, this function maps to `OpFwidthFine`.
+
+# GetAttributeAtVertex
+Get the value of a vertex attribute at a specific vertex.
+
+The `GetAttributeAtVertex()` function can be used in a fragment shader
+to get the value of the given `attribute` at the vertex of the primitive
+that corresponds to the given `vertexIndex`.
+
+Note that the `attribute` must have been a declared varying input to
+the fragment shader with the `nointerpolation` modifier.
+
+This function can be applied to scalars, vectors, and matrices of
+built-in scalar types.
+
+# GroupMemoryBarrier GroupMemoryBarrierWithGroupSync
+Group memory barrier. Ensures that all memory accesses in the group are visible to all threads in the group.
+
+# InterlockedAdd
+Perform an atomic add operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param value The operand to the atomic operation.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, it is invalid to call this function with `T` being a floating-point type, since
+HLSL does not allow atomic operations on floating point types. For `InterlockedAdd`, consider using
+`RWByteAddressBuffer.InterlockedAddF32` or `RWByteAddressBuffer.InterlockedAddF16` instead when NVAPI is available.
+On SPIR-V (Vulkan), all integer and floating point types are supported.
+On Metal, `InterlockedAdd` and `InterlockedExchange` are the only functions in this family that
+accept a floating-point `T`, and only a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, floating-point types are not supported.
+
+# InterlockedAnd
+Perform an atomic and operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param value The operand to the atomic operation.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, it is invalid to call this function with `T` being a floating-point type, since
+HLSL does not allow atomic operations on floating point types. For `InterlockedAdd`, consider using
+`RWByteAddressBuffer.InterlockedAddF32` or `RWByteAddressBuffer.InterlockedAddF16` instead when NVAPI is available.
+On SPIR-V (Vulkan), all integer and floating point types are supported.
+On Metal, `InterlockedAdd` and `InterlockedExchange` are the only functions in this family that
+accept a floating-point `T`, and only a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, floating-point types are not supported.
+
+# InterlockedOr
+Perform an atomic or operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param value The operand to the atomic operation.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, it is invalid to call this function with `T` being a floating-point type, since
+HLSL does not allow atomic operations on floating point types. For `InterlockedAdd`, consider using
+`RWByteAddressBuffer.InterlockedAddF32` or `RWByteAddressBuffer.InterlockedAddF16` instead when NVAPI is available.
+On SPIR-V (Vulkan), all integer and floating point types are supported.
+On Metal, `InterlockedAdd` and `InterlockedExchange` are the only functions in this family that
+accept a floating-point `T`, and only a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, floating-point types are not supported.
+
+# InterlockedXor
+Perform an atomic xor operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param value The operand to the atomic operation.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, it is invalid to call this function with `T` being a floating-point type, since
+HLSL does not allow atomic operations on floating point types. For `InterlockedAdd`, consider using
+`RWByteAddressBuffer.InterlockedAddF32` or `RWByteAddressBuffer.InterlockedAddF16` instead when NVAPI is available.
+On SPIR-V (Vulkan), all integer and floating point types are supported.
+On Metal, `InterlockedAdd` and `InterlockedExchange` are the only functions in this family that
+accept a floating-point `T`, and only a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, floating-point types are not supported.
+
+# InterlockedMax
+Perform an atomic max operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param value The operand to the atomic operation.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, it is invalid to call this function with `T` being a floating-point type, since
+HLSL does not allow atomic operations on floating point types. For `InterlockedAdd`, consider using
+`RWByteAddressBuffer.InterlockedAddF32` or `RWByteAddressBuffer.InterlockedAddF16` instead when NVAPI is available.
+On SPIR-V (Vulkan), all integer and floating point types are supported.
+On Metal, `InterlockedAdd` and `InterlockedExchange` are the only functions in this family that
+accept a floating-point `T`, and only a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, floating-point types are not supported.
+
+# InterlockedMin
+Perform an atomic min operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param value The operand to the atomic operation.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, it is invalid to call this function with `T` being a floating-point type, since
+HLSL does not allow atomic operations on floating point types. For `InterlockedAdd`, consider using
+`RWByteAddressBuffer.InterlockedAddF32` or `RWByteAddressBuffer.InterlockedAddF16` instead when NVAPI is available.
+On SPIR-V (Vulkan), all integer and floating point types are supported.
+On Metal, `InterlockedAdd` and `InterlockedExchange` are the only functions in this family that
+accept a floating-point `T`, and only a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, floating-point types are not supported.
+
+# InterlockedExchange
+Perform an atomic exchange operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param value The operand to the atomic operation.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, it is invalid to call this function with `T` being a floating-point type, since
+HLSL does not allow atomic operations on floating point types. For `InterlockedAdd`, consider using
+`RWByteAddressBuffer.InterlockedAddF32` or `RWByteAddressBuffer.InterlockedAddF16` instead when NVAPI is available.
+On SPIR-V (Vulkan), all integer and floating point types are supported.
+On Metal, `InterlockedAdd` and `InterlockedExchange` are the only functions in this family that
+accept a floating-point `T`, and only a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, floating-point types are not supported.
+
+# InterlockedCompareExchange
+Perform an atomic compare and exchange operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param compare_value The value to compare `dest` with.
+@param value The value to store into `dest` if the compare result is equal.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, a call to this function with `T` being `float` will translate to a call to
+`InterlockedCompareExchangeFloatBitwise`, which means the comparison is done as a bitwise comparison.
+
+On SPIR-V (Vulkan), this function maps to `OpAtomicCompareExchange`.
+
+On Metal, a floating-point `T` must be a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, floating-point types are not supported.
+
+On CUDA, this function maps to `atomicCAS`.
+
+# InterlockedCompareExchangeFloatBitwise
+Perform an atomic compare and exchange operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param compare_value The value to compare `dest` with.
+@param value The value to store into `dest` if the compare result is equal.
+@param original_value The value of `dest` before the operation.
+@remarks When targeting HLSL, a call to this function will translate to a call to
+`InterlockedCompareExchangeFloatBitwise`, which means the comparison is done as a bitwise comparison.
+
+On SPIR-V (Vulkan), this function maps to `OpAtomicCompareExchange`.
+
+On Metal, `dest` must be in device memory, such as a `RWStructuredBuffer` element or a device
+pointer, not a texture, a `RWBuffer` or `groupshared` memory.
+On WGSL, this function is not available.
+
+On CUDA, this function maps to `atomicCAS`.
+
+# InterlockedCompareStore
+Perform an atomic compare and store operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param compare_value The value to compare `dest` with.
+@param value The value to store into `dest` if the compare result is equal.
+@remarks When targeting HLSL, a call to this function with `T` being `float` will translate to a call to
+`InterlockedCompareStoreFloatBitwise`, which means the comparison is done as a bitwise comparison.
+
+On SPIR-V (Vulkan), this function maps to `OpAtomicCompareExchange`.
+
+On Metal, a floating-point `T` must be a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, this function is not available.
+
+On CUDA, this function maps to `atomicCAS`.
+
+# InterlockedCompareStoreFloatBitwise
+Perform an atomic compare and store operation on `dest`.
+@param T The type of the value to perform the atomic operation on.
+@param dest The value to perform the atomic operation on.
+@param compare_value The value to compare `dest` with.
+@param value The value to store into `dest` if the compare result is equal.
+@remarks When targeting HLSL, a call to this function will translate to a call to
+`InterlockedCompareStoreFloatBitwise`, which means the comparison is done as a bitwise comparison.
+
+On SPIR-V (Vulkan), this function maps to `OpAtomicCompareExchange`.
+
+On Metal, a floating-point `T` must be a 32-bit `float` in device memory, such as a
+`RWStructuredBuffer` element or a device pointer, not a texture, a `RWBuffer` or `groupshared`
+memory.
+On WGSL, this function is not available.
+
+On CUDA, this function maps to `atomicCAS`.
+
+# isfinite
+Test if a floating-point value is finite.
+@param x The input value.
+@return `true` if `x` is finite, `false` otherwise.
+
+# isinf
+Test if a floating-point value is infinite.
+@param x The input value.
+@return `true` if `x` is infinite, `false` otherwise.
+
+# isnan
+Test if a floating-point value is not-a-number.
+@param x The input value.
+@return `true` if `x` is not-a-number, `false` otherwise.
+
+# ldexp
+Construct float from mantissa and exponent.
+@param x The significand.
+@param exp The exponent.
+@return The floating-point number constructed from `x` and `exp`.
+
+# length
+Compute the length of a vector.
+@param x The input vector.
+@return The length of `x`.
+
+# lerp
+Computes linear interpolation.
+@param x The starting value.
+@param y The ending value.
+@param s The interpolation factor.
+@return Returns `x+(y-x)*s`.
+
+# lit
+Legacy lighting function (obsolete).
+@param n_dot_l The dot product of the normal and light vectors.
+@param n_dot_h The dot product of the normal and half-angle vectors.
+@param m The material shininess factor.
+@return The lighting coefficients, (ambient, diffuse, specular, 1.0).
+@remarks In HLSL, this function is implemented as an intrinsic. It is emulated for other targets.
+
+# log
+Compute base-e logarithm.
+@param x The input value.
+@return The natural logarithm of `x`.
+
+# log10
+Compute base-10 logarithm.
+@param x The input value.
+@return The base-10 logarithm of `x`.
+
+# log2
+Compute base-2 logarithm.
+@param x The input value.
+@return The base-2 logarithm of `x`.
+
+# mad
+Computes multiply-add.
+@param mvalue The multiplier.
+@param avalue The multiplicand.
+@param bvalue The addend.
+@return The result of `mvalue * avalue + bvalue`.
+
+# max
+Maximum.
+@param x The first value.
+@param y The second value.
+@return The maximum of `x` and `y`.
+@remarks This overload allows using `max` in generic code constrained by `IComparable`.
+For concrete integer and floating-point types, the more specific overloads are preferred.
+
+# max3
+Maximum of 3 inputs.
+@param x The first value to compare.
+@param y The second value to compare.
+@param z The third value to compare.
+@return The largest of the three values, element-wise if vector typed.
+
+# fmax
+Floating-point maximum.
+@param x The first value to compare.
+@param y The second value to compare.
+@return The larger of the two values, element-wise if vector typed.
+@remarks HLSL/DXIL returns the numeric operand for one NaN, and a NaN for two NaNs.
+SPIR-V uses the corresponding `NMin`/`NMax` operations; target floating-point modes may relax
+special-value behavior. GLSL uses native `min`/`max`, which need not follow those NaN rules.
+Zero-sign selection also follows the target operation.
+
+# fmax3
+Floating-point maximum of 3 inputs.
+@param x The first value to compare.
+@param y The second value to compare.
+@param z The third value to compare.
+@return The largest of the three values, element-wise if vector typed.
+@remarks If any operand in the 3-way comparison is NaN, it is undefined which operand is returned.
+
+# min
+Minimum.
+@param x The first value to compare.
+@param y The second value to compare.
+@return The smaller of the two values, element-wise if vector typed.
+@remarks For HLSL, GLSL, and metal targets, this is implemented with the min() intrinsic.
+For SPIR-V, it is implemented with the UMin or SMin instruction, depending on the signedness of the type.
+
+# min3
+Minimum of 3 inputs.
+@param x The first value to compare.
+@param y The second value to compare.
+@param z The third value to compare.
+@return The smallest of the three values, element-wise if vector typed.
+
+# fmin
+Floating-point minimum.
+@param x The first value to compare.
+@param y The second value to compare.
+@return The smaller of the two values, element-wise if vector typed.
+@remarks HLSL/DXIL returns the numeric operand for one NaN, and a NaN for two NaNs.
+SPIR-V uses the corresponding `NMin`/`NMax` operations; target floating-point modes may relax
+special-value behavior. GLSL uses native `min`/`max`, which need not follow those NaN rules.
+Zero-sign selection also follows the target operation.
+
+# fmin3
+Floating-point minimum of 3 inputs.
+@param x The first value to compare.
+@param y The second value to compare.
+@param z The third value to compare.
+@return The smallest of the three values, element-wise if vector typed.
+@remarks If any operand in the 3-way comparison is NaN, it is undefined which operand is returned.
+
+# median3
+Median of 3 values.
+@param x The first value to compare.
+@param y The second value to compare.
+@param z The third value to compare.
+@return The median of the three values, element-wise if vector typed.
+@remarks For metal, this is implemented with the median3 intrinsic which has special handling for NaN.
+
+# fmedian3
+Floating-point median.
+@param x The first value to compare.
+@param y The second value to compare.
+@param z The third value to compare.
+@return The median of the three values, element-wise if vector typed.
+@remarks For metal, this is implemented with the fmedian3 intrinsic.
+If any value is NaN, it is unspecified which operand is returned.
+
+# modf
+Split into an `int` whole part and a floating-point fractional part.
+
+Nonzero fractional parts have the same sign as `x`.
+The whole part must be representable as `int`.
+@param x The input value.
+@param[out] ip The whole part of `x`, truncated toward zero.
+@return The fractional part of `x`.
+
+# msad4
+Masked sum of absolute differences of byte alignments.
+This function computes the absolute differences of the byte alignments of the reference and source values, and adds them to the accumulated differences.
+@param reference The reference 4 bytes packed in a uint.
+@param source The source 2 uints packed in a uint2.
+@param accum The accumulated differences.
+@return The updated accumulated differences.
+@remarks In HLSL, this is implemented with the msad4 intrinsic.
+
+# mul
+Multiply.
+@param x The first value.
+@param y The second value.
+@return The inner product of `x` and `y`.
+
+# NonUniformResourceIndex
+HLSL allows NonUniformResourceIndex around non int/uint types.
+It's effect is presumably to ignore it, which the following implementation does.
+We should also look to add a warning for this scenario.
+
+# normalize
+Normalize a vector.
+@param x The vector to normalize.
+@return The normalized vector, `x`/`length(x)`.
+
+# pow
+Raise to a power.
+@param x The base value.
+@param y The exponent value.
+@return The value of `x` raised to the power of `y`.
+
+# powr
+Raise positive base value to a power.
+@param x The base value, must be >= 0.
+@param y The exponent value.
+@return The value of `x` raised to the power of `y`.
+@remarks Return value is undefined for non-positive values of `x`.
+
+# printf
+Print a message to the debug output.
+@param T The variadic type pack parameter for the arguments to be printed.
+@param format The format string.
+@param args (optional) The arguments to be printed.
+@remarks The function maps to `printf` for HLSL, CPU and CUDA targets, maps to `OpDebugPrintf` for SPIR-V target,
+maps to `debugPrintfEXT` for GLSL target, and maps to `os_log_default.log` for Metal target.
+Depending on the target and execution environment, the function may have no effect.
+@example
+```cpp
+void test(int x, float y)
+{
+    printf("hello world!\n");
+    printf(R"(x = "%d", y = "%f")", x, y);
+}
+```
+
+# radians
+Convert degrees to radians.
+@param x The angle in degrees.
+@return The angle in radians.
+
+# rcp
+Compute approximate reciprocal of `x`.
+@param x The value to compute the reciprocal of.
+@return The approximate reciprocal of `x`.
+
+# reflect
+Reflect incident vector across plane with given normal.
+@param i The incident vector.
+@param n The normal vector.
+@return The reflected vector.
+
+# refract
+Refract incident vector given surface normal and index of refraction.
+@param i The incident vector.
+@param n The normal vector.
+@param eta The relative refractive index.
+
+# reversebits
+Reverse order of bits.
+@param value The value to reverse bits of.
+@return The bits of `value`, reversed such that bit n of the result is equal to bit (width - 1 - n) of `value`.
+@remarks For SPIR-V, this function maps to `OpBitReverse`.
+
+# rint
+Round even.
+@param x The value to round.
+@return The value rounded to the nearest integer, with ties rounded to the nearest even integer.
+
+# round
+Round-to-nearest.
+@param x The value to round.
+@return The value rounded to the nearest integer.
+@remarks Rounding behavior of .5 is determined by target intrinsic.
+
+# rsqrt
+Reciprocal of square root.
+@param x The value to compute the reciprocal square root of.
+@return The reciprocal square root of `x`.
+
+# saturate
+Clamp value to [0,1] range.
+@param x The value to clamp.
+@return The clamped value.
+
+# sign
+Extract sign of value.
+@param x The value to extract the sign of.
+@return -1 if `x` is negative, 0 if `x` is zero, and 1 if `x` is positive.
+
+# sin
+Sine.
+@param x The angle in radians.
+@return The sine of `x`.
+
+# sincos
+Sine and cosine.
+Calculate both the sine and cosine of `x`.
+@param x The angle in radians.
+@param[out] s The sine of `x`.
+@param[out] c The cosine of `x`.
+@return void
+
+# sinh
+Hyperbolic sine.
+@param x The value to compute the hyperbolic sine of.
+@return The hyperbolic sine of `x`.
+
+# sinpi
+Compute the sine of `x * pi`.
+@param x The value to compute the sine of.
+@return The sine of `x * pi`.
+
+# smoothstep
+Smooth step (Hermite interpolation).
+@param min The lower edge of the interpolation range.
+@param max The upper edge of the interpolation range.
+@param x The value to interpolate.
+@return 0 if `x` is less than `min`, 1 if `x` is greater than `max`, and a smooth interpolation between 0 and 1 otherwise.
+
+# sqrt
+Compute the square root of `x`.
+@param x The value to compute the square root of.
+@return The square root of `x`.
+
+# step
+Step function.
+@param y The threshold value.
+@param x The value to compare against the threshold.
+@return 0 if `x` is less than `y`, and 1 otherwise.
+
+# tan
+Compute the tangent of `x`.
+@param x The angle in radians.
+@return The tangent of `x`.
+
+# tanh
+Compute the hyperbolic tangent of `x`.
+@param x The value to compute the hyperbolic tangent of, in radians.
+@return The hyperbolic tangent of `x`.
+
+# tanpi
+Compute the tangent of `x * pi`.
+@param x The value to compute the tangent of.
+@return The tangent of `x * pi`.
+
+# transpose
+Matrix transpose.
+@param x The matrix to transpose.
+@return The transposed matrix.
+
+# trunc
+Truncate to integer.
+
+# WaveMaskPrefixMin
+Exclusive prefix minimum within a masked subset of lanes.
+Returns the minimum of all values from masked lanes with a lower index.
+
+# WaveMaskPrefixMax
+Exclusive prefix maximum within a masked subset of lanes.
+Returns the maximum of all values from masked lanes with a lower index.
+
+# WaveGetNumWaves
+Returns the number of waves (subgroups) in the current workgroup.
+Equivalent to GLSL gl_NumSubgroups.
+
+# WaveGetWaveIndex
+Returns the index of the current wave (subgroup) within the workgroup.
+Equivalent to GLSL gl_SubgroupID / Metal simdgroup_index_in_threadgroup.
+
+# WaveGetLaneEqMask
+Returns a mask with only the current lane's bit set.
+Equivalent to GLSL gl_SubgroupEqMask.
+
+# WaveGetLaneGeMask
+Returns a mask with bits set for lanes >= current lane.
+Equivalent to GLSL gl_SubgroupGeMask.
+
+# WaveGetLaneGtMask
+Returns a mask with bits set for lanes > current lane.
+Equivalent to GLSL gl_SubgroupGtMask.
+
+# WaveGetLaneLeMask
+Returns a mask with bits set for lanes <= current lane.
+Equivalent to GLSL gl_SubgroupLeMask.
+
+# WaveGetLaneLtMask
+Returns a mask with bits set for lanes < current lane.
+Equivalent to GLSL gl_SubgroupLtMask.
+
+# WavePrefixMin
+WavePrefixMin - Exclusive prefix minimum (equivalent to GLSL subgroupExclusiveMin)
+Returns the minimum of all values from lanes with a lower index.
+Lane 0 gets the identity value (type max), lane i gets min(val[0], ..., val[i-1]).
+
+# WavePrefixMax
+WavePrefixMax - Exclusive prefix maximum (equivalent to GLSL subgroupExclusiveMax)
+Returns the maximum of all values from lanes with a lower index.
+Lane 0 gets the identity value (type min), lane i gets max(val[0], ..., val[i-1]).
+
+# WavePrefixBitAnd
+WavePrefixBitAnd - Exclusive prefix bitwise AND (equivalent to GLSL subgroupExclusiveAnd)
+Note: CUDA/HLSL require subgroup_partitioned capability (SM 6.5 for HLSL)
+
+# WavePrefixBitOr
+WavePrefixBitOr - Exclusive prefix bitwise OR (equivalent to GLSL subgroupExclusiveOr)
+Note: CUDA/HLSL require subgroup_partitioned capability (SM 6.5 for HLSL)
+
+# WavePrefixBitXor
+WavePrefixBitXor - Exclusive prefix bitwise XOR (equivalent to GLSL subgroupExclusiveXor)
+Note: CUDA/HLSL require subgroup_partitioned capability (SM 6.5 for HLSL)
+
+# WavePrefixCountBits
+Counts the active lanes with a smaller index than this one in which the condition holds.
+
+# QuadAny
+Returns true if `expr` is true in any lane of the current quad.
+
+# QuadAll
+Returns true if `expr` is true in all lanes of the current quad.
+
+# RAY_FLAG
+Flags that control ray traversal behavior and shader execution.
+
+# RAY_FLAG_NONE
+No special ray flags.
+
+# RAY_FLAG_FORCE_OPAQUE
+Forces all geometries to be treated as opaque, disabling any-hit shader execution.
+
+# RAY_FLAG_FORCE_NON_OPAQUE
+Forces all geometries to be treated as non-opaque, enabling any-hit shader execution.
+
+# RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH
+Accepts the first intersection found and skips searching for closer hits.
+
+# RAY_FLAG_SKIP_CLOSEST_HIT_SHADER
+Skips execution of closest hit shaders, useful for shadow rays.
+
+# RAY_FLAG_CULL_BACK_FACING_TRIANGLES
+Culls triangles facing away from the ray origin.
+
+# RAY_FLAG_CULL_FRONT_FACING_TRIANGLES
+Culls triangles facing toward the ray origin.
+
+# RAY_FLAG_CULL_OPAQUE
+Skips intersections with opaque geometry.
+
+# RAY_FLAG_CULL_NON_OPAQUE
+Skips intersections with non-opaque geometry.
+
+# RAY_FLAG_SKIP_TRIANGLES
+Skips all triangle intersections.
+
+# RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES
+Skips all procedural primitive intersections.
+
+# RAY_FLAG_FORCE_OMM_2_STATE
+Forces unknown opaque and unknown transparent as opaque and transparent during traversal.
+Used with Opacity Micromaps (OMM) - DXR 1.2+
+
+# RayDesc
+Describes a ray for traversal through an acceleration structure.
+
+# RayDesc.Origin
+Starting point of the ray in world space.
+
+# RayDesc.TMin
+Minimum distance along the ray to consider intersections.
+
+# RayDesc.Direction
+Normalized direction vector of the ray in world space.
+
+# RayDesc.TMax
+Maximum distance along the ray to consider intersections.
+
+# RaytracingAccelerationStructure
+Opaque type representing a ray-tracing acceleration structure.
+
+# BuiltInTriangleIntersectionAttributes
+Built-in structure containing intersection attributes for triangle primitives.
+
+# BuiltInTriangleIntersectionAttributes.barycentrics
+Barycentric coordinates of the intersection point on the triangle.
+
+# CallShader
+Executes a callable shader with the specified payload.
+@param shaderIndex Index of the callable shader to execute
+@param payload Data structure to pass to and receive from the callable shader
+@remarks Used to implement dynamic shader calls during ray tracing
+
+# TraceRay
+Traces a ray through the acceleration structure.
+@param AccelerationStructure The acceleration structure to traverse
+@param RayFlags Flags controlling ray behavior
+@param InstanceInclusionMask Mask for filtering instance visibility
+@param RayContributionToHitGroupIndex Offset for hit group indexing
+@param MultiplierForGeometryContributionToHitGroupIndex Multiplier for geometry-based hit group indexing
+@param MissShaderIndex Index of the miss shader to execute if no hit is found
+@param Ray Description of the ray to trace
+@param Payload Structure for passing data between shaders
+@remarks Core ray tracing function for initiating traversal
+
+# TraceMotionRay
+Traces a ray with motion blur support through the acceleration structure.
+@param AccelerationStructure The acceleration structure to traverse
+@param RayFlags Flags controlling ray behavior
+@param InstanceInclusionMask Mask for filtering instance visibility
+@param RayContributionToHitGroupIndex Offset for hit group indexing
+@param MultiplierForGeometryContributionToHitGroupIndex Multiplier for geometry-based hit group indexing
+@param MissShaderIndex Index of the miss shader to execute if no hit is found
+@param Ray Description of the ray to trace
+@param CurrentTime Time value for motion blur interpolation
+@param Payload Structure for passing data between shaders
+@remarks Extended version of TraceRay with motion blur support
+
+# ReportHit
+Reports a hit from an intersection shader.
+@param tHit Distance along the ray where the intersection occurred
+@param hitKind User-defined value identifying the type of hit
+@param attributes Custom attributes for the intersection
+@return true if the hit was accepted, false if rejected
+@remarks Used in custom intersection shaders to report primitive intersections
+
+# ReportHitOptix
+Reports a hit optimized for OptiX.
+@param tHit Distance along the ray where the intersection occurred
+@param hitKind User-defined value identifying the type of hit
+@param attribs Attribute values for the intersection
+@return true if the hit was accepted, false if rejected
+@remarks OptiX-specific version of ReportHit with optimized attribute handling
+
+# IgnoreHit
+Ignores the current intersection and continues traversal.
+@remarks Used in any-hit shaders to reject potential intersections
+
+# AcceptHitAndEndSearch
+Accepts the current intersection and terminates further traversal.
+@remarks Used in any-hit shaders to immediately accept an intersection
+
+# DispatchRaysIndex
+Returns the current ray dispatch coordinates.
+@return 3D index of the current ray being processed
+@remarks Available in all ray tracing shader stages
+
+# DispatchRaysDimensions
+Returns the dimensions of the ray dispatch.
+@return 3D dimensions of the ray dispatch grid
+@remarks Available in all ray tracing shader stages
+
+# WorldRayOrigin
+Returns the origin of the current ray in world space.
+@return World-space position where the ray originated
+@remarks Available in any-hit, closest-hit, intersection, and miss shaders
+
+# WorldRayDirection
+Returns the direction of the current ray in world space.
+@return Normalized world-space direction vector of the ray
+@remarks Available in any-hit, closest-hit, intersection, and miss shaders
+
+# RayTMin
+Returns the minimum valid intersection distance for the current ray.
+@return Minimum distance along the ray where intersections are considered
+@remarks Used to prevent self-intersections and near-plane clipping
+
+# RayTCurrent
+Returns the current intersection distance or maximum ray distance.
+@return Current t-value for hit shaders or maximum distance for intersection shaders
+@remarks Interpretation depends on shader stage (hit vs. intersection)
+
+# RayFlags
+Returns the flags used when tracing the current ray.
+@return Combination of RAY_FLAG values used for this ray
+@remarks Allows shaders to modify behavior based on ray trace flags
+
+# InstanceIndex
+Returns the index of the current instance in the acceleration structure.
+@return Zero-based index of the current instance
+@remarks Available in any-hit, closest-hit, and intersection shaders
+
+# InstanceID
+Returns the user-provided ID of the current instance.
+@return Custom instance identifier set during acceleration structure build
+@remarks Used for instance-specific shader behavior
+
+# PrimitiveIndex
+Returns the index of the current primitive within its geometry.
+@return Zero-based index of the intersected primitive
+@remarks Available in any-hit, closest-hit, and intersection shaders
+
+# ObjectRayOrigin
+Returns the ray origin in object space of the current instance.
+@return Object-space position where the ray originated
+@remarks Transformed by the inverse of the instance transform. On CUDA/OptiX, only available in anyhit and intersection stages.
+
+# ObjectRayDirection
+Returns the ray direction in object space of the current instance.
+@return Object-space direction vector of the ray
+@remarks Transformed by the inverse of the instance transform. On CUDA/OptiX, only available in anyhit and intersection stages.
+
+# ObjectToWorld3x4
+Returns the object-to-world transformation matrix (3x4).
+@return 3x4 matrix transforming from object to world space
+@remarks Includes position and orientation of the current instance
+
+# WorldToObject3x4
+Returns the world-to-object transformation matrix (3x4).
+@return 3x4 matrix transforming from world to object space
+@remarks Inverse of the object-to-world transform
+
+# ObjectToWorld4x3
+Returns the object-to-world transformation matrix (4x3).
+@return 4x3 matrix transforming from object to world space
+@remarks Transposed version of ObjectToWorld3x4
+
+# WorldToObject4x3
+Returns the world-to-object transformation matrix (4x3).
+@return 4x3 matrix transforming from world to object space
+@remarks Transposed version of WorldToObject3x4
+
+# RayCurrentTime
+Returns the current time value for motion blur.
+@return Time value between 0 and 1 for motion blur interpolation
+@remarks Available when motion blur extension is enabled
+
+# ObjectToWorld
+Alias for ObjectToWorld3x4.
+
+# WorldToObject
+Alias for WorldToObject3x4.
+
+# HitKind
+Returns the type of intersection that was found.
+@return Hit kind value (HIT_KIND_TRIANGLE_FRONT_FACE, HIT_KIND_TRIANGLE_BACK_FACE, or custom value)
+@remarks Available in any-hit and closest-hit shaders
+
+# HIT_KIND_TRIANGLE_FRONT_FACE
+Predefined hit kind value for front-facing triangle intersections.
+
+# HIT_KIND_TRIANGLE_BACK_FACE
+Predefined hit kind value for back-facing triangle intersections.
+
+# TRAVERSABLE_TRANSFORM_TYPE
+Type representing transform types in multi-level traversal.
+
+# GetTraversableTransformType
+Returns the transform type of a traversable handle from a transform list.
+@param handle Traversable handle to query
+@return Transform type enumeration value
+
+# GetInstanceTraversable
+Returns an instance traversable from an IAS by index.
+@param ias Instance acceleration structure handle
+@param instIdx Instance index
+@return Traversable handle for the specified instance
+@remarks IAS must be built with OPTIX_BUILD_FLAG_ALLOW_RANDOM_INSTANCE_ACCESS
+
+# GetTraversableInstanceId
+Returns the instance ID from a traversable handle.
+@param handle Traversable handle to query
+@return Instance ID, or 0 if handle does not reference an instance
+
+# GetTraversableChild
+Returns the child traversable handle from an instance traversable.
+@param handle Instance traversable handle to query
+@return Child traversable handle, or 0 if handle does not reference an instance
+
+# GetTraversableObjectToWorld
+Returns the object-to-world transform from an instance traversable.
+@param handle Instance traversable handle to query
+@return 3x4 transform matrix representing the object-to-world transformation
+
+# GetTraversableWorldToObject
+Returns the world-to-object transform from an instance traversable.
+@param handle Instance traversable handle to query
+@return 3x4 transform matrix representing the world-to-object transformation
+
+# GetTransformListSize
+Returns the number of transforms in the path from root to the current primitive.
+@return Number of transforms from root traversable to current primitive
+
+# GetTransformListHandle
+Returns the traversable handle at a specific index in the transform path.
+@param index Index in the transform list (0 = root, GetTransformListSize()-1 = closest to primitive)
+@return Traversable handle at the specified index
+
+# dot4add_u8packed
+Treats `x` and `y` as 4-component vectors of `UInt8` and computes `dot(x, y) + acc`
+
+# dot4add_i8packed
+Treats `x` and `y` as 4-component vectors of `int8` and computes `dot(x, y) + acc`
+
+# dot2add
+Computes `dot(x, y) + acc`.
+May not produce infinities or NaNs for intermediate results that overflow the range of `half`
+
+# SetMeshOutputCounts
+Set the number of output vertices and primitives for a mesh shader invocation.
+
+# DispatchMesh
+Specify the number of downstream mesh shader thread groups to invoke from an amplification shader,
+and provide the values for per-mesh payload parameters.
+@return This function doesn't return.
+
+# GeometryIndex
+Returns the index of the geometry that was hit in an intersection, any-hit, or closest-hit shader.
+@return Zero-based index of the geometry in the current instance. On CUDA/OptiX, the SBT GAS index
+of the hit primitive, which equals the geometry index when every build input of the geometry
+acceleration structure has one shader binding table record (see "Geometry index" in the CUDA target
+documentation).
+@remarks Available in intersection, any-hit, and closest-hit shaders
+
+# HitTriangleVertexPosition
+Get the vertex positions of the currently hit triangle in any-hit or closest-hit shader.
+https://github.com/KhronosGroup/GLSL/blob/master/extensions/ext/GLSL_EXT_ray_tracing_position_fetch.txt
+@param index Index of the vertex (0-2)
+@return Object-space position of the specified vertex
+@remarks Requires ray tracing position fetch extension
+@see GL_EXT_ray_tracing_position_fetch
+
+# COMMITTED_STATUS
+Status indicating whether and what type of hit has been committed in a RayQuery.
+
+# COMMITTED_NOTHING
+Indicates no hit has been committed yet.
+
+# COMMITTED_TRIANGLE_HIT
+Closest hit is a triangle.
+This could be an opaque triangle hit found by the fixed-function
+traversal and intersection implementation, or a non-opaque
+triangle hit committed by user code with `RayQuery.CommitNonOpaqueTriangleHit`.
+
+# COMMITTED_PROCEDURAL_PRIMITIVE_HIT
+Closest hit is a procedural primitive.
+A procedural hit primitive is committed using `RayQuery.CommitProceduralPrimitiveHit`.
+
+# CANDIDATE_TYPE
+Type of candidate hit that a `RayQuery` is pausing at.
+A `RayQuery` can automatically commit hits with opaque triangles,
+but yields to user code for other hits to allow them to be
+dismissed or committed.
+
+# CANDIDATE_NON_OPAQUE_TRIANGLE
+Candidate hit is a non-opaque triangle.
+
+# CANDIDATE_PROCEDURAL_PRIMITIVE
+Candidate hit is a procedural primitive.
+
+# RAYQUERY_FLAG
+Handle to state of an in-progress ray-tracing query.
+The ray query is effectively a coroutine that user shader
+code can resume to continue tracing the ray, and which yields
+back to the user code at interesting events along the ray.
+Note: The treatment of the `RayQuery` type in Slang does not
+perfectly match its semantics in vanilla HLSL in some corner
+cases. Specifically, a `RayQuery` in vanilla HLSL is an
+opaque handle to mutable storage, and assigning a `RayQuery`
+or passing one as a parameter will only copy the *handle*,
+potentially resulting in aliasing of the underlying mutable
+storage.
+
+In contrast, Slang considers a `RayQuery` to own its mutable
+state, and (because the API does not support cloning of queries),
+`RayQuery` values are non-copyable (aka "move-only").
+
+The main place where this arises as a consideration is when
+passing a `RayQuery` down into a function that will perform
+mutating operations on it (e.g., `TraceRay` or `Proceed`):
+```
+     void myFunc( inout RayQuery<FLAGS> q )
+     {
+         q.Proceed();
+     }
+```
+In Slang, a parameter like `q` above should be declared `inout`.
+HLSL does not care about whether `q` is declared `inout` or not.
+
+cannot use a cap for struct with unequal target support
+since it will propegate rules to children.
+https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#rayquery-flags
+
+# RAYQUERY_FLAG_NONE
+No options selected
+
+# RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS
+Flag to specify rayquery object supports Opacity Micromaps.
+
+# RayQuery.init
+Initialize a new ray query in its default state.
+
+# RayQuery.TraceRayInline
+Initialize a ray-tracing query.
+
+This method may be called on a "fresh" ray query, or
+on one that is already tracing a ray. In the latter
+case any state related to the ray previously being
+traced is overwritten.
+
+The `rayFlags` here will be bitwise ORed with
+the `rayFlags` passed as a generic argument to
+`RayQuery` to get the effective ray flags, which
+must obey any API-imposed restrictions.
+
+@param accelerationStructure Acceleration structure to traverse
+@param rayFlags Additional flags for this trace (combined with rayFlagsGeneric)
+@param instanceInclusionMask Mask for filtering instance visibility
+@param ray Description of ray parameters (origin, direction, tMin, tMax)
+
+# RayQuery.Proceed
+Resume the ray query coroutine.
+
+If the coroutine suspends because of encountering
+a candidate hit that cannot be resolved with fixed-funciton
+logic, this function returns `true`, and the `Candidate*()`
+functions should be used by application code to resolve
+the candidate hit (by either committing or ignoring it).
+
+If the coroutine terminates because traversal is
+complete (or has been aborted), this function returns
+`false`, and application code should use the `Committed*()`
+functions to appropriately handle the closest hit (it any)
+that was found.
+
+@return true if a candidate hit needs evaluation, false if traversal is complete
+@remarks When true is returned, use Candidate* methods to evaluate the hit
+
+# RayQuery.Abort
+Terminate ray traversal immediately.
+@remarks Causes subsequent Proceed() calls to return false
+
+# RayQuery.CommitNonOpaqueTriangleHit
+Commit the current non-opaque triangle hit as the closest hit.
+
+# RayQuery.CommitProceduralPrimitiveHit
+Commit a procedural primitive hit at the specified distance.
+@param t Distance along the ray where the hit occurred
+
+# RayQuery.CandidateType
+Get the type of candidate hit being considered.
+
+The ray query coroutine will suspend when it encounters
+a hit that cannot be resolved with fixed-function logic
+(either a non-opaque triangle or a procedural primitive).
+In either of those cases, `CandidateType()` will return
+the kind of candidate hit that must be resolved by
+user code.
+
+# RayQuery.CommittedStatus
+Returns the status of the committed (closest) hit.
+@return COMMITTED_STATUS indicating type of committed hit, if any
+@remarks Valid after traversal is complete (Proceed() returns false)
+
+# RayQuery.CandidateProceduralPrimitiveNonOpaque
+Checks if the candidate procedural primitive is non-opaque.
+@return true if the primitive is non-opaque and requires shader evaluation
+
+# RayQuery.CandidateTriangleRayT
+Gets the distance to the candidate triangle hit.
+@return t-value along the ray where intersection occurred
+
+# RayQuery.CommittedRayT
+Gets the distance to the committed (closest) hit.
+@return t-value along the ray where the closest hit occurred
+
+# RayQuery.WorldRayOrigin
+Gets the world-space origin of the ray.
+@return Starting point of the ray in world space
+
+# RayQuery.WorldRayDirection
+Gets the world-space direction of the ray.
+@return Normalized direction vector in world space
+
+# RayQuery.RayTMin
+Gets the minimum valid distance along the ray.
+@return Minimum t-value for considering intersections
+@remarks Used to prevent self-intersections
+
+# RayQuery.CandidateIsNonOpaqueLssNV
+Checks whether the candidate intersection is a non-opaque line-swept
+sphere (LSS) primitive.
+@return true if the candidate is a non-opaque LSS primitive
+
+# RayQuery.CommittedIsLssNV
+Checks whether the committed intersection is a line-swept-sphere (LSS)
+primitive.
+@return true if the committed hit is an LSS primitive
+
+# RayQuery.CandidateIsNonOpaqueSphereNV
+Checks whether the candidate intersection is a non-opaque sphere
+primitive.
+@return true if the candidate is a non-opaque sphere primitive
+
+# RayQuery.CommittedIsSphereNV
+Checks whether the committed intersection is a sphere primitive.
+@return true if the committed hit is a sphere primitive
+
+# Ref
+Shader Execution Reordering (SER)
+
+The NVAPI headers (R520) required for this functionality to work can be found here...
+
+https://developer.nvidia.com/rtx/path-tracing/nvapi/get-started
+
+https://github.com/KhronosGroup/GLSL/pull/196/files
+Internal helper functions
+
+# HitObject
+Immutable data type representing a ray hit or a miss. Can be used to invoke hit or miss shading,
+or as a key in ReorderThread. Created by one of several methods described below. HitObject
+and its related functions are available in raytracing shader types only.
+
+# HitObject.TraceRay
+Executes ray traversal (including anyhit and intersection shaders) like TraceRay, but returns the
+resulting hit information as a HitObject and does not trigger closesthit or miss shaders.
+
+Generic payload parameter T can be:
+- payload_t: for HLSL data-based API (payload structure)
+- int: for GLSL location-based API (payload location ID)
+
+# HitObject.TraceMotionRay
+Executes motion ray traversal (including anyhit and intersection shaders) like TraceRay, but returns the
+resulting hit information as a HitObject and does not trigger closesthit or miss shaders.
+
+Generic payload parameter T can be:
+- payload_t: for HLSL data-based API (payload structure)
+- int: for GLSL location-based API (payload location ID)
+
+# HitObject.MakeHit
+Creates a HitObject representing a hit based on values explicitly passed as arguments, without
+tracing a ray. The primitive specified by AccelerationStructure, InstanceIndex, GeometryIndex,
+and PrimitiveIndex must exist. The shader table index is explicitly provided as an argument
+instead of being computed from the indexing formula used in TraceRay. The provided index must
+reference a valid hit group record in the shader table. The Attributes parameter must either be an
+attribute struct, such as BuiltInTriangleIntersectionAttributes, or another HitObject to copy the
+attributes from.
+On CUDA/OptiX, GeometryIndex is an SBT GAS index (see `GeometryIndex()`), and with OptiX 9.0 and
+later the hit-identifying arguments are not used (see "Geometry index" in the CUDA target documentation).
+
+# HitObject.MakeMotionHit
+See MakeHit but handles Motion
+
+# HitObject.MakeMiss
+Creates a HitObject representing a miss based on values explicitly passed as arguments, without
+tracing a ray. The provided shader table index must reference a valid miss record in the shader
+table.
+
+# HitObject.MakeMotionMiss
+See MakeMiss but handles Motion
+
+# HitObject.MakeNop
+Creates a HitObject representing "NOP" (no operation) which is neither a hit nor a miss. Invoking a
+NOP hit object using HitObject::Invoke has no effect. Reordering by hit objects using
+ReorderThread will group NOP hit objects together. This can be useful in some reordering
+scenarios where future control flow for some threads is known to process neither a hit nor a
+miss.
+
+# HitObject.Invoke
+Invokes closesthit or miss shading for the specified hit object. In case of a NOP HitObject, no
+shader is invoked.
+
+# HitObject.IsMiss
+Returns true if the HitObject encodes a miss, otherwise returns false.
+
+# HitObject.IsHit
+Returns true if the HitObject encodes a hit, otherwise returns false.
+
+# HitObject.IsNop
+Returns true if the HitObject encodes a nop, otherwise returns false.
+
+# HitObject.GetRayDesc
+Queries ray properties from HitObject. Valid if the hit object represents a hit or a miss.
+Note: This is an NVAPI/SPIRV/CUDA extension. DXR 1.3 uses individual accessors (GetRayTMin, GetRayTCurrent, etc.)
+
+# HitObject.GetShaderTableIndex
+Queries shader table index from HitObject. Valid if the hit object represents a hit or a miss.
+
+# HitObject.GetInstanceIndex
+Returns the instance index of a hit. Valid if the hit object represents a hit.
+
+# HitObject.GetInstanceID
+Returns the instance ID of a hit. Valid if the hit object represents a hit.
+
+# HitObject.GetGeometryIndex
+Returns the geometry index of a hit. Valid if the hit object represents a hit.
+On CUDA/OptiX, returns the SBT GAS index of the hit primitive; see `GeometryIndex()`.
+
+# HitObject.GetPrimitiveIndex
+Returns the primitive index of a hit. Valid if the hit object represents a hit.
+
+# HitObject.GetHitKind
+Returns the hit kind. Valid if the hit object represents a hit.
+
+# HitObject.GetClusterID
+Returns the cluster ID of the current hit. Valid if the hit object represents a hit.
+Note: This is an NVAPI/SPIRV/CUDA extension, not available in DXR 1.3.
+
+# HitObject.GetWorldToObject
+Returns 4x3 world-to-object transform matrix. Valid if the hit object represents a hit.
+Note: NVAPI/SPIRV/GLSL extension. DXR 1.3 uses GetWorldToObject3x4() and GetWorldToObject4x3().
+
+# HitObject.GetObjectToWorld
+Returns 4x3 object-to-world transform matrix. Valid if the hit object represents a hit.
+Note: NVAPI/SPIRV/GLSL extension. DXR 1.3 uses GetObjectToWorld3x4() and GetObjectToWorld4x3().
+
+# HitObject.GetObjectRayOrigin
+Returns object-space ray origin. Valid if the hit object represents a hit.
+
+# HitObject.GetObjectRayDirection
+Returns object-space ray direction. Valid if the hit object represents a hit.
+
+# HitObject.GetAttributes
+Returns the attributes of a hit. Valid if the hit object represents a hit or a miss.
+
+# HitObject.GetTriangleVertexPositions
+Returns the world-space vertex positions of the triangle that was hit.
+Valid if the hit object represents a triangle hit.
+@return Array of three vertex positions in world space
+@remarks Requires ray tracing position fetch extension
+
+# HitObject.LoadLocalRootTableConstant
+Loads a root constant from the local root table referenced by the hit object. Valid if the hit object
+represents a hit or a miss. RootConstantOffsetInBytes must be a multiple of 4.
+
+# HitObject.GetRayFlags
+Returns the ray flags associated with the hit object. Valid if the hit object represents a hit or a miss.
+DXR 1.3 and GL_EXT_shader_invocation_reorder.
+
+# HitObject.GetRayTMin
+Returns the parametric starting point (TMin) of the ray. Valid if the hit object represents a hit or a miss.
+DXR 1.3 and GL_EXT_shader_invocation_reorder.
+
+# HitObject.GetRayTCurrent
+Returns the parametric ending point (T value at hit/miss). Valid if the hit object represents a hit or a miss.
+DXR 1.3 and OptiX.
+
+# HitObject.GetWorldRayOrigin
+Returns the world-space ray origin. Valid if the hit object represents a hit or a miss.
+DXR 1.3 and GL_EXT_shader_invocation_reorder.
+
+# HitObject.GetWorldRayDirection
+Returns the world-space ray direction. Valid if the hit object represents a hit or a miss.
+DXR 1.3 and GL_EXT_shader_invocation_reorder.
+
+# HitObject.GetObjectToWorld3x4
+Returns the 3x4 object-to-world transform matrix. Valid if the hit object represents a hit.
+DXR 1.3 only.
+
+# HitObject.GetObjectToWorld4x3
+Returns the 4x3 object-to-world transform matrix (transposed). Valid if the hit object represents a hit.
+DXR 1.3 only.
+
+# HitObject.GetWorldToObject3x4
+Returns the 3x4 world-to-object transform matrix. Valid if the hit object represents a hit.
+DXR 1.3 only.
+
+# HitObject.GetWorldToObject4x3
+Returns the 4x3 world-to-object transform matrix (transposed). Valid if the hit object represents a hit.
+DXR 1.3 only.
+
+# HitObject.FromRayQuery
+Creates a HitObject from a committed hit in a RayQuery with custom hit attributes.
+The RayQuery must have a committed procedural hit (COMMITTED_PROCEDURAL_PRIMITIVE_HIT).
+CommittedCustomHitKind specifies the user-defined hit kind (must be >= HIT_KIND_USER_DEFINED_MIN).
+DXR 1.3 only.
+
+# ReorderThread
+Reorders threads based on a hit object, optionally extended by a coherence hint value. Coherence
+hints behave as described in the generic variant of ReorderThread. The maximum number of
+coherence hint bits in this variant of ReorderThread is 8. If no coherence hint is desired, set
+NumCoherenceHitBits to zero.
+Reordering will consider information in the HitObject and coherence hint with the following
+priority:
+
+1. Shader ID stored in the HitObject
+2. Coherence hint, with the most significant hint bit having highest priority
+3. Spatial information stored in the HitObject
+
+That is, ReorderThread will first attempt to group threads whose HitObject references the
+same shader ID. (Miss shaders and NOP HitObjects are grouped separately). Within each of these
+groups, it will attempt to order threads by the value of their coherence hints. And within ranges
+of equal coherence hints, it will attempt to maximize locality in 3D space of the ray hit (if any).
+
+# MaybeReorderThread
+DXR 1.3 MaybeReorderThread - reorders threads based on a hit object and coherence hint.
+
+# DescriptorKind
+Represent the kind of a descriptor type.
+
+# IOpaqueDescriptor
+Represents an opaque descriptor type, such as textures, samplers, and buffers etc,
+whose size may be undefined and can't be directly accessed as ordinary data.
+
+# IOpaqueDescriptor.kind
+The kind of the descriptor.
+
+# DescriptorHandle
+Represents a bindless handle to a descriptor. A descriptor handle is always an ordinary data type and can be
+declared in any memory location.
+@remarks Opaque descriptor types such as textures(`Texture2D` etc.), `SamplerState` and buffers (e.g. `StructuredBuffer`)
+can have undefined size and data representation on many targets. On platforms such as Vulkan and D3D12, descriptors are
+communicated to the shader code by calling the host side API to write the descriptor into a descriptor set or table, instead
+of directly writing bytes into an ordinary GPU accessible buffer. As a result, oapque handle types cannot be used in places
+that refer to a ordinary buffer location, such as as element types of a `StructuredBuffer`.
+However, a `DescriptorHandle<T>` stores a handle (or address) to the actual descriptor, and is always an ordinary data type
+that can be manipulated directly in the shader code. This gives the developer the flexibility to embed and pass around descriptor
+parameters throughout the code, to enable cleaner modular designs.
+See [User Guide](https://shader-slang.com/slang/user-guide/convenience-features.html#descriptorhandle-for-bindless-descriptor-access)
+for more information on how to use `DescriptorHandle<T>` in your code.
+
+# DescriptorHandle.init
+Constructor for uint64_t handles
+
+# defaultGetDescriptorFromHandle
+The default implementation of `getDescriptorFromHandle`, which converts from a descriptor handle
+to a descriptor object.
+
+# getDescriptorFromHandle
+Declaration of the `getDescriptorFromHandle` that the user code can provide to customize
+how a descriptor handle is converted into a actual descriptor.
+
+# workgroupUniformLoad
+Mark a variable as being workgroup uniform.
+@param v The variable to mark as workgroup uniform.
+@return The value of `v`.
+@remarks This intrinsic maps to `workgroupUniformLoad` when targeting WGSL and is a no-op on other targets.
+WGSL is strict on uniformity, and this intrinsic is needed to mark a variable as workgroup uniform in order
+
+# unpack_s8s16 unpackInt4x8ToInt16
+Unpack 4 signed 8-bit values into a vector of 16 bit integers.
+
+# unpack_u8u16 unpackUint4x8ToUint16
+Unpack 4 unsigned 8-bit values into a vector of 16 bit integers.
+
+# unpack_s8s32 unpackInt4x8ToInt32
+Unpack 4 signed 8-bit values into a vector of 32 bit integers.
+
+# unpack_u8u32 unpackUint4x8ToUint32
+Unpack 4 unsigned 8-bit values into a vector of 32 bit integers.
+
+# pack_u8 packUint4x8
+Pack a vector of 4 unsigned 32/16 bit integers into a packed value of 4 8-bit integers, dropping unused bits.
+
+# pack_s8 packInt4x8
+Pack a vector of 4 signed 32/16 bit integers into a packed value of 4 8-bit integers, dropping unused bits.
+
+# pack_clamp_u8
+Pack a vector of 4 unsigned 32/16 bit integers into a packed value of 4 8-bit integers,
+clamping each value to the range [0, 255] to ensure it fits within 8 bits.
+
+# pack_clamp_s8 packInt4x8Clamp
+Pack a vector of 4 signed 32/16 bit integers into a packed value of 4 8-bit integers,
+clamping each value to the range [-128, 127] to ensure it fits within 8 bits.
+
+# packUint4x8Clamp
+Pack a vector of 4 signed 32/16 bit integers into a packed value of 4 8-bit integers,
+clamping each value to the range [0, 255] to ensure it fits within 8 bits.
+
+# unpackUnorm4x8ToFloat
+Unpack a 32-bit unsigned integer into four 8-bit unsigned integers.
+Then, each 8-bit value is converted to a normalized single-precision
+floating-point value to generate a 4-component vector.
+
+# unpackUnorm4x8ToHalf
+Unpack a 32-bit unsigned integer into four 8-bit unsigned integers.
+Then, each 8-bit value is converted to a normalized half-precision
+floating-point value to generate a 4-component vector.
+
+# unpackSnorm4x8ToFloat
+Unpack a 32-bit unsigned integer into four 8-bit signed integers.
+Then, each 8-bit value is converted to a normalized single-precision
+floating-point value to generate a 4-component vector.
+
+# unpackSnorm4x8ToHalf
+Unpack a 32-bit unsigned integer into four 8-bit signed integers.
+Then, each 8-bit value is converted to a normalized half-precision
+floating-point value to generate a 4-component vector.
+
+# unpackUnorm2x16ToFloat
+Unpack a 32-bit unsigned integer into two 16-bit usigned integers.
+Then, each 16-bit value is converted to a normalized single-precision
+floating-point value to generate a 2-component vector.
+
+# unpackUnorm2x16ToHalf
+Unpack a 32-bit unsigned integer into two 16-bit usigned integers.
+Then, each 16-bit value is converted to a normalized half-precision
+floating-point value to generate a 2-component vector.
+
+# unpackSnorm2x16ToFloat
+Unpack a 32-bit unsigned integer into two 16-bit signed integers.
+Then, each 16-bit value is converted to a normalized single-precision
+floating-point value to generate a 2-component vector.
+
+# unpackSnorm2x16ToHalf
+Unpack a 32-bit unsigned integer into two 16-bit signed integers.
+Then, each 16-bit value is converted to a normalized half-precision
+floating-point value to generate a 2-component vector.
+
+# unpackHalf2x16ToFloat
+Unpack a 32-bit unsigned integer into two 16-bit signed integers.
+Then, each 16-bit value is converted to an IEEE-754 binary16 single-precision
+floating-point value to generate a 2-component vector.
+
+# unpackHalf2x16ToHalf
+Unpack a 32-bit unsigned integer into two 16-bit signed integers.
+Then, each 16-bit value is converted to an IEEE-754 binary16 half-precision
+floating-point value to generate a 2-component vector.
+
+# packUnorm4x8
+Convert a 4-component vector of normalized unsigned single/half-precision floating-point
+values to four 8-bit integer values, then pack these 8-bit values into a
+32-bit unsigned integer.
+
+# packSnorm4x8
+Convert a 4-component vector of normalized signed single/half-precision floating-point
+values to four 8-bit integer values, then pack these 8-bit values into a
+32-bit unsigned integer.
+
+# packUnorm2x16
+Convert a 2-component vector of normalized unsigned single/half-precision floating-point
+values to two 16-bit integer values, then pack these 16-bit values into a
+32-bit unsigned integer.
+
+# packSnorm2x16
+Convert a 2-component vector of normalized signed single/half-precision floating-point
+values to two 16-bit integer values, then pack these 16-bit values into a
+32-bit unsigned integer.
+
+# packHalf2x16
+Convert a 2-component vector of IEEE-754 binary16 single/half-precision floating-point
+values to two 16-bit integer values, then pack these 16-bit values into a
+32-bit unsigned integer.
+
+# diffPair
+Constructs a `DifferentialPair` value from a primal value and a zero differential value.
+
+# detach
+Detach and set derivatives to zero.
+
+# StructuredBuffer
+An array of values of any type that a shader can only read. An element is `buffer[i]`.
+
+# RWStructuredBuffer
+An array of values of any type that a shader can read and write. An element is `buffer[i]`.
+
+# RasterizerOrderedStructuredBuffer
+A `RWStructuredBuffer` for fragment shaders. The invocations for the same pixel use it one after another, in the order of the primitives.
+
+# AppendStructuredBuffer
+A buffer to whose end a shader adds values with `Append`.
+
+# AppendStructuredBuffer.Append
+Adds a value to the end of the buffer.
+
+# ConsumeStructuredBuffer
+A buffer from whose end a shader takes values with `Consume`.
+
+# ByteAddressBuffer
+Memory that a shader can only read, at places given in bytes.
+
+# RWByteAddressBuffer
+Memory that a shader can read and write, at places given in bytes.
+
+# RasterizerOrderedByteAddressBuffer
+A `RWByteAddressBuffer` for fragment shaders. The invocations for the same pixel use it one after another, in the order of the primitives.
+
+# ConstantBuffer
+A small buffer with one value of the type `T`, which is the same for all invocations. Its members are used as if the buffer were the value.
+
+# ParameterBlock
+Shader parameters that the host binds together. On targets that have them, a block gets a descriptor set, a register space or an argument buffer of its own.
+
+# TextureBuffer
+One value of the type `T` for reading, in a buffer that is read like a texture. Its members are used as if the buffer were the value.
+
+# Buffer
+An array of texels that a shader can only read. The host chooses the format in memory.
+
+# RWBuffer
+An array of texels that a shader can read and write. The host chooses the format in memory.
+
+# RasterizerOrderedBuffer
+A `RWBuffer` for fragment shaders. The invocations for the same pixel use it one after another, in the order of the primitives.
+
+# Texture1D
+A texture with one dimension, for reading and sampling.
+
+# Texture3D
+A texture with three dimensions, for reading and sampling.
+
+# Texture1DArray
+Several textures with one dimension and the same size, for reading and sampling. The last coordinate chooses the layer.
+
+# RWTexture1D RWTexture2D RWTexture3D
+A texture that a shader can read and write. A texel is `texture[location]`.
+
+# RWTexture1DArray RWTexture2DArray
+Several textures of the same size that a shader can read and write. A texel is `texture[location]`, and the last coordinate chooses the layer.
+
+# Sampler1D Sampler2D Sampler3D
+A texture together with the state with which it is sampled.
+
+# Sampler1DArray Sampler2DArray
+Several textures of the same size together with the state with which they are sampled. The last coordinate chooses the layer.
+
+# Sampler1DShadow Sampler2DShadow Sampler3DShadow SamplerCubeShadow Sampler1DArrayShadow Sampler2DArrayShadow SamplerCubeArrayShadow
+A depth texture together with the state with which samples of it are compared.
+
+# DepthTexture1D DepthTexture2D DepthTexture3D DepthTextureCube DepthTexture1DArray DepthTexture2DArray DepthTextureCubeArray
+A texture with depths, whose samples can be compared with a value.
+
+# RasterizerOrderedTexture1D RasterizerOrderedTexture2D RasterizerOrderedTexture3D RasterizerOrderedTexture1DArray RasterizerOrderedTexture2DArray
+A writable texture for fragment shaders. The invocations for the same pixel use it one after another, in the order of the primitives.
+
+# SubpassInput SubpassInputMS
+The value that an earlier subpass has written for the same pixel.
+
+# _Texture.SampleLevel
+Samples the texture at a mip level that the program chooses. It needs no derivatives, so it works in every stage.
+@param s How to filter, and what lies outside of the texture.
+@param location Where to sample. Usually `[0, 1]` spans the whole texture. For arrays, the last coordinate is the layer.
+@param level The mip level. 0 is the most detailed one, and between two levels a sampler can blend them.
+@param offset A constant distance in texels that is added to the location.
+@return The filtered texel.
+
+# _Texture.SampleBias
+Samples the texture at the mip level that `Sample` would take, plus a number.
+@param s How to filter, and what lies outside of the texture.
+@param location Where to sample. Usually `[0, 1]` spans the whole texture. For arrays, the last coordinate is the layer.
+@param bias The number that is added to the mip level. More than 0 gives a softer image.
+@param offset A constant distance in texels that is added to the location.
+@return The filtered texel.
+
+# _Texture.SampleGrad
+Samples the texture at a mip level that follows from derivatives which the program gives. It works in every stage.
+@param s How to filter, and what lies outside of the texture.
+@param location Where to sample. Usually `[0, 1]` spans the whole texture. For arrays, the last coordinate is the layer.
+@param gradX How far the location moves from one pixel to the next one in the direction of x.
+@param gradY How far the location moves from one pixel to the next one in the direction of y.
+@param offset A constant distance in texels that is added to the location.
+@return The filtered texel.
+
+# _Texture.SampleCmp
+Compares the texels around a location with a value, and filters the results.
+@param s The comparison, and how to filter.
+@param location Where to sample. For arrays, the last coordinate is the layer.
+@param compareValue What the texels are compared with, such as the depth of a point in a shadow map.
+@param offset A constant distance in texels that is added to the location.
+@return How much passed the comparison, from 0 to 1.
+
+# _Texture.SampleCmpLevelZero
+Compares texels as `SampleCmp` does, always in the most detailed mip level. It works in every stage.
+@param s The comparison, and how to filter.
+@param location Where to sample. For arrays, the last coordinate is the layer.
+@param compareValue What the texels are compared with, such as the depth of a point in a shadow map.
+@param offset A constant distance in texels that is added to the location.
+@return How much passed the comparison, from 0 to 1.
+
+# _Texture.SampleCmpLevel
+Compares texels as `SampleCmp` does, in a mip level that the program chooses. It works in every stage.
+
+# _Texture.SampleCmpBias
+Compares texels as `SampleCmp` does, in the mip level that it would take plus a number.
+
+# _Texture.SampleCmpGrad
+Compares texels as `SampleCmp` does, in a mip level that follows from derivatives which the program gives.
+
+# _Texture.Load
+Reads one texel without a sampler.
+@param location The texel, counted from 0. For a texture with mip levels, the last component is the level. The one before it is the layer of an array.
+@param sampleIndex Which sample of the texel to read, if it has several.
+@param offset A constant distance in texels that is added to the location.
+@return The texel. Outside of the texture, most targets give 0.
+
+# _Texture.Store
+Writes one texel.
+@param location The texel, counted from 0. For arrays, the last component is the layer.
+@param newValue What to write.
+
+# _Texture.Gather _Texture.GatherRed
+Reads the red component of the four texels that `Sample` would blend.
+@param s What lies outside of the texture.
+@param location Where to look. For arrays, the last coordinate is the layer.
+@param offset A constant distance in texels that is added to the location.
+@return The texels at (0, 1), (1, 1), (1, 0) and (0, 0), in this order.
+
+# _Texture.GatherGreen
+Reads the green component of the four texels that `Sample` would blend, in the order of `Gather`.
+
+# _Texture.GatherBlue
+Reads the blue component of the four texels that `Sample` would blend, in the order of `Gather`.
+
+# _Texture.GatherAlpha
+Reads the alpha component of the four texels that `Sample` would blend, in the order of `Gather`.
+
+# _Texture.GatherCmp _Texture.GatherCmpRed
+Compares the red component of the four texels that `Sample` would blend with a value.
+@return 1 for each texel that passes the comparison and 0 for the others, in the order of `Gather`.
+
+# _Texture.GetDimensions
+Gives the size of the texture in texels, and how many layers, mip levels or samples it has.
+@param mipLevel The mip level whose size is wanted.
+
+# _Texture.CalculateLevelOfDetail
+Gives the mip level that `Sample` would take, within the levels that the texture has. Needs derivatives.
+
+# _Texture.CalculateLevelOfDetailUnclamped
+Gives the mip level that `Sample` would take, also when the texture has no such level. Needs derivatives.
+
+# WaveGetLaneCount
+Gives how many lanes a wave has. A wave is a group of invocations that run together, and each of them is a lane.
+
+# WaveGetLaneIndex
+Gives the number of this lane in its wave, from 0 to `WaveGetLaneCount() - 1`.
+
+# WaveIsFirstLane
+Whether this is the active lane with the smallest index.
+
+# WaveActiveAnyTrue
+Whether the condition holds in at least one active lane.
+
+# WaveActiveAllTrue
+Whether the condition holds in all active lanes.
+
+# WaveActiveBallot
+Gives a bit for each lane in which the condition holds. Inactive lanes have 0.
+
+# WaveActiveAllEqual
+Whether the value is the same in all active lanes.
+
+# WaveReadLaneFirst
+Gives the value of the active lane with the smallest index to all lanes.
+
+# WaveReadLaneAt
+Gives the value of a chosen lane to all lanes.
+@param lane The index of the lane. The same in all active lanes.
+
+# WaveBroadcastLaneAt
+Gives the value of a chosen lane to all lanes.
+@param lane The index of the lane, which has to be a constant.
+
+# WaveShuffle
+Gives each lane the value of the lane that it chooses.
+@param lane The index of the lane, which can be another one in each lane.
+
+# WaveActiveSum
+Adds up the values of all active lanes.
+
+# WaveActiveProduct
+Multiplies the values of all active lanes.
+
+# WaveActiveMin
+Gives the smallest of the values in all active lanes.
+
+# WaveActiveMax
+Gives the largest of the values in all active lanes.
+
+# WaveActiveBitAnd
+Combines the values of all active lanes with `&`.
+
+# WaveActiveBitOr
+Combines the values of all active lanes with `|`.
+
+# WaveActiveBitXor
+Combines the values of all active lanes with `^`.
+
+# WaveActiveCountBits
+Counts the active lanes in which the condition holds.
+
+# WavePrefixSum
+Adds up the values of the active lanes with a smaller index than this one. Gives 0 in the first of them.
+
+# WavePrefixProduct
+Multiplies the values of the active lanes with a smaller index than this one. Gives 1 in the first of them.
+
+# WaveMatch
+Gives a bit for each active lane that has the same value as this one.
+
+# QuadReadAcrossX
+Gives the value of the neighbour of this lane in the quad, in the direction of x.
+
+# QuadReadAcrossY
+Gives the value of the neighbour of this lane in the quad, in the direction of y.
+
+# QuadReadAcrossDiagonal
+Gives the value of the lane on the other corner of the quad.
+
+# QuadReadLaneAt
+Gives the value of one of the four lanes in the quad.
+@param lane The lane: 0 and 1 in the upper row, 2 and 3 in the lower one. The same in all lanes of the quad.
+
+# IsHelperLane
+Whether this invocation of a fragment shader only runs so that others have derivatives. What it writes has no effect.
+
+# any
+Whether at least one component is not 0.
+
+# all
+Whether no component is 0.
+
+# select
+Chooses between two values. Unlike in `a ? b : c`, both are computed.
+@param condition If it holds, the first value is taken. A vector chooses for each component.
+
+# nonuniform
+Says that an index can differ between the lanes of a wave, as `NonUniformResourceIndex` does.
+
+# makeTuple
+Makes a tuple of its arguments.
+
+# concat
+Makes one tuple of the elements of others.
+
+# createDynamicObject
+Makes a value of an interface type from the number of the type that is meant and its data.
+
+# InputPatch
+The control points that a hull shader gets.
+
+# OutputPatch
+The control points that a hull shader has made.
+
+# RayQuery
+A ray whose way through an acceleration structure the shader itself follows step by step, in any stage.
+
+# PointStream LineStream TriangleStream
+Takes the vertices that a geometry shader makes. `Append` adds a vertex, and `RestartStrip` starts a new strip.
+
+# ImmutablePtr
+A pointer to memory that does not change while the shader runs.
