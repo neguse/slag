@@ -43,6 +43,9 @@ impl Namer {
     }
 }
 
+/// The most letters of a name that are kept. Compilers of GLSL refuse names of more than 1024.
+const LONGEST: usize = 255;
+
 /// Turns any text into an identifier that every language accepts.
 ///
 /// GLSL and WGSL reserve names with two underscores in a row, so runs of them become one.
@@ -64,6 +67,7 @@ fn scrub(hint: &str) -> Text {
             out.push_str(&text!("x{:X}", c as u32));
         }
     }
+    out.truncate(LONGEST);
     let end = out.trim_end_matches('_').len();
     out.truncate(end);
     if out.starts_with("gl_") {
@@ -142,5 +146,6 @@ mod tests {
         assert_eq!(&*scrub("2d"), "_2d");
         assert_eq!(&*scrub("gl_Position"), "x_gl_Position");
         assert_eq!(&*scrub("é"), "xE9");
+        assert_eq!(scrub(&"a".repeat(2000)).len(), LONGEST);
     }
 }
