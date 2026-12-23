@@ -32,6 +32,15 @@ impl World {
                         .help("remove it")
                         .fix(m.span, "")
                 }
+                (
+                    ModKind::Word(Word::Dyn),
+                    DeclKind::Interface | DeclKind::Var | DeclKind::Let | DeclKind::Param,
+                ) => continue,
+                (ModKind::Word(Word::Dyn), _) => {
+                    Diag::error(31201, m.span, "the modifier 'dyn' is not allowed here")
+                        .help("write it before an interface or before the type of a variable")
+                        .fix(m.span, "")
+                }
                 (ModKind::BitField, _) => Diag::unsupported(m.span, "fields of some bits"),
                 _ => continue,
             };

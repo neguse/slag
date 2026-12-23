@@ -15,7 +15,7 @@ use slag_syntax::{Expr, ExprId};
 const MAX_FILLED: i64 = 1 << 16;
 
 /// The parts of a type that `{ ... }` fills one after the other.
-enum Parts {
+pub(crate) enum Parts {
     /// The same type a number of times.
     Same(TermId, i64),
     /// The struct that this one inherits from, and the fields with their types.
@@ -27,7 +27,7 @@ enum Parts {
 }
 
 impl Fx<'_> {
-    fn parts(&mut self, ty: TermId) -> Res<Parts> {
+    pub(crate) fn parts(&mut self, ty: TermId) -> Res<Parts> {
         if let Some((e, n)) = self.w.as_vector(ty) {
             return Ok(match self.w.terms.as_int(n) {
                 Some(n) => Parts::Same(e, n),
@@ -213,7 +213,7 @@ impl Fx<'_> {
     /// The types of the fields that everybody who sees the struct sees too, with those of its base first, and whether they can be left out.
     ///
     /// It is `false` when the struct or its base has a constructor, which then decides what is given.
-    fn settable_fields(
+    pub(crate) fn settable_fields(
         &mut self,
         ty: TermId,
         access: Access,
@@ -277,6 +277,7 @@ impl Fx<'_> {
                 }
                 true
             }
+            Parts::None if matches!(self.w.terms.get(ty), Term::Dyn(_)) => self.ast.version < 2026,
             Parts::Items(_) | Parts::None => {
                 self.w.pointee(ty).is_some() || self.w.optional_content(ty).is_some()
             }
@@ -435,7 +436,14 @@ impl Fx<'_> {
     /// What a field gets when a list does not mention it.
     fn field_default(&mut self, owner: TermId, field: Sym, ty: TermId, span: Span) -> Res<NodeId> {
         if self.w.decl(field).init.is_none() {
-            return self.default_value(ty, span);
+            // The declaration of the field says best why a list that does not mention it is wrong.
+            let is_missing = self.needs_object(ty)?;
+            let at = if is_missing {
+                self.w.type_place(field)
+            } else {
+                span
+            };
+            return self.default_value(ty, at);
         }
         let Some((_, args)) = self.w.head(owner) else {
             return Ok(self.error_node(span));
@@ -450,6 +458,9 @@ impl Fx<'_> {
         }
         if let Some(n) = self.call_empty_ctor(ty, span)? {
             return Ok(n);
+        }
+        if !self.quiet && self.needs_object(ty)? && self.no_object(ty, span)? {
+            return Ok(self.error_node(span));
         }
         if !self.has_defaults(ty)? {
             return Ok(self.node(NodeKind::Zero, ty, span));
@@ -480,7 +491,7 @@ impl Fx<'_> {
         Ok(None)
     }
     /// Whether some part of the type has an initial value of its own.
-    fn has_defaults(&mut self, ty: TermId) -> Res<bool> {
+    pub(crate) fn has_defaults(&mut self, ty: TermId) -> Res<bool> {
         Ok(match self.parts(ty)? {
             Parts::Items(_) | Parts::None => false,
             Parts::Same(e, _) => {

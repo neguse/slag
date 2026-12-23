@@ -127,6 +127,31 @@ impl World {
         }
         self.function_named(m, &text!("{code}<{}>", args[..n].join(", ")))
     }
+    /// The function to start, when the request names an interface where a type that conforms is needed.
+    fn starts_open(&mut self, m: ModuleId, code: &str, args: &[Text]) -> Res<Option<Sym>> {
+        let plain = self.function_named(m, code)?;
+        let Some((s, _)) = plain.and_then(|t| self.head(t)) else {
+            return Ok(None);
+        };
+        let n = self.written_params(s)?.min(args.len());
+        let g = self.generics(s)?;
+        if !self.generics_table[g]
+            .params
+            .iter()
+            .any(|p| p.kind.is_proof())
+        {
+            return Ok(None);
+        }
+        for name in &args[..n] {
+            let t = self.type_named(m, name)?;
+            if t.is_some_and(|t| {
+                matches!(self.terms.get(t), Term::Dyn(_)) || self.interface_of(t).is_some()
+            }) {
+                return Ok(Some(s));
+            }
+        }
+        Ok(None)
+    }
     /// The interfaces whose values are somewhere inside of a parameter of this type.
     fn open_places(&mut self, t: TermId, depth: u32, out: &mut List<TermId>) -> Res<()> {
         if depth >= MAX_DEPTH {
@@ -320,6 +345,15 @@ impl World {
         arguments: &[Text],
         stage: Option<Stage>,
     ) -> Res<Option<(EntryPoint, List<Inside>)>> {
+        if let Some(s) = self.starts_open(m, code, arguments)? {
+            let at = self.syms[s].span;
+            self.error(
+                33180,
+                at,
+                text!("'{code}' needs types that are known while compiling, but the request gives it an interface"),
+            );
+            return Ok(None);
+        }
         let Some(func) = self.function_with(m, code, arguments)? else {
             let d = Diag::error(
                 38000,

@@ -12,6 +12,7 @@ mod check;
 mod choice;
 mod conform;
 mod convert;
+mod dyn_rules;
 mod dynamic;
 mod entry;
 mod equal;

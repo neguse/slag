@@ -5,15 +5,22 @@
 
 use crate::check::Fx;
 use crate::convert::Site;
+use crate::init::Parts;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, Span, text};
-use slag_ir::{Calc, Op, Scalar, Sym, Term, TermId};
+use slag_base::{Diag, List, Span, text};
+use slag_ir::{Calc, ListId, Op, Scalar, Sym, Term, TermId};
 
 /// The largest number that `[anyValueSize]` takes.
 const MAX_SIZE: u64 = 0x7fff;
 
 impl World {
+    /// Where the type of a field stands.
+    pub(crate) fn type_place(&self, field: Sym) -> Span {
+        let d = &self.syms[field];
+        let ast = &self.units[d.unit].ast;
+        ast.decls[d.decl].ty.map_or(d.span, |e| ast.expr_spans[e])
+    }
     /// How many bytes an interface says that its values may have.
     pub fn value_size(&mut self, interface: Sym) -> Res<Option<u64>> {
         let ast = self.ast_of(interface);
@@ -98,6 +105,150 @@ impl Fx<'_> {
         }
     }
 
+    /// Whether some value of an interface is left open when nothing in the type gets a value.
+    pub(crate) fn needs_object(&mut self, ty: TermId) -> Res<bool> {
+        if let Term::Dyn(_) = self.w.terms.get(ty) {
+            return Ok(true);
+        }
+        Ok(match self.parts(ty)? {
+            Parts::Same(e, _) => self.needs_object(e)?,
+            Parts::Items(types) => {
+                for t in types {
+                    if self.needs_object(t)? {
+                        return Ok(true);
+                    }
+                }
+                false
+            }
+            Parts::Fields(base, fields) => {
+                let ctors = self.members(ty, None, self.w.attrs.ctor)?;
+                if ctors.iter().any(|c| c.proof.is_none()) {
+                    return Ok(false);
+                }
+                for (f, t) in fields {
+                    if self.w.decl(f).init.is_none() && self.needs_object(t)? {
+                        return Ok(true);
+                    }
+                }
+                match base {
+                    Some(b) => self.needs_object(b)?,
+                    None => false,
+                }
+            }
+            Parts::None => false,
+        })
+    }
+    /// Reports that an empty value leaves values of interfaces open. Returns whether that is an error.
+    ///
+    /// Older versions of the language only advise against it.
+    pub(crate) fn no_object(&mut self, ty: TermId, at: Span) -> Res<bool> {
+        let is_error = self.ast.version >= 2026;
+        if let Term::Dyn(_) = self.w.terms.get(ty) {
+            let t = self.show(ty);
+            let help = text!(
+                "give it a value of a type that conforms to '{t}', or leave out the initial value"
+            );
+            let d = match is_error {
+                true => Diag::error(
+                    30524,
+                    at,
+                    text!("there is no empty value of the interface '{t}'"),
+                ),
+                false => Diag::warning(
+                    30521,
+                    at,
+                    text!(
+                        "an empty value of the interface '{t}' has no type, so nothing can be called on it"
+                    ),
+                ),
+            };
+            self.report(d.help(help));
+            return Ok(is_error);
+        }
+        match self.parts(ty)? {
+            Parts::Same(e, _) => return self.no_object(e, at),
+            Parts::Items(types) => {
+                for t in types {
+                    if self.needs_object(t)? && self.no_object(t, at)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            Parts::Fields(..) if is_error => {
+                let mut fields = List::new();
+                if let Some((sym, _)) = self.w.head(ty)
+                    && self.settable_fields(ty, self.w.access_of(sym), &mut fields)?
+                {
+                    let least = fields.iter().rposition(|f| !f.1).map_or(0, |i| i + 1);
+                    let types: List<TermId> = fields.iter().map(|f| f.0).collect();
+                    self.report_field_count(ty, &types, least, 0, at);
+                }
+                return Ok(true);
+            }
+            // With initial values for other fields, the empty value is made field by field, and each field comes back here.
+            Parts::Fields(..) if self.has_defaults(ty)? => {}
+            Parts::Fields(base, fields) => {
+                if let Some(b) = base
+                    && self.needs_object(b)?
+                {
+                    self.no_object(b, at)?;
+                }
+                for (f, t) in fields {
+                    if self.needs_object(t)? {
+                        self.no_object(t, self.w.type_place(f))?;
+                    }
+                }
+            }
+            Parts::None => {}
+        }
+        Ok(false)
+    }
+
+    /// The first type argument of a call that is only known when the program runs, and of which the function asks nothing.
+    ///
+    /// Without a constraint there is no interface through which the function could use such a value.
+    pub(crate) fn unbound_argument(&mut self, func: Sym, args: ListId) -> Res<Option<TermId>> {
+        if self.w.has(func, flag::LIBRARY) {
+            return Ok(None);
+        }
+        let g = self.w.generics(func)?;
+        let g = &self.w.generics_table[g];
+        let is_asked = |i: usize| {
+            let me = Term::Param(i as u32);
+            let mut proofs = g.params.iter().filter(|p| p.kind.is_proof());
+            proofs.any(|p| self.w.terms.get(p.subject) == me)
+        };
+        let own = self.w.terms.list(args).iter().enumerate();
+        let found = own.skip(g.outer as usize).find(|&(i, &t)| {
+            let kind = g.params.get(i).map(|p| p.kind);
+            kind == Some(ParamKind::Type) && self.w.terms.has_opened(t) && !is_asked(i)
+        });
+        Ok(found.map(|(_, &t)| t))
+    }
+    /// Whether a type is an interface whose values would conform to another one, although the interface itself does not.
+    pub(crate) fn is_box_of(&mut self, t: TermId, wanted: TermId) -> Res<bool> {
+        let Term::Dyn(interface) = self.w.terms.get(t) else {
+            return Ok(false);
+        };
+        let inside = self.w.terms.add(Term::Opened {
+            id: u32::MAX,
+            interface,
+            proof: false,
+        });
+        Ok(self.w.find_proof(self.cx, inside, wanted)?.is_some())
+    }
+    pub(crate) fn not_static(&mut self, func: Sym, t: TermId, span: Span) {
+        let (name, t) = (text!("{}", self.w.sym_name(func)), self.show(t));
+        self.report(
+            Diag::error(
+                33180,
+                span,
+                text!("'{name}' needs a type that is known while compiling, but '{t}' depends on a value of an interface"),
+            )
+            .help("give the type parameter an interface as its constraint, and let the argument say what it is")
+            .token(self.token_of(span)),
+        );
+    }
     /// `value is wanted`
     pub(crate) fn value_is(&mut self, v: NodeId, wanted: TermId, span: Span) -> Res<NodeId> {
         let from = self.ty(v);

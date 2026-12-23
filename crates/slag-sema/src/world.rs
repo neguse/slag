@@ -449,6 +449,10 @@ attr_names! {
     require "require",
     indexing_64 "Shader64BitIndexing",
     value_size "anyValueSize",
+    com "COM",
+    // The parser gives `[Differentiable]` this longer name.
+    differentiable "BackwardDifferentiable",
+    unique "__NonCopyableType",
 }
 
 impl Default for World {

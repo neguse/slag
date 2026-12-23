@@ -1,0 +1,236 @@
+//! What a `dyn interface` and a `[COM]` interface may contain, and which types may conform to them.
+//!
+//! The values of a `dyn interface` have to fit into a box of a fixed size, and a COM interface is a table of functions whose form other programs know.
+
+use crate::world::*;
+use slag_base::{Diag, List, Name, Span, text};
+use slag_ir::{Sym, Term, TermId};
+use slag_syntax::{Expr, Word};
+
+/// How deeply types may be nested in each other.
+const MAX_NESTED: u32 = 64;
+
+/// What makes it impossible to copy a value into a box of a fixed size.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Obstacle {
+    Unsized,
+    Opaque,
+    Unique,
+}
+
+impl World {
+    /// Checks an interface itself, and what it inherits from.
+    pub(crate) fn check_interface(&mut self, s: Sym) -> Res<()> {
+        self.check_value_size(s)?;
+        let is_com = self.has_attr(s, self.attrs.com);
+        if is_com {
+            self.check_guid(s);
+        }
+        let is_dyn = self.is_dyn(s) && self.version_of(s) >= 2026;
+        let name = text!("{}", self.sym_name(s));
+        for m in List::from(self.children_of(s)) {
+            let at = self.syms[m].span;
+            let kind = self.kind(m);
+            if kind == Kind::Base {
+                let t = self.type_of(m)?;
+                let Some(base) = self.interface_of(t) else {
+                    continue;
+                };
+                let inherited = text!("{}", self.sym_name(base));
+                if self.has_attr(base, self.attrs.com) && !is_com {
+                    self.diags.push(
+                        Diag::error(
+                            31126,
+                            at,
+                            text!("'{name}' inherits from the [COM] interface '{inherited}', but is none itself"),
+                        )
+                        .help(text!("give '{name}' a [COM] attribute with a GUID of its own")),
+                    );
+                }
+                if is_dyn && !self.is_dyn(base) {
+                    self.diags.push(
+                        Diag::error(
+                            33077,
+                            at,
+                            text!("the 'dyn' interface '{name}' cannot inherit from '{inherited}', which is not 'dyn'"),
+                        )
+                        .help(text!("declare '{inherited}' with 'dyn interface'")),
+                    );
+                }
+                continue;
+            }
+            if is_com && kind == Kind::Assoc {
+                self.error(
+                    31122,
+                    at,
+                    "a [COM] interface cannot have an associated type",
+                );
+            }
+            if !is_dyn {
+                continue;
+            }
+            let differentiable = self.attrs.differentiable;
+            let (code, what) = match kind {
+                Kind::Assoc => (33073, "an associated type"),
+                Kind::Func if self.has(m, flag::HAS_GENERICS) => (33074, "a generic method"),
+                Kind::Func if self.has(m, flag::MUTATING) => (33075, "a [mutating] method"),
+                Kind::Func if self.has_attr(m, differentiable) => {
+                    (33076, "a [Differentiable] method")
+                }
+                _ => continue,
+            };
+            self.diags.push(
+                Diag::error(code, at, text!("a 'dyn' interface cannot have {what}"))
+                    .help(text!("remove it, or declare '{name}' without 'dyn'")),
+            );
+        }
+        if is_dyn && self.has(s, flag::HAS_GENERICS) {
+            let at = self.syms[s].span;
+            self.error(
+                33072,
+                at,
+                text!("the 'dyn' interface '{name}' cannot have generic parameters"),
+            );
+        }
+        Ok(())
+    }
+    /// Checks whether a type may say that it conforms to an interface.
+    pub(crate) fn check_conforming(&mut self, s: Sym, base: Sym, interface: Sym) -> Res<()> {
+        let at = self.syms[base].span;
+        let i = text!("{}", self.sym_name(interface));
+        if self.kind(s) == Kind::Struct && self.has_attr(interface, self.attrs.com) {
+            self.error(
+                31124,
+                at,
+                text!("a struct cannot conform to the [COM] interface '{i}'"),
+            );
+        }
+        if !self.is_dyn(interface) {
+            return Ok(());
+        }
+        let name = text!("{}", self.sym_name(s));
+        if self.version_of(s) >= 2026 {
+            if self.kind(s) == Kind::Extension {
+                let ast = self.ast_of(s);
+                let at = ast.decls[self.syms[s].decl]
+                    .ty
+                    .map_or(at, |e| ast.expr_spans[e]);
+                self.diags.push(
+                    Diag::error(
+                        33078,
+                        at,
+                        text!(
+                            "an extension cannot make a type conform to the 'dyn' interface '{i}'"
+                        ),
+                    )
+                    .help("name the interface where the type is declared"),
+                );
+            } else if self.has(s, flag::HAS_GENERICS) {
+                self.error(
+                    33082,
+                    at,
+                    text!("the generic type '{name}' cannot conform to the 'dyn' interface '{i}'"),
+                );
+            }
+        }
+        if self.kind(s) != Kind::Struct {
+            return Ok(());
+        }
+        for f in self.fields_of(s) {
+            let t = self.type_of(f)?;
+            let (code, what) = match self.obstacle(t, 0)? {
+                Some(Obstacle::Unsized) => (33079, "has no size"),
+                Some(Obstacle::Opaque) => (33080, "has no bits"),
+                Some(Obstacle::Unique) => (33081, "cannot be copied"),
+                None => continue,
+            };
+            let (at, field) = (self.syms[f].span, text!("{}", self.sym_name(f)));
+            self.diags.push(
+                Diag::error(
+                    code,
+                    at,
+                    text!("'{name}' conforms to the 'dyn' interface '{i}', but its field '{field}' {what}"),
+                )
+                .help("remove the field, or declare the interface without 'dyn'"),
+            );
+        }
+        Ok(())
+    }
+    /// An interface with a size for its values is for values whose type is not known.
+    fn is_dyn(&self, interface: Sym) -> bool {
+        let ast = self.ast_of(interface);
+        let d = self.syms[interface].decl;
+        ast.has(d, Word::Dyn) || ast.attr(d, self.attrs.value_size).is_some()
+    }
+    fn has_attr(&self, s: Sym, name: Name) -> bool {
+        self.ast_of(s).attr(self.syms[s].decl, name).is_some()
+    }
+    fn check_guid(&mut self, s: Sym) {
+        let ast = self.ast_of(s);
+        let Some(m) = ast.attr(self.syms[s].decl, self.attrs.com) else {
+            return;
+        };
+        let Some(Expr::Str(n)) = ast.args(m.args).first().map(|&e| ast.exprs[e]) else {
+            return;
+        };
+        let guid = text!("{}", self.name(n));
+        let lengths = guid.split('-').map(|part| part.len());
+        let is_guid =
+            lengths.eq([8, 4, 4, 4, 12]) && guid.chars().all(|c| c == '-' || c.is_ascii_hexdigit());
+        if !is_guid {
+            self.diags.push(
+                Diag::error(31123, m.span, text!("'{guid}' is no GUID"))
+                    .token(Span::at(m.span.start, self.name(m.name).len()))
+                    .help(
+                        "write 32 hexadecimal digits as in '01234567-89ab-cdef-0123-456789abcdef'",
+                    ),
+            );
+        }
+    }
+    fn obstacle(&mut self, t: TermId, depth: u32) -> Res<Option<Obstacle>> {
+        self.meter.work(1);
+        // A type that contains itself is reported where it is declared.
+        if depth > MAX_NESTED {
+            return Ok(None);
+        }
+        if let Some((elem, len)) = self.as_array(t) {
+            return match len == TermId::UNSIZED {
+                true => Ok(Some(Obstacle::Unsized)),
+                false => self.obstacle(elem, depth + 1),
+            };
+        }
+        let Term::Ref { sym, args } = self.terms.get(t) else {
+            return Ok(None);
+        };
+        if self.has_attr(sym, self.attrs.unique) {
+            return Ok(Some(Obstacle::Unique));
+        }
+        if let Some(&magic) = self.magic.get(&sym) {
+            let word = self.name(magic).split(' ').next().unwrap_or("");
+            let is_opaque = [
+                "texture",
+                "sampler",
+                "structured",
+                "bytes",
+                "cbuffer",
+                "tbuffer",
+                "accel",
+                "ray_query",
+            ]
+            .contains(&word);
+            return Ok(is_opaque.then_some(Obstacle::Opaque));
+        }
+        if self.kind(sym) != Kind::Struct {
+            return Ok(None);
+        }
+        for f in self.fields_of(sym) {
+            let ty = self.type_of(f)?;
+            let ty = self.fill(ty, args)?;
+            let found = self.obstacle(ty, depth + 1)?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+}

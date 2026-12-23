@@ -32,6 +32,9 @@ impl World {
             let Some(i) = self.interface_of(t) else {
                 continue;
             };
+            if self.kind(s) != Kind::Interface {
+                self.check_conforming(s, b, i)?;
+            }
             // Every enum has the first of these by itself, and the compiler adds what the second one needs.
             let is_given = [self.known.enum_type, self.known.differentiable].contains(&i);
             if self.kind(s) != Kind::Interface && !is_given {
@@ -58,7 +61,7 @@ impl World {
         }
         Ok(())
     }
-    fn interface_of(&self, t: TermId) -> Option<Sym> {
+    pub(crate) fn interface_of(&self, t: TermId) -> Option<Sym> {
         match self.terms.get(t) {
             Term::Ref { sym, .. } if self.kind(sym) == Kind::Interface => Some(sym),
             _ => None,

@@ -4,7 +4,7 @@
 
 use crate::check::Fx;
 use crate::convert::{EXPLICIT, Site};
-use crate::infer::Infer;
+use crate::infer::{Infer, Unsolved};
 use crate::tree::*;
 use crate::world::*;
 use core::cmp::Ordering;
@@ -776,6 +776,10 @@ impl Fx<'_> {
         };
         let func = self.member_ref(c, a.args)?;
         let result = self.w.fill(result, a.args)?;
+        if let Some(t) = self.unbound_argument(c.sym, a.args)? {
+            self.not_static(c.sym, t, span);
+            return Ok(self.error_node(span));
+        }
         if throws != TermId::VOID {
             return Ok(self.unsupported(span, "calling a function that can throw"));
         }
@@ -976,6 +980,10 @@ impl Fx<'_> {
                 self.give_args(&mut Infer::new(self.w, g), g, &given)?;
                 return Ok(());
             }
+            Problem::Unsolved(Unsolved::Proof(t, i)) if self.is_box_of(t, i)? => {
+                self.not_static(s, t, span);
+                return Ok(());
+            }
             Problem::Unsolved(e) => {
                 let g = self.w.generics(s)?;
                 let why = self.explain(g, e);
@@ -993,7 +1001,20 @@ impl Fx<'_> {
                     self.span(n),
                     text!("'{fname}' writes to this argument, so it has to be a variable"),
                 );
-                if self.t.nodes[n].place == Place::Var {
+                let ty = self.ty(n);
+                if let Term::Dyn(_) = self.w.terms.get(a.params[i].ty)
+                    && !self.w.terms.has_opened(ty)
+                {
+                    let (from, to) = (self.show(ty), self.show(a.params[i].ty));
+                    d = Diag::error(
+                        30077,
+                        span,
+                        text!("'{fname}' writes a value of the interface '{to}', but this variable can only have values of type '{from}'"),
+                    )
+                    .label(self.span(n), "this variable")
+                    .help(text!("give '{fname}' a type parameter with the constraint '{to}', or make the variable one of type '{to}'"))
+                    .token(self.token_of(span));
+                } else if self.t.nodes[n].place == Place::Var {
                     let (from, to) = (self.show(self.ty(n)), self.show(a.params[i].ty));
                     d = Diag::error(
                         30047,
