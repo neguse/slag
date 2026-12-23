@@ -1,255 +1,338 @@
 error[E31120]: '[__AttributeUsage]' names what the attribute can stand at
  --> attributes.slang:6:2
   |
-6 | [__AttributeUsage(_AttributeTargets.Loop)] struct LoopAttribute { }
+6 | [__AttributeUsage(3)] struct LoopAttribute { }
   |  ^^^^^^^^^^^^^^^^
   |
 help: write '_AttributeTargets.Struct', '.Var', '.Function' or '.Param'
 
+error[E31120]: '[__AttributeUsage]' takes one argument, but 2 are given
+ --> attributes.slang:7:2
+  |
+7 | [__AttributeUsage(1, 2)] struct BothAttribute { }
+  |  ^^^^^^^^^^^^^^^^
+  |
+help: write as many as it takes
+
+error[E39999]: the value of this expression has to be known while compiling
+ --> attributes.slang:8:19
+  |
+8 | [__AttributeUsage(changing)] struct UnclearAttribute { }
+  |                   ^^^^^^^^
+  |
+note: 'changing' can change while the shader runs
+  --> attributes.slang:10:12
+   |
+10 | static int changing = 1;
+   |            --------
+   |
+help: declare 'changing' with 'static const' if it never changes
+
+error[E31125]: a generic struct cannot be an attribute
+  --> attributes.slang:11:2
+   |
+11 | [__AttributeUsage(_AttributeTargets.Var)] struct BoxAttribute<T> { T value; }
+   |  ^^^^^^^^^^^^^^^^
+   |
+help: write a struct for each attribute that the program needs
+
 error[E30019]: a value of type 'int' is needed here, but this is 'String'
- --> attributes.slang:8:59
-  |
-8 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
-  |                                                           ^^^^^
-  |
+  --> attributes.slang:12:59
+   |
+12 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
+   |                                                           ^^^^^
+   |
 
 error[E31001]: the number of arguments of '[Color]' is 0, but its struct has 2 fields
- --> attributes.slang:8:77
-  |
-4 | struct ColorAttribute { int index; float weight = 1; }
-  |        -------------- the attribute is declared here
-  ...
-8 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
-  |                                                                             ^^^^^
-  |
+  --> attributes.slang:12:77
+   |
+ 4 | struct ColorAttribute { int index; float weight = 1; }
+   |        -------------- the attribute is declared here
+   ...
+12 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
+   |                                                                             ^^^^^
+   |
 help: write a value for each field of the struct
 
-error[E31001]: the number of arguments of '[Color]' is 3, but its struct has 2 fields
- --> attributes.slang:8:94
-  |
-4 | struct ColorAttribute { int index; float weight = 1; }
-  |        -------------- the attribute is declared here
-  ...
-8 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
-  |                                                                                              ^^^^^
-  |
+error[E39999]: the number of arguments of '[Color]' is 3, but its struct has 2 fields
+  --> attributes.slang:12:94
+   |
+ 4 | struct ColorAttribute { int index; float weight = 1; }
+   |        -------------- the attribute is declared here
+   ...
+12 | [Color(1)] struct Paint { [Color(2, 0.5)] float a; [Color("red")] float b; [Color] float c; [Color(1, 2, 3)] float d; }
+   |                                                                                              ^^^^^
+   |
 help: write a value for each field of the struct
+
+error[E39999]: the value of this expression has to be known while compiling
+  --> attributes.slang:13:8
+   |
+13 | [Color(changing)] cbuffer Mixer { [Color(1.5)] float gain; [Box(1)] float width; [Paint] float height; }
+   |        ^^^^^^^^
+   |
+note: 'changing' can change while the shader runs
+  --> attributes.slang:10:12
+   |
+10 | static int changing = 1;
+   |            --------
+   |
+help: declare 'changing' with 'static const' if it never changes
+
+warning[E30081]: this conversion from 'float' to 'int' may lose something
+  --> attributes.slang:13:42
+   |
+13 | [Color(changing)] cbuffer Mixer { [Color(1.5)] float gain; [Box(1)] float width; [Paint] float height; }
+   |                                          ^^^
+   |
+help: write 'int(...)' if that is what you want
+
+warning[E31000]: there is no attribute 'Box', so it is ignored
+  --> attributes.slang:13:61
+   |
+13 | [Color(changing)] cbuffer Mixer { [Color(1.5)] float gain; [Box(1)] float width; [Paint] float height; }
+   |                                                             ^^^
+   |
+help: remove it, or declare it as '[__AttributeUsage(...)] struct BoxAttribute'
+
+warning[E31000]: there is no attribute 'Paint', so it is ignored
+  --> attributes.slang:13:83
+   |
+13 | [Color(changing)] cbuffer Mixer { [Color(1.5)] float gain; [Box(1)] float width; [Paint] float height; }
+   |                                                                                   ^^^^^
+   |
+help: remove it, or declare it as '[__AttributeUsage(...)] struct PaintAttribute'
+
+error[E39999]: a number that the host uses cannot depend on generic arguments
+  --> attributes.slang:14:36
+   |
+14 | struct Sized<let N : int> { [Color(N)] float a; }
+   |                                    ^
+   |
+
+warning[E31000]: there is no attribute 'Here', so it is ignored
+  --> attributes.slang:20:2
+   |
+20 | [Here] float unknown;
+   |  ^^^^
+   |
+help: remove it, or declare it as '[__AttributeUsage(...)] struct HereAttribute'
 
 error[E31002]: '[Color]' has no meaning here
- --> attributes.slang:9:2
-  |
-4 | struct ColorAttribute { int index; float weight = 1; }
-  |        -------------- the attribute is declared here
-  ...
-9 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
-  |  ^^^^^
-  |
+  --> attributes.slang:21:2
+   |
+ 4 | struct ColorAttribute { int index; float weight = 1; }
+   |        -------------- the attribute is declared here
+   ...
+21 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
+   |  ^^^^^
+   |
 help: its '[__AttributeUsage]' says what it can stand at
 
 error[E30019]: a value of type 'String' is needed here, but this is 'int'
- --> attributes.slang:9:50
-  |
-9 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
-  |                                                  ^
-  |
+  --> attributes.slang:21:50
+   |
+21 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
+   |                                                  ^
+   |
 
 warning[E31000]: there is no attribute 'Kolor', so it is ignored
-  --> attributes.slang:11:2
+  --> attributes.slang:23:2
    |
-11 | [Kolor(1)] struct Other { [[vk::colour(1)]] float a; }
+23 | [Kolor(1)] struct Other { [[vk::colour(1)]] float a; }
    |  ^^^^^
    |
 help: remove it, or declare it as '[__AttributeUsage(...)] struct KolorAttribute'
 
 warning[E31000]: there is no attribute 'vk::colour', so it is ignored
-  --> attributes.slang:11:29
+  --> attributes.slang:23:33
    |
-11 | [Kolor(1)] struct Other { [[vk::colour(1)]] float a; }
-   |                             ^^^^^^^^^^
+23 | [Kolor(1)] struct Other { [[vk::colour(1)]] float a; }
+   |                                 ^^^^^^
    |
 help: remove it
 
 error[E31002]: '[numthreads]' has no meaning here
-  --> attributes.slang:13:2
+  --> attributes.slang:25:2
    |
-13 | [numthreads(1, 1, 1)] struct Group { int x; }
+25 | [numthreads(1, 1, 1)] struct Group { int x; }
    |  ^^^^^^^^^^
    |
 help: write it before a function, or remove it
 
 error[E31102]: a thread group cannot have 0 threads in one direction
-  --> attributes.slang:14:2
+  --> attributes.slang:26:2
    |
-14 | [numthreads(0, 1, -1)] void none() { }
+26 | [numthreads(0, 1, -1)] void none() { }
    |  ^^^^^^^^^^
    |             - this has to be 1 or more
    |
 help: write how many threads run together in each direction, such as [numthreads(8, 8, 1)]
 
 error[E31001]: '[numthreads]' takes 1 to 3 arguments, but none is given
-  --> attributes.slang:15:2
+  --> attributes.slang:27:2
    |
-15 | [numthreads] [NumThreads(1, 1, 1, 1)] void many() { }
+27 | [numthreads] void few() { }
    |  ^^^^^^^^^^
    |
 help: write as many as it takes
 
-error[E31001]: '[NumThreads]' takes 1 to 3 arguments, but 4 are given
-  --> attributes.slang:15:15
+warning[E39999]: '[NumThreads]' takes 1 to 3 arguments, but 4 are given
+  --> attributes.slang:28:2
    |
-15 | [numthreads] [NumThreads(1, 1, 1, 1)] void many() { }
-   |               ^^^^^^^^^^
+28 | [NumThreads(1, 1, 1, 1)] void many() { }
+   |  ^^^^^^^^^^
    |
 help: write as many as it takes
 
 error[E31103]: a wave cannot have 5 lanes
-  --> attributes.slang:16:11
+  --> attributes.slang:29:11
    |
-16 | [WaveSize(5)] void five() { }
+29 | [WaveSize(5)] void five() { }
    |           ^
    |
 help: write 4, 8, 16, 32, 64 or 128
 
 error[E33071]: '[shader]' takes a text
-  --> attributes.slang:19:9
+  --> attributes.slang:32:9
    |
-19 | [shader(3)] void stage() { }
+32 | [shader(3)] void stage() { }
    |         ^
    |
 help: write it in quotes
 
 error[E31005]: '[domain]' takes one text
-  --> attributes.slang:20:2
+  --> attributes.slang:33:2
    |
-20 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
+33 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
    |  ^^^^^^
    |
 help: write it in quotes, as in '[domain("...")]'
 
 error[E31004]: '[outputcontrolpoints]' takes one whole number
-  --> attributes.slang:20:14
+  --> attributes.slang:33:14
    |
-20 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
+33 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
    |              ^^^^^^^^^^^^^^^^^^^
    |
 help: write it without quotes
 
 error[E31009]: '[maxtessfactor]' takes one number
-  --> attributes.slang:20:41
+  --> attributes.slang:33:41
    |
-20 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
+33 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
    |                                         ^^^^^^^^^^^^^
    |
 help: write it without quotes
 
 error[E31007]: the first argument of '[vk::spirv_instruction]' is the number of an instruction
-  --> attributes.slang:21:3
+  --> attributes.slang:34:7
    |
-21 | [[vk::spirv_instruction("sin")]] float a(float x);
-   |   ^^^^^^^^^^^^^^^^^^^^^
+34 | [[vk::spirv_instruction("sin")]] float a(float x);
+   |       ^^^^^^^^^^^^^^^^^
    |
 help: write the number from the specification of SPIR-V
 
 error[E31008]: the second argument of '[vk::spirv_instruction]' is the name of a set of instructions
-  --> attributes.slang:22:3
+  --> attributes.slang:35:7
    |
-22 | [[vk::spirv_instruction(13, 1)]] float b(float x);
-   |   ^^^^^^^^^^^^^^^^^^^^^
+35 | [[vk::spirv_instruction(13, 1)]] float b(float x);
+   |       ^^^^^^^^^^^^^^^^^
    |
 help: write it in quotes, as in '"GLSL.std.450"'
 
 error[E31002]: '[unroll]' has no meaning here
-  --> attributes.slang:24:21
+  --> attributes.slang:37:21
    |
-24 | interface IShape { [unroll] float area(); [NoDiscard] property float size { get; } }
+37 | interface IShape { [unroll] float area(); [NoDiscard] property float size { get; } }
    |                     ^^^^^^
    |
 help: write it before a loop, or remove it
 
 error[E31002]: '[NoDiscard]' has no meaning here
-  --> attributes.slang:24:44
+  --> attributes.slang:37:44
    |
-24 | interface IShape { [unroll] float area(); [NoDiscard] property float size { get; } }
+37 | interface IShape { [unroll] float area(); [NoDiscard] property float size { get; } }
    |                                            ^^^^^^^^^
    |
 help: write it before a function, a constructor or an accessor, or remove it
 
 error[E31002]: '[noinline]' has no meaning here
-  --> attributes.slang:26:37
+  --> attributes.slang:39:37
    |
-26 | [noinline] [ForceInline] int loops([noinline] int n)
+39 | [noinline] [ForceInline] int loops([noinline] int n)
    |                                     ^^^^^^^^
    |
 help: write it before a function, a constructor or an accessor, or remove it
 
 error[E31002]: '[flatten]' has no meaning here
-  --> attributes.slang:30:6
+  --> attributes.slang:43:6
    |
-30 |     [flatten] while (sum > 100) sum -= n;
+43 |     [flatten] while (sum > 100) sum -= n;
    |      ^^^^^^^
    |
 help: write it before 'if', or remove it
 
 error[E31002]: '[unroll]' has no meaning here
-  --> attributes.slang:32:6
+  --> attributes.slang:45:6
    |
-32 |     [unroll] if (sum > 5) sum = 5;
+45 |     [unroll] if (sum > 5) sum = 5;
    |      ^^^^^^
    |
 help: write it before a loop, or remove it
 
 error[E31002]: '[vk::binding]' has no meaning here
-  --> attributes.slang:34:7
+  --> attributes.slang:47:11
    |
-34 |     [[vk::binding(0)]] sum++;
-   |       ^^^^^^^^^^^
+47 |     [[vk::binding(0)]] sum++;
+   |           ^^^^^^^
    |
 help: write it before a declaration, or remove it
 
 warning[E31000]: there is no attribute 'twice', so it is ignored
-  --> attributes.slang:35:6
+  --> attributes.slang:48:6
    |
-35 |     [twice] do { sum++; } while (sum < 3);
+48 |     [twice] do { sum++; } while (sum < 3);
    |      ^^^^^
    |
 help: remove it, or declare it as '[__AttributeUsage(...)] struct twiceAttribute'
 
 error[E31002]: '[vk::offset]' has no meaning here
-  --> attributes.slang:40:3
+  --> attributes.slang:53:7
    |
-40 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
-   |   ^^^^^^^^^^
-   |
-help: write it before a field of a struct, or remove it
-
-error[E31002]: '[vk::offset]' has no meaning here
-  --> attributes.slang:40:34
-   |
-40 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
-   |                                  ^^^^^^^^^^
+53 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
+   |       ^^^^^^
    |
 help: write it before a field of a struct, or remove it
 
 error[E31002]: '[vk::offset]' has no meaning here
-  --> attributes.slang:40:63
+  --> attributes.slang:53:38
    |
-40 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
-   |                                                               ^^^^^^^^^^
+53 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
+   |                                      ^^^^^^
    |
 help: write it before a field of a struct, or remove it
 
-error[E31001]: '[Differentiable]' takes 0 to 1 arguments, but 2 are given
-  --> attributes.slang:42:2
+error[E31002]: '[vk::offset]' has no meaning here
+  --> attributes.slang:53:67
    |
-42 | [Differentiable(1, 2)] float smooth(float x) { return x; }
+53 | [[vk::offset(8)]] float4 moved([[vk::offset(8)]] float x) { [[vk::offset(8)]] Placed p; return x; }
+   |                                                                   ^^^^^^
+   |
+help: write it before a field of a struct, or remove it
+
+warning[E39999]: '[Differentiable]' takes 0 to 1 arguments, but 2 are given
+  --> attributes.slang:55:2
+   |
+55 | [Differentiable(1, 2)] float smooth(float x) { return x; }
    |  ^^^^^^^^^^^^^^
    |
 help: write as many as it takes
 
 error[E31002]: '[Differentiable]' has no meaning here
-  --> attributes.slang:43:2
+  --> attributes.slang:56:2
    |
-43 | [Differentiable] struct Smooth { float x; }
+56 | [Differentiable] struct Smooth { float x; }
    |  ^^^^^^^^^^^^^^
    |
 help: write it before a function, a constructor or an accessor, or remove it

@@ -227,11 +227,15 @@ impl Expansion {
         let note = Note {
             origin: self.origin_of(w, ty),
             places: places_of(w, s, ast, d)?,
+            attrs: w.own_attributes(s, ast, d)?,
             shared: ast.has(d, Word::Shared),
             span: ast.decls[d].name_span,
             ..Note::default()
         };
-        let is_empty = note.origin == Origin::Same && note.places.is_empty() && !note.shared;
+        let is_empty = note.origin == Origin::Same
+            && note.places.is_empty()
+            && note.attrs.is_empty()
+            && !note.shared;
         Ok((!is_empty).then(|| self.note(note)))
     }
 

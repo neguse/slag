@@ -773,7 +773,7 @@ impl Fx<'_> {
             }
             Stmt::Attributed { mods: m, body } => {
                 let own = List::from(self.ast.mods.slice(m));
-                self.check_attributes(&own, body);
+                self.check_attributes(&own, body)?;
                 let mut all = List::from(mods);
                 all.extend_from_slice(self.ast.mods.slice(m));
                 self.statement = self.ast.stmt_spans[body].start;
@@ -1328,7 +1328,7 @@ impl Fx<'_> {
     fn local_var(&mut self, d: DeclId) -> Res<Option<StepId>> {
         let decl = self.ast.decls[d];
         let ast = self.ast.clone();
-        self.w.check_modifiers(self.unit, &ast, d);
+        self.w.check_modifiers(self.unit, &ast, self.scope, d)?;
         self.w.refuse_bits(&ast, d);
         self.w.check_memory_words(self.unit, &ast, d, true);
         let written = decl.ty.filter(|&e| ast.exprs[e] != Expr::InferredType);

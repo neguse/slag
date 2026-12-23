@@ -170,15 +170,23 @@ impl World {
         }
     }
     /// Reports modifiers that do not do what they say at this declaration.
-    pub(crate) fn check_modifiers(&mut self, unit: UnitId, ast: &Ast, d: DeclId) {
+    ///
+    /// `scope` is what the declaration stands in.
+    pub(crate) fn check_modifiers(
+        &mut self,
+        unit: UnitId,
+        ast: &Ast,
+        scope: Sym,
+        d: DeclId,
+    ) -> Res<()> {
         if self.modules[self.units[unit].module].library {
-            return;
+            return Ok(());
         }
         self.check_pointer_modifiers(ast, d);
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
                 (ModKind::Attribute, _) => {
-                    self.check_attribute(unit, ast, d, m);
+                    self.check_attribute(unit, ast, scope, d, m)?;
                     if m.name == self.attrs.require {
                         self.check_require(ast, m);
                     } else if m.name == self.attrs.shader {
@@ -220,6 +228,7 @@ impl World {
             };
             self.diags.push(found);
         }
+        Ok(())
     }
     /// Reads the names in `__require_capability a, b;`. Upstream takes no more from it either.
     pub(crate) fn check_named_capabilities(&mut self, ast: &Ast, d: DeclId) {

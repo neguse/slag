@@ -86,35 +86,21 @@ impl fmt::Display for Amount {
     }
 }
 
-/// Text with the escapes of C++.
+/// A text as JSON writes it.
 struct Quoted<'a>(&'a str);
 
 impl fmt::Display for Quoted<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_char('"')?;
-        let bytes = self.0.as_bytes();
-        for (i, &b) in bytes.iter().enumerate() {
-            let short = match b {
-                0x08 => 'b',
-                0x0c => 'f',
-                b'\n' => 'n',
-                b'\r' => 'r',
-                0x07 => 'a',
-                b'\t' => 't',
-                0x0b => 'v',
-                b'\'' | b'"' | b'\\' => b as char,
-                b' '..=b'~' => {
-                    f.write_char(b as char)?;
-                    continue;
-                }
-                // An octal digit after it would become a part of the escape.
-                0 if !matches!(bytes.get(i + 1), Some(b'0'..=b'7')) => '0',
-                _ => {
-                    write!(f, "\\{b:03o}")?;
-                    continue;
-                }
-            };
-            write!(f, "\\{short}")?;
+        for c in self.0.chars() {
+            match c {
+                '"' | '\\' => write!(f, "\\{c}")?,
+                '\n' => f.write_str("\\n")?,
+                '\r' => f.write_str("\\r")?,
+                '\t' => f.write_str("\\t")?,
+                '\0'..='\x1f' => write!(f, "\\u{:04x}", c as u32)?,
+                _ => f.write_char(c)?,
+            }
         }
         f.write_char('"')
     }
@@ -418,12 +404,13 @@ impl Writer<'_> {
             write!(w, "\"name\": \"{name}\",\n\"arguments\": ")?;
             w.list(&a.args, |w, arg| match *arg {
                 AttrArg::Int(n) => write!(w, "{}", n as i32),
-                AttrArg::Float(x) => write!(w, "{:.6}", x as f32),
+                // JSON has no other numbers than finite ones.
+                AttrArg::Float(x) if (x as f32).is_finite() => write!(w, "{:.6}", x as f32),
                 AttrArg::String(text) => {
                     let text = w.names.get(text);
                     write!(w, "{}", Quoted(text))
                 }
-                AttrArg::Other => w.write_str("\"invalid value\""),
+                AttrArg::Float(_) | AttrArg::Other => w.write_str("\"invalid value\""),
             })?;
             w.indent -= 1;
             w.write_str("\n}")

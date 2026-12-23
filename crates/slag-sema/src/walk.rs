@@ -24,7 +24,7 @@ impl World {
         for u in units {
             let ast = self.units[u].ast.clone();
             for d in crate::need::of_kind(&ast, DeclKind::ModuleName) {
-                self.check_modifiers(u, &ast, d);
+                self.check_modifiers(u, &ast, self.modules[m].root, d)?;
             }
             for d in crate::need::of_kind(&ast, DeclKind::RequireCapability) {
                 self.check_named_capabilities(&ast, d);
@@ -71,9 +71,9 @@ impl World {
             Kind::Field if self.kind(self.syms[s].parent) != Kind::Block => {}
             _ => self.refuse_bits(&ast, d),
         }
-        self.check_modifiers(unit, &ast, d);
+        self.check_modifiers(unit, &ast, self.syms[s].parent, d)?;
         self.check_numbers(s, &ast, d)?;
-        self.check_parameter_modifiers(unit, &ast, d);
+        self.check_parameter_modifiers(s, &ast, d)?;
         self.check_memory_words(unit, &ast, d, false);
         self.generics(s)?;
         self.check_lanes(s)?;

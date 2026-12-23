@@ -3,9 +3,9 @@
 //! Upstream's core library declares them one by one. Here the checker has a table, because the meaning of each is in the compiler anyway.
 
 use crate::check::Fx;
-use crate::convert::Site;
+use crate::own_attributes::USAGE;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Span, Text, text};
+use slag_base::{Diag, List, Severity, Span, Text, text};
 use slag_ir::{Sym, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Stmt, StmtId};
 
@@ -190,6 +190,11 @@ fn rule(name: &str) -> Option<&'static Rule> {
     Some(&RULES[at])
 }
 
+/// Whether the compiler knows an attribute, so that the program did not declare it itself.
+pub(crate) fn is_built_in(name: &str) -> bool {
+    rule(name).is_some()
+}
+
 fn places_of(kind: DeclKind) -> u16 {
     ANY | match kind {
         DeclKind::Func => FUNCTION | CALLABLE,
@@ -225,8 +230,18 @@ fn show_places(at: u16) -> Text {
 
 impl World {
     /// Reports an attribute that nobody knows, that cannot stand here, or that lacks arguments.
-    pub(crate) fn check_attribute(&mut self, unit: UnitId, ast: &Ast, d: DeclId, m: &Modifier) {
-        let mut here = places_of(ast.decls[d].kind);
+    ///
+    /// `scope` is that of the names in it.
+    pub(crate) fn check_attribute(
+        &mut self,
+        unit: UnitId,
+        ast: &Ast,
+        scope: Sym,
+        d: DeclId,
+        m: &Modifier,
+    ) -> Res<()> {
+        let kind = ast.decls[d].kind;
+        let mut here = places_of(kind);
         let around = ast.decls[d].parent.map(|p| ast.decls[p].kind);
         if here & VARIABLE != 0
             && matches!(
@@ -236,25 +251,29 @@ impl World {
         {
             here |= FIELD;
         }
-        self.check_attribute_at(unit, ast, here, Some(d), m);
-    }
-    fn check_attribute_at(
-        &mut self,
-        unit: UnitId,
-        ast: &Ast,
-        here: u16,
-        d: Option<DeclId>,
-        m: &Modifier,
-    ) {
         let known = Text::from(self.name(m.name));
-        let place = self.name_of_attribute(m);
-        let Some(&(_, least, most, at)) = rule(&known) else {
-            return self.check_own_attribute(unit, ast, d, m, &known);
-        };
+        match rule(&known) {
+            Some(rule) => {
+                if self.check_known(ast, here, rule, m) && rule.0 == USAGE {
+                    let place = self.name_of_attribute(m).1;
+                    Fx::for_attributes(self, unit, scope)?.check_usage(d, m, place)?;
+                }
+            }
+            None => {
+                let place = self.name_of_attribute(m).1;
+                Fx::for_attributes(self, unit, scope)?.own_attribute(Some(kind), m, place)?;
+            }
+        }
+        Ok(())
+    }
+    /// Does the same for one that the compiler knows, and says whether it is fine.
+    fn check_known(&mut self, ast: &Ast, here: u16, rule: &Rule, m: &Modifier) -> bool {
+        let &(known, least, most, at) = rule;
         // Some have several names, and the messages use the one that is written.
-        let name = Text::from(self.sources.text(place));
+        let (name, place) = self.name_of_attribute(m);
         let args = List::from(ast.args(m.args));
-        if args.len() < least as usize || args.len() > most as usize {
+        let is_short = args.len() < least as usize;
+        if is_short || args.len() > most as usize {
             let wanted = match (least, most) {
                 (0, 0) => "no arguments".into(),
                 (1, 1) => "one argument".into(),
@@ -268,34 +287,44 @@ impl World {
                 n => text!("{n} are"),
             };
             let what = text!("'[{name}]' takes {wanted}, but {given} given");
-            let help = match &*known {
+            let help = match known {
                 "require" => "name a capability, as in '[require(spirv)]'",
                 _ if most == 0 => "remove them",
                 _ => "write as many as it takes",
             };
-            self.diags.push(Diag::error(31001, place, what).help(help));
-            return;
+            let d = match (is_short, most) {
+                (true, _) => Diag::error(31001, place, what),
+                (false, _) if known == USAGE => Diag::error(31120, place, what),
+                (false, 0) => Diag::error(39999, place, what),
+                // Upstream reads the first ones and says nothing.
+                _ => Diag::warning(39999, place, what),
+            };
+            let is_error = d.severity == Severity::Error;
+            self.diags.push(d.help(help));
+            if is_error {
+                return false;
+            }
         }
         if here & at == 0 {
             let d = Diag::error(31002, place, text!("'[{name}]' has no meaning here"));
             self.diags
                 .push(d.help(text!("write it before {}, or remove it", show_places(at))));
-            return;
+            return false;
         }
-        if let Some((_, what)) = LATER.iter().find(|l| l.0 == &*known) {
+        if let Some((_, what)) = LATER.iter().find(|l| l.0 == known) {
             let what = text!("the attribute '[{name}]' ({what})");
             self.diags.push(Diag::unsupported(place, what));
-            return;
+            return false;
         }
         let Some(&first) = args.first() else {
-            return;
+            return true;
         };
         let (is_text, is_number) = match ast.exprs[first] {
             Expr::Str(_) => (true, false),
             Expr::Int(..) | Expr::Float(..) => (false, true),
             _ => (false, false),
         };
-        let d = match &*known {
+        let d = match known {
             "domain" | "outputtopology" | "partitioning" | "patchconstantfunc" if !is_text => {
                 Diag::error(31005, place, text!("'[{name}]' takes one text"))
                     .help(text!("write it in quotes, as in '[{name}(\"...\")]'"))
@@ -323,112 +352,18 @@ impl World {
                 Diag::error(31008, place, "the second argument of '[vk::spirv_instruction]' is the name of a set of instructions")
                     .help("write it in quotes, as in '\"GLSL.std.450\"'")
             }
-            "__AttributeUsage" if usage(self, ast, m).is_none() => {
-                Diag::error(31120, place, "'[__AttributeUsage]' names what the attribute can stand at")
-                    .help("write '_AttributeTargets.Struct', '.Var', '.Function' or '.Param'")
-            }
-            _ => return,
+            _ => return true,
         };
         self.diags.push(d);
+        false
     }
-    /// Checks an attribute that the program declares itself: `[Color(1)]` is a value of the struct `ColorAttribute`.
-    fn check_own_attribute(
-        &mut self,
-        unit: UnitId,
-        ast: &Ast,
-        d: Option<DeclId>,
-        m: &Modifier,
-        name: &str,
-    ) {
-        let place = self.name_of_attribute(m);
-        let Some(s) = self.own_attribute(name) else {
-            let d = Diag::warning(
-                31000,
-                place,
-                text!("there is no attribute '{name}', so it is ignored"),
-            );
-            let help = match name.contains("::") {
-                true => "remove it".into(),
-                false => text!(
-                    "remove it, or declare it as '[__AttributeUsage(...)] struct {name}Attribute'"
-                ),
-            };
-            self.diags.push(d.help(help));
-            return;
-        };
-        let usages = self.ast_of(s);
-        let own = self.syms[s].decl;
-        let kind = d.map(|d| ast.decls[d].kind);
-        let mut targets = List::new();
-        for m in usages.mods(own) {
-            if m.kind == ModKind::Attribute && self.name(m.name) == "__AttributeUsage" {
-                targets.extend(usage(self, &usages, m));
-            }
-        }
-        let fits = targets.iter().any(|t| match t {
-            Target::Struct => kind == Some(DeclKind::Struct),
-            Target::Var => matches!(kind, Some(DeclKind::Var | DeclKind::Let)),
-            Target::Function => kind == Some(DeclKind::Func),
-            Target::Param => kind == Some(DeclKind::Param),
-        });
-        if !fits {
-            let d = Diag::error(31002, place, text!("'[{name}]' has no meaning here"))
-                .label(self.syms[s].span, "the attribute is declared here")
-                .help("its '[__AttributeUsage]' says what it can stand at");
-            self.diags.push(d);
-            return;
-        }
-        let fields = self.children_of(s).iter().copied();
-        let fields: List<Sym> = fields
-            .filter(|&f| self.kind(f) == Kind::Field && !self.has(f, flag::STATIC))
-            .collect();
-        let args = List::from(ast.args(m.args));
-        let least = fields.iter().filter(|&&f| {
-            let d = self.syms[f];
-            self.units[d.unit].ast.decls[d.decl].init.is_none()
-        });
-        if args.len() < least.count() || args.len() > fields.len() {
-            let what = text!(
-                "the number of arguments of '[{name}]' is {}, but its struct has {} fields",
-                args.len(),
-                fields.len()
-            );
-            let d = Diag::error(31001, place, what)
-                .label(self.syms[s].span, "the attribute is declared here")
-                .help("write a value for each field of the struct");
-            self.diags.push(d);
-            return;
-        }
-        let root = self.modules[self.units[unit].module].root;
-        for (&e, &f) in args.iter().zip(&fields) {
-            // A mistake in the type of the field is reported where it is declared.
-            let Ok(ty) = self.type_of(f) else { return };
-            let mut fx = Fx::for_scope(self, unit, root);
-            fx.quiet = false;
-            if let Ok(n) = fx.expr(e) {
-                let _ = fx.convert(n, ty, Site::Implicit);
-            }
-        }
-    }
-    /// The place of the name of an attribute, with its scope and without the arguments.
-    fn name_of_attribute(&self, m: &Modifier) -> Span {
+    /// The name of an attribute as it is written, without the arguments, and the place of its last word.
+    fn name_of_attribute(&self, m: &Modifier) -> (Text, Span) {
         let text = self.sources.text(m.span);
         let name = text.split('(').next().unwrap_or(text).trim_end();
-        Span::at(m.span.start, name.len())
-    }
-    /// The struct behind an attribute of the program.
-    fn own_attribute(&mut self, name: &str) -> Option<Sym> {
-        let full = text!("{name}Attribute");
-        let full = self.names.add(&full);
-        self.read_everywhere(slag_image::Table::Declared, full);
-        let usage = self.names.add("__AttributeUsage");
-        let mut all = self.syms.iter();
-        all.find(|(_, d)| {
-            d.kind == Kind::Struct
-                && d.name == full
-                && self.units[d.unit].ast.attr(d.decl, usage).is_some()
-        })
-        .map(|(s, _)| s)
+        let word = name.rsplit(':').next().unwrap_or(name).trim_start();
+        let at = m.span.start.offset(name.len() - word.len());
+        (name.into(), Span::at(at, word.len()))
     }
     /// Checks the number of lanes that a function asks for.
     ///
@@ -457,35 +392,9 @@ pub fn wrong_lanes(n: i64, at: Span) -> Diag {
         .help("write 4, 8, 16, 32, 64 or 128")
 }
 
-/// What an attribute of the program can stand at.
-#[derive(Clone, Copy)]
-enum Target {
-    Struct,
-    Var,
-    Function,
-    Param,
-}
-
-/// Reads the argument of `[__AttributeUsage]`.
-fn usage(w: &World, ast: &Ast, m: &Modifier) -> Option<Target> {
-    let &e = ast.args(m.args).first()?;
-    let name: Name = match ast.exprs[e] {
-        Expr::Member { name, .. } => name,
-        Expr::Name(name) => name,
-        _ => return None,
-    };
-    Some(match w.name(name) {
-        "Struct" => Target::Struct,
-        "Var" => Target::Var,
-        "Function" => Target::Function,
-        "Param" => Target::Param,
-        _ => return None,
-    })
-}
-
 impl Fx<'_> {
     /// Checks the attributes before a statement.
-    pub(crate) fn check_attributes(&mut self, mods: &[Modifier], body: StmtId) {
+    pub(crate) fn check_attributes(&mut self, mods: &[Modifier], body: StmtId) -> Res<()> {
         let mut inner = body;
         while let Stmt::Label { body, .. } | Stmt::Attributed { body, .. } = self.ast.stmts[inner] {
             inner = body;
@@ -502,8 +411,17 @@ impl Fx<'_> {
         };
         let ast = self.ast.clone();
         for m in mods.iter().filter(|m| m.kind == ModKind::Attribute) {
-            self.w.check_attribute_at(self.unit, &ast, here, None, m);
+            match rule(self.w.name(m.name)) {
+                Some(rule) => {
+                    self.w.check_known(&ast, here, rule, m);
+                }
+                None => {
+                    let place = self.w.name_of_attribute(m).1;
+                    self.own_attribute(None, m, place)?;
+                }
+            }
         }
+        Ok(())
     }
 }
 

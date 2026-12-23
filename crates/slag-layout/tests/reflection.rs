@@ -139,6 +139,28 @@ fn upstream(dir: &Path, c: &Case, name: &str) -> Option<String> {
     Some(said)
 }
 
+/// Upstream writes each byte of a letter that is not ASCII as an octal number, which JSON does not know.
+fn with_letters(said: &str) -> String {
+    let (mut out, mut rest) = (Vec::new(), said.as_bytes());
+    while let [first, tail @ ..] = rest {
+        let digits = tail.get(..3).unwrap_or_default();
+        let digits = std::str::from_utf8(digits).unwrap_or_default();
+        match u8::from_str_radix(digits, 8) {
+            Ok(byte) if *first == b'\\' => {
+                out.push(byte);
+                rest = &tail[3..];
+            }
+            _ => {
+                // What follows a backslash belongs to it, also when it is another one.
+                let len = if *first == b'\\' { 2 } else { 1 };
+                out.extend(&rest[..len]);
+                rest = &rest[len..];
+            }
+        }
+    }
+    String::from_utf8(out).unwrap()
+}
+
 fn ours(dir: &Path, c: &Case) -> String {
     let source = fs::read_to_string(dir.join(format!("{}.ir", c.shader))).unwrap();
     let mut names = Names::new();
@@ -171,7 +193,7 @@ fn json_is_that_of_upstream() {
             println!("skipped {name}, because SLANG_BIN is not set");
             continue;
         };
-        let have = ours(&dir, c);
+        let (have, want) = (ours(&dir, c), with_letters(&want));
         if have != want {
             let mut lines = have.lines().zip(want.lines()).enumerate();
             let line = lines.find(|(_, (a, b))| a != b);

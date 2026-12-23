@@ -133,7 +133,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     // Every file that is not Slang is a module of its own. All Slang files together are one.
     let mut slang: Option<usize> = None;
     let mut current: Option<Language> = None;
-    // The stage before the first `-entry` holds for all of them.
+    // The stage before the first `-entry`.
     let mut stage = None;
     let mut entries: List<EntryRequest> = List::new();
     let mut it = args.iter().peekable();
@@ -310,14 +310,20 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         stage = Some(Stage::Compute);
         // Its parameters come from the command line.
         out.request.warnings.hidden.push(38040);
-        if entries.is_empty() {
-            entries.push(EntryRequest {
-                module: 0,
-                name: word("main"),
-                stage,
-                arguments: List::new(),
-            });
-        }
+    } else if stage.is_some() && entries.len() > 1 {
+        let what = "a stage stands before several '-entry'; write '-stage' behind each of them";
+        return Err(Bad::Wrong(34, what.into()));
+    } else if stage.is_some() && entries.is_empty() && out.request.modules.len() > 1 {
+        let what = "a stage is given, but no '-entry' says which function has it";
+        return Err(Bad::Wrong(33, what.into()));
+    }
+    if stage.is_some() && entries.is_empty() {
+        entries.push(EntryRequest {
+            module: 0,
+            name: word("main"),
+            stage,
+            arguments: List::new(),
+        });
     }
     for e in entries.iter_mut() {
         e.stage = e.stage.or(stage);
@@ -374,9 +380,27 @@ mod tests {
 
     #[test]
     fn a_stage_belongs_to_the_entry_before_it() {
-        let a = parse("a.slang -stage vertex -entry v -entry f -stage fragment").unwrap();
+        let a = parse("a.slang -entry v -stage vertex -entry f -stage fragment").unwrap();
         let stages: Vec<_> = a.request.entries.iter().map(|e| e.stage).collect();
         assert_eq!(stages, [Some(Stage::Vertex), Some(Stage::Fragment)]);
+        assert!(matches!(
+            parse("a.slang -stage vertex -entry v -entry f"),
+            Err(Bad::Wrong(34, _))
+        ));
+    }
+
+    #[test]
+    fn a_stage_without_an_entry_belongs_to_main() {
+        for args in ["a.hlsl -stage fragment", "a.hlsl -profile ps_6_0"] {
+            let a = parse(args).unwrap();
+            let entries = a.request.entries.iter();
+            let entries: Vec<_> = entries.map(|e| (e.name.to_string(), e.stage)).collect();
+            assert_eq!(entries, [("main".to_string(), Some(Stage::Fragment))]);
+        }
+        assert!(matches!(
+            parse("a.hlsl b.hlsl -stage fragment"),
+            Err(Bad::Wrong(33, _))
+        ));
     }
 
     #[test]

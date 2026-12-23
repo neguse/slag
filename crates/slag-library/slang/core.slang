@@ -559,6 +559,13 @@ typealias string = String;
 // Only a host has to know who frees the bytes, so there is one type for all texts.
 typealias NativeString = String;
 
+/// What an attribute of a program can stand at.
+enum _AttributeTargets { Struct = 1, Var = 2, Function = 4, Param = 8 }
+
+/// Direct3D's description of the resources that a shader gets. Only the application reads it, from the reflection.
+[__AttributeUsage(_AttributeTargets.Function)]
+struct RootSignatureAttribute { String value; }
+
 [__magic("null")]
 struct NullPtr {}
 

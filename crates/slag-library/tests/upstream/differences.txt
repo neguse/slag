@@ -1,6 +1,5 @@
 # The checker reads these words itself, because they have a syntax or a meaning that no declaration can give them.
 missing: syntax *
-missing: _AttributeTargets*
 missing: SideEffectBehavior*
 
 # Upstream reads the arguments of these itself, so their declarations do not say how many there are.
@@ -245,7 +244,6 @@ missing: OutputPrimitives<*.__*
 # The checker knows what these say about a declaration, so nothing has to declare them.
 missing: __SyntaxError()
 missing: __ClassType
-missing: RootSignatureAttribute*
 ValueTypeOnly: __IHashable
 
 # Upstream takes these needs from the body of the function. Bodies of the library are not read for that here, so the function says them.

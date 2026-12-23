@@ -433,9 +433,14 @@ impl Expansion {
         let is_endless = w.is_endless(t)?;
         let is_result = matches!(w.terms.get(t), Term::Ref { sym, .. }
             if w.magic.get(&sym).is_some_and(|&m| w.name(m) == "result"));
+        let mut attrs = List::new();
         let (plain, span, block) = match w.terms.get(t) {
             Term::Ref { sym, .. } => {
                 let block = (w.kind(sym) == Kind::Block).then_some(sym);
+                if w.kind(sym) == Kind::Struct {
+                    let (ast, d) = (w.ast_of(sym), w.syms[sym].decl);
+                    attrs = w.own_attributes(sym, &ast, d)?;
+                }
                 (Text::from(w.sym_name(sym)), w.syms[sym].span, block)
             }
             _ => (Text::new(), slag_base::Span::NONE, None),
@@ -452,9 +457,10 @@ impl Expansion {
             Some(s) if w.is_open_block(s) => Some(Text::new()),
             _ => w.is_tuple(t).then_some(plain.clone()),
         };
-        let note = shown.map(|name| {
+        let note = (shown.is_some() || !attrs.is_empty()).then(|| {
             self.note(Note {
-                name: Some(w.names.add(&name)),
+                name: shown.map(|name| w.names.add(&name)),
+                attrs,
                 ..Note::default()
             })
         });

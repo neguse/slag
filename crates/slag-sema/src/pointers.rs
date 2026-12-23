@@ -5,7 +5,7 @@ use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Range, Span, text};
-use slag_ir::{Scalar, Term, TermId};
+use slag_ir::{Scalar, Sym, Term, TermId};
 use slag_syntax::{
     Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, Kind as Token, ModId, ModKind, Word,
 };
@@ -80,15 +80,17 @@ impl World {
         }
     }
     /// The same for the parameters of a function.
-    pub(crate) fn check_parameter_modifiers(&mut self, unit: UnitId, ast: &Ast, d: DeclId) {
+    pub(crate) fn check_parameter_modifiers(&mut self, s: Sym, ast: &Ast, d: DeclId) -> Res<()> {
+        let unit = self.syms[s].unit;
         for &p in ast.members(ast.decls[d].params) {
             for m in ast.mods(p).iter().filter(|m| m.kind == ModKind::Attribute) {
-                self.check_attribute(unit, ast, p, m);
+                self.check_attribute(unit, ast, s, p, m)?;
             }
             self.check_pointer_modifiers(ast, p);
             self.check_memory_words(unit, ast, p, false);
             self.check_shared_parameter(ast, p);
         }
+        Ok(())
     }
     /// The type of a pointer with the access, memory and layout of another one.
     fn pointer_like(&mut self, like: TermId, to: TermId) -> TermId {

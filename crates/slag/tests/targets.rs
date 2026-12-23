@@ -447,6 +447,61 @@ RWStructuredBuffer<float4> result;
     );
 }
 
+/// Only the host reads these, so what it gets is all that they do.
+#[test]
+fn the_json_gives_the_attributes_that_a_program_declares() {
+    let shared = "module shared;
+[__AttributeUsage(_AttributeTargets.Var)] public struct RangeAttribute { float low; float high = 1; }
+public enum Unit { Meter, Second = 5 }";
+    let source = "import shared;
+static const int LAYERS = 3;
+[__AttributeUsage(_AttributeTargets.Struct)] struct GroupAttribute { String name; int order = LAYERS * 2; }
+[__AttributeUsage(_AttributeTargets.Var)] struct UnitAttribute { Unit unit; bool is_shown; }
+[__AttributeUsage(_AttributeTargets.Param)] struct SourceAttribute { String name; }
+[__AttributeUsage(_AttributeTargets.Function)] struct CostAttribute { uint cost; }
+[Group(\"a \\\"b\\\" \\\\ é\")] struct Material { [Range(-0.5)] [Unit(Unit.Second, true)] float height; }
+[Range(0.25h, LAYERS)] ConstantBuffer<Material> material;
+[Unit(Unit.Meter, false)] RWStructuredBuffer<float> result;
+[Cost(LAYERS)] [RootSignature(\"CBV(b0)\")] [numthreads(1, 1, 1)]
+void main([Source(\"list\")] uniform float scale) { result[0] = material.height * scale; }";
+    let entries = [("main", Stage::Compute)];
+    let files = [("m.slang", source), ("shared.slang", shared)];
+    let a = session(&files).compile(&request_for("m.slang", &entries, &[Lang::Hlsl]));
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let json = a.outputs[0].reflection.as_ref().unwrap().json();
+    // An attribute is an object with a name and a list of arguments.
+    let json = json.unwrap();
+    let text = json.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut found = Vec::new();
+    for (i, mark) in text.match_indices("\"userAttribs\": [ ") {
+        let list = &text[i + mark.len()..];
+        for part in list[..list.find("] } ]").unwrap()]
+            .split("{ \"name\": \"")
+            .skip(1)
+        {
+            let (name, args) = part.split_once("\", \"arguments\": [ ").unwrap();
+            let args = args.split(']').next().unwrap().trim_end();
+            let one = format!("{name}({args})");
+            if !found.contains(&one) {
+                found.push(one);
+            }
+        }
+    }
+    assert_eq!(
+        found,
+        [
+            "Range(0.250000, 3.000000)",
+            "Range(-0.500000, 1.000000)",
+            "Unit(5, 1)",
+            "Group(\"a \\\"b\\\" \\\\ é\", 6)",
+            "Unit(0, 0)",
+            "Source(\"list\")",
+            "Cost(3)",
+            "RootSignature(\"CBV(b0)\")",
+        ]
+    );
+}
+
 /// The host passes such a variable apart from the others, whether its type says that it is a buffer or not.
 #[test]
 fn push_constants_are_apart_from_other_variables() {
