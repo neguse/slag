@@ -275,16 +275,22 @@ pub enum Access {
     Ordered,
     Append,
     Consume,
+    /// A texture that notes the most detailed level that each region of another one needed.
+    MinMip,
+    /// A texture that notes which regions of which levels of another one were used.
+    MipRegion,
 }
 
 impl Access {
-    pub const ALL: [Access; 6] = [
+    pub const ALL: [Access; 8] = [
         Access::Read,
         Access::ReadWrite,
         Access::Write,
         Access::Ordered,
         Access::Append,
         Access::Consume,
+        Access::MinMip,
+        Access::MipRegion,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -294,7 +300,13 @@ impl Access {
             Access::Ordered => "ordered",
             Access::Append => "append",
             Access::Consume => "consume",
+            Access::MinMip => "min_mip",
+            Access::MipRegion => "mip_region",
         }
+    }
+    /// Whether the texture notes how another one is sampled.
+    pub fn is_feedback(self) -> bool {
+        matches!(self, Access::MinMip | Access::MipRegion)
     }
     pub fn writes(self) -> bool {
         self != Access::Read

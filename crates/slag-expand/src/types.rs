@@ -333,9 +333,21 @@ impl Expansion {
             2 => Access::Write,
             3 => Access::Ordered,
             _ => {
-                self.unsupported(w, "a feedback texture");
-                Access::Read
+                // What it notes is the type of its elements in the source.
+                let kind = match arg(0).map(|t| w.terms.get(t)) {
+                    Some(Term::Ref { sym, .. }) => w.magic.get(&sym).map_or("", |&m| w.name(m)),
+                    _ => "",
+                };
+                if kind == "feedback min_mip" {
+                    Access::MinMip
+                } else {
+                    Access::MipRegion
+                }
             }
+        };
+        let elem = match access.is_feedback() {
+            true => self.module.types.scalar(Scalar::F32),
+            false => elem,
         };
         Ok(Texture {
             shape,

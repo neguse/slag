@@ -607,6 +607,8 @@ impl<'a> Body<'_, 'a> {
             | Op::TexLevels
             | Op::TexSamples
             | Op::SubpassLoad
+            | Op::Resident
+            | Op::TexFootprint
             | Op::TexLod
             | Op::TexAtomic => self.texture(i, args),
             Op::TexPart => {

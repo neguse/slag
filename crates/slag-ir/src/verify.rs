@@ -719,6 +719,39 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::TexLevels | Op::TexSamples => {
                 one(1) && matches!(ty(self, 0)?, Type::Texture(_)) && results[0] == uint
             }
+            Op::Resident => one(1) && args[0] == uint && results[0] == bool_,
+            Op::BufLoadStatus => {
+                let fits = match ty(self, 0)? {
+                    Type::StructuredBuffer { elem, .. } => results.first() == Some(&elem),
+                    Type::ByteBuffer { .. } => true,
+                    _ => false,
+                };
+                fits && args.len() == 2 && results.len() == 2 && results[1] == uint
+            }
+            Op::TexFeedback | Op::TexFootprint => {
+                let s = Sample::from_bits(i.data);
+                let footprint = i.op == Op::TexFootprint;
+                let at = usize::from(!footprint);
+                let (Type::Texture(first), Type::Texture(t)) = (ty(self, 0)?, ty(self, at)?) else {
+                    return Some(false);
+                };
+                let level = match s.level {
+                    Level::Bias | Level::Explicit => 1,
+                    Level::Gradient => 2,
+                    _ => 0,
+                };
+                let n = 3 + at + level + s.min_level as usize;
+                if !footprint {
+                    return Some(
+                        args.len() == n && results.is_empty() && first.access.is_feedback(),
+                    );
+                }
+                let place = self.m.types.vector(Scalar::U32, t.shape.coords());
+                let mask = self.m.types.vector(Scalar::U32, 2);
+                args.len() == n + 2
+                    && args[n..] == [uint, bool_]
+                    && results == [bool_, place, place, mask, uint, uint]
+            }
             Op::SubpassLoad => {
                 let Type::Texture(t) = ty(self, 0)? else {
                     return Some(false);

@@ -775,7 +775,9 @@ impl Writer<'_> {
                 Access::Append => "AppendStructuredBuffer",
                 Access::Consume => "ConsumeStructuredBuffer",
                 Access::Ordered => "RasterizerOrderedStructuredBuffer",
-                Access::ReadWrite | Access::Write => "RWStructuredBuffer",
+                Access::ReadWrite | Access::Write | Access::MinMip | Access::MipRegion => {
+                    "RWStructuredBuffer"
+                }
             },
             Type::ByteBuffer { access } => match access {
                 Access::Read => "ByteAddressBuffer",
@@ -805,6 +807,7 @@ impl Writer<'_> {
             Access::Ordered => "rasterOrdered",
             Access::Append => "append",
             Access::Consume => "consume",
+            Access::MinMip | Access::MipRegion => "feedback",
         };
         self.comma()?;
         write!(self, "\"access\": \"{word}\"")
@@ -917,6 +920,7 @@ impl Writer<'_> {
                     (t.array, "array"),
                     (t.multisample, "multisample"),
                     (t.combined, "combined"),
+                    (t.access.is_feedback(), "feedback"),
                 ] {
                     if is {
                         self.comma()?;
@@ -926,6 +930,13 @@ impl Writer<'_> {
                 self.access(t.access)?;
                 self.comma()?;
                 self.write_str("\"resultType\": ")?;
+                if t.access.is_feedback() {
+                    return self.object(|w| {
+                        w.kind("Feedback")?;
+                        w.comma()?;
+                        write!(w, "\"name\": \"{}\"", feedback_name(t.access))
+                    });
+                }
                 self.bare(t.elem, Origin::Same)
             }
             Type::Sampler { .. } => self.kind("samplerState"),
@@ -950,5 +961,12 @@ impl Writer<'_> {
             }
             Type::RayQuery { .. } | Type::String => self.kind("None"),
         }
+    }
+}
+
+fn feedback_name(access: Access) -> &'static str {
+    match access {
+        Access::MinMip => "SAMPLER_FEEDBACK_MIN_MIP",
+        _ => "SAMPLER_FEEDBACK_MIP_REGION_USED",
     }
 }

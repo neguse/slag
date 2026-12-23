@@ -193,6 +193,7 @@ struct ParameterBlock<T> {}
 // So only the parts of an element that a program uses are read.
 
 [__op("buf_len")] uint __bufferLength<B>(B buffer);
+[__op("buf_load_status")] T __loadWithStatus<T, B>(B buffer, uint index, out uint status);
 [__op("buf_stride")] uint __bufferStride<B>(B buffer);
 
 #define DIMENSIONS_AND_COUNT \
@@ -204,7 +205,7 @@ struct ParameterBlock<T> {}
 // `KIND` is the capability of the kind of buffer.
 #define LOAD(KIND) \
     [require(ALL, KIND)] T Load<TIndex : __BuiltinIntegerType>(TIndex location) { return this[location]; } \
-    [require(hlsl, KIND)] T Load<TIndex : __BuiltinIntegerType>(TIndex location, out uint status);
+    [require(hlsl, KIND)] T Load<TIndex : __BuiltinIntegerType>(TIndex location, out uint status) { return __loadWithStatus<T>(this, __intCast<uint>(location), status); }
 #define LOADS(KIND) \
     LOAD(KIND) \
     int getCount() { return __bufferLength(this); }
@@ -280,13 +281,13 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 
 #define RAW_LOAD(NAME, TYPE, KIND) \
     [require(ALL, KIND)] [__op("byte_load")] TYPE NAME(uint location); \
-    [require(hlsl, KIND)] TYPE NAME(uint location, out uint status); \
+    [require(hlsl, KIND)] [__op("buf_load_status")] TYPE NAME(uint location, out uint status); \
     [require(ALL, KIND)] [__op("byte_load")] TYPE NAME##Aligned(uint location); \
     [require(ALL, KIND)] TYPE NAME##Aligned(uint location, uint alignment) { return NAME(location); }
 
 #define RAW_LOADS(KIND) \
     [require(ALL, KIND)] [__op("byte_load")] uint Load(int location); \
-    [require(hlsl, KIND)] uint Load(int location, out uint status); \
+    [require(hlsl, KIND)] [__op("buf_load_status")] uint Load(int location, out uint status); \
     RAW_LOAD(Load2, uint2, KIND) \
     RAW_LOAD(Load3, uint3, KIND) \
     RAW_LOAD(Load4, uint4, KIND) \

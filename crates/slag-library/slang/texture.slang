@@ -88,7 +88,7 @@ struct _Texture<T : ITexelElement, Shape : __ITextureShape, let isArray : int, l
 [__op("tex_load.offset")] T __textureLoad<T, X, C, O>(X texture, C location, int level, O offset);
 [__op("tex_load.offset.status")] T __textureLoad<T, X, C, O>(X texture, C location, int level, O offset, out uint status);
 
-[require(hlsl_spirv, sm_5_0)] bool CheckAccessFullyMapped(uint status);
+[require(hlsl_spirv, sm_5_0)] [__op("resident")] bool CheckAccessFullyMapped(uint status);
 
 #define LOCATION vector<float, Shape.dimensions + isArray>
 #define SLOPE vector<float, Shape.dimensions>

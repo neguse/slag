@@ -133,6 +133,13 @@ impl Emitter<'_> {
                 };
                 let ms = if t.multisample { "MS" } else { "" };
                 let array = if t.array { "Array" } else { "" };
+                if t.access.is_feedback() {
+                    let kind = match t.access {
+                        Access::MinMip => "SAMPLER_FEEDBACK_MIN_MIP",
+                        _ => "SAMPLER_FEEDBACK_MIP_REGION_USED",
+                    };
+                    return text!("Feedback{shape}{array}<{kind}>");
+                }
                 let elem = self.type_name(t.elem);
                 text!("{access}{shape}{ms}{array}<{elem}>")
             }
@@ -283,7 +290,7 @@ impl Emitter<'_> {
             .take(n)
             .all(|a| a.as_const::<ConstId>().is_some());
         let min_level = args.get(at + n).filter(|_| s.min_level);
-        if s.status {
+        if s.status && self.lang != Lang::Hlsl {
             self.unsupported("telling whether a texture is resident");
         }
         Parts {
@@ -343,6 +350,7 @@ impl Emitter<'_> {
                 self.texel(e, &t, single, result)
             }
             Op::TexStore => self.texture_store(&t, args, types, traits),
+            Op::TexFeedback => self.feedback(Sample::from_bits(inst.data), args),
             Op::SubpassLoad => {
                 let sample: List<Text> = args[1..].iter().map(|a| a.arg(self.lang)).collect();
                 if self.lang == Lang::Hlsl {
@@ -891,10 +899,133 @@ impl Emitter<'_> {
         }
     }
 
+    /// A load or sample in HLSL that also tells whether its texels were in memory, through a last argument.
+    pub fn with_status(&mut self, i: InstId, args: &[Expr]) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let op = inst.op;
+        let types = [self.val_type(body, body.args(i)[0])];
+        let status = self.declare_result_of(inst.results.at(1));
+        let mut e = match inst.op {
+            Op::BufLoadStatus => {
+                let result = self.m.ty(self.body().values[inst.results.at(0)]);
+                self.load_with_status(&args[0], &args[1], result, i)
+            }
+            _ => self.instruction(i, args),
+        };
+        let Some(open) = e.text.strip_suffix(')') else {
+            self.unsupported("the status of this instruction in hlsl");
+            return;
+        };
+        // The status comes after the offset, which has gone into the coordinate if it is no constant.
+        let zero = match types[0] {
+            Type::Texture(t) if op == Op::TexLoad && t.shape != TexShape::Buffer => {
+                let n = t.shape.coords();
+                let last = args.len() - 1;
+                let fixed = body.args(i)[last].as_const::<ConstId>().is_some();
+                let has_offset = Sample::from_bits(body.insts[i].data).offset;
+                match has_offset && fixed {
+                    true => Text::new(),
+                    false => text!(", ({})0", vector_name(self.lang, Scalar::I32, n)),
+                }
+            }
+            _ => Text::new(),
+        };
+        e.text = text!("{open}{zero}, {status})");
+        self.name_value(inst.results.at(0), e, false);
+    }
+    fn load_with_status(&mut self, buffer: &Expr, at: &Expr, result: Type, i: InstId) -> Expr {
+        let body = self.body();
+        let from = self.val_type(body, body.args(i)[0]);
+        let at = at.arg(self.lang);
+        if !matches!(from, Type::ByteBuffer { .. }) {
+            return method(buffer, "Load", &[at]);
+        }
+        let name = match result {
+            Type::Scalar(Scalar::U32) => "Load".into(),
+            Type::Vector(Scalar::U32, n) => text!("Load{n}"),
+            _ => {
+                self.unsupported("the status of loading this type from a raw buffer");
+                "Load".into()
+            }
+        };
+        method(buffer, &name, &[at])
+    }
+    /// Notes what a sample would read.
+    fn feedback(&mut self, s: Sample, args: &[Expr]) -> Expr {
+        let name = match s.level {
+            Level::Bias => "WriteSamplerFeedbackBias",
+            Level::Explicit => "WriteSamplerFeedbackLevel",
+            Level::Gradient => "WriteSamplerFeedbackGrad",
+            _ => "WriteSamplerFeedback",
+        };
+        let rest: List<Text> = args[1..].iter().map(|a| a.arg(self.lang)).collect();
+        method(&args[0], name, &rest)
+    }
+    /// What a sample would read, in GLSL.
+    pub fn footprint(&mut self, i: InstId, args: &[Expr]) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let Type::Texture(t) = self.val_type(body, body.args(i)[0]) else {
+            return;
+        };
+        if self.lang != Lang::Glsl {
+            self.unsupported(format_args!(
+                "the footprint of a texture in {}",
+                self.lang.name()
+            ));
+            return;
+        }
+        self.extension("GL_NV_shader_texture_footprint");
+        let s = Sample::from_bits(inst.data);
+        let mut rest = args[2..].iter().map(|a| a.text.clone());
+        let mut next = || rest.next().unwrap_or_default();
+        let mut list = List::from([self.combined_glsl(&t, &args[0], Some(&args[1]), false)]);
+        list.push(next());
+        let mut name = Text::from("textureFootprint");
+        let mut bias = None;
+        match s.level {
+            Level::Bias => bias = Some(next()),
+            Level::Explicit => {
+                name.push_str("Lod");
+                list.push(next());
+            }
+            Level::Gradient => {
+                name.push_str("Grad");
+                list.push(next());
+                list.push(next());
+            }
+            _ => {}
+        }
+        if s.min_level {
+            self.extension("GL_ARB_sparse_texture_clamp");
+            name.push_str("Clamp");
+            list.push(next());
+        }
+        name.push_str("NV");
+        list.push(text!("int({})", next()));
+        list.push(next());
+        let print = self.namer.temp();
+        let n = t.shape.coords();
+        self.put(text!("gl_TextureFootprint{n}DNV {print};"));
+        list.push(print.clone());
+        list.extend(bias);
+        let e = Expr::call(&name, &list);
+        self.name_value(inst.results.at(0), e, false);
+        let parts = ["anchor", "offset", "mask", "lod", "granularity"];
+        for (k, part) in parts.into_iter().enumerate() {
+            let v = inst.results.at(k + 1);
+            if self.frame.plan.uses[v] > 0 {
+                let e = Expr::new(text!("{print}.{part}"), Prec::Postfix);
+                self.name_value(v, e, false);
+            }
+        }
+    }
+
     fn fetch(&mut self, i: InstId, t: &Texture, s: Sample, args: &[Expr], coord: Type) -> Expr {
         let lang = self.lang;
         let body = self.body();
-        if s.status {
+        if s.status && self.lang != Lang::Hlsl {
             self.unsupported("telling whether a texture is resident");
         }
         let leveled = t.multisample || !t.is_storage() && t.shape != TexShape::Buffer;

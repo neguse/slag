@@ -650,7 +650,7 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
             Precision::Coarse => w.add(true, "coarse"),
             Precision::Fine => w.add(true, "fine"),
         },
-        Op::TexSample | Op::TexGather | Op::TexLoad => {
+        Op::TexSample | Op::TexGather | Op::TexLoad | Op::TexFeedback | Op::TexFootprint => {
             let s = Sample::from_bits(d);
             let level = match s.level {
                 Level::Implicit => "",

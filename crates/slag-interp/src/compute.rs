@@ -477,6 +477,9 @@ impl Strand {
             | Op::TexLevels
             | Op::TexSamples
             | Op::SubpassLoad
+            | Op::TexFeedback
+            | Op::TexFootprint
+            | Op::Resident
             | Op::TexLod
             | Op::TexAtomic => {
                 self.texture(w, c, id)?;

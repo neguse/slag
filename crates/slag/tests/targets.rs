@@ -118,6 +118,14 @@ fn subpasses() {
 }
 
 #[test]
+fn texels_that_a_sample_reads() {
+    check("residency", &[("shade", Stage::Fragment)]);
+    check("residency_of_buffers", &[("gather", Stage::Compute)]);
+    check("feedback", &[("shade", Stage::Fragment)]);
+    check("footprints", &[("ask", Stage::Fragment)]);
+}
+
+#[test]
 fn descriptors() {
     check("handles", &[("shade", Stage::Compute)]);
     check("heaps", &[("gather", Stage::Compute)]);

@@ -244,6 +244,8 @@ enum {
 	SLAG_SHAPE_CUBE = 4,
 	/* A row of texels without mip levels. */
 	SLAG_SHAPE_BUFFER = 5,
+	/* What an earlier subpass has written for the pixel. */
+	SLAG_SHAPE_SUBPASS = 6,
 };
 
 typedef uint32_t slag_access;
@@ -254,6 +256,10 @@ enum {
 	SLAG_ACCESS_ORDERED = 3,
 	SLAG_ACCESS_APPEND = 4,
 	SLAG_ACCESS_CONSUME = 5,
+	/* A texture that notes the most detailed level that each region of another one needed. */
+	SLAG_ACCESS_MIN_MIP = 6,
+	/* A texture that notes which regions of which levels of another one were used. */
+	SLAG_ACCESS_MIP_REGION = 7,
 };
 
 typedef uint32_t slag_argument_kind;

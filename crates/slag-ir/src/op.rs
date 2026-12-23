@@ -319,6 +319,15 @@ ops! {
     TexSamples "tex_samples" Pure;
     /// `[subpass input, sample]`, where the sample is there only when each pixel has several.
     SubpassLoad "subpass_load" Pure;
+    /// `[status]` of a load or sample: whether all of its texels were in memory.
+    Resident "resident" Pure;
+    /// `[buffer, index]` gives an element and its status. The index counts bytes for a raw buffer.
+    BufLoadStatus "buf_load_status" Reads;
+    /// Notes in `[feedback texture, texture, sampler, coord, …]` what a sample would read. [`Sample`] says what follows, as for `tex_sample`.
+    TexFeedback "tex_feedback" Writes;
+    /// The texels that a sample would read: `[texture, sampler, coord, …, granularity, coarse]`.
+    /// The results are whether they are in one level, the anchor, the offset, the mask, the level and the granularity.
+    TexFootprint "tex_footprint" Cross;
     /// `[texture, sampler, coordinate] -> float`. `data` 0 clamps the level to those that exist, 1 does not.
     TexLod "tex_lod" Cross;
     /// `[storage texture, integer coordinate, value, compare] -> old value`. `data` is an [`Atomic`].

@@ -142,7 +142,9 @@ impl Job {
                 "texture" => {
                     let shape = words.next()?;
                     let _access = words.next()?;
-                    let known = TexShape::ALL.into_iter().find(|s| s.name() == shape);
+                    let known = TexShape::ALL
+                        .into_iter()
+                        .find(|s| s.name() == shape && *s != TexShape::Subpass);
                     let Some(shape) = known else {
                         return wrong(format!("no shape '{shape}'"));
                     };

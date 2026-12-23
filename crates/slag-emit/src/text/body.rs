@@ -169,6 +169,18 @@ impl<'a> Emitter<'a> {
                     self.pair(i, &args);
                     return;
                 }
+                if op == Op::TexFootprint {
+                    self.footprint(i, &args);
+                    return;
+                }
+                let is_read = matches!(
+                    op,
+                    Op::TexSample | Op::TexGather | Op::TexLoad | Op::BufLoadStatus
+                );
+                if inst.results.len() == 2 && is_read && self.lang == Lang::Hlsl {
+                    self.with_status(i, &args);
+                    return;
+                }
                 let e = self.instruction(i, &args);
                 self.bind(i, e);
             }

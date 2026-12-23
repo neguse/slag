@@ -171,6 +171,15 @@ impl Body<'_, '_> {
             }
             Op::TexLod => self.level(i, args, t),
             Op::SubpassLoad => self.attachment(args, t),
+            Op::Resident => {
+                self.e.capability(capability::SparseResidency);
+                let code = self.id(args[0]);
+                self.op(op::ImageSparseTexelsResident, t, &[code])
+            }
+            Op::TexFootprint => {
+                self.footprint(i, args);
+                return;
+            }
             _ => self.texel_atomic(i, args, t),
         };
         self.set(i, 0, id);
@@ -357,6 +366,48 @@ impl Body<'_, '_> {
         };
         let r = self.read(i, plain, sparse, vector(scalar, 4), &words, false);
         self.texel_as(r, scalar, 4, t)
+    }
+    /// Asks which texels a sample would read.
+    fn footprint(&mut self, i: &Inst, args: &[Val]) {
+        let s = Sample::from_bits(i.data);
+        let Some((image, _, used)) = self.sampled(args) else {
+            return;
+        };
+        self.e.capability(capability::ImageFootprintNV);
+        self.e.w.extension("SPV_NV_shader_image_footprint");
+        let mut rest = args[used..].iter().copied();
+        let mut next = || rest.next().unwrap_or(args[0]);
+        let place = self.float32(next());
+        let mut x = Extras::default();
+        match s.level {
+            Level::Bias => x.add(image_operands::Bias, &[self.float32(next())]),
+            Level::Explicit => x.add(image_operands::Lod, &[self.float32(next())]),
+            Level::Gradient => {
+                let (dx, dy) = (next(), next());
+                let d = [self.float32(dx), self.float32(dy)];
+                x.add(image_operands::Grad, &d);
+            }
+            _ => {}
+        }
+        if s.min_level {
+            self.e.capability(capability::MinLod);
+            x.add(image_operands::MinLod, &[self.float32(next())]);
+        }
+        let (size, coarse) = (self.id(next()), self.id(next()));
+        let mut words = List::from([image, place, size, coarse]);
+        x.append_to(&mut words);
+        let types: List<Type> = i
+            .results
+            .iter()
+            .map(|v| self.e.m.ty(self.b.values[v]))
+            .collect();
+        let parts: List<u32> = types.iter().map(|&t| self.e.ty(t)).collect();
+        let all = self.e.w.declare(op::TypeStruct, None, &parts);
+        let all = self.op_as(op::ImageSampleFootprintNV, all, &words);
+        for (k, &t) in types.iter().enumerate() {
+            let part = self.op(op::CompositeExtract, t, &[all, k as u32]);
+            self.set(i, k, part);
+        }
     }
     /// Reads what an earlier subpass has written for this pixel. The coordinate counts from the pixel.
     fn attachment(&mut self, args: &[Val], t: Type) -> u32 {

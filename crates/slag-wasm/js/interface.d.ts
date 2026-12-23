@@ -194,22 +194,32 @@ export type Scalar =
 	| "float32"
 	| "float64";
 
-/** - `buffer`: A row of texels without mip levels. */
+/**
+ * - `buffer`: A row of texels without mip levels.
+ * - `subpass`: What an earlier subpass has written for the pixel.
+ */
 export type Shape =
 	| "none"
 	| "1d"
 	| "2d"
 	| "3d"
 	| "cube"
-	| "buffer";
+	| "buffer"
+	| "subpass";
 
+/**
+ * - `min_mip`: A texture that notes the most detailed level that each region of another one needed.
+ * - `mip_region`: A texture that notes which regions of which levels of another one were used.
+ */
 export type Access =
 	| "read"
 	| "read_write"
 	| "write"
 	| "ordered"
 	| "append"
-	| "consume";
+	| "consume"
+	| "min_mip"
+	| "mip_region";
 
 export type ArgumentKind =
 	| "other"

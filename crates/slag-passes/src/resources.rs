@@ -1635,7 +1635,10 @@ impl Rewrite<'_, '_, '_> {
             // The instruction gets the texture and the sampler as if the source had them apart.
             match self.spread(c, &part, ty) {
                 Part::Parts(both) => {
-                    let takes_sampler = matches!(i.op, Op::TexSample | Op::TexGather | Op::TexLod);
+                    let takes_sampler = matches!(
+                        i.op,
+                        Op::TexSample | Op::TexGather | Op::TexLod | Op::TexFootprint
+                    );
                     let n = if takes_sampler { 2 } else { 1 };
                     parts.extend(both.into_iter().take(n).map(|p| (a, p)));
                 }

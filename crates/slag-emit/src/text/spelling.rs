@@ -119,6 +119,7 @@ pub const FUNCTIONS: &[Row] = &[
 
     // MSL, HLSL and GLSL count in a type of their own.
     (Op::CountBits, For::All, ["$T(popcount($0))", "$T(countOneBits($0))", "$T(countbits($0))", "$T(bitCount($0))"]),
+    (Op::Resident, For::All, ["", "", "CheckAccessFullyMapped($0)", ""]),
     (Op::ReverseBits, For::All, ["reverse_bits", "reverseBits", "reversebits", "bitfieldReverse"]),
     (Op::FirstBitHigh, For::OtherSigned, ["$T(#n# - $I(clz($A($0 ^ ($0 >> #w#)))))", "", "$T(firstbithigh($0))", ""]),
     (Op::FirstBitHigh, For::Other, ["$T(#n# - $I(clz($0)))", "", "$T(firstbithigh($0))", ""]),

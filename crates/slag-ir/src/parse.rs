@@ -1172,7 +1172,7 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
             Some("fine") => 2,
             _ => return None,
         },
-        Op::TexSample | Op::TexGather | Op::TexLoad => {
+        Op::TexSample | Op::TexGather | Op::TexLoad | Op::TexFeedback | Op::TexFootprint => {
             let mut s = Sample::PLAIN;
             for w in words {
                 match &**w {

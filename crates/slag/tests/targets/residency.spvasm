@@ -1,0 +1,199 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 132
+; Schema: 0
+               OpCapability Shader
+               OpCapability SparseResidency
+               OpCapability MinLod
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %shade "shade" %uv %gl_FragCoord %entryPointParam_shade
+               OpExecutionMode %shade OriginUpperLeft
+               OpSource Slang 1
+               OpName %Load "Load"
+               OpName %location "location"
+               OpName %offset "offset"
+               OpName %status "status"
+               OpName %colors "colors"
+               OpName %shade "shade"
+               OpName %uv "uv"
+               OpName %uv_0 "uv"
+               OpName %p "p"
+               OpName %codes "codes"
+               OpName %s "s"
+               OpName %sum "sum"
+               OpName %sum_0 "sum"
+               OpName %depths "depths"
+               OpName %c "c"
+               OpName %sum_1 "sum"
+               OpName %sum_2 "sum"
+               OpName %samples "samples"
+               OpName %sum_3 "sum"
+               OpName %all "all"
+               OpName %i "i"
+               OpName %entryPointParam_shade "entryPointParam_shade"
+               OpDecorate %colors Binding 0
+               OpDecorate %colors DescriptorSet 0
+               OpDecorate %uv Location 0
+               OpDecorate %gl_FragCoord BuiltIn FragCoord
+               OpDecorate %s Binding 3
+               OpDecorate %s DescriptorSet 0
+               OpDecorate %depths Binding 1
+               OpDecorate %depths DescriptorSet 0
+               OpDecorate %c Binding 4
+               OpDecorate %c DescriptorSet 0
+               OpDecorate %samples Binding 2
+               OpDecorate %samples DescriptorSet 0
+               OpDecorate %entryPointParam_shade Location 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+        %int = OpTypeInt 32 1
+      %v3int = OpTypeVector %int 3
+      %v2int = OpTypeVector %int 2
+       %uint = OpTypeInt 32 0
+%_ptr_Function_uint = OpTypePointer Function %uint
+         %10 = OpTypeFunction %v4float %v3int %v2int %_ptr_Function_uint
+         %17 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_17 = OpTypePointer UniformConstant %17
+     %colors = OpVariable %_ptr_UniformConstant_17 UniformConstant
+ %_struct_22 = OpTypeStruct %int %v4float
+       %void = OpTypeVoid
+         %28 = OpTypeFunction %void
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %uv = OpVariable %_ptr_Input_v2float Input
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+%gl_FragCoord = OpVariable %_ptr_Input_v4float Input
+      %int_5 = OpConstant %int 5
+%_arr_uint_int_5 = OpTypeArray %uint %int_5
+%_ptr_Function__arr_uint_int_5 = OpTypePointer Function %_arr_uint_int_5
+         %42 = OpTypeSampler
+%_ptr_UniformConstant_42 = OpTypePointer UniformConstant %42
+          %s = OpVariable %_ptr_UniformConstant_42 UniformConstant
+         %46 = OpTypeSampledImage %17
+      %int_1 = OpConstant %int 1
+      %int_0 = OpConstant %int 0
+         %50 = OpConstantComposite %v2int %int_1 %int_0
+  %float_0_5 = OpConstant %float 0.5
+    %float_2 = OpConstant %float 2
+         %59 = OpConstantComposite %v2int %int_0 %int_0
+     %depths = OpVariable %_ptr_UniformConstant_17 UniformConstant
+          %c = OpVariable %_ptr_UniformConstant_42 UniformConstant
+    %float_0 = OpConstant %float 0
+ %_struct_72 = OpTypeStruct %int %float
+      %int_2 = OpConstant %int 2
+         %85 = OpConstantComposite %v2int %int_1 %int_1
+      %int_3 = OpConstant %int 3
+         %94 = OpTypeImage %float 2D 2 0 1 1 Unknown
+%_ptr_UniformConstant_94 = OpTypePointer UniformConstant %94
+    %samples = OpVariable %_ptr_UniformConstant_94 UniformConstant
+      %int_4 = OpConstant %int 4
+       %bool = OpTypeBool
+       %true = OpConstantTrue %bool
+      %false = OpConstantFalse %bool
+        %126 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+     %v4bool = OpTypeVector %bool 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_shade = OpVariable %_ptr_Output_v4float Output
+       %Load = OpFunction %v4float None %10
+   %location = OpFunctionParameter %v3int
+     %offset = OpFunctionParameter %v2int
+     %status = OpFunctionParameter %_ptr_Function_uint
+         %14 = OpLabel
+         %15 = OpVectorShuffle %v2int %location %location 0 1
+         %16 = OpCompositeExtract %int %location 2
+         %20 = OpLoad %17 %colors
+         %21 = OpIAdd %v2int %15 %offset
+         %23 = OpImageSparseFetch %_struct_22 %20 %21 Lod %16
+         %24 = OpCompositeExtract %int %23 0
+         %25 = OpBitcast %uint %24
+         %26 = OpCompositeExtract %v4float %23 1
+               OpStore %status %25
+               OpReturnValue %26
+               OpFunctionEnd
+      %shade = OpFunction %void None %28
+         %29 = OpLabel
+      %codes = OpVariable %_ptr_Function__arr_uint_int_5 Function
+         %84 = OpVariable %_ptr_Function_uint Function
+       %uv_0 = OpLoad %v2float %uv
+          %p = OpLoad %v4float %gl_FragCoord
+         %41 = OpLoad %17 %colors
+         %45 = OpLoad %42 %s
+         %47 = OpSampledImage %46 %41 %45
+         %52 = OpImageSparseSampleImplicitLod %_struct_22 %47 %uv_0 ConstOffset|MinLod %50 %float_0_5
+         %53 = OpCompositeExtract %int %52 0
+         %54 = OpBitcast %uint %53
+        %sum = OpCompositeExtract %v4float %52 1
+         %56 = OpAccessChain %_ptr_Function_uint %codes %int_0
+               OpStore %56 %54
+         %57 = OpSampledImage %46 %41 %45
+         %60 = OpImageSparseSampleExplicitLod %_struct_22 %57 %uv_0 Lod|ConstOffset %float_2 %59
+         %61 = OpCompositeExtract %int %60 0
+         %62 = OpBitcast %uint %61
+         %63 = OpCompositeExtract %v4float %60 1
+         %64 = OpAccessChain %_ptr_Function_uint %codes %int_1
+               OpStore %64 %62
+      %sum_0 = OpFAdd %v4float %sum %63
+         %67 = OpLoad %17 %depths
+         %69 = OpLoad %42 %c
+         %70 = OpSampledImage %46 %67 %69
+         %73 = OpImageSparseSampleDrefExplicitLod %_struct_72 %70 %uv_0 %float_0_5 Lod|ConstOffset %float_0 %59
+         %74 = OpCompositeExtract %int %73 0
+         %75 = OpBitcast %uint %74
+         %76 = OpCompositeExtract %float %73 1
+         %78 = OpAccessChain %_ptr_Function_uint %codes %int_2
+               OpStore %78 %75
+         %79 = OpCompositeConstruct %v4float %76 %76 %76 %76
+      %sum_1 = OpFAdd %v4float %sum_0 %79
+         %81 = OpVectorShuffle %v2float %p %p 0 1
+         %82 = OpConvertFToS %v2int %81
+         %83 = OpCompositeConstruct %v3int %82 %int_0
+         %86 = OpFunctionCall %v4float %Load %83 %85 %84
+         %87 = OpLoad %uint %84
+         %89 = OpAccessChain %_ptr_Function_uint %codes %int_3
+               OpStore %89 %87
+      %sum_2 = OpFAdd %v4float %sum_1 %86
+         %91 = OpVectorShuffle %v2float %sum_2 %sum_2 0 1
+         %92 = OpVectorShuffle %v2float %p %p 0 1
+         %93 = OpConvertFToS %v2int %92
+         %97 = OpLoad %94 %samples
+         %98 = OpIAdd %v2int %93 %85
+         %99 = OpImageSparseFetch %_struct_22 %97 %98 Sample %int_1
+        %100 = OpCompositeExtract %int %99 0
+        %101 = OpBitcast %uint %100
+        %102 = OpCompositeExtract %v4float %99 1
+        %103 = OpVectorShuffle %v2float %102 %102 0 1
+        %105 = OpAccessChain %_ptr_Function_uint %codes %int_4
+               OpStore %105 %101
+        %106 = OpFAdd %v2float %91 %103
+      %sum_3 = OpVectorShuffle %v4float %sum_2 %106 4 5 2 3
+               OpBranch %110
+        %110 = OpLabel
+        %113 = OpPhi %bool %true %29 %all %112
+        %114 = OpPhi %int %int_0 %29 %i %112
+               OpLoopMerge %111 %112 None
+               OpBranch %115
+        %115 = OpLabel
+        %116 = OpSLessThan %bool %114 %int_5
+               OpSelectionMerge %117 None
+               OpBranchConditional %116 %117 %111
+        %117 = OpLabel
+               OpSelectionMerge %118 None
+               OpBranchConditional %113 %120 %118
+        %120 = OpLabel
+        %121 = OpAccessChain %_ptr_Function_uint %codes %114
+        %122 = OpLoad %uint %121
+        %123 = OpImageSparseTexelsResident %bool %122
+               OpBranch %118
+        %118 = OpLabel
+        %all = OpPhi %bool %false %117 %123 %120
+               OpBranch %112
+        %112 = OpLabel
+          %i = OpIAdd %int %114 %int_1
+               OpBranch %110
+        %111 = OpLabel
+        %128 = OpCompositeConstruct %v4bool %113 %113 %113 %113
+        %129 = OpSelect %v4float %128 %sum_3 %126
+               OpStore %entryPointParam_shade %129
+               OpReturn
+               OpFunctionEnd
