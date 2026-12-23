@@ -280,6 +280,14 @@ fn deep_nesting() {
         deep("(int)", ""),
         deep("int[", "]"),
         deep("x<(", ")>()"),
+        // The parser needs no more of its stack for these, but everyone who walks over the tree does.
+        deep("", ".b"),
+        deep("", ".b()"),
+        deep("", "[0]"),
+        deep("", "++"),
+        deep("if (a) b; else ", ""),
+        format!("int a{};", "[1]".repeat(100_000)),
+        format!("int {}a;", "*".repeat(100_000)),
     ] {
         let (_, problems) = body_as(&source, SLANG);
         assert!(problems.contains("S0100"), "{}", &source[..20]);
@@ -303,9 +311,8 @@ fn long_chains_are_no_nesting() {
     let n = 100_000;
     for source in [
         format!("a{};", " + a".repeat(n)),
-        format!("a{};", ".a".repeat(n)),
-        format!("a{};", "[0]".repeat(n)),
-        format!("if (a) b; {}", "else if (a) b; ".repeat(n)),
+        format!("a{};", " && a".repeat(n)),
+        format!("a{};", ", a.b".repeat(n)),
         "a;".repeat(n),
     ] {
         let (tree, problems) = body_as(&source, SLANG);

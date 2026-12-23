@@ -288,6 +288,15 @@ fn deep_nesting_ends_with_one_message() {
 }
 
 #[test]
+fn macros_that_double_each_other_end_with_one_message() {
+    let doubles: String = (0..100)
+        .map(|i| format!("#define A{} A{i} + A{i}\n", i + 1))
+        .collect();
+    let source = format!("#define A0 1\n{doubles}int a = A100;\nint b = A3;");
+    assert_eq!(problems(&source), "S0102 102:9 `A100`\n");
+}
+
+#[test]
 fn problems_in_text_that_is_left_out_are_not_reported() {
     assert_eq!(problems("#if 0\ndon't ` \n#endif\na `"), "E10000 4:3 ```\n");
 }

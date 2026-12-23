@@ -70,6 +70,12 @@ pub(crate) fn uses_of_type(w: &World, t: TermId, span: Span) -> List<Use> {
     c.out
 }
 
+/// Something that a walk over an expression has not looked at yet.
+enum Todo {
+    Node(NodeId),
+    Type(TermId, Span),
+}
+
 struct Collector<'a> {
     w: &'a World,
     t: &'a Tree,
@@ -137,14 +143,21 @@ impl Collector<'_> {
         }
         self.term(ty, span);
     }
-    fn nodes(&mut self, r: slag_base::Range<RefId>) {
-        let t = self.t;
-        for &n in t.args(r) {
-            self.node(n);
+    /// The expression and everything inside of it, in the order in which it is written. Long sums nest deeply, so this is a loop.
+    fn node(&mut self, n: NodeId) {
+        let mut open = List::from([Todo::Node(n)]);
+        while let Some(todo) = open.pop() {
+            match todo {
+                Todo::Node(n) => self.one(n, &mut open),
+                Todo::Type(ty, span) => self.term(ty, span),
+            }
         }
     }
-    fn node(&mut self, n: NodeId) {
+    /// An expression without its operands, which are added to `open`, the last one first.
+    fn one(&mut self, n: NodeId, open: &mut List<Todo>) {
         let Node { kind, ty, span, .. } = self.t.nodes[n];
+        let t = self.t;
+        let mut later = |parts: &[NodeId]| open.extend(parts.iter().rev().map(|&n| Todo::Node(n)));
         match kind {
             NodeKind::Error
             | NodeKind::Type(_)
@@ -159,21 +172,21 @@ impl Collector<'_> {
                 self.term(ty, span);
             }
             NodeKind::Call { func, args } => {
+                later(t.args(args));
                 // `T(x)` converts `x`, just as `T t = x` does, so both have the place of the value.
-                let place = match (self.w.terms.get(func), self.t.args(args)) {
+                let place = match (self.w.terms.get(func), t.args(args)) {
                     (Term::Ref { sym, .. }, &[value]) if self.w.kind(sym) == Kind::Ctor => {
-                        self.t.nodes[value].span
+                        t.nodes[value].span
                     }
                     _ => span,
                 };
                 self.member(func, place);
                 self.term(ty, span);
-                self.nodes(args);
             }
             NodeKind::Access { member, args } => {
+                later(t.args(args));
                 self.member(member, span);
                 self.term(ty, span);
-                self.nodes(args);
             }
             NodeKind::DefaultArg { func, index } => {
                 if let Term::Ref { sym, .. } | Term::Proj { req: sym, .. } = self.w.terms.get(func)
@@ -182,12 +195,11 @@ impl Collector<'_> {
                 }
             }
             NodeKind::Field { base, .. } => {
-                self.node(base);
-                self.term(ty, span);
+                open.extend([Todo::Type(ty, span), Todo::Node(base)]);
             }
             NodeKind::AddressOf(a) => {
+                later(&[a]);
                 self.word("&", "cpp_cuda_metal_spirv_llvm", span);
-                self.node(a);
             }
             NodeKind::Super(a)
             | NodeKind::Part { base: a, .. }
@@ -199,7 +211,7 @@ impl Collector<'_> {
             | NodeKind::Open(a)
             | NodeKind::Splat(a)
             | NodeKind::Deref(a)
-            | NodeKind::Let(_, a) => self.node(a),
+            | NodeKind::Let(_, a) => later(&[a]),
             NodeKind::Index { base: a, index: b }
             | NodeKind::And(a, b)
             | NodeKind::Or(a, b)
@@ -208,21 +220,14 @@ impl Collector<'_> {
                 place: a, value: b, ..
             }
             | NodeKind::Comma(a, b)
-            | NodeKind::Bind(_, a, b) => {
-                self.node(a);
-                self.node(b);
-            }
-            NodeKind::Select { cond, yes, no } => {
-                self.node(cond);
-                self.node(yes);
-                self.node(no);
-            }
+            | NodeKind::Bind(_, a, b) => later(&[a, b]),
+            NodeKind::Select { cond, yes, no } => later(&[cond, yes, no]),
             NodeKind::Zero => self.made(ty, span),
             NodeKind::Make(args) => {
+                later(t.args(args));
                 self.made(ty, span);
-                self.nodes(args);
             }
-            NodeKind::Op { args, .. } | NodeKind::List(args) => self.nodes(args),
+            NodeKind::Op { args, .. } | NodeKind::List(args) => later(t.args(args)),
         }
     }
     fn step(&mut self, s: StepId) {

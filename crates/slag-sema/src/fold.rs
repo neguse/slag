@@ -9,6 +9,15 @@ use crate::world::*;
 use slag_base::List;
 use slag_ir::{Calc, Op, Term, TermId};
 
+/// What is known about the value of a node.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Folded {
+    NotAsked,
+    /// It is only known while the program runs.
+    Nothing,
+    To(TermId),
+}
+
 /// The calculation that an instruction stands for, and whether its operands change places.
 fn calculation(op: Op) -> Option<(Calc, bool)> {
     Some(match op {
@@ -43,8 +52,81 @@ impl Fx<'_> {
     pub(crate) fn is_countable(&self, t: TermId) -> bool {
         t.as_scalar().is_some_and(|s| !s.is_float()) || self.w.is_enum(t).is_some()
     }
+    /// The same value as a constant, when generic arguments decide it.
+    ///
+    /// Each copy of the function then has only the code that can run for its arguments.
+    /// A generic function that calls itself with other arguments would never end without this.
+    pub(crate) fn decided(&mut self, n: NodeId) -> Res<NodeId> {
+        let node = self.t.nodes[n];
+        if matches!(node.kind, NodeKind::Const(_)) {
+            return Ok(n);
+        }
+        Ok(match self.fold(n)? {
+            Some(t) if self.always_has_value(t) => {
+                self.node(NodeKind::Const(t), node.ty, node.span)
+            }
+            _ => n,
+        })
+    }
+    /// Whether a term is a number for all arguments. A division by zero has none, and the size of a type can depend on the target.
+    fn always_has_value(&self, t: TermId) -> bool {
+        match self.w.terms.get(t) {
+            Term::Calc { op, args, .. } => {
+                let args = self.w.terms.list(args);
+                let second = || args.get(1).and_then(|&t| self.w.terms.as_int(t));
+                let is_total = match op {
+                    Calc::Div | Calc::Rem => second().is_some_and(|n| n > 0),
+                    Calc::Shl | Calc::Shr => second().is_some_and(|n| (0..32).contains(&n)),
+                    Calc::SizeOf | Calc::AlignOf => false,
+                    _ => true,
+                };
+                is_total && args.iter().all(|&a| self.always_has_value(a))
+            }
+            _ => true,
+        }
+    }
     /// The value of an expression as a term, if it is known or only depends on generic arguments.
+    ///
+    /// Each part of a long condition asks for the value of everything to its left, so the answers are kept.
     pub(crate) fn fold(&mut self, n: NodeId) -> Res<Option<TermId>> {
+        if let NodeKind::Const(t) = self.t.nodes[n].kind {
+            return Ok(Some(t));
+        }
+        self.folds.resize(self.t.nodes.len(), Folded::NotAsked);
+        let mut chain = List::new();
+        let mut next = Some(n);
+        while let Some(n) = next
+            && self.folds[n] == Folded::NotAsked
+        {
+            chain.push(n);
+            next = self.first_counted(n);
+        }
+        while let Some(n) = chain.pop() {
+            let v = self.fold_at(n)?;
+            self.folds[n] = v.map_or(Folded::Nothing, Folded::To);
+        }
+        Ok(match self.folds[n] {
+            Folded::To(t) => Some(t),
+            _ => None,
+        })
+    }
+    /// The first operand of an operator that this file calculates.
+    fn first_counted(&self, n: NodeId) -> Option<NodeId> {
+        let node = self.t.nodes[n];
+        if !self.is_countable(node.ty) {
+            return None;
+        }
+        match node.kind {
+            NodeKind::Cast(a) | NodeKind::Retype(a) | NodeKind::And(a, _) | NodeKind::Or(a, _) => {
+                Some(a)
+            }
+            NodeKind::Op { args, .. } | NodeKind::Call { args, .. } => {
+                self.t.args(args).first().copied()
+            }
+            _ => None,
+        }
+    }
+    fn fold_at(&mut self, n: NodeId) -> Res<Option<TermId>> {
         let node = self.t.nodes[n];
         self.w.meter.work(1);
         if let NodeKind::Const(t) = node.kind {

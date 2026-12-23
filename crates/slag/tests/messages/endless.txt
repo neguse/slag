@@ -1,0 +1,42 @@
+error[E41001]: a value of 'Tree' would contain another one of the same type, and so on without an end
+ --> endless.slang:2:8
+  |
+2 | struct Tree { Tree children[2]; int value; }
+  |        ^^^^
+  |                    -------- this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E41001]: a value of 'Right' would contain another one of the same type, and so on without an end
+ --> endless.slang:4:8
+  |
+4 | struct Right { Left left; int value; }
+  |        ^^^^^
+  |                     ---- this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E39997]: the type of 'next' contains 'Grown' with other arguments, and so on without an end
+ --> endless.slang:5:31
+  |
+5 | struct Grown<T> { Grown<T[2]> next; T value; }
+  |                               ^^^^
+  |
+help: types may lie in each other 128 levels deep
+
+error[E38205]: the elements of 'children' contain structured buffers of 'Node' again
+ --> endless.slang:7:38
+  |
+7 | struct Node { StructuredBuffer<Node> children; int value; }
+  |                                      ^^^^^^^^
+  |
+help: store the number of the first element in a buffer instead of the buffer
+
+error[E38205]: the elements of 'nodes' contain structured buffers of 'Node' again
+ --> endless.slang:8:24
+  |
+8 | StructuredBuffer<Node> nodes;
+  |                        ^^^^^
+  |
+help: store the number of the first element in a buffer instead of the buffer
+

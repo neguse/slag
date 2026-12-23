@@ -5,11 +5,14 @@
 
 use crate::infer::Infer;
 use crate::world::*;
-use slag_base::{List, Name, Shared};
+use slag_base::{Diag, List, Name, Shared, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 
 /// How many extensions may justify each other before a type counts as wrong.
 const MAX_NESTED: usize = 64;
+
+/// How many structs may inherit from each other, as many as types may lie in each other.
+const MAX_BASES: u32 = 128;
 
 impl World {
     /// Replaces parameters, and then everything that has become known by that.
@@ -862,22 +865,33 @@ impl World {
         if let Some(f) = self.facets.get(&key) {
             return Ok(f.clone());
         }
-        if let Some((_, l)) = self.open_facets.iter().find(|(k, _)| *k == key) {
+        if let Some(open) = self.open_facets.iter_mut().find(|l| l.key == key) {
+            open.reads += 1;
             self.partial_reads += 1;
-            return Ok(Shared::new(l.clone()));
+            return Ok(Shared::new(open.facets.clone()));
         }
         if self.open_facets.len() > MAX_NESTED {
+            self.partial_reads += 1;
             return Ok(Shared::new(List::new()));
         }
         self.settle_extensions()?;
         self.meter.work(8);
         let at = self.open_facets.len();
         let reads = self.partial_reads;
-        self.open_facets.push((key, List::new()));
+        self.open_facets.push(OpenFacets {
+            key,
+            facets: List::new(),
+            reads: 0,
+        });
         let r = self.find_facets(cx, ty, at);
         self.open_facets.truncate(at + 1);
-        let list = self.open_facets.pop().map(|(_, l)| l).unwrap_or_default();
+        let open = self.open_facets.pop();
         r?;
+        let (list, own_reads) = open.map_or_else(Default::default, |l| (l.facets, l.reads));
+        if self.partial_reads - reads == own_reads {
+            // Nothing but this list was read before it was finished, and now it is.
+            self.partial_reads = reads;
+        }
         let list = Shared::new(list);
         let is_outermost = self.is_at_rest();
         let unread = core::mem::take(&mut self.unread_claims);
@@ -895,7 +909,7 @@ impl World {
         Ok(list)
     }
     fn found(&self, at: usize) -> &List<Facet> {
-        &self.open_facets[at].1
+        &self.open_facets[at].facets
     }
     fn find_facets(&mut self, cx: GenericsId, ty: TermId, at: usize) -> Res<()> {
         if self.is_being_filled(cx) || self.unsorted > 0 {
@@ -981,7 +995,7 @@ impl World {
         ty: TermId,
         up: u32,
     ) -> Res<()> {
-        self.open_facets[at].1.push(Facet {
+        self.open_facets[at].facets.push(Facet {
             scope: sym,
             args,
             term: ty,
@@ -1001,6 +1015,14 @@ impl World {
                 Term::Ref { sym: s, args: a } if self.kind(s) != Kind::Interface => {
                     if self.found(at).iter().any(|f| f.scope == s) {
                         self.cycle_in_bases(sym);
+                        continue;
+                    }
+                    if up == MAX_BASES {
+                        let span = self.syms[b].span;
+                        let d =
+                            Diag::error(39997, span, "too many structs inherit from each other")
+                                .help(text!("they may do so {MAX_BASES} levels deep"));
+                        self.diags.push(d);
                         continue;
                     }
                     self.add_type(cx, at, s, a, base, up + 1)?;
@@ -1033,7 +1055,9 @@ impl World {
         let Term::Ref { sym, .. } = self.terms.get(interface) else {
             return Ok(());
         };
+        // Proofs lie in each other as interfaces do, and one that is too large has become an error.
         if self.kind(sym) != Kind::Interface
+            || proof == TermId::ERROR
             || self
                 .found(at)
                 .iter()
@@ -1042,7 +1066,7 @@ impl World {
             return Ok(());
         }
         let args = self.inside(interface, ty, proof);
-        self.open_facets[at].1.push(Facet {
+        self.open_facets[at].facets.push(Facet {
             scope: sym,
             args,
             term: interface,
@@ -1079,7 +1103,7 @@ impl World {
         let Some(args) = self.match_extension(cx, e, ty)? else {
             return Ok(false);
         };
-        self.open_facets[at].1.push(Facet {
+        self.open_facets[at].facets.push(Facet {
             scope: e,
             args,
             term: ty,

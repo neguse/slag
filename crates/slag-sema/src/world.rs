@@ -133,6 +133,15 @@ pub struct Unit {
     pub options: Options,
 }
 
+/// The declarations inside of the body of a function.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Inside {
+    /// They have a unit of their own, because their numbers count the declarations in the body.
+    pub unit: UnitId,
+    /// How many symbols there were before the first of them.
+    pub first: usize,
+}
+
 /// A file that has been read, on its way into a module.
 #[derive(Clone, Debug)]
 pub struct File {
@@ -268,6 +277,15 @@ pub struct Facet {
     pub up: u32,
 }
 
+/// The places where the members of a type are found, while they are being put together.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenFacets {
+    pub key: (GenericsId, TermId),
+    pub facets: List<Facet>,
+    /// How often it was read before it was finished. Extensions for everything that fulfils a constraint always do that.
+    pub reads: u32,
+}
+
 /// Why a function exists that nobody wrote.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Made {
@@ -358,9 +376,13 @@ pub struct World {
     pub(crate) types: Map<Sym, Fact<TermId>>,
     pub(crate) values: Map<Sym, Fact<Option<TermId>>>,
     pub(crate) elements: Map<Sym, Fact<Option<TermId>>>,
+    /// How many types lie in each other in a type. `None` when there are too many or no end, which has been reported.
+    pub(crate) nesting: Map<TermId, Option<usize>>,
+    /// Whether a value of a type contains something without a size in bytes.
+    pub(crate) opaque: Map<TermId, bool>,
     pub(crate) facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
-    /// Lists of facets that are being put together, and how often one of them was read in that state.
-    pub(crate) open_facets: List<((GenericsId, TermId), List<Facet>)>,
+    pub(crate) open_facets: List<OpenFacets>,
+    /// How often something was read before it was finished.
     pub(crate) partial_reads: u32,
     /// How many constraints of interfaces are being read.
     pub(crate) open_claims: u32,
@@ -375,6 +397,11 @@ pub struct World {
     pub(crate) equal_constraints: u32,
     /// Expressions in the body that is being checked after which `<` turned out to compare.
     pub(crate) comparisons: List<Span>,
+    /// How many comparisons were known when the body that is being checked was read.
+    pub(crate) reading: u32,
+    /// Where the declarations inside of bodies are, by the function and by [`World::reading`].
+    pub(crate) inside: Map<(Sym, u32), Inside>,
+    pub(crate) syms_inside: Map<(UnitId, DeclId), Sym>,
     pub(crate) canons: Map<(GenericsId, TermId), Fact<TermId>>,
     pub(crate) answers: Map<(TermId, Sym), Fact<TermId>>,
     /// Functions that the checker makes to fulfil a requirement.
@@ -518,6 +545,8 @@ impl World {
             types: Map::new(),
             values: Map::new(),
             elements: Map::new(),
+            nesting: Map::new(),
+            opaque: Map::new(),
             facets: Map::new(),
             open_facets: List::new(),
             partial_reads: 0,
@@ -528,6 +557,9 @@ impl World {
             claims: Map::new(),
             equal_constraints: 0,
             comparisons: List::new(),
+            reading: 0,
+            inside: Map::new(),
+            syms_inside: Map::new(),
             canons: Map::new(),
             answers: Map::new(),
             made: Map::new(),

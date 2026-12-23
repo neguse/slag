@@ -344,6 +344,60 @@ pub enum Expr {
     InferredType,
 }
 
+impl Expr {
+    /// The expressions directly inside of this one. The parameters and the body of a lambda and the variable of a condition are not among them.
+    pub(crate) fn parts(self) -> ([Option<ExprId>; 3], Range<ArgId>) {
+        let (parts, args) = match self {
+            Expr::Error
+            | Expr::Name(_)
+            | Expr::GlobalName(_)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(_)
+            | Expr::Bool(_)
+            | Expr::Null
+            | Expr::None
+            | Expr::This
+            | Expr::ThisType
+            | Expr::ReturnVal
+            | Expr::InferredType
+            | Expr::SpirvAsm { .. }
+            | Expr::Let(_)
+            | Expr::Lambda { .. } => ([None; 3], Range::EMPTY),
+            Expr::Member { base: e, .. }
+            | Expr::Unary { arg: e, .. }
+            | Expr::Paren(e)
+            | Expr::Try(e)
+            | Expr::NoDiff(e)
+            | Expr::Expand(e)
+            | Expr::Each(e)
+            | Expr::PtrType(e)
+            | Expr::ModType { base: e, .. }
+            | Expr::SomeType(e)
+            | Expr::DynType(e) => ([Some(e), None, None], Range::EMPTY),
+            Expr::Index { base: e, args }
+            | Expr::Call { func: e, args }
+            | Expr::Generic { base: e, args }
+            | Expr::New { ty: e, args }
+            | Expr::FuncType {
+                params: args,
+                result: e,
+            } => ([Some(e), None, None], args),
+            Expr::Binary { left, right, .. } | Expr::Assign { left, right, .. } => {
+                ([Some(left), Some(right), None], Range::EMPTY)
+            }
+            Expr::Cast { ty, value } | Expr::Is { value, ty } | Expr::As { value, ty } => {
+                ([Some(ty), Some(value), None], Range::EMPTY)
+            }
+            Expr::Select { cond, yes, no } => ([Some(cond), Some(yes), Some(no)], Range::EMPTY),
+            Expr::Tuple { args } | Expr::List { args } | Expr::Special { args, .. } => {
+                ([None; 3], args)
+            }
+        };
+        (parts, args)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Stmt {
     Error,

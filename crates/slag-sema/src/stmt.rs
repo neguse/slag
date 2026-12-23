@@ -189,8 +189,10 @@ impl World {
                 slag_syntax::parse_body(&tokens, range, options, around, cx)
             })?;
             let outer = core::mem::take(&mut self.comparisons);
+            let reading = core::mem::replace(&mut self.reading, comparisons.len() as u32);
             let checked = self.check_statements(s, ast, root);
             let found = core::mem::replace(&mut self.comparisons, outer);
+            self.reading = reading;
             if found.is_empty() {
                 let checked = checked?;
                 self.record_uses(s, &checked);
@@ -202,15 +204,13 @@ impl World {
         }
     }
     fn check_statements(&mut self, s: Sym, ast: Ast, root: StmtId) -> Res<Checked> {
-        let before = self.syms.len();
         let mut fx = Fx::for_decl(self, s)?;
         let params = fx.enter_function(s)?;
         fx.ast = Shared::new(ast);
         let root = fx.stmt(root)?;
         let tree = core::mem::take(&mut fx.t);
-        let own = fx.body_unit;
-        if own.is_some() {
-            self.check_since(before, own)?;
+        if let Some(&inside) = self.inside.get(&(s, self.reading)) {
+            self.check_inside(inside)?;
         }
         Ok(Checked {
             tree,
@@ -729,7 +729,8 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let n = self.value(e)?;
-        self.convert(n, TermId::BOOL, Site::Implicit)
+        let n = self.convert(n, TermId::BOOL, Site::Implicit)?;
+        self.decided(n)
     }
     /// A variable that a condition declares. `if (let x = maybe)` tests whether there is a value and gives it to `x`, and HLSL's `if (int n = count())` tests the variable.
     pub(crate) fn let_condition(&mut self, d: DeclId, span: Span) -> Res<NodeId> {
@@ -885,7 +886,8 @@ impl Fx<'_> {
         cases: slag_base::Range<slag_syntax::CaseId>,
         label: Name,
     ) -> Res<StepId> {
-        let mut v = self.value(value)?;
+        let v = self.value(value)?;
+        let mut v = self.decided(v)?;
         let mut ty = self.ty(v);
         if ty == TermId::BOOL {
             v = self.convert(v, TermId::scalar(Scalar::I32), Site::Implicit)?;
@@ -1094,24 +1096,9 @@ impl Fx<'_> {
     fn declare_inside(&mut self, d: DeclId) -> Res<Option<Sym>> {
         let decl = self.ast.decls[d];
         self.conflict(d);
-        // Everything else is a declaration like outside, only that its name ends with the block.
-        let unit = match self.body_unit {
-            Some(u) => u,
-            None => {
-                let outer = self.w.units[self.unit].clone();
-                let u = self.w.units.push(Unit {
-                    ast: self.ast.clone(),
-                    ..outer
-                });
-                self.body_unit = Some(u);
-                u
-            }
-        };
-        let ast = self.ast.clone();
-        let Some(s) = self.w.declare(unit, &ast, d, self.scope) else {
+        let Some(s) = self.sym_inside(d) else {
             return Ok(None);
         };
-        self.w.syms[s].flags |= flag::LOCAL;
         self.names.push((decl.name, Entry::Sym(s)));
         if decl.kind == DeclKind::Enum && self.w.is_unscoped(s) {
             for c in List::from(self.w.children_of(s)) {
@@ -1121,6 +1108,33 @@ impl Fx<'_> {
             }
         }
         Ok(Some(s))
+    }
+    /// Everything in a body that is no variable is a declaration like outside, only that its name ends with the block.
+    ///
+    /// A check that starts again has to find the same symbols, because it waits for an answer about one of them.
+    fn sym_inside(&mut self, d: DeclId) -> Option<Sym> {
+        let key = (self.scope, self.w.reading);
+        let unit = match self.w.inside.get(&key) {
+            Some(inside) => inside.unit,
+            None => {
+                let first = self.w.syms.len();
+                let outer = self.w.units[self.unit].clone();
+                let unit = self.w.units.push(Unit {
+                    ast: self.ast.clone(),
+                    ..outer
+                });
+                self.w.inside.insert(key, Inside { unit, first });
+                unit
+            }
+        };
+        if let Some(&s) = self.w.syms_inside.get(&(unit, d)) {
+            return Some(s);
+        }
+        let ast = self.ast.clone();
+        let s = self.w.declare(unit, &ast, d, self.scope)?;
+        self.w.syms[s].flags |= flag::LOCAL;
+        self.w.syms_inside.insert((unit, d), s);
+        Some(s)
     }
     /// Reports a second declaration of a name in the same block.
     fn conflict(&mut self, d: DeclId) {
@@ -1184,6 +1198,7 @@ impl Fx<'_> {
         } else {
             init = self.implicit_value(ty, decl.name_span)?;
         }
+        self.w.is_endless(ty)?;
         self.conflict(d);
         let constant = ast.has(d, Word::Const) || ast.has(d, Word::ConstExpr);
         let place = if constant || decl.kind == DeclKind::Let {

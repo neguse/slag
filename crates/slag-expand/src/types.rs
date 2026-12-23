@@ -13,12 +13,31 @@ use slag_sema::{Kind, Res, World};
 pub(crate) struct OpenStruct {
     id: StructId,
     term: TermId,
+    /// How many structs led to this one, each by the type of a field.
+    depth: u32,
 }
+
+/// How many structs may point to each other. Those that contain each other are limited by the checker.
+const MAX_POINTED: u32 = 512;
 
 impl Expansion {
     /// Reports something about the place that is being expanded.
     pub(crate) fn unsupported(&mut self, w: &mut World, what: impl core::fmt::Display) {
         w.diags.push(Diag::unsupported(self.at, what));
+    }
+    /// Reports that generic code has made too large a type here, as a function does that calls itself for a larger type.
+    pub(crate) fn check_height(&mut self, w: &mut World) {
+        if w.terms.take_too_high() {
+            let most = Terms::MAX_HEIGHT;
+            w.diags.push(
+                Diag::error(
+                    55207,
+                    self.at,
+                    "this leads to larger and larger types, and so on without an end",
+                )
+                .help(text!("types may lie in each other {most} levels deep")),
+            );
+        }
     }
     pub(crate) fn void(&mut self) -> TypeId {
         self.module.types.add(Type::Void)
@@ -65,6 +84,7 @@ impl Expansion {
             return Ok(id);
         }
         let n = w.norm(t)?;
+        self.check_height(w);
         if let Some(ty) = self.dynamic_type(w, n)? {
             let id = self.module.types.add(ty);
             self.types.insert(t, id);
@@ -196,7 +216,7 @@ impl Expansion {
                     let tag = w.tag_type(sym)?;
                     Type::Scalar(self.scalar_of(w, tag)?)
                 }
-                Kind::Struct | Kind::Class | Kind::Block => Type::Struct(self.struct_of(w, t)),
+                Kind::Struct | Kind::Class | Kind::Block => Type::Struct(self.struct_of(w, t)?),
                 _ => {
                     let name = w.show(t);
                     self.unsupported(w, text!("a value of type '{name}'"));
@@ -270,17 +290,19 @@ impl Expansion {
     pub(crate) fn is_absent(&self, t: TypeId) -> bool {
         matches!(self.module.types.get(t), Type::Struct(s) if Some(s) == self.absent)
     }
-    fn struct_of(&mut self, w: &mut World, t: TermId) -> StructId {
+    fn struct_of(&mut self, w: &mut World, t: TermId) -> Res<StructId> {
         // Two ways to prove that an argument conforms do not make two types.
         let key = w.without_proofs(t);
         if let Some(&id) = self.structs.get(&key) {
-            return id;
+            return Ok(id);
         }
+        // This can stop, so nothing may have been stored before.
+        let is_endless = w.is_endless(t)?;
         let name = w.show(t);
         let name = w.names.add(&name);
-        let span = match w.terms.get(t) {
-            Term::Ref { sym, .. } => w.syms[sym].span,
-            _ => slag_base::Span::NONE,
+        let (plain, span) = match w.terms.get(t) {
+            Term::Ref { sym, .. } => (Text::from(w.sym_name(sym)), w.syms[sym].span),
+            _ => (Text::new(), slag_base::Span::NONE),
         };
         let id = self.module.structs.push(StructDef {
             name,
@@ -290,16 +312,30 @@ impl Expansion {
             span,
         });
         self.structs.insert(key, id);
-        self.open_structs.push(OpenStruct { id, term: t });
-        id
+        let depth = self.struct_depth + 1;
+        if depth == MAX_POINTED {
+            w.diags.push(
+                Diag::error(
+                    55207,
+                    self.at,
+                    text!("this leads from '{plain}' to '{plain}' with other generic arguments, and so on without an end"),
+                )
+                .help(text!("structs may point to each other {MAX_POINTED} levels deep")),
+            );
+        } else if !is_endless {
+            self.open_structs.push(OpenStruct { id, term: t, depth });
+        }
+        Ok(id)
     }
     /// Looks up the fields of all structs that have been mentioned.
     pub(crate) fn finish_structs(&mut self, w: &mut World) -> Res<()> {
         let at = self.at;
         while let Some(&s) = self.open_structs.last() {
             let count = self.open_structs.len();
-            let fields = self.fields_of(w, s.term)?;
-            self.module.structs[s.id].fields = fields;
+            self.struct_depth = s.depth;
+            let fields = self.fields_of(w, s.term);
+            self.struct_depth = 0;
+            self.module.structs[s.id].fields = fields?;
             // The fields may have added more structs behind this one.
             self.open_structs.remove(count - 1);
         }

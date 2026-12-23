@@ -23,7 +23,9 @@ mod words;
 use crate::ast::*;
 use crate::token::{Kind, Token, TokenId, TokenRange, Tokens, flags};
 use crate::{Context, codes};
-use slag_base::{Diag, Diags, List, Map, Name, Range, Set, Severity, Span, Stop, Text, text};
+use slag_base::{
+    Diag, Diags, List, Map, Name, Range, Set, Severity, Span, Stop, Table, Text, text,
+};
 use words::{Key, is_numeric_type};
 
 /// What the source language is like in one translation unit.
@@ -228,6 +230,12 @@ struct Parser<'a, 'b> {
     failed: Set<(u32, Guess)>,
 
     depth: u32,
+    /// The greatest depth so far.
+    deepest: u32,
+    /// How many expressions lie inside of each other in each expression, itself included.
+    ///
+    /// `a.b.c` is read in a loop, but whoever walks over the tree goes down from the last name to the first.
+    heights: Table<ExprId, u8>,
     /// Inside of `<...>` and not inside of brackets there, where `>` closes the list.
     angles: u32,
     /// The declaration to which new declarations belong.
@@ -288,6 +296,8 @@ impl<'a, 'b> Parser<'a, 'b> {
             trying: 0,
             failed: Set::new(),
             depth: 0,
+            deepest: 0,
+            heights: Table::new(),
             angles: 0,
             container: DeclId(0),
             locals: List::new(),
@@ -521,7 +531,34 @@ impl<'a, 'b> Parser<'a, 'b> {
 
     /// Adds an expression for which the token `token` stands.
     fn add(&mut self, e: Expr, span: Span, token: Span) -> ExprId {
+        let height = |e: ExprId| self.heights[e] as u32;
+        let (parts, args) = e.parts();
+        let args = self.ast.args(args).iter().map(|&a| height(a)).max();
+        let mut tallest = args.unwrap_or(0);
+        for (i, part) in parts.into_iter().enumerate() {
+            let Some(part) = part else { continue };
+            // Chains of operators such as `a + b + c` can be long, so everyone goes through them in a loop.
+            let is_chain = i == 0
+                && matches!(e, Expr::Binary { .. })
+                && matches!(self.ast.exprs[part], Expr::Binary { .. });
+            tallest = tallest.max(height(part) - is_chain as u32);
+        }
+        self.add_over(tallest, e, span, token)
+    }
+
+    /// Adds an expression with `inside` levels below it.
+    fn add_over(&mut self, inside: u32, e: Expr, span: Span, token: Span) -> ExprId {
         self.count();
+        let is_fine = self.depth + inside < MAX_DEPTH;
+        if !is_fine {
+            self.too_deep(span);
+        }
+        let (e, height) = if is_fine {
+            (e, inside + 1)
+        } else {
+            (Expr::Error, 1)
+        };
+        self.heights.push(height as u8);
         self.ast.expr_spans.push(span);
         self.ast.expr_tokens.push(token);
         self.ast.exprs.push(e)
@@ -923,6 +960,7 @@ impl<'a, 'b> Parser<'a, 'b> {
     fn take_back(&mut self, m: Mark) {
         let a = &mut self.ast;
         a.exprs.truncate(m.ast[0]);
+        self.heights.truncate(m.ast[0]);
         a.expr_spans.truncate(m.ast[1]);
         a.expr_tokens.truncate(m.ast[2]);
         a.args.truncate(m.ast[3]);
@@ -976,14 +1014,19 @@ impl<'a, 'b> Parser<'a, 'b> {
     /// Trying all readings on every level would never come to an end.
     fn enter(&mut self, level: Nesting) -> bool {
         if self.depth + level as u32 > MAX_DEPTH {
-            if self.halted.is_none() && self.stopped.is_none() {
-                self.halted = Some(Halt::TooDeep(self.span()));
-                self.stop();
-            }
+            self.too_deep(self.span());
             return false;
         }
         self.depth += level as u32;
+        self.deepest = self.deepest.max(self.depth);
         true
+    }
+
+    fn too_deep(&mut self, span: Span) {
+        if self.halted.is_none() && self.stopped.is_none() {
+            self.halted = Some(Halt::TooDeep(span));
+            self.stop();
+        }
     }
 
     fn leave(&mut self, level: Nesting) {

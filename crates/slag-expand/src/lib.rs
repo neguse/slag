@@ -92,12 +92,16 @@ pub struct Expansion {
     types: Map<TermId, TypeId>,
     structs: Map<TermId, StructId>,
     open_structs: List<types::OpenStruct>,
+    /// That of the struct whose fields are being looked up, or 0.
+    struct_depth: u32,
     absent: Option<StructId>,
     globals: Map<TermId, GlobalId>,
     bodies: Bodies,
     instances: Map<Instance, FuncId>,
     /// Functions that have a number and no body yet.
     waiting: List<(FuncId, Instance)>,
+    /// How many generic functions called each other with new arguments to get to a function.
+    depths: Map<FuncId, u32>,
     starts: List<Start>,
     entries_done: usize,
     /// The stage of the entry points from which functions are reached now.
@@ -132,11 +136,13 @@ impl Expansion {
             types: Map::new(),
             structs: Map::new(),
             open_structs: List::new(),
+            struct_depth: 0,
             absent: None,
             globals: Map::new(),
             bodies,
             instances: Map::new(),
             waiting: List::new(),
+            depths: Map::new(),
             starts: List::new(),
             entries_done: 0,
             stage: None,

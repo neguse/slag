@@ -11,8 +11,23 @@ use slag_base::{Diag, List, Range, Span, text};
 use slag_ir::{Scalar, Sym, Term, TermId};
 use slag_syntax::{Expr, ExprId};
 
-/// How many elements a list may be extended to. A longer array would only consist of zeros written out.
-const MAX_FILLED: i64 = 1 << 16;
+/// How many parts may get a value that a list does not mention. Each of them is written out.
+const MAX_FILLED: u32 = 1 << 16;
+
+/// What is left of a list whose values are given to the parts of a type one after the other.
+#[derive(Default)]
+struct Rest<'a> {
+    args: &'a [NodeId],
+    at: usize,
+    /// How many parts have got a value that the list does not mention.
+    extra: u32,
+}
+
+impl Rest<'_> {
+    fn next(&self) -> Option<NodeId> {
+        self.args.get(self.at).copied()
+    }
+}
 
 /// The parts of a type that `{ ... }` fills one after the other.
 pub(crate) enum Parts {
@@ -24,6 +39,13 @@ pub(crate) enum Parts {
     Items(List<TermId>),
     /// The type has no parts that a list could fill.
     None,
+}
+
+/// A question about a type and all its parts. Structs can contain the same ones very often, so the answers are kept.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Asked {
+    Empty,
+    Defaults,
 }
 
 impl Fx<'_> {
@@ -64,6 +86,9 @@ impl Fx<'_> {
         }
         // What the library calls a struct may be a buffer or a texture, which has no parts.
         if self.w.kind(sym) != Kind::Struct || self.w.magic.contains_key(&sym) {
+            return Ok(Parts::None);
+        }
+        if self.w.is_endless(ty)? {
             return Ok(Parts::None);
         }
         let base = self.base_struct(ty)?;
@@ -134,7 +159,10 @@ impl Fx<'_> {
                 return Ok(made);
             }
         }
-        let mut at = 0;
+        let mut rest = Rest {
+            args: &args,
+            ..Rest::default()
+        };
         let made = match self.parts(to)? {
             Parts::None => {
                 if let &[n] = &args[..] {
@@ -150,11 +178,12 @@ impl Fx<'_> {
                     );
                     return Ok(Some(self.error_node(span)));
                 }
-                at = 1;
+                rest.at = 1;
                 self.convert(args[0], to, Site::Implicit)?
             }
-            parts => self.read_parts(to, parts, &args, &mut at, span)?,
+            parts => self.read_parts(to, parts, &mut rest, span)?,
         };
+        let at = rest.at;
         if at < args.len() && !self.is_error(made) {
             let (t, extra) = (self.show(to), self.span(args[at]));
             self.report(
@@ -208,7 +237,9 @@ impl Fx<'_> {
         }
         let access = self.w.access_of(sym);
         let mut next = values.into_iter();
-        self.with_fields(ty, access, &mut next, span).map(Some)
+        let rest = &mut Rest::default();
+        self.with_fields(ty, access, &mut next, rest, span)
+            .map(Some)
     }
     /// The types of the fields that everybody who sees the struct sees too, with those of its base first, and whether they can be left out.
     ///
@@ -252,6 +283,14 @@ impl Fx<'_> {
         if self.w.shape(ty).is_some() || self.w.is_enum(ty).is_some() || self.is_abstract(ty) {
             return Ok(true);
         }
+        if let Some(&known) = self.known_parts.get(&(Asked::Empty, ty)) {
+            return Ok(known);
+        }
+        let found = self.find_empty_value(ty)?;
+        self.known_parts.insert((Asked::Empty, ty), found);
+        Ok(found)
+    }
+    fn find_empty_value(&mut self, ty: TermId) -> Res<bool> {
         let ctors = self.members(ty, None, self.w.attrs.ctor)?;
         let mut has_ctor = false;
         for c in ctors.iter().filter(|c| c.proof.is_none()) {
@@ -288,6 +327,7 @@ impl Fx<'_> {
         ty: TermId,
         access: Access,
         values: &mut dyn Iterator<Item = NodeId>,
+        rest: &mut Rest,
         span: Span,
     ) -> Res<NodeId> {
         let Parts::Fields(base, fields) = self.parts(ty)? else {
@@ -295,7 +335,7 @@ impl Fx<'_> {
         };
         let mut out = List::new();
         if let Some(b) = base {
-            out.push(self.with_fields(b, access, values, span)?);
+            out.push(self.with_fields(b, access, values, rest, span)?);
         }
         for (f, t) in fields {
             let given = match self.w.access_of(f) >= access {
@@ -304,7 +344,7 @@ impl Fx<'_> {
             };
             out.push(match given {
                 Some(n) => n,
-                None => self.field_default(ty, f, t, span)?,
+                None => self.field_default(ty, f, t, rest, span)?,
             });
         }
         let parts = self.refs(&out);
@@ -340,14 +380,7 @@ impl Fx<'_> {
         self.resolve(cands, args, span, span).map(Some)
     }
     /// Reads the parts of a type from a list whose braces may enclose more than this type.
-    fn read_parts(
-        &mut self,
-        ty: TermId,
-        parts: Parts,
-        args: &[NodeId],
-        at: &mut usize,
-        span: Span,
-    ) -> Res<NodeId> {
+    fn read_parts(&mut self, ty: TermId, parts: Parts, rest: &mut Rest, span: Span) -> Res<NodeId> {
         let mut out = List::new();
         match parts {
             Parts::Same(elem, n) => {
@@ -356,40 +389,42 @@ impl Fx<'_> {
                 while i < n {
                     // A vector in the list fills several components at once.
                     if is_vector
-                        && let Some(&next) = args.get(*at)
+                        && let Some(next) = rest.next()
                         && let Some((_, m)) = self.w.as_vector(self.ty(next))
                         && let Some(m) = self.w.terms.as_int(m).filter(|&m| m <= n - i)
                     {
                         let part = self.w.terms.int(m);
                         let part = self.w.vector(elem, part);
                         out.push(self.convert(next, part, Site::Implicit)?);
-                        *at += 1;
+                        rest.at += 1;
                         i += m;
                         continue;
                     }
                     i += 1;
-                    if *at >= args.len() && i > MAX_FILLED {
-                        self.unsupported(span, "a list for an array of this length");
+                    if self.is_too_much(rest, span) {
                         return Ok(self.error_node(span));
                     }
-                    out.push(self.read_value(elem, args, at, span)?);
+                    out.push(self.read_value(elem, rest, span)?);
                 }
             }
             Parts::Fields(base, fields) => {
                 if let Some(base) = base {
-                    out.push(self.read_value(base, args, at, span)?);
+                    out.push(self.read_value(base, rest, span)?);
                 }
                 for (f, t) in fields {
-                    out.push(if *at < args.len() {
-                        self.read_value(t, args, at, span)?
+                    if self.is_too_much(rest, span) {
+                        return Ok(self.error_node(span));
+                    }
+                    out.push(if rest.next().is_some() {
+                        self.read_value(t, rest, span)?
                     } else {
-                        self.field_default(ty, f, t, span)?
+                        self.field_default(ty, f, t, rest, span)?
                     });
                 }
             }
             Parts::Items(types) => {
                 for t in types {
-                    out.push(self.read_value(t, args, at, span)?);
+                    out.push(self.read_value(t, rest, span)?);
                 }
             }
             Parts::None => return Ok(self.error_node(span)),
@@ -400,19 +435,24 @@ impl Fx<'_> {
         let parts = self.refs(&out);
         Ok(self.node(NodeKind::Make(parts), ty, span))
     }
-    fn read_value(
-        &mut self,
-        ty: TermId,
-        args: &[NodeId],
-        at: &mut usize,
-        span: Span,
-    ) -> Res<NodeId> {
+    /// Whether a type has too many parts that the list does not mention. Structs that contain each other several times can have more than anybody could compile.
+    fn is_too_much(&mut self, rest: &mut Rest, span: Span) -> bool {
+        if rest.next().is_some() {
+            return false;
+        }
+        rest.extra += 1;
+        if rest.extra == MAX_FILLED {
+            self.unsupported(span, "an initial value with so many parts");
+        }
+        rest.extra >= MAX_FILLED
+    }
+    fn read_value(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
         if let Term::Norm { ty: inner, .. } = self.w.terms.get(ty) {
-            let n = self.read_value(inner, args, at, span)?;
+            let n = self.read_value(inner, rest, span)?;
             return Ok(self.place_as(n, ty));
         }
-        let Some(&next) = args.get(*at) else {
-            return self.default_value(ty, span);
+        let Some(next) = rest.next() else {
+            return self.empty_part(ty, rest, span);
         };
         let is_single = |w: &World, t: TermId| t.as_scalar().is_some() || w.is_enum(t).is_some();
         // A scalar is an element of a vector, matrix or array here, although it could become all of them.
@@ -427,14 +467,21 @@ impl Fx<'_> {
         if !whole {
             let parts = self.parts(ty)?;
             if !matches!(parts, Parts::None) {
-                return self.read_parts(ty, parts, args, at, span);
+                return self.read_parts(ty, parts, rest, span);
             }
         }
-        *at += 1;
+        rest.at += 1;
         self.convert(next, ty, Site::Implicit)
     }
     /// What a field gets when a list does not mention it.
-    fn field_default(&mut self, owner: TermId, field: Sym, ty: TermId, span: Span) -> Res<NodeId> {
+    fn field_default(
+        &mut self,
+        owner: TermId,
+        field: Sym,
+        ty: TermId,
+        rest: &mut Rest,
+        span: Span,
+    ) -> Res<NodeId> {
         if self.w.decl(field).init.is_none() {
             // The declaration of the field says best why a list that does not mention it is wrong.
             let is_missing = self.needs_object(ty)?;
@@ -443,7 +490,7 @@ impl Fx<'_> {
             } else {
                 span
             };
-            return self.default_value(ty, at);
+            return self.empty_part(ty, rest, at);
         }
         let Some((_, args)) = self.w.head(owner) else {
             return Ok(self.error_node(span));
@@ -453,6 +500,10 @@ impl Fx<'_> {
     }
     /// The value of `T()` and `{}`.
     pub(crate) fn default_value(&mut self, ty: TermId, span: Span) -> Res<NodeId> {
+        self.empty_part(ty, &mut Rest::default(), span)
+    }
+    /// The same for a part of a value, behind the end of the list.
+    fn empty_part(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
         if self.w.terms.has_error(ty) {
             return Ok(self.error_node(span));
         }
@@ -466,7 +517,7 @@ impl Fx<'_> {
             return Ok(self.node(NodeKind::Zero, ty, span));
         }
         let parts = self.parts(ty)?;
-        self.read_parts(ty, parts, &[], &mut 0, span)
+        self.read_parts(ty, parts, rest, span)
     }
     /// Calls the constructor without parameters that a program declares for a type.
     /// What `T()` gives for a struct without constructors. `None` when it has some.
@@ -492,6 +543,17 @@ impl Fx<'_> {
     }
     /// Whether some part of the type has an initial value of its own.
     pub(crate) fn has_defaults(&mut self, ty: TermId) -> Res<bool> {
+        if self.w.shape(ty).is_some() {
+            return Ok(false);
+        }
+        if let Some(&known) = self.known_parts.get(&(Asked::Defaults, ty)) {
+            return Ok(known);
+        }
+        let found = self.find_defaults(ty)?;
+        self.known_parts.insert((Asked::Defaults, ty), found);
+        Ok(found)
+    }
+    fn find_defaults(&mut self, ty: TermId) -> Res<bool> {
         Ok(match self.parts(ty)? {
             Parts::Items(_) | Parts::None => false,
             Parts::Same(e, _) => {
@@ -557,12 +619,16 @@ impl Fx<'_> {
     /// How many elements of a type a list makes.
     pub(crate) fn count_elements(&mut self, elem: TermId, items: Range<RefId>) -> Res<TermId> {
         let args = List::from(self.t.args(items));
-        let (mut at, mut count) = (0, 0);
+        let mut rest = Rest {
+            args: &args,
+            ..Rest::default()
+        };
+        let mut count = 0;
         let quiet = core::mem::replace(&mut self.quiet, true);
-        while at < args.len() {
-            let before = at;
-            self.read_value(elem, &args, &mut at, Span::NONE)?;
-            if at == before {
+        while rest.next().is_some() {
+            let before = rest.at;
+            self.read_value(elem, &mut rest, Span::NONE)?;
+            if rest.at == before {
                 break;
             }
             count += 1;

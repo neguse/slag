@@ -254,6 +254,8 @@ impl Replace<'_> {
         let new = c.out.begin(Op::Block, 0, &[], 1, &types);
         c.map_target(id, new);
         c.region_to(id, region, new, 0, self);
+        // Otherwise a function that calls itself with other arguments until a condition holds would never end.
+        c.out.end_unless_left(new);
         for (o, n) in results.iter().zip(c.out.results(new).iter()) {
             c.map(o, Val::value(n));
         }

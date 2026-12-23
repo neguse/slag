@@ -9,6 +9,9 @@ use slag_sema::{Kind, Made, Res, World};
 
 pub(crate) type Copying<'a> = Copier<'a, Generic, Mono>;
 
+/// How many generic functions may call each other with new arguments each time. Upstream has the same limit.
+const MAX_DEPTH: u32 = 512;
+
 /// Replaces terms by what they are for the arguments of one instance.
 pub(crate) struct Replace<'a> {
     pub x: &'a mut Expansion,
@@ -559,7 +562,15 @@ impl Expansion {
         if let Some(f) = self.known_instance(&key) {
             return Ok(f);
         }
+        self.check_height(w);
         let sym = slag_lower::callee_of(w, i.func);
+        let depth = match w.terms.get(i.func) {
+            Term::Ref { args, .. } if args != ListId::EMPTY => {
+                let from = self.current.and_then(|f| self.depths.get(&f));
+                from.map_or(0, |d| d + 1)
+            }
+            _ => 0,
+        };
         let void = self.void();
         let id = self.module.funcs.push(Func {
             name: self.plain_name(w, sym),
@@ -571,6 +582,19 @@ impl Expansion {
             span: w.syms[sym].span,
         });
         self.instances.insert(key, id);
+        if depth == MAX_DEPTH {
+            let name = w.sym_name(sym);
+            w.diags.push(
+                Diag::error(
+                    55207,
+                    self.at,
+                    text!("'{name}' leads to itself with other generic arguments, and so on without an end"),
+                )
+                .help(text!("generic functions may call each other with new arguments {MAX_DEPTH} levels deep")),
+            );
+            return Ok(id);
+        }
+        self.depths.insert(id, depth);
         self.waiting.push((id, i));
         Ok(id)
     }

@@ -44,4 +44,6 @@ pub mod codes {
     pub const TOO_DEEP: Code = Code::own(100);
     /// `/*` without `*/`.
     pub const OPEN_COMMENT: Code = Code::own(101);
+    /// Macros make more tokens than anyone could have wanted.
+    pub const TOO_MANY: Code = Code::own(102);
 }

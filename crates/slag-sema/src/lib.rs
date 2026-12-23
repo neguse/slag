@@ -24,6 +24,7 @@ mod init;
 mod library;
 mod modifiers;
 mod need;
+mod nest;
 mod ops;
 mod promise;
 mod query;

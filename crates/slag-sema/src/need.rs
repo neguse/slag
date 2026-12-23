@@ -815,7 +815,7 @@ impl World {
     ///
     /// The target has to lay them out, so the types of fields count too, although no code may ever touch them.
     fn uses_of_signature(&mut self, f: Sym, args: slag_ir::ListId) -> Res<List<Use>> {
-        // A type can contain itself with other arguments without an end.
+        // A type can point to itself with other arguments without an end.
         const MOST: usize = 1000;
         let sig = self.sig(f)?;
         let sig = self.fill_sig(sig, args)?;
@@ -842,7 +842,7 @@ impl World {
                 let Term::Ref { sym, args } = term else {
                     continue;
                 };
-                if self.kind(sym) != Kind::Struct {
+                if self.kind(sym) != Kind::Struct || self.is_endless(t)? {
                     continue;
                 }
                 out.push(Use {

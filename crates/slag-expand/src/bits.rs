@@ -4,12 +4,12 @@
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
-use slag_base::{Diag, List, Span, text};
+use slag_base::{Diag, List, Map, Span, text};
 use slag_ir::*;
 use slag_sema::World;
 
-/// How many numbers a type may have that is taken apart here.
-const MAX_LEAVES: usize = 4096;
+/// How many numbers a type may have that is taken apart here. The largest value that an interface can ask for has this many.
+pub(crate) const MAX_LEAVES: usize = 1 << 13;
 
 /// A use of `bit_cast` between types of different sizes.
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +35,16 @@ struct Leaves {
     handles: List<(TypeId, Val)>,
     /// The types of the resources that have a new place.
     placed: List<TypeId>,
+    /// How many numbers and resources the new value has so far.
+    made: usize,
+}
+
+impl Leaves {
+    /// Counts one more number or resource of the new value. `None` when these are too many.
+    fn count(&mut self) -> Option<()> {
+        self.made += 1;
+        (self.made <= MAX_LEAVES).then_some(())
+    }
 }
 
 /// How the numbers of a matrix follow each other, and what happens to resources.
@@ -92,6 +102,10 @@ impl Replace<'_> {
         if from == to {
             return v;
         }
+        if order == Order::Box && self.x.dynamic.is_lost {
+            // Nothing will come of this program, and the reason can be that a value is too large to be copied.
+            return Val::constant(self.x.module.consts.add(Const::Undef(to)));
+        }
         if self.x.stored_whole(to) == Some(from) {
             return c.out.val(Op::Make, 0, &[v], to);
         }
@@ -128,8 +142,7 @@ impl Replace<'_> {
         match made {
             Some(v) => v,
             None => {
-                let whole = &self.x.dynamic.whole;
-                if !whole.contains_key(&from) && !whole.contains_key(&to) {
+                if !self.x.dynamic.is_lost {
                     self.x
                         .unsupported(self.w, text!("'bit_cast' between types like these"));
                 }
@@ -161,6 +174,11 @@ impl Replace<'_> {
             parts.push(self.cast_array(c, one, elem));
         }
         c.out.val(Op::Make, 0, &parts, to)
+    }
+    /// Whether there is nothing in a value that has to be copied. Structs can contain empty ones very often.
+    fn is_hollow(&mut self, t: TypeId, order: Order) -> bool {
+        let extent = self.extent_for(t, order);
+        extent.is_some_and(|(size, _)| size == 0) && !self.x.holds_handle(t)
     }
     fn extent(&mut self, t: TypeId) -> Option<(u64, u64)> {
         self.extent_for(t, Order::Memory)
@@ -194,7 +212,7 @@ impl Replace<'_> {
                 let mut out = List::new();
                 for f in self.fields(s)? {
                     let (n, a) = self.extent_for(f, order)?;
-                    at = at.next_multiple_of(a);
+                    at = at.checked_next_multiple_of(a)?;
                     out.push((f, at));
                     at = at.checked_add(n)?;
                 }
@@ -203,7 +221,7 @@ impl Replace<'_> {
             _ => return None,
         };
         let (size, align) = self.extent_for(elem, order)?;
-        let stride = size.next_multiple_of(align);
+        let stride = size.checked_next_multiple_of(align)?;
         if n > MAX_LEAVES as u64 {
             return None;
         }
@@ -278,6 +296,9 @@ impl Replace<'_> {
         }
         let is_struct = matches!(self.x.module.types.get(t), Type::Struct(_));
         for (i, (part, offset)) in self.parts(t, order)?.into_iter().enumerate() {
+            if self.is_hollow(part, order) {
+                continue;
+            }
             let v = if is_struct {
                 c.out.val(Op::Field, i as u32, &[v], part)
             } else {
@@ -297,6 +318,7 @@ impl Replace<'_> {
         leaves: &mut Leaves,
     ) -> Option<Val> {
         if order == Order::Box && is_handle(self.x.module.types.get(t)) {
+            leaves.count()?;
             let before = leaves.placed.iter().filter(|p| **p == t).count();
             leaves.placed.push(t);
             let mut same = leaves.handles.iter().filter(|(ty, _)| *ty == t);
@@ -304,16 +326,17 @@ impl Replace<'_> {
             let none = || Val::constant(self.x.module.consts.add(Const::Undef(t)));
             return Some(same.nth(before).map_or_else(none, |(_, v)| *v));
         }
-        let numbers = &leaves.numbers;
         if let Type::Ptr { .. } = self.x.module.types.get(t) {
-            let v = self.gather_number(c, Scalar::U64, at, numbers);
+            leaves.count()?;
+            let v = self.gather_number(c, Scalar::U64, at, &leaves.numbers);
             return Some(c.out.val(Op::IntToPtr, 0, &[v], t));
         }
         if let Some((s, places)) = Self::matrix_places(self.x.module.types.get(t), order) {
             let line = self.x.module.types.vector(s, places[0].len() as u32);
             let mut rows = List::new();
             for row in places {
-                let number = |offset| self.gather_number(c, s, at + offset, numbers);
+                leaves.count()?;
+                let number = |offset| self.gather_number(c, s, at + offset, &leaves.numbers);
                 let numbers: List<Val> = row.into_iter().map(number).collect();
                 rows.push(match &numbers[..] {
                     &[one] => one,
@@ -323,14 +346,15 @@ impl Replace<'_> {
             return Some(c.out.val(Op::Make, 0, &rows, t));
         }
         if let Type::Scalar(s) = self.x.module.types.get(t) {
-            return Some(self.gather_number(c, s, at, numbers));
+            leaves.count()?;
+            return Some(self.gather_number(c, s, at, &leaves.numbers));
+        }
+        if self.is_hollow(t, order) {
+            return Some(Val::constant(self.x.zero(t)));
         }
         let mut parts = List::new();
         for (part, offset) in self.parts(t, order)? {
             parts.push(self.gather(c, part, at + offset, order, leaves)?);
-            if parts.len() > MAX_LEAVES {
-                return None;
-            }
         }
         Some(c.out.val(Op::Make, 0, &parts, t))
     }
@@ -406,20 +430,25 @@ impl Expansion {
     }
     /// The size and the alignment of a type whose structs all have their fields. `None` for one whose bits are not known.
     pub(crate) fn extent(&self, t: TypeId) -> Option<(u64, u64)> {
-        self.extent_with(t, &|_| None)
+        self.extent_with(t, &|_| None, &mut Map::new())
     }
     /// The same for a value inside of a box, where resources take up no bits.
     pub(crate) fn extent_inside(&self, t: TypeId) -> Option<(u64, u64)> {
-        self.extent_with(t, &|t| is_handle(t).then_some((0, 1)))
+        self.extent_with(t, &|t| is_handle(t).then_some((0, 1)), &mut Map::new())
     }
-    /// The types of the resources inside of a value, in their order.
+    fn holds_handle(&self, t: TypeId) -> bool {
+        contains(&self.module.types, &self.module.structs, t, is_handle)
+    }
+    /// The types of the resources inside of a value, in their order. Stops after [`MAX_LEAVES`].
     pub(crate) fn handles_in(&self, t: TypeId, out: &mut List<TypeId>) {
+        if out.len() > MAX_LEAVES || !self.holds_handle(t) {
+            return;
+        }
         match self.module.types.get(t) {
             Type::Array { elem, len, .. } => {
                 for _ in 0..len {
-                    let before = out.len();
                     self.handles_in(elem, out);
-                    if out.len() == before || out.len() > MAX_LEAVES {
+                    if out.len() > MAX_LEAVES {
                         break;
                     }
                 }
@@ -429,18 +458,19 @@ impl Expansion {
                     self.handles_in(f.ty, out);
                 }
             }
-            x if is_handle(x) => out.push(t),
-            _ => {}
+            _ => out.push(t),
         }
     }
+    /// `known` has the structs that have been measured, because others can contain them very often.
     fn extent_with(
         &self,
         t: TypeId,
         other: &dyn Fn(Type) -> Option<(u64, u64)>,
+        known: &mut Map<StructId, (u64, u64)>,
     ) -> Option<(u64, u64)> {
         // What follows may use the gap behind the last element or field.
         let repeated = |(size, align): (u64, u64), n: u64| {
-            let stride = size.next_multiple_of(align);
+            let stride = size.checked_next_multiple_of(align)?;
             let last = n.checked_sub(1).map_or(0, |_| size);
             Some((
                 stride.checked_mul(n.saturating_sub(1))?.checked_add(last)?,
@@ -458,16 +488,20 @@ impl Expansion {
             ),
             Type::Ptr { .. } => Some((8, 8)),
             Type::Array { elem, len, .. } => {
-                let e = self.extent_with(elem, other)?;
+                let e = self.extent_with(elem, other, known)?;
                 repeated(e, len as u64)
             }
             Type::Struct(s) => {
+                if let Some(&extent) = known.get(&s) {
+                    return Some(extent);
+                }
                 let (mut size, mut align) = (0u64, 1);
                 for f in &self.module.structs[s].fields {
-                    let (n, a) = self.extent_with(f.ty, other)?;
-                    size = size.next_multiple_of(a).checked_add(n)?;
+                    let (n, a) = self.extent_with(f.ty, other, known)?;
+                    size = size.checked_next_multiple_of(a)?.checked_add(n)?;
                     align = align.max(a);
                 }
+                known.insert(s, (size, align));
                 Some((size, align))
             }
             t => other(t),

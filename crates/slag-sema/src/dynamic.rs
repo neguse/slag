@@ -5,7 +5,6 @@
 
 use crate::check::Fx;
 use crate::convert::Site;
-use crate::dyn_rules::MAX_INSIDE;
 use crate::init::Parts;
 use crate::tree::*;
 use crate::world::*;
@@ -14,8 +13,6 @@ use slag_ir::{Calc, ListId, Op, Scalar, Sym, Term, TermId};
 
 /// The largest number that `[anyValueSize]` takes.
 const MAX_SIZE: u64 = 0x7fff;
-/// How deeply structs may lie in each other for messages about their fields.
-const MAX_NESTED: u32 = 64;
 
 impl World {
     /// Where the type of a field stands.
@@ -115,11 +112,14 @@ impl Fx<'_> {
 
     /// Whether some value of an interface is left open when nothing in the type gets a value.
     pub(crate) fn needs_object(&mut self, ty: TermId) -> Res<bool> {
+        if self.w.is_endless(ty)? {
+            return Ok(false);
+        }
         let mut seen = Set::new();
         let mut open = List::from([ty]);
         while let Some(ty) = open.pop() {
-            // Structs can contain the same types very often, and one without an end is reported where it is declared.
-            if !seen.insert(ty) || seen.len() > MAX_INSIDE {
+            // Structs can contain the same types very often.
+            if !seen.insert(ty) {
                 continue;
             }
             self.w.meter.work(1);
@@ -148,20 +148,10 @@ impl Fx<'_> {
     ///
     /// Older versions of the language only advise against it.
     pub(crate) fn no_object(&mut self, ty: TermId, at: Span) -> Res<bool> {
-        self.report_objects(ty, at, &mut Set::new(), 0)
+        self.report_objects(ty, at, &mut Set::new())
     }
     /// The fields of a struct are reported once, however often the struct is somewhere inside.
-    fn report_objects(
-        &mut self,
-        ty: TermId,
-        at: Span,
-        seen: &mut Set<TermId>,
-        depth: u32,
-    ) -> Res<bool> {
-        if depth > MAX_NESTED {
-            return Ok(false);
-        }
-        let depth = depth + 1;
+    fn report_objects(&mut self, ty: TermId, at: Span, seen: &mut Set<TermId>) -> Res<bool> {
         let is_error = self.ast.version >= 2026;
         if let Term::Dyn(_) = self.w.terms.get(ty) {
             let t = self.show(ty);
@@ -186,10 +176,10 @@ impl Fx<'_> {
             return Ok(is_error);
         }
         match self.parts(ty)? {
-            Parts::Same(e, _) => return self.report_objects(e, at, seen, depth),
+            Parts::Same(e, _) => return self.report_objects(e, at, seen),
             Parts::Items(types) => {
                 for t in types {
-                    if self.needs_object(t)? && self.report_objects(t, at, seen, depth)? {
+                    if self.needs_object(t)? && self.report_objects(t, at, seen)? {
                         return Ok(true);
                     }
                 }
@@ -212,11 +202,11 @@ impl Fx<'_> {
                 if let Some(b) = base
                     && self.needs_object(b)?
                 {
-                    self.report_objects(b, at, seen, depth)?;
+                    self.report_objects(b, at, seen)?;
                 }
                 for (f, t) in fields {
                     if self.needs_object(t)? {
-                        self.report_objects(t, self.w.type_place(f), seen, depth)?;
+                        self.report_objects(t, self.w.type_place(f), seen)?;
                     }
                 }
             }

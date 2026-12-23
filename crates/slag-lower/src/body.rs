@@ -103,8 +103,6 @@ struct Lower<'a> {
     this: Option<Slot>,
     current: Option<Val>,
     jumps: Map<JumpId, Target>,
-    /// Instructions with regions that some `break` leaves. Code after the others is never reached.
-    left: Map<InstId, ()>,
     defers: List<StepId>,
     /// The type that a constructor makes.
     makes: Option<TermId>,
@@ -113,6 +111,8 @@ struct Lower<'a> {
     returns_place: bool,
     /// The place that is being found is only read.
     reads: bool,
+    /// The values of first operands that [`Lower::value`] has calculated before the operator itself.
+    ready: List<(NodeId, Val)>,
     /// The regions that are open, each with a number of its own.
     regions: List<u32>,
     region_count: u32,
@@ -204,12 +204,12 @@ fn lower_checked(
         this: None,
         current: None,
         jumps: Map::new(),
-        left: Map::new(),
         defers: List::new(),
         makes: ctor.then_some(sig.this_type),
         result: if ctor { sig.this_type } else { sig.result },
         returns_place,
         reads: false,
+        ready: List::new(),
         regions: List::from([0]),
         region_count: 1,
         declared_in,
@@ -389,7 +389,49 @@ impl Lower<'_> {
         }
         Ok(out)
     }
+    /// The value of an expression.
+    ///
+    /// The first operand is calculated first anyway. A loop does it before the operator is looked at, so that a sum of thousands of values needs no more of the stack than one of two.
     fn value(&mut self, n: NodeId) -> Res<Val> {
+        if let Some(i) = self.ready.iter().rposition(|&(m, _)| m == n) {
+            return Ok(self.ready.remove(i).1);
+        }
+        let mut chain = List::from([n]);
+        let mut first = n;
+        while let Some(a) = self.first_operand(first)? {
+            chain.push(a);
+            first = a;
+        }
+        let mut v = self.value_at(first)?;
+        for link in chain.windows(2).rev() {
+            self.ready.push((link[1], v));
+            v = self.value_at(link[0])?;
+        }
+        Ok(v)
+    }
+    /// What the calculation of an expression begins with in all cases, if that is the value of another expression.
+    fn first_operand(&mut self, n: NodeId) -> Res<Option<NodeId>> {
+        Ok(match self.t.nodes[n].kind {
+            NodeKind::Retype(a)
+            | NodeKind::Cast(a)
+            | NodeKind::Splat(a)
+            | NodeKind::And(a, _)
+            | NodeKind::Or(a, _)
+            | NodeKind::Comma(a, _) => Some(a),
+            NodeKind::Op { args, .. } => self.t.args(args).first().copied(),
+            NodeKind::Call { func, args } => {
+                let callee = callee_of(self.w, func);
+                let sig = self.w.sig(callee)?;
+                let sig = &self.w.sig_table[sig];
+                match sig.this.or(sig.params.first().map(|p| p.pass)) {
+                    Some(Pass::In) => self.t.args(args).first().copied(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+    }
+    fn value_at(&mut self, n: NodeId) -> Res<Val> {
         let node = self.t.nodes[n];
         let ty = node.ty;
         self.w.meter.work(1);
@@ -1233,14 +1275,7 @@ impl Lower<'_> {
     }
     fn break_out(&mut self, i: InstId) {
         if !self.b.ended() {
-            self.left.insert(i, ());
             self.b.jump(Op::Break, i, &[]);
-        }
-    }
-    /// Ends the current region when nothing leaves the instruction that was just finished.
-    fn after(&mut self, i: InstId) {
-        if !self.left.contains_key(&i) {
-            self.b.emit(Op::Unreachable, 0, &[], &[]);
         }
     }
     /// Runs the deferred statements down to a level, the last one first. They stay registered for other ways out.
@@ -1331,7 +1366,7 @@ impl Lower<'_> {
                     self.break_out(i);
                     self.close();
                 }
-                self.after(i);
+                self.b.end_unless_left(i);
             }
             Step::Loop {
                 id,
@@ -1370,7 +1405,7 @@ impl Lower<'_> {
                 }
                 self.b.jump(Op::Next, l, &[]);
                 self.close();
-                self.after(l);
+                self.b.end_unless_left(l);
             }
             Step::Switch { id, value, cases } => {
                 let choice = match self.t.nodes[value].kind {
@@ -1415,7 +1450,7 @@ impl Lower<'_> {
                     self.break_out(i);
                     self.close();
                 }
-                self.after(i);
+                self.b.end_unless_left(i);
             }
             Step::Labeled { id, body } => {
                 let i = self.b.begin(Op::Block, 0, &[], 1, &[]);
@@ -1430,7 +1465,7 @@ impl Lower<'_> {
                 self.step(body)?;
                 self.break_out(i);
                 self.close();
-                self.after(i);
+                self.b.end_unless_left(i);
             }
             Step::Break(id) => {
                 if let Some(&t) = self.jumps.get(&id) {

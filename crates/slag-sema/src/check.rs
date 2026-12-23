@@ -3,10 +3,11 @@
 //! The same code reads types, because a type is an expression whose result is a type.
 
 use crate::access::Access;
+use crate::fold::Folded;
 use crate::query::pass_of;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Loc, Name, Range, Shared, Span, Text, text};
+use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Table, Text, text};
 use slag_ir::{Calc, ListId, Op, Pass, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{
     Ast, BinaryOp, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Radix, Special, Via,
@@ -59,8 +60,9 @@ pub struct Fx<'w> {
     pub(crate) in_defer: bool,
     /// The next declaration is that of a `for`.
     pub(crate) starts_loop: bool,
-    /// The unit for declarations inside the body, once there is one.
-    pub(crate) body_unit: Option<UnitId>,
+    pub(crate) known_parts: Map<(crate::init::Asked, TermId), bool>,
+    /// What [`Fx::fold`] has found out about the first nodes.
+    pub(crate) folds: Table<NodeId, Folded>,
 }
 
 impl<'w> Fx<'w> {
@@ -88,7 +90,8 @@ impl<'w> Fx<'w> {
             block_start: 0,
             in_defer: false,
             starts_loop: false,
-            body_unit: None,
+            known_parts: Map::new(),
+            folds: Table::new(),
         })
     }
     /// For names in a scope that is not a declaration with types, such as a module.
@@ -120,7 +123,8 @@ impl<'w> Fx<'w> {
             block_start: 0,
             in_defer: false,
             starts_loop: false,
-            body_unit: None,
+            known_parts: Map::new(),
+            folds: Table::new(),
         }
     }
 
@@ -1165,7 +1169,35 @@ impl<'w> Fx<'w> {
         let r = self.expr_at(e, span);
         self.w.depth -= 1;
         self.current = around;
+        self.w.check_height(span);
         r
+    }
+    /// An operator between two values, together with everything to its left.
+    ///
+    /// `a + b + c` nests to the left, and generated code has sums of thousands of values.
+    /// The loop keeps the use of the stack, and the depth of the questions, the same for every length.
+    fn chain(&mut self, e: ExprId) -> Res<NodeId> {
+        let (mut first, mut chain) = (e, List::new());
+        while let Expr::Binary { op, left, right } = self.ast.exprs[first] {
+            chain.push((op, right, first));
+            first = left;
+        }
+        let mut l = self.expr(first)?;
+        for (op, right, e) in chain.into_iter().rev() {
+            let span = self.ast.expr_spans[e];
+            if let (BinaryOp::BitAnd, NodeKind::Type(t)) = (op, self.t.nodes[l].kind) {
+                let r = self.type_expr(right)?;
+                let sides = [(t, self.span(l)), (r, self.ast.expr_spans[right])];
+                let t = self.w.both(sides);
+                l = self.node(NodeKind::Type(t), TermId::TYPE, span);
+                continue;
+            }
+            l = self.need_value(l)?;
+            let r = self.value(right)?;
+            self.current = (span, self.ast.expr_tokens[e].start);
+            l = self.binary(op, l, r, span)?;
+        }
+        Ok(l)
     }
     fn expr_at(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
         match self.ast.exprs[e] {
@@ -1236,27 +1268,7 @@ impl<'w> Fx<'w> {
             Expr::Call { func, args } => self.call(func, args, span),
             Expr::Generic { base, args } => self.generic(base, args, span),
             Expr::Unary { op, arg } => self.unary(op, arg, span),
-            Expr::Binary {
-                op: BinaryOp::BitAnd,
-                left,
-                right,
-            } => {
-                let l = self.expr(left)?;
-                if let NodeKind::Type(l) = self.t.nodes[l].kind {
-                    let r = self.type_expr(right)?;
-                    let sides = [(l, left), (r, right)].map(|(t, e)| (t, self.ast.expr_spans[e]));
-                    let t = self.w.both(sides);
-                    return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
-                }
-                let l = self.need_value(l)?;
-                let r = self.value(right)?;
-                self.binary(BinaryOp::BitAnd, l, r, span)
-            }
-            Expr::Binary { op, left, right } => {
-                let l = self.value(left)?;
-                let r = self.value(right)?;
-                self.binary(op, l, r, span)
-            }
+            Expr::Binary { .. } => self.chain(e),
             Expr::Assign { op, left, right } => self.assign(op, left, right, span),
             Expr::Select { cond, yes, no } => self.select(cond, yes, no, span),
             Expr::Cast { ty, value } => {

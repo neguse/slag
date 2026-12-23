@@ -1,6 +1,6 @@
 //! Macros and their expansion.
 
-use crate::preprocess::{MAX_DEPTH, Preprocessor};
+use crate::preprocess::{MAX_DEPTH, MAX_MADE, Preprocessor};
 use crate::token::{Kind, Token, flags};
 use crate::{Context, codes, lex};
 use slag_base::{Diag, List, Loc, Name, Severity, Span, Stop, Text, id, text};
@@ -378,6 +378,22 @@ impl Preprocessor<'_, '_> {
         if self.cx.sources.is_full() {
             return Err(Stop::Limit);
         }
+        if self.made > MAX_MADE {
+            if !self.has_enough {
+                self.has_enough = true;
+                let d = Diag::new(
+                    Severity::Error,
+                    codes::TOO_MANY,
+                    outermost,
+                    "this macro makes too many tokens",
+                )
+                .help(text!("a file may have {MAX_MADE} tokens from macros, and a macro that uses another one twice doubles them"));
+                self.cx.diags.push(d);
+            }
+            t.kind = Kind::Invalid;
+            s.head = Some(t);
+            return Ok(());
+        }
         let m = &self.macros[id];
         let mut tokens = match m.kind {
             MacroKind::Line | MacroKind::File => {
@@ -394,6 +410,7 @@ impl Preprocessor<'_, '_> {
         if let Some(first) = tokens.first_mut() {
             first.flags |= t.flags & (flags::LINE_START | flags::SPACE);
         }
+        self.made += tokens.len();
         self.cx.meter.work(tokens.len() + 1);
         self.cx.meter.check()?;
         let busy = self.busy.add(id, around);

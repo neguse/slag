@@ -8,9 +8,6 @@ use slag_base::{Diag, List, Name, Set, Span, text};
 use slag_ir::{Sym, Term, TermId};
 use slag_syntax::{Expr, Word};
 
-/// How many different types are looked for inside of one.
-pub(crate) const MAX_INSIDE: usize = 1 << 12;
-
 /// What makes it impossible to copy a value into a box of a fixed size.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Obstacle {
@@ -229,11 +226,13 @@ impl World {
         t: TermId,
         mut look: impl FnMut(&mut World, TermId) -> Res<Option<R>>,
     ) -> Res<Option<R>> {
+        if self.is_endless(t)? {
+            return Ok(None);
+        }
         let mut seen = Set::new();
         let mut open = List::from([t]);
         while let Some(t) = open.pop() {
-            // A type without an end is reported where it is declared.
-            if !seen.insert(t) || seen.len() > MAX_INSIDE {
+            if !seen.insert(t) {
                 continue;
             }
             self.meter.work(1);

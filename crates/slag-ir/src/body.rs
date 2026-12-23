@@ -9,7 +9,7 @@
 use crate::op::Op;
 use core::fmt::Debug;
 use core::hash::Hash;
-use slag_base::{Id, List, Loc, Map, Name, Range, Table, id};
+use slag_base::{Id, List, Loc, Map, Name, Range, Set, Table, id};
 
 id!(ValueId, InstId, RegionId, OrderId, ArgId, CaseId);
 
@@ -233,6 +233,8 @@ pub struct Builder<P: Phase> {
     open: List<Open>,
     /// The instruction that makes each value. Parameters of regions have none.
     defs: Table<ValueId, Option<InstId>>,
+    /// The instructions that some `break` leaves.
+    left: Set<InstId>,
     /// The place that new instructions get.
     pub loc: Loc,
     pub flags: u16,
@@ -253,6 +255,7 @@ impl<P: Phase> Builder<P> {
             },
             open: List::new(),
             defs: Table::new(),
+            left: Set::new(),
             loc: Loc::NONE,
             flags: 0,
         };
@@ -302,6 +305,9 @@ impl<P: Phase> Builder<P> {
         {
             o.insts.push(id);
             o.ended = ends;
+            if inst.op == Op::Break {
+                self.left.insert(InstId(inst.data));
+            }
         }
         self.made(id);
         id
@@ -416,6 +422,14 @@ impl<P: Phase> Builder<P> {
     }
     pub fn jump(&mut self, op: Op, target: InstId, args: &[Val]) {
         self.emit(op, target.0, args, &[]);
+    }
+    /// Ends the current region when nothing leaves the instruction that was just finished.
+    ///
+    /// What would follow can never run.
+    pub fn end_unless_left(&mut self, inst: InstId) {
+        if !self.left.contains(&inst) {
+            self.emit(Op::Unreachable, 0, &[], &[]);
+        }
     }
     pub fn finish(mut self) -> Body<P> {
         while !self.open.is_empty() {
@@ -575,6 +589,10 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
         self.map_target(id, new);
         for r in 0..i.regions.len() {
             self.region(id, new, r, edit);
+        }
+        // The edit may have dropped every way out.
+        if i.op.has_regions() {
+            self.out.end_unless_left(new);
         }
         for (o, n) in i.results.iter().zip(self.out.results(new).iter()) {
             self.map(o, Val::value(n));

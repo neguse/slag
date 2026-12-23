@@ -2,8 +2,8 @@
 
 use crate::check::Fx;
 use crate::world::*;
-use slag_base::{List, Map, Name, Span, Stop, text};
-use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
+use slag_base::{Diag, List, Map, Name, Span, Stop, text};
+use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId, Terms};
 use slag_syntax::{
     Ast, BinaryOp, Decl, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, WhereKind, Word,
 };
@@ -54,7 +54,14 @@ impl World {
         self.meter.work(4);
         table(self).insert(key, Fact::Busy);
         self.depth += 1;
-        let r = self.settle(make);
+        let r = self.settle(|w| {
+            let r = make(w);
+            // Whoever asked about something of the library has a place that the user can change.
+            if !w.has(key, flag::LIBRARY) {
+                w.check_height(w.syms[key].span);
+            }
+            r
+        });
         self.depth -= 1;
         table(self).insert(key, r.map_or(Fact::Open, Fact::Done));
         self.meter.cut()?;
@@ -72,6 +79,15 @@ impl World {
             self.settled.append(&mut found);
         }
         r
+    }
+    /// Reports that a type or value at this place has become too large. An error has taken its place.
+    pub(crate) fn check_height(&mut self, at: Span) {
+        if self.terms.take_too_high() {
+            let most = Terms::MAX_HEIGHT;
+            let d = Diag::error(39997, at, "the type here is nested too deeply")
+                .help(text!("types may lie in each other {most} levels deep"));
+            self.diags.push(d);
+        }
     }
     /// All messages of finished calculations since the last call.
     pub fn take_settled(&mut self) -> slag_base::Diags {
@@ -1090,17 +1106,17 @@ pub(crate) fn bases_in(ast: &slag_syntax::Ast, d: slag_syntax::DeclId) -> List<E
 
 /// The parts of `A & B & C`.
 pub(crate) fn conjuncts(ast: &slag_syntax::Ast, e: ExprId) -> List<ExprId> {
-    match ast.exprs[e] {
-        Expr::Binary {
-            op: BinaryOp::BitAnd,
-            left,
-            right,
-        } => {
-            let mut l = conjuncts(ast, left);
-            l.append(&mut conjuncts(ast, right));
-            l
+    let (mut parts, mut open) = (List::new(), List::from([e]));
+    while let Some(e) = open.pop() {
+        match ast.exprs[e] {
+            Expr::Binary {
+                op: BinaryOp::BitAnd,
+                left,
+                right,
+            } => open.extend([right, left]),
+            Expr::Paren(e) => open.push(e),
+            _ => parts.push(e),
         }
-        Expr::Paren(e) => conjuncts(ast, e),
-        _ => List::from([e]),
     }
+    parts
 }

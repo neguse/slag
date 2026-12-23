@@ -887,6 +887,8 @@ impl Parser<'_, '_> {
     fn lambda(&mut self) -> ExprId {
         let start = self.place.at;
         let (from, scope) = (self.members.len(), self.locals.len());
+        let (first, outer) = (self.heights.len(), self.deepest);
+        self.deepest = self.depth;
         self.inside_brackets(|p| p.parameters(false));
         self.expect(Kind::FatArrow);
         let at = self.place.at;
@@ -898,6 +900,11 @@ impl Parser<'_, '_> {
         };
         self.forget(scope);
         let params = self.take_members(from);
-        self.add_from(start, Expr::Lambda { params, body })
+        // The statements do not have heights of their own, so this is only a bound.
+        let tallest = self.heights.as_slice()[first..].iter().max();
+        let inside = self.deepest - self.depth + tallest.map_or(0, |&h| h as u32);
+        self.deepest = self.deepest.max(outer);
+        let (span, token) = (self.span_from(start), self.tokens[start].span());
+        self.add_over(inside, Expr::Lambda { params, body }, span, token)
     }
 }

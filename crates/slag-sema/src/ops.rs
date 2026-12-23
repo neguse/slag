@@ -348,14 +348,7 @@ impl Fx<'_> {
         let (a, b) = (self.ty(l), self.ty(r));
         let scalar = |t: TermId| t.as_scalar().is_some();
         if scalar(a) && scalar(b) {
-            let l = self.convert(l, TermId::BOOL, Site::Argument)?;
-            let r = self.convert(r, TermId::BOOL, Site::Argument)?;
-            let kind = if op == BinaryOp::And {
-                NodeKind::And(l, r)
-            } else {
-                NodeKind::Or(l, r)
-            };
-            return Ok(self.node(kind, TermId::BOOL, span));
+            return self.first_decides(op, l, r, span);
         }
         // On vectors both sides are always computed.
         let shapes = (self.w.shape(a).is_some(), self.w.shape(b).is_some());
@@ -373,16 +366,21 @@ impl Fx<'_> {
         }
         // Something that converts to `bool` is used like one.
         if self.fits(l, TermId::BOOL)? && self.fits(r, TermId::BOOL)? {
-            let l = self.convert(l, TermId::BOOL, Site::Argument)?;
-            let r = self.convert(r, TermId::BOOL, Site::Argument)?;
-            let kind = if op == BinaryOp::And {
-                NodeKind::And(l, r)
-            } else {
-                NodeKind::Or(l, r)
-            };
-            return Ok(self.node(kind, TermId::BOOL, span));
+            return self.first_decides(op, l, r, span);
         }
         self.operator_call(op.text(), &[l, r], span, 0)
+    }
+    /// `&&` and `||` that compute the second operand only when the first does not give the result.
+    fn first_decides(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
+        let l = self.convert(l, TermId::BOOL, Site::Argument)?;
+        let l = self.decided(l)?;
+        let r = self.convert(r, TermId::BOOL, Site::Argument)?;
+        let kind = if op == BinaryOp::And {
+            NodeKind::And(l, r)
+        } else {
+            NodeKind::Or(l, r)
+        };
+        Ok(self.node(kind, TermId::BOOL, span))
     }
 
     pub(crate) fn unary(&mut self, op: UnaryOp, arg: ExprId, span: Span) -> Res<NodeId> {
@@ -731,6 +729,7 @@ impl Fx<'_> {
             return Ok(self.op(Op::Select, &[c, y, n], ty, span));
         }
         let c = self.convert(c, TermId::BOOL, Site::Argument)?;
+        let c = self.decided(c)?;
         let y = self.convert(y, ty, Site::Argument)?;
         let n = self.convert(n, ty, Site::Argument)?;
         if self.is_error(c) || self.is_error(y) || self.is_error(n) {

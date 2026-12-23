@@ -349,10 +349,14 @@ impl Parser<'_, '_> {
 
     /// `if`, `else if`, `else if`, `else`. A chain can be long, so it is not read by recursion.
     fn if_chain(&mut self) -> StmtId {
-        let scope = self.locals.len();
+        let (scope, depth) = (self.locals.len(), self.depth);
         let mut parts = List::new();
         let mut last = None;
         loop {
+            // Each `else if` lies in the `else` of the one before.
+            if !self.enter(Nesting::Expression) {
+                break;
+            }
             let start = self.place.at;
             self.advance();
             let cond = self.header(|p| p.condition());
@@ -372,6 +376,7 @@ impl Parser<'_, '_> {
             break;
         }
         self.forget(scope);
+        self.depth = depth;
         for (start, cond, yes) in parts.into_iter().rev() {
             last = Some(self.add_stmt(
                 start,

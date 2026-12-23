@@ -276,7 +276,7 @@ pub struct Module<P: Expanded> {
     pub hashed: List<Name>,
 }
 
-/// Whether a value of type `t` is something that `wanted` accepts, or has it in an array or a struct.
+/// Whether `wanted` accepts a type, or the type of something in its arrays and structs.
 pub fn contains(
     types: &Types,
     structs: &Structs,
@@ -287,17 +287,18 @@ pub fn contains(
     // A struct can hold the same struct many times, and looking into each of them would double the work at every level.
     let mut seen: Set<StructId> = Set::new();
     loop {
-        match types.get(t) {
+        let ty = types.get(t);
+        if wanted(ty) {
+            return true;
+        }
+        match ty {
             Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 t = elem;
                 continue;
             }
-            Type::Struct(s) => {
-                if seen.insert(s) {
-                    open.extend(structs[s].fields.iter().map(|f| f.ty));
-                }
+            Type::Struct(s) if seen.insert(s) => {
+                open.extend(structs[s].fields.iter().map(|f| f.ty));
             }
-            t if wanted(t) => return true,
             _ => {}
         }
         let Some(next) = open.pop() else {

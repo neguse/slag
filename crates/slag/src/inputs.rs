@@ -26,8 +26,26 @@ type Result<T> = core::result::Result<T, Misfit>;
 /// How many elements an array without a length can have here. The memory up to the last one is allocated.
 const MAX_ELEMENTS: u64 = 1 << 20;
 
+/// How much memory is allocated for one parameter. The program says how large its types are, and may say anything.
+const MAX_BYTES: u64 = 1 << 28;
+
 fn wrong<T>(what: Text) -> Result<T> {
     Err(Misfit::Wrong(what))
+}
+
+/// Makes sure that memory reaches up to `end`.
+fn extend(memory: &mut List<u8>, end: Option<u64>) -> Result<()> {
+    let len = memory.len() as u64;
+    match end {
+        Some(end) if end <= len => {}
+        Some(end) if end <= MAX_BYTES => memory.resize(end as usize, 0),
+        _ => {
+            return Err(Misfit::Unsupported(
+                "more than 256 MiB of memory for a parameter".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A buffer that is bound to a place.
@@ -127,9 +145,8 @@ impl<'a> Inputs<'a> {
     /// Writes plain data, such as the fields of a constant buffer.
     pub fn set(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
         let p = self.find(path)?;
-        let p = self.enter(p);
-        self.write(p, bytes);
-        Ok(())
+        let p = self.enter(p)?;
+        self.write(p, bytes)
     }
 
     /// Says which type the value of an interface has. Paths then lead to what is in a value of that type.
@@ -140,12 +157,12 @@ impl<'a> Inputs<'a> {
         if let Shape::Buffer { .. } = self.shape(p) {
             if !self.contents.contains_key(&p.key()) {
                 let handle = self.host.add_buffer(&[]);
-                self.bind(p, handle);
+                self.bind(p, handle)?;
                 self.contents.insert(p.key(), handle);
             }
             return Ok(());
         }
-        let p = self.contents(p);
+        let p = self.contents(p)?;
         let reflection = self.reflection();
         let Some(Type::Struct(s)) = self.ty(p).map(|t| self.program.module.types.get(t)) else {
             return Ok(());
@@ -160,12 +177,12 @@ impl<'a> Inputs<'a> {
         let Some((number, layout)) = found else {
             return wrong(text!("a value of type '{ty}' cannot be at '{path}'"));
         };
-        self.write(p, &[0; HEADER as usize]);
+        self.write(p, &[0; HEADER as usize])?;
         let at = Place {
             offset: p.offset + HEADER / 2,
             ..p
         };
-        self.write(at, &number.to_le_bytes());
+        self.write(at, &number.to_le_bytes())?;
         self.inside.insert((p.base, p.offset, p.layout), layout);
         Ok(())
     }
@@ -205,9 +222,9 @@ impl<'a> Inputs<'a> {
         match ty {
             Some(Type::Ptr { .. }) => {
                 let address = self.host.address(handle);
-                self.write(p, &address.to_le_bytes());
+                self.write(p, &address.to_le_bytes())?;
             }
-            _ => self.write(p, &handle.0.to_le_bytes()),
+            _ => self.write(p, &handle.0.to_le_bytes())?,
         }
         self.contents.insert(p.key(), handle);
         self.bound.insert(p.key(), handle);
@@ -220,7 +237,7 @@ impl<'a> Inputs<'a> {
     pub fn texture(&mut self, path: &str, image: Image) -> Result<Handle> {
         let p = self.find(path)?;
         let texture = self.host.add_image(image);
-        self.bind(p, texture);
+        self.bind(p, texture)?;
         Ok(texture)
     }
 
@@ -229,7 +246,7 @@ impl<'a> Inputs<'a> {
         let p = self.find(path)?;
         let sampler = self.host.add_sampler(sampler);
         let texture = self.bound.get(&p.key()).copied();
-        self.bind(p, texture.map_or(sampler, |t| t.with_sampler(sampler)));
+        self.bind(p, texture.map_or(sampler, |t| t.with_sampler(sampler)))?;
         Ok(sampler)
     }
 
@@ -250,8 +267,7 @@ impl<'a> Inputs<'a> {
             layout: LayoutId(0),
         };
         let address = self.host.address(to);
-        self.write(place, &address.to_le_bytes());
-        Ok(())
+        self.write(place, &address.to_le_bytes())
     }
 
     /// The contents of a buffer or a texture, also after a run.
@@ -286,47 +302,45 @@ impl<'a> Inputs<'a> {
             .collect()
     }
 
-    fn write(&mut self, p: Place, bytes: &[u8]) {
-        let at = p.offset as usize;
-        match p.base {
-            Base::Param(g) => self.host.set(g, at, bytes),
-            Base::Buffer(h) => {
-                if let Some(b) = self.host.buffer_mut(h) {
-                    if b.bytes.len() < at + bytes.len() {
-                        b.bytes.resize(at + bytes.len(), 0);
-                    }
-                    b.bytes[at..at + bytes.len()].copy_from_slice(bytes);
-                }
-            }
-        }
+    fn write(&mut self, p: Place, bytes: &[u8]) -> Result<()> {
+        let memory = match p.base {
+            Base::Param(g) => self.host.param_memory(g),
+            Base::Buffer(h) => match self.host.buffer_mut(h) {
+                Some(b) => &mut b.bytes,
+                None => return Ok(()),
+            },
+        };
+        extend(memory, p.offset.checked_add(bytes.len() as u64))?;
+        memory[p.offset as usize..][..bytes.len()].copy_from_slice(bytes);
+        Ok(())
     }
-    fn bind(&mut self, p: Place, h: Handle) {
+    fn bind(&mut self, p: Place, h: Handle) -> Result<()> {
         self.bound.insert(p.key(), h);
-        self.write(p, &h.0.to_le_bytes());
+        self.write(p, &h.0.to_le_bytes())
     }
 
     /// Goes from a constant buffer, a parameter block or a value of an interface to what is in it.
-    fn enter(&mut self, p: Place) -> Place {
-        let p = self.contents(p);
-        match self.inside.get(&(p.base, p.offset, p.layout)) {
+    fn enter(&mut self, p: Place) -> Result<Place> {
+        let p = self.contents(p)?;
+        Ok(match self.inside.get(&(p.base, p.offset, p.layout)) {
             Some(&layout) => Place {
                 offset: p.offset + HEADER,
                 layout,
                 ..p
             },
             None => p,
-        }
+        })
     }
-    fn contents(&mut self, mut p: Place) -> Place {
+    fn contents(&mut self, mut p: Place) -> Result<Place> {
         while let Shape::Container { contents, .. } = self.shape(p) {
             let buffer = match self.contents.get(&p.key()) {
                 Some(&b) => b,
                 None => {
                     let size = self.reflection().layouts.types[contents.layout].size();
                     let mut bytes = List::new();
-                    bytes.resize(size.finite().unwrap_or(0) as usize, 0);
+                    extend(&mut bytes, Some(size.finite().unwrap_or(0)))?;
                     let h = self.host.add_buffer(&bytes);
-                    self.write(p, &h.0.to_le_bytes());
+                    self.write(p, &h.0.to_le_bytes())?;
                     self.contents.insert(p.key(), h);
                     h
                 }
@@ -337,23 +351,35 @@ impl<'a> Inputs<'a> {
                 layout: contents.layout,
             };
         }
-        p
+        Ok(p)
     }
 
     /// An element of a structured buffer, which grows when it is too short.
-    fn element(&mut self, p: Place, elem: LayoutId, i: u64) -> Option<Place> {
-        let handle = *self.contents.get(&p.key())?;
+    fn element(&mut self, p: Place, elem: LayoutId, i: u64) -> Result<Option<Place>> {
+        let Some(&handle) = self.contents.get(&p.key()) else {
+            return Ok(None);
+        };
         let t = &self.reflection().layouts.types[elem];
-        let stride = t.size().finite()?.next_multiple_of(t.align as u64);
-        let end = (i < MAX_ELEMENTS).then_some(i + 1)?.checked_mul(stride)? as usize;
-        let buffer = self.host.buffer_mut(handle)?;
-        if buffer.bytes.len() < end {
-            buffer.bytes.resize(end, 0);
-        }
-        Some(Place {
+        let (Some(size), Some(buffer)) = (t.size().finite(), self.host.buffer_mut(handle)) else {
+            return Ok(None);
+        };
+        let stride = size.checked_next_multiple_of(t.align as u64);
+        let offset = stride.and_then(|n| n.checked_mul(i));
+        let end = offset.and_then(|at| at.checked_add(stride?));
+        extend(&mut buffer.bytes, end)?;
+        Ok(offset.map(|offset| Place {
             base: Base::Buffer(handle),
-            offset: i * stride,
+            offset,
             layout: elem,
+        }))
+    }
+
+    /// A component of a vector. Nothing asks for its layout.
+    fn component(&self, p: Place, i: u64, stride: u64) -> Option<Place> {
+        let width = self.program.module.types.get(self.ty(p)?).width()?;
+        (i < width as u64).then_some(Place {
+            offset: p.offset + i * stride,
+            ..p
         })
     }
 
@@ -410,7 +436,7 @@ impl<'a> Inputs<'a> {
             layout: self.reflection().layouts.globals[g].layout,
         };
         for step in steps {
-            p = self.enter(p);
+            p = self.enter(p)?;
             let next = match (step, self.shape(p)) {
                 (Step::Element(i), Shape::Array { elem, stride }) => {
                     let len = match self.ty(p).map(|t| self.program.module.types.get(t)) {
@@ -423,17 +449,12 @@ impl<'a> Inputs<'a> {
                         ..p
                     })
                 }
-                // Nothing asks for the layout of a component.
-                (Step::Position(i), Shape::Vector { stride }) => Some(Place {
-                    offset: p.offset + i as u64 * stride,
-                    ..p
-                }),
-                (Step::Element(i), Shape::Vector { stride }) => Some(Place {
-                    offset: p.offset + i * stride,
-                    ..p
-                }),
-                (Step::Position(i), &Shape::Buffer { elem }) => self.element(p, elem, i as u64),
-                (Step::Element(i), &Shape::Buffer { elem }) => self.element(p, elem, i),
+                (Step::Position(i), Shape::Vector { stride }) => {
+                    self.component(p, i as u64, *stride)
+                }
+                (Step::Element(i), Shape::Vector { stride }) => self.component(p, i, *stride),
+                (Step::Position(i), &Shape::Buffer { elem }) => self.element(p, elem, i as u64)?,
+                (Step::Element(i), &Shape::Buffer { elem }) => self.element(p, elem, i)?,
                 (step, _) => self.field(p, step),
             };
             p = match next {

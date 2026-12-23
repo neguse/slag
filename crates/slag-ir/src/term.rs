@@ -283,6 +283,8 @@ struct Info {
     proj: bool,
     /// There is a [`Term::Opened`].
     opened: bool,
+    /// How many terms lie in each other, the term itself included.
+    height: u8,
 }
 
 /// All terms of a session.
@@ -292,6 +294,7 @@ pub struct Terms {
     lists: Lists,
     /// Results of [`Terms::subst`], which often repeats itself.
     cache: Map<(TermId, ListId), TermId>,
+    was_too_high: bool,
 }
 
 impl Default for Terms {
@@ -301,11 +304,18 @@ impl Default for Terms {
 }
 
 impl Terms {
+    /// How many terms may lie in each other. Upstream has the same limit for types.
+    ///
+    /// Whoever looks into a term calls itself for the terms inside, and the stacks of threads on phones are small.
+    /// Generic code can make a larger type out of each type, so without a limit this would not end either.
+    pub const MAX_HEIGHT: u8 = 128;
+
     pub fn new() -> Terms {
         let mut t = Terms {
             terms: Map::new(),
             lists: Lists::default(),
             cache: Map::new(),
+            was_too_high: false,
         };
         t.lists.add(&[]);
         // The constants in `TermId` name these by position.
@@ -366,6 +376,7 @@ impl Terms {
                         ..
                     }
             ),
+            height: 1,
         };
         for x in self.parts(t) {
             let x = self.info(x);
@@ -373,6 +384,7 @@ impl Terms {
             i.error |= x.error;
             i.proj |= x.proj;
             i.opened |= x.opened;
+            i.height = i.height.max(x.height + 1);
         }
         if let Term::Param(n) = t {
             i.params = n + 1;
@@ -412,12 +424,22 @@ impl Terms {
         }
     }
     /// Adds a term as it is. [`Terms::calc`] and the checker's functions simplify first.
+    ///
+    /// A term with more than [`Terms::MAX_HEIGHT`] levels becomes [`Term::Error`], and [`Terms::take_too_high`] tells the caller to report it.
     pub fn add(&mut self, t: Term) -> TermId {
         if let Some(i) = self.terms.index_of(&t) {
             return TermId(i as u32);
         }
         let info = self.info_of(t);
+        if info.height > Terms::MAX_HEIGHT {
+            self.was_too_high = true;
+            return TermId::ERROR;
+        }
         TermId(self.terms.intern_with(t, || info) as u32)
+    }
+    /// Whether a term has had too many levels since the last call.
+    pub fn take_too_high(&mut self) -> bool {
+        core::mem::take(&mut self.was_too_high)
     }
     pub fn reference(&mut self, sym: Sym, args: &[TermId]) -> TermId {
         let args = self.add_list(args);
@@ -568,7 +590,10 @@ impl Terms {
             }
             _ => t,
         };
-        self.cache.insert((t, args), r);
+        // Whoever asks again has to learn again that the term is too high.
+        if !self.was_too_high {
+            self.cache.insert((t, args), r);
+        }
         r
     }
     pub fn subst_list(&mut self, l: ListId, args: ListId) -> ListId {

@@ -32,10 +32,10 @@ impl World {
         Ok(())
     }
     /// Does the same for the types inside of a function, which are declared while its body is read.
-    pub(crate) fn check_since(&mut self, before: usize, unit: Option<UnitId>) -> Res<()> {
-        let new = self.syms.iter().skip(before);
-        let new = new.filter(|(_, d)| Some(d.unit) == unit).map(|(s, _)| s);
-        for s in new.collect::<slag_base::List<Sym>>() {
+    pub(crate) fn check_inside(&mut self, inside: Inside) -> Res<()> {
+        let all = self.syms.iter().skip(inside.first);
+        let all = all.filter(|(_, d)| d.unit == inside.unit).map(|(s, _)| s);
+        for s in all.collect::<slag_base::List<Sym>>() {
             self.check_declaration(s)?;
         }
         Ok(())
@@ -54,17 +54,26 @@ impl World {
         ) {
             self.check_bases(s)?;
         }
+        if self.kind(s) == Kind::Struct {
+            self.check_cycle(s)?;
+        }
         match self.kind(s) {
             Kind::RefGet => self.check_place_accessor(s)?,
             Kind::Interface => self.check_interface(s)?,
             Kind::Field => {
                 self.check_field_modifiers(s);
-                self.type_of(s)?;
+                let t = self.type_of(s)?;
+                self.check_elements(s, t)?;
+            }
+            Kind::Global => {
+                let t = self.type_of(s)?;
+                self.check_elements(s, t)?;
+                self.is_endless(t)?;
             }
             Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property | Kind::Get | Kind::Set => {
                 self.sig(s)?;
             }
-            Kind::Extension | Kind::Alias | Kind::Base | Kind::Global => {
+            Kind::Extension | Kind::Alias | Kind::Base => {
                 self.type_of(s)?;
             }
             Kind::Constraint => self.check_constraint(s)?,

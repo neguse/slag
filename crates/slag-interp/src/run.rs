@@ -6,7 +6,7 @@ use crate::program::Program;
 use crate::scalar;
 use crate::wave::MAX_WAVE;
 use crate::{Event, Fault, Host, Options, Report, UNBOUND, limit};
-use slag_base::{Diag, List, Loc, Meter, Name, Span, text};
+use slag_base::{Diag, List, Loc, Meter, Name, Set, Span, text};
 use slag_ir::*;
 
 /// The most threads that run together: a group, or the threads of one call of [`draw`].
@@ -190,16 +190,22 @@ impl<P: Expanded> Program<'_, P> {
 
     /// Whether there is anything to read in a parameter of this type.
     fn has_contents(&self, t: TypeId) -> bool {
-        match self.module.types.get(t) {
-            Type::Struct(s) => {
-                let fields = &self.module.structs[s].fields;
-                fields.iter().any(|f| self.has_contents(f.ty))
+        // Structs can contain the same empty one very often.
+        let (mut seen, mut open) = (Set::new(), List::from([t]));
+        while let Some(t) = open.pop() {
+            match self.module.types.get(t) {
+                Type::Struct(s) => {
+                    if seen.insert(s) {
+                        open.extend(self.module.structs[s].fields.iter().map(|f| f.ty));
+                    }
+                }
+                Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                    open.push(elem);
+                }
+                _ => return true,
             }
-            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
-                self.has_contents(elem)
-            }
-            _ => true,
         }
+        false
     }
     /// Finds parameters that the host forgot. Their contents would be read as zeros, which looks like a wrong result.
     fn check_params(&self, entry: EntryId, host: &Host) -> Result<(), Fault> {

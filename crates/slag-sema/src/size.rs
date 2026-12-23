@@ -14,8 +14,10 @@ struct Size {
     align: u64,
 }
 
-/// How deeply types may be nested in each other.
-const MAX_NESTED: u32 = 64;
+/// How many types may lie in each other. More have no known size.
+///
+/// Structs that contain themselves are refused before, but arrays of arrays can go as deep as the source does.
+const MAX_NESTED: u32 = 160;
 
 const EMPTY: Size = Size { bytes: 0, align: 1 };
 
@@ -52,6 +54,9 @@ impl World {
         if !matches!(op, Calc::SizeOf | Calc::AlignOf) || self.terms.is_open(of) {
             return Ok(t);
         }
+        if self.is_endless(of)? {
+            return Ok(t);
+        }
         Ok(match self.size_of(of, 0)? {
             Some(s) => {
                 let n = if op == Calc::SizeOf { s.bytes } else { s.align };
@@ -62,7 +67,6 @@ impl World {
     }
     fn size_of(&mut self, t: TermId, depth: u32) -> Res<Option<Size>> {
         self.meter.work(1);
-        // A type that contains itself has no size. It is reported where it is declared.
         if depth > MAX_NESTED {
             return Ok(None);
         }

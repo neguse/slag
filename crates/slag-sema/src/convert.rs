@@ -122,6 +122,8 @@ impl Fx<'_> {
         let r = self.try_convert(n, to, site);
         self.t.nodes.truncate(marks.0);
         self.t.refs.truncate(marks.1);
+        // The next nodes get the same numbers.
+        self.folds.truncate(marks.0);
         self.quiet = quiet;
         let limit = if site == Site::Explicit {
             u32::MAX

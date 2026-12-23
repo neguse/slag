@@ -4,7 +4,7 @@ use crate::check::Fx;
 use crate::stmt::Around;
 use crate::tree::NodeKind;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Shared, Span, Text, text};
+use slag_base::{Diag, List, Name, Set, Shared, Span, Text, text};
 use slag_ir::{Cap, ListId, Pass, Stage, Sym, Term, TermId};
 use slag_syntax::{Expr, Operand, Options, Tokens};
 
@@ -22,8 +22,16 @@ pub struct Inside {
     pub interface: TermId,
 }
 
-/// How deep the values of interfaces may be inside of a parameter.
-const MAX_DEPTH: u32 = 64;
+/// How many values of interfaces the parameters may have. The host has to give a type for each of them.
+const MAX_OPEN: usize = 1 << 12;
+
+/// The interfaces whose values are inside of the parameters, in their order.
+#[derive(Default)]
+struct OpenPlaces {
+    all: List<TermId>,
+    /// Types without any such value. Structs can contain the same ones very often.
+    none: Set<TermId>,
+}
 
 impl World {
     /// Reads an expression that comes from the host and not from a source, such as `ns::main<Material>`.
@@ -153,16 +161,24 @@ impl World {
         Ok(None)
     }
     /// The interfaces whose values are somewhere inside of a parameter of this type.
-    fn open_places(&mut self, t: TermId, depth: u32, out: &mut List<TermId>) -> Res<()> {
-        if depth >= MAX_DEPTH {
+    fn open_places(&mut self, t: TermId, out: &mut OpenPlaces) -> Res<()> {
+        if out.none.contains(&t) || out.all.len() > MAX_OPEN || self.is_endless(t)? {
             return Ok(());
         }
+        let before = out.all.len();
+        self.open_parts(t, out)?;
+        if out.all.len() == before {
+            out.none.insert(t);
+        }
+        Ok(())
+    }
+    fn open_parts(&mut self, t: TermId, out: &mut OpenPlaces) -> Res<()> {
         if let Term::Dyn(interface) = self.terms.get(t) {
-            out.push(interface);
+            out.all.push(interface);
             return Ok(());
         }
         if let Some((elem, _)) = self.as_array(t) {
-            return self.open_places(elem, depth + 1, out);
+            return self.open_places(elem, out);
         }
         let Some((s, args)) = self.head(t) else {
             return Ok(());
@@ -173,7 +189,7 @@ impl World {
             if matches!(word, "cbuffer" | "tbuffer" | "block")
                 && let Some(&elem) = self.terms.list(args).first()
             {
-                self.open_places(elem, depth + 1, out)?;
+                self.open_places(elem, out)?;
             }
             return Ok(());
         }
@@ -183,7 +199,7 @@ impl World {
         for f in self.fields_of(s) {
             let t = self.type_of(f)?;
             let t = self.fill(t, args)?;
-            self.open_places(t, depth + 1, out)?;
+            self.open_places(t, out)?;
         }
         Ok(())
     }
@@ -236,7 +252,7 @@ impl World {
         if given.is_empty() {
             return Ok(List::new());
         }
-        let mut open = List::new();
+        let mut open = OpenPlaces::default();
         let mut scopes = List::from([self.modules[m].root]);
         let mut i = 0;
         while i < scopes.len() {
@@ -245,12 +261,12 @@ impl World {
                     Kind::Namespace => scopes.push(s),
                     Kind::Global if !self.has(s, flag::STATIC | flag::SHARED) => {
                         let t = self.type_of(s)?;
-                        self.open_places(t, 0, &mut open)?;
+                        self.open_places(t, &mut open)?;
                     }
                     Kind::Block => {
                         for f in self.fields_of(s) {
                             let t = self.type_of(f)?;
-                            self.open_places(t, 0, &mut open)?;
+                            self.open_places(t, &mut open)?;
                         }
                     }
                     _ => {}
@@ -258,7 +274,7 @@ impl World {
             }
             i += 1;
         }
-        self.put_inside(m, &open, given)
+        self.put_inside(m, &open.all, given)
     }
     /// The type that the host names, seen from a module. `None` when there is none.
     fn type_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
@@ -400,11 +416,11 @@ impl World {
         let e = EntryPoint { func, stage };
         self.check_entry(e)?;
         let args = self.head(func).map_or(ListId::EMPTY, |(_, args)| args);
-        let mut open = List::new();
+        let mut open = OpenPlaces::default();
         let sig = self.sig(sym)?;
         for p in self.sig_table[sig].params.clone() {
             let t = self.fill(p.ty, args)?;
-            self.open_places(t, 0, &mut open)?;
+            self.open_places(t, &mut open)?;
         }
         let used = match self.head(func) {
             _ if code.contains('<') => 0,
@@ -412,7 +428,7 @@ impl World {
             None => 0,
         };
         let left = arguments.get(used..).unwrap_or(&[]);
-        let inside = self.put_inside(m, &open, left)?;
+        let inside = self.put_inside(m, &open.all, left)?;
         Ok(Some((e, inside)))
     }
     /// The entry points that the attributes of a module mark, in the order of the source.
@@ -518,16 +534,26 @@ impl World {
                     | "ray_query"
             ));
         }
-        if self.kind(s) != Kind::Struct {
+        if self.kind(s) != Kind::Struct || self.is_endless(t)? {
             return Ok(false);
         }
+        // Structs that contain the same ones many times would otherwise be looked at again for each of them.
+        if let Some(&known) = self.opaque.get(&t) {
+            return Ok(known);
+        }
+        let reads = self.partial_reads;
+        let mut found = false;
         for f in self.fields_of(s) {
             let t = self.type_of(f)?;
             let t = self.fill(t, args)?;
             if self.holds_resources(t)? {
-                return Ok(true);
+                found = true;
+                break;
             }
         }
-        Ok(false)
+        if self.partial_reads == reads || self.is_at_rest() {
+            self.opaque.insert(t, found);
+        }
+        Ok(found)
     }
 }

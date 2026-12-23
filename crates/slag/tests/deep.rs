@@ -1,0 +1,399 @@
+//! Programs that are nested or repeated far beyond what anyone writes. None of them may crash or go on forever.
+
+mod common;
+
+use common::{codes, pages, text};
+use slag::ir::{Lang, Platform, Stage};
+use slag::{Answer, CodeTarget, EntryRequest, Status, Target};
+use std::fmt::Write;
+
+/// What a thread has on iOS when nobody asks for more. The same calls need much more without optimization.
+const STACK: usize = if cfg!(debug_assertions) {
+    4 << 20
+} else {
+    512 << 10
+};
+
+fn on_a_small_stack(f: impl FnOnce() + Send + 'static) {
+    let thread = std::thread::Builder::new().stack_size(STACK).spawn(f);
+    thread.unwrap().join().unwrap();
+}
+
+/// Compiles a program for every target.
+fn compile(source: &str) -> Answer {
+    let mut request = common::request("test.slang");
+    request.entries.push(EntryRequest {
+        module: 0,
+        name: text("main"),
+        stage: Some(Stage::Compute),
+        arguments: Default::default(),
+    });
+    let targets = [Lang::Spirv, Lang::Metal, Lang::Wgsl, Lang::Glsl, Lang::Hlsl];
+    request.targets = targets
+        .map(|lang| Target::Code(CodeTarget::new(Platform::new(lang))))
+        .into_iter()
+        .collect();
+    common::session(&[("test.slang", source)]).compile(&request)
+}
+
+/// A program whose entry point consists of these statements.
+fn program(before: &str, statements: &str) -> String {
+    format!(
+        "RWStructuredBuffer<int> result;
+{before}
+[shader(\"compute\")][numthreads(1, 1, 1)] void main(uint3 id : SV_DispatchThreadID)
+{{
+    int x = int(id.x);
+    float y = float(x);
+    bool b = x > 1;
+    {statements}
+    result[0] = x + int(y) + int(b);
+}}"
+    )
+}
+
+fn repeat(n: usize, f: impl Fn(usize) -> String) -> String {
+    (0..n).fold(String::new(), |mut s, i| {
+        write!(s, "{}", f(i)).unwrap();
+        s
+    })
+}
+
+/// `open` n times, `inner`, and `close` n times.
+fn nest(n: usize, open: &str, inner: &str, close: &str) -> String {
+    format!("{}{inner}{}", open.repeat(n), close.repeat(n))
+}
+
+/// An interface, two types that conform to it, and a function that gives a value of one of them.
+const SHAPES: &str = "interface IShape { int area(); IShape next(); }
+struct Square : IShape { int v; int area() { return v; } IShape next() { Line l = { v }; return l; } }
+struct Line : IShape { int w; int area() { return 0; } IShape next() { return this; } }
+IShape shape(int i) { if (i > 1) { Square s = { i }; return s; } Line l = { i }; return l; }";
+
+/// Makes a program with a construct that comes `n` times.
+type Make = fn(usize) -> String;
+
+/// Things that lie in each other. Everyone who walks over them goes down with them, so there is a limit.
+const NESTED: &[(&str, Make)] = &[
+    ("parentheses", |n| {
+        program("", &format!("x = {};", nest(n, "(", "x", ")")))
+    }),
+    ("signs", |n| {
+        program("", &format!("x = {};", nest(n, "- ", "x", "")))
+    }),
+    ("casts", |n| {
+        program("", &format!("x = {};", nest(n, "(int)", "x", "")))
+    }),
+    ("calls", |n| {
+        program(
+            "T f<T>(T x) { return x; }",
+            &format!("x = {};", nest(n, "f(", "x", ")")),
+        )
+    }),
+    ("sums to the right", |n| {
+        program("", &format!("x = {};", nest(n, "x + (", "x", ")")))
+    }),
+    ("choices", |n| {
+        program("", &format!("x = {};", nest(n, "b ? 1 : ", "x", "")))
+    }),
+    ("assignments", |n| {
+        program("", &format!("x = {};", nest(n, "x = ", "1", "")))
+    }),
+    ("elements", |n| {
+        program(
+            "",
+            &format!("int a[2] = {{ 0, 1 }}; x = {};", nest(n, "a[", "0", "]")),
+        )
+    }),
+    ("lists", |n| {
+        program(
+            "",
+            &format!("int a[1] = {}; x = a[0];", nest(n, "{", "1", "}")),
+        )
+    }),
+    ("swizzles", |n| {
+        program("", &format!("float2 v = y; y = v{}.x;", ".yx".repeat(n)))
+    }),
+    ("methods", |n| {
+        program(
+            "struct S { int v; S next() { S s = { v + 1 }; return s; } }",
+            &format!("S s = {{ x }}; x = s{}.v;", ".next()".repeat(n)),
+        )
+    }),
+    ("blocks", |n| program("", &nest(n, "{", "x++;", "}"))),
+    ("conditions", |n| {
+        program("", &nest(n, "if (x > 1) ", "x++;", ""))
+    }),
+    ("alternatives", |n| {
+        let more = repeat(n, |i| format!("else if (x == {i}) x += 2;\n"));
+        program("", &format!("if (b) x++;\n{more}"))
+    }),
+    ("loops", |n| {
+        program("", &nest(n, "while (x > 1) ", "x--;", ""))
+    }),
+    ("arrays of arrays", |n| {
+        let types = repeat(n, |i| format!("typedef A{i} A{}[1];\n", i + 1));
+        program(
+            &format!("typedef int A0;\n{types}"),
+            &format!("A{n} a; x = sizeof(a);"),
+        )
+    }),
+    ("generic arguments", |n| {
+        program(
+            "struct Tagged<T> { int k; }",
+            &format!("{} t; t.k = x; x = t.k;", nest(n, "Tagged<", "int", ">")),
+        )
+    }),
+    ("aliases of generic types", |n| {
+        let types = repeat(n, |i| format!("typedef Tagged<A{i}> A{};\n", i + 1));
+        program(
+            &format!("struct Tagged<T> {{ int k; }}\ntypedef int A0;\n{types}"),
+            &format!("A{n} t; t.k = x; x = t.k;"),
+        )
+    }),
+    ("structs", |n| {
+        let types = repeat(n, |i| format!("struct S{} {{ S{i} s; int k; }}\n", i + 1));
+        program(
+            &format!("struct S0 {{ int k; }}\n{types}"),
+            &format!("S{n} s; s.k = x; x = s.k;"),
+        )
+    }),
+    ("interfaces", |n| {
+        let types = repeat(n, |i| format!("interface I{} : I{i} {{ }}\n", i + 1));
+        program(
+            &format!(
+                "interface I0 {{ int g(); }}\n{types}\nstruct S : I{n} {{ int g() {{ return 1; }} }}
+int f<T : I{n}>(T t) {{ return t.g(); }}"
+            ),
+            "S s; x = f(s);",
+        )
+    }),
+    ("macro calls", |n| {
+        program(
+            "#define F(a) (a)",
+            &format!("x = {};", nest(n, "F(", "x", ")")),
+        )
+    }),
+    ("methods of an interface", |n| {
+        program(
+            SHAPES,
+            &format!("IShape s = shape(x); x = s{}.area();", ".next()".repeat(n)),
+        )
+    }),
+    ("values of an interface", |n| {
+        let types = repeat(n, |i| {
+            format!(
+                "struct S{} : IShape {{ S{i} s; int area() {{ return s.area(); }} IShape next() {{ return this; }} }}\n",
+                i + 1
+            )
+        });
+        program(
+            &format!("{SHAPES}\ntypedef Square S0;\n{types}"),
+            &format!("IShape s = shape(x); S{n} t; if (b) s = t; x = s.area();"),
+        )
+    }),
+];
+
+/// Things that stand beside each other, or lead from one to the next.
+const LONG: &[(&str, Make)] = &[
+    ("sums", |n| {
+        program("", &format!("y = y{};", " + y * 2.0 - 1".repeat(n)))
+    }),
+    ("conjunctions", |n| {
+        program("", &format!("if (b{}) x = 2;", " && x > 1".repeat(n)))
+    }),
+    ("commas", |n| {
+        program("", &format!("x = (x{});", ", x".repeat(n)))
+    }),
+    ("operators of a struct", |n| {
+        program(
+            "struct S { int v; }\nS operator+(S a, S b) { S r = { a.v + b.v }; return r; }",
+            &format!("S s = {{ x }}; x = (s{}).v;", " + s".repeat(n)),
+        )
+    }),
+    ("operators of a constraint", |n| {
+        program(
+            &format!(
+                "T f<T : IArithmetic>(T a) {{ return a{}; }}",
+                " + a".repeat(n)
+            ),
+            "x = f(x);",
+        )
+    }),
+    ("lengths", |n| {
+        program(
+            &format!(
+                "int f<let N : int>() {{ int a[N{}]; a[0] = 1; return a[0]; }}",
+                " + 1".repeat(n)
+            ),
+            "x = f<1>();",
+        )
+    }),
+    ("constants", |n| {
+        let more = repeat(n, |i| format!("static const int c{i} = c{} + 1;\n", i + 1));
+        program(&format!("{more}static const int c{n} = 1;"), "x = c0;")
+    }),
+    ("aliases", |n| {
+        let more = repeat(n, |i| format!("typealias A{i} = A{};\n", i + 1));
+        program(&format!("{more}typealias A{n} = int;"), "A0 a = 1; x = a;")
+    }),
+    ("functions", |n| {
+        let more = repeat(n, |i| {
+            format!(
+                "func f{i}(int x) -> int {{ let r = f{}(x); return r; }}\n",
+                i + 1
+            )
+        });
+        program(
+            &format!("{more}int f{n}(int x) {{ return x; }}"),
+            "x = f0(x);",
+        )
+    }),
+    ("statements", |n| {
+        program("", &repeat(n, |i| format!("if (x == {i}) y += 1;\n")))
+    }),
+    ("calls of an interface", |n| {
+        program(
+            SHAPES,
+            &format!(
+                "IShape s = shape(x); x = s.area(){};",
+                " + s.area()".repeat(n)
+            ),
+        )
+    }),
+    ("operators of an interface", |n| {
+        program(
+            &format!(
+                "{SHAPES}\nIShape operator+(IShape a, IShape b) {{ if (a.area() > 1) return a; return b; }}"
+            ),
+            &format!("IShape s = shape(x); x = (s{}).area();", " + s".repeat(n)),
+        )
+    }),
+    ("combined interfaces", |n| {
+        let interfaces = repeat(n, |i| format!("interface I{i} {{ int g{i}(); }}\n"));
+        let members = repeat(n, |i| format!("int g{i}() {{ return {i}; }}\n"));
+        let all = repeat(n - 1, |i| format!("I{i} & ")) + &format!("I{}", n - 1);
+        program(
+            &format!(
+                "{interfaces}struct S : {all} {{ {members} }}\nint f<T : {all}>(T t) {{ return t.g0(); }}"
+            ),
+            "S s; x = f(s);",
+        )
+    }),
+    ("cases", |n| {
+        let more = repeat(n, |i| format!("case {i}: y += 1; break;\n"));
+        program("", &format!("switch (x) {{ {more} default: break; }}"))
+    }),
+];
+
+#[test]
+fn ordinary_depths_and_lengths_work() {
+    on_a_small_stack(|| {
+        for (name, source) in NESTED.iter().chain(LONG) {
+            let answer = compile(&source(60));
+            assert_eq!(answer.status, Status::Ok, "{name}: {}", pages(&answer));
+        }
+    });
+}
+
+#[test]
+fn too_deep_nesting_is_an_error() {
+    on_a_small_stack(|| {
+        for (name, source) in NESTED {
+            let answer = compile(&source(5000));
+            assert_eq!(answer.status, Status::Failed, "{name}");
+            let codes = codes(&answer);
+            let limits = ["S0100", "E39997"];
+            assert!(limits.contains(&codes[0]), "{name}: {codes:?}");
+            assert!(codes.len() < 4, "{name}: {codes:?}");
+        }
+    });
+}
+
+#[test]
+fn length_has_no_limit() {
+    on_a_small_stack(|| {
+        for (name, source) in LONG {
+            let answer = compile(&source(3000));
+            assert_eq!(answer.status, Status::Ok, "{name}: {}", pages(&answer));
+        }
+    });
+}
+
+/// Each struct contains the one before it twice, so the last one has more parts than anyone could look at one by one.
+#[test]
+fn structs_that_contain_others_twice_are_looked_at_once() {
+    const USES: &[(&str, Make)] = &[
+        ("a variable", |n| program("", &format!("S{n} s; s = s;"))),
+        ("an initial value", |n| {
+            program("", &format!("S{n} s = {{ }}; s = s;"))
+        }),
+        ("a parameter", |n| {
+            program(
+                &format!("uniform S{n} s;\nint f(S{n} s) {{ return 1; }}"),
+                "x = f(s);",
+            )
+        }),
+        ("a buffer", |n| {
+            program(
+                &format!("RWStructuredBuffer<S{n}> s;\nint f(S{n} s) {{ return 1; }}"),
+                "x = f(s[0]);",
+            )
+        }),
+        ("a generic function", |n| {
+            program(
+                "int f<T>(T t) { Optional<T> o = t; return o.hasValue ? 1 : 2; }",
+                &format!("S{n} s; x = f(s);"),
+            )
+        }),
+        ("a value of an interface", |n| {
+            program(
+                &format!(
+                    "struct S : IShape {{ S{n} s; int area() {{ return 1; }} IShape next() {{ return this; }} }}"
+                ),
+                "S t; IShape s = shape(x); if (b) s = t; x = s.area();",
+            )
+        }),
+    ];
+    on_a_small_stack(|| {
+        for inside in ["", "int v;", "int v = 1;", "Texture2D v;", "IShape v;"] {
+            for (name, make) in USES {
+                let types = repeat(50, |i| format!("struct S{} {{ S{i} a; S{i} b; }}\n", i + 1));
+                let source = make(50);
+                let answer = compile(&format!(
+                    "{SHAPES}\nstruct S0 {{ {inside} }}\n{types}{source}"
+                ));
+                let known = ["S0001", "E30521", "E41003"];
+                let codes = codes(&answer);
+                assert!(
+                    codes.iter().all(|c| known.contains(c)),
+                    "{name}, {inside}: {codes:?}"
+                );
+            }
+        }
+    });
+}
+
+/// Every call needs a new copy of the function, for a type or number that has not been there before.
+#[test]
+fn generic_code_that_always_needs_more_of_itself_is_an_error() {
+    on_a_small_stack(|| {
+        for (function, call) in [
+            (
+                "int f<T>(T v, int n) { T a[2] = { v, v }; return n == 0 ? 0 : f(a, n - 1); }",
+                "x = f(1, x);",
+            ),
+            (
+                "int f<let N : int>(int n) { return n == 0 ? 0 : f<N + 1>(n - 1); }",
+                "x = f<0>(x);",
+            ),
+            (
+                "struct Link<T> { Link<T*>* next; int k; }\nuniform Link<int>* list;",
+                "x = list.k;",
+            ),
+        ] {
+            let answer = compile(&program(function, call));
+            assert_eq!(codes(&answer), ["E55207"], "{function}");
+        }
+    });
+}

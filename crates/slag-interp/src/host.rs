@@ -59,9 +59,13 @@ impl Host {
     pub fn add_sampler(&mut self, sampler: Sampler) -> Handle {
         self.add(Resource::Sampler(sampler))
     }
+    /// The memory of a parameter, for a host that fills it in. It is as long as what has been written so far.
+    pub fn param_memory(&mut self, param: GlobalId) -> &mut List<u8> {
+        self.params.get_or_insert_with(param, List::new)
+    }
     /// Writes into the memory of a parameter, which grows as needed.
     pub fn set(&mut self, param: GlobalId, offset: usize, bytes: &[u8]) {
-        let memory = self.params.get_or_insert_with(param, List::new);
+        let memory = self.param_memory(param);
         let end = offset + bytes.len();
         if memory.len() < end {
             memory.resize(end, 0);

@@ -7,9 +7,9 @@
 //! So a function that chooses gets its body last. It may need more functions, and then everything is done again until nothing is new.
 
 use crate::Expansion;
-use crate::bits::Order;
+use crate::bits::{MAX_LEAVES, Order};
 use crate::func::{Copying, Replace};
-use slag_base::{Diag, List, Map, Name, Span, text};
+use slag_base::{Diag, List, Map, Name, Set, Span, text};
 use slag_ir::*;
 use slag_sema::{GenericsId, Kind, Res, World, flag};
 
@@ -59,6 +59,14 @@ struct Box {
     bare: Map<TermId, ()>,
     /// How many of the exported types have been looked at.
     seen: usize,
+}
+
+impl Box {
+    /// The types of the values that can be inside.
+    fn contents(&self) -> List<TermId> {
+        let members = self.members.iter().map(|m| m.ty);
+        members.chain(self.bare.keys().copied()).collect()
+    }
 }
 
 /// The bits of a value whose type depends on that of an opened one, such as an associated type.
@@ -118,8 +126,6 @@ pub(crate) struct Dynamic {
     pub works: Map<(Work, Option<Stage>), Made>,
     /// The types that the source marks with `export`, because parts of the program elsewhere may use them.
     exported: List<TermId>,
-    /// The types that have no bits, all of which have been reported.
-    pub whole: Map<TypeId, ()>,
     /// What to say about types with resources inside, on targets where a variable cannot have a resource.
     pub refused: Map<TermId, Diag>,
     /// The types about which something has been reported.
@@ -891,34 +897,97 @@ impl Expansion {
     }
     /// Whether something in a type gets its size only when all types are known.
     fn holds_box(&self, t: TypeId) -> bool {
-        match self.module.types.get(t) {
-            Type::Array { elem, .. } => self.holds_box(elem),
-            Type::Struct(s) => {
-                self.dynamic
-                    .boxes
-                    .values()
-                    .any(|b| b.id == s || b.bits == s)
-                    || self.dynamic.bits.values().any(|b| b.id == s)
-                    || self.module.structs[s]
-                        .fields
-                        .iter()
-                        .any(|f| self.holds_box(f.ty))
+        let boxes = self.dynamic.boxes.values().flat_map(|b| [b.id, b.bits]);
+        let bits = self.dynamic.bits.values().map(|b| b.id);
+        let open: Set<StructId> = boxes.chain(bits).collect();
+        self.holds(t, |s| open.contains(&s))
+    }
+    /// Reports types that conform to an interface and contain a value of it, for which nothing would be large enough.
+    /// Gives whether there are any.
+    ///
+    /// The way back can lead through the types that values of other interfaces have.
+    fn find_circles(&mut self, w: &mut World) -> Res<bool> {
+        let ids = self.dynamic.boxes.values().map(|b| b.id);
+        let ids: Map<StructId, usize> = ids.enumerate().map(|(i, id)| (id, i)).collect();
+        // For each interface the types, each with the interfaces of which it has values.
+        let mut inside: List<List<(TermId, List<usize>)>> = List::new();
+        for i in 0..ids.len() {
+            let mut types = List::new();
+            for t in self.dynamic.boxes.entry_at(i).1.contents() {
+                let ty = self.ty(w, t)?;
+                self.finish_structs(w)?;
+                let found = core::cell::RefCell::new(List::new());
+                self.holds(ty, |s| {
+                    found.borrow_mut().extend(ids.get(&s).copied());
+                    false
+                });
+                types.push((t, found.into_inner()));
             }
-            _ => false,
+            inside.push(types);
         }
+        let leads_to = |from: usize, to: usize| {
+            let (mut seen, mut open) = (Set::new(), List::from([from]));
+            while let Some(i) = open.pop() {
+                if i == to {
+                    return true;
+                }
+                if seen.insert(i) {
+                    open.extend(
+                        inside[i]
+                            .iter()
+                            .flat_map(|(_, found)| found.iter().copied()),
+                    );
+                }
+            }
+            false
+        };
+        let mut any = false;
+        for (i, types) in inside.iter().enumerate() {
+            let interface = self.dynamic.boxes.entry_at(i).1.interface;
+            let name = w.show(interface);
+            let mut circles = 0;
+            for (t, found) in types {
+                if !found.iter().any(|&f| leads_to(f, i)) {
+                    continue;
+                }
+                circles += 1;
+                let at = w.head(*t).map(|(s, _)| w.syms[s].span);
+                self.report_once(w, *t, |t, used| {
+                    Diag::error(
+                        41003,
+                        at.unwrap_or(used),
+                        text!("a value of '{t}' contains a value of '{name}', which can be a '{t}' again, and so on without an end"),
+                    )
+                    .help("store the number of an element in a buffer instead of the value")
+                });
+            }
+            if circles > 0 && circles == types.len() {
+                let at = w.head(interface).map(|(s, _)| w.syms[s].span);
+                self.report_once(w, interface, |i, used| {
+                    Diag::error(
+                        41002,
+                        at.unwrap_or(used),
+                        text!("every type that a value of '{i}' could have contains a value of '{i}' again"),
+                    )
+                });
+            }
+            any |= circles > 0;
+        }
+        self.dynamic.is_lost |= any;
+        Ok(any)
     }
     /// Finds out how large the bits in each box have to be. A box can be inside of the value in another one.
     fn measure_values(&mut self, w: &mut World) -> Res<()> {
-        let mut round = 0;
-        // Measuring one type can bring up new ones.
-        while round <= self.dynamic.boxes.len() + self.dynamic.bits.len() + 1 {
-            round += 1;
+        if self.find_circles(w)? {
+            return Ok(());
+        }
+        // Measuring one type can bring up new ones, but without a circle this ends.
+        loop {
             let mut same = true;
             for i in 0..self.dynamic.boxes.len() {
                 let b = self.dynamic.boxes.entry_at(i).1;
                 let (id, old, fixed) = (b.bits, b.room.clone(), b.fixed);
-                let inside = b.members.iter().map(|m| m.ty);
-                let inside: List<TermId> = inside.chain(b.bare.keys().copied()).collect();
+                let inside = b.contents();
                 let room = self.room_for(w, id, &inside, DEFAULT_SIZE, fixed)?;
                 if room != old {
                     self.give_room(w, id, &room);
@@ -952,16 +1021,6 @@ impl Expansion {
                 return Ok(());
             }
         }
-        // Each round makes the outer values larger, which never ends when a value contains one of its own interface.
-        let t = self.dynamic.boxes.entry_at(0).1.interface;
-        self.report_once(w, t, |name, at| {
-            Diag::error(
-                41003,
-                at,
-                text!("a type that conforms to '{name}' contains a value of '{name}', which would need endless room"),
-            )
-        });
-        Ok(())
     }
     /// The room in which a value of each of these types fits.
     fn room_for(
@@ -975,12 +1034,13 @@ impl Expansion {
         if let &[t] = types {
             let ty = self.ty(w, t)?;
             self.finish_structs(w)?;
-            if !self.has_bits(w, t, ty)? && !self.holds(ty, id) {
+            if !self.has_bits(w, t, ty)? && !self.holds(ty, |s| s == id) {
                 return Ok(Room::Value(ty));
             }
         }
         let mut size = fixed.unwrap_or(least);
         let mut handles: List<TypeId> = List::new();
+        let mut places: Map<TypeId, usize> = Map::new();
         for &t in types {
             let own = self.size_inside(w, t)?;
             match fixed {
@@ -991,10 +1051,25 @@ impl Expansion {
             let ty = self.ty(w, t)?;
             let mut inside = List::new();
             self.handles_in(ty, &mut inside);
-            for (i, h) in inside.iter().enumerate() {
-                let count = |l: &[TypeId]| l.iter().filter(|x| *x == h).count();
-                if count(&inside[..=i]) > count(&handles) {
-                    handles.push(*h);
+            if inside.len() > MAX_LEAVES {
+                self.dynamic.is_lost = true;
+                let at = w.head(t).map(|(s, _)| w.syms[s].span);
+                self.report_once(w, t, |name, used| {
+                    Diag::unsupported(
+                        at.unwrap_or(used),
+                        text!("a value with so many resources, such as '{name}', inside of a value of an interface"),
+                    )
+                });
+                continue;
+            }
+            let mut taken: Map<TypeId, usize> = Map::new();
+            for h in inside {
+                let needed = taken.get_or_insert_with(h, || 0);
+                *needed += 1;
+                let there = places.get_or_insert_with(h, || 0);
+                if *needed > *there {
+                    *there += 1;
+                    handles.push(h);
                 }
             }
         }
@@ -1027,27 +1102,40 @@ impl Expansion {
             _ => None,
         })
     }
-    /// Whether a struct is somewhere in a type.
-    fn holds(&self, t: TypeId, id: StructId) -> bool {
-        match self.module.types.get(t) {
-            Type::Array { elem, .. } => self.holds(elem, id),
-            Type::Struct(s) => {
-                let fields = &self.module.structs[s].fields;
-                s == id || fields.iter().any(|f| self.holds(f.ty, id))
-            }
+    /// Whether a struct like this is somewhere in a type.
+    fn holds(&self, t: TypeId, like: impl Fn(StructId) -> bool) -> bool {
+        contains(&self.module.types, &self.module.structs, t, |t| match t {
+            Type::Struct(s) => like(s),
             _ => false,
-        }
+        })
     }
     /// The bytes that a value of this type needs inside of a box.
     fn size_inside(&mut self, w: &mut World, t: TermId) -> Res<u64> {
+        if w.terms.has_error(t) {
+            // What is wrong with the type has been reported.
+            self.dynamic.is_lost = true;
+            return Ok(0);
+        }
         let ty = self.ty(w, t)?;
         self.finish_structs(w)?;
+        let at = w.head(t).map(|(s, _)| w.syms[s].span);
+        if let Some((size, _)) = self.extent_inside(ty)
+            && size > 4 * MAX_LEAVES as u64
+        {
+            self.dynamic.is_lost = true;
+            self.report_once(w, t, |name, used| {
+                Diag::unsupported(
+                    at.unwrap_or(used),
+                    text!("a value of {size} bytes, such as '{name}', inside of a value of an interface"),
+                )
+            });
+            return Ok(0);
+        }
         if let Some((size, _)) = self.extent(ty)
             && self.has_bits(w, t, ty)?
         {
             return Ok(size);
         }
-        let at = w.head(t).map(|(s, _)| w.syms[s].span);
         let name = w.show(t);
         let d = Diag::error(
             41014,
@@ -1062,7 +1150,6 @@ impl Expansion {
             self.dynamic.refused.insert(t, d);
             return Ok(size);
         }
-        self.dynamic.whole.insert(ty, ());
         self.dynamic.is_lost = true;
         self.report_once(w, t, |_, _| d);
         Ok(0)
@@ -1365,12 +1452,23 @@ impl Replace<'_> {
         if from == to {
             return v;
         }
+        if self.w.terms.has_error(ty) {
+            // What is wrong with the type has been reported.
+            return Val::constant(self.x.module.consts.add(Const::Undef(to)));
+        }
         let types = &self.x.module.types;
         let (Type::Array { elem: a, len, .. }, Type::Array { elem: b, .. }, Some((elem, _))) =
             (types.get(from), types.get(to), self.w.as_array(ty))
         else {
             return f(self, c, v, ty, to);
         };
+        if len as usize > MAX_LEAVES {
+            self.x.unsupported(
+                self.w,
+                text!("an array of {len} values whose type is only known at run time"),
+            );
+            return Val::constant(self.x.module.consts.add(Const::Undef(to)));
+        }
         let mut items = List::new();
         for i in 0..len {
             let i = self.x.number_constant(i);

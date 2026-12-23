@@ -45,6 +45,9 @@ pub struct Language {
 /// The compiler runs on threads with half a megabyte of stack, and even a build without optimizations has to fit.
 pub(crate) const MAX_DEPTH: u32 = 128;
 
+/// How many tokens the macros of a translation unit may make. A short chain of macros could otherwise fill all memory.
+pub(crate) const MAX_MADE: usize = 2_000_000;
+
 /// Macros that every translation unit has. The host may set them to something else.
 const PREDEFINED: [(&str, &str); 4] = [
     ("__HLSL_VERSION", "2018"),
@@ -72,6 +75,8 @@ pub fn preprocess(
         busy: Busy::default(),
         depth: 0,
         gave_up: false,
+        made: 0,
+        has_enough: false,
         once: Set::new(),
         language: None,
         warnings: Warnings::default(),
@@ -112,6 +117,10 @@ pub(crate) struct Preprocessor<'c, 'a> {
     pub depth: u32,
     /// The limit of nesting has been reached and reported.
     pub gave_up: bool,
+    /// How many tokens macros have made.
+    pub made: usize,
+    /// They have made too many, and that has been reported.
+    pub has_enough: bool,
     once: Set<u64>,
     language: Option<Language>,
     warnings: Warnings,
