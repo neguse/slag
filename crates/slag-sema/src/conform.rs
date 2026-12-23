@@ -549,6 +549,15 @@ impl World {
             }
         }
         if self.has_default(req) && !inherited {
+            // A method that a call fits wins over the default even when its signature differs, as if it were written for the interface.
+            if let Some(near) = near.filter(|_| data.kind == Kind::Func) {
+                let made = self.forwarder(near, ty, req, wanted, cx, &own);
+                if let Term::Ref { sym, .. } = self.terms.get(made)
+                    && self.forwards(sym)?
+                {
+                    return Ok(made);
+                }
+            }
             return Ok(self.terms.add(Term::Ref {
                 sym: req,
                 args: wanted_args,

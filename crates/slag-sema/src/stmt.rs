@@ -371,6 +371,18 @@ impl World {
 }
 
 impl Fx<'_> {
+    /// Whether a type itself has a function under a name that needs no value of the type.
+    fn has_static(&mut self, ty: TermId, name: Name) -> Res<bool> {
+        for c in self.members(ty, None, name)? {
+            if c.proof.is_none() && self.w.kind(c.sym) == Kind::Func {
+                let sig = self.w.sig(c.sym)?;
+                if self.w.sig_table[sig].this.is_none() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
     /// The call of whatever the type has under a name, in a function that was made for a requirement.
     fn forwarded(
         &mut self,
@@ -385,11 +397,19 @@ impl Fx<'_> {
         }
         // The function belongs to the interface, but it is only used for this one type.
         let place = self.this.map(|(_, place)| place);
-        let this = place.map(|p| self.placed(NodeKind::This, ty, span, p));
-        let (args, stored) = match (self.w.kind(s), args) {
+        let mut this = place.map(|p| self.placed(NodeKind::This, ty, span, p));
+        let (mut args, stored) = match (self.w.kind(s), args) {
             (Kind::Set, [index @ .., v]) => (index, Some(*v)),
             (_, all) => (all, None),
         };
+        // A method takes the first argument of a static requirement as its `this`.
+        if let [first, rest @ ..] = args
+            && this.is_none()
+            && self.ty(*first) == ty
+            && !self.has_static(ty, name)?
+        {
+            (this, args) = (Some(*first), rest);
+        }
         // What the interface has under this name is the requirement itself.
         let mut cands = self.members(ty, this, name)?;
         cands.retain(|c| c.proof.is_none());
