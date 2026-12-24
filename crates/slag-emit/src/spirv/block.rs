@@ -7,6 +7,7 @@ use super::fit::{self, Given, Kit, Shape, declared, shape_of, spell};
 use super::func::{Body, Place, Value};
 use super::names::{capability, memory_access, op, storage_class};
 use super::rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, Mode};
+use super::system::{BuiltInKey, Words};
 use super::types::vector;
 use slag_base::*;
 use slag_ir::spirv::grammar::kind;
@@ -1052,11 +1053,14 @@ impl Body<'_, '_> {
     fn asm_built_in(&mut self, number: u32, ty: Val) -> u32 {
         let t = self.type_of(ty);
         let id = self.asm_type(t);
-        let is_flat = t.scalar().is_some_and(|s| s.is_int() || s == Scalar::F64)
-            && self.e.funcs[self.f].stages >> Stage::Fragment as u32 & 1 != 0;
+        let words = Words {
+            flat: t.scalar().is_some_and(|s| s.is_int() || s == Scalar::F64)
+                && self.e.funcs[self.f].stages >> Stage::Fragment as u32 & 1 != 0,
+            ..Words::default()
+        };
         let class = storage_class::Input;
-        let has_other = |&(n, c, t, flat): &(u32, u32, u32, bool)| {
-            n == number && c == class && flat == is_flat && t != id
+        let has_other = |&(n, c, t, w): &BuiltInKey| {
+            n == number && c == class && w.flat == words.flat && t != id
         };
         if self.e.built_ins.keys().any(has_other) {
             let name = spirv::enum_row(kind::BuiltIn, number).map_or("", |r| r.name);
@@ -1064,7 +1068,7 @@ impl Body<'_, '_> {
                 "the built-in variable {name} with two types in one module"
             ));
         }
-        let v = self.e.built_in_variable(number, class, id, is_flat);
+        let v = self.e.built_in_variable(number, class, id, words);
         self.touch(v, class);
         v
     }

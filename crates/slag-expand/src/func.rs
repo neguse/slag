@@ -974,7 +974,6 @@ impl Expansion {
             }
             types.push(ty);
             params.push(Param {
-                variable: None,
                 name: p.name,
                 mode: match p.pass {
                     Pass::In => Mode::In,
@@ -983,8 +982,7 @@ impl Expansion {
                     // Nothing may copy a place in such memory.
                     _ => Mode::Ref,
                 },
-                io: None,
-                note: None,
+                ..Param::default()
             });
         }
         let result = Edit::<Generic, Mono>::ty(&mut r, generic.result);

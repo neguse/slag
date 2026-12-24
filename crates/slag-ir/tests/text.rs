@@ -60,9 +60,9 @@ fn shade(%0/uv: float2 io(_ 0 loc 0)) -> float4 sys(SV_Target 0) {
   %20 = mul!1 %18, %19 : float4
   return %20
 }
-fn stream(%0: outlet<triangles, float4>, %1: float4[3] io(COLOR 0 perpatch perprimitive)) -> void {
-  %2 = elem %1, int(0) : float4
-  emit_vertex %0, %2
+fn stream(%0: outlet<triangles, float4>, %1: float4[3] io(COLOR 0 perpatch perprimitive), %2: float2[3] patch received, %3: float2[3] patch made io(UV 0)) -> void {
+  %4 = elem %1, int(0) : float4
+  emit_vertex %0, %4
   end_strip %0
   return
 }
@@ -116,7 +116,7 @@ fn amplify(%0: float4, %1: float) -> void {
 entry fragment "main" shade early_depth
 entry compute "cs" shade threads 8 8 1 wide_indices
 entry geometry "gs" stream setup(takes triangleadj, gives triangle, vertices 6, instances 2)
-entry hull "hs" shade setup(gives triangle_cw, domain tri, partitioning fractional_odd, vertices 3, max_factor 8.5, patch fold, made 1)
+entry hull "hs" shade setup(gives triangle_cw, domain tri, partitioning fractional_odd, vertices 3, max_factor 8.5, patch fold)
 entry mesh "ms" mesh threads 4 1 1 setup(gives triangle, vertices 3, primitives 1)
 entry anyhit "ah" trace
 entry intersection "is" find

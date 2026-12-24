@@ -18,6 +18,7 @@ fn word_of(w: &World, s: Sym, attr: Name) -> Option<(Text, Span)> {
 }
 
 const DOMAIN: Code = Code::own(800);
+const INDICES: Code = Code::own(802);
 
 fn has(w: &World, s: Sym, attr: Name) -> bool {
     w.ast_of(s).attr(w.syms[s].decl, attr).is_some()
@@ -92,6 +93,9 @@ impl Expansion {
                     let made = if is_hlsl { &MADE[1..] } else { &MADE[..] };
                     let at = name_of(w, sym, a.output_topology);
                     out.gives = one_of(w, 50060, &word, at, "a mesh shader", made);
+                }
+                if let Some(gives) = out.gives {
+                    self.check_indices(w, sym, types, gives)?;
                 }
             }
             Stage::Hull | Stage::Domain => {
@@ -186,6 +190,51 @@ impl Expansion {
             out.reconverges = has(w, sym, a.reconverges);
         }
         Ok(out)
+    }
+    /// A primitive needs a number for each of its vertices. The targets take any type here, and then draw something else.
+    fn check_indices(
+        &mut self,
+        w: &mut World,
+        s: Sym,
+        types: &[TypeId],
+        gives: Primitive,
+    ) -> Res<()> {
+        let table = &self.module.types;
+        let found = types.iter().enumerate().find_map(|(k, &t)| {
+            let Type::Outlet {
+                of,
+                kind: Outlet::Indices,
+            } = table.get(t)
+            else {
+                return None;
+            };
+            match table.get(of) {
+                Type::Array { elem, len, .. } => Some((k, len, table.get(elem).width()?)),
+                _ => None,
+            }
+        });
+        let needs = gives.vertices();
+        let Some((k, len, has)) = found.filter(|f| f.2 != needs) else {
+            return Ok(());
+        };
+        let sig = w.sig(s)?;
+        let p = &w.sig_table[sig].params[k];
+        let (name, primitive) = (w.name(p.name), gives.name());
+        let (elem, corners) = match needs {
+            1 => (text!("uint"), text!("one vertex")),
+            n => (text!("uint{n}"), text!("{n} vertices")),
+        };
+        let d = Diag::new(
+            Severity::Error,
+            INDICES,
+            p.span,
+            text!("each {primitive} has {corners}, but '{name}' has room for {has}"),
+        )
+        .help(text!(
+            "write 'OutputIndices<{elem}, {len}>', or change '[outputtopology(\"{primitive}\")]'"
+        ));
+        w.diags.push(d);
+        Ok(())
     }
     /// Whether the target is one of those with these names.
     fn is_for(&mut self, names: &[&str]) -> bool {

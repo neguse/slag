@@ -108,7 +108,7 @@ entry geometry "main" main setup(takes triangle, gives triangle, vertices 3, ins
 const PATCH: &str = r#"
 struct A { uv: float2 io(UV 0) }
 struct F { e: float[2] sys(SV_TessFactor 0), middle: float2 io(MIDDLE 0) }
-fn fold(%0/made: $A[2] note(output_patch)) -> $F {
+fn fold(%0/made: $A[2] patch made) -> $F {
   %1 = elem %0, int(1) : $A
   %2 = field.0 %1 : float2
   %3 = swizzle.x %2 : float
@@ -118,7 +118,7 @@ fn fold(%0/made: $A[2] note(output_patch)) -> $F {
   %7 = make %4, %6 : $F
   return %7
 }
-fn main(%0/from: $A[2] note(input_patch), %1/i: uint sys(SV_OutputControlPointID 0)) -> $A {
+fn main(%0/from: $A[2] patch received, %1/i: uint sys(SV_OutputControlPointID 0)) -> $A {
   %2 = sub uint(1), %1 : uint
   %3 = elem %0, %2 : $A
   return %3
@@ -178,13 +178,13 @@ fn a_patch_has_a_function() {
         r#"
 struct A { uv: float2 io(UV 0 loc 0) }
 struct F { e: float[2] sys(SV_TessFactor 0 perpatch), middle: float2 io(MIDDLE 0 loc 1 perpatch) }
-fn main(%0/from: $A[2], %1/i: uint sys(SV_OutputControlPointID 0)) -> float2 io(UV 0 loc 0) {
+fn main(%0/from: $A[2] patch received, %1/i: uint sys(SV_OutputControlPointID 0)) -> float2 io(UV 0 loc 0) {
   %2 = sub uint(1), %1 : uint
   %3 = elem %0, %2 : $A
   %4 = field.0 %3 : float2
   return %4
 }
-fn fold(%0/made: $A[2]) -> $F {
+fn fold(%0/made: $A[2] patch made) -> $F {
   %1 = elem %0, int(1) : $A
   %2 = field.0 %1 : float2
   %3 = swizzle.x %2 : float
@@ -194,7 +194,7 @@ fn fold(%0/made: $A[2]) -> $F {
   %7 = make %4, %6 : $F
   return %7
 }
-entry hull "main" main setup(gives line, domain isoline, partitioning integer, vertices 2, patch fold, made 0)
+entry hull "main" main setup(gives line, domain isoline, partitioning integer, vertices 2, patch fold)
 "#,
     );
 }

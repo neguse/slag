@@ -1,0 +1,16 @@
+error[S0802]: each triangle has 3 vertices, but 'sides' has room for 2
+ --> mesh_indices.slang:9:75
+  |
+9 | void triangles(OutputVertices<Corner, 3> corners, OutputIndices<uint2, 1> sides) {
+  |                                                                           ^^^^^
+  |
+help: write 'OutputIndices<uint3, 1>', or change '[outputtopology("triangle")]'
+
+error[S0802]: each line has 2 vertices, but 'sides' has room for 3
+  --> mesh_indices.slang:16:65
+   |
+16 | void lines(OutputVertices<Corner, 3> corners, out indices uint3 sides[1]) {
+   |                                                                 ^^^^^
+   |
+help: write 'OutputIndices<uint2, 1>', or change '[outputtopology("line")]'
+

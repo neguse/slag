@@ -255,7 +255,6 @@ impl Emitter<'_> {
     pub fn primitive_param(
         &mut self,
         stage: Stage,
-        k: usize,
         p: &Param,
         ty: TypeId,
         name: &str,
@@ -263,7 +262,6 @@ impl Emitter<'_> {
         let t = self.m.ty(ty);
         let semantic = |e: &mut Self| p.io.as_ref().map(|io| e.semantic(io)).unwrap_or_default();
         let setup = self.frame.setup;
-        let made = stage == Stage::Domain || self.frame.folds && setup.made == Some(k as u32);
         match t {
             Type::Outlet { of, kind } if kind.is_stream() => {
                 let of = self.type_name(of);
@@ -297,12 +295,14 @@ impl Emitter<'_> {
                 let d = self.declare(ty, name, Stored::default());
                 Some(text!("{takes} {words}{d}{semantic}"))
             }
-            Type::Array { elem, len, .. }
-                if matches!(stage, Stage::Hull | Stage::Domain) && p.io.is_none() =>
-            {
+            Type::Array { elem, len, .. } if let Some(patch) = p.patch => {
+                let semantic = semantic(self);
                 let elem = self.type_name(elem);
-                let word = if made { "OutputPatch" } else { "InputPatch" };
-                Some(text!("{word}<{elem}, {len}> {name}"))
+                let word = match patch {
+                    Patch::Received => "InputPatch",
+                    Patch::Made => "OutputPatch",
+                };
+                Some(text!("{word}<{elem}, {len}> {name}{semantic}"))
             }
             _ => None,
         }

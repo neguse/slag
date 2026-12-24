@@ -3,6 +3,7 @@
 use super::emit::Emitter;
 use super::func::Body;
 use super::names::{built_in, capability, decoration, memory_access, op, storage_class};
+use super::system::Words;
 use crate::flags;
 use slag_base::{List, text};
 use slag_ir::rays::COMMITTED;
@@ -239,7 +240,9 @@ impl Body<'_, '_> {
         }
         let ty = self.e.type_id(self.b.values[result]);
         let class = storage_class::Input;
-        let id = self.e.built_in_variable(number, class, ty, false);
+        let id = self
+            .e
+            .built_in_variable(number, class, ty, Words::default());
         self.touch(id, class);
         let words = self.e.volatile_load(id);
         let v = self.op_as(op::Load, ty, &words);

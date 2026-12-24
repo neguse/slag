@@ -122,6 +122,29 @@ impl Fours {
     }
 }
 
+/// Whose points an array of a tessellation shader holds. Targets that hand over a patch do not treat it as other arrays.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Patch {
+    /// `InputPatch<T, N>`, the points that the hull shader has received.
+    Received,
+    /// `OutputPatch<T, N>`, the points that the hull shader has made.
+    Made,
+}
+
+impl Patch {
+    pub fn name(self) -> &'static str {
+        match self {
+            Patch::Received => "received",
+            Patch::Made => "made",
+        }
+    }
+    pub fn from_name(s: &str) -> Option<Patch> {
+        [Patch::Received, Patch::Made]
+            .into_iter()
+            .find(|p| p.name() == s)
+    }
+}
+
 /// What an entry point says about itself in attributes. Zero and `None` stand for what is missing.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Setup {
@@ -141,8 +164,6 @@ pub struct Setup {
     pub max_factor: Option<f32>,
     /// The function of a hull shader that runs once for a patch.
     pub patch: Option<FuncId>,
-    /// Which parameter of `patch` receives the control points that the shader has made. The other arrays are those that it received itself.
-    pub made: Option<u32>,
     /// The lanes that each wave has to have.
     pub lanes: u32,
     /// `None` when the threads of a group do not compare values, or when the target decides.

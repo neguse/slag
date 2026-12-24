@@ -85,3 +85,31 @@ void main()
     gl_Position = (given_place_0[0] * gl_TessCoord.x + given_place_0[1] * gl_TessCoord.y + given_place_0[2] * gl_TessCoord.z + vec4(f_lift_0, 0.0)) * mat4x4(Settings_0.view_0[0U], Settings_0.view_0[1U], Settings_0.view_0[2U], Settings_0.view_0[3U]);
     entryPointParam_surface_uv_0 = r_0;
 }
+
+#version 450
+
+layout(vertices = 2) out;
+
+layout(location = 0) in vec4 from_place_0[];
+
+layout(location = 1) in vec2 from_uv_0[];
+
+layout(location = 0) out vec4 entryPointParam_line_points_place_0[2];
+
+layout(location = 1) out vec2 entryPointParam_line_points_uv_0[2];
+
+void main()
+{
+    uint _S1 = 1U - uint(gl_InvocationID);
+    entryPointParam_line_points_place_0[gl_InvocationID] = from_place_0[_S1];
+    entryPointParam_line_points_uv_0[gl_InvocationID] = from_uv_0[_S1];
+    barrier();
+    if(uint(gl_InvocationID) == 0U)
+    {
+        float e_0 = from_uv_0[1].x;
+        gl_TessLevelOuter[0] = 1.0;
+        gl_TessLevelOuter[1] = e_0;
+        gl_TessLevelOuter[2] = 0.0;
+        gl_TessLevelOuter[3] = 0.0;
+    }
+}

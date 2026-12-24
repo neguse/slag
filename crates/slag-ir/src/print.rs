@@ -384,7 +384,6 @@ impl<'a, P: Expanded> Printer<'a, P> {
             s.patch
                 .map(|f| text!("patch {}", self.func_names[f.index()])),
         );
-        parts.extend(s.made.map(|k| text!("made {k}")));
         parts.extend(s.fours.map(|f| text!("fours {}", f.name())));
         let words = [
             ("post_depth", s.post_depth),
@@ -541,6 +540,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 Mode::Ref => "ref ",
             });
             self.ty(f.body.values[v]);
+            if let Some(p) = p.patch {
+                self.put(format_args!(" patch {}", p.name()));
+            }
             self.io(p.io);
             self.note(p.note);
             if let Some(g) = p.variable {

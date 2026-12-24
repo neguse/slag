@@ -10,6 +10,7 @@ use super::names::{
 };
 use super::rays::class_of;
 use super::rules::Mode;
+use super::system::BuiltInKey;
 use super::texture::{atomic_format, has_word};
 use super::types::{Content, Marked};
 use crate::Length;
@@ -97,8 +98,8 @@ pub struct Emitter<'a> {
     pub constants: Map<ConstId, u32>,
     pub funcs: Table<FuncId, FuncInfo>,
     pub slots: Map<GlobalId, Slot>,
-    /// The variables of built-ins by number, storage class, type, and whether they are `Flat`.
-    pub built_ins: Map<(u32, u32, u32, bool), u32>,
+    /// The variables for values of the hardware.
+    pub built_ins: Map<BuiltInKey, u32>,
     /// The input variables whose loads have to say that the value can change.
     pub volatile: Set<u32>,
     views: Map<(GlobalId, View), u32>,

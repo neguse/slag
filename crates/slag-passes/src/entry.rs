@@ -471,12 +471,7 @@ impl Context<'_> {
         let part = self.part(&mut s, f, true, asked);
         if let Some((func, _)) = self.build(&mut s, &e, part, None, asked) {
             self.m.funcs[func].name = self.m.funcs[f].name;
-            let made = self.m.funcs[func].params.iter().position(|p| {
-                p.note
-                    .is_some_and(|n| self.m.notes[n].origin == Origin::OutputPatch)
-            });
-            let setup = &mut self.m.entries[id].setup;
-            (setup.patch, setup.made) = (Some(func), made.map(|k| k as u32));
+            self.m.entries[id].setup.patch = Some(func);
         }
     }
 
@@ -541,10 +536,8 @@ impl Context<'_> {
                 per_patch: s.stage == Stage::Domain,
                 ..How::default()
             };
-            let origin = p.note.map_or(Origin::Same, |n| self.m.notes[n].origin);
             let ty = self.m.types.get(tys[k]);
-            let vertices = matches!(origin, Origin::InputPatch | Origin::OutputPatch)
-                || s.stage == Stage::Geometry && p.mode == Mode::In;
+            let vertices = p.patch.is_some() || s.stage == Stage::Geometry && p.mode == Mode::In;
             args.push(match ty {
                 Type::Outlet { of, kind } => self.pile(s, how, name, tys[k], of, kind, p.io),
                 _ if p.mode == Mode::Out => Arg::Nothing,
@@ -552,7 +545,7 @@ impl Context<'_> {
                     self.payload(s, p, tys[k])
                 }
                 Type::Array { elem, len, .. } if vertices => {
-                    let back = once && self.is_global() && origin == Origin::OutputPatch;
+                    let back = once && self.is_global() && p.patch == Some(Patch::Made);
                     let how = How {
                         each: len,
                         output: back,
@@ -615,9 +608,7 @@ impl Context<'_> {
     ///
     /// The vertices of a patch have a way of their own, and so has each list that the stage fills.
     fn way_of(&self, k: usize, p: &Param, ty: TypeId) -> usize {
-        let origin = p.note.map(|n| self.m.notes[n].origin);
-        let is_patch = matches!(origin, Some(Origin::InputPatch | Origin::OutputPatch));
-        match is_patch || matches!(self.m.types.get(ty), Type::Outlet { .. }) {
+        match p.patch.is_some() || matches!(self.m.types.get(ty), Type::Outlet { .. }) {
             true => k + 1,
             false => 0,
         }
@@ -653,12 +644,12 @@ impl Context<'_> {
         if !how.known {
             s.next = [0, 1].map(|k| before[k].max(s.next[k]));
         }
-        let group = matches!(self.m.types.get(elem), Type::Struct(_)).then_some(param);
         let mut leaves = List::new();
         tree.leaves(&mut leaves);
         for l in leaves {
             if !back && !s.inputs.iter().any(|i| i.is(l, self.is_global())) {
-                self.add_input(s, l, group);
+                // DXC crashes or writes invalid code when a point or vertex is no struct.
+                self.add_input(s, l, Some(param));
             }
         }
         Arg::Each { tree, len, back }
@@ -1576,14 +1567,12 @@ impl Context<'_> {
                 tys.push(self.each(s.inputs[k].ty, each));
                 let i = &s.inputs[k];
                 let name = self.names.add(&i.name.replace('.', "_"));
-                // How the array is written depends on what it was in the source.
                 let of = params.iter().find(|p| each != 0 && p.name == name);
                 out.push(Param {
-                    variable: None,
                     name,
-                    mode: Mode::In,
                     io: Some(i.io),
-                    note: of.and_then(|p| p.note),
+                    patch: of.and_then(|p| p.patch),
+                    ..Param::default()
                 });
                 continue;
             };
@@ -1632,11 +1621,9 @@ impl Context<'_> {
             }
             let name = of.map_or_else(|| self.names.add("input"), |k| params[k].name);
             out.push(Param {
-                variable: None,
                 name,
-                mode: Mode::In,
-                io: None,
-                note: of.filter(|_| each != 0).and_then(|k| params[k].note),
+                patch: of.and_then(|k| params[k].patch),
+                ..Param::default()
             });
         }
         (out, tys)
@@ -1656,7 +1643,9 @@ impl Context<'_> {
         fields: List<(Text, TypeId, Io)>,
     ) -> TypeId {
         // Only the functions of a hull shader and streams of the same vertices use a struct twice.
-        let twice = source.filter(|_| self.platform.lang.is_d3d());
+        let twice = source.filter(|&t| {
+            self.platform.lang.is_d3d() && matches!(self.m.types.get(t), Type::Struct(_))
+        });
         if let Some(&ty) = twice.and_then(|t| s.structs.get(&t)) {
             return ty;
         }
@@ -1711,7 +1700,10 @@ impl Context<'_> {
         }
         match &s.outputs[..] {
             [] => (void, None),
-            [one] => (one.ty, Some(one.io)),
+            // No function of a text can give an array.
+            [one] if !matches!(self.m.types.get(one.ty), Type::Array { .. }) => {
+                (one.ty, Some(one.io))
+            }
             all => {
                 let fields = all.iter().map(|o| (o.name.clone(), o.ty, o.io)).collect();
                 let name = match of.map(|t| self.m.types.get(t)) {
@@ -1754,14 +1746,13 @@ impl Context<'_> {
                 self.place_output_globals(s, &mut pile.slots);
                 continue;
             }
-            let one = match (&pile.tree, &pile.slots[..]) {
-                // Metal puts the meaning of a value on the member of a struct.
-                (Tree::Leaf(_), [one])
-                    if self.platform.lang != Lang::Metal || pile.kind == Outlet::Indices =>
-                {
-                    one.ty
-                }
-                (_, slots) => {
+            // Metal puts the meaning of a value on the member of a struct, and DXC fails without one.
+            let bare = pile.slots.first();
+            let bare = bare.filter(|_| pile.kind == Outlet::Indices);
+            let io = bare.map(|one| one.io);
+            let one = match (bare, &pile.slots[..]) {
+                (Some(one), _) => one.ty,
+                (None, slots) => {
                     let fields = slots.iter().map(|o| (o.name.clone(), o.ty, o.io)).collect();
                     let source = pile.tree.ty();
                     let name = match self.m.types.get(source) {
@@ -1783,16 +1774,10 @@ impl Context<'_> {
             pile.param = Some((one, params.len()));
             let kind = pile.kind;
             tys.push(self.m.types.add(Type::Outlet { of, kind }));
-            let io = match (&pile.tree, &pile.slots[..]) {
-                (Tree::Leaf(_), [one]) => Some(one.io),
-                _ => None,
-            };
             params.push(Param {
-                variable: None,
                 name: part.params[k].name,
-                mode: Mode::In,
                 io,
-                note: None,
+                ..Param::default()
             });
         }
     }
@@ -1817,11 +1802,10 @@ impl Context<'_> {
                 false => part.tys[k],
             });
             params.push(Param {
-                variable: None,
                 name: part.params[k].name,
                 mode: if metal { Mode::Ref } else { Mode::In },
                 io: Some(io),
-                note: None,
+                ..Param::default()
             });
         }
         // The type of what it gives is that of what the call names.
@@ -1864,11 +1848,10 @@ impl Context<'_> {
                 let k = params.len();
                 tys.push(self.m.types.ptr(to, Space::Payload));
                 params.push(Param {
-                    variable: None,
                     name: self.names.add("payload_out"),
                     mode: Mode::Ref,
                     io: Some(io),
-                    note: None,
+                    ..Param::default()
                 });
                 Payload::Param(k)
             }
@@ -2453,13 +2436,13 @@ impl Inner<'_, '_> {
         let slots = &self.s.outputs;
         let vals = self.vals(slots, given);
         self.store(slots, &vals, vertex);
-        if matches!(self.t.types.get(result), Type::Void) {
-            self.out.emit(Op::Return, 0, &[], &[]);
-            return;
-        }
-        let v = match vals.len() {
-            1 => vals[0],
-            _ => self.out.val(Op::Make, 0, &vals, result),
+        let v = match self.t.types.get(result) {
+            Type::Void => {
+                self.out.emit(Op::Return, 0, &[], &[]);
+                return;
+            }
+            Type::Struct(_) => self.out.val(Op::Make, 0, &vals, result),
+            _ => vals[0],
         };
         self.out.emit(Op::Return, 0, &[v], &[]);
     }

@@ -26,6 +26,19 @@ struct BuiltIn {
     needs: Option<u32>,
 }
 
+/// What a variable for a value of the hardware says beside its number.
+/// Entry points share the variable only when they agree on this.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Words {
+    pub flat: bool,
+    pub per_patch: bool,
+    pub per_primitive: bool,
+    pub invariant: bool,
+}
+
+/// The number, the storage class, the type and what else a variable for a value of the hardware says.
+pub type BuiltInKey = (u32, u32, u32, Words);
+
 impl Emitter<'_> {
     /// Whether one of the stages, given as bits, is this one.
     fn is_in(stages: u32, stage: Stage) -> bool {
@@ -43,14 +56,7 @@ impl Emitter<'_> {
         let io = g.io.unwrap_or_default();
         let name = self.names.get(g.name);
         if let Some(s) = io.system.filter(|&s| s != System::Target) {
-            let slot = self.system(s, self.m.ty(g.ty), output, io.interp, stages);
-            if let Slot::Variable { id, .. } = slot
-                && io.invariant
-                && output
-            {
-                self.w.decorate(id, decoration::Invariant, &[]);
-            }
-            return slot;
+            return self.system(s, self.m.ty(g.ty), output, io, stages);
         }
         let location = match (io.location, io.system) {
             (Some(l), _) => l,
@@ -74,7 +80,13 @@ impl Emitter<'_> {
         if io.invariant && output {
             self.w.decorate(id, decoration::Invariant, &[]);
         }
-        self.rate(id, io.interp);
+        // The value does not exist once for each vertex.
+        if io.interp.per_patch {
+            self.w.decorate(id, decoration::Patch, &[]);
+        }
+        if io.interp.per_primitive {
+            self.w.decorate(id, decoration::PerPrimitiveEXT, &[]);
+        }
         // The hardware interpolates only between the vertices and the pixels.
         let fragment = Self::is_in(stages, Stage::Fragment);
         let first = Self::is_in(stages, Stage::Vertex) && !output;
@@ -83,15 +95,6 @@ impl Emitter<'_> {
             self.interpolation(id, io.interp, whole && fragment);
         }
         Slot::Variable { id, class }
-    }
-    /// Says that a value does not exist once for each vertex.
-    fn rate(&mut self, id: u32, i: Interp) {
-        if i.per_patch {
-            self.w.decorate(id, decoration::Patch, &[]);
-        }
-        if i.per_primitive {
-            self.w.decorate(id, decoration::PerPrimitiveEXT, &[]);
-        }
     }
     fn interpolation(&mut self, id: u32, i: Interp, flat: bool) {
         if i.per_vertex {
@@ -136,14 +139,7 @@ impl Emitter<'_> {
     }
 
     /// The place of a value that the hardware defines. `t` is the type that the shader gives it.
-    pub fn system(
-        &mut self,
-        s: System,
-        t: Type,
-        output: bool,
-        interp: Interp,
-        stages: u32,
-    ) -> Slot {
+    pub fn system(&mut self, s: System, t: Type, output: bool, io: Io, stages: u32) -> Slot {
         let class = if output {
             storage_class::Output
         } else {
@@ -165,7 +161,7 @@ impl Emitter<'_> {
             lengths.push(len);
             each = self.m.ty(elem);
         }
-        let mut b = self.built_in(s, stages, output, interp);
+        let mut b = self.built_in(s, stages, output, io.interp);
         if s == System::PrimitiveIndices {
             let n = each.width().unwrap_or(3);
             // Their numbers follow each other.
@@ -182,10 +178,16 @@ impl Emitter<'_> {
         };
         // Vulkan wants the word at every integer that a fragment shader gets, and forbids it at the inputs of a vertex shader.
         let flat = !output && Self::is_in(stages, Stage::Fragment);
+        let words = |is_int: bool| Words {
+            flat: flat && is_int,
+            per_patch: io.interp.per_patch,
+            per_primitive: io.interp.per_primitive,
+            invariant: io.invariant && output,
+        };
         let want = match b.form {
             Form::Floats(n) => vector(Scalar::F32, n),
             Form::Ints(n) if !output && lengths.is_empty() => {
-                self.sign_in_use(b.number, int, n, flat)
+                self.sign_in_use(b.number, int, n, words(true))
             }
             Form::Ints(n) => vector(int, n),
             Form::Bool => Type::Scalar(Scalar::Bool),
@@ -197,8 +199,7 @@ impl Emitter<'_> {
                 let e = if e.is_int() { int } else { e };
                 let elem = self.scalar(e);
                 let ty = self.array(elem, len, 0);
-                let id = self.built_in_variable(b.number, class, ty, flat && e.is_int());
-                self.rate(id, interp);
+                let id = self.built_in_variable(b.number, class, ty, words(e.is_int()));
                 return match t {
                     Type::Array { elem, len: n, .. }
                         if n == len && self.m.ty(elem) == Type::Scalar(e) =>
@@ -222,15 +223,14 @@ impl Emitter<'_> {
                     return Slot::Constant(self.internal(what));
                 }
                 let ty = self.ty(t);
-                let id = self.built_in_variable(b.number, class, ty, false);
+                let id = self.built_in_variable(b.number, class, ty, words(false));
                 return Slot::Variable { id, class };
             }
         };
         let ty = self.ty(want);
         let ty = lengths.iter().rev().fold(ty, |ty, &n| self.array(ty, n, 0));
         let is_int = matches!(b.form, Form::Ints(_));
-        let id = self.built_in_variable(b.number, class, ty, flat && is_int);
-        self.rate(id, interp);
+        let id = self.built_in_variable(b.number, class, ty, words(is_int));
         match s {
             // Vulkan counts from the base of the draw call, Direct3D from zero.
             System::VertexId | System::InstanceId => {
@@ -242,7 +242,7 @@ impl Emitter<'_> {
                 self.capability(capability::DrawParameters);
                 Slot::Difference {
                     id,
-                    start: self.built_in_variable(start, class, ty, false),
+                    start: self.built_in_variable(start, class, ty, Words::default()),
                     ty: want,
                 }
             }
@@ -257,7 +257,7 @@ impl Emitter<'_> {
     /// The type of an integer built-in: the wanted one, unless its variable has the other sign already.
     ///
     /// An entry point may not list two input variables for one built-in.
-    fn sign_in_use(&mut self, number: u32, s: Scalar, n: u32, flat: bool) -> Type {
+    fn sign_in_use(&mut self, number: u32, s: Scalar, n: u32, words: Words) -> Type {
         let other = if s == Scalar::I32 {
             Scalar::U32
         } else {
@@ -268,15 +268,15 @@ impl Emitter<'_> {
         let key = self
             .types
             .get(&t)
-            .map(|&t| (number, storage_class::Input, t, flat));
+            .map(|&t| (number, storage_class::Input, t, words));
         if key.is_some_and(|k| self.built_ins.contains_key(&k)) {
             t
         } else {
             vector(s, n)
         }
     }
-    pub fn built_in_variable(&mut self, number: u32, class: u32, ty: u32, flat: bool) -> u32 {
-        let key = (number, class, ty, flat);
+    pub fn built_in_variable(&mut self, number: u32, class: u32, ty: u32, words: Words) -> u32 {
+        let key = (number, class, ty, words);
         if let Some(&id) = self.built_ins.get(&key) {
             return id;
         }
@@ -284,8 +284,14 @@ impl Emitter<'_> {
         let id = self.w.declare_new(op::Variable, ptr, &[class]);
         self.w.decorate(id, decoration::BuiltIn, &[number]);
         self.mark_volatile(id, number);
-        if flat {
-            self.w.decorate(id, decoration::Flat, &[]);
+        let all = [
+            (words.flat, decoration::Flat),
+            (words.per_patch, decoration::Patch),
+            (words.per_primitive, decoration::PerPrimitiveEXT),
+            (words.invariant, decoration::Invariant),
+        ];
+        for (_, word) in all.iter().filter(|w| w.0) {
+            self.w.decorate(id, *word, &[]);
         }
         self.built_ins.insert(key, id);
         id

@@ -1,13 +1,14 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 154
+; Bound: 183
 ; Schema: 0
                OpCapability Shader
                OpCapability Tessellation
                OpMemoryModel Logical GLSL450
                OpEntryPoint TessellationControl %points "points" %gl_InvocationID %gl_Position %from_uv %entryPointParam_points_place %entryPointParam_points_uv %gl_PrimitiveID %gl_TessLevelOuter %gl_TessLevelInner %entryPointParam_divide_lift
                OpEntryPoint TessellationEvaluation %surface "surface" %gl_TessLevelOuter_0 %f_lift %gl_TessCoord %given_place %given_uv %gl_Position_0 %entryPointParam_surface_uv
+               OpEntryPoint TessellationControl %line_points "line_points" %gl_InvocationID %gl_TessLevelOuter %from_place %from_uv_0 %entryPointParam_line_points_place %entryPointParam_line_points_uv
                OpExecutionMode %points Triangles
                OpExecutionMode %points SpacingFractionalOdd
                OpExecutionMode %points OutputVertices 3
@@ -15,6 +16,9 @@
                OpExecutionMode %surface Triangles
                OpExecutionMode %surface SpacingFractionalOdd
                OpExecutionMode %surface VertexOrderCw
+               OpExecutionMode %line_points Isolines
+               OpExecutionMode %line_points SpacingEqual
+               OpExecutionMode %line_points OutputVertices 2
                OpSource Slang 1
                OpName %points "points"
                OpName %i "i"
@@ -42,6 +46,13 @@
                OpName %given_uv "given.uv"
                OpName %r_0 "r"
                OpName %entryPointParam_surface_uv "entryPointParam_surface.uv"
+               OpName %line_points "line_points"
+               OpName %i_1 "i"
+               OpName %from_place "from.place"
+               OpName %from_uv_0 "from.uv"
+               OpName %entryPointParam_line_points_place "entryPointParam_line_points.place"
+               OpName %entryPointParam_line_points_uv "entryPointParam_line_points.uv"
+               OpName %e "e"
                OpDecorate %gl_InvocationID BuiltIn InvocationId
                OpDecorate %gl_Position BuiltIn Position
                OpDecorate %from_uv Location 0
@@ -69,8 +80,12 @@
                OpDecorate %given_uv Location 1
                OpDecorate %gl_Position_0 BuiltIn Position
                OpDecorate %entryPointParam_surface_uv Location 0
+               OpDecorate %from_place Location 0
+               OpDecorate %from_uv_0 Location 1
+               OpDecorate %entryPointParam_line_points_place Location 0
+               OpDecorate %entryPointParam_line_points_uv Location 1
        %void = OpTypeVoid
-          %4 = OpTypeFunction %void
+          %5 = OpTypeFunction %void
        %uint = OpTypeInt 32 0
 %_ptr_Input_uint = OpTypePointer Input %uint
 %gl_InvocationID = OpVariable %_ptr_Input_uint Input
@@ -134,114 +149,152 @@
    %given_uv = OpVariable %_ptr_Input__arr_v2float_int_3 Input
 %gl_Position_0 = OpVariable %_ptr_Output_v4float Output
 %entryPointParam_surface_uv = OpVariable %_ptr_Output_v2float Output
-     %points = OpFunction %void None %4
-          %5 = OpLabel
+%_arr_v4float_int_2 = OpTypeArray %v4float %int_2
+%_ptr_Input__arr_v4float_int_2 = OpTypePointer Input %_arr_v4float_int_2
+ %from_place = OpVariable %_ptr_Input__arr_v4float_int_2 Input
+%_arr_v2float_int_2 = OpTypeArray %v2float %int_2
+%_ptr_Input__arr_v2float_int_2 = OpTypePointer Input %_arr_v2float_int_2
+  %from_uv_0 = OpVariable %_ptr_Input__arr_v2float_int_2 Input
+%_ptr_Output__arr_v4float_int_2 = OpTypePointer Output %_arr_v4float_int_2
+%entryPointParam_line_points_place = OpVariable %_ptr_Output__arr_v4float_int_2 Output
+%_ptr_Output__arr_v2float_int_2 = OpTypePointer Output %_arr_v2float_int_2
+%entryPointParam_line_points_uv = OpVariable %_ptr_Output__arr_v2float_int_2 Output
+    %float_1 = OpConstant %float 1
+     %points = OpFunction %void None %5
+          %6 = OpLabel
           %f = OpVariable %_ptr_Function__arr_float_int_3 Function
           %i = OpLoad %uint %gl_InvocationID
-         %18 = OpAccessChain %_ptr_Input_v4float %gl_Position %i
-         %19 = OpLoad %v4float %18
-         %21 = OpIAdd %uint %i %uint_1
-         %23 = OpUMod %uint %21 %uint_3
-         %24 = OpAccessChain %_ptr_Input_v4float %gl_Position %23
-         %25 = OpLoad %v4float %24
-          %p = OpFAdd %v4float %19 %25
-         %32 = OpAccessChain %_ptr_Input_v2float %from_uv %i
-        %p_0 = OpLoad %v2float %32
-         %34 = OpLoad %uint %gl_InvocationID
-         %38 = OpAccessChain %_ptr_Output_v4float %entryPointParam_points_place %34
-               OpStore %38 %p
-         %42 = OpAccessChain %_ptr_Output_v2float %entryPointParam_points_uv %34
-               OpStore %42 %p_0
+         %19 = OpAccessChain %_ptr_Input_v4float %gl_Position %i
+         %20 = OpLoad %v4float %19
+         %22 = OpIAdd %uint %i %uint_1
+         %24 = OpUMod %uint %22 %uint_3
+         %25 = OpAccessChain %_ptr_Input_v4float %gl_Position %24
+         %26 = OpLoad %v4float %25
+          %p = OpFAdd %v4float %20 %26
+         %33 = OpAccessChain %_ptr_Input_v2float %from_uv %i
+        %p_0 = OpLoad %v2float %33
+         %35 = OpLoad %uint %gl_InvocationID
+         %39 = OpAccessChain %_ptr_Output_v4float %entryPointParam_points_place %35
+               OpStore %39 %p
+         %43 = OpAccessChain %_ptr_Output_v2float %entryPointParam_points_uv %35
+               OpStore %43 %p_0
                OpControlBarrier %uint_2 %uint_4 %uint_0
-         %47 = OpIEqual %bool %34 %uint_0
-               OpSelectionMerge %48 None
-               OpBranchConditional %47 %49 %48
-         %49 = OpLabel
+         %48 = OpIEqual %bool %35 %uint_0
+               OpSelectionMerge %49 None
+               OpBranchConditional %48 %50 %49
+         %50 = OpLabel
          %id = OpLoad %uint %gl_PrimitiveID
-               OpBranch %56
-         %56 = OpLabel
-         %59 = OpPhi %int %int_0 %49 %i_0 %58
-               OpLoopMerge %57 %58 None
-               OpBranch %60
-         %60 = OpLabel
-         %61 = OpSLessThan %bool %59 %int_3
-               OpSelectionMerge %62 None
-               OpBranchConditional %61 %62 %57
-         %62 = OpLabel
-         %70 = OpAccessChain %_ptr_Uniform_float %Settings %int_1
-         %71 = OpLoad %float %70
-         %73 = OpAccessChain %_ptr_Function_float %f %59
-               OpStore %73 %71
-               OpBranch %58
-         %58 = OpLabel
-        %i_0 = OpIAdd %int %59 %int_1
-               OpBranch %56
+               OpBranch %57
          %57 = OpLabel
-         %75 = OpAccessChain %_ptr_Uniform_float %Settings %int_1
-         %76 = OpLoad %float %75
-         %77 = OpConvertUToF %float %id
-        %f_0 = OpFMul %float %76 %77
-         %79 = OpAccessChain %_ptr_Output_v4float %entryPointParam_points_place %int_1
-         %80 = OpLoad %v4float %79
-         %82 = OpVectorShuffle %v3float %80 %80 0 1 2
-         %84 = OpAccessChain %_ptr_Input_v2float %from_uv %int_2
-         %85 = OpLoad %v2float %84
-         %86 = OpVectorShuffle %v3float %85 %85 0 1 0
-        %f_1 = OpFAdd %v3float %82 %86
-         %88 = OpLoad %_arr_float_int_3 %f
-         %89 = OpCompositeExtract %float %88 0
-         %90 = OpCompositeExtract %float %88 1
-         %91 = OpCompositeExtract %float %88 2
-         %94 = OpCompositeConstruct %_arr_float_int_4 %89 %90 %91 %float_0
-         %96 = OpCompositeConstruct %_arr_float_int_2 %f_0 %float_0
-               OpStore %gl_TessLevelOuter %94
-               OpStore %gl_TessLevelInner %96
+         %60 = OpPhi %int %int_0 %50 %i_0 %59
+               OpLoopMerge %58 %59 None
+               OpBranch %61
+         %61 = OpLabel
+         %62 = OpSLessThan %bool %60 %int_3
+               OpSelectionMerge %63 None
+               OpBranchConditional %62 %63 %58
+         %63 = OpLabel
+         %71 = OpAccessChain %_ptr_Uniform_float %Settings %int_1
+         %72 = OpLoad %float %71
+         %74 = OpAccessChain %_ptr_Function_float %f %60
+               OpStore %74 %72
+               OpBranch %59
+         %59 = OpLabel
+        %i_0 = OpIAdd %int %60 %int_1
+               OpBranch %57
+         %58 = OpLabel
+         %76 = OpAccessChain %_ptr_Uniform_float %Settings %int_1
+         %77 = OpLoad %float %76
+         %78 = OpConvertUToF %float %id
+        %f_0 = OpFMul %float %77 %78
+         %80 = OpAccessChain %_ptr_Output_v4float %entryPointParam_points_place %int_1
+         %81 = OpLoad %v4float %80
+         %83 = OpVectorShuffle %v3float %81 %81 0 1 2
+         %85 = OpAccessChain %_ptr_Input_v2float %from_uv %int_2
+         %86 = OpLoad %v2float %85
+         %87 = OpVectorShuffle %v3float %86 %86 0 1 0
+        %f_1 = OpFAdd %v3float %83 %87
+         %89 = OpLoad %_arr_float_int_3 %f
+         %90 = OpCompositeExtract %float %89 0
+         %91 = OpCompositeExtract %float %89 1
+         %92 = OpCompositeExtract %float %89 2
+         %95 = OpCompositeConstruct %_arr_float_int_4 %90 %91 %92 %float_0
+         %97 = OpCompositeConstruct %_arr_float_int_2 %f_0 %float_0
+               OpStore %gl_TessLevelOuter %95
+               OpStore %gl_TessLevelInner %97
                OpStore %entryPointParam_divide_lift %f_1
-               OpBranch %48
-         %48 = OpLabel
+               OpBranch %49
+         %49 = OpLabel
                OpReturn
                OpFunctionEnd
-    %surface = OpFunction %void None %4
-        %103 = OpLabel
-        %106 = OpLoad %_arr_float_int_4 %gl_TessLevelOuter_0
-        %107 = OpCompositeExtract %float %106 1
-        %110 = OpLoad %v3float %f_lift
+    %surface = OpFunction %void None %5
+        %104 = OpLabel
+        %107 = OpLoad %_arr_float_int_4 %gl_TessLevelOuter_0
+        %108 = OpCompositeExtract %float %107 1
+        %111 = OpLoad %v3float %f_lift
          %at = OpLoad %v3float %gl_TessCoord
-        %114 = OpAccessChain %_ptr_Input_v4float %given_place %int_0
-        %115 = OpLoad %v4float %114
-        %116 = OpCompositeExtract %float %at 0
-        %117 = OpCompositeConstruct %v4float %116 %116 %116 %116
-        %118 = OpFMul %v4float %115 %117
-        %119 = OpAccessChain %_ptr_Input_v4float %given_place %int_1
-        %120 = OpLoad %v4float %119
-        %121 = OpCompositeExtract %float %at 1
-        %122 = OpCompositeConstruct %v4float %121 %121 %121 %121
-        %123 = OpFMul %v4float %120 %122
-        %124 = OpFAdd %v4float %118 %123
-        %125 = OpAccessChain %_ptr_Input_v4float %given_place %int_2
-        %126 = OpLoad %v4float %125
-        %127 = OpCompositeExtract %float %at 2
-        %128 = OpCompositeConstruct %v4float %127 %127 %127 %127
-        %129 = OpFMul %v4float %126 %128
-      %place = OpFAdd %v4float %124 %129
-        %132 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Settings %int_0
-        %134 = OpAccessChain %_ptr_Uniform_v4float %132 %uint_0
-        %135 = OpLoad %v4float %134
-        %136 = OpAccessChain %_ptr_Uniform_v4float %132 %uint_1
-        %137 = OpLoad %v4float %136
-        %138 = OpAccessChain %_ptr_Uniform_v4float %132 %uint_2
-        %139 = OpLoad %v4float %138
-        %140 = OpAccessChain %_ptr_Uniform_v4float %132 %uint_3
-        %141 = OpLoad %v4float %140
-        %143 = OpCompositeConstruct %mat4v4float %135 %137 %139 %141
-        %144 = OpCompositeConstruct %v4float %110 %float_0
-        %145 = OpFAdd %v4float %place %144
-          %r = OpVectorTimesMatrix %v4float %145 %143
-        %148 = OpAccessChain %_ptr_Input_v2float %given_uv %int_0
-        %149 = OpLoad %v2float %148
-        %150 = OpCompositeConstruct %v2float %107 %107
-        %r_0 = OpFMul %v2float %149 %150
+        %115 = OpAccessChain %_ptr_Input_v4float %given_place %int_0
+        %116 = OpLoad %v4float %115
+        %117 = OpCompositeExtract %float %at 0
+        %118 = OpCompositeConstruct %v4float %117 %117 %117 %117
+        %119 = OpFMul %v4float %116 %118
+        %120 = OpAccessChain %_ptr_Input_v4float %given_place %int_1
+        %121 = OpLoad %v4float %120
+        %122 = OpCompositeExtract %float %at 1
+        %123 = OpCompositeConstruct %v4float %122 %122 %122 %122
+        %124 = OpFMul %v4float %121 %123
+        %125 = OpFAdd %v4float %119 %124
+        %126 = OpAccessChain %_ptr_Input_v4float %given_place %int_2
+        %127 = OpLoad %v4float %126
+        %128 = OpCompositeExtract %float %at 2
+        %129 = OpCompositeConstruct %v4float %128 %128 %128 %128
+        %130 = OpFMul %v4float %127 %129
+      %place = OpFAdd %v4float %125 %130
+        %133 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Settings %int_0
+        %135 = OpAccessChain %_ptr_Uniform_v4float %133 %uint_0
+        %136 = OpLoad %v4float %135
+        %137 = OpAccessChain %_ptr_Uniform_v4float %133 %uint_1
+        %138 = OpLoad %v4float %137
+        %139 = OpAccessChain %_ptr_Uniform_v4float %133 %uint_2
+        %140 = OpLoad %v4float %139
+        %141 = OpAccessChain %_ptr_Uniform_v4float %133 %uint_3
+        %142 = OpLoad %v4float %141
+        %144 = OpCompositeConstruct %mat4v4float %136 %138 %140 %142
+        %145 = OpCompositeConstruct %v4float %111 %float_0
+        %146 = OpFAdd %v4float %place %145
+          %r = OpVectorTimesMatrix %v4float %146 %144
+        %149 = OpAccessChain %_ptr_Input_v2float %given_uv %int_0
+        %150 = OpLoad %v2float %149
+        %151 = OpCompositeConstruct %v2float %108 %108
+        %r_0 = OpFMul %v2float %150 %151
                OpStore %gl_Position_0 %r
                OpStore %entryPointParam_surface_uv %r_0
+               OpReturn
+               OpFunctionEnd
+%line_points = OpFunction %void None %5
+        %155 = OpLabel
+        %i_1 = OpLoad %uint %gl_InvocationID
+        %157 = OpISub %uint %uint_1 %i_1
+        %161 = OpAccessChain %_ptr_Input_v4float %from_place %157
+        %162 = OpLoad %v4float %161
+        %166 = OpAccessChain %_ptr_Input_v2float %from_uv_0 %157
+        %167 = OpLoad %v2float %166
+        %168 = OpLoad %uint %gl_InvocationID
+        %171 = OpAccessChain %_ptr_Output_v4float %entryPointParam_line_points_place %168
+               OpStore %171 %162
+        %174 = OpAccessChain %_ptr_Output_v2float %entryPointParam_line_points_uv %168
+               OpStore %174 %167
+               OpControlBarrier %uint_2 %uint_4 %uint_0
+        %175 = OpIEqual %bool %168 %uint_0
+               OpSelectionMerge %176 None
+               OpBranchConditional %175 %177 %176
+        %177 = OpLabel
+        %178 = OpAccessChain %_ptr_Input_v2float %from_uv_0 %int_1
+        %179 = OpLoad %v2float %178
+          %e = OpCompositeExtract %float %179 0
+        %182 = OpCompositeConstruct %_arr_float_int_4 %float_1 %e %float_0 %float_0
+               OpStore %gl_TessLevelOuter %182
+               OpBranch %176
+        %176 = OpLabel
                OpReturn
                OpFunctionEnd

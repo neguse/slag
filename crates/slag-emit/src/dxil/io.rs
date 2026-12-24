@@ -60,8 +60,8 @@ impl Emitter<'_> {
             self.receive_from_ray();
             return;
         }
-        for (k, (v, p)) in (0..).zip(self.b.params().iter().zip(&self.func.params)) {
-            if self.receive_primitive(k, v, p.io) {
+        for (v, p) in self.b.params().iter().zip(&self.func.params) {
+            if self.receive_primitive(v, p) {
                 continue;
             }
             let mut out = List::new();

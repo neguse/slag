@@ -478,14 +478,9 @@ impl Emitter<'_> {
             return;
         }
         if self.lang == Lang::Hlsl {
-            for (k, (p, v)) in func
-                .params
-                .iter()
-                .zip(func.body.params().iter())
-                .enumerate()
-            {
+            for (p, v) in func.params.iter().zip(func.body.params().iter()) {
                 let name = self.namer.fresh(self.names.get(p.name));
-                if let Some(d) = self.primitive_param(stage, k, p, func.body.values[v], &name) {
+                if let Some(d) = self.primitive_param(stage, p, func.body.values[v], &name) {
                     params.push(d);
                     self.frame.values.insert(v, Expr::atom(name));
                     continue;

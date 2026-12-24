@@ -47,6 +47,17 @@ struct Received_1
     float2 uv_3 : TEXCOORD;
 };
 
+struct Point_2
+{
+    float4 place_4 : POSITION;
+    float2 uv_4 : TEXCOORD;
+};
+
+struct Ends_0
+{
+    float factors_0[2L] : SV_TessFactor;
+};
+
 Factors_0 divide_0(InputPatch<Received_0, 3> from_0, OutputPatch<Point_0, 3> given_0, uint id_0 : SV_PrimitiveID)
 {
     float f_0[3L];
@@ -83,4 +94,23 @@ Received_1 surface(Factors_1 f_1, float3 at_0 : SV_DomainLocation, OutputPatch<P
 {
     Received_1 _S3 = { mul(float4x4(Settings_0.view_0[0U], Settings_0.view_0[1U], Settings_0.view_0[2U], Settings_0.view_0[3U]), given_1[int(0)].place_2 * at_0.x + given_1[1L].place_2 * at_0.y + given_1[2L].place_2 * at_0.z + float4(f_1.lift_1, 0.0f)), given_1[int(0)].uv_2 * f_1.edges_1[1L] };
     return _S3;
+}
+
+Ends_0 cut_0(InputPatch<Point_2, 2> from_2)
+{
+    Ends_0 _S4 = { { 1.0f, from_2[1L].uv_4.x } };
+    return _S4;
+}
+
+[shader("hull")]
+[domain("isoline")]
+[partitioning("integer")]
+[outputcontrolpoints(2)]
+[patchconstantfunc("cut_0")]
+[outputtopology("line")]
+Point_2 line_points(InputPatch<Point_2, 2> from_3, uint i_2 : SV_OutputControlPointID)
+{
+    uint _S5 = 1U - i_2;
+    Point_2 _S6 = { from_3[_S5].place_4, from_3[_S5].uv_4 };
+    return _S6;
 }

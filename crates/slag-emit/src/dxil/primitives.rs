@@ -56,8 +56,8 @@ impl Emitter<'_> {
         self.before.is_some()
     }
     /// Receives a parameter that is not one value, if it is such a one.
-    pub fn receive_primitive(&mut self, k: u32, v: ValueId, io: Option<Io>) -> bool {
-        let has_points = matches!(self.stage(), Stage::Geometry | Stage::Hull | Stage::Domain);
+    pub fn receive_primitive(&mut self, v: ValueId, p: &Param) -> bool {
+        let io = p.io;
         match self.m.ty(self.b.values[v]) {
             Type::Outlet { of, kind } if kind.is_stream() => {
                 let mut spots = List::new();
@@ -79,9 +79,9 @@ impl Emitter<'_> {
                 true
             }
             Type::Array { elem, len, .. }
-                if has_points && !io.is_some_and(|io| io.interp.per_patch) =>
+                if p.patch.is_some() || self.stage() == Stage::Geometry =>
             {
-                let made = self.is_fold() && self.entry.setup.made == Some(k);
+                let made = self.is_fold() && p.patch == Some(Patch::Made);
                 self.receive_points(v, (elem, len), io, made);
                 true
             }

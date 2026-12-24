@@ -1082,7 +1082,7 @@ impl<'a> Body<'_, 'a> {
     /// The value of a system value that has no global.
     pub fn built_in(&mut self, s: System, t: Type) -> u32 {
         let stages = self.e.funcs[self.f].stages;
-        let slot = self.e.system(s, t, false, Interp::default(), stages);
+        let slot = self.e.system(s, t, false, Io::default(), stages);
         self.touch_slot(slot);
         self.load_slot(slot, t)
     }

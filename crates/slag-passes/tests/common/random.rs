@@ -596,15 +596,13 @@ impl Gen<'_> {
         let f = self.m.funcs.push(Func {
             name: self.names.add("main"),
             params: [Param {
-                variable: None,
                 name: self.names.add("id"),
-                mode: Mode::In,
                 io: Some(Io {
                     semantic: self.names.add("SV_DispatchThreadID"),
                     system: Some(System::DispatchThreadId),
                     ..Default::default()
                 }),
-                note: None,
+                ..Param::default()
             }]
             .into(),
             result: void,
@@ -857,11 +855,9 @@ impl Gen<'_> {
                 self.m.types.ptr(t, Space::Local)
             });
             params.push(Param {
-                variable: None,
                 name: self.names.add(&format!("p{i}")),
                 mode,
-                io: None,
-                note: None,
+                ..Param::default()
             });
         }
         // The host cannot take a resource from the last function.

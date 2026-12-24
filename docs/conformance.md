@@ -326,6 +326,9 @@ python3 tools/device.py serve cases.bundle
 | ジェネリックな関数で `[ForceUnroll(N)]` と書く。`N` は値の型引数 | 拒否する | 食い違いはないが、配列の長さには使える | 受理する |
 | `[noinline]` の付いた関数で、ベクトルか構造体を受け渡し、HLSLに出力する | `[noinline]` をそのまま書く | DXCがシェーダー全体を拒否する | `[noinline]` を書かない |
 | ハルシェーダーのパッチ全体の値に `SV_Position` や `SV_ClipDistance` を付ける | HLSLでは普通の値として渡す。SPIR-Vでは、同じ組み込み変数を2つ宣言した不正なコードを書く | SPIR-Vの検証器 | D3Dでは普通の値として渡し、ほかの出力先では拒否する |
+| `RasterizerOrderedBuffer<T>` を使う | HLSLには `RWBuffer` と書くので、ピクセルの順番が守られない。リフレクションは書き込み専用と答える | 上流自身。`RasterizerOrderedTexture2D` では順番を守る | 順番を守るバッファにする |
+| `InputPatch<float4, 4>` や `TriangleStream<float4>` のように、構造体でない点や頂点を受け渡し、HLSLに出力する | そのまま書く | DXCが異常終了するか、検証器が拒否するコードを作る | メンバーが1つの構造体に入れて書く |
+| 三角形のメッシュで `OutputIndices<uint2, N>` と書く。または、線のメッシュで `OutputIndices<uint3, N>` と書く | そのまま出力する | D3DとVulkanの検証器が拒否する | 拒否する |
 | 宣言の前に、そこでは意味のない語を書く。`inline float a, b;` のように変数を並べた宣言、`inline struct S { … } v;` のように変数が続く型、`row_major struct S { … }` がこれに当たる | 黙って無視する。`inline float a;`、変数の続かない型、`row_major interface I { … }` では拒否する | 上流自身 | 拒否する |
 | `groupshared let v = 1;` | 受理し、値を黙って捨てる。`groupshared int v = 1;` は拒否する | 上流自身 | 拒否する |
 | `public module` の関数の中で、公開していない型の変数を宣言する | 変数にもモジュールの既定を当てはめ、公開した変数が公開していない型を使うと言って拒否する | 関数の中の変数は、外のコードから使えない | 受理する |

@@ -386,7 +386,7 @@ TEXEL_BUFFER(2)
 
 typealias Buffer<T : ITexelElement, let format : int = 0> = _Texture<T, __ShapeBuffer, 0, 0, 0, 0, 0, 0, format>;
 typealias RWBuffer<T : ITexelElement, let format : int = 0> = _Texture<T, __ShapeBuffer, 0, 0, 0, 1, 0, 0, format>;
-typealias RasterizerOrderedBuffer<T : ITexelElement, let format : int = 0> = _Texture<T, __ShapeBuffer, 0, 0, 0, 2, 0, 0, format>;
+typealias RasterizerOrderedBuffer<T : ITexelElement, let format : int = 0> = _Texture<T, __ShapeBuffer, 0, 0, 0, 3, 0, 0, format>;
 
 // The names that programs use.
 

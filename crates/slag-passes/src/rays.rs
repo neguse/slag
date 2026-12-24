@@ -450,12 +450,10 @@ impl Places {
                 false => o.ty,
             });
             params.push(Param {
-                variable: None,
                 name: o.name,
                 // A target copies the value in and out, so nothing else can see it in between.
                 mode: if is_written { Mode::InOut } else { Mode::In },
-                io: None,
-                note: None,
+                ..Param::default()
             });
         }
         let (mut t, funcs) = split(m);

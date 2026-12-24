@@ -72,13 +72,6 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
             e.setup.patch.is_none_or(|f| f.index() < m.funcs.len()),
             || text!("the function for patches does not exist"),
         );
-        let fold = e.setup.patch.and_then(|f| m.funcs.get(f));
-        v.check(
-            e.setup
-                .made
-                .is_none_or(|k| fold.is_some_and(|f| (k as usize) < f.params.len())),
-            || text!("the function for patches lacks a parameter"),
-        );
     }
     v.problems
 }
@@ -228,6 +221,10 @@ impl<P: Expanded> Verifier<'_, P> {
             let is_ptr = matches!(self.m.ty(b.values[v]), Type::Ptr { .. });
             self.check(p.mode == Mode::In || is_ptr, || {
                 text!("a parameter that is written to is not a pointer")
+            });
+            let is_array = matches!(self.m.ty(b.values[v]), Type::Array { .. });
+            self.check(p.patch.is_none() || is_array, || {
+                text!("a parameter for a patch is not an array")
             });
         }
         self.region(f, b.root, None);

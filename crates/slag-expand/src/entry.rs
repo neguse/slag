@@ -229,6 +229,14 @@ impl Expansion {
             }
         }
     }
+    /// Whose points a parameter with this note holds.
+    fn patch_of(&self, note: Option<NoteId>) -> Option<Patch> {
+        match self.module.notes[note?].origin {
+            Origin::InputPatch => Some(Patch::Received),
+            Origin::OutputPatch => Some(Patch::Made),
+            _ => None,
+        }
+    }
     /// Collects what the source says about a declaration and the code does not need.
     pub(crate) fn note_of(&mut self, w: &mut World, s: Sym, ty: TermId) -> Res<Option<NoteId>> {
         let ast = w.ast_of(s);
@@ -636,6 +644,7 @@ impl Expansion {
         for (p, (io, note)) in f.params.iter_mut().zip(open.varyings) {
             p.io = io;
             p.note = note;
+            p.patch = self.patch_of(note);
         }
         let ast = w.ast_of(sym);
         let decl = w.syms[sym].decl;
@@ -676,6 +685,7 @@ impl Expansion {
             if let Some(decl) = d.decl {
                 p.io = io_of_decl(w, &ast, decl);
                 p.note = self.note_of_decl(w, s, &ast, decl, d.ty)?;
+                p.patch = self.patch_of(p.note);
             }
         }
         f.name = w.syms[s].name;
@@ -921,6 +931,7 @@ impl Expansion {
                     io,
                     note,
                     variable: Some(g),
+                    patch: None,
                 });
             }
             let mut c = Copier::new(&old, Builder::new(&types));

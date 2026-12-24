@@ -911,6 +911,16 @@ impl<P: Expanded> Parser<'_, P> {
         b.name(v, name);
         self.values.insert(w, v);
     }
+    fn patch(&mut self) -> R<Option<Patch>> {
+        if !self.eat_word("patch") {
+            return Ok(None);
+        }
+        let w = self.word()?;
+        match Patch::from_name(&w) {
+            None => self.fail("'received' or 'made'"),
+            of => Ok(of),
+        }
+    }
     fn variable(&mut self) -> R<Option<GlobalId>> {
         if !self.eat_word("of") {
             return Ok(None);
@@ -943,6 +953,7 @@ impl<P: Expanded> Parser<'_, P> {
             params.push(Param {
                 name: d.1,
                 mode,
+                patch: self.patch()?,
                 io: self.io()?,
                 note: self.note()?,
                 variable: self.variable()?,
@@ -1270,7 +1281,6 @@ impl<P: Expanded> Parser<'_, P> {
                 "full_quads" => s.full_quads = true,
                 "quad_slopes" => s.quad_slopes = true,
                 "reconverges" => s.reconverges = true,
-                "made" => s.made = Some(self.num()?),
                 "patch" => {
                     let f = self.word()?;
                     match self.funcs.get(&f) {

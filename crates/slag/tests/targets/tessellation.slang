@@ -63,3 +63,28 @@ Received surface(Factors f, float3 at : SV_DomainLocation, const OutputPatch<Poi
     r.uv = given[0].uv * f.edges[1];
     return r;
 }
+
+// The factors of a line are a single array, and no function of HLSL can give one.
+struct Ends
+{
+    float factors[2] : SV_TessFactor;
+};
+
+Ends cut(InputPatch<Point, 2> from)
+{
+    Ends e;
+    e.factors[0] = 1;
+    e.factors[1] = from[1].uv.x;
+    return e;
+}
+
+[shader("hull")]
+[domain("isoline")]
+[partitioning("integer")]
+[outputtopology("line")]
+[outputcontrolpoints(2)]
+[patchconstantfunc("cut")]
+Point line_points(InputPatch<Point, 2> from, uint i : SV_OutputControlPointID)
+{
+    return from[1 - i];
+}

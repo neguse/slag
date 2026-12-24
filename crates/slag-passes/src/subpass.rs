@@ -156,11 +156,9 @@ fn take_inputs(m: &mut Module<Mono>, f: FuncId, vars: &Map<GlobalId, GlobalId>) 
         };
         types.push(m.globals[var].ty);
         let param = Param {
-            variable: None,
             name: g.name,
-            mode: Mode::In,
             io: Some(io),
-            note: None,
+            ..Param::default()
         };
         m.funcs[f].params.push(param);
         let address = m.global_addr(var);

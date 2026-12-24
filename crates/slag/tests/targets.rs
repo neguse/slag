@@ -460,7 +460,11 @@ fn stages_that_make_vertices() {
     check("geometry", &[("layers", geometry), ("centers", geometry)]);
     check(
         "tessellation",
-        &[("points", Stage::Hull), ("surface", Stage::Domain)],
+        &[
+            ("points", Stage::Hull),
+            ("surface", Stage::Domain),
+            ("line_points", Stage::Hull),
+        ],
     );
     check(
         "mesh",
@@ -468,6 +472,15 @@ fn stages_that_make_vertices() {
             ("start", Stage::Amplification),
             ("triangles", mesh),
             ("border", mesh),
+        ],
+    );
+    check(
+        "bare_points",
+        &[
+            ("points", Stage::Hull),
+            ("surface", Stage::Domain),
+            ("corner", geometry),
+            ("face", mesh),
         ],
     );
 }

@@ -2,7 +2,7 @@
 
 use crate::body::{Body, Phase, Val};
 use crate::note::{Note, NoteId};
-use crate::setup::Setup;
+use crate::setup::{Patch, Setup};
 use crate::types::*;
 use slag_base::{List, Name, Set, Span, Table, id};
 
@@ -237,6 +237,7 @@ pub struct Param {
     pub note: Option<NoteId>,
     /// The variable that the parameter brings in or out.
     pub variable: Option<GlobalId>,
+    pub patch: Option<Patch>,
 }
 
 #[derive(Clone, Debug)]

@@ -88,18 +88,6 @@ impl Emitter<'_> {
         {
             self.enlist(elem, io, side, &mut spots);
         }
-        if kind == Outlet::Indices
-            && let Type::Array { elem, .. } = self.m.ty(of)
-        {
-            let has = self.leaf_count(elem);
-            let needs = self.topology() as u64 + 1;
-            if self.topology() != 0 && has != needs {
-                self.exceeds(
-                    text!("a mesh shader gives {has} numbers for each primitive, which has {needs} vertices"),
-                    "use `uint2` for lines and `uint3` for triangles",
-                );
-            }
-        }
         self.mesh.takers.push(Taker {
             param: v,
             kind,
