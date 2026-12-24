@@ -616,6 +616,8 @@ impl<'a> Search<'a> {
             // How the derivative of a function takes its arguments is only known later.
             Op::Call if self.is_derivative(id) => Does::Writes,
             Op::BufPtr if self.is_read_only(id) => Does::Reads,
+            // Every step behind a pointer needs the pointer, whether it leads to a read or to a write.
+            _ if k == 0 && self.is_step(id) => Does::Reads,
             // Upstream does not follow an address that the value has a part in.
             _ if self.result(id).is_some_and(gives_address) => Does::Writes,
             _ => Does::Reads,
@@ -638,6 +640,20 @@ impl<'a> Search<'a> {
             _ => None,
         };
         magic.is_some_and(|&m| self.w.name(m).ends_with(" ro"))
+    }
+    /// Whether an instruction gives the address of a part of what is behind an address.
+    fn is_step(&self, id: InstId) -> bool {
+        matches!(self.inst(id).op, Op::FieldPtr | Op::ElemPtr)
+    }
+    /// Where a program needs the pointer that these steps start from: where it first loads something behind it, or else at the first step.
+    ///
+    /// `p->x += 1` takes two steps, but it names the pointer once.
+    fn first_need(&self, steps: &[InstId]) -> Option<InstId> {
+        let behind = steps.iter().filter_map(|&s| self.result(s));
+        let users = behind.flat_map(|v| self.uses_of_place(v)).map(|u| u.1.0);
+        let loads = users.filter(|&u| self.inst(u).op == Op::Load);
+        let first = loads.min_by_key(|&l| self.flow.place(l));
+        first.or(steps.first().copied())
     }
     /// The values that are read from an address.
     fn loads_of(&self, id: InstId) -> List<ValueId> {
@@ -923,16 +939,20 @@ impl<'a> Search<'a> {
                     }
                 }
             }
+            let mut steps = List::new();
             for u in List::from(self.uses(x)) {
                 if !self.matters[u.0] || !self.uses_argument(u)? {
                     continue;
                 }
                 match self.does_with_value(u) {
                     Does::Nothing => {}
+                    Does::Reads if self.is_step(u.0) => steps.push(u.0),
                     Does::Reads => out.reads.push(Read { by: u.0, name }),
                     Does::Writes => out.writes.push(u.0),
                 }
             }
+            let needed = self.first_need(&steps);
+            out.reads.extend(needed.iter().map(|&by| Read { by, name }));
         }
         Ok(out)
     }

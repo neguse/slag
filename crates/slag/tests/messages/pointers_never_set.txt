@@ -1,0 +1,101 @@
+warning[E41016]: 'p' is used here, but nothing has set it before
+  --> pointers_never_set.slang:20:18
+   |
+19 |     Node* p;
+   |           - it is declared without a value
+20 |     numbers[0] = p->at.y;
+   |                  ^
+   |
+help: set 'p' first, or give it a value where it is declared
+
+warning[E41016]: 'q' is used here, but nothing has set it before
+  --> pointers_never_set.slang:22:18
+   |
+21 |     Node* q;
+   |           - it is declared without a value
+22 |     numbers[1] = q[2].list[kind];
+   |                  ^
+   |
+help: set 'q' first, or give it a value where it is declared
+
+warning[E41016]: 'r' is used here, but nothing has set it before
+  --> pointers_never_set.slang:24:18
+   |
+23 |     Node* r;
+   |           - it is declared without a value
+24 |     numbers[2] = r->next->next->value;
+   |                  ^
+   |
+help: set 'r' first, or give it a value where it is declared
+
+warning[E41016]: 's' is used here, but nothing has set it before
+  --> pointers_never_set.slang:26:15
+   |
+25 |     Node* s;
+   |           - it is declared without a value
+26 |     Node* t = s;
+   |               ^
+   |
+help: set 's' first, or give it a value where it is declared
+
+warning[E41016]: 'p' is used here, but nothing has set it before
+  --> pointers_never_set.slang:33:5
+   |
+32 |     Node* p;
+   |           - it is declared without a value
+33 |     p->at = float3(1);
+   |     ^
+   |
+help: set 'p' first, or give it a value where it is declared
+
+warning[E41016]: 'q' is used here, but nothing has set it before
+  --> pointers_never_set.slang:35:5
+   |
+34 |     Node* q;
+   |           - it is declared without a value
+35 |     q->value += 4;
+   |     ^
+   |
+help: set 'q' first, or give it a value where it is declared
+
+warning[E41016]: 'r' is used here, but nothing has set it before
+  --> pointers_never_set.slang:37:12
+   |
+36 |     Node* r;
+   |           - it is declared without a value
+37 |     change(r->value);
+   |            ^
+   |
+help: set 'r' first, or give it a value where it is declared
+
+warning[E41016]: 's' is used here, but nothing has set it before
+  --> pointers_never_set.slang:39:6
+   |
+38 |     Node* s;
+   |           - it is declared without a value
+39 |     *s = {};
+   |      ^
+   |
+help: set 's' first, or give it a value where it is declared
+
+warning[E41035]: 'p' may have no value here, because not every way that leads here sets it
+  --> pointers_never_set.slang:47:18
+   |
+44 |     Node* p;
+   |           - it is declared without a value
+   ...
+47 |     numbers[4] = p->value;
+   |                  ^
+   |
+help: set 'p' first, or give it a value where it is declared
+
+warning[E41016]: 'r' is used here, but nothing has set it before
+  --> pointers_never_set.slang:53:18
+   |
+52 |     Node* r;
+   |           - it is declared without a value
+53 |     numbers[6] = r == nullptr ? 1 : 0;
+   |                  ^
+   |
+help: set 'r' first, or give it a value where it is declared
+
