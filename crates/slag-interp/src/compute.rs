@@ -123,6 +123,9 @@ impl Strand {
                     self.discarded[t] = true;
                 });
             }
+            Op::IsHelper => {
+                each!(self, t, { self.set(out, t, self.helper[t] as u64) });
+            }
             Op::Var => {
                 let Type::Ptr { to, .. } = result else {
                     return Err(unsupported(i, "a variable without an address"));
@@ -448,7 +451,7 @@ impl Strand {
             Op::Wave => self.wave(w, c, id)?,
             Op::RayQuery | Op::RayQueryGet => self.query(w, c, id)?,
             // Only the address that the host gives to a scene leads to one.
-            Op::AccelAt => each!(self, t, {
+            Op::ResourceAt => each!(self, t, {
                 let (low, high) = (self.get(a, t), self.get(a + 1, t));
                 self.set(out, t, if low == 0 { high } else { 0 });
             }),

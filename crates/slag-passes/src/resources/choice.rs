@@ -69,6 +69,14 @@ fn selector_type(t: T, ways: usize) -> TypeId {
     }
 }
 
+/// The type of what names a resource without a global, as [`Op::ResourceAt`] takes it.
+fn address_type(t: T, resource: TypeId) -> TypeId {
+    match t.types.get(resource) {
+        Type::Texture(_) | Type::Sampler { .. } => t.types.scalar(Scalar::U64),
+        _ => t.types.vector(Scalar::U32, 2),
+    }
+}
+
 /// The types of the numbers that values with these origins need at run time: the selectors, the data, and the indices into arrays of resources.
 pub(super) fn number_types(t: T, all: &[Origin], tys: &[TypeId]) -> List<TypeId> {
     let mut out = List::new();
@@ -90,7 +98,7 @@ fn types_of_one(t: T, o: &Origin, ty: TypeId, out: &mut List<TypeId>) {
             let uint = Facts::<Mono>::uint_ty(t);
             out.extend((0..indices).map(|_| uint));
             if has_address {
-                out.push(t.types.vector(Scalar::U32, 2));
+                out.push(address_type(t, ty));
             }
         }
         Origin::Parts(p) => {
@@ -347,7 +355,7 @@ impl Rewrite<'_, '_, '_> {
                         Part::Address(v) => Some(*v),
                         _ => None,
                     };
-                    let ty = self.t.types.vector(Scalar::U32, 2);
+                    let ty = address_type(self.t, ty);
                     let v = self.slot(c, &p, ty, &find);
                     out.push(v);
                 }

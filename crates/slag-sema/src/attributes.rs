@@ -3,6 +3,7 @@
 //! Upstream's core library declares them one by one. Here the checker has a table, because the meaning of each is in the compiler anyway.
 
 use crate::check::Fx;
+use crate::glsl::ray_attribute;
 use crate::own_attributes::USAGE;
 use crate::registers::{OVERLAP, names_overlap};
 use crate::spirv_asm::nearest;
@@ -167,16 +168,10 @@ const RULES: &[Rule] = &[
 ];
 
 /// Attributes that change what a program does and that the compiler does not follow yet, with what they belong to.
-const LATER: &[(&str, &str)] = &[
-    (
-        "__GLSLRequireShaderInputParameter",
-        "functions that take only inputs of the stage",
-    ),
-    ("__vulkanCallablePayload", "ray tracing"),
-    ("__vulkanHitAttributes", "ray tracing"),
-    ("__vulkanHitObjectAttributes", "ray tracing"),
-    ("__vulkanRayPayload", "ray tracing"),
-];
+const LATER: &[(&str, &str)] = &[(
+    "__GLSLRequireShaderInputParameter",
+    "functions that take only inputs of the stage",
+)];
 
 /// Each attribute with the fewest and the most arguments and with the names of its places.
 pub fn attributes() -> impl Iterator<Item = (&'static str, u8, u8, List<&'static str>)> {
@@ -268,6 +263,17 @@ impl World {
                     return Ok(());
                 }
                 match rule.0 {
+                    name if ray_attribute(name).is_some() => {
+                        let is_outside =
+                            matches!(around, None | Some(DeclKind::Module | DeclKind::Namespace));
+                        if !is_outside || !matches!(kind, DeclKind::Var | DeclKind::Let) {
+                            let (name, place) = self.name_of_attribute(m);
+                            let what = text!(
+                                "'[{name}]' at anything but a variable outside of functions and types"
+                            );
+                            self.diags.push(Diag::unsupported(place, what));
+                        }
+                    }
                     USAGE => {
                         let place = self.name_of_attribute(m).1;
                         Fx::for_attributes(self, unit, scope)?.check_usage(d, m, place)?;

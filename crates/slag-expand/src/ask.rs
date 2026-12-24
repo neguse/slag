@@ -3,7 +3,9 @@
 //! The library marks them with `[__magic("...")]`. The answers are constants, so a branch on one of them
 //! keeps only the side that makes sense for the types.
 
+use crate::bits::Order;
 use crate::func::{Copying, Replace};
+use crate::types::has_number;
 use slag_base::List;
 use slag_ir::*;
 use slag_sema::Kind;
@@ -37,7 +39,7 @@ impl Replace<'_> {
             "encodable" => {
                 let t = self.known_type(*types.first()?);
                 let t = self.x.module.types.get(t);
-                let yes = matches!(t, Type::Texture(_) | Type::Sampler { .. });
+                let yes = has_number(t);
                 self.x
                     .module
                     .consts
@@ -79,6 +81,14 @@ impl Replace<'_> {
                 self.x
                     .unsupported(self.w, "a value of one type in the place of another type");
                 return Some(self.undefined(to));
+            }
+            // Handles are not the same bits in the same type for every target.
+            "same_bits" => {
+                let v = *args.first()?;
+                return Some(match self.val_type(c, v) == to {
+                    true => v,
+                    false => self.cast_bits(c, v, to, Order::Rows),
+                });
             }
             _ => return None,
         };

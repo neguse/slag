@@ -621,12 +621,13 @@ impl<'a, P: Expanded> Printer<'a, P> {
         self.put(") -> ");
         self.ty(f.result);
         self.io(f.result_io);
-        self.put(match f.inline {
-            Inline::Free => "",
-            Inline::Never => " noinline",
-            Inline::Small => " small",
-            Inline::Always => " inline",
-        });
+        match f.inline {
+            Inline::Free => {}
+            Inline::Never => self.put(" noinline"),
+            Inline::Small => self.put(" small"),
+            Inline::Always => self.put(" inline"),
+            Inline::Exported(stages) => self.put(format_args!(" export {stages}")),
+        }
         self.put(" {\n");
         self.region(&f.body, f.body.root, 1);
         self.put("}\n");

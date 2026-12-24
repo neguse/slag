@@ -277,6 +277,10 @@ impl Writer {
             put(&mut out, op::ExtInstImport, &words);
         }
         put(&mut out, op::MemoryModel, &[addressing, memory]);
+        if self.capabilities.contains(&capability::BindlessTextureNV) {
+            // The numbers of textures and samplers have this many bits.
+            put(&mut out, op::SamplerImageAddressingModeNV, &[64]);
+        }
         let mut s = self.sections;
         if self.has_twins {
             s.annotations = without_twins(&s.annotations);

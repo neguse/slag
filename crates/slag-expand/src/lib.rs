@@ -19,6 +19,7 @@ mod diff;
 mod disputed;
 mod dynamic;
 mod entry;
+mod exports;
 mod func;
 mod functions;
 mod ignored;
@@ -40,6 +41,7 @@ mod unset;
 
 pub use assertions::Assertion;
 pub use diff::{check_derivatives, check_repeated};
+pub use exports::Export;
 use slag_base::{Diags, List, Map, Name, Set, Span};
 use slag_ir::*;
 use slag_lower::Bodies;
@@ -52,6 +54,8 @@ pub struct Program {
     /// The modules that the request names. What they import is added.
     pub modules: List<ModuleId>,
     pub entries: List<Entry>,
+    /// Functions that the output has although no entry point reaches them.
+    pub exports: List<Export>,
     pub conformances: List<Conformance>,
     /// The order in memory of matrices for which the source gives none.
     pub major: Major,
@@ -274,6 +278,7 @@ impl Expansion {
         self.report_uneven(w);
         self.report_mapped(w);
         self.complete_entries();
+        self.mark_exports(w);
         self.compute_starts();
         self.check_unset(w);
         self.check_defaults(w);
@@ -307,7 +312,8 @@ impl Expansion {
             self.open_entry = None;
             self.entries_done += 1;
         }
-        self.functions(w)
+        self.functions(w)?;
+        self.exports(w)
     }
     /// Copies all functions that something uses.
     fn functions(&mut self, w: &mut World) -> Res<()> {

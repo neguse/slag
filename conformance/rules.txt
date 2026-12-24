@@ -178,6 +178,13 @@ docs/generated/tests/coverage/legalize/raytracing-multi-payload-consolidation-sp
   39-41 SPIRV: {{= OpVariable %_ptr_IncomingRayPayloadKHR_(_struct_[0-9]+|RayPayload_t) IncomingRayPayloadKHR}}
   39-41 SPIRV-NOT: {{= OpVariable .* IncomingRayPayloadKHR}}
   43 SPIRV: {{(%_ptr_HitAttributeKHR_v2float)|(%_ptr_HitAttributeKHR_BuiltInTriangleIntersectionAttributes)}}
+docs/generated/tests/coverage/legalize/raytracing-payload-location-assignment-spirv.slang 9e6d2a65b5ab
+  62 SPIRV-DAG: OpDecorate %gExplicitAttrs{{(_[0-9]+)?}} Location 2
+  65 SPIRV-DAG: OpDecorate %gAutoPayloadA Location {{[02-9]}}
+  66 SPIRV-DAG: OpDecorate %gAutoPayloadB Location {{[02-9]}}
+  68 SPIRV-DAG: OpDecorate %gAutoCallable Location {{[1-9]}}
+  70 SPIRV-DAG: OpDecorate %gAutoAttrs{{(_[0-9]+)?}} Location {{[013-9]}}
+  74 SPIRV-DAG: %gAutoAttrs{{(_[0-9]+)?}} = OpVariable %_ptr_HitObjectAttributeEXT_Attribs HitObjectAttributeEXT
 docs/generated/tests/coverage/legalize/vertex-id-base-offset-glsl.slang 28521ec236e3
   33 GLSL-DAG: {{(gl_VertexIndex +- +gl_BaseVertex)|(uint\(gl_VertexIndex\) +- +uint\(gl_BaseVertexARB\))}}
   35 GLSL-DAG: {{(gl_InstanceIndex +- +gl_BaseInstance)|(uint\(gl_InstanceIndex\) +- +uint\(gl_BaseInstanceARB\))}}
@@ -917,6 +924,8 @@ tests/glsl/integer-literal-sign-bit.slang ede8d18c42f9
   52 CHECK_GLSL: buf_0.f_0[1] = float(-1294967296 * {{(buf_0\.i_0\[0\]|n_0)}});
 tests/glsl/layout-scalar-qualifier.slang abaa847d2be3
   15-16 CHECK: OpMemberDecorate %SLANG_ParameterGroup_Data_cbuffer_natural 0 Offset 0
+tests/hlsl-intrinsic/helper-lane.slang 2b2d1158bb7e
+  15 GLSL: {{(gl_HelperInvocation|helperInvocationEXT)\(\)}}
 tests/hlsl-intrinsic/ray-tracing/rt-cluster-intrinsics-chit.slang af10ba8b50af
   3 DXIL: error[E30015]: 
   3 DXIL: rt-cluster-intrinsics-chit.slang:38:5

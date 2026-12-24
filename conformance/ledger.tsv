@@ -5510,7 +5510,7 @@ docs/generated/tests/design/target-pipelines/hlsl/numthreads-max-x-1024.slang	0	
 docs/generated/tests/design/target-pipelines/hlsl/numthreads-one-one-one.slang	0	a1c3db53b9ab	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/target-pipelines/hlsl/numthreads-y-max-1024.slang	0	06b5d35e733f	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/target-pipelines/hlsl/numthreads-zero-rejected-diag.slang	0	600915236aba	diag	wording=合格 number=合格	number=未判定:no-slagc
-docs/generated/tests/design/target-pipelines/hlsl/nvapi-front-matter-defines-enable-macro.slang	0	2ef789702866	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/target-pipelines/hlsl/nvapi-front-matter-defines-enable-macro.slang	0	2ef789702866	text	text=合格	text=既知の差:nvapi
 docs/generated/tests/design/target-pipelines/hlsl/nvapi-guard-present-without-nv-intrinsic.slang	0	6ced02dccabe	text	text=合格	text=既知の差:nvapi
 docs/generated/tests/design/target-pipelines/hlsl/nvapi-guard-with-wave-intrinsic.slang	0	e08731f1bf76	text	text=合格	text=既知の差:nvapi
 docs/generated/tests/design/target-pipelines/hlsl/optional-type-lowered-to-value-hasvalue-struct.slang	0	08f73c3b67dd	text	text=合格	text=未判定:no-slagc
@@ -6993,9 +6993,9 @@ tests/bugs/gh-11021-dxil-default-profile.slang	6	7da7d1a5c8f6	text	text=未判�
 tests/bugs/gh-11021-dxil-default-profile.slang	7	7da7d1a5c8f6	text	text=未判定:tool-dxc	text=未判定:no-slagc
 tests/bugs/gh-11021-dxil-default-profile.slang	8	7da7d1a5c8f6	compile	exit=未判定:tool-dxc	exit=未判定:no-slagc
 tests/bugs/gh-11021-dxil-default-profile.slang	9	7da7d1a5c8f6	compile	exit=未判定:tool-dxc	exit=未判定:no-slagc
-tests/bugs/gh-11021-hlsl-whole-program-profile.slang	0	13e34ea07f83	text	text=合格	text=未判定:no-slagc
-tests/bugs/gh-11021-hlsl-whole-program-profile.slang	1	13e34ea07f83	text	text=合格	text=未判定:no-slagc
-tests/bugs/gh-11021-hlsl-whole-program-profile.slang	2	13e34ea07f83	text	text=合格	text=未判定:no-slagc
+tests/bugs/gh-11021-hlsl-whole-program-profile.slang	0	13e34ea07f83	text	text=合格	text=既知の差:fall-through
+tests/bugs/gh-11021-hlsl-whole-program-profile.slang	1	13e34ea07f83	text	text=合格	text=既知の差:fall-through
+tests/bugs/gh-11021-hlsl-whole-program-profile.slang	2	13e34ea07f83	text	text=合格	text=既知の差:fall-through
 tests/bugs/gh-11082.slang	0	0249408ffcbc	text	text=合格	text=既知の差:version-limit
 tests/bugs/gh-11082.slang	1	0249408ffcbc	text	text=合格	text=未判定:no-slagc
 tests/bugs/gh-11402.slang	0	46e5cc5ed489	console	run=合格	interp=未判定:no-slagc
@@ -10854,7 +10854,7 @@ tests/hlsl-intrinsic/byte-address-buffer/byte-address-16bit.slang	0	f9c3a7368ea9
 tests/hlsl-intrinsic/byte-address-buffer/byte-address-16bit.slang	1	f9c3a7368ea9	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/hlsl-intrinsic/byte-address-buffer/byte-address-half-atomics.slang	0	157150280f1c	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
 tests/hlsl-intrinsic/byte-address-buffer/byte-address-half-atomics.slang	1	157150280f1c	text	text=合格	text=未判定:no-slagc
-tests/hlsl-intrinsic/byte-address-buffer/byte-address-half-atomics.slang	2	157150280f1c	text	text=合格	text=未判定:no-slagc
+tests/hlsl-intrinsic/byte-address-buffer/byte-address-half-atomics.slang	2	157150280f1c	text	text=合格	text=既知の差:nvapi
 tests/hlsl-intrinsic/byte-address-buffer/byte-address-struct-call-arg.slang	0	bfc04755e08a	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/hlsl-intrinsic/byte-address-buffer/byte-address-struct-call-arg.slang	1	bfc04755e08a	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/byte-address-buffer/byte-address-struct-call-arg.slang	2	bfc04755e08a	text	text=合格	text=未判定:no-slagc
@@ -10981,7 +10981,7 @@ tests/hlsl-intrinsic/ray-tracing/ray-query-cluster-intrinsics.slang	0	5edfba5c09
 tests/hlsl-intrinsic/ray-tracing/ray-query-intrinsics.slang	0	c761943f68e8	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/hlsl-intrinsic/ray-tracing/ray-query-intrinsics.slang	1	c761943f68e8	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/hlsl-intrinsic/ray-tracing/rt-cluster-intrinsics-chit.slang	0	af10ba8b50af	text	text=不合格:broken-test	text=既知の差:nvapi
-tests/hlsl-intrinsic/ray-tracing/rt-lss-intrinsics-chit.slang	0	aca2c8d456bc	text	text=合格	text=未判定:no-slagc
+tests/hlsl-intrinsic/ray-tracing/rt-lss-intrinsics-chit.slang	0	aca2c8d456bc	text	text=合格	text=既知の差:nvapi
 tests/hlsl-intrinsic/ray-tracing/rt-lss-intrinsics-chit.slang	1	aca2c8d456bc	text	text=合格	text=既知の差:folded
 tests/hlsl-intrinsic/ray-tracing/rt-lss-intrinsics-chit.slang	2	aca2c8d456bc	text	text=合格	text=既知の差:more-supported
 tests/hlsl-intrinsic/ray-tracing/rt-lss-intrinsics-chit.slang	3	aca2c8d456bc	text	text=合格	text=未判定:no-slagc
@@ -11064,8 +11064,8 @@ tests/hlsl-intrinsic/scalar-uint.slang	0	7c070d4358e1	compute-cpu	cpu=合格	int
 tests/hlsl-intrinsic/scalar-uint64.slang	0	7abd26292324	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/hlsl-intrinsic/scalar-uint64.slang	1	7abd26292324	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/hlsl-intrinsic/scalar-uint64.slang	2	7abd26292324	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
-tests/hlsl-intrinsic/shader-execution-reordering/hit-object-array.slang	0	679b3102b110	accept	exit=未判定:tool-dxc	exit=未判定:no-slagc
-tests/hlsl-intrinsic/shader-execution-reordering/hit-object-assign.slang	0	930d4b37490e	accept	exit=未判定:tool-dxc	exit=未判定:no-slagc
+tests/hlsl-intrinsic/shader-execution-reordering/hit-object-array.slang	0	679b3102b110	accept	exit=未判定:tool-dxc	exit=既知の差:nvapi
+tests/hlsl-intrinsic/shader-execution-reordering/hit-object-assign.slang	0	930d4b37490e	accept	exit=未判定:tool-dxc	exit=既知の差:nvapi
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-assign.slang	1	930d4b37490e	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-assign.slang	2	930d4b37490e	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-dxr-native.slang	0	4095c9b7d23d	text	text=合格	text=既知の差:order
@@ -11087,22 +11087,22 @@ tests/hlsl-intrinsic/shader-execution-reordering/hit-object-invoke-2arg-spirv.sl
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-invoke-dxr-native.slang	0	d9b09ba1489d	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-invoke-nvapi-error.slang	0	879760eb8b8f	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-invoke-nvapi-error.slang	1	879760eb8b8f	diag	wording=合格 number=合格	number=既知の差:nvapi
-tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-hit.slang	0	a73b506603b1	accept	exit=未判定:tool-dxc	exit=未判定:no-slagc
+tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-hit.slang	0	a73b506603b1	accept	exit=未判定:tool-dxc	exit=既知の差:nvapi
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-hit.slang	1	a73b506603b1	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-hit.slang	2	a73b506603b1	text	text=合格	text=未判定:no-slagc
-tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-miss.slang	0	a4836804d451	accept	exit=未判定:tool-dxc	exit=未判定:no-slagc
+tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-miss.slang	0	a4836804d451	accept	exit=未判定:tool-dxc	exit=既知の差:nvapi
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-miss.slang	1	a4836804d451	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-miss.slang	2	a4836804d451	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-miss.slang	3	a4836804d451	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-motion-hit.slang	0	ec4b84e34cf3	text	text=合格	text=未判定:no-slagc
-tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-nop.slang	0	c05b82c72afa	accept	exit=未判定:tool-dxc	exit=未判定:no-slagc
+tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-nop.slang	0	c05b82c72afa	accept	exit=未判定:tool-dxc	exit=既知の差:nvapi
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-nop.slang	1	c05b82c72afa	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-nop.slang	2	c05b82c72afa	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-make-nop.slang	3	c05b82c72afa	text	text=合格	text=未判定:no-slagc
-tests/hlsl-intrinsic/shader-execution-reordering/hit-object-output.slang	0	2cd05ba2be04	accept	exit=未判定:tool-dxc	exit=未判定:no-slagc
+tests/hlsl-intrinsic/shader-execution-reordering/hit-object-output.slang	0	2cd05ba2be04	accept	exit=未判定:tool-dxc	exit=既知の差:nvapi
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-output.slang	1	2cd05ba2be04	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-output.slang	2	2cd05ba2be04	text	text=合格	text=未判定:no-slagc
-tests/hlsl-intrinsic/shader-execution-reordering/hit-object-reorder-thread.slang	0	f199615d027f	accept	exit=未判定:tool-dxc	exit=未判定:no-slagc
+tests/hlsl-intrinsic/shader-execution-reordering/hit-object-reorder-thread.slang	0	f199615d027f	accept	exit=未判定:tool-dxc	exit=既知の差:nvapi
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-reorder-thread.slang	1	f199615d027f	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-reorder-thread.slang	2	f199615d027f	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-reorder-thread.slang	3	f199615d027f	text	text=合格	text=既知の差:order
@@ -11110,7 +11110,7 @@ tests/hlsl-intrinsic/shader-execution-reordering/hit-object-spirv.slang	0	19f5a4
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-spirv.slang	1	19f5a42f432e	text	text=合格	text=既知の差:folded
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-trace-motion-ray.slang	1	391b72de6169	text	text=合格	text=既知の差:version-limit
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-trace-motion-ray.slang	2	391b72de6169	text	text=合格	text=既知の差:version-limit
-tests/hlsl-intrinsic/shader-execution-reordering/hit-object-trace-ray.slang	0	f848e68df210	accept	exit=未判定:tool-dxc	exit=未判定:no-slagc
+tests/hlsl-intrinsic/shader-execution-reordering/hit-object-trace-ray.slang	0	f848e68df210	accept	exit=未判定:tool-dxc	exit=既知の差:nvapi
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-trace-ray.slang	1	f848e68df210	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-trace-ray.slang	2	f848e68df210	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/shader-execution-reordering/hit-object-trace-ray.slang	3	f848e68df210	text	text=合格	text=対象外:out-cuda
@@ -13479,7 +13479,7 @@ tests/language-feature/properties/ref-accessor-return-errors.slang	0	6db98a0a8a8
 tests/language-feature/properties/ref-accessor-return-without-address.slang	0	5516b97ba559	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/language-feature/rayquery/rayquery-lss-intrinsics.slang	0	b11236c0d9a9	text	text=合格	text=未判定:no-slagc
 tests/language-feature/rayquery/rayquery-lss-intrinsics.slang	1	b11236c0d9a9	text	text=合格	text=未判定:no-slagc
-tests/language-feature/rayquery/rayquery-lss-intrinsics.slang	2	b11236c0d9a9	text	text=合格	text=未判定:no-slagc
+tests/language-feature/rayquery/rayquery-lss-intrinsics.slang	2	b11236c0d9a9	text	text=合格	text=既知の差:nvapi
 tests/language-feature/resource-specialization-nested-specialization.slang	0	08b0c46db42c	text	text=未判定:tool-dxc	text=未判定:no-slagc
 tests/language-feature/resource-specialization-nested-specialization.slang	1	08b0c46db42c	text	text=未判定:tool-dxc	text=未判定:no-slagc
 tests/language-feature/resource-specialization-struct-out.slang	0	d3ec7db5f611	text	text=未判定:tool-dxc	text=未判定:no-slagc

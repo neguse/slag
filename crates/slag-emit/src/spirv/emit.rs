@@ -116,6 +116,8 @@ pub struct Emitter<'a> {
     tables: Map<u32, u32>,
     /// Storage images without a format that atomic instructions use.
     atomic_images: Set<GlobalId>,
+    /// The pixel goes on as a helper after a `discard`, whatever the version.
+    pub demotes: bool,
     /// The module has the memory model of Vulkan.
     pub has_vulkan_memory: bool,
     /// Where the module has its hit objects from, once it needs them.
@@ -177,6 +179,7 @@ pub fn emit(
         heaps: Heaps::default(),
         tables: Map::new(),
         atomic_images: Set::new(),
+        demotes: options.can_demote || module.uses(Op::IsHelper),
         has_vulkan_memory: false,
         hits_of: None,
         is_alone: entries.len() == 1,
@@ -288,6 +291,13 @@ impl<'a> Emitter<'a> {
             let name = spirv::enum_row(kind::Capability, c).map_or("", |r| r.name);
             self.lacking(&text!("the capability {name}"), l);
         }
+    }
+
+    /// Asks whether the pixel is a helper. No version has the instruction without the extension.
+    pub fn is_helper(&mut self) {
+        let c = capability::DemoteToHelperInvocation;
+        self.w
+            .capability_by(c, "SPV_EXT_demote_to_helper_invocation");
     }
 
     /// Asks for sets of threads. The two extensions share the numbers of the capability and of the instructions.

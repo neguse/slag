@@ -1,6 +1,7 @@
 //! Constants that the host sets when it makes a pipeline, and the numbers by which it finds them and the parameters.
 
 use crate::check::Fx;
+use crate::glsl::ray_attribute;
 use crate::world::*;
 use slag_base::{Diag, List, text};
 use slag_ir::{Scalar, Sym, TermId};
@@ -55,7 +56,7 @@ impl World {
             ModKind::Layout => Some(name),
             _ => None,
         };
-        if !word.is_some_and(|w| NUMBERED.contains(&w)) {
+        if !word.is_some_and(|w| NUMBERED.contains(&w)) && ray_attribute(name).is_none() {
             return Ok(out);
         }
         for &e in ast.args(m.args) {

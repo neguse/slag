@@ -1,0 +1,164 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 96
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability StorageBufferArrayDynamicIndexing
+               OpCapability StorageImageWriteWithoutFormat
+               OpCapability RuntimeDescriptorArray
+               OpCapability BindlessTextureNV
+               OpExtension "SPV_NV_bindless_texture"
+               OpMemoryModel Logical GLSL450
+               OpSamplerImageAddressingModeNV 64
+               OpEntryPoint GLCompute %fill "fill" %gl_GlobalInvocationID %scene %__slang_resource_heap %found
+               OpExecutionMode %fill LocalSize 4 4 1
+               OpSource Slang 1
+               OpName %fill "fill"
+               OpName %at "at"
+               OpName %uv "uv"
+               OpName %Scene_std140 "Scene_std140"
+               OpMemberName %Scene_std140 0 "base"
+               OpMemberName %Scene_std140 1 "smooth"
+               OpMemberName %Scene_std140 2 "both"
+               OpMemberName %Scene_std140 3 "target"
+               OpMemberName %Scene_std140 4 "tints"
+               OpName %scene "scene"
+               OpName %value "value"
+               OpName %bindless "bindless"
+               OpName %value_0 "value"
+               OpName %color "color"
+               OpName %value_1 "value"
+               OpName %value_2 "value"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %__slang_resource_heap "__slang_resource_heap"
+               OpName %chosen "chosen"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %found "found"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpMemberDecorate %Scene_std140 0 Offset 0
+               OpMemberDecorate %Scene_std140 1 Offset 8
+               OpMemberDecorate %Scene_std140 2 Offset 16
+               OpMemberDecorate %Scene_std140 3 Offset 24
+               OpMemberDecorate %Scene_std140 4 Offset 32
+               OpDecorate %Scene_std140 Block
+               OpDecorate %scene Binding 0
+               OpDecorate %scene DescriptorSet 0
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %__slang_resource_heap Binding 2
+               OpDecorate %__slang_resource_heap DescriptorSet 1
+               OpDecorate %__slang_resource_heap NonWritable
+               OpDecorate %_runtimearr_v2uint ArrayStride 8
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %found Binding 1
+               OpDecorate %found DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %v2uint = OpTypeVector %uint 2
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+    %float_4 = OpConstant %float 4
+         %16 = OpConstantComposite %v2float %float_4 %float_4
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %ulong = OpTypeInt 64 0
+%Scene_std140 = OpTypeStruct %ulong %ulong %ulong %ulong %v2uint
+%_ptr_Uniform_Scene_std140 = OpTypePointer Uniform %Scene_std140
+      %scene = OpVariable %_ptr_Uniform_Scene_std140 Uniform
+%_ptr_Uniform_ulong = OpTypePointer Uniform %ulong
+      %int_1 = OpConstant %int 1
+         %30 = OpTypeImage %float 2D 2 0 0 1 Unknown
+         %32 = OpTypeSampler
+         %34 = OpTypeSampledImage %30
+    %float_0 = OpConstant %float 0
+    %v4float = OpTypeVector %float 4
+      %int_2 = OpConstant %int 2
+      %int_3 = OpConstant %int 3
+      %int_4 = OpConstant %int 4
+%_ptr_Uniform_v2uint = OpTypePointer Uniform %v2uint
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%StructuredBuffer = OpTypeStruct %_runtimearr_v4float
+%_runtimearr_StructuredBuffer = OpTypeRuntimeArray %StructuredBuffer
+%_ptr_StorageBuffer__runtimearr_StructuredBuffer = OpTypePointer StorageBuffer %_runtimearr_StructuredBuffer
+%__slang_resource_heap = OpVariable %_ptr_StorageBuffer__runtimearr_StructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+         %64 = OpTypeImage %float 2D 2 0 0 2 Unknown
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+       %bool = OpTypeBool
+     %uint_2 = OpConstant %uint 2
+         %78 = OpConstantComposite %v2uint %uint_1 %uint_2
+%_runtimearr_v2uint = OpTypeRuntimeArray %v2uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_v2uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+      %found = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_v2uint = OpTypePointer StorageBuffer %v2uint
+    %ulong_5 = OpConstant %ulong 5
+       %fill = OpFunction %void None %3
+          %4 = OpLabel
+         %at = OpLoad %v3uint %gl_GlobalInvocationID
+         %11 = OpVectorShuffle %v2uint %at %at 0 1
+         %14 = OpConvertUToF %v2float %11
+         %uv = OpFDiv %v2float %14 %16
+         %25 = OpAccessChain %_ptr_Uniform_ulong %scene %int_0
+      %value = OpLoad %ulong %25
+         %28 = OpAccessChain %_ptr_Uniform_ulong %scene %int_1
+   %bindless = OpLoad %ulong %28
+         %31 = OpConvertUToImageNV %30 %value
+         %33 = OpConvertUToSamplerNV %32 %bindless
+         %35 = OpSampledImage %34 %31 %33
+         %38 = OpImageSampleExplicitLod %v4float %35 %uv Lod %float_0
+         %40 = OpAccessChain %_ptr_Uniform_ulong %scene %int_2
+    %value_0 = OpLoad %ulong %40
+         %42 = OpConvertUToSampledImageNV %34 %value_0
+         %43 = OpImageSampleExplicitLod %v4float %42 %uv Lod %float_0
+      %color = OpFAdd %v4float %38 %43
+         %46 = OpAccessChain %_ptr_Uniform_ulong %scene %int_3
+    %value_1 = OpLoad %ulong %46
+         %48 = OpVectorShuffle %v2uint %at %at 0 1
+         %51 = OpAccessChain %_ptr_Uniform_v2uint %scene %int_4
+    %value_2 = OpLoad %v2uint %51
+         %53 = OpCompositeExtract %uint %value_2 0
+         %54 = OpCompositeExtract %uint %at 0
+         %61 = OpAccessChain %_ptr_StorageBuffer_v4float %__slang_resource_heap %53 %int_0 %54
+         %62 = OpLoad %v4float %61
+         %63 = OpFMul %v4float %color %62
+         %65 = OpConvertUToImageNV %64 %value_1
+               OpImageWrite %65 %48 %63
+         %66 = OpCompositeExtract %uint %at 0
+         %68 = OpBitwiseAnd %uint %66 %uint_1
+         %71 = OpINotEqual %bool %68 %uint_0
+               OpSelectionMerge %72 None
+               OpBranchConditional %71 %73 %74
+         %73 = OpLabel
+         %75 = OpAccessChain %_ptr_Uniform_ulong %scene %int_0
+         %76 = OpLoad %ulong %75
+               OpBranch %72
+         %74 = OpLabel
+         %79 = OpBitcast %ulong %78
+               OpBranch %72
+         %72 = OpLabel
+     %chosen = OpPhi %ulong %76 %73 %79 %74
+         %81 = OpCompositeExtract %uint %at 0
+         %86 = OpBitcast %v2uint %chosen
+         %88 = OpAccessChain %_ptr_StorageBuffer_v2uint %found %int_0 %81
+               OpStore %88 %86
+         %89 = OpCompositeExtract %uint %at 1
+         %91 = OpIEqual %bool %chosen %ulong_5
+         %92 = OpSelect %int %91 %int_1 %int_0
+         %93 = OpBitcast %uint %92
+         %94 = OpCompositeConstruct %v2uint %93 %93
+         %95 = OpAccessChain %_ptr_StorageBuffer_v2uint %found %int_0 %89
+               OpStore %95 %94
+               OpReturn
+               OpFunctionEnd

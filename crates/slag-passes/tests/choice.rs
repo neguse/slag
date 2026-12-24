@@ -533,7 +533,7 @@ fn an_address_and_a_binding_of_structures_are_a_choice() {
         "
 param @scene: accel in handle
 fn main(%0/c: bool, %1/a: uint2) -> void {
-  %2 = accel_at %1 : accel
+  %2 = resource_at %1 : accel
   %3 = load @scene : accel
   %4 = select %0, %2, %3 : accel
   %5 = var : ptr<local, rayquery<0>>
@@ -545,7 +545,7 @@ fn main(%0/c: bool, %1/a: uint2) -> void {
 fn main(%0/c: bool, %1/a: uint2) -> void {
   %2 = var : ptr<local, rayquery<0>>
   if^1 %0 {
-    %3 = accel_at %1 : accel
+    %3 = resource_at %1 : accel
     ray_query.trace %2, %3, uint(0), uint(255), zero<float3>, float(0.0), zero<float3>, float(1.0)
     break^1
   } else {

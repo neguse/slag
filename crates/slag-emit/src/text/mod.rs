@@ -338,6 +338,9 @@ impl<'a> Emitter<'a> {
                 self.decls.push_str(&lines);
             }
         }
+        for (f, stages) in self.exports() {
+            self.stages.insert(f, stages);
+        }
         self.keep_names();
         self.find_spread(&order);
         let mut stages = entries.iter().map(|&e| self.m.entries[e].stage);
@@ -358,6 +361,15 @@ impl<'a> Emitter<'a> {
             self.entry_point(e);
         }
         self.finish_references();
+    }
+
+    /// The functions that code outside of the file calls, with their stages.
+    fn exports(&self) -> impl Iterator<Item = (FuncId, u32)> + 'a {
+        let all = self.m.funcs.iter();
+        all.filter_map(|(id, f)| match f.inline {
+            Inline::Exported(stages) => Some((id, stages)),
+            _ => None,
+        })
     }
 
     fn finish(self) -> Text {

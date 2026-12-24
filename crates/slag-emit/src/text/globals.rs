@@ -58,7 +58,12 @@ impl Emitter<'_> {
         let mut state: Table<FuncId, State> = Table::new();
         state.resize(m.funcs.len(), State::New);
         let mut order = List::new();
-        for &e in entries {
+        let entries = entries.iter().map(|&e| {
+            let entry = &m.entries[e];
+            [Some(entry.func), entry.setup.patch]
+        });
+        let exports = self.exports().map(|(f, _)| [Some(f), None]);
+        for start in entries.chain(exports) {
             let mut open: List<(FuncId, List<FuncId>)> = List::new();
             let calls = |f: FuncId| -> List<FuncId> {
                 let body = &m.funcs[f].body;
@@ -71,8 +76,7 @@ impl Emitter<'_> {
                 c.reverse();
                 c
             };
-            let entry = &m.entries[e];
-            for first in [Some(entry.func), entry.setup.patch].into_iter().flatten() {
+            for first in start.into_iter().flatten() {
                 if state[first] == State::New {
                     state[first] = State::Open;
                     open.push((first, calls(first)));

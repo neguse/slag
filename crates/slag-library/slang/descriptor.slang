@@ -53,8 +53,8 @@ interface __IDynamicResourceCastable<let kind : __DynamicResourceKind = __Dynami
 [__magic("descriptor")]
 struct DescriptorHandle<T : IOpaqueDescriptor> : IComparable
 {
-    [require(glsl_hlsl_spirv_wgsl, descriptor_handle)] [__magic("same_value")] __init(uint2 handleValue);
-    [require(spvBindlessTextureNV, descriptor_handle)] [require(cuda, descriptor_handle)] [__op("bitcast")] __init(uint64_t handleValue);
+    [require(glsl_hlsl_spirv_wgsl, descriptor_handle)] [__magic("same_bits")] __init(uint2 handleValue);
+    [require(spvBindlessTextureNV, descriptor_handle)] [require(cuda, descriptor_handle)] [__magic("same_bits")] __init(uint64_t handleValue);
     // Handles that are one number for a target are compared as such a number there.
     bool equals(DescriptorHandle<T> other) { return all(uint2(this) == uint2(other)); }
     bool lessThan(DescriptorHandle<T> other)
@@ -77,11 +77,11 @@ struct DescriptorHandle<T : IOpaqueDescriptor> : IComparable
 
 extension uint2
 {
-    [require(glsl_spirv)] [require(hlsl, sm_6_6)] [require(wgsl)] [__magic("same_value")] __init<T : IOpaqueDescriptor>(DescriptorHandle<T> bindless);
+    [require(glsl_spirv)] [require(hlsl, sm_6_6)] [require(wgsl)] [__magic("same_bits")] __init<T : IOpaqueDescriptor>(DescriptorHandle<T> bindless);
 }
 extension uint64_t
 {
-    [require(spvBindlessTextureNV)] [require(cuda)] [__op("bitcast")] __init<T : IOpaqueDescriptor>(DescriptorHandle<T> bindless);
+    [require(spvBindlessTextureNV)] [require(cuda)] [__magic("same_bits")] __init<T : IOpaqueDescriptor>(DescriptorHandle<T> bindless);
 }
 
 __generic<T : IOpaqueDescriptor>
@@ -150,13 +150,15 @@ public enum BindlessDescriptorOptions
 }
 
 [require(descriptor_handle)] [__op("descriptor_heap")] T[] __getDynamicResourceHeap<T : IOpaqueDescriptor>(constexpr uint bindingIndex = 0);
-[__op("descriptor")] T __descriptor<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
+[__op("descriptor")] T __descriptor<T : IOpaqueDescriptor>(uint2 handle);
+[__magic("same_bits")] uint2 __numbersOfHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
 
 // In Metal a handle is the resource.
 [__magic("same_value")] T __resourceOfHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
 
-// Descriptors that a shader makes from a number without any array, or finds in memory by itself.
-T __descriptorOfNumber<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
+// The device knows these resources by the number itself, so no array is needed.
+[__magic("same_bits")] uint64_t __numberOfHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> handle);
+[__op("resource_at")] T __resourceOfNumber<T : IOpaqueDescriptor>(uint64_t number);
 
 #define BINDING(TABLE) \
     T.kind == DescriptorKind.Sampler ? TABLE.Sampler \
@@ -179,7 +181,7 @@ T getDescriptorFromDynamicResourceHeap<T : IOpaqueDescriptor>(DescriptorHandle<T
 }
 
 [require(spvDescriptorHeapEXT)]
-T getDescriptorFromDescriptorHeapEXT<T : IOpaqueDescriptor>(uint2 handle) { return __descriptor<T>(DescriptorHandle<T>(handle)); }
+T getDescriptorFromDescriptorHeapEXT<T : IOpaqueDescriptor>(uint2 handle) { return __descriptor<T>(handle); }
 
 [ForceInline]
 bool __isBindlessTextureNVEncodable<T>() { return __isTextureOrSampler<T>(); }
@@ -231,19 +233,19 @@ T defaultGetDescriptorFromHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> hand
     case wgsl: return __getDynamicResourceHeap<T>()[uint2(handleValue).x];
     case spvBindlessTextureNV:
         if (__isBindlessTextureNVEncodable<T>())
-            return __descriptorOfNumber<T>(handleValue);
+            return __resourceOfNumber<T>(__numberOfHandle(handleValue));
         return getDescriptorFromDynamicResourceHeap<T>(handleValue, bindlessOptions);
     case spvDescriptorHeapEXT:
         __target_switch
         {
         case spvBindlessTextureNV:
             if (__isBindlessTextureNVEncodable<T>())
-                return __descriptorOfNumber<T>(handleValue);
+                return __resourceOfNumber<T>(__numberOfHandle(handleValue));
             break;
         default: break;
         }
         return getDescriptorFromDescriptorHeapEXT<T>(uint2(handleValue));
-    default: return __descriptor<T>(handleValue);
+    default: return __descriptor<T>(__numbersOfHandle(handleValue));
     }
 }
 

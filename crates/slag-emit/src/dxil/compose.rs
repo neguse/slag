@@ -106,6 +106,7 @@ impl Emitter<'_> {
             | Op::Wave
             | Op::SystemValue
             | Op::Discard
+            | Op::IsHelper
             | Op::TargetSamples
             | Op::SamplePosition => self.thread_op(i, args),
             Op::Cast
@@ -244,7 +245,7 @@ impl Emitter<'_> {
             | Op::Interlock
             | Op::TessFactors
             | Op::Exchanged
-            | Op::AccelAt
+            | Op::ResourceAt
             | Op::UniformLoad
             | Op::Abort
             | Op::DebugBreak

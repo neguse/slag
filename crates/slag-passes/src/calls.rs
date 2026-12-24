@@ -14,7 +14,7 @@ const MOST_CALLS: usize = 8;
 
 /// The functions that entry points reach, each after all that it calls. Reports a function that reaches itself.
 ///
-/// A module without entry points is a part of a program, and all its functions count.
+/// A module that nothing outside starts is a part of a program, and all its functions count.
 pub fn callees_first<P: Expanded>(
     m: &Module<P>,
     names: &Names,
@@ -29,11 +29,10 @@ pub fn callees_first<P: Expanded>(
     let mut state = Table::new();
     state.resize(m.funcs.len(), State::New);
     let mut out = List::new();
-    let roots: List<FuncId> = if m.entries.is_empty() {
-        m.funcs.ids().collect()
-    } else {
-        m.roots()
-    };
+    let mut roots: List<FuncId> = m.roots();
+    if roots.is_empty() {
+        roots = m.funcs.ids().collect();
+    }
     for root in roots {
         // Each open function with the position in its instructions, which are searched in the order of the text.
         let mut open: List<(FuncId, List<InstId>, usize)> = List::new();

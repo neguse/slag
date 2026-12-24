@@ -127,6 +127,8 @@ impl<'a> Emitter<'a> {
                 }
                 self.put(match self.lang {
                     Lang::Metal => "discard_fragment();",
+                    // The pixel has to go on, or it could not see that it is a helper from here on.
+                    Lang::Glsl if self.m.uses(Op::IsHelper) => "demote;",
                     _ => "discard;",
                 });
             }

@@ -244,8 +244,10 @@ impl Expansion {
         let circles = self.report_circles(w);
         let mut used: Set<GlobalId> = Set::new();
         let mut open: List<GlobalId> = List::new();
+        for f in self.module.roots() {
+            open.extend(self.reached_globals(f).iter().copied());
+        }
         for (_, e) in self.module.entries.iter() {
-            open.extend(self.reached_globals(e.func).iter().copied());
             open.extend(e.threads.iter().filter_map(|t| match t {
                 Count::Constant(g, _) => Some(*g),
                 Count::Known(_) => None,

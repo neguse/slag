@@ -33,6 +33,17 @@ pub(crate) fn ray_space(word: &str) -> Option<Space> {
     })
 }
 
+/// The same for an attribute of Slang. The number of the variable is its argument, or the next one that is free.
+pub fn ray_attribute(name: &str) -> Option<Space> {
+    Some(match name {
+        "__vulkanRayPayload" => Space::RayPayload,
+        "__vulkanCallablePayload" => Space::CallableData,
+        "__vulkanHitObjectAttributes" => Space::HitObjectAttribute,
+        "__vulkanHitAttributes" => Space::HitAttribute,
+        _ => return None,
+    })
+}
+
 // Variables outside of functions. In Slang the host provides each of them that is not `static`.
 // In GLSL only those are its own that say so, or whose type is that of a resource.
 
@@ -49,6 +60,7 @@ impl World {
     pub(crate) fn ray_space_of(&self, ast: &Ast, d: DeclId) -> Option<Space> {
         ast.mods(d).iter().find_map(|m| match m.kind {
             ModKind::Layout if m.args.is_empty() => ray_space(self.name(m.name)),
+            ModKind::Attribute => ray_attribute(self.name(m.name)),
             ModKind::Word(Word::HitAttribute) => Some(Space::HitAttribute),
             _ => None,
         })

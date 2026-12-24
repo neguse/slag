@@ -83,7 +83,7 @@ fn assert_named(m: &Module<Mono>, names: &Names) {
             }
             let op = defs[v].map(|i| b.insts[i].op);
             assert!(
-                matches!(op, Some(Op::Load | Op::ElemPtr | Op::AccelAt))
+                matches!(op, Some(Op::Load | Op::ElemPtr | Op::ResourceAt))
                     || has_block
                         && matches!(op, None | Some(Op::Asm | Op::Native | Op::NativeRead)),
                 "{v:?} is a resource from {op:?}\n{}",
@@ -291,9 +291,9 @@ fn trace(%0/scene: accel, %1/mask: uint) -> void {
   return
 }
 fn main(%0/c: bool, %1/a: uint2, %2/b: uint2) -> void {
-  %3 = accel_at %1 : accel
+  %3 = resource_at %1 : accel
   %4 = if^1 %0 : accel {
-    %5 = accel_at %2 : accel
+    %5 = resource_at %2 : accel
     break^1 %5
   } else {
     break^1 %3
@@ -305,7 +305,7 @@ fn main(%0/c: bool, %1/a: uint2, %2/b: uint2) -> void {
     let expected = "
 fn trace(%0: uint2, %1/mask: uint) -> void {
   %2 = var : ptr<local, rayquery<0>>
-  %3 = accel_at %0 : accel
+  %3 = resource_at %0 : accel
   ray_query.trace %2, %3, uint(0), %1, zero<float3>, float(0.0), zero<float3>, float(1.0)
   return
 }

@@ -108,12 +108,12 @@ pub fn split_resources(
         warned: Set::new(),
     };
     s.declare(m, bindings);
+    let mut roots: List<FuncId> = m.roots();
     let old: Table<FuncId, Func<Mono>> = core::mem::take(&mut m.funcs);
     // Functions are copied when a call asks for them, so those that nobody calls are left out.
-    let roots: List<FuncId> = match m.entries.is_empty() {
-        true => old.ids().filter(|f| !uses_resources(m, &old[*f])).collect(),
-        false => m.roots(),
-    };
+    if roots.is_empty() {
+        roots = old.ids().filter(|f| !uses_resources(m, &old[*f])).collect();
+    }
     for &f in &roots {
         s.copy_of(&old, f, List::new());
     }
@@ -191,7 +191,8 @@ enum Origin {
     /// A resource, or something with resources that is still in its global.
     /// An index says whether threads may have different ones although the program does not mention it at the array.
     Place(GlobalId, List<Step<bool>>),
-    /// An acceleration structure of which the program knows the address, so that no global is needed to name it.
+    /// An acceleration structure of which the program knows the address, or a texture or sampler for which the device has a number.
+    /// No global is needed to name it.
     Address,
     /// This value of the body, which code of the target itself has made. It cannot be named, but passed on.
     Made(ValueId),
@@ -1018,7 +1019,7 @@ impl Analysis<'_, '_, '_> {
                 o => o.then(self.step(i, args)),
             },
             Op::ConstPtr => self.of(args[0]).then(Step::Contents),
-            Op::AccelAt => Origin::Address,
+            Op::ResourceAt => Origin::Address,
             Op::Asm | Op::Native | Op::NativeRead => Origin::Made(i.results.at(0)),
             Op::Make | Op::TexCombine => Origin::Parts(args.iter().map(|a| self.of(*a)).collect()),
             Op::TexPart => {
@@ -1741,7 +1742,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 self.resource_op(c, id);
                 return true;
             }
-            Op::AccelAt => Part::Address(c.val(*first, self)),
+            Op::ResourceAt => Part::Address(c.val(*first, self)),
             Op::Load => {
                 if self.of_static(*first) {
                     self.report(i.loc);
@@ -1788,6 +1789,19 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     self.failed = true;
                 }
                 match &whole {
+                    Part::Address(v) if k == 0 => {
+                        let whole = c.out.val(Op::ResourceAt, 0, &[*v], from);
+                        let ty = ty.expect("a part has a type");
+                        Part::Made(c.out.val(Op::TexPart, 0, &[whole], ty))
+                    }
+                    Part::Address(_) => {
+                        let what = "the sampler of a texture that a number names";
+                        self.s
+                            .diags
+                            .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                        self.failed = true;
+                        Part::Nothing
+                    }
                     Part::Made(_) => {
                         let what = "a part of a texture that 'spirv_asm' has made";
                         self.s
@@ -1944,7 +1958,7 @@ impl Rewrite<'_, '_, '_> {
                 Part::Data(v) | Part::Made(v) => Some(v),
                 Part::Address(v) => {
                     let ty = whole_type(self.t, src, a);
-                    Some(c.out.val(Op::AccelAt, 0, &[v], ty))
+                    Some(c.out.val(Op::ResourceAt, 0, &[v], ty))
                 }
                 Part::Place(g, s) if !self.is_address(src, a) => {
                     let v = self.handle(c, g, &s);

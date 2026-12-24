@@ -68,6 +68,8 @@ ops! {
     Unreachable "unreachable" Control;
     /// Fragment shaders only. The pixel is not written, and later writes to memory do nothing. Execution goes on for derivatives.
     Discard "discard" Writes;
+    /// `[] -> bool`. Whether the pixel only runs for the derivatives of its neighbours, because the primitive does not cover it or it was discarded before.
+    IsHelper "is_helper" Reads;
 
     // Memory. The type of a pointer names its space.
 
@@ -342,7 +344,8 @@ ops! {
     /// `[texture with its own sampler] -> texture` or the sampler, as the type of the result says.
     TexPart "tex_part" Pure;
     /// `[uint2] -> acceleration structure` whose address in the memory of the device has these halves, the lower one first.
-    AccelAt "accel_at" Pure;
+    /// `[uint64] -> texture or sampler` for which the device itself has given out this number.
+    ResourceAt "resource_at" Pure;
 
     /// `[uint2] -> resource` that a number of the host names. The second component is that of the sampler if the resource has one of its own.
     Descriptor "descriptor" Reads;

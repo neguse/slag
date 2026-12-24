@@ -37,11 +37,36 @@ impl Body<'_, '_> {
         Some((self.bound(v), t))
     }
     /// The id of a resource without a variable: what the program found by its address, or what `spirv_asm` has given.
-    fn made(&self, v: Val) -> Option<u32> {
+    pub fn made(&self, v: Val) -> Option<u32> {
         match self.values[v.as_value()?] {
             Value::Id(id) if self.type_of(v).is_resource() => Some(id),
             _ => None,
         }
+    }
+    /// The resource for which the program has an address or a number of the device.
+    pub fn resource_at(&mut self, i: &Inst, at: Val) -> u32 {
+        let t = i.results.first().map(|r| self.type_of(Val::value(r)));
+        let t = t.unwrap_or(Type::AccelerationStructure);
+        let (convert, ty) = match &t {
+            Type::Texture(x) => {
+                let convert = match x.combined {
+                    true => op::ConvertUToSampledImageNV,
+                    false => op::ConvertUToImageNV,
+                };
+                (convert, self.e.texture_type(x, None))
+            }
+            Type::Sampler { .. } => (op::ConvertUToSamplerNV, self.e.ty(t)),
+            _ => (op::ConvertUToAccelerationStructureKHR, self.e.ty(t)),
+        };
+        if t != Type::AccelerationStructure {
+            self.e.capability(capability::BindlessTextureNV);
+        }
+        let at = self.id(at);
+        let id = self.op_as(convert, ty, &[at]);
+        if self.nonuniform.contains(&at) {
+            self.mark_nonuniform(id);
+        }
+        id
     }
     /// Loads what the host has bound for a texture, a sampler or an acceleration structure.
     pub fn bound(&mut self, v: Val) -> u32 {
@@ -103,7 +128,7 @@ impl Body<'_, '_> {
         Some((self.chain(id, class, ty, &h.path, h.nonuniform), ty))
     }
     /// The image without the sampler that it may carry.
-    fn image(&mut self, v: Val) -> Option<(u32, Texture)> {
+    pub fn image(&mut self, v: Val) -> Option<(u32, Texture)> {
         let (id, t) = self.texture_of(v)?;
         if !t.combined {
             return Some((id, t));
@@ -526,8 +551,11 @@ impl Body<'_, '_> {
     }
     fn texel_atomic(&mut self, i: &Inst, args: &[Val], t: Type) -> u32 {
         if self.made(args[0]).is_some() {
-            self.e
-                .unsupported("atomic instructions for a texture that 'spirv_asm' has made");
+            // They need the address of a texel, which only a variable has.
+            self.e.unsupported(
+                "atomic instructions for a texture that a number names or that 'spirv_asm' has made",
+            );
+            return 0;
         }
         let h = self.handle(args[0]);
         let Some((p, image)) = h.as_ref().and_then(|h| self.binding(h)) else {

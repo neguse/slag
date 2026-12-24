@@ -304,18 +304,42 @@ cbuffer B { float c[4]; float d; } RWStructuredBuffer<float> o;
     assert_eq!(texts.each_ref().map(count), [1, 0], "{texts:?}");
 }
 
-/// Code starts at entry points, so a library that only exports functions would be an empty file.
+/// Somebody else calls what a library exports, so it has to be there although nothing here calls it.
 #[test]
-fn a_library_without_entry_points_is_refused() {
-    let mut r = request("m.slang");
-    let mut target = CodeTarget::new(Platform::new(Lang::Hlsl));
-    target.library = true;
-    r.targets = List::from([Target::Code(target)]);
-    let source = "export int twice(int x) { return x * 2; }";
-    let answer = session(&[("m.slang", source)]).compile(&r);
-    assert_ne!(answer.status, Status::Ok);
-    let text = pages(&answer);
-    assert!(text.contains("S0001") && text.contains("'twice'"), "{text}");
+fn a_library_has_what_it_exports() {
+    let source = "RWStructuredBuffer<int> seen; int add(int x, int y) { return x + y; }
+int unused(int x) { return x; }
+export int twice(int x) { return add(x, x); }
+export void note(int x) { seen[0] = x; }
+export T any<T>(T x) { return x; }";
+    let of = |lang| {
+        let mut r = request("m.slang");
+        let mut target = CodeTarget::new(Platform::new(lang));
+        target.library = true;
+        if lang == Lang::Hlsl {
+            // Earlier libraries have no word for it.
+            target.layout.platform.version = (6, 3);
+        }
+        r.targets = List::from([Target::Code(target)]);
+        session(&[("m.slang", source)]).compile(&r)
+    };
+    let answer = of(Lang::Hlsl);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    let Code::Text(text) = &answer.outputs[0].code[0] else {
+        panic!("HLSL is a text")
+    };
+    has(
+        text,
+        &["export\nint twice(int x_", "export\nvoid note(int x_"],
+    );
+    assert!(!text.contains("unused") && !text.contains("any"), "{text}");
+    // Only an entry point gets a buffer in Metal, and DXIL has shaders only.
+    for (lang, name) in [(Lang::Metal, "'note'"), (Lang::Dxil, "'twice'")] {
+        let answer = of(lang);
+        assert_ne!(answer.status, Status::Ok);
+        let text = pages(&answer);
+        assert!(text.contains("S0001") && text.contains(name), "{text}");
+    }
 }
 
 /// The instructions of DXIL promise that no number is infinite, so an infinite one may only be a constant.

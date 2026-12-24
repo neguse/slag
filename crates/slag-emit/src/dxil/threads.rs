@@ -37,6 +37,11 @@ impl Emitter<'_> {
                 let v = self.system_value(s, t);
                 self.give(i, &v);
             }
+            Op::IsHelper => {
+                let bit = self.t.bit;
+                let v = self.dx_call(op::IS_HELPER_LANE, bit, &[]);
+                self.give(i, &[v]);
+            }
             Op::TargetSamples => {
                 let n = self.dx_call(op::RENDER_TARGET_GET_SAMPLE_COUNT, self.t.void, &[]);
                 self.give(i, &[n]);

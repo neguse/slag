@@ -1,0 +1,127 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 69
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpCapability ShaderInvocationReorderEXT
+               OpExtension "SPV_EXT_shader_invocation_reorder"
+               OpExtension "SPV_KHR_ray_tracing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint RayGenerationKHR %shoot "shoot" %first %payload %scene %second %called %data %data_0 %corner %seen
+               OpSource Slang 1
+               OpName %shoot "shoot"
+               OpName %Payload "Payload"
+               OpMemberName %Payload 0 "color"
+               OpName %first "first"
+               OpName %payload "payload"
+               OpName %scene "scene"
+               OpName %second "second"
+               OpName %called "called"
+               OpName %data "data"
+               OpName %DummyCallablePayload "DummyCallablePayload"
+               OpMemberName %DummyCallablePayload 0 "_slang_dummy"
+               OpName %data_0 "data"
+               OpName %Corner "Corner"
+               OpMemberName %Corner 0 "at"
+               OpName %corner "corner"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %seen "seen"
+               OpDecorate %first Location 1
+               OpDecorate %payload Location 2
+               OpDecorate %scene Binding 0
+               OpDecorate %scene DescriptorSet 0
+               OpDecorate %second Location 0
+               OpDecorate %called Location 3
+               OpDecorate %data Location 0
+               OpDecorate %data_0 Location 1
+               OpDecorate %corner Location 2
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %seen Binding 1
+               OpDecorate %seen DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+    %Payload = OpTypeStruct %v4float
+%_ptr_RayPayloadKHR_Payload = OpTypePointer RayPayloadKHR %Payload
+      %first = OpVariable %_ptr_RayPayloadKHR_Payload RayPayloadKHR
+    %payload = OpVariable %_ptr_RayPayloadKHR_Payload RayPayloadKHR
+         %12 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_12 = OpTypePointer UniformConstant %12
+      %scene = OpVariable %_ptr_UniformConstant_12 UniformConstant
+       %uint = OpTypeInt 32 0
+     %uint_0 = OpConstant %uint 0
+   %uint_255 = OpConstant %uint 255
+     %uint_1 = OpConstant %uint 1
+    %v3float = OpTypeVector %float 3
+    %float_0 = OpConstant %float 0
+         %22 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+    %float_1 = OpConstant %float 1
+         %24 = OpConstantComposite %v3float %float_0 %float_0 %float_1
+  %float_100 = OpConstant %float 100
+     %second = OpVariable %_ptr_RayPayloadKHR_Payload RayPayloadKHR
+%_ptr_CallableDataKHR_Payload = OpTypePointer CallableDataKHR %Payload
+     %called = OpVariable %_ptr_CallableDataKHR_Payload CallableDataKHR
+       %data = OpVariable %_ptr_CallableDataKHR_Payload CallableDataKHR
+%DummyCallablePayload = OpTypeStruct %uint
+%_ptr_CallableDataKHR_DummyCallablePayload = OpTypePointer CallableDataKHR %DummyCallablePayload
+     %data_0 = OpVariable %_ptr_CallableDataKHR_DummyCallablePayload CallableDataKHR
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_RayPayloadKHR_v4float = OpTypePointer RayPayloadKHR %v4float
+    %v2float = OpTypeVector %float 2
+     %Corner = OpTypeStruct %v2float
+%_ptr_HitObjectAttributeEXT_Corner = OpTypePointer HitObjectAttributeEXT %Corner
+     %corner = OpVariable %_ptr_HitObjectAttributeEXT_Corner HitObjectAttributeEXT
+%_ptr_HitObjectAttributeEXT_v2float = OpTypePointer HitObjectAttributeEXT %v2float
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+       %seen = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_CallableDataKHR_v4float = OpTypePointer CallableDataKHR %v4float
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+      %shoot = OpFunction %void None %3
+          %4 = OpLabel
+         %10 = OpLoad %Payload %first
+               OpStore %payload %10
+         %15 = OpLoad %12 %scene
+               OpTraceRayKHR %15 %uint_0 %uint_255 %uint_0 %uint_1 %uint_0 %22 %float_0 %24 %float_100 %payload
+         %26 = OpLoad %Payload %payload
+               OpStore %first %26
+         %28 = OpLoad %Payload %second
+               OpStore %payload %28
+               OpTraceRayKHR %15 %uint_0 %uint_255 %uint_0 %uint_1 %uint_1 %22 %float_0 %24 %float_100 %payload
+         %29 = OpLoad %Payload %payload
+               OpStore %second %29
+         %32 = OpLoad %Payload %called
+               OpStore %data %32
+               OpExecuteCallableKHR %uint_0 %data
+         %34 = OpLoad %Payload %data
+               OpStore %called %34
+               OpExecuteCallableKHR %uint_1 %data_0
+         %41 = OpAccessChain %_ptr_RayPayloadKHR_v4float %first %int_0
+         %42 = OpLoad %v4float %41
+         %44 = OpVectorShuffle %v2float %42 %42 0 1
+         %49 = OpAccessChain %_ptr_HitObjectAttributeEXT_v2float %corner %int_0
+               OpStore %49 %44
+         %54 = OpAccessChain %_ptr_RayPayloadKHR_v4float %first %int_0
+         %55 = OpLoad %v4float %54
+         %56 = OpAccessChain %_ptr_RayPayloadKHR_v4float %second %int_0
+         %57 = OpLoad %v4float %56
+         %58 = OpFAdd %v4float %55 %57
+         %60 = OpAccessChain %_ptr_CallableDataKHR_v4float %called %int_0
+         %61 = OpLoad %v4float %60
+         %62 = OpFAdd %v4float %58 %61
+         %63 = OpAccessChain %_ptr_HitObjectAttributeEXT_v2float %corner %int_0
+         %64 = OpLoad %v2float %63
+         %65 = OpVectorShuffle %v4float %64 %64 0 1 0 1
+         %66 = OpFAdd %v4float %62 %65
+         %68 = OpAccessChain %_ptr_StorageBuffer_v4float %seen %int_0 %int_0
+               OpStore %68 %66
+               OpReturn
+               OpFunctionEnd

@@ -105,7 +105,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
     let id = e.funcs[f].id;
     e.w.name(id, e.names.get(func.name));
     let control = match func.inline {
-        Inline::Free | Inline::Small => function_control::None,
+        Inline::Free | Inline::Small | Inline::Exported(_) => function_control::None,
         Inline::Never => function_control::DontInline,
         Inline::Always => function_control::Inline,
     };
@@ -541,7 +541,7 @@ impl<'a> Body<'_, 'a> {
                 // Only the later instruction lets the pixel go on as a helper of its neighbours.
                 // The older one must not stand in the code that repeats a loop.
                 if self.e.w.allows((1, 6))
-                    || self.e.options.can_demote
+                    || self.e.demotes
                     || self.frames.iter().any(|f| f.stepping)
                 {
                     self.e.capability(capability::DemoteToHelperInvocation);
@@ -641,6 +641,10 @@ impl<'a> Body<'_, 'a> {
             | Op::TexFootprint
             | Op::TexLod
             | Op::TexAtomic => self.texture(i, args),
+            Op::TexPart if self.made(args[0]).is_some() => {
+                let image = self.image(args[0]).map_or(0, |(id, _)| id);
+                self.set(i, 0, image);
+            }
             Op::TexPart => {
                 if let (Some(h), Some(r)) = (self.handle(args[0]), i.results.first()) {
                     let without_sampler = true;
@@ -711,10 +715,8 @@ impl<'a> Body<'_, 'a> {
                 // It ends the block like a jump.
                 self.block = 0;
             }
-            Op::AccelAt => {
-                let address = self.id(args[0]);
-                let convert = op::ConvertUToAccelerationStructureKHR;
-                let id = self.op(convert, Type::AccelerationStructure, &[address]);
+            Op::ResourceAt => {
+                let id = self.resource_at(i, args[0]);
                 self.set(i, 0, id);
             }
             Op::TraceRay => self.trace_ray(args),
@@ -729,6 +731,11 @@ impl<'a> Body<'_, 'a> {
             Op::RayQueryGet => self.ray_query_get(i, args),
             Op::DebugBreak => self.debug_break(),
             Op::Abort => self.abort(args),
+            Op::IsHelper => {
+                self.e.is_helper();
+                let id = self.op(op::IsHelperInvocationEXT, Type::Scalar(Scalar::Bool), &[]);
+                self.set(i, 0, id);
+            }
             Op::UniformLoad | Op::TargetSamples | Op::SamplePosition => {
                 let what = text!("the instruction {}", i.op.name());
                 self.e.unsupported(&what);

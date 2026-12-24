@@ -150,6 +150,7 @@
 | out-nvapi | NVAPIを使う出力を調べている。 |
 | out-pass-through | Slangとして読まずに、外部のコンパイラへそのまま渡す機能を調べている。 |
 | out-performance | 実行時間を測っている。 |
+| out-tint | WGSLをTintがSPIR-Vに変えたものを調べている。 |
 
 ## 未判定
 

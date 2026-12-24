@@ -9,6 +9,7 @@
 mod asserted;
 #[cfg(feature = "editor")]
 pub mod editor;
+mod exports;
 mod inputs;
 mod load;
 mod message;
@@ -20,7 +21,7 @@ mod told;
 use load::{Modules, Reading, Store};
 use message::messages;
 use slag_base::{Diag, Diags, List, Loc, Name, Names, Severity, Shared, Sources, Span, Stop, Text};
-use slag_expand::{Conformance, Entry, Expansion, Program};
+use slag_expand::{Conformance, Entry, Expansion, Export, Program};
 use slag_ir::{Denormals, Lang, Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
 use slag_sema::disputed::Disputed;
@@ -368,6 +369,7 @@ struct Expanded {
     refused: Diags,
     /// The calculations that some targets do not accept.
     disputed: List<Disputed>,
+    exports: List<Export>,
 }
 
 /// A request on its way. What it has reached is kept when a call ends early.
@@ -377,6 +379,8 @@ struct Job {
     /// Some mistake in an entry point ends the work before any target.
     has_wrong_entry: bool,
     conformances: List<Conformance>,
+    /// The functions that the next output gives to others.
+    exports: List<Export>,
     /// The results so far, in the order of the targets.
     outputs: List<Output>,
     /// The program, as long as it is not complete.
@@ -398,6 +402,7 @@ impl Job {
             entries: None,
             has_wrong_entry: false,
             conformances: List::new(),
+            exports: List::new(),
             outputs: List::new(),
             open: None,
             found: Diags::new(),
@@ -865,13 +870,10 @@ impl Front {
         {
             self.world.diags.push(d);
         }
-        if let Target::Code(t) = target
-            && t.library
-            && !t.only_layout
-            && job.entries.as_ref().is_none_or(|l| l.is_empty())
-        {
-            self.refuse_exports()?;
-        }
+        job.exports = match target {
+            Target::Code(t) => self.exports(t, &offer)?,
+            _ => List::new(),
+        };
         for &e in job.entries.iter().flat_map(|l| l.iter()) {
             self.world.run(|w| w.check_entry_needs(e, &offer))?;
             let has_code = !matches!(target, Target::Code(t) if t.only_layout);
@@ -893,28 +895,12 @@ impl Front {
         job.add_for_next(found);
         Ok(fits)
     }
-    /// Reports the functions that a library without entry points would hold.
-    /// Code starts at entry points, so the output would be empty, and nobody would know why.
-    fn refuse_exports(&mut self) -> Result<(), Stop> {
-        for m in self.main.clone() {
-            let functions = self.world.run(|w| load::functions(w, m, 0))?;
-            let w = &mut self.world;
-            let is_exported = |s: &&slag_ir::Sym| w.has(**s, slag_sema::world::flag::EXPORT);
-            if let Some(&s) = functions.iter().find(is_exported) {
-                let at = w.syms[s].span;
-                let name = slag_base::text!("{}", w.names.get(w.syms[s].name));
-                let what =
-                    slag_base::text!("the exported function '{name}' in the code of a library");
-                let help = "mark a function that starts a shader with '[shader(...)]', and let it call this one";
-                w.diags.push(Diag::unsupported(at, what).help(help));
-            }
-        }
-        Ok(())
-    }
     /// Makes the program that the entry points reach, if there is none yet for such a target. Gives its position.
     fn expand(&mut self, job: &mut Job, target: &Target) -> Result<usize, Stop> {
         let target = target.offer(&job.request);
-        let fits = |p: &Expanded| p.target.as_ref().is_none_or(|t| *t == target);
+        let fits = |p: &Expanded| {
+            p.target.as_ref().is_none_or(|t| *t == target) && p.exports == job.exports
+        };
         if let Some(i) = job.programs.iter().position(fits) {
             return Ok(i);
         }
@@ -936,6 +922,7 @@ impl Front {
                     is_type: e.shader.is_some(),
                 })
                 .collect(),
+            exports: job.exports.clone(),
             conformances: job.conformances.clone(),
             major: job.request.major,
             target: target.clone(),
@@ -966,6 +953,7 @@ impl Front {
             messages,
             refused,
             disputed,
+            exports: job.exports.clone(),
         });
         job.names = Shared::new(self.world.names.clone());
         job.sources = Shared::new(self.world.sources.clone());

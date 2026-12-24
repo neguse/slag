@@ -660,7 +660,7 @@ impl World {
     }
 
     /// A function as an entry point. Nobody calls it, so its arrays without a length stay without one.
-    pub(crate) fn entry_ref(&mut self, s: Sym) -> Res<TermId> {
+    pub fn entry_ref(&mut self, s: Sym) -> Res<TermId> {
         let g = self.generics(s)?;
         let args: List<TermId> = (0..)
             .zip(self.generics_table[g].params.iter())

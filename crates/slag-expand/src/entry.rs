@@ -4,7 +4,9 @@ use crate::func::Replace;
 use crate::{Entry, Expansion, Instance};
 use slag_base::{Code, Diag, List, Loc, Name, Severity, Span, Text, text};
 use slag_ir::*;
-use slag_sema::{Kind, ModuleId, Res, ThreadCount, World, flag, names_overlap, wrong_thread_count};
+use slag_sema::{
+    Kind, ModuleId, Res, ThreadCount, World, flag, names_overlap, ray_attribute, wrong_thread_count,
+};
 use slag_syntax::{Ast, DeclId, Expr, ModKind, Modifier, Word};
 
 const WRITTEN: Code = Code::own(801);
@@ -427,7 +429,7 @@ impl Expansion {
         let is_special = matches!(kind, GlobalKind::Specialization(_));
         let mut io = io_of_decl(w, &ast, data.decl);
         if kind == GlobalKind::Static && space != Space::Private {
-            io.get_or_insert_default().location = Some(location_of(w, sym, &ast, data.decl)?);
+            io.get_or_insert_default().location = location_of(w, sym, &ast, data.decl)?;
         }
         let semantic = match kind {
             GlobalKind::Param => semantic_of(w, &ast, data.decl),
@@ -1060,14 +1062,23 @@ fn exchange_of(w: &World, s: Sym, ast: &Ast, d: DeclId) -> Option<Mode> {
 }
 
 /// The number that `layout(location = 1)` gives to a variable.
-fn location_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<u32> {
+///
+/// GLSL has none without a number. An attribute of Slang can leave it to the compiler.
+fn location_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<Option<u32>> {
+    let mods = ast.mods(d);
+    if let Some(m) = mods
+        .iter()
+        .find(|m| ray_attribute(w.name(m.name)).is_some())
+    {
+        return Ok(w.numbers(s, ast, m)?.first().copied());
+    }
     let mut found = 0;
-    for m in ast.mods(d) {
+    for m in mods {
         if m.kind == ModKind::Layout && w.name(m.name) == "location" {
             found = w.numbers(s, ast, m)?.first().copied().unwrap_or(0);
         }
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 /// Whether the host provides a variable.

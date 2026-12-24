@@ -3,6 +3,7 @@
 use crate::body::{Body, Phase, Val};
 use crate::nodes::Port;
 use crate::note::{Note, NoteId};
+use crate::op::Op;
 use crate::setup::{Patch, Setup};
 use crate::types::*;
 use slag_base::{List, Name, Set, Span, Table, id};
@@ -279,6 +280,8 @@ pub enum Inline {
     Always,
     /// It belongs to the library, so nobody misses it in the code of a target.
     Small,
+    /// Code outside of the module calls it by its name, in these stages as bits. So it stays, with its parameters.
+    Exported(u32),
 }
 
 /// How many threads a group has in one direction.
@@ -465,6 +468,11 @@ impl<P: Expanded> Module<P> {
             _ => None,
         }
     }
+    /// Whether some function has this instruction.
+    pub fn uses(&self, op: Op) -> bool {
+        let mut funcs = self.funcs.iter();
+        funcs.any(|(_, f)| f.body.insts.iter().any(|(_, i)| i.op == op))
+    }
     /// The functions that something outside of the module starts.
     pub fn roots(&self) -> List<FuncId> {
         let mut out = List::new();
@@ -472,6 +480,8 @@ impl<P: Expanded> Module<P> {
             out.push(e.func);
             out.extend(e.setup.patch);
         }
+        let is_exported = |f: &FuncId| matches!(self.funcs[*f].inline, Inline::Exported(_));
+        out.extend(self.funcs.ids().filter(is_exported));
         out
     }
     /// Whether a value of the type contains something that the host binds.

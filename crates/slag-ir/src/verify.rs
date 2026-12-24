@@ -883,10 +883,17 @@ impl<P: Expanded> Verifier<'_, P> {
                 (Type::Texture(whole), Type::Sampler { .. }) => one(1) && whole.combined,
                 _ => false,
             },
-            Op::AccelAt => {
+            Op::ResourceAt => {
                 one(1)
-                    && matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2))
-                    && matches!(self.m.ty(results[0]), Type::AccelerationStructure)
+                    && match self.m.ty(results[0]) {
+                        Type::AccelerationStructure => {
+                            matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2))
+                        }
+                        Type::Texture(_) | Type::Sampler { .. } => {
+                            matches!(ty(self, 0)?, Type::Scalar(Scalar::U64))
+                        }
+                        _ => false,
+                    }
             }
             Op::DescriptorHeap => match self.m.ty(*results.first()?) {
                 Type::RuntimeArray { elem, .. } => {
@@ -1052,6 +1059,7 @@ impl<P: Expanded> Verifier<'_, P> {
                 place && args.len() <= 2 && results == [value]
             }
             Op::TargetSamples => args.is_empty() && results == [uint],
+            Op::IsHelper => args.is_empty() && results == [bool_],
             Op::SamplePosition => {
                 one(1)
                     && self.is_index(args[0])

@@ -1,0 +1,113 @@
+//! The functions of a library that code outside of the program calls.
+//!
+//! Nobody has prepared anything when such a function starts, as an entry point does for the functions that it calls.
+//! So a function that relies on that is reported.
+
+use crate::{Expansion, Instance};
+use slag_base::{Diag, List, Set, Text, list, text};
+use slag_ir::*;
+use slag_sema::{Res, World};
+
+/// A function that the program gives to others.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Export {
+    pub func: TermId,
+    /// The stages in which the target has all that it uses, as bits.
+    pub stages: u32,
+}
+
+impl Expansion {
+    /// Copies these functions after everything that the entry points use.
+    pub(crate) fn exports(&mut self, w: &mut World) -> Res<()> {
+        for e in self.program.exports.clone() {
+            let only = Stage::ALL.iter().copied();
+            let mut only = only.filter(|&s| e.stages >> s as u32 & 1 != 0);
+            let stage = only.next().filter(|_| only.next().is_none());
+            if stage != self.stage {
+                self.functions(w)?;
+                self.leave_stage(w);
+                self.stage = stage;
+            }
+            w.settle(|w| self.instance(w, exported(e.func)))?;
+        }
+        self.functions(w)
+    }
+    /// Marks the copies, so that nothing changes them for the sake of their calls here.
+    pub(crate) fn mark_exports(&mut self, w: &mut World) {
+        let starts: Set<GlobalId> = self
+            .starts
+            .iter()
+            .filter(|s| s.func.is_some())
+            .map(|s| s.global)
+            .collect();
+        for e in self.program.exports.clone() {
+            let key = Instance {
+                func: w.without_proofs(e.func),
+                ..exported(e.func)
+            };
+            let Some(f) = self.known_instance(&key) else {
+                continue;
+            };
+            if let Some(what) = self.obstacle(w, f, e.stages, &starts) {
+                let func = &self.module.funcs[f];
+                let name = w.name(func.name);
+                let d = Diag::unsupported(
+                    func.span,
+                    text!(
+                        "the exported function '{name}' in the code of a library, because {what}"
+                    ),
+                );
+                w.diags
+                    .push(d.help("let a shader of this program call it instead"));
+            }
+            self.module.funcs[f].inline = Inline::Exported(e.stages);
+        }
+    }
+    /// What a function gets from the entry point that nobody outside can give.
+    fn obstacle(&self, w: &World, f: FuncId, stages: u32, starts: &Set<GlobalId>) -> Option<Text> {
+        let m = &self.module;
+        let func = &m.funcs[f];
+        let given = func.body.params().iter().map(|v| func.body.values[v]);
+        let is_resource = |t: TypeId| match m.ty(t) {
+            Type::Ptr { to, .. } => m.has_resource(to),
+            _ => m.has_resource(t),
+        };
+        if given.chain([func.result]).any(is_resource) {
+            return Some("it takes or gives a resource".into());
+        }
+        let mut seen = Set::from_iter([f]);
+        let mut open = list![f];
+        while let Some(f) = open.pop() {
+            if self.stage_dependent.contains(&f) && !stages.is_power_of_two() {
+                return Some("what it does depends on the stage that calls it".into());
+            }
+            let body = &m.funcs[f].body;
+            for (id, i) in body.insts.iter() {
+                if i.op.names_function() && seen.insert(FuncId(i.data)) {
+                    open.push(FuncId(i.data));
+                }
+                for c in body.args(id).iter().filter_map(|a| a.as_const()) {
+                    let Const::Global(g) = *m.consts.get(c) else {
+                        continue;
+                    };
+                    let global = &m.globals[g];
+                    let is_set_first = starts.contains(&g)
+                        || global.exchange.is_some()
+                        || global.kind == GlobalKind::Static && m.has_resource(global.ty);
+                    if is_set_first {
+                        let name = w.name(global.name);
+                        return Some(text!(
+                            "an entry point has to set the variable '{name}' first"
+                        ));
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Nothing is known about the arguments.
+fn exported(func: TermId) -> Instance {
+    Instance::new(func, List::new())
+}

@@ -28,6 +28,14 @@ pub(crate) const MAX_COOP: u32 = 1 << 14;
 /// How many structs may point to each other. Those that contain each other are limited by the checker.
 const MAX_POINTED: u32 = 512;
 
+/// Whether devices with `SPV_NV_bindless_texture` have a number of their own for each such resource.
+pub(crate) fn has_number(t: Type) -> bool {
+    match t {
+        Type::Texture(t) => t.shape != TexShape::Subpass,
+        t => matches!(t, Type::Sampler { .. }),
+    }
+}
+
 impl Expansion {
     /// Reports something about the place that is being expanded.
     pub(crate) fn unsupported(&mut self, w: &mut World, what: impl core::fmt::Display) {
@@ -350,6 +358,13 @@ impl Expansion {
                 if self.program.target.has.only_target() == Cap::find("metal") {
                     let id = self.ty(w, arg(0))?;
                     return Ok(self.module.types.get(id));
+                }
+                let is_native = Cap::find("spvBindlessTextureNV");
+                if is_native.is_some_and(|c| self.program.target.has.mentions(c)) {
+                    let id = self.ty(w, arg(0))?;
+                    if has_number(self.module.types.get(id)) {
+                        return Ok(Type::Scalar(Scalar::U64));
+                    }
                 }
                 Type::Vector(Scalar::U32, 2)
             }

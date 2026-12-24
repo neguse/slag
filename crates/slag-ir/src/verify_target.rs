@@ -329,7 +329,8 @@ impl Checker<'_> {
         let mut open = List::new();
         for f in self.m.funcs.ids() {
             if callers[f] == 0 {
-                unused |= !self.is_entry[f];
+                let is_exported = matches!(self.m.funcs[f].inline, Inline::Exported(_));
+                unused |= !self.is_entry[f] && !is_exported;
                 open.push(f);
             } else {
                 called |= self.is_entry[f];
@@ -473,8 +474,11 @@ impl Checker<'_> {
                         self.platform.lang == Lang::Spirv && matches!(ty, Type::Texture(_))
                     }
                     // Only Vulkan finds what a ray can hit by an address.
-                    Type::AccelerationStructure if i.op == Op::AccelAt => {
+                    Type::AccelerationStructure if i.op == Op::ResourceAt => {
                         self.platform.lang.is_khronos()
+                    }
+                    Type::Texture(_) | Type::Sampler { .. } if i.op == Op::ResourceAt => {
+                        self.platform.lang == Lang::Spirv
                     }
                     // The program itself says what is there, and the target takes its word.
                     ty if ty.is_resource() && i.op.is_foreign() => true,

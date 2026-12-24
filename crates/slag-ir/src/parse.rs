@@ -1053,6 +1053,8 @@ impl<P: Expanded> Parser<'_, P> {
             Inline::Never
         } else if self.eat_word("small") {
             Inline::Small
+        } else if self.eat_word("export") {
+            Inline::Exported(self.num()?)
         } else {
             Inline::Free
         };

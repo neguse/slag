@@ -101,6 +101,9 @@ fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
             platform.version = (major.parse().unwrap(), minor.parse().unwrap());
             t.profile = Profile::of_version(platform.lang, platform.version);
         }
+        // Without an entry point, the functions with `export` are all that there is.
+        t.library |= entries.is_empty();
+        t.separate &= !entries.is_empty();
     }
     let has = source
         .lines()
@@ -196,6 +199,26 @@ fn waves() {
 #[test]
 fn buffers_with_a_counter() {
     check("queues", &[("main", Stage::Compute)]);
+}
+
+#[test]
+fn exports() {
+    check("exports", &[]);
+}
+
+#[test]
+fn numbered_descriptors() {
+    check("numbered_descriptors", &[("fill", Stage::Compute)]);
+}
+
+#[test]
+fn payload_attributes() {
+    check("payload_attributes", &[("shoot", Stage::RayGeneration)]);
+}
+
+#[test]
+fn helper_lanes() {
+    check("helper_lanes", &[("shade", Stage::Fragment)]);
 }
 
 #[test]

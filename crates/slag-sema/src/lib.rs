@@ -110,6 +110,7 @@ pub use check::Fx;
 pub use custom::Custom;
 pub use diff::{Derived, Level, Role, View};
 pub use entry::{EntryPoint, Inside};
+pub use glsl::ray_attribute;
 pub use instruction::Instruction;
 pub use link::Links;
 pub use need::{options_for, shortage};

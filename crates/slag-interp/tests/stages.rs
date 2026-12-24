@@ -213,6 +213,33 @@ fn fragments_run_in_squares() {
     assert_eq!(seen[..], bytes(&[7, 5]));
 }
 
+/// A thread that is discarded goes on as a helper, and knows it.
+#[test]
+fn threads_know_that_they_only_help() {
+    let ir = "fn main(%0/cut: float io(CUT 0)) -> uint io(OUT 0) {
+  %1 = lt %0, float(0.5) : bool
+  if^1 %1 {
+    discard
+    break^1
+  } else {
+    break^1
+  }
+  %2 = is_helper : bool
+  %3 = select %2, uint(7), uint(3) : uint
+  return %3
+}
+entry fragment \"main\" main";
+    let inputs = [bits(&[1.0, 0.0, 1.0, 1.0])];
+    let batch = Batch {
+        threads: 4,
+        inputs: &inputs,
+        helpers: &[false, false, true, false],
+        ..Batch::default()
+    };
+    let d = try_draw::<Mono>(ir, batch, &[]).unwrap();
+    assert_eq!(d.shaded.outputs[0][..], [3, 7, 7, 3]);
+}
+
 #[test]
 fn helpers_write_to_their_own_objects() {
     let ir = "struct Box { v: float }

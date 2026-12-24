@@ -26,7 +26,7 @@ impl Rewrite<'_, '_, '_> {
             let lang = self.s.platform.lang;
             let v = match self.part(c, a) {
                 Part::Data(v) | Part::Made(v) => Some(v),
-                Part::Address(v) => Some(c.out.val(Op::AccelAt, 0, &[v], ty)),
+                Part::Address(v) => Some(c.out.val(Op::ResourceAt, 0, &[v], ty)),
                 Part::Place(g, s) => match self.t.types.get(ty) {
                     Type::Ptr { to, .. } if !holds(self.t, to) => Some(self.address(c, g, &s, to)),
                     // Nobody may change what the module holds, and HLSL has no addresses that could tell the difference.

@@ -1141,6 +1141,10 @@ impl World {
                 ModKind::Attribute if m.name == self.attrs.nonmutating => flag::NONMUTATING,
                 ModKind::Attribute if m.name == self.attrs.constref => flag::CONST_REF,
                 ModKind::Attribute if m.name == self.attrs.by_ref => flag::BY_REF,
+                ModKind::Attribute => match crate::glsl::ray_attribute(self.names.get(m.name)) {
+                    Some(_) => flag::STATIC,
+                    None => 0,
+                },
                 ModKind::Layout if m.args.is_empty() => {
                     match crate::glsl::ray_space(self.names.get(m.name)) {
                         Some(_) => flag::STATIC,

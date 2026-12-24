@@ -157,12 +157,29 @@ impl Emitter<'_> {
         let params = func.body.params().iter().map(|v| func.body.values[v]);
         params.chain([func.result]).all(is_plain)
     }
+    /// The name by which others call a function: the one in the source, if the language allows it and nothing else has it.
+    fn exported_name(&mut self, f: FuncId) -> Text {
+        let own = self.names.get(self.m.funcs[f].name);
+        if self.hidden.get(&f).is_some_and(|h| !h.is_empty()) {
+            self.unsupported(format_args!(
+                "the exported function '{own}' in the code of a library in {}, because it uses what only an entry point gets",
+                self.lang.name()
+            ));
+        }
+        match !names::is_reserved(self.lang, own) && self.namer.take(own) {
+            true => own.into(),
+            false => self.namer.fresh(own),
+        }
+    }
     /// Writes a function that is not an entry point.
     pub fn function(&mut self, f: FuncId) {
         let m = self.m;
         let func = &m.funcs[f];
         self.begin(f);
-        let name = self.namer.fresh(self.names.get(func.name));
+        let name = match func.inline {
+            Inline::Exported(_) => self.exported_name(f),
+            _ => self.namer.fresh(self.names.get(func.name)),
+        };
         self.functions.insert(f, name.clone());
         let mut params: List<Text> = List::new();
         for (k, (p, v)) in func
@@ -198,6 +215,8 @@ impl Emitter<'_> {
             (Lang::Metal, Inline::Never) => "__attribute__((noinline))\n",
             // The word is only a wish, so a shader that no compiler accepts is not worth it.
             (Lang::Hlsl, Inline::Never) if self.can_stay_apart(f) => "[noinline]\n",
+            // Libraries of older models have no word for it.
+            (Lang::Hlsl, Inline::Exported(_)) if self.platform.allows((6, 3)) => "export\n",
             _ => "",
         };
         let list = Expr::call(&name, &params).text;

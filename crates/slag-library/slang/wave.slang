@@ -192,7 +192,7 @@ uint4 WaveMatch<T : ANY, let N : int, let M : int>(matrix<T, N, M> value)
     default: return __waveIndex();
     }
 }
-[require(glsl_hlsl_metal_spirv, helper_lane)] bool IsHelperLane();
+[require(glsl_hlsl_metal_spirv, helper_lane)] [__op("is_helper")] bool IsHelperLane();
 
 [require(MOST, subgroup_ballot)] uint4 WaveGetActiveMulti() { return WaveActiveBallot(true); }
 [require(MOST, subgroup_ballot)] uint4 WaveGetConvergedMulti() { return WaveActiveBallot(true); }
