@@ -384,6 +384,7 @@ fn metal_prints_into_its_log() {
 {
     printf(\"start\\n\");
     printf(\"%d of %lld\", int(t.x), b[0]);
+    printf(\"at %v3u: %.1v2f\", t, float2(b[1], b[2]));
 }";
     let platform = Platform {
         version: (3, 2),
@@ -396,6 +397,7 @@ fn metal_prints_into_its_log() {
             "#include <metal_logging>",
             "os_log_default.log(\"start\\n\");",
             "os_log_default.log(\"%d of %ld\", int(t_0.x), b_0[int(0)]);",
+            "os_log_default.log(\"at %v3hlu: %.1v2hlf\", t_0, ",
         ],
     );
 }
