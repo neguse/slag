@@ -16,6 +16,7 @@
 mod asm;
 mod choice;
 mod meeting;
+mod peers;
 mod unset;
 
 pub use self::unset::check_calls;
@@ -98,6 +99,8 @@ pub fn split_resources(
         copies: Map::new(),
         waiting: List::new(),
         size: 0,
+        needs: peers::Needs::default(),
+        warned: Set::new(),
     };
     s.declare(m, bindings);
     let old: Table<FuncId, Func<Mono>> = core::mem::take(&mut m.funcs);
@@ -257,6 +260,9 @@ struct Splitter<'a> {
     copies: Map<(FuncId, List<Origin>), FuncId>,
     waiting: List<(FuncId, List<Origin>)>,
     size: usize,
+    needs: peers::Needs,
+    /// The places and numbers of the warnings so far.
+    warned: Set<(Loc, u32)>,
 }
 
 /// The instructions that a program may have after functions have been copied for their arguments.

@@ -9,10 +9,21 @@ use slag_passes::*;
 
 /// The program after its resources have names, in its simplest form. An error gives the messages.
 fn chosen(lang: Lang, text: &str) -> Result<String, String> {
-    let (mut m, mut names) = read(text);
+    chosen_with(lang, text, &mut Diags::new())
+}
+
+/// The numbers of the warnings that a program gets.
+fn warnings(lang: Lang, text: &str) -> String {
     let mut diags = Diags::new();
+    chosen_with(lang, text, &mut diags).unwrap();
+    let all: Vec<String> = diags.iter().map(|d| d.code.to_string()).collect();
+    all.join(" ")
+}
+
+fn chosen_with(lang: Lang, text: &str, diags: &mut Diags) -> Result<String, String> {
+    let (mut m, mut names) = read(text);
     let platform = Platform::new(lang);
-    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
+    let layouts = slag_layout::assign(&mut m, &platform, &names, diags);
     let clean_all = |m: &mut Module<Mono>| {
         let (mut t, funcs) = split(m);
         for (_, f) in funcs.iter_mut() {
@@ -20,13 +31,13 @@ fn chosen(lang: Lang, text: &str) -> Result<String, String> {
         }
     };
     clean_all(&mut m);
-    let done = resources::split_resources(&mut m, &platform, &mut names, &mut diags, &layouts);
+    let done = resources::split_resources(&mut m, &platform, &mut names, diags, &layouts);
     if done.is_none() {
         let all = diags.iter().map(|d| format!("{}: {}\n", d.code, d.message));
         return Err(all.collect());
     }
     clean_all(&mut m);
-    let order = calls::callees_first(&m, &names, &mut diags).unwrap();
+    let order = calls::callees_first(&m, &names, diags).unwrap();
     let m: Module<Mono> = compact::compact(&m, &order);
     let problems = verify(&m, &names);
     assert!(problems.is_empty(), "{problems:#?}\n{}", print(&m, &names));
@@ -607,4 +618,73 @@ fn many_pairs_stay_pairs() {
     );
     let new = chosen(Lang::Spirv, &text).unwrap();
     assert_eq!(new.matches("tex_sample").count(), n);
+}
+
+/// A fragment shader that gives one of two textures to a function.
+fn gives_one_to(function: &str) -> String {
+    format!(
+        "{FOUR}
+{function}
+fn main(%0/c: bool, %1/uv: float2) -> float4 {{
+  %2 = load @a : tex<2d, float4>
+  %3 = load @b : tex<2d, float4>
+  %4 = select %0, %2, %3 : tex<2d, float4>
+  %5 = call use(%4, %1) : float4
+  %6 = call use(%4, %1) : float4
+  %7 = add %5, %6 : float4
+  return %7
+}}
+"
+    )
+}
+
+#[test]
+fn what_needs_other_threads_is_named_once() {
+    // The text has no places, so both calls count as the same one.
+    let ways = [
+        ("%2 = ddx %1 : float2", "E56020"),
+        ("%2 = wave.sum %1 : float2", "E56021"),
+        ("%2 = add %1, %1 : float2", ""),
+    ];
+    for (way, expected) in ways {
+        let function = format!(
+            "
+fn inner(%0/t: tex<2d, float4>, %1/uv: float2) -> float4 {{
+  {way}
+  %3 = load @p : sampler
+  %4 = tex_sample.zero %0, %3, %2 : float4
+  return %4
+}}
+fn use(%0/t: tex<2d, float4>, %1/uv: float2) -> float4 {{
+  %2 = call inner(%0, %1) : float4
+  return %2
+}}"
+        );
+        for lang in [Lang::Spirv, Lang::Glsl, Lang::Wgsl, Lang::Metal, Lang::Hlsl] {
+            assert_eq!(warnings(lang, &gives_one_to(&function)), expected, "{way}");
+        }
+    }
+}
+
+#[test]
+fn a_block_needs_what_its_instructions_need() {
+    let blocks = [
+        ("result = OpImageFetch $$1 $0 #0", ""),
+        (
+            "%c = OpImageFetch $$1 $0 #0; result = OpFAdd $$1 %c %c",
+            "E56021",
+        ),
+        ("%c = OpFAdd $$1 %u %u; result = OpDPdx $$1 %c", "E56020"),
+    ];
+    for (block, expected) in blocks {
+        let function = format!(
+            "
+fn use(%0/t: tex<2d, float4>, %1/uv: float2) -> float4 {{
+  %2 = asm \"{block}\" %0, undef<float4> : float4
+  return %2
+}}"
+        );
+        let text = gives_one_to(&function);
+        assert_eq!(warnings(Lang::Spirv, &text), expected, "{block}");
+    }
 }

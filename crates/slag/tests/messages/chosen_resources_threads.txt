@@ -1,0 +1,24 @@
+warning[E56020]: this needs derivatives, which are undefined when neighbouring pixels have chosen different resources
+  --> chosen_resources_threads.slang:17:24
+   |
+17 |     return image.Sample(how, uv);
+   |                        ^ each resource that can be chosen gets its own copy behind a branch
+   |
+help: give the level or the gradients, as in 'SampleLevel' and 'SampleGrad', or compute the derivatives before the resource is chosen
+
+warning[E56020]: this needs derivatives, which are undefined when neighbouring pixels have chosen different resources
+  --> chosen_resources_threads.slang:30:17
+   |
+30 |     return edges(image, uv);
+   |                 ^ each resource that can be chosen gets its own copy behind a branch
+   |
+help: give the level or the gradients, as in 'SampleLevel' and 'SampleGrad', or compute the derivatives before the resource is chosen
+
+warning[E56021]: this may need other threads, which do not get here together when they have chosen different resources
+  --> chosen_resources_threads.slang:43:25
+   |
+43 |     colors[id.x] = total(id.x > 1 ? grass : stone);
+   |                         ^ each resource that can be chosen gets its own copy behind a branch
+   |
+help: make sure that all threads choose the same resource
+

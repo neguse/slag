@@ -16,19 +16,23 @@ struct Looks {
     at_votes: bool,
 }
 
-fn looks(i: &Inst) -> Looks {
-    let at_slopes = match i.op {
+/// Whether an instruction computes derivatives.
+pub(crate) fn compares(i: &Inst) -> bool {
+    match i.op {
         Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexLod => true,
         Op::TexSample => matches!(
             Sample::from_bits(i.data).level,
             Level::Implicit | Level::Bias
         ),
         _ => false,
-    };
+    }
+}
+
+fn looks(i: &Inst) -> Looks {
     let at_votes =
         i.op == Op::Wave && matches!(Wave::from_bits(i.data), Wave::QuadAny | Wave::QuadAll);
     Looks {
-        at_slopes,
+        at_slopes: compares(i),
         slope: i.loc,
         at_votes,
     }

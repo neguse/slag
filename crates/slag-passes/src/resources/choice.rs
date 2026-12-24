@@ -564,6 +564,9 @@ impl Rewrite<'_, '_, '_> {
             self.leave_out(c, id);
             return true;
         }
+        if n > 1 {
+            self.warn_of_branch(&i);
+        }
         let all = self.branch(c, fork, &results, &mut |s, c, way| {
             s.chosen.push((fork.choice, way));
             for v in i.results.iter() {

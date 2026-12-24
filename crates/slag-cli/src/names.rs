@@ -53,6 +53,14 @@ const NAMES: &[(&str, u32)] = &[
     ("register-modifier-but-no-vk-binding-nor-shift", 39029),
     ("register-modifier-but-no-vulkan-layout", 39013),
     ("requested-bindless-space-index-unavailable", 39012),
+    (
+        "resource-selection-introduces-conditional-derivative",
+        56020,
+    ),
+    (
+        "resource-selection-introduces-conditional-unknown-operation",
+        56021,
+    ),
     ("returning-with-uninitialized-out", 41018),
     ("specified-stage-doesnt-match-attribute", 38006),
     ("undefined-identifier-in-preprocessor-expression", 15205),
