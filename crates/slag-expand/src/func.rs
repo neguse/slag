@@ -1168,6 +1168,10 @@ impl Expansion {
         let compared = self.module.types.with_scalar(first, Scalar::Bool);
         let is_number = s != Scalar::Bool;
         let (fits, gives) = match op {
+            Op::Cast => match self.module.types.get(result).scalar() {
+                Some(to) => (true, self.module.types.with_scalar(first, to)),
+                None => return false,
+            },
             Op::Eq | Op::Ne => (true, compared),
             Op::Lt | Op::Le | Op::Gt | Op::Ge => (is_number, compared),
             Op::And | Op::Or => (!is_number, first),

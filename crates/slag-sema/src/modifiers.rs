@@ -22,7 +22,7 @@ const INSTRUCTION: &str = "__intrinsic_op";
 /// The instructions of upstream that compute numbers from numbers, with the ones that do the same here and the number of their operands.
 ///
 /// Programs name some of them to declare functions that other languages have.
-const INSTRUCTIONS: [(&str, Op, usize); 21] = [
+const INSTRUCTIONS: [(&str, Op, usize); 22] = [
     ("add", Op::Add, 2),
     ("sub", Op::Sub, 2),
     ("mul", Op::Mul, 2),
@@ -44,6 +44,7 @@ const INSTRUCTIONS: [(&str, Op, usize); 21] = [
     ("cmpLE", Op::Le, 2),
     ("cmpGT", Op::Gt, 2),
     ("cmpGE", Op::Ge, 2),
+    ("BuiltinCast", Op::Cast, 1),
 ];
 
 /// The value of a number that is written out, perhaps with a sign.
@@ -64,6 +65,19 @@ pub(crate) fn written_number(ast: &Ast, e: ExprId) -> Option<i64> {
 impl World {
     /// The instruction that a function of the program stands for, with the number of its operands.
     pub fn named_instruction(&self, s: Sym) -> Option<(Op, usize)> {
+        let name = self.instruction_name(s)?;
+        let known = INSTRUCTIONS.iter().find(|(n, ..)| *n == name)?;
+        Some((known.1, known.2))
+    }
+    /// Whether a function of the program stands for calls of a function for every element of an array, and whether it reads these from another array.
+    pub fn reads_elements(&self, s: Sym) -> Option<bool> {
+        match self.instruction_name(s)? {
+            "mapComposite" => Some(true),
+            "generateComposite" => Some(false),
+            _ => None,
+        }
+    }
+    fn instruction_name(&self, s: Sym) -> Option<&str> {
         let ast = self.ast_of(s);
         let decl = &ast.decls[self.syms[s].decl];
         let is_other = self.has(s, flag::LIBRARY) || self.is_made(s);
@@ -79,9 +93,7 @@ impl World {
         let Expr::Name(name) = ast.exprs[*name] else {
             return None;
         };
-        let name = self.names.get(name);
-        let known = INSTRUCTIONS.iter().find(|(n, ..)| *n == name)?;
-        Some((known.1, known.2))
+        Some(self.names.get(name))
     }
     /// Whether something outside of the program says what a function does: an instruction of the target, or another library.
     pub fn is_defined_outside(&self, s: Sym) -> bool {

@@ -265,7 +265,7 @@ pub(crate) fn lower_function(
 /// The body of a function that only names an instruction.
 fn instruction(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
     let Some((op, operands)) = w.named_instruction(s) else {
-        return Ok(None);
+        return crate::elements::body(w, s);
     };
     let sig = w.sig(s)?;
     let sig = w.sig_table[sig].clone();

@@ -47,7 +47,7 @@ impl World {
         matches!(self.terms.get(t), Term::Func { .. })
     }
     /// The generic parameter for the function that a parameter takes.
-    pub(crate) fn function_of_param(&self, g: GenericsId, p: &Param) -> Option<u32> {
+    pub fn function_of_param(&self, g: GenericsId, p: &Param) -> Option<u32> {
         if !self.is_function(p.ty) {
             return None;
         }
