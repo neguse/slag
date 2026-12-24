@@ -211,7 +211,7 @@ note: 'fixed' is set by the host, and a shader can only read it
    |                             -----
    |
 
-error[E30019]: a value of type 'int' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+error[E30019]: a value of type 'int' is needed here, but this is 'Ptr<int>'
   --> pointers.slang:38:14
    |
 38 |     int d0 = a0;
@@ -219,7 +219,7 @@ error[E30019]: a value of type 'int' is needed here, but this is 'Ptr<int, Acces
    |
 help: 'int(...)' converts it
 
-error[E30019]: a value of type 'int64_t' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+error[E30019]: a value of type 'int64_t' is needed here, but this is 'Ptr<int>'
   --> pointers.slang:39:18
    |
 39 |     int64_t d1 = a0;
@@ -227,21 +227,21 @@ error[E30019]: a value of type 'int64_t' is needed here, but this is 'Ptr<int, A
    |
 help: 'int64_t(...)' converts it
 
-error[E30019]: a value of type 'Ptr<float, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+error[E30019]: a value of type 'Ptr<float>' is needed here, but this is 'Ptr<int>'
   --> pointers.slang:40:17
    |
 40 |     float* d2 = a0;
    |                 ^^
    |
-help: 'Ptr<float, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>(...)' converts it
+help: 'Ptr<float>(...)' converts it
 
-error[E30019]: a value of type 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'int'
+error[E30019]: a value of type 'Ptr<int>' is needed here, but this is 'int'
   --> pointers.slang:41:15
    |
 41 |     int* d3 = 5;
    |               ^
    |
-help: 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>(...)' converts it
+help: 'Ptr<int>(...)' converts it
 
 error[E39999]: '*' needs a pointer, but this is 'int'
   --> pointers.slang:42:14
@@ -274,21 +274,21 @@ error[E30019]: '&' gives no pointer to a value of the interface type 'ICounter'
    |
 help: write '__getAddress(...)', or store a value of a type that conforms
 
-error[E30019]: a value of type 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'Ptr<void, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+error[E30019]: a value of type 'Ptr<int>' is needed here, but this is 'Ptr<void>'
   --> pointers.slang:74:14
    |
 74 |     int* a = p;
    |              ^
    |
-help: 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>(...)' converts it
+help: 'Ptr<int>(...)' converts it
 
-error[E30019]: a value of type 'Ptr<void, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+error[E30019]: a value of type 'Ptr<void>' is needed here, but this is 'Ptr<int>'
   --> pointers.slang:75:15
    |
 75 |     void* b = a;
    |               ^
    |
-help: 'Ptr<void, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>(...)' converts it
+help: 'Ptr<void>(...)' converts it
 
 error[E30019]: a value of type 'int' is needed here, but this is 'void'
   --> pointers.slang:76:13

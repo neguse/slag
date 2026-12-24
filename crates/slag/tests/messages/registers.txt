@@ -22,7 +22,7 @@ error[E31222]: 't2' is no register for 'SamplerState'
   |
 help: write 's2', because this type needs one of the 's' registers
 
-error[E31222]: 'u3' is no register for 'ConstantBuffer<float4, DefaultDataLayout>'
+error[E31222]: 'u3' is no register for 'ConstantBuffer<float4>'
  --> registers.slang:8:40
   |
 8 | ConstantBuffer<float4> tint : register(u3);

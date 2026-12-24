@@ -48,7 +48,7 @@ error[E30047]: 'InterlockedAdd' writes to this argument, so it has to be a varia
    |
 note: candidate: func InterlockedAdd<T>(__ref T, T) -> void
 
-error[E30019]: a value of type 'Ptr<int, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.GroupShared, DefaultDataLayout>'
+error[E30019]: a value of type 'Ptr<int>' is needed here, but this is 'Ptr<int, Access.ReadWrite, AddressSpace.GroupShared>'
   --> shared_parameters.slang:14:45
    |
 14 | int* wrong(groupshared int[4] all) { return __getAddress(all[1]); }

@@ -225,26 +225,27 @@ impl<const FULL: bool> Show<'_, FULL> {
             Kind::Block => w.block_name(sym),
             _ => w.sym_name(sym),
         });
-        // Arguments of the declarations around this one say nothing new inside a message.
-        let own = match w.generics.get(&sym) {
-            Some(&Some(g)) => {
-                let g = &w.generics_table[g];
-                (g.outer as usize, g.own as usize)
-            }
-            _ => (0, usize::MAX),
-        };
         if !w.has(sym, flag::HAS_GENERICS) {
             return;
         }
-        let shown = w
-            .terms
-            .list(args)
-            .iter()
-            .copied()
-            .skip(own.0)
-            .take(own.1)
-            .filter(|&t| !self.is_proof(t));
+        let mut own = w.terms.list(args);
+        if let Some(&Some(g)) = w.generics.get(&sym) {
+            // Arguments of the declarations around this one say nothing new inside a message.
+            let g = &w.generics_table[g];
+            let first = own.len().min(g.outer as usize);
+            own = &own[first..own.len().min(first + g.own as usize)];
+            // A program leaves out what is the default at the end.
+            let defaults = g.params.get(first..).unwrap_or_default();
+            while let Some((last, rest)) = own.split_last()
+                && defaults
+                    .get(rest.len())
+                    .is_some_and(|p| p.default == Some(*last))
+            {
+                own = rest;
+            }
+        }
         let mut first = true;
+        let shown = own.iter().copied().filter(|&t| !self.is_proof(t));
         let mut shown: slag_base::List<TermId> = shown.collect();
         if let Some((name, arguments)) = w.texture_name(sym, &shown) {
             out.truncate(start);

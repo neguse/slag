@@ -31,8 +31,8 @@ error[E39999]: no 'store' takes arguments of type (float3[4], int)
    |     ^^^^^^^
    |
 note: candidate: func store(RWByteAddressBuffer, int) -> void: argument 1 is 'float3[4]' instead of 'RWByteAddressBuffer'
-note: candidate: func store<L>(RWStructuredBuffer<float, L>, int) -> void: argument 1 is 'float3[4]' instead of 'RWStructuredBuffer<float, DefaultDataLayout>'
-note: candidate: func store(Ptr<float, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>, int) -> void: argument 1 is 'float3[4]' instead of 'Ptr<float, Access.ReadWrite, AddressSpace.Device, DefaultDataLayout>'
+note: candidate: func store<L>(RWStructuredBuffer<float, L>, int) -> void: argument 1 is 'float3[4]' instead of 'RWStructuredBuffer<float>'
+note: candidate: func store(Ptr<float>, int) -> void: argument 1 is 'float3[4]' instead of 'Ptr<float>'
 note: candidate: func store<M>(__ref float[M], int) -> void: nothing says what 'M' is
 
 error[E30011]: the left side of '=' cannot be changed
