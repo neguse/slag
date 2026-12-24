@@ -1372,6 +1372,12 @@ tests/metal/nested-struct-multi-entry-point-vertex.slang 54916c502998
   24 WGSL2-DAG: @location(0) {{(assembledVertex_)?}}uv
   25 WGSL2-DAG: @location(1) {{(assembledVertex_sharedData_)?}}position
   26 WGSL2-DAG: @location(2) {{(assembledVertex_sharedData_)?}}color
+tests/metal/parameter-block.slang 303ee875b39f
+  97 CHECK: arrayBlock{{.*}}->{{(data|arrayBlock)_[0-9]+\[(int\(1\)|1U)\](\.|\)->)}}buffer
+  101 CHECK: complexBlock{{.*}}->nested{{.*\[(int\(1\)|1U)\](\.|\)->)}}resources{{.*\[(int\(1\)|1U)\](\.|\)->)}}buffer{{.*}}
+  104 CHECK: {{.*}}arrayComplexBlock{{.*->(data|inner)_[0-9]+\[(int\(0\)|0U)\](\.|\)->)}}nested{{.*\[(int\(2\)|2U)\](\.|\)->)}}resources{{.*\[(int\(0\)|0U)\](\.|\)->)}}buffer
+  112 CHECK: nestedBlock{{.*->(resource.*(\.|\)->))?}}buffer_
+  120 CHECK: {{struct_with_parameter_block(_arr_|_[0-9]+->buffer_[0-9]+\[0U\])}}
 tests/metal/pointer-in-storage-buffer-elem-ptr.slang 55324bd67117
   19-21 CHECK-NOT: device* device*
   19-21 CHECK-DAG: ulong device*

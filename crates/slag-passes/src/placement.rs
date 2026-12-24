@@ -164,11 +164,7 @@ fn in_argument_buffer(
     let mut byte = 0u32;
     let mut strides = List::new();
     for k in 0..=path.len() {
-        while let Shape::Array { elem, stride } = layouts.types[at].shape {
-            let stride = u32::try_from(stride);
-            strides.push(stride.map_err(|_| "an array of more than 4 gigabytes")?);
-            at = elem;
-        }
+        at = inside_arrays(layouts, at, &mut strides)?;
         let Some(&step) = path.get(k) else { break };
         match &layouts.types[at].shape {
             Shape::Container {
@@ -185,6 +181,7 @@ fn in_argument_buffer(
                 }
                 let inside = contents_in_bytes(layouts, contents);
                 at = inside.ok_or("a parameter block without a layout")?;
+                at = inside_arrays(layouts, at, &mut strides)?;
                 byte = 0;
             }
             Shape::Container { .. } if !way.is_empty() => {
@@ -220,6 +217,20 @@ fn in_argument_buffer(
         bindings: way,
         strides: Some(strides),
     }))
+}
+
+/// Goes into an array, however many arrays it is made of, and notes the bytes between the elements of each.
+fn inside_arrays(
+    layouts: &Layouts,
+    mut at: LayoutId,
+    strides: &mut List<u32>,
+) -> Result<LayoutId, &'static str> {
+    while let Shape::Array { elem, stride } = layouts.types[at].shape {
+        let stride = u32::try_from(stride);
+        strides.push(stride.map_err(|_| "an array of more than 4 gigabytes")?);
+        at = elem;
+    }
+    Ok(at)
 }
 
 /// The layout in bytes of what a constant buffer or parameter block contains.

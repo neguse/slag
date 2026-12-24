@@ -171,12 +171,16 @@ impl Context<'_> {
                 continue;
             }
             let (ty, span) = (m.globals[g].ty, m.globals[g].span);
-            let inner = match m.types.get(ty) {
-                Type::Array { elem, .. }
-                | Type::LateArray { elem, .. }
-                | Type::RuntimeArray { elem, .. } => elem,
-                _ => ty,
-            };
+            // An argument buffer of Metal has an array for each one that is around the buffer.
+            let mut arrays: List<Type> = List::new();
+            let mut inner = ty;
+            while let t @ (Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. }) = m.types.get(inner)
+            {
+                arrays.push(t);
+                inner = elem;
+            }
             let Some(elem) = content_of(m.types.get(inner)) else {
                 continue;
             };
@@ -210,17 +214,16 @@ impl Context<'_> {
                 continue;
             };
             self.elements.insert(g, (elem, at));
-            let elem = new;
-            m.globals[g].ty = match m.types.get(ty) {
-                Type::Array { len, stride, .. } => m.types.add(Type::Array { elem, len, stride }),
-                Type::LateArray { len, stride, .. } => {
-                    m.types.add(Type::LateArray { elem, len, stride })
-                }
-                Type::RuntimeArray { stride, .. } => {
-                    m.types.add(Type::RuntimeArray { elem, stride })
-                }
-                _ => elem,
-            };
+            m.globals[g].ty = new;
+            while let Some(around) = arrays.pop() {
+                let elem = m.globals[g].ty;
+                m.globals[g].ty = m.types.add(match around {
+                    Type::Array { len, stride, .. } => Type::Array { elem, len, stride },
+                    Type::LateArray { len, stride, .. } => Type::LateArray { elem, len, stride },
+                    Type::RuntimeArray { stride, .. } => Type::RuntimeArray { elem, stride },
+                    t => t,
+                });
+            }
         }
     }
     /// The type of a buffer whose content is as it lies in memory, unless there is no data in it.

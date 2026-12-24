@@ -671,6 +671,7 @@ fn particles() {
 #[test]
 fn blocks() {
     check("blocks", &[("main", Stage::Compute)]);
+    check("arrays_in_blocks", &[("draw", Stage::Compute)]);
 }
 
 #[test]

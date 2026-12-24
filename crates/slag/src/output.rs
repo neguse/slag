@@ -217,7 +217,7 @@ pub(crate) fn write(
     };
     let platform = &target.layout.platform;
     slag_passes::blocks::replace(&mut module, platform.lang, diags);
-    let wrapped = slag_passes::wrapped::wrap(&mut module);
+    let wrapped = slag_passes::wrapped::wrap(&mut module, platform.lang);
     let layouts = slag_layout::assign_with(&mut module, &target.layout, names, diags);
     let mut reflection = Reflection::new(&module, layouts.clone(), names);
     reflection.unwrap(&wrapped);

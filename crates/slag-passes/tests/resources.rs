@@ -11,7 +11,7 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
     let mut m = m.clone();
     let mut diags = Diags::new();
     let platform = Platform::new(lang);
-    wrapped::wrap(&mut m);
+    wrapped::wrap(&mut m, lang);
     let layouts = slag_layout::assign(&mut m, &platform, names, &mut diags);
     let order = calls::callees_first(&m, names, &mut diags).unwrap();
     if !lang.is_khronos() {

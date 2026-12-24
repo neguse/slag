@@ -1,6 +1,7 @@
-//! Blocks of parameters whose whole content is a resource.
+//! Blocks of parameters whose whole content is a resource, or on Metal an array of structs that contain some.
 //!
 //! What tells a resource from the block around it is the field that it is in, and here is none.
+//! Metal has a struct for each block with resources, whose fields are what is in the block.
 //! So the content gets a struct around it before layout, as in the output of upstream.
 //! Nothing changes its place by that, and the description of the parameters can forget it again.
 
@@ -9,7 +10,7 @@ use slag_base::{List, Name, Span};
 use slag_ir::*;
 
 /// Puts structs around such contents. Gives the type of each struct and of what is in it.
-pub fn wrap(m: &mut Module<Mono>) -> List<(TypeId, TypeId)> {
+pub fn wrap(m: &mut Module<Mono>, lang: Lang) -> List<(TypeId, TypeId)> {
     let mut made: List<(TypeId, TypeId)> = List::new();
     let mut new = List::new();
     let all: List<(TypeId, Type)> = m.types.iter().collect();
@@ -17,7 +18,9 @@ pub fn wrap(m: &mut Module<Mono>) -> List<(TypeId, TypeId)> {
         let (Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. }) = t else {
             continue;
         };
-        if !is_resource(&m.types, elem) {
+        let is_struct = matches!(m.types.get(elem), Type::Struct(_));
+        let needs_struct = lang == Lang::Metal && !is_struct && m.has_resource(elem);
+        if !needs_struct && !is_resource(&m.types, elem) {
             continue;
         }
         let known = made.iter().find(|(_, content)| *content == elem);
