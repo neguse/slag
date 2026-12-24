@@ -1,4 +1,4 @@
-// targets: spirv hlsl
+// targets: spirv hlsl dxil
 // Functions that are one instruction of SPIR-V, but do not fit to it.
 
 [[vk::spirv_instruction(12, "GLSL.std.450")]]

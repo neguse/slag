@@ -113,7 +113,7 @@ error[S0508]: 'only_there' has code only for 'spirv', 'glsl'
    |                            ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'no_such_instruction' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:64:37
@@ -122,7 +122,7 @@ error[S0508]: 'no_such_instruction' has code only for 'spirv', 'glsl'
    |                                     ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'no_such_set' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:65:29
@@ -131,7 +131,7 @@ error[S0508]: 'no_such_set' has code only for 'spirv', 'glsl'
    |                             ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'not_in_the_set' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:66:32
@@ -140,7 +140,7 @@ error[S0508]: 'not_in_the_set' has code only for 'spirv', 'glsl'
    |                                ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'without_result' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:67:19
@@ -149,7 +149,7 @@ error[S0508]: 'without_result' has code only for 'spirv', 'glsl'
    |                   ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'with_result' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:68:29
@@ -158,7 +158,7 @@ error[S0508]: 'with_result' has code only for 'spirv', 'glsl'
    |                             ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'too_many' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:69:26
@@ -167,7 +167,7 @@ error[S0508]: 'too_many' has code only for 'spirv', 'glsl'
    |                          ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'too_few' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:70:25
@@ -176,7 +176,7 @@ error[S0508]: 'too_few' has code only for 'spirv', 'glsl'
    |                         ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'of' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:72:26
@@ -185,7 +185,7 @@ error[S0508]: 'of' has code only for 'spirv', 'glsl'
    |                          ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'of_the_module' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:73:18
@@ -194,7 +194,7 @@ error[S0508]: 'of_the_module' has code only for 'spirv', 'glsl'
    |                  ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'nothing_to_give' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:74:20
@@ -203,7 +203,7 @@ error[S0508]: 'nothing_to_give' has code only for 'spirv', 'glsl'
    |                    ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'jump' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:75:9
@@ -212,7 +212,7 @@ error[S0508]: 'jump' has code only for 'spirv', 'glsl'
    |         ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'announced' has code only for 'spirv', 'glsl'
   --> spirv_instructions.slang:77:14
@@ -221,7 +221,7 @@ error[S0508]: 'announced' has code only for 'spirv', 'glsl'
    |              ^
    |
 help: give the function a body, which all other targets take
-note: only for hlsl
+note: only for hlsl, dxil
 
 error[S0508]: 'nowhere' has no code for any target
   --> spirv_instructions.slang:78:25
