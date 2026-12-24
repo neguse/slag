@@ -192,7 +192,7 @@ impl Parser<'_, '_> {
         let mut token = self.span();
         // The other clauses begin with a type, which could be long, so messages point to their `where`.
         let start = match word {
-            Key::NonEmpty => self.place.at,
+            Key::NonEmpty | Key::HasDiffInfo => self.place.at,
             _ => start,
         };
         let is_count = |p: &Self| {
@@ -276,7 +276,10 @@ impl Parser<'_, '_> {
             }
         };
         let right = self.take_args(from);
-        let span = self.span_from(start);
+        let span = match word {
+            Key::HasDiffInfo => token,
+            _ => self.span_from(start),
+        };
         Where {
             kind,
             optional,

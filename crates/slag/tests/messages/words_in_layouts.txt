@@ -1,0 +1,7 @@
+error[E20001]: expected `=` before the number, found `1`
+ --> words_in_layouts.slang:1:16
+  |
+1 | layout(binding 1) RWStructuredBuffer<int> a;
+  |                ^
+  |
+

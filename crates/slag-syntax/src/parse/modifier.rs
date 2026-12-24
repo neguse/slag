@@ -297,6 +297,9 @@ impl Parser<'_, '_> {
             if self.eat(Kind::Assign) {
                 let value = self.argument();
                 self.args.push(value);
+            } else if self.kind == Kind::Int {
+                self.unexpected(20001, "`=` before the number");
+                break;
             }
             self.add_modifier(ModKind::Layout, name, 0, args, start);
             if !self.eat(Kind::Comma) {

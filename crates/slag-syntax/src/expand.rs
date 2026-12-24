@@ -188,6 +188,8 @@ pub(crate) struct Stream {
     /// The outermost call, which `__LINE__` is about. An argument belongs to the call that it is a part of.
     call: Option<Span>,
     nested: bool,
+    /// The comma or parenthesis behind the argument whose tokens these are.
+    end: Option<Span>,
 }
 
 struct Frame {
@@ -206,6 +208,7 @@ impl Stream {
             plain: true,
             call: None,
             nested: false,
+            end: None,
         }
     }
     pub(crate) fn of_list(tokens: List<Token>) -> Stream {
@@ -243,6 +246,12 @@ struct Arguments {
 }
 
 impl Arguments {
+    /// What stands behind an argument.
+    fn end(&self, i: usize, variadic: bool) -> Option<Span> {
+        let comma = self.ranges.get(i).filter(|_| !variadic);
+        let comma = comma.and_then(|&(_, end)| self.tokens.get(end));
+        comma.or(self.close.as_ref()).map(|t| t.span())
+    }
     fn get(&self, i: usize, variadic: bool) -> &[Token] {
         let Some(&(start, end)) = self.ranges.get(i) else {
             return &[];
@@ -378,7 +387,7 @@ impl Preprocessor<'_, '_> {
                     true => args.get(i, p.variadic),
                     false => &[],
                 };
-                expanded.push(self.argument(tokens, outermost)?);
+                expanded.push(self.argument(tokens, outermost, args.end(i, p.variadic))?);
             }
         }
         if self.gave_up {
@@ -481,6 +490,10 @@ impl Preprocessor<'_, '_> {
             .here("this parenthesis has no partner")
             .token(end)
             .help("add `)` at the end of the arguments");
+            let d = match s.end {
+                Some(end) => d.label(end, "the argument with the call ends here"),
+                None => d,
+            };
             self.cx.diags.push(d);
         }
         // `F()` passes one empty argument to a macro with one parameter, and none to others.
@@ -523,7 +536,12 @@ impl Preprocessor<'_, '_> {
     }
 
     /// Expands an argument by itself, as if nothing stood around it.
-    fn argument(&mut self, tokens: &[Token], call: Span) -> Result<List<Token>, Stop> {
+    fn argument(
+        &mut self,
+        tokens: &[Token],
+        call: Span,
+        end: Option<Span>,
+    ) -> Result<List<Token>, Stop> {
         let list = List::from(tokens);
         if !tokens.iter().any(|t| self.find(t).is_some()) {
             return Ok(list);
@@ -545,6 +563,7 @@ impl Preprocessor<'_, '_> {
         let mut s = Stream::of_list(list);
         s.call = Some(call);
         s.nested = true;
+        s.end = end;
         let mut out = List::new();
         while let Some(t) = self.next(&mut s)? {
             out.push(t);

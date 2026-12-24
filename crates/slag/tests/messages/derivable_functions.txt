@@ -19,10 +19,10 @@ error[E30440]: 'first' cannot be called with (Plain)
    |     ^^^^^ only functions have derivatives, and 'Plain' is a type of values
    |
 note: the constraint is here
-  --> derivable_functions.slang:10:17
+  --> derivable_functions.slang:10:23
    |
 10 | T first<T>(T x) where __hasDiffTypeInfo(T) { return x; }
-   |                 --------------------------
+   |                       -----------------
    |
 note: candidate: func first<T>(T) -> T
   --> derivable_functions.slang:10:3
