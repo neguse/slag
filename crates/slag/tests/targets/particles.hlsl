@@ -64,21 +64,22 @@ float3 pull_1(Spring_1 force_0, float3 position_4)
 [numthreads(16, 1, 1)]
 void step_main(uint3 id_0 : SV_DispatchThreadID, uint index_0 : SV_GroupIndex)
 {
-    if(index_0 == 0U)
+    bool _S1 = index_0 == 0U;
+    if(_S1)
     {
-        uint _S1;
-        InterlockedExchange(alive_0, 0U, _S1);
+        uint _S2;
+        InterlockedExchange(alive_0, 0U, _S2);
     }
     GroupMemoryBarrierWithGroupSync();
     if(id_0.x < settings_0.count_0)
     {
-        uint _S2 = id_0.x;
-        float3 p_0 = before_0[_S2].position_0;
-        uint p_1 = before_0[_S2].flags_0;
-        Spring_1 _S3 = { settings_0.spring_0.center_0, settings_0.spring_0.stiffness_0 };
-        float3 p_2 = before_0[_S2].velocity_0 + (pull_0(p_0) + pull_1(_S3, p_0)) * settings_0.step_0;
+        uint _S3 = id_0.x;
+        float3 p_0 = before_0[_S3].position_0;
+        uint p_1 = before_0[_S3].flags_0;
+        Spring_1 _S4 = { settings_0.spring_0.center_0, settings_0.spring_0.stiffness_0 };
+        float3 p_2 = before_0[_S3].velocity_0 + (pull_0(p_0) + pull_1(_S4, p_0)) * settings_0.step_0;
         float3 p_3 = p_0 + p_2 * settings_0.step_0;
-        float p_4 = before_0[_S2].age_0 + settings_0.step_0;
+        float p_4 = before_0[_S3].age_0 + settings_0.step_0;
         float p_5;
         float3 p_6;
         uint p_7;
@@ -107,15 +108,15 @@ void step_main(uint3 id_0 : SV_DispatchThreadID, uint index_0 : SV_GroupIndex)
                 break;
             }
         }
-        uint _S4 = id_0.x;
-        after_0[_S4].position_0 = p_3;
-        after_0[_S4].age_0 = p_5;
-        after_0[_S4].velocity_0 = p_6;
-        after_0[_S4].flags_0 = p_7;
+        uint _S5 = id_0.x;
+        after_0[_S5].position_0 = p_3;
+        after_0[_S5].age_0 = p_5;
+        after_0[_S5].velocity_0 = p_6;
+        after_0[_S5].flags_0 = p_7;
         InterlockedAdd(alive_0, 1U);
     }
     GroupMemoryBarrierWithGroupSync();
-    if(index_0 == 0U)
+    if(_S1)
     {
         uint count_1;
         InterlockedOr(alive_0, 0U, count_1);

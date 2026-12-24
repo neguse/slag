@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 88
+; Bound: 87
 ; Schema: 0
                OpCapability Shader
                OpCapability InterpolationFunction
@@ -138,9 +138,8 @@
          %81 = OpCompositeExtract %v2float %78 2
          %82 = OpVectorShuffle %v3float %81 %81 0 1 0
          %83 = OpFAdd %v3float %79 %82
-         %84 = OpExtInst %v3float %59 InterpolateAtCentroid %i_normal
-         %85 = OpCompositeExtract %float %84 1
-         %86 = OpCompositeConstruct %v4float %83 %85
-               OpStore %entryPointParam_places %86
+         %84 = OpCompositeExtract %float %60 1
+         %85 = OpCompositeConstruct %v4float %83 %84
+               OpStore %entryPointParam_places %85
                OpReturn
                OpFunctionEnd

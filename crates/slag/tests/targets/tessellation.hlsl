@@ -84,22 +84,24 @@ Factors_0 divide_0(InputPatch<Received_0, 3> from_0, OutputPatch<Point_0, 3> giv
 [outputtopology("triangle_cw")]
 Point_0 points(InputPatch<Received_0, 3> from_1, uint i_1 : SV_OutputControlPointID)
 {
-    Point_0 _S2 = { from_1[i_1].place_0 + from_1[(i_1 + 1U) % 3U].place_0, from_1[i_1].uv_0 };
-    return _S2;
+    Received_0 _S2 = from_1[i_1];
+    Point_0 _S3 = { _S2.place_0 + from_1[(i_1 + 1U) % 3U].place_0, _S2.uv_0 };
+    return _S3;
 }
 
 [shader("domain")]
 [domain("tri")]
 Received_1 surface(Factors_1 f_1, float3 at_0 : SV_DomainLocation, OutputPatch<Point_1, 3> given_1)
 {
-    Received_1 _S3 = { mul(float4x4(Settings_0.view_0[0U], Settings_0.view_0[1U], Settings_0.view_0[2U], Settings_0.view_0[3U]), given_1[int(0)].place_2 * at_0.x + given_1[1L].place_2 * at_0.y + given_1[2L].place_2 * at_0.z + float4(f_1.lift_1, 0.0f)), given_1[int(0)].uv_2 * f_1.edges_1[1L] };
-    return _S3;
+    Point_1 _S4 = given_1[int(0)];
+    Received_1 _S5 = { mul(float4x4(Settings_0.view_0[0U], Settings_0.view_0[1U], Settings_0.view_0[2U], Settings_0.view_0[3U]), _S4.place_2 * at_0.x + given_1[1L].place_2 * at_0.y + given_1[2L].place_2 * at_0.z + float4(f_1.lift_1, 0.0f)), _S4.uv_2 * f_1.edges_1[1L] };
+    return _S5;
 }
 
 Ends_0 cut_0(InputPatch<Point_2, 2> from_2)
 {
-    Ends_0 _S4 = { { 1.0f, from_2[1L].uv_4.x } };
-    return _S4;
+    Ends_0 _S6 = { { 1.0f, from_2[1L].uv_4.x } };
+    return _S6;
 }
 
 [shader("hull")]
@@ -110,7 +112,5 @@ Ends_0 cut_0(InputPatch<Point_2, 2> from_2)
 [outputtopology("line")]
 Point_2 line_points(InputPatch<Point_2, 2> from_3, uint i_2 : SV_OutputControlPointID)
 {
-    uint _S5 = 1U - i_2;
-    Point_2 _S6 = { from_3[_S5].place_4, from_3[_S5].uv_4 };
-    return _S6;
+    return from_3[1U - i_2];
 }

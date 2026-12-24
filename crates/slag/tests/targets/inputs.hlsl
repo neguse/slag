@@ -42,7 +42,8 @@ float4 vertices(Input_0 i_0) : SV_Target
 
 float4 places(Input_1 i_1) : SV_Target
 {
+    float3 _S1 = EvaluateAttributeCentroid(i_1.normal_1);
     float2x3 m_0 = EvaluateAttributeAtSample(i_1.frame_1, uint(i_1.lod_1));
-    float3x2 _S1 = EvaluateAttributeCentroid(i_1.turn_1);
-    return float4(normalize(EvaluateAttributeCentroid(i_1.normal_1)) + EvaluateAttributeSnapped(i_1.normal_1, int2(3L, int(-4))) + m_0[1L] + _S1[2L].xyx, EvaluateAttributeCentroid(i_1.normal_1).y);
+    float3x2 _S2 = EvaluateAttributeCentroid(i_1.turn_1);
+    return float4(normalize(_S1) + EvaluateAttributeSnapped(i_1.normal_1, int2(3L, int(-4))) + m_0[1L] + _S2[2L].xyx, _S1.y);
 }

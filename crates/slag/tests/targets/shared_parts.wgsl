@@ -26,13 +26,14 @@ fn spread(@builtin(local_invocation_index) i_0 : u32)
 {
     var i_1 : i32 = i32(i_0);
     ids_0[i_1] = i_1;
-    row_0.cells_0[i_1] = f32(i_1) * 0.5f;
+    var _S2 : f32 = f32(i_1) * 0.5f;
+    row_0.cells_0[i_1] = _S2;
     workgroupBarrier();
-    rows_0[i32(0)].cells_1[i_1] = f32(i_1) * 0.5f;
+    rows_0[i32(0)].cells_1[i_1] = _S2;
     points_0[i_1] = points_0[i_1] * vec3<f32>(2.0f);
-    var _S2 : i32 = i_1 + i32(1);
-    var _S3 : i32 = ids_0[i_1];
-    rows_0[_S2].weight_1 = rows_0[_S2].weight_1 * 2.0f;
-    result_0[_S3] = rows_0[_S2].weight_1;
+    var _S3 : i32 = i_1 + i32(1);
+    var _S4 : i32 = ids_0[i_1];
+    rows_0[_S3].weight_1 = rows_0[_S3].weight_1 * 2.0f;
+    result_0[_S4] = rows_0[_S3].weight_1;
     result_0[i_1 + i32(64)] = row_0.cells_0[i32(63) - i_1];
 }

@@ -23,10 +23,11 @@ struct SLANG_ParameterGroup_Totals_std430_0
 fn main(@builtin(global_invocation_id) x_gl_GlobalInvocationID_0 : vec3<u32>)
 {
     var i_0 : u32 = x_gl_GlobalInvocationID_0.x;
-    Numbers_0[i_0] = items_0[i_0].color_0.x * f32(items_0[i_0 + u32(1)].next_0);
+    var _S2 : u32 = i_0 + u32(1);
+    Numbers_0[i_0] = items_0[i_0].color_0.x * f32(items_0[_S2].next_0);
     totals_0[u32(0)].sum_0 = items_0[i_0].color_0;
-    var _S2 : u32 = i_0 % u32(4);
-    totals_0[u32(0)].counts_0[_S2] = totals_0[u32(0)].counts_0[_S2] + i32(1);
-    totals_0[u32(0)].sum_0.w = Numbers_0[i_0 + u32(1)];
+    var _S3 : u32 = i_0 % u32(4);
+    totals_0[u32(0)].counts_0[_S3] = totals_0[u32(0)].counts_0[_S3] + i32(1);
+    totals_0[u32(0)].sum_0.w = Numbers_0[_S2];
     Others_0[i_0] = Numbers_0[i_0 + u32(2)];
 }

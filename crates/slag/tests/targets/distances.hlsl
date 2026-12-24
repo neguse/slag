@@ -66,8 +66,9 @@ void widen(triangle Clipped_2 v_0[3L], inout TriangleStream<Clipped_2> output_0)
         {
             break;
         }
-        Clipped_2 _S3 = { v_0[i_0].position_2, v_0[i_0].last_2, v_0[i_0].middle_2, v_0[2L - i_0].middle_2[i_0 & 1L], v_0[i_0].hidden_2 };
-        output_0.Append(_S3);
+        Clipped_2 _S3 = v_0[i_0];
+        Clipped_2 _S4 = { _S3.position_2, _S3.last_2, _S3.middle_2, v_0[2L - i_0].middle_2[i_0 & 1L], _S3.hidden_2 };
+        output_0.Append(_S4);
         i_0 = i_0 + 1L;
     }
 }
@@ -79,9 +80,9 @@ void build(uint3 i_1 : SV_GroupThreadID, out vertices Clipped_3 vertices_0[3L], 
 {
     uint i_2 = i_1.x;
     SetMeshOutputCounts(3U, 1U);
-    Clipped_0 _S4 = clip_0((float4)float(i_2));
-    Clipped_3 _S5 = { _S4.position_0, _S4.last_0, _S4.middle_0, _S4.first_0, _S4.hidden_0 };
-    vertices_0[i_2] = _S5;
+    Clipped_0 _S5 = clip_0((float4)float(i_2));
+    Clipped_3 _S6 = { _S5.position_0, _S5.last_0, _S5.middle_0, _S5.first_0, _S5.hidden_0 };
+    vertices_0[i_2] = _S6;
     vertices_0[i_2].middle_3[1L] = 2.0f;
     vertices_0[i_2].first_3 = 3.0f;
     indices_0[0U] = uint3(0U, 1U, 2U);

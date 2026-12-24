@@ -147,14 +147,14 @@ define void @run() {
   %71 = add i32 %60, 1
   br label %59
 
-; <label>:72                                      ; preds = %87, %64
-  %73 = phi i32 [ 0, %64 ], [ %88, %87 ]
+; <label>:72                                      ; preds = %85, %64
+  %73 = phi i32 [ 0, %64 ], [ %86, %85 ]
   %74 = call i32 @dx.op.linAlgMatrixLength.mC9M4N16U2S2(i32 327, %dx.types.LinAlgMatrixC9M4N16U2S2 %61)  ; LinAlgMatrixLength(matrix)
   %75 = icmp slt i32 %73, %74
   br i1 %75, label %77, label %76
 
 ; <label>:76                                      ; preds = %72
-  br label %89
+  br label %87
 
 ; <label>:77                                      ; preds = %72
   %78 = call float @dx.op.linAlgMatrixGetElement.f32.mC9M4N16U2S2(i32 329, %dx.types.LinAlgMatrixC9M4N16U2S2 %61, i32 %73)  ; LinAlgMatrixGetElement(matrix,threadLocalIndex)
@@ -163,33 +163,31 @@ define void @run() {
   br i1 %80, label %81, label %82
 
 ; <label>:81                                      ; preds = %77
-  br label %89
+  br label %87
 
 ; <label>:82                                      ; preds = %77
-  %83 = call float @dx.op.linAlgMatrixGetElement.f32.mC9M4N16U2S2(i32 329, %dx.types.LinAlgMatrixC9M4N16U2S2 %61, i32 %73)  ; LinAlgMatrixGetElement(matrix,threadLocalIndex)
-  %84 = call float @dx.op.linAlgMatrixGetElement.f32.mC9M4N16U2S2(i32 329, %dx.types.LinAlgMatrixC9M4N16U2S2 %66, i32 %73)  ; LinAlgMatrixGetElement(matrix,threadLocalIndex)
-  %85 = fcmp ogt float %83, %84
-  br i1 %85, label %86, label %87
+  %83 = fcmp ogt float %78, %79
+  br i1 %83, label %84, label %85
 
-; <label>:86                                      ; preds = %82
-  br label %89
+; <label>:84                                      ; preds = %82
+  br label %87
 
-; <label>:87                                      ; preds = %82
-  %88 = add i32 %73, 1
+; <label>:85                                      ; preds = %82
+  %86 = add i32 %73, 1
   br label %72
 
-; <label>:89                                      ; preds = %86, %81, %76
-  %90 = phi i1 [ false, %76 ], [ true, %81 ], [ false, %86 ]
-  br i1 %90, label %91, label %94
+; <label>:87                                      ; preds = %84, %81, %76
+  %88 = phi i1 [ false, %76 ], [ true, %81 ], [ false, %84 ]
+  br i1 %88, label %89, label %92
 
-; <label>:91                                      ; preds = %89
-  %92 = call %dx.types.LinAlgMatrixC9M4N16U2S2 @dx.op.linAlgFillMatrix.mC9M4N16U2S2.f32(i32 323, i1 true, float 0.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
-  %93 = call i32 @dx.op.linAlgMatrixLength.mC9M4N16U2S2(i32 327, %dx.types.LinAlgMatrixC9M4N16U2S2 %92)  ; LinAlgMatrixLength(matrix)
-  br label %94
+; <label>:89                                      ; preds = %87
+  %90 = call %dx.types.LinAlgMatrixC9M4N16U2S2 @dx.op.linAlgFillMatrix.mC9M4N16U2S2.f32(i32 323, i1 true, float 0.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
+  %91 = call i32 @dx.op.linAlgMatrixLength.mC9M4N16U2S2(i32 327, %dx.types.LinAlgMatrixC9M4N16U2S2 %90)  ; LinAlgMatrixLength(matrix)
+  br label %92
 
-; <label>:94                                      ; preds = %91, %89
-  %95 = phi i32 [ 4, %89 ], [ %93, %91 ]
-  call void @dx.op.rawBufferStore.i32(i32 140, %dx.types.Handle %4, i32 %5, i32 0, i32 %95, i32 undef, i32 undef, i32 undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+; <label>:92                                      ; preds = %89, %87
+  %93 = phi i32 [ 4, %87 ], [ %91, %89 ]
+  call void @dx.op.rawBufferStore.i32(i32 140, %dx.types.Handle %4, i32 %5, i32 0, i32 %93, i32 undef, i32 undef, i32 undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
   ret void
 }
 

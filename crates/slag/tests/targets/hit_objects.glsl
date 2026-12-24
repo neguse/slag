@@ -137,22 +137,23 @@ void main()
     hitObjectRecordMissEXT(hits_0[1], 1U, 2U, Ray_0.Origin_0, Ray_0.TMin_0, Ray_0.Direction_0, Ray_0.TMax_0);
     hitObjectSetShaderBindingTableRecordIndexEXT(hits_0[0], _S1.x);
     reorderThreadEXT(_S1.x, 4U);
-    if(hitObjectIsEmptyEXT(hits_0[_S1.x & 1U]))
+    uint _S2 = _S1.x & 1U;
+    if(hitObjectIsEmptyEXT(hits_0[_S2]))
     {
-        reorderThreadEXT(hits_0[_S1.x & 1U]);
+        reorderThreadEXT(hits_0[_S2]);
     }
     payload_0 = Shadow_0(false);
     hitObjectExecuteShaderEXT(hits_0[1], 1);
-    float _S2;
+    float _S3;
     if(payload_0.isLit_0)
     {
-        _S2 = hitObjectGetRayTMinEXT(hits_0[1]);
+        _S3 = hitObjectGetRayTMinEXT(hits_0[1]);
     }
     else
     {
-        _S2 = float(uint(hitObjectGetShaderBindingTableRecordIndexEXT(hits_0[0])));
+        _S3 = float(uint(hitObjectGetShaderBindingTableRecordIndexEXT(hits_0[0])));
     }
-    imageStore(image_0, ivec2(at_0), vec4(_S2));
+    imageStore(image_0, ivec2(at_0), vec4(_S3));
 }
 
 #version 460

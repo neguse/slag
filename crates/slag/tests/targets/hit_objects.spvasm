@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 189
+; Bound: 187
 ; Schema: 0
                OpCapability Shader
                OpCapability StorageImageWriteWithoutFormat
@@ -12,7 +12,7 @@
                OpMemoryModel Logical GLSL450
                OpEntryPoint RayGenerationKHR %start "start" %22 %payload %scene %attributes %attributes_1 %image
                OpEntryPoint RayGenerationKHR %choose "choose" %22 %image %payload_0
-               OpEntryPoint ClosestHitKHR %bounce "bounce" %payload %scene %path_5 %172
+               OpEntryPoint ClosestHitKHR %bounce "bounce" %payload %scene %path_5 %170
                OpSource Slang 1
                OpName %RayDesc "RayDesc"
                OpMemberName %RayDesc 0 "Origin"
@@ -71,7 +71,7 @@
                OpDecorate %image Binding 1
                OpDecorate %image DescriptorSet 0
                OpDecorate %payload_0 Location 1
-               OpDecorate %172 BuiltIn WorldRayDirectionKHR
+               OpDecorate %170 BuiltIn WorldRayDirectionKHR
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3
     %RayDesc = OpTypeStruct %v3float %float %v3float %float
@@ -131,13 +131,13 @@
      %Shadow = OpTypeStruct %bool
 %_ptr_RayPayloadKHR_Shadow = OpTypePointer RayPayloadKHR %Shadow
   %payload_0 = OpVariable %_ptr_RayPayloadKHR_Shadow RayPayloadKHR
-        %144 = OpConstantComposite %Shadow %false
+        %142 = OpConstantComposite %Shadow %false
 %_ptr_IncomingRayPayloadKHR_Path = OpTypePointer IncomingRayPayloadKHR %Path
      %path_5 = OpVariable %_ptr_IncomingRayPayloadKHR_Path IncomingRayPayloadKHR
 %_ptr_IncomingRayPayloadKHR_uint = OpTypePointer IncomingRayPayloadKHR %uint
      %uint_3 = OpConstant %uint 3
 %_ptr_Input_v3float = OpTypePointer Input %v3float
-        %172 = OpVariable %_ptr_Input_v3float Input
+        %170 = OpVariable %_ptr_Input_v3float Input
       %rayTo = OpFunction %RayDesc None %8
          %to = OpFunctionParameter %v3float
          %10 = OpLabel
@@ -248,72 +248,70 @@
                OpSelectionMerge %136 None
                OpBranchConditional %135 %137 %136
         %137 = OpLabel
-        %138 = OpCompositeExtract %uint %109 0
-        %139 = OpBitwiseAnd %uint %138 %uint_1
-        %140 = OpAccessChain %_ptr_Function_31 %hits %139
-               OpReorderThreadWithHitObjectEXT %140
+        %138 = OpAccessChain %_ptr_Function_31 %hits %133
+               OpReorderThreadWithHitObjectEXT %138
                OpBranch %136
         %136 = OpLabel
-               OpStore %payload_0 %144
-        %145 = OpAccessChain %_ptr_Function_31 %hits %int_1
-               OpHitObjectExecuteShaderEXT %145 %payload_0
-        %146 = OpLoad %Shadow %payload_0
-     %shadow = OpCompositeExtract %bool %146 0
-               OpSelectionMerge %148 None
-               OpBranchConditional %shadow %149 %150
-        %149 = OpLabel
-        %151 = OpAccessChain %_ptr_Function_31 %hits %int_1
-        %152 = OpHitObjectGetRayTMinEXT %float %151
-               OpBranch %148
-        %150 = OpLabel
-        %153 = OpAccessChain %_ptr_Function_31 %hits %int_0
-        %154 = OpHitObjectGetShaderBindingTableRecordIndexEXT %uint %153
-        %155 = OpConvertUToF %float %154
-               OpBranch %148
+               OpStore %payload_0 %142
+        %143 = OpAccessChain %_ptr_Function_31 %hits %int_1
+               OpHitObjectExecuteShaderEXT %143 %payload_0
+        %144 = OpLoad %Shadow %payload_0
+     %shadow = OpCompositeExtract %bool %144 0
+               OpSelectionMerge %146 None
+               OpBranchConditional %shadow %147 %148
+        %147 = OpLabel
+        %149 = OpAccessChain %_ptr_Function_31 %hits %int_1
+        %150 = OpHitObjectGetRayTMinEXT %float %149
+               OpBranch %146
         %148 = OpLabel
-        %156 = OpPhi %float %152 %149 %155 %150
-        %157 = OpCompositeConstruct %v4float %156 %156 %156 %156
-        %158 = OpLoad %104 %image
-               OpImageWrite %158 %at_0 %157
+        %151 = OpAccessChain %_ptr_Function_31 %hits %int_0
+        %152 = OpHitObjectGetShaderBindingTableRecordIndexEXT %uint %151
+        %153 = OpConvertUToF %float %152
+               OpBranch %146
+        %146 = OpLabel
+        %154 = OpPhi %float %150 %147 %153 %148
+        %155 = OpCompositeConstruct %v4float %154 %154 %154 %154
+        %156 = OpLoad %104 %image
+               OpImageWrite %156 %at_0 %155
                OpReturn
                OpFunctionEnd
      %bounce = OpFunction %void None %17
-        %159 = OpLabel
+        %157 = OpLabel
       %hit_0 = OpVariable %_ptr_Function_31 Function
-        %163 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %path_5 %int_1
-        %164 = OpLoad %uint %163
-        %165 = OpIAdd %uint %164 %uint_1
-        %166 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %path_5 %int_1
-               OpStore %166 %165
-        %168 = OpUGreaterThan %bool %164 %uint_3
-               OpSelectionMerge %169 None
-               OpBranchConditional %168 %170 %169
-        %170 = OpLabel
+        %161 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %path_5 %int_1
+        %162 = OpLoad %uint %161
+        %163 = OpIAdd %uint %162 %uint_1
+        %164 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %path_5 %int_1
+               OpStore %164 %163
+        %166 = OpUGreaterThan %bool %162 %uint_3
+               OpSelectionMerge %167 None
+               OpBranchConditional %166 %168 %167
+        %168 = OpLabel
                OpReturn
-        %169 = OpLabel
-       %to_1 = OpLoad %v3float %172
+        %167 = OpLabel
+       %to_1 = OpLoad %v3float %170
       %Ray_1 = OpFunctionCall %RayDesc %rayTo %to_1
-        %176 = OpCompositeExtract %v3float %Ray_1 0
-        %177 = OpCompositeExtract %float %Ray_1 1
-        %178 = OpCompositeExtract %v3float %Ray_1 2
-        %179 = OpCompositeExtract %float %Ray_1 3
-        %180 = OpLoad %Path %path_5
-               OpStore %payload %180
-        %181 = OpLoad %45 %scene
-               OpHitObjectTraceRayEXT %hit_0 %181 %uint_0 %uint_255 %uint_0 %uint_1 %uint_0 %176 %177 %178 %179 %payload
-        %182 = OpLoad %Path %payload
-               OpStore %path_5 %182
-        %183 = OpHitObjectIsMissEXT %bool %hit_0
-        %184 = OpLogicalNot %bool %183
-               OpSelectionMerge %185 None
-               OpBranchConditional %184 %186 %185
-        %186 = OpLabel
-        %187 = OpLoad %Path %path_5
-               OpStore %payload %187
+        %174 = OpCompositeExtract %v3float %Ray_1 0
+        %175 = OpCompositeExtract %float %Ray_1 1
+        %176 = OpCompositeExtract %v3float %Ray_1 2
+        %177 = OpCompositeExtract %float %Ray_1 3
+        %178 = OpLoad %Path %path_5
+               OpStore %payload %178
+        %179 = OpLoad %45 %scene
+               OpHitObjectTraceRayEXT %hit_0 %179 %uint_0 %uint_255 %uint_0 %uint_1 %uint_0 %174 %175 %176 %177 %payload
+        %180 = OpLoad %Path %payload
+               OpStore %path_5 %180
+        %181 = OpHitObjectIsMissEXT %bool %hit_0
+        %182 = OpLogicalNot %bool %181
+               OpSelectionMerge %183 None
+               OpBranchConditional %182 %184 %183
+        %184 = OpLabel
+        %185 = OpLoad %Path %path_5
+               OpStore %payload %185
                OpHitObjectExecuteShaderEXT %hit_0 %payload
-        %188 = OpLoad %Path %payload
-               OpStore %path_5 %188
-               OpBranch %185
-        %185 = OpLabel
+        %186 = OpLoad %Path %payload
+               OpStore %path_5 %186
+               OpBranch %183
+        %183 = OpLabel
                OpReturn
                OpFunctionEnd

@@ -46,8 +46,9 @@ void layers(triangle Corner_0 corners_0[3L], uint primitive_0 : SV_PrimitiveID, 
         {
             break;
         }
-        Shown_0 _S1 = { mul(float4x4(globalParams_0.view_0[0U], globalParams_0.view_0[1U], globalParams_0.view_0[2U], globalParams_0.view_0[3U]), corners_0[i_0].place_0), float3(corners_0[i_0].uv_0, float(corners_0[i_0].id_0)), layer_0 };
-        to_0.Append(_S1);
+        Corner_0 _S1 = corners_0[i_0];
+        Shown_0 _S2 = { mul(float4x4(globalParams_0.view_0[0U], globalParams_0.view_0[1U], globalParams_0.view_0[2U], globalParams_0.view_0[3U]), _S1.place_0), float3(_S1.uv_0, float(_S1.id_0)), layer_0 };
+        to_0.Append(_S2);
         i_0 = i_0 + 1L;
     }
     to_0.RestartStrip();
@@ -60,8 +61,9 @@ void layers(triangle Corner_0 corners_0[3L], uint primitive_0 : SV_PrimitiveID, 
             {
                 break;
             }
-            Shown_0 _S2 = { mul(float4x4(globalParams_0.view_0[0U], globalParams_0.view_0[1U], globalParams_0.view_0[2U], globalParams_0.view_0[3U]), corners_0[i_1].place_0), float3(corners_0[i_1].uv_0, float(corners_0[i_1].id_0)), layer_0 };
-            to_0.Append(_S2);
+            Corner_0 _S3 = corners_0[i_1];
+            Shown_0 _S4 = { mul(float4x4(globalParams_0.view_0[0U], globalParams_0.view_0[1U], globalParams_0.view_0[2U], globalParams_0.view_0[3U]), _S3.place_0), float3(_S3.uv_0, float(_S3.id_0)), layer_0 };
+            to_0.Append(_S4);
             i_1 = i_1 - 1L;
         }
     }
@@ -71,6 +73,6 @@ void layers(triangle Corner_0 corners_0[3L], uint primitive_0 : SV_PrimitiveID, 
 [maxvertexcount(1)]
 void centers(lineadj End_0 ends_0[4L], inout PointStream<Shown_1> to_1)
 {
-    Shown_1 _S3 = { (ends_0[1L].place_2 + ends_0[2L].place_2) / 2.0f, (float3)0.0f, 0U };
-    to_1.Append(_S3);
+    Shown_1 _S5 = { (ends_0[1L].place_2 + ends_0[2L].place_2) / 2.0f, (float3)0.0f, 0U };
+    to_1.Append(_S5);
 }

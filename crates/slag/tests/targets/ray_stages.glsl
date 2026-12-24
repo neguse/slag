@@ -97,7 +97,7 @@ uniform accelerationStructureEXT scene_0;
 
 mat3x3 _cut_0(mat3x4 value_0)
 {
-    return mat3x3(vec3(value_0[0].x, value_0[0].y, value_0[0].z), vec3(value_0[1].x, value_0[1].y, value_0[1].z), vec3(value_0[2].x, value_0[2].y, value_0[2].z));
+    return mat3x3(value_0[0].xyz, value_0[1].xyz, value_0[2].xyz);
 }
 
 vec4 follow_0(vec3 from_0, vec3 to_0, uint depth_1)
@@ -205,14 +205,15 @@ void main()
     {
         return;
     }
-    float near_0 = -b_0 - sqrt(root_0);
+    float _S2 = sqrt(root_0);
+    float near_0 = -b_0 - _S2;
     attributes_0 = Hit_0(away_0 + near_0 * gl_ObjectRayDirectionEXT);
-    bool _S2 = reportIntersectionEXT(near_0, 1U);
-    if(!_S2)
+    bool _S3 = reportIntersectionEXT(near_0, 1U);
+    if(!_S3)
     {
-        float _S3 = near_0 + 2.0 * sqrt(root_0);
+        float _S4 = near_0 + 2.0 * _S2;
         attributes_0 = Hit_0(-away_0 * gl_RayTmaxEXT);
-        reportIntersectionEXT(_S3, 2U);
+        reportIntersectionEXT(_S4, 2U);
     }
 }
 

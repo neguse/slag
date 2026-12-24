@@ -64,7 +64,7 @@ float4 follow_0(float3 from_0, float3 to_0, uint depth_0)
 
 float3x3 _cut_0(float3x4 value_0)
 {
-    return float3x3(float3(value_0[int(0)].x, value_0[int(0)].y, value_0[int(0)].z), float3(value_0[1L].x, value_0[1L].y, value_0[1L].z), float3(value_0[2L].x, value_0[2L].y, value_0[2L].z));
+    return float3x3(value_0[int(0)].xyz, value_0[1L].xyz, value_0[2L].xyz);
 }
 
 [shader("raygeneration")]
@@ -123,13 +123,14 @@ void intersect()
     {
         return;
     }
-    float near_0 = -b_0 - sqrt(root_0);
-    Hit_0 _S7 = { away_0 + near_0 * ObjectRayDirection() };
-    bool _S8 = ReportHit(near_0, 1U, _S7);
-    if(!_S8)
+    float _S7 = sqrt(root_0);
+    float near_0 = -b_0 - _S7;
+    Hit_0 _S8 = { away_0 + near_0 * ObjectRayDirection() };
+    bool _S9 = ReportHit(near_0, 1U, _S8);
+    if(!_S9)
     {
-        Hit_0 _S9 = { -away_0 * RayTCurrent() };
-        ReportHit(near_0 + 2.0f * sqrt(root_0), 2U, _S9);
+        Hit_0 _S10 = { -away_0 * RayTCurrent() };
+        ReportHit(near_0 + 2.0f * _S7, 2U, _S10);
     }
 }
 

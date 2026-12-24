@@ -3,7 +3,7 @@
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, counters, descriptors,
     entry, exchange, interlock, late, literals, matrices, memory, narrow, neighbours, nodes,
-    objects, ops, orders, pairs, pieces, pointers, precise, rays, resources, sampling, screen,
+    objects, once, ops, orders, pairs, pieces, pointers, precise, rays, resources, sampling, screen,
     split, statics, strings, structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
@@ -194,6 +194,7 @@ pub fn legalize(
     interlock::keep_order(&mut m, platform);
     ops::legalize_ops(&mut m, platform);
     clean_all(&mut m, &order);
+    once::compute_once(&mut m);
     values::index_memory(&mut m, platform, names);
     coherence::mark(&mut m, platform, diags);
 

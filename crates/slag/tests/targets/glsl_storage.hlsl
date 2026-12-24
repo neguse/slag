@@ -23,10 +23,11 @@ RWStructuredBuffer<SLANG_ParameterGroup_Totals_0> totals_0 : register(u3);
 void main(uint3 x_gl_GlobalInvocationID_0 : SV_DispatchThreadID)
 {
     uint i_0 = x_gl_GlobalInvocationID_0.x;
-    Numbers_0[i_0] = items_0[i_0].color_0.x * float(items_0[i_0 + 1U].next_0);
+    uint _S1 = i_0 + 1U;
+    Numbers_0[i_0] = items_0[i_0].color_0.x * float(items_0[_S1].next_0);
     totals_0[0U].sum_0 = items_0[i_0].color_0;
-    uint _S1 = i_0 % 4U;
-    totals_0[0U].counts_0[_S1] = totals_0[0U].counts_0[_S1] + 1L;
-    totals_0[0U].sum_0.w = Numbers_0[i_0 + 1U];
+    uint _S2 = i_0 % 4U;
+    totals_0[0U].counts_0[_S2] = totals_0[0U].counts_0[_S2] + 1L;
+    totals_0[0U].sum_0.w = Numbers_0[_S1];
     Others_0[i_0] = Numbers_0[i_0 + 2U];
 }

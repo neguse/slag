@@ -21,13 +21,14 @@ struct Row_1
     threadgroup Row_0 row_0;
     int i_1 = int(i_0);
     ids_0[i_1] = i_1;
-    row_0.cells_0[i_1] = float(i_1) * 0.5f;
+    float _S2 = float(i_1) * 0.5f;
+    row_0.cells_0[i_1] = _S2;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    rows_0[int(0)].cells_1[i_1] = float(i_1) * 0.5f;
+    rows_0[int(0)].cells_1[i_1] = _S2;
     points_0[i_1] = float3(points_0[i_1]) * float3(2.0f);
-    int _S2 = i_1 + int(1);
-    int _S3 = ids_0[i_1];
-    rows_0[_S2].weight_1 = rows_0[_S2].weight_1 * 2.0f;
-    result_0[_S3] = rows_0[_S2].weight_1;
+    int _S3 = i_1 + int(1);
+    int _S4 = ids_0[i_1];
+    rows_0[_S3].weight_1 = rows_0[_S3].weight_1 * 2.0f;
+    result_0[_S4] = rows_0[_S3].weight_1;
     result_0[i_1 + int(64)] = row_0.cells_0[int(63) - i_1];
 }

@@ -31,9 +31,8 @@ void tally(uint i_0 : SV_GroupIndex)
     int lane_0 = i_1 % 8L;
     InterlockedAdd(sums_0.total_0, 1L);
     InterlockedAdd(sums_0.lanes_0[lane_0], 1L);
-    int lane_1 = i_1 % 8L;
     InterlockedAdd(histograms_0[1L].total_1, 1L);
-    InterlockedAdd(histograms_0[1L].lanes_1[lane_1], 1L);
+    InterlockedAdd(histograms_0[1L].lanes_1[lane_0], 1L);
     InterlockedAdd(result_0[int(0)], 1L);
     GroupMemoryBarrierWithGroupSync();
     result_0[i_1 + 1L] = hits_0 + bits_0[int(0)] + sums_0.total_0;

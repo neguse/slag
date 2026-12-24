@@ -37,10 +37,11 @@ layout(local_size_x = 8, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
     uint i_0 = gl_GlobalInvocationID.x;
-    Numbers_0.numbers_0[i_0] = items_0.list_0[i_0].color_0.x * float(items_0.list_0[i_0 + 1U].next_0);
+    uint _S1 = i_0 + 1U;
+    Numbers_0.numbers_0[i_0] = items_0.list_0[i_0].color_0.x * float(items_0.list_0[_S1].next_0);
     totals_0.sum_0 = items_0.list_0[i_0].color_0;
-    uint _S1 = i_0 % 4U;
-    totals_0.counts_0[_S1] = totals_0.counts_0[_S1] + 1;
-    totals_0.sum_0.w = Numbers_0.numbers_0[i_0 + 1U];
+    uint _S2 = i_0 % 4U;
+    totals_0.counts_0[_S2] = totals_0.counts_0[_S2] + 1;
+    totals_0.sum_0.w = Numbers_0.numbers_0[_S1];
     Others_0.others_0[i_0] = Numbers_0.numbers_0[i_0 + 2U];
 }

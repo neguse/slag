@@ -94,36 +94,37 @@ void choose()
     hits_0[1L] = dx::HitObject::MakeMiss(1U, 2U, _S7);
     hits_0[int(0)].SetShaderTableIndex(_S5.x);
     dx::MaybeReorderThread(_S5.x, 4U);
-    if(hits_0[_S5.x & 1U].IsNop())
+    uint _S8 = _S5.x & 1U;
+    if(hits_0[_S8].IsNop())
     {
-        dx::MaybeReorderThread(hits_0[_S5.x & 1U]);
+        dx::MaybeReorderThread(hits_0[_S8]);
     }
     dx::HitObject::Invoke(hits_0[1L], shadow_0);
-    float _S8;
+    float _S9;
     if(shadow_0.isLit_0)
     {
-        _S8 = hits_0[1L].GetRayTMin();
+        _S9 = hits_0[1L].GetRayTMin();
     }
     else
     {
-        _S8 = float(hits_0[int(0)].GetShaderTableIndex());
+        _S9 = float(hits_0[int(0)].GetShaderTableIndex());
     }
-    image_0[at_1] = (float4)_S8;
+    image_0[at_1] = (float4)_S9;
 }
 
 [shader("closesthit")]
 void bounce(inout Path_0 path_1, BuiltInTriangleIntersectionAttributes_0 at_2)
 {
-    uint _S9 = path_1.depth_0;
-    path_1.depth_0 = _S9 + 1U;
-    if(_S9 > 3U)
+    uint _S10 = path_1.depth_0;
+    path_1.depth_0 = _S10 + 1U;
+    if(_S10 > 3U)
     {
         return;
     }
     RayDesc_0 Ray_2 = rayTo_0(WorldRayDirection());
     dx::HitObject hit_1;
-    RayDesc _S10 = { Ray_2.Origin_0, Ray_2.TMin_0, Ray_2.Direction_0, Ray_2.TMax_0 };
-    hit_1 = dx::HitObject::TraceRay(scene_0, 0U, 255U, 0U, 1U, 0U, _S10, path_1);
+    RayDesc _S11 = { Ray_2.Origin_0, Ray_2.TMin_0, Ray_2.Direction_0, Ray_2.TMax_0 };
+    hit_1 = dx::HitObject::TraceRay(scene_0, 0U, 255U, 0U, 1U, 0U, _S11, path_1);
     if(!hit_1.IsMiss())
     {
         dx::HitObject::Invoke(hit_1, path_1);

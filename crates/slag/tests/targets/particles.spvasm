@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 159
+; Bound: 158
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
@@ -259,27 +259,26 @@
                OpBranch %64
          %64 = OpLabel
                OpControlBarrier %uint_2 %uint_2 %uint_264
-        %136 = OpIEqual %bool %index %uint_0
-               OpSelectionMerge %137 None
-               OpBranchConditional %136 %138 %137
-        %138 = OpLabel
-      %count = OpAtomicLoad %uint %alive %uint_1 %uint_0
-        %144 = OpAccessChain %_ptr_StorageBuffer_uint %total %int_0 %int_0
-    %earlier = OpAtomicIAdd %uint %144 %uint_1 %uint_0 %count
-        %146 = OpAccessChain %_ptr_Uniform_float %settings %int_1
-        %147 = OpLoad %float %146
-        %148 = OpBitcast %uint %147
-        %149 = OpCompositeConstruct %v3uint %earlier %count %148
-        %150 = OpCompositeExtract %uint %149 0
-        %152 = OpAccessChain %_ptr_StorageBuffer_uint %log %int_0 %uint_4
-               OpStore %152 %150
-        %153 = OpCompositeExtract %uint %149 1
-        %155 = OpAccessChain %_ptr_StorageBuffer_uint %log %int_0 %uint_5
-               OpStore %155 %153
-        %156 = OpCompositeExtract %uint %149 2
-        %158 = OpAccessChain %_ptr_StorageBuffer_uint %log %int_0 %uint_6
-               OpStore %158 %156
-               OpBranch %137
+               OpSelectionMerge %136 None
+               OpBranchConditional %44 %137 %136
         %137 = OpLabel
+      %count = OpAtomicLoad %uint %alive %uint_1 %uint_0
+        %143 = OpAccessChain %_ptr_StorageBuffer_uint %total %int_0 %int_0
+    %earlier = OpAtomicIAdd %uint %143 %uint_1 %uint_0 %count
+        %145 = OpAccessChain %_ptr_Uniform_float %settings %int_1
+        %146 = OpLoad %float %145
+        %147 = OpBitcast %uint %146
+        %148 = OpCompositeConstruct %v3uint %earlier %count %147
+        %149 = OpCompositeExtract %uint %148 0
+        %151 = OpAccessChain %_ptr_StorageBuffer_uint %log %int_0 %uint_4
+               OpStore %151 %149
+        %152 = OpCompositeExtract %uint %148 1
+        %154 = OpAccessChain %_ptr_StorageBuffer_uint %log %int_0 %uint_5
+               OpStore %154 %152
+        %155 = OpCompositeExtract %uint %148 2
+        %157 = OpAccessChain %_ptr_StorageBuffer_uint %log %int_0 %uint_6
+               OpStore %157 %155
+               OpBranch %136
+        %136 = OpLabel
                OpReturn
                OpFunctionEnd

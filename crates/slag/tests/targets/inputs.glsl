@@ -48,6 +48,7 @@ out vec4 entryPointParam_places_0;
 
 void main()
 {
-    mat3x2 _S1 = transpose(mat2x3(interpolateAtCentroid(i_turn_0_0), interpolateAtCentroid(i_turn_1_0)));
-    entryPointParam_places_0 = vec4(normalize(interpolateAtCentroid(i_normal_0)) + interpolateAtOffset(i_normal_0, vec2(0.1875, -0.25)) + interpolateAtSample(i_frame_1_0, int(uint(i_lod_0))) + _S1[2].xyx, interpolateAtCentroid(i_normal_0).y);
+    vec3 _S1 = interpolateAtCentroid(i_normal_0);
+    mat3x2 _S2 = transpose(mat2x3(interpolateAtCentroid(i_turn_0_0), interpolateAtCentroid(i_turn_1_0)));
+    entryPointParam_places_0 = vec4(normalize(_S1) + interpolateAtOffset(i_normal_0, vec2(0.1875, -0.25)) + interpolateAtSample(i_frame_1_0, int(uint(i_lod_0))) + _S2[2].xyx, _S1.y);
 }

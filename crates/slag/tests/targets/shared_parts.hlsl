@@ -26,13 +26,14 @@ void spread(uint i_0 : SV_GroupIndex)
 {
     int i_1 = int(i_0);
     ids_0[i_1] = i_1;
-    row_0.cells_0[i_1] = float(i_1) * 0.5f;
+    float _S1 = float(i_1) * 0.5f;
+    row_0.cells_0[i_1] = _S1;
     GroupMemoryBarrierWithGroupSync();
-    rows_0[int(0)].cells_1[i_1] = float(i_1) * 0.5f;
+    rows_0[int(0)].cells_1[i_1] = _S1;
     points_0[i_1] = points_0[i_1] * 2.0f;
-    int _S1 = i_1 + 1L;
-    int _S2 = ids_0[i_1];
-    rows_0[_S1].weight_1 = rows_0[_S1].weight_1 * 2.0f;
-    result_0[_S2] = rows_0[_S1].weight_1;
+    int _S2 = i_1 + 1L;
+    int _S3 = ids_0[i_1];
+    rows_0[_S2].weight_1 = rows_0[_S2].weight_1 * 2.0f;
+    result_0[_S3] = rows_0[_S2].weight_1;
     result_0[i_1 + 64L] = row_0.cells_0[63L - i_1];
 }
