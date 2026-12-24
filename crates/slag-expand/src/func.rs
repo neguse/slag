@@ -900,7 +900,10 @@ impl Expansion {
             result_io: None,
             body: Builder::new(&[]).finish(),
             inline: Inline::Free,
-            span: w.syms[sym].span,
+            span: match w.comes_with_compiler(sym) {
+                true => Span::NONE,
+                false => w.syms[sym].span,
+            },
         });
         self.instances.insert(key, id);
         if depth == MAX_DEPTH {

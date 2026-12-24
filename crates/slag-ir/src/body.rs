@@ -521,6 +521,8 @@ pub struct Copier<'a, P: Phase, Q: Phase> {
     insts: Table<InstId, Option<InstId>>,
     /// Whether the values keep their names. Those of the library say nothing to somebody who reads the user's code.
     pub keeps_names: bool,
+    /// The place that every instruction gets instead of its own.
+    pub place: Option<Loc>,
 }
 
 impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
@@ -552,6 +554,7 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
             values,
             insts,
             keeps_names: true,
+            place: None,
         }
     }
     /// Says which new value stands for an old one.
@@ -591,7 +594,7 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
                 break;
             }
             let id = self.src.order[i];
-            self.out.loc = self.src.insts[id].loc;
+            self.out.loc = self.place.unwrap_or(self.src.insts[id].loc);
             // What an edit writes in the place of precise arithmetic is precise as well.
             self.out.precise = self.src.insts[id].is_precise();
             if !edit.inst(self, id) {
@@ -630,7 +633,7 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
         let i = src.insts[id];
         let args = self.vals(src.args(id), edit);
         let results: List<Q::Ty> = i.results.iter().map(|v| edit.ty(src.values[v])).collect();
-        self.out.loc = i.loc;
+        self.out.loc = self.place.unwrap_or(i.loc);
         let new = match i.op {
             Op::Switch => {
                 let cases: List<(List<Val>, bool)> = src

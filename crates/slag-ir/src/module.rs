@@ -265,6 +265,7 @@ pub struct Func<P: Phase> {
     pub result_io: Option<Io>,
     pub body: Body<P>,
     pub inline: Inline,
+    /// A function that comes with the compiler has none. Its instructions have the place of the call that asked for it first.
     pub span: Span,
 }
 
