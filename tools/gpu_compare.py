@@ -6,11 +6,13 @@ The collections are those of `tools/shader_collections.py`, or paths of files li
 Each shader gets made-up inputs that follow the reflection of upstream's compiler: noise in the textures, small numbers in the buffers, and sizes where a name asks for one.
 The same inputs go to both programs. A kernel covers a square of threads, a fragment shader fills a square, and a vertex shader runs as a kernel for many vertices.
 With `--target spirv` or `--target wgsl`, naga's command line turns the code of both compilers into MSL first. It has to be on the path, or `--naga` names it.
+SPIR-V also needs `spirv-opt` on the path. It only splits combined textures and samplers, which naga does not know.
 
 Before anything else both programs run once while Metal checks every access. A program that leaves its buffers could stop the GPU for everybody, so it runs no further.
 Results count as the same when all bits agree, or when they agree once the Metal compiler has to round as the program says. Then only that compiler's freedom made the difference.
 Other differences between floating-point numbers are given as the largest error, relative to the number or to 1 if that is larger.
 For the speed, both programs and a second copy of upstream's take turns in one process. The copy shows the noise. A shader is slower or faster when the median of the ratios leaves both 2% and the noise, and does so again in a longer measurement.
+When slag's code is slower, upstream's also runs with the tests of its loops turned around, and slag's with a wish to inline its functions first. Both are the same work as before. If one of them makes up for the difference, the shader depends on spelling: the order that the Metal compiler finds decides, and no instruction of slag.
 `--out` gets a table for each collection and target, and a folder for each shader with the code and the plans of its runs.
 The exit code is 1 when a result differs or a shader is slower.
 """
@@ -46,6 +48,12 @@ PATTERN = 256
 SIZES, WRITTEN = 29, 30
 # How far results may be apart, relative to the number or to 1.
 CLOSE = 1e-4
+SPELLING = "depends on spelling"
+# Files with shaders that stop the GPU on purpose, which nobody else on this machine should notice.
+HANGS = ("crash_aftermath",)
+# The test at the start of a loop as upstream writes it, and the start of a function that is no entry point.
+LOOP_TEST = re.compile(r"\bif\(([^\n]*)\)(\s*(?:#line[^\n]*\s*)*)\{\s*\}\s*(?:#line[^\n]*\s*)*else\b")
+FUNCTION = re.compile(r"(?m)^((?!struct |template)[A-Za-z_][\w:<>, ]*[ &*]+\w+\([^;{}\[]*\)\s*\{)")
 
 SCALARS = {
     "bool": "u", "int8": "b", "uint8": "B", "int16": "h", "uint16": "H", "float16": "e", "int32": "i", "uint32": "I", "float32": "f",
@@ -574,6 +582,26 @@ def places_in(path):
     return {names.get(i, ""): (sets.get(i, 0), b) for i, b in bindings.items()}
 
 
+def without_push_constants(data):
+    """SPIR-V whose push constants are uniform buffers instead. In MSL both are a reference to constant memory."""
+    words = struct.unpack(f"<{len(data) // 4}I", data)
+    head, rest, moved, at = [*words[:5]], [], [], 5
+    while at < len(words):
+        length, op = words[at] >> 16, words[at] & 0xFFFF
+        one = [*words[at : at + length]]
+        # OpTypePointer and OpVariable say in which kind of memory they are.
+        place = {32: 2, 59: 3}.get(op)
+        if place and one[place] == 9:
+            one[place] = 2
+            moved += [one[2]] if op == 59 else []
+        # All decorations come before the first type.
+        (rest if rest or 19 <= op <= 39 else head).extend(one)
+        at += length
+    for n, variable in enumerate(moved):
+        head += [4 << 16 | 71, variable, 34, 99, 4 << 16 | 71, variable, 33, n]
+    return struct.pack(f"<{len(head) + len(rest)}I", *head, *rest)
+
+
 def number_arguments(text, stage, known, numbers):
     """Gives the arguments that naga left without a number the ones that `numbers` has for their sets and bindings."""
     _, _, _, begin, end = head_of(text, stage)
@@ -591,7 +619,8 @@ def number_arguments(text, stage, known, numbers):
             raise Unsupported(f"no place for {name}")
         return f"{words}{name} [[{ {'b': 'buffer', 't': 'texture', 's': 'sampler'}[letter] }({numbers[key]})]]"
 
-    head = re.sub(r"([^,\n]*?)(\w+) \[\[user\(fake0\)\]\]", number, text[begin:end])
+    # Each argument has a line of its own. A comma is no border, because the type of a texture has one too.
+    head = re.sub(r"([^\n]*?)(\w+) \[\[user\(fake0\)\]\]", number, text[begin:end])
     return text[:begin] + head + text[end:]
 
 
@@ -641,6 +670,8 @@ class Comparison:
 
     def compile(self):
         """Compiles the shader with both compilers. Gives the reason when there is nothing to compare."""
+        if self.path.stem in HANGS:
+            return "the shader stops the GPU on purpose"
         for side, compiler in ("upstream", self.args.slangc), ("slag", self.args.slagc):
             code = self.folder / f"{side}.{validate.TARGETS[self.target][0]}"
             command = [compiler, str(self.path), *self.options, "-target", self.target, "-entry", self.entry, "-stage", self.stage]
@@ -652,10 +683,8 @@ class Comparison:
                 return f"{side} takes too long"
             if status != 0 or not code.exists():
                 return f"{side} refuses: {shader_collections.first_error(text)}"
-            if self.target != "metal":
-                status, text = validate.run([self.args.naga, str(code), str(code.with_suffix(".metal"))])
-                if status != 0:
-                    return f"naga refuses the code of {side}: {shader_collections.first_error(text)}"
+            if self.target != "metal" and (found := self.translate(code)):
+                return f"naga refuses the code of {side}: {found}"
         layouts = [json.loads((self.folder / f"{side}.json").read_text()) for side in ("slag", "upstream")]
         for layout in layouts:
             # Whether a parameter is used says nothing about its place.
@@ -664,6 +693,25 @@ class Comparison:
         if found := shader_collections.difference(*shader_collections.without_more_texts(*layouts)):
             return f"another layout: {found}"
         return ""
+
+    def translate(self, code):
+        """Turns SPIR-V or WGSL into MSL. Gives the reason when naga does not know something in the code."""
+        source = code
+        if self.target == "spirv":
+            parts, source = code.with_suffix(".parts.spv"), code.with_suffix(".numbered.spv")
+            # The parts keep the binding of the whole, by which they are found. But naga wants a number for each.
+            for option, old, new in ("--split-combined-image-sampler", code, parts), ("--resolve-binding-conflicts", parts, source):
+                status, text = validate.run(["spirv-opt", "--preserve-bindings", option, str(old), "-o", str(new)])
+                if status != 0:
+                    return shader_collections.first_error(text)
+        command = [self.args.naga, "--metal-version", "3.2", "--keep-coordinate-space", str(source), str(code.with_suffix(".metal"))]
+        status, text = validate.run(command)
+        if status != 0 and "immediate address space" in text:
+            # naga takes no arrays there, and that is how slag writes a matrix in memory.
+            source.write_bytes(without_push_constants(source.read_bytes()))
+            status, text = validate.run(command)
+        text = "\n".join(line for line in text.splitlines() if " WARN " not in line)
+        return shader_collections.first_error(text) if status != 0 else ""
 
     def pointees(self, reflection):
         """The layouts of the types behind pointers that the reflection only names. A buffer of each one shows them."""
@@ -700,7 +748,7 @@ class Comparison:
                     numbers[(letter, *place) if letter == "push" else (kind, *place)] = first
                     bound.update({(kind, first + i): r for i, r in enumerate(many)})
             for side in texts:
-                known = places_in(self.folder / f"{side}.{validate.TARGETS[self.target][0]}")
+                known = places_in(self.folder / f"{side}.{'wgsl' if self.target == 'wgsl' else 'parts.spv'}")
                 texts[side] = number_arguments(texts[side], self.stage, known, numbers)
             lines.append(f"buffer sizes 256 {struct.pack('<64I', *[ELEMENTS * 4] * 64).hex()}")
             bound["b", SIZES] = "sizes"
@@ -759,7 +807,7 @@ class Comparison:
                     lines.append(f"target {one} depth {prefix}depth")
             lines += [f"set {one} {letters} {n} {r}" for one in jobs for (_, n), r in sorted(bound.items(), key=str)]
         self.outputs, self.lines = outputs, lines
-        self.timed = [j if self.stage == "compute" else f"{j}q" for j in "usv"]
+        self.timed = "" if self.stage == "compute" else "q"
 
     def guard(self):
         """Runs both programs while Metal checks each access, so none that leaves its buffers can disturb other users of the GPU.
@@ -844,10 +892,11 @@ class Comparison:
         state = "close" if strict[1] <= CLOSE else "different"
         return state, f"{strict[0]} numbers in {strict[3]}, error {strict[1]:.1e}: {strict[2]}"
 
-    def time(self, rounds, microseconds):
+    def time(self, rounds, microseconds, copy="v"):
         """The median time of upstream's code, the ratio of slag's to it, and the ratio of the copy with the spread of its median."""
+        jobs = [f"{job}{self.timed}" for job in ("u", "s", copy)]
         # Each sample lasts long enough for the clock and short enough for the other users of the GPU.
-        text = self.execute("time", [f"time {rounds} {microseconds} {' '.join(self.timed)}"])
+        text = self.execute("time", [f"time {rounds} {microseconds} {' '.join(jobs)}"])
         u, s, v = ([float(w) for w in line.split()[2:]] for line in text.splitlines()[-3:])
         ratio, copy = [a / b for a, b in zip(s, u)], [a / b for a, b in zip(v, u)]
         if rounds == 1:
@@ -872,7 +921,35 @@ class Comparison:
             if is_clear and (longer > 1 or abs(ratio - 1) <= limit):
                 break
         verdict = "slower" if ratio > 1 + limit else "faster" if ratio < 1 - limit else "as fast" if is_clear else "not clear"
+        if verdict == "slower" and (reason := self.spelling(rounds * 3)):
+            verdict, self.note = SPELLING, reason
         return verdict, median, ratio, copy, error
+
+    def spelling(self, rounds):
+        """Looks for a way to write the same work that makes up for the difference. Then no instruction of slag is the reason.
+
+        The Metal compiler orders the same work in another way when the text changes a little, and for some shaders this alone makes a difference.
+        """
+        if self.rewrite("v", "w", LOOP_TEST, r"if(!(\1))\2"):
+            _, slag, other, error = self.time(rounds, 400, "w")
+            if other > 1.02 and slag <= other + max(0.01, 3 * error):
+                return f"upstream's code takes {other:.3f} of its time with its loops written in the other way"
+        if self.rewrite("s", "x", FUNCTION, r"__attribute__((always_inline)) \1"):
+            _, _, other, error = self.time(rounds, 400, "x")
+            if other <= 1 + max(0.01, 3 * error):
+                return f"slag's code takes {other:.3f} of upstream's time when the Metal compiler has to inline its functions first"
+        return ""
+
+    def rewrite(self, job, new, pattern, replacement):
+        """Adds a job with the code of another one, written in another way. Gives whether there is anything to write differently."""
+        lines = [line.split() for line in self.lines if line.split()[1] in (job, f"{job}q")]
+        path = self.folder / f"{new}.run.metal"
+        text, count = pattern.subn(replacement, pathlib.Path(next(w[2] for w in lines if w[0] == "program")).read_text())
+        path.write_text(text)
+        for words in lines:
+            words[1:] = [new + word[1:] if word in (job, f"{job}q") else word for word in words[1:]]
+            self.lines.append(" ".join([*words[:2], str(path), *words[3:]] if words[0] == "program" else words))
+        return count > 0
 
 
 def main():
@@ -913,6 +990,8 @@ def main():
                         state, note = job.judge()
                         if not args.no_time and job.can_run:
                             speed, *numbers = job.speed()
+                            if speed == SPELLING:
+                                note = ", ".join(filter(None, (note, job.note)))
                     except Unsupported as error:
                         note = f"{note} {error}".strip()
                 rows.append([job.stage, job.name, state, speed, *(f"{n:.4g}" for n in numbers), *[""] * (4 - len(numbers)), note])
