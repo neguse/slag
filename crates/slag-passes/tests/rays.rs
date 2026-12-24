@@ -158,7 +158,7 @@ fn vulkan_receives_all_parameters_in_one_variable() {
 struct RayPayload_t { p: $Path, n: uint }
 struct Path { color: float4, list: float[2] }
 struct Empty { }
-static @payload: $RayPayload_t in ray_payload_in entry 0
+static @payload: $RayPayload_t in ray_payload_in io(_ 0 loc 0) entry 0
 static @at: float2 in hit_attribute entry 0
 static @x: float in callable_data_in entry 1
 fn hit() -> void {
