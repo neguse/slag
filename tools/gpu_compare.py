@@ -11,6 +11,7 @@ The guard against loops without an end that naga adds is taken out again, becaus
 
 Before anything else both programs run once while Metal checks every access. A program that leaves its buffers could stop the GPU for everybody, so it runs no further.
 Results count as the same when all bits agree, or when they agree once the Metal compiler has to round as the program says. Then only that compiler's freedom made the difference.
+An output that the source never sets is zero in slag's code and anything in upstream's. When results differ, the variables of upstream's code start as zero, too, and both are compared again.
 Other differences between floating-point numbers are given as the largest error, relative to the number or to 1 if that is larger.
 For the speed, both programs and a second copy of upstream's take turns in one process. The copy shows the noise. A shader is slower or faster when the median of the ratios leaves both 2% and the noise, and does so again in a longer measurement.
 When slag's code is slower, upstream's also runs with the tests of its loops turned around, and slag's with a wish to inline its functions first. Both are the same work as before. If one of them makes up for the difference, the shader depends on spelling: the order that the Metal compiler finds decides, and no instruction of slag.
@@ -57,6 +58,8 @@ HANGS = ("crash_aftermath", "AftermathTests", "headless")
 LOOP_TEST = re.compile(r"\bif\(([^\n]*)\)(\s*(?:#line[^\n]*\s*)*)\{\s*\}\s*(?:#line[^\n]*\s*)*else\b")
 FUNCTION = re.compile(r"(?m)^((?!struct |template)[A-Za-z_][\w:<>, ]*[ &*]+\w+\([^;{}\[]*\)\s*\{)")
 
+# A variable without a value in upstream's MSL. The context only passes on what the function gets.
+UNSET = re.compile(r"(?m)^(\s*thread (?!KernelContext)[\w:<>, ()]+ \w+);$")
 # The lines with which naga ends every loop after 2 to the power of 64 rounds.
 LOOP_GUARD = re.compile(r"(?m)^ *(?:uint2 loop_bound\w* = |if \(metal::all\(loop_bound\w* == |loop_bound\w* -= )[^\n]*\n")
 
@@ -684,6 +687,7 @@ class Comparison:
         # Then one group of threads or 3 vertices still give an answer that does not change from run to run.
         self.is_small = False
         self.is_for_few = False
+        self.sets_all = False
         self.side = SMALL_SIDE
         self.can_run = True
         # What is different although the results are the same.
@@ -760,6 +764,8 @@ class Comparison:
         texts = {side: (self.folder / f"{side}.metal").read_text() for side in ("upstream", "slag")}
         if self.target == "metal":
             texts["upstream"] = without_stray_marks(texts["upstream"], self.stage)
+            if self.sets_all:
+                texts["upstream"] = UNSET.sub(r"\1 = {};", texts["upstream"])
         reflection = json.loads((self.folder / "upstream.json").read_text())
         depth = {re.sub(r"_\d*_?$", "", n) for t in texts.values() for n in re.findall(r"\bdepth\w+<[^>]*>[^;,()]*?(\w+)(?:\s*\[\[[^\]]*\]\])?[;,)]", t)}
         inputs = Inputs(self.target, reflection, self.pointees(reflection), depth, self.args.out)
@@ -924,6 +930,13 @@ class Comparison:
             return "same but for rounding", f"error {found[1]:.1e} where the Metal compiler may round"
         # A shader that divides by a small number makes a large error out of a small one, which only the strict run shows as such.
         state = "close" if strict[1] <= CLOSE else "different"
+        if self.target == "metal" and not self.sets_all:
+            self.sets_all = True
+            again, note = self.judge()
+            if again.startswith("same"):
+                return again, ", ".join(filter(None, (note, "slag gives zero for an output that the source never sets")))
+            self.sets_all = False
+            self.plan()
         return state, f"{strict[0]} numbers in {strict[3]}, error {strict[1]:.1e}: {strict[2]}"
 
     def time(self, rounds, microseconds, copy="v"):
