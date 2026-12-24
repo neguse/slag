@@ -45,6 +45,7 @@ mod hidden;
 mod infer;
 mod init;
 mod instruction;
+mod knowledge;
 mod lambda;
 mod layouts;
 mod library;

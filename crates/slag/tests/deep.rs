@@ -520,6 +520,69 @@ fn constraints_that_build_on_each_other_are_read_once() {
     });
 }
 
+#[test]
+fn equations_between_types_are_followed_once() {
+    on_a_small_stack(|| {
+        let params = repeat(100, |k| format!("T{k} : I, ")) + "U : I";
+        let ring = |member: &str| {
+            let one = |k| format!(" where T{k}{member} == T{}", (k + 1) % 100);
+            repeat(100, one)
+        };
+        // Each level holds the one below it twice.
+        let levels = "struct Pair<A, B> { A a; B b; }\ntypealias L0<T> = T;".to_string()
+            + &repeat(60, |k| {
+                format!(" typealias L{}<T> = Pair<L{k}<T>, L{k}<T>>;", k + 1)
+            });
+        for (more, function) in [
+            // What each one says is about a type that only the one before makes known.
+            (
+                String::new(),
+                format!(
+                    "int f<{params}>(T99.A.B x){} {{ return x; }}",
+                    repeat(100, |k| format!(" where T{k}.A.B == int"))
+                ),
+            ),
+            (
+                String::new(),
+                format!(
+                    "int f<{params}>(T0.A.A.A.B x) where T3.B == int{} {{ return x; }}",
+                    ring(".A")
+                ),
+            ),
+            (
+                String::new(),
+                format!(
+                    "int f<{params}>(T0.A.B x) where T99.A.B == int{} {{ return x; }}",
+                    ring("")
+                ),
+            ),
+            // The names that the interface speaks about have no end.
+            (
+                "interface J : I { associatedtype Next : J; __constraint Next.B == B; __constraint Next.A == A; }"
+                    .to_string(),
+                "int f<T : J, U : J>(U.B x) where U.A == T.Next.Next.A where T.B == int where T.Next.Next == U.Next { return x; }"
+                    .to_string(),
+            ),
+            (
+                levels.clone(),
+                "int f<T : I, U : I>(U.B x) where T.B == int where L60<T.B> == L60<U.B> { return x; }"
+                    .to_string(),
+            ),
+            (
+                levels
+                    + " interface J { associatedtype C : I; associatedtype D; __constraint D == L60<C.B>; }",
+                "int f<T : J>(T.D x) where T.C.B == int { L60<int> y = x; return 1; }".to_string(),
+            ),
+        ] {
+            let answer = compile(&program(
+                &format!("interface I {{ associatedtype A : I; associatedtype B; }}\n{more}\n{function}"),
+                "x = 1;",
+            ));
+            assert_eq!(answer.status, Status::Ok, "{function}: {}", pages(&answer));
+        }
+    });
+}
+
 /// Every call needs a new copy of the function, for a type or number that has not been there before.
 #[test]
 fn generic_code_that_always_needs_more_of_itself_is_an_error() {

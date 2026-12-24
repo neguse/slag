@@ -4,6 +4,7 @@
 //! [`Term::Proj`] derives one proof from another: from `T : IDerived` follows `T : IBase` when `IDerived` inherits from `IBase`.
 
 use crate::infer::Infer;
+use crate::knowledge::Promise;
 use crate::world::*;
 use slag_base::{List, Name, Shared};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
@@ -942,6 +943,7 @@ impl World {
             && self.open_claims == 0
             && self.open_answers == 0
             && self.unsorted == 0
+            && self.looking == 0
             && self.filling.is_empty()
     }
     /// What to store of an answer. One that used something unfinished may be wrong, and is kept only when nothing is unfinished any more.
@@ -958,7 +960,7 @@ impl World {
         self.partial_reads += 1;
         self.drafts.reads += 1;
     }
-    /// Whether an answer is unfinished only because constraints are still being read. It stays right until the next one is.
+    /// Whether an answer is unfinished only because constraints are still being read. It stays right until the next one is taken in.
     ///
     /// The arguments are what [`World::partial_reads`] and [`Drafts::reads`] were before.
     pub(crate) fn is_draft(&self, reads: u32, drafts: u32) -> bool {
@@ -967,25 +969,31 @@ impl World {
     /// Forgets the answers that something new about generic parameters can change.
     pub(crate) fn end_drafts(&mut self) {
         self.drafts.facets.clear();
-        self.drafts.canons.clear();
     }
     /// Whether the constraints of these parameters are still being read.
-    fn is_being_filled(&self, g: GenericsId) -> bool {
+    pub(crate) fn is_being_filled(&self, g: GenericsId) -> bool {
         let is_it = |s| self.generics.get(s) == Some(&Some(g));
         self.filling.iter().any(is_it)
     }
     /// The places where members of a type are found, the nearest first.
     pub fn facets(&mut self, cx: GenericsId, ty: TermId) -> Res<Shared<List<Facet>>> {
         // Only a type with parameters depends on the constraints around it.
-        let cx = if self.terms.has_params(ty) {
-            cx
-        } else {
-            GenericsId(0)
+        let place = |w: &World, ty: TermId| match w.terms.has_params(ty) {
+            true => cx,
+            false => GenericsId(0),
         };
-        let ty = self.canon(cx, ty)?;
+        let ty = self.canon(place(self, ty), ty)?;
+        let cx = place(self, ty);
         let key = (cx, ty);
-        if let Some(f) = self.facets.get(&key) {
-            return Ok(f.clone());
+        let version = |w: &World| match w.is_open(ty) {
+            true => w.known_version(cx),
+            false => 0,
+        };
+        let now = version(self);
+        if let Some(f) = self.facets.get(&key)
+            && f.version == now
+        {
+            return Ok(f.list.clone());
         }
         if let Some(f) = self.drafts.facets.get(&key) {
             let f = f.clone();
@@ -1030,9 +1038,14 @@ impl World {
             return self.facets(cx, ty);
         }
         self.unread_claims = unread;
+        if version(self) != now {
+            // Searching has brought up something that the first part of the search did not know.
+            return self.facets(cx, ty);
+        }
         // An answer that used something unfinished may lack something. It is kept only when nothing is unfinished any more.
         if self.partial_reads == reads || is_outermost {
-            self.facets.insert(key, list.clone());
+            let list = list.clone();
+            self.facets.insert(key, Facets { version: now, list });
         } else if self.is_draft(reads, before) {
             self.drafts.facets.insert(key, list.clone());
         }
@@ -1047,79 +1060,15 @@ impl World {
         } else if self.is_being_filled(cx) {
             self.read_draft();
         }
-        let head = self.head(ty);
-        if let Some((sym, args)) = head {
-            self.add_type(cx, at, sym, args, ty, 0)?;
+        let form = self.form_of(cx, ty).unwrap_or(ty);
+        if let Some((sym, args)) = self.head(form) {
+            self.add_type(cx, at, sym, args, form, 0)?;
         }
-        // Promises of the constraints around.
-        for j in 0..self.generics_table[cx].params.len() as u32 {
-            let p = self.generics_table[cx].params[j as usize];
-            if matches!(p.kind, ParamKind::Conforms { optional: false })
-                && self.equal(cx, p.subject, ty)?
-            {
-                let proof = self.terms.param(j);
-                self.add_interface(at, p.ty, ty, proof, 0)?;
-            }
-        }
-        // Promises of the interfaces to which the type belongs, also under its other names.
+        // What the constraints around promise, and the interfaces of the types through which this one is named.
         if self.is_open(ty) {
-            let mut add = |w: &mut World, c: crate::equal::Claim, proof: TermId| {
-                if w.equal(cx, c.subject, ty)? {
-                    w.add_interface(at, c.bound, ty, proof, 0)?;
-                }
-                Ok(())
-            };
-            // What is said about the type itself comes first, because what is equal to it may be named through that.
-            self.claims_about(cx, ty, false, &mut add)?;
-            for name in self.class_of(cx, ty)? {
-                if name != ty {
-                    self.claims_about(cx, name, false, &mut add)?;
-                }
+            for p in self.promised(cx, ty)? {
+                self.add_promise(at, p, 0);
             }
-        }
-        match self.terms.get(ty) {
-            // An element of a pack conforms when the pack does.
-            Term::Each { pack, out } => {
-                for (interface, proofs) in self.promises_about(cx, pack) {
-                    let proof = self.terms.each(proofs, out);
-                    self.add_interface(at, interface, ty, proof, 0)?;
-                }
-            }
-            Term::End { pack, last } => {
-                for (interface, proofs) in self.promises_about(cx, pack) {
-                    let proof = self.terms.end(proofs, last);
-                    self.add_interface(at, interface, ty, proof, 0)?;
-                }
-            }
-            // What both types can do does not depend on which one it is.
-            Term::Branch {
-                pack,
-                empty,
-                filled,
-            } => {
-                let of_empty = self.facets(cx, empty)?;
-                for f in of_empty.iter() {
-                    let Some(a) = f.proof else { continue };
-                    let Some(b) = self.find_proof(cx, filled, f.term)? else {
-                        continue;
-                    };
-                    let proof = self.terms.branch(pack, a, b);
-                    self.add_interface(at, f.term, ty, proof, 0)?;
-                }
-            }
-            Term::Opened {
-                id,
-                interface,
-                proof: false,
-            } => {
-                let proof = self.terms.add(Term::Opened {
-                    id,
-                    interface,
-                    proof: true,
-                });
-                self.add_interface(at, interface, ty, proof, 0)?;
-            }
-            _ => {}
         }
         // Extensions of anything that fulfils a constraint. One may need what another one adds.
         let general = self.extensions_of(Sym::NONE)?;
@@ -1191,41 +1140,24 @@ impl World {
         proof: TermId,
         up: u32,
     ) -> Res<()> {
-        let Term::Ref { sym, .. } = self.terms.get(interface) else {
-            return Ok(());
-        };
-        // Proofs lie in each other as interfaces do, and one that is too large has become an error.
-        if self.kind(sym) != Kind::Interface
-            || proof == TermId::ERROR
-            || self
-                .found(at)
-                .iter()
-                .any(|f| f.proof.is_some() && f.term == interface)
-        {
-            return Ok(());
-        }
-        let args = self.inside(interface, ty, proof);
-        self.open_facets[at].facets.push(Facet {
-            scope: sym,
-            args,
-            term: interface,
-            proof: Some(proof),
-            up,
-        });
-        for b in List::from(self.children_of(sym)) {
-            if self.kind(b) != Kind::Base {
-                continue;
-            }
-            let base = self.type_of(b)?;
-            let base = self.fill(base, args)?;
-            let proof = self.terms.add(Term::Proj {
-                witness: proof,
-                req: b,
-                args: ListId::EMPTY,
-            });
-            self.add_interface(at, base, ty, proof, up)?;
+        for p in self.inherited(interface, ty, proof)? {
+            self.add_promise(at, p, up);
         }
         Ok(())
+    }
+    /// Adds one interface, if the type is not known to conform to it.
+    fn add_promise(&mut self, at: usize, p: Promise, up: u32) {
+        let facets = &mut self.open_facets[at].facets;
+        let mut known = facets.iter().filter(|f| f.proof.is_some());
+        if !known.any(|f| f.term == p.interface) {
+            facets.push(Facet {
+                scope: p.scope,
+                args: p.args,
+                term: p.interface,
+                proof: Some(p.proof),
+                up,
+            });
+        }
     }
     /// Adds an extension if it applies to the type.
     fn add_extension(

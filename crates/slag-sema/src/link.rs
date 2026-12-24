@@ -5,10 +5,11 @@
 //! Only the finished program knows all modules. [`World::in_program`] answers questions as it sees them, and then [`World::norm`] puts what a name means in its place.
 
 use crate::custom::Custom;
+use crate::knowledge::Knowledge;
 use crate::storage::Storage;
 use crate::world::*;
 use core::cmp::Reverse;
-use slag_base::{Code, Diag, List, Map, Name, Severity, Shared, Text, list, text};
+use slag_base::{Code, Diag, List, Map, Name, Severity, Text, list, text};
 use slag_ir::{Calc, ListId, Sym, Term, TermId};
 
 /// Several modules export the same name.
@@ -29,10 +30,10 @@ pub struct Links {
     // The answers about types that the world has in fields with the same names. While one view is in use, the answers of the other one are here.
     nesting: Map<TermId, Option<usize>>,
     storages: Map<TermId, Storage>,
-    facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
+    facets: Map<(GenericsId, TermId), Facets>,
     open_facets: List<OpenFacets>,
     norms: Map<TermId, Fact<TermId>>,
-    canons: Map<(GenericsId, TermId), Fact<TermId>>,
+    knowledge: Map<GenericsId, Knowledge>,
 }
 
 impl World {
@@ -112,7 +113,7 @@ impl World {
         swap(&mut self.facets, &mut other.facets);
         swap(&mut self.open_facets, &mut other.open_facets);
         swap(&mut self.norms, &mut other.norms);
-        swap(&mut self.canons, &mut other.canons);
+        swap(&mut self.knowledge, &mut other.knowledge);
         self.end_drafts();
         self.is_linked = is_linked;
     }

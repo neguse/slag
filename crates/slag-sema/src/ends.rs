@@ -92,7 +92,12 @@ impl World {
         }))
     }
     /// What an element at an end, or one of those that are left, is equal to when a constraint says that for all elements.
-    pub(crate) fn canon_of_end(&mut self, cx: GenericsId, t: TermId) -> Res<Option<TermId>> {
+    pub(crate) fn best_of_end(
+        &mut self,
+        cx: GenericsId,
+        t: TermId,
+        is_asked: bool,
+    ) -> Res<Option<TermId>> {
         let mut pack = match self.terms.get(t) {
             Term::Each { pack, .. } | Term::End { pack, .. } => pack,
             _ => return Ok(None),
@@ -106,7 +111,7 @@ impl World {
         if element == t {
             return Ok(None);
         }
-        let known = self.canon(cx, element)?;
+        let known = self.best_name(cx, element, is_asked)?;
         if known == element {
             return Ok(None);
         }

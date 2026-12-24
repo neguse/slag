@@ -478,7 +478,6 @@ impl World {
                     _ => t,
                 };
                 self.generics_table[id].params[at].subject = t;
-                self.end_drafts();
             }
             // What stands behind the parameter itself is about nothing else.
             let owner = |w: &World| match w.terms.get(w.generics_table[id].params[at].subject) {
@@ -506,7 +505,7 @@ impl World {
                 }
             };
             self.generics_table[id].params[at].ty = ty;
-            self.end_drafts();
+            self.learn(id, at);
         }
         for (i, &p) in ast.members(decl.generics).iter().enumerate() {
             let d = ast.decls[p];

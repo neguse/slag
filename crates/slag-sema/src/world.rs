@@ -342,6 +342,13 @@ pub struct Facet {
     pub up: u32,
 }
 
+/// All of them for one type, as they are with this version of what is known around.
+#[derive(Clone, Debug)]
+pub(crate) struct Facets {
+    pub version: u32,
+    pub list: Shared<List<Facet>>,
+}
+
 /// The places where the members of a type are found, while they are being put together.
 #[derive(Clone, Debug)]
 pub(crate) struct OpenFacets {
@@ -357,7 +364,6 @@ pub(crate) struct OpenFacets {
 #[derive(Clone, Default)]
 pub(crate) struct Drafts {
     pub facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
-    pub canons: Map<(GenericsId, TermId), TermId>,
     /// How often an answer built on such constraints. [`World::partial_reads`] counts these too.
     pub reads: u32,
 }
@@ -521,7 +527,7 @@ pub struct World {
     pub(crate) nesting: Map<TermId, Option<usize>>,
     /// What the memory for the values of each struct has to be.
     pub(crate) storages: Map<TermId, Storage>,
-    pub(crate) facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
+    pub(crate) facets: Map<(GenericsId, TermId), Facets>,
     pub(crate) open_facets: List<OpenFacets>,
     pub(crate) drafts: Drafts,
     /// How often something was read before it was finished.
@@ -561,7 +567,10 @@ pub struct World {
     pub(crate) filled: Map<Sym, Span>,
     /// The functions of [`World::caller`], by the parameters that they see, the struct and the type of the function.
     pub(crate) callers: Map<(GenericsId, TermId, TermId), Sym>,
-    pub(crate) canons: Map<(GenericsId, TermId), Fact<TermId>>,
+    /// What each declaration knows about the types that can be named in it.
+    pub(crate) knowledge: Map<GenericsId, crate::knowledge::Knowledge>,
+    /// How many of them are being extended.
+    pub(crate) looking: u32,
     /// The packs that are not empty where a term is being read, because the term is only used then. A pack means something for its own parameters only.
     pub(crate) filled_packs: List<(GenericsId, TermId)>,
     pub(crate) answers: Map<(TermId, Sym), Fact<TermId>>,
@@ -814,7 +823,8 @@ impl World {
             lambda_bodies: Map::new(),
             filled: Map::new(),
             callers: Map::new(),
-            canons: Map::new(),
+            knowledge: Map::new(),
+            looking: 0,
             filled_packs: List::new(),
             answers: Map::new(),
             made: Map::new(),
