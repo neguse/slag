@@ -30,6 +30,7 @@ export type Language =
  * - `check_only`: Only messages.
  * - `interpreter`: A program for `run`. It has no code.
  * - `dxil`: A container for Direct3D 12, with the digest that it checks. It has one entry point.
+ * - `preprocessed`: The tokens of the files after preprocessing, as text. Nothing else is made of the program then. The code with number 0 is that of the first file, and so on, without regard to entry points.
  */
 export type Format =
 	| "check_only"
@@ -39,7 +40,8 @@ export type Format =
 	| "hlsl"
 	| "glsl"
 	| "interpreter"
-	| "dxil";
+	| "dxil"
+	| "preprocessed";
 
 /** - `none`: The attribute of the function decides. */
 export type Stage =
@@ -99,6 +101,27 @@ export type Lines =
 	| "none"
 	| "files_and_lines"
 	| "full";
+
+/**
+ * How `#line` names a file.
+ * - `usual`: As every compiler of the language takes it.
+ * - `names`: By its name. A compiler of GLSL needs an extension for that.
+ * - `numbers`: By a number, as in GLSL. Compilers of the other languages do not take it.
+ */
+export type LineFiles =
+	| "usual"
+	| "names"
+	| "numbers";
+
+/**
+ * What happens to numbers closer to zero than the smallest one with all of its digits.
+ * - `any`: What the device likes best.
+ * - `flush`: Arithmetic takes them for zero and gives zero in their place.
+ */
+export type Denormals =
+	| "any"
+	| "preserve"
+	| "flush";
 
 /**
  * - `main`: The request names the file.
@@ -381,6 +404,45 @@ export interface TargetDesc {
 	capabilities?: string[];
 	/** To get a library of Direct3D even for a single entry point. One code of DXIL for several of them always is one. */
 	library?: boolean;
+	/** The compiler that gets the code may not fuse or reorder any arithmetic, as if all variables were `precise`. */
+	exactArithmetic?: boolean;
+	lineFiles?: LineFiles;
+	/**
+	 * Parameters, and the members of constant buffers, are called as in the source where the language allows it.
+	 * Otherwise every name has a number behind it, so that no name is a word of any language.
+	 */
+	keepsNames?: boolean;
+	/** HLSL gets the members of constant buffers without a struct around them, unless something takes the whole buffer. */
+	spreadsBuffers?: boolean;
+	/** HLSL says where a parameter is bound only if the source does. The compiler of HLSL chooses the other places, which the reflection does not know. */
+	onlyNamedRegisters?: boolean;
+	/** GLSL gets no format for images for which the source has none, instead of the usual one for their elements. */
+	hasOpenFormats?: boolean;
+	/** The code also declares the parameters that nothing uses. DXIL has no place for them. */
+	keepsParameters?: boolean;
+	/**
+	 * Vertices for Vulkan and OpenGL get the position with the other sign in `y`, so that a viewport of Direct3D fits.
+	 * Every stage before the fragment shader does it, so set it only for the last of them.
+	 */
+	turnsY?: boolean;
+	/** Fragment shaders for Vulkan and OpenGL read `w` of the position as in Direct3D, where it is not `1/w`. */
+	invertsW?: boolean;
+	/** SPIR-V names the types and the semantics that the source has for parameters, as tools for reflection want it. */
+	tellsTypes?: boolean;
+	/** SPIR-V with `files_and_lines` also has the texts of the files. With `full` it always has them. */
+	hasSources?: boolean;
+	/** SPIR-V tells about its source only in a second module, which `description` returns. */
+	separatesDebug?: boolean;
+	/**
+	 * The code has other names than the source, except for entry points and semantics, and tells nothing about the source, whatever `lines` says.
+	 * The reflection still has the names of the source.
+	 */
+	hidesNames?: boolean;
+	/** How many bytes apart the descriptors in the heaps of SPIR-V are. 0 stands for the size of a descriptor. */
+	resourceHeapStride?: number;
+	samplerHeapStride?: number;
+	/** The descriptors of images and buffers are as far apart as the larger ones of both are large. Then `resourceHeapStride` has to be 0. */
+	hasUnifiedHeapStride?: boolean;
 }
 
 /** One program, and what the host wants to have of it. */
@@ -416,6 +478,35 @@ export interface Request {
 	bitPacking?: BitPacking;
 	/** The program can import modules of the library that may still change. */
 	allowsExperimentalModules?: boolean;
+	/** The numbers of warnings that are shown although nobody sees them who does not ask for them. */
+	shown?: number[];
+	/** To get all warnings about what is often right. */
+	showsPedanticWarnings?: boolean;
+	/** Leaves out the warnings about variables without a value, functions that can end without one, and shifts by too much. */
+	onlyEssentialChecks?: boolean;
+	/** The version of a target for one language also limits the targets for others. */
+	restrictsCapabilities?: boolean;
+	/**
+	 * What happens to denormal numbers of each size. The interpreter follows it, SPIR-V says it, and DXIL says it for 32 bits.
+	 * Languages with a text have no words for it, so there the compiler that gets the code has to be told.
+	 */
+	denormals16?: Denormals;
+	denormals32?: Denormals;
+	denormals64?: Denormals;
+	/** To get a note for each function with a reverse derivative about what it keeps in memory until the way back. */
+	reportsKeptValues?: boolean;
+	/** Warns where a value that can differ between threads is given to something that is `dynamic_uniform`. */
+	checksUniformity?: boolean;
+	/** A shader can assign to what the host sets, if the source is HLSL. Each run changes a copy of its own. */
+	allowsAssignedParameters?: boolean;
+	/** An `enum` without `class` puts its cases into the scope around it. */
+	hasUnscopedEnums?: boolean;
+	/** Methods of HLSL that do not say what they do with `this` may change it. */
+	hasMutatingMethods?: boolean;
+	/** `<string name = "x";>` after the name of a variable has no meaning, as in older sources for effects. */
+	skipsAnnotations?: boolean;
+	/** Every interface and type can be used with `dyn`, whatever the version of the language says. */
+	allowsAnyDyn?: boolean;
 }
 
 /**

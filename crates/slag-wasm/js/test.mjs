@@ -180,6 +180,27 @@ test("mistakes of the page are exceptions that say what is wrong", async () => {
 	assert.equal(session.compile({ ...main("wgsl"), isComplete: true }).status, "failed");
 });
 
+test("a page chooses what the code is like and what is checked", async () => {
+	const session = await slag.createSession();
+	session.provide("a.hlsl", `
+enum Color { Red, Green };
+cbuffer Data { float shade; };
+RWStructuredBuffer<float> output;
+[shader("compute")] [numthreads(1, 1, 1)] void main() { shade += Green; output[0] = shade; }
+`);
+	const modules = [{ files: ["a.hlsl"] }];
+	const target = { format: "hlsl", keepsNames: true };
+	assert.equal(session.compile({ modules, targets: [target] }).status, "failed");
+	const dialect = { allowsAssignedParameters: true, hasUnscopedEnums: true, denormals32: "flush" };
+	const result = session.compile({ modules, targets: [target, { format: "spirv", separatesDebug: true, lines: "full" }], ...dialect });
+	assert.equal(result.status, "ok", result.messages[0]?.page);
+	assert.match(result.source(0), /cbuffer Data /);
+	assert(result.description(1).length > result.code(1).length);
+	assert.equal(result.description(0), null);
+	const [text] = [session.compile({ modules, targets: [{ format: "preprocessed" }] }).source()];
+	assert.match(text, /^enum Color \{ Red , Green \} ;/);
+});
+
 test("work in small steps gives the same code", async () => {
 	const session = await slag.createSession();
 	const atOnce = await session.compileWith(main("wgsl"), read);

@@ -72,6 +72,9 @@ enum {
 	SLAG_INTERPRETER = 6,
 	/* A container for Direct3D 12, with the digest that it checks. It has one entry point. */
 	SLAG_DXIL = 7,
+	/* The tokens of the files after preprocessing, as text. Nothing else is made of the program then.
+	   The code with number 0 is that of the first file, and so on, without regard to entry points. */
+	SLAG_PREPROCESSED = 8,
 };
 
 typedef uint32_t slag_stage;
@@ -135,6 +138,27 @@ enum {
 	SLAG_LINES_FILES_AND_LINES = 1,
 	/* Also the texts of the files, functions and variables, where the language has a form for them. */
 	SLAG_LINES_FULL = 2,
+};
+
+/* How '#line' names a file. */
+typedef uint32_t slag_line_files;
+enum {
+	/* As every compiler of the language takes it. */
+	SLAG_LINE_FILES_USUAL = 0,
+	/* By its name. A compiler of GLSL needs an extension for that. */
+	SLAG_LINE_FILES_NAMES = 1,
+	/* By a number, as in GLSL. Compilers of the other languages do not take it. */
+	SLAG_LINE_FILES_NUMBERS = 2,
+};
+
+/* What happens to numbers closer to zero than the smallest one with all of its digits. */
+typedef uint32_t slag_denormals;
+enum {
+	/* What the device likes best. */
+	SLAG_DENORMALS_ANY = 0,
+	SLAG_DENORMALS_PRESERVE = 1,
+	/* Arithmetic takes them for zero and gives zero in their place. */
+	SLAG_DENORMALS_FLUSH = 2,
 };
 
 typedef uint32_t slag_need;
@@ -491,6 +515,39 @@ struct slag_target_desc {
 	size_t capability_count;
 	/* To get a library of Direct3D even for a single entry point. One code of DXIL for several of them always is one. */
 	slag_bool library;
+	/* The compiler that gets the code may not fuse or reorder any arithmetic, as if all variables were 'precise'. */
+	slag_bool exact_arithmetic;
+	slag_line_files line_files;
+	/* Parameters, and the members of constant buffers, are called as in the source where the language allows it.
+	   Otherwise every name has a number behind it, so that no name is a word of any language. */
+	slag_bool keeps_names;
+	/* HLSL gets the members of constant buffers without a struct around them, unless something takes the whole buffer. */
+	slag_bool spreads_buffers;
+	/* HLSL says where a parameter is bound only if the source does. The compiler of HLSL chooses the other places, which the reflection does not know. */
+	slag_bool only_named_registers;
+	/* GLSL gets no format for images for which the source has none, instead of the usual one for their elements. */
+	slag_bool has_open_formats;
+	/* The code also declares the parameters that nothing uses. DXIL has no place for them. */
+	slag_bool keeps_parameters;
+	/* Vertices for Vulkan and OpenGL get the position with the other sign in 'y', so that a viewport of Direct3D fits.
+	   Every stage before the fragment shader does it, so set it only for the last of them. */
+	slag_bool turns_y;
+	/* Fragment shaders for Vulkan and OpenGL read 'w' of the position as in Direct3D, where it is not '1/w'. */
+	slag_bool inverts_w;
+	/* SPIR-V names the types and the semantics that the source has for parameters, as tools for reflection want it. */
+	slag_bool tells_types;
+	/* SPIR-V with 'SLAG_LINES_FILES_AND_LINES' also has the texts of the files. With 'SLAG_LINES_FULL' it always has them. */
+	slag_bool has_sources;
+	/* SPIR-V tells about its source only in a second module, which 'slag_result_description' returns. */
+	slag_bool separates_debug;
+	/* The code has other names than the source, except for entry points and semantics, and tells nothing about the source, whatever 'lines' says.
+	   The reflection still has the names of the source. */
+	slag_bool hides_names;
+	/* How many bytes apart the descriptors in the heaps of SPIR-V are. 0 stands for the size of a descriptor. */
+	uint32_t resource_heap_stride;
+	uint32_t sampler_heap_stride;
+	/* The descriptors of images and buffers are as far apart as the larger ones of both are large. Then 'resource_heap_stride' has to be 0. */
+	slag_bool has_unified_heap_stride;
 };
 
 /* One program, and what the host wants to have of it. */
@@ -535,6 +592,34 @@ struct slag_request {
 	slag_bit_packing bit_packing;
 	/* The program can import modules of the library that may still change. */
 	slag_bool allows_experimental_modules;
+	/* The numbers of warnings that are shown although nobody sees them who does not ask for them. */
+	const uint32_t* shown;
+	size_t shown_count;
+	/* To get all warnings about what is often right. */
+	slag_bool shows_pedantic_warnings;
+	/* Leaves out the warnings about variables without a value, functions that can end without one, and shifts by too much. */
+	slag_bool only_essential_checks;
+	/* The version of a target for one language also limits the targets for others. */
+	slag_bool restricts_capabilities;
+	/* What happens to denormal numbers of each size. The interpreter follows it, SPIR-V says it, and DXIL says it for 32 bits.
+	   Languages with a text have no words for it, so there the compiler that gets the code has to be told. */
+	slag_denormals denormals_16;
+	slag_denormals denormals_32;
+	slag_denormals denormals_64;
+	/* To get a note for each function with a reverse derivative about what it keeps in memory until the way back. */
+	slag_bool reports_kept_values;
+	/* Warns where a value that can differ between threads is given to something that is 'dynamic_uniform'. */
+	slag_bool checks_uniformity;
+	/* A shader can assign to what the host sets, if the source is HLSL. Each run changes a copy of its own. */
+	slag_bool allows_assigned_parameters;
+	/* An 'enum' without 'class' puts its cases into the scope around it. */
+	slag_bool has_unscoped_enums;
+	/* Methods of HLSL that do not say what they do with 'this' may change it. */
+	slag_bool has_mutating_methods;
+	/* '<string name = "x";>' after the name of a variable has no meaning, as in older sources for effects. */
+	slag_bool skips_annotations;
+	/* Every interface and type can be used with 'dyn', whatever the version of the language says. */
+	slag_bool allows_any_dyn;
 };
 
 /* A source that the host has to look for.
@@ -931,6 +1016,10 @@ slag_status slag_result_target_status(const slag_result* result, uint32_t target
    If the request names no entry points, they have the order of the source.
    SPIR-V consists of 32-bit words with the least significant byte first, and 'data' is aligned for them. */
 slag_bytes slag_result_code(const slag_result* result, uint32_t target, uint32_t entry);
+
+/* The code for an entry point together with what it tells about its source, if the target has 'separates_debug'.
+   Debuggers find it by the build identifier, which both have. 'data' is NULL if there is none. */
+slag_bytes slag_result_description(const slag_result* result, uint32_t target, uint32_t entry);
 
 /* The parameters and their bindings, or NULL if the target failed. */
 const slag_reflection* slag_result_reflection(const slag_result* result, uint32_t target);

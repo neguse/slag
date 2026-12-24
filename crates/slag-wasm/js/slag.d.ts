@@ -101,6 +101,8 @@ export class Result {
 	code(target?: number, entry?: number): Uint8Array | null;
 	/** The code as text. */
 	source(target?: number, entry?: number): string | null;
+	/** The code together with what it tells about its source, if the target has `separatesDebug`. */
+	description(target?: number, entry?: number): Uint8Array | null;
 	reflection(target?: number): Reflection | null;
 	/** The reflection in the form that `slangc -reflection-json` has. */
 	json(target?: number): string | null;

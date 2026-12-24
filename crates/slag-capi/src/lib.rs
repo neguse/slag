@@ -123,7 +123,7 @@ functions! {
 
     /// 1 if this build of the library knows the format, or else 0.
     fn slag_has_format(format: slag_format) -> u32 {
-        let is_known = [SLAG_CHECK_ONLY, SLAG_INTERPRETER].contains(&format);
+        let is_known = [SLAG_CHECK_ONLY, SLAG_INTERPRETER, SLAG_PREPROCESSED].contains(&format);
         (is_known || read::language(format).is_some()) as u32
     }
 
@@ -258,6 +258,13 @@ functions! {
     fn slag_result_code(result: *const slag_result, target: u32, entry: u32) -> slag_bytes {
         let code = unsafe { of(result, |r| r.outputs.get(target as usize)?.code_of(entry)) };
         code.unwrap_or(NO_BYTES)
+    }
+
+    /// The code for an entry point together with what it tells about its source, if the target has `separates_debug`.
+    /// Debuggers find it by the build identifier, which both have. `data` is NULL if there is none.
+    fn slag_result_description(result: *const slag_result, target: u32, entry: u32) -> slag_bytes {
+        let found = unsafe { of(result, |r| r.outputs.get(target as usize)?.description_of(entry)) };
+        found.unwrap_or(NO_BYTES)
     }
 
     /// The parameters and their bindings, or NULL if the target failed.

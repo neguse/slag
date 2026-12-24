@@ -735,6 +735,208 @@ fn a_host_allows_experimental_modules() {
 }
 
 /// Every wrong value is reported by the name that it has in the header.
+/// Changes one field of a target.
+type Choice = fn(&mut slag_target_desc);
+
+#[test]
+fn a_host_chooses_what_the_code_is_like() {
+    let source = "RWTexture2D<float> image; Texture2D nobody; cbuffer Data { float shade; };
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { image[uint2(0)] = shade * 2 + 1; }
+";
+    let session = Session::new();
+    session.provide("main.slang", source);
+    let code = |format, choose: Choice| {
+        let mut asked = Asked::new("main.slang", &[format]);
+        choose(&mut asked.targets[0]);
+        let r = session.compile(&asked.request());
+        assert_eq!(r.status(), SLAG_OK, "{}", r.first_text());
+        String::from_utf8_lossy(r.code(0, 0)).into_owned()
+    };
+    let changes: [(slag_format, Choice, &str); 8] = [
+        (SLAG_HLSL, |t| t.keeps_names = SLAG_TRUE, "cbuffer Data "),
+        (
+            SLAG_HLSL,
+            |t| t.spreads_buffers = SLAG_TRUE,
+            "register(b0)\n{\n    float shade_0;\n}",
+        ),
+        (SLAG_HLSL, |t| t.keeps_parameters = SLAG_TRUE, "nobody_0"),
+        (SLAG_HLSL, |t| t.exact_arithmetic = SLAG_TRUE, "precise "),
+        (
+            SLAG_GLSL,
+            |t| t.has_open_formats = SLAG_TRUE,
+            "layout(binding = 0)",
+        ),
+        (
+            SLAG_GLSL,
+            |t| {
+                t.lines = SLAG_LINES_FILES_AND_LINES;
+                t.line_files = SLAG_LINE_FILES_NAMES;
+            },
+            "#line 2 \"main.slang\"",
+        ),
+        (
+            SLAG_SPIRV,
+            |t| {
+                t.lines = SLAG_LINES_FILES_AND_LINES;
+                t.has_sources = SLAG_TRUE;
+            },
+            "Texture2D nobody;",
+        ),
+        (SLAG_SPIRV, |t| t.tells_types = SLAG_TRUE, "texture2d"),
+    ];
+    for (i, (format, choose, part)) in changes.into_iter().enumerate() {
+        let (before, after) = (code(format, |_| {}), code(format, choose));
+        assert!(!before.contains(part), "{i}: {before}");
+        assert!(after.contains(part), "{i}: {after}");
+    }
+    let registers = |choose| code(SLAG_HLSL, choose).matches("register(").count();
+    assert_eq!(registers(|_| {}), 2);
+    assert_eq!(registers(|t| t.only_named_registers = SLAG_TRUE), 0);
+    let hidden = code(SLAG_HLSL, |t| t.hides_names = SLAG_TRUE);
+    assert!(
+        !hidden.contains(" shade") && !hidden.contains("image"),
+        "{hidden}"
+    );
+}
+
+#[test]
+fn a_host_gets_the_debug_information_in_a_second_module() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "[shader(\"compute\")] [numthreads(1,1,1)] void main() {}",
+    );
+    let mut asked = Asked::new("main.slang", &[SLAG_SPIRV]);
+    let described = |r: &Result| unsafe { slag_result_description(r.0, 0, 0) };
+    asked.targets[0].lines = SLAG_LINES_FULL;
+    let whole = session.compile(&asked.request());
+    assert!(described(&whole).data.is_null());
+    asked.targets[0].separates_debug = SLAG_TRUE;
+    let r = session.compile(&asked.request());
+    let more: &[u8] = list(described(&r).data.cast(), described(&r).size);
+    let says = |code: &[u8]| code.windows(10).any(|w| w == b"numthreads");
+    assert!(says(more) && says(whole.code(0, 0)) && !says(r.code(0, 0)));
+}
+
+#[test]
+fn a_host_chooses_how_stages_meet_the_rasterizer() {
+    let source = "[shader(\"vertex\")] float4 up() : SV_Position { return 1; }
+[shader(\"fragment\")] float4 paint(float4 at : SV_Position) : SV_Target { return at.w; }
+";
+    let session = Session::new();
+    session.provide("main.slang", source);
+    let mut asked = Asked::new("main.slang", &[SLAG_GLSL]);
+    asked.targets[0].separate = SLAG_TRUE;
+    let glsl = |asked: &Asked, entry| {
+        let r = session.compile(&asked.request());
+        String::from_utf8(r.code(0, entry).to_vec()).unwrap()
+    };
+    assert!(!glsl(&asked, 0).contains("-") && !glsl(&asked, 1).contains("1.0 /"));
+    asked.targets[0].turns_y = SLAG_TRUE;
+    asked.targets[0].inverts_w = SLAG_TRUE;
+    let (up, paint) = (glsl(&asked, 0), glsl(&asked, 1));
+    assert!(up.contains("-"), "{up}");
+    assert!(paint.contains("1.0 /"), "{paint}");
+}
+
+#[test]
+fn a_host_chooses_how_descriptor_heaps_are_laid_out() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "[shader(\"compute\")] [numthreads(1,1,1)] void main() {}",
+    );
+    let mut asked = Asked::new("main.slang", &[SLAG_SPIRV]);
+    asked.targets[0].resource_heap_stride = 64;
+    asked.targets[0].sampler_heap_stride = 32;
+    assert_eq!(session.compile(&asked.request()).status(), SLAG_OK);
+    asked.targets[0].has_unified_heap_stride = SLAG_TRUE;
+    let r = session.compile(&asked.request());
+    assert_eq!(r.status(), SLAG_INVALID_ARGUMENT);
+    assert!(r.first_text().contains("resource_heap_stride has to be 0"));
+}
+
+#[test]
+fn a_host_chooses_the_dialect_and_what_is_checked() {
+    let source = "enum Color { Red, Green };
+struct V { float4 at; };
+uniform int level;
+int green() { level = 2; return int(Green); }
+[shader(\"vertex\")] V main() { V v; return v; }
+";
+    let session = Session::new();
+    session.provide("main.hlsl", source);
+    let asked = Asked::new("main.hlsl", &[SLAG_CHECK_ONLY]);
+    let codes = |r: &slag_request| -> Vec<String> {
+        let result = session.compile(r);
+        let messages = result.messages();
+        messages.iter().map(|m| read(m.code).into()).collect()
+    };
+    let mut r = asked.request();
+    assert_eq!(codes(&r), ["E30011", "E30015"]);
+    r.allows_assigned_parameters = SLAG_TRUE;
+    assert_eq!(codes(&r), ["E30015"]);
+    r.has_unscoped_enums = SLAG_TRUE;
+    let plain = codes(&r);
+    assert!(!plain.contains(&"E30015".into()) && !plain.is_empty());
+    r.only_essential_checks = SLAG_TRUE;
+    assert_eq!(codes(&r), [""; 0]);
+    let position = [38052];
+    r.shown = position.as_ptr();
+    r.shown_count = 1;
+    assert_eq!(codes(&r), ["E38052"]);
+    (r.shown_count, r.shows_pedantic_warnings) = (0, SLAG_TRUE);
+    assert_eq!(codes(&r), ["E38052"]);
+}
+
+#[test]
+fn a_host_chooses_what_happens_to_denormal_numbers() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "[shader(\"compute\")] [numthreads(1,1,1)] void main() {}",
+    );
+    let asked = Asked::new("main.slang", &[SLAG_SPIRV]);
+    let mut r = asked.request();
+    let before = session.compile(&r).code(0, 0).len();
+    r.denormals_32 = SLAG_DENORMALS_FLUSH;
+    assert!(session.compile(&r).code(0, 0).len() > before);
+    r.denormals_32 = slag_denormals(9);
+    let wrong = session.compile(&r);
+    assert_eq!(
+        wrong.first_text(),
+        "request->denormals_32 is 9, which has no meaning"
+    );
+}
+
+#[test]
+fn a_host_can_ask_for_the_preprocessed_files() {
+    let session = Session::new();
+    session.provide("main.slang", "#define N 3\nint a = N; // three\n");
+    session.provide("more.slang", "#ifdef N\nint b;\n#endif\nint c;\n");
+    let files = [text("main.slang"), text("more.slang")];
+    let module = slag_module_desc {
+        files: files.as_ptr(),
+        file_count: 2,
+        ..new()
+    };
+    let target = slag_target_desc {
+        format: SLAG_PREPROCESSED,
+        ..new()
+    };
+    let r = session.compile(&slag_request {
+        modules: &module,
+        module_count: 1,
+        targets: &target,
+        target_count: 1,
+        ..new()
+    });
+    assert_eq!(r.code(0, 0), b"int a = 3 ; \n");
+    assert_eq!(r.code(0, 1), b"int c ; \n");
+    let none = unsafe { slag_result_code(r.0, 0, 2) };
+    assert!(none.data.is_null());
+}
+
 #[test]
 fn mistakes_of_the_host_are_named() {
     let session = Session::new();
@@ -882,6 +1084,7 @@ fn structs_can_have_the_size_of_another_version() {
 fn the_library_says_what_it_can_do() {
     let known = |f| unsafe { slag_has_format(f) } == 1;
     assert!(known(SLAG_SPIRV) && known(SLAG_INTERPRETER) && known(SLAG_DXIL));
+    assert!(known(SLAG_PREPROCESSED));
     assert!(!known(slag_format(99)));
     assert_eq!(unsafe { slag_version() }, 1000);
 }

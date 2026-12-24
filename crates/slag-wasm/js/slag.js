@@ -309,6 +309,9 @@ export class Result {
 		const code = this.code(target, entry);
 		return code && decoder.decode(code);
 	}
+	description(target = 0, entry = 0) {
+		return this.#once(`description ${target} ${entry}`, (m, at) => m.call("slag_result_description", at, target, entry));
+	}
 	reflection(target = 0) {
 		return this.#once(`reflection ${target}`, (m, at) => m.call("slag_result_reflection", at, target));
 	}

@@ -47,6 +47,9 @@ constants! {
         SLAG_INTERPRETER = 6,
         /// A container for Direct3D 12, with the digest that it checks. It has one entry point.
         SLAG_DXIL = 7,
+        /// The tokens of the files after preprocessing, as text. Nothing else is made of the program then.
+        /// The code with number 0 is that of the first file, and so on, without regard to entry points.
+        SLAG_PREPROCESSED = 8,
     }
     slag_stage: u32 {
         /// The attribute of the function decides.
@@ -100,6 +103,23 @@ constants! {
         SLAG_LINES_FILES_AND_LINES = 1,
         /// Also the texts of the files, functions and variables, where the language has a form for them.
         SLAG_LINES_FULL = 2,
+    }
+    /// How `#line` names a file.
+    slag_line_files: u32 {
+        /// As every compiler of the language takes it.
+        SLAG_LINE_FILES_USUAL = 0,
+        /// By its name. A compiler of GLSL needs an extension for that.
+        SLAG_LINE_FILES_NAMES = 1,
+        /// By a number, as in GLSL. Compilers of the other languages do not take it.
+        SLAG_LINE_FILES_NUMBERS = 2,
+    }
+    /// What happens to numbers closer to zero than the smallest one with all of its digits.
+    slag_denormals: u32 {
+        /// What the device likes best.
+        SLAG_DENORMALS_ANY = 0,
+        SLAG_DENORMALS_PRESERVE = 1,
+        /// Arithmetic takes them for zero and gives zero in their place.
+        SLAG_DENORMALS_FLUSH = 2,
     }
     slag_need: u32 {
         /// The request names the file.
@@ -377,6 +397,39 @@ records! {
         capability_count: usize,
         /// To get a library of Direct3D even for a single entry point. One code of DXIL for several of them always is one.
         library: slag_bool,
+        /// The compiler that gets the code may not fuse or reorder any arithmetic, as if all variables were `precise`.
+        exact_arithmetic: slag_bool,
+        line_files: slag_line_files,
+        /// Parameters, and the members of constant buffers, are called as in the source where the language allows it.
+        /// Otherwise every name has a number behind it, so that no name is a word of any language.
+        keeps_names: slag_bool,
+        /// HLSL gets the members of constant buffers without a struct around them, unless something takes the whole buffer.
+        spreads_buffers: slag_bool,
+        /// HLSL says where a parameter is bound only if the source does. The compiler of HLSL chooses the other places, which the reflection does not know.
+        only_named_registers: slag_bool,
+        /// GLSL gets no format for images for which the source has none, instead of the usual one for their elements.
+        has_open_formats: slag_bool,
+        /// The code also declares the parameters that nothing uses. DXIL has no place for them.
+        keeps_parameters: slag_bool,
+        /// Vertices for Vulkan and OpenGL get the position with the other sign in `y`, so that a viewport of Direct3D fits.
+        /// Every stage before the fragment shader does it, so set it only for the last of them.
+        turns_y: slag_bool,
+        /// Fragment shaders for Vulkan and OpenGL read `w` of the position as in Direct3D, where it is not `1/w`.
+        inverts_w: slag_bool,
+        /// SPIR-V names the types and the semantics that the source has for parameters, as tools for reflection want it.
+        tells_types: slag_bool,
+        /// SPIR-V with `SLAG_LINES_FILES_AND_LINES` also has the texts of the files. With `SLAG_LINES_FULL` it always has them.
+        has_sources: slag_bool,
+        /// SPIR-V tells about its source only in a second module, which `slag_result_description` returns.
+        separates_debug: slag_bool,
+        /// The code has other names than the source, except for entry points and semantics, and tells nothing about the source, whatever `lines` says.
+        /// The reflection still has the names of the source.
+        hides_names: slag_bool,
+        /// How many bytes apart the descriptors in the heaps of SPIR-V are. 0 stands for the size of a descriptor.
+        resource_heap_stride: u32,
+        sampler_heap_stride: u32,
+        /// The descriptors of images and buffers are as far apart as the larger ones of both are large. Then `resource_heap_stride` has to be 0.
+        has_unified_heap_stride: slag_bool,
     }
     /// One program, and what the host wants to have of it.
     slag_request {
@@ -420,6 +473,34 @@ records! {
         bit_packing: slag_bit_packing,
         /// The program can import modules of the library that may still change.
         allows_experimental_modules: slag_bool,
+        /// The numbers of warnings that are shown although nobody sees them who does not ask for them.
+        shown: *const u32,
+        shown_count: usize,
+        /// To get all warnings about what is often right.
+        shows_pedantic_warnings: slag_bool,
+        /// Leaves out the warnings about variables without a value, functions that can end without one, and shifts by too much.
+        only_essential_checks: slag_bool,
+        /// The version of a target for one language also limits the targets for others.
+        restricts_capabilities: slag_bool,
+        /// What happens to denormal numbers of each size. The interpreter follows it, SPIR-V says it, and DXIL says it for 32 bits.
+        /// Languages with a text have no words for it, so there the compiler that gets the code has to be told.
+        denormals_16: slag_denormals,
+        denormals_32: slag_denormals,
+        denormals_64: slag_denormals,
+        /// To get a note for each function with a reverse derivative about what it keeps in memory until the way back.
+        reports_kept_values: slag_bool,
+        /// Warns where a value that can differ between threads is given to something that is `dynamic_uniform`.
+        checks_uniformity: slag_bool,
+        /// A shader can assign to what the host sets, if the source is HLSL. Each run changes a copy of its own.
+        allows_assigned_parameters: slag_bool,
+        /// An `enum` without `class` puts its cases into the scope around it.
+        has_unscoped_enums: slag_bool,
+        /// Methods of HLSL that do not say what they do with `this` may change it.
+        has_mutating_methods: slag_bool,
+        /// `<string name = "x";>` after the name of a variable has no meaning, as in older sources for effects.
+        skips_annotations: slag_bool,
+        /// Every interface and type can be used with `dyn`, whatever the version of the language says.
+        allows_any_dyn: slag_bool,
     }
     /// A source that the host has to look for.
     /// Provide the first candidate that exists, and say of those before it that they are absent.

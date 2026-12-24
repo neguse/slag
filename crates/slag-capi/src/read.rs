@@ -3,11 +3,15 @@
 use crate::types::*;
 use core::mem::{MaybeUninit, size_of};
 use slag::base::{List, Text};
+use slag::emit::spirv::HeapStride;
+use slag::emit::text::Files;
 use slag::interp::{self, Address, Compare, Filter, Geometry, Instance, Primitives, Scene};
-use slag::ir::{BindClass, Cap, Lang, Major, Platform, Rules, Stage, TexShape};
+use slag::ir::{
+    BindClass, Cap, Denormal, Denormals, Lang, Major, Platform, Rules, Stage, TexShape,
+};
 use slag::{
-    CodeTarget, ConformanceRequest, EntryRequest, Language, Limits, Lines, ModuleRequest, Packing,
-    Profile, Request, Target, WarningRules,
+    CodeTarget, ConformanceRequest, Dialect, EntryRequest, Language, Limits, Lines, ModuleRequest,
+    Packing, Profile, Request, Target, WarningRules,
 };
 
 /// What the host did wrong.
@@ -142,7 +146,12 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             )?,
             errors: unsafe { plain(r.errors, r.error_count, "request->errors") }?.into(),
             hidden: unsafe { plain(r.hidden, r.hidden_count, "request->hidden") }?.into(),
-            ..WarningRules::default()
+            shown: unsafe { plain(r.shown, r.shown_count, "request->shown") }?.into(),
+            pedantic: flag(
+                r.shows_pedantic_warnings,
+                "request->shows_pedantic_warnings",
+            )?,
+            essential_only: flag(r.only_essential_checks, "request->only_essential_checks")?,
         },
         limits: Limits {
             work_per_call: (r.work_per_call > 0).then_some(r.work_per_call),
@@ -164,6 +173,24 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             r.allows_experimental_modules,
             "request->allows_experimental_modules",
         )?,
+        restrict_capabilities: flag(r.restricts_capabilities, "request->restricts_capabilities")?,
+        denormals: Denormals {
+            f16: denormal(r.denormals_16, "request->denormals_16")?,
+            f32: denormal(r.denormals_32, "request->denormals_32")?,
+            f64: denormal(r.denormals_64, "request->denormals_64")?,
+        },
+        reports_kept: flag(r.reports_kept_values, "request->reports_kept_values")?,
+        checks_uniformity: flag(r.checks_uniformity, "request->checks_uniformity")?,
+        dialect: Dialect {
+            mutable_parameters: flag(
+                r.allows_assigned_parameters,
+                "request->allows_assigned_parameters",
+            )?,
+            unscoped_enums: flag(r.has_unscoped_enums, "request->has_unscoped_enums")?,
+            mutating_methods: flag(r.has_mutating_methods, "request->has_mutating_methods")?,
+            annotations: flag(r.skips_annotations, "request->skips_annotations")?,
+            free_dyn: flag(r.allows_any_dyn, "request->allows_any_dyn")?,
+        },
         ..Request::default()
     };
     if r.language_version != 0 {
@@ -247,6 +274,15 @@ fn stage(s: slag_stage, name: &str) -> Result<Option<Stage>> {
     }
 }
 
+fn denormal(d: slag_denormals, name: &str) -> Result<Denormal> {
+    Ok(match d {
+        SLAG_DENORMALS_ANY => Denormal::Any,
+        SLAG_DENORMALS_PRESERVE => Denormal::Preserve,
+        SLAG_DENORMALS_FLUSH => Denormal::Flush,
+        n => return unknown(name, n.0),
+    })
+}
+
 /// The language of a format, for those that are one.
 pub fn language(f: slag_format) -> Option<Lang> {
     Some(match f {
@@ -279,6 +315,7 @@ unsafe fn target(t: &slag_target_desc, name: &str) -> Result<Target> {
     let storage = rules(t.storage_rules, &format!("{name}.storage_rules"))?;
     let lang = match t.format {
         SLAG_CHECK_ONLY => return Ok(Target::None),
+        SLAG_PREPROCESSED => return Ok(Target::Preprocessed),
         SLAG_INTERPRETER => {
             return match storage {
                 None => Ok(Target::Interpreter(Rules::Scalar)),
@@ -353,6 +390,39 @@ unsafe fn target(t: &slag_target_desc, name: &str) -> Result<Target> {
     if flag(t.has_bindless_set, &format!("{name}.has_bindless_set"))? {
         out.layout.bindless_set = Some(t.bindless_set);
     }
+    out.files = match t.line_files {
+        SLAG_LINE_FILES_USUAL => Files::Usual,
+        SLAG_LINE_FILES_NAMES => Files::Names,
+        SLAG_LINE_FILES_NUMBERS => Files::Numbers,
+        n => return unknown(&format!("{name}.line_files"), n.0),
+    };
+    let set = |value, field: &str| flag(value, &format!("{name}.{field}"));
+    out.is_exact = set(t.exact_arithmetic, "exact_arithmetic")?;
+    out.keeps_names = set(t.keeps_names, "keeps_names")?;
+    out.spreads_buffers = set(t.spreads_buffers, "spreads_buffers")?;
+    out.layout.only_named = set(t.only_named_registers, "only_named_registers")?;
+    out.has_open_formats = set(t.has_open_formats, "has_open_formats")?;
+    out.keeps_params = set(t.keeps_parameters, "keeps_parameters")?;
+    out.turns_y = set(t.turns_y, "turns_y")?;
+    out.inverts_w = set(t.inverts_w, "inverts_w")?;
+    out.tells_types = set(t.tells_types, "tells_types")?;
+    out.has_sources = set(t.has_sources, "has_sources")?;
+    out.separates_debug = set(t.separates_debug, "separates_debug")?;
+    out.hides_names = set(t.hides_names, "hides_names")?;
+    let stride = |bytes| match bytes {
+        0 => HeapStride::Size,
+        n => HeapStride::Bytes(n),
+    };
+    out.heap_strides.resource = match set(t.has_unified_heap_stride, "has_unified_heap_stride")? {
+        false => stride(t.resource_heap_stride),
+        true if t.resource_heap_stride == 0 => HeapStride::Largest,
+        true => {
+            return wrong(format!(
+                "{name}.resource_heap_stride has to be 0 with has_unified_heap_stride, which also chooses it"
+            ));
+        }
+    };
+    out.heap_strides.sampler = stride(t.sampler_heap_stride);
     Ok(Target::Code(out))
 }
 

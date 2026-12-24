@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 use slag::base::{Severity, Stop};
 use slag::interp::{Event, Fault, Report};
-use slag::{Answer, Label, Message, Need, Output, Place, Runnable, Status};
+use slag::{Answer, Code, Label, Message, Need, Output, Place, Runnable, Status};
 use std::sync::OnceLock;
 
 /// Owns what records point to. Nothing in it moves until it is dropped.
@@ -155,6 +155,7 @@ pub struct slag_result {
 pub struct Made {
     pub status: slag_status,
     pub code: Vec<slag_bytes>,
+    pub descriptions: Vec<slag_bytes>,
     pub output: Output,
     json: OnceLock<Kept<slag_str>>,
     reflection: OnceLock<Kept<*const slag_reflection>>,
@@ -257,9 +258,11 @@ impl slag_result {
         out.messages = answer.messages.iter().map(|m| a.message(m)).collect();
         out.sources = answer.files.iter().map(|f| a.text(f)).collect();
         for output in answer.outputs.iter() {
+            let mut all = |codes: &[Code]| codes.iter().map(|c| a.bytes(&c.bytes())).collect();
             out.outputs.push(Made {
                 status: status(output.status),
-                code: output.code.iter().map(|c| a.bytes(&c.bytes())).collect(),
+                code: all(&output.code),
+                descriptions: all(&output.descriptions),
                 output: output.clone(),
                 json: OnceLock::new(),
                 reflection: OnceLock::new(),
@@ -307,10 +310,20 @@ impl slag_result {
 impl Made {
     /// The code for an entry point, which can be the one for all.
     pub fn code_of(&self, entry: u32) -> Option<slag_bytes> {
-        let entries = self.output.reflection.as_ref()?.reflection.entries.len();
+        self.one_of(&self.code, entry)
+    }
+    pub fn description_of(&self, entry: u32) -> Option<slag_bytes> {
+        self.one_of(&self.descriptions, entry)
+    }
+    fn one_of(&self, all: &[slag_bytes], entry: u32) -> Option<slag_bytes> {
         let entry = entry as usize;
-        let at = if self.code.len() == entries { entry } else { 0 };
-        self.code.get(at).copied().filter(|_| entry < entries)
+        // Preprocessed files belong to no entry point.
+        let Some(r) = &self.output.reflection else {
+            return all.get(entry).copied();
+        };
+        let entries = r.reflection.entries.len();
+        let at = if all.len() == entries { entry } else { 0 };
+        all.get(at).copied().filter(|_| entry < entries)
     }
     pub fn json(&self) -> Option<slag_str> {
         let r = self.output.reflection.as_ref()?;
