@@ -409,7 +409,7 @@ fn types_that_the_command_line_names_have_to_fit() {
     assert_eq!(found(&["-conformance", "By:IShape"]), "E00073");
     let same = ["By:IScale", "Square:IShape=1", "Box:IShape=1"].map(|c| ["-conformance", c]);
     assert_eq!(found(&same.concat()), "E50105");
-    assert_eq!(message(&["-conformance", "Square"]).0, 1);
+    assert_eq!(message(&["-conformance", "Square"]).0, 2);
 }
 
 /// Several attributes have a second spelling with the same meaning.

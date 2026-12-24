@@ -93,13 +93,14 @@ fn a_wrong_command_line_has_the_numbers_of_upstream() {
         ("-separate-debug-info-output a.dbg.spv", "E00110"),
         ("-target spirv -separate-debug-info", "E00109"),
         ("-target spirv -debug-info-include-source", "E57007"),
+        ("-conformance Thing", "E00071"),
     ] {
         let done = run(&dir, &format!("a.slang -target hlsl {line}"));
         assert!(done.err.contains(number), "{line}: {}", done.err);
         let code = match number {
             "S0001" => 77,
-            // This is only wrong once the files are written.
-            "E00109" | "E00110" => 2,
+            // `slangc` finds these only after it has compiled the program.
+            "E00071" | "E00109" | "E00110" => 2,
             _ => 1,
         };
         assert_eq!((done.code, done.out.as_str()), (code, ""), "{line}");
@@ -407,6 +408,22 @@ void f(int a) {} void f(float a, int b) {}
     assert!(err(call).contains("candidate: func f(int)"));
     let without = err(&format!("{call} -notes-disable overload-candidate"));
     assert!(without.contains("E39999") && !without.contains("candidate"));
+}
+
+#[test]
+fn the_name_of_an_entry_point_can_be_suspicious() {
+    let shader = "RWStructuredBuffer<int> o;
+[numthreads(1, 1, 1)] void main<let N : int>() { o[0] = N; }
+";
+    let dir = folder("suspicious", &[("a.slang", shader)]);
+    let line = |name: &str| format!("a.slang -target hlsl -stage compute -entry {name}");
+    let done = run(&dir, &line("main<1.5>"));
+    let what = "warning[E30081]: in the name 'main<1.5>' of the entry point: ";
+    assert!(done.err.starts_with(what), "{}", done.err);
+    assert_eq!(done.code, 0);
+    let strict = line("main<1.5>") + " -warnings-as-errors all";
+    assert_eq!(run(&dir, &strict).code, 2);
+    assert_eq!(run(&dir, &line("main<1>")).err, "");
 }
 
 #[test]

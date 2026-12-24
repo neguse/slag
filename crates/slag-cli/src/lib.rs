@@ -146,9 +146,9 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         Ok(a) => a,
         Err(Bad::Wrong(code, what)) => {
             look.error(code, &what, system);
-            // `slangc` finds these mistakes only when it writes the files.
+            // `slangc` finds these mistakes only after it has compiled the program.
             return match code {
-                109..=114 => REJECTED,
+                71 | 109..=114 => REJECTED,
                 _ => FAILED,
             };
         }
