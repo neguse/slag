@@ -27,6 +27,7 @@ fn interpret<P: Expanded>(m: &Module<P>, names: &Names, host: &mut Host) -> Opti
 fn is_open(r: &Report) -> bool {
     let events = [
         Event::Undefined,
+        Event::MissingResource,
         Event::ReadOutside,
         Event::WriteOutside,
         Event::DivisionByZero,
@@ -123,12 +124,9 @@ fn errors(diags: &Diags) -> String {
 /// What DXIL cannot express, or what random programs do that no target takes.
 fn is_known(why: &str) -> bool {
     let known = [
-        "E56003: a resource is used here that has never been set",
-        "E56004: which resource this is",
+        // An element of an array is replaced at an index that only the shader knows.
         "E56019: which resource this is",
         "S0001: slag does not support an array of constant buffers that contain resources",
-        "S0001: slag does not support the data of a parameter without a layout",
-        "S0001: slag does not support the parameter 'cbs.r' without a binding",
     ];
     !why.is_empty() && why.lines().all(|l| known.iter().any(|k| l.starts_with(k)))
 }

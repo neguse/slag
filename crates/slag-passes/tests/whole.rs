@@ -39,6 +39,7 @@ fn run<P: Expanded>(m: &Module<P>, names: &Names, host: &mut Host) -> Option<Rep
 fn is_open(r: &Report) -> bool {
     [
         Event::Undefined,
+        Event::MissingResource,
         Event::ReadOutside,
         Event::WriteOutside,
         Event::DivisionByZero,
@@ -52,11 +53,11 @@ fn is_open(r: &Report) -> bool {
 fn is_known(why: &str) -> bool {
     let known = [
         "E56003: a resource is used here that has never been set",
+        "E56004: a resource is used here, but there is none",
+        // An element of an array is replaced at an index that only the shader knows.
         "E56004: which resource this is",
         "E56019: which resource this is",
         "S0001: slag does not support an array of constant buffers that contain resources",
-        "S0001: slag does not support the data of a parameter without a layout",
-        "S0001: slag does not support the parameter 'cbs.r' without a binding",
     ];
     why.lines().all(|l| known.iter().any(|k| l.starts_with(k)))
 }
@@ -131,13 +132,17 @@ fn random_shaders_compute_the_same_on_every_target() {
     let (mut compared, mut open, mut refused) = (0, 0, 0);
     for seed in first..first + programs() {
         let lang = LANGS[seed as usize / 6 % LANGS.len()];
+        // Nobody can compare programs that read what was never set, but the passes have to come to an end with them too.
+        let undefined = seed % 16 == 14;
+        let has_pointers = matches!(lang, Lang::Spirv | Lang::Glsl | Lang::Metal);
         let options = random::Options {
             size: [6, 15, 30][seed as usize % 3],
             functions: 1 + seed as usize % 3,
             resources: seed % 2 == 0,
             shader: true,
-            undefined: false,
-            pointers: matches!(lang, Lang::Spirv | Lang::Glsl | Lang::Metal) && seed % 4 < 3,
+            undefined,
+            // No target takes an address that was never set.
+            pointers: has_pointers && seed % 4 < 3 && !undefined,
             ..Default::default()
         };
         let mut names = Names::new();
@@ -148,14 +153,8 @@ fn random_shaders_compute_the_same_on_every_target() {
         let source = Source::new(&mut m, &mut names);
         let mut bound = source.bind();
         let untouched = bound.written();
-        let Some(report) = run(source.m, source.names, &mut bound.host) else {
-            open += 1;
-            continue;
-        };
-        if is_open(&report) {
-            open += 1;
-            continue;
-        }
+        let report = run(source.m, source.names, &mut bound.host);
+        let is_open = report.is_none_or(|r| is_open(&r));
         let wanted = bound.written();
         let mut platform = Platform::new(lang);
         // Only these let the host choose where things are.
@@ -181,6 +180,10 @@ fn random_shaders_compute_the_same_on_every_target() {
                 continue;
             }
         };
+        if is_open {
+            open += 1;
+            continue;
+        }
         let source = Source {
             m: source.m,
             names: &names,

@@ -344,7 +344,9 @@ impl<'a> Source<'a> {
             if g.kind != GlobalKind::Param {
                 continue;
             }
-            let name = self.names.get(g.name).to_string();
+            // On Metal more than one dot says which parts of the way to a resource are arrays.
+            let words = self.names.get(g.name).split('.').filter(|w| !w.is_empty());
+            let name = words.collect::<Vec<_>>().join(".");
             let (mut elem, mut n) = (g.ty, 1);
             while let Type::Array { elem: e, len, .. } = new.ty(elem) {
                 (elem, n) = (e, n * len);

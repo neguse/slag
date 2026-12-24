@@ -275,6 +275,13 @@ impl<'a> Machine<'a> {
             return Err("an address is wanted".into());
         };
         let var = self.vars.iter().position(|&v| v == memory);
+        // The type of a structured buffer has an element in it, and an address counts all numbers on its way.
+        let all = var.and_then(|v| self.m.vars.iter().nth(v));
+        let mut one = all.ok_or("an address of no variable")?.1.ty;
+        while let Ty::Array(_, t) = self.m.ty(one) {
+            one = *t;
+        }
+        let at = at / self.numbers_of(one).max(1) as i64;
         let resource = var.and_then(|v| self.bound.get(&v));
         let &(class, first, count, shape) = resource.ok_or("a variable is no resource")?;
         let at = u32::try_from(at).ok().filter(|&at| at < count);

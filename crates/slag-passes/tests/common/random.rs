@@ -468,6 +468,7 @@ impl Gen<'_> {
 
     /// Moves something from or to a raw buffer.
     fn raw(&mut self, write: bool) {
+        let chosen = self.chosen_buffer(true).filter(|_| self.r.chance(60));
         let is_raw = |g: &GlobalId| self.names.get(self.m.globals[*g].name) == "raw";
         let g = self.m.globals.ids().find(is_raw).unwrap();
         let ty = self.m.globals[g].ty;
@@ -483,8 +484,13 @@ impl Gen<'_> {
         let four = self.m.uint(4);
         let uint = self.m.types.scalar(Scalar::U32);
         let i = self.b.val(Op::Mul, 0, &[i, four], uint);
-        let at = self.m.global_addr(g);
-        let h = self.b.val(Op::Load, 0, &[at], ty);
+        let h = match chosen {
+            Some(ty) => self.chosen(ty),
+            None => {
+                let at = self.m.global_addr(g);
+                self.b.val(Op::Load, 0, &[at], ty)
+            }
+        };
         if write {
             let v = self.value(t, 2);
             self.b.emit(Op::ByteStore, 4, &[h, i, v], &[]);
@@ -717,6 +723,10 @@ impl Gen<'_> {
             ("loose", outer, outer),
             ("scale", uint, uint),
         ] {
+            // Some targets refuse a program that has these, even if nothing uses them.
+            if name == "cbs" && self.r.chance(80) {
+                continue;
+            }
             let has = m.has_resource(ty);
             let g = m.globals.push(Global {
                 format: Format::UNKNOWN,
@@ -743,11 +753,15 @@ impl Gen<'_> {
                 self.m.globals.push(g);
             }
         }
+        let mut kinds = vec![raw, small, large, outer, uint];
+        if self.o.shader {
+            kinds.extend(self.writable(small, outer));
+        }
         // One source for each type.
         self.fixed = self.r.chance(30);
         if self.fixed {
             let mut kept: Vec<(GlobalId, TypeId)> = Vec::new();
-            for t in [raw, small, large, outer, uint] {
+            for t in kinds {
                 let all: Vec<_> = self.bound.iter().copied().filter(|b| b.1 == t).collect();
                 kept.push(all[self.r.below(all.len())]);
             }
@@ -755,6 +769,143 @@ impl Gen<'_> {
         }
         let four = self.m.types.array(small, 4);
         self.pool.extend([raw, small, large, three, four]);
+    }
+
+    /// Adds buffers that a program can choose and then write to, and a struct that brings one of each kind.
+    fn writable(&mut self, small: TypeId, outer: TypeId) -> [TypeId; 3] {
+        let m = &mut self.m;
+        let wide = m.types.add(Type::ByteBuffer {
+            access: Access::ReadWrite,
+        });
+        let cells = m.types.add(Type::StructuredBuffer {
+            elem: outer,
+            access: Access::ReadWrite,
+            rules: Rules::Target,
+            single: false,
+        });
+        let fields = [("w", wide), ("c", cells), ("s", small)];
+        let fields = fields.map(|(n, t)| Field::new(self.names.add(n), t));
+        let kit = m.structs.push(StructDef {
+            outside: None,
+            name: self.names.add("Kit"),
+            fields: fields.into_iter().collect(),
+            memory: None,
+            span: slag_base::Span::NONE,
+            note: None,
+        });
+        let kit = m.types.add(Type::Struct(kit));
+        for (name, ty, gives) in [
+            ("wide", wide, wide),
+            ("wider", wide, wide),
+            ("wides", m.types.array(wide, 3), wide),
+            ("cells", cells, cells),
+            ("others", cells, cells),
+            ("rows", m.types.array(cells, 2), cells),
+            ("kit", kit, kit),
+            ("kits", m.types.array(kit, 2), kit),
+        ] {
+            let name = self.names.add(name);
+            let g = global(name, ty, GlobalKind::Param, Space::Handle);
+            let g = self.m.globals.push(g);
+            self.bound.push((g, gives));
+        }
+        self.pool.extend([wide, cells, kit]);
+        [wide, cells, kit]
+    }
+
+    /// The type of a kind of buffer that a program can choose.
+    fn chosen_buffer(&self, is_raw: bool) -> Option<TypeId> {
+        let mut all = self.pool.iter().copied();
+        all.find(|t| match self.m.ty(*t) {
+            Type::ByteBuffer { access } => is_raw && access.writes(),
+            Type::StructuredBuffer { .. } => !is_raw,
+            _ => false,
+        })
+    }
+
+    /// A value with resources that the program often chooses at this place.
+    fn chosen(&mut self, t: TypeId) -> Val {
+        if self.r.chance(40) {
+            return self.value(t, 2);
+        }
+        let bool_ = self.m.types.scalar(Scalar::Bool);
+        let (a, b) = (self.value(t, 1), self.value(t, 1));
+        let c = self.value(bool_, 2);
+        let v = self.b.val(Op::Select, 0, &[c, a, b], t);
+        self.vals.push((v, t));
+        v
+    }
+
+    /// Reads a number through a resource and lets it be seen from outside, because nobody misses what is not.
+    fn show(&mut self) {
+        let uint = self.m.types.scalar(Scalar::U32);
+        let all = self.pool.iter().copied();
+        let all: Vec<TypeId> = all.filter(|t| self.m.has_resource(*t)).collect();
+        let mut t = all[self.r.below(all.len())];
+        let mut v = self.chosen(t);
+        loop {
+            (v, t) = match self.m.ty(t) {
+                Type::Struct(s) => {
+                    let fields = self.m.structs[s].fields.iter().enumerate();
+                    let holds: Vec<(usize, TypeId)> = fields
+                        .filter(|f| self.m.has_resource(f.1.ty))
+                        .map(|(k, f)| (k, f.ty))
+                        .collect();
+                    let (k, ty) = holds[self.r.below(holds.len())];
+                    (self.b.val(Op::Field, k as u32, &[v], ty), ty)
+                }
+                Type::Array { elem, len, .. } => {
+                    let i = self.index(len);
+                    (self.b.val(Op::Elem, 0, &[v, i], elem), elem)
+                }
+                _ => break,
+            }
+        }
+        let i = self.index(8);
+        let seen = match self.m.ty(t) {
+            Type::StructuredBuffer { elem, .. } => {
+                let Type::Struct(s) = self.m.ty(elem) else {
+                    unreachable!()
+                };
+                let mut fields = self.m.structs[s].fields.iter();
+                let k = fields.position(|f| f.ty == uint).expect("it has a number");
+                let to = self.m.types.ptr(elem, Space::Storage);
+                let p = self.b.val(Op::BufPtr, 0, &[v, i], to);
+                let to = self.m.types.ptr(uint, Space::Storage);
+                let p = self.b.val(Op::FieldPtr, k as u32, &[p], to);
+                self.b.val(Op::Load, 0, &[p], uint)
+            }
+            _ => {
+                let four = self.m.uint(4);
+                let i = self.b.val(Op::Mul, 0, &[i, four], uint);
+                self.b.val(Op::ByteLoad, 0, &[v, i], uint)
+            }
+        };
+        self.vals.push((seen, uint));
+        let i = self.index(8);
+        let at = self.m.global_addr(self.out);
+        let ty = self.m.types.ptr(uint, Space::Private);
+        let p = self.b.val(Op::ElemPtr, 0, &[at, i], ty);
+        self.b.emit(Op::Store, 0, &[p, seen], &[]);
+    }
+
+    /// Reads or writes a part of an element of a buffer that the program may choose there.
+    fn cell(&mut self, buffer: TypeId) {
+        let Type::StructuredBuffer { elem, .. } = self.m.ty(buffer) else {
+            unreachable!()
+        };
+        let h = self.chosen(buffer);
+        let i = self.index(8);
+        let to = self.m.types.ptr(elem, Space::Storage);
+        let p = self.b.val(Op::BufPtr, 0, &[h, i], to);
+        let (p, t) = self.part_of((p, elem), 25).expect("an element has parts");
+        if self.r.chance(50) {
+            let v = self.b.val(Op::Load, 0, &[p], t);
+            self.vals.push((v, t));
+        } else {
+            let x = self.value(t, 2);
+            self.b.emit(Op::Store, 0, &[p, x], &[]);
+        }
     }
 
     /// A value out of a parameter of the module.
@@ -951,6 +1102,16 @@ impl Gen<'_> {
     }
 
     fn statement(&mut self, depth: usize) {
+        if self.o.shader && self.o.resources && self.r.chance(25) {
+            return match self.r.below(20) {
+                0..7 => {
+                    let buffer = self.chosen_buffer(false);
+                    self.cell(buffer.expect("the parameters have such buffers"));
+                }
+                7..10 => self.raw(true),
+                _ => self.show(),
+            };
+        }
         match self.r.below(if depth < DEPTH { 14 } else { 7 }) {
             0 | 1 => {
                 let t = self.pool[self.r.below(self.pool.len())];
@@ -1358,7 +1519,11 @@ impl Gen<'_> {
         let mut used = Vec::new();
         for (mode, t) in params {
             if mode == Mode::In {
-                args.push(self.value(t, 2));
+                let holds = self.o.shader && self.m.has_resource(t);
+                args.push(match holds {
+                    true => self.chosen(t),
+                    false => self.value(t, 2),
+                });
                 continue;
             }
             let Type::Ptr { to, .. } = self.m.ty(t) else {
@@ -1481,7 +1646,8 @@ impl Gen<'_> {
             self.vals.push((v, t));
             return v;
         }
-        if holds && matches!(self.m.ty(t), Type::Struct(_)) && self.r.chance(6) {
+        let some = if self.o.shader { 1 } else { 6 };
+        if holds && matches!(self.m.ty(t), Type::Struct(_)) && self.r.chance(some) {
             // The resources in it must not be used, but the data beside them may.
             return Val::constant(self.m.consts.add(Const::Zero(t)));
         }
@@ -1602,7 +1768,9 @@ impl Gen<'_> {
                     .collect();
                 self.b.val(Op::Make, 0, &parts, t)
             }
-            Type::ByteBuffer { .. } => self.given(t).expect("a parameter has this type"),
+            Type::ByteBuffer { .. } | Type::StructuredBuffer { .. } => {
+                self.given(t).expect("a parameter has this type")
+            }
             Type::Vector(s, n) => {
                 let elem = self.m.types.scalar(s);
                 if depth > 0 && self.r.chance(50) {
@@ -1649,7 +1817,14 @@ impl Gen<'_> {
                         access: Access::Read,
                     });
                     let from = self.value(raw, depth - 1);
-                    let at = self.value(t, depth - 1);
+                    // What lies outside of a buffer leaves the results of a shader open.
+                    let at = match self.o.shader && self.r.chance(98) {
+                        true => {
+                            let (i, four) = (self.index(8), self.m.uint(4));
+                            self.b.val(Op::Mul, 0, &[i, four], t)
+                        }
+                        false => self.value(t, depth - 1),
+                    };
                     return self.b.val(Op::ByteLoad, 0, &[from, at], t);
                 }
                 self.arithmetic(s, t, depth)
