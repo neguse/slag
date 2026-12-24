@@ -789,7 +789,8 @@ impl Front {
     fn check_entry_needs(&mut self, job: &Job, target: &Target) -> Result<(), Stop> {
         let offer = target.offer(&job.request);
         for &e in job.entries.iter().flat_map(|l| l.iter()) {
-            self.world.run(|w| w.check_entry_needs(e, &offer))?;
+            self.world
+                .run(|w| w.check_entry_needs(e, &offer, e.shader.is_none()))?;
         }
         Ok(())
     }
@@ -876,7 +877,8 @@ impl Front {
             _ => List::new(),
         };
         for &e in job.entries.iter().flat_map(|l| l.iter()) {
-            self.world.run(|w| w.check_entry_needs(e, &offer))?;
+            self.world
+                .run(|w| w.check_entry_needs(e, &offer, e.shader.is_none()))?;
             let has_code = !matches!(target, Target::Code(t) if t.only_layout);
             if let (true, Some(name)) = (has_code, e.shader) {
                 let w = &mut self.world;

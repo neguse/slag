@@ -616,8 +616,8 @@ impl Offer {
     pub fn check(&self, stage: Stage, need: &Need) -> Result<(), List<Cap>> {
         self.check_at(self.in_stage(stage), need)
     }
-    /// The same for a shader of ray tracing that is a type. Metal has the stages for these, but no functions that run in them.
-    pub fn check_type(&self, stage: Stage, need: &Need) -> Result<(), List<Cap>> {
+    /// The same for code that a shader of ray tracing calls. Metal has the stages for these, but no functions that run in them.
+    pub fn check_called(&self, stage: Stage, need: &Need) -> Result<(), List<Cap>> {
         let place = self.has.and(&Need::of_stage(stage));
         let on_metal = place.and(&Need::named("metal"));
         match on_metal.is_impossible() {

@@ -391,7 +391,13 @@ impl World {
         let f = place.function();
         // What the function says limits only the switches directly in it.
         let require = match place {
-            Place::Decl(f) => self.own_requires(f).into_iter().next(),
+            Place::Decl(f) => {
+                let own = self.own_requires(f);
+                match own.iter().all(Need::is_impossible) {
+                    true => own.into_iter().next(),
+                    false => Some(united(&own)),
+                }
+            }
             Place::Case(_) => None,
         };
         let mut sum = Need::default();
@@ -767,7 +773,15 @@ impl World {
         }
     }
     /// Compares what an entry point needs with what a target has.
-    pub fn check_entry_needs(&mut self, e: crate::EntryPoint, offer: &Offer) -> Res<()> {
+    ///
+    /// `is_shader` is not set for a function that only other code of the device calls.
+    /// Such a function takes ordinary values, and Metal has it even for stages of which it has no shaders.
+    pub fn check_entry_needs(
+        &mut self,
+        e: crate::EntryPoint,
+        offer: &Offer,
+        is_shader: bool,
+    ) -> Res<()> {
         let Term::Ref { sym, args } = self.terms.get(e.func) else {
             return Ok(());
         };
@@ -775,7 +789,7 @@ impl World {
             return Ok(());
         }
         let m = self.module_of(sym);
-        self.report_mistake(m, |w| w.lack_of_entry(e, sym, args, offer))
+        self.report_mistake(m, |w| w.lack_of_entry(e, sym, args, offer, is_shader))
     }
     fn lack_of_entry(
         &mut self,
@@ -783,6 +797,7 @@ impl World {
         sym: Sym,
         args: slag_ir::ListId,
         offer: &Offer,
+        is_shader: bool,
     ) -> Res<Option<Diag>> {
         let place = self.syms[sym].span;
         let mut uses = List::from([Use {
@@ -799,16 +814,15 @@ impl World {
             let one = self.need_of_use(u, Place::Decl(sym))?;
             need = need.and(&one);
         }
-        let fits = match e.shader {
-            Some(_) => offer.check_type(e.stage, &need),
-            None => offer.check(e.stage, &need),
+        let fits = match is_shader {
+            false => offer.check_called(e.stage, &need),
+            true => offer.check(e.stage, &need),
         };
         let Err(missing) = fits else {
             return Ok(None);
         };
-        // What a shader struct takes is an ordinary value, so there only what its function uses can be missing.
         if missing.is_empty()
-            && e.shader.is_none()
+            && is_shader
             && let Some(d) = self.no_ray_parameters(e.stage, sym, offer)?
         {
             return Ok(Some(d));

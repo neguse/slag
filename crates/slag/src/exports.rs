@@ -56,7 +56,7 @@ impl Front {
                 stage,
                 shader: None,
             };
-            self.world.run(|w| w.check_entry_needs(e, offer))?;
+            self.world.run(|w| w.check_entry_needs(e, offer, false))?;
             let found = self.new_messages();
             if !found.has_errors() {
                 stages |= 1 << stage as u32;
