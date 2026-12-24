@@ -251,9 +251,10 @@ impl World {
                         req: r,
                         args: ListId::EMPTY,
                     });
-                    if let Some((_, t)) = self.proven(cx, inherited)?
+                    if let Some((ty, t)) = self.proven(cx, inherited)?
                         && let Some(i) = self.interface_of(t)
                         && i != self.known.differentiable
+                        && self.counts(cx, base, ty, t)?
                     {
                         self.check_promises(s, base, inherited, i, t, seen)?;
                     }
@@ -277,6 +278,22 @@ impl World {
             }
         }
         Ok(())
+    }
+    /// Whether a type has its members for an interface from this claim.
+    ///
+    /// Several declarations can claim one interface, directly or through others. All uses take the members of the first claim, which is checked where it stands.
+    fn counts(&mut self, cx: GenericsId, base: Sym, ty: TermId, interface: TermId) -> Res<bool> {
+        let Some(mut proof) = self.find_proof(cx, ty, interface)? else {
+            // What lies behind the limit has been reported, and nobody has looked at it.
+            return Ok(!self.has_too_many_bases);
+        };
+        loop {
+            match self.terms.get(proof) {
+                Term::Proj { witness, .. } => proof = witness,
+                Term::Ref { sym, .. } => return Ok(sym == base),
+                _ => return Ok(true),
+            }
+        }
     }
     /// Checks something that an interface says about its associated types.
     fn check_claim(
