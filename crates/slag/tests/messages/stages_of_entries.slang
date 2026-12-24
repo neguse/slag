@@ -1,5 +1,4 @@
 struct Pixel { Texture2D image; }
-struct Failure : IError { }
 
 [shader("fragment")]
 Pixel resources() { return {}; }

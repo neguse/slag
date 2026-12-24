@@ -1,21 +1,14 @@
-error[E30015]: the name 'IError' is not declared
- --> stages_of_entries.slang:2:18
-  |
-2 | struct Failure : IError { }
-  |                  ^^^^^^
-  |
-
 error[E38011]: an entry point cannot return 'Pixel', which holds resources
- --> stages_of_entries.slang:5:7
+ --> stages_of_entries.slang:4:7
   |
-5 | Pixel resources() { return {}; }
+4 | Pixel resources() { return {}; }
   |       ^^^^^^^^^
   |
 
 error[E39999]: too few arguments: 0 are given, and 1 is needed
- --> stages_of_entries.slang:5:28
+ --> stages_of_entries.slang:4:28
   |
-5 | Pixel resources() { return {}; }
+4 | Pixel resources() { return {}; }
   |                            ^^
   |
 note: candidate: Pixel(Texture2D<float4>), one for each field
@@ -26,32 +19,32 @@ note: candidate: Pixel(Texture2D<float4>), one for each field
   |
 
 error[E38012]: an entry point cannot return the array 'float4[2]'
- --> stages_of_entries.slang:8:11
+ --> stages_of_entries.slang:7:11
   |
-8 | float4[2] colors() : SV_Target { float4 both[2]; both[0] = 0; both[1] = 1; return both; }
+7 | float4[2] colors() : SV_Target { float4 both[2]; both[0] = 0; both[1] = 1; return both; }
   |           ^^^^^^
   |
 help: return a struct that has the array as a field
 
 error[E38014]: the generic function 'any' cannot start without arguments
-  --> stages_of_entries.slang:11:6
+  --> stages_of_entries.slang:10:6
    |
-11 | void any<T>() { }
+10 | void any<T>() { }
    |      ^^^
    |
 help: name them with the entry point, as in 'any<int>'
 
 error[E38053]: 'failing' cannot throw, because nobody could catch the error
-  --> stages_of_entries.slang:14:6
+  --> stages_of_entries.slang:13:6
    |
-14 | void failing() throws int { throw 1; }
+13 | void failing() throws int { throw 1; }
    |      ^^^^^^^
    |
 
 error[E38054]: the parameter 'color' of an entry point cannot be a reference
-  --> stages_of_entries.slang:17:31
+  --> stages_of_entries.slang:16:31
    |
-17 | float4 referring(__ref float4 color) : SV_Target { return color; }
+16 | float4 referring(__ref float4 color) : SV_Target { return color; }
    |                               ^^^^^
    |
 
