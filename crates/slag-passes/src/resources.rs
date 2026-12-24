@@ -543,11 +543,18 @@ impl Splitter<'_> {
                 }
                 if content.is_resource() {
                     // Only fields tell a buffer from what is in it.
+                    let is_full = match content {
+                        Type::ConstantBuffer { elem, .. } => holds_in(m, elem),
+                        _ => false,
+                    };
+                    let around = m.types.get(m.globals[g].ty);
+                    let is_inside = matches!(t, Type::ConstantBuffer { .. })
+                        && matches!(around, Type::ParameterBlock { .. });
                     self.refuse(
                         g,
-                        match content {
-                            Type::ConstantBuffer { elem, .. } if holds_in(m, elem) => FULL_BUFFER,
-                            _ => "a constant buffer whose content is itself a resource",
+                        match is_full || is_inside {
+                            true => FULL_BUFFER,
+                            false => "a constant buffer whose content is itself a resource",
                         },
                     );
                     return;

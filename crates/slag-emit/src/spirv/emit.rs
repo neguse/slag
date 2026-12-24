@@ -145,6 +145,14 @@ pub fn emit(
     names: &Names,
     diags: &mut Diags,
 ) -> Option<List<u32>> {
+    if entries.is_empty() {
+        let what =
+            "the SPIR-V would be empty, because no function of this program is an entry point";
+        diags.push(Diag::error(57004, Span::NONE, what).help(
+            "mark a function with its stage, such as `[shader(\"compute\")]`, or name one with `-entry`",
+        ));
+        return None;
+    }
     let mut e = Emitter {
         m: module,
         names,

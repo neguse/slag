@@ -1,0 +1,3 @@
+error[E57004]: the SPIR-V would be empty, because no function of this program is an entry point
+help: mark a function with its stage, such as `[shader("compute")]`, or name one with `-entry`
+

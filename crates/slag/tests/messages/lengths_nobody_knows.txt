@@ -1,0 +1,8 @@
+error[E56002]: this array has no length that the program could ask for
+ --> lengths_nobody_knows.slang:2:51
+  |
+2 | int count(int numbers[]) { return numbers.getCount(); }
+  |                                                   ^
+  |
+help: pass the number of elements as a parameter, or write a length between '[' and ']'
+

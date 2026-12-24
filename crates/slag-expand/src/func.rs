@@ -476,6 +476,14 @@ impl Edit<Generic, Mono> for Replace<'_> {
         let r = self.x.constant(self.w, t);
         match self.caught(r) {
             Some(Some(c)) => Val::constant(c),
+            Some(None) if t == TermId::UNSIZED => {
+                let what = "this array has no length that the program could ask for";
+                let d = Diag::error(56002, self.x.at, what);
+                self.w.diags.push(d.help(
+                    "pass the number of elements as a parameter, or write a length between '[' and ']'",
+                ));
+                Val::constant(self.x.module.consts.add(Const::Scalar(Scalar::I32, 0)))
+            }
             Some(None) => {
                 let name = self.w.show(t);
                 self.x
