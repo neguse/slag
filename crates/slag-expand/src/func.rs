@@ -870,6 +870,13 @@ impl Expansion {
             return Ok(id);
         }
         self.depths.insert(id, depth);
+        let is_generic =
+            |t| matches!(w.terms.get(t), Term::Ref { args, .. } if args != ListId::EMPTY);
+        let is_library =
+            |t| matches!(w.terms.get(t), Term::Ref { sym, .. } if w.comes_with_compiler(sym));
+        if is_generic(i.func) && !self.owner.is_some_and(is_library) {
+            self.asked_by.insert(id, self.at);
+        }
         self.waiting.push((id, i, self.at));
         Ok(id)
     }

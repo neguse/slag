@@ -1,6 +1,7 @@
 //! `static_assert`.
 
 use crate::Expansion;
+use crate::disputed::Copied;
 use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::*;
@@ -15,7 +16,7 @@ pub struct Assertion {
     condition: Span,
     claim: Claim,
     /// Which generic arguments the function around it has.
-    copy: Option<Text>,
+    copy: Option<Copied>,
 }
 
 /// What an assertion is about.
@@ -45,7 +46,7 @@ impl Assertion {
     }
 }
 
-fn fails(at: Span, claim: &Claim, copy: Option<&Text>) -> Diag {
+fn fails(at: Span, claim: &Claim, copy: Option<&Copied>) -> Diag {
     let what = "this static assertion does not hold";
     let d = match claim {
         Claim::Written(None) => Diag::error(41401, at, what)
@@ -60,7 +61,7 @@ fn fails(at: Span, claim: &Claim, copy: Option<&Text>) -> Diag {
         .help("give it a value first, or read it only inside of 'if (let value = ...)'"),
     };
     match copy {
-        Some(copy) => d.here(copy.clone()),
+        Some(copy) => copy.explain(d),
         None => d,
     }
 }
@@ -75,7 +76,7 @@ impl Expansion {
         name: Name,
         condition: Span,
         claim: Claim,
-        copy: Option<Text>,
+        copy: Option<Copied>,
     ) -> FuncId {
         let bool = self.module.types.scalar(Scalar::Bool);
         let result = self.void();
@@ -159,6 +160,11 @@ impl Replace<'_> {
             return;
         };
         if !self.x.optionals.contains(&s) {
+            return;
+        }
+        // Finding the resources of a program says more about one that is not there.
+        let done = self.x.finish_structs(self.w);
+        if self.caught(done).is_none() || self.x.holds_handle(from) {
             return;
         }
         let has = match self.optional_pointer(from) {

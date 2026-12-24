@@ -4,6 +4,12 @@ error[E40012]: targets disagree about a number that has to be known when the pro
 4 | int counted<let N : int>() { int all[(1 << N) == 0 ? 1 : 2]; return all.getCount(); }
   |                                  ^^^ this is so in `counted<34>`
   |
+note: `counted<34>` is called here
+  --> lengths_of_targets.slang:13:29
+   |
+13 |     numbers[1] = counted<34>();
+   |                             -
+   |
 help: shift by 0 to 31 bits
 
 error[E40012]: targets disagree about a number that has to be known when the program is compiled: `1 << 40` shifts by 40, but `int` has 32 bits

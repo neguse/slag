@@ -1,7 +1,7 @@
 //! Finds the shifts and divisions that only the generic arguments make wrong.
 
 use crate::Expansion;
-use slag_base::{Diag, List, Loc, Set, Text, text};
+use slag_base::{Diag, List, Loc, Set, Span, Text, text};
 use slag_ir::*;
 use slag_lower::known::{Numbers, disputed};
 use slag_sema::World;
@@ -34,6 +34,26 @@ impl Numbers<Mono> for Finished<'_> {
     }
 }
 
+/// A copy of a generic declaration, in which something is wrong that is right in others.
+#[derive(Clone, Debug)]
+pub(crate) struct Copied {
+    /// The declaration with its arguments.
+    name: Text,
+    /// The first call that asked for it.
+    by: Option<Span>,
+}
+
+impl Copied {
+    /// Says for which generic arguments a message is true, and where they come from.
+    pub fn explain(&self, d: Diag) -> Diag {
+        let d = d.here(text!("this is so in `{}`", self.name));
+        match self.by {
+            Some(at) => d.note(at, text!("`{}` is called here", self.name)),
+            None => d,
+        }
+    }
+}
+
 impl Expansion {
     /// Reports a number that a type needs, and that targets do not agree on.
     pub(crate) fn report_number(&mut self, w: &mut World, t: TermId) {
@@ -45,18 +65,21 @@ impl Expansion {
         };
         let d = u.needed(w);
         w.diags.push(match self.copy_here(w) {
-            Some(copy) => d.here(copy),
+            Some(copy) => copy.explain(d),
             None => d,
         });
     }
-    /// Says for which generic arguments something is wrong. `None` when the user has given none.
-    pub(crate) fn copy_here(&self, w: &World) -> Option<Text> {
+    /// Which copy of a function or type is being made. `None` when the user has given no arguments for it.
+    pub(crate) fn copy_here(&self, w: &World) -> Option<Copied> {
         let owner = self.owner?;
         let Term::Ref { sym, args } = w.terms.get(owner) else {
             return None;
         };
         let is_users = args != ListId::EMPTY && !w.comes_with_compiler(sym);
-        is_users.then(|| text!("this is so in `{}`", w.show(owner)))
+        is_users.then(|| Copied {
+            name: w.show(owner),
+            by: self.current.and_then(|f| self.asked_by.get(&f).copied()),
+        })
     }
     /// Remembers a constant that the program uses and that targets do not agree on.
     pub(crate) fn note_disputed(&mut self, w: &World, t: TermId) {

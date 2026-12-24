@@ -137,6 +137,8 @@ pub struct Expansion {
     optionals: Set<StructId>,
     /// The classes that have been reported because the target has no memory for objects.
     refused: Set<Sym>,
+    /// The first call of each copy of a generic function that code of the user asked for.
+    asked_by: Map<FuncId, Span>,
     /// What is being made is the type of a parameter that the host sets.
     is_for_host: bool,
     absent: Option<StructId>,
@@ -207,6 +209,7 @@ impl Expansion {
             struct_depth: 0,
             optionals: Set::new(),
             refused: Set::new(),
+            asked_by: Map::new(),
             is_for_host: false,
             absent: None,
             globals: Map::new(),

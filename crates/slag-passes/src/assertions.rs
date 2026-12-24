@@ -64,8 +64,14 @@ fn simplify(
     calls::copy_arguments(m);
     // The functions that stand for the assertions do nothing, but their calls have to stay.
     clean_all(m, order, Calls::All);
+    // What only gives a constant, such as the value that a variable starts with, is known without its call.
+    // The functions of the assertions are as short, but they have no result.
+    let is_constant = |m: &Module<Mono>, f: &Func<Mono>| {
+        f.body.order.len() == 1 && m.types.get(f.result) != Type::Void
+    };
     calls::inline(m, order, reasons, |m, f| {
-        m.funcs[f].inline == Inline::Always
+        let f = &m.funcs[f];
+        f.inline == Inline::Always || is_constant(m, f)
     })?;
     let order = calls::callees_first(m, names, reasons)?;
     clean_all(m, &order, Calls::All);
