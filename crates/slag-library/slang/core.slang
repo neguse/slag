@@ -581,10 +581,12 @@ struct Optional<T> : IDefaultInitializable
     __init() { this = none; }
 }
 
-bool operator== <T>(Optional<T> val, __none_t noneVal) { return !val.hasValue; }
-bool operator!= <T>(Optional<T> val, __none_t noneVal) { return val.hasValue; }
-bool operator== <T>(__none_t noneVal, Optional<T> val) { return !val.hasValue; }
-bool operator!= <T>(__none_t noneVal, Optional<T> val) { return val.hasValue; }
+// Reading a value that is never there is an error, unless a condition like these keeps the program from it.
+// So what they find out has to be known without their call.
+[ForceInline] bool operator== <T>(Optional<T> val, __none_t noneVal) { return !val.hasValue; }
+[ForceInline] bool operator!= <T>(Optional<T> val, __none_t noneVal) { return val.hasValue; }
+[ForceInline] bool operator== <T>(__none_t noneVal, Optional<T> val) { return !val.hasValue; }
+[ForceInline] bool operator!= <T>(__none_t noneVal, Optional<T> val) { return val.hasValue; }
 
 /// A member that is only there when a condition holds.
 [__magic("conditional")]

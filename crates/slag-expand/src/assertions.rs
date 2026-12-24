@@ -151,7 +151,7 @@ impl Replace<'_> {
         let asks_first = src.insts.get(InstId(id.0 + 1)).is_some_and(|next| {
             next.op == Op::Field && next.data == 1 && src.args(InstId(id.0 + 1))[0] == read
         });
-        if asks_first {
+        if asks_first || self.is_derivative {
             return;
         }
         let v = c.vals(src.args(id), self)[0];

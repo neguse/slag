@@ -490,7 +490,7 @@ impl Lower<'_> {
             }
             _ => "this has no address of its own that a 'ref' accessor could return",
         };
-        let d = Diag::error(40027, span, what).token(Span::at(at, 1));
+        let d = Diag::error(40027, span, what).token(self.w.sources.word_at(at));
         self.w
             .diags
             .push(d.help("write 'get' and 'set' instead of 'ref'"));

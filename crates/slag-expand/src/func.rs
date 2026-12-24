@@ -25,6 +25,8 @@ pub(crate) struct Replace<'a> {
     pub stop: Option<Stop>,
     /// Where the function that called this one stands. Library code has no place of its own that a user could look at.
     pub outside: Option<Span>,
+    /// The function was made as a derivative, so the order of its instructions is not that of the program.
+    pub is_derivative: bool,
     /// The function opens a value of an interface type, so its types can depend on what is inside.
     pub opens: bool,
     /// The boxes of which the function itself says what is in them.
@@ -55,6 +57,7 @@ impl<'a> Replace<'a> {
             args,
             stop: None,
             outside: None,
+            is_derivative: false,
             opens: false,
             known: Known::default(),
             opened: Map::new(),
@@ -954,9 +957,10 @@ impl Expansion {
             Term::Ref { sym, args } => (sym, args),
             _ => return Ok(None),
         };
-        let generic = match w.original(sym, args)? {
-            Some(_) => self.derivatives(w).closed(i.func)?,
-            None => match self.body_for_target(w, sym, args)? {
+        let is_derivative = w.original(sym, args)?.is_some();
+        let generic = match is_derivative {
+            true => self.derivatives(w).closed(i.func)?,
+            false => match self.body_for_target(w, sym, args)? {
                 Ok(f) => f,
                 // The function has no code for the target, which has been reported.
                 Err(()) => return Ok(None),
@@ -991,6 +995,7 @@ impl Expansion {
         let caller = w.comes_with_compiler(sym).then_some(self.at);
         let mut r = Replace::new(self, w, args);
         r.outside = caller;
+        r.is_derivative = is_derivative;
         r.calculates = !i.consts.is_empty();
         r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();

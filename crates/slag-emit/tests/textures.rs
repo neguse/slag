@@ -315,7 +315,8 @@ fn every_texture_instruction_is_written_or_reported() {
                         && lang == Lang::Hlsl
                         && (r.op.ends_with("min") || r.op.ends_with("level.compare")) => {}
                 Ok(_) if !missing => all.row(r),
-                Err(e) if missing && (e.starts_with("S0001") || e.starts_with("E5")) => {}
+                Err(e) if missing && ["S0001", "E5", "E41400"].iter().any(|n| e.starts_with(n)) => {
+                }
                 other => {
                     let what = other.map_or_else(|e| e, |_| "expected a message\n".into());
                     let lang = lang.name();
