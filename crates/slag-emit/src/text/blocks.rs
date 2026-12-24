@@ -86,7 +86,8 @@ impl Emitter<'_> {
         inside.sort_by_key(|(buffer, steps, g)| (*buffer, steps.len(), g.0));
         for (buffer, steps, g) in inside {
             self.span = m.globals[g].span;
-            if is_numbers(m.ty(m.globals[g].ty)) {
+            // Nothing else can be in a buffer whose content is no struct, so a pointer to it is a member like a resource.
+            if let Some(Type::Struct(_)) = self.numbers_in(g) {
                 self.block(buffer, &steps, g);
                 continue;
             }
@@ -96,6 +97,15 @@ impl Emitter<'_> {
             let (place, _) = self.member(outer, at, &self.words(g), kind);
             self.globals.insert(g, place);
             self.note_root(g, buffer);
+        }
+    }
+    /// What a global with numbers holds.
+    fn numbers_in(&self, g: GlobalId) -> Option<Type> {
+        match self.m.ty(self.m.globals[g].ty) {
+            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                Some(self.m.ty(elem))
+            }
+            _ => None,
         }
     }
     /// The names of the arrays of structs around a resource, the outermost first, and then its own.
@@ -126,20 +136,16 @@ impl Emitter<'_> {
             return k;
         }
         let m = self.m;
-        let numbers = m.globals.iter().find(|(_, g)| {
-            let s = steps(g);
-            is_numbers(m.ty(g.ty)) && s.first() == Some(&buffer) && s[1..] == *way
+        let numbers = m.globals.iter().find(|(g, global)| {
+            let s = steps(global);
+            self.numbers_in(*g).is_some() && s.first() == Some(&buffer) && s[1..] == *way
         });
         let mut shape = Shape::Own(self.own_structs.len() as u32);
         let hint = match numbers {
-            Some((_, g)) => {
-                if let Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } =
-                    m.ty(g.ty)
-                {
-                    match m.ty(elem) {
-                        Type::Struct(s) => shape = Shape::Numbers(s),
-                        _ => self.unsupported("a block whose numbers are not in a struct"),
-                    }
+            Some((id, g)) => {
+                match self.numbers_in(id) {
+                    Some(Type::Struct(s)) => shape = Shape::Numbers(s),
+                    _ => self.unsupported("a block whose numbers are not in a struct"),
                 }
                 Text::from(self.names.get(g.name))
             }
@@ -473,9 +479,6 @@ fn steps(g: &Global) -> List<u32> {
         .collect();
     way.sort();
     way.iter().map(|(_, i)| *i).collect()
-}
-fn is_numbers(t: Type) -> bool {
-    matches!(t, Type::ConstantBuffer { .. } | Type::ParameterBlock { .. })
 }
 fn is_sampler(t: Type) -> bool {
     matches!(t, Type::Sampler { .. })

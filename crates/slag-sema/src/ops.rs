@@ -403,9 +403,12 @@ impl Fx<'_> {
         }
         Ok(Some((out[0], out[1])))
     }
-    /// Looks through a buffer that holds a single value.
-    fn content(&mut self, n: NodeId) -> NodeId {
-        self.opened(n, self.span(n)).unwrap_or(n)
+    /// Looks through a buffer that holds a single value, which can itself be such a buffer.
+    fn content(&mut self, mut n: NodeId) -> NodeId {
+        while let Some(inside) = self.opened(n, self.span(n)) {
+            n = inside;
+        }
+        n
     }
     fn check_divisor(&mut self, r: NodeId, span: Span) -> Res<()> {
         if self.fold(r)?.and_then(|v| self.w.terms.as_int(v)) == Some(0) {
