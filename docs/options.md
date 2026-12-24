@@ -35,13 +35,13 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-experimental-feature` | まだ変わりうるモジュールと書き方を許す | `allows_experimental_modules` |
 | `-unscoped-enum` | `class` のない `enum` の値を、`enum` の名前なしで使えるようにする | `has_unscoped_enums` |
 | `-disable-short-circuit` | `&&` と `\|\|` の両辺を必ず計算する | `evaluates_both_operands` |
-| `-Gec` | HLSLのソースで、グローバルなパラメーターへの代入を許す | `allows_assigned_parameters` |
+| `-Gec` | HLSLのソースで、グローバルなパラメータへの代入を許す | `allows_assigned_parameters` |
 | `-fhlsl-methods-mutating-by-default` | HLSLのメソッドが、自分の構造体を変えられるようにする | `has_mutating_methods` |
 | `-enable-effect-annotations` | 変数の後ろの `<string name = "x";>` を読み飛ばす | `skips_annotations` |
 | `-enable-experimental-dynamic-dispatch` | `dyn` を使えるインターフェースと型を、言語の版で制限しない | `allows_any_dyn` |
 | `--` | この後ろをすべてファイルとして読む。`-` は標準入力を表す | なし |
 
-`-Gec` で代入できるのは、数値、テクスチャ、サンプラー、`StructuredBuffer`、`ByteAddressBuffer` のパラメーターと、定数バッファのメンバーである。
+`-Gec` で代入できるのは、数値、テクスチャ、サンプラー、`StructuredBuffer`、`ByteAddressBuffer` のパラメータと、定数バッファのメンバーである。
 シェーダーは自分の写しを変え、写しは実行のたびにホストが渡した値から始まる。
 `const`、特殊化定数、リソースを含む構造体、`ParameterBlock`、`tbuffer` には代入できない。
 
@@ -74,7 +74,7 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-matrix-layout-row-major` | 行列を行ごとに置く。ライブラリの既定である | `matrix_order` |
 | `-bitfield-packing-rules <rules>` | ビットフィールドの詰め方を決める | `bit_packing` |
 | `-msvc-style-bitfield-packing` | `-bitfield-packing-rules legacy-msb-first-msvc` の古い書き方である | `bit_packing` |
-| `-preserve-params` | 使われないパラメーターも出力で宣言する | `keeps_parameters` |
+| `-preserve-params` | 使われないパラメータも出力で宣言する | `keeps_parameters` |
 | `-fvk-b-shift`、`-fvk-t-shift`、`-fvk-s-shift`、`-fvk-u-shift` | レジスタから決まるバインディングの番号をずらす | `shifts` |
 | `-fvk-bind-globals <n> <set>` | グローバルな値をまとめたバッファの場所を決める | `globals_binding`、`globals_set` |
 | `-fvk-use-scalar-layout`、`-force-glsl-scalar-layout` | バッファを隙間なく配置する | `constant_rules`、`storage_rules` |
@@ -84,11 +84,11 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-bindless-space-index <set>` | バインドレスの記述子を置く集合を決める | `bindless_set` |
 | `-spirv-resource-heap-stride`、`-spirv-sampler-heap-stride` | 記述子ヒープの間隔をバイト数で決める | `resource_heap_stride`、`sampler_heap_stride` |
 | `-spirv-unified-descriptor-heap-stride` | 画像とバッファの記述子を、大きいほうの間隔で並べる | `has_unified_heap_stride` |
-| `-no-hlsl-binding` | ソースに `register` がないパラメーターには、HLSLでも書かない | `only_named_registers` |
+| `-no-hlsl-binding` | ソースに `register` がないパラメータには、HLSLでも書かない | `only_named_registers` |
 
 `-preserve-params` は、DXILでは何も変えない。
-DXILには、使われないパラメーターを書く場所がないからである。
-配置とリフレクションには、このオプションがなくても使われないパラメーターが残る。
+DXILには、使われないパラメータを書く場所がないからである。
+配置とリフレクションには、このオプションがなくても使われないパラメータが残る。
 
 ### 出力の形
 
@@ -98,11 +98,11 @@ DXILには、使われないパラメーターを書く場所がないからで�
 | `-fvk-invert-y` | SPIR-VとGLSLで、位置の `y` の符号を反転する | `turns_y` |
 | `-fvk-use-dx-position-w` | SPIR-VとGLSLのフラグメントシェーダーで、位置の `w` をDirect3Dと同じ値にする | `inverts_w` |
 | `-fvk-use-entrypoint-name` | SPIR-Vのエントリポイントを `main` に変えず、ソースの名前にする | `entry_name` |
-| `-fspv-reflect` | SPIR-Vに、パラメーターの元の型とセマンティクスを書く | `tells_types` |
+| `-fspv-reflect` | SPIR-Vに、パラメータの元の型とセマンティクスを書く | `tells_types` |
 | `-default-image-format-unknown` | ソースに形式のない画像には、GLSLでも形式を書かない | `has_open_formats` |
 | `-fp-mode`、`-floating-point-mode` | `precise` は、次のコンパイラに計算の書き換えを禁じる | `exact_arithmetic` |
 | `-denorm-mode-fp16`、`-denorm-mode-fp32`、`-denorm-mode-fp64` | 非正規化数の扱いを決める | `denormals_16`、`denormals_32`、`denormals_64` |
-| `-no-mangle` | パラメーターと定数バッファのメンバーを、言語が許す限りソースの名前で出力する | `keeps_names` |
+| `-no-mangle` | パラメータと定数バッファのメンバーを、言語が許す限りソースの名前で出力する | `keeps_names` |
 | `-no-hlsl-pack-constant-buffer-elements` | HLSLの定数バッファのメンバーを、構造体に包まずに書く | `spreads_buffers` |
 
 `#line` があるのは、HLSL、GLSL、MSLである。
@@ -220,7 +220,7 @@ SPIR-VとDXILのデバッグ情報には、それぞれ決まった形式があ�
 | `-emit-ir`、`-embed-downstream-ir`、`-ir-compression <type>`、`-archive-type <type>` | slagが書かない `.slang-module` の中身を決めるものである |
 | `-emit-cpu-via-cpp`、`-emit-cpu-via-llvm` | CPU向けのコードを書かない |
 | `-llvm-target-triple <triple>`、`-llvm-cpu <name>`、`-llvm-features <list>` | CPU向けのコードを書かない |
-| `-parameter-blocks-use-register-spaces` | 出力先にレジスタ空間があれば、パラメーターブロックはいつも自分の空間を持つ |
+| `-parameter-blocks-use-register-spaces` | 出力先にレジスタ空間があれば、パラメータブロックはいつも自分の空間を持つ |
 | `-zero-initialize` | 上流も無視する。変数を0で始めるには `= {}` と書く |
 
 `-Xdxc` と `-Xspirv-opt` は、上流ではそれぞれDXILとSPIR-Vの出力を変える。
