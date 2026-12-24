@@ -1,7 +1,7 @@
 //! Instructions that compute a value from values.
 
 use super::Emitter;
-use super::expr::{Expr, Prec};
+use super::expr::{Component, Expr, Prec};
 use super::literal;
 use super::memory::{Abi, Stored};
 use super::spelling::{DERIVATIVES, FUNCTIONS, For};
@@ -678,7 +678,12 @@ impl Emitter<'_> {
                 };
                 let mut e = self.element_of(&args[0], self.m.ty(to), &args[1], body.args(i)[1]);
                 if self.lang == Lang::Metal && matches!(self.m.ty(to), Type::Vector(..)) {
-                    e.component = Some((args[0].primary(), args[1].at(Prec::Multiplicative)));
+                    e.component = Some(Component {
+                        vector: args[0].primary(),
+                        of: types[0],
+                        index: (args[1].text.clone(), args[1].prec),
+                        is_packed: args[0].stored.packed,
+                    });
                 }
                 self.part_of(e, result.expect("an address has a type"))
             }

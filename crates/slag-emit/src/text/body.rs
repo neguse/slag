@@ -138,16 +138,27 @@ impl<'a> Emitter<'a> {
                 match self.frame.plan.init.get(&i) {
                     Some(&var) => self.declare_var(var, Some(value)),
                     None => {
-                        let place = self.val(place);
+                        let mut to = self.val(place);
+                        if let Some(c) = to.component.take()
+                            && !c.is_packed
+                            && let Some(v) = self.in_parts(&c.vector, c.of)
+                        {
+                            to = v.index(&c.index.0).stored(to.stored);
+                        }
                         let v = self.val(value);
-                        self.store(&place, &v, value);
+                        self.store(&to, &v, value);
                     }
                 }
             }
             Op::StoreSwizzle => {
                 let place = self.val(body.args(i)[0]);
                 let v = self.val(body.args(i)[1]);
-                self.store_swizzle(&place, Swizzle(inst.data), &v);
+                let ty = self.val_type(body, body.args(i)[0]);
+                let s = Swizzle(inst.data);
+                match self.in_parts(&place.primary(), ty) {
+                    Some(parts) if !place.stored.packed => self.store_swizzle(&parts, s, &v),
+                    _ => self.store_swizzle(&place, s, &v),
+                }
             }
             Op::WithField | Op::WithElem | Op::WithSwizzle => self.with(i),
             Op::Call => self.call(i),
@@ -599,6 +610,26 @@ impl<'a> Emitter<'a> {
             let (to, from) = (super::ops::LETTERS[c as usize], super::ops::LETTERS[k]);
             self.put(text!("{}.{to} = {}.{from};", place.primary(), v.primary()));
         }
+    }
+    /// A vector in the form in which a store to a part of it leaves the other components alone.
+    ///
+    /// Metal's compiler loads and stores the whole vector to change a part of it, unless the vector is packed.
+    /// In memory that threads share, this undoes what another thread has stored in the other components in the meantime.
+    fn in_parts(&mut self, vector: &str, place: Type) -> Option<Expr> {
+        let Type::Ptr { to, space } = place else {
+            return None;
+        };
+        let space = match space {
+            Space::Shared => "threadgroup",
+            Space::Storage | Space::Device => "device",
+            _ => return None,
+        };
+        if self.lang != Lang::Metal {
+            return None;
+        }
+        let name = self.shape_name(self.m.ty(to));
+        let e = text!("*({space} packed_{name}*)&{vector}");
+        Some(Expr::new(e, Prec::Prefix))
     }
     /// Changes a part of a copy.
     fn with(&mut self, i: InstId) {

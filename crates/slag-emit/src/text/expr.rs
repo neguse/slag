@@ -2,7 +2,7 @@
 
 use super::memory::Stored;
 use slag_base::{Text, text};
-use slag_ir::Lang;
+use slag_ir::{Lang, Type};
 
 /// The operator that is outermost in an expression, from loose to tight.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -34,8 +34,19 @@ pub struct Expr {
     pub stored: Stored,
     /// The scalar that fills the vector, in languages where a scalar can take the place of such a vector.
     pub filled_with: Option<(Text, Prec)>,
-    /// The vector and the index, if this is a component of a vector in memory and Metal is the language, which gives no address of it.
-    pub component: Option<(Text, Text)>,
+    /// Set in Metal, which gives no address of a component, if this is one of a vector in memory.
+    pub component: Option<Component>,
+}
+
+/// Where a component of a vector is.
+#[derive(Clone, Debug)]
+pub struct Component {
+    pub vector: Text,
+    /// The type of the pointer to the vector.
+    pub of: Type,
+    pub index: (Text, Prec),
+    /// Whether the vector is only as aligned as its components, and they are read and written one by one.
+    pub is_packed: bool,
 }
 
 impl Expr {

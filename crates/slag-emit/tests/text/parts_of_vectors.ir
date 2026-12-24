@@ -1,5 +1,6 @@
 // metal
 // Metal has no address of a component, only of the whole vector.
+// Its compiler changes a component by storing the whole vector, which other threads may have changed in the meantime.
 param @buffer: structured<uint2, rw, c> in handle bind(buffer 0 0)
 shared @sum: uint4 in shared
 fn main() -> void {
@@ -12,6 +13,10 @@ fn main() -> void {
   %6 = elem_ptr @sum, %5 : ptr<shared, uint>
   %7 = atomic.add %6, %4 : uint
   store %3, %7
+  %8 = elem_ptr @sum, uint(2) : ptr<shared, uint>
+  store %8, %5
+  store_swizzle.xw @sum, const<uint2>{uint(1), uint(2)}
+  store_swizzle.y %2, %0
   return
 }
 entry compute "main_cs" main threads 8 1 1
