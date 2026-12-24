@@ -2,10 +2,12 @@
 //!
 //! Regions, labels, and `DAG` groups follow `FileCheck::checkInput` and `FileCheckString::Check`, because the upstream rules were written against that behavior.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::loose;
+use crate::phi;
 use crate::regex::{self, Node, Program};
+use crate::rewrite::NEXT_RULE;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
@@ -59,6 +61,8 @@ struct Pattern {
     line: usize,
     text: String,
     parts: Vec<Part>,
+    /// The same rule with the pairs of an `OpPhi` in other orders, which mean the same.
+    reordered: Vec<Vec<Part>>,
 }
 
 /// A positive rule together with the `NOT` and `DAG` rules before it.
@@ -147,27 +151,54 @@ pub fn trace(source: &str, prefix: &str, output: &str) -> Vec<Match> {
 /// `check` stops at the first failure, and this shows what else is missing.
 pub fn missing_anywhere(source: &str, prefix: &str, output: &str) -> Vec<(usize, String)> {
     let output = canonical(output);
-    let mut lines = Vec::new();
-    for rule in parse_rules(source, prefix).unwrap_or_default() {
-        for pattern in rule.before.into_iter().chain([rule.pattern]) {
-            if matches!(pattern.kind, Kind::Not | Kind::Empty | Kind::End) {
-                continue;
-            }
-            let any = || Part::Text(regex::parse(".*").expect("the expression is a constant"));
-            let loose = |part: &Part| match part {
-                Part::Use(_) | Part::Number(_) => any(),
-                Part::Define(_, node) => Part::Text(node.clone()),
-                Part::Text(_) => part.clone(),
-            };
-            let parts = pattern.parts.iter().map(loose).collect();
-            let alone = Pattern { parts, ..pattern };
-            let found = find(&alone, &output, 0, output.len(), &mut Variables::default());
-            if matches!(found, Ok(None)) {
-                lines.push((alone.line, alone.text));
-            }
-        }
+    let rules = positive_rules(source, prefix).into_iter();
+    let missing = rules.filter(|rule| !rule.is_in(&output));
+    missing.map(|rule| (rule.line, rule.text)).collect()
+}
+
+/// Counts the different lines of the output that satisfy each positive rule by themselves.
+///
+/// An empty line counts for a rule that is satisfied by nothing at all.
+pub fn breadth(source: &str, prefix: &str, output: &str) -> Vec<(usize, usize)> {
+    let output = canonical(output);
+    let lines: BTreeSet<&str> = output.split('\n').map(str::trim).chain([""]).collect();
+    let count = |rule: Pattern| {
+        (
+            rule.line,
+            lines.iter().filter(|line| rule.is_in(line)).count(),
+        )
+    };
+    let rules = positive_rules(source, prefix).into_iter();
+    rules.map(count).collect()
+}
+
+/// The positive rules without their order, with every use of a variable open.
+fn positive_rules(source: &str, prefix: &str) -> Vec<Pattern> {
+    let rules = parse_rules(source, prefix).unwrap_or_default();
+    let all = rules
+        .into_iter()
+        .flat_map(|rule| rule.before.into_iter().chain([rule.pattern]));
+    let is_positive =
+        |pattern: &Pattern| !matches!(pattern.kind, Kind::Not | Kind::Empty | Kind::End);
+    let any = || Part::Text(regex::parse(".*").expect("the expression is a constant"));
+    let open = |part: Part| match part {
+        Part::Use(_) | Part::Number(_) => any(),
+        Part::Define(_, node) => Part::Text(node),
+        Part::Text(_) => part,
+    };
+    let alone = |pattern: Pattern| Pattern {
+        parts: pattern.parts.into_iter().map(open).collect(),
+        reordered: Vec::new(),
+        ..pattern
+    };
+    all.filter(is_positive).map(alone).collect()
+}
+
+impl Pattern {
+    fn is_in(&self, output: &str) -> bool {
+        let found = find(self, output, 0, output.len(), &mut Variables::default());
+        !matches!(found, Ok(None))
     }
-    lines
 }
 
 fn check_rules(rules: &[Rule], output: &str, variables: &mut Variables) -> Result<(), Mismatch> {
@@ -316,14 +347,17 @@ fn find(
         }
         _ => {}
     }
-    let compile = |is_exact| {
-        Compiled::new(pattern, variables, is_exact)
+    let compile = |parts, is_exact| {
+        Compiled::new(parts, variables, is_exact)
             .map_err(|message| mismatch(pattern, message, output, from, None))
     };
-    let mut compiled = compile(true)?;
+    let mut compiled = compile(&pattern.parts, true)?;
     let mut found = compiled.program.find(region);
-    if found.is_none() {
-        compiled = compile(false)?;
+    for parts in [&pattern.parts].into_iter().chain(&pattern.reordered) {
+        if found.is_some() {
+            break;
+        }
+        compiled = compile(parts, false)?;
         found = compiled.program.find(region);
     }
     let Some(found) = found else {
@@ -372,10 +406,10 @@ struct Compiled {
 }
 
 impl Compiled {
-    fn new(pattern: &Pattern, variables: &Variables, is_exact: bool) -> Result<Self, String> {
+    fn new(parts: &[Part], variables: &Variables, is_exact: bool) -> Result<Self, String> {
         let mut defines: Vec<Define> = Vec::new();
         let mut nodes = Vec::new();
-        for part in &pattern.parts {
+        for part in parts {
             match part {
                 Part::Text(node) => nodes.push(node.clone()),
                 Part::Define(name, node) => {
@@ -595,21 +629,31 @@ fn parse_suffix(text: &str) -> Option<(Kind, usize, bool, &str)> {
     Some((kind, count, is_literal, rest.strip_prefix(':')?))
 }
 
+/// Finds the rule with `prefix` in a line of a test.
+fn rule_start(line: &str, prefix: &str) -> Option<usize> {
+    let at = find_prefix(line, prefix, |rest| parse_suffix(rest).is_some())?;
+    // A rule behind `COM:` or `RUN:` is a comment.
+    let is_comment = ["COM", "RUN"].iter().any(|comment| {
+        find_prefix(line, comment, |rest| rest.starts_with(':')).is_some_and(|c| c < at)
+    });
+    (!is_comment).then_some(at)
+}
+
+pub fn has_rule(line: &str, prefix: &str) -> bool {
+    rule_start(line, prefix).is_some()
+}
+
 fn parse_rules(source: &str, prefix: &str) -> Result<Vec<Rule>, String> {
     let mut rules = Vec::new();
     let mut before = Vec::new();
-    for (index, line) in canonical(source).split('\n').enumerate() {
-        let accepts = |rest: &str| parse_suffix(rest).is_some();
-        let Some(at) = find_prefix(line, prefix, accepts) else {
+    let source = canonical(source);
+    let lines = source.split('\n').enumerate();
+    let lines =
+        lines.flat_map(|(index, line)| line.split(NEXT_RULE).map(move |line| (index, line)));
+    for (index, line) in lines {
+        let Some(at) = rule_start(line, prefix) else {
             continue;
         };
-        // A rule behind `COM:` or `RUN:` is a comment.
-        let is_comment = ["COM", "RUN"].iter().any(|comment| {
-            find_prefix(line, comment, |rest| rest.starts_with(':')).is_some_and(|c| c < at)
-        });
-        if is_comment {
-            continue;
-        }
         let Some((kind, count, is_literal, text)) = parse_suffix(&line[at + prefix.len()..]) else {
             continue;
         };
@@ -621,15 +665,29 @@ fn parse_rules(source: &str, prefix: &str) -> Result<Vec<Rule>, String> {
         let parts = match is_literal {
             true => vec![Part::Text(regex::literal(text))],
             false => {
-                parse_parts(text, number).map_err(|error| format!("line {number}: {error}"))?
+                let mut parts =
+                    parse_parts(text, number).map_err(|error| format!("line {number}: {error}"))?;
+                if kind == Kind::Not {
+                    // What an expression forbids is as wide as its author wanted it.
+                    parts.iter_mut().for_each(close_expression);
+                }
+                parts
             }
         };
+        let others = if is_literal {
+            Vec::new()
+        } else {
+            phi::other_orders(text)
+        };
+        let others = others.iter().map(|text| parse_parts(text, number));
+        let reordered = others.collect::<Result<_, _>>()?;
         let pattern = Pattern {
             kind,
             count,
             line: number,
             text: text.to_string(),
             parts,
+            reordered,
         };
         match kind {
             Kind::Not | Kind::Dag => before.push(pattern),
@@ -651,6 +709,7 @@ fn parse_rules(source: &str, prefix: &str) -> Result<Vec<Rule>, String> {
             line: 0,
             text: String::new(),
             parts: Vec::new(),
+            reordered: Vec::new(),
         };
         rules.push(Rule { before, pattern });
     }
@@ -658,6 +717,17 @@ fn parse_rules(source: &str, prefix: &str) -> Result<Vec<Rule>, String> {
         return Err(format!("the file has no rule with the prefix `{prefix}`"));
     }
     Ok(rules)
+}
+
+/// Keeps an expression apart, so that only what stands literally in the rule is read tolerantly.
+fn close_expression(part: &mut Part) {
+    if let Part::Text(node) = part {
+        let is_literal =
+            matches!(node, Node::Cat(nodes) if nodes.iter().all(|n| matches!(n, Node::Byte(_))));
+        if !is_literal {
+            *node = Node::Alt(vec![std::mem::replace(node, Node::Seam)]);
+        }
+    }
 }
 
 fn parse_parts(text: &str, line: usize) -> Result<Vec<Part>, String> {

@@ -15,9 +15,11 @@ mod judge;
 mod lang_server;
 mod ledger;
 mod loose;
+mod phi;
 mod process;
 mod regex;
 mod report;
+mod rewrite;
 mod runner;
 mod scope;
 mod subject;
@@ -34,6 +36,7 @@ use std::time::Duration;
 use diagnostics::Expectation;
 use directive::{Directive, Kind};
 use ledger::{Key, Ledger, Row, State, Verdict};
+use rewrite::Rewrites;
 use runner::{Lab, Outcome};
 use subject::{Side, Subject};
 use work::{Cache, Test};
@@ -45,6 +48,7 @@ commands
   run       judge the selected lines and explain the failures; the ledger stays as it is
   update    judge the selected lines and write the results to the ledger
   compare   show the text lines that slag fails next to what upstream prints for them
+  rules     fail if a rule in `rules.txt` checks nothing, or does not hold for upstream and slag
   check     fail if the ledger does not match the pinned revision or a line stopped passing
   summary   count the states of the ledger by kind
   expect    translate the wording of the diagnostic tests into numbers and positions
@@ -180,6 +184,7 @@ impl Options {
             "run" => self.run(),
             "update" => self.update(),
             "compare" => self.compare(),
+            "rules" => self.rules(),
             "check" => self.check(),
             "expect" => self.expect(),
             "summary" => {
@@ -412,6 +417,7 @@ impl Options {
             subject,
             scratch,
             expectations: self.read_expectations()?,
+            rewrites: self.read_rewrites()?,
             ledger: self.read_ledger()?,
             is_verbose: self.is_verbose,
         })
@@ -454,10 +460,10 @@ impl Options {
         Ok(tally.failures() == 0)
     }
 
-    /// Runs both compilers on the lines that slag fails, and shows what each missing rule meant.
-    fn compare(&self) -> Result<bool, String> {
+    /// The options for the text lines of upstream, and those for the same lines of slag.
+    fn both_sides(&self) -> Result<(Options, Options), String> {
         if self.side() != Side::Slag {
-            return Err("`compare` needs `--slagc`".into());
+            return Err(format!("`{}` needs `--slagc`", self.command));
         }
         let upstream = Options {
             slagc: None,
@@ -469,6 +475,83 @@ impl Options {
             slagc: self.slagc.clone(),
             ..upstream.clone()
         };
+        Ok((upstream, slag))
+    }
+
+    /// Tries the rules that replace those of upstream's tests on the output of both compilers.
+    fn rules(&self) -> Result<bool, String> {
+        let (upstream, slag) = self.both_sides()?;
+        let lab = slag.lab()?;
+        let tests = slag.tests()?;
+        let mut faults: Vec<String> = Vec::new();
+        for (path, test) in lab.rewrites.tests() {
+            let lines = tests.iter().filter(|one| one.path == *path);
+            let source = fs::read(lab.subject.root.join(path)).unwrap_or_default();
+            let source = String::from_utf8_lossy(&source);
+            for edit in &test.edits {
+                let is_used = lines.clone().any(|one| {
+                    let prefix = one.directive.option("filecheck").unwrap_or_default();
+                    !prefix.is_empty() && edit.replaces(&source, prefix)
+                });
+                if !is_used {
+                    faults.push(format!("{path}: no rule stands on line {}", edit.lines.0));
+                }
+            }
+        }
+        let lines: Vec<Test> = tests
+            .iter()
+            .filter(|test| lab.rewrites.tests().any(|(path, _)| *path == test.path))
+            .cloned()
+            .collect();
+        let mut count = 0;
+        let mut needed: BTreeMap<Key, bool> = BTreeMap::new();
+        for (side, options) in [("upstream", &upstream), ("slag", &slag)] {
+            let lab = options.lab()?;
+            options.judge(&lab, &lines, |test, outcomes| {
+                let Some(outcome) = outcomes.first() else {
+                    return;
+                };
+                let source = fs::read(lab.subject.root.join(&test.path)).unwrap_or_default();
+                let source = String::from_utf8_lossy(&source);
+                let prefix = test.directive.option("filecheck").unwrap_or_default();
+                let name = format!("{}:{}", test.path, test.directive.line);
+                let new = match lab.rewrites.source(&test.path, &test.hash, &source, prefix) {
+                    None => return,
+                    Some(Err(error)) => return faults.push(format!("{name}: {error}")),
+                    Some(Ok(new)) => new,
+                };
+                count += 1;
+                if let Err(error) = judge::file_check(&new, prefix, &outcome.actual) {
+                    return faults.push(format!("{name}: does not hold for {side}: {error}"));
+                }
+                let edits = lab.rewrites.tests().find(|(path, _)| **path == test.path);
+                let edits = edits.map_or(&[][..], |(_, test)| &test.edits);
+                if let Some(line) = rewrite::weak_rule(edits, &new, prefix, &outcome.actual) {
+                    faults.push(format!(
+                        "{name}: rule {line} holds for {side} without its text"
+                    ));
+                }
+                if side == "slag" {
+                    let fails = judge::file_check(&source, prefix, &outcome.actual).is_err();
+                    *needed.entry((test.path.clone(), 0)).or_default() |= fails;
+                }
+            })?;
+        }
+        for ((path, _), is_needed) in needed {
+            if !is_needed {
+                faults.push(format!("{path}: slag fulfils the rules of the test itself"));
+            }
+        }
+        for fault in &faults {
+            println!("{fault}");
+        }
+        println!("{count} outputs, {} faults", faults.len());
+        Ok(faults.is_empty())
+    }
+
+    /// Runs both compilers on the lines that slag fails, and shows what each missing rule meant.
+    fn compare(&self) -> Result<bool, String> {
+        let (upstream, slag) = self.both_sides()?;
         let lab = slag.lab()?;
         let tests = slag.tests()?;
         let mut failed: BTreeMap<Key, String> = BTreeMap::new();
@@ -499,6 +582,8 @@ impl Options {
             let source = fs::read(lab.subject.root.join(&test.path)).unwrap_or_default();
             let source = String::from_utf8_lossy(&source);
             let prefix = test.directive.option("filecheck").unwrap_or_default();
+            let new = lab.rewrites.source(&test.path, &test.hash, &source, prefix);
+            let source = new.and_then(Result::ok).unwrap_or(source.into());
             let gaps = compare::gaps(&source, prefix, &outcome.actual, text);
             println!("{}", report::describe(test));
             println!("{}", compare::describe(&gaps));
@@ -655,6 +740,13 @@ impl Options {
         let count: usize = expectations.values().map(Vec::len).sum();
         println!("{count} annotations in {} lines", expectations.len());
         Ok(true)
+    }
+
+    fn read_rewrites(&self) -> Result<Rewrites, String> {
+        match self.data.join("rules.txt").exists() {
+            true => Rewrites::parse(&self.read("rules.txt")?),
+            false => Ok(Rewrites::default()),
+        }
     }
 
     fn read_expectations(&self) -> Result<BTreeMap<Key, Vec<Expectation>>, String> {

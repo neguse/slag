@@ -6,7 +6,9 @@
 //!
 //! - Spaces are optional, except where they keep two words or two operators apart.
 //! - Parentheses in the rule are optional around one operand, such as a name or a call, and around a whole argument or a whole value. Where they decide the order of two operators they stay necessary.
-//! - An integer literal is the same as a suffix, as a conversion, or bare, as long as its sign stays. As an index its sign does not matter either.
+//! - The first four elements of a vector have names, so `v[int(0)]` is the same as `v.x`.
+//! - HLSL does not tell capital letters in the names of semantics, and a semantic without a number has the number 0.
+//! - An integer literal is the same with a suffix, as a conversion, or bare, as long as its sign stays. As an index its sign does not matter either, and a bare number may also be unsigned in WGSL.
 
 use crate::regex::Node;
 
@@ -20,7 +22,10 @@ pub fn loosen(nodes: Vec<Node>) -> Node {
     let mut result = Vec::new();
     let mut at = 0;
     while at < items.len() {
-        if let Some((node, end)) = literal(&items, at) {
+        if let Some((node, end)) = literal(&items, at)
+            .or_else(|| element(&items, at))
+            .or_else(|| semantic(&items, at))
+        {
             result.push(node);
             at = end;
         } else if items[at] == Node::Byte(b' ') {
@@ -71,7 +76,9 @@ fn is_word(item: &Node) -> bool {
         Node::Repeat(inner, ..) | Node::Capture(_, inner) => is_word(inner),
         // A captured name was a word when it was captured, or its own rule already told more.
         Node::Backref(_) => true,
-        Node::LineStart | Node::LineEnd | Node::WordBoundary | Node::NumberEnd => false,
+        Node::LineStart | Node::LineEnd | Node::WordBoundary | Node::NumberEnd | Node::Seam => {
+            false
+        }
     }
 }
 
@@ -105,6 +112,10 @@ fn gap(items: &[Node], at: usize) -> Option<Node> {
         (None, None) => true,
     };
     match (has_space, is_needed) {
+        // Beside an expression only the text itself can tell.
+        (true, true) if byte(before).is_none() || byte(after).is_none() => {
+            Some(Node::Cat(vec![optional(), Node::Seam]))
+        }
         (true, true) => Some(space()),
         // A sign before a name belongs to the name, as in `%id` and `"text"`.
         (false, false) if !byte(before).is_some_and(|byte| b"%\"@#.\\".contains(&byte)) => {
@@ -150,12 +161,22 @@ fn extra_parentheses(items: &[Node]) -> Vec<bool> {
         if byte(items.get(open)) != Some(b'(') {
             continue;
         }
-        let (Some(close), Some(before)) = (closing(items, open), previous_solid(items, open))
-        else {
+        let Some(close) = closing(items, open) else {
             continue;
         };
         let content = &items[open + 1..close];
         let after = next_solid(items, close + 1);
+        let Some(before) = previous_solid(items, open) else {
+            // What stands in front of the rule is not known, so only a single operand is safe.
+            let is_single = is_operand(content) || is_open_name(content) || is_reference(content);
+            let goes_on = byte(after.map(|index| &items[index]))
+                .is_some_and(|b| !is_word_byte(b) && !b".[(\"".contains(&b));
+            if is_single && goes_on {
+                extra[open] = true;
+                extra[close] = true;
+            }
+            continue;
+        };
         let is_return = ends_with(&items[..=before], "return");
         let sign = byte(items.get(before));
         // After a name the parentheses hold arguments, and after `>` they hold those of a constructor.
@@ -182,7 +203,18 @@ fn extra_parentheses(items: &[Node]) -> Vec<bool> {
             && !has_comma(content);
         // `(int)x` is a conversion, so something has to end the operand.
         let ends_operand = ends.is_some_and(|sign| !is_word_byte(sign) && !b"(\"".contains(&sign));
-        if is_whole || (ends_operand && is_operand(content)) {
+        // A rule may stop in the middle of a call.
+        let is_last = after.is_none();
+        let is_single = is_operand(content) || is_open_name(content);
+        // An operator binds a reference less than `.` and `[`.
+        let ends_reference = ends_operand && !ends.is_some_and(|sign| b".[".contains(&sign));
+        // An open index says that something is divided or multiplied, whatever it is.
+        let is_open_index = sign == Some(b'[') && ends_operand && content.len() == 1;
+        if is_whole
+            || ((ends_operand || is_last) && is_single)
+            || (ends_reference && is_reference(content))
+            || is_open_index
+        {
             extra[open] = true;
             extra[close] = true;
         }
@@ -239,12 +271,78 @@ fn is_operand(items: &[Node]) -> bool {
     !items.is_empty()
 }
 
+/// Returns true for what a name points to, as in `*x_0`, or for its address.
+fn is_reference(items: &[Node]) -> bool {
+    matches!(byte(items.first()), Some(b'*' | b'&'))
+        && (is_operand(&items[1..]) || is_open_name(&items[1..]))
+}
+
+/// Returns true for a name of which the rule leaves a part open, as in `{{.*}}a_{{[0-9]+}}`.
+fn is_open_name(items: &[Node]) -> bool {
+    let is_part = |item: &Node| match byte(Some(item)) {
+        Some(byte) => is_word_byte(byte) || byte == b'.',
+        None => true,
+    };
+    items.iter().all(is_part) && items.iter().any(|item| byte(Some(item)).is_some())
+}
+
+/// Reads the index of an element that also has a name.
+fn element(items: &[Node], at: usize) -> Option<(Node, usize)> {
+    let is_value = previous_solid(items, at).is_some_and(|index| {
+        is_word(&items[index]) || matches!(items[index], Node::Byte(b')' | b']'))
+    });
+    if byte(items.get(at)) != Some(b'[') || !is_value {
+        return None;
+    }
+    let (index, end) = literal(items, at + 1)?;
+    let (_, digits, _) = read_literal(&bytes(&items[at + 1..]))?;
+    let name = *b"xyzw".get(digits.parse::<usize>().ok()?)?;
+    if byte(items.get(end)) != Some(b']') {
+        return None;
+    }
+    let written = Node::Cat(vec![Node::Byte(b'['), index, Node::Byte(b']')]);
+    let named = Node::Cat(vec![Node::Byte(b'.'), Node::Byte(name), Node::NumberEnd]);
+    Some((Node::Alt(vec![written, named]), end + 1))
+}
+
+/// Reads the name of a semantic: one that the system knows, or one of those that older versions of HLSL knew.
+fn semantic(items: &[Node], at: usize) -> Option<(Node, usize)> {
+    let text = bytes(&items[at..]);
+    let length = text.iter().take_while(|&&b| is_word_byte(b)).count();
+    let word = &text[..length];
+    if at > 0 && is_word(&items[at - 1]) {
+        return None;
+    }
+    let is_old = [&b"TEXCOORD0"[..], b"POSITION0", b"COLOR0", b"NORMAL0"].contains(&word);
+    if !is_old && !(word.starts_with(b"SV_") && length > 3) {
+        return None;
+    }
+    let mut nodes = Vec::new();
+    for &byte in word {
+        nodes.push(match byte.is_ascii_alphabetic() {
+            true => Node::Alt(vec![
+                Node::Byte(byte.to_ascii_uppercase()),
+                Node::Byte(byte.to_ascii_lowercase()),
+            ]),
+            false => Node::Byte(byte),
+        });
+    }
+    if word.ends_with(b"0") {
+        let last = nodes.pop()?;
+        nodes.push(Node::Repeat(Box::new(last), 0, Some(1)));
+        nodes.push(Node::NumberEnd);
+    }
+    Some((Node::Cat(nodes), at + length))
+}
+
+/// The characters from the start on, up to the first expression.
+fn bytes(items: &[Node]) -> Vec<u8> {
+    items.iter().map_while(|item| byte(Some(item))).collect()
+}
+
 /// Reads an integer literal at `at`, and returns its other spellings and its end.
 fn literal(items: &[Node], at: usize) -> Option<(Node, usize)> {
-    let text: Vec<u8> = items[at..]
-        .iter()
-        .map_while(|item| byte(Some(item)))
-        .collect();
+    let text = bytes(items.get(at..)?);
     let is_free = at == 0 || !(is_word(&items[at - 1]) || byte(items.get(at - 1)) == Some(b'.'));
     if !is_free {
         return None;
@@ -268,6 +366,10 @@ fn literal(items: &[Node], at: usize) -> Option<(Node, usize)> {
             format!("{digits}L"),
             digits.clone(),
         ]);
+    }
+    if is_signed && !is_index && text[..length].iter().all(u8::is_ascii_digit) {
+        // In WGSL a bare number has no sign of its own, and the other operand decides.
+        forms.push(format!("u32({digits})"));
     }
     if !is_signed || is_index {
         forms.extend([
@@ -321,5 +423,88 @@ fn read_literal(text: &[u8]) -> Option<(bool, String, usize)> {
         b"" | b"L" => Some((true, number, end + suffix)),
         b"U" | b"u" => Some((false, number, end + suffix)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::filecheck;
+
+    /// Whether the output fulfils the rule.
+    fn fits(rule: &str, output: &str) -> bool {
+        filecheck::check(&format!("CHECK: {rule}"), "CHECK", output).is_ok()
+    }
+
+    #[test]
+    fn spaces_only_keep_words_apart() {
+        assert!(fits(
+            "f( a_0 : vec2<f32>,  b_0 : f32)",
+            "f(a_0 : vec2<f32>, b_0 : f32)"
+        ));
+        assert!(fits("foo{{[_0-9]*}} bar", "foo_0 bar"));
+        assert!(!fits("int x", "intx"));
+        assert!(!fits("a + +b", "a ++b"));
+        assert!(!fits("{{[a-z]+}} x", "intx"));
+    }
+
+    #[test]
+    fn parentheses_are_needed_only_where_they_group() {
+        assert!(fits("(a_0) + (b_0);", "a_0 + b_0;"));
+        assert!(fits(
+            "textureLoad((tex_0), (f(x)), (a + b))",
+            "textureLoad(tex_0, f(x), a + b)"
+        ));
+        assert!(fits("sample((tex_0), (s_0)", "sample(tex_0, s_0, uv)"));
+        assert!(fits(
+            "({{.*}}a_{{[0-9]+}}) == ({{.*}}b_{{[0-9]+}})",
+            "p.a_0 == p.b_0"
+        ));
+        assert!(fits("(*x_0) = (*x_0) + 1", "*x_0 = *x_0 + 1"));
+        assert!(fits("in_0[({{.*}})/4]", "in_0[(a_0 + 4) / 4]"));
+        assert!(!fits("(a + b) * c;", "a + b * c;"));
+        assert!(!fits("(*x_0).y", "*x_0.y"));
+        assert!(!fits("f(x)", "fx"));
+        assert!(!fits("(int)x", "intx"));
+    }
+
+    #[test]
+    fn literals_keep_their_sign() {
+        for output in ["v[0]", "v[int(0)]", "v[u32(0)]", "v[0U]", "v.x"] {
+            assert!(fits("v[i32(0)]", output), "{output}");
+        }
+        assert!(!fits("v[i32(0)]", "v[1]"));
+        assert!(!fits("v[i32(0)]", "v.xy"));
+        assert!(fits("= int(7);", "= 7;"));
+        assert!(!fits("= int(7);", "= 7U;"));
+        assert!(!fits("= 7U;", "= 7;"));
+        assert!(!fits("= int(7);", "= 71;"));
+        // Only WGSL has numbers without a sign of their own.
+        assert!(fits("a / 4;", "a / u32(4);"));
+        assert!(!fits("a / 4;", "a / 4U;"));
+    }
+
+    #[test]
+    fn semantics_have_one_name_in_any_spelling() {
+        assert!(fits(": SV_POSITION", ": SV_Position"));
+        assert!(fits(": TEXCOORD0", ": TEXCOORD"));
+        assert!(!fits(": SV_Target0", ": SV_Target1"));
+        assert!(!fits(": SV_Target0", ": SV_Target10"));
+    }
+
+    #[test]
+    fn forbidden_text_is_forbidden_in_any_spelling() {
+        let rules = "CHECK: x\nCHECK-NOT: f((a), int(1))";
+        assert!(filecheck::check(rules, "CHECK", "x\nf(a, 1)").is_err());
+        assert!(filecheck::check(rules, "CHECK", "x\nf(a, 2)").is_ok());
+    }
+
+    #[test]
+    fn the_pairs_of_a_phi_have_no_order() {
+        let rules =
+            "CHECK: OpPhi %int %a %[[X:[0-9]+]] %b %[[Y:[0-9]+]]{{$}}\nCHECK: %[[X]] then %[[Y]]";
+        let fits = |output| filecheck::check(rules, "CHECK", output).is_ok();
+        assert!(fits("%c = OpPhi %int %b %7 %a %6\n%6 then %7"));
+        assert!(!fits("%c = OpPhi %int %b %7 %a %6\n%7 then %6"));
+        assert!(!fits("%c = OpPhi %int %b %6 %c %7\n%6 then %7"));
     }
 }

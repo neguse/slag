@@ -23,6 +23,8 @@ pub enum Node {
     WordBoundary,
     /// Holds where neither a letter, nor a digit, nor a fraction follows. No expression writes it.
     NumberEnd,
+    /// Holds where no letter or digit stands on both sides, so that nothing has to keep two words apart. No expression writes it.
+    Seam,
 }
 
 impl Node {
@@ -234,6 +236,7 @@ enum Inst {
     LineEnd,
     WordBoundary,
     NumberEnd,
+    Seam,
     Match,
 }
 
@@ -341,6 +344,7 @@ impl Program {
             Node::LineEnd => self.code.push(Inst::LineEnd),
             Node::WordBoundary => self.code.push(Inst::WordBoundary),
             Node::NumberEnd => self.code.push(Inst::NumberEnd),
+            Node::Seam => self.code.push(Inst::Seam),
         }
     }
 
@@ -405,15 +409,19 @@ impl Program {
                         visited[bit / 64] |= 1 << (bit % 64);
                     }
                     let next = text.get(at).copied();
+                    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
                     let advance = match &self.code[pc] {
                         Inst::Byte(byte) => (next == Some(*byte)).then_some(1),
                         Inst::Set(set) => next.is_some_and(|b| contains(set, b)).then_some(1),
                         Inst::LineStart => (at == 0 || text[at - 1] == b'\n').then_some(0),
                         Inst::LineEnd => next.is_none_or(|b| b == b'\n').then_some(0),
                         Inst::WordBoundary => {
-                            let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
                             let before = at > 0 && is_word(text[at - 1]);
                             (before != next.is_some_and(is_word)).then_some(0)
+                        }
+                        Inst::Seam => {
+                            let before = at > 0 && is_word(text[at - 1]);
+                            (!(before && next.is_some_and(is_word))).then_some(0)
                         }
                         Inst::NumberEnd => {
                             let goes_on = |b: u8| b.is_ascii_alphanumeric() || b"_.".contains(&b);

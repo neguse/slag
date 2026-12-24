@@ -14,6 +14,7 @@ use crate::judge::{self, Judgement};
 use crate::lang_server;
 use crate::ledger::{Key, Ledger, State, Verdict};
 use crate::process::{self, Exit, Output};
+use crate::rewrite::Rewrites;
 use crate::scope;
 use crate::subject::{self, Run, Side, Subject, UNSUPPORTED_EXIT};
 use crate::work::{Test, golden};
@@ -24,6 +25,7 @@ pub struct Lab {
     /// Holds kernels, job files, and other files that no test names.
     pub scratch: PathBuf,
     pub expectations: BTreeMap<Key, Vec<Expectation>>,
+    pub rewrites: Rewrites,
     pub ledger: Ledger,
     /// Keeps the full texts of lines that pass, which takes much memory for a full run.
     pub is_verbose: bool,
@@ -176,6 +178,15 @@ impl Lab {
             text = judge::drop_embedded_source(&text);
         }
         let mut judgement = judge::file_check(source, prefix, &text);
+        let new = self.rewrites.source(&test.path, &test.hash, source, prefix);
+        if let Some(new) = new {
+            let other = new.and_then(|new| judge::file_check(&new, prefix, &text));
+            judgement = match self.subject.side {
+                // A rule that upstream does not fulfil says something else than its test.
+                Side::Upstream => judgement.and(other),
+                Side::Slag => judgement.or(other),
+            };
+        }
         if directive.command != "SIMPLE_LINE" {
             judgement = judgement.and(judge::exit_code(directive, &run.output, 0));
         }
