@@ -1017,6 +1017,10 @@ def main():
     parser.add_argument("collections", nargs="*", metavar="COLLECTION", help=", ".join(names))
     args = parser.parse_args()
     validate.use_compiler(args.slangc)
+    if {"spirv", "wgsl"} & set(args.target or []) and not args.naga:
+        sys.exit("naga is not on the path, and --naga does not say where it is")
+    if "spirv" in (args.target or []) and not shutil.which("spirv-opt"):
+        sys.exit("spirv-opt is not on the path")
     args.out = args.out.resolve()
     has_failed = False
     for name in args.collections or names:

@@ -364,6 +364,12 @@ static int table(MTLBindingType type) {
             if (r.texture) [e useResource:r.texture usage:MTLResourceUsageRead | (r.texture.usage & MTLTextureUsageShaderWrite ? MTLResourceUsageWrite : 0)];
         }
         for (Resource *r in self.scenes) { [e useResource:r.scene usage:MTLResourceUsageRead]; [e useResource:r.model usage:MTLResourceUsageRead]; }
+        // Shared memory that is an argument of the kernel has only the size that the host gives it, and Metal wants steps of 16 bytes.
+        for (NSArray *one in self.asked) {
+            id<MTLBinding> b = one[1];
+            if (b.type == MTLBindingTypeThreadgroupMemory)
+                [e setThreadgroupMemoryLength:(((id<MTLThreadgroupBinding>)b).threadgroupMemoryDataSize + 15) / 16 * 16 atIndex:b.index];
+        }
         for (NSUInteger i = 0; i < self.times; i++) [e dispatchThreadgroups:self.groups threadsPerThreadgroup:self.threads];
         [e endEncoding];
     } else for (NSUInteger i = 0; i < self.times; i++) {
