@@ -1,0 +1,90 @@
+error[E40002]: the value of 'Left' depends on itself
+ --> own_circles.slang:2:13
+  |
+2 | enum Turn { Left = Right, Right = Left }
+  |             ^^^^ 'Left' needs 'Right'
+  |                           ----- 'Right' needs 'Left'
+  |
+help: write a number for one of the cases
+
+error[E39999]: the value of 'SECOND' depends on itself
+ --> own_circles.slang:4:18
+  |
+3 | static const int FIRST = SECOND + 1;
+  |                  ----- 'FIRST' needs 'SECOND'
+4 | static const int SECOND = THIRD;
+  |                  ^^^^^^ 'SECOND' needs 'THIRD'
+5 | static const int THIRD = FIRST;
+  |                  ----- 'THIRD' needs 'FIRST'
+  |
+help: write a value that does not use 'SECOND'
+
+error[E39999]: the value of 'SELF' depends on itself
+ --> own_circles.slang:6:18
+  |
+6 | static const int SELF = SELF;
+  |                  ^^^^
+  |
+help: write a value that does not use 'SELF'
+
+error[E40002]: the type of 'UNTYPED' depends on itself
+ --> own_circles.slang:7:18
+  |
+7 | static const let UNTYPED = OTHER;
+  |                  ^^^^^^^ 'UNTYPED' needs 'OTHER'
+8 | static const let OTHER = UNTYPED;
+  |                  ----- 'OTHER' needs 'UNTYPED'
+  |
+help: write the type in front of 'UNTYPED'
+
+error[E40002]: 'Sooner' stands for itself
+  --> own_circles.slang:9:15
+   |
+ 9 | typedef Later Sooner;
+   |               ^^^^^^ 'Sooner' needs 'Later'
+10 | typedef Sooner Later;
+   |                ----- 'Later' needs 'Sooner'
+   |
+help: write the type that 'Sooner' stands for
+
+error[E39999]: 'Up' inherits from itself
+  --> own_circles.slang:11:8
+   |
+11 | struct Up : Down { int x; }
+   |        ^^ 'Up' inherits from 'Down'
+12 | struct Down : Up { int y; }
+   |        ---- 'Down' inherits from 'Up'
+   |
+
+warning[E30816]: structs that inherit from structs will go away
+  --> own_circles.slang:11:13
+   |
+11 | struct Up : Down { int x; }
+   |             ^^^^
+   |
+help: make a field of type 'Down' instead
+
+warning[E30816]: structs that inherit from structs will go away
+  --> own_circles.slang:12:15
+   |
+12 | struct Down : Up { int y; }
+   |               ^^
+   |
+help: make a field of type 'Up' instead
+
+error[E39998]: the value of 'value' needs 'value' for other generic arguments
+  --> own_circles.slang:15:50
+   |
+15 | struct Factorial<let N : int> { static const int value = N <= 1 ? 1 : N * Factorial<N - 1>::value; }
+   |                                                  ^^^^^
+   |
+help: no constant can be calculated from itself; calculate the value in a loop of a function
+
+error[E40002]: this base asks for something of 'Early' that follows from the bases of 'Early'
+  --> own_circles.slang:20:16
+   |
+20 | struct Early : IPair<Early>, ISum { int sum() { return 1; } }
+   |                ^^^^^^^^^^^^
+   |
+help: name the bases that it asks for in front of it
+

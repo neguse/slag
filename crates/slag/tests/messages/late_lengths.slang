@@ -21,10 +21,6 @@ void as_label(int i)
 {
     switch (i) { case COUNT: break; }
 }
-void as_condition()
-{
-    static_assert(COUNT > 2, "too few");
-}
 
 // The length has to be a calculation that a driver can do.
 void lengths(int i)

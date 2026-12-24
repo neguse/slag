@@ -7,7 +7,7 @@ use crate::tree::*;
 use crate::unreached::unreached;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Shared, Span, text};
-use slag_ir::{Calc, Pass, Scalar, Sym, Term, TermId, flags};
+use slag_ir::{Calc, ListId, Pass, Scalar, Sym, Term, TermId, flags};
 use slag_syntax::{
     Ast, BinaryOp, DeclId, DeclKind, Expr, ExprId, ItemId, ModKind, Modifier, NameClass, Oracle,
     Stmt, StmtId, Word,
@@ -1271,6 +1271,10 @@ impl Fx<'_> {
         let s = self.declare_inside(d)?;
         if let (true, Some(s)) = (is_var, s) {
             self.w.type_of(s)?;
+            // The value of a constant takes the place of its name, so nothing else looks at how it is written.
+            if !self.quiet {
+                self.w.check_value_of(s, ListId::EMPTY)?;
+            }
         }
         Ok(None)
     }
@@ -1422,6 +1426,11 @@ impl Fx<'_> {
             Some(n) if self.w.is_function(ty) => Some(self.given_function(n)),
             _ => None,
         };
+        if let (Some(n), Some(v)) = (init, value)
+            && self.w.has_no_value(v)
+        {
+            self.report_disputed(n)?;
+        }
         if self.notes() {
             let is_let = decl.kind == DeclKind::Let;
             self.note_form(decl.name_span, is_let, written.is_none());

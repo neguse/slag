@@ -1,0 +1,46 @@
+error[E40013]: 'offset' of 'SampleLevel' has to be known when the program is compiled
+ --> constant_arguments.slang:7:50
+  |
+7 | float4 passed(int2 by) { return image.SampleLevel(smooth, float2(0), 0, by); }
+  |                                                  ^ the callers can give any value for 'by'
+  |
+help: write 'constexpr' in front of the parameter 'by', and give constants for it
+
+error[E40012]: this decides 'by' of 'promised', which has to be known when the program is compiled
+  --> constant_arguments.slang:15:29
+   |
+15 |     colors[1] = promised(id.xy);
+   |                             ^^ every run of the entry point gets its own 'id'
+   |
+help: write a constant
+
+error[E40012]: this decides 'offset' of 'SampleLevel', which has to be known when the program is compiled
+  --> constant_arguments.slang:16:64
+   |
+16 |     colors[2] = image.SampleLevel(smooth, float2(0), 0, chosen + 1);
+   |                                                                ^
+   |                                                         ------ only the running program can read this
+   |
+help: write a constant
+
+error[E40013]: 'offset' of 'SampleLevel' has to be known when the program is compiled
+  --> constant_arguments.slang:19:34
+   |
+17 |     if (id.x > 3)
+   |     -- which value it is depends on this
+   ...
+19 |     colors[3] = image.SampleLevel(smooth, float2(0), 0, by);
+   |                                  ^
+   |
+help: call 'SampleLevel' in each branch, with the constant for that branch
+
+error[E40012]: this decides 'offset' of 'SampleLevel', which has to be known when the program is compiled
+  --> constant_arguments.slang:23:66
+   |
+22 |     for (int i = 0; i < id.y; i++)
+   |                       - this decides how often the loop runs, and is not known
+23 |         colors[5] += image.SampleLevel(smooth, float2(0), 0, int2(i, 0));
+   |                                                                  ^
+   |
+help: let the loop run a number of times that is known, so that it can be unrolled
+

@@ -83,14 +83,7 @@ impl Expansion {
                 });
                 match calc {
                     // Everything in it is known, and still there is no value that all targets agree on.
-                    Some(t) => {
-                        let what = w.show(t);
-                        w.diags.push(Diag::error(
-                            40012,
-                            self.at,
-                            text!("the value of '{what}' has to be known when the program is compiled, but it depends on the target"),
-                        ));
-                    }
+                    Some(t) => self.report_number(w, t),
                     None if t.is_some_and(|t| t.is_error()) => {}
                     None => self
                         .unsupported(w, "a type that depends on a value which is not known here"),
@@ -552,8 +545,9 @@ impl Expansion {
             let s = self.open_structs[i];
             self.open_structs[i].is_busy = true;
             let around = core::mem::replace(&mut self.struct_depth, s.depth);
+            let owner = self.owner.replace(s.term);
             let fields = self.fields_of(w, s.term);
-            self.struct_depth = around;
+            (self.struct_depth, self.owner) = (around, owner);
             // A length among the fields can finish structs that stand before this one, so it has to be found again.
             let Some(i) = self.open_structs.iter().rposition(|o| o.id == s.id) else {
                 continue;
@@ -693,10 +687,13 @@ impl Expansion {
                 self.module.consts.add(Const::Scalar(Scalar::I32, n as u64))
             }
             Term::Calc { .. } if w.terms.is_specialized(t) => return self.late_constant(w, t),
-            Term::Calc { .. } => match self.measured(w, t, 0)? {
-                Some(t) => return self.constant(w, t),
-                None => return Ok(None),
-            },
+            Term::Calc { .. } => {
+                self.note_disputed(w, t);
+                match self.measure(w, t, true, 0)? {
+                    Some(t) => return self.constant(w, t),
+                    None => return Ok(None),
+                }
+            }
             Term::Text(name) => self.module.consts.add(Const::String(name)),
             Term::Pack(items) => {
                 let mut types = List::new();

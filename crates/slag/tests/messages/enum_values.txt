@@ -1,0 +1,24 @@
+warning[E32006]: 'Last' is the largest 'uint8_t', so 'Next' starts again with 0
+ --> enum_values.slang:2:36
+  |
+2 | enum Small : uint8_t { Last = 255, Next, After }
+  |                                    ^^^^
+  |
+help: write a value for 'Next', or give the enum a type with more bits
+
+warning[E32006]: 'Top' is the largest 'int8_t', so 'Bottom' starts again with -128
+ --> enum_values.slang:3:35
+  |
+3 | enum Signed : int8_t { Top = 127, Bottom, Set = -128, Fine }
+  |                                   ^^^^^^
+  |
+help: write a value for 'Bottom', or give the enum a type with more bits
+
+warning[E32006]: 'High' is the last bit of 'uint8_t', so 'Low' starts again with 1
+ --> enum_values.slang:4:44
+  |
+4 | [Flags] enum Bits : uint8_t { High = 0x80, Low, Second }
+  |                                            ^^^
+  |
+help: write a value for 'Low', or give the enum a type with more bits
+

@@ -319,6 +319,10 @@ impl World {
         }
         Ok(Some(Inside { ty, interface }))
     }
+    /// Whether the source says that a function is an entry point.
+    pub fn is_entry(&self, s: Sym) -> bool {
+        self.stage_of(s).or_else(|| self.implied_stage(s)).is_some()
+    }
     /// The stage that the attributes of a function name.
     pub(crate) fn stage_of(&self, s: Sym) -> Option<Stage> {
         let ast = self.ast_of(s);

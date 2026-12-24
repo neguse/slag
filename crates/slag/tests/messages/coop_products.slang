@@ -21,17 +21,12 @@ CoopVec<float, 2> packed_matrix(CoopVec<float, 4> v)
     return coopVecMatMul<float, 2>(v, Kind::Float32, matrix, 0, Kind::SignedInt8Packed, Order::RowMajor, false, 4);
 }
 
-CoopVec<float, 2> order_of_the_caller(CoopVec<float, 4> v, Order order)
-{
-    return coopVecMatMul<float, 2>(v, Kind::Float32, matrix, 0, Kind::Float32, order, false, 16);
-}
-
 [shader("compute")]
 [numthreads(1, 1, 1)]
-void main(int3 id : SV_DispatchThreadID)
+void main()
 {
     let words = CoopVec<uint, 1>(1);
     let floats = CoopVec<float, 4>(1.0);
-    let sum = packed_without_a_number(words) + too_many_columns(words) + packed_matrix(floats) + order_of_the_caller(floats, Order(id.x));
+    let sum = packed_without_a_number(words) + too_many_columns(words) + packed_matrix(floats);
     coopVecReduceSumAccumulate(sum, sums, 0);
 }

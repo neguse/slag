@@ -19,11 +19,3 @@ error[E41400]: this static assertion does not hold: can't use packed component t
    |                                   ^
    |
 
-error[E40013]: 'memoryLayout' has to be known when the program is compiled
-  --> coop_products.slang:26:35
-   |
-26 |     return coopVecMatMul<float, 2>(v, Kind::Float32, matrix, 0, Kind::Float32, order, false, 16);
-   |                                   ^
-   |
-help: give a constant for it, or a parameter that is 'constexpr' itself
-

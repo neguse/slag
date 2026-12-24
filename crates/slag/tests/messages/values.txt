@@ -97,7 +97,7 @@ error[E30620]: 'unknown' needs a type or an initial value
    |         ^^^^^^^
    |
 
-error[E30002]: division by zero
+error[E30002]: divide by zero
   --> values.slang:17:20
    |
 17 |     int zero = 1 / 0;

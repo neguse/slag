@@ -1161,8 +1161,11 @@ impl World {
             let base = self.fill(base, args)?;
             match self.terms.get(base) {
                 Term::Ref { sym: s, args: a } if self.kind(s) != Kind::Interface => {
-                    if self.found(at).iter().any(|f| f.scope == s) {
-                        self.cycle_in_bases(sym);
+                    // Every struct on the way here inherits from the one after it.
+                    let way = self.found(at).iter().filter(|f| f.proof.is_none());
+                    let way: List<Sym> = way.map(|f| f.scope).collect();
+                    if let Some(start) = way.iter().position(|&p| p == s) {
+                        self.cycle_in_bases(&way[start..]);
                         continue;
                     }
                     if up == MAX_BASES {
@@ -1183,14 +1186,6 @@ impl World {
             }
         }
         Ok(())
-    }
-    fn cycle_in_bases(&mut self, s: Sym) {
-        let (name, span) = (slag_base::text!("{}", self.sym_name(s)), self.syms[s].span);
-        self.error(
-            39999,
-            span,
-            slag_base::text!("'{name}' inherits from itself"),
-        );
     }
     fn add_interface(
         &mut self,

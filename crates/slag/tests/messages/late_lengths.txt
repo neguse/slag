@@ -82,48 +82,40 @@ note: the host sets 'COUNT' when it makes a pipeline, which is later
   |
 help: a 'static const' variable has a value that is known
 
-error[E41402]: this condition is not known when the program is compiled
-  --> late_lengths.slang:26:19
-   |
-26 |     static_assert(COUNT > 2, "too few");
-   |                   ^^^^^^^^^
-   |
-help: use only constants, types and generic parameters in it
-
 error[E39999]: the value of this expression has to be known while compiling
-  --> late_lengths.slang:33:25
+  --> late_lengths.slang:29:25
    |
-33 |     float from_variable[changes];
+29 |     float from_variable[changes];
    |                         ^^^^^^^
    |
 note: 'changes' can change while the function runs
-  --> late_lengths.slang:32:9
+  --> late_lengths.slang:28:9
    |
-32 |     int changes = COUNT;
+28 |     int changes = COUNT;
    |         -------
    |
 help: declare 'changes' with 'const' if it never changes
 
 error[E39999]: the value of this expression has to be known while compiling
-  --> late_lengths.slang:34:25
+  --> late_lengths.slang:30:25
    |
-34 |     float from_function[next(COUNT)];
+30 |     float from_function[next(COUNT)];
    |                         ^^^^^^^^^^^
    |
 note: functions are not called while compiling
 
 error[E39999]: the value of this expression has to be known while compiling
-  --> late_lengths.slang:35:24
+  --> late_lengths.slang:31:24
    |
-35 |     float from_library[max(COUNT, 3)];
+31 |     float from_library[max(COUNT, 3)];
    |                        ^^^^^^^^^^^^^
    |
 note: functions are not called while compiling
 
 error[E39999]: the value of this expression has to be known while compiling
-  --> late_lengths.slang:36:23
+  --> late_lengths.slang:32:23
    |
-36 |     float from_member[PAIR.x];
+32 |     float from_member[PAIR.x];
    |                       ^^^^^^
    |
 note: the value of 'PAIR' is calculated when the shader runs
@@ -134,9 +126,9 @@ note: the value of 'PAIR' is calculated when the shader runs
   |
 
 error[E38041]: 'SCALE' is not an integer, so no length can follow from it
-  --> late_lengths.slang:37:22
+  --> late_lengths.slang:33:22
    |
-37 |     float from_float[int(SCALE)];
+33 |     float from_float[int(SCALE)];
    |                      ^^^^^^^^^^
    |
 note: 'SCALE' is declared here
@@ -148,23 +140,23 @@ note: 'SCALE' is declared here
 help: give 'SCALE' the type 'int' or 'uint'
 
 error[E30523]: a list cannot fill 'float[COUNT]', because it is not known here how many values it takes
-  --> late_lengths.slang:43:22
+  --> late_lengths.slang:39:22
    |
-43 |     float a[COUNT] = { 1, 2, 3 };
+39 |     float a[COUNT] = { 1, 2, 3 };
    |                      ^^^^^^^^^^^
    |
 
 error[E30019]: a value of type 'float[COUNT + 1]' is needed here, but this is 'float[COUNT]'
-  --> late_lengths.slang:44:26
+  --> late_lengths.slang:40:26
    |
-44 |     float b[COUNT + 1] = a;
+40 |     float b[COUNT + 1] = a;
    |                          ^
    |
 
 error[E30019]: a value of type 'float[4]' is needed here, but this is 'float[COUNT]'
-  --> late_lengths.slang:45:18
+  --> late_lengths.slang:41:18
    |
-45 |     float c[4] = a;
+41 |     float c[4] = a;
    |                  ^
    |
 

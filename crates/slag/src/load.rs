@@ -2,9 +2,9 @@
 
 use crate::path;
 use crate::{Language, Missing, Need};
-use slag_base::{Diag, Diags, List, Map, Name, Set, Shared, SourceId, Span, Stop, Text, text};
+use slag_base::{Diag, Diags, Id, List, Map, Name, Set, Shared, SourceId, Span, Stop, Text, text};
 use slag_ir::{Body, Generic, Sym, Term};
-use slag_sema::{File, Kind, Made, ModuleId, World};
+use slag_sema::{File, Kind, Made, ModuleId, World, flag};
 use slag_syntax::macros::Macros;
 use slag_syntax::{DeclKind, Options, Word};
 
@@ -828,9 +828,15 @@ pub(crate) fn texts_in(w: &World, body: &Body<Generic>) -> List<Name> {
 }
 
 /// All code of a module in the order of the source: functions, and the initial values of variables, fields and parameters.
-pub(crate) fn functions(w: &mut World, m: ModuleId) -> Result<List<Sym>, Stop> {
+///
+/// Declarations before the number `from` do not count.
+pub(crate) fn functions(w: &mut World, m: ModuleId, from: usize) -> Result<List<Sym>, Stop> {
     let mut out = List::new();
-    for s in written(w, m) {
+    for s in written(w, m).into_iter().filter(|s| s.index() >= from) {
+        // A function in a body is refused, and what is wrong in it follows from that.
+        if w.kind(s) == Kind::Func && w.has(s, flag::LOCAL) {
+            continue;
+        }
         code_of(w, s, &mut out)?;
     }
     Ok(out)

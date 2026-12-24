@@ -10,7 +10,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::{Op, Scalar, Term, TermId};
-use slag_syntax::{BinaryOp, ExprId, UnaryOp, Word};
+use slag_syntax::{BinaryOp, Expr, ExprId, UnaryOp, Word};
 
 /// What is known about the numbers that an element type stands for.
 ///
@@ -235,13 +235,7 @@ impl Fx<'_> {
         let (fx, fy) = (self.family(x)?, self.family(y)?);
         if (is_bitwise(op) || is_shift(op)) && (fx.float || fy.float) {
             let bad = if fx.float { l } else { r };
-            let t = self.show(self.ty(bad));
-            self.error(
-                39999,
-                self.span(bad),
-                text!("'{}' works on integers, but this is '{t}'", op.text()),
-            );
-            return Ok(self.error_node(span));
+            return Ok(self.not_for_floats(op.text(), bad, span));
         }
         let mut elem = match common(x, y) {
             // The amount does not change the type of the result.
@@ -389,8 +383,9 @@ impl Fx<'_> {
     }
     fn check_divisor(&mut self, r: NodeId, span: Span) -> Res<()> {
         if self.fold(r)?.and_then(|v| self.w.terms.as_int(v)) == Some(0) {
-            let d = Diag::error(30002, self.span(r), "division by zero");
-            self.report(d.token(self.token_of(span)));
+            let d = Diag::error(30002, self.span(r), "divide by zero");
+            let operator = self.w.sources.token(self.start_in(span));
+            self.report(d.token(operator));
         }
         Ok(())
     }
@@ -439,7 +434,16 @@ impl Fx<'_> {
     }
 
     pub(crate) fn unary(&mut self, op: UnaryOp, arg: ExprId, span: Span) -> Res<NodeId> {
+        if op == UnaryOp::Neg
+            && let Expr::Int(n, suffix, radix) = self.ast.exprs[arg]
+            && let Some(n) = self.smallest_literal(n, suffix, radix, span)
+        {
+            return Ok(n);
+        }
         let n = self.expr(arg)?;
+        self.unary_of(op, n, span)
+    }
+    pub(crate) fn unary_of(&mut self, op: UnaryOp, n: NodeId, span: Span) -> Res<NodeId> {
         // `*` after a type is read as a pointer by the parser, so only values get here.
         let n = self.need_value(n)?;
         let n = self.settled(n)?;
@@ -503,13 +507,7 @@ impl Fx<'_> {
                 UnaryOp::BitNot if f.bool => return Ok(self.op(Op::Not, &[n], ty, span)),
                 UnaryOp::BitNot if f.logical => return Ok(self.op(Op::BitNot, &[n], ty, span)),
                 UnaryOp::BitNot if f.float => {
-                    let t = self.show(ty);
-                    self.error(
-                        39999,
-                        self.span(n),
-                        text!("'~' works on integers, but this is '{t}'"),
-                    );
-                    return Ok(self.error_node(span));
+                    return Ok(self.not_for_floats("~", n, span));
                 }
                 _ => {}
             }
@@ -520,6 +518,19 @@ impl Fx<'_> {
         }
         self.operator_call(op.text(), &[n], span, flag::PREFIX)
     }
+    /// Reports an operator on bits that got a floating-point number.
+    fn not_for_floats(&mut self, op: &str, n: NodeId, span: Span) -> NodeId {
+        let t = self.show(self.ty(n));
+        let at = self.token_of(span);
+        let d = Diag::error(39999, at, text!("'{op}' works on integers")).token(at);
+        let d = d.label(self.span(n), text!("this is '{t}'"));
+        let help = match self.w.element(self.ty(n)).as_scalar() {
+            Some(Scalar::F32) => "convert it with 'int(...)', or take its bits with 'asint(...)'",
+            _ => "convert it with 'int(...)'",
+        };
+        self.report(d.help(text!("{help}")));
+        self.error_node(span)
+    }
     fn negate(&mut self, n: NodeId, span: Span) -> NodeId {
         let node = self.t.nodes[n];
         // `-1` is a literal like `1`.
@@ -527,15 +538,17 @@ impl Fx<'_> {
             && let NodeKind::Const(v) = node.kind
             && let Some(v) = self.w.terms.as_int(v)
         {
-            // `-2147483648` fits `int` although `2147483648` does not.
-            let mut ty = node.ty;
-            if ty == TermId::scalar(Scalar::I64) && v == 1 << 31 {
-                ty = TermId::scalar(Scalar::I32);
-            }
-            let v = self.w.terms.value(ty, v.wrapping_neg() as u64);
-            let n = self.constant_node(v, ty, span);
-            self.t.nodes[n].literal = true;
-            return n;
+            return self.literal_node(v.wrapping_neg() as u64, node.ty, span);
+        }
+        if let NodeKind::Const(v) = node.kind
+            && let Term::Value { bits, .. } = self.w.terms.get(v)
+            && let Some(s) = node.ty.as_scalar().filter(|s| s.is_float())
+        {
+            let v = self
+                .w
+                .terms
+                .value(node.ty, s.float_bits(-s.float_value(bits)));
+            return self.constant_node(v, node.ty, span);
         }
         self.op(Op::Neg, &[n], node.ty, span)
     }

@@ -11,7 +11,5 @@ void main()
     first(w, 1);
     second(w, 2.0);
     static_assert(sizeof(int) == 8, "integers have 4 bytes");
-    int n = 3;
-    static_assert(n == 3, "never");
     let v = bit_cast<uint8_t>(1.0f);
 }

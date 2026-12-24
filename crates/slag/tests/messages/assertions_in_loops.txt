@@ -1,0 +1,9 @@
+error[E40020]: '[ForceUnroll]' writes out all rounds of this loop, but how many there are is known only when the program runs
+ --> assertions_in_loops.slang:8:19
+  |
+8 |     [ForceUnroll] for (int j = 0; j < id.x; j++) { static_assert(j < 3, "nobody knows"); numbers[j] = j; }
+  |                   ^^^
+  |                                     - whether the loop goes on is decided here, when the program runs
+  |
+help: compare with a constant to end the loop, or leave '[ForceUnroll]' out
+

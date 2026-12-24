@@ -1,0 +1,116 @@
+//! Finds the shifts and divisions that only the generic arguments make wrong.
+
+use crate::Expansion;
+use slag_base::{Diag, List, Loc, Set, Text, text};
+use slag_ir::*;
+use slag_lower::known::{Numbers, disputed};
+use slag_sema::disputed::Disputed;
+use slag_sema::{World, flag};
+
+struct Finished<'a> {
+    types: &'a Types,
+    consts: &'a Consts,
+}
+
+impl Numbers<Mono> for Finished<'_> {
+    fn kind(&mut self, ty: TypeId) -> Option<Scalar> {
+        match self.types.get(ty) {
+            Type::Scalar(s) => Some(s),
+            _ => None,
+        }
+    }
+    fn kind_at(&mut self, address: TypeId) -> Option<Scalar> {
+        match self.types.get(address) {
+            Type::Ptr { to, .. } => self.kind(to),
+            _ => None,
+        }
+    }
+    fn number(&mut self, c: ConstId) -> Option<(Scalar, u64)> {
+        match *self.consts.get(c) {
+            Const::Scalar(s, bits) => Some((s, bits)),
+            Const::Zero(ty) => Some((self.kind(ty)?, 0)),
+            _ => None,
+        }
+    }
+}
+
+impl Expansion {
+    /// Reports a number that a type needs, and that targets do not agree on.
+    pub(crate) fn report_number(&mut self, w: &mut World, t: TermId) {
+        let at = self.at;
+        let Some(u) = w.disputed_in(t, at.start) else {
+            let what = w.show(t);
+            let what = text!("the value of '{what}' has to be known when the program is compiled");
+            return w.diags.push(Diag::error(40012, at, what));
+        };
+        let d = u.needed(w);
+        w.diags.push(match self.copy_here(w) {
+            Some(copy) => d.here(copy),
+            None => d,
+        });
+    }
+    /// Says for which generic arguments something is wrong. `None` when the user has given none.
+    pub(crate) fn copy_here(&self, w: &World) -> Option<Text> {
+        let owner = self.owner?;
+        let Term::Ref { sym, args } = w.terms.get(owner) else {
+            return None;
+        };
+        let is_users = args != ListId::EMPTY && !w.has(sym, flag::LIBRARY);
+        is_users.then(|| text!("this is so in `{}`", w.show(owner)))
+    }
+    /// Remembers a constant that the program uses and that targets do not agree on.
+    pub(crate) fn note_disputed(&mut self, w: &World, t: TermId) {
+        let is_library = |t| match w.terms.get(t) {
+            Term::Ref { sym, .. } => w.has(sym, flag::LIBRARY),
+            _ => false,
+        };
+        // What the library calculates is not for the user to change.
+        if self.owner.is_some_and(is_library) {
+            return;
+        }
+        if let Some(u) = w.disputed_in(t, self.at.start) {
+            // A message about the declaration is better than one about the use.
+            let at = w.place_of_disputed(&u).unwrap_or(u.at);
+            self.disputed.push((self.current, Disputed { at, ..u }));
+        }
+    }
+    /// Reports what only the generic arguments make wrong.
+    pub(crate) fn report_disputed(&mut self, w: &mut World) {
+        let mut noted = core::mem::take(&mut self.disputed);
+        let mut found = List::new();
+        let mut numbers = Finished {
+            types: &self.module.types,
+            consts: &self.module.consts,
+        };
+        for (id, f) in self.module.funcs.iter() {
+            let mut here = disputed(&f.body, &mut numbers);
+            // A count that is wrong for every number on the left is a mistake of the generic function, or of nobody.
+            here.retain(|u| (u.left.is_some() || u.right.1 == 0) && is_written(w, u.at));
+            // The constant is the value of a variable, whose operator is in the function too.
+            noted.retain(|(f, n)| *f != Some(id) || !here.iter().any(|u| n.repeats(u)));
+            found.extend(here.into_iter().map(|u| (Some(id), u)));
+        }
+        found.append(&mut noted);
+        let mut told = Set::new();
+        found.retain(|(_, u)| told.insert(*u));
+        for (_, u) in &found {
+            if !w.is_disputed_for_all(u) {
+                let mut d = u.message(w);
+                if !is_written(w, u.at) {
+                    d = d.here("this uses a constant that is calculated so");
+                }
+                w.report_once(d);
+            }
+        }
+        self.disputed = found;
+    }
+}
+
+/// Whether the user wrote the operator. An instruction that the compiler adds has the place of something else.
+fn is_written(w: &World, at: Loc) -> bool {
+    let sources = &w.sources;
+    let is_own = |id| !sources.get(id).is_library;
+    let text = sources.text(sources.token(at));
+    sources.find(sources.spelling(at)).is_some_and(is_own)
+        && (text == "operator" || text.starts_with(['<', '>', '/', '%']))
+}

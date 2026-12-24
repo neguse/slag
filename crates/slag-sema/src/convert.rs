@@ -7,8 +7,8 @@ use crate::check::Fx;
 use crate::infer::number_cost;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Set, Span, text};
-use slag_ir::{Op, Scalar, Swizzle, Sym, Term, TermId};
+use slag_base::{Diag, List, Set, Span, Text, text};
+use slag_ir::{ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{Expr, ModKind, Word};
 
 /// Conversions that cost this much only happen when the program asks for them.
@@ -60,20 +60,19 @@ impl World {
 }
 
 /// The value of a number in another type, as a program computes it.
-pub(crate) fn cast_bits(from: Scalar, to: Scalar, bits: u64) -> u64 {
+///
+/// `None` when an integer type does not have the number, because each target makes something else of it then.
+pub(crate) fn cast_bits(from: Scalar, to: Scalar, bits: u64) -> Option<u64> {
     let float = match from {
         s if s.is_float() => s.float_value(bits),
         _ if from.is_signed() => bits as i64 as f64,
         _ => bits as f64,
     };
-    match to {
-        Scalar::Bool if from.is_float() => (float != 0.0) as u64,
+    Some(match to {
         _ if to.is_float() => to.float_bits(float),
-        // Out of range is undefined in the source language. `as` gives the nearest value on every machine.
-        _ if from.is_float() && to == Scalar::U64 => float as u64,
-        _ if from.is_float() => to.wrap(float as i64 as u64),
+        _ if from.is_float() => return slag_ir::fold::scalar(Op::Cast, from, to, &[bits]),
         _ => to.wrap(bits),
-    }
+    })
 }
 
 /// Whether a member can be taken from an expression with this text as it is, such as `a[i].b` or `f(x)`.
@@ -629,8 +628,9 @@ impl Fx<'_> {
         if let NodeKind::Const(v) = node.kind
             && let (Some(from), Some(s)) = (node.ty.as_scalar(), to.as_scalar())
             && let Term::Value { bits, .. } = self.w.terms.get(v)
+            && let Some(bits) = cast_bits(from, s, bits)
         {
-            let v = self.w.terms.value(to, cast_bits(from, s, bits));
+            let v = self.w.terms.value(to, bits);
             return self.constant_node(v, to, node.span);
         }
         // The place stays known, because some conversions are possible for places that are written.
@@ -639,6 +639,43 @@ impl Fx<'_> {
         cast
     }
 
+    /// Reports a number that has no value in the integer type that it is converted to.
+    fn warn_about_range(&mut self, given: NodeId, cast: NodeId, to: TermId, span: Span) {
+        if !self.is_float_constant(given) || !matches!(self.t.nodes[cast].kind, NodeKind::Cast(_)) {
+            return;
+        }
+        let NodeKind::Const(v) = self.t.nodes[given].kind else {
+            return;
+        };
+        let (written, t) = (self.written_float(given), self.show(to));
+        let what =
+            text!("'{t}' has no value for {written}, so each target makes something else of it");
+        let mut d = Diag::warning(30036, span, what);
+        // A number that the type seems to have can be another one after rounding, such as the largest `int`.
+        let digits = written.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        if let Term::Value { bits, .. } = self.w.terms.get(v)
+            && let Some(from) = self.ty(given).as_scalar()
+            && let Ok(exact) = digits.parse::<f64>()
+            && let Some(s) = to.as_scalar()
+            && cast_bits(Scalar::F64, s, exact.to_bits()).is_some()
+        {
+            let near = from.float_value(bits);
+            let from = self.show(self.ty(given));
+            d = d.note(Span::NONE, text!("the nearest '{from}' is {near}"));
+        }
+        self.report(d.help(text!("write a number that '{t}' has")));
+    }
+    pub(crate) fn is_float_constant(&self, n: NodeId) -> bool {
+        let node = self.t.nodes[n];
+        matches!(node.kind, NodeKind::Const(_)) && node.ty.as_scalar().is_some_and(Scalar::is_float)
+    }
+    /// A number with a point as the source has it, because the digits of the nearest value would be others.
+    pub(crate) fn written_float(&self, n: NodeId) -> Text {
+        match (self.w.sources.text(self.span(n)), self.t.nodes[n].kind) {
+            ("", NodeKind::Const(v)) => self.show(v),
+            (text, _) => text.into(),
+        }
+    }
     /// Whether two types are the same matrix, or arrays of it with the same length, stored in another order.
     fn differs_in_layout(&self, a: TermId, b: TermId) -> bool {
         if let (Some((a, n)), Some((b, m))) = (self.w.as_array(a), self.w.as_array(b)) {
@@ -672,14 +709,12 @@ impl Fx<'_> {
         }
         let from = self.ty(n);
         let cands = self.members(to, None, self.w.attrs.ctor)?;
-        let mut best: Option<(TermId, u32)> = None;
+        let mut best = u32::MAX;
+        let mut fitting: List<(Cand, ListId)> = List::new();
         for c in cands {
-            let Some(cost) = self.w.implicit_cost(c.sym) else {
+            let Some(cost) = self.w.implicit_cost(c.sym).filter(|&c| c <= best) else {
                 continue;
             };
-            if best.is_some_and(|(_, b)| b <= cost) {
-                continue;
-            }
             let sig = self.w.sig(c.sym)?;
             let [p] = &self.w.sig_table[sig].params[..] else {
                 continue;
@@ -701,14 +736,60 @@ impl Fx<'_> {
                 continue;
             };
             if self.w.fill(p, s.args)? == from {
-                best = Some((self.member_ref(c, s.args)?, cost));
+                if cost < best {
+                    fitting.clear();
+                }
+                best = cost;
+                fitting.push((c, s.args));
             }
         }
-        Ok(best.map(|(func, cost)| {
-            let args = self.refs(&[n]);
-            let span = self.span(n);
-            (self.node(NodeKind::Call { func, args }, to, span), cost)
-        }))
+        let Some((c, args)) = self.one_of(n, to, &fitting)? else {
+            return Ok(None);
+        };
+        let func = self.member_ref(c, args)?;
+        let args = self.refs(&[n]);
+        let span = self.span(n);
+        Ok(Some((
+            self.node(NodeKind::Call { func, args }, to, span),
+            best,
+        )))
+    }
+    /// The conversion that is meant when several of them cost the same.
+    fn one_of(
+        &mut self,
+        n: NodeId,
+        to: TermId,
+        fitting: &[(Cand, ListId)],
+    ) -> Res<Option<(Cand, ListId)>> {
+        let mut counts = List::new();
+        for (c, _) in fitting {
+            counts.push(self.w.required_params(c.sym)?);
+        }
+        let Some(&least) = counts.iter().min() else {
+            return Ok(None);
+        };
+        let mut with_least = (0..).zip(&counts).filter(|(_, c)| **c == least);
+        let (first, second) = (with_least.next().map_or(0, |(i, _)| i), with_least.next());
+        let (c, args) = fitting[first];
+        if self.quiet || fitting.len() < 2 {
+            return Ok(Some((c, args)));
+        }
+        if second.is_none() {
+            let other = if first == 0 { 1 } else { 0 };
+            self.warn_about_count(self.span(n), c, fitting[other].0)?;
+            return Ok(Some((c, args)));
+        }
+        let (from, name) = (self.show(self.ty(n)), self.show(to));
+        let what = text!("more than one conversion makes a '{name}' of a '{from}'");
+        let mut d = Diag::error(30080, self.span(n), what);
+        for (c, _) in fitting.iter().take(2) {
+            let sig = self.w.signature(c.sym, c.outer)?;
+            d = d.note(self.w.syms[c.sym].span, text!("this one fits: {sig}"));
+        }
+        self.report(d.help(text!(
+            "give one of them a lower cost, as in '__implicit_conversion(50)'"
+        )));
+        Ok(Some((c, args)))
     }
 
     /// Whether `(ty)0` and `ty(0)` mean a value whose parts nobody writes, as for a struct of the user.
@@ -803,10 +884,12 @@ impl Fx<'_> {
                 return self.report_hidden(to, span);
             }
         }
+        let given = n;
         let n = self.convert(n, to, Site::Explicit)?;
         if self.is_error(n) {
             return Ok(n);
         }
+        self.warn_about_range(given, n, to, span);
         // The result is a new value, even when the type was right before.
         let node = self.t.nodes[n];
         Ok(match node.kind {
@@ -814,7 +897,10 @@ impl Fx<'_> {
             _ if node.place != Place::Value => self.node(NodeKind::Retype(n), to, span),
             _ => {
                 self.t.nodes[n].span = span;
-                self.t.nodes[n].at = self.start_in(span);
+                // What an operator does wrong is told at the operator.
+                if !matches!(node.kind, NodeKind::Op { .. }) {
+                    self.t.nodes[n].at = self.start_in(span);
+                }
                 n
             }
         })
@@ -834,12 +920,15 @@ mod tests {
     fn numbers_keep_their_value_or_the_nearest() {
         use Scalar::*;
         let f = |x: f32| x.to_bits() as u64;
-        assert_eq!(cast_bits(I32, F32, -3i64 as u64), f(-3.0));
-        assert_eq!(cast_bits(F32, I32, f(-2.9)), -2i64 as u64);
-        assert_eq!(cast_bits(F32, Bool, f(0.5)), 1);
-        assert_eq!(cast_bits(I32, U32, -1i64 as u64), u32::MAX as u64);
-        assert_eq!(cast_bits(U64, F64, u64::MAX), (u64::MAX as f64).to_bits());
-        assert_eq!(cast_bits(F32, F16, f(1.0)), 0x3c00);
+        assert_eq!(cast_bits(I32, F32, -3i64 as u64), Some(f(-3.0)));
+        assert_eq!(cast_bits(F32, I32, f(-2.9)), Some(-2i64 as u64));
+        assert_eq!(cast_bits(F32, Bool, f(0.5)), Some(1));
+        assert_eq!(cast_bits(I32, U32, -1i64 as u64), Some(u32::MAX as u64));
+        assert_eq!(
+            cast_bits(U64, F64, u64::MAX),
+            Some((u64::MAX as f64).to_bits())
+        );
+        assert_eq!(cast_bits(F32, F16, f(1.0)), Some(0x3c00));
         assert_eq!(value_bits(255), 8);
         assert_eq!(value_bits(-256), 9);
         assert_eq!(value_bits(0), 0);

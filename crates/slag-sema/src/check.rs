@@ -10,9 +10,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Text, text};
 use slag_ir::{Calc, ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
-use slag_syntax::{
-    Ast, BinaryOp, Expr, ExprId, FloatSuffix, IntSuffix, ModId, ModKind, Radix, Special, Via,
-};
+use slag_syntax::{Ast, BinaryOp, Expr, ExprId, FloatSuffix, ModId, ModKind, Special, Via};
 
 /// What a name declared inside a body means.
 #[derive(Clone, Copy, Debug)]
@@ -70,7 +68,7 @@ pub struct Fx<'w> {
     /// Set while candidates are only tried. Nothing is reported then.
     pub(crate) quiet: bool,
     /// The expression that is being checked, and the token that stands for it.
-    current: (Span, Loc),
+    pub(crate) current: (Span, Loc),
     /// Where the statement starts that is being checked.
     pub(crate) statement: Loc,
     /// Where the names of the innermost block start in `names`.
@@ -108,11 +106,7 @@ impl<'w> Fx<'w> {
         let cx = w.generics(s)?;
         let d = w.syms[s];
         // A variable that takes its type from its value cannot be a part of that value.
-        let takes_type = matches!(d.kind, Kind::Global | Kind::Field) && {
-            let ast = &w.units[d.unit].ast;
-            let ty = ast.decls[d.decl].ty.map(|e| ast.exprs[e]);
-            matches!(ty, None | Some(Expr::InferredType))
-        };
+        let takes_type = w.takes_type_from_value(s);
         let is_beside = takes_type || matches!(d.kind, Kind::Alias | Kind::Property);
         // What stands after the colon of a type is outside of that type. Only its generic parameters can be used there.
         let scope = if d.kind == Kind::Base { d.parent } else { s };
@@ -893,7 +887,11 @@ impl<'w> Fx<'w> {
                     }
                     return Ok(self.placed(NodeKind::Global(t), ty, span, Place::Fixed));
                 }
-                if let Some(v) = self.w.value_of(c.sym)? {
+                let value = match self.w.is_recursive(c.sym, c.outer)? {
+                    true => None,
+                    false => self.w.value_of(c.sym)?,
+                };
+                if let Some(v) = value {
                     if !self.w.has(c.sym, flag::LIBRARY) {
                         let t = self.w.terms.add(Term::Ref {
                             sym: c.sym,
@@ -902,6 +900,10 @@ impl<'w> Fx<'w> {
                         self.t.unused.push(Unused::Constant(t, span));
                     }
                     let v = self.w.fill(v, c.outer)?;
+                    // Without arguments the declaration has the message.
+                    if !self.quiet && c.outer != ListId::EMPTY && self.w.has_no_value(v) {
+                        self.w.check_value_of(c.sym, c.outer)?;
+                    }
                     return Ok(self.constant_node(v, ty, span));
                 }
                 let changes = self.w.has(c.sym, flag::STATIC) && !self.w.is_constant(c.sym)
@@ -1118,7 +1120,7 @@ impl<'w> Fx<'w> {
             _ => match self.fold(n)? {
                 Some(v) => Ok(v),
                 None => {
-                    self.not_constant(n);
+                    self.not_constant(n)?;
                     Ok(TermId::ERROR)
                 }
             },
@@ -1132,7 +1134,7 @@ impl<'w> Fx<'w> {
     pub(crate) fn constant_of(&mut self, n: NodeId, ty: TermId) -> Res<TermId> {
         let v = self.late_constant_of(n, ty)?;
         if self.w.terms.is_specialized(v) {
-            self.not_constant(n);
+            self.not_constant(n)?;
             return Ok(TermId::ERROR);
         }
         Ok(v)
@@ -1144,10 +1146,15 @@ impl<'w> Fx<'w> {
             return Ok(TermId::ERROR);
         }
         match self.fold_late(n)? {
-            Some(v) => Ok(v),
+            Some(v) => {
+                if self.w.has_no_value(v) {
+                    self.report_disputed(n)?;
+                }
+                Ok(v)
+            }
             None => {
                 if !self.is_rounded_by_host(n) {
-                    self.not_constant(n);
+                    self.not_constant(n)?;
                 }
                 Ok(TermId::ERROR)
             }
@@ -1525,16 +1532,7 @@ impl<'w> Fx<'w> {
                 }
                 self.entity(out, span)
             }
-            Expr::Int(n, suffix, radix) => {
-                let (ty, n) = match self.w.units[self.unit].options.glsl {
-                    true => crate::glsl::int(n, suffix, radix),
-                    false => (int_type(n, suffix, radix), n),
-                };
-                let v = self.w.terms.value(ty, n);
-                let n = self.constant_node(v, ty, span);
-                self.t.nodes[n].literal = true;
-                Ok(n)
-            }
+            Expr::Int(n, suffix, radix) => Ok(self.int_literal(n, suffix, radix, span)),
             Expr::Float(bits, suffix) => {
                 let s = match suffix {
                     FloatSuffix::Half => Scalar::F16,
@@ -2066,7 +2064,8 @@ impl<'w> Fx<'w> {
             None if ty.as_scalar().is_some() => (ty, 1),
             None => return Ok(None),
         };
-        let Some(mask) = vector_mask(&text) else {
+        let is_glsl = self.w.units[self.unit].options.glsl;
+        let Some(mask) = vector_mask(&text, is_glsl) else {
             return Ok(None);
         };
         if mask.iter().any(|c| c >= len) {
@@ -2345,32 +2344,13 @@ impl<'w> Fx<'w> {
     }
 }
 
-/// The type of an integer literal.
-///
-/// One that does not fit a signed type gets the unsigned type of the same size only when it is written in another base than ten.
-pub(crate) fn int_type(n: u64, suffix: IntSuffix, radix: Radix) -> TermId {
-    let other = radix == Radix::Other;
-    TermId::scalar(match suffix {
-        IntSuffix::Z if n <= i64::MAX as u64 || !other => return TermId::INT_PTR,
-        IntSuffix::Z | IntSuffix::UZ => return TermId::UINT_PTR,
-        IntSuffix::None | IntSuffix::L => match n {
-            _ if n <= i32::MAX as u64 => Scalar::I32,
-            _ if n <= u32::MAX as u64 && other => Scalar::U32,
-            _ if n > i64::MAX as u64 && other => Scalar::U64,
-            _ => Scalar::I64,
-        },
-        IntSuffix::U | IntSuffix::UL if n <= u32::MAX as u64 => Scalar::U32,
-        IntSuffix::LL if n <= i64::MAX as u64 || !other => Scalar::I64,
-        _ => Scalar::U64,
-    })
-}
-
-/// Reads `xyzw`, `rgba` or `stpq` names. All letters have to come from one set.
-fn vector_mask(name: &str) -> Option<Swizzle> {
+/// Reads `xyzw` or `rgba` names, and in GLSL also `stpq`. All letters have to come from one set.
+fn vector_mask(name: &str, is_glsl: bool) -> Option<Swizzle> {
     if name.is_empty() || name.len() > 4 {
         return None;
     }
-    ["xyzw", "rgba", "stpq"].iter().find_map(|set| {
+    let sets = ["xyzw", "rgba", "stpq"];
+    sets[..2 + is_glsl as usize].iter().find_map(|set| {
         let mut c = [0; 4];
         for (i, l) in name.chars().enumerate() {
             c[i] = set.find(l)? as u32;
@@ -2446,10 +2426,12 @@ mod tests {
 
     #[test]
     fn component_names() {
-        assert_eq!(vector_mask("zyx"), Some(Swizzle::new(&[2, 1, 0])));
-        assert_eq!(vector_mask("ra"), Some(Swizzle::new(&[0, 3])));
-        assert_eq!(vector_mask("xg"), None);
-        assert_eq!(vector_mask("length"), None);
+        assert_eq!(vector_mask("zyx", false), Some(Swizzle::new(&[2, 1, 0])));
+        assert_eq!(vector_mask("ra", false), Some(Swizzle::new(&[0, 3])));
+        assert_eq!(vector_mask("xg", true), None);
+        assert_eq!(vector_mask("ts", false), None);
+        assert_eq!(vector_mask("ts", true), Some(Swizzle::new(&[1, 0])));
+        assert_eq!(vector_mask("length", true), None);
         assert_eq!(
             matrix_picks("_m01_m10", 2, 2),
             Some(Picks::new(&[(0, 1), (1, 0)]))

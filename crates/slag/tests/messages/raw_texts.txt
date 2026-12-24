@@ -1,0 +1,15 @@
+error[E10010]: a raw string literal needs `(` before its text
+ --> raw_texts.slang:6:18
+  |
+6 |     String c = R"" + 1;
+  |                  ^ a quote cannot be part of the delimiter
+  |
+help: write `R"(text)"`
+
+error[E10004]: the raw string literal is not closed before the end of the file
+ --> raw_texts.slang:7:16
+  |
+7 |     String d = R"word(never closed)other";
+  |                ^^ it ends only at `)word"`
+  |
+

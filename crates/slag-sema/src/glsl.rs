@@ -1,6 +1,7 @@
 //! What looks like Slang in a file of GLSL and means something else.
 
-use crate::check::{Fx, int_type};
+use crate::check::Fx;
+use crate::literal::int_type;
 use crate::tree::{NodeId, NodeKind};
 use crate::world::*;
 use slag_base::{Code, Diag, Severity, Span, text};

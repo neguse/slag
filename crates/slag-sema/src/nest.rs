@@ -227,6 +227,9 @@ impl World {
             .find(|&f| !self.has(f, flag::LIBRARY))
             .unwrap_or(last);
         let owner = self.syms[field].parent;
+        if self.circles.contains(&owner) {
+            return Ok(());
+        }
         if self.has(owner, flag::MADE) {
             // The differential type of such a struct has the same parts, and only the struct is written in the program.
             let written = self.self_ref(self.syms[owner].parent)?;

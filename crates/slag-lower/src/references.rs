@@ -5,6 +5,7 @@
 //! The question is which ways there are, not which values: a condition counts only when it is a constant.
 
 use crate::body::{BORROWED, GenericFunc, callee_of, passes};
+use crate::demand::Demand;
 use slag_base::{Diag, Id, List, Loc, Map, Set, Span, Table, Text, id, list, text};
 use slag_ir::*;
 use slag_sema::{Kind, Res, World};
@@ -46,6 +47,8 @@ pub struct Told {
     /// The branches whose condition is a constant with a name.
     /// Such a constant is there to be changed, so both sides count.
     pub named: Set<InstId>,
+    /// The arguments that have to be constants.
+    pub demands: List<Demand>,
 }
 
 /// A variable without a value.

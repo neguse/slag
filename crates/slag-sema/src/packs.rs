@@ -498,7 +498,7 @@ impl Fx<'_> {
         let span = self.span(n);
         let mut out = List::new();
         let Some(all) = self.fold(n)? else {
-            self.not_constant(n);
+            self.not_constant(n)?;
             out.push(self.error_node(span));
             return Ok(Some(out));
         };

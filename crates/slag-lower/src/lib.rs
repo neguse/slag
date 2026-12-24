@@ -6,7 +6,9 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod body;
+mod demand;
 mod flow;
+pub mod known;
 mod native;
 mod precise;
 mod references;

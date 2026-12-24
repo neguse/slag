@@ -1,0 +1,131 @@
+//! Conditions of `static_assert` that no constant gives directly.
+//!
+//! The condition may use variables, and functions that the source wants in the place of their calls.
+//! What it is then comes out when the program is simplified.
+//! That happens on a copy, so the program itself is the same as without the assertion.
+
+use crate::legalize::clean_all;
+use crate::{Calls, calls, unroll};
+use slag_base::{Diags, List, Names, Set};
+use slag_ir::*;
+
+/// What is known about one assertion.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    /// Also when the program never gets there.
+    Holds,
+    Fails,
+    Unknown,
+}
+
+/// Finds out what the conditions are.
+///
+/// Each function in `asked` stands for one assertion. The program calls it with the condition where the assertion was.
+/// When a loop or a call that cannot be written out keeps a condition from being known, `messages` gets that reason, and the assertion counts as unknown no longer.
+pub fn outcomes(
+    m: &Module<Mono>,
+    asked: &[FuncId],
+    names: &Names,
+    messages: &mut Diags,
+) -> List<Outcome> {
+    let mut m = m.clone();
+    let Some(order) = calls::callees_first(&m, names, &mut Diags::new()) else {
+        // The interpreter runs functions that call themselves, and for other targets this is said later.
+        let all: List<FuncId> = m.funcs.ids().collect();
+        clean_all(&mut m, &all, Calls::All);
+        return judged(&m, &all, asked);
+    };
+    let mut reasons = Diags::new();
+    let order = simplify(&mut m, &order, names, &mut reasons).unwrap_or(order);
+    let mut out = judged(&m, &order, asked);
+    if out.contains(&Outcome::Unknown) && unroll::unroll(&mut m, &order, &mut reasons) == Some(true)
+    {
+        clean_all(&mut m, &order, Calls::All);
+        out = judged(&m, &order, asked);
+    }
+    if reasons.has_errors() && out.contains(&Outcome::Unknown) {
+        for o in out.iter_mut().filter(|o| **o == Outcome::Unknown) {
+            *o = Outcome::Holds;
+        }
+        messages.append(&mut reasons);
+    }
+    out
+}
+
+/// Gives the functions that are left, or `None` when there are too many calls for their place.
+fn simplify(
+    m: &mut Module<Mono>,
+    order: &[FuncId],
+    names: &Names,
+    reasons: &mut Diags,
+) -> Option<List<FuncId>> {
+    calls::copy_arguments(m);
+    // The functions that stand for the assertions do nothing, but their calls have to stay.
+    clean_all(m, order, Calls::All);
+    calls::inline(m, order, reasons, |m, f| {
+        m.funcs[f].inline == Inline::Always
+    })?;
+    let order = calls::callees_first(m, names, reasons)?;
+    clean_all(m, &order, Calls::All);
+    Some(order)
+}
+
+fn judged(m: &Module<Mono>, order: &[FuncId], asked: &[FuncId]) -> List<Outcome> {
+    let mut out: List<Outcome> = asked.iter().map(|_| Outcome::Holds).collect();
+    for &f in order {
+        let b = &m.funcs[f].body;
+        for id in b.walk() {
+            let i = &b.insts[id];
+            let Some(k) = asked.iter().position(|a| i.op == Op::Call && a.0 == i.data) else {
+                continue;
+            };
+            let known = b.args(id)[0].as_const().map(|c| m.consts.get(c));
+            out[k] = match known {
+                Some(Const::Scalar(_, n)) if *n != 0 => continue,
+                Some(Const::Scalar(..) | Const::Zero(_)) => Outcome::Fails,
+                _ if out[k] == Outcome::Fails => continue,
+                _ => Outcome::Unknown,
+            };
+        }
+    }
+    out
+}
+
+/// Takes the calls out of the program.
+pub fn remove(m: &mut Module<Mono>, asked: &[FuncId]) {
+    let asked: Set<FuncId> = asked.iter().copied().collect();
+    let is_meant = |i: &Inst| i.op == Op::Call && asked.contains(&FuncId(i.data));
+    let with: List<FuncId> = m
+        .funcs
+        .iter()
+        .filter(|(_, f)| {
+            f.body
+                .order
+                .as_slice()
+                .iter()
+                .any(|&i| is_meant(&f.body.insts[i]))
+        })
+        .map(|(f, _)| f)
+        .collect();
+    for f in with {
+        m.funcs[f].body = Copier::run(&m.funcs[f].body, &mut Without(&asked));
+    }
+}
+
+struct Without<'a>(&'a Set<FuncId>);
+
+impl Edit<Mono, Mono> for Without<'_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let i = &c.src.insts[id];
+        i.op == Op::Call && self.0.contains(&FuncId(i.data))
+    }
+}

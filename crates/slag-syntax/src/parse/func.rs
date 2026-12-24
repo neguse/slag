@@ -7,7 +7,7 @@ use super::words::Key;
 use super::{NameClass, Parser, Place, Until};
 use crate::ast::*;
 use crate::token::{Kind, TokenRange, flags};
-use slag_base::{Diag, List, Range, Span, text};
+use slag_base::{Code, Diag, List, Range, Span, text};
 
 const HELP_BLOCK: &str =
     "only GLSL has blocks like this, so write `cbuffer Name { ... }` or a buffer of a structure";
@@ -296,9 +296,15 @@ impl Parser<'_, '_> {
             }
         }
         let brace = self.tokens[culprit.unwrap_or(open)].span();
-        self.fail(|_| {
-            Diag::error(20001, brace, "this `{` is never closed").help("add the missing `}`")
-        });
+        // A literal that is not closed takes the rest of the file with it, and has been reported.
+        let is_cut = |d: &Diag| d.code == Code::upstream(10004) && d.span().start >= brace.start;
+        if self.cx.diags.iter().any(is_cut) {
+            self.stop();
+        } else {
+            self.fail(|_| {
+                Diag::error(20001, brace, "this `{` is never closed").help("add the missing `}`")
+            });
+        }
         if let Some(at) = next
             && self.halted.is_none()
         {

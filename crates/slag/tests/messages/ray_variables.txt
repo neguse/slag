@@ -1,24 +1,16 @@
-error[E40013]: the number of the variable that other shaders get has to be known when the program is compiled
-  --> ray_variables.glsl:11:16
-   |
-11 |     traceRayEXT(scene, 0, 0xFF, 0, 0, 0, vec3(0), 0.1, vec3(1), 9.0, number);
-   |                ^
-   |
-help: write the number itself, or call the function once for each variable
-
 error[E39999]: no variable at location 3 holds the payload of a ray
-  --> ray_variables.glsl:15:16
-   |
-15 |     traceRayEXT(scene, 0, 0xFF, 0, 0, 0, vec3(0), 0.1, vec3(1), 9.0, 3);
-   |                ^
-   |
+ --> ray_variables.glsl:8:16
+  |
+8 |     traceRayEXT(scene, 0, 0xFF, 0, 0, 0, vec3(0), 0.1, vec3(1), 9.0, 3);
+  |                ^
+  |
 help: declare one outside of functions, as in `layout(location = 3) rayPayloadEXT vec4 name;`
 
 error[E39999]: no variable at location 0 holds the data for a callable shader
-  --> ray_variables.glsl:16:23
-   |
-16 |     executeCallableEXT(1, 0);
-   |                       ^
-   |
+ --> ray_variables.glsl:9:23
+  |
+9 |     executeCallableEXT(1, 0);
+  |                       ^
+  |
 help: declare one outside of functions, as in `layout(location = 0) callableDataEXT vec4 name;`
 

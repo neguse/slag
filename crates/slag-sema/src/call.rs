@@ -7,12 +7,13 @@ use crate::convert::{EXPLICIT, Site};
 use crate::infer::{Infer, Unsolved};
 use crate::init::Given;
 use crate::meaning::Wanted;
+use crate::modifiers::written_number;
 use crate::tree::*;
 use crate::world::*;
 use core::cmp::Ordering;
 use slag_base::{Diag, List, Range, Span, Text, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
-use slag_syntax::{ArgId, Expr, ExprId, ModKind};
+use slag_syntax::{ArgId, ExprId, ModKind};
 
 /// How many candidates a message lists.
 pub(crate) const LISTED: usize = 10;
@@ -88,6 +89,13 @@ impl World {
         let name = self.name(self.syms[s].name);
         self.kind(s) == Kind::Func && !name.starts_with(|c: char| c.is_alphabetic() || c == '_')
     }
+    /// How many generic parameters of its own have no default.
+    pub(crate) fn required_params(&mut self, s: Sym) -> Res<usize> {
+        let g = self.generics(s)?;
+        let g = &self.generics_table[g];
+        let own = g.params.iter().skip(g.outer as usize).take(g.own as usize);
+        Ok(own.filter(|p| p.default.is_none()).count())
+    }
     /// A number with which the library orders functions that fit equally well.
     fn overload_rank(&self, s: Sym) -> i64 {
         let d = &self.syms[s];
@@ -97,26 +105,31 @@ impl World {
             .iter()
             .find(|m| m.kind == ModKind::Attribute && m.name == self.attrs.rank);
         let Some(m) = find else { return 0 };
-        match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
-            Some(Expr::Int(n, ..)) => n as i64,
-            Some(Expr::Unary { arg, .. }) => match ast.exprs[arg] {
-                Expr::Int(n, ..) => -(n as i64),
-                _ => 0,
-            },
-            _ => 0,
-        }
+        let rank = ast.args(m.args).first();
+        rank.and_then(|&e| written_number(ast, e)).unwrap_or(0)
     }
 }
 
 impl Fx<'_> {
     pub(crate) fn call(&mut self, func: ExprId, args: Range<ArgId>, span: Span) -> Res<NodeId> {
-        let f = self.expr_as(func, Wanted::Called)?;
+        let is_operator = self.names_operator(func);
+        let f = match is_operator {
+            true => None,
+            false => Some(self.expr_as(func, Wanted::Called)?),
+        };
         let mut given = List::new();
         let outer = self.expect(None);
         for a in List::from(self.ast.args(args)) {
             given.push(self.value(a)?);
         }
         self.expect(outer);
+        if is_operator && let Some(n) = self.operate_by_name(func, &given, span)? {
+            return Ok(n);
+        }
+        let f = match f {
+            Some(f) => f,
+            None => self.expr_as(func, Wanted::Called)?,
+        };
         if self.notes() {
             self.note_call(func, f, &given, span)?;
         }
@@ -335,6 +348,7 @@ impl Fx<'_> {
         let best = self.best(&mut tried)?;
         match best {
             Some(i) if tried[i].stage == Stage::Fits => {
+                self.check_count(&tried, i, span)?;
                 self.check_use(tried[i].cand.sym, span);
                 self.finish(&tried[i].clone(), args, span).map(Some)
             }
@@ -458,6 +472,7 @@ impl Fx<'_> {
                 if is_derived && !self.check_derived(a.cand.sym, name)? {
                     return Ok(self.error_node(span));
                 }
+                self.check_count(&tried, i, span)?;
                 let is_named = !matches!(self.w.kind(a.cand.sym), Kind::Ctor | Kind::Subscript);
                 self.check_use(a.cand.sym, if is_named { name } else { span });
                 self.finish(&a, args, span)
@@ -808,6 +823,19 @@ impl Fx<'_> {
     }
     /// `Less` when `a` is better.
     fn compare(&mut self, a: &Attempt, b: &Attempt) -> Res<Ordering> {
+        let o = self.compare_fit(a, b)?;
+        if o != Ordering::Equal || a.stage != Stage::Fits {
+            return Ok(o);
+        }
+        // Without another difference the declaration that asks for fewer generic arguments wins.
+        let (x, y) = (
+            self.w.required_params(a.cand.sym)?,
+            self.w.required_params(b.cand.sym)?,
+        );
+        Ok(x.cmp(&y))
+    }
+    /// The same without the number of generic parameters, which says nothing about how well something fits.
+    fn compare_fit(&mut self, a: &Attempt, b: &Attempt) -> Res<Ordering> {
         if a.stage != b.stage {
             return Ok(b.stage.cmp(&a.stage));
         }
@@ -837,22 +865,48 @@ impl Fx<'_> {
         if x != y {
             return Ok(x.cmp(&y));
         }
-        let rank = self
+        Ok(self
             .w
             .overload_rank(b.cand.sym)
-            .cmp(&self.w.overload_rank(a.cand.sym));
-        if rank != Ordering::Equal {
-            return Ok(rank);
+            .cmp(&self.w.overload_rank(a.cand.sym)))
+    }
+    /// Warns when nothing but the number of generic parameters has decided between functions.
+    fn check_count(&mut self, tried: &[Attempt], best: usize, span: Span) -> Res<()> {
+        if self.quiet || tried.len() < 2 || self.w.units[self.unit].options.library {
+            return Ok(());
         }
-        // Without another difference the declaration that asks for fewer generic arguments wins.
-        let count = |s: &mut Self, c: &Cand| -> Res<usize> {
-            let g = s.w.generics(c.sym)?;
-            let g = &s.w.generics_table[g];
-            let own = g.params.iter().skip(g.outer as usize).take(g.own as usize);
-            Ok(own.filter(|p| p.default.is_none()).count())
+        let chosen = &tried[best];
+        for (i, a) in tried.iter().enumerate() {
+            // Nobody can change it when both belong to the library.
+            let is_users = [chosen, a]
+                .iter()
+                .any(|a| !self.w.comes_with_compiler(a.cand.sym));
+            if i != best && is_users && self.compare_fit(chosen, a)? == Ordering::Equal {
+                return self.warn_about_count(span, chosen.cand, a.cand);
+            }
+        }
+        Ok(())
+    }
+    /// The next version of the language takes such a call for one that fits several functions.
+    pub(crate) fn warn_about_count(&mut self, span: Span, chosen: Cand, other: Cand) -> Res<()> {
+        let mut d = Diag::warning(
+            40021,
+            span,
+            "two declarations fit here, and only their number of generic parameters decides",
+        );
+        for (c, what) in [
+            (chosen, "this one is used"),
+            (other, "this one fits as well"),
+        ] {
+            let sig = self.w.signature(c.sym, c.outer)?;
+            d = d.note(self.w.syms[c.sym].span, text!("{what}: {sig}"));
+        }
+        let how = match self.w.implicit_cost(chosen.sym) {
+            Some(_) => "give the one that is meant a lower cost, as in '__implicit_conversion(50)'",
+            None => "write '[OverloadRank(1)]' in front of the one that is meant",
         };
-        let (x, y) = (count(self, &a.cand)?, count(self, &b.cand)?);
-        Ok(x.cmp(&y))
+        self.report(d.help(text!("{how}; language version 202c does not decide this")));
+        Ok(())
     }
     /// The steps from the code out to a scope that also holds the declaration, and from there to the declaration.
     /// What other modules declare is further away than everything in this one.
@@ -1044,20 +1098,9 @@ impl Fx<'_> {
             .get(&c.sym)
             .is_some_and(|&m| self.w.name(m) == "static_assert")
         {
-            match self.fold(all[0])? {
-                Some(t) => all[0] = self.constant_node(t, TermId::BOOL, self.span(all[0])),
-                None if self.comes_from_parameter(all[0]) => {}
-                None => {
-                    self.w.diags.push(
-                        Diag::error(
-                            41402,
-                            self.span(all[0]),
-                            "this condition is not known when the program is compiled",
-                        )
-                        .help("use only constants, types and generic parameters in it"),
-                    );
-                    return Ok(self.error_node(span));
-                }
+            // The finished program answers the others.
+            if let Some(t) = self.fold(all[0])? {
+                all[0] = self.constant_node(t, TermId::BOOL, self.span(all[0]));
             }
         }
         let args = self.refs(&all);

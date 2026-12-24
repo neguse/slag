@@ -500,6 +500,7 @@ impl<'a, 'b> Parser<'a, 'b> {
     fn previous(&self) -> Span {
         let Place { at, half } = self.here();
         match self.tokens.get((at + half as usize).wrapping_sub(1)) {
+            Some(t) if half => Span::at(t.loc, 1),
             Some(t) => t.span(),
             None => Span::NONE,
         }

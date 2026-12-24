@@ -223,7 +223,7 @@ pub fn drop_unused(m: &mut Module<Mono>, names: &Names) -> List<FuncId> {
     calls::callees_first(m, names, &mut circles).unwrap_or(order)
 }
 
-fn clean_all(m: &mut Module<Mono>, order: &[FuncId], calls: Calls) {
+pub(crate) fn clean_all(m: &mut Module<Mono>, order: &[FuncId], calls: Calls) {
     let (mut t, funcs) = split(m);
     for &f in order {
         clean(&mut funcs[f].body, &mut t);

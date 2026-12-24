@@ -5,6 +5,7 @@
 //! A question that leads back to itself is an error of the program, and the fact that is being calculated says so.
 
 pub use crate::bits::{Bits, Packing};
+use crate::disputed::Disputed;
 use slag_base::{
     Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id,
 };
@@ -196,6 +197,14 @@ pub enum Ask {
     Elements(Sym),
     Sig(Sym),
     Meaning(Sym),
+}
+
+impl Ask {
+    pub(crate) fn about(self) -> Sym {
+        let (Ask::Type(s) | Ask::Value(s) | Ask::Elements(s) | Ask::Sig(s) | Ask::Meaning(s)) =
+            self;
+        s
+    }
 }
 
 /// Whether a fact is known.
@@ -454,6 +463,8 @@ pub struct World {
     pub diags: Diags,
     /// What finished calculations have reported.
     pub(crate) settled: Diags,
+    /// The shifts and divisions without a value that have been reported.
+    pub(crate) disputed: Set<Disputed>,
     pub meter: Meter,
     pub units: Table<UnitId, Unit>,
     /// How many of them have been searched for `&` before a place, and whether there was one.
@@ -482,6 +493,10 @@ pub struct World {
     pub(crate) depth: u32,
     /// The question that was too deep to be answered.
     pub(crate) waiting: Option<Ask>,
+    /// The questions that are being answered, from the outside to the inside.
+    pub(crate) asked: List<Ask>,
+    /// Declarations that need themselves. This has been reported, so nothing that follows from it is.
+    pub(crate) circles: Set<Sym>,
 
     /// Library types that are terms of their own.
     pub(crate) builtin: Map<Sym, TermId>,
@@ -734,6 +749,7 @@ impl World {
             terms: Terms::new(),
             diags: Diags::new(),
             settled: Diags::new(),
+            disputed: Set::new(),
             meter: Meter::unlimited(),
             units: Table::new(),
             searched: (0, false),
@@ -751,6 +767,8 @@ impl World {
             opened: Map::new(),
             depth: 0,
             waiting: None,
+            asked: List::new(),
+            circles: Set::new(),
             builtin: Map::new(),
             generics: Map::new(),
             inner: Map::new(),

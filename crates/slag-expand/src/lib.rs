@@ -8,10 +8,12 @@
 
 mod again;
 mod ask;
+mod assertions;
 mod bits;
 mod choice;
 mod defaults;
 mod diff;
+mod disputed;
 mod dynamic;
 mod entry;
 mod func;
@@ -28,10 +30,12 @@ mod snippet;
 mod targets;
 mod types;
 
+pub use assertions::Assertion;
 pub use diff::{check_derivatives, check_repeated};
 use slag_base::{Diags, List, Map, Name, Set, Span};
 use slag_ir::*;
 use slag_lower::Bodies;
+use slag_sema::disputed::Disputed;
 use slag_sema::{Links, ModuleId, Res, World};
 
 /// What to expand.
@@ -114,6 +118,8 @@ pub struct Expansion {
     major: Major,
     /// The place in the source that is being looked at.
     at: Span,
+    /// The function or the struct in which it is, with its generic arguments.
+    owner: Option<TermId>,
     /// A variable outside of all functions holds functions, which has been reported.
     has_unknown_function: bool,
     /// A type with dimensions that cannot be calculated has been reported.
@@ -157,6 +163,12 @@ pub struct Expansion {
     sites: sites::Sites,
     /// The types between which `bit_cast` was used. A use is a mistake when their sizes differ.
     uneven: Map<(TypeId, TypeId), Option<bits::Uneven>>,
+    /// The shifts and divisions of the program about which targets disagree.
+    ///
+    /// While functions are copied it has what they take from constants, each with the function.
+    disputed: List<(Option<FuncId>, Disputed)>,
+    /// The assertions whose conditions are no constants.
+    assertions: List<Assertion>,
     /// The next entry point, whose variables exist and whose function has not been copied.
     open_entry: Option<entry::Open>,
 }
@@ -175,6 +187,7 @@ impl Expansion {
             links: None,
             module,
             at: Span::NONE,
+            owner: None,
             has_unknown_function: false,
             has_bad_shape: false,
             types: Map::new(),
@@ -205,6 +218,8 @@ impl Expansion {
             sites: sites::Sites::default(),
             uneven: Map::new(),
             open_entry: None,
+            disputed: List::new(),
+            assertions: List::new(),
         }
     }
     /// Does the work. After [`slag_base::Stop::Cut`] the same call goes on where it stopped.
@@ -229,6 +244,7 @@ impl Expansion {
         self.compute_starts();
         self.check_defaults(w);
         self.check_demands(w);
+        self.report_disputed(w);
         Ok(())
     }
     /// Copies what the entry points use.
@@ -272,6 +288,10 @@ impl Expansion {
     /// Whether another target gives another program.
     pub fn uses_target(&self) -> bool {
         self.uses_target || self.diff.uses_target
+    }
+    /// The calculations of the program that have no value on some targets.
+    pub fn disputed(&self) -> List<Disputed> {
+        self.disputed.iter().map(|(_, u)| *u).collect()
     }
     /// The finished program, which only makes sense when no error has been reported, and what is wrong with it for all targets on which only parameters can be resources.
     pub fn finish(mut self) -> (Module<Mono>, Bodies, Diags) {

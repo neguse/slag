@@ -18,9 +18,9 @@ struct Cause {
 
 impl Fx<'_> {
     /// Reports a value that has to be known while compiling and is not.
-    pub(crate) fn not_constant(&mut self, n: NodeId) {
-        if self.is_error(n) {
-            return;
+    pub(crate) fn not_constant(&mut self, n: NodeId) -> Res<()> {
+        if self.is_refused(n)? {
+            return Ok(());
         }
         let what = "the value of this expression has to be known while compiling";
         let mut d = Diag::error(39999, self.span(n), what);
@@ -33,6 +33,11 @@ impl Fx<'_> {
                     Term::Ref { sym, .. } => (self.w.syms[sym].span, self.w.unknown_global(sym)),
                     _ => continue,
                 },
+                NodeKind::Cast(a) if self.is_float_constant(a) => {
+                    let (v, t) = (self.written_float(a), self.show(self.ty(n)));
+                    let note = text!("'{t}' has no value for {v}");
+                    (span, Some(Cause { note, help: None }))
+                }
                 NodeKind::Call { .. } | NodeKind::Access { .. } => {
                     let note = "functions are not called while compiling".into();
                     (span, Some(Cause { note, help: None }))
@@ -50,6 +55,65 @@ impl Fx<'_> {
             }
         }
         self.report(d);
+        Ok(())
+    }
+    /// Whether a value is missing because of a mistake that has been reported where it is, here or in a constant that is used.
+    fn is_refused(&mut self, n: NodeId) -> Res<bool> {
+        let mut used = List::new();
+        if self.has_mistake(n, &mut used)? {
+            return Ok(true);
+        }
+        let mut seen = Set::new();
+        while let Some(s) = used.pop() {
+            if self.w.circles.contains(&s) {
+                return Ok(true);
+            }
+            if !seen.insert(s) {
+                continue;
+            }
+            let Some(e) = self.w.decl(s).init else {
+                continue;
+            };
+            let mut fx = Fx::for_decl(self.w, s)?;
+            let n = fx.aside(|fx| fx.value(e))?;
+            if fx.has_mistake(n, &mut used)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Looks for a mistake in one expression, and collects the constants that it uses.
+    fn has_mistake(&mut self, n: NodeId, used: &mut List<Sym>) -> Res<bool> {
+        let mut open = List::from([n]);
+        while let Some(n) = open.pop() {
+            self.w.meter.work(1);
+            match self.t.nodes[n].kind {
+                _ if self.is_error(n) => return Ok(true),
+                NodeKind::Local(l) => open.extend(self.t.locals[l].init),
+                NodeKind::Global(t) => {
+                    if let Term::Ref { sym, .. } = self.w.terms.get(t)
+                        && self.w.is_constant(sym)
+                        && !self.w.has(sym, flag::LIBRARY)
+                    {
+                        used.push(sym);
+                    }
+                }
+                NodeKind::Op {
+                    op: Op::Div | Op::Rem,
+                    args,
+                    ..
+                } => {
+                    let divisor = self.t.args(args)[1];
+                    let value = self.fold(divisor)?;
+                    if value.and_then(|v| self.w.terms.as_int(v)) == Some(0) {
+                        return Ok(true);
+                    }
+                    open.extend(self.t.operands(n));
+                }
+                _ => open.extend(self.t.operands(n)),
+            }
+        }
+        Ok(false)
     }
     /// Reports a length that would need the conversion of a floating-point number that the host sets.
     pub(crate) fn is_rounded_by_host(&mut self, n: NodeId) -> bool {
@@ -100,11 +164,15 @@ impl Fx<'_> {
     }
     /// Reports a value that decides something before generic arguments and other modules are known. `what` needs it.
     pub(crate) fn not_known_here(&mut self, code: u32, e: ExprId, value: TermId, what: &str) {
+        let at = self.ast.expr_spans[e];
+        if self.w.has_no_value(value) {
+            let what = text!("{what} has to be the same on every target");
+            return self.error(code, at, what);
+        }
         let on = match self.w.terms.is_late(value) {
             true => "a constant of another module",
             false => "generic arguments",
         };
-        let at = self.ast.expr_spans[e];
         self.error(code, at, text!("{what} cannot depend on {on}"));
     }
 }

@@ -1,0 +1,25 @@
+warning[E30005]: `1 << 33` shifts by 33, but `int` has 32 bits
+  --> refused_values.slang:10:20
+   |
+10 |     numbers[0] = 1 << 33;
+   |                    ^^ targets give different results for this
+   |
+help: shift by 0 to 31 bits
+
+error[E56116]: wgsl has no value for this: `1 << 33` shifts by 33, but `int` has 32 bits
+  --> refused_values.slang:10:20
+   |
+10 |     numbers[0] = 1 << 33;
+   |                    ^^
+   |
+help: shift by 0 to 31 bits
+note: only for wgsl
+
+warning[E41030]: a value of type `int` has 32 bits, and this shifts it by 40
+  --> refused_values.slang:11:29
+   |
+11 |     numbers[1] = numbers[0] << 40;
+   |                             ^^ targets give different results for this
+   |
+help: shift by 0 to 31 bits
+

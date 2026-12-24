@@ -390,6 +390,26 @@ fn elementwise(op: Op) -> bool {
     )
 }
 
+/// The value of an instruction that computes one number from others. `s` is the kind of the operands, `to` that of the result.
+pub fn scalar(op: Op, s: Scalar, to: Scalar, args: &[u64]) -> Option<u64> {
+    let bits = number(op, s, to, args).filter(|_| elementwise(op))?;
+    Some(to.wrap(bits))
+}
+
+/// Whether targets differ in what an integer of the kind `s` gives with `y` as the second operand.
+///
+/// That is so for a shift by a negative number or by all bits and more, whatever is shifted, and when the quotient does not fit the type.
+pub fn depends_on_target(op: Op, s: Scalar, x: Option<u64>, y: u64) -> bool {
+    match op {
+        // A negative number is a huge one here.
+        Op::Shl | Op::Shr => y >= s.bits() as u64,
+        Op::Div | Op::Rem => {
+            s.is_signed() && y == u64::MAX && x == Some(s.wrap(1 << (s.bits() - 1)))
+        }
+        _ => false,
+    }
+}
+
 /// One component. `s` is the kind of the operands, `to` that of the result.
 fn number(op: Op, s: Scalar, to: Scalar, a: &[u64]) -> Option<u64> {
     if op == Op::Cast {
@@ -418,8 +438,7 @@ fn number(op: Op, s: Scalar, to: Scalar, a: &[u64]) -> Option<u64> {
     };
     let min = |x, y| if less(y, x) { y } else { x };
     let max = |x, y| if less(x, y) { y } else { x };
-    // The smallest number divided by -1 does not fit, so targets differ.
-    let divides = y != 0 && !(s.is_signed() && y == u64::MAX && x == s.wrap(1 << (bits - 1)));
+    let divides = y != 0 && !depends_on_target(Op::Div, s, Some(x), y);
     Some(match op {
         Op::Neg => x.wrapping_neg(),
         Op::Add => x.wrapping_add(y),

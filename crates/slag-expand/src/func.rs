@@ -184,7 +184,7 @@ impl Replace<'_> {
             _ => (sym, func),
         };
         if self.magic(sym) == "static_assert" {
-            self.check_assertion(&args);
+            self.check_assertion(c, &args);
             return;
         }
         let r = self.this_as_wanted(c, TermId(inst.data), sym, args);
@@ -358,40 +358,6 @@ impl Replace<'_> {
             30029,
             self.x.at,
             text!("index {i} is outside of '{t}', which has {len} elements here"),
-        ));
-    }
-    /// What the condition of a `static_assert` is can depend on generic arguments, so it is known only here.
-    fn check_assertion(&mut self, args: &[Val]) {
-        let known = args[0]
-            .as_const()
-            .map(|c| self.x.module.consts.get(c).clone());
-        let Some(Const::Scalar(_, holds)) = known else {
-            self.w.report_once(
-                Diag::error(
-                    41402,
-                    self.x.at,
-                    "the condition of a static assertion is not known when the program is compiled",
-                )
-                .help("write 'constexpr' in front of the parameters that it uses, and give constants for them"),
-            );
-            return;
-        };
-        if holds != 0 {
-            return;
-        }
-        let why = match args
-            .get(1)
-            .and_then(|v| v.as_const())
-            .map(|c| self.x.module.consts.get(c))
-        {
-            Some(&Const::String(n)) => Text::from(self.w.name(n)),
-            _ => Text::new(),
-        };
-        let at = self.x.at;
-        self.w.diags.push(Diag::error(
-            41400,
-            at,
-            text!("this static assertion does not hold: {why}"),
         ));
     }
     /// A call that turns out to be a single instruction only now, because the type that has the function was a parameter.
@@ -865,9 +831,10 @@ impl Expansion {
         let around = (
             self.current.replace(f),
             core::mem::replace(&mut self.at, at),
+            self.owner.replace(i.func),
         );
         let func = self.copy(w, &i, &[]);
-        (self.current, self.at) = around;
+        (self.current, self.at, self.owner) = around;
         let func = func?;
         if let Some(func) = func {
             let old = &self.module.funcs[f];

@@ -701,7 +701,11 @@ impl Parser<'_, '_> {
         let problem = match (float.suffix, float.problem) {
             (_, FloatProblem::Malformed) => {
                 let message = text!("`{spelling}` is not a number");
-                Some(Diag::error(39999, span, message).help("an exponent needs digits: `1e5`"))
+                let help = match spelling.as_bytes().get(1) {
+                    Some(b'x' | b'X') => "an exponent needs digits: `0x1p5`",
+                    _ => "an exponent needs digits: `1e5`",
+                };
+                Some(Diag::error(39999, span, message).help(help))
             }
             (None, _) => {
                 let message = text!("`{}` is not a suffix of a number", float.suffix_text);

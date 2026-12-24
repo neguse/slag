@@ -1,0 +1,36 @@
+error[E30015]: the name 'nothing' is not declared
+ --> code_in_functions.slang:4:40
+  |
+4 |     struct Pair { int first() { return nothing; } int second = other; }
+  |                                        ^^^^^^^
+  |
+
+error[E30015]: the name 'other' is not declared
+ --> code_in_functions.slang:4:64
+  |
+4 |     struct Pair { int first() { return nothing; } int second = other; }
+  |                                                                ^^^^^
+  |
+
+error[E30015]: the name 'missing' is not declared
+ --> code_in_functions.slang:5:30
+  |
+5 |     static const int WIDTH = missing;
+  |                              ^^^^^^^
+  |
+
+error[E30015]: the name 'lost' is not declared
+ --> code_in_functions.slang:6:23
+  |
+6 |     static int kept = lost;
+  |                       ^^^^
+  |
+
+error[E30102]: a function cannot be declared in a function
+ --> code_in_functions.slang:8:16
+  |
+8 |     static int inner() { return gone; }
+  |                ^^^^^
+  |
+help: move it out, or write a lambda: `let f = (int x) => x + 1;`
+

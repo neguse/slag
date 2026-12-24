@@ -51,14 +51,13 @@ impl World {
         cycle: impl FnOnce(&mut World) -> V,
         make: impl FnOnce(&mut World) -> Res<V>,
     ) -> Res<V> {
-        let (Ask::Type(key)
-        | Ask::Value(key)
-        | Ask::Elements(key)
-        | Ask::Sig(key)
-        | Ask::Meaning(key)) = ask;
+        let key = ask.about();
         match table(self).get(&key) {
             Some(&Fact::Done(v)) => return Ok(v),
-            Some(Fact::Busy) => return Ok(cycle(self)),
+            Some(Fact::Busy) => {
+                self.cycle_error(ask);
+                return Ok(cycle(self));
+            }
             _ => {}
         }
         if self.depth > MAX_DEPTH {
@@ -68,6 +67,7 @@ impl World {
         self.meter.work(4);
         table(self).insert(key, Fact::Busy);
         self.depth += 1;
+        self.asked.push(ask);
         let r = self.fact(|w| {
             let r = make(w);
             // Whoever asked about something of the library has a place that the user can change.
@@ -76,6 +76,7 @@ impl World {
             }
             r
         });
+        self.asked.pop();
         self.depth -= 1;
         table(self).insert(key, r.map_or(Fact::Open, Fact::Done));
         self.meter.cut()?;
@@ -145,16 +146,15 @@ impl World {
             }
         }
     }
-    pub(crate) fn cycle_error(&mut self, s: Sym) {
-        let (name, span) = (self.syms[s].name, self.syms[s].span);
-        let name = text!("{}", self.name(name));
-        self.error(
-            39999,
-            span,
-            text!("the declaration of '{name}' refers to itself"),
-        );
+    /// Whether a variable is declared without a type.
+    pub(crate) fn takes_type_from_value(&self, s: Sym) -> bool {
+        let d = &self.syms[s];
+        matches!(d.kind, Kind::Global | Kind::Field) && {
+            let ast = &self.units[d.unit].ast;
+            let ty = ast.decls[d.decl].ty.map(|e| ast.exprs[e]);
+            matches!(ty, None | Some(Expr::InferredType))
+        }
     }
-
     pub fn decl(&self, s: Sym) -> Decl {
         let d = &self.syms[s];
         self.units[d.unit].ast.decls[d.decl]
@@ -632,10 +632,7 @@ impl World {
         self.once(
             |w| &mut w.types,
             Ask::Type(s),
-            |w| {
-                w.cycle_error(s);
-                TermId::ERROR
-            },
+            |_| TermId::ERROR,
             |w| {
                 let ty = w.make_type(s)?;
                 w.own_with(s, ty)?;
@@ -1114,10 +1111,7 @@ impl World {
         self.once(
             |w| &mut w.sigs,
             Ask::Sig(s),
-            |w| {
-                w.cycle_error(s);
-                w.sig_table.push(Sig::unknown())
-            },
+            |w| w.sig_table.push(Sig::unknown()),
             |w| {
                 let sig = w.make_sig(s)?;
                 Ok(w.sig_table.push(sig))
@@ -1334,10 +1328,7 @@ impl World {
         self.once(
             |w| &mut w.values,
             Ask::Value(s),
-            |w| {
-                w.cycle_error(s);
-                None
-            },
+            |_| None,
             |w| w.make_value(s),
         )
     }
@@ -1346,10 +1337,7 @@ impl World {
         self.once(
             |w| &mut w.elements,
             Ask::Elements(s),
-            |w| {
-                w.cycle_error(s);
-                None
-            },
+            |_| None,
             |w| {
                 w.own_global(s)?;
                 match (w.is_constant(s), w.decl(s).init) {
@@ -1383,17 +1371,9 @@ impl World {
                     };
                     n as u64
                 } else {
-                    let before = self.children_of(data.parent).iter().copied().find(|&c| {
-                        self.kind(c) == Kind::Case && self.syms[c].index + 1 == data.index
-                    });
-                    match before {
-                        Some(c) => match self.value_of(c)?.and_then(|v| self.terms.as_int(v)) {
-                            Some(0) if self.is_flags(data.parent) => 1,
-                            Some(n) if self.is_flags(data.parent) => (n as u64) << 1,
-                            Some(n) => n.wrapping_add(1) as u64,
-                            None => return Ok(None),
-                        },
-                        None => self.is_flags(data.parent) as u64,
+                    match self.implicit_case(s, tag)? {
+                        Some(n) => n,
+                        None => return Ok(None),
                     }
                 };
                 let bits = tag.as_scalar().map_or(bits, |t| t.wrap(bits));
@@ -1412,7 +1392,7 @@ impl World {
         }
     }
     /// Whether each case of an enum is a bit of its own unless it says otherwise.
-    fn is_flags(&self, s: Sym) -> bool {
+    pub(crate) fn is_flags(&self, s: Sym) -> bool {
         self.ast_of(s)
             .attr(self.syms[s].decl, self.attrs.flags)
             .is_some()

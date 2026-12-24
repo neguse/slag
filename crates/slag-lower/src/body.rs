@@ -6,6 +6,7 @@ mod asm;
 mod bits;
 mod errors;
 
+use crate::demand::{self, Demand};
 use crate::references::{Exit, Outline, Told, check_references};
 use crate::unset::{Globals, check_unset};
 use errors::Tried;
@@ -205,12 +206,16 @@ pub fn lower_function(w: &mut World, s: Sym, globals: &mut Globals) -> Res<Optio
                 let d = u.message(w);
                 w.diags.push(d);
             }
-            let Some((f, outline)) = f else {
+            let Some((mut f, outline)) = f else {
                 return Ok(None);
             };
             if !w.has(s, slag_sema::flag::LIBRARY) {
                 check_references(w, &f, &outline)?;
                 check_unset(w, s, &f, &outline, globals)?;
+                crate::known::check(w, &f.body);
+                for l in demand::check(w, s, &f, &outline)? {
+                    f.body.insts[l].flags |= flags::UNROLL | flags::FORCE_UNROLL;
+                }
             }
             return Ok(Some(f));
         }
@@ -879,6 +884,7 @@ impl Lower<'_> {
         let callee = callee_of(self.w, func);
         let nodes = List::from(self.t.args(args));
         let passes = passes(self.w, callee, nodes.len())?;
+        let constants = demand::constants_of(self.w, callee)?;
         let mut op = self.w.ops.get(&callee).copied();
         let mut vals = List::new();
         let mut back: List<Copied> = List::new();
@@ -886,7 +892,7 @@ impl Lower<'_> {
         let mut used: List<Val> = List::new();
         // How many operands name the texel, when the source writes it as an element of its texture.
         let mut texel = None;
-        for (&n, &pass) in nodes.iter().zip(&passes) {
+        for (k, (&n, &pass)) in nodes.iter().zip(&passes).enumerate() {
             // The callee itself says which function it gets.
             if self.w.is_function(self.ty(n)) {
                 if !matches!(
@@ -898,7 +904,19 @@ impl Lower<'_> {
                 continue;
             }
             match pass {
-                Pass::In => vals.push(self.value(n)?),
+                Pass::In => {
+                    let value = self.value(n)?;
+                    vals.push(value);
+                    if let Some(&(_, param)) = constants.iter().find(|(c, _)| *c == k) {
+                        self.told.demands.push(Demand {
+                            value,
+                            given: self.t.nodes[n].span,
+                            call: self.b.loc,
+                            callee,
+                            param,
+                        });
+                    }
+                }
                 // The instruction names an input by its value.
                 Pass::ConstRef if matches!(op, Some((Op::Attribute, _))) => {
                     vals.push(self.value(n)?);

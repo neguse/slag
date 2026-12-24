@@ -180,10 +180,7 @@ impl World {
         self.once(
             |w| &mut w.links.meanings,
             Ask::Meaning(s),
-            |w| {
-                w.cycle_error(s);
-                TermId::ERROR
-            },
+            |_| TermId::ERROR,
             |w| w.find_meaning(s),
         )
     }

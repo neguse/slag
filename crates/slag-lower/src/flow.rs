@@ -3,7 +3,7 @@
 //! Regions say what belongs together. Whoever asks whether one instruction can run after another needs the jumps instead.
 
 use slag_base::{Id, List, Map, Range, Set, Table, id, list};
-use slag_ir::{Body, Generic, InstId, Op, OrderId, Val};
+use slag_ir::{Body, InstId, Op, OrderId, Phase, Val};
 
 id!(
     /// Instructions that run one after the other, all or none of them. Only the last one has regions or jumps.
@@ -69,7 +69,7 @@ impl Ends {
 
 impl Flow {
     /// `known` gives the value of a condition that does not change. The side that never runs is not in the graph.
-    pub fn new(body: &Body<Generic>, known: impl Fn(InstId, Val) -> Option<i64>) -> Flow {
+    pub fn new<P: Phase>(body: &Body<P>, known: impl Fn(InstId, Val) -> Option<i64>) -> Flow {
         let mut f = Flow {
             blocks: Table::new(),
             ways: Table::new(),
@@ -209,4 +209,25 @@ impl Flow {
         }
         found
     }
+}
+
+/// The blocks that some way reaches, each before those behind it, except where a loop leads back.
+pub fn in_order(flow: &Flow) -> List<BlockId> {
+    let start = BlockId(0);
+    let mut out = List::new();
+    let mut seen = Set::from_iter([start]);
+    let behind = |b| flow.ways_from(b).map(|w| w.to).collect::<List<_>>();
+    let mut open = List::from([(start, behind(start))]);
+    while let Some((b, left)) = open.last_mut() {
+        match left.pop() {
+            Some(to) if seen.insert(to) => open.push((to, behind(to))),
+            Some(_) => {}
+            None => {
+                out.push(*b);
+                open.pop();
+            }
+        }
+    }
+    out.reverse();
+    out
 }

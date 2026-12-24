@@ -52,11 +52,3 @@ note: candidate: func second<T, U>(T, U) -> int
   |     ------
   |
 
-error[E41402]: this condition is not known when the program is compiled
-  --> constraints.slang:15:19
-   |
-15 |     static_assert(n == 3, "never");
-   |                   ^^^^^^
-   |
-help: use only constants, types and generic parameters in it
-

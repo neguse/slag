@@ -206,6 +206,9 @@ fn hex_float(number: &str, suffix: Option<FloatSuffix>) -> (f64, FloatProblem) {
                     Some(d) => (true, d),
                     None => (false, text.strip_prefix('+').unwrap_or(text)),
                 };
+                if digits.is_empty() {
+                    return (0.0, FloatProblem::Malformed);
+                }
                 // The bound is far outside of every type, and keeps the sum below from overflowing.
                 let power = digits.bytes().fold(0i64, |p, d| {
                     (p * 10 + (d.wrapping_sub(b'0')) as i64).min(1 << 40)
@@ -366,7 +369,7 @@ impl<'a, 'd> Escapes<'a, 'd> {
             true => Span::at(self.span.start.offset(start), self.at - start),
             false => self.span,
         };
-        Diag::error(code, span, what)
+        Diag::error(code, span, what).token(self.span)
     }
     fn digits(&mut self, base: u32, max: usize) -> (u32, usize, bool) {
         let (mut value, mut count, mut overflow) = (0u32, 0, false);

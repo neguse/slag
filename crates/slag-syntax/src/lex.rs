@@ -608,15 +608,7 @@ impl Lexer<'_> {
                 }
                 (b'(', None) => delimiter = Some(self.at),
                 (b'"', None) => {
-                    let d = Diag::error(
-                        10010,
-                        self.span(self.at, self.at + 1),
-                        "a raw string literal needs `(` before its text",
-                    )
-                    .here("a quote cannot be part of the delimiter")
-                    .help("write `R\"(text)\"`");
-                    self.problem(d);
-                    self.bump();
+                    self.quote_in_delimiter(open);
                     return Kind::Str;
                 }
                 (b'"', Some(end)) => {
@@ -634,6 +626,36 @@ impl Lexer<'_> {
             }
             self.bump();
         }
+    }
+    /// Reports a quote between `R"` and `(`, and takes the literal to its likely end so that nothing in it is read as code.
+    ///
+    /// That is the closing that belongs to the delimiter with its quotes, or else the next quote of the line.
+    fn quote_in_delimiter(&mut self, open: usize) {
+        let quote = self.at;
+        // `R"""` is how other languages start such a text.
+        while self.eat(b'"') {}
+        // Nobody sees more messages, and looking through one long line for each of them could take forever.
+        if self.problems.len() >= MAX_PROBLEMS {
+            return;
+        }
+        let line = self.text[quote..].lines().next().unwrap_or("");
+        let next = line[1..].find('"').map(|at| at + 2);
+        if let Some(paren) = line.find('(') {
+            let closing = text!("){}\"", &self.text[open..quote + paren]);
+            let closing = line.find(&*closing).map(|at| at + closing.len());
+            // Without a parenthesis in between, the next quote starts another literal.
+            let next = next.filter(|&n| paren < n);
+            self.at = quote + closing.or(next).unwrap_or(1);
+        }
+        let d = Diag::error(
+            10010,
+            self.span(quote, quote + 1),
+            "a raw string literal needs `(` before its text",
+        )
+        .here("a quote cannot be part of the delimiter")
+        .token(self.span(quote, quote + next.unwrap_or(1)))
+        .help("write `R\"(text)\"`");
+        self.problem(d);
     }
 }
 

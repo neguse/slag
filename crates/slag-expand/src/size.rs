@@ -77,6 +77,16 @@ fn vector(rules: Rules, s: Scalar, n: u8) -> Size {
 impl Expansion {
     /// The value of a term with [`Calc::SizeOf`] or [`Calc::AlignOf`] in it. `None` for other terms that are not known.
     pub(crate) fn measured(&mut self, w: &mut World, t: TermId, depth: u32) -> Res<Option<TermId>> {
+        self.measure(w, t, false, depth)
+    }
+    /// `runs` says that the program may calculate the number while it runs, so targets may disagree about it.
+    pub(crate) fn measure(
+        &mut self,
+        w: &mut World,
+        t: TermId,
+        runs: bool,
+        depth: u32,
+    ) -> Res<Option<TermId>> {
         w.meter.work(1);
         let Term::Calc { op, ty, args } = w.terms.get(t) else {
             return Ok(w.terms.as_int(t).map(|_| t));
@@ -104,13 +114,17 @@ impl Expansion {
         }
         let mut known = List::new();
         for a in args {
-            match self.measured(w, a, depth + 1)? {
+            match self.measure(w, a, runs, depth + 1)? {
                 Some(a) => known.push(a),
                 None => return Ok(None),
             }
         }
         let t = w.terms.calc(op, ty, &known);
-        Ok(w.terms.as_int(t).map(|_| t))
+        Ok(match w.terms.as_int(t) {
+            Some(_) => Some(t),
+            None if runs => w.computed(t),
+            None => None,
+        })
     }
     fn size_of(&mut self, rules: Rules, t: TypeId, depth: u32, known: &mut Known) -> Option<Size> {
         // A struct can contain itself behind a pointer, but the pointer ends the calculation.

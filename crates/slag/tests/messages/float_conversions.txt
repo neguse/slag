@@ -1,0 +1,93 @@
+warning[E30036]: 'int8_t' has no value for 300.0f, so each target makes something else of it
+ --> float_conversions.slang:2:29
+  |
+2 | static const int8_t SMALL = (int8_t)300.0f;
+  |                             ^^^^^^^^^^^^^^
+  |
+help: write a number that 'int8_t' has
+
+warning[E30036]: 'int' has no value for 2147483647.0, so each target makes something else of it
+ --> float_conversions.slang:5:13
+  |
+5 |     int a = (int)2147483647.0;
+  |             ^^^^^^^^^^^^^^^^^
+  |
+note: the nearest 'float' is 2147483648
+help: write a number that 'int' has
+
+warning[E30036]: 'uint' has no value for -1.0, so each target makes something else of it
+ --> float_conversions.slang:6:14
+  |
+6 |     uint b = uint(-1.0);
+  |              ^^^^^^^^^^
+  |
+help: write a number that 'uint' has
+
+warning[E30036]: 'int' has no value for 1e20, so each target makes something else of it
+ --> float_conversions.slang:8:23
+  |
+8 |     switch (x) { case (int)1e20: break; }
+  |                       ^^^^^^^^^
+  |
+help: write a number that 'int' has
+
+error[E39999]: the value of this expression has to be known while compiling
+ --> float_conversions.slang:8:23
+  |
+8 |     switch (x) { case (int)1e20: break; }
+  |                       ^^^^^^^^^
+  |
+note: 'int' has no value for 1e20
+
+warning[E30036]: 'int' has no value for 5e9, so each target makes something else of it
+ --> float_conversions.slang:9:11
+  |
+9 |     int d[(int)5e9 == 0 ? 1 : 2];
+  |           ^^^^^^^^
+  |
+help: write a number that 'int' has
+
+error[E39999]: the value of this expression has to be known while compiling
+ --> float_conversions.slang:9:11
+  |
+9 |     int d[(int)5e9 == 0 ? 1 : 2];
+  |           ^^^^^^^^^^^^^^^^^^^^^
+  |
+note: 'int' has no value for 5e9
+
+error[E39999]: '|' works on integers
+  --> float_conversions.slang:13:15
+   |
+13 |     let a = x | i;
+   |               ^
+   |             - this is 'float'
+   |
+help: convert it with 'int(...)', or take its bits with 'asint(...)'
+
+error[E39999]: '<<' works on integers
+  --> float_conversions.slang:14:15
+   |
+14 |     let b = i << x;
+   |               ^^
+   |                  - this is 'float'
+   |
+help: convert it with 'int(...)', or take its bits with 'asint(...)'
+
+error[E39999]: '~' works on integers
+  --> float_conversions.slang:15:13
+   |
+15 |     let c = ~h;
+   |             ^
+   |              - this is 'half'
+   |
+help: convert it with 'int(...)'
+
+error[E39999]: '^' works on integers
+  --> float_conversions.slang:16:15
+   |
+16 |     let d = v ^ v;
+   |               ^
+   |             - this is 'float3'
+   |
+help: convert it with 'int(...)', or take its bits with 'asint(...)'
+

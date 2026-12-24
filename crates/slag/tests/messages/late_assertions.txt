@@ -1,0 +1,31 @@
+error[E41400]: this static assertion does not hold: the count has to be even
+ --> late_assertions.slang:4:53
+  |
+4 | [ForceInline] int checked(int count) { static_assert(count % 2 == 0, "the count has to be even"); return count; }
+  |                                                     ^
+  |
+
+error[E41402]: the condition of a static assertion is not known when the program is compiled
+ --> late_assertions.slang:5:48
+  |
+5 | int from_call(int count) { static_assert(count > 4, "too small"); return count; }
+  |                                                ^
+  |
+help: use constants in it, parameters that are 'constexpr', and functions with '[ForceInline]'
+
+error[E41402]: the condition of a static assertion is not known when the program is compiled
+  --> late_assertions.slang:14:30
+   |
+14 |     static_assert(numbers[0] == 1, "only the shader knows");
+   |                              ^^
+   |
+help: use constants in it, parameters that are 'constexpr', and functions with '[ForceInline]'
+
+error[E41402]: the condition of a static assertion is not known when the program is compiled
+  --> late_assertions.slang:15:25
+   |
+15 |     static_assert(COUNT > 2, "only the host knows");
+   |                         ^
+   |
+help: use constants in it, parameters that are 'constexpr', and functions with '[ForceInline]'
+

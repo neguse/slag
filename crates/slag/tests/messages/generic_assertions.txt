@@ -1,0 +1,28 @@
+error[E41400]: this static assertion does not hold: only types of 4 bytes
+ --> generic_assertions.slang:3:31
+  |
+3 | int sized<T>() { static_assert(sizeof(T) == 4, "only types of 4 bytes"); return 1; }
+  |                               ^ this is so in `sized<double>`
+  |
+
+error[E41400]: this static assertion does not hold: only even numbers
+ --> generic_assertions.slang:4:40
+  |
+4 | int even<let N : int>() { static_assert(N % 2 == 0, "only even numbers"); return N; }
+  |                                        ^ this is so in `even<5>`
+  |
+
+error[E41400]: this static assertion does not hold: number of arguments to CoopVec constructor must match number of elements
+  --> generic_assertions.slang:13:30
+   |
+13 |     let few = CoopVec<int, 4>(1, 2, 3);
+   |                              ^
+   |
+
+error[E30029]: index 4 is outside of 'CoopVec<int, 4>', which has 4 elements here
+  --> generic_assertions.slang:14:21
+   |
+14 |     numbers[2] = few[4];
+   |                     ^
+   |
+

@@ -1,0 +1,60 @@
+warning[E40021]: two declarations fit here, and only their number of generic parameters decides
+  --> fewest_parameters.slang:27:13
+   |
+27 |     int a = chosen(v) + ranked(v);
+   |             ^^^^^^^^^
+   |
+note: this one is used: func chosen<T>(vector<T, 3>) -> int
+ --> fewest_parameters.slang:3:5
+  |
+3 | int chosen<T>(vector<T, 3> v) { return 1; }
+  |     ------
+  |
+note: this one fits as well: func chosen<T, N>(vector<T, N>) -> int
+ --> fewest_parameters.slang:4:5
+  |
+4 | int chosen<T, let N : int>(vector<T, N> v) { return 2; }
+  |     ------
+  |
+help: write '[OverloadRank(1)]' in front of the one that is meant; language version 202c does not decide this
+
+warning[E40021]: two declarations fit here, and only their number of generic parameters decides
+  --> fewest_parameters.slang:28:18
+   |
+28 |     int b = made(v);
+   |                  ^
+   |
+note: this one is used: Made<T>(T)
+  --> fewest_parameters.slang:12:45
+   |
+12 | extension Made { __implicit_conversion(100) __init<T : IFloat>(T v) { x = 1; } }
+   |                                             ------
+   |
+note: this one fits as well: Made<T, N>(T)
+  --> fewest_parameters.slang:11:45
+   |
+11 | extension Made { __implicit_conversion(100) __init<T : IFloat, let N : int>(T v) where T : IWide<N> { x = 2; } }
+   |                                             ------
+   |
+help: give the one that is meant a lower cost, as in '__implicit_conversion(50)'; language version 202c does not decide this
+
+error[E30080]: more than one conversion makes a 'Torn' of a 'float3'
+  --> fewest_parameters.slang:29:18
+   |
+29 |     int c = torn(v);
+   |                  ^
+   |
+note: this one fits: Torn<T>(T)
+  --> fewest_parameters.slang:19:45
+   |
+19 | extension Torn { __implicit_conversion(100) __init<T : ILeft>(T v) { x = 1; } }
+   |                                             ------
+   |
+note: this one fits: Torn<T>(T)
+  --> fewest_parameters.slang:20:45
+   |
+20 | extension Torn { __implicit_conversion(100) __init<T : IRight>(T v) { x = 2; } }
+   |                                             ------
+   |
+help: give one of them a lower cost, as in '__implicit_conversion(50)'
+

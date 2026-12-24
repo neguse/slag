@@ -1,0 +1,32 @@
+error[E40012]: targets disagree about a number that has to be known when the program is compiled: `1 << 34` shifts by 34, but `int` has 32 bits
+ --> lengths_of_targets.slang:4:34
+  |
+4 | int counted<let N : int>() { int all[(1 << N) == 0 ? 1 : 2]; return all.getCount(); }
+  |                                  ^^^ this is so in `counted<34>`
+  |
+help: shift by 0 to 31 bits
+
+error[E40012]: targets disagree about a number that has to be known when the program is compiled: `1 << 40` shifts by 40, but `int` has 32 bits
+ --> lengths_of_targets.slang:9:9
+  |
+9 |     int direct[(1 << 40) == 0 ? 1 : 2];
+  |         ^^^^^^
+  |
+help: shift by 0 to 31 bits
+
+warning[E30005]: `1 << 40` shifts by 40, but `int` has 32 bits
+ --> lengths_of_targets.slang:9:19
+  |
+9 |     int direct[(1 << 40) == 0 ? 1 : 2];
+  |                   ^^ targets give different results for this
+  |
+help: shift by 0 to 31 bits
+
+error[E40012]: targets disagree about a number that has to be known when the program is compiled: `1 << 33` shifts by 33, but `int` has 32 bits
+  --> lengths_of_targets.slang:12:43
+   |
+12 |     numbers[0] = direct.getCount() + bits.all.getCount() + fine.all.getCount();
+   |                                           ^^^
+   |
+help: shift by 0 to 31 bits
+

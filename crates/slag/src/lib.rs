@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
+mod asserted;
 #[cfg(feature = "editor")]
 pub mod editor;
 mod inputs;
@@ -21,6 +22,7 @@ use slag_base::{Diag, Diags, List, Loc, Name, Names, Severity, Shared, Sources, 
 use slag_expand::{Conformance, Entry, Expansion, Program};
 use slag_ir::{Lang, Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
+use slag_sema::disputed::Disputed;
 use slag_sema::{EntryPoint, Inside, ModuleId, World};
 
 pub use slag_sema::Packing;
@@ -311,6 +313,8 @@ struct Expanded {
     messages: Diags,
     /// What is wrong with it on targets where a variable cannot have a resource.
     refused: Diags,
+    /// The calculations that some targets do not accept.
+    disputed: List<Disputed>,
 }
 
 /// A request on its way. What it has reached is kept when a call ends early.
@@ -603,9 +607,16 @@ impl Front {
             let w = &mut self.world;
             w.checking = Some(m);
             w.run(|w| w.check_declarations(m))?;
-            let functions = w.run(|w| load::functions(w, m))?;
-            for &s in &functions {
+            let mut functions = w.run(|w| load::functions(w, m, 0))?;
+            let (mut at, mut known) = (0, w.syms.len());
+            while let Some(&s) = functions.get(at) {
                 w.run(|w| self.bodies.get(w, s).map(|_| ()))?;
+                at += 1;
+                // A body can declare types and variables, which have code of their own.
+                if at == functions.len() {
+                    let from = core::mem::replace(&mut known, w.syms.len());
+                    functions.extend(w.run(|w| load::functions(w, m, from))?);
+                }
             }
             self.world.run(|w| w.check_needs(m))?;
             if !self.world.diags.iter().any(slag_lower::leaves_hole) {
@@ -783,18 +794,23 @@ impl Front {
         let r = self.world.run(|w| x.run(w));
         job.found.append(&mut self.new_messages());
         r?;
-        let Some(x) = job.open.take() else {
+        let Some(mut x) = job.open.take() else {
             unreachable!("it has just been finished");
         };
         let target = x.uses_target().then_some(target);
-        let (module, bodies, refused) = x.finish();
+        let (disputed, assertions) = (x.disputed(), x.assertions());
+        let (mut module, bodies, refused) = x.finish();
         self.bodies = bodies;
-        let messages = core::mem::take(&mut job.found);
+        let mut messages = core::mem::take(&mut job.found);
+        if !assertions.is_empty() && !messages.has_errors() {
+            asserted::judge(&mut module, &assertions, &self.world.names, &mut messages);
+        }
         job.programs.push(Expanded {
             target,
             module: (!messages.has_errors()).then_some(module),
             messages,
             refused,
+            disputed,
         });
         job.names = Shared::new(self.world.names.clone());
         job.sources = Shared::new(self.world.sources.clone());
@@ -847,6 +863,16 @@ impl Front {
         let mut names = Names::clone(&job.names);
         let mut found = Diags::new();
         let has_handles = target.layout.platform.lang == Lang::Metal;
+        let lang = target.layout.platform.lang;
+        for u in job.programs[program].disputed.iter() {
+            if let Some(d) = u.refused_by(&self.world, lang) {
+                found.push(d);
+            }
+        }
+        if found.has_errors() {
+            job.add_for_next(found);
+            return Output::empty(Status::Failed);
+        }
         let refused = &job.programs[program].refused;
         let written = match has_handles || !refused.has_errors() {
             true => output::write(module.clone(), target, &mut names, &job.sources, &mut found),
@@ -891,7 +917,7 @@ mod tests {
             if w.run(|w| w.check_declarations(m)).is_err() {
                 stops += 1;
             }
-            for s in w.run(|w| load::functions(w, m)).unwrap() {
+            for s in w.run(|w| load::functions(w, m, 0)).unwrap() {
                 let r = w.run(|w| bodies.get(w, s).map(|_| ()));
                 stops += r.is_err() as usize;
             }
@@ -915,7 +941,7 @@ mod tests {
         let mut wrong = 0;
         for m in w.modules.ids().collect::<List<_>>() {
             w.read_all(m);
-            for s in w.run(|w| load::functions(w, m)).unwrap() {
+            for s in w.run(|w| load::functions(w, m, 0)).unwrap() {
                 let used = w.run(|w| w.need_of_body(s)).unwrap();
                 let declared = w.run(|w| w.need_of(s)).unwrap();
                 let lack = w.need(declared).allows(&used, false);

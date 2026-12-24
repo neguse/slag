@@ -147,22 +147,6 @@ impl Fx<'_> {
             _ => None,
         })
     }
-    /// Whether a parameter takes part in a value. A call can make it known, for which the function gets a copy.
-    pub(crate) fn comes_from_parameter(&mut self, n: NodeId) -> bool {
-        let mut open = List::from([n]);
-        while let Some(n) = open.pop() {
-            self.w.meter.work(1);
-            if let NodeKind::Local(l) = self.t.nodes[n].kind {
-                let l = &self.t.locals[l];
-                if l.pass.is_some() {
-                    return true;
-                }
-                open.extend(l.init);
-            }
-            open.extend(self.t.operands(n));
-        }
-        false
-    }
     /// The first operand of an operator that this file calculates.
     fn first_counted(&self, n: NodeId) -> Option<NodeId> {
         let node = self.t.nodes[n];
@@ -247,8 +231,8 @@ impl Fx<'_> {
                     let v = match self.w.as_array(ty) {
                         Some(_) => self.w.elements_of(sym)?,
                         // A constant with a number is that number already, and this one depends on the host.
-                        None if self.w.is_constant(sym) => self.w.late_value(sym)?,
-                        None => None,
+                        None if !self.w.is_constant(sym) || self.w.is_recursive(sym, args)? => None,
+                        None => self.w.late_value(sym)?,
                     };
                     match v {
                         Some(v) => Some(self.w.fill(v, args)?),
@@ -313,10 +297,17 @@ impl Fx<'_> {
                     NodeKind::And(..) => Calc::LogicAnd,
                     _ => Calc::LogicOr,
                 };
-                match (self.fold_late(a)?, self.fold_late(b)?) {
-                    (Some(a), Some(b)) => Some(self.w.terms.calc(op, ty, &[a, b])),
-                    _ => None,
+                let Some(first) = self.fold_late(a)? else {
+                    return Ok(None);
+                };
+                // The program does not look at the second one then, so it needs no value.
+                match (self.w.terms.as_int(first), op) {
+                    (Some(0), Calc::LogicAnd) | (Some(1), Calc::LogicOr) => return Ok(Some(first)),
+                    (Some(_), _) => return self.fold_late(b),
+                    _ => {}
                 }
+                let second = self.fold_late(b)?;
+                second.map(|b| self.w.terms.calc(op, ty, &[first, b]))
             }
             NodeKind::Select { cond, yes, no } => {
                 let Some(c) = self.fold_late(cond)? else {

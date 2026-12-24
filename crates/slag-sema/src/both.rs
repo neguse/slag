@@ -33,7 +33,11 @@ impl World {
         if bound.is_error() || is_library || self.interface_of(bound).is_some() {
             return bound;
         }
-        let t = self.show(bound);
+        // The parameters that it uses have no names yet, so it is shown as the source has it.
+        let t = match self.sources.text(at) {
+            "" => self.show(bound),
+            written => written.into(),
+        };
         self.diags.push(
             Diag::error(
                 30401,
