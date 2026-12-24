@@ -6,7 +6,7 @@ struct Job_std430_0
 
 @binding(0) @group(0) var<storage, read> todo_0 : array<Job_std430_0>;
 
-@binding(1) @group(0) var<storage, read_write> later_0 : array<Job_std430_0>;
+@binding(1) @group(0) var<storage, read_write> later_elements_0 : array<Job_std430_0>;
 
 @binding(3) @group(0) var<storage, read_write> kinds_0 : array<u32>;
 
@@ -24,7 +24,7 @@ fn main(@builtin(global_invocation_id) id_0 : vec3<u32>)
     {
         var job_2 : u32 = job_1 - u32(1);
         var _S3 : u32 = atomicAdd(&later_counter_0[u32(0)], u32(1));
-        later_0[_S3].at_0 = job_0;
-        later_0[_S3].kind_0 = job_2;
+        later_elements_0[_S3].at_0 = job_0;
+        later_elements_0[_S3].kind_0 = job_2;
     }
 }

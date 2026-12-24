@@ -48,9 +48,12 @@ pub fn declare(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
         else {
             continue;
         };
+        // Neither of the two is all of what the source declares.
+        let whole = m.globals[id].name;
         let mut counter = m.globals[id].clone();
         counter.ty = one;
-        counter.name = names.add(&text!("{}_counter", names.get(counter.name)));
+        counter.name = names.add(&text!("{}_counter", names.get(whole)));
+        m.globals[id].name = names.add(&text!("{}_elements", names.get(whole)));
         for b in counter.bindings.iter_mut() {
             b.index = b.index.saturating_add(1);
         }

@@ -85,9 +85,17 @@ impl<'a, 'b> Once<'a, 'b> {
 
     /// Whether an instruction costs no time, because it only says where a value is or how it is put together.
     ///
-    /// Reading constant memory again is no slower than keeping what was read.
+    /// Reading constant memory again is no slower than keeping what was read, and what only takes constants is known before the program runs.
     /// A repetition of these stays, since its text says more than the name of a variable that holds the first one.
     fn is_free(&self, b: &Body<Mono>, i: &Inst, args: &[Val]) -> bool {
+        // The address of a variable is a constant, too, but not what is there.
+        let is_number = |a: &Val| {
+            let known = a.as_const::<ConstId>();
+            known.is_some_and(|k| !matches!(self.t.consts.get(k), Const::Global(_)))
+        };
+        if !args.is_empty() && args.iter().all(is_number) {
+            return true;
+        }
         match i.op {
             Op::Load | Op::Make | Op::Splat | Op::Swizzle | Op::Field => true,
             Op::FieldPtr | Op::ElemPtr | Op::BufPtr | Op::ConstPtr => true,

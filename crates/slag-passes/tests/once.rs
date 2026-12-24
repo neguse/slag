@@ -212,3 +212,32 @@ fn f(%0/i: uint) -> uint {
 "#;
     expect(&once_text(source), source);
 }
+
+/// Such a value is known before the program runs, and a variable would only hide it.
+#[test]
+fn arithmetic_with_constants_alone_stays_where_it_is_used() {
+    let source = r#"
+fn f(%0/a: float) -> float {
+  %1 = div float(1), float(0) : float
+  %2 = mul %0, %1 : float
+  %3 = div float(1), float(0) : float
+  %4 = mul %2, %3 : float
+  %5 = mul %0, %1 : float
+  %6 = add %4, %5 : float
+  return %6
+}
+"#;
+    expect(
+        &once_text(source),
+        r#"
+            fn f(%0/a: float) -> float {
+              %1 = div float(1.0), float(0.0) : float
+              %2 = mul %0, %1 : float
+              %3 = div float(1.0), float(0.0) : float
+              %4 = mul %2, %3 : float
+              %5 = add %4, %2 : float
+              return %5
+            }
+        "#,
+    );
+}

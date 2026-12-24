@@ -34,19 +34,19 @@ fn main() -> void {
 #[test]
 fn a_counter_gives_the_number_of_the_element() {
     let expected = r#"
-param @from: structured<uint, rw, c> in handle bind(b 0 3)
-param @to: structured<uint, rw, c> in handle bind(b 0 5)
+param @from_elements: structured<uint, rw, c> in handle bind(b 0 3)
+param @to_elements: structured<uint, rw, c> in handle bind(b 0 5)
 param @from_counter: structured<uint, rw, scalar> in handle bind(b 0 4)
 param @to_counter: structured<uint, rw, scalar> in handle bind(b 0 6)
 fn main() -> void {
-  %0 = load @from : structured<uint, rw, c>
+  %0 = load @from_elements : structured<uint, rw, c>
   %1 = load @from_counter : structured<uint, rw, scalar>
   %2 = buf_ptr %1, uint(0) : ptr<storage, uint>
   %3 = atomic.sub.device %2, uint(1) : uint
   %4 = sub %3, uint(1) : uint
   %5 = buf_ptr %0, %4 : ptr<storage, uint>
   %6 = load %5 : uint
-  %7 = load @to : structured<uint, rw, c>
+  %7 = load @to_elements : structured<uint, rw, c>
   %8 = load @to_counter : structured<uint, rw, scalar>
   %9 = buf_ptr %8, uint(0) : ptr<storage, uint>
   %10 = atomic.add.device %9, uint(1) : uint
