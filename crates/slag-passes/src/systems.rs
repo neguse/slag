@@ -47,7 +47,8 @@ pub fn has_system(p: &Platform, s: System, stage: Stage, output: bool) -> bool {
     const GROUPS: [Stage; 3] = [Compute, Mesh, Amplification];
     match s {
         System::Position => gives(&VERTICES) || takes(&PATCHES) || takes(&[Fragment]),
-        System::Target => gives(&[Fragment]),
+        // The tiles of Metal can be read while they are drawn to.
+        System::Target => gives(&[Fragment]) || takes(&[Fragment]) && metal,
         System::Depth | System::DepthGreaterEqual | System::DepthLessEqual => gives(&[Fragment]),
         System::Coverage => stage == Fragment,
         System::InnerCoverage => takes(&[Fragment]) && !wgsl,

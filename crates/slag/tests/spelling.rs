@@ -9,6 +9,10 @@ use slag::{Code, CodeTarget, EntryRequest, Language, Status, Target};
 
 /// The code for one entry point, `main`.
 fn code(source: &str, stage: Stage, lang: Lang) -> String {
+    code_for(source, stage, Platform::new(lang))
+}
+
+fn code_for(source: &str, stage: Stage, platform: Platform) -> String {
     let mut r = request("m.slang");
     r.entries.push(EntryRequest {
         module: 0,
@@ -16,7 +20,7 @@ fn code(source: &str, stage: Stage, lang: Lang) -> String {
         stage: Some(stage),
         arguments: List::new(),
     });
-    r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(lang)))]);
+    r.targets = List::from([Target::Code(CodeTarget::new(platform))]);
     let answer = session(&[("m.slang", source)]).compile(&r);
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
     match &answer.outputs[0].code[0] {
@@ -354,6 +358,46 @@ fn long_numbers_in_raw_buffers_are_read_as_words_in_msl() {
         ],
     );
     assert!(!msl.contains("long device*"), "{msl}");
+}
+
+/// Only the tiles of Metal can be read while something is drawn to them.
+#[test]
+fn a_shader_reads_the_color_that_it_changes_in_msl() {
+    let source = "[shader(\"pixel\")] void main(float2 uv : UV, inout float4 a : SV_Target0, inout half4 b : SV_Target2)
+{ a.x += uv.x; b = half4(a) + b; }";
+    let msl = code(source, Stage::Fragment, Lang::Metal);
+    has(
+        &msl,
+        &[
+            "    float4 a_0 [[color(0)]];",
+            "    half4 b_0 [[color(2)]];",
+            "float4 a_1 [[color(0)]], half4 b_1 [[color(2)]])",
+        ],
+    );
+}
+
+/// The log of Metal compares the format with the types of what is printed.
+#[test]
+fn metal_prints_into_its_log() {
+    let source = "RWStructuredBuffer<int64_t> b;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint3 t : SV_DispatchThreadID)
+{
+    printf(\"start\\n\");
+    printf(\"%d of %lld\", int(t.x), b[0]);
+}";
+    let platform = Platform {
+        version: (3, 2),
+        ..Platform::new(Lang::Metal)
+    };
+    let msl = code_for(source, Stage::Compute, platform);
+    has(
+        &msl,
+        &[
+            "#include <metal_logging>",
+            "os_log_default.log(\"start\\n\");",
+            "os_log_default.log(\"%d of %ld\", int(t_0.x), b_0[int(0)]);",
+        ],
+    );
 }
 
 /// A way through 32 bits could change the bits of what is no number.

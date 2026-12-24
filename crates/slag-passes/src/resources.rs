@@ -84,7 +84,10 @@ pub fn split_resources(
     bindings: &dyn Bindings,
 ) -> Option<Shrunk> {
     let before = diags.errors();
-    crate::elements::check(m, names, diags);
+    // Memory of Metal can hold resources, so there it is no mistake, but something that is missing here.
+    if platform.lang != Lang::Metal {
+        crate::elements::check(m, names, diags);
+    }
     if diags.errors() != before {
         return None;
     }

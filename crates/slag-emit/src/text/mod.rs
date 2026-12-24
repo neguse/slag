@@ -37,6 +37,7 @@ mod names;
 mod native;
 mod ops;
 mod plan;
+mod print;
 mod rays;
 mod references;
 mod setup;

@@ -760,20 +760,7 @@ impl Emitter<'_> {
                 }
                 _ => args[0].clone(),
             },
-            Op::Printf => {
-                let texts: List<Text> = args.iter().map(|a| a.arg(self.lang)).collect();
-                match self.lang {
-                    Lang::Glsl => {
-                        self.extension("GL_EXT_debug_printf");
-                        Expr::call("debugPrintfEXT", &texts)
-                    }
-                    Lang::Hlsl => Expr::call("printf", &texts),
-                    _ => {
-                        self.lacks_operation("printf");
-                        Expr::atom("0")
-                    }
-                }
-            }
+            Op::Printf => self.print(args, &types),
             Op::Attribute
             | Op::TargetSamples
             | Op::SamplePosition
