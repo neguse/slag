@@ -731,8 +731,17 @@ impl Parser<'_, '_> {
 
     /// One or more string literals in a row, which are one string.
     pub(super) fn string(&mut self) -> Expr {
+        self.strings("")
+    }
+
+    /// Several strings in a row as one, with something between them.
+    pub(super) fn strings(&mut self, between: &str) -> Expr {
         let mut whole = Text::new();
+        let mut is_first = true;
         while self.kind == Kind::Str {
+            if !core::mem::take(&mut is_first) {
+                whole.push_str(between);
+            }
             let mut diags = Diags::new();
             let part = literal::string(self.cx.names.get(self.name()), self.span(), &mut diags);
             self.push_all(diags);

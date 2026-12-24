@@ -10,6 +10,7 @@ mod caps_table;
 pub mod coop;
 pub mod fold;
 pub mod module;
+pub mod native;
 pub mod note;
 pub mod op;
 pub mod parse;
@@ -27,6 +28,7 @@ pub use body::*;
 pub use caps::{Cap, Lack, Need, Offer, Rule, listed};
 pub use coop::{Component, MatrixOrder, MatrixPlace};
 pub use module::*;
+pub use native::{Header, Native};
 pub use note::*;
 pub use op::{
     Atomic, Attribute, Barrier, Combination, Effect, Level, MemoryUse, Op, Order, Packing, Part,

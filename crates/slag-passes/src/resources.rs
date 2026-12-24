@@ -14,6 +14,7 @@
 
 mod asm;
 
+use crate::asm::Foreign;
 use crate::coherence::has_coherent_part;
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
 use crate::reduce;
@@ -52,14 +53,16 @@ pub struct Shrunk {
 }
 
 /// Whether calls of the function have to be replaced by its body before the pass runs.
-pub fn needs_inlining(m: &Module<Mono>, f: FuncId) -> bool {
+///
+/// `has_made` says that some resources are in no global, so that no copy of a function can name them.
+pub fn needs_inlining(m: &Module<Mono>, f: FuncId, has_made: bool) -> bool {
     let f = &m.funcs[f];
     let behind = |t: TypeId| match m.types.get(t) {
         Type::Ptr { to, .. } => holds_in(m, to),
         _ => false,
     };
     let mut params = f.body.params().iter().map(|v| f.body.values[v]);
-    holds_in(m, f.result) || params.any(behind)
+    holds_in(m, f.result) || params.any(|t| behind(t) || has_made && holds_in(m, t))
 }
 
 /// Rewrites a module. Gives `None` if some resource cannot be named. The diagnostics then say which.
@@ -323,6 +326,7 @@ impl Splitter<'_> {
                     .map(|(g, ty)| Field::new(m.globals[*g].name, *ty))
                     .collect(),
                 memory: None,
+                outside: None,
                 span: Span::NONE,
                 note: None,
             });
@@ -831,7 +835,7 @@ impl Analysis<'_, '_, '_> {
                 o => o,
             },
             Op::AccelAt => Origin::Address,
-            Op::Asm => Origin::Made(i.results.at(0)),
+            Op::Asm | Op::Native | Op::NativeRead => Origin::Made(i.results.at(0)),
             Op::Make | Op::TexCombine => Origin::Parts(args.iter().map(|a| self.of(*a)).collect()),
             Op::TexPart => {
                 let k = part_number(self.t, ty);
@@ -1601,13 +1605,15 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             self.call(c, id);
             return true;
         }
-        if i.op == Op::Asm {
-            self.asm(c, id);
+        if let Some(code) = Foreign::of(self.s.names, &i) {
+            self.foreign(c, id, &code);
             return true;
         }
         let Some(first) = args.first() else {
             // A variable with resources in it.
-            self.report(i.loc);
+            if !self.variable_for_text(src, id) {
+                self.report(i.loc);
+            }
             if let Some(v) = result {
                 self.set(c, v, Part::Nothing);
             }

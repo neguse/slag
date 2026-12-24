@@ -164,6 +164,7 @@ impl Emitter<'_> {
                             hidden.insert(h);
                         }
                     }
+                    Op::Native | Op::NativeRead => self.survey_native(body, &defs, i),
                     Op::Atomic if self.lang == Lang::Wgsl => {
                         self.note_atomic(body, &defs, body.args(i)[0]);
                     }
@@ -280,7 +281,7 @@ impl Emitter<'_> {
         }
     }
     /// Marks what an atomic instruction changes. WGSL has a type of its own for that.
-    fn note_atomic(
+    pub fn note_atomic(
         &mut self,
         body: &Body<Target>,
         defs: &Table<ValueId, Option<InstId>>,

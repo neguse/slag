@@ -150,7 +150,9 @@ impl Context<'_> {
                 fields.push(Field { ty, ..f.clone() });
             }
         }
-        if fields.is_empty() {
+        // The target may know more about a type of its own than the program does.
+        let is_outside = def.outside.as_ref().is_some_and(|o| o.name.is_some());
+        if fields.is_empty() && !is_outside {
             return None;
         }
         if !changed {
@@ -533,7 +535,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         let ty = result.map(|v| src.values[v]);
         let gone = ty.is_some_and(|t| self.c.of(t).is_none());
         let some_gone = args.iter().any(|a| self.vanishes(src, *a));
-        if i.op == Op::Asm {
+        if i.op.is_foreign() {
             // The code counts the arguments, so none of them may go.
             let void = self.t.types.add(Type::Void);
             let mut all = List::new();

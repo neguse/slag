@@ -119,6 +119,10 @@ impl Lang {
     pub fn is_khronos(self) -> bool {
         matches!(self, Lang::Spirv | Lang::Glsl)
     }
+    /// Whether the output is the source of another compiler.
+    pub fn is_text(self) -> bool {
+        matches!(self, Lang::Hlsl | Lang::Glsl | Lang::Metal | Lang::Wgsl)
+    }
     pub fn is_d3d(self) -> bool {
         matches!(self, Lang::Hlsl | Lang::Dxil)
     }

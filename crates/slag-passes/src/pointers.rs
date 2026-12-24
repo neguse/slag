@@ -38,7 +38,7 @@ pub fn are_needed(m: &Module<Mono>) -> bool {
         };
         b.order.as_slice().iter().any(|&i| match b.insts[i].op {
             Op::PtrCast | Op::PtrOffset => b.args(i).first().is_some_and(is_place),
-            Op::Asm => b.insts[i].results.iter().any(|v| {
+            Op::Asm | Op::Native | Op::NativeRead => b.insts[i].results.iter().any(|v| {
                 let ty = m.types.get(b.values[v]);
                 matches!(ty, Type::Ptr { .. }) && !is_device(ty)
             }),
@@ -252,8 +252,10 @@ impl Analysis<'_, '_, '_> {
         }
         let ty = self.t.types.get(b.values[v]);
         let new = match i.op {
-            // Only the code of a block knows where its result leads, so the result itself is the place.
-            Op::Var | Op::Asm => Origin::Place(Val::value(v), List::new()),
+            // Only the code of the target knows where its result leads, so the result itself is the place.
+            Op::Var | Op::Asm | Op::Native | Op::NativeRead => {
+                Origin::Place(Val::value(v), List::new())
+            }
             Op::FieldPtr => self.of(args[0]).then(Step::Field(i.data)),
             Op::ElemPtr => self.of(args[0]).then(Step::Index),
             Op::BufPtr => self.of(args[0]).then(Step::Element),

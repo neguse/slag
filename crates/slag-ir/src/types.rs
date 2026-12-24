@@ -3,11 +3,12 @@
 //! There are no type parameters, no enums, no optionals and no tuples here: expansion turns them into scalars and structs.
 //! Vectors have 2 to 4 components, because a one-component vector becomes a scalar.
 
+use crate::native::Header;
 use crate::note::NoteId;
 use crate::op::Op;
 use crate::setup::Outlet;
 use slag_base::float::{BFLOAT16, E4M3, E5M2, F16};
-use slag_base::{Id, List, Name, Set, Span, Table, id};
+use slag_base::{Id, List, Name, Set, Shared, Span, Table, id};
 
 id!(
     /// A type of one module. Equal types have equal ids.
@@ -828,6 +829,8 @@ pub struct Field {
     pub memory_words: MemoryWords,
     /// Set when the struct is a payload whose declaration says who uses the field.
     pub access: Option<crate::PayloadAccess>,
+    /// What the target calls it, when the program says so. The name is written as it is.
+    pub native: Option<Name>,
     pub note: Option<NoteId>,
 }
 
@@ -893,6 +896,7 @@ impl Field {
             coherent: false,
             memory_words: MemoryWords::default(),
             access: None,
+            native: None,
             note: None,
         }
     }
@@ -904,6 +908,8 @@ pub struct StructDef {
     pub fields: List<Field>,
     /// Set when the struct describes memory: the rules its offsets follow, its size and its alignment.
     pub memory: Option<Memory>,
+    /// Set when the program describes the type in the words of the target.
+    pub outside: Option<Shared<Outside>>,
     pub note: Option<NoteId>,
     /// Where the struct is declared, for messages.
     pub span: Span,
@@ -914,6 +920,15 @@ impl StructDef {
     pub fn names_users(&self) -> bool {
         self.fields.iter().any(|f| f.access.is_some())
     }
+}
+
+/// What a program says about a type in the words of the target.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Outside {
+    /// The target has the type already, under this name. Its members have the names that the program gives them.
+    pub name: Option<Name>,
+    /// What a file with the type needs before its code.
+    pub headers: List<(Header, Name)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

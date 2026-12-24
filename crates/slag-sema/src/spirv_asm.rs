@@ -19,7 +19,7 @@ const WRONG_KIND: Code = Code::own(202);
 /// Instructions that would change the order in which code runs, or that belong to a module and not to a function.
 ///
 /// A return would leave the function that the block ends up in, which is another one when its own is inlined.
-const REFUSED: [&str; 19] = [
+pub const REFUSED: [&str; 19] = [
     "Label",
     "Branch",
     "BranchConditional",
@@ -659,10 +659,16 @@ impl Fx<'_> {
             let set = set.or(glsl).filter(|_| i.opcode.name() == "ExtInst")?;
             Some(spirv::ext_named(set, word)?.0)
         };
+        // The number of an instruction would be that of some enumerant that nobody meant.
+        let is_enum = kind.is_some_and(|k| spirv::is_enum(spirv::kind_of_constant(k)));
+        let instruction = || {
+            let word = word.strip_prefix("Op").filter(|_| !is_enum)?;
+            Some(spirv::op_named(word)?.0)
+        };
         of_kind
             .map(|r| r.0)
             .or_else(|| spirv::enum_with_kind(word))
-            .or_else(|| Some(spirv::op_named(word.strip_prefix("Op")?)?.0))
+            .or_else(instruction)
             .or_else(extended)
     }
     /// Whether something is a part of a constant buffer, which has an address though nobody can assign to it.

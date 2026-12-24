@@ -284,6 +284,7 @@ impl Places {
             name: names.add(name),
             fields: List::from([Field::new(names.add(member), ty)]),
             memory: None,
+            outside: None,
             span: Span::NONE,
             note: None,
         });
@@ -532,6 +533,7 @@ impl Places {
                     name: names.add(role.names()[1]),
                     fields,
                     memory: None,
+                    outside: None,
                     span: Span::NONE,
                     note: None,
                 });

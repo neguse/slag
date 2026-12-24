@@ -182,7 +182,11 @@ pub(crate) struct Lower<'a> {
 /// Turns the body of a function into generic IR. `None` when it has none.
 pub fn lower_function(w: &mut World, s: Sym, globals: &mut Globals) -> Res<Option<GenericFunc>> {
     // Calls name the first declaration, and the body may be at another one.
-    let s = w.definition_of(s)?;
+    // A body for a single target is asked for by its own declaration.
+    let s = match w.decl(s).body {
+        Some(_) => s,
+        None => w.definition_of(s)?,
+    };
     let before = w.diags.len();
     let Some(checked) = w.check_body(s)? else {
         return instruction(w, s);
@@ -326,6 +330,7 @@ fn lower_checked(
     };
     let span = l.w.syms[s].span;
     l.b.loc = span.start;
+    crate::native::add_headers(l.w, s, &mut l.b);
     l.find_written()?;
     let first = sig.this.is_some() as usize;
     if let Some(pass) = sig.this {
@@ -681,6 +686,7 @@ impl Lower<'_> {
                 data,
                 args,
             } => self.asm(data, args, ty)?,
+            NodeKind::Op { op, data, args } if op.is_native() => self.native(op, data, args, ty)?,
             NodeKind::Op { op, data, args } => {
                 let args = self.args(args)?;
                 self.b.val(op, data, &args, ty)

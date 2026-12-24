@@ -212,6 +212,10 @@ impl Emitter<'_> {
             return true;
         }
         match inst.op {
+            // What a program writes there can stand anywhere in its text.
+            Op::Native | Op::NativeRead => {
+                Native::of(self.names, inst).is_some_and(|c| c.uses(k as u32) > 1)
+            }
             // A place can be indexed as it is. The text of another value would be computed for one element.
             Op::Elem => {
                 k == 0

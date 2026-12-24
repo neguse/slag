@@ -319,11 +319,17 @@ impl Emitter<'_> {
     /// The names of the fields of a struct, which are the same in all its declarations.
     pub fn field_name(&mut self, s: StructId, field: u32) -> Text {
         if !self.fields.contains_key(&s) {
-            let m = self.m;
-            let names = m.structs[s]
+            let def = &self.m.structs[s];
+            // The target decides what the members of its own types are called.
+            let is_outside = def.outside.as_ref().is_some_and(|o| o.name.is_some());
+            let names = def
                 .fields
                 .iter()
-                .map(|f| self.namer.fresh(self.names.get(f.name)))
+                .map(|f| match f.native {
+                    Some(name) => self.names.get(name).into(),
+                    None if is_outside => self.names.get(f.name).into(),
+                    None => self.namer.fresh(self.names.get(f.name)),
+                })
                 .collect();
             self.fields.insert(s, names);
         }
@@ -346,6 +352,26 @@ impl Emitter<'_> {
         }
         let m = self.m;
         let def = &m.structs[s];
+        let outside = def.outside.as_ref();
+        for &(header, text) in outside.iter().flat_map(|o| o.headers.iter()) {
+            self.need_header(header, text);
+        }
+        if let Some(name) = outside.and_then(|o| o.name) {
+            let name: Text = self.names.get(name).into();
+            self.namer.reserve(&name);
+            let (size, align) = def.memory.map_or((0, 1), |m| (m.size, m.align));
+            let form = StructForm {
+                name: name.clone(),
+                packed: list_of(def.fields.len()),
+                gaps: List::new(),
+                size,
+                align,
+                raised: false,
+                open: None,
+            };
+            self.forms.insert((s, abi), form);
+            return name;
+        }
         let name = self.namer.fresh(self.names.get(def.name));
         // Registered first, so that a struct that contains itself ends here and not in an endless recursion.
         let form = StructForm {

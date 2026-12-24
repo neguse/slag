@@ -16,6 +16,7 @@ mod expr;
 mod func;
 mod generic;
 mod modifier;
+mod native;
 mod place;
 mod stmt;
 mod types;

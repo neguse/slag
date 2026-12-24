@@ -544,6 +544,8 @@ pub struct World {
     pub(crate) made: Map<Sym, Made>,
     /// The first declaration of every function whose name occurs more than once in its scope.
     pub(crate) firsts: Map<Sym, Sym>,
+    /// What the declarations of a function say about single targets.
+    pub(crate) variants: Map<Sym, Option<Shared<crate::targets::Variants>>>,
     /// The functions of [`World::value_function`], by owner and parameter.
     pub(crate) value_functions: Map<(Sym, u32), Sym>,
     /// The declarations that stand for derivatives.
@@ -645,6 +647,7 @@ attr_names! {
     fastopt "fastopt",
     max_iters "MaxIters",
     force_inline "ForceInline",
+    prelude "RequirePrelude",
     noinline "noinline",
     early_depth "earlydepthstencil",
     post_depth "postdepthcoverage",
@@ -785,6 +788,7 @@ impl World {
             answers: Map::new(),
             made: Map::new(),
             firsts: Map::new(),
+            variants: Map::new(),
             value_functions: Map::new(),
             needs: Map::new(),
             need_table: [Need::default()].into_iter().collect(),

@@ -17,6 +17,10 @@ impl Fx<'_> {
         by_stage: bool,
         span: Span,
     ) -> Res<StepId> {
+        // Upstream goes on after a choice without any case, but refuses one whose cases all are for others.
+        if cases.is_empty() {
+            return Ok(self.nothing());
+        }
         let int = TermId::scalar(Scalar::I32);
         let labels = self.labels(cases, by_stage);
         let mut caps: List<TermId> = List::new();
@@ -137,7 +141,8 @@ impl Fx<'_> {
         }
         out
     }
-    fn case_name(&mut self, name: Name, by_stage: bool, span: Span) -> Option<Cap> {
+    /// The capability that a name stands for, for a case or for a modifier.
+    pub(crate) fn case_name(&mut self, name: Name, by_stage: bool, span: Span) -> Option<Cap> {
         let written = Text::from(self.w.name(name));
         let Some(cap) = Cap::find(&written) else {
             self.report(

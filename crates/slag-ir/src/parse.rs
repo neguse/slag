@@ -4,12 +4,13 @@
 
 use crate::body::*;
 use crate::module::*;
+use crate::native::Header;
 use crate::note::*;
 use crate::op::*;
 use crate::print::NAMELESS;
 use crate::setup::*;
 use crate::types::*;
-use slag_base::{Id, List, Loc, Map, Name, Names, Span, Table, Text, text};
+use slag_base::{Id, List, Loc, Map, Name, Names, Shared, Span, Table, Text, text};
 
 #[derive(Clone, PartialEq, Debug)]
 enum Tok {
@@ -230,6 +231,7 @@ impl<P: Expanded> Parser<'_, P> {
                         name: n,
                         fields: List::new(),
                         memory: None,
+                        outside: None,
                         note: None,
                         span: Span::NONE,
                     });
@@ -306,6 +308,17 @@ impl<P: Expanded> Parser<'_, P> {
             self.expect(']')?;
             memory = Some(Memory { rules, size, align });
         }
+        let mut outside = Outside::default();
+        while let Tok::Word(w) = self.peek().clone() {
+            self.next();
+            let text = self.string()?;
+            let text = self.names.add(&text);
+            match Header::from_name(&w) {
+                Some(h) => outside.headers.push((h, text)),
+                None if &*w == "native" => outside.name = Some(text),
+                None => return self.fail("'native' or something that a file needs"),
+            }
+        }
         self.expect('{')?;
         let mut fields = List::new();
         while !self.eat('}') {
@@ -324,6 +337,10 @@ impl<P: Expanded> Parser<'_, P> {
             if read.is_some() || write.is_some() {
                 f.access = Some(crate::PayloadAccess { read, write });
             }
+            if self.eat_word("native") {
+                let name = self.string()?;
+                f.native = Some(self.names.add(&name));
+            }
             f.note = self.note()?;
             fields.push(f);
             self.eat(',');
@@ -331,6 +348,7 @@ impl<P: Expanded> Parser<'_, P> {
         self.m.structs[id].fields = fields;
         self.m.structs[id].memory = memory;
         self.m.structs[id].note = note;
+        self.m.structs[id].outside = (outside != Outside::default()).then(|| Shared::new(outside));
         Ok(())
     }
     /// `read(caller, anyhit)`: a set of stages that use a field of a payload.
@@ -1028,7 +1046,7 @@ impl<P: Expanded> Parser<'_, P> {
                         None => return Err(text!("unknown function {f}")),
                     }
                 }
-                Op::Var | Op::Asm => {
+                Op::Var | Op::Asm | Op::Native | Op::NativeRead => {
                     if let Tok::Str(s) = self.peek().clone() {
                         self.next();
                         data = self.names.add(&s).0;
@@ -1420,6 +1438,7 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
         Op::Attribute => crate::Attribute::from_name(first?)? as u32,
         Op::Clock => Scope::from_name(first?)? as u32,
         Op::TessFactors => crate::TessFactors::from_name(first?)? as u32,
+        Op::Header => crate::Header::from_name(first?)? as u32,
         Op::RayQuery => crate::RayStep::from_name(first?)? as u32,
         Op::HitObject => crate::HitStep::from_name(first?)? as u32,
         Op::EndHit => crate::HitEnd::from_name(first?)? as u32,

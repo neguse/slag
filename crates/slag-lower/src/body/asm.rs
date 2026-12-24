@@ -1,4 +1,4 @@
-//! The operands of a `spirv_asm` block.
+//! The operands of a `spirv_asm` block and of `__intrinsic_asm`.
 
 use super::Lower;
 use slag_base::{Diag, List, Range};
@@ -21,6 +21,22 @@ impl Lower<'_> {
             return Ok(Val::constant(ty));
         }
         Ok(self.b.val(Op::Asm, data, &vals, ty))
+    }
+    /// Appends the text of `__intrinsic_asm` as one instruction. Its first operands are the arguments that the function was called with.
+    pub(super) fn native(&mut self, op: Op, data: u32, args: Range<RefId>, ty: TermId) -> Res<Val> {
+        let params = self.b.body().params().len();
+        let mut vals: List<Val> = (0..params).map(|k| self.b.param(k)).collect();
+        for &n in self.t.args(args) {
+            vals.push(match self.t.nodes[n].kind {
+                NodeKind::Type(t) => Val::constant(t),
+                _ => self.value(n)?,
+            });
+        }
+        if ty == TermId::VOID {
+            self.b.emit(op, data, &vals, &[]);
+            return Ok(Val::constant(ty));
+        }
+        Ok(self.b.val(op, data, &vals, ty))
     }
     fn address_for_asm(&mut self, of: NodeId) -> Res<Val> {
         let node = self.t.nodes[of];

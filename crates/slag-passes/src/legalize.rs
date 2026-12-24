@@ -65,7 +65,8 @@ pub fn legalize(
     calls::copy_arguments(&mut m);
     // Small bodies first, because they are copied for each call.
     clean_all(&mut m, &order);
-    asm::refuse(&m, &order, platform, diags);
+    asm::refuse(&m, &order, platform, names, diags);
+    asm::statics::refuse(&mut m, &order, names, diags);
     if diags.errors() != before {
         return None;
     }
@@ -74,11 +75,12 @@ pub fn legalize(
     let knowing = literals::users(&m, &order);
     let computing = attributes::users(&m, &order);
     let ordering = interlock::users(&m, &order);
+    let has_made = asm::makes_resources(&m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
         // A program in DXIL is one function.
         platform.lang == Lang::Dxil
             || m.funcs[f].inline == Inline::Always
-            || resources::needs_inlining(m, f)
+            || resources::needs_inlining(m, f, has_made)
             || strings::has_text(m, f)
             || users[f]
             || has_places && pointers::wants_inlining(m, f)

@@ -7,7 +7,6 @@
 
 mod again;
 mod ask;
-mod asm;
 mod bits;
 mod choice;
 mod defaults;
@@ -23,6 +22,8 @@ mod pointers;
 mod setup;
 mod sites;
 mod size;
+mod snippet;
+mod targets;
 mod types;
 
 pub use diff::{check_derivatives, check_repeated};
@@ -161,6 +162,7 @@ pub struct Expansion {
 impl Expansion {
     /// `bodies` keeps the generic functions, so that another expansion can use them again.
     pub fn new(program: Program, bodies: Bodies) -> Expansion {
+        let has = program.target.has.clone();
         let mut module = Module::new();
         module.hashed = program.texts.clone();
         // Number 0 is `void`, which stands in for types that could not be found.
@@ -183,7 +185,7 @@ impl Expansion {
             globals: Map::new(),
             late: Map::new(),
             bodies,
-            diff: diff::Diff::default(),
+            diff: diff::Diff::for_target(has),
             instances: Map::new(),
             waiting: List::new(),
             depths: Map::new(),
@@ -267,7 +269,7 @@ impl Expansion {
     }
     /// Whether another target gives another program.
     pub fn uses_target(&self) -> bool {
-        self.uses_target
+        self.uses_target || self.diff.uses_target
     }
     /// The finished program, which only makes sense when no error has been reported, and what is wrong with it for all targets on which only parameters can be resources.
     pub fn finish(mut self) -> (Module<Mono>, Bodies, Diags) {

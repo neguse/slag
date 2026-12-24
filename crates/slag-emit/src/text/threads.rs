@@ -293,7 +293,7 @@ impl Emitter<'_> {
     }
 
     /// The address of an atomic place in MSL, where ordinary memory has to be named as atomic.
-    fn atomic_place(&mut self, place: &Expr, t: Type) -> Text {
+    pub fn atomic_place(&mut self, place: &Expr, t: Type) -> Text {
         let Type::Ptr { to, space } = t else {
             return place.text.clone();
         };

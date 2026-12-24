@@ -248,7 +248,7 @@ impl Expr {
 impl Emitter<'_> {
     /// Says at the top of a file of GLSL that it uses rays, which only a later version of the language knows.
     pub fn need_rays(&mut self, extension: &str) {
-        self.is_glsl_460 = true;
+        self.glsl_version = self.glsl_version.max(460);
         self.extension(extension);
     }
     pub fn query_type(&mut self, flags: u32) -> Text {

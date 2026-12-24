@@ -5,10 +5,10 @@
 use super::make::Make;
 use super::packs::Element;
 use super::{Diff, Env};
-use slag_base::{List, Shared, Span, Stop};
+use slag_base::{List, Name, Shared, Span, Stop, Text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc, GenericParam};
-use slag_sema::{Res, Role, World};
+use slag_sema::{Meaning, Res, Role, World};
 
 pub(super) type Copying<'a> = Copier<'a, Generic, Generic>;
 
@@ -28,10 +28,18 @@ pub(super) struct Close<'a> {
 
 /// Fills in the arguments of a function. `None` for one without a body.
 pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Shared<GenericFunc>>> {
+    let by = match env.d.has.clone() {
+        Some(has) => body_of(&mut env, sym, args, &has)?,
+        None => Some(sym),
+    };
+    let Some(by) = by else {
+        env.d.has_failed = true;
+        return Ok(None);
+    };
     let Env { w, bodies, d, at } = env.again();
     let f = if let Some(func) = w.requirement_of(sym)? {
         Shared::new(calling(w, sym, func)?)
-    } else if let Some(f) = bodies.copying(w, sym)? {
+    } else if let Some(f) = bodies.copying(w, by)? {
         f
     } else if w.ops.contains_key(&sym) {
         let func = own_ref(w, sym)?;
@@ -77,6 +85,24 @@ pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Sha
         body,
         span: f.span,
     })))
+}
+
+/// The declaration whose body is differentiated. `None` when no body is for the target, which has been reported.
+fn body_of(env: &mut Env<'_>, sym: Sym, args: ListId, has: &Need) -> Res<Option<Sym>> {
+    let Some(meaning) = env.w.meaning_for(sym, args, has)? else {
+        return Ok(Some(sym));
+    };
+    env.d.uses_target = true;
+    let by = match meaning {
+        Meaning::Body(by) => Some(by),
+        // A text has no derivative, but the body that it replaces on this target has one.
+        Meaning::Text(..) => env.w.common_body(sym)?,
+        Meaning::Nothing => None,
+    };
+    if by.is_none() {
+        crate::targets::report_other_target(env.w, sym, env.at)?;
+    }
+    Ok(by)
 }
 
 /// A function with its own parameters as arguments.
@@ -367,6 +393,28 @@ impl Close<'_> {
     }
 }
 
+impl Close<'_> {
+    /// Puts something into the place of code whose derivative nobody knows, which is reported if it is still there in the end.
+    fn underived(&mut self, c: &mut Copying<'_>, id: InstId, name: &str, text: &str) {
+        let i = c.src.insts[id];
+        let op = match i.op {
+            Op::NativeRead => Op::NativeRead,
+            _ => Op::Native,
+        };
+        let types: List<TermId> = i.results.iter().map(|r| self.ty(c.src.values[r])).collect();
+        let code = Native {
+            name,
+            text,
+            ..Native::default()
+        };
+        let data = self.w.names.add(&code.write()).0;
+        let new = c.out.emit(op, data, &[], &types);
+        for (o, n) in i.results.iter().zip(c.out.results(new).iter()) {
+            c.map(o, Val::value(n));
+        }
+    }
+}
+
 impl Edit<Generic, Generic> for Close<'_> {
     fn ty(&mut self, t: TermId) -> TermId {
         let t = self.fill(t);
@@ -385,6 +433,24 @@ impl Edit<Generic, Generic> for Close<'_> {
             return true;
         }
         match i.op {
+            // Nobody knows the derivative of a text, and a branch that the target never takes may have one.
+            Op::Native | Op::NativeRead => {
+                let data = Text::from(self.w.name(Name(i.data)));
+                let name = Native::read(&data).unwrap_or_default().name;
+                self.underived(c, id, name, Native::UNDERIVED);
+                true
+            }
+            Op::Asm => {
+                let has_place = c.src.args(id).iter().any(|a| {
+                    a.as_value().is_some_and(|v| {
+                        matches!(self.w.terms.get(c.src.values[v]), Term::Mode { .. })
+                    })
+                });
+                if has_place {
+                    self.underived(c, id, "", Native::UNDERIVED_BLOCK);
+                }
+                has_place
+            }
             Op::Call => {
                 let callee = TermId(i.data);
                 let func = self.fill(callee);

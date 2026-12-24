@@ -124,6 +124,8 @@ impl<'a> Emitter<'a> {
             Op::EmitVertex | Op::EndStrip | Op::OutletSet | Op::MeshCounts | Op::DispatchMesh => {
                 self.primitive_statement(i)
             }
+            Op::Native | Op::NativeRead => self.native(i),
+            Op::Header => self.header(i),
             Op::Var => self.var(i),
             Op::Store => {
                 let [place, value] = [body.args(i)[0], body.args(i)[1]];

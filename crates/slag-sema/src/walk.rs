@@ -73,6 +73,7 @@ impl World {
         }
         self.own_global(s)?;
         self.check_modifiers(unit, &ast, self.syms[s].parent, d)?;
+        self.check_target_words(s, &ast, d)?;
         self.check_numbers(s, &ast, d)?;
         self.check_parameter_modifiers(s, &ast, d)?;
         self.check_memory_words(unit, &ast, d, false);

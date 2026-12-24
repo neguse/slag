@@ -9,12 +9,12 @@ use crate::facts::{Facts, Tables, has_resource, split};
 use slag_base::{List, Map, Range, Set, Table};
 use slag_ir::*;
 
-fn is_kept(t: &Tables, g: GlobalId) -> bool {
+pub(crate) fn is_kept(t: &Tables, g: GlobalId) -> bool {
     let g = &t.globals[g];
     g.kind == GlobalKind::Static && has_resource(t.types, t.structs, g.ty)
 }
 
-fn global_of(t: &Tables, v: Val) -> Option<GlobalId> {
+pub(crate) fn global_of(t: &Tables, v: Val) -> Option<GlobalId> {
     match t.consts.get(v.as_const()?) {
         Const::Global(g) => Some(*g),
         _ => None,
@@ -36,10 +36,20 @@ pub fn users_of(
     if !t.globals.ids().any(|g| is_meant(&t, g)) {
         return funcs.ids().map(|_| false).collect();
     }
+    reaching(&t, funcs, order, |g| is_meant(&t, g))
+}
+
+/// The same for a module that is taken apart already.
+pub(crate) fn reaching(
+    t: &Tables,
+    funcs: &Table<FuncId, Func<Mono>>,
+    order: &[FuncId],
+    is_meant: impl Fn(GlobalId) -> bool,
+) -> Table<FuncId, bool> {
     calls::reaching(funcs, order, |f| {
         let b = &f.body;
         let mut args = b.order.as_slice().iter().flat_map(|&i| b.args(i));
-        args.any(|a| global_of(&t, *a).is_some_and(|g| is_meant(&t, g)))
+        args.any(|a| global_of(t, *a).is_some_and(&is_meant))
     })
 }
 

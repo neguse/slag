@@ -466,6 +466,14 @@ ops! {
     /// An argument is a value, or the address of a place, or for a type the `undef` of that type.
     /// Only the emitter of SPIR-V and the interpreter know what they do. For everyone else they read and write everything.
     Asm "asm" Writes;
+    /// Text in the language of the target that the program gives for a call. `data` is a [`crate::Native`], which says what the operands are.
+    /// An argument is a value, or the address of a place, or for a type the `undef` of that type.
+    /// Only the emitters of text know what it does. For everyone else it reads and writes everything.
+    Native "native" Writes;
+    /// The same, when the program promises that nothing but the result comes from it, so that nobody misses it without that.
+    NativeRead "native.read" Reads;
+    /// `[text]` that the file needs before its code. `data` is a [`crate::Header`]. Nothing happens when it is reached.
+    Header "header" Writes;
     /// `[format string, values]`
     Printf "printf" Writes;
     /// `[format string, values]`, or nothing at all. The program ends with a message.
@@ -985,6 +993,7 @@ impl Op {
                 | Return
                 | Printf
                 | Asm
+                | Native
                 | Break
                 | Continue
                 | Next
@@ -1003,6 +1012,14 @@ impl Op {
                 | CoopOuter
                 | CoopSum
         ) || self.has_regions()
+    }
+    /// Whether it is text in the language of the target.
+    pub fn is_native(self) -> bool {
+        matches!(self, Op::Native | Op::NativeRead)
+    }
+    /// Whether only the target knows what it does.
+    pub fn is_foreign(self) -> bool {
+        self == Op::Asm || self.is_native()
     }
     /// Whether an unused instruction can be dropped.
     pub fn is_removable(self) -> bool {

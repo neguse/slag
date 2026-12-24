@@ -62,19 +62,32 @@ impl World {
     /// The declaration of a function that has the body.
     pub fn definition_of(&mut self, s: Sym) -> Res<Sym> {
         let d = self.syms[s];
-        if d.kind != Kind::Func || self.decl(s).body.is_some() {
+        if d.kind != Kind::Func || self.has_common_body(s) {
             return Ok(s);
         }
         let first = self.first_of(s)?;
+        let mut found = s;
         for t in List::from(self.named_in(d.parent, d.name)) {
-            if self.kind(t) == Kind::Func
-                && self.decl(t).body.is_some()
-                && self.first_of(t)? == first
+            if self.kind(t) != Kind::Func
+                || self.decl(t).body.is_none()
+                || self.first_of(t)? != first
             {
+                continue;
+            }
+            // A body for one target only counts when no other one is there.
+            if self.has_common_body(t) {
                 return Ok(t);
             }
+            if self.decl(found).body.is_none() {
+                found = t;
+            }
         }
-        Ok(s)
+        Ok(found)
+    }
+    /// The declaration with the body for all targets that nothing else is said about.
+    pub fn common_body(&mut self, s: Sym) -> Res<Option<Sym>> {
+        let found = self.definition_of(s)?;
+        Ok(self.has_common_body(found).then_some(found))
     }
     /// Whether two functions with one name in one scope cannot be told apart by a call.
     fn is_same_function(&mut self, old: Sym, new: Sym) -> Res<bool> {
@@ -274,9 +287,6 @@ impl World {
                 .push(d.note(before, text!("'{name}' was declared here")));
             return Ok(true);
         }
-        if self.decl(new).body.is_none() {
-            return Ok(true);
-        }
         let first = self.first_of(new)?;
         let parent = self.syms[new].parent;
         for t in List::from(self.named_in(parent, self.syms[new].name)) {
@@ -284,7 +294,7 @@ impl World {
                 break;
             }
             if self.kind(t) == Kind::Func
-                && self.decl(t).body.is_some()
+                && self.meet_on_a_target(t, new)
                 && self.first_of(t)? == first
             {
                 let d = Diag::error(30201, span, text!("'{name}' already has a body"));

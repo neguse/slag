@@ -680,7 +680,7 @@ impl Emitter<'_> {
     }
 
     /// A texture and a sampler as one value.
-    fn combined_glsl(
+    pub fn combined_glsl(
         &mut self,
         t: &Texture,
         texture: &Expr,

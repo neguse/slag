@@ -1,0 +1,173 @@
+//! What a function does on the target when its declaration has code for single targets, and the copying of such code.
+
+use crate::Expansion;
+use crate::func::{Copying, Replace};
+use slag_base::{Code, Diag, List, Name, Set, Severity, Shared, Span, Text, text};
+use slag_ir::*;
+use slag_lower::GenericFunc;
+use slag_sema::{Kind, Meaning, Res, World};
+
+/// Code of one target is in a program for another.
+const OTHER_TARGET: Code = Code::own(508);
+
+/// Reports a function that says something about targets, but nothing about this one.
+pub(crate) fn report_other_target(w: &mut World, s: Sym, at: Span) -> Res<()> {
+    let (name, targets) = (text!("{}", w.name_in_program(s)), w.targets_with_code(s)?);
+    let what = text!("'{name}' has code only for {targets}");
+    let d = Diag::new(Severity::Error, OTHER_TARGET, at, what);
+    w.diags
+        .push(d.help("give the function a body, which all other targets take"));
+    Ok(())
+}
+
+impl Expansion {
+    /// The generic form of what a function does on the target. An error means that the function has no code for it, which has been reported.
+    pub(crate) fn body_for_target(
+        &mut self,
+        w: &mut World,
+        s: Sym,
+        args: ListId,
+    ) -> Res<Result<Option<Shared<GenericFunc>>, ()>> {
+        let has = &self.program.target.has;
+        let Some(meaning) = w.meaning_for(s, args, has)? else {
+            return Ok(Ok(self.bodies.get(w, s)?));
+        };
+        self.uses_target = true;
+        let (by, code) = match meaning {
+            Meaning::Body(by) => return Ok(Ok(self.bodies.get(w, by)?)),
+            Meaning::Text(by, code) => (by, code),
+            Meaning::Nothing => {
+                report_other_target(w, s, self.at)?;
+                return Ok(Err(()));
+            }
+        };
+        let is_spirv = has.only_target() == Cap::find("spirv");
+        if w.decl(s).body.is_some() && self.meets_static(w, s)? {
+            let what = text!(
+                "'{}' is code of the target here, so nobody passes it the static variable with a resource that its body uses",
+                w.name_in_program(s)
+            );
+            let help = "make the resource a parameter, and write '$0' for it in the code";
+            w.diags
+                .push(Diag::error(56015, w.syms[s].span, what).help(help));
+            return Ok(Err(()));
+        }
+        let Some(mut to) = slag_lower::written(w, s, by)? else {
+            let what = "code of a target for a function that throws, gives a place, or takes functions or any number of arguments";
+            self.unsupported(w, what);
+            return Ok(Err(()));
+        };
+        if !is_spirv {
+            let v = slag_lower::add_text(w, s, code, &mut to)?;
+            return Ok(Ok(Some(Shared::new(to.finish(v, w, s)))));
+        }
+        let text = Text::from(w.name(code));
+        // Which instruction is meant can depend on the types.
+        for p in to.params.iter_mut() {
+            p.ty = w.fill(p.ty, args)?;
+        }
+        let result = w.fill(to.result, args)?;
+        let at = w.syms[s].span;
+        let Some(found) = crate::snippet::read(w, &text, &to.params, result, at) else {
+            return Ok(Err(()));
+        };
+        let data = w.names.add(&found.block.write()).0;
+        let mut vals: List<Val> = (0..to.params.len()).map(|k| to.b.param(k)).collect();
+        vals.extend(found.more);
+        let v = match result {
+            TermId::VOID => {
+                to.b.emit(Op::Asm, data, &vals, &[]);
+                None
+            }
+            _ => Some(to.b.val(Op::Asm, data, &vals, result)),
+        };
+        Ok(Ok(Some(Shared::new(to.finish(v, w, s)))))
+    }
+    /// Whether a body uses a `static` variable that holds a resource, itself or through what it calls.
+    fn meets_static(&mut self, w: &mut World, s: Sym) -> Res<bool> {
+        let mut seen = Set::from_iter([s]);
+        let mut open = List::from([s]);
+        while let Some(s) = open.pop() {
+            let Some(f) = self.bodies.get(w, s)? else {
+                continue;
+            };
+            w.meter.work(f.body.insts.len());
+            for (id, i) in f.body.insts.iter() {
+                if i.op == Op::Call
+                    && let Term::Ref { sym, .. } = w.terms.get(TermId(i.data))
+                    && seen.insert(sym)
+                {
+                    open.push(sym);
+                }
+                for c in f.body.args(id).iter().filter_map(|a| a.as_const()) {
+                    let Term::Ref { sym, .. } = w.terms.get(c) else {
+                        continue;
+                    };
+                    if w.kind(sym) == Kind::Global && w.is_variable(sym) {
+                        let ty = w.type_of(sym)?;
+                        if w.holds_resources(ty)? {
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+}
+
+impl Replace<'_> {
+    /// Copies code of a target. A type among its operands becomes the undefined value of that type, so that whoever changes types later changes it too.
+    pub(crate) fn copy_code(
+        &mut self,
+        c: &mut Copying<'_>,
+        id: InstId,
+        data: u32,
+        is_type: impl Fn(u32) -> bool,
+    ) {
+        let i = c.src.insts[id];
+        let mut args = List::new();
+        for (n, &a) in c.src.args(id).iter().enumerate() {
+            args.push(match a.as_const().filter(|_| is_type(n as u32)) {
+                Some(t) => {
+                    let t = Edit::<Generic, Mono>::ty(self, t);
+                    Val::constant(self.x.module.consts.add(Const::Undef(t)))
+                }
+                None => c.val(a, self),
+            });
+        }
+        let results: List<TypeId> = i
+            .results
+            .iter()
+            .map(|r| Edit::<Generic, Mono>::ty(self, c.src.values[r]))
+            .collect();
+        let new = c.out.emit(i.op, data, &args, &results);
+        for (old, new) in i.results.iter().zip(c.out.results(new).iter()) {
+            c.map(old, Val::value(new));
+        }
+    }
+    /// Copies the text of `__intrinsic_asm` or of a declaration.
+    pub(crate) fn native(&mut self, c: &mut Copying<'_>, id: InstId) {
+        let i = c.src.insts[id];
+        let data = Text::from(self.w.name(Name(i.data)));
+        let Some(mut code) = Native::read(&data) else {
+            return;
+        };
+        let count = code.count() as usize;
+        let params: Text = c.src.args(id)[..count]
+            .iter()
+            .map(|&a| if self.is_atomic(c, a) { 'a' } else { 'v' })
+            .collect();
+        code.params = &params;
+        let data = self.w.names.add(&code.write()).0;
+        self.copy_code(c, id, data, |n| code.is_type(n));
+    }
+    /// Whether a place holds an `Atomic<T>`. After this nobody can tell it from a `T`, but some targets declare it otherwise.
+    fn is_atomic(&mut self, c: &Copying<'_>, v: Val) -> bool {
+        let mut t = self.term_of(c, v);
+        while let Term::Mode { ty, .. } = self.w.terms.get(t) {
+            t = ty;
+        }
+        matches!(self.w.terms.get(t), Term::Ref { sym, .. } if self.magic(sym) == "atomic")
+    }
+}

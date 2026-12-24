@@ -303,6 +303,7 @@ impl<'a> Emitter<'a> {
                         }
                     }
                     Op::Asm => self.survey_block(inst, &mut info),
+                    Op::Header => self.wish_version(inst, b.args(i)),
                     Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexLod => {
                         info.crosses.get_or_insert(inst.loc);
                     }
@@ -335,6 +336,17 @@ impl<'a> Emitter<'a> {
                 let name = self.names.get(e.name);
                 self.internal(text!("the entry point '{name}' is also called"));
             }
+        }
+    }
+    /// Follows `__spirv_version` as far as the target allows. What code really needs is asked for where that code is written.
+    fn wish_version(&mut self, inst: &Inst, args: &[Val]) {
+        let text = args.first().and_then(|a| a.as_const::<ConstId>());
+        if Header::from_bits(inst.data) == Header::SpirvVersion
+            && let Some(&Const::String(text)) = text.map(|c| self.m.consts.get(c))
+            && let Some((major, minor)) = self.names.get(text).split_once('.')
+            && let (Ok(major), Ok(minor)) = (major.parse(), minor.parse())
+        {
+            _ = self.w.need((major, minor));
         }
     }
     /// The function and all that it calls, directly or not.

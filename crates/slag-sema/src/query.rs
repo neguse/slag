@@ -1421,6 +1421,10 @@ impl World {
     pub fn is_constant(&self, s: Sym) -> bool {
         self.has(s, flag::STATIC) && self.has(s, flag::CONST | flag::LET)
     }
+    /// Whether a variable outside of functions belongs to the shader, which can change it.
+    pub fn is_variable(&self, s: Sym) -> bool {
+        self.has(s, flag::STATIC) && !self.is_constant(s)
+    }
 
     /// Reports a use of a declaration that generic arguments cannot be given to.
     pub(crate) fn wrong_arg_count(&mut self, s: Sym, span: Span, got: usize) -> Res<()> {

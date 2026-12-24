@@ -20,10 +20,11 @@ pub fn has_blocks(m: &Module<Mono>) -> bool {
 }
 
 fn contains_block(b: &Body<Mono>) -> bool {
-    b.insts.iter().any(|(_, i)| i.op == Op::Asm)
+    let is_code = |i: &Inst| i.op.is_foreign() || i.op == Op::Header;
+    b.insts.iter().any(|(_, i)| is_code(i))
 }
 
-/// Replaces all blocks. For a block that the CPU cannot run there is a message.
+/// Replaces all code of single targets. For what the CPU cannot run there is a message.
 pub fn translate(m: &mut Module<Mono>, names: &mut Names, diags: &mut Diags) {
     for f in m.funcs.ids() {
         if !contains_block(&m.funcs[f].body) {
@@ -54,6 +55,9 @@ impl Edit<Mono, Mono> for Blocks<'_> {
     }
     fn inst(&mut self, copy: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
         let i = copy.src.insts[id];
+        if i.op.is_native() || i.op == Op::Header {
+            return self.text(copy, id);
+        }
         if i.op != Op::Asm {
             return false;
         }
@@ -103,6 +107,25 @@ impl Edit<Mono, Mono> for Blocks<'_> {
                 _ => lines.undefined(ty).v,
             };
             copy.map(old, given);
+        }
+        true
+    }
+}
+
+impl Blocks<'_> {
+    /// Reports text of the target. What a file needs around such text means nothing without it, so that goes.
+    fn text(&mut self, copy: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let i = copy.src.insts[id];
+        let Some(code) = Native::of(self.names, &i) else {
+            return true;
+        };
+        let what = text!("the text that '{}' has for the CPU", code.name);
+        let lack = code.lack_of_derivative(i.loc);
+        self.diags
+            .push(lack.unwrap_or_else(|| Diag::unsupported(Span::at(i.loc, 1), what)));
+        for old in i.results.iter() {
+            let undefined = self.m.consts.add(Const::Undef(copy.src.values[old]));
+            copy.map(old, Val::constant(undefined));
         }
         true
     }

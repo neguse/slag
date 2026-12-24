@@ -6,11 +6,14 @@
 
 mod body;
 mod flow;
+mod native;
 mod precise;
 mod references;
 mod unset;
 
 pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, lower_function, passes};
+
+pub use native::{Written, add_text, written};
 
 use slag_base::{Map, Name, Range, Shared};
 use slag_ir::{Op, Sym};

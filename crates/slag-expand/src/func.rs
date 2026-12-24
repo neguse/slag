@@ -5,7 +5,8 @@ use crate::known::Known;
 use crate::packs::Element;
 use crate::pointers::is_seen_by_others;
 use crate::{Expansion, Instance};
-use slag_base::{Diag, List, Map, Span, Stop, Text, text};
+use slag_base::{Diag, List, Map, Name, Span, Stop, Text, text};
+use slag_ir::spirv::Block;
 use slag_ir::*;
 use slag_sema::{Kind, Made, Res, World, flag};
 
@@ -487,7 +488,12 @@ impl Edit<Generic, Mono> for Replace<'_> {
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
         self.check_choice(c, id);
         if i.op == Op::Asm {
-            self.asm(c, id);
+            let code = Block::read(self.w.names.get(Name(i.data))).unwrap_or_default();
+            self.copy_code(c, id, i.data, |n| code.takes_type(n));
+            return true;
+        }
+        if i.op.is_native() {
+            self.native(c, id);
             return true;
         }
         if !i.op.has_regions() {
@@ -913,7 +919,11 @@ impl Expansion {
         };
         let generic = match w.original(sym, args)? {
             Some(_) => self.derivatives(w).closed(i.func)?,
-            None => self.bodies.get(w, sym)?,
+            None => match self.body_for_target(w, sym, args)? {
+                Ok(f) => f,
+                // The function has no code for the target, which has been reported.
+                Err(()) => return Ok(None),
+            },
         };
         let Some(generic) = generic else {
             // A function without a body has no meaning here. Errors in a body have been reported.
@@ -1002,7 +1012,12 @@ impl Expansion {
         if let Some(stop) = r.stop {
             return Err(stop);
         }
+        let mut inline = self.inline_of(w, sym);
         for (_, i) in body.insts.iter_mut() {
+            if i.op.is_native() {
+                // The text can want its arguments as they are written in the call.
+                inline = Inline::Always;
+            }
             i.flags &= !(flags::NO_DIFF | flags::FLAT);
             if i.op == Op::Unreachable && i.flags & flags::NO_RETURN != 0 {
                 i.flags &= !flags::NO_RETURN;
@@ -1016,7 +1031,6 @@ impl Expansion {
             Term::Mode { .. } => self.address_returned(&body).unwrap_or(result),
             _ => result,
         };
-        let inline = self.inline_of(w, sym);
         Ok(Some(Func {
             name: slag_base::Name::NONE,
             params,

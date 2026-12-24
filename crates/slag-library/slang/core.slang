@@ -798,4 +798,7 @@ void unused<T>(inout T value) {}
 
 [require(cpp_cuda_glsl_hlsl_metal_spirv_llvm, printf)] [require(slangvm)] [__op("printf")] void printf<each T>(NativeString format, expand each T args);
 
+/// Writes a text before the code, once for each different one.
+[__op("header.prelude")] void __requirePrelude(constexpr String preludeText);
+
 [__op("bitcast")] T __bitCast<T, U>(U value);

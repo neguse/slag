@@ -17,7 +17,11 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
         pairs::separate(&mut m, names);
     }
     calls::copy_arguments(&mut m);
-    calls::inline(&mut m, &order, &mut diags, resources::needs_inlining).unwrap();
+    let has_made = asm::makes_resources(&m, &order);
+    calls::inline(&mut m, &order, &mut diags, |m, f| {
+        resources::needs_inlining(m, f, has_made)
+    })
+    .unwrap();
     let set = layouts.bindless_set;
     if descriptors::declare_heaps(&mut m, &order, &platform, set, names, &mut diags).is_none() {
         return Err(errors(&diags));
@@ -50,10 +54,10 @@ fn errors(diags: &Diags) -> String {
         .collect()
 }
 
-/// Every resource comes from a global, or from an element of one. Only the blocks of a program make others, which parameters may pass on.
+/// Every resource comes from a global, or from an element of one. Only code for the target makes others, which parameters may pass on.
 fn assert_named(m: &Module<Mono>, names: &Names) {
     let all = m.funcs.iter().flat_map(|(_, f)| f.body.insts.iter());
-    let has_block = all.into_iter().any(|(_, i)| i.op == Op::Asm);
+    let has_block = all.into_iter().any(|(_, i)| i.op.is_foreign());
     for (_, f) in m.funcs.iter() {
         let b = &f.body;
         let defs = b.definitions();
@@ -779,15 +783,11 @@ entry fragment "main" main
         r#"
 param @t: tex<2d, float4> in handle bind(descriptor 0 0)
 param @both: tex<2d, float4, combined> in handle bind(descriptor 0 1)
-fn read(%0: tex<2d, float4>) -> float4 noinline {
-  %1 = asm "result = OpImageFetch sampled_type(0) $1 #1" undef<float4>, %0 : float4
-  return %1
-}
 fn main(%0: float2) -> float4 {
   %1 = load @t : tex<2d, float4>
   %2 = load @both : tex<2d, float4, combined>
   %3 = asm "%x = OpImage image_type(0) $1; OpNop; result = OpCopyObject image_type(0) %x" %1, %2 : tex<2d, float4>
-  %4 = call read(%3) : float4
+  %4 = asm "result = OpImageFetch sampled_type(0) $1 #1" undef<float4>, %3 : float4
   return %4
 }
 entry fragment "main" main

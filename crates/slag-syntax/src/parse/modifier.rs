@@ -148,7 +148,8 @@ impl Parser<'_, '_> {
     fn library_modifier(&mut self) {
         let (start, name, args) = (self.place.at, self.name(), self.args.len());
         self.advance();
-        if self.kind == Kind::LParen {
+        let word = Text::from(self.cx.names.get(name));
+        if !self.target_arguments(&word) && self.kind == Kind::LParen {
             self.modifier_args();
         }
         self.add_modifier(ModKind::Library, name, 0, args, start);

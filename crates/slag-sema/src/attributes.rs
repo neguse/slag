@@ -166,7 +166,6 @@ const RULES: &[Rule] = &[
 
 /// Attributes that change what a program does and that the compiler does not follow yet, with what they belong to.
 const LATER: &[(&str, &str)] = &[
-    ("RequirePrelude", "text in front of the output"),
     (
         "__GLSLRequireShaderInputParameter",
         "functions that take only inputs of the stage",

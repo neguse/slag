@@ -29,6 +29,7 @@ mod late;
 mod literal;
 mod memory;
 mod names;
+mod native;
 mod ops;
 mod plan;
 mod rays;
@@ -105,10 +106,12 @@ struct Emitter<'a> {
     namer: Namer,
     /// Lines that have to stand before everything else.
     heads: Set<Text>,
+    /// The texts that the program wants before its code, in the order in which it asks for them.
+    preludes: Set<Text>,
     /// Whether some ray leaves out a kind of primitives, which a file of GLSL says once for all of them.
     skips_primitives: bool,
-    /// Whether something in the file exists only since version 4.60 of GLSL, whatever extensions a compiler has.
-    is_glsl_460: bool,
+    /// The version of GLSL that the file needs, whatever extensions a compiler has.
+    glsl_version: u32,
     /// Where the file has its hit objects from, once it needs them.
     hits_of: Option<Vendor>,
     /// The blocks of GLSL with the built-in values of vertices and primitives.
@@ -203,8 +206,9 @@ impl<'a> Emitter<'a> {
             depth: 0,
             namer: Namer::default(),
             heads: Set::new(),
+            preludes: Set::new(),
             skips_primitives: false,
-            is_glsl_460: false,
+            glsl_version: 450,
             hits_of: None,
             vertices: List::new(),
             decls: Text::new(),
@@ -307,12 +311,17 @@ impl<'a> Emitter<'a> {
             Lang::Metal => {
                 "#include <metal_stdlib>\n#include <metal_math>\n#include <metal_texture>\nusing namespace metal;\n"
             }
-            Lang::Glsl if self.is_glsl_460 => "#version 460\n",
-            Lang::Glsl => "#version 450\n",
             _ => "",
         });
+        if self.lang == Lang::Glsl {
+            t.push_str(&text!("#version {}\n", self.glsl_version));
+        }
         for h in self.heads.iter() {
             t.push_str(h);
+            t.push('\n');
+        }
+        for p in self.preludes.iter() {
+            t.push_str(p);
             t.push('\n');
         }
         if self.skips_primitives {

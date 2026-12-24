@@ -6,7 +6,7 @@
 
 use crate::facts::{Facts, split};
 use crate::resources::Shrunk;
-use slag_base::{Diag, Diags, List, Map, Names, Set, Span, list};
+use slag_base::{Diag, Diags, List, Map, Name, Names, Set, Span, Text, list};
 use slag_ir::*;
 
 const TEXTURE: u32 = 0;
@@ -16,6 +16,9 @@ const SAMPLER: u32 = 1;
 /// The two are different types in most languages, and only the uses of a parameter tell which one the host binds there.
 /// So the struct has both, and the one that nobody uses goes away with everything else that nobody uses.
 const COMPARISON: u32 = 2;
+
+/// The types of the three fields, and whether the texture is meant for comparing.
+type Parts = ([TypeId; 3], bool);
 
 /// Which of the two bindings that layout gives to the whole belongs to a field of the struct.
 pub fn binding_of(field: u32) -> usize {
@@ -32,7 +35,7 @@ pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
     if pairs.is_empty() {
         return;
     }
-    let mut parts: Map<TypeId, [TypeId; 3]> = Map::new();
+    let mut parts: Map<TypeId, Parts> = Map::new();
     let mut new = List::new();
     for (id, t) in pairs {
         let types = [
@@ -49,10 +52,11 @@ pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
             name: names.add("CombinedTexture"),
             fields: fields.map(|(n, ty)| Field::new(names.add(n), ty)).collect(),
             memory: None,
+            outside: None,
             span: Span::NONE,
             note: None,
         });
-        parts.insert(id, types);
+        parts.insert(id, (types, t.depth));
         new.push((id, Type::Struct(s)));
     }
     m.types.replace(&new);
@@ -63,6 +67,7 @@ pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
             &mut Separate {
                 t: &mut t,
                 parts: &parts,
+                names,
             },
         );
     }
@@ -70,7 +75,8 @@ pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
 
 struct Separate<'a, 'b> {
     t: &'a mut crate::Tables<'b>,
-    parts: &'a Map<TypeId, [TypeId; 3]>,
+    parts: &'a Map<TypeId, Parts>,
+    names: &'a mut Names,
 }
 
 /// Which field has this type.
@@ -87,7 +93,7 @@ impl Separate<'_, '_> {
     fn combine(&mut self, c: &mut Copier<'_, Mono, Mono>, args: &[Val], ty: TypeId) -> Val {
         let given = Facts::<Mono>::ty_of(self.t, &c.out, args[1]);
         let given = part_of(self.t.types.get(given));
-        let Some(types) = self.parts.get(&ty) else {
+        let Some((types, _)) = self.parts.get(&ty) else {
             unreachable!("every type of a texture with its own sampler has parts");
         };
         let mut other = |k: u32| match k == given {
@@ -96,6 +102,42 @@ impl Separate<'_, '_> {
         };
         let fields = [args[0], other(SAMPLER), other(COMPARISON)];
         c.out.val(Op::Make, 0, &fields, ty)
+    }
+    /// Text of the target gets the texture and the sampler as two arguments, so all that follow have other numbers.
+    fn native(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let i = c.src.insts[id];
+        let data = Text::from(self.names.get(Name(i.data)));
+        let Some(mut code) = Native::read(&data) else {
+            return false;
+        };
+        let count = code.count() as usize;
+        let mut params = Text::new();
+        let mut args = List::new();
+        for (n, &old) in c.src.args(id).iter().enumerate() {
+            let v = c.val(old, self);
+            let ty = Facts::<Mono>::ty_of(self.t, &c.out, v);
+            let Some((types, depth)) = self.parts.get(&ty).filter(|_| n < count) else {
+                params.extend(code.params.chars().nth(n));
+                args.push(v);
+                continue;
+            };
+            let k = if *depth { COMPARISON } else { SAMPLER };
+            args.push(c.out.val(Op::Field, TEXTURE, &[v], types[0]));
+            args.push(c.out.val(Op::Field, k, &[v], types[k as usize]));
+            params.push_str("vv");
+        }
+        if params.len() == count {
+            return false;
+        }
+        code.params = &params;
+        let data = self.names.add(&code.write()).0;
+        let results: List<TypeId> = i.results.iter().map(|v| c.src.values[v]).collect();
+        let new = c.out.emit(i.op, data, &args, &results);
+        let made: List<Val> = c.out.results(new).iter().map(Val::value).collect();
+        for (old, new) in i.results.iter().zip(made) {
+            c.map(old, new);
+        }
+        true
     }
 }
 
@@ -111,6 +153,9 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
     }
     fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
         let i = c.src.insts[id];
+        if i.op.is_native() {
+            return self.native(c, id);
+        }
         if matches!(i.op, Op::TexCombine | Op::TexPart) {
             let args = c.vals(c.src.args(id), self);
             let result = i.results.at(0);
@@ -142,7 +187,7 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
         let mut args = c.vals(c.src.args(id), self);
         let pair = args.remove(0);
         let ty = Facts::<Mono>::ty_of(self.t, &c.out, pair);
-        let Some(types) = self.parts.get(&ty) else {
+        let Some((types, _)) = self.parts.get(&ty) else {
             return false;
         };
         let mut all = list![c.out.val(Op::Field, TEXTURE, &[pair], types[0])];

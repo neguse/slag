@@ -127,6 +127,17 @@ DifferentialPair<T> diffPair<T : IDifferentiable>(T primal)
     return diffPair(primal, T.dzero());
 }
 
+/// The product of a value and a derivative, for programs that give derivatives of their own.
+[Differentiable]
+T.Differential __mul_p_d<T : __BuiltinFloatingPointType>(T a, T.Differential b)
+{
+    return __slang_noop_cast<T.Differential>(a * __slang_noop_cast<T>(b));
+}
+[Differentiable]
+T __mul_p_d<T : __BuiltinFloatingPointType>(T a, T b) { return a * b; }
+[Differentiable]
+vector<T, N> __mul_p_d<T : __BuiltinFloatingPointType, let N : int>(vector<T, N> a, vector<T, N> b) { return a * b; }
+
 void updatePrimal<T : IDifferentiable>(inout DifferentialPair<T> p, T newPrimal)
 {
     p = DifferentialPair<T>(newPrimal, p.d);

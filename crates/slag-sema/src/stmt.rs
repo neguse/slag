@@ -810,10 +810,7 @@ impl Fx<'_> {
                 self.unsupported(span, "'__GPU_FOREACH'");
                 Ok(self.nothing())
             }
-            Stmt::IntrinsicAsm(_) => {
-                self.unsupported(span, "'__intrinsic_asm'");
-                Ok(self.nothing())
-            }
+            Stmt::IntrinsicAsm(args) => self.native_text(args, span),
             Stmt::RequireCapability(names) => self.demand(names, span),
         }
     }

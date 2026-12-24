@@ -169,7 +169,10 @@ impl Checker<'_> {
         for id in self.m.structs.ids() {
             let s = self.m.structs[id].clone();
             self.place = text!("struct {}", self.name(s.name));
-            self.check(!s.fields.is_empty(), || text!("it has no fields"));
+            // The target knows what is in its own types, whatever the program says about them.
+            let is_outside = s.outside.as_ref().is_some_and(|o| o.name.is_some());
+            let ok = is_outside || !s.fields.is_empty();
+            self.check(ok, || text!("it has no fields"));
             for f in &s.fields {
                 let ok = !self.m.has_resource(f.ty);
                 self.check(ok, || text!("it contains a resource"));
@@ -459,6 +462,14 @@ impl Checker<'_> {
                     // Only Vulkan finds what a ray can hit by an address.
                     Type::AccelerationStructure if i.op == Op::AccelAt => {
                         self.platform.lang.is_khronos()
+                    }
+                    // The program itself says what is there, and the target takes its word.
+                    ty if ty.is_resource() && i.op.is_foreign() => true,
+                    // Code in the text of the target can name a whole array of resources.
+                    Type::Array { elem, .. } | Type::RuntimeArray { elem, .. }
+                        if i.op == Op::Load && self.m.ty(elem).is_resource() =>
+                    {
+                        self.platform.lang.is_text() && bound(self, b.args(id)[0])
                     }
                     ty if ty.is_resource() => i.op == Op::Load && bound(self, b.args(id)[0]),
                     _ => !self.m.has_resource(t),

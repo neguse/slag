@@ -70,6 +70,18 @@ impl From<String> for Text {
     }
 }
 
+impl Extend<char> for Text {
+    fn extend<I: IntoIterator<Item = char>>(&mut self, chars: I) {
+        self.0.extend(chars);
+    }
+}
+
+impl FromIterator<char> for Text {
+    fn from_iter<I: IntoIterator<Item = char>>(chars: I) -> Self {
+        Text(chars.into_iter().collect())
+    }
+}
+
 impl fmt::Write for Text {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         self.0.push_str(s);

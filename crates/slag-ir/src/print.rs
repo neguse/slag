@@ -226,6 +226,14 @@ impl<'a, P: Expanded> Printer<'a, P> {
                     m.align
                 ));
             }
+            if let Some(o) = &s.outside {
+                if let Some(n) = o.name {
+                    self.put(format_args!("native {:?} ", self.names.get(n)));
+                }
+                for &(h, n) in &o.headers {
+                    self.put(format_args!("{} {:?} ", h.name(), self.names.get(n)));
+                }
+            }
             self.put("{");
             for (i, f) in s.fields.iter().enumerate() {
                 let name = self.names.get(f.name);
@@ -250,6 +258,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
                         }
                         self.put(")");
                     }
+                }
+                if let Some(n) = f.native {
+                    self.put(format_args!(" native {:?}", self.names.get(n)));
                 }
                 self.note(f.note);
             }
@@ -682,7 +693,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 let f = self.func_names[d as usize].clone();
                 self.put(format_args!(" {f}"));
             }
-            Op::Var | Op::Asm => {
+            Op::Var | Op::Asm | Op::Native | Op::NativeRead => {
                 let n = self.names.get(Name(d));
                 if !n.is_empty() {
                     self.put(format_args!(" {n:?}"));
@@ -801,6 +812,7 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
         Op::Attribute => w.add(true, crate::Attribute::from_bits(d).name()),
         Op::Clock => w.add(true, Scope::from_bits(d).name()),
         Op::TessFactors => w.add(true, crate::TessFactors::from_bits(d).name()),
+        Op::Header => w.add(true, crate::Header::from_bits(d).name()),
         Op::RayQuery => w.add(true, crate::RayStep::from_bits(d).name()),
         Op::HitObject => w.add(true, crate::HitStep::from_bits(d).name()),
         Op::EndHit => w.add(true, crate::HitEnd::from_bits(d).name()),

@@ -1164,7 +1164,10 @@ impl<P: Expanded> Verifier<'_, P> {
                 };
                 params[..] == *args && result_ok
             }
-            Op::Asm => results.len() <= 1,
+            Op::Asm | Op::Native | Op::NativeRead => results.len() <= 1,
+            Op::Header => {
+                args.len() == 1 && results.is_empty() && matches!(ty(self, 0)?, Type::String)
+            }
             Op::Printf => matches!(ty(self, 0)?, Type::String) && results.is_empty(),
             Op::NonUniform => self.same(args, results, 1),
             Op::StringHash => {

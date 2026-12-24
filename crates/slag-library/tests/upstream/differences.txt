@@ -175,7 +175,6 @@ extra: E.*
 missing: __requireComputeDerivative()
 missing: __requireMaximallyReconverges()
 missing: __requireQuadDerivatives()
-missing: __requirePrelude(*
 missing: __requireTargetExtension(*
 missing: __sincos_metal<*
 missing: __lit_impl(*

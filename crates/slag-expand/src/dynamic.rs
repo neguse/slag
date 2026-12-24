@@ -208,6 +208,7 @@ impl Expansion {
             name: w.names.add(name),
             fields: List::new(),
             memory: None,
+            outside: None,
             note: None,
             span: Span::NONE,
         })

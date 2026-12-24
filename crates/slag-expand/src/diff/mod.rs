@@ -60,6 +60,19 @@ pub(crate) struct Diff {
     bodiless: Set<Sym>,
     /// Something has been reported, so a function that is missing here has a reason.
     pub has_failed: bool,
+    /// What the target has, because a function may have a body for it alone. `None` when nobody knows the target yet.
+    pub has: Option<Need>,
+    /// Whether some body was chosen by the target.
+    pub uses_target: bool,
+}
+
+impl Diff {
+    pub fn for_target(has: Need) -> Diff {
+        Diff {
+            has: Some(has),
+            ..Diff::default()
+        }
+    }
 }
 
 /// A function as the two halves of its reverse derivative.
