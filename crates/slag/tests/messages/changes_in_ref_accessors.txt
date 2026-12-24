@@ -1,0 +1,62 @@
+error[E30047]: '++' needs a variable
+  --> changes_in_ref_accessors.slang:13:33
+   |
+13 |     property int silent { ref { uses++; return uses; } }
+   |                                 ^^^^
+   |
+note: this belongs to 'this', which the function cannot change
+help: mark the accessor with [mutating] if it should change its value
+
+error[E30047]: 'add' writes to this argument, so it has to be a variable
+  --> changes_in_ref_accessors.slang:14:51
+   |
+14 |     property int passes { [nonmutating] ref { add(uses); return uses; } }
+   |                                                   ^^^^
+   |
+note: candidate: func add(inout int) -> void
+ --> changes_in_ref_accessors.slang:8:6
+  |
+8 | void add(inout int n) { n += 1; }
+  |      ---
+  |
+
+error[E30050]: 'change' changes the value it is called on, but this value cannot be changed
+  --> changes_in_ref_accessors.slang:15:32
+   |
+15 |     property int calls { ref { inner.change(); return uses; } }
+   |                                ^^^^^
+   |
+note: this belongs to 'this', which the function cannot change
+note: candidate: func change() -> void
+ --> changes_in_ref_accessors.slang:6:21
+  |
+6 |     [mutating] void change() { cells[0] = 1; }
+  |                     ------
+  |
+help: mark the accessor with [mutating] if it should change its value
+
+error[E30011]: the left side of '=' cannot be changed
+  --> changes_in_ref_accessors.slang:16:32
+   |
+16 |     property int whole { ref { this = {}; return uses; } }
+   |                                ^^^^
+   |
+note: this belongs to 'this', which the function cannot change
+help: mark the accessor with [mutating] if it should change its value
+
+error[E31168]: this cannot be changed here, but a 'ref' accessor has to return a place that can be written to
+  --> changes_in_ref_accessors.slang:17:42
+   |
+17 |     property int hands_on { ref { return inner[0]; } }
+   |                                          ^^^^^^^^ its 'ref' can change the whole value, and that value cannot be changed here
+   |
+note: remove '[mutating]' here if it only leads to resources
+ --> changes_in_ref_accessors.slang:5:44
+  |
+5 |     __subscript(int i) -> int { [mutating] ref { return cells[i]; } }
+  |                                            ---
+  |
+note: this belongs to 'this', which the function cannot change
+help: mark the accessor with [mutating] if it should change its value
+
+numbers of notes: E30049 E40011

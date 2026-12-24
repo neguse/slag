@@ -655,7 +655,7 @@ impl Fx<'_> {
     /// Adds to a message what keeps the variable from being changed that an expression selects a part of.
     pub(crate) fn explain_root(&mut self, mut d: Diag, n: NodeId) -> Diag {
         let node = self.t.nodes[n];
-        let root = self.root_of(n);
+        let root = self.t.root_of(self.w, n);
         match self.t.nodes[root].kind {
             NodeKind::This if root == n && self.w.is_class(node.ty) => {
                 d = self.fixed_reference(d, n, "this");
@@ -672,7 +672,13 @@ impl Fx<'_> {
                     at,
                     "this belongs to 'this', which the function cannot change",
                 );
-                d = d.help("mark the function with [mutating] if it should change its value");
+                let what = match self.w.kind(self.scope).is_accessor() {
+                    true => "accessor",
+                    false => "function",
+                };
+                d = d.help(text!(
+                    "mark the {what} with [mutating] if it should change its value"
+                ));
             }
             NodeKind::Local(l) => {
                 let v = self.t.locals[l];
@@ -702,25 +708,6 @@ impl Fx<'_> {
             _ => {}
         }
         d
-    }
-    /// The variable that an expression selects a part of.
-    pub(crate) fn root_of(&self, n: NodeId) -> NodeId {
-        let mut n = n;
-        loop {
-            n = match self.t.nodes[n].kind {
-                NodeKind::Field { base, .. } if self.w.is_class(self.ty(base)) => return n,
-                NodeKind::Field { base, .. }
-                | NodeKind::Index { base, .. }
-                | NodeKind::Swizzle { base, .. }
-                | NodeKind::Picks { base, .. }
-                | NodeKind::Super(base)
-                | NodeKind::Part { base, .. }
-                | NodeKind::Parts { base, .. }
-                | NodeKind::Retype(base)
-                | NodeKind::Deref(base) => base,
-                _ => return n,
-            };
-        }
     }
 
     /// What `place = value` does.

@@ -1,6 +1,6 @@
 //! From checked trees to generic IR.
 //!
-//! [`lower_function`] turns one function into instructions, which happens once however often the function is used and for whatever arguments.
+//! [`Bodies::get`] turns one function into instructions, which happens once however often the function is used and for whatever arguments.
 #![no_std]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
@@ -10,19 +10,22 @@ mod body;
 mod demand;
 mod flow;
 pub mod known;
+mod lost;
 mod native;
 mod precise;
 mod references;
 mod uniform;
 mod unset;
 
-pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, lower_function, passes};
+use body::lower_function;
+pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, passes};
 
 pub use uniform::check_uniformity;
 
 pub use native::{Written, add_text, written};
 
-use slag_base::{Map, Name, Range, Set, Shared};
+use lost::Write;
+use slag_base::{List, Map, Name, Range, Set, Shared};
 use slag_ir::{Op, Sym};
 use slag_sema::{ModuleId, Res, World};
 use unset::Globals;
@@ -48,6 +51,8 @@ pub struct Bodies {
     globals: Globals,
     /// The shader parameters that some function changes.
     assigned: Set<Sym>,
+    /// What [`Bodies::check_writes`] still has to judge, with the function that does it.
+    writes: List<(Sym, Write)>,
 }
 
 impl Bodies {
@@ -57,7 +62,7 @@ impl Bodies {
             return Ok(f.clone());
         }
         let f = w
-            .fact(|w| lower_function(w, s, &mut self.globals))?
+            .fact(|w| lower_function(w, s, &mut self.globals, &mut self.writes))?
             .map(Shared::new);
         if let Some(f) = &f {
             assigned::find(w, f, &mut self.assigned)?;

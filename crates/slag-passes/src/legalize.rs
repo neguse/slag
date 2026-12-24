@@ -121,6 +121,7 @@ pub fn legalize(
             || has_nodes && nodes::is_passed(m, f)
             || users[f]
             || has_places && pointers::wants_inlining(m, f)
+            || calls::gives_place(m, f)
             || knowing[f]
             || computing[f]
             || ordering[f]

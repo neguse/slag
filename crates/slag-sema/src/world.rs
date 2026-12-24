@@ -638,6 +638,8 @@ pub struct World {
     pub(crate) uses: Map<Sym, Shared<List<crate::uses::Use>>>,
     /// Members with the requirements that they fulfil, whose needs have not been compared.
     pub(crate) fulfilled: List<(Sym, Sym)>,
+    /// The members, each with its requirement, that give a place to whoever only knows the interface.
+    pub given_by_ref: List<(Sym, Sym)>,
     /// The functions that change something whose derivative their requirements do not know, with one of these.
     pub hidden_changes: Map<Sym, Sym>,
     /// Nothing is said about capabilities, as the host wants it.
@@ -865,6 +867,7 @@ impl World {
             need_table: [Need::default()].into_iter().collect(),
             uses: Map::new(),
             fulfilled: List::new(),
+            given_by_ref: List::new(),
             hidden_changes: Map::new(),
             ignores_needs: false,
             evaluates_both: false,

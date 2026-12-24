@@ -225,6 +225,13 @@ fn is_way(types: &Types, ty: TypeId) -> bool {
     matches!(types.get(ty), Type::Ptr { space, .. } if space != Space::Device)
 }
 
+/// Whether a function gives the caller a place, such as a `ref` accessor that gives a part of `this`.
+///
+/// Only the caller knows which variable that is, and few targets have a type for its address.
+pub fn gives_place<P: Expanded>(m: &Module<P>, f: FuncId) -> bool {
+    is_way(&m.types, m.funcs[f].result)
+}
+
 /// Whether an operand may be the address of something else than a whole variable, when some parameters may.
 fn is_part<P: Phase>(
     b: &Body<P>,

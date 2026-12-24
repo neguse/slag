@@ -1,6 +1,6 @@
 //! The operands of a `spirv_asm` block and of `__intrinsic_asm`.
 
-use super::Lower;
+use super::{Lower, Wants};
 use slag_base::{Diag, List, Range};
 use slag_ir::{Op, TermId, Val};
 use slag_sema::{NodeId, NodeKind, RefId, Res};
@@ -40,9 +40,9 @@ impl Lower<'_> {
     }
     fn address_for_asm(&mut self, of: NodeId) -> Res<Val> {
         let node = self.t.nodes[of];
-        let mut place = self.place(of)?;
+        let mut place = self.place(of, Wants::Address)?;
         self.name_component(&mut place, node.at);
-        Ok(self.address(&place).unwrap_or_else(|| {
+        Ok(self.lasting_address(&place).unwrap_or_else(|| {
             let what = "this has no address that SPIR-V could use";
             let d = Diag::error(29103, node.span, what);
             self.w

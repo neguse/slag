@@ -1536,11 +1536,11 @@ docs/generated/tests/design/ast-reference/declarations/namespacedecl-same-name-c
 docs/generated/tests/design/ast-reference/declarations/paramdecl-in-out-inout.slang	0	5b4711808c96	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/design/ast-reference/declarations/propertydecl-getter-setter.slang	0	5b2b32c9e89b	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/design/ast-reference/declarations/propertydecl-statement-body-rejected.slang	0	f2c189db6a7a	diag	wording=合格 number=合格	number=未判定:no-slagc
-docs/generated/tests/design/ast-reference/declarations/refaccessor-property-glsl.slang	0	645bede48bba	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/design/ast-reference/declarations/refaccessor-property-wgsl.slang	0	7a7c0c487cad	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/ast-reference/declarations/refaccessor-property-glsl.slang	0	645bede48bba	text	text=合格	text=既知の差:called-functions
+docs/generated/tests/design/ast-reference/declarations/refaccessor-property-wgsl.slang	0	7a7c0c487cad	text	text=合格	text=既知の差:called-functions
 docs/generated/tests/design/ast-reference/declarations/refaccessor-property.slang	0	3d20551bccac	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/ast-reference/declarations/refaccessor-property.slang	1	3d20551bccac	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/design/ast-reference/declarations/refaccessor-property.slang	2	3d20551bccac	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/ast-reference/declarations/refaccessor-property.slang	2	3d20551bccac	text	text=合格	text=既知の差:called-functions
 docs/generated/tests/design/ast-reference/declarations/requirecapabilitydecl-bad-name-rejected.slang	0	fc767b563751	diag	wording=合格 number=合格	number=未判定:no-slagc
 docs/generated/tests/design/ast-reference/declarations/requirecapabilitydecl.slang	0	661691b504d9	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/design/ast-reference/declarations/scopedecl-block-shadowing.slang	0	eafc2619e8d3	console	run=合格	interp=未判定:no-slagc
@@ -13473,7 +13473,7 @@ tests/language-feature/properties/property-decl.slang	0	b4af153b8a8e	compute-cpu
 tests/language-feature/properties/property-in-interface.slang	0	0aef741f6174	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/properties/property-syntax.slang	0	4019c11f7f44	accept	exit=合格	exit=未判定:no-slagc
 tests/language-feature/properties/ref-accessor-body-compute.slang	0	22170af301d3	compute-cpu	cpu=合格	interp=未判定:no-slagc
-tests/language-feature/properties/ref-accessor-body-compute.slang	1	22170af301d3	text	text=合格	text=未判定:no-slagc
+tests/language-feature/properties/ref-accessor-body-compute.slang	1	22170af301d3	text	text=合格	text=既知の差:called-functions
 tests/language-feature/properties/ref-accessor-body.slang	0	d3b6be6ac358	console	run=合格	interp=未判定:no-slagc
 tests/language-feature/properties/ref-accessor-return-errors.slang	0	6db98a0a8a8b	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/language-feature/properties/ref-accessor-return-without-address.slang	0	5516b97ba559	diag	wording=合格 number=合格	number=未判定:no-slagc

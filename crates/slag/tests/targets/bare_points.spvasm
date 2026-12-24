@@ -124,10 +124,10 @@
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
      %uint_3 = OpConstant %uint 3
      %uint_1 = OpConstant %uint 1
-%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
-%gl_Position_0 = OpVariable %_ptr_Output__arr_v4float_int_3 Output
     %float_0 = OpConstant %float 0
     %float_1 = OpConstant %float 1
+%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
+%gl_Position_0 = OpVariable %_ptr_Output__arr_v4float_int_3 Output
 %_arr_v3uint_int_1 = OpTypeArray %v3uint %int_1
 %_ptr_Output__arr_v3uint_int_1 = OpTypePointer Output %_arr_v3uint_int_1
         %137 = OpVariable %_ptr_Output__arr_v3uint_int_1 Output
@@ -230,10 +230,10 @@
         %121 = OpLoad %v3uint %gl_GlobalInvocationID
         %i_1 = OpCompositeExtract %uint %121 0
                OpSetMeshOutputsEXT %uint_3 %uint_1
-        %127 = OpConvertUToF %float %i_1
-        %130 = OpCompositeConstruct %v4float %127 %float_0 %float_0 %float_1
+        %125 = OpConvertUToF %float %i_1
+        %128 = OpCompositeConstruct %v4float %125 %float_0 %float_0 %float_1
         %131 = OpAccessChain %_ptr_Output_v4float %gl_Position_0 %i_1
-               OpStore %131 %130
+               OpStore %131 %128
         %132 = OpIEqual %bool %i_1 %uint_0
                OpSelectionMerge %133 None
                OpBranchConditional %132 %134 %133

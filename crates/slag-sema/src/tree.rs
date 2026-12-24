@@ -3,6 +3,7 @@
 //! Every expression has a type here, every name is resolved, and every conversion is a node of its own.
 //! The declaration may still be generic: the terms can contain its parameters.
 
+use crate::World;
 use crate::unreached::Unreached;
 use slag_base::{List, Loc, Name, Range, Span, Table, id};
 use slag_ir::{Cap, ListId, Op, Pass, Swizzle, Sym, TermId};
@@ -335,6 +336,28 @@ pub struct Tree {
     pub choices: List<Choice>,
     pub unused: List<Unused>,
     pub labels: Table<LabelId, Label>,
+}
+
+impl Tree {
+    /// The variable that an expression selects a part of.
+    pub fn root_of(&self, w: &World, n: NodeId) -> NodeId {
+        let mut n = n;
+        loop {
+            n = match self.nodes[n].kind {
+                NodeKind::Field { base, .. } if w.is_class(self.nodes[base].ty) => return n,
+                NodeKind::Field { base, .. }
+                | NodeKind::Index { base, .. }
+                | NodeKind::Swizzle { base, .. }
+                | NodeKind::Picks { base, .. }
+                | NodeKind::Super(base)
+                | NodeKind::Part { base, .. }
+                | NodeKind::Parts { base, .. }
+                | NodeKind::Retype(base)
+                | NodeKind::Deref(base) => base,
+                _ => return n,
+            };
+        }
+    }
 }
 
 /// Something that is named in the source and never runs. The code still needs what it needs.

@@ -1,10 +1,11 @@
 //! Why something cannot be changed that has no declaration to blame for it.
 
 use crate::check::Fx;
+use crate::custom::Head;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, Text, text};
-use slag_ir::{Pass, Sym, TermId};
+use slag_ir::{Sym, TermId};
 
 impl Fx<'_> {
     /// Reports what a `ref` accessor cannot return: whoever called it writes there after it has returned.
@@ -38,9 +39,16 @@ impl Fx<'_> {
                 );
                 Diag::error(31167, self.span(n), what)
             }
-            // Programs return parts of `this` without `[mutating]`, and that works.
+            // Programs return parts of `this` without `[mutating]`.
+            // Who writes there is checked when it is known what the accessor gives.
             NodeKind::This => return,
             _ if self.t.nodes[n].place == Place::Var => return,
+            _ if self.t.nodes[n].place == Place::Fixed => {
+                let what = "this cannot be changed here, but a 'ref' accessor has to return a place that can be written to";
+                let d = Diag::error(31168, self.span(n), what);
+                let d = self.explain_fixed(d, n);
+                return self.report(d);
+            }
             _ => {
                 let what = "this is only a value, but a 'ref' accessor has to return a place that can be written to";
                 Diag::error(31168, self.span(n), what)
@@ -50,20 +58,21 @@ impl Fx<'_> {
     }
     /// Whether something can be written through a property or a subscript of a value.
     pub(crate) fn place_of_access(&self, s: Sym, this: Option<NodeId>) -> Place {
-        if self.w.accessor(s, Kind::RefGet).is_some() {
-            return Place::Var;
-        }
-        let Some(set) = self.w.accessor(s, Kind::Set) else {
+        let writers = [Kind::Set, Kind::RefGet].map(|kind| self.w.accessor(s, kind));
+        if writers == [None, None] {
             return Place::Value;
-        };
-        // What the library declares writes to resources, whoever holds them.
-        let changes_this =
-            !self.w.has(s, flag::LIBRARY) && self.w.this_pass(set).is_some_and(Pass::writes);
-        match this.filter(|_| changes_this) {
+        }
+        match this.filter(|_| self.changing_accessor(s).is_some()) {
             Some(n) if self.w.is_class(self.ty(n)) => Place::Var,
             Some(n) if self.t.nodes[n].place != Place::Var => Place::Fixed,
             _ => Place::Var,
         }
+    }
+    /// The accessor with which a write to a property or subscript changes the value that has it.
+    fn changing_accessor(&self, s: Sym) -> Option<Sym> {
+        let writers = [Kind::Set, Kind::RefGet].map(|kind| self.w.accessor(s, kind));
+        let mut found = writers.into_iter().flatten();
+        found.find(|&a| self.w.changes_this(a))
     }
     /// Adds to a message about a place that cannot be changed what stands there instead of a variable.
     pub(crate) fn explain_fixed(&mut self, d: Diag, n: NodeId) -> Diag {
@@ -108,20 +117,29 @@ impl Fx<'_> {
             };
         }
     }
-    /// The same for a property or subscript whose `set` changes a value that cannot be changed.
+    /// The same for a property or subscript that changes a value that cannot be changed.
     fn explain_set(&mut self, d: Diag, member: TermId, this: Option<NodeId>) -> Diag {
-        let set = self
-            .w
-            .head(member)
-            .and_then(|(s, _)| self.w.accessor(s, Kind::Set));
-        let (Some(set), Some(this)) = (set, this) else {
+        let by = member.head(self.w);
+        let by = by.and_then(|s| self.changing_accessor(s));
+        let (Some(by), Some(this)) = (by, this) else {
             return d;
         };
-        let what = "its 'set' can change the whole value, and that value cannot be changed here";
-        let d = d.here(what).note(
-            self.w.syms[set].span,
-            "write '[nonmutating] set' here if it only writes to resources",
-        );
+        let (word, help) = match self.w.kind(by) {
+            Kind::Set => (
+                "set",
+                "write '[nonmutating] set' here if it only writes to resources",
+            ),
+            _ => (
+                "ref",
+                "remove '[mutating]' here if it only leads to resources",
+            ),
+        };
+        let what =
+            text!("its '{word}' can change the whole value, and that value cannot be changed here");
+        let mut d = d.here(what);
+        if !self.w.has(by, flag::LIBRARY) {
+            d = d.note(self.w.syms[by].span, help);
+        }
         self.explain_root(d, this)
     }
     /// The same for a property or subscript that can only be read.
@@ -137,7 +155,7 @@ impl Fx<'_> {
                 false => d.help(text!("declare it as a 'RW{name}'")),
             };
         }
-        let Some((s, _)) = self.w.head(member) else {
+        let Some(s) = member.head(self.w) else {
             return d;
         };
         let what: Text = match self.w.kind(s) {

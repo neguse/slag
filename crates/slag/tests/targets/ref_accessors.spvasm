@@ -1,0 +1,160 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 104
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID
+               OpExecutionMode %main LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %add "add"
+               OpName %n "n"
+               OpName %main "main"
+               OpName %id "id"
+               OpName %Grid_std430 "Grid_std430"
+               OpMemberName %Grid_std430 0 "cells"
+               OpMemberName %Grid_std430 1 "color"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %grids "grids"
+               OpName %g "g"
+               OpName %g_0 "g"
+               OpName %g_1 "g"
+               OpName %g_2 "g"
+               OpName %g_3 "g"
+               OpName %g_4 "g"
+               OpName %Grid "Grid"
+               OpMemberName %Grid 0 "cells"
+               OpMemberName %Grid 1 "color"
+               OpName %own "own"
+               OpName %x "x"
+               OpName %shared "shared"
+               OpName %x_0 "x"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_arr_int_int_4 ArrayStride 4
+               OpMemberDecorate %Grid_std430 0 Offset 0
+               OpMemberDecorate %Grid_std430 1 Offset 16
+               OpDecorate %_runtimearr_Grid_std430 ArrayStride 32
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %grids Binding 0
+               OpDecorate %grids DescriptorSet 0
+       %void = OpTypeVoid
+        %int = OpTypeInt 32 1
+%_ptr_Function_int = OpTypePointer Function %int
+          %6 = OpTypeFunction %void %_ptr_Function_int
+     %int_10 = OpConstant %int 10
+         %12 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+      %int_0 = OpConstant %int 0
+      %int_4 = OpConstant %int 4
+%_arr_int_int_4 = OpTypeArray %int %int_4
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%Grid_std430 = OpTypeStruct %_arr_int_int_4 %v4float
+%_runtimearr_Grid_std430 = OpTypeRuntimeArray %Grid_std430
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Grid_std430
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+      %grids = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_Grid_std430 = OpTypePointer StorageBuffer %Grid_std430
+%_ptr_StorageBuffer__arr_int_int_4 = OpTypePointer StorageBuffer %_arr_int_int_4
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+     %uint_0 = OpConstant %uint 0
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+    %float_2 = OpConstant %float 2
+      %int_5 = OpConstant %int 5
+%_arr_int_int_4_0 = OpTypeArray %int %int_4
+       %Grid = OpTypeStruct %_arr_int_int_4_0 %v4float
+%_ptr_Private_Grid = OpTypePointer Private %Grid
+        %own = OpVariable %_ptr_Private_Grid Private
+      %int_2 = OpConstant %int 2
+%_ptr_Private_int = OpTypePointer Private %int
+     %uint_1 = OpConstant %uint 1
+%_ptr_Workgroup_Grid = OpTypePointer Workgroup %Grid
+     %shared = OpVariable %_ptr_Workgroup_Grid Workgroup
+%_ptr_Workgroup_int = OpTypePointer Workgroup %int
+      %int_3 = OpConstant %int 3
+        %add = OpFunction %void None %6
+          %n = OpFunctionParameter %_ptr_Function_int
+          %8 = OpLabel
+          %9 = OpLoad %int %n
+         %11 = OpIAdd %int %9 %int_10
+               OpStore %n %11
+               OpReturn
+               OpFunctionEnd
+       %main = OpFunction %void None %12
+         %13 = OpLabel
+         %48 = OpVariable %_ptr_Function_int Function
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %19 = OpCompositeExtract %uint %id 0
+         %31 = OpAccessChain %_ptr_StorageBuffer_Grid_std430 %grids %int_0 %19
+         %33 = OpAccessChain %_ptr_StorageBuffer__arr_int_int_4 %31 %int_0
+         %36 = OpAccessChain %_ptr_StorageBuffer_v4float %31 %int_1
+          %g = OpLoad %v4float %36
+         %40 = OpAccessChain %_ptr_StorageBuffer_int %33 %uint_0
+        %g_0 = OpLoad %int %40
+         %43 = OpAccessChain %_ptr_StorageBuffer_int %33 %uint_2
+        %g_1 = OpLoad %int %43
+         %46 = OpAccessChain %_ptr_StorageBuffer_int %33 %uint_3
+        %g_2 = OpLoad %int %46
+               OpStore %48 %g_0
+         %49 = OpFunctionCall %void %add %48
+        %g_3 = OpLoad %int %48
+         %51 = OpCompositeExtract %float %g 1
+         %53 = OpFMul %float %51 %float_2
+        %g_4 = OpCompositeInsert %v4float %53 %g 1
+         %57 = OpCompositeConstruct %_arr_int_int_4_0 %g_3 %int_5 %g_1 %g_2
+         %59 = OpCompositeConstruct %Grid %57 %g_4
+               OpStore %own %59
+         %64 = OpAccessChain %_ptr_Private_int %own %int_0 %int_2
+         %65 = OpLoad %int %64
+         %66 = OpIAdd %int %65 %g_3
+               OpStore %64 %66
+         %67 = OpCompositeExtract %uint %id 0
+         %69 = OpBitwiseAnd %uint %67 %uint_1
+          %x = OpBitcast %int %69
+         %71 = OpIAdd %int %int_2 %x
+         %74 = OpCompositeExtract %uint %id 1
+        %x_0 = OpBitcast %int %74
+         %76 = OpIAdd %int %int_2 %x_0
+         %77 = OpAccessChain %_ptr_Private_int %own %int_0 %76
+         %78 = OpLoad %int %77
+         %80 = OpAccessChain %_ptr_Workgroup_int %shared %int_0 %71
+               OpStore %80 %78
+         %81 = OpCompositeExtract %uint %id 0
+         %82 = OpIAdd %uint %81 %uint_1
+         %83 = OpAccessChain %_ptr_StorageBuffer_int %grids %int_0 %82 %int_0 %int_0
+         %84 = OpLoad %int %83
+         %86 = OpAccessChain %_ptr_Workgroup_int %shared %int_0 %int_3
+         %87 = OpLoad %int %86
+         %88 = OpIAdd %int %84 %87
+               OpStore %83 %88
+         %89 = OpCompositeExtract %uint %id 0
+         %90 = OpAccessChain %_ptr_StorageBuffer_Grid_std430 %grids %int_0 %89
+         %91 = OpLoad %Grid %own
+         %92 = OpAccessChain %_ptr_StorageBuffer__arr_int_int_4 %90 %int_0
+         %93 = OpCompositeExtract %_arr_int_int_4_0 %91 0
+         %94 = OpCompositeExtract %int %93 0
+         %95 = OpAccessChain %_ptr_StorageBuffer_int %92 %uint_0
+               OpStore %95 %94
+         %96 = OpCompositeExtract %int %93 1
+         %97 = OpAccessChain %_ptr_StorageBuffer_int %92 %uint_1
+               OpStore %97 %96
+         %98 = OpCompositeExtract %int %93 2
+         %99 = OpAccessChain %_ptr_StorageBuffer_int %92 %uint_2
+               OpStore %99 %98
+        %100 = OpCompositeExtract %int %93 3
+        %101 = OpAccessChain %_ptr_StorageBuffer_int %92 %uint_3
+               OpStore %101 %100
+        %102 = OpCompositeExtract %v4float %91 1
+        %103 = OpAccessChain %_ptr_StorageBuffer_v4float %90 %int_1
+               OpStore %103 %102
+               OpReturn
+               OpFunctionEnd

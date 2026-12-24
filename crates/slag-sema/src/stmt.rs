@@ -673,7 +673,10 @@ impl Fx<'_> {
         if let Some(owner) = self.w.owner(s)
             && (sig.this.is_some() || ctor)
         {
-            let changes = ctor || sig.this.is_some_and(Pass::writes);
+            let changes = match self.w.kind(s) {
+                Kind::RefGet => self.w.changes_this(s),
+                _ => ctor || sig.this.is_some_and(Pass::writes),
+            };
             let place = if changes { Place::Var } else { Place::Fixed };
             self.this = Some((owner, place));
         } else if let Some(pass) = sig.this {

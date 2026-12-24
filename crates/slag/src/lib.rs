@@ -701,6 +701,7 @@ impl Front {
                 }
             }
             self.world.run(|w| w.check_needs(m))?;
+            self.world.run(|w| self.bodies.check_writes(w))?;
             if !self.world.diags.iter().any(slag_lower::leaves_hole) {
                 self.world.run(|w| w.check_hidden_fields(m))?;
                 self.world.run(|w| self.bodies.check_globals(w, m))?;

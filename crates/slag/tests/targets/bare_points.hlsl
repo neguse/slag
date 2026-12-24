@@ -44,6 +44,8 @@ struct face_Result_1
     nointerpolation uint number_1 : NUMBER;
 };
 
+static const face_Result_1 _S4 = { 7U };
+
 Factors_0 divide_0(InputPatch<divide_Input_0, 4> from_0, OutputPatch<divide_Input_1, 4> made_0)
 {
     float f_0[4L];
@@ -94,10 +96,11 @@ void face(uint3 i_2 : SV_DispatchThreadID, out indices uint3 sides_0[1L], out ve
 {
     uint i_3 = i_2.x;
     SetMeshOutputCounts(3U, 1U);
-    corners_0[i_3].corners_1 = float4(float(i_3), 0.0f, 0.0f, 1.0f);
+    face_Result_0 _S3 = { float4(float(i_3), 0.0f, 0.0f, 1.0f) };
+    corners_0[i_3] = _S3;
     if(i_3 == 0U)
     {
         sides_0[0U] = uint3(0U, 1U, 2U);
-        number_0[0U].number_1 = 7U;
+        number_0[0U] = _S4;
     }
 }

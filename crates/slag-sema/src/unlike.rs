@@ -276,13 +276,14 @@ impl World {
         let mut accessors = Text::new();
         for a in self.accessors(r) {
             // Only a word that says something else than usual tells the reader anything.
-            let is_mutating = self.this_pass(a).is_some_and(Pass::writes);
+            let is_mutating = self.changes_this(a);
             accessors.push_str(match (self.kind(a), is_mutating) {
                 (Kind::Get, false) => "get; ",
                 (Kind::Get, true) => "[mutating] get; ",
                 (Kind::Set, true) => "set; ",
                 (Kind::Set, false) if self.this_pass(a).is_some() => "[nonmutating] set; ",
                 (Kind::Set, false) => "set; ",
+                (_, true) => "[mutating] ref; ",
                 _ => "ref; ",
             });
         }
@@ -382,6 +383,9 @@ impl World {
         let Unfit::Type(has) = why else {
             return Ok(match self.kind(by) {
                 Kind::Get => text!("{what} cannot be read, but '{i}' asks for a 'get'"),
+                Kind::RefGet => text!(
+                    "writing to {what} changes the value that it belongs to, but '{i}' asks for a 'ref' without '[mutating]'"
+                ),
                 _ => text!(
                     "setting {what} changes the value that it belongs to, but '{i}' asks for a '[nonmutating] set'"
                 ),

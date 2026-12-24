@@ -8,7 +8,7 @@
                OpExtension "SPV_EXT_mesh_shader"
                OpMemoryModel Logical GLSL450
                OpEntryPoint TaskEXT %start "start" %gl_GlobalInvocationID %task %task_0
-               OpEntryPoint MeshEXT %triangles "triangles" %from %gl_LocalInvocationIndex %gl_WorkGroupID %globalParams %gl_Position %corners_color %110 %gl_PrimitiveID %131 %sides_shade
+               OpEntryPoint MeshEXT %triangles "triangles" %from %gl_LocalInvocationIndex %gl_WorkGroupID %globalParams %gl_Position %corners_color %114 %gl_PrimitiveID %131 %sides_shade
                OpEntryPoint MeshEXT %border "border" %gl_Position_0 %ends_color %159
                OpExecutionMode %start LocalSize 1 1 1
                OpExecutionMode %triangles OutputVertices 12
@@ -55,7 +55,7 @@
                OpDecorate %globalParams DescriptorSet 0
                OpDecorate %gl_Position BuiltIn Position
                OpDecorate %corners_color Location 0
-               OpDecorate %110 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %114 BuiltIn PrimitiveTriangleIndicesEXT
                OpDecorate %gl_PrimitiveID BuiltIn PrimitiveId
                OpDecorate %gl_PrimitiveID PerPrimitiveEXT
                OpDecorate %131 BuiltIn CullPrimitiveEXT
@@ -117,10 +117,10 @@
 %_ptr_Output__arr_v3float_int_12 = OpTypePointer Output %_arr_v3float_int_12
 %corners_color = OpVariable %_ptr_Output__arr_v3float_int_12 Output
 %_ptr_Output_v3float = OpTypePointer Output %v3float
+        %110 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
 %_arr_v3uint_int_4 = OpTypeArray %v3uint %int_4
 %_ptr_Output__arr_v3uint_int_4 = OpTypePointer Output %_arr_v3uint_int_4
-        %110 = OpVariable %_ptr_Output__arr_v3uint_int_4 Output
-        %113 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+        %114 = OpVariable %_ptr_Output__arr_v3uint_int_4 Output
 %_ptr_Output_v3uint = OpTypePointer Output %v3uint
     %v2float = OpTypeVector %float 2
 %_ptr_Output__arr_uint_int_4 = OpTypePointer Output %_arr_uint_int_4
@@ -230,11 +230,11 @@
           %k = OpIAdd %uint %58 %uint_1
                OpBranch %55
          %56 = OpLabel
-        %111 = OpIMul %uint %i_0 %uint_3
-        %112 = OpCompositeConstruct %v3uint %111 %111 %111
-        %114 = OpIAdd %v3uint %113 %112
-        %116 = OpAccessChain %_ptr_Output_v3uint %110 %i_0
-               OpStore %116 %114
+        %108 = OpIMul %uint %i_0 %uint_3
+        %109 = OpCompositeConstruct %v3uint %108 %108 %108
+        %111 = OpIAdd %v3uint %110 %109
+        %116 = OpAccessChain %_ptr_Output_v3uint %114 %i_0
+               OpStore %116 %111
         %117 = OpCompositeExtract %_arr_uint_int_4 %from_0 0
                OpStore %46 %117
         %118 = OpAccessChain %_ptr_Function_uint %46 %i_0

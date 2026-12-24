@@ -1,0 +1,11 @@
+whole 010
+part 011
+read 111 7
+both 212 8
+method 322 2
+no set 03 16
+no set 04 4
+no get 32 16
+index 1 1
+back 5 1
+back 13 3

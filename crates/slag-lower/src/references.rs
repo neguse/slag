@@ -6,6 +6,7 @@
 
 use crate::body::{BORROWED, GenericFunc, callee_of, passes};
 use crate::demand::Demand;
+use crate::lost::Write;
 use slag_base::{Diag, Id, List, Loc, Map, Set, Span, Table, Text, id, list, text};
 use slag_ir::*;
 use slag_sema::{Kind, Res, World};
@@ -49,6 +50,7 @@ pub struct Told {
     pub named: Set<InstId>,
     /// The arguments that have to be constants.
     pub demands: List<Demand>,
+    pub writes: List<Write>,
 }
 
 /// A variable without a value.

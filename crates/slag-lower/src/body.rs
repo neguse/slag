@@ -7,6 +7,7 @@ mod bits;
 mod errors;
 
 use crate::demand::{self, Demand};
+use crate::lost::{Holder, Write};
 use crate::references::{Exit, Outline, Told, check_references};
 use crate::unset::{Globals, check_unset};
 use errors::Tried;
@@ -72,9 +73,37 @@ enum Root {
     Access {
         member: TermId,
         args: List<Val>,
-        /// The place that `this` was copied from, when the accessors get the address of a copy.
-        this: List<Copied>,
     },
+}
+
+/// What a place is for. This decides which accessors of a property or subscript are called.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Wants {
+    /// Only its value.
+    Value,
+    /// To write all of it.
+    Whole,
+    /// To write a part of it, or its address.
+    Address,
+    /// Its address, for whoever calls this function. Nothing is written here.
+    Returned,
+}
+
+impl Wants {
+    /// What the place is for that this one is a part of.
+    fn around(self) -> Wants {
+        match self {
+            Wants::Whole => Wants::Address,
+            _ => self,
+        }
+    }
+    /// What the object is for whose accessor gives this place.
+    fn object(self) -> Wants {
+        match self {
+            Wants::Address => Wants::Whole,
+            _ => self,
+        }
+    }
 }
 
 /// A variable that stands for a place without an address.
@@ -106,6 +135,9 @@ struct Place {
     named: Loc,
     /// What is written here has to be computed as the source says.
     precise: bool,
+    /// The copies that the root leads into, because an accessor needs the address of an object that has none.
+    /// Whatever is written here is lost unless they are copied back afterwards.
+    back: List<Copied>,
 }
 
 impl Place {
@@ -124,6 +156,7 @@ impl Place {
     /// It has an address, or it is one component of a vector with an address.
     fn is_in_memory(&self) -> bool {
         matches!(self.root, Root::Address(_))
+            && self.back.is_empty()
             && self.parts.iter().all(|(part, _)| match part {
                 Part::Field(_) | Part::Elem(..) => true,
                 Part::Swizzle(m) => m.len() == 1,
@@ -163,8 +196,6 @@ pub(crate) struct Lower<'a> {
     returns_place: bool,
     /// What the function gives has to be computed as the source says.
     precise: bool,
-    /// The place that is being found is only read.
-    reads: bool,
     /// The values of first operands that [`Lower::value`] has calculated before the operator itself.
     ready: List<(NodeId, Val)>,
     /// The regions that are open, each with a number of its own.
@@ -181,7 +212,12 @@ pub(crate) struct Lower<'a> {
 }
 
 /// Turns the body of a function into generic IR. `None` when it has none.
-pub fn lower_function(w: &mut World, s: Sym, globals: &mut Globals) -> Res<Option<GenericFunc>> {
+pub(crate) fn lower_function(
+    w: &mut World,
+    s: Sym,
+    globals: &mut Globals,
+    writes: &mut List<(Sym, Write)>,
+) -> Res<Option<GenericFunc>> {
     // Calls name the first declaration, and the body may be at another one.
     // A body for a single target is asked for by its own declaration.
     let s = match w.decl(s).body {
@@ -220,6 +256,7 @@ pub fn lower_function(w: &mut World, s: Sym, globals: &mut Globals) -> Res<Optio
                 for l in demand::check(w, s, &f, &outline)? {
                     f.body.insts[l].flags |= flags::UNROLL | flags::FORCE_UNROLL;
                 }
+                writes.extend(outline.told.writes.into_iter().map(|at| (s, at)));
             }
             return Ok(Some(f));
         }
@@ -327,7 +364,6 @@ fn lower_checked(
         throws: sig.throws,
         returns_place,
         precise,
-        reads: false,
         ready: List::new(),
         regions: List::from([0]),
         region_count: 1,
@@ -574,7 +610,7 @@ impl Lower<'_> {
         Ok(())
     }
     fn assign(&mut self, place: NodeId, value: NodeId) -> Res<(Place, Val)> {
-        let p = self.place(place)?;
+        let p = self.place(place, Wants::Whole)?;
         let v = self.value(value)?;
         self.store(&p, v)?;
         Ok((p, v))
@@ -652,10 +688,8 @@ impl Lower<'_> {
             | NodeKind::Deref(_)
             | NodeKind::Open(_)
             | NodeKind::Access { .. } => {
-                let before = core::mem::replace(&mut self.reads, true);
-                let p = self.place(n);
-                self.reads = before;
-                self.load(&p?)?
+                let p = self.place(n, Wants::Value)?;
+                self.load(&p)?
             }
             NodeKind::Retype(a) => {
                 let v = self.value(a)?;
@@ -719,16 +753,16 @@ impl Lower<'_> {
                 self.b.val(op, data, &args, ty)
             }
             NodeKind::Call { func, .. } if self.names_place(callee_of(self.w, func))? => {
-                let p = self.place(n)?;
+                let p = self.place(n, Wants::Value)?;
                 self.load(&p)?
             }
             NodeKind::Call { func, args } => self.call(func, args, ty, None)?,
             NodeKind::Try { call, throws, to } => self.try_call(call, Tried { throws, to })?,
             NodeKind::DefaultArg { func, index } => self.default_arg(func, index, ty)?,
             NodeKind::AddressOf { of, strict } => {
-                let mut place = self.place(of)?;
+                let mut place = self.place(of, Wants::Address)?;
                 self.name_component(&mut place, node.at);
-                match self.address(&place) {
+                match self.lasting_address(&place) {
                     Some(a) => {
                         let data = if strict { STRICT } else { 0 };
                         self.b.val(Op::PtrCast, data, &[a], ty)
@@ -762,7 +796,7 @@ impl Lower<'_> {
                 }
             }
             NodeKind::Update { place, value, post } => {
-                let p = self.place(place)?;
+                let p = self.place(place, Wants::Whole)?;
                 let (old, new) = self.update(&p, value)?;
                 if post { old } else { new }
             }
@@ -947,11 +981,11 @@ impl Lower<'_> {
                 }
                 // An instruction gives such a value as a further result.
                 Pass::Out if op.is_some() => {
-                    let p = self.place(n)?;
+                    let p = self.place(n, Wants::Whole)?;
                     outs.push((p, self.ty(n)));
                 }
                 Pass::Out | Pass::InOut => {
-                    let p = self.place(n)?;
+                    let p = self.place(n, Wants::Whole)?;
                     // A whole variable is passed directly, unless the same call uses it twice.
                     if let (Root::Address(a), true, false) =
                         (&p.root, p.parts.is_empty(), p.precise)
@@ -988,7 +1022,11 @@ impl Lower<'_> {
                     back.push(Copied { place: p, temp, ty });
                 }
                 Pass::Ref | Pass::ConstRef => {
-                    let mut p = self.place(n)?;
+                    let wants = match pass {
+                        Pass::ConstRef => Wants::Value,
+                        _ => Wants::Address,
+                    };
+                    let mut p = self.place(n, wants)?;
                     self.name_component(&mut p, self.t.nodes[n].at);
                     if let Some((Op::Atomic, data)) = op
                         && let Root::Access { member, args, .. } = &p.root
@@ -1006,7 +1044,10 @@ impl Lower<'_> {
                         continue;
                     }
                     match self.address(&p) {
-                        Some(a) => vals.push(a),
+                        Some(a) => {
+                            vals.push(a);
+                            back.append(&mut p.back);
+                        }
                         None => {
                             self.w.diags.push(
                                 Diag::error(
@@ -1124,15 +1165,22 @@ impl Lower<'_> {
     fn names_place(&mut self, s: Sym) -> Res<bool> {
         Ok(self.gives_address(s) || self.w.gives_place(s)?)
     }
-    /// The accessor that gives the address of what a property or subscript names.
+    /// The accessor to call for the address of what a property or subscript names. `None` when other accessors read and write it.
     ///
-    /// One that only reads can do that as well. Then a program reads just the part of the element that it uses.
-    fn address_accessor(&self, s: Sym) -> Option<Sym> {
-        self.w.accessor(s, Kind::RefGet).or_else(|| {
-            self.w
-                .accessor(s, Kind::Get)
-                .filter(|&get| self.gives_address(get))
-        })
+    /// One that only reads can give an address as well. Then a program reads just the part of the element that it uses.
+    /// A program can also say with `get` and `set` how all of a value is read and written, although there is a place for its parts.
+    fn address_accessor(&self, s: Sym, wants: Wants) -> Option<Sym> {
+        let get = self.w.accessor(s, Kind::Get);
+        let by_ref = self
+            .w
+            .accessor(s, Kind::RefGet)
+            .or_else(|| get.filter(|&get| self.gives_address(get)));
+        let other = match wants {
+            Wants::Value => get,
+            Wants::Whole => self.w.accessor(s, Kind::Set),
+            Wants::Address | Wants::Returned => None,
+        };
+        by_ref.filter(|&a| other.is_none_or(|o| o == a))
     }
     /// Whether a subscript names a texel of a storage texture.
     fn is_texel(&self, member: TermId) -> bool {
@@ -1179,7 +1227,7 @@ impl Lower<'_> {
 
     // Places.
 
-    fn place(&mut self, n: NodeId) -> Res<Place> {
+    fn place(&mut self, n: NodeId, wants: Wants) -> Res<Place> {
         let node = self.t.nodes[n];
         let ty = node.ty;
         let precise = match node.kind {
@@ -1195,6 +1243,7 @@ impl Lower<'_> {
             loc: self.t.nodes[n].at,
             named: self.t.nodes[n].at,
             precise,
+            back: List::new(),
         };
         let slot = |s: Option<Slot>| match s {
             Some(Slot::Value(v)) => Root::Value(v),
@@ -1223,7 +1272,7 @@ impl Lower<'_> {
                         self.told.use_at(object, node.at);
                         at(Root::Address(object))
                     }
-                    false => self.place(base)?,
+                    false => self.place(base, wants.around())?,
                 };
                 p.precise |= precise;
                 let bits = self.w.bits_of(field)?;
@@ -1241,18 +1290,18 @@ impl Lower<'_> {
                 p
             }
             NodeKind::Super(base) => {
-                let mut p = self.place(base)?;
+                let mut p = self.place(base, wants.around())?;
                 p.parts.push((Part::Field(0), ty));
                 p
             }
             NodeKind::Part { base, index } => {
-                let mut p = self.place(base)?;
+                let mut p = self.place(base, wants.around())?;
                 p.parts.push((Part::Field(index), ty));
                 p.loc = self.t.nodes[n].at;
                 p
             }
             NodeKind::Parts { base, picks } => {
-                let mut p = self.place(base)?;
+                let mut p = self.place(base, wants.around())?;
                 p.parts.push((Part::Fields(picks), ty));
                 p.loc = self.t.nodes[n].at;
                 p
@@ -1264,13 +1313,13 @@ impl Lower<'_> {
                     let a = self.b.val(Op::PtrOffset, 0, &[a, i], self.ty(base));
                     return Ok(at(Root::Address(a)));
                 }
-                let mut p = self.place(base)?;
+                let mut p = self.place(base, wants.around())?;
                 let i = self.value(index)?;
                 p.parts.push((Part::Elem(i, node.at), ty));
                 p
             }
             NodeKind::Swizzle { base, mask } => {
-                let mut p = self.place(base)?;
+                let mut p = self.place(base, wants.around())?;
                 let mut mask = mask;
                 // `v.zyx.x` is `v.z`.
                 if let Some(&(Part::Swizzle(before), _)) = p.parts.last() {
@@ -1282,19 +1331,19 @@ impl Lower<'_> {
                 p
             }
             NodeKind::Picks { base, picks } => {
-                let mut p = self.place(base)?;
+                let mut p = self.place(base, wants.around())?;
                 p.parts.push((Part::Picks(picks), ty));
                 p
             }
             NodeKind::Retype(base) => {
-                let mut p = self.place(base)?;
+                let mut p = self.place(base, wants)?;
                 if self.ty(base) != ty {
                     p.parts.push((Part::Retype, ty));
                 }
                 p
             }
             NodeKind::Open(base) => {
-                let mut p = self.place(base)?;
+                let mut p = self.place(base, wants)?;
                 p.parts.push((Part::Open, ty));
                 p
             }
@@ -1309,34 +1358,36 @@ impl Lower<'_> {
             }
             NodeKind::Access { member, args } => {
                 let callee = callee_of(self.w, member);
-                // A program can say with `get` how a value is read, although there is also a place for it.
-                let get = self.w.accessor(callee, Kind::Get);
-                let by_ref = self
-                    .address_accessor(callee)
-                    .filter(|&a| !self.reads || get.is_none_or(|g| g == a));
-                let (args, this) = self.access_args(callee, args, by_ref)?;
-                match by_ref {
+                let by_ref = self.address_accessor(callee, wants);
+                let is_written = matches!(wants, Wants::Whole | Wants::Address);
+                if let Some(a) = by_ref.filter(|_| is_written) {
+                    self.note_write(a, n, args);
+                }
+                let (args, back) = self.access_args(callee, args, by_ref, wants)?;
+                let root = match by_ref {
                     Some(a) => {
                         let func = self.accessor_term(member, a)?;
                         let t = self.address_type(ty);
-                        let v = match self.w.ops.get(&a).copied() {
+                        Root::Address(match self.w.ops.get(&a).copied() {
                             Some((op, data)) => self.b.val(op, data, &args, t),
                             None => self.b.val(Op::Call, func.0, &args, t),
-                        };
-                        at(Root::Address(v))
+                        })
                     }
-                    None => at(Root::Access { member, args, this }),
-                }
+                    None => Root::Access { member, args },
+                };
+                Place { back, ..at(root) }
             }
             NodeKind::Call { func, args } if self.gives_address(callee_of(self.w, func)) => {
                 let callee = callee_of(self.w, func);
                 let nodes = List::from(self.t.args(args));
                 let mut args = List::new();
+                let mut back = List::new();
                 for (&n, pass) in nodes.iter().zip(passes(self.w, callee, nodes.len())?) {
                     // The address of an element starts at that of the whole.
                     let whole = match pass {
                         Pass::Ref => {
-                            let p = self.place(n)?;
+                            let mut p = self.place(n, wants.around())?;
+                            back.append(&mut p.back);
                             self.address(&p)
                         }
                         _ => None,
@@ -1347,27 +1398,23 @@ impl Lower<'_> {
                     });
                 }
                 let t = self.address_type(ty);
-                match self.w.ops.get(&callee_of(self.w, func)).copied() {
-                    Some((op, data)) => at(Root::Address(self.b.val(op, data, &args, t))),
-                    None => at(Root::Value(Val::constant(TermId::ERROR))),
-                }
+                let root = match self.w.ops.get(&callee_of(self.w, func)).copied() {
+                    Some((op, data)) => Root::Address(self.b.val(op, data, &args, t)),
+                    None => Root::Value(Val::constant(TermId::ERROR)),
+                };
+                Place { back, ..at(root) }
             }
             NodeKind::Call { func, args } if self.w.gives_place(callee_of(self.w, func))? => {
                 let t = self.address_type(ty);
                 at(Root::Address(self.call(func, args, t, None)?))
             }
-            NodeKind::Assign { place, value } => {
-                let p = self.place(place)?;
-                let v = self.value(value)?;
-                self.store(&p, v)?;
-                p
-            }
+            NodeKind::Assign { place, value } => self.assign(place, value)?.0,
             NodeKind::Update {
                 place,
                 value,
                 post: false,
             } => {
-                let p = self.place(place)?;
+                let p = self.place(place, Wants::Whole)?;
                 self.update(&p, value)?;
                 p
             }
@@ -1384,12 +1431,35 @@ impl Lower<'_> {
         self.b.emit(Op::Store, 0, &[temp, v], &[]);
         Ok(temp)
     }
-    /// The arguments of a property or subscript. `this` stays an address when an accessor changes it.
+    /// Remembers a write through a `ref` accessor to a value that cannot be changed.
+    /// The checker has already refused it for an accessor that says that it changes this value.
+    fn note_write(&mut self, accessor: Sym, n: NodeId, args: Range<RefId>) {
+        let w = &*self.w;
+        let Some(&this) = self.t.args(args).first() else {
+            return;
+        };
+        // An instruction leads to resources.
+        let is_open = w.ops.contains_key(&accessor)
+            || w.has(w.syms[accessor].parent, slag_sema::flag::STATIC)
+            || w.is_class(self.ty(this));
+        if !is_open && self.t.nodes[this].place != slag_sema::Place::Var {
+            self.told.writes.push(Write {
+                accessor,
+                value: self.t.nodes[this].span,
+                holder: Holder::of(w, self.t, this),
+                at: self.t.nodes[n].at,
+            });
+        }
+    }
+    /// The arguments of a property or subscript, and what has to be copied back after a change.
+    ///
+    /// `this` stays an address when an accessor changes it.
     fn access_args(
         &mut self,
         callee: Sym,
         args: Range<RefId>,
         by_ref: Option<Sym>,
+        wants: Wants,
     ) -> Res<(List<Val>, List<Copied>)> {
         let nodes = List::from(self.t.args(args));
         let writes = |w: &mut World, a: Option<Sym>| -> Res<bool> {
@@ -1416,18 +1486,20 @@ impl Lower<'_> {
             };
         let passes = passes(self.w, callee, nodes.len())?;
         let mut out = List::new();
-        let mut this = List::new();
+        let mut back = List::new();
+        let mut this = None;
         for (i, (&n, &pass)) in nodes.iter().zip(&passes).enumerate() {
             // Whoever only borrows an index sees what its variable has when an accessor is called.
             if pass == Pass::ConstRef && !(i == 0 && has_this) {
-                let p = self.place(n)?;
+                let p = self.place(n, Wants::Value)?;
                 out.push(self.lent(&p, self.ty(n))?);
                 continue;
             }
             if i == 0 && needs_address {
-                let p = self.place(n)?;
+                let mut p = self.place(n, wants.object())?;
                 if let Some(a) = self.address(&p) {
                     out.push(a);
+                    back.append(&mut p.back);
                     continue;
                 }
                 // What a getter changes in a copy is lost, as in the source language.
@@ -1436,12 +1508,26 @@ impl Lower<'_> {
                 let temp = self.variable(Name::NONE, ty);
                 self.b.emit(Op::Store, 0, &[temp, v], &[]);
                 out.push(temp);
-                this.push(Copied { place: p, temp, ty });
+                back.push(Copied { place: p, temp, ty });
+                continue;
+            }
+            if i == 0 && has_this {
+                let p = self.place(n, Wants::Value)?;
+                // An index can still change a variable, and the accessor sees that.
+                if matches!(p.root, Root::Address(_)) {
+                    this = Some(p);
+                    out.push(Val::constant(TermId::ERROR));
+                    continue;
+                }
+                out.push(self.load(&p)?);
                 continue;
             }
             out.push(self.value(n)?);
         }
-        Ok((out, this))
+        if let Some(p) = this {
+            out[0] = self.load(&p)?;
+        }
+        Ok((out, back))
     }
     /// The accessor of a property or subscript as something that can be called.
     fn accessor_term(&mut self, member: TermId, accessor: Sym) -> Res<TermId> {
@@ -1491,16 +1577,27 @@ impl Lower<'_> {
             *a = self.b.val(Op::Load, 0, &[*a], t);
         }
         args.extend(value);
-        let results: &[TermId] = if kind == Kind::Get { &[ty] } else { &[] };
+        let results: &[TermId] = if kind == Kind::Set { &[] } else { &[ty] };
         let i = match self.w.ops.get(&accessor).copied() {
             Some((op, data)) => self.b.emit(op, data, &args, results),
             None => self.b.emit(Op::Call, func.0, &args, results),
         };
-        Ok(if kind == Kind::Get {
-            self.b.result(i, 0)
-        } else {
+        Ok(if kind == Kind::Set {
             Val::constant(TermId::VOID)
+        } else {
+            self.b.result(i, 0)
         })
+    }
+    /// The value of a property or subscript. When only a `ref` says where it is, the value comes from there.
+    fn read_access(&mut self, member: TermId, args: &[Val], ty: TermId) -> Res<Val> {
+        let callee = callee_of(self.w, member);
+        let has = |kind| self.w.accessor(callee, kind).is_some();
+        if has(Kind::Get) || !has(Kind::RefGet) {
+            return self.call_accessor(member, Kind::Get, args, None, ty);
+        }
+        let to = self.address_type(ty);
+        let a = self.call_accessor(member, Kind::RefGet, args, None, to)?;
+        Ok(self.b.val(Op::Load, 0, &[a], ty))
     }
     /// The type of what an address belongs to. `None` for a value of type `of`, which can be a pointer itself.
     fn behind_address(&mut self, v: Val, of: TermId) -> Res<Option<TermId>> {
@@ -1569,6 +1666,10 @@ impl Lower<'_> {
         };
         p.has_address().then(|| self.walk(a, p).0)
     }
+    /// The same for an address that whoever gets it can write to later.
+    fn lasting_address(&mut self, p: &Place) -> Option<Val> {
+        self.address(p).filter(|_| p.back.is_empty())
+    }
     fn load(&mut self, p: &Place) -> Res<Val> {
         let (mut v, mut ty, done) = match &p.root {
             Root::Address(a) => {
@@ -1580,14 +1681,7 @@ impl Lower<'_> {
                 (v, ty, n)
             }
             Root::Value(v) => (*v, p.ty, 0),
-            Root::Access { member, args, .. } => {
-                let args = args.clone();
-                (
-                    self.call_accessor(*member, Kind::Get, &args, None, p.ty)?,
-                    p.ty,
-                    0,
-                )
-            }
+            Root::Access { member, args } => (self.read_access(*member, args, p.ty)?, p.ty, 0),
         };
         let around = self.b.loc;
         for &(part, t) in &p.parts[done..] {
@@ -1688,20 +1782,18 @@ impl Lower<'_> {
                     }
                 }
             }
-            Root::Access { member, args, this } => {
-                let (member, args) = (*member, args.clone());
+            Root::Access { member, args } => {
                 let new = if p.parts.is_empty() {
                     v
                 } else {
-                    let old = self.call_accessor(member, Kind::Get, &args, None, p.ty)?;
+                    let old = self.read_access(*member, args, p.ty)?;
                     self.replace(old, p.ty, &p.parts, v)
                 };
-                self.call_accessor(member, Kind::Set, &args, Some(new), TermId::VOID)?;
-                self.copy_back(this)?;
+                self.call_accessor(*member, Kind::Set, args, Some(new), TermId::VOID)?;
             }
             Root::Value(_) => {}
         }
-        Ok(())
+        self.copy_back(&p.back)
     }
     /// The value `old` with one part of it replaced.
     fn replace(&mut self, old: Val, ty: TermId, parts: &[(Part, TermId)], v: Val) -> Val {
@@ -2193,7 +2285,7 @@ impl Lower<'_> {
                 }
             }
             Step::Return(Some(n)) if self.returns_place => {
-                let mut p = self.place(n)?;
+                let mut p = self.place(n, Wants::Returned)?;
                 for (part, _) in p.parts.iter_mut() {
                     // One component has an address like an element.
                     if let Part::Swizzle(m) = *part
@@ -2203,7 +2295,7 @@ impl Lower<'_> {
                         *part = Part::Elem(Val::constant(i), self.t.nodes[n].at);
                     }
                 }
-                let v = match self.address(&p) {
+                let v = match self.lasting_address(&p) {
                     Some(a) => a,
                     None => self.no_address(n, &p),
                 };

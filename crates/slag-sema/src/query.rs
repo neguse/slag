@@ -1248,6 +1248,17 @@ impl World {
             Pass::In
         })
     }
+    /// Whether an accessor says that it changes the value that it belongs to.
+    ///
+    /// A `ref` gets the address of this value in any case, because what it gives can be a part of it.
+    pub fn changes_this(&self, s: Sym) -> bool {
+        let d = &self.syms[s];
+        if d.kind != Kind::RefGet {
+            return self.this_pass(s).is_some_and(Pass::writes);
+        }
+        let flags = d.flags | self.syms[d.parent].flags;
+        d.flags & flag::NONMUTATING == 0 && flags & flag::MUTATING != 0
+    }
     fn make_sig(&mut self, s: Sym) -> Res<Sig> {
         match self.made.get(&s) {
             Some(&Made::Derived(how, f)) => {

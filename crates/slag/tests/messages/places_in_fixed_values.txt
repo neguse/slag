@@ -1,0 +1,210 @@
+error[E30011]: the left side of '=' cannot be changed
+ --> places_in_fixed_values.slang:8:18
+  |
+8 |     void set() { this[1] = 1; }
+  |                  ^^^^^^^ its 'ref' can change the whole value, and that value cannot be changed here
+  |
+note: remove '[mutating]' here if it only leads to resources
+ --> places_in_fixed_values.slang:6:44
+  |
+6 |     __subscript(int i) -> int { [mutating] ref { return cells[i]; } }
+  |                                            ---
+  |
+note: this belongs to 'this', which the function cannot change
+help: mark the function with [mutating] if it should change its value
+
+error[E30011]: this value cannot be changed, and the 'ref' here gives a part of it
+  --> places_in_fixed_values.slang:17:18
+   |
+17 |     void set() { this[1] = 1; }
+   |                  ^^^^
+   |
+note: this gives a part of 'this'
+  --> places_in_fixed_values.slang:15:33
+   |
+15 |     __subscript(int i) -> int { ref { return cells[i]; } }
+   |                                 ---
+   |
+help: mark the function with [mutating] if it should change its value
+
+error[E30011]: the left side of '=' cannot be changed
+  --> places_in_fixed_values.slang:42:5
+   |
+42 |     fixed[0] = 1;
+   |     ^^^^^^^^ its 'ref' can change the whole value, and that value cannot be changed here
+   |
+note: remove '[mutating]' here if it only leads to resources
+ --> places_in_fixed_values.slang:6:44
+  |
+6 |     __subscript(int i) -> int { [mutating] ref { return cells[i]; } }
+  |                                            ---
+  |
+note: 'fixed' is declared here and cannot be changed
+  --> places_in_fixed_values.slang:39:18
+   |
+39 |     const Marked fixed = {};
+   |                  -----
+   |
+
+error[E30047]: the left side of '+=' cannot be changed
+  --> places_in_fixed_values.slang:43:5
+   |
+43 |     late.first += 1;
+   |     ^^^^^^^^^^ its 'ref' can change the whole value, and that value cannot be changed here
+   |
+note: remove '[mutating]' here if it only leads to resources
+ --> places_in_fixed_values.slang:7:37
+  |
+7 |     property int first { [mutating] ref { return cells[0]; } }
+  |                                     ---
+  |
+note: 'late' is declared here and cannot be changed
+  --> places_in_fixed_values.slang:40:9
+   |
+40 |     let late = own;
+   |         ----
+   |
+
+error[E30047]: 'add' writes to this argument, so it has to be a variable
+  --> places_in_fixed_values.slang:44:22
+   |
+44 |     add(around.marked[1]);
+   |                      ^ its 'ref' can change the whole value, and that value cannot be changed here
+   |
+note: remove '[mutating]' here if it only leads to resources
+ --> places_in_fixed_values.slang:6:44
+  |
+6 |     __subscript(int i) -> int { [mutating] ref { return cells[i]; } }
+  |                                            ---
+  |
+note: 'around' is declared here and cannot be changed
+  --> places_in_fixed_values.slang:41:18
+   |
+41 |     const Around around = {};
+   |                  ------
+   |
+note: candidate: func add(inout int) -> void
+  --> places_in_fixed_values.slang:34:6
+   |
+34 | void add(inout int n) { n += 1; }
+   |      ---
+   |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> places_in_fixed_values.slang:45:5
+   |
+45 |     read_only[0][1] = 2;
+   |     ^^^^^^^^^^^^^^^ its 'ref' can change the whole value, and that value cannot be changed here
+   |
+note: remove '[mutating]' here if it only leads to resources
+ --> places_in_fixed_values.slang:6:44
+  |
+6 |     __subscript(int i) -> int { [mutating] ref { return cells[i]; } }
+  |                                            ---
+  |
+
+error[E30011]: this value cannot be changed, and the 'ref' here gives a part of it
+  --> places_in_fixed_values.slang:53:5
+   |
+53 |     fixed[0] = 1;
+   |     ^^^^^
+   |
+note: this gives a part of 'this'
+  --> places_in_fixed_values.slang:15:33
+   |
+15 |     __subscript(int i) -> int { ref { return cells[i]; } }
+   |                                 ---
+   |
+note: 'fixed' is declared here and cannot be changed
+  --> places_in_fixed_values.slang:50:20
+   |
+50 |     const Unmarked fixed = {};
+   |                    -----
+   |
+
+error[E30011]: this value cannot be changed, and the 'ref' here gives a part of it
+  --> places_in_fixed_values.slang:54:5
+   |
+54 |     late.first += 1;
+   |     ^^^^
+   |
+note: this gives a part of 'this'
+  --> places_in_fixed_values.slang:16:26
+   |
+16 |     property int first { ref { return this[0]; } }
+   |                          ---
+   |
+note: 'late' is declared here and cannot be changed
+  --> places_in_fixed_values.slang:51:9
+   |
+51 |     let late = own;
+   |         ----
+   |
+
+error[E30011]: this value cannot be changed, and the 'ref' here gives a part of it
+  --> places_in_fixed_values.slang:55:9
+   |
+55 |     add(around.unmarked[1]);
+   |         ^^^^^^^^^^^^^^^
+   |
+note: this gives a part of 'this'
+  --> places_in_fixed_values.slang:15:33
+   |
+15 |     __subscript(int i) -> int { ref { return cells[i]; } }
+   |                                 ---
+   |
+note: 'around' is declared here and cannot be changed
+  --> places_in_fixed_values.slang:52:18
+   |
+52 |     const Around around = {};
+   |                  ------
+   |
+
+error[E30011]: this value cannot be changed, and the 'ref' here gives a part of it
+  --> places_in_fixed_values.slang:56:5
+   |
+56 |     make()[1] = 2;
+   |     ^^^^^^
+   |
+note: this gives a part of 'this'
+  --> places_in_fixed_values.slang:15:33
+   |
+15 |     __subscript(int i) -> int { ref { return cells[i]; } }
+   |                                 ---
+   |
+help: copy the value into a variable first
+
+error[E30011]: the left side of '=' cannot be changed
+  --> places_in_fixed_values.slang:69:5
+   |
+69 |     fixed[0] = 1;
+   |     ^^^^^^^^ its 'set' can change the whole value, and that value cannot be changed here
+   |
+note: 'fixed' is declared here and cannot be changed
+  --> places_in_fixed_values.slang:68:13
+   |
+68 |     const T fixed = own;
+   |             -----
+   |
+
+error[E30011]: this value cannot be changed, and the 'ref' here gives a part of it
+  --> places_in_fixed_values.slang:88:18
+   |
+88 |     void set() { cells[1] = 1; cells.first = 1; }
+   |                  ^^^^^
+   |
+note: whatever has this accessor can give a part of 'this'
+  --> places_in_fixed_values.slang:73:48
+   |
+73 | interface ICells { __subscript(int i) -> int { ref; } property int first { ref; } }
+   |                                                ---
+   |
+note: this gives a part of 'this'
+  --> places_in_fixed_values.slang:77:33
+   |
+77 |     __subscript(int i) -> int { ref { return cells[i]; } }
+   |                                 ---
+   |
+help: mark the function with [mutating] if it should change its value
+
+numbers of notes: E30049 E40011

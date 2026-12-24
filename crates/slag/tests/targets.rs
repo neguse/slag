@@ -177,6 +177,11 @@ fn nodes_of_a_work_graph() {
 }
 
 #[test]
+fn accessors_that_give_a_place() {
+    check("ref_accessors", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn lengths_that_the_host_sets() {
     check("late_lengths", &[("main", Stage::Compute)]);
     check("late_lengths_shared", &[("main", Stage::Compute)]);

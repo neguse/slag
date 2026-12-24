@@ -354,6 +354,11 @@ impl World {
             return Ok(());
         };
         self.fulfilled.push((m, r));
+        if let Term::Ref { sym, .. } = self.terms.get(found)
+            && self.accessor(r, Kind::RefGet).is_some()
+        {
+            self.given_by_ref.push((sym, r));
+        }
         let before = self.diags.len();
         let kept = self.keeps_promise(m, r)?;
         if kept == Kept::No {

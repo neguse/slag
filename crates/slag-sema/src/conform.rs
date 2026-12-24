@@ -607,10 +607,9 @@ impl World {
     }
     /// Whether a property or subscript has every accessor that a requirement asks for, and none of them changes more than the requirement allows.
     fn has_accessors_of(&self, s: Sym, req: Sym) -> bool {
-        let writes = |s: Sym| self.this_pass(s).is_some_and(Pass::writes);
         self.accessors(req).iter().all(|&r| {
             self.accessor(s, self.kind(r))
-                .is_some_and(|a| !writes(a) || writes(r))
+                .is_some_and(|a| !self.changes_this(a) || self.changes_this(r))
         })
     }
     /// Whether an interface itself says what a requirement does for a type that has nothing of its own.
