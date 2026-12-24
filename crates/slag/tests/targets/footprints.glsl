@@ -33,13 +33,13 @@ struct _TextureFootprintData_0
 
 struct TextureFootprint_0
 {
-    _TextureFootprintData_0 x24base_0;
+    _TextureFootprintData_0 base_0;
     bool _isSingleLevel_0;
 };
 
 uint mix_0(TextureFootprint_0 f_0)
 {
-    return f_0.x24base_0._anchor_0.x ^ f_0.x24base_0._offset_0.y ^ f_0.x24base_0._mask_0.x ^ f_0.x24base_0._lod_0 ^ f_0.x24base_0._granularity_0 ^ uint(f_0._isSingleLevel_0);
+    return f_0.base_0._anchor_0.x ^ f_0.base_0._offset_0.y ^ f_0.base_0._mask_0.x ^ f_0.base_0._lod_0 ^ f_0.base_0._granularity_0 ^ uint(f_0._isSingleLevel_0);
 }
 
 void main()

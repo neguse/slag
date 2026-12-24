@@ -18,7 +18,7 @@
                OpMemberName %__TextureFootprintData 3 "_lod"
                OpMemberName %__TextureFootprintData 4 "_granularity"
                OpName %TextureFootprint "TextureFootprint"
-               OpMemberName %TextureFootprint 0 "$base"
+               OpMemberName %TextureFootprint 0 "base"
                OpMemberName %TextureFootprint 1 "_isSingleLevel"
                OpName %mix "mix"
                OpName %f "f"

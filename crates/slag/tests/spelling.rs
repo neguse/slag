@@ -467,9 +467,10 @@ fn a_pointer_in_a_constant_buffer_is_indexed() {
 #[test]
 fn a_descriptor_is_loaded_once_in_a_block() {
     let source =
-        "Texture2D pages[8]; SamplerState smooth; uniform uint page; RWStructuredBuffer<float4> to;
+        "Texture2D pages[8]; SamplerState smooth; RWStructuredBuffer<float4> to;
 [numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID)
 {
+    uint page = i.y;
     to[0] = pages[page].SampleLevel(smooth, 0.0, 0) + pages[page].SampleLevel(smooth, 0.5, 0);
     if (i.x > 4) to[1] = pages[page].SampleLevel(smooth, 1.0, 0);
 }";
@@ -477,4 +478,26 @@ fn a_descriptor_is_loaded_once_in_a_block() {
     let loads = |line: &&str| line.contains("OpAccessChain") && line.contains("%pages");
     assert_eq!(spirv.lines().filter(loads).count(), 2, "{spirv}");
     assert_eq!(spirv.matches("OpImageSampleExplicitLod").count(), 3);
+}
+
+/// Targets have no `$` in names, and the field `base` of the program is still another one.
+#[test]
+fn an_inherited_part_is_called_base() {
+    let source = "#pragma warning(disable: 30816)
+struct Light { float4 color; };
+struct Lamp : Light { float base; };
+RWStructuredBuffer<Lamp> lamps;
+[numthreads(1, 1, 1)] void main() { lamps[0].color = lamps[1].color * lamps[1].base; }";
+    let hlsl = code(source, Stage::Compute, Lang::Hlsl);
+    has(
+        &hlsl,
+        &[
+            "Light_0 base_0;",
+            "float base_1;",
+            ".base_0.color_0 * ",
+            ".base_1",
+        ],
+    );
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
+    has(&spirv, &["OpMemberName %Lamp_std430 0 \"base\""]);
 }

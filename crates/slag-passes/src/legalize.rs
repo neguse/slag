@@ -49,6 +49,18 @@ impl Wishes {
     };
 }
 
+/// Gives the part that a struct inherits a name that every target can write.
+///
+/// The reflection has been made before, and hosts find the part there by its own name, which no field of a program can have.
+fn name_bases(m: &mut Module<Mono>, names: &mut Names) {
+    let (inherited, name) = (names.add("$base"), names.add("base"));
+    for (_, s) in m.structs.iter_mut() {
+        for f in s.fields.iter_mut().filter(|f| f.name == inherited) {
+            f.name = name;
+        }
+    }
+}
+
 /// Turns a checked and expanded program into what the target can express, as [`slag_ir::target`] promises it to emitters.
 ///
 /// The layouts are those of this module, from [`slag_layout::assign`].
@@ -67,6 +79,7 @@ pub fn legalize(
     late::check(&m, platform, names, diags)?;
     check_threads(&m, platform, diags);
     if platform.lang != Lang::Interp {
+        name_bases(&mut m, names);
         exchange::settle(&mut m, platform, names, diags)?;
         precise::mark(&mut m, platform, diags);
         objects::settle(&mut m, names, diags)?;
@@ -115,7 +128,7 @@ pub fn legalize(
         return None;
     }
     // A debugger shows whole values and steps into every function.
-    let is_free = calls == Calls::Needed;
+    let is_free = wishes.calls == Calls::Needed;
     let reading = narrow::readers(&m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
         // A program in DXIL is one function.
