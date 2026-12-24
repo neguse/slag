@@ -35,4 +35,5 @@ void main()
     debugPrintfEXT("%p: %d", globalParams_0.first_0, globalParams_0.first_0._data.value_0);
     debugPrintfEXT("%p", globalParams_0.first_0._data.next_0);
     debugPrintfEXT("%p", BufferPointer_Node_0(uint64_t(0)));
+    debugPrintfEXT("%p", BufferPointer_Node_0(uint64_t(0)));
 }

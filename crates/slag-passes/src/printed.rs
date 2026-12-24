@@ -204,10 +204,7 @@ fn usual(t: Type) -> Option<Text> {
         Type::Scalar(s) => text!("%{}", of(s)),
         Type::Vector(s, n @ 2..=4) => text!("%v{n}{}", of(s)),
         Type::String => "%s".into(),
-        Type::Ptr {
-            space: Space::Device,
-            ..
-        } => "%p".into(),
+        Type::Ptr { space, .. } if space.is_device() => "%p".into(),
         _ => return None,
     })
 }

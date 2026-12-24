@@ -16,4 +16,7 @@ void compute_main()
     printf("%p", first.next);
     Node* none = nullptr;
     printf("%p", none);
+    // The type of a pointer can also say how things lie behind it.
+    Ptr<Node, Access.ReadWrite, AddressSpace.Device, ScalarDataLayout> packed = nullptr;
+    printf("%p", packed);
 }
