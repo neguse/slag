@@ -1,0 +1,6 @@
+texture 1
+image 1
+buffer 1
+list 1
+sampler 1
+comparison 1

@@ -299,8 +299,5 @@ parameters: __IDynamicResourceCastable<kind>
 # Upstream gives this the access of an ordinary buffer, and its code for HLSL loses the order.
 result: RasterizerOrderedBuffer<*
 
-# A sampler can only be read, and this says so.
-value: Sampler*.descriptorAccess
-
 # Every vector has the same conversion from a scalar already, and this one must lose against it.
 rank: vector<*.$init(*)

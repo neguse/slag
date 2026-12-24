@@ -294,7 +294,7 @@ extension<T, let isMS : int> __SubpassImpl<T, isMS> : __IDynamicResourceCastable
     extension TYPE : __IDynamicResourceCastable<__DynamicResourceKind.Sampler> \
     { \
         static const DescriptorKind kind = DescriptorKind.Sampler; \
-        static const DescriptorAccess descriptorAccess = DescriptorAccess.Read; \
+        static const DescriptorAccess descriptorAccess = DescriptorAccess.Unknown; \
         FROM_HANDLES(UntypedSamplerHandle, __getUntypedSamplerHandleIndex, ) \
     }
 SAMPLER(SamplerState)
