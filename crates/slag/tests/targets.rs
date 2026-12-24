@@ -890,6 +890,35 @@ RWStructuredBuffer<int> result;
     assert!(values.iter().all(|v| *v == values[0]), "{metal}");
 }
 
+/// What a loop only reads is kept once, so it is still known which buffer it is.
+#[test]
+fn the_derivative_of_a_loop_can_use_a_buffer_from_outside() {
+    let source = "struct Place : IDifferentiablePtrType
+{
+    typealias Differential = Place;
+    RWStructuredBuffer<float>.Handle buffer;
+    uint start;
+}
+[BackwardDerivative(read_back)] float read(Place p, uint i) { return p.buffer[p.start + i]; }
+void read_back(DifferentialPtrPair<Place> p, uint i, float d) { p.d.buffer[p.d.start + i] += d; }
+[Differentiable] float sum(Place p, uint n)
+{
+    float all = 0;
+    [MaxIters(3)] for (uint i = 0; i < n; i++) all += read(p, i);
+    return all;
+}
+uniform RWStructuredBuffer<float>.Handle values;
+[numthreads(1, 1, 1)] void main()
+{
+    let p = DifferentialPtrPair<Place>({ values, 0 }, { values, 2 });
+    bwd_diff(sum)(p, 2, 1.5);
+}";
+    let langs = [Lang::Metal, Lang::Hlsl, Lang::Glsl];
+    let request = request_for("m.slang", &[("main", Stage::Compute)], &langs);
+    let a = session(&[("m.slang", source)]).compile(&request);
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+}
+
 /// The host passes such a variable apart from the others, whether its type says that it is a buffer or not.
 #[test]
 fn push_constants_are_apart_from_other_variables() {

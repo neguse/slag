@@ -20,6 +20,9 @@ use slag_sema::Res;
 /// How many branches may contain each other. Each takes room on the stack of the compiler.
 const DEEPEST: usize = 128;
 
+/// How many instructions are looked at to find out that a value is the same in all rounds of a loop.
+const PARTS: u32 = 32;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Jump {
     Break(InstId),
@@ -627,6 +630,73 @@ impl Places {
             }
         }
         p
+    }
+    /// The loops around a value in whose rounds it can be another one.
+    ///
+    /// A value that is the same in all rounds of a loop is kept once and not once for each.
+    /// This also keeps a resource recognizable, which it is not after a way through an array.
+    pub fn rounds(
+        &self,
+        body: &Body<Generic>,
+        defs: &Table<ValueId, Option<InstId>>,
+        v: ValueId,
+    ) -> List<InstId> {
+        let mut loops = self.loops[self.values[v]].clone();
+        while let Some(&l) = loops.last() {
+            let mut left = PARTS;
+            if !self.is_same(body, defs, Val::value(v), l, &mut left) {
+                break;
+            }
+            loops.pop();
+        }
+        loops
+    }
+    /// Whether a value is the same in all rounds of a loop, as far as `left` instructions tell, which counts down.
+    fn is_same(
+        &self,
+        body: &Body<Generic>,
+        defs: &Table<ValueId, Option<InstId>>,
+        v: Val,
+        l: InstId,
+        left: &mut u32,
+    ) -> bool {
+        let Some(v) = v.as_value() else {
+            return true;
+        };
+        if !self.loops[self.values[v]].contains(&l) {
+            return true;
+        }
+        let Some(d) = defs[v].filter(|_| *left > 0) else {
+            return false;
+        };
+        *left -= 1;
+        let i = &body.insts[d];
+        if i.op == Op::Load {
+            let place = body.args(d)[0].as_value();
+            return place.is_some_and(|p| !self.is_touched(body, defs, p, l));
+        }
+        i.op.effect() == Effect::Pure
+            && i.regions.is_empty()
+            && (body.args(d).iter()).all(|&a| self.is_same(body, defs, a, l, left))
+    }
+    /// Whether a loop may change what is in a place. It cannot when the place is a variable from outside that it only reads.
+    ///
+    /// Any address that is made from the variable counts as a change, because the loop can write there under another name.
+    fn is_touched(
+        &self,
+        body: &Body<Generic>,
+        defs: &Table<ValueId, Option<InstId>>,
+        place: ValueId,
+        l: InstId,
+    ) -> bool {
+        let is_var = defs[place].is_some_and(|d| body.insts[d].op == Op::Var);
+        let changes = |i: InstId| {
+            let op = body.insts[i].op;
+            op != Op::Load
+                && body.args(i).iter().any(|a| a.as_value() == Some(place))
+                && (op.gives_address() || self.loops[self.insts[i]].contains(&l))
+        };
+        !is_var || self.loops[self.values[place]].contains(&l) || body.insts.ids().any(changes)
     }
     /// Whether a region is another one or around it.
     pub fn encloses(&self, outer: RegionId, inner: RegionId) -> bool {

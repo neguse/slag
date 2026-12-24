@@ -554,7 +554,7 @@ impl Reverse<'_, '_> {
                 self.m.b.val(i.op, i.data, &args, ty)
             }
             _ => {
-                let loops = self.places.loops[self.places.values[v]].clone();
+                let loops = self.places.rounds(self.body, &self.defs, v);
                 let a = self.slot(What::Value(v), ty, loops)?;
                 let kept = self.m.load(a)?;
                 self.m.unboxed(kept, ty)
