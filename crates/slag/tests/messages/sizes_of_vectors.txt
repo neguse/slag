@@ -6,13 +6,12 @@ error[E38206]: a vector has 1 to 4 components, but 'float8' has 8
   |
 help: use an array for more values
 
-error[E38206]: a vector has 1 to 4 components, but 'int0' has 0
+error[S0001]: slag does not support 'int0' and other types without components yet
  --> sizes_of_vectors.slang:9:20
   |
 9 |     vector<int, 0> nothing;
   |                    ^^^^^^^
   |
-help: use an array for more values
 
 error[E38206]: a vector has 1 to 4 components, but 'float6' has 6
   --> sizes_of_vectors.slang:10:26

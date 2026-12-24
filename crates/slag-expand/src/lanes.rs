@@ -26,11 +26,17 @@ impl Expansion {
         Ok(())
     }
     /// Whether a vector has a number of components that targets have. Any other is reported.
+    ///
+    /// One without components takes no space, and Slang leaves it out of the code, so it is not called wrong.
     pub(crate) fn check_width(&mut self, w: &mut World, t: TermId, n: i64) -> Res<bool> {
         if is_known(n) {
             return Ok(true);
         }
         let shown = w.show(t);
+        if n == 0 {
+            self.unsupported(w, text!("'{shown}' and other types without components"));
+            return Ok(false);
+        }
         let what = text!("a vector has 1 to {MOST} components, but '{shown}' has {n}");
         self.refuse_count(w, t, what)?;
         Ok(false)
@@ -38,7 +44,10 @@ impl Expansion {
     /// The same for the rows and columns of a matrix.
     pub(crate) fn check_sides(&mut self, w: &mut World, t: TermId, sides: [i64; 2]) -> Res<bool> {
         let is_fine = sides.into_iter().all(is_known);
-        if !is_fine {
+        if sides.contains(&0) {
+            let shown = w.show(t);
+            self.unsupported(w, text!("'{shown}' and other types without components"));
+        } else if !is_fine {
             let [rows, cols] = sides;
             let shown = w.show(t);
             let what = text!(
